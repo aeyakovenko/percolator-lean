@@ -7,6 +7,7 @@ import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
+import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.RewardModule
 
 set_option autoImplicit false
@@ -550,7 +551,8 @@ private theorem requestClock_act {W : Ptr → Prop} {n : UInt64} {vault vaultPfl
   exact pClk.trans_same (p24.trans_same pNav)
 theorem vault_op5_foot : HandlerFoot 320 Percolator.PercolatorVault.handleRequestWithdrawVault := by
   intro input accs ixLen s t hv hr h
-  unfold Percolator.PercolatorVault.handleRequestWithdrawVault Percolator.PercolatorVault.requireNonDup
+  rw [Percolator.PercolatorVault.handleRequestWithdrawVault_eq] at h
+  unfold Percolator.PercolatorVault.requireNonDup
     LeanSVM.Verify.Query.Update2.run Percolator.PercolatorVault.requestAction at h
   svm_symexec h
   obtain ⟨hk0, e0, ep, nd0⟩ := slotIx_ge hv hparse (by

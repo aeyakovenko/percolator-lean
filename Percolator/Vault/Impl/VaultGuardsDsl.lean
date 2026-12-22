@@ -58,6 +58,49 @@ open InitPos in
   check ((← size vault) == PvOff.size) Err.invalidAccountData
   check ((← tag vault 0) == 0) Err.accountAlreadyInitialized
 
+/-- Decoded instruction arguments of Op 0 (`InitVault`). -/
+structure InitIxArgs where
+  pdaBump     : UInt8
+  nAllowed8   : UInt8
+  lockupSlots : UInt64
+  depositCap  : UInt64
+  minDeposit  : UInt64
+
+open InitPos in
+/-- Read Op 0 instruction arguments `(pdaBump, nAllowed8, lockupSlots, depositCap, minDeposit)`. -/
+@[inline] def initIxArgsQ : Query InitPos 28 InitIxArgs := do
+  let pdaBump ← argByteAt 1
+  let nAllowed8 ← argByteAt 2
+  let lockupSlots ← arg 4
+  let depositCap ← arg 12
+  let minDeposit ← arg 20
+  return ⟨pdaBump, nAllowed8, lockupSlots, depositCap, minDeposit⟩
+
+/-- Validate Op 0 vault configuration parameters against `ixLen`. -/
+@[inline] def initParamChecksScalar (a : InitIxArgs) (ixLen : UInt64) : Scalar Unit := do
+  let nAllowed := a.nAllowed8.toUInt64
+  Scalar.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ixLen >= 28 + nAllowed * 8)
+    PErr.invalidParams
+  Scalar.require (a.lockupSlots <= MAX_PV_LOCKUP && a.minDeposit >= MIN_FIRST_PV_DEPOSIT &&
+    (a.depositCap == 0 || a.minDeposit <= a.depositCap)) PErr.invalidParams
+
+/-- Validate Op 0 optional trailing `withdrawDelaySlots`. -/
+@[inline] def initDelayCheckScalar (withdrawDelaySlots : UInt64) : Scalar Unit :=
+  Scalar.require (withdrawDelaySlots <= MAX_PV_WITHDRAW_DELAY) PErr.invalidParams
+
+open InitPos in
+/-- Forbid top-level signer EOA spoofing on `vaultAuthPda`. -/
+@[inline] def initAuthNotSignerQ : Query InitPos 0 Unit := do
+  check (!(← signer vaultAuthPda)) PErr.unauthorized
+
+/-- The four aligned `u64` configuration fields written when initialising a vault. -/
+@[inline] def initVaultFieldsWrites (lockupSlots depositCap minDeposit withdrawDelaySlots : UInt64) :
+    LeanSVM.Writes :=
+  .put PvOff.lockupSlots lockupSlots <|
+  .put PvOff.depositCap depositCap <|
+  .put PvOff.minDeposit minDeposit <|
+  .put PvOff.withdrawDelaySlots withdrawDelaySlots .nil
+
 open InitPos in
 /-- The DEX and the clean fee token account that the new vault is bound to. -/
 @[inline] def initAccountsQuery : Query InitPos 0 Unit := do
@@ -107,6 +150,25 @@ open SetMatcherPos in
   check (← same (.field mc OracleAmmMatcher.AmmOff.lpPfl) (.field vault PvOff.vaultPortfolio))
     VErr.pflMismatch
 
+open SetMatcherPos in
+/-- Read and range-check the allowed market counts of `mc` and `vault`. -/
+@[inline] def setMatcherCountsQ : Query SetMatcherPos 0 (UInt64 × UInt64) := do
+  let mcCount := (← byte mc OracleAmmMatcher.AmmOff.allowedCount).toUInt64
+  let vCount := (← byte vault PvOff.allowedCount).toUInt64
+  check (mcCount >= 1 && mcCount <= MAX_LEGS && vCount >= 1 && vCount <= MAX_LEGS)
+    VErr.marketNotAllowed
+  return (mcCount, vCount)
+
+open SetMatcherPos in
+/-- Verify safe AMM spread, confidence and utilisation bounds and return `vault.pdaBump`. -/
+@[inline] def setMatcherParamsQ : Query SetMatcherPos 0 UInt8 := do
+  let baseSp ← word mc OracleAmmMatcher.AmmOff.baseSpreadBps
+  let confM ← word mc OracleAmmMatcher.AmmOff.confMultBps
+  let maxUtil ← word mc OracleAmmMatcher.AmmOff.maxUtilBps
+  check (baseSp >= 1 && confM >= 10_000 && maxUtil >= 1 && maxUtil <= 20_000)
+    VErr.matcherNotAllowed
+  byte vault PvOff.pdaBump
+
 /-! ### Op 2 `DepositVault` -/
 
 inductive DepositPos where
@@ -127,6 +189,32 @@ open DepositPos in
   check (← same (.owner receipt) .program) Err.illegalOwner
   check ((← size receipt) == PvRecOff.size) Err.invalidAccountData
   return amount
+
+open DepositPos in
+/-- Read `receipt.magic` to distinguish fresh vs existing receipts. -/
+@[inline] def depositReceiptMagicQ : Query DepositPos 9 UInt32 :=
+  tag receipt PvRecOff.magic
+
+open DepositPos in
+/-- A fresh `VaultReceipt` must sign its own initialisation. -/
+@[inline] def depositReceiptSignerQ : Query DepositPos 9 Unit := do
+  check (← signer receipt) Err.missingRequiredSignature
+
+open DepositPos in
+/-- An existing `VaultReceipt` must match this vault and depositor and have no queued exit. -/
+@[inline] def depositExistingReceiptQ (rMagic : UInt32) : Query DepositPos 9 Unit := do
+  check (rMagic == MAGIC_PVREC) PErr.invalidMagic
+  check (← same (.field receipt PvRecOff.vault) (.account vault)) VErr.vaultMismatch
+  check (← same (.field receipt PvRecOff.owner) (.account depositor)) PErr.ownerMismatch
+  check ((← word receipt PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending
+
+/-- The five aligned `u64` receipt fields written by `pvApplyDepositReceipt`. -/
+@[inline] def depositReceiptWrites (newRecSh curSlot newMin : UInt64) : LeanSVM.Writes :=
+  .put PvRecOff.shares newRecSh <|
+  .put PvRecOff.lastDepositSlot curSlot <|
+  .put PvRecOff.startSlot curSlot <|
+  .put PvRecOff.lastAccrualSlot curSlot <|
+  .put PvRecOff.minShares newMin .nil
 
 /-! ### Op 4 `VaultTakeoverLiquidate` -/
 
@@ -187,5 +275,10 @@ open SettlePos in
   check (← same (.field destTok 32) (.field receipt PvRecOff.owner)) PErr.ownerMismatch
   check ((← size dex) == DexOff.size) Err.invalidAccountData
   check (← same (.field destTok 0) (.field dex DexOff.quoteMint)) PErr.mintMismatch
+
+/-- Partial-settlement receipt share/minShares writes (`pvApplyWithdrawReceipt`). -/
+@[inline] def settlePartialReceiptWrites (remSh newMin : UInt64) : LeanSVM.Writes :=
+  .put PvRecOff.shares remSh <|
+  .put PvRecOff.minShares newMin .nil
 
 end Percolator.PercolatorVault

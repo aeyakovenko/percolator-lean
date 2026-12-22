@@ -222,7 +222,7 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
             else
               cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral b.payout vault.keyPtr a.bump 1 0 0
           pvRequireExitGate pfl.dataPtr b.payout) mid = .ok () t := by
-  unfold handleWithdrawVault at run
+  rw [handleWithdrawVault_eq] at run
   pvHead run
   (iterate 8 svm_peel_step_ext run)
   rename_i destTok h3 dex h4 pfl h5 auth h6 mint h7 dexVault h8 tokProg h9 percProg h10
@@ -365,7 +365,7 @@ theorem pvWithdraw_requires_owner_signer {input : Ptr} {s t : SvmState}
       accOwner s receipt = readPubkey s prog ∧ s.readU32 (receipt.dataPtr + PvRecOff.magic) = MAGIC_PVREC ∧
       readPubkey s (receipt.dataPtr + PvRecOff.vault) = accKey s vault ∧
       readPubkey s (receipt.dataPtr + PvRecOff.owner) = accKey s owner := by
-  unfold handleWithdrawVault at run
+  rw [handleWithdrawVault_eq] at run
   pvHead run
   (iterate 19 pstep run)
   dsimp only [Query.CpiUpdate2.run, PercolatorVault.withdrawAction] at run

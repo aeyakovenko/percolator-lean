@@ -1,4 +1,5 @@
 import Percolator.Vault.Proofs.VaultSettlePre
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultSettleFwd
@@ -566,7 +567,7 @@ private theorem op9_full_burn
         exact hLamFit)
   have hApplyClose : pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn sTot =
       .ok () tClose := by
-    unfold pvApplyWithdrawReceipt
+    rw [pvApplyWithdrawReceipt_eq]
     rw [hRem0]
     exact hCloseRun
   let cClose := closeChain c receipt owner

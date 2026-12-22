@@ -43,6 +43,7 @@
 -/
 import LeanSVM.Math
 import LeanSVM.Token2022
+import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.QueryCpiUpdate
 import LeanSVM.Verify.Token2022Specs
 import Percolator.Layout
@@ -821,14 +822,12 @@ decreasing_by
   let oldMin   ← loadU64 rData PvRecOff.minShares
   let newRecSh ← checkedAdd64 oldRecSh mintSh
   let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
-  storeU64 vData PvOff.totalShares newTotSh
-  storeU64 rData PvRecOff.shares newRecSh
-  storeU64 rData PvRecOff.lastDepositSlot curSlot
-  storeU64 rData PvRecOff.startSlot curSlot
-  storeU64 rData PvRecOff.lastAccrualSlot curSlot
-  storeU64 rData PvRecOff.minShares newMin
+  unroll_post_stage [] ((LeanSVM.Writes.put PvOff.totalShares newTotSh .nil).emit vData (pure ()))
+  unroll_post_stage [depositReceiptWrites]
+    ((depositReceiptWrites newRecSh curSlot newMin).emit rData (pure ()))
   let oldDep ← loadU64 vData PvOff.totalDeposited
-  storeU64 vData PvOff.totalDeposited (satAdd64 oldDep amount)
+  unroll_post_stage []
+    ((LeanSVM.Writes.put PvOff.totalDeposited (satAdd64 oldDep amount) .nil).emit vData (pure ()))
 
 /-- Withdrawal payout: `livePayout` when `delay == 0`, else the queued-withdrawal gate/cap of `pvExitCapLimit`. -/
 @[noinline] def pvQueuedPayout (rData : Ptr) (delay burnSh livePayout curSlot : UInt64) : SolanaM UInt64 :=
@@ -863,8 +862,9 @@ decreasing_by
     AccountView.setLamports receipt 0
   else
     let oldMin ← loadU64 rData PvRecOff.minShares
-    storeU64 rData PvRecOff.shares remSh
-    storeU64 rData PvRecOff.minShares (if oldMin <= remSh then oldMin else remSh)
+    let newMin := if oldMin <= remSh then oldMin else remSh
+    unroll_post_stage [settlePartialReceiptWrites]
+      ((settlePartialReceiptWrites remSh newMin).emit rData (pure ()))
     pvCommitExitQueue rData burnSh
 
 @[noinline] def cpiInitPvPortfolio (percProg dex vaultPfl vaultAuthPda : AccountView)
@@ -1017,47 +1017,48 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
     | .vaultFeeTok => vaultFeeTok
     | .percProg => percProg
     | .allowedMatcherProg => allowedMatcherProg
-  initVaultQuery.run ⟨slot, ix, progId⟩
+  let cur : LeanSVM.Verify.Query.Cursor InitPos := ⟨slot, ix, progId⟩
+  initVaultQuery.run cur
 
-  let pdaBump     ← loadU8  ix.ptr 1
-  let nAllowed8   ← loadU8  ix.ptr 2
-  let nAllowed    := nAllowed8.toUInt64
-  let lockupSlots ← loadU64 ix.ptr 4
-  let depositCap  ← loadU64 ix.ptr 12
-  let minDeposit  ← loadU64 ix.ptr 20
-  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ix.len >= 28 + nAllowed * 8) PErr.invalidParams
-  SolanaM.require (lockupSlots <= MAX_PV_LOCKUP && minDeposit >= MIN_FIRST_PV_DEPOSIT &&
-    (depositCap == 0 || minDeposit <= depositCap)) PErr.invalidParams
+  let args ← initIxArgsQ.run cur
+  let nAllowed := args.nAllowed8.toUInt64
+  unroll_handler [initParamChecksScalar] (initParamChecksScalar args ix.len).run
   -- Optional trailing `withdrawDelaySlots:u64` after the market allowlist (absent = 0 = instant withdraw).
   let withdrawDelaySlots ← OracleAmmMatcher.ammOptIxU64 ix (28 + nAllowed * 8 + 8) (28 + nAllowed * 8)
-  SolanaM.require (withdrawDelaySlots <= MAX_PV_WITHDRAW_DELAY) PErr.invalidParams
+  unroll_handler [initDelayCheckScalar] (initDelayCheckScalar withdrawDelaySlots).run
 
   -- Issue #13 Bug 1 + S6: forbid top-level signer EOA spoofing; `cpiInitPvPortfolio` (`invoke_signed`
   -- with `["pvlt", vault, pdaBump]`) enforces exact off-curve PDA derivation via Agave runtime!
-  SolanaM.require (!(← AccountView.isSigner vaultAuthPda)) PErr.unauthorized
+  initAuthNotSignerQ.run cur
 
   -- Validate genuine `dex` owned by `percProg`, executable `allowedMatcherProg != percProg`,
   -- and canonical SPL Token `vaultFeeTok` (165B initialized, amount == 0, mint == dex.quoteMint, owner == vaultAuthPda, != dexVault)!
   SolanaM.require (← AccountView.isExecutable allowedMatcherProg) VErr.matcherNotAllowed
-  initAccountsQuery.run ⟨slot, ix, progId⟩
+  initAccountsQuery.run cur
 
   let vData := AccountView.dataPtr vault
   zeroWords vData 0 (PvOff.size >>> 3)
   storeU32 vData PvOff.magic MAGIC_PVAULT
-  storeU8  vData PvOff.pdaBump pdaBump
-  storeU8  vData PvOff.allowedCount nAllowed8
+  storeU8  vData PvOff.pdaBump args.pdaBump
+  storeU8  vData PvOff.allowedCount args.nAllowed8
   pubkeyCopy (vData + PvOff.percProg)           (AccountView.keyPtr percProg)
   pubkeyCopy (vData + PvOff.dex)                (AccountView.keyPtr dex)
   pubkeyCopy (vData + PvOff.vaultPortfolio)     (AccountView.keyPtr vaultPfl)
   pubkeyCopy (vData + PvOff.vaultFeeTok)        (AccountView.keyPtr vaultFeeTok)
   pubkeyCopy (vData + PvOff.allowedMatcherProg) (AccountView.keyPtr allowedMatcherProg)
-  storeU64 vData PvOff.lockupSlots lockupSlots
-  storeU64 vData PvOff.depositCap  depositCap
-  storeU64 vData PvOff.minDeposit  minDeposit
-  storeU64 vData PvOff.withdrawDelaySlots withdrawDelaySlots
+  unroll_post_stage [initVaultFieldsWrites]
+    ((initVaultFieldsWrites args.lockupSlots args.depositCap args.minDeposit withdrawDelaySlots).emit
+      vData (pure ()))
   copyPvMarketsLoop (vData + PvOff.allowedMarkets) (ix.ptr + 28) 0 nAllowed
 
-  cpiInitPvPortfolio percProg dex vaultPfl vaultAuthPda (AccountView.keyPtr vault) pdaBump
+  cpiInitPvPortfolio percProg dex vaultPfl vaultAuthPda (AccountView.keyPtr vault) args.pdaBump
+
+/-- Op 1: the six fixed accounts `vault .. mc`. -/
+@[inline] def setMatcherAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 6 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5))
 
 /-- Op 1 (`SetVaultMatcher`): Strictly ONE-SHOT immutable binding (`vaultPfl.matcherCtx == 0`)
     of a verified `1,792 B` `OracleAmmMatcher` context onto `vaultPfl`, authorized by `isSigner vault`!
@@ -1068,38 +1069,25 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
     Accounts (6): `0. vault (W, S)`, `1. payer (unused)`, `2. vaultPfl (W)`, `3. vaultAuthPda`,
     `4. percProg`, `5. matcherCtx`. -/
 def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
-  let (n, vault, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 6) Err.notEnoughAccountKeys
-  let payer        ← AccountView.nextCursor vault
-  let vaultPfl     ← AccountView.nextCursor payer
-  let vaultAuthPda ← AccountView.nextCursor vaultPfl
-  let percProg     ← AccountView.nextCursor vaultAuthPda
-  let mc           ← AccountView.nextCursor percProg
-
-  requireNonDup vault; requireNonDup payer; requireNonDup vaultPfl
-  requireNonDup vaultAuthPda; requireNonDup percProg; requireNonDup mc
+  let (vault, _payer, vaultPfl, vaultAuthPda, percProg, mc) ← setMatcherAccounts input
   let slot (i : SetMatcherPos) := match i with
     | .vault => vault
     | .vaultPfl => vaultPfl
     | .percProg => percProg
     | .mc => mc
-  setMatcherQuery.run ⟨slot, ix, progId⟩
+  let cur : LeanSVM.Verify.Query.Cursor SetMatcherPos := ⟨slot, ix, progId⟩
+  setMatcherQuery.run cur
   let vData := AccountView.dataPtr vault
   let fData := AccountView.dataPtr vaultPfl
   SolanaM.require (← pvPubkeyIsZero (fData + PflOff.matcherCtx)) PErr.unauthorized
-  setMatcherCtxQuery.run ⟨slot, ix, progId⟩
+  setMatcherCtxQuery.run cur
   let mcData := AccountView.dataPtr mc
-  let mcCount := (← loadU8 mcData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
-  let vCount  := (← loadU8 vData PvOff.allowedCount).toUInt64
-  SolanaM.require (mcCount >= 1 && mcCount <= MAX_LEGS && vCount >= 1 && vCount <= MAX_LEGS) VErr.marketNotAllowed
+  let (mcCount, vCount) ← setMatcherCountsQ.run cur
   checkSubsetMarketsLoop vData (mcData + OracleAmmMatcher.AmmOff.allowedMarkets) vCount 0 mcCount
   checkAmmNoCustomFeedLoop mcData 0 mcCount
-  let baseSp  ← loadU64 mcData OracleAmmMatcher.AmmOff.baseSpreadBps
-  let confM   ← loadU64 mcData OracleAmmMatcher.AmmOff.confMultBps
-  let maxUtil ← loadU64 mcData OracleAmmMatcher.AmmOff.maxUtilBps
-  SolanaM.require (baseSp >= 1 && confM >= 10_000 && maxUtil >= 1 && maxUtil <= 20_000) VErr.matcherNotAllowed
-
-  let bump ← loadU8 vData PvOff.pdaBump
+  let bump ← setMatcherParamsQ.run cur
   let buf ← stackAlloc 336
   let metas := buf + 40
   let infos := buf + 88
@@ -1117,6 +1105,14 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
   let rc ← sysInvokeSignedC buf infos 3 signersArr 1
   SolanaM.require (rc == 0) rc
 
+/-- Op 2: the ten fixed accounts `vault .. percProg`. -/
+@[inline] def depositAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 10 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8, a 9))
+
 /-- Op 2 (`DepositVault`): Permissionless passive LP deposit minting pro-rata shares against
     fresh optimistic equity `navDeposit = capital + Σ posPnl` (locks any pre-existing direct
     donation behind dead shares on first deposit!).
@@ -1126,21 +1122,10 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
     i.e. `k` markets, then the bound `ammCtx`, then `k` matching live `Feed` accounts.
     Ix data (9B or 17B): `[2, amount:u64]` or `[2, amount:u64, minSharesOut:u64]`. -/
 def handleDepositVault (input : Ptr) : SolanaM Unit := do
-  let (n, vault, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10 && (ix.len == 9 || ix.len >= 17)) Err.invalidInstructionData
-  let receipt      ← AccountView.nextCursor vault
-  let depositor    ← AccountView.nextCursor receipt
-  let depositorTok ← AccountView.nextCursor depositor
-  let dex          ← AccountView.nextCursor depositorTok
-  let vaultPfl     ← AccountView.nextCursor dex
-  let mint         ← AccountView.nextCursor vaultPfl
-  let dexVault     ← AccountView.nextCursor mint
-  let tokProg      ← AccountView.nextCursor dexVault
-  let percProg     ← AccountView.nextCursor tokProg
-
-  requireNonDup vault; requireNonDup receipt; requireNonDup depositor; requireNonDup depositorTok
-  requireNonDup dex; requireNonDup vaultPfl; requireNonDup mint
-  requireNonDup dexVault; requireNonDup tokProg; requireNonDup percProg
+  let (vault, receipt, depositor, depositorTok, dex, vaultPfl, mint, dexVault, tokProg, percProg) ←
+    depositAccounts input
   let slot (i : DepositPos) := match i with
     | .vault => vault
     | .receipt => receipt
@@ -1148,22 +1133,19 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     | .dex => dex
     | .tokProg => tokProg
     | .percProg => percProg
-  let amount ← depositQuery.run ⟨slot, ix, progId⟩
+  let cur : LeanSVM.Verify.Query.Cursor DepositPos := ⟨slot, ix, progId⟩
+  let amount ← depositQuery.run cur
   let vData := AccountView.dataPtr vault
   let rData := AccountView.dataPtr receipt
-  let rMagic ← loadU32 rData PvRecOff.magic
+  let rMagic ← depositReceiptMagicQ.run cur
   if rMagic == 0 then
-    SolanaM.require (← AccountView.isSigner receipt) Err.missingRequiredSignature
+    depositReceiptSignerQ.run cur
     zeroWords rData 0 (PvRecOff.size >>> 3)
     storeU32 rData PvRecOff.magic MAGIC_PVREC
     pubkeyCopy (rData + PvRecOff.vault) (AccountView.keyPtr vault)
     pubkeyCopy (rData + PvRecOff.owner) (AccountView.keyPtr depositor)
   else
-    SolanaM.require (rMagic == MAGIC_PVREC) PErr.invalidMagic
-    SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
-    SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr depositor)) PErr.ownerMismatch
-    -- #367: a top-up would restart the lockup of a queued request, so the LP cancels it (Op 6) first.
-    SolanaM.require ((← loadU64 rData PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending
+    (depositExistingReceiptQ rMagic).run cur
 
   let minSharesOut ← OracleAmmMatcher.ammOptIxU64 ix 17 9
   let curSlot ← getClockSlot
@@ -1220,8 +1202,9 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     Issue #59: a zero-payout dust burn does not lower equity, so it is exempt (`20%` exit vs `10%` entry band). -/
 @[inline] def pvRequireExitGate (fData : Ptr) (payout : UInt64) : SolanaM Unit := do
   let postIm   ← loadU64 fData PflOff.totalIm
-  let postEq   ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
-  SolanaM.require (payout == 0 || postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
+  let postCap  ← loadU64 fData PflOff.capital
+  let postLock ← loadU64 fData PflOff.totalLockedMm
+  unroll_handler [pvExitGateScalar] (pvExitGateScalar payout postIm postCap postLock).run
 
 @[noinline] def pvCloseReceipt (receipt owner : AccountView) : SolanaM Unit := do
   let rData := AccountView.dataPtr receipt
@@ -1237,14 +1220,14 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let epoch ← loadU64 vData PvOff.ammExitEpoch
   let word0 ← loadU64 rData PvRecOff.magic
   let armed ← loadU64 vData PvOff.armedPendingShares
-  storeU64 vData PvOff.armedPendingShares (pvArmedAfter epoch (pvStampOf word0) armed amount)
+  let nextArmed := pvArmedAfter epoch (pvStampOf word0) armed amount
+  unroll_post_stage [] ((LeanSVM.Writes.put PvOff.armedPendingShares nextArmed .nil).emit vData (pure ()))
 
 /-- Op 7: start a new arm epoch and snapshot the shares queued before it. -/
 @[noinline] def pvArmAmmExit (vData : Ptr) : SolanaM Unit := do
   let epoch ← loadU64 vData PvOff.ammExitEpoch
   let pend ← loadU64 vData PvOff.totalPendingShares
-  storeU64 vData PvOff.ammExitEpoch (epoch + 1)
-  storeU64 vData PvOff.armedPendingShares pend
+  unroll_post_stage [armAmmExitWrites] ((armAmmExitWrites epoch pend).emit vData (pure ()))
 
 @[inline] def withdrawAfter (n : UInt64) (a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan)
     (p : LeanSVM.Verify.Query.Cursor WithdrawPos) : SolanaM Unit := do
@@ -1301,6 +1284,14 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   pvCheckDepositSpotAligned vData vaultPfl percProg mCtx true
   pure curSlot
 
+/-- Op 3 / Op 9: the eleven fixed accounts `vault .. percProg`. -/
+@[inline] def withdrawAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 11 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8, a 9, a 10))
+
 /-- Op 3 (`WithdrawVault`): permissionless (no pause field) pro-rata withdrawal against
     conservative realized `vaultPfl.capital`. Auto-closes `VaultReceipt` (`MAGIC_CLOSED` + rent
     refund to `owner`) when `receipt.shares` reaches 0!
@@ -1311,29 +1302,10 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     `9. tokProg`, `10. percProg`, followed by trailing readonly `Market` accounts for open legs.
     Ix data (9B): `[3, burnShares:u64]`. -/
 def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
-  let (n, vault, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 11) Err.invalidInstructionData
-  let receipt      ← AccountView.nextCursor vault
-  let owner        ← AccountView.nextCursor receipt
-  let destTok      ← AccountView.nextCursor owner
-  let dex          ← AccountView.nextCursor destTok
-  let vaultPfl     ← AccountView.nextCursor dex
-  let vaultAuthPda ← AccountView.nextCursor vaultPfl
-  let mint         ← AccountView.nextCursor vaultAuthPda
-  let dexVault     ← AccountView.nextCursor mint
-  let tokProg      ← AccountView.nextCursor dexVault
-  let percProg     ← AccountView.nextCursor tokProg
-  requireNonDup vault
-  requireNonDup receipt
-  requireNonDup owner
-  requireNonDup destTok
-  requireNonDup dex
-  requireNonDup vaultPfl
-  requireNonDup vaultAuthPda
-  requireNonDup mint
-  requireNonDup dexVault
-  requireNonDup tokProg
-  requireNonDup percProg
+  let (vault, receipt, owner, destTok, dex, vaultPfl, vaultAuthPda, mint, dexVault, tokProg,
+    percProg) ← withdrawAccounts input
   let slot (i : WithdrawPos) := match i with
     | .vault => vault
     | .receipt => receipt
@@ -1463,6 +1435,13 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
   let _ ← loadFreshPvNav (AccountView.dataPtr vault) vaultPfl percProg mCtx curSlot 2
   pure curSlot
 
+/-- Op 5 / Op 7 / Op 8: five fixed accounts parsed strictly via `parseSlotsFlat`. -/
+@[inline] def parseVaultAccounts5 (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 5 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4))
+
 /-- Op 5 (`RequestWithdrawVault`): queue `reqShares` for withdrawal after the vault's pre-set
     `withdrawDelaySlots`. Shares are NOT burned (the LP stays at risk), but stop earning reward slots,
     `withdrawRequestSlot` freezes the risk-reward window, and `exitCapPayout` snapshots realized equity.
@@ -1471,17 +1450,9 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
     Accounts (5+): `0. vault (W)`, `1. receipt (W)`, `2. owner (S)`, `3. vaultPfl (R)`, `4. percProg (R)`,
     followed by trailing readonly `Market` accounts for open legs. Ix data (`>= 9` B): `[5, reqShares:u64]`. -/
 def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
-  let (n, vault, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 5) Err.invalidInstructionData
-  let receipt  ← AccountView.nextCursor vault
-  let owner    ← AccountView.nextCursor receipt
-  let vaultPfl ← AccountView.nextCursor owner
-  let percProg ← AccountView.nextCursor vaultPfl
-  requireNonDup vault
-  requireNonDup receipt
-  requireNonDup owner
-  requireNonDup vaultPfl
-  requireNonDup percProg
+  let (vault, receipt, owner, vaultPfl, percProg) ← parseVaultAccounts5 input
   let slot (i : RequestPos) := match i with
     | .vault => vault
     | .receipt => receipt
@@ -1525,17 +1496,9 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
 
 @[inline] def runVaultAmmExit (q : LeanSVM.Verify.Query AmmExitPos 0 UInt8) (op : UInt8)
     (commit : Ptr → SolanaM Unit) (input : Ptr) : SolanaM Unit := do
-  let (n, vault, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 5) Err.invalidInstructionData
-  let vaultPfl     ← AccountView.nextCursor vault
-  let vaultAuthPda ← AccountView.nextCursor vaultPfl
-  let matcherProg  ← AccountView.nextCursor vaultAuthPda
-  let ammCtx       ← AccountView.nextCursor matcherProg
-  requireNonDup vault
-  requireNonDup vaultPfl
-  requireNonDup vaultAuthPda
-  requireNonDup matcherProg
-  requireNonDup ammCtx
+  let (vault, vaultPfl, vaultAuthPda, matcherProg, ammCtx) ← parseVaultAccounts5 input
   let slot (i : AmmExitPos) := match i with
     | .vault => vault
     | .vaultPfl => vaultPfl

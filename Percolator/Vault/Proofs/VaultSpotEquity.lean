@@ -1,5 +1,6 @@
 import Percolator.Vault.Proofs.VaultSpotFrames
 import Percolator.Verify.PromiseVaultPayFwd
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultSpotEquity
@@ -1056,7 +1057,7 @@ private theorem handleWithdrawVault_peel_action {c : Chain} {pid : Pubkey} {ms :
       (withdrawClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
         (S.slots.slotPtr 10))
       (Query.cursor S (withdrawVaultIndex h11)) (sPreCpi S cpiH) = .ok () post := by
-  unfold handleWithdrawVault at hRun
+  rw [PercolatorVault.handleWithdrawVault_eq] at hRun
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
   obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   rw [CheckedDispatch.bind_ok (nextCursor_sPreCpi S cpiH (i := 0) (by omega))] at hRun

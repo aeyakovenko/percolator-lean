@@ -87,7 +87,7 @@ private theorem pvApplyDepositReceipt_spec {rData vData : Ptr} {existing : Bool}
   have hrO3 : PvRecOff.startSlot.toNat + 8 ≤ 152 := by decide
   have hrO4 : PvRecOff.lastAccrualSlot.toNat + 8 ≤ 152 := by decide
   have hrO5 : PvRecOff.minShares.toNat + 8 ≤ 152 := by decide
-  unfold pvApplyDepositReceipt at hRun
+  rw [pvApplyDepositReceipt_eq] at hRun
   have hAfterAcc : ∃ s0,
       WriteBox rData.toNat (rData.toNat + PvRecOff.size.toNat) s s0 ∧
       (do

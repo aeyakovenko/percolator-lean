@@ -191,6 +191,215 @@ theorem settleQuery_run (p : Cursor SettlePos) :
       DexOff.quoteMint)) PErr.mintMismatch) := by
   rfl
 
+private theorem nextCursor_nonDup_comm (a b : Ptr) {α} (k : Ptr → SolanaM α) :
+    (requireNonDup a >>= fun _ => AccountView.nextCursor b >>= k) =
+    (AccountView.nextCursor b >>= fun r => requireNonDup a >>= fun _ => k r) := by
+  funext s
+  by_cases ha : (s.readU8 a == ABI.nonDupMarker) = true <;>
+  by_cases hb : (s.readU8 b == ABI.nonDupMarker) = true <;>
+  simp [requireNonDup, rawLoadU8, AccountView.nextCursor, loadU64, rawLoadU64,
+    SolanaM.require, SolanaM.fail, SolanaM.bind, Bind.bind, Pure.pure, SolanaM.pure, ha, hb]
+
+private theorem nextCursor_drop (a : Ptr) {α} (k : SolanaM α) :
+    (AccountView.nextCursor a >>= fun _ => k) = k := by
+  funext s
+  by_cases ha : (s.readU8 a == ABI.nonDupMarker) = true <;>
+  simp [AccountView.nextCursor, rawLoadU8, loadU64, rawLoadU64,
+    SolanaM.bind, Bind.bind, Pure.pure, SolanaM.pure, ha]
+
+private theorem parseVault5_eq (p0 : Ptr) {α}
+    (k : AccountView × AccountView × AccountView × AccountView × AccountView → SolanaM α) :
+    (unroll_entry_flat (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 5 p0 PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4)) >>= k) = (do
+      let a1 ← AccountView.nextCursor p0
+      let a2 ← AccountView.nextCursor a1
+      let a3 ← AccountView.nextCursor a2
+      let a4 ← AccountView.nextCursor a3
+      requireNonDup p0; requireNonDup a1; requireNonDup a2; requireNonDup a3; requireNonDup a4
+      k (p0, a1, a2, a3, a4)) := by
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+  change (requireNonDup p0 >>= fun _ => AccountView.nextCursor p0 >>= fun a1 =>
+    requireNonDup a1 >>= fun _ => AccountView.nextCursor a1 >>= fun a2 =>
+    requireNonDup a2 >>= fun _ => AccountView.nextCursor a2 >>= fun a3 =>
+    requireNonDup a3 >>= fun _ => AccountView.nextCursor a3 >>= fun a4 =>
+    requireNonDup a4 >>= fun _ => AccountView.nextCursor a4 >>= fun _ =>
+    k (p0, a1, a2, a3, a4)) = _
+  simp only [nextCursor_drop, nextCursor_nonDup_comm]
+
+private theorem parseVault6_eq (p0 : Ptr) {α}
+    (k : AccountView × AccountView × AccountView × AccountView × AccountView × AccountView → SolanaM α) :
+    (unroll_entry_flat (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 6 p0 PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5)) >>= k) = (do
+      let a1 ← AccountView.nextCursor p0
+      let a2 ← AccountView.nextCursor a1
+      let a3 ← AccountView.nextCursor a2
+      let a4 ← AccountView.nextCursor a3
+      let a5 ← AccountView.nextCursor a4
+      requireNonDup p0; requireNonDup a1; requireNonDup a2
+      requireNonDup a3; requireNonDup a4; requireNonDup a5
+      k (p0, a1, a2, a3, a4, a5)) := by
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+  change (requireNonDup p0 >>= fun _ => AccountView.nextCursor p0 >>= fun a1 =>
+    requireNonDup a1 >>= fun _ => AccountView.nextCursor a1 >>= fun a2 =>
+    requireNonDup a2 >>= fun _ => AccountView.nextCursor a2 >>= fun a3 =>
+    requireNonDup a3 >>= fun _ => AccountView.nextCursor a3 >>= fun a4 =>
+    requireNonDup a4 >>= fun _ => AccountView.nextCursor a4 >>= fun a5 =>
+    requireNonDup a5 >>= fun _ => AccountView.nextCursor a5 >>= fun _ =>
+    k (p0, a1, a2, a3, a4, a5)) = _
+  simp only [nextCursor_drop, nextCursor_nonDup_comm]
+
+private theorem parseVault10_eq (p0 : Ptr) {α}
+    (k : AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView × AccountView → SolanaM α) :
+    (unroll_entry_flat (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 10 p0 PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8, a 9)) >>= k) = (do
+      let a1 ← AccountView.nextCursor p0
+      let a2 ← AccountView.nextCursor a1
+      let a3 ← AccountView.nextCursor a2
+      let a4 ← AccountView.nextCursor a3
+      let a5 ← AccountView.nextCursor a4
+      let a6 ← AccountView.nextCursor a5
+      let a7 ← AccountView.nextCursor a6
+      let a8 ← AccountView.nextCursor a7
+      let a9 ← AccountView.nextCursor a8
+      requireNonDup p0; requireNonDup a1; requireNonDup a2; requireNonDup a3; requireNonDup a4
+      requireNonDup a5; requireNonDup a6; requireNonDup a7; requireNonDup a8; requireNonDup a9
+      k (p0, a1, a2, a3, a4, a5, a6, a7, a8, a9)) := by
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+  change (requireNonDup p0 >>= fun _ => AccountView.nextCursor p0 >>= fun a1 =>
+    requireNonDup a1 >>= fun _ => AccountView.nextCursor a1 >>= fun a2 =>
+    requireNonDup a2 >>= fun _ => AccountView.nextCursor a2 >>= fun a3 =>
+    requireNonDup a3 >>= fun _ => AccountView.nextCursor a3 >>= fun a4 =>
+    requireNonDup a4 >>= fun _ => AccountView.nextCursor a4 >>= fun a5 =>
+    requireNonDup a5 >>= fun _ => AccountView.nextCursor a5 >>= fun a6 =>
+    requireNonDup a6 >>= fun _ => AccountView.nextCursor a6 >>= fun a7 =>
+    requireNonDup a7 >>= fun _ => AccountView.nextCursor a7 >>= fun a8 =>
+    requireNonDup a8 >>= fun _ => AccountView.nextCursor a8 >>= fun a9 =>
+    requireNonDup a9 >>= fun _ => AccountView.nextCursor a9 >>= fun _ =>
+    k (p0, a1, a2, a3, a4, a5, a6, a7, a8, a9)) = _
+  simp only [nextCursor_drop, nextCursor_nonDup_comm]
+
+private theorem parseVault11_eq (p0 : Ptr) {α}
+    (k : AccountView × AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView × AccountView → SolanaM α) :
+    (unroll_entry_flat (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 11 p0 PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8, a 9, a 10)) >>= k) = (do
+      let a1 ← AccountView.nextCursor p0
+      let a2 ← AccountView.nextCursor a1
+      let a3 ← AccountView.nextCursor a2
+      let a4 ← AccountView.nextCursor a3
+      let a5 ← AccountView.nextCursor a4
+      let a6 ← AccountView.nextCursor a5
+      let a7 ← AccountView.nextCursor a6
+      let a8 ← AccountView.nextCursor a7
+      let a9 ← AccountView.nextCursor a8
+      let a10 ← AccountView.nextCursor a9
+      requireNonDup p0; requireNonDup a1; requireNonDup a2; requireNonDup a3; requireNonDup a4
+      requireNonDup a5; requireNonDup a6; requireNonDup a7; requireNonDup a8; requireNonDup a9
+      requireNonDup a10
+      k (p0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)) := by
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+  change (requireNonDup p0 >>= fun _ => AccountView.nextCursor p0 >>= fun a1 =>
+    requireNonDup a1 >>= fun _ => AccountView.nextCursor a1 >>= fun a2 =>
+    requireNonDup a2 >>= fun _ => AccountView.nextCursor a2 >>= fun a3 =>
+    requireNonDup a3 >>= fun _ => AccountView.nextCursor a3 >>= fun a4 =>
+    requireNonDup a4 >>= fun _ => AccountView.nextCursor a4 >>= fun a5 =>
+    requireNonDup a5 >>= fun _ => AccountView.nextCursor a5 >>= fun a6 =>
+    requireNonDup a6 >>= fun _ => AccountView.nextCursor a6 >>= fun a7 =>
+    requireNonDup a7 >>= fun _ => AccountView.nextCursor a7 >>= fun a8 =>
+    requireNonDup a8 >>= fun _ => AccountView.nextCursor a8 >>= fun a9 =>
+    requireNonDup a9 >>= fun _ => AccountView.nextCursor a9 >>= fun a10 =>
+    requireNonDup a10 >>= fun _ => AccountView.nextCursor a10 >>= fun _ =>
+    k (p0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)) = _
+  simp only [nextCursor_drop, nextCursor_nonDup_comm]
+
+private theorem bind_congr {α β} (m : SolanaM α) (f g : α → SolanaM β) (h : ∀ x, f x = g x) :
+    (m >>= f) = (m >>= g) := congrArg (Bind.bind m) (funext h)
+
+private theorem parseIxOnly_first (input : Ptr) {α}
+    (k1 k2 : UInt64 × AccountView × LeanSVM.ByteSlice × Ptr → SolanaM α)
+    (hk : ∀ n ix pid, k1 (n, firstAccount input, ix, pid) = k2 (n, firstAccount input, ix, pid)) :
+    (parseIxOnly input >>= k1) = (parseIxOnly input >>= k2) := by
+  funext s
+  unfold parseIxOnly
+  simp only [numAccounts, SolanaM.bind, Bind.bind, Pure.pure, SolanaM.pure, loadU64, rawLoadU64, UInt64.add_zero]
+  cases skipAccounts (firstAccount input) (s.readU64 input) s with
+  | err e s' => rfl
+  | ok cur s' => exact congrFun (hk _ _ _) s'
+
+private theorem depositReceiptMagicQ_run (p : Cursor DepositPos) :
+    depositReceiptMagicQ.run p = loadU32 (AccountView.dataPtr (p.slot .receipt)) PvRecOff.magic := rfl
+
+private theorem depositReceiptSignerQ_run (p : Cursor DepositPos) :
+    depositReceiptSignerQ.run p = (do
+      SolanaM.require (← AccountView.isSigner (p.slot .receipt)) Err.missingRequiredSignature) := rfl
+
+private theorem depositExistingReceiptQ_run (rMagic : UInt32) (p : Cursor DepositPos) :
+    (depositExistingReceiptQ rMagic).run p = (do
+      SolanaM.require (rMagic == MAGIC_PVREC) PErr.invalidMagic
+      SolanaM.require (← pubkeyEq (AccountView.dataPtr (p.slot .receipt) + PvRecOff.vault)
+        (AccountView.keyPtr (p.slot .vault))) VErr.vaultMismatch
+      SolanaM.require (← pubkeyEq (AccountView.dataPtr (p.slot .receipt) + PvRecOff.owner)
+        (AccountView.keyPtr (p.slot .depositor))) PErr.ownerMismatch
+      SolanaM.require ((← loadU64 (AccountView.dataPtr (p.slot .receipt))
+        PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending) := rfl
+
+/-- `handleRequestWithdrawVault` equals its text before the port. -/
+theorem handleRequestWithdrawVault_eq (input : Ptr) : handleRequestWithdrawVault input = (do
+    let (n, vault, ix, progId) ← parseIxOnly input
+    SolanaM.require (n >= 5) Err.invalidInstructionData
+    let receipt  ← AccountView.nextCursor vault
+    let owner    ← AccountView.nextCursor receipt
+    let vaultPfl ← AccountView.nextCursor owner
+    let percProg ← AccountView.nextCursor vaultPfl
+    requireNonDup vault
+    requireNonDup receipt
+    requireNonDup owner
+    requireNonDup vaultPfl
+    requireNonDup percProg
+    let slot (i : RequestPos) := match i with
+      | .vault => vault
+      | .receipt => receipt
+      | .owner => owner
+      | .vaultPfl => vaultPfl
+      | .percProg => percProg
+    requestAction.run (requestClock n vault vaultPfl percProg) ⟨slot, ix, progId⟩) := by
+  unfold handleRequestWithdrawVault parseVaultAccounts5
+  refine parseIxOnly_first input _ _ (fun n ix pid => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine (parseVault5_eq (firstAccount input) _).trans ?_
+  rfl
+
+/-- `runVaultAmmExit` equals its text before the port. -/
+theorem runVaultAmmExit_eq (q : LeanSVM.Verify.Query AmmExitPos 0 UInt8) (op : UInt8)
+    (commit : Ptr → SolanaM Unit) (input : Ptr) : runVaultAmmExit q op commit input = (do
+    let (n, vault, ix, progId) ← parseIxOnly input
+    SolanaM.require (n >= 5) Err.invalidInstructionData
+    let vaultPfl     ← AccountView.nextCursor vault
+    let vaultAuthPda ← AccountView.nextCursor vaultPfl
+    let matcherProg  ← AccountView.nextCursor vaultAuthPda
+    let ammCtx       ← AccountView.nextCursor matcherProg
+    requireNonDup vault
+    requireNonDup vaultPfl
+    requireNonDup vaultAuthPda
+    requireNonDup matcherProg
+    requireNonDup ammCtx
+    let slot (i : AmmExitPos) := match i with
+      | .vault => vault
+      | .vaultPfl => vaultPfl
+      | .vaultAuthPda => vaultAuthPda
+      | .matcherProg => matcherProg
+      | .ammCtx => ammCtx
+    let bump ← q.run ⟨slot, ix, progId⟩
+    commit (AccountView.dataPtr vault)
+    cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
+      (AccountView.keyPtr vault) bump op) := by
+  unfold runVaultAmmExit parseVaultAccounts5
+  refine parseIxOnly_first input _ _ (fun n ix pid => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine (parseVault5_eq (firstAccount input) _).trans ?_
+  rfl
+
 /-- `handleInitVault` equals its text before the port. -/
 theorem handleInitVault_eq (input : Ptr) : handleInitVault input = (do
     let (vault, _payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId) ← parseStrict8 input PErr.aliasedAccounts
@@ -254,7 +463,13 @@ theorem handleInitVault_eq (input : Ptr) : handleInitVault input = (do
 
     cpiInitPvPortfolio percProg dex vaultPfl vaultAuthPda (AccountView.keyPtr vault) pdaBump) := by
   unfold handleInitVault
-  simp only [initVaultQuery_run, initAccountsQuery_run, bind_assoc, pure_bind, UInt64.add_zero]
+  simp only [initVaultQuery_run, initAccountsQuery_run, initIxArgsQ, initParamChecksScalar,
+    initDelayCheckScalar, initAuthNotSignerQ, initVaultFieldsWrites,
+    LeanSVM.Verify.DslEvent.verifiedBody,
+    argByteAt, arg, signer, check, run_bind, run_pure,
+    Scalar.require, Scalar.bind, Scalar.pure,
+    LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+    bind_assoc, pure_bind, UInt64.add_zero]
   all_goals rfl
 
 /-- `handleSetVaultMatcher` equals its text before the port. -/
@@ -325,8 +540,12 @@ theorem handleSetVaultMatcher_eq (input : Ptr) : handleSetVaultMatcher input = (
     let signersArr ← writePvPdaSeeds sbuf (AccountView.keyPtr vault) bump
     let rc ← sysInvokeSignedC buf infos 3 signersArr 1
     SolanaM.require (rc == 0) rc) := by
-  unfold handleSetVaultMatcher
-  simp only [setMatcherQuery_run, setMatcherCtxQuery_run, bind_assoc, pure_bind, UInt64.add_zero]
+  unfold handleSetVaultMatcher setMatcherAccounts
+  refine parseIxOnly_first input _ _ (fun n ix pid => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine (parseVault6_eq (firstAccount input) _).trans ?_
+  simp only [setMatcherQuery_run, setMatcherCtxQuery_run, setMatcherCountsQ, setMatcherParamsQ,
+    byte, word, check, run_bind, run_pure, bind_assoc, pure_bind, UInt64.add_zero]
   all_goals rfl
 
 /-- `handleDepositVault` equals its text before the port. -/
@@ -423,8 +642,12 @@ theorem handleDepositVault_eq (input : Ptr) : handleDepositVault input = (do
     storeU64 accs7 40 dexVault
     storeU64 accs7 48 tokProg
     cpiVaultTransfer7 percProg accs7 IxOp.depositCollateral amount 0 0 0) := by
-  unfold handleDepositVault
-  simp only [depositQuery_run, bind_assoc, pure_bind, UInt64.add_zero]
+  unfold handleDepositVault depositAccounts
+  refine parseIxOnly_first input _ _ (fun n ix pid => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine (parseVault10_eq (firstAccount input) _).trans ?_
+  simp only [depositQuery_run, depositReceiptMagicQ_run, depositReceiptSignerQ_run,
+    depositExistingReceiptQ_run, bind_assoc, pure_bind, UInt64.add_zero]
   all_goals rfl
 
 /-- `handleVaultTakeoverLiquidate` equals its text before the port. -/
@@ -647,5 +870,96 @@ theorem handleSettleMaturedWithdrawVault_eq (input : Ptr) : handleSettleMaturedW
   unfold handleSettleMaturedWithdrawVault
   simp only [settleQuery_run, bind_assoc, pure_bind, UInt64.add_zero]
   all_goals rfl
+
+/-- `pvApplyWithdrawReceipt` equals its text with plain receipt stores. -/
+theorem pvApplyWithdrawReceipt_eq (receipt owner : AccountView) (remSh burnSh : UInt64) :
+    pvApplyWithdrawReceipt receipt owner remSh burnSh = (do
+      let rData := AccountView.dataPtr receipt
+      if remSh == 0 then
+        zeroWords rData 0 (PvRecOff.size >>> 3)
+        storeU32 rData PvRecOff.magic MAGIC_CLOSED
+        let recLam ← AccountView.lamports receipt
+        let ownLam ← AccountView.lamports owner
+        AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
+        AccountView.setLamports receipt 0
+      else
+        let oldMin ← loadU64 rData PvRecOff.minShares
+        storeU64 rData PvRecOff.shares remSh
+        storeU64 rData PvRecOff.minShares (if oldMin <= remSh then oldMin else remSh)
+        pvCommitExitQueue rData burnSh) := by
+  unfold pvApplyWithdrawReceipt
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+
+/-- `pvApplyDepositReceipt` equals its text with plain receipt and vault stores. -/
+theorem pvApplyDepositReceipt_eq (rData vData : Ptr) (existing : Bool)
+    (curSlot amount mintSh newTotSh : UInt64) :
+    pvApplyDepositReceipt rData vData existing curSlot amount mintSh newTotSh = (do
+      if existing then accruePvReceipt rData curSlot
+      let oldRecSh ← loadU64 rData PvRecOff.shares
+      let oldMin   ← loadU64 rData PvRecOff.minShares
+      let newRecSh ← checkedAdd64 oldRecSh mintSh
+      let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
+      storeU64 vData PvOff.totalShares newTotSh
+      storeU64 rData PvRecOff.shares newRecSh
+      storeU64 rData PvRecOff.lastDepositSlot curSlot
+      storeU64 rData PvRecOff.startSlot curSlot
+      storeU64 rData PvRecOff.lastAccrualSlot curSlot
+      storeU64 rData PvRecOff.minShares newMin
+      let oldDep ← loadU64 vData PvOff.totalDeposited
+      storeU64 vData PvOff.totalDeposited (satAdd64 oldDep amount)) := by
+  unfold pvApplyDepositReceipt
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind, bind_pure_unit]
+
+/-- `pvRequireExitGate` equals its straight-line `SolanaM` check. -/
+theorem pvRequireExitGate_eq (fData : Ptr) (payout : UInt64) :
+    pvRequireExitGate fData payout = (do
+      let postIm ← loadU64 fData PflOff.totalIm
+      let postEq ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
+      SolanaM.require (payout == 0 || postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded) := by
+  unfold pvRequireExitGate
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind]
+
+/-- `handleWithdrawVault` equals its pre-`parseSlotsFlat` text. -/
+theorem handleWithdrawVault_eq (input : Ptr) : handleWithdrawVault input = (do
+    let (n, vault, ix, progId) ← parseIxOnly input
+    SolanaM.require (n >= 11) Err.invalidInstructionData
+    let receipt      ← AccountView.nextCursor vault
+    let owner        ← AccountView.nextCursor receipt
+    let destTok      ← AccountView.nextCursor owner
+    let dex          ← AccountView.nextCursor destTok
+    let vaultPfl     ← AccountView.nextCursor dex
+    let vaultAuthPda ← AccountView.nextCursor vaultPfl
+    let mint         ← AccountView.nextCursor vaultAuthPda
+    let dexVault     ← AccountView.nextCursor mint
+    let tokProg      ← AccountView.nextCursor dexVault
+    let percProg     ← AccountView.nextCursor tokProg
+    requireNonDup vault
+    requireNonDup receipt
+    requireNonDup owner
+    requireNonDup destTok
+    requireNonDup dex
+    requireNonDup vaultPfl
+    requireNonDup vaultAuthPda
+    requireNonDup mint
+    requireNonDup dexVault
+    requireNonDup tokProg
+    requireNonDup percProg
+    let slot (i : WithdrawPos) := match i with
+      | .vault => vault
+      | .receipt => receipt
+      | .owner => owner
+      | .destTok => destTok
+      | .dex => dex
+      | .vaultPfl => vaultPfl
+      | .vaultAuthPda => vaultAuthPda
+      | .mint => mint
+      | .dexVault => dexVault
+      | .tokProg => tokProg
+      | .percProg => percProg
+    (withdrawAction n).run (withdrawClock n vault vaultPfl percProg) ⟨slot, ix, progId⟩) := by
+  unfold handleWithdrawVault withdrawAccounts
+  refine parseIxOnly_first input _ _ (fun n ix pid => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  exact parseVault11_eq (firstAccount input) _
 
 end Percolator.PercolatorVault

@@ -276,7 +276,7 @@ private theorem request_markers {c : Chain} {ms : List TxAccMeta} {sg : List Pub
     ∀ k < 5, (serializeTx c ms sg ix pid).mem (accPtr ACC_MEM_LO (txAccSpecs c ms sg) k) = ABI.nonDupMarker := by
   let b := canonical hB pid
   change handleRequestWithdrawVault ACC_MEM_LO b.sPre = .ok u t at h
-  unfold handleRequestWithdrawVault at h
+  rw [handleRequestWithdrawVault_eq] at h
   rw [bind_ok (TxBuilderAuto.parseIxOnly_ok b)] at h
   dsimp only at h
   obtain ⟨_, _, hReq, h⟩ := (bind_ok_iff ..).mp h
@@ -304,7 +304,7 @@ private theorem request_short {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
   | ok u t =>
     let b := canonical hB pid
     change handleRequestWithdrawVault ACC_MEM_LO b.sPre = .ok u t at hr
-    unfold handleRequestWithdrawVault at hr
+    rw [handleRequestWithdrawVault_eq] at hr
     rw [bind_ok (TxBuilderAuto.parseIxOnly_ok b)] at hr
     dsimp only at hr
     obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hr
@@ -333,7 +333,7 @@ theorem pvRequest_exitStep : ExitStepIff pvDispatch 5 (fun _ : Fin 5 => .distinc
     have route : PercolatorVault.dispatch ACC_MEM_LO S.slots.sPre = run S.slots.sPre := by
       refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode op).trans ?_
       change handleRequestWithdrawVault ACC_MEM_LO S.slots.sPre = _
-      unfold handleRequestWithdrawVault
+      rw [handleRequestWithdrawVault_eq]
       rw [bind_ok (TxBuilderAuto.parseIxOnly_ok S.slots)]
       dsimp only
       have req : (SolanaM.require (decide (UInt64.ofNat ms.length ≥ 5)) Err.invalidInstructionData)

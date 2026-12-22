@@ -562,7 +562,7 @@ theorem pv_dust_burn_exit_gate_passes (f : Ptr) (s : SvmState) (hFit : (s.readU6
   exact (bind_ok_iff ..).mpr ⟨_, s, (checkedAdd64_ok_iff ..).mpr ⟨hFit, rfl, MathAuto.toNat_add_eq hFit, rfl⟩, rfl⟩
 private theorem exitGate {f : Ptr} {out : UInt64} {s t : SvmState} (h : pvRequireExitGate f out s = .ok () t) :
     t = s ∧ (out ≠ 0 → PvExitGate f t) := by
-  unfold pvRequireExitGate at h
+  rw [pvRequireExitGate_eq] at h
   svm_symexec h
   subst hpost
   refine ⟨rfl, fun hn => ?_⟩
@@ -690,7 +690,7 @@ def WithdrawChecks (input : Ptr) (s t : SvmState) : Prop :=
         (b.payout = 0 → t = mid) ∧ (b.payout ≠ 0 → PvExitGate pfl.dataPtr t)
 private theorem withdrawChecks {input : Ptr} {s t : SvmState}
     (h : handleWithdrawVault input s = .ok () t) : WithdrawChecks input s t := by
-  unfold handleWithdrawVault at h
+  rw [handleWithdrawVault_eq] at h
   obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
   dsimp only at h
   obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h

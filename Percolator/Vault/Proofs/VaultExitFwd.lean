@@ -1,5 +1,6 @@
 import Percolator.Vault.CrossAudit
 import Percolator.Verify.PromiseVaultPayFwd
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultExitFwd
@@ -1268,7 +1269,7 @@ private theorem op3_zero_swapCpi
       exact ⟨n0, a0, slice, pidPtr, hInj.1 ▸ hValidSt.parseIxOnly_valid, hL, hB⟩
     refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans ?_
     change handleWithdrawVault ACC_MEM_LO st = _
-    unfold handleWithdrawVault
+    rw [PercolatorVault.handleWithdrawVault_eq]
     have hLenS : 11 + m ≤ S.slots.specs.length := by
       simpa only [TxSlotBundle.specs, txAccSpecs_length] using hLenM
     have hGe11 : decide (UInt64.ofNat wm.length ≥ 11) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr (by

@@ -1281,7 +1281,7 @@ theorem op9_partial_mid
     (S.slots.dataPtr 1 + PvRecOff.withdrawUnlockSlot) 0).writeU64
     (S.slots.dataPtr 1 + PvRecOff.exitCapPayout) 0
   have hApplyPart : pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) remSh burn sTot = .ok () mid := by
-    unfold pvApplyWithdrawReceipt
+    rw [pvApplyWithdrawReceipt_eq]
     rw [beq_false_of_ne hRemNz]
     simp only [Bool.false_eq_true, ↓reduceIte]
     refine (bind_ok (rfl : loadU64 _ PvRecOff.minShares sTot = _)).trans ?_

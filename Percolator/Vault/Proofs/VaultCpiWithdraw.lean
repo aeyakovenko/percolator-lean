@@ -4,6 +4,7 @@ import Percolator.Verify.PromiseVaultPayFwd
 import Percolator.Verify.PromiseCoreCranksFwd
 import Percolator.Verify.TypedCertifiedPercolatorVault
 import LeanSVM.Verify.WitnessAuto
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultCpi
@@ -644,7 +645,7 @@ private theorem withdraw_eval_route {c : Chain} {ms : List TxAccMeta} {sg : List
   change PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = _
   rw [TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp]
   change handleWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = _
-  unfold handleWithdrawVault
+  rw [PercolatorVault.handleWithdrawVault_eq]
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)]
   have hGe : decide (UInt64.ofNat ms.length ≥ 11) = true := by
     simp only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le, msLen_toNat_eq S]
@@ -943,7 +944,7 @@ theorem withdrawVaultSafetyAndExitGate_proved : WithdrawVaultSafetyAndExitGate :
     have hOp := dispatch_op_eq_cpi S cpiH 3 hIx hTag
     have hRun : handleWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
       (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).symm.trans hOk
-    unfold handleWithdrawVault at hRun
+    rw [PercolatorVault.handleWithdrawVault_eq] at hRun
     rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
     obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun
     unfold SolanaM.require at hGe
@@ -1339,7 +1340,7 @@ private theorem ti_pvCloseReceipt (receipt owner : AccountView) :
 
 private theorem ti_pvRequireExitGate (fData : Ptr) (payout : UInt64) :
     TraceInv (pvRequireExitGate fData payout) := by
-  unfold pvRequireExitGate
+  rw [PercolatorVault.pvRequireExitGate_eq]
   repeat' trace_step
 
 private theorem ti_wordStores (base : Ptr) (ws : List (UInt64 × UInt64)) (done : SolanaM Unit)

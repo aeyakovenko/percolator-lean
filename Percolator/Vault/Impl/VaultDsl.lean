@@ -227,6 +227,13 @@ open WithdrawPos LeanSVM.Verify.Query in
   .put PvRecOff.withdrawUnlockSlot b.newUnlock <|
   .put PvRecOff.exitCapPayout b.newExitCap .nil
 
+/-- Post-withdraw `20%` exit gate scalar check on `vaultPfl` (`Issue #52 F14a / #59`). -/
+@[inline] def pvExitGateScalar (payout postIm postCap postLock : UInt64) :
+    LeanSVM.Verify.Query.Scalar Unit := do
+  let postEq ← LeanSVM.Verify.Query.Scalar.add postCap postLock
+  LeanSVM.Verify.Query.Scalar.require
+    (payout == 0 || postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
+
 /-! ### Op 5 `RequestWithdrawVault` -/
 
 inductive RequestPos where
@@ -470,5 +477,10 @@ open AmmExitPos LeanSVM.Verify.Query in
   let armed ← word vault PvOff.armedPendingShares
   check (armed == 0) VErr.withdrawAlreadyPending
   byte vault PvOff.pdaBump
+
+/-- Arm AMM exit epoch and snapshot pending shares on `vault`. -/
+@[inline] def armAmmExitWrites (epoch pend : UInt64) : LeanSVM.Writes :=
+  .put PvOff.ammExitEpoch (epoch + 1) <|
+  .put PvOff.armedPendingShares pend .nil
 
 end Percolator.PercolatorVault

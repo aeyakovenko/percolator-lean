@@ -5,6 +5,7 @@ import LeanSVM.Verify.CpiCommitted
 import LeanSVM.Verify.CpiFunding
 import LeanSVM.Verify.CalleeOrdered
 import LeanSVM.Verify.CalleePacket
+import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.Verify.TypedCertifiedPercolatorVault
 import Percolator.Verify.TypedVaultCpiForward
 import Percolator.Verify.PromiseCoreDebitFwd
@@ -190,7 +191,7 @@ private theorem withdrawVault_route_mem {n : Nat} {c : Chain} {wm : List TxAccMe
         (S.full ⟨j, Nat.lt_of_lt_of_le hj hLen⟩ (Nat.lt_of_lt_of_le hj hn)))
       PErr.aliasedAccounts
   refine Eq.trans (show _ = handleWithdrawVault ACC_MEM_LO st from dispatch_eq_of_opcode hCode) ?_
-  unfold handleWithdrawVault
+  rw [handleWithdrawVault_eq]
   refine (bind_ok hv.parseIxOnly_valid).trans ?_
   dsimp only
   refine (bind_ok (require_succeeds _ _ _ count)).trans ?_
@@ -223,7 +224,7 @@ theorem pvRequireExitGate_of_post_pfl {pflData payout freeCap lockedMm preIm : U
     (hLe : payout ≤ freeCap)
     (hGate : preIm = 0 ∨ preIm ≤ (freeCap - payout + lockedMm) / 5) :
     pvRequireExitGate pflData payout post = .ok () post := by
-  unfold pvRequireExitGate
+  rw [pvRequireExitGate_eq]
   have hpay : payout.toNat ≤ freeCap.toNat := UInt64.le_iff_toNat_le.mp hLe
   have hFit' : (freeCap - payout).toNat + lockedMm.toNat < 2 ^ 64 := by
     rw [UInt64.toNat_sub_of_le _ _ hLe]
@@ -373,7 +374,7 @@ private theorem withdrawVault_zero_verified_of_time {c : Chain} {wm : List TxAcc
   dsimp only [act, withdrawAction, withdrawAfter]
   rw [beq_false_of_ne hNe0, hPay0]
   simp only [Bool.false_eq_true, show ¬ ((0 : UInt64) > 0) from by decide, ↓reduceIte]
-  unfold pvRequireExitGate
+  rw [pvRequireExitGate_eq]
   iterate 3 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   change (checkedAdd64 (mid.readU64 (S.slots.dataPtr 5 + PflOff.capital))
       (mid.readU64 (S.slots.dataPtr 5 + PflOff.totalLockedMm)) >>= _) mid = .ok () mid
@@ -6996,7 +6997,7 @@ theorem pvRequireExitGate_zero {pflData freeCap lockedMm : UInt64} {post : SvmSt
     (hLk : post.readU64 (pflData + PflOff.totalLockedMm) = lockedMm)
     (hFit : freeCap.toNat + lockedMm.toNat < 2 ^ 64) :
     pvRequireExitGate pflData 0 post = .ok () post := by
-  unfold pvRequireExitGate
+  rw [pvRequireExitGate_eq]
   iterate 3 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   change (checkedAdd64 (post.readU64 (pflData + PflOff.capital))
       (post.readU64 (pflData + PflOff.totalLockedMm)) >>= _) post = .ok () post

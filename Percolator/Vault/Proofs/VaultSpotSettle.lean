@@ -136,7 +136,7 @@ private theorem pvApplyWithdrawReceipt_preserves {c : Chain} {ms : List TxAccMet
       a.toNat < (S.slots.slotPtr 0).toNat +
         ((txAccSpecs c ms sg)[0]'(txAccSpecs_length c ms sg ▸ by omega)).stride.toNat →
       t.mem a = s.mem a) := by
-  unfold pvApplyWithdrawReceipt at hRun
+  rw [pvApplyWithdrawReceipt_eq] at hRun
   split at hRun
   · exact pvCloseReceipt_preserves_hdr_key_slot0 S (by omega) (pIdx := 10) (by omega) hR1Sz hRun
   · have hB0 := slotPtr_bounds S (j := 0) (by omega)

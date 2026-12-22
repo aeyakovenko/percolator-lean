@@ -235,7 +235,7 @@ private theorem parseVault5_route {c : Chain} {ms : List TxAccMeta} {sg : List P
         (Query.cursor S (reqIdx h5)) S.slots.sPre := by
   refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (dispatch_op_eq S 5 hIx hTag)).trans ?_
   change handleRequestWithdrawVault ACC_MEM_LO S.slots.sPre = _
-  unfold handleRequestWithdrawVault
+  rw [handleRequestWithdrawVault_eq]
   rw [CheckedDispatch.bind_ok (TxBuilderAuto.parseIxOnly_ok S.slots)]
   dsimp only
   have hGe : decide (UInt64.ofNat ms.length ≥ 5) = true := by
@@ -877,7 +877,7 @@ theorem requestWithdrawBooksAndAuth_proved : RequestWithdrawBooksAndAuth := by
     have hLen5 : 5 ≤ ms.length := by
       have hRun' := (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (dispatch_op_eq S 5 hIx hTag)).symm.trans hRun
       change handleRequestWithdrawVault ACC_MEM_LO S.slots.sPre = .ok () t at hRun'
-      unfold handleRequestWithdrawVault at hRun'
+      rw [handleRequestWithdrawVault_eq] at hRun'
       rw [CheckedDispatch.bind_ok (TxBuilderAuto.parseIxOnly_ok S.slots)] at hRun'
       obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun'
       simp only [SolanaM.require] at hGe
@@ -1469,12 +1469,14 @@ private theorem ammExit_len5 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
     · cases hGe
   rcases hOp78 with rfl | rfl
   · change handleRequestVaultAmmExit ACC_MEM_LO (sPreCpi S cpiH) = .ok () post at hRun
-    unfold handleRequestVaultAmmExit runVaultAmmExit at hRun
+    unfold handleRequestVaultAmmExit at hRun
+    rw [runVaultAmmExit_eq] at hRun
     rw [CheckedDispatch.bind_ok hParseOk] at hRun
     obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun
     exact hCheck hGe
   · change handleCancelVaultAmmExit ACC_MEM_LO (sPreCpi S cpiH) = .ok () post at hRun
-    unfold handleCancelVaultAmmExit runVaultAmmExit at hRun
+    unfold handleCancelVaultAmmExit at hRun
+    rw [runVaultAmmExit_eq] at hRun
     rw [CheckedDispatch.bind_ok hParseOk] at hRun
     obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun
     exact hCheck hGe

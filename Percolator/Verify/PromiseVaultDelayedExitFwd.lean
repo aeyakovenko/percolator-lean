@@ -18,6 +18,7 @@ import LeanSVM.Verify.VerifiedHandler
   `PromiseCompBackwardSafety.handleWithdrawVault_payout_le_spot_equity` bounds any successful payout.
 -/
 import Percolator.PercolatorVault
+import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.Verify.TypedEwmaAndOcoSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
 
@@ -975,7 +976,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
           PercolatorVault.requestAction.run (requestClock n v p q)
             ⟨fun i : RequestPos => match i with
               | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q, ix, pid⟩) (σ S) := by
-      simp only [handleRequestWithdrawVault, parseVault5Raw, bind_assoc, pure_bind]
+      simp only [handleRequestWithdrawVault_eq, parseVault5Raw, bind_assoc, pure_bind]
       rfl
     rw [hEq, CheckedDispatch.bind_ok (parseVault5Raw_ok S slot! rfl)]
     exact congrArg (fun cur => PercolatorVault.requestAction.run
@@ -1356,7 +1357,7 @@ private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 :
         commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ =>
           cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
             (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
-    simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, bind_assoc, pure_bind]
+    simp only [runVaultAmmExit_eq, parseVault5, parseVault5Raw, mkSlot, bind_assoc, pure_bind]
     rfl
   rw [hEq, VerifiedHandler.cursor_query_bind_eq (s := sPreCpi S cpiH) S.slots (ammExitIndex h5) q
     (fun cur bump => commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ =>
