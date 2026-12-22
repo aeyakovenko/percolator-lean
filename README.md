@@ -23,7 +23,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `131,864` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`48/48` promises, `Audit/Impl = 0.66x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `132,944` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`48/48` promises, `Audit/Impl = 0.65x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `74,128` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `29,184` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 2–5 on `Query` / DSL, 0/1 guard prefix + `Query` commit | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `37,896` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat` and guards on `Query`; Op 0–3 final stage on `VerifiedPostStage` | Auction epochs, bid receipts, quote pot, target escrow |

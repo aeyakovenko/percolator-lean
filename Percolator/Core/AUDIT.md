@@ -86,12 +86,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@4b6b636d`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`131,864` bytes** (`16,441` sBPF v3 instructions, `88` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `652` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `ed537428e1941780782db85deaff4cf431f3d3d82762f61eab4238d6bd40b2f2` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`377` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
-- **LiteSVM Execution Evidence:** `105/105` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
+- **Binary:** `build/percolator.so` — **`132,944` bytes** (`16,576` sBPF v3 instructions, `91` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `650` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `1ae963aa98bdc589a0e93a3d7228bdc73badb9513aada3975e85c142c77d4d63` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`381` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **LiteSVM Execution Evidence:** `106/106` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `131,864 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `132,944 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -103,7 +103,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **7** | `WithdrawCollateral` (0-leg) | `Impl/Withdraw.lean`: `withdrawCollateralHandler` + PDA SPL CPI | `2,212 CU` |
 | **9, 25, 21** | `Withdraw{Insurance,Buffer}` / `ClaimReward` | `Impl/VaultPayoutsDsl.lean`: shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,860 / 1,873 / 1,872 CU` |
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,320 CU` |
-| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,094 / 6,705 CU` |
+| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,108 / 6,719 CU` |
 | **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,216 / 32,307 CU` |
 | **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,379 CU` |
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
@@ -111,7 +111,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **17** | `ClaimResolved` | `Impl/AdminOpsDsl.lean`: `claimPayoutHandler` (`VerifiedHandlerNEv 3`, `DeclEvent.silent`) | Suite 4 / 12 PASS |
 | **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,153 CU` |
 | **22** | `SetPortfolioMatcher` (clear / bind) | `Impl/Core.lean`: `clearMatcherHandler` / `bindMatcherHandler` | `186 / 218 CU` |
-| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `handleTradeWithMatcherDsl` | `6,160 / 4,948 CU` |
+| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `handleTradeWithMatcherDsl` | `6,180 / 4,948 CU` |
 
 ---
 
