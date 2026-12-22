@@ -10,7 +10,8 @@ import LeanSVM.Verify.Hygiene
 
 `TokFlavor` refines `TokenFlavor` from `Percolator.Audit.ExitStep`, which is left unchanged.
 `classic` pairs the entrypoint with `defaultCpiHandler` and `.splTransfer`, and `t22 allowKyc`
-pairs it with `token2022CpiHandler` and `.splTransfer2022`.
+pairs it with `token2022CpiHandler` and `.splTransfer2022`. `ExitStepIffTok` also requires the
+declared effect to carry the same flavor, and restricts `Pre` to the mint domain of `allowKyc`.
 
 The mint-extension rejection lemmas below are about the declarative `CpiEffect` model. A compiled
 program that runs the transfer without those checks does not inherit them.
@@ -52,45 +53,103 @@ def TokFlavor.effect {ι α β : Type} (tok : TokFlavor) (spl : SplTransferCall 
   | .classic => .splTransfer spl
   | .t22 allowKyc => .splTransfer2022 spl allowKyc
 
-/-- `ExitStepIff` for `entrypoint` run under the CPI handler of `tok`. -/
+/-- `eff`, when present, declares the token flavor underlying `tok`. -/
+def TokFlavor.Admits {n : Nat} (tok : TokFlavor) (eff : Option (SplEffectSpec n)) : Prop :=
+  ∀ e, eff = some e → e.flavor = tok.toBase
+
+/-- Mint domain of a flavor: none for `classic`, and lean-svm's `mint2022BytesOk` under the
+    KYC policy of `t22 allowKyc`. Owner and decimals are read back from the mint itself. -/
+def TokFlavor.MintOk : TokFlavor → ChainAcct → Prop
+  | .classic, _ => True
+  | .t22 allowKyc, m => mint2022BytesOk m m.owner (byteArrayRead m.data 44) allowKyc = true
+
+/-- `Pre` restricted to the mint domain of `tok` at slot `mint`. It is `Pre` itself for `classic`.
+    This is a domain assumption, not a check made by the program. -/
+def TokFlavor.restrict {n : Nat} (tok : TokFlavor) (mint : Fin n)
+    (Pre : Query.Inputs (Fin n) → Scope → Chain → Prop) :
+    Query.Inputs (Fin n) → Scope → Chain → Prop :=
+  match tok with
+  | .classic => Pre
+  | .t22 allowKyc => fun x s c => Pre x s c ∧ (TokFlavor.t22 allowKyc).MintOk (x.acct mint)
+
+/-- `ExitStepIff` for `entrypoint` run under the CPI handler of `tok`, with `eff` declaring the
+    matching flavor and `Pre` restricted to the mint domain of `tok`. -/
 def ExitStepIffTok {n : Nat} (tok : TokFlavor) (entrypoint : Ptr → SolanaM Unit) (op : UInt8)
-    (roles : Fin n → DupRole)
+    (roles : Fin n → DupRole) (mint : Fin n)
     (Pre : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (eff : Option (SplEffectSpec n))
     (Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)) : Prop :=
-  ExitStepIff ⟨entrypoint, tok.handler⟩ op roles Pre Enabled eff Eff
+  tok.Admits eff ∧
+    ExitStepIff ⟨entrypoint, tok.handler⟩ op roles (tok.restrict mint Pre) Enabled eff Eff
 
-/-- The `classic` flavor is the ordinary `ExitStepIff` under `defaultCpiHandler`. -/
+/-- `ExitStepIff` may be restricted to a smaller `Pre`. -/
+theorem ExitStepIff.mono_pre {n : Nat} {P : ProgramDispatch} {op : UInt8} {roles : Fin n → DupRole}
+    {Pre Pre' Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop}
+    {eff : Option (SplEffectSpec n)}
+    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
+    (hPre : ∀ x s c, Pre' x s c → Pre x s c) (h : ExitStepIff P op roles Pre Enabled eff Eff) :
+    ExitStepIff P op roles Pre' Enabled eff Eff :=
+  ⟨fun c pid ms sg ix S hPos hOp hP => h.1 c pid ms sg ix S hPos hOp (hPre _ _ _ hP), h.2⟩
+
+/-- Introduce `ExitStepIffTok` from an `ExitStepIff` proved without the mint restriction. -/
+theorem ExitStepIffTok.intro {n : Nat} {tok : TokFlavor} {entrypoint : Ptr → SolanaM Unit}
+    {op : UInt8} {roles : Fin n → DupRole} (mint : Fin n)
+    {Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop} {eff : Option (SplEffectSpec n)}
+    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
+    (hEff : tok.Admits eff)
+    (h : ExitStepIff ⟨entrypoint, tok.handler⟩ op roles Pre Enabled eff Eff) :
+    ExitStepIffTok tok entrypoint op roles mint Pre Enabled eff Eff := by
+  refine ⟨hEff, ExitStepIff.mono_pre (fun x s c hP => ?_) h⟩
+  cases tok with
+  | classic => exact hP
+  | t22 allowKyc => exact hP.1
+
+/-- An 82-byte Token-2022 mint with 6 decimals and a freeze authority. -/
+def freezeAuthMint : ChainAcct :=
+  ⟨default, splToken2022ProgId, 1,
+    ⟨⟨List.replicate 44 0 ++ [6, 1, 1] ++ List.replicate 35 0⟩⟩, false⟩
+
+/-- The two KYC policies have different mint domains: a freeze authority separates them. -/
+theorem TokFlavor.mintOk_t22_separates :
+    (TokFlavor.t22 true).MintOk freezeAuthMint ∧ ¬ (TokFlavor.t22 false).MintOk freezeAuthMint := by
+  unfold TokFlavor.MintOk
+  decide +kernel
+
+/-- The `classic` flavor is the ordinary `ExitStepIff` under `defaultCpiHandler`, together with
+    the requirement that `eff` declares the classic flavor. -/
 theorem exitStepIffTok_classic {n : Nat} (entrypoint : Ptr → SolanaM Unit) (op : UInt8)
-    (roles : Fin n → DupRole)
+    (roles : Fin n → DupRole) (mint : Fin n)
     (Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (eff : Option (SplEffectSpec n))
     (Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)) :
-    ExitStepIffTok .classic entrypoint op roles Pre Enabled eff Eff ↔
-      ExitStepIff ⟨entrypoint, defaultCpiHandler⟩ op roles Pre Enabled eff Eff :=
+    ExitStepIffTok .classic entrypoint op roles mint Pre Enabled eff Eff ↔
+      TokFlavor.classic.Admits eff ∧
+        ExitStepIff ⟨entrypoint, defaultCpiHandler⟩ op roles Pre Enabled eff Eff :=
   Iff.rfl
 
 /-- Liveness of a Token-2022 instance: an enabled transaction succeeds and commits `Eff`. -/
 theorem ExitStepIffTok.t22_live {n : Nat} {allowKyc : Bool} {entrypoint : Ptr → SolanaM Unit}
-    {op : UInt8} {roles : Fin n → DupRole}
+    {op : UInt8} {roles : Fin n → DupRole} {mint : Fin n}
     {Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop} {eff : Option (SplEffectSpec n)}
     {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (h : ExitStepIffTok (.t22 allowKyc) entrypoint op roles Pre Enabled eff Eff)
+    (h : ExitStepIffTok (.t22 allowKyc) entrypoint op roles mint Pre Enabled eff Eff)
     {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     (S : PrefixWithDup n roles c ms sg ix pid)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op) :
     let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
     let s : Scope := ⟨pid, ms, sg⟩
     let P : ProgramDispatch := ⟨entrypoint, token2022CpiHandler⟩
-    Pre x s c → Enabled x s c → SplPre eff x c →
+    Pre x s c → (TokFlavor.t22 allowKyc).MintOk (x.acct mint) → Enabled x s c → SplPre eff x c →
       P.ok c pid ms sg ix = true ∧ (P.run c pid ms sg ix).accts = Eff x s c := by
-  intro x s P hPre hEn hSpl
-  have hStep := h.1 c pid ms sg ix S hPos hOp hPre
+  intro x s P hPre hMint hEn hSpl
+  have hStep := h.2.1 c pid ms sg ix S hPos hOp ⟨hPre, hMint⟩
   exact ⟨hStep.1.mpr ⟨hEn, hSpl⟩, hStep.2.2.2 ⟨hEn, hSpl⟩⟩
 
 /-- Vault solvency is preserved by any declarative handler whose effect is the `t22` effect.
-    This is `verifiedCpiEffect_spl2022_preserves_solvency` stated through `TokFlavor.effect`. -/
+    This is `verifiedCpiEffect_spl2022_preserves_solvency` stated through `TokFlavor.effect`.
+    Its `hDist` premise is unsatisfiable for `payoutEffHandler`, whose `distinct` list is `[]`, so
+    this generic lemma does not apply to the Core payout instances. -/
 theorem t22_preserves_solvency {ι α β : Type} [DecidableEq ι] {len : UInt64}
     {c : Chain} {pda : Pubkey → Pubkey → Prop} {s : Scope} {ok : Bool}
     {result : Pubkey → Option ChainAcct}

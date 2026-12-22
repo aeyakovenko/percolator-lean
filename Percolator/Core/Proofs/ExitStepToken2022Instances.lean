@@ -10,6 +10,10 @@ import Percolator.Core.Proofs.VaultPayoutsNV
 
 The payout path does not inspect mint extensions. The token program rejects a paused `Pausable`
 mint, and it accepts a `PermanentDelegate` mint. `InitDex` is where Core refuses the latter.
+
+The instances of section 1 cover 82-byte base mints only (`SplChainPreDynSelfAuth`, witnessed in
+`VaultPayoutsNV`), a dynamic pre that also allows classic SPL, while the extended-mint (`Pausable`,
+`PermanentDelegate`) dispatcher witnesses of section 3 lie outside that domain.
 -/
 
 set_option autoImplicit false
@@ -29,7 +33,7 @@ theorem withdrawInsurance_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
     let h := payoutEffHandler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff
       false false
     ExitStepIffTok (.t22 false) Percolator.Core.dispatch IxOp.withdrawInsurance
-      (fun _ : Fin 7 => .distinct)
+      (fun _ : Fin 7 => .distinct) (vaultToFin7 false .mint)
       (fun x _ _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
@@ -38,14 +42,14 @@ theorem withdrawInsurance_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.insuranceAuthOff Market.insuranceOff
         Dex.totalInsuranceOff false false pda))
       (fun x s c => (h.model (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
-  withdrawInsurance_exitStep_dyn2022 false pda
+  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (withdrawInsurance_exitStep_dyn2022 false pda)
 
 /-- Core Op 21 (`ClaimReward`) under Token-2022 with the non-KYC mint policy. -/
 theorem claimReward_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
     let h := payoutEffHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff
       true false
     ExitStepIffTok (.t22 false) Percolator.Core.dispatch IxOp.claimReward
-      (fun _ : Fin 7 => .distinct)
+      (fun _ : Fin 7 => .distinct) (vaultToFin7 true .mint)
       (fun x _ _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs true x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs true x) 0 = .ok (v, res, fs₁, fs₂) →
@@ -54,13 +58,13 @@ theorem claimReward_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.rewardRecipientOff Market.rewardAccruedOff
         Dex.totalRewardsOff true true pda))
       (fun x s c => (h.model (vaultInputs true x) 0 c.acctOrEmpty).commit s c) :=
-  claimReward_exitStep_dyn2022 false pda
+  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (claimReward_exitStep_dyn2022 false pda)
 
 /-- Core Op 25 (`WithdrawBuffer`) under Token-2022 with the non-KYC mint policy. -/
 theorem withdrawBuffer_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
     let h := payoutEffHandler Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false false
     ExitStepIffTok (.t22 false) Percolator.Core.dispatch IxOp.withdrawBuffer
-      (fun _ : Fin 7 => .distinct)
+      (fun _ : Fin 7 => .distinct) (vaultToFin7 false .mint)
       (fun x _ _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
@@ -69,7 +73,7 @@ theorem withdrawBuffer_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.bufferAuthOff Market.bufferOff
         Dex.totalBufferOff false false pda))
       (fun x s c => (h.model (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
-  withdrawBuffer_exitStep_dyn2022 false pda
+  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (withdrawBuffer_exitStep_dyn2022 false pda)
 
 /-! ### 2. Mint fixtures -/
 
@@ -159,5 +163,7 @@ theorem t22_op9_permanentDelegate_accepted :
     t22Op9.ok (t22MintChain (t22PermanentDelegateMint abiWMintKey)) abiVaultPid wIns2022Metas
       [abiWOwnerKey] (withdrawInsuranceIx 40_000) = true := by
   decide +kernel
+
+#eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Core.Proofs."
 
 end Percolator.Core.Proofs
