@@ -146,3 +146,42 @@ fn y3(price: u64, lever: bool, requeue: bool) {
     println!("RESULT y3 price {} lever {lever} requeue {requeue}: Op 3 {res}, paid {}, vault equity left {}, unclaimed {}",
         price / U, token_amount(&w.svm, &w.vic_tok) - before, w.cap(), w.pos_pnl());
 }
+
+/// Cooldown 0: reopen and re-arm in one transaction leaves no room for a new position. Today's binary reaches
+/// "armed AMM, nothing armed left, requests queued" by cancelling the whole armed request and queueing again.
+#[test]
+fn forced_settle_y4_reopen_and_rearm_in_one_transaction() {
+    for rearm in [false, true] {
+        let mut w = W::cfg(Cfg { units: 40, ..Cfg::default() });
+        w.mv(100 * U);
+        w.refresh_vault();
+        let a = w.alice.insecure_clone();
+        let shares = read_u64(&w.svm, &w.alice_rec, PVR_SHARES);
+        let req = ix_request_withdraw_pv(w.pv_prog, w.vault, w.alice_rec, a.pubkey(), w.pfl, w.prog, shares, &[w.m]);
+        let cancel = ix_cancel_withdraw_pv(w.pv_prog, w.vault, w.alice_rec, a.pubkey());
+        let arm = ix_request_vault_amm_exit(w.pv_prog, w.vault, w.pfl, w.pda, w.amm_prog, w.amm);
+        let reopen = ix_cancel_vault_amm_exit(w.pv_prog, w.vault, w.pfl, w.pda, w.amm_prog, w.amm);
+        send_ok(&mut w.svm, req.clone(), &w.payer, &[&w.payer, &a]);
+        send_ok(&mut w.svm, arm.clone(), &w.payer, &[&w.payer]);
+        send_ok(&mut w.svm, cancel, &w.payer, &[&w.payer, &a]);
+        w.svm.expire_blockhash();
+        send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &a]);
+        w.tick(1, 100 * U);
+        w.claim_all();
+        let t = w.taker.insecure_clone();
+        let fill = ix_trade_with_matcher(w.prog, w.dex, w.m, w.taker_pfl, t.pubkey(), w.pfl, w.amm_prog, w.amm,
+            Some(w.feed), 0, false, U, 98 * U);
+        let mut ixs = vec![reopen];
+        if rearm { ixs.push(arm); }
+        ixs.push(fill.clone());
+        let res = code(&mut w, &ixs, &t);
+        println!("RESULT y4 one tx [reopen{}, increasing fill]: {res}", if rearm { ", re-arm" } else { "" });
+        if rearm {
+            ixs.pop();
+            let res = code(&mut w, &ixs, &t);
+            println!("RESULT y4 one tx [reopen, re-arm]: {res}");
+            let res = code(&mut w, &[fill], &t);
+            println!("RESULT y4 increasing fill after it, same slot: {res}");
+        }
+    }
+}
