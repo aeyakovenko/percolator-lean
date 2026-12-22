@@ -17,8 +17,9 @@ one configuration account `cfgKey` and one `epoch`.
 - `Adm`: `LocalTxSetup` (distinct instruction keys) and funded writable accounts. The aliased
   Op 6 layout `dest = owner` is therefore not covered.
 - `Env`: external steps that keep accounts and slot.
-Liveness: wait until the claim window opens, then `ClaimEpoch`. There is no forward theorem for
-`SubmitReceipt`, so Submit and Claim are witnessed separately and not composed.
+Liveness: wait until the claim window opens, then `ClaimEpoch`. No forward theorem was found for
+`SubmitReceipt` under `Percolator/`, so Submit and Claim are witnessed separately and not
+composed.
 -/
 
 set_option autoImplicit false
@@ -298,35 +299,41 @@ def Claimed (pool chk mint destTok : Pubkey) (c c' : Chain) : Prop :=
   (c'.acctOrEmpty destTok).splAmount.toNat =
     (c.acctOrEmpty destTok).splAmount.toNat + claimPayout pool chk c
 
-/-- From a settled, unclaimed checkpoint: advance the clock to the claim window, then `ClaimEpoch`
-    succeeds with the exact payout and the cap state is preserved. -/
+/-- From a settled, unclaimed checkpoint: advance the clock to the claim window if it is not yet
+    open, then `ClaimEpoch` succeeds with the exact payout and the cap state is preserved. -/
 theorem inc_wait_claim_liveness (pid cfgKey : Pubkey) (epoch : UInt64)
     (cfg pool chk owner mint destTok incAuth tokProg : TxAccMeta) (sg : List Pubkey)
     {isOffCurve : IsOffCurvePda} {isProgPda allowed : Pubkey → Prop}
     (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k) :
     let Ready := ClaimReady pid cfg pool chk owner mint destTok incAuth tokProg sg
     let K := incContract pid cfgKey epoch
-    LivenessStage (K.Step isOffCurve isProgPda allowed)
-      (fun c => (Ready c ∧ c.slot.toNat ≤ claimOpen cfg.key pool.key c) ∧ K.Inv c)
+    LivenessStage (K.Step isOffCurve isProgPda allowed) (fun c => Ready c ∧ K.Inv c)
       (fun c => True ∧ K.Inv c) (Claimed pool.key chk.key mint.key destTok.key) := by
   intro Ready K
-  have target : ∀ c, Ready c →
-      (UInt64.ofNat (claimOpen cfg.key pool.key c)).toNat = claimOpen cfg.key pool.key c :=
-    fun c r => by
+  let goal : Chain → UInt64 := fun c =>
+    if c.slot.toNat ≤ claimOpen cfg.key pool.key c then UInt64.ofNat (claimOpen cfg.key pool.key c)
+    else c.slot
+  have reached : ∀ c, Ready c → c.slot.toNat ≤ (goal c).toNat ∧
+      claimOpen cfg.key pool.key c ≤ (goal c).toNat := fun c r => by
+    have hNat : (UInt64.ofNat (claimOpen cfg.key pool.key c)).toNat =
+        claimOpen cfg.key pool.key c := by
       rw [UInt64.toNat_ofNat']
       exact Nat.mod_eq_of_lt r.noOverflow.2
+    by_cases h : c.slot.toNat ≤ claimOpen cfg.key pool.key c
+    · rw [show goal c = UInt64.ofNat (claimOpen cfg.key pool.key c) from ite_eq_left h, hNat]
+      exact ⟨h, Nat.le_refl _⟩
+    · rw [show goal c = c.slot from ite_eq_right h]
+      exact ⟨Nat.le_refl _, Nat.le_of_not_le h⟩
   refine K.liveness (P1 := fun c => Ready c ∧ claimOpen cfg.key pool.key c ≤ c.slot.toNat)
-    (K.waitStage (fun c => UInt64.ofNat (claimOpen cfg.key pool.key c))
-      (fun c h => (target c h.1).symm ▸ h.2) fun c h => ?_)
+    (K.waitStage goal (fun c r => (reached c r).1) fun c r => ?_)
     (K.txStage (Rel := Claimed pool.key chk.key mint.key destTok.key)
       (fun _ => [cfg, pool, chk, owner, mint, destTok, incAuth, tokProg]) (fun _ => sg)
       (fun _ => ⟨#[3]⟩) fun c h => ?_)
     (fun _ _ _ _ _ _ hWait hClaim => by
       subst hWait
       exact hClaim)
-  · have r := h.1
-    exact ⟨{ r with setup := ⟨r.setup.sizes, r.setup.count, r.setup.packet, r.setup.keys⟩ },
-      Nat.le_of_eq (target c r).symm⟩
+  · exact ⟨{ r with setup := ⟨r.setup.sizes, r.setup.count, r.setup.packet, r.setup.keys⟩ },
+      (reached c r).2⟩
   · obtain ⟨r, hOpen⟩ := h
     have hFwd := op3_claimEpochForward_proved c pid cfg pool chk owner mint destTok incAuth tokProg []
       sg ⟨#[3]⟩ r.setup r.live (by decide) rfl r.cfgAcct.1 r.cfgAcct.2.1 r.cfgAcct.2.2.1
@@ -347,6 +354,20 @@ theorem inc_wait_claim_liveness (pid cfgKey : Pubkey) (epoch : UInt64)
 
 /-! ### 4. Non-vacuity -/
 
+private theorem mem_of_size {slot : UInt64} {accts : List ChainAcct} {k : Pubkey} {n : Nat}
+    (hn : 0 < n) (h : ((WitnessAuto.mkChain slot accts).acctOrEmpty k).data.size = n) :
+    ∃ a ∈ accts, (WitnessAuto.mkChain slot accts).acctOrEmpty k = a ∧ a.key = k := by
+  cases hA : (WitnessAuto.mkChain slot accts).accts k with
+  | none =>
+    rw [show ((WitnessAuto.mkChain slot accts).acctOrEmpty k).data = ByteArray.empty by
+      simp [Chain.acctOrEmpty, hA]] at h
+    rw [← h] at hn
+    exact absurd hn (by decide)
+  | some a =>
+    have hF : accts.find? (fun x => x.key == k) = some a := hA
+    exact ⟨a, List.mem_of_find?_eq_some hF, by simp [Chain.acctOrEmpty, hA],
+      by simpa using List.find?_some hF⟩
+
 private theorem cOp0_no_account_of_size (tk : Pubkey) (n : Nat) (hn : n = 144 ∨ n = 104)
     (h : (cOp0.acctOrEmpty tk).data.size = n) : False := by
   have hAll : ∀ a ∈ [mkFreshAcct incCfgKey incPid IncentiveConfig.size.toNat, mkSplMintAcct],
@@ -355,18 +376,13 @@ private theorem cOp0_no_account_of_size (tk : Pubkey) (n : Nat) (hn : n = 144 �
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl
     all_goals decide +kernel
-  cases hA : cOp0.accts tk with
-  | none =>
-    rw [show (cOp0.acctOrEmpty tk).data = ByteArray.empty by simp [Chain.acctOrEmpty, hA]] at h
-    rcases hn with rfl | rfl
-    all_goals cases h
-  | some a =>
-    rw [show cOp0.acctOrEmpty tk = a by simp [Chain.acctOrEmpty, hA]] at h
-    unfold cOp0 WitnessAuto.mkChain at hA
-    have hMem := hAll a (List.mem_of_find?_eq_some (by simpa only using hA))
-    rcases hn with rfl | rfl
-    · exact hMem.1 h
-    · exact hMem.2 h
+  obtain ⟨a, ha, hEq, _⟩ := mem_of_size (by omega) h
+  change (WitnessAuto.mkChain _ _).acctOrEmpty tk = a at hEq
+  change ((WitnessAuto.mkChain _ _).acctOrEmpty tk).data.size = n at h
+  rw [hEq] at h
+  rcases hn with rfl | rfl
+  · exact (hAll a ha).1 h
+  · exact (hAll a ha).2 h
 
 /-- The state after a concrete successful `InitIncentives` satisfies `Genesis` and `Inv`. -/
 theorem inc_genesis_nonempty (epoch : UInt64) :
@@ -382,27 +398,130 @@ theorem inc_genesis_nonempty (epoch : UInt64) :
       fun pk _ h => (cOp0_no_account_of_size pk _ (.inr rfl) h).elim, rfl, rfl⟩
   exact ⟨gen, (incContract incPid incCfgKey epoch).genesis_inv _ gen⟩
 
-/-- An admissible successful `SubmitReceipt` on the same `incContract`. -/
-theorem inc_submit_nonempty (epoch : UInt64) : ∃ c pid cfg rest sg ix,
-    let ms : List TxAccMeta := cfg :: rest
-    (incContract pid cfg.key epoch).Adm c ms sg ix ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧
-      incProgram.ok c pid ms sg ix = true := by
-  obtain ⟨c, pid, cfg, target, pool, chk, receipt, owner, _, _, S, _, live, ok, _⟩ := op2_nv_proved
-  refine ⟨c, pid, ⟨cfg, false⟩, _, [owner], ⟨#[2, 0]⟩, ⟨S, live⟩, by decide, rfl, ?_⟩
-  rw [plainProgram_ok]
-  exact ok
+private theorem fixture_pool_pda :
+    tryFindPda (u32ToLeBytes TAG_INC_POOL ++ pubkeyToBytes incTargetKey ++ u64ToLeBytes 0)
+      (pubkeyToBytes incPid) = some (pubkeyToBytes incPoolKey, 255) := by
+  decide +kernel
 
-/-- An admissible successful `ClaimEpoch` with a positive payout on the same `incContract`. -/
-theorem inc_claim_nonempty (epoch : UInt64) : ∃ c pid cfg pool chk rest sg ix,
-    let ms : List TxAccMeta := cfg :: pool :: chk :: rest
-    (incContract pid cfg.key epoch).Adm c ms sg ix ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 3 ∧
-      incProgram.ok c pid ms sg ix = true ∧ 0 < claimPayout pool.key chk.key c := by
-  obtain ⟨c, pid, cfg, pool, chk, owner, mint, destTok, incAuth, _, _, _, S, live, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPay, _, _, _, _, ok, _⟩ := op3_claimEpochForward_nv_proved
-  refine ⟨c, pid, ⟨cfg, false⟩, ⟨pool, true⟩, ⟨chk, true⟩, _, [owner], ⟨#[3]⟩, ⟨S, live⟩, by decide,
-    rfl, ?_, hPay⟩
-  rw [plainProgram_ok]
-  exact ok
+/-- `EpochCapState` of epoch 0 on a fixture holding one open pool, once the epoch has passed. -/
+private theorem fixture_capState (slot : UInt64) (accts : List ChainAcct) (targets : List Pubkey) :
+    let c := WitnessAuto.mkChain slot accts
+    (c.accts incCfgKey).isSome → (c.acctOrEmpty incCfgKey).owner = incPid →
+    (c.acctOrEmpty incCfgKey).data.size = IncentiveConfig.size.toNat →
+    (cfgOf c incCfgKey).magic = INC_CFG_MAGIC → 0 < (cfgOf c incCfgKey).epochLenSlots.toNat →
+    (cfgOf c incCfgKey).initEpochMint.toNat ≤ (cfgOf c incCfgKey).terminalEpochMint.toNat →
+    (cfgOf c incCfgKey).weightReserve.toNat ≤ BPS_DEN.toNat → targets.Nodup →
+    (∀ tk ∈ targets, (c.accts tk).isSome ∧ (c.acctOrEmpty tk).owner = incPid ∧
+      (c.acctOrEmpty tk).data.size = IncentiveTarget.size.toNat ∧
+      (tgtOf c tk).magic = INC_TARGET_MAGIC ∧ (tgtOf c tk).cfg = incCfgKey) →
+    (∀ a ∈ accts, a.data.size = IncentiveTarget.size.toNat → a.key ∈ targets) →
+    (targets.map fun tk => tgtBound (tgtOf c tk)).sum ≤ (cfgOf c incCfgKey).weightReserve.toNat →
+    (c.accts incPoolKey).isSome → (c.acctOrEmpty incPoolKey).owner = incPid →
+    (c.acctOrEmpty incPoolKey).data.size = EpochPool.size.toNat →
+    (poolOf c incPoolKey).magic = INC_POOL_MAGIC → (poolOf c incPoolKey).cfg = incCfgKey →
+    (poolOf c incPoolKey).epoch = 0 → (poolOf c incPoolKey).target = incTargetKey →
+    (poolOf c incPoolKey).totalMinted.toNat ≤ (poolOf c incPoolKey).epochMintCap.toNat →
+    (∀ a ∈ accts, a.data.size = EpochPool.size.toNat → a.key = incPoolKey) →
+    (cfgOf c incCfgKey).genesisSlot.toNat ≤ c.slot.toNat →
+    0 < (c.slot.toNat - (cfgOf c incCfgKey).genesisSlot.toNat) /
+      (cfgOf c incCfgKey).epochLenSlots.toNat →
+    (poolOf c incPoolKey).epochMintCap.toNat ≤
+      incBaseMint (cfgOf c incCfgKey).initEpochMint.toNat (cfgOf c incCfgKey).rampStep.toNat
+        (cfgOf c incCfgKey).terminalEpochMint.toNat 0 →
+    EpochCapState c incPid incCfgKey 0 targets [(incTargetKey, incPoolKey)] := by
+  intro c h1 h2 h3 h4 h5 h6 h7 h8 h9 hTargets h11 p1 p2 p3 p4 p5 p6 p7 p8 hPools hGen hPast hCap
+  refine ⟨by decide, h1, h2, h3, h4, h5, h6, h7, h8, h9, fun tk _ hSz _ _ => ?_, h11,
+    by simp, by simp, fun tp htp => ?_, fun pk _ hSz _ _ _ => ?_, fun h => ?_, fun _ h => ?_, ?_⟩
+  · obtain ⟨a, ha, hEq, hKey⟩ := mem_of_size (by decide) hSz
+    exact hKey ▸ hTargets a ha (hEq ▸ hSz)
+  · cases List.mem_singleton.mp htp
+    exact ⟨p1, p2, p3, p4, p5, p6, p7, isCanonicalIncPda_of_tryFind fixture_pool_pda, p8⟩
+  · obtain ⟨a, ha, hEq, hKey⟩ := mem_of_size (by decide) hSz
+    have hPk : pk = incPoolKey := hKey ▸ hPools a ha (hEq ▸ hSz)
+    subst hPk
+    rw [p7]
+    exact List.mem_singleton_self _
+  · rcases h with h | h
+    · exact absurd h (Nat.not_lt.mpr hGen)
+    · exact absurd h (Nat.not_lt_zero _)
+  · rw [h] at hPast
+    exact absurd hPast (Nat.lt_irrefl 0)
+  · simpa using hCap
+
+/-- `SubmitReceipt` succeeds from a state satisfying `Inv` of the same `incContract`. -/
+theorem inc_submit_nonempty :
+    let K := incContract incPid incCfgKey 0
+    K.Inv cOp2 ∧ K.Adm cOp2 msOp2 [incOwnerKey] ⟨#[2, 0]⟩ ∧
+      incProgram.ok cOp2 incPid msOp2 [incOwnerKey] ⟨#[2, 0]⟩ = true := by
+  have ok : incOk cOp2 incPid msOp2 [incOwnerKey] ⟨#[2, 0]⟩ = true := by decide +kernel
+  refine ⟨⟨[incTargetKey], [(incTargetKey, incPoolKey)], ?_⟩,
+    ⟨mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide),
+      live_of_mkChain _ _ _ (by decide)⟩, (plainProgram_ok _ _ _ _ _ _).trans ok⟩
+  refine fixture_capState 110 _ [incTargetKey] (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide) (fun tk htk => ?_) (fun a ha => ?_) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun a ha => ?_) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · cases List.mem_singleton.mp htk
+    exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel⟩
+  all_goals
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl
+    all_goals decide +kernel
+
+private theorem claim_capState :
+    EpochCapState cOp3 incPid incCfgKey 0 [] [(incTargetKey, incPoolKey)] := by
+  refine fixture_capState 120 _ [] (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide)
+    (fun _ h => by cases h) (fun a ha h => ?_) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun a ha => ?_)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · have hNo : ∀ x ∈ [cfgStd, mkPoolAcct 0 500 1_000 0, mkChkAcct 0 0 110 500, mkSplMintAcct 0,
+        mkSplTokAcct incDestTokKey incMintKey incOwnerKey 0],
+        x.data.size ≠ IncentiveTarget.size.toNat := by
+      intro x hx
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl | rfl | rfl | rfl
+      all_goals decide +kernel
+    exact absurd h (hNo a ha)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl
+    all_goals decide +kernel
+
+private theorem claim_ready :
+    ClaimReady incPid ⟨incCfgKey, false⟩ ⟨incPoolKey, true⟩ ⟨incChkKey, true⟩ ⟨incOwnerKey, false⟩
+      ⟨incMintKey, true⟩ ⟨incDestTokKey, true⟩ ⟨incAuthKey, false⟩ ⟨splTokenProgId, false⟩
+      [incOwnerKey] cOp3 :=
+  { setup := mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide)
+    live := live_of_mkChain _ _ _ (by decide)
+    writable := by decide +kernel
+    cfgAcct := by decide +kernel
+    poolAcct := by decide +kernel
+    chkAcct := by decide +kernel
+    signed := by decide
+    token := rfl
+    noOverflow := by decide +kernel
+    amounts := by decide +kernel
+    mintAcct := by decide +kernel
+    destAcct := by decide +kernel
+    pda := by decide +kernel }
+
+/-- One state satisfies `Inv`, the claim premises of `inc_wait_claim_liveness`, and admits a
+    successful `ClaimEpoch` with a positive payout, all on the same `incContract`. -/
+theorem inc_claim_nonempty :
+    let K := incContract incPid incCfgKey 0
+    K.Inv cOp3 ∧
+      ClaimReady incPid ⟨incCfgKey, false⟩ ⟨incPoolKey, true⟩ ⟨incChkKey, true⟩ ⟨incOwnerKey, false⟩
+        ⟨incMintKey, true⟩ ⟨incDestTokKey, true⟩ ⟨incAuthKey, false⟩ ⟨splTokenProgId, false⟩
+        [incOwnerKey] cOp3 ∧
+      incProgram.ok cOp3 incPid msOp3 [incOwnerKey] ⟨#[3]⟩ = true ∧
+      0 < claimPayout incPoolKey incChkKey cOp3 := by
+  have ok : incOk cOp3 incPid msOp3 [incOwnerKey] ⟨#[3]⟩ = true := by decide +kernel
+  exact ⟨⟨_, _, claim_capState⟩, claim_ready, (plainProgram_ok _ _ _ _ _ _).trans ok,
+    by decide +kernel⟩
 
 #eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Audit."
 

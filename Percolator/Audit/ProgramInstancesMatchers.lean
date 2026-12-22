@@ -235,6 +235,25 @@ theorem prop_quote_nonempty : ∃ c pid ctx rest sg ix,
   · rw [plainProgram_run]
     exact hFill
 
+/-- `Genesis` is inhabited by the state after a concrete successful `InitPropAmm`. -/
+theorem prop_genesis_nonempty : ∃ c0 pid ctx rest sg ix,
+    matcherOk c0 pid (ctx :: rest) sg ix = true ∧
+    let c := runMatcher c0 pid (ctx :: rest) sg ix
+    (propContract pid ctx.key (propPinOf (c.acctOrEmpty ctx.key).data)).Genesis c := by
+  obtain ⟨c0, pid, ms, sg, ix, hB, live, hPos, hOp, ok⟩ := matcherInitPinsAuthorityAndFrameNV_proved
+  obtain ⟨ctx, owner, rest, _, hMs, _⟩ :=
+    matcherInitPinsAuthorityAndFrame_proved c0 pid ms sg ix hB live hPos hOp ok
+  subst hMs
+  refine ⟨c0, pid, ctx, owner :: rest, sg, ix, ok, c0, ctx, _, sg, ix, hB, live, hPos, hOp, ok, rfl,
+    rfl, fun a ha => ?_⟩
+  obtain ⟨ctx2, _, _, ctx', hMs, hRest⟩ :=
+    matcherInitPinsAuthorityAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hMagic, _⟩ := hRest
+  cases (List.cons.inj hMs).1
+  cases Option.some.inj (ha.symm.trans hCtx)
+  rw [acctOrEmpty_of_accts ha]
+  exact ⟨hMagic, rfl, rfl, fun _ _ => rfl⟩
+
 /-! ### 3. LimitMatcher -/
 
 /-- Identity fields every LimitMatcher op preserves. -/
@@ -417,6 +436,25 @@ theorem limit_place_nonempty : ∃ c pid ctx rest sg ix,
     exact ⟨hM, rfl, rfl, rfl⟩
   · rw [plainProgram_ok]
     exact ok
+
+/-- `Genesis` is inhabited by the state after a concrete successful `InitBook`. -/
+theorem limit_genesis_nonempty : ∃ c0 pid ctx rest sg ix,
+    limitMatcherOk c0 pid (ctx :: rest) sg ix = true ∧
+    let c := runLimitMatcher c0 pid (ctx :: rest) sg ix
+    (limitContract pid ctx.key (bookPinOf (c.acctOrEmpty ctx.key).data)).Genesis c := by
+  obtain ⟨c0, pid, ms, sg, ix, hB, live, hPos, hOp, ok⟩ := limitInitPinsOwnerDexProgAndFrameNV_proved
+  obtain ⟨ctx, owner, percProg, dex, rest, _, hMs, _⟩ :=
+    limitInitPinsOwnerDexProgAndFrame_proved c0 pid ms sg ix hB live hPos hOp ok
+  subst hMs
+  refine ⟨c0, pid, ctx, owner :: percProg :: dex :: rest, sg, ix, ok, c0, ctx, _, sg, ix, hB, live,
+    hPos, hOp, ok, rfl, rfl, fun a ha => ?_⟩
+  obtain ⟨ctx2, _, _, _, _, ctx', hMs, hRest⟩ :=
+    limitInitPinsOwnerDexProgAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hMagic, _⟩ := hRest
+  cases (List.cons.inj hMs).1
+  cases Option.some.inj (ha.symm.trans hCtx)
+  rw [acctOrEmpty_of_accts ha]
+  exact ⟨hMagic, rfl, rfl, rfl⟩
 
 #eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Audit."
 
