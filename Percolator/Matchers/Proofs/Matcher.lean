@@ -26,7 +26,7 @@ theorem matcherInitPinsAuthorityAndFrame_proved : MatcherInitPinsAuthorityAndFra
   have hParse : ∃ ctx owner ix progId,
       Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, owner, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handleInitPropAmm at hDisp
+    rw [handleInitPropAmm_eq] at hDisp
     obtain ⟨⟨ctx, owner, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, owner, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, ownV, ixS, progV, hParse⟩ := hParse
@@ -48,7 +48,7 @@ theorem matcherInitPinsAuthorityAndFrame_proved : MatcherInitPinsAuthorityAndFra
       have hInfo1 := b.slot_info hNd1
       dsimp only [Fin.val_zero, Fin.val_one] at hInfo0 hInfo1
       have hSz0 : (c.acctOrEmpty ctx.key).data.size = PropOff.size.toNat := by
-        unfold handleInitPropAmm at hDisp
+        rw [handleInitPropAmm_eq] at hDisp
         svm_symexec hDisp
         cases hParse.symm.trans hparse
         rw [hA0] at hreq_5
@@ -282,7 +282,7 @@ theorem matcherUpdateAuthAndImmutableAllowlist_proved : MatcherUpdateAuthAndImmu
   have hParse : ∃ ctx owner ix progId,
       Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, owner, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handleUpdatePropAmm at hDisp
+    rw [handleUpdatePropAmm_eq] at hDisp
     obtain ⟨⟨ctx, owner, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, owner, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, ownV, ixS, progV, hParse⟩ := hParse
@@ -443,7 +443,7 @@ theorem matcherQuoteBoundsReturnAndFrame_proved : MatcherQuoteBoundsReturnAndFra
   have hParse := parseIxOnly_of_bounds hB (pid := pid)
   have hv := hB.valid_input pid
   have hLen1 : 1 ≤ ms.length := by
-    unfold handlePropAmmQuote at hDisp
+    rw [handlePropAmmQuote_eq] at hDisp
     svm_symexec hDisp
     cases hParse.symm.trans hparse
     have h := UInt64.le_iff_toNat_le.mp hreq.1
@@ -454,7 +454,7 @@ theorem matcherQuoteBoundsReturnAndFrame_proved : MatcherQuoteBoundsReturnAndFra
   | cons ctx rest =>
     have hMark0 : (serializeTx c (ctx :: rest) sg ixData pid).mem
         (accPtr ACC_MEM_LO (txAccSpecs c (ctx :: rest) sg) 0) = ABI.nonDupMarker := by
-      unfold handlePropAmmQuote at hDisp
+      rw [handlePropAmmQuote_eq] at hDisp
       svm_symexec hDisp
       cases hParse.symm.trans hparse
       exact (AccountView.requireNonDup_ok_iff ..).mp hrequireNonDup |>.1
@@ -466,7 +466,7 @@ theorem matcherQuoteBoundsReturnAndFrame_proved : MatcherQuoteBoundsReturnAndFra
     have hInfo0 := b.slot_info hNd0
     dsimp only [Fin.val_zero] at hInfo0
     have hSz0 : (c.acctOrEmpty ctx.key).data.size = PropOff.size.toNat := by
-      unfold handlePropAmmQuote at hDisp
+      rw [handlePropAmmQuote_eq] at hDisp
       svm_symexec hDisp
       cases hParse.symm.trans hparse
       have hEq := congrArg UInt64.toNat (hInfo0.2.2.2.2.2.2.1.symm.trans hreq_3)
@@ -816,7 +816,7 @@ theorem matcherRejectsBadAuthOrPausedOrUnknown_proved : MatcherRejectsBadAuthOrP
     rcases hBad with ⟨hOp0, hNoSig⟩ | ⟨hOp1, hNoAuth⟩ | ⟨hOp2, hPaused⟩ | hGe3
     · rw [hOp0] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleInitPropAmm at hDisp
+      rw [handleInitPropAmm_eq] at hDisp
       svm_symexec hDisp
       have hv := hB.valid_input pid
       obtain ⟨_, hLenS, hA0, hA1, _, _, hNd0', hNd1'⟩ := hv.parseStrict2_ok hparse
@@ -836,7 +836,7 @@ theorem matcherRejectsBadAuthOrPausedOrUnknown_proved : MatcherRejectsBadAuthOrP
           · exact h1 hSig1
     · rw [hOp1] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleUpdatePropAmm at hDisp
+      rw [handleUpdatePropAmm_eq] at hDisp
       svm_symexec hDisp
       have hv := hB.valid_input pid
       obtain ⟨_, hLenS, hA0, hA1, _, _, hNd0', hNd1'⟩ := hv.parseStrict2_ok hparse
@@ -870,7 +870,7 @@ theorem matcherRejectsBadAuthOrPausedOrUnknown_proved : MatcherRejectsBadAuthOrP
           · exact h1 hOwn
     · rw [hOp2] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handlePropAmmQuote at hDisp
+      rw [handlePropAmmQuote_eq] at hDisp
       svm_symexec hDisp
       have hv := hB.valid_input pid
       cases (parseIxOnly_of_bounds hB (pid := pid)).symm.trans hparse

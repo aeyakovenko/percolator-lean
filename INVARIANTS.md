@@ -137,7 +137,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
 | `OracleAdapter` | `oracle_adapter.so` | `25,072` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | cursor scratch |
 | `OracleAmmMatcher` | `oracle_amm_matcher.so` | `35,392` | [`TypedCertifiedOracleAmmMatcher`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean) | cursor scratch |
 | `EwmaOracle` | `ewma_oracle.so` | `27,360` | [`TypedCertifiedEwmaOracle`](Percolator/Verify/TypedCertifiedEwmaOracle.lean) | cursor scratch |
-| `Matcher` | `matcher.so` | `12,176` | [`TypedCertifiedMatcher`](Percolator/Verify/TypedCertifiedMatcher.lean) | cursor scratch |
+| `Matcher` | `matcher.so` | `12,096` | [`TypedCertifiedMatcher`](Percolator/Verify/TypedCertifiedMatcher.lean) | cursor scratch |
 | `LimitMatcher` | `limit_matcher.so` | `20,088` | [`TypedCertifiedLimitMatcher`](Percolator/Verify/TypedCertifiedLimitMatcher.lean) | cursor scratch |
 | `EvilMatcher` | `evil_matcher.so` (test fixture) | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | direct |
 

@@ -5,22 +5,26 @@ companion matcher programs, stated directly over their **real compiled `dispatch
 and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeChainTxn`, plus the
 **unified Op 23 callee CPI contract** (`MatcherReturnOk` / `MatcherCpiReturnOk` + `cpi_of_dispatch`):
 
-1. **`Percolator.Matcher`** (PropAMM / Spread Matcher — 406L, 272 B `PropCtx`)
+1. **`Percolator.Matcher`** (PropAMM / Spread Matcher — 515L incl. DSL module, 272 B `PropCtx`)
 2. **`Percolator.LimitMatcher`** (Personal 8-Slot Limit/SL/TP/Trailing/TWAP/OCO Orderbook Matcher — 828L, 896 B `LimitBookCtx`)
 3. **`Percolator.OracleAmmMatcher`** (Zero-Owner Multi-Market EV+ Oracle AMM Matcher — 1,342L, 1,856 B `OracleAmmCtx`)
 
-- **Audit Statements (READ THIS — 1,069L total, 41.5% of raw program LOC / 35.9% w/ shared `Impl/Common.lean`):**
+- **Audit Statements (READ THIS — 1,069L total, 39.8% of raw program LOC / 34.6% w/ shared `Impl/Common.lean`):**
   - [`Percolator/Matchers/Audit/Common.lean`](Audit/Common.lean) — Unified Op 23 callee contract (`MatcherReturnOk`, `MatcherCpiReturnOk`, `MatcherCpiCallPre`, `MatcherDispatchSvmSpec`, `PropAskHeadroom`, `PropCpiAskHeadroom`)
   - [`Percolator/Matchers/Audit/Matcher.lean`](Audit/Matcher.lean) — PropAMM (4 universal + 4 `*NV`)
   - [`Percolator/Matchers/Audit/LimitMatcher.lean`](Audit/LimitMatcher.lean) — LimitMatcher (6 universal + 6 `*NV`)
   - [`Percolator/Matchers/Audit/OracleAmmMatcher.lean`](Audit/OracleAmmMatcher.lean) — OracleAmmMatcher (4 universal + 4 `*NV`, including full `OracleAmmQuoteContent` with deterministic `decodeFeedQuote`)
   - [`Percolator/Matchers/Audit/MatchersAll.lean`](Audit/MatchersAll.lean) — Combined master bundle (`MatchersAllPromises`)
+- **PropAMM DSL handlers:** [`Percolator/Matchers/Impl/MatcherDsl.lean`](Impl/MatcherDsl.lean) declares Op 1 as a whole
+  `VerifiedHandlerEv`, the Op 0 and Op 2 guard phases as `Query`s and the Op 2 header commit as a `VerifiedPostStage`.
+  Each handler equals its pre-port text:
+  [`Percolator/Matchers/Proofs/MatcherDslEq.lean`](Proofs/MatcherDslEq.lean).
 - **Shared Wrappers & Decoders:** [`Percolator/Matchers/Impl/Common.lean`](Impl/Common.lean) (404L, incl. pure byte-level `decodeFeedQuote`)
 - **Executable Real-Entrypoint ABI Suite (32 `#guard` tests):**
   - [`Percolator/Matchers/Abi/Matcher.lean`](Abi/Matcher.lean) (10 `#guard`s)
   - [`Percolator/Matchers/Abi/LimitMatcher.lean`](Abi/LimitMatcher.lean) (11 `#guard`s)
   - [`Percolator/Matchers/Abi/OracleAmmMatcher.lean`](Abi/OracleAmmMatcher.lean) (11 `#guard`s, incl. reducing/non-flat paused AMM quote)
-- **Kernel-Checked Proofs (machine-verified, no human read needed — 28 modular leaves):**
+- **Kernel-Checked Proofs (machine-verified, no human read needed — 29 modular leaves):**
   - [`Percolator/Matchers/Proofs/MatchersAll.lean`](Proofs/MatchersAll.lean) — Master closure theorem
     `matchers_all_complete : MatchersAllPromises`, unified callee CPI contract (`MatcherCalleeContract`),
     namespace hygiene audit, and zero-Core-leak audit
@@ -30,16 +34,16 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 ## Audit Surface LOC Ratio (`Audit/ < Impl/`)
 
 Every companion matcher maintains a strictly smaller human-audited statement surface than its
-on-chain implementation (`1,069L / 2,576L = 41.5%` of raw Impl, `1,069L / 1,965L = 54.4%` of
+on-chain implementation (`1,069L / 2,685L = 39.8%` of raw Impl, `1,069L / 2,026L = 52.8%` of
 non-comment Impl code):
 
 | Component | On-Chain Program (`Impl`) | Audit Statements (`Audit/`) | Ratio (`Audit / Impl`) | Executable ABI (`Abi/`) |
 |---|---:|---:|---:|---:|
-| `Percolator.Matcher` | 406L | 198L | 48.8% | 133L (10 `#guard`s) |
+| `Percolator.Matcher` | 515L | 198L | 38.4% | 133L (10 `#guard`s) |
 | `Percolator.LimitMatcher` | 828L | 417L | 50.4% | 216L (11 `#guard`s) |
 | `Percolator.OracleAmmMatcher` | 1,342L | 286L | 21.3% | 262L (11 `#guard`s) |
 | Shared Callee Contract & Master Bundle | +404L (`Impl/Common.lean`) | +168L (`Audit/Common.lean` 147L + `Audit/MatchersAll.lean` 21L) | — | — |
-| **Total** | **2,576L** (2,980L w/ shared) | **1,069L** | **41.5%** (35.9% w/ shared) | **611L (32 `#guard`s)** |
+| **Total** | **2,685L** (3,089L w/ shared) | **1,069L** | **39.8%** (34.6% w/ shared) | **611L (32 `#guard`s)** |
 
 Machine-checked proof leaves (`Percolator/Matchers/Proofs/*.lean`): **22,193L** across 28 modular
 leaves (including `MatcherCalleeContract.lean`, `LimitMatcherFokTwap.lean`,

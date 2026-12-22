@@ -1,6 +1,7 @@
 
 import Percolator.Matchers.Proofs.Common
 import Percolator.Matchers.Audit.Matcher
+import Percolator.Matchers.Proofs.MatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.MatcherSvm
@@ -341,7 +342,7 @@ theorem initPropAmm_svm
       post.readU64 (dataPtr ctx + PropOff.allowedMarkets + j * 8) = s.readU64 (ix.ptr + 28 + j * 8) ∧
       0 < post.readU64 (dataPtr ctx + PropOff.allowedMarkets + j * 8)) ∧
     MemStackOr s post (inSpanNat (dataPtr ctx) 272) := by
-  unfold handleInitPropAmm at hOk
+  rw [handleInitPropAmm_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
@@ -567,7 +568,7 @@ theorem updatePropAmm_svm
       post.readU64 (dataPtr ctx + PropOff.allowedMarkets + i * 8) =
         s.readU64 (dataPtr ctx + PropOff.allowedMarkets + i * 8)) ∧
     memEqOutside post.mem s.mem (inSpanNat (dataPtr ctx) 272) := by
-  unfold handleUpdatePropAmm at hOk
+  rw [handleUpdatePropAmm_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
@@ -639,7 +640,7 @@ theorem quotePropAmm_svm
       post.readU64 (dataPtr ctx + (PropOff.allowedMarkets + i * 8)) =
         s.readU64 (dataPtr ctx + (PropOff.allowedMarkets + i * 8))) ∧
     MemStackOr s post (inSpanNat (dataPtr ctx) 272) := by
-  unfold handlePropAmmQuote at hOk
+  rw [handlePropAmmQuote_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   let d := dataPtr ctx

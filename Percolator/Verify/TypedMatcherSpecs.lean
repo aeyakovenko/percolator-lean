@@ -1,5 +1,5 @@
 import Percolator.Verify.AbstractKernelSpecs
-import Percolator.Matcher
+import Percolator.Matchers.Proofs.MatcherDslEq
 import LeanSVM.Verify.UInt64ArithAuto
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec
@@ -41,7 +41,7 @@ theorem matcher_config_requires_authority
     s'.readU64 (dataPtr ctx + PropOff.impactBps) = s.readU64 (ix.ptr + 12) ∧
     s'.readU64 (dataPtr ctx + PropOff.maxFillQty) = s.readU64 (ix.ptr + 20) ∧
     memEqOutside s'.mem s.mem (inSpanNat (dataPtr ctx + 176) 25) := by
-  unfold handleUpdatePropAmm at hOk
+  rw [handleUpdatePropAmm_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have frame : memEqOutside s'.mem s.mem (inSpanNat (ctx.dataPtr + 176) 25) := fun x hx => by svm_frame_close
@@ -81,7 +81,7 @@ theorem matcher_init_pins_authorities
     s'.readU64 (dataPtr ctx + PropOff.maxFillQty) = s.readU64 (ix.ptr + 20) ∧
     readPubkey s' (ownerPtr ctx) = readPubkey s progId ∧
     memEqOutside s'.mem s.mem (inSpanNat (dataPtr ctx) 272) := by
-  unfold handleInitPropAmm at hOk
+  rw [handleInitPropAmm_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have size : ctx.dataPtr.toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
@@ -286,7 +286,7 @@ theorem matcher_match_return_header_and_bounds
       s'.readU64 (dataPtr ctx + (PropOff.allowedMarkets + i * 8)) =
         s.readU64 (dataPtr ctx + (PropOff.allowedMarkets + i * 8))) ∧
     (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → ¬ inSpanNat (dataPtr ctx) 144 x → s'.mem x = s.mem x) := by
-  unfold handlePropAmmQuote at hOk
+  rw [handlePropAmmQuote_eq] at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   let d := ctx.dataPtr

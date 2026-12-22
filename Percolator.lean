@@ -1,6 +1,7 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
 import Percolator.Matcher
+import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.LimitMatcher

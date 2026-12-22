@@ -13,7 +13,7 @@
     sellers (`open Short` / `reduce Long`) always receive Bid (`≤ markP`).
 -/
 import LeanSVM.Math
-import Percolator.Layout
+import Percolator.Matchers.Impl.MatcherDsl
 
 namespace Percolator.Matcher
 
@@ -21,33 +21,8 @@ open LeanSVM
 open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
+open LeanSVM.Verify.DslEvent (slot2)
 open Percolator
-
-namespace MErr
-  def paused           : UInt64 := 200
-  def marketNotAllowed : UInt64 := 201
-end MErr
-
-/-! Zero-copy Multi-Market CPI-Out PropAMM Context (`272` bytes):
-    Bytes `0..144` hold the standard `percolator` `MatcherReturn` header (`16 B`: `[magic="MRET", status, seq]`)
-    followed by up to `MAX_LEGS = 8` × `16 B` `(execPrice_i, fillQty_i)` quote slots (`16..144`).
-    Bytes `144..208` hold mutable quoting params (`owner`, `halfSpreadBps`, `impactBps`, `maxFillQty`, `paused`).
-    Bytes `201` + `208..272` hold the IMMUTABLE market allowlist (`allowedCount:u8`, `allowedMarkets:[u64;8]`)
-    so no anonymous attacker (nor PercolatorVault strategist!) can ever force this LP onto a permissionless scam market! -/
-namespace PropOff
-  def size           : UInt64 := 272
-  def magic          : UInt64 := 0   -- u32 ("MRET")
-  def status         : UInt64 := 4   -- u32 (0 = ok)
-  def seq            : UInt64 := 8   -- u64
-  def quotesBase     : UInt64 := 16  -- 8 × 16B `(execPrice:u64, fillQty:u64)`
-  def owner          : UInt64 := 144 -- Pubkey (32)
-  def halfSpreadBps  : UInt64 := 176 -- u64
-  def impactBps      : UInt64 := 184 -- u64
-  def maxFillQty     : UInt64 := 192 -- u64
-  def paused         : UInt64 := 200 -- u8
-  def allowedCount   : UInt64 := 201 -- u8 (1..8, IMMUTABLE after InitPropAmm!)
-  def allowedMarkets : UInt64 := 208 -- 8 × u64 (IMMUTABLE pinned marketId allowlist!)
-end PropOff
 
 theorem matcher_layout_sizes_valid :
     PropOff.quotesBase + MAX_LEGS * 16 ≤ PropOff.owner ∧
@@ -179,21 +154,11 @@ decreasing_by
 def handleInitPropAmm (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
   SolanaM.require (ix.len >= 36) Err.invalidInstructionData
-  -- #56 #14b: `ctx` must co-sign so a front-runner cannot hijack it between `CreateAccount` and `InitPropAmm`.
-  SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen ctx) == PropOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr ctx) 0) == 0) Err.accountAlreadyInitialized
-  let paused        ← loadU8  ix.ptr 1
-  let nAllowed8     ← loadU8  ix.ptr 2
-  let nAllowed      := nAllowed8.toUInt64
-  let halfSpreadBps ← loadU64 ix.ptr 4
-  let impactBps     ← loadU64 ix.ptr 12
-  let maxFillQty    ← loadU64 ix.ptr 20
-  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ix.len >= 28 + nAllowed * 8) PErr.invalidParams
-  SolanaM.require (halfSpreadBps <= BPS_DEN && maxFillQty > 0) PErr.invalidParams
+  -- #56 #14b: `ctx` must co-sign (`Dsl.initQ`), so a front-runner cannot hijack it between
+  -- `CreateAccount` and `InitPropAmm`.
+  let ⟨paused, nAllowed8, halfSpreadBps, impactBps, maxFillQty⟩ ←
+    Dsl.initQ.run ⟨slot2 ctx owner, ix, progId⟩
+  let nAllowed := nAllowed8.toUInt64
   let d := AccountView.dataPtr ctx
   zeroWords d 0 (PropOff.size >>> 3)
   storeU32 d PropOff.magic MAGIC_MRET
@@ -211,23 +176,10 @@ def handleInitPropAmm (input : Ptr) : SolanaM Unit := do
     Ix data (28B): `[1, paused:u8, pad:u16, halfSpreadBps:u64, impactBps:u64, maxFillQty:u64]`. -/
 def handleUpdatePropAmm (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
-  SolanaM.require (ix.len >= 28) Err.invalidInstructionData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen ctx) == PropOff.size) Err.invalidAccountData
-  let d := AccountView.dataPtr ctx
-  SolanaM.require ((← loadU32 d PropOff.magic) == MAGIC_MRET) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) (d + PropOff.owner)) PErr.ownerMismatch
-  let paused        ← loadU8  ix.ptr 1
-  let halfSpreadBps ← loadU64 ix.ptr 4
-  let impactBps     ← loadU64 ix.ptr 12
-  let maxFillQty    ← loadU64 ix.ptr 20
-  SolanaM.require (halfSpreadBps <= BPS_DEN && maxFillQty > 0) PErr.invalidParams
-  storeU8  d PropOff.paused        paused
-  storeU64 d PropOff.halfSpreadBps halfSpreadBps
-  storeU64 d PropOff.impactBps     impactBps
-  storeU64 d PropOff.maxFillQty    maxFillQty
+  unroll_handler [Dsl.updateHandler, LeanSVM.Verify.DslSubWordAndSize.putU8,
+      LeanSVM.Verify.DslSubWordAndSize.patchWordU8, PropOff.size, PropOff.magic, PropOff.owner,
+      PropOff.paused, PropOff.halfSpreadBps, PropOff.impactBps, PropOff.maxFillQty]
+    (Dsl.updateHandler.run (pure 0) ⟨slot2 ctx owner, ix, progId⟩)
 
 /-- Discount in basis points, using raw mark notional before any fixed-point rounding. -/
 def notionalDiscountNat (h matched sideTotal : Nat) : Nat :=
@@ -359,37 +311,29 @@ decreasing_by
     rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := k.toNat_lt; omega)]
   omega
 
+/-- Op 2 before the header commit: `Dsl.quoteGuardQ`, the optional notional scan and the quote
+    loop. Returns the request sequence number. -/
+@[inline] def quotePrefix (ctx : AccountView) (cur : LeanSVM.Verify.Query.Cursor (Fin 1)) :
+    SolanaM UInt64 := do
+  let ⟨k, nAllowed, reqSeq, halfSp, maxFill⟩ ← Dsl.quoteGuardQ.run cur
+  let ixPtr := cur.ix.ptr
+  let (buyHalfSp, sellHalfSp) ← if k == 1 then pure (halfSp, halfSp) else do
+    let (buy, sell) ← scanBatchNotionals ixPtr 0 k maxFill ⟨0, 0⟩ ⟨0, 0⟩
+    pure (batchHalfSpreads halfSp buy sell)
+  quoteBatchOffersLoop (AccountView.dataPtr ctx) ixPtr buyHalfSp sellHalfSp maxFill nAllowed 0 k
+  return reqSeq
+
 /-- Op 2 (`PropAmmQuote`): Multi-Market (`k ∈ [1..8]`) CPI-Out PropAMM quoting entrypoint invoked
     by `percolator::TradeWithMatcher` with ZERO signers (`[ctx (W)]`).
-    Enforces the immutable market allowlist on every leg and weights the spread discount by capped mark notional. -/
+    Enforces the immutable market allowlist on every leg and weights the spread discount by capped
+    mark notional. -/
 def handlePropAmmQuote (input : Ptr) : SolanaM Unit := do
   let (n, ctx, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 1 && ix.len >= 80) Err.invalidInstructionData
   AccountView.requireNonDup ctx PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen ctx) == PropOff.size) Err.invalidAccountData
-  let d := AccountView.dataPtr ctx
-  SolanaM.require ((← loadU32 d PropOff.magic) == MAGIC_MRET) PErr.invalidMagic
-  SolanaM.require ((← loadU8 d PropOff.paused) == 0) MErr.paused
-
-  let k := (← loadU8 ix.ptr 1).toUInt64
-  SolanaM.require (k >= 1 && k <= MAX_LEGS && ix.len >= 32 + k * 48) Err.invalidInstructionData
-  let nAllowed := (← loadU8 d PropOff.allowedCount).toUInt64
-  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS) MErr.marketNotAllowed
-  let reqSeq ← loadU64 ix.ptr 24
-
-  let halfSp ← loadU64 d PropOff.halfSpreadBps
-  SolanaM.require (halfSp <= BPS_DEN) PErr.invalidParams
-  let maxFill ← loadU64 d PropOff.maxFillQty
-  let (buyHalfSp, sellHalfSp) ← if k == 1 then pure (halfSp, halfSp) else do
-    let (buy, sell) ← scanBatchNotionals ix.ptr 0 k maxFill ⟨0, 0⟩ ⟨0, 0⟩
-    pure (batchHalfSpreads halfSp buy sell)
-
-  quoteBatchOffersLoop d ix.ptr buyHalfSp sellHalfSp maxFill nAllowed 0 k
-  storeU32 d PropOff.magic  MAGIC_MRET
-  storeU32 d PropOff.status 0
-  storeU64 d PropOff.seq    reqSeq
+  unroll_post_stage [Dsl.quoteCommit, PropOff.magic, PropOff.seq]
+    ((Dsl.quoteCommit (quotePrefix ctx)).run LeanSVM.Verify.VerifiedHandler.noClock
+      ⟨fun _ => ctx, ix, progId⟩)
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input

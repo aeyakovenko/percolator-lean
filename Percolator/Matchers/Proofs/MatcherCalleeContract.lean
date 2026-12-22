@@ -391,7 +391,7 @@ theorem matcher_dispatch_svm_spec :
     rw [hZ, hB0] at hRun
     simpa using hRun
   have hNPos : 0 < (cpiCalleeAccSpecs mem inv).length := by
-    unfold Percolator.Matcher.handlePropAmmQuote at hDisp
+    rw [Percolator.Matcher.handlePropAmmQuote_eq] at hDisp
     obtain ⟨r, _, hp, hDisp⟩ := step_bind hDisp
     cases hP.symm.trans hp
     obtain ⟨_, _, hReq, _⟩ := step_bind hDisp
@@ -441,7 +441,7 @@ theorem matcher_dispatch_svm_spec :
       rw [hAfter, h8]
       omega), hAfter, h8]
   have hCtxSz : ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen = Matcher.PropOff.size := by
-    unfold Percolator.Matcher.handlePropAmmQuote at hDisp
+    rw [Percolator.Matcher.handlePropAmmQuote_eq] at hDisp
     svm_symexec hDisp
     cases hP.symm.trans hparse
     exact hSlot0.2.2.2.2.2.2.2.1.symm.trans hreq_3
