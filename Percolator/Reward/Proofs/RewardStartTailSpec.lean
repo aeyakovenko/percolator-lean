@@ -47,7 +47,7 @@ theorem startEpochTail_id_end (cfg ep : AccountView) (pulled : UInt64) {s0 s' : 
     s'.readU64 (dataPtr ep + EpochOff.epochId) = s0.readU64 (dataPtr cfg + RewOff.activeEpochId) + 1 ∧
     s'.readU64 (dataPtr ep + EpochOff.endSlot) = s0.slot + s0.readU64 (dataPtr cfg + RewOff.epochSlots) ∧
     s'.readU64 (dataPtr cfg + RewOff.activeEpochId) = s0.readU64 (dataPtr cfg + RewOff.activeEpochId) + 1 := by
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   rcases (bind_ok_iff ..).mp h with ⟨roll, _, hLd1, h⟩
   cases hLd1
   rcases (bind_ok_iff ..).mp h with ⟨tot, _, hAddP, h⟩

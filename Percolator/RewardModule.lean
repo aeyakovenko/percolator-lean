@@ -33,6 +33,7 @@
      (overlapping epochs OK), closing `bidReceipt` and sweeping final-claim dust to `rolloverQuote`.
 -/
 import LeanSVM.Math
+import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Token2022
 import Percolator.Layout
 import Percolator.Reward.Impl.RewardDsl
@@ -527,45 +528,57 @@ def nextReserveRateU64 (prevRate Q B Bvirt : UInt64) : SolanaM UInt64 := do
       let half := prevRate >>> 1
       return if half < MIN_RATE_E6 then MIN_RATE_E6 else half
 
+/-! ### Account prefixes
+
+Each parser walks the fixed account prefix with `lean-svm`'s `parseSlotsFlat`, rejecting any duplicate
+with `PErr.aliasedAccounts`. `unroll_entry_flat` flattens it to straight-line code by kernel `rfl`. -/
+
+/-- Op 0: the six strict accounts `cfg .. rewAuthPda` and the cursor of the seventh. -/
+@[inline] def initAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView × AccountView × Ptr) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 6 (firstAccount input) PErr.aliasedAccounts
+      fun a next => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, next))
+
+/-- Op 1: the ten accounts. -/
+@[inline] def startAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 10 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8, a 9))
+
+/-- Op 2: the eight accounts. -/
+@[inline] def bidAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 8 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7))
+
+/-- Op 3: the six fixed accounts and the cursor of the optional `burnSinkTok`. -/
+@[inline] def settleAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView × AccountView × Ptr) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 6 (firstAccount input) PErr.aliasedAccounts
+      fun a next => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, next))
+
+/-- Op 4: the nine accounts. -/
+@[inline] def claimAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView ×
+      AccountView × AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 9 (firstAccount input) PErr.aliasedAccounts
+      fun a _ => Pure.pure (a 0, a 1, a 2, a 3, a 4, a 5, a 6, a 7, a 8))
+
 /-! ### 5 Minimal O(1) Zero-Admin-Rug Instructions -/
 
-/-- Op 0 (`InitReward`): One-shot immutable binding of a per-market Gavel-style `xy = k` Batch
-    Buy-and-Burn module.
-    Accounts (12, or 13 when `burnMode == 1`):
-      0. `cfg` (W) — fresh `RewardCfg` (408B, owned by this program, `magic == 0`)
-      1. `mktAdmin` (S) — MUST match `mkt.marketAdmin` (prevents third-party hijack!)
-      2. `percProg` — pinned `percolator` program
-      3. `dex` — pinned `Dex`
-      4. `mkt` — pinned `Market` (MUST have `mkt.rewardRecipient == rewAuthPda`!)
-      5. `rewAuthPda` — PDA `["rewm", cfg.key, bump]`
-      6. `quoteMint` — MUST match `dex.quoteMint`
-      7. `quoteVault` — initialized SPL Token account (`mint == quoteMint`, `owner == rewAuthPda`, `amount == 0`)
-      8. `quoteTokProg` — canonical SPL Token program
-      9. `targetMint` — ANY external SPL Token, Token-2022, or wSOL mint!
-     10. `targetEscrow` — initialized SPL/Token-2022 account (`mint == targetMint`, `owner == rewAuthPda`, `amount == 0`)
-     11. `targetTokProg` — canonical SPL Token OR Token-2022 program!
-     12. *(required when `burnMode == 1`)* `burnSinkTok` — permanent dead-sink token account
-         (`mint == targetMint`, `owner == rewAuthPda`, initialized, distinct from `targetEscrow`/`quoteVault`)!
-    Ix data (28 bytes): `[0, bump:u8, burnMode:u8, pad:u8, epochSlots:u64, minBatchQuote:u64, initReserveRateE6:u64]`. -/
-def handleInitReward (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 12 && ix.len >= 28) Err.invalidInstructionData
-  let mktAdmin      ← AccountView.nextCursor cfg
-  let percProg      ← AccountView.nextCursor mktAdmin
-  let dex           ← AccountView.nextCursor percProg
-  let mkt           ← AccountView.nextCursor dex
-  let rewAuthPda    ← AccountView.nextCursor mkt
-  let quoteMint     ← AccountView.nextCursor rewAuthPda
-  let quoteVault    ← AccountView.nextCursor quoteMint
-  let quoteTokProg  ← AccountView.nextCursor quoteVault
-  let targetMint    ← AccountView.nextCursor quoteTokProg
-  let targetEscrow  ← AccountView.nextCursor targetMint
-  let targetTokProg ← AccountView.nextCursor targetEscrow
-
-  requireNonDup cfg; requireNonDup mktAdmin; requireNonDup percProg; requireNonDup dex
-  requireNonDup mkt; requireNonDup rewAuthPda; requireNonDup quoteVault
-  requireNonDup targetEscrow
-  let cur := Dsl.initCursor cfg percProg dex mkt quoteMint ix progId
+/-- Op 0 before its final stage: every guard and all `RewardCfg` writes but the batch parameters. -/
+@[inline] def initPrefix (n : UInt64) (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
+    targetMint targetEscrow targetTokProg : AccountView) (cur : LeanSVM.Verify.Query.Cursor Dsl.InitSlot) :
+    SolanaM Dsl.InitParams := do
+  let ix := cur.ix
+  let progId := cur.pid
   Dsl.initCfgQ.run cur
 
   -- Resolve possible Solana ABI duplicate accounts when `targetTokProg == quoteTokProg` (idx 8)
@@ -669,12 +682,53 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
     SolanaM.require (!(← pubkeyEq (AccountView.keyPtr burnSinkTok) (AccountView.keyPtr quoteVault))) PErr.aliasedAccounts
     pubkeyCopy (cData + RewOff.burnSinkTok) (AccountView.keyPtr burnSinkTok)
 
-  storeU64 cData RewOff.epochSlots epochSlots
-  storeU64 cData RewOff.minBatchQuote minBatchQuote
-  storeU64 cData RewOff.reserveRateE6 initReserveRateE6
+  return ⟨epochSlots, minBatchQuote, initReserveRateE6⟩
 
-@[inline] def startEpochTail (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
-    SolanaM Unit := do
+/-- Op 0 guards, writes and `Dsl.initCommit`, unrolled to straight-line code
+    (kernel `rfl` against the declarative stage). -/
+@[inline] def initRun (n : UInt64) (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
+    targetMint targetEscrow targetTokProg : AccountView) (cur : LeanSVM.Verify.Query.Cursor Dsl.InitSlot) :
+    SolanaM Unit :=
+  unroll_post_stage [Dsl.initCommit]
+    ((Dsl.initCommit (initPrefix n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
+      targetMint targetEscrow targetTokProg)).run LeanSVM.Verify.VerifiedHandler.noClock cur)
+
+/-- Op 0 (`InitReward`): One-shot immutable binding of a per-market Gavel-style `xy = k` Batch
+    Buy-and-Burn module.
+    Accounts (12, or 13 when `burnMode == 1`):
+      0. `cfg` (W) — fresh `RewardCfg` (408B, owned by this program, `magic == 0`)
+      1. `mktAdmin` (S) — MUST match `mkt.marketAdmin` (prevents third-party hijack!)
+      2. `percProg` — pinned `percolator` program
+      3. `dex` — pinned `Dex`
+      4. `mkt` — pinned `Market` (MUST have `mkt.rewardRecipient == rewAuthPda`!)
+      5. `rewAuthPda` — PDA `["rewm", cfg.key, bump]`
+      6. `quoteMint` — MUST match `dex.quoteMint`
+      7. `quoteVault` — initialized SPL Token account (`mint == quoteMint`, `owner == rewAuthPda`, `amount == 0`)
+      8. `quoteTokProg` — canonical SPL Token program
+      9. `targetMint` — ANY external SPL Token, Token-2022, or wSOL mint!
+     10. `targetEscrow` — initialized SPL/Token-2022 account (`mint == targetMint`, `owner == rewAuthPda`, `amount == 0`)
+     11. `targetTokProg` — canonical SPL Token OR Token-2022 program!
+     12. *(required when `burnMode == 1`)* `burnSinkTok` — permanent dead-sink token account
+         (`mint == targetMint`, `owner == rewAuthPda`, initialized, distinct from `targetEscrow`/`quoteVault`)!
+    Ix data (28 bytes): `[0, bump:u8, burnMode:u8, pad:u8, epochSlots:u64, minBatchQuote:u64, initReserveRateE6:u64]`. -/
+def handleInitReward (input : Ptr) : SolanaM Unit := do
+  let (n, _, ix, progId) ← parseIxOnly input
+  SolanaM.require (n >= 12 && ix.len >= 28) Err.invalidInstructionData
+  let (cfg, _, percProg, dex, mkt, rewAuthPda, quoteMint) ← initAccounts input
+  let quoteVault    ← AccountView.nextCursor quoteMint
+  let quoteTokProg  ← AccountView.nextCursor quoteVault
+  let targetMint    ← AccountView.nextCursor quoteTokProg
+  let targetEscrow  ← AccountView.nextCursor targetMint
+  let targetTokProg ← AccountView.nextCursor targetEscrow
+
+  requireNonDup quoteVault
+  requireNonDup targetEscrow
+  initRun n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+    targetTokProg ⟨LeanSVM.Verify.DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, progId⟩
+
+/-- Op 1 tail before its final stage: funding decision, `EpochState` init, active epoch key. -/
+@[inline] def startEpochInit (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
+    SolanaM Dsl.StartDone := do
   let cData := AccountView.dataPtr cfg
   let roll ← loadU64 cData RewOff.rolloverQuote
   let totalPot ← checkedAdd64 roll pulled
@@ -710,12 +764,17 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   storeU64 eData EpochOff.startSlot curSlot
   storeU64 eData EpochOff.endSlot endSlot
 
-  -- Update `RewardCfg` active epoch pointer & conservation buckets
+  -- Update `RewardCfg` active epoch pointer; `Dsl.startCommit` writes the conservation buckets.
   pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
-  storeU64 cData RewOff.activeEpochId newId
-  storeU64 cData RewOff.activeQuote epochPot
-  storeU64 cData RewOff.rolloverQuote excessRoll
-  log64 EVT_EPOCH_START newId epochPot virtBids endSlot
+  return ⟨newId, epochPot, excessRoll, virtBids, endSlot⟩
+
+/-- `startEpochInit` and `Dsl.startCommit`, unrolled to straight-line code (kernel `rfl` against the
+    declarative stage). The stage only reads its target slot, so the cursor holds `cfg` alone. -/
+@[inline] def startEpochTail (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
+    SolanaM Unit :=
+  unroll_post_stage [Dsl.startCommit]
+    ((Dsl.startCommit (fun _ => startEpochInit cfg epochAcc mktTerminal pulled)).run
+      LeanSVM.Verify.VerifiedHandler.noClock ⟨fun _ => cfg, ⟨0, 0⟩, 0⟩)
 
 @[inline] def startEpochPullAndTail
     (cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg percProg : AccountView) :
@@ -773,21 +832,10 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
       9. `percProg`
     Ix data (1 byte): `[1]`. -/
 def handleStartEpoch (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10) Err.notEnoughAccountKeys
-  let epochAcc     ← AccountView.nextCursor cfg
-  let dex          ← AccountView.nextCursor epochAcc
-  let mkt          ← AccountView.nextCursor dex
-  let rewAuthPda   ← AccountView.nextCursor mkt
-  let quoteMint    ← AccountView.nextCursor rewAuthPda
-  let dexVault     ← AccountView.nextCursor quoteMint
-  let quoteVault   ← AccountView.nextCursor dexVault
-  let quoteTokProg ← AccountView.nextCursor quoteVault
-  let percProg     ← AccountView.nextCursor quoteTokProg
-
-  requireNonDup cfg; requireNonDup epochAcc; requireNonDup dex; requireNonDup mkt; requireNonDup rewAuthPda
-  requireNonDup quoteMint; requireNonDup dexVault; requireNonDup quoteVault
-  requireNonDup quoteTokProg; requireNonDup percProg
+  let (cfg, epochAcc, dex, mkt, rewAuthPda, quoteMint, dexVault, quoteVault, quoteTokProg, percProg)
+    ← startAccounts input
   let cur := Dsl.startCursor cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg
     percProg ix progId
   Dsl.startGuardQ.run cur
@@ -843,22 +891,13 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
       7. `targetTokProg`
     Ix data (9 bytes): `[2, amount:u64]`. -/
 def handleSubmitBid (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 8 && ix.len >= 9) Err.invalidInstructionData
-  let epochAcc        ← AccountView.nextCursor cfg
-  let bidReceipt      ← AccountView.nextCursor epochAcc
-  let bidder          ← AccountView.nextCursor bidReceipt
-  let bidderTargetTok ← AccountView.nextCursor bidder
-  let targetEscrow    ← AccountView.nextCursor bidderTargetTok
-  let targetMint      ← AccountView.nextCursor targetEscrow
-  let targetTokProg   ← AccountView.nextCursor targetMint
-
-  requireNonDup cfg; requireNonDup epochAcc; requireNonDup bidReceipt; requireNonDup bidder
-  requireNonDup bidderTargetTok; requireNonDup targetEscrow
-  requireNonDup targetMint; requireNonDup targetTokProg
+  let (cfg, epochAcc, bidReceipt, bidder, bidderTargetTok, targetEscrow, targetMint, targetTokProg)
+    ← bidAccounts input
   submitBidRun cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg
-    (Dsl.bidCursor cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg
-      ix progId)
+    ⟨LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint
+      targetTokProg, ix, progId⟩
 
 /-- Op 3 before its final stage: guards, the burn or sink CPI and the epoch commit. -/
 @[inline] def settlePrefix
@@ -922,21 +961,11 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
       6. *(when `burnMode == 1`)* `burnSinkTok` (W)
     Ix data (1 byte): `[3]`. -/
 def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 6) Err.notEnoughAccountKeys
-  let epochAcc      ← AccountView.nextCursor cfg
-  let rewAuthPda    ← AccountView.nextCursor epochAcc
-  let targetEscrow  ← AccountView.nextCursor rewAuthPda
-  let targetMint    ← AccountView.nextCursor targetEscrow
-  let targetTokProg ← AccountView.nextCursor targetMint
-
-  requireNonDup cfg
-  requireNonDup epochAcc
-  requireNonDup rewAuthPda
-  requireNonDup targetEscrow
-  requireNonDup targetMint
-  requireNonDup targetTokProg
-  let cur := Dsl.settleCursor cfg epochAcc targetEscrow targetMint targetTokProg ix progId
+  let (cfg, epochAcc, rewAuthPda, targetEscrow, targetMint, targetTokProg, _) ← settleAccounts input
+  let cur : LeanSVM.Verify.Query.Cursor Dsl.SettleSlot :=
+    ⟨LeanSVM.Verify.DslEvent.slot5 cfg epochAcc targetEscrow targetMint targetTokProg, ix, progId⟩
   settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur
 
 /-- Op 4 (`ClaimQuote`): O(1) claim of exact uniform-price quote payout from ANY settled epoch,
@@ -954,22 +983,13 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
       8. `quoteTokProg`
     Ix data (1 byte): `[4]`. -/
 def handleClaimQuote (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 9) Err.notEnoughAccountKeys
-  let epochAcc       ← AccountView.nextCursor cfg
-  let bidReceipt     ← AccountView.nextCursor epochAcc
-  let bidder         ← AccountView.nextCursor bidReceipt
-  let rewAuthPda     ← AccountView.nextCursor bidder
-  let quoteVault     ← AccountView.nextCursor rewAuthPda
-  let bidderQuoteTok ← AccountView.nextCursor quoteVault
-  let quoteMint      ← AccountView.nextCursor bidderQuoteTok
-  let quoteTokProg   ← AccountView.nextCursor quoteMint
-
-  requireNonDup cfg; requireNonDup epochAcc; requireNonDup bidReceipt; requireNonDup bidder
-  requireNonDup rewAuthPda; requireNonDup quoteVault; requireNonDup bidderQuoteTok
-  requireNonDup quoteMint; requireNonDup quoteTokProg
-  let cur := Dsl.claimCursor cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
-    quoteTokProg ix progId
+  let (cfg, epochAcc, bidReceipt, bidder, rewAuthPda, quoteVault, bidderQuoteTok, quoteMint, quoteTokProg)
+    ← claimAccounts input
+  let cur : LeanSVM.Verify.Query.Cursor Dsl.ClaimSlot :=
+    ⟨LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
+      quoteTokProg, ix, progId⟩
   let epId ← Dsl.claimGuardQ.run cur
   LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
   let ⟨qPot, virtBids, totBids, bidAmt⟩ ← Dsl.claimArgsQ.run cur

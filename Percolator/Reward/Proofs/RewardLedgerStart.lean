@@ -176,7 +176,7 @@ theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal : Bool)
   have h4 : (4 : UInt64).toNat = 4 := rfl
   let roll := s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)
   let minBatch := s0.readU64 (dataPtr cfg + RewOff.minBatchQuote)
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   rcases (bind_ok_iff ..).mp h with ⟨roll', s1, hLd1, h⟩
   cases hLd1
   rcases (bind_ok_iff ..).mp h with ⟨totalPot, s2, hAddP, h⟩

@@ -240,7 +240,7 @@ private theorem startEpochTail_active_ne1_ok (cfg ep : AccountView) (pulled : UI
     decide_eq_false (UInt64.not_lt.mpr hGeMin)
   have hNe1B : (totalPot == 1) = false := beq_false_of_ne hNe1
   have hEq : startEpochTail cfg ep false pulled s0 = startEpochTail cfg ep true pulled s0 := by
-    unfold startEpochTail
+    rw [startEpochTail_eq, startEpochTail_eq]
     have hAdd := checkedAdd64_succeeds (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)) pulled s0 hPotNW
     have hReq1 : SolanaM.require (decide (s0.readU64 (dataPtr cfg + RewOff.minBatchQuote) ≤ totalPot) ||
         (false && decide (0 < totalPot))) RErr.belowMinBatch s0 = .ok () s0 :=

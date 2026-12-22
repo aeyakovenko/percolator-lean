@@ -15,8 +15,133 @@ open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslEvent LeanSVM.Verify.DslPostStage
-open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslGenericEntry
 open Percolator
+
+/-- `nextCursor` only reads, so a duplicate check may run after it instead of before. -/
+theorem requireNonDup_nextCursor_comm {β : Type} (a b : AccountView) (e : UInt64) (f : Ptr → SolanaM β) :
+    (AccountView.requireNonDup a e >>= fun _ => AccountView.nextCursor b >>= f) =
+      (AccountView.nextCursor b >>= fun p => AccountView.requireNonDup a e >>= fun _ => f p) := by
+  have hNext : ∃ g : SvmState → Ptr, AccountView.nextCursor b = fun s => SvmStep.ok (g s) s := by
+    refine ⟨fun s => if s.readU8 b == ABI.nonDupMarker then
+      b + ((s.readU64 (b + ABI.accDataLenOffset) + ABI.accStrideRoundAdd) &&& ABI.align8Mask) else b + 8, ?_⟩
+    funext s
+    unfold AccountView.nextCursor
+    simp only [Bind.bind, SolanaM.bind, rawLoadU8, Pure.pure]
+    split <;> rfl
+  obtain ⟨g, hg⟩ := hNext
+  rw [hg]
+  funext s
+  unfold AccountView.requireNonDup
+  cases h : s.readU8 a == ABI.nonDupMarker <;>
+    simp only [Bind.bind, SolanaM.bind, rawLoadU8, SolanaM.require, h, Bool.false_eq_true, ite_false, ite_true] <;> rfl
+
+/-- A cursor that nothing uses can be dropped. -/
+theorem nextCursor_discard {β : Type} (b : AccountView) (m : SolanaM β) :
+    (AccountView.nextCursor b >>= fun _ => m) = m := by
+  funext s
+  unfold AccountView.nextCursor
+  cases h : s.readU8 b == ABI.nonDupMarker <;>
+    simp only [Bind.bind, SolanaM.bind, rawLoadU8, rawLoadU64, Pure.pure, SolanaM.pure, h, Bool.false_eq_true,
+      ite_false, ite_true]
+
+/-- Op 0 account loading, for any continuation: `initAccounts` equals the straight-line cursor walk. -/
+theorem initAccounts_bind_eq {β : Type} (input : Ptr)
+    (k : UInt64 → LeanSVM.ByteSlice → Ptr → AccountView → AccountView → AccountView → AccountView →
+      AccountView → AccountView → AccountView → AccountView → AccountView → AccountView → AccountView →
+      SolanaM β) :
+    (do
+      let (n, _c0, ix, progId) ← parseIxOnly input
+      SolanaM.require (n >= 12 && ix.len >= 28) Err.invalidInstructionData
+      let (cfg, _, percProg, dex, mkt, rewAuthPda, quoteMint) ← initAccounts input
+      let quoteVault ← AccountView.nextCursor quoteMint
+      let quoteTokProg ← AccountView.nextCursor quoteVault
+      let targetMint ← AccountView.nextCursor quoteTokProg
+      let targetEscrow ← AccountView.nextCursor targetMint
+      let targetTokProg ← AccountView.nextCursor targetEscrow
+      requireNonDup quoteVault
+      requireNonDup targetEscrow
+      k n ix progId cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+        targetTokProg) =
+    (do
+      let (n, c0, ix, progId) ← parseIxOnly input
+      SolanaM.require (n >= 12 && ix.len >= 28) Err.invalidInstructionData
+      let mktAdmin ← AccountView.nextCursor c0
+      let percProg ← AccountView.nextCursor mktAdmin
+      let dex ← AccountView.nextCursor percProg
+      let mkt ← AccountView.nextCursor dex
+      let rewAuthPda ← AccountView.nextCursor mkt
+      let quoteMint ← AccountView.nextCursor rewAuthPda
+      let quoteVault ← AccountView.nextCursor quoteMint
+      let quoteTokProg ← AccountView.nextCursor quoteVault
+      let targetMint ← AccountView.nextCursor quoteTokProg
+      let targetEscrow ← AccountView.nextCursor targetMint
+      let targetTokProg ← AccountView.nextCursor targetEscrow
+      requireNonDup c0
+      requireNonDup mktAdmin
+      requireNonDup percProg
+      requireNonDup dex
+      requireNonDup mkt
+      requireNonDup rewAuthPda
+      requireNonDup quoteVault
+      requireNonDup targetEscrow
+      k n ix progId c0 percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+        targetTokProg) := by
+  simp only [DslEvent.verifiedBody, initAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
+    bind_assoc, pure_bind]
+
+set_option linter.unusedSimpArgs false in
+/-- Op 0 `cfg` guards as straight-line checks. -/
+theorem initCfgQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountView)
+    (ix : LeanSVM.ByteSlice) (pid : Ptr) (f : Unit → SolanaM β) :
+    (Dsl.initCfgQ.run ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, pid⟩ >>= f) = (do
+      SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
+      SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+      SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) pid) Err.illegalOwner
+      SolanaM.require ((← AccountView.dataLen cfg) == RewOff.size) Err.invalidAccountData
+      SolanaM.require ((← loadU32 (AccountView.dataPtr cfg) 0) == 0) Err.accountAlreadyInitialized
+      f ()) := by
+  simp only [Dsl.initCfgQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    bind_assoc, pure_bind,
+    DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3, DslEvent.slot5_4]
+
+set_option linter.unusedSimpArgs false in
+/-- Op 0 `percolator` record guards as straight-line checks. -/
+theorem initMarketQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountView)
+    (ix : LeanSVM.ByteSlice) (pid : Ptr) (f : Unit → SolanaM β) :
+    (Dsl.initMarketQ.run ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, pid⟩ >>= f) = (do
+      SolanaM.require (← pubkeyEq (AccountView.ownerPtr dex) (AccountView.keyPtr percProg))
+        Err.illegalOwner
+      SolanaM.require ((← AccountView.dataLen dex) == DexOff.size) Err.invalidAccountData
+      SolanaM.require ((← loadU32 (AccountView.dataPtr dex) DexOff.magic) == MAGIC_DEX) PErr.invalidMagic
+      SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg))
+        Err.illegalOwner
+      SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
+      SolanaM.require ((← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+      SolanaM.require (← pubkeyEq (AccountView.keyPtr dex) (AccountView.dataPtr mkt + MktOff.dex))
+        RErr.dexMismatch
+      SolanaM.require
+        (← pubkeyEq (AccountView.keyPtr quoteMint) (AccountView.dataPtr dex + DexOff.quoteMint))
+        RErr.mintMismatch
+      f ()) := by
+  simp only [Dsl.initMarketQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    bind_assoc, pure_bind,
+    DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3, DslEvent.slot5_4]
+
+/-- `initRun` is `initPrefix` followed by the three batch-parameter writes. -/
+theorem initRun_eq_stage (n : UInt64) (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
+    targetMint targetEscrow targetTokProg : AccountView) (cur : Query.Cursor Dsl.InitSlot) :
+    initRun n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+        targetTokProg cur =
+      (initPrefix n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+          targetTokProg cur >>= fun d => do
+        storeU64 (AccountView.dataPtr (cur.slot 0)) RewOff.epochSlots d.epochSlots
+        storeU64 (AccountView.dataPtr (cur.slot 0)) RewOff.minBatchQuote d.minBatchQuote
+        storeU64 (AccountView.dataPtr (cur.slot 0)) RewOff.reserveRateE6 d.initReserveRateE6) := by
+  have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
+  unfold initRun
+  simp only [DslEvent.verifiedBody, UInt64.zero_le, ge_iff_le, decide_true, hReq, pure_bind]
+  rfl
 
 set_option linter.unusedSimpArgs false in
 /-- Op 0 (`InitReward`) as straight-line `SolanaM`. -/
@@ -165,9 +290,85 @@ theorem handleInitReward_eq (input : Ptr) : handleInitReward input = (do
     storeU64 cData RewOff.minBatchQuote minBatchQuote
     storeU64 cData RewOff.reserveRateE6 initReserveRateE6) := by
   unfold handleInitReward
-  iterate 30 (try refine congrArg (Bind.bind _) (funext fun _ => ?_))
-  simp only [Dsl.initCursor, Dsl.initCfgQ, Dsl.initMarketQ,
-    run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, bind_assoc, pure_bind]
+  have hIte : ∀ {α β : Type} (c : Prop) [Decidable c] (t e : SolanaM α) (f : α → SolanaM β),
+      (ite c t e >>= f) = ite c (t >>= f) (e >>= f) := by
+    intros
+    split
+    · rfl
+    · rfl
+  refine (initAccounts_bind_eq input fun n ix progId cfg percProg dex mkt rewAuthPda quoteMint quoteVault
+    quoteTokProg targetMint targetEscrow targetTokProg =>
+      initRun n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
+        targetTokProg ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, progId⟩).trans ?_
+  iterate 28 (try refine congrArg (Bind.bind _) (funext fun _ => ?_))
+  simp only [initRun_eq_stage, DslEvent.slot5_0]
+  unfold initPrefix
+  repeat' (first
+    | with_reducible refine (initCfgQ_bind ..).trans ?_
+    | with_reducible refine (initMarketQ_bind ..).trans ?_
+    | with_reducible refine (solanaM_bind_assoc _ _ _).trans ?_
+    | with_reducible refine (solanaM_pure_bind _ _).trans ?_
+    | with_reducible refine (hIte _ _ _ _).trans ?_
+    | with_reducible refine congrArg (Bind.bind _) (funext fun _ => ?_)
+    | with_reducible refine ite_congr rfl (fun _ => ?_) (fun _ => ?_)
+    | with_reducible rfl)
+
+set_option linter.unusedSimpArgs false in
+/-- The Op 1 tail as straight-line `SolanaM`: the code `startEpochPullAndTail` runs. -/
+theorem startEpochTail_eq (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
+    startEpochTail cfg epochAcc mktTerminal pulled = (do
+    let cData := AccountView.dataPtr cfg
+    let roll ← loadU64 cData RewOff.rolloverQuote
+    let totalPot ← checkedAdd64 roll pulled
+    let minBatch ← loadU64 cData RewOff.minBatchQuote
+    let resRate ← loadU64 cData RewOff.reserveRateE6
+    -- Decide funding from the full pot before rate-based truncation. A terminal market
+    -- (`!mktIsLive || STATUS_RESOLVED`) is always permitted to drain any positive pot (`totalPot > 0`)
+    -- so final `rewardAccrued` and post-close `rolloverQuote` are never permanently stranded.
+    SolanaM.require (totalPot >= minBatch || (mktTerminal && totalPot > 0)) RErr.belowMinBatch
+    -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
+    -- this epoch, and the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
+    -- On terminal dust (`totalPot < minBatch || totalPot == 1`), `virtBids = 0` clears 100% of
+    -- `totalPot` (`quotePaid = qPot`, `rollover = 0`) on the first bid without leaving 1-atom dust.
+    let maxPot ← maxEpochPotU64 resRate
+    let isTerminalDust := mktTerminal && (totalPot < minBatch || totalPot == 1)
+    let epochPot : UInt64 := if isTerminalDust || totalPot <= maxPot then totalPot else maxPot
+    let excessRoll : UInt64 := totalPot - epochPot
+    let virtBids ← if isTerminalDust then pure 0 else computeVirtBidsU64 epochPot resRate
+    let epSlots ← loadU64 cData RewOff.epochSlots
+    let curSlot ← getSlot
+    let endSlot ← checkedAdd64 curSlot epSlots
+    let newId ← checkedAdd64 (← loadU64 cData RewOff.activeEpochId) 1
+
+    -- Initialize `EpochState` cleanly (zero-init first!)
+    let eData := AccountView.dataPtr epochAcc
+    zeroWords eData 0 (EpochOff.size >>> 3)
+    storeU32 eData EpochOff.magic MAGIC_EPOCH
+    storeU8  eData EpochOff.settled 0
+    pubkeyCopy (eData + EpochOff.cfg) (AccountView.keyPtr cfg)
+    storeU64 eData EpochOff.epochId newId
+    storeU64 eData EpochOff.quotePot epochPot
+    storeU64 eData EpochOff.virtBids virtBids
+    storeU64 eData EpochOff.startSlot curSlot
+    storeU64 eData EpochOff.endSlot endSlot
+
+    -- Update `RewardCfg` active epoch pointer & conservation buckets
+    pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
+    storeU64 cData RewOff.activeEpochId newId
+    storeU64 cData RewOff.activeQuote epochPot
+    storeU64 cData RewOff.rolloverQuote excessRoll
+    log64 EVT_EPOCH_START newId epochPot virtBids endSlot) := by
+  unfold startEpochTail startEpochInit
+  have hIte : ∀ {α β : Type} (c : Prop) [Decidable c] (t e : SolanaM α) (f : α → SolanaM β),
+      (ite c t e >>= f) = ite c (t >>= f) (e >>= f) := by
+    intros
+    split
+    · rfl
+    · rfl
+  have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
+  simp only [DslEvent.verifiedBody, Dsl.startCommit, noClock, emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+    DeclEvent.emit, DeclEvent.of, Event.emit, Fin.val_zero, hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le,
+    ge_iff_le, decide_true]
 
 set_option linter.unusedSimpArgs false in
 /-- Op 1 (`StartEpoch`) as straight-line `SolanaM`. -/
@@ -215,7 +416,9 @@ theorem handleStartEpoch_eq (input : Ptr) : handleStartEpoch input = (do
     SolanaM.require (← pubkeyEq (AccountView.dataPtr quoteVault + 32) (AccountView.keyPtr rewAuthPda)) RErr.recipientBad
     startEpochPullAndTail cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg percProg) := by
   unfold handleStartEpoch checkRewardCfg requireKeyEq
-  simp only [Dsl.startCursor, Dsl.startGuardQ, Dsl.startVaultQ, Dsl.rewardCfgQ,
+  simp only [DslEvent.verifiedBody, startAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
+    nextCursor_discard, Dsl.startCursor,
+    Dsl.startGuardQ, Dsl.startVaultQ, Dsl.rewardCfgQ,
     run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, bind_assoc, pure_bind]
 
 set_option linter.unusedSimpArgs false in
@@ -307,7 +510,10 @@ theorem handleSettleEpoch_eq (input : Ptr) : handleSettleEpoch input = (do
     · rfl
     · rfl
   have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
-  simp only [DslEvent.verifiedBody, Dsl.settleCursor, Dsl.settleOpenQ, Dsl.settleArgsQ, Dsl.rewardCfgQ,
+  simp only [DslEvent.verifiedBody, settleAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
+    nextCursor_discard,
+    Dsl.settleOpenQ, DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3,
+    DslEvent.slot5_4, Dsl.settleArgsQ, Dsl.rewardCfgQ,
     Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, noClock,
     emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of, Event.emit, Fin.val_zero,
     hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le, ge_iff_le, decide_true]
@@ -414,8 +620,10 @@ theorem handleClaimQuote_eq (input : Ptr) : handleClaimQuote input = (do
 
     log64 EVT_CLAIM_QUOTE epId bidAmt payout (← loadU64 eData EpochOff.claimedQuote)) := by
   unfold handleClaimQuote checkRewardCfg checkEpochAcc requireKeyEq
-  iterate 30 (try refine congrArg (Bind.bind _) (funext fun _ => ?_))
-  simp only [Dsl.claimCursor, Dsl.claimGuardQ, Dsl.claimArgsQ, Dsl.rewardCfgQ, Dsl.epochAccQ,
+  simp only [DslEvent.verifiedBody, claimAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
+    nextCursor_discard, Dsl.claimGuardQ, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
+    DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.claimArgsQ, Dsl.rewardCfgQ,
+    Dsl.epochAccQ,
     run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, bind_assoc, pure_bind]
 
 set_option linter.unusedSimpArgs false in
@@ -511,7 +719,10 @@ theorem handleSubmitBid_eq (input : Ptr) : handleSubmitBid input = (do
     split
     · rfl
     · rfl
-  simp only [DslEvent.verifiedBody, Dsl.bidCursor, Dsl.bidOpenQ, Dsl.bidArgsQ, Dsl.bidReceiptQ,
+  simp only [DslEvent.verifiedBody, bidAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
+    nextCursor_discard,
+    Dsl.bidOpenQ, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
+    DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.bidArgsQ, Dsl.bidReceiptQ,
     Dsl.rewardCfgQ, Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word,
     byte, arg, noClock, emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of,
     Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one, Fin.val_one,

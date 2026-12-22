@@ -28,7 +28,7 @@ private theorem startEpochTail_full_rate_vb (cfg ep : AccountView) (pulled : UIn
     (h : startEpochTail cfg ep false pulled s0 = .ok () s') :
     s'.readU64 (dataPtr ep + EpochOff.virtBids) =
       s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   rcases (bind_ok_iff ..).mp h with ⟨roll, _, hLdRoll, h⟩
   cases hLdRoll
   rcases (bind_ok_iff ..).mp h with ⟨totalPot, _, hAddTot, h⟩

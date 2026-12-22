@@ -9,10 +9,12 @@ Declarative `LeanSVM.Svm` DSL parts of `Percolator.RewardModule`: every item bel
 the handler that `RewardModule.dispatch` runs.
 
 * `Query` guard and read phases, in the exact order (and with the exact error code) of each check.
+* `initCommit`, `startCommit`: the `VerifiedPostStage` final `RewardCfg` words of Ops 0 and 1.
 * `submitBidCommit`: the `VerifiedPostStageN 2` post-CPI stage of Op 2 (`SubmitBid`).
 * `settleCommit`: the `VerifiedPostStage` final `RewardCfg` commit of Op 3 (`SettleEpoch`).
 
-Account loading, duplicate checks, CPIs, syscalls and the remaining writes stay in
+Slot indices are `Fin` numbers into the `slot5` / `slot8` tables of `lean-svm` (`startCursor` for the
+ten accounts of Op 1). Account loading, CPIs, syscalls and the remaining writes stay in
 `Percolator.RewardModule`.
 -/
 namespace Percolator.RewardModule.Dsl
@@ -39,20 +41,16 @@ open Percolator
 
 /-! ### 2. Op 0 (`InitReward`) -/
 
-/-- Op 0 accounts read by the guard phases. -/
-inductive InitSlot where
-  | cfg | percProg | dex | mkt | quoteMint
+/-- Op 0 accounts read by the guard phases, in `slot5` order. -/
+abbrev InitSlot := Fin 5
 
-@[inline] def initCursor (cfg percProg dex mkt quoteMint : AccountView)
-    (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor InitSlot where
-  slot
-    | .cfg => cfg
-    | .percProg => percProg
-    | .dex => dex
-    | .mkt => mkt
-    | .quoteMint => quoteMint
-  ix := ix
-  pid := progId
+namespace InitSlot
+abbrev cfg : Fin 5 := 0
+abbrev percProg : Fin 5 := 1
+abbrev dex : Fin 5 := 2
+abbrev mkt : Fin 5 := 3
+abbrev quoteMint : Fin 5 := 4
+end InitSlot
 
 /-- `cfg` is a signing, writable, program-owned and still blank `RewardCfg`. -/
 @[inline] def initCfgQ : Query InitSlot 28 Unit := do
@@ -72,6 +70,24 @@ inductive InitSlot where
   Query.check ((← Query.tag .mkt MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
   Query.check (← Query.same (.account .dex) (.field .mkt MktOff.dex)) RErr.dexMismatch
   Query.check (← Query.same (.account .quoteMint) (.field .dex DexOff.quoteMint)) RErr.mintMismatch
+
+/-- The three batch parameters Op 0 commits last. -/
+structure InitParams where
+  epochSlots        : UInt64
+  minBatchQuote     : UInt64
+  initReserveRateE6 : UInt64
+
+/-- Op 0 final stage. `prefixStage` performs every guard and all other `RewardCfg` writes.
+    The stage then writes the three batch parameters (no event). -/
+@[inline] def initCommit (prefixStage : Query.Cursor InitSlot → SolanaM InitParams) :
+    VerifiedPostStage InitSlot 0 InitParams Unit Unit :=
+  VerifiedPostStageN.mk1 (prefixStage := prefixStage) (target := .cfg)
+    (read := fun _ => Pure.pure ())
+    (compute := fun _ _ _ => Pure.pure ())
+    (fields := fun d _ _ _ =>
+      LeanSVM.Writes.nil.put RewOff.reserveRateE6 d.initReserveRateE6
+        |>.put RewOff.minBatchQuote d.minBatchQuote
+        |>.put RewOff.epochSlots d.epochSlots)
 
 /-! ### 3. Op 1 (`StartEpoch`) -/
 
@@ -117,26 +133,42 @@ inductive StartSlot where
   Query.check ((← Query.size .quoteVault) >= 165) RErr.vaultMismatch
   Query.check (← Query.same (.field .quoteVault 32) (.account .rewAuth)) RErr.recipientBad
 
+/-- Values fixed by `StartEpoch` before the final `RewardCfg` commit. -/
+structure StartDone where
+  newId      : UInt64
+  epochPot   : UInt64
+  excessRoll : UInt64
+  virtBids   : UInt64
+  endSlot    : UInt64
+
+/-- Op 1 final stage. `prefixStage` initialises the `EpochState` and stores the active epoch key.
+    The stage then writes the three `RewardCfg` words and logs the new epoch. -/
+@[inline] def startCommit (prefixStage : Query.Cursor StartSlot → SolanaM StartDone) :
+    VerifiedPostStage StartSlot 0 StartDone Unit Unit :=
+  VerifiedPostStageN.mk1 (prefixStage := prefixStage) (target := .cfg)
+    (read := fun _ => Pure.pure ())
+    (compute := fun _ _ _ => Pure.pure ())
+    (fields := fun d _ _ _ =>
+      LeanSVM.Writes.nil.put RewOff.rolloverQuote d.excessRoll
+        |>.put RewOff.activeQuote d.epochPot
+        |>.put RewOff.activeEpochId d.newId)
+    (event := fun d _ _ _ => DeclEvent.of EVT_EPOCH_START d.newId d.epochPot d.virtBids d.endSlot)
+
 /-! ### 4. Op 2 (`SubmitBid`) -/
 
-/-- Accounts of Op 2, in instruction order. -/
-inductive BidSlot where
-  | cfg | epoch | receipt | bidder | bidderTok | escrow | mint | tokProg
+/-- Accounts of Op 2, in instruction order (`slot8`). -/
+abbrev BidSlot := Fin 8
 
-/-- Cursor over the eight Op 2 accounts. -/
-@[inline] def bidCursor (cfg epoch receipt bidder bidderTok escrow mint tokProg : AccountView)
-    (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor BidSlot where
-  slot
-    | .cfg => cfg
-    | .epoch => epoch
-    | .receipt => receipt
-    | .bidder => bidder
-    | .bidderTok => bidderTok
-    | .escrow => escrow
-    | .mint => mint
-    | .tokProg => tokProg
-  ix := ix
-  pid := progId
+namespace BidSlot
+abbrev cfg : Fin 8 := 0
+abbrev epoch : Fin 8 := 1
+abbrev receipt : Fin 8 := 2
+abbrev bidder : Fin 8 := 3
+abbrev bidderTok : Fin 8 := 4
+abbrev escrow : Fin 8 := 5
+abbrev mint : Fin 8 := 6
+abbrev tokProg : Fin 8 := 7
+end BidSlot
 
 /-- Guards before the clock read: signer, writability, records, and an open active epoch. -/
 @[inline] def bidOpenQ : Query BidSlot 9 Unit := do
@@ -215,20 +247,16 @@ structure BidTotals where
 
 /-! ### 5. Op 3 (`SettleEpoch`) -/
 
-/-- Op 3 accounts read by the guard phases. -/
-inductive SettleSlot where
-  | cfg | epoch | escrow | mint | tokProg
+/-- Op 3 accounts read by the guard phases, in `slot5` order. -/
+abbrev SettleSlot := Fin 5
 
-@[inline] def settleCursor (cfg epoch escrow mint tokProg : AccountView)
-    (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor SettleSlot where
-  slot
-    | .cfg => cfg
-    | .epoch => epoch
-    | .escrow => escrow
-    | .mint => mint
-    | .tokProg => tokProg
-  ix := ix
-  pid := progId
+namespace SettleSlot
+abbrev cfg : Fin 5 := 0
+abbrev epoch : Fin 5 := 1
+abbrev escrow : Fin 5 := 2
+abbrev mint : Fin 5 := 3
+abbrev tokProg : Fin 5 := 4
+end SettleSlot
 
 /-- Guards before the clock read: writability, records, and an unsettled active epoch. -/
 @[inline] def settleOpenQ : Query SettleSlot 0 Unit := do
@@ -309,23 +337,19 @@ structure SettleTotals where
 
 /-! ### 6. Op 4 (`ClaimQuote`) -/
 
-/-- Op 4 accounts read by the guard phases. -/
-inductive ClaimSlot where
-  | cfg | epoch | receipt | bidder | quoteVault | bidderTok | quoteMint | quoteTokProg
+/-- Op 4 accounts read by the guard phases, in `slot8` order. -/
+abbrev ClaimSlot := Fin 8
 
-@[inline] def claimCursor (cfg epoch receipt bidder quoteVault bidderTok quoteMint quoteTokProg : AccountView)
-    (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor ClaimSlot where
-  slot
-    | .cfg => cfg
-    | .epoch => epoch
-    | .receipt => receipt
-    | .bidder => bidder
-    | .quoteVault => quoteVault
-    | .bidderTok => bidderTok
-    | .quoteMint => quoteMint
-    | .quoteTokProg => quoteTokProg
-  ix := ix
-  pid := progId
+namespace ClaimSlot
+abbrev cfg : Fin 8 := 0
+abbrev epoch : Fin 8 := 1
+abbrev receipt : Fin 8 := 2
+abbrev bidder : Fin 8 := 3
+abbrev quoteVault : Fin 8 := 4
+abbrev bidderTok : Fin 8 := 5
+abbrev quoteMint : Fin 8 := 6
+abbrev quoteTokProg : Fin 8 := 7
+end ClaimSlot
 
 /-- Signer, writability, a settled epoch, this bidder's receipt and the pinned quote accounts.
     Returns the epoch id. -/

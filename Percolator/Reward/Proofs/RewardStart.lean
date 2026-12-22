@@ -267,7 +267,7 @@ theorem startEpochTail_memStackOr (cfg ep : AccountView) (mktTerminal : Bool)
       subst hEqS
       exact hTail s1 hRu hv1
     · exact hTail u hRu hv
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   svm_symexec h
   obtain ⟨maxPot, sMax, hMp, h1⟩ := (bind_ok_iff ..).mp h
   obtain ⟨hF1, hSpMax⟩ := hMaxPot _ _ _ _ hSp hMp
@@ -331,7 +331,7 @@ theorem startEpochTail_nat_sum (cfg ep : AccountView) (mktTerminal : Bool)
     (s'.readU64 (dataPtr cfg + RewOff.activeQuote)).toNat +
       (s'.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
       (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled).toNat := by
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   rcases (bind_ok_iff ..).mp h with ⟨roll, _, hLdRoll, h⟩
   cases hLdRoll
   rcases (bind_ok_iff ..).mp h with ⟨totalPot, _, hAddTot, h⟩

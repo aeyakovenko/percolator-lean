@@ -398,7 +398,7 @@ private theorem startEpoch_pot_tail (cfg epochAcc : AccountView) (mktTerminal : 
       + RewOff.rolloverQuote) = 0 ∧ s'.readU64 (dataPtr epochAcc + EpochOff.virtBids) = 0 ∧ ∀ B : Nat, 0 < B →
       epochQuotePaidNat totalPot.toNat B 0 = totalPot.toNat ∧ epochRolloverNat totalPot.toNat B 0 = 0) := by
   intro totalPot minBatch
-  unfold startEpochTail at h
+  rw [startEpochTail_eq] at h
   svm_symexec h
   obtain ⟨maxPot, sMax, _, h⟩ := SymExec.step_bind h
   let epochPot := if (mktTerminal && (decide (totalPot < minBatch) || totalPot == 1) ||
@@ -526,7 +526,7 @@ theorem startEpochTail_terminal_succeeds (cfg epochAcc : AccountView) (pulled : 
     have hVBOk' : (if true && (decide (totalPot < minBatch) || (totalPot == 1)) then pure 0 else
       computeVirtBidsU64 epochPot resRate) sMax = .ok vb sVB := hVBOk
     dsimp only [totalPot, minBatch, resRate, isDust, epochPot] at hVBOk'
-    unfold startEpochTail
+    rw [startEpochTail_eq]
     rw [bind_ok (u64 _ _), bind_ok (checkedAdd64_succeeds _ _ _ hPotNW), bind_ok (u64 _ _), bind_ok (u64 _ _),
       bind_ok (require_succeeds _ _ _ (by simpa using Or.inr hPos)), bind_ok hMaxOk, hite, bind_ok hVBOk']
     dsimp only

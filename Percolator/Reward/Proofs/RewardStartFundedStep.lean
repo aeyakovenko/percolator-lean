@@ -370,7 +370,7 @@ private theorem startEpoch_funded_tail_readback {c : Chain} {pid cfgKey : Pubkey
     hSpC.2 hTailRun
   have hRollNoWrap : (sAfter.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat +
       pulled.toNat < 2 ^ 64 := by
-    unfold startEpochTail at hTailRun
+    rw [startEpochTail_eq] at hTailRun
     rcases (bind_ok_iff ..).mp hTailRun with ⟨_, _, hL1, hT⟩
     cases hL1
     rcases (bind_ok_iff ..).mp hT with ⟨_, _, hAdd, _⟩
