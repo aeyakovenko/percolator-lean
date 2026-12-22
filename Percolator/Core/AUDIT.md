@@ -86,12 +86,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@4b6b636d`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`132,944` bytes** (`16,576` sBPF v3 instructions, `91` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `650` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `1ae963aa98bdc589a0e93a3d7228bdc73badb9513aada3975e85c142c77d4d63` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`381` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
-- **LiteSVM Execution Evidence:** `106/106` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
+- **Binary:** `build/percolator.so` — **`133,304` bytes** (`16,621` sBPF v3 instructions, `91` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `658` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `836a06295b7e594bc42a698042225678756dc589ea35fac0eedfe640f551f4b4` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`383` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **LiteSVM Execution Evidence:** `107/107` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `132,944 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `133,304 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -103,7 +103,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **7** | `WithdrawCollateral` (0-leg) | `Impl/Withdraw.lean`: `withdrawCollateralHandler` + PDA SPL CPI | `2,212 CU` |
 | **9, 25, 21** | `Withdraw{Insurance,Buffer}` / `ClaimReward` | `Impl/VaultPayoutsDsl.lean`: shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,860 / 1,873 / 1,872 CU` |
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,320 CU` |
-| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,108 / 6,719 CU` |
+| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,114 / 6,725 CU` |
 | **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,216 / 32,307 CU` |
 | **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,379 CU` |
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
@@ -172,7 +172,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Honest Known Gaps
 
-1. **All 21/21 live Core ops are live in `#128` DSL (`ProgImpl = 1,524L` shared kernels + dispatcher wiring; `48/48` promises & paired `*NV`):** `Impl/LiquidateDsl.lean` has **0 `DEAD IMPL`** (`-161L` dead spec cleanup); for Op 23 (`Impl/TradeMatcherDsl.lean`), the live handler wires the DSL entry/check/CPI helpers while 4 informational pure spec helpers (`tradeMatcherRoles`, `tradeWithMatcherEntry_eq`, `tradeWithMatcherSingleIx`, `tradeWithMatcherSpec`) remain unlowered. All 29 declarations in `AdminOpsDsl.lean` + `InitOpsDsl.lean` have `0` dead impls.
+1. **All 21/21 live Core ops are live in `#128` DSL (`ProgImpl = 1,514L` shared kernels + dispatcher wiring; `48/48` promises & paired `*NV`):** `Impl/LiquidateDsl.lean` has **0 `DEAD IMPL`** (`-161L` dead spec cleanup); for Op 23 (`Impl/TradeMatcherDsl.lean`), the live handler wires the DSL entry/check/CPI helpers while 4 informational pure spec helpers (`tradeMatcherRoles`, `tradeWithMatcherEntry_eq`, `tradeWithMatcherSingleIx`, `tradeWithMatcherSpec`) remain unlowered. All 29 declarations in `AdminOpsDsl.lean` + `InitOpsDsl.lean` have `0` dead impls.
 2. **Op 22 `dsl_entry` elaboration budget:** Op 14 (`handleStartWindDown`) compiles directly via `dsl_entry`; Op 22 (`handleSetPortfolioMatcher`) stays on `unroll_handler` over `VerifiedHandlerEv` (`DeclEvent.silent`) because `dsl_entry` over 3-account `bindMatcherHandler` exceeds Lean's default 200k `whnf` heartbeat budget. Both get the full `-106 CU` win and exact `RefinesEv` refinement.
 3. **`Percolator/AuditChecker.lean` retirement:** `Core/Check.lean` uses repo-local `#core_audit_check` while `ProgImpl > 0`; retiring it onto upstream `LeanSVM.Svm.Checker` (`#audit_check`) awaits porting the remaining imperative ops.
 4. **Protocol-level gaps (`G1–G11`):** Full cross-opcode chain-level gaps (such as `Token2022HandlerPres` **G11**, `CheckedArtifact` external discharge **G6**, and abstract `CoreStep` refinement **G2**) remain tracked verbatim in [`PROOFS.md`](../../PROOFS.md) and [`AUDIT_CORE.md`](../../AUDIT_CORE.md).

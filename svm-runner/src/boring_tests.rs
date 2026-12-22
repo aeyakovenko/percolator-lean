@@ -1356,13 +1356,13 @@ pub fn test_boring_stale_sibling_gain_not_credited(elf: &[u8]) {
     e.touch_oracle(btc);
     e.refresh(btc, &mm);
     e.refresh(btc, &t);
-    let open_btc = |e: &BoringEnv| {
+    let open_btc = |e: &BoringEnv, qty: u64| {
         with_trailing_markets(
-            ix_trade(e.prog_id, e.dex, btc, t.pfl, t.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 0, 3 * POS_SCALE),
+            ix_trade(e.prog_id, e.dex, btc, t.pfl, t.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 0, qty),
             &[eth],
         )
     };
-    let ix = open_btc(&e);
+    let ix = open_btc(&e, 3 * POS_SCALE);
     send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp], 107, "#342 stale sibling gain");
 
     // Same state with a fresh ETH oracle: the trade passes.
@@ -1370,7 +1370,10 @@ pub fn test_boring_stale_sibling_gain_not_credited(elf: &[u8]) {
     e.touch_oracle(btc);
     e.refresh(btc, &mm);
     e.refresh(btc, &t);
-    let ix = open_btc(&e);
+    // +4 BTC needs IM $45: above $30 + $10 pro-rata, below the $30 + $20 a bare pool cap would allow.
+    let ix = open_btc(&e, 4 * POS_SCALE);
+    send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp], 107, "#342 fresh gain credit is pro-rata");
+    let ix = open_btc(&e, 3 * POS_SCALE);
     send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp]);
     assert_eq!(read_u64(&e.svm, &t.pfl, 104), 36 * POS_SCALE);
     assert_eq!(e.capital(&t), 30 * POS_SCALE);
@@ -20774,8 +20777,16 @@ mod tests {
     #[test] fn boring_12_matcher_amm_single_signer_fills() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); test_boring_matcher_amm_single_signer_fills(&e, &m); }
     #[test] fn boring_13_insurance_lp_deposit_yield_withdraw() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_boring_insurance_lp_deposit_fee_yield_withdraw(&e, &ins); }
     #[test] fn boring_14_market_winddown_exit_and_tombstone() { let e = load_elf("percolator.so"); test_boring_market_winddown_exit_orders_and_tombstone(&e); }
-    #[test] fn boring_funded_sibling_gain_trade_credit_342() { let e = load_elf("percolator.so"); test_boring_funded_sibling_gain_trade_credit(&e); }
-    #[test] fn boring_stale_sibling_gain_not_credited_342() { let e = load_elf("percolator.so"); test_boring_stale_sibling_gain_not_credited(&e); }
+    #[test]
+    fn boring_funded_sibling_gain_trade_credit_342() {
+        let e = load_elf("percolator.so");
+        test_boring_funded_sibling_gain_trade_credit(&e);
+    }
+    #[test]
+    fn boring_stale_sibling_gain_not_credited_342() {
+        let e = load_elf("percolator.so");
+        test_boring_stale_sibling_gain_not_credited(&e);
+    }
     #[test] fn boring_15_security_revival_and_dirty_init_regressions() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_security_revival_and_dirty_init_regressions(&e, &ins); }
     #[test] fn boring_16_audited_security_regressions() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let ins = load_elf("insurance_module.so"); test_audited_security_regressions(&e, &m, &ins); }
     #[test] fn boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(&e, &ins); }
