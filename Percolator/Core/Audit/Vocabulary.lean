@@ -192,3 +192,30 @@ def matcherQuoteBound (ix mcData : ByteArray) (j : Nat) : Prop :=
   matcherQuoteValid maxQty limitPrice (takerIsBuyingOf mode takerIsLong) (matcherLegQuoteAt mcData j)
 
 end Percolator.Core.Impl
+
+namespace Percolator.Core.Audit
+open LeanSVM LeanSVM.Verify
+open Percolator
+
+/-! ### The accounts of Core and their records -/
+
+def dexRec (c : Chain) (k : Pubkey) : Dex := Dex.readBytes (c.acctOrEmpty k).data
+def portfolioRec (c : Chain) (k : Pubkey) : PortfolioHeader := PortfolioHeader.readBytes (c.acctOrEmpty k).data
+
+/-- A dex of this program. -/
+def IsDex (c : Chain) (pid k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Dex.size.toNat ∧ (dexRec c k).magic = MAGIC_DEX
+
+/-- A portfolio of this program, belonging to this dex. -/
+def IsPortfolio (c : Chain) (pid dex k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = PflOff.size.toNat ∧
+  (portfolioRec c k).magic = MAGIC_PORTFOLIO ∧ (portfolioRec c k).dex = dex
+
+/-! ### InitPortfolio (Op 5) as a transaction -/
+
+def initPortfolioMetas (dex pfl owner : Pubkey) : List TxAccMeta :=
+  [⟨dex, false⟩, ⟨pfl, true⟩, ⟨owner, false⟩]
+
+def initPortfolioIx : ByteArray := ⟨#[IxOp.initPortfolio]⟩
+
+end Percolator.Core.Audit

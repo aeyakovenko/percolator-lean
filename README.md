@@ -23,7 +23,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `133,512` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`48/48` promises, `Audit/Impl = 0.64x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `133,512` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`47/47` promises, `Audit/Impl = 0.64x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `74,192` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `28,528` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 3–5 whole on `Query` / `RecordAction`; Ops 0–2 guards, pricing and account-word commits on `Query` / `Scalar`, with create, first-use receipt and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `37,968` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat`, guards/reads on `Query`/`Scalar`, and final stages on `VerifiedPostStage`/`VerifiedPostStageN 2` (incl. Op 4 close & dust sweep) | Auction epochs, bid receipts, quote pot, target escrow |

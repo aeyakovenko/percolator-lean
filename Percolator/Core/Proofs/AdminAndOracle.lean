@@ -589,11 +589,24 @@ theorem initDexRejectsAlreadyInitOrUnsignedNV_proved : InitDexRejectsAlreadyInit
     hS, hSI, by decide, by decide, rfl, byteArrayReadU32_replicate_zero Dex.size.toNat 0,
     rfl, by decide +kernel, hFailU, hKeepU, hFailI, hKeepI, initDex_dispatch_ok⟩
 
-/-! ### 2. Op 5 (`IxOp.initPortfolio`) Promises & Non-Vacuity Witnesses -/
+/-! ### 2. Op 5 (`IxOp.initPortfolio`): the effect on whole records, and one successful call -/
 
-theorem initPortfolioFreshAndZeroLegs_proved : InitPortfolioFreshAndZeroLegs := by
-  refine ⟨initPortfolio_refines_dispatch, ?_⟩
-  intro c pid ms sg ix S hLive hPos hOp hOk
+/-- The effect in terms of accounts and legs, for proofs about later calls. The promises are in
+    `Audit/InitPortfolio.lean`. -/
+theorem initPortfolio_records (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    LocalTxSetup c ms sg ix pid → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.initPortfolio → coreOk c pid ms sg ix = true →
+    ∃ dex pfl owner rest p0 p', ms = dex :: pfl :: owner :: rest ∧
+      owner.key ∈ sg ∧ c.accts pfl.key = some p0 ∧ p0.data.size = PflOff.size.toNat ∧
+      byteArrayReadU32 p0.data 0 = 0 ∧ (runCore c pid ms sg ix).accts pfl.key = some p' ∧
+      p'.owner = pid ∧ p'.data.size = PflOff.size.toNat ∧
+      let z := ByteArray.empty
+      PortfolioHeader.readBytes p'.data =
+        { PortfolioHeader.readBytes z with magic := MAGIC_PORTFOLIO, dex := dex.key, owner := owner.key } ∧
+      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = Leg.readBytes z) ∧
+      (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
+        (runCore c pid ms sg ix).accts k = c.accts k) := by
+  intro S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleInitPortfolio ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
     erw [dispatch_route S hPos, hOp] at hDisp
@@ -611,29 +624,6 @@ theorem initPortfolioFreshAndZeroLegs_proved : InitPortfolioFreshAndZeroLegs := 
     rw [hRc]
     exact ⟨dex, pfl, owner, rest, p0, p', rfl, hSig, hp0, hp0Sz, hp0Mag,
       hp', hOwn, hSz, hHdr, hSlots, hFrame⟩
-
-theorem initPortfolioRejectsUnsigned_proved : InitPortfolioRejectsUnsigned := by
-  intro c pid dex pfl owner rest sg ix
-  dsimp only
-  intro S hPos hOp hNotSg
-  have hRef := initPortfolio_refines_dispatch c pid (dex :: pfl :: owner :: rest) sg ix
-    (by simp) (by simp) S hPos hOp
-  apply reject_of_no_ok
-  intro t hDisp
-  let idx : Fin 3 → Fin (dex :: pfl :: owner :: rest).length := VerifiedHandler.prefixIndex 3 (by simp)
-  let x := Query.inputs c (dex :: pfl :: owner :: rest) sg ix pid idx
-  have hEn : (initPortfolioHandler.toUpdateEv.model x 0).Enabled
-      (fun _ _ => False) ⟨pid, dex :: pfl :: owner :: rest, sg⟩ c.acctOrEmpty :=
-    hRef.1.mp (coreOk_true_iff.mpr ⟨t, hDisp⟩)
-  cases hEv : initPortfolioHandler.toUpdateEv.eval x 0 with
-  | error e =>
-    simp [DslEvent.UpdateEv.model, DslEvent.UpdateEv.evalWords,
-      hEv, Query.Update.contract, Contract.Enabled] at hEn
-  | ok p =>
-    obtain ⟨_, rv, hRd, _⟩ := (initPortfolioHandler.toUpdateEv.eval_ok_iff ..).mp hEv
-    obtain ⟨hSat, _, _⟩ := (VerifiedHandler.guardedRead_eval_ok_iff _ _ _ _ _ _).mp hRd
-    have hS2 := hSat (2, signerSpec) (by simp [initPortfolioHandler])
-    exact hNotSg (decide_eq_true_eq.mp (hS2.signer rfl))
 
 private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {ix : ByteArray}
     {d p : ChainAcct}
@@ -742,29 +732,26 @@ private theorem initPfl_dispatch_ok :
   op5_initPortfolio_fwd (initPfl_setup [abiWOwnerKey]) ⟨by decide, by decide⟩
     rfl rfl (by decide +kernel) (by decide +kernel) rfl rfl freshPfl_size freshPfl_magic0
 
-theorem initPortfolioFreshAndZeroLegsNV_proved : InitPortfolioFreshAndZeroLegsNV := by
+theorem initPortfolio_example : ∃ c pid dex pfl owner p0 p',
+    let ms := initPortfolioMetas dex pfl owner
+    let ix := initPortfolioIx
+    LocalTxSetup c ms [owner] ix pid ∧ Live c ms ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.initPortfolio ∧
+    c.accts pfl = some p0 ∧ byteArrayReadU32 p0.data 0 = 0 ∧ coreOk c pid ms [owner] ix = true ∧
+    (runCore c pid ms [owner] ix).accts pfl = some p' ∧
+    (PortfolioHeader.readBytes p'.data).magic = MAGIC_PORTFOLIO ∧ (PortfolioHeader.readBytes p'.data).dex = dex ∧
+    (PortfolioHeader.readBytes p'.data).owner = owner ∧ (PortfolioHeader.readBytes p'.data).capital = 0 ∧
+    LocalTxSetup c ms [] ix pid := by
   obtain ⟨t, hDisp⟩ := initPfl_dispatch_ok
   have hOk : coreOk initPflChain abiVaultPid initPflMs [abiWOwnerKey] initPortfolioIx = true :=
     coreOk_true_iff.mpr ⟨t, hDisp⟩
   obtain ⟨dex, pfl, owner, rest, p0, p', hMs, _, hp0, _, hp0Mag, hp', _, _, hHdr, _, _⟩ :=
-    initPortfolioFreshAndZeroLegs_proved.2 initPflChain abiVaultPid initPflMs [abiWOwnerKey]
+    initPortfolio_records initPflChain abiVaultPid initPflMs [abiWOwnerKey]
       initPortfolioIx (initPfl_setup [abiWOwnerKey]) initPfl_live (by decide) (by decide) hOk
   simp only [initPflMs, initPortfolioMetas, List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl⟩ := hMs
   exact ⟨initPflChain, abiVaultPid, abiDexKey, abiWPflKey, abiWOwnerKey, p0, p',
     initPfl_setup [abiWOwnerKey], initPfl_live, by decide, by decide,
-    hp0, hp0Mag, hOk, hp', hHdr ▸ rfl, hHdr ▸ rfl, hHdr ▸ rfl, hHdr ▸ rfl⟩
-
-theorem initPortfolioRejectsUnsignedNV_proved : InitPortfolioRejectsUnsignedNV := by
-  have hS := initPfl_setup []
-  obtain ⟨hFail, hKeep⟩ := initPortfolioRejectsUnsigned_proved initPflChain abiVaultPid
-    ⟨abiDexKey, false⟩ ⟨abiWPflKey, true⟩ ⟨abiWOwnerKey, false⟩ [] [] initPortfolioIx
-    hS (by decide) (by decide) (by simp)
-  obtain ⟨t, hDisp⟩ := initPfl_dispatch_ok
-  have hOk : coreOk initPflChain abiVaultPid initPflMs [abiWOwnerKey] initPortfolioIx = true :=
-    coreOk_true_iff.mpr ⟨t, hDisp⟩
-  exact ⟨initPflChain, abiVaultPid, abiDexKey, abiWPflKey, abiWOwnerKey, freshPflAcct,
-    hS, by decide, by decide, rfl, freshPfl_magic0, hFail, hKeep, hOk⟩
+    hp0, hp0Mag, hOk, hp', hHdr ▸ rfl, hHdr ▸ rfl, hHdr ▸ rfl, hHdr ▸ rfl, initPfl_setup []⟩
 
 /-! ### 3. Op 4 (`IxOp.updateOracle`) Promises & Non-Vacuity Witnesses -/
 
@@ -1647,12 +1634,10 @@ theorem closeAccountRejectsUnauthorizedOrNonEmptyNV_proved :
 
 theorem adminAndOracle_complete : AdminAndOraclePromises :=
   ⟨initDexGenesisAndVault_proved, initDexRejectsAlreadyInitOrUnsigned_proved,
-   initPortfolioFreshAndZeroLegs_proved, initPortfolioRejectsUnsigned_proved,
    updateOracleAuthAndBudget_proved, updateOracleRejectsUnauthorizedOrSameSlot_proved,
    createMarketInitAndDexId_proved, createMarketRejectsBadParams_proved,
    closeAccountAuthAndRentReturn_proved, closeAccountRejectsUnauthorizedOrNonEmpty_proved,
    initDexGenesisAndVaultNV_proved, initDexRejectsAlreadyInitOrUnsignedNV_proved,
-   initPortfolioFreshAndZeroLegsNV_proved, initPortfolioRejectsUnsignedNV_proved,
    updateOracleAuthAndBudgetNV_proved, updateOracleRejectsUnauthorizedOrSameSlotNV_proved,
    createMarketInitAndDexIdNV_proved, createMarketRejectsBadParamsNV_proved,
    closeAccountAuthAndRentReturnNV_proved, closeAccountRejectsUnauthorizedOrNonEmptyNV_proved⟩

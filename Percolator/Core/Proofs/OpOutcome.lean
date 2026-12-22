@@ -2,7 +2,7 @@ import Percolator.Core.Audit.Withdraw
 import Percolator.Audit.ExitStep
 
 /-!
-# Percolator.Core.Audit.OpOutcome
+# Percolator.Core.Proofs.OpOutcome
 
 One generic operation-outcome schema (`CoreOpOutcome`) with a key and byte-range footprint, over
 REAL compiled `Percolator.Core.dispatch` (`percolator-lean#333`, B5).
@@ -27,11 +27,11 @@ cover bytes that a store rewrites with their old value.
 
 set_option autoImplicit false
 
-namespace Percolator.Core.Audit
+namespace Percolator.Core.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.DslTrailAndMatcher
-open Percolator Percolator.Core Percolator.Audit
+open Percolator Percolator.Core Percolator.Core.Audit Percolator.Audit
 
 /-! ### 1. Footprints -/
 
@@ -217,6 +217,6 @@ theorem CoreOpOutcome.crank_liveness (h : CoreOpOutcome op roles model slotOf le
   have hp := (h.passes_iff t).mpr en
   ⟨hp, h.exact_effect t hp⟩
 
-#eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Core.Audit."
+#eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Core.Proofs."
 
-end Percolator.Core.Audit
+end Percolator.Core.Proofs

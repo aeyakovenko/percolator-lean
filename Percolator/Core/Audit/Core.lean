@@ -3,6 +3,7 @@ import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
+import Percolator.Core.Audit.InitPortfolio
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Audit.LiquidateDsl
@@ -120,7 +121,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   WithdrawBufferBooksAndAuth ∧ WithdrawBufferRejectsUnauthorized ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
   InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
-  InitPortfolioFreshAndZeroLegs ∧ InitPortfolioRejectsUnsigned ∧
+  InitPortfolioPromises ∧
   UpdateOracleAuthAndBudget ∧ UpdateOracleRejectsUnauthorizedOrSameSlot ∧
   CreateMarketInitAndDexId ∧ CreateMarketRejectsBadParams ∧
   CloseAccountAuthAndRentReturn ∧ CloseAccountRejectsUnauthorizedOrNonEmpty ∧
@@ -142,7 +143,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   WithdrawBufferBooksAndAuthNV ∧ WithdrawBufferRejectsUnauthorizedNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV ∧
   InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
-  InitPortfolioFreshAndZeroLegsNV ∧ InitPortfolioRejectsUnsignedNV ∧
+  InitPortfolioPromisesNV ∧
   UpdateOracleAuthAndBudgetNV ∧ UpdateOracleRejectsUnauthorizedOrSameSlotNV ∧
   CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV ∧
   CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV ∧

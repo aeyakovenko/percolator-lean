@@ -7,7 +7,7 @@ import Percolator.Core.Impl.AdminOpsDsl
 
 User-facing promises and paired `*NV` witnesses directly over REAL compiled
 `Percolator.Core.dispatch` for the SimpleOps lifecycle and oracle opcodes:
-- Op 0 (`initDex`), Op 5 (`initPortfolio`), Op 4 (`updateOracle`),
+- Op 0 (`initDex`), Op 4 (`updateOracle`),
   Op 2 (`createMarket`), Op 19 (`closeAccount`).
 -/
 namespace Percolator.Core.Audit
@@ -20,11 +20,6 @@ def initDexMetas (dex admin mint vault tokProg sysProg : Pubkey) : List TxAccMet
 
 def initDexIx (vaultBump decimals allowFreeze : UInt8) (rentLamports : UInt64) : ByteArray :=
   ⟨⟨[IxOp.initDex, vaultBump, decimals, allowFreeze] ++ u64ToLeBytes rentLamports⟩⟩
-
-def initPortfolioMetas (dex pfl owner : Pubkey) : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨pfl, true⟩, ⟨owner, false⟩]
-
-def initPortfolioIx : ByteArray := ⟨#[IxOp.initPortfolio]⟩
 
 def updateOracleMetas (mkt oracleAuth : Pubkey) : List TxAccMeta := [⟨mkt, true⟩, ⟨oracleAuth, false⟩]
 
@@ -63,7 +58,7 @@ def oracleUpdateBudget (m0 : Market) (slot : UInt64) (ix : ByteArray) : Prop :=
      (m0.fundingCfg ≠ 0 ∧ sign ≤ 1 ∧
       fund.toNat ≤ oracleFundingCap oldPrice m0.fundingCfg (slot - m0.lastOracleSlot))))
 
-/-! ### Ops 0, 5, 4, 2, 19 Promises -/
+/-! ### Ops 0, 4, 2, 19 Promises -/
 
 def InitDexGenesisAndVault : Prop :=
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
@@ -92,26 +87,6 @@ def InitDexRejectsAlreadyInitOrUnsigned : Prop :=
     LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.initDex →
     (byteArrayReadU32 (c.acctOrEmpty dex.key).data 0 ≠ 0 ∨ admin.key ∉ sg) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
-
-def InitPortfolioFreshAndZeroLegs : Prop :=
-  RefinesEv IxOp.initPortfolio initPortfolioHandler ∧
-  ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
-    0 < ix.size → byteArrayRead ix 0 = IxOp.initPortfolio → coreOk c pid ms sg ix = true →
-    ∃ dex pfl owner rest p0 p', ms = dex :: pfl :: owner :: rest ∧
-      owner.key ∈ sg ∧ c.accts pfl.key = some p0 ∧ p0.data.size = PflOff.size.toNat ∧
-      byteArrayReadU32 p0.data 0 = 0 ∧ (runCore c pid ms sg ix).accts pfl.key = some p' ∧
-      p'.owner = pid ∧ p'.data.size = PflOff.size.toNat ∧
-      let z := ByteArray.empty
-      PortfolioHeader.readBytes p'.data =
-        { PortfolioHeader.readBytes z with magic := MAGIC_PORTFOLIO, dex := dex.key, owner := owner.key } ∧
-      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = Leg.readBytes z) ∧
-      (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
-        (runCore c pid ms sg ix).accts k = c.accts k)
-
-def InitPortfolioRejectsUnsigned : Prop :=
-  ∀ c pid dex pfl owner rest sg ix, let ms := dex :: pfl :: owner :: rest
-    LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.initPortfolio →
-    owner.key ∉ sg → coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 def UpdateOracleAuthAndBudget : Prop :=
   RefinesEv IxOp.updateOracle updateOracleHandler Chain.slot ∧
@@ -198,7 +173,7 @@ def CloseAccountRejectsUnauthorizedOrNonEmpty : Prop :=
     AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount → acc.key = dest.key →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts)
 
-/-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Ops 0, 5, 4, 2, 19) -/
+/-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Ops 0, 4, 2, 19) -/
 
 def InitDexGenesisAndVaultNV : Prop :=
   ∃ c pid dex admin mint vault d0 d' v' ix,
@@ -222,24 +197,6 @@ def InitDexRejectsAlreadyInitOrUnsignedNV : Prop :=
     coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧
     coreOk cInit pid ms [admin] ix = false ∧ (runCore cInit pid ms [admin] ix).accts = cInit.accts ∧
     coreOk c pid ms [admin] ix = true
-
-def InitPortfolioFreshAndZeroLegsNV : Prop :=
-  ∃ c pid dex pfl owner p0 p',
-    let ms := initPortfolioMetas dex pfl owner
-    let ix := initPortfolioIx
-    LocalTxSetup c ms [owner] ix pid ∧ Live c ms ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.initPortfolio ∧
-    c.accts pfl = some p0 ∧ byteArrayReadU32 p0.data 0 = 0 ∧ coreOk c pid ms [owner] ix = true ∧
-    (runCore c pid ms [owner] ix).accts pfl = some p' ∧
-    (PortfolioHeader.readBytes p'.data).magic = MAGIC_PORTFOLIO ∧ (PortfolioHeader.readBytes p'.data).dex = dex ∧
-    (PortfolioHeader.readBytes p'.data).owner = owner ∧ (PortfolioHeader.readBytes p'.data).capital = 0
-
-def InitPortfolioRejectsUnsignedNV : Prop :=
-  ∃ c pid dex pfl owner p0,
-    let ms := initPortfolioMetas dex pfl owner
-    let ix := initPortfolioIx
-    LocalTxSetup c ms [] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.initPortfolio ∧
-    c.accts pfl = some p0 ∧ byteArrayReadU32 p0.data 0 = 0 ∧
-    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧ coreOk c pid ms [owner] ix = true
 
 def UpdateOracleAuthAndBudgetNV : Prop :=
   ∃ c pid mkt oracleAuth m0 m' newPrice,
@@ -303,12 +260,10 @@ def CloseAccountRejectsUnauthorizedOrNonEmptyNV : Prop :=
 
 def AdminAndOraclePromises : Prop :=
   InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
-  InitPortfolioFreshAndZeroLegs ∧ InitPortfolioRejectsUnsigned ∧
   UpdateOracleAuthAndBudget ∧ UpdateOracleRejectsUnauthorizedOrSameSlot ∧
   CreateMarketInitAndDexId ∧ CreateMarketRejectsBadParams ∧
   CloseAccountAuthAndRentReturn ∧ CloseAccountRejectsUnauthorizedOrNonEmpty ∧
   InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
-  InitPortfolioFreshAndZeroLegsNV ∧ InitPortfolioRejectsUnsignedNV ∧
   UpdateOracleAuthAndBudgetNV ∧ UpdateOracleRejectsUnauthorizedOrSameSlotNV ∧
   CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV ∧
   CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV

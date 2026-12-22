@@ -111,7 +111,7 @@ private theorem pflMarginHeaderLedgerNV_of_open {cAct : Chain}
       [abiWOwnerKey] (withdrawIx 40_000) = true)
     (hpPre : cAct.accts abiWPflKey = some openPflAcct) : PflMarginHeaderLedgerNV := by
   obtain ⟨cInit, pid0, dex0, pfl0, owner0, _, _, hS0, hL0, _, _, _, _, hOk0, _⟩ :=
-    initPortfolioFreshAndZeroLegsNV_proved
+    initPortfolio_example
   obtain ⟨dex0M, pfl0M, owner0M, rest0, p0', hMs0, hp0', _, _, hLc0, hAct0, _, _, _, _, hEx0⟩ :=
     pflMarginHeaderLedger_proved.1 cInit pid0 (initPortfolioMetas dex0 pfl0 owner0) [owner0]
       initPortfolioIx hS0 hL0 (by decide) (by decide) hOk0
@@ -523,7 +523,7 @@ private theorem nv_step1_run {c1 : Chain} {d1 v1 : ChainAcct} (st0 : Step0State 
     (core_step_preserves_ledger st0.hInv1 hS1 hL1 hNe22 hNoSg hSc1).1
   obtain ⟨dex1, pfl1, own1, rest1, _, p2, hMs1, _, _, _, _, hp2, hP2Own, hP2Sz,
     hP2Hdr, hP2Legs, hFr1⟩ :=
-    initPortfolioFreshAndZeroLegs_proved.2 c1 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
+    initPortfolio_records c1 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
       hS1 hL1.1 (by decide) (by decide) hOk1
   simp only [nvMs1, initPortfolioMetas, List.cons.injEq] at hMs1
   obtain ⟨rfl, rfl, rfl, rfl⟩ := hMs1

@@ -537,17 +537,19 @@ private theorem writePubkey_structMemWrites (base off : Ptr) (k : Pubkey) (s t :
         omega) (hOut 8 (by decide)),
       mem_writeU64_outside_span _ _ x k.w0 (by omega) (by simpa [u64_add_0] using hOut 0 (by decide))]
 
-/-- Op 5 pins the owner and DEX, clears every header field and all eight leg records. -/
-theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
-    (funded : ExistingFunded c metas)
+/-- As `initPortfolio_effect`, where the portfolio needs only its own lamports and the premise on the other accounts
+    is only for the frame. -/
+theorem initPortfolio_record {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
+    (target : ∀ b : Lifecycle.InitPortfolioAccs.Bundle c metas signers ix p, metaIsWritable metas b.pflKey = true →
+      ∀ a, c.accts b.pflKey = some a → a.lamports ≠ 0)
     (run : handleInitPortfolio ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     (∃ b : Lifecycle.InitPortfolioAccs.Bundle c metas signers ix p, b.ownerKey ∈ signers ∧
       (∃ a, (commitTx c metas signers t).accts b.pflKey = some a ∧
         a.owner = p ∧ a.data.size = portfolioLayout.totalSize.toNat ∧ PortfolioHeader.readBytes a.data =
           {zeroHeader with magic := MAGIC_PORTFOLIO, dex := b.dexKey, owner := b.ownerKey} ∧
         ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes a.data j = zeroLeg) ∧
-      ∀ key, key ≠ b.pflKey → (c.accts key = none → metaIsWritable metas key = false) →
-        (commitTx c metas signers t).accts key = c.accts key) ∧
+      (ExistingFunded c metas → ∀ key, key ≠ b.pflKey → (c.accts key = none → metaIsWritable metas key = false) →
+        (commitTx c metas signers t).accts key = c.accts key)) ∧
     (∀ b : Lifecycle.InitPortfolioAccs.Bundle c metas signers ix p, ∃ old, c.accts b.pflKey = some old ∧
       old.data.size = PflOff.size.toNat ∧
       byteArrayReadU32 old.data 0 = 0 ∧ MemStackOr b.tx.sPre t (inSpan b.pflData PflOff.size)) := by
@@ -763,11 +765,12 @@ theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
         have h144 : PortfolioHeader.size.toNat = 144 := rfl
         have h976 : PflOff.size.toNat = 976 := rfl
         omega)
-  obtain ⟨frame, hUnt⟩ := frameCommit1 funded b.tx 1 (b.allNonDup 1) hs fH
+  have frame := fH.weaken fun _ hx => slotDirty b.tx (b.allNonDup 1) (List.mem_singleton_self _) hs hx
   obtain ⟨a, ha, hOwn, hSz, _, hdr, slots, _⟩ := portfolioLayout.readBytes_commitTx b.tx rfl frame
-    (b.allNonDup 1) hOld (Nat.le_of_eq (hPflSz.trans (by decide)).symm) writable (funded _ writable _ hOld)
+    (b.allNonDup 1) hOld (Nat.le_of_eq (hPflSz.trans (by decide)).symm) writable (target b writable _ hOld)
   refine ⟨⟨b, b.owner_signer, ⟨a, ha, hOwn.trans hProg, hSz.trans (hPflSz.trans (congrArg UInt64.toNat
-    portfolioLayout_totalSize.symm)), hdr.trans (hTRead.trans m3), fun j hj => ?_⟩, hUnt⟩,
+    portfolioLayout_totalSize.symm)), hdr.trans (hTRead.trans m3), fun j hj => ?_⟩,
+      fun funded => (frameCommit1 funded b.tx 1 (b.allNonDup 1) hs fH).2⟩,
     fun b' => ⟨tx.acct (idx 1), hOld, hPflSz, hMagic, fH⟩⟩
   have hm := (by decide : ∀ k < 8, (UInt64.ofNat k * 104).toNat = k * 104) j hj
   have h144 : (144 : UInt64).toNat = 144 := rfl
@@ -784,6 +787,22 @@ theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
     fun o hf => z64 (144 + (UInt64.ofNat j * 104 + o)) (fit o 8 hf), fun o hf =>
       zKey (144 + (UInt64.ofNat j * 104 + o)) (fit o 32 hf)]
   rfl
+/-- Op 5 pins the owner and DEX, clears every header field and all eight leg records. -/
+theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
+    (funded : ExistingFunded c metas)
+    (run : handleInitPortfolio ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
+    (∃ b : Lifecycle.InitPortfolioAccs.Bundle c metas signers ix p, b.ownerKey ∈ signers ∧
+      (∃ a, (commitTx c metas signers t).accts b.pflKey = some a ∧
+        a.owner = p ∧ a.data.size = portfolioLayout.totalSize.toNat ∧ PortfolioHeader.readBytes a.data =
+          {zeroHeader with magic := MAGIC_PORTFOLIO, dex := b.dexKey, owner := b.ownerKey} ∧
+        ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes a.data j = zeroLeg) ∧
+      ∀ key, key ≠ b.pflKey → (c.accts key = none → metaIsWritable metas key = false) →
+        (commitTx c metas signers t).accts key = c.accts key) ∧
+    (∀ b : Lifecycle.InitPortfolioAccs.Bundle c metas signers ix p, ∃ old, c.accts b.pflKey = some old ∧
+      old.data.size = PflOff.size.toNat ∧
+      byteArrayReadU32 old.data 0 = 0 ∧ MemStackOr b.tx.sPre t (inSpan b.pflData PflOff.size)) :=
+  have ⟨⟨b, sig, record, frame⟩, old⟩ := initPortfolio_record bounds (fun _ writable => funded _ writable) run
+  ⟨⟨b, sig, record, frame funded⟩, old⟩
 theorem handleInitPortfolio_spec {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (funded : ExistingFunded c metas)
     (run : handleInitPortfolio ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :

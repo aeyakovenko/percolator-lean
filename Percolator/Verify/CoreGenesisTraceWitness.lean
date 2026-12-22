@@ -138,7 +138,7 @@ private theorem gw_step2_initPortfolio {c1 c2 : Chain} {log1 : List StepRec} {d2
       decide)
     hRun2 (fun h => by cases h) (Or.inl ⟨by decide, by decide, by decide, by decide⟩)
   obtain ⟨_, _, _, _, _, p3, hMs1, _, _, _, _, hp3, hP3Own, hP3Sz, hP3Hdr, hP3Legs, hFr2⟩ :=
-    initPortfolioFreshAndZeroLegs_proved.2 c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
+    initPortfolio_records c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
       hS2 hL2 (by decide) (by decide) hOk2
   simp only [nvMs1, initPortfolioMetas, List.cons.injEq] at hMs1
   obtain ⟨rfl, rfl, rfl, rfl⟩ := hMs1
