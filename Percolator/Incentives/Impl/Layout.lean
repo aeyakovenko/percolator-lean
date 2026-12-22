@@ -6,7 +6,7 @@ import LeanSVM.Verify.TypedMath
 # Percolator.Incentives.Impl.Layout
 
 Constants, error codes, typed `svm_struct` account layouts and the pure schedule arithmetic of
-`Percolator.IncentivesModule` (`incentives.so`), shared by the module and its `#128` DSL handlers.
+`Percolator.IncentivesModule` (`incentives_module.so`), shared by the module and its `#128` DSL handlers.
 -/
 namespace Percolator.IncentivesModule
 
