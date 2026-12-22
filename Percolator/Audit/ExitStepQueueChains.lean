@@ -29,26 +29,30 @@ def Keeps (k : Pubkey) (c c' : Chain) : Prop :=
 abbrev Signers (isOffCurve : IsOffCurvePda) (allowed : Pubkey → Prop) (sg : List Pubkey) : Prop :=
   ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k
 
-/-- From every state `c'`, signer list and instruction that are `Ready`, one transaction reaches `Q c' ix`. -/
-def ThenFrom (step : Chain → LivenessEvent → Chain → Prop) (Sign : List Pubkey → Prop)
+/-- From every state `c'`, signer list and instruction that are `Ready`, the single transaction
+    `.tx metas sg ix` steps `c'` to a state satisfying `Q c' ix`. -/
+def ThenFrom (step : Chain → LivenessEvent → Chain → Prop) (Sign : List Pubkey → Prop) (metas : List TxAccMeta)
     (Ready : Chain → List Pubkey → ByteArray → Prop) (Q : Chain → ByteArray → Chain → Prop) : Prop :=
-  ∀ c' sg ix, Sign sg → Ready c' sg ix → LivenessStage step (· = c') (Q c' ix) (fun _ _ => True)
+  ∀ c' sg ix, Sign sg → Ready c' sg ix → ∃ c₂, step c' (.tx metas sg ix) c₂ ∧ Q c' ix c₂
 
-/-- One transaction from `c` reaches a state `c₁`, from which `ThenFrom` holds. -/
+/-- The transaction `.tx metas sg ix` steps `c` to a state `c₁` satisfying `F`, from which `ThenFrom` holds
+    for the account list `metas'`. -/
 def CancelThen (step : Chain → LivenessEvent → Chain → Prop) (Sign : List Pubkey → Prop) (c : Chain)
+    (metas : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (F : Chain → Prop) (metas' : List TxAccMeta)
     (Ready : Chain → Chain → List Pubkey → ByteArray → Prop) (Q : Chain → ByteArray → Chain → Prop) : Prop :=
-  LivenessStage step (· = c) (fun c₁ => ThenFrom step Sign (Ready c₁) Q) (fun _ _ => True)
+  ∃ c₁, step c (.tx metas sg ix) c₁ ∧ F c₁ ∧ ThenFrom step Sign metas' (Ready c₁) Q
 
 /-- Weaken the second transaction's postcondition, using what the first one wrote. -/
 theorem CancelThen.of {step : Chain → LivenessEvent → Chain → Prop} {Sign : List Pubkey → Prop} {c : Chain}
-    {Ready : Chain → Chain → List Pubkey → ByteArray → Prop} {F : Chain → Prop}
-    {Q Q' : Chain → ByteArray → Chain → Prop} {R : Chain → Chain → Prop}
-    (h : LivenessStage step (· = c) (fun c₁ => F c₁ ∧ ThenFrom step Sign (Ready c₁) Q) R)
-    (f : ∀ c₁, F c₁ → ∀ c' sg ix, Ready c₁ c' sg ix → ∀ c₂, Q c' ix c₂ → Q' c' ix c₂) :
-    CancelThen step Sign c Ready Q' :=
-  h.conseq (fun _ e => e) (fun _ c₁ _ post _ c' sg ix hs r =>
-    (post.2 c' sg ix hs r).conseq (fun _ e => e) (fun _ c₂ _ q _ => f c₁ post.1 c' sg ix r c₂ q)
-      (fun _ _ _ _ _ => trivial)) (fun _ _ _ _ _ => trivial)
+    {metas metas' : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {F : Chain → Prop}
+    {Ready : Chain → Chain → List Pubkey → ByteArray → Prop} {Q Q' : Chain → ByteArray → Chain → Prop}
+    (h : CancelThen step Sign c metas sg ix F metas' Ready Q)
+    (f : ∀ c₁, F c₁ → ∀ c' sg' ix', Ready c₁ c' sg' ix' → ∀ c₂, Q c' ix' c₂ → Q' c' ix' c₂) :
+    CancelThen step Sign c metas sg ix F metas' Ready Q' :=
+  let ⟨c₁, first, post, next⟩ := h
+  ⟨c₁, first, post, fun c' sg' ix' hs r =>
+    let ⟨c₂, second, q⟩ := next c' sg' ix' hs r
+    ⟨c₂, second, f c₁ post c' sg' ix' r c₂ q⟩⟩
 
 /-- A new cap is no smaller than the old one, and larger once NAV rose by a whole unit of payout. -/
 abbrev CapGrows (shares total nav1 nav2 old new : Nat) : Prop :=
@@ -148,8 +152,9 @@ theorem insCapGrows {c' c₂ : Chain} (R : RequestReady c' pid pool receipt owne
 /-- **Insurance Op 4 from an idle receipt**: it queues the new shares at the cap priced now. -/
 theorem insRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
     (N : InsRequeueReady pid pool receipt owner mkt q c₁ c sg ix) (idle : (recOf c receipt).pending = 0) :
-    LivenessStage (exitChainStep pid insDispatch isOffCurve isProgPda allowed) (· = c)
-      (fun c₂ => recOf c₂ receipt = requested c pool mkt ix (recOf c receipt)) (fun _ _ => True) := by
+    ∃ c₂, exitChainStep pid insDispatch isOffCurve isProgPda allowed c
+        (.tx (requestMetas pool receipt owner mkt q) sg ix) c₂ ∧
+      recOf c₂ receipt = requested c pool mkt ix (recOf c receipt) := by
   have w : metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true := by
     simp [requestMetas, metaIsWritable, N.writable]
   have hIn := insReq_input c pid ⟨pool, q.pool⟩ ⟨receipt, q.receipt⟩ ⟨owner, q.owner⟩ ⟨mkt, q.market⟩
@@ -159,33 +164,32 @@ theorem insRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
       (prefixIndex 4 N.setup.lenLe)) c :=
     ⟨_, (congrArg (fun y => (requestAction (poolOf c pool).kind).eval y c.slot) hIn).trans hE⟩
   have tag : 0 < ix.size ∧ byteArrayRead ix 0 = 4 := ⟨Nat.lt_of_lt_of_le (by decide) N.request.len, N.request.tag⟩
-  refine (exitStep_once insRequest_exitStep hSign N.setup tag trivial en).conseq (fun _ e => e)
-    (fun _ c₂ _ post _ => insRequeue_readback N idle post.1) (fun _ _ _ _ _ => trivial)
+  obtain ⟨c₂, step, post⟩ := exitStep_once (isProgPda := isProgPda) insRequest_exitStep hSign N.setup tag trivial en
+  exact ⟨c₂, step, insRequeue_readback N idle post.1⟩
 
 /-- **Insurance cancel, then re-request from any later state** that keeps the receipt the cancel wrote. -/
 theorem insCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
     (C : InsCancelReady pid receipt owner flags sg ix c) :
-    LivenessStage (exitChainStep pid insDispatch isOffCurve isProgPda allowed) (· = c)
+    CancelThen (exitChainStep pid insDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed) c
+      (cancelMetas receipt owner flags) sg ix
       (fun c₁ => recOf c₁ receipt = { recOf c receipt with
-          pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } ∧
-        ThenFrom (exitChainStep pid insDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed)
-          (InsRequeueReady pid pool receipt owner mkt q c₁)
-          (fun c' ix' c₂ => recOf c₂ receipt = requested c' pool mkt ix' (recOf c' receipt)))
-      (fun _ _ => True) := by
+          pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot })
+      (requestMetas pool receipt owner mkt q) (InsRequeueReady pid pool receipt owner mkt q)
+      (fun c' ix' c₂ => recOf c₂ receipt = requested c' pool mkt ix' (recOf c' receipt)) := by
   have w : metaIsWritable (cancelMetas receipt owner flags) receipt = true := by
     simp [cancelMetas, metaIsWritable, C.writable]
   have en : InsCancelEnabled (Query.inputs c (cancelMetas receipt owner flags) sg ix pid
       (prefixIndex 2 C.setup.lenLe)) c := ⟨w, decide_eq_true C.auth, C.recOwn, C.recSize, C.recMagic, C.mine⟩
   have enK := (cancel_enabled (pid := pid) (receipt := receipt) (owner := owner) (c := c) (sg := sg)
     (q := flags)).mpr ⟨w, C.auth, C.recOwn, C.recSize, C.recMagic, C.mine⟩
-  refine (exitStep_once insCancel_exitStep hSign C.setup ⟨C.nonempty, C.tag⟩ trivial en).conseq (fun _ e => e)
-    (fun _ c₁ _ post _ => ?_) (fun _ _ _ _ _ => trivial)
+  obtain ⟨c₁, step, post⟩ := exitStep_once (isProgPda := isProgPda) insCancel_exitStep hSign C.setup
+    ⟨C.nonempty, C.tag⟩ trivial en
   have view := commit_view (K := cancelContract c receipt owner) post.1 C.funded enK
     (fun k => words_lamports _ _ _ _) receipt
   have rec₁ : recOf c₁ receipt = { recOf c receipt with
       pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } :=
     (congrArg (fun a : ChainAcct => InsReceipt.readBytes a.data) view).trans (insCancel_rec c receipt owner C.recSize)
-  refine ⟨rec₁, fun c' sg' ix' hSign' N => insRequeue_stage hSign' N ?_⟩
+  refine ⟨c₁, step, rec₁, fun c' sg' ix' hSign' N => insRequeue_stage hSign' N ?_⟩
   have kept : recOf c' receipt = recOf c₁ receipt := congrArg InsReceipt.readBytes N.keeps.1
   rw [kept, rec₁]
 
@@ -193,7 +197,11 @@ theorem insCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCu
 theorem ins_cancel_requeue_cap_growth (hSign : Signers isOffCurve allowed sg)
     (C : InsCancelReady pid receipt owner flags sg ix c) :
     CancelThen (exitChainStep pid insDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed) c
-      (InsRequeueReady pid pool receipt owner mkt q) (fun c' ix' c₂ => InsCapGrows c c' c₂ receipt pool mkt ix') :=
+      (cancelMetas receipt owner flags) sg ix
+      (fun c₁ => recOf c₁ receipt = { recOf c receipt with
+          pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot })
+      (requestMetas pool receipt owner mkt q) (InsRequeueReady pid pool receipt owner mkt q)
+      (fun c' ix' c₂ => InsCapGrows c c' c₂ receipt pool mkt ix') :=
   CancelThen.of (insCancelRequeue_compose hSign C) fun _ _ c' _ ix' N c₂ new =>
     insCapGrows N.request (new : recOf c₂ receipt = requested c' pool mkt ix' (recOf c' receipt))
 
@@ -336,16 +344,16 @@ variable {c₁ : Chain} {mkts : List TxAccMeta} {sg' : List Pubkey} {ix' : ByteA
 theorem pvRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
     (N : PvRequeueReady pid vault receipt owner pfl perc mkts c₁ c sg ix) (R : Bound pid vault receipt owner c)
     (idle : (recOf c receipt).pending = 0) :
-    LivenessStage (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (· = c)
-      (fun c₂ => recOf c₂ receipt = requested c vault pfl ix (recOf c receipt) ∧
-        vaultOf c₂ vault = { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix })
-      (fun _ _ => True) := by
+    ∃ c₂, exitChainStep pid pvDispatch isOffCurve isProgPda allowed c
+        (.tx (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) sg ix) c₂ ∧
+      recOf c₂ receipt = requested c vault pfl ix (recOf c receipt) ∧
+      vaultOf c₂ vault = { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix } := by
   have ne : vault ≠ receipt := N.setup.valid ⟨1, by decide⟩ ⟨0, by decide⟩ (by decide)
   have hE := pvRequest_eval (mkts := mkts) (ix := ix) R N.pinned ne N.len N.pos N.le N.total N.dead idle N.auth
     N.due N.fitPend N.setup.lenLe
   obtain ⟨pnl, legs, fit⟩ := N.legs
-  refine (exitStep_once pvRequest_exitStep hSign N.setup ⟨Nat.lt_of_lt_of_le (by decide) N.len, N.tag⟩ trivial
-    ⟨⟨_, hE⟩, pnl, legs, fit⟩).conseq (fun _ e => e) (fun _ c₂ _ post _ => ?_) (fun _ _ _ _ _ => trivial)
+  obtain ⟨c₂, step, post⟩ := exitStep_once (isProgPda := isProgPda) pvRequest_exitStep hSign N.setup
+    ⟨Nat.lt_of_lt_of_le (by decide) N.len, N.tag⟩ trivial ⟨⟨_, hE⟩, pnl, legs, fit⟩
   let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending + ixReq ix)])
     (.words receipt [(136, (requested c vault pfl ix (recOf c receipt)).cum), (144, c.slot),
       (88, ixReq ix), (112, c.slot), (96, c.slot + (vaultOf c vault).delay),
@@ -361,7 +369,7 @@ theorem pvRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
     model ▸ (requestAction.enabled requestWithdrawVault_safe
       (fun i => prefixIndex 5 N.setup.lenLe (pvReqPos i)) c.slot).mpr ⟨_, hE⟩
   have view := commit_view h N.funded enK (fun k => (words_lamports _ _ _ _).trans (words_lamports _ _ _ _))
-  refine ⟨?_, ?_⟩
+  refine ⟨c₂, step, ?_, ?_⟩
   · refine (congrArg (fun a : ChainAcct => PvRec.readBytes a.data) (view receipt)).trans
       ((pvRequest_rec c.acctOrEmpty vault receipt _ _ c.slot _ _ _ (Ne.symm ne)
         (Nat.le_of_eq R.rSize.symm)).trans ?_)
@@ -395,16 +403,16 @@ theorem pvCapGrows {c₂ : Chain} (N : PvRequeueReady pid vault receipt owner pf
 /-- **Vault cancel, then re-request from any later state** that keeps the receipt and vault the cancel wrote. -/
 theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
     (C : PvCancelReady pid vault receipt owner sg ix c) :
-    LivenessStage (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (· = c)
-      (fun c₁ => (recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
+    CancelThen (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed) c
+      (exitMetas vault receipt owner false []) sg ix
+      (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
         vaultOf c₁ vault = { vaultOf c vault with
-          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending }) ∧
-        ThenFrom (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed)
-          (PvRequeueReady pid vault receipt owner pfl perc mkts c₁)
-          (fun c' ix' c₂ => recOf c₂ receipt = requested c' vault pfl ix' (recOf c' receipt) ∧
-            vaultOf c₂ vault = { vaultOf c' vault with
-              totalPending := (vaultOf c' vault).totalPending + ixReq ix' }))
-      (fun _ _ => True) := by
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
+      (PvRequeueReady pid vault receipt owner pfl perc mkts)
+      (fun c' ix' c₂ => recOf c₂ receipt = requested c' vault pfl ix' (recOf c' receipt) ∧
+        vaultOf c₂ vault = { vaultOf c' vault with
+          totalPending := (vaultOf c' vault).totalPending + ixReq ix' }) := by
   have ne : vault ≠ receipt := C.setup.valid ⟨1, by decide⟩ ⟨0, by decide⟩ (by decide)
   have hE := pvCancel_eval (tail := []) (ix := ix) C.bound ne C.nonempty C.pend C.auth C.setup.lenLe
   let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending - (recOf c receipt).pending)])
@@ -417,8 +425,8 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
   have enK : K.Enabled (fun _ _ => False) ⟨pid, exitMetas vault receipt owner false [], sg⟩ c.acctOrEmpty :=
     model ▸ (cancelAction.enabled cancelWithdrawVault_safe
       (fun i => prefixIndex 3 C.setup.lenLe (pvCanPos i)) c.slot).mpr ⟨_, hE⟩
-  refine (exitStep_once pvCancel_exitStep hSign C.setup ⟨C.nonempty, C.tag⟩ trivial ⟨_, hE⟩).conseq
-    (fun _ e => e) (fun _ c₁ _ post _ => ?_) (fun _ _ _ _ _ => trivial)
+  obtain ⟨c₁, step, post⟩ := exitStep_once (isProgPda := isProgPda) pvCancel_exitStep hSign C.setup
+    ⟨C.nonempty, C.tag⟩ trivial ⟨_, hE⟩
   have h := post.1.trans (model ▸ rfl : _ = K.commit ⟨pid, exitMetas vault receipt owner false [], sg⟩ c)
   have view := commit_view h C.funded enK (fun k => (words_lamports _ _ _ _).trans (words_lamports _ _ _ _))
   have rec₁ : recOf c₁ receipt = cancelled (recOf c receipt) c.slot :=
@@ -428,7 +436,7 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
       totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending } :=
     (congrArg (fun a : ChainAcct => PvVault.readBytes a.data) (view vault)).trans
       (pvTotal_rec c.acctOrEmpty vault receipt _ _ ne (Nat.le_of_eq C.bound.vSize.symm))
-  refine ⟨⟨rec₁, vlt⟩, fun c' sg' ix' hSign' N => ?_⟩
+  refine ⟨c₁, step, ⟨rec₁, vlt⟩, fun c' sg' ix' hSign' N => ?_⟩
   have kr := N.keptReceipt
   have kv := N.keptVault
   have size : ∀ k, (c₁.acctOrEmpty k).data.size = (c.acctOrEmpty k).data.size := fun k =>
@@ -450,6 +458,11 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
 theorem vault_cancel_request_exists (hSign : Signers isOffCurve allowed sg)
     (C : PvCancelReady pid vault receipt owner sg ix c) :
     CancelThen (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed) c
+      (exitMetas vault receipt owner false []) sg ix
+      (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
+        vaultOf c₁ vault = { vaultOf c vault with
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
       (PvRequeueReady pid vault receipt owner pfl perc mkts) (fun _ ix' c₂ => (vaultOf c₂ vault).totalPending =
         (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix') :=
   CancelThen.of (pvCancelRequeue_compose hSign C) fun c₁ cancel c' _ _ N _ new =>
@@ -460,6 +473,11 @@ theorem vault_cancel_request_exists (hSign : Signers isOffCurve allowed sg)
 theorem vault_cancel_requeue_cap_growth (hSign : Signers isOffCurve allowed sg)
     (C : PvCancelReady pid vault receipt owner sg ix c) :
     CancelThen (exitChainStep pid pvDispatch isOffCurve isProgPda allowed) (Signers isOffCurve allowed) c
+      (exitMetas vault receipt owner false []) sg ix
+      (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
+        vaultOf c₁ vault = { vaultOf c vault with
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
       (PvRequeueReady pid vault receipt owner pfl perc mkts)
       (fun c' ix' c₂ => PvCapGrows c c' c₂ vault receipt pfl ix') :=
   CancelThen.of (pvCancelRequeue_compose hSign C) fun _ _ _ _ _ N _ new => pvCapGrows N new.1

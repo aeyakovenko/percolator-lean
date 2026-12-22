@@ -3,7 +3,7 @@ import Percolator.Audit.ExitStepCorollaries
 /-!
 # Percolator.Audit.ExitStepChain
 
-One `ExitStepIff` instruction as a liveness stage (`percolator-lean#345`, `#351`), used to chain queue
+One `ExitStepIff` instruction as one chain step (`percolator-lean#345`, `#351`), used to chain queue
 instructions. Success comes from the `Enabled → ok` direction of the instance and the final state from its
 exact commit, no handler run is assumed.
 -/
@@ -51,15 +51,15 @@ theorem commit_view {K : Contract} {s : Scope} {c c₁ : Chain} (h : c₁.accts 
     rw [get]
     simp only [Contract.commit, wr, ↓reduceIte, lam, beq_iff_eq, ne]
 
-/-! ### 2. One stage -/
+/-! ### 2. One step -/
 
 /-- The chain step that runs one transaction of `P`. -/
 abbrev exitChainStep (pid : Pubkey) (P : ProgramDispatch) (isOffCurve : IsOffCurvePda)
     (isProgPda allowed : Pubkey → Prop) :=
   DslChainStep pid P.entrypoint P.cpiHandler isOffCurve isProgPda allowed
 
-/-- **One `ExitStepIff` instruction as a liveness stage** (`B1.queue-chain`): enabled at `c`, it runs and its
-    exact commit is applied in the same slot. -/
+/-- **One `ExitStepIff` instruction as one chain step** (`B1.queue-chain`): enabled at `c`, the transaction
+    `.tx ms sg ix` steps `c` to a state holding its exact commit in the same slot. -/
 theorem exitStep_once {P : ProgramDispatch} {n : Nat} {op : UInt8}
     {Pre En : Query.Inputs (Fin n) → Scope → Chain → Prop}
     {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
@@ -70,19 +70,21 @@ theorem exitStep_once {P : ProgramDispatch} {n : Nat} {op : UInt8}
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = op)
     (pre : Pre (Query.inputs c ms sg ix pid (prefixIndex n S.lenLe)) ⟨pid, ms, sg⟩ c)
     (en : En (Query.inputs c ms sg ix pid (prefixIndex n S.lenLe)) ⟨pid, ms, sg⟩ c) :
-    LivenessStage (exitChainStep pid P isOffCurve isProgPda allowed) (· = c)
-      (fun c₁ => c₁.accts = Eff (Query.inputs c ms sg ix pid (prefixIndex n S.lenLe)) ⟨pid, ms, sg⟩ c ∧
-        c₁.slot = c.slot) (fun _ _ => True) := by
-  have slot : ∀ {d : Chain},
-      (∃ sPost, P.exec c pid ms sg ix = .ok () sPost ∧ d = commitTx c ms sg sPost) → d.slot = c.slot :=
-    fun ⟨_, _, e⟩ => e ▸ rfl
-  exact h.toStage (pid := pid) (isOffCurve := isOffCurve) (isProgPda := isProgPda) (allowedSigners := allowed)
-    (Start := (· = c)) (Rel := fun _ _ => True) (fun _ => ms) (fun _ => sg) (fun _ => ix) (fun _ _ => hSign)
-    (fun _ e => by
-      subst e
-      exact ⟨S, tag.1, tag.2, pre, en, trivial⟩)
-    (fun _ _ _ e hA hr => by
-      subst e
-      exact ⟨⟨hA, slot hr⟩, trivial⟩)
+    ∃ c₁, exitChainStep pid P isOffCurve isProgPda allowed c (.tx ms sg ix) c₁ ∧
+      c₁.accts = Eff (Query.inputs c ms sg ix pid (prefixIndex n S.lenLe)) ⟨pid, ms, sg⟩ c ∧
+      c₁.slot = c.slot := by
+  have hIff := h.1 c pid ms sg ix S tag.1 tag.2 pre
+  have hOk : P.ok c pid ms sg ix = true := hIff.1.mpr ⟨en, trivial⟩
+  have hAccts := hIff.2.2.2 ⟨en, trivial⟩
+  cases hEx : P.exec c pid ms sg ix with
+  | err e t => simp [ProgramDispatch.ok, hEx, Contract.succeeded] at hOk
+  | ok u sPost =>
+    cases u
+    have hRun : commitTx c ms sg sPost = P.run c pid ms sg ix := by
+      simp [ProgramDispatch.run, hEx, commitStep]
+    have hExSp : P.entrypoint ACC_MEM_LO { serializeTxWithCpi c ms sg ix pid P.cpiHandler with
+        stackSp := STACK_MEM_HI } = .ok () sPost := by
+      rwa [serializeTxWithCpi_stackSp]
+    exact ⟨commitTx c ms sg sPost, .dslTx c ms sg ix sPost hSign hExSp, hRun ▸ hAccts, rfl⟩
 
 end Percolator.Audit
