@@ -18,6 +18,13 @@ import Percolator.Vault.Abi.Vault
 import Percolator.Vault.Proofs.VaultWitnessOp29
 import Percolator.Vault.Proofs.VaultExitFwdNV
 import Percolator.Reward.Audit.Reward
+import Percolator.Verify.InsPoolNav
+import Percolator.Verify.InsPoolRuns
+import Percolator.Verify.InsMinShares
+import Percolator.Verify.VaultRedemptions
+import Percolator.Verify.ResolveWinnerHaircut
+import Percolator.Verify.ResolvedClaims
+import Percolator.Verify.AdlDustBoundary
 import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.Reward
 import Percolator.Reward.CrossAudit
