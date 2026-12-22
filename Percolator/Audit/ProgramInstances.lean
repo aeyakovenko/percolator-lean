@@ -12,7 +12,8 @@ import LeanSVM.Verify.Hygiene
 - `Adm`: `GovTxBounds` (distinct keys), `auth` not a signer, no escrow PDA collision.
 - `Env`: no external account writes. External-program steps are not covered.
 - `footprint`: claimed for ops 5 (`FinalizeProposal`) and 10 (`VetoProposal`) only.
-Ops 5 and 10 also get `ExitStepIff` instances. Op 2 gets a forward wait-then-unlock liveness.
+Ops 5 and 10 also get `ExitStepIff` instances, and Op 5 a liveness stage through it.
+Op 2 gets a forward wait-then-unlock liveness.
 -/
 
 set_option autoImplicit false
@@ -20,8 +21,8 @@ set_option autoImplicit false
 namespace Percolator.Audit
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract
-open LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslEvent LeanSVM.Verify.DslLiveness
-open LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslEvent LeanSVM.Verify.DslLiveness
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslTrailAndMatcher
 open Percolator Percolator.GovernanceModule Percolator.Governance.Impl Percolator.Governance.Audit
 open Percolator.Governance.Proofs
 
@@ -217,6 +218,32 @@ theorem gov_genesis_nonempty : ∃ c0 pid realm mint vault tok sg ix,
     ⟨mint, false⟩, ⟨splTokenProgId, false⟩, [], [realm], _, hB, ?_, ?_, ok, hr, hv, hn, hz, rfl, rfl⟩
   · exact Nat.succ_pos _
   · rfl
+
+/-- Frame corollary: `FinalizeProposal` changes no funded account other than the proposal. -/
+theorem gov_finalize_frame {pid realm vault auth k : Pubkey} {c : Chain} {prop : TxAccMeta}
+    {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (adm : (govContract pid realm vault auth).Adm c (prop :: rest) sg ix) (hPos : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = 5) (hk : k ≠ prop.key) (live : (c.acctOrEmpty k).lamports ≠ 0) :
+    (govProgram.run c pid (prop :: rest) sg ix).accts k = c.accts k :=
+  (govContract pid realm vault auth).frame (op := 5) (fp := [prop.key])
+    (show (5 : UInt8) ∈ govOps by decide) rfl adm hPos hOp (by simpa using hk) live
+
+/-- Liveness stage through the Op 5 `ExitStepIff`: an enabled `FinalizeProposal` is a contract step
+    that commits exactly the handler model. -/
+theorem gov_finalize_liveness (pid realm vault auth : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (hLen : 3 ≤ ms.length) {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 5) :
+    let K := govContract pid realm vault auth
+    let model := fun c : Chain =>
+      finalizeProposalHandler.model (Query.inputs c ms sg ix pid (prefixIndex 3 hLen)) c.slot
+    LivenessStage (K.Step isOffCurve isProgPda allowed)
+      (fun c => K.Adm c ms sg ix ∧ (model c).Enabled (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty)
+      (fun _ => True) (fun c c' => c'.accts = (model c).commit ⟨pid, ms, sg⟩ c) := by
+  intro K model
+  refine K.exitStage gov_finalize_exitStep (fun _ => ms) (fun _ => sg) (fun _ => ix) fun c h => ?_
+  exact ⟨h.1, hSign, PrefixWithDup.ofStrict (strictPrefix h.1.1) hLen, hPos, hOp, trivial, h.2, trivial,
+    fun _ hAccts _ => ⟨trivial, hAccts⟩⟩
 
 /-! ### 3. Liveness: wait for the time lock, then unlock -/
 
