@@ -76,6 +76,32 @@ theorem exitStep_iff_strictParse {n : Nat} (P : ProgramDispatch) (op : UInt8) (d
     obtain ⟨e, t, hErr⟩ := err_of_bind_parse (f := run) (parsePrefixStrict_short hB short hn dupErr mem)
     exact reject c pid ms sg ix e t ((hRoute c pid ms sg ix hB hPos hOp).trans hErr)
 
+/-! ### Programs under the default CPI runtime -/
+
+/-- A compiled entrypoint under the default CPI runtime. -/
+def plainProgram (entry : Ptr → SolanaM Unit) : ProgramDispatch := { entrypoint := entry }
+
+theorem plainProgram_exec (entry : Ptr → SolanaM Unit) (c : Chain) (pid : Pubkey)
+    (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    (plainProgram entry).exec c pid ms sg ix = entry ACC_MEM_LO (serializeTx c ms sg ix pid) := by
+  unfold ProgramDispatch.exec
+  rw [show (plainProgram entry).cpiHandler = defaultCpiHandler from rfl, serializeTxWithCpi_default]
+  rfl
+
+theorem plainProgram_ok (entry : Ptr → SolanaM Unit) (c : Chain) (pid : Pubkey)
+    (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    (plainProgram entry).ok c pid ms sg ix =
+      Contract.succeeded (entry ACC_MEM_LO (serializeTx c ms sg ix pid)) := by
+  unfold ProgramDispatch.ok
+  rw [plainProgram_exec]
+
+theorem plainProgram_run (entry : Ptr → SolanaM Unit) (c : Chain) (pid : Pubkey)
+    (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    (plainProgram entry).run c pid ms sg ix = executeChainTxn c pid entry ms sg ix := by
+  unfold ProgramDispatch.run executeChainTxn
+  rw [plainProgram_exec]
+  rfl
+
 /-! ### 2. `ProgramContract` -/
 
 /-- Everything a companion program's audit provides once, over its real dispatcher `P` deployed at

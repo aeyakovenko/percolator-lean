@@ -62,4 +62,6 @@ import Percolator.Audit.ExitStepQueueChains
 import Percolator.Audit.Program
 import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Audit.ProgramInstances
+import Percolator.Audit.ProgramInstancesIncentives
+import Percolator.Audit.ProgramInstancesMatchers
 import Percolator.Verify.HygieneCheck
