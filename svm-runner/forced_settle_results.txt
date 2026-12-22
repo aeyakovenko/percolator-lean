@@ -21,6 +21,7 @@ RESULT x3 jump -10%, keeper crank every 2 slot(s): exit closed for 28 slots
 test forced_settle_repro::exit_gate::forced_settle_x4_other_ops_during_a_ramp ... RESULT x4 mid-ramp Op 9: refused 2, Custom(509)
 RESULT x4 mid-ramp Op 6: ok
 RESULT x4 mid-ramp Op 5: ok (mark 99250000, feed 90000000)
+test forced_settle_repro::exit_gate::forced_settle_x5_between_crank_and_update ... RESULT x5 after the stranger's crank, before the update: owner without a crank ok
 RESULT 100->95 (claimed)->100: exitCap 1000959720 forced 960959720 fair 1000959720 victim loss 40000000 (3.996% of fair); Alice gets 9052636474 vs 9012636478 (+39999996)
 RESULT 100->95 (claimed)->100: totals forced 10013596194 control 10013596198
 RESULT owner self-withdraw: 1000959720
@@ -102,4 +103,4 @@ RESULT q4 feed moved, no crank, refresh vault: Op 3 refused 1, Custom(509); Op 9
 RESULT q4 crank, no refresh: Op 3 refused 1, Custom(122); Op 9 refused 1, Custom(122)
 RESULT q4 refresh, then crank: Op 3 refused 2, Custom(122); Op 9 refused 2, Custom(122)
 RESULT q4 crank, then refresh: Op 3 paid 998559720; Op 9 paid 998559720
-test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.47s
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 3.82s

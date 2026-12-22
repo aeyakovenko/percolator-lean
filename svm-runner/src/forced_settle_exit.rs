@@ -64,8 +64,10 @@ fn forced_settle_x2_block_slot_after_slot() {
                 send_ixs_ok(&mut w.svm, &[crank], &s, &[&s]);
             }
             w.publish(100 * U + 1 + (i & 1));
-            let (_, cranked) = owner_tries(&mut w);
+            let (plain, cranked) = owner_tries(&mut w);
             if cranked.is_none() { break; }
+            assert!(plain.as_deref().unwrap().contains("509"), "{plain:?}");
+            assert!(cranked.as_deref().unwrap().contains(if stranger_cranks { "126" } else { "509" }), "{cranked:?}");
             blocked += 1;
         }
         println!("RESULT x2 {label}: owner blocked in {blocked} of 20 slots");
@@ -116,4 +118,18 @@ fn forced_settle_x4_other_ops_during_a_ramp() {
     next_slot(&mut w);
     let ixs = [w.crank_ix(), w.refresh_ix(w.pfl), req];
     println!("RESULT x4 mid-ramp Op 5: {} (mark {}, feed {})", show(attempt(&mut w, &ixs, &v)), w.mark(), w.price);
+}
+
+/// Between the stranger's crank and the feed update, the same slot is still open without a crank.
+#[test]
+fn forced_settle_x5_between_crank_and_update() {
+    let mut w = matured();
+    next_slot(&mut w);
+    let s = w.stranger.insecure_clone();
+    let crank = w.crank_ix();
+    send_ixs_ok(&mut w.svm, &[crank], &s, &[&s]);
+    let v = w.vic.insecure_clone();
+    let ixs = [w.refresh_ix(w.pfl), w.exit_ix(false, read_u64(&w.svm, &w.vic_rec, PVR_SHARES))];
+    println!("RESULT x5 after the stranger's crank, before the update: owner without a crank {}",
+        show(attempt(&mut w, &ixs, &v)));
 }
