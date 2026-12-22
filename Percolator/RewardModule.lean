@@ -930,8 +930,12 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
   let targetMint    ← AccountView.nextCursor targetEscrow
   let targetTokProg ← AccountView.nextCursor targetMint
 
-  requireNonDup cfg; requireNonDup epochAcc; requireNonDup rewAuthPda; requireNonDup targetEscrow
-  requireNonDup targetMint; requireNonDup targetTokProg
+  requireNonDup cfg
+  requireNonDup epochAcc
+  requireNonDup rewAuthPda
+  requireNonDup targetEscrow
+  requireNonDup targetMint
+  requireNonDup targetTokProg
   let cur := Dsl.settleCursor cfg epochAcc targetEscrow targetMint targetTokProg ix progId
   settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur
 
