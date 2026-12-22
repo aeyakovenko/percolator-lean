@@ -40,6 +40,9 @@ structure WithdrawRead where
   preIm : UInt64
   freeCap : UInt64
   lockedMm : UInt64
+  epoch : UInt64
+  armed : UInt64
+  stamp : UInt64
 
 structure WithdrawPlan where
   payout : UInt64
@@ -52,6 +55,7 @@ structure WithdrawPlan where
   newReqSlot : UInt64
   newUnlock : UInt64
   newExitCap : UInt64
+  newArmed : UInt64
 
 section WithdrawScalar
 open LeanSVM.Verify.Query
@@ -101,7 +105,10 @@ open LeanSVM.Verify.Query
   let newReqSlot := pvQueueSlotAfter a.pendingSh a.burnSh a.reqSlot
   let newUnlock := pvQueueSlotAfter a.pendingSh a.burnSh a.unlockSlot
   let newExitCap := pvQueueCapAfter a.pendingSh a.burnSh a.exitCap usedCap
-  ⟨payout, newVaultPend, newTotSh, newRecSh, newMin, newCum, newRecPend, newReqSlot, newUnlock, newExitCap⟩
+  let pendDec := if a.burnSh >= a.pendingSh then a.pendingSh else a.burnSh
+  let newArmed := pvArmedAfter a.epoch a.stamp a.armed pendDec
+  ⟨payout, newVaultPend, newTotSh, newRecSh, newMin, newCum, newRecPend, newReqSlot, newUnlock,
+    newExitCap, newArmed⟩
 
 @[inline] def withdrawComputeSpec (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan := do
   let unlockSlot ← Scalar.add a.lastDepSlot a.lockup
@@ -197,13 +204,17 @@ open WithdrawPos LeanSVM.Verify.Query in
   let preIm ← word vaultPfl PflOff.totalIm
   let freeCap ← word vaultPfl PflOff.capital
   let lockedMm ← word vaultPfl PflOff.totalLockedMm
+  let epoch ← word vault PvOff.ammExitEpoch
+  let armed ← word vault PvOff.armedPendingShares
+  let word0 ← word receipt PvRecOff.magic
   return ⟨burnSh, lockup, curPend, totSh, delay, bump, lastDepSlot, pendingSh, curSh, unlockSlot,
-    reqSlot, exitCap, oldMin, lastAccrual, cum, preIm, freeCap, lockedMm⟩
+    reqSlot, exitCap, oldMin, lastAccrual, cum, preIm, freeCap, lockedMm, epoch, armed, pvStampOf word0⟩
 
 @[inline] def withdrawVaultWrites (_a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan) :
     LeanSVM.Writes :=
   .put PvOff.totalPendingShares b.newVaultPend <|
-  .put PvOff.totalShares b.newTotSh .nil
+  .put PvOff.totalShares b.newTotSh <|
+  .put PvOff.armedPendingShares b.newArmed .nil
 
 @[inline] def withdrawReceiptWrites (_a : WithdrawRead) (slot : UInt64) (b : WithdrawPlan) :
     LeanSVM.Writes :=
@@ -231,6 +242,7 @@ structure RequestRead where
   cum : UInt64
   freeCap : UInt64
   lockedMm : UInt64
+  epoch : UInt64
 
 structure RequestPlan where
   unlockSlot : UInt64
@@ -312,7 +324,8 @@ open RequestPos LeanSVM.Verify.Query in
   let cum ← word receipt PvRecOff.cumShareSlots
   let freeCap ← word vaultPfl PflOff.capital
   let lockedMm ← word vaultPfl PflOff.totalLockedMm
-  return ⟨reqShares, curSh, totSh, delay, oldPend, lastSlot, cum, freeCap, lockedMm⟩
+  let epoch ← word vault PvOff.ammExitEpoch
+  return ⟨reqShares, curSh, totSh, delay, oldPend, lastSlot, cum, freeCap, lockedMm, epoch⟩
 
 @[inline] def requestAction : LeanSVM.Verify.Query.Update2 RequestPos 9 RequestRead RequestPlan where
   first := .vault
@@ -326,7 +339,8 @@ open RequestPos LeanSVM.Verify.Query in
     .put PvRecOff.pendingWithdrawShares a.reqShares <|
     .put PvRecOff.withdrawRequestSlot slot <|
     .put PvRecOff.withdrawUnlockSlot b.unlockSlot <|
-    .put PvRecOff.exitCapPayout b.capPayout .nil
+    .put PvRecOff.exitCapPayout b.capPayout <|
+    .put PvRecOff.magic (pvStampWord a.epoch) .nil
   event := fun a slot b => ⟨EVT_PV_REQ_WITHDRAW, a.reqShares, b.unlockSlot, b.capPayout, slot⟩
 
 /-! ### Op 6 `CancelWithdrawVault` -/
@@ -340,6 +354,9 @@ structure CancelRead where
   shares : UInt64
   lastSlot : UInt64
   cum : UInt64
+  epoch : UInt64
+  armed : UInt64
+  stamp : UInt64
 
 open CancelPos LeanSVM.Verify.Query in
 @[inline] def cancelQuery : LeanSVM.Verify.Query CancelPos 1 CancelRead := do
@@ -362,18 +379,23 @@ open CancelPos LeanSVM.Verify.Query in
   let shares ← word receipt PvRecOff.shares
   let lastSlot ← word receipt PvRecOff.lastAccrualSlot
   let cum ← word receipt PvRecOff.cumShareSlots
-  return ⟨oldPend, curPend, shares, lastSlot, cum⟩
+  let epoch ← word vault PvOff.ammExitEpoch
+  let armed ← word vault PvOff.armedPendingShares
+  let word0 ← word receipt PvRecOff.magic
+  return ⟨oldPend, curPend, shares, lastSlot, cum, epoch, armed, pvStampOf word0⟩
 
 structure CancelPlan where
   newPend : UInt64
   newCum : UInt64
+  newArmed : UInt64
 
 @[inline] def cancelCompute (a : CancelRead) (slot : UInt64) :
     LeanSVM.Verify.Query.Scalar CancelPlan :=
   (LeanSVM.Verify.Query.Scalar.sub a.curPend a.oldPend).bind fun newPend =>
     let active := if a.shares >= a.oldPend then a.shares - a.oldPend else 0
     let dt := if slot > a.lastSlot then slot - a.lastSlot else 0
-    Pure.pure ⟨newPend, satAdd64 a.cum (satMul64 active dt)⟩
+    Pure.pure ⟨newPend, satAdd64 a.cum (satMul64 active dt),
+      pvArmedAfter a.epoch a.stamp a.armed a.oldPend⟩
 
 @[inline] def cancelAction :
     LeanSVM.Verify.Query.Update2 CancelPos 1 CancelRead CancelPlan where
@@ -381,7 +403,9 @@ structure CancelPlan where
   second := .receipt
   read := cancelQuery
   compute := cancelCompute
-  fields₁ := fun _ _ b => .put PvOff.totalPendingShares b.newPend .nil
+  fields₁ := fun _ _ b =>
+    .put PvOff.totalPendingShares b.newPend <|
+    .put PvOff.armedPendingShares b.newArmed .nil
   fields₂ := fun _ slot b =>
     .put PvRecOff.cumShareSlots b.newCum <|
     .put PvRecOff.lastAccrualSlot slot <|
@@ -417,6 +441,9 @@ open AmmExitPos LeanSVM.Verify.Query in
 open AmmExitPos LeanSVM.Verify.Query in
 @[inline] def requestAmmExitQuery : LeanSVM.Verify.Query AmmExitPos 0 UInt8 := do
   ammExitBaseQuery
+  check (← writable vault) Err.invalidAccountData
+  check ((← word vault PvOff.armedPendingShares) == 0) VErr.withdrawAlreadyPending
+  check ((← word vault PvOff.ammExitEpoch) < 0xFFFFFFFF) VErr.capExceeded
   let totSh ← word vault PvOff.totalShares
   let pendSh ← word vault PvOff.totalPendingShares
   check (totSh > 0 && pendSh > 0 && pendSh <= totSh) VErr.withdrawNotRequested
@@ -432,8 +459,8 @@ open AmmExitPos LeanSVM.Verify.Query in
 open AmmExitPos LeanSVM.Verify.Query in
 @[inline] def cancelAmmExitQuery : LeanSVM.Verify.Query AmmExitPos 0 UInt8 := do
   ammExitBaseQuery
-  let pendSh ← word vault PvOff.totalPendingShares
-  check (pendSh == 0) VErr.withdrawAlreadyPending
+  let armed ← word vault PvOff.armedPendingShares
+  check (armed == 0) VErr.withdrawAlreadyPending
   byte vault PvOff.pdaBump
 
 end Percolator.PercolatorVault

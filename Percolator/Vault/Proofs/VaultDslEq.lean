@@ -372,6 +372,7 @@ theorem handleDepositVault_eq (input : Ptr) : handleDepositVault input = (do
       SolanaM.require (rMagic == MAGIC_PVREC) PErr.invalidMagic
       SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
       SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr depositor)) PErr.ownerMismatch
+      SolanaM.require ((← loadU64 rData PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending
 
     let minSharesOut ← OracleAmmMatcher.ammOptIxU64 ix 17 9
     let curSlot ← getClockSlot
@@ -627,6 +628,7 @@ theorem handleSettleMaturedWithdrawVault_eq (input : Ptr) : handleSettleMaturedW
 
     -- Checks-Effects-Interactions: burn shares & auto-close empty receipt BEFORE CPI!
     storeU64 vData PvOff.totalShares (totSh - burnSh)
+    pvReleaseArmed vData rData burnSh  -- before the receipt close wipes the epoch stamp (#367)
     pvApplyWithdrawReceipt receipt owner (curSh - burnSh) burnSh
 
     if payout > 0 then

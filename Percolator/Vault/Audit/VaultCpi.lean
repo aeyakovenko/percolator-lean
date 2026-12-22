@@ -367,7 +367,8 @@ def SettleMaturedWithdrawRejectsPrematureOrSpoofed : Prop :=
     - `depositor ∈ sg`, `vault` & `receipt` writable, pinned `vault`/`dex`/`percProg`,
     - valid SPL/Token-2022 program,
     - `receipt` owned by `pid` with exact `PvRecOff.size`,
-    - fresh receipt requires `receipt ∈ sg`, existing receipt is pinned to `(vault, depositor)`. -/
+    - fresh receipt requires `receipt ∈ sg`; an existing receipt is pinned to `(vault, depositor)` and
+      has no queued withdrawal (`pendingWithdrawShares = 0`, #367: no top-up of a queued request). -/
 def DepositVaultSafetyAndAuth : Prop :=
   ∀ c pid ms sg ix cpiH post,
     LocalTxSetup c ms sg ix pid →
@@ -389,11 +390,13 @@ def DepositVaultSafetyAndAuth : Prop :=
       (c.acctOrEmpty receipt.key).owner = pid ∧
       UInt64.ofNat (c.acctOrEmpty receipt.key).data.size = PvRecOff.size ∧
       ((r0.magic = 0 ∧ receipt.key ∈ sg) ∨
-        (r0.magic = MAGIC_PVREC ∧ r0.vault = vault.key ∧ r0.owner = depositor.key)) ∧
+        (r0.magic = MAGIC_PVREC ∧ r0.vault = vault.key ∧ r0.owner = depositor.key ∧
+          r0.pendingWithdrawShares = 0)) ∧
       0 < amount
 
 /-- Under ANY CPI handler `cpiH`, Op 2 (`DepositVault`) rejects BEFORE CPI whenever
-    `depositor ∉ sg`, `amount == 0`, or a fresh receipt (`magic == 0`) is unsigned. -/
+    `depositor ∉ sg`, `amount == 0`, a fresh receipt (`magic == 0`) is unsigned, or an existing receipt
+    has a queued withdrawal (`pendingWithdrawShares ≠ 0`, #367). -/
 def DepositVaultRejectsUnsignedOrZero : Prop :=
   ∀ c pid vault receipt depositor depTok dex vaultPfl mint dexVault tokProg percProg
       rest sg ix cpiH,
@@ -404,7 +407,8 @@ def DepositVaultRejectsUnsignedOrZero : Prop :=
     0 < ix.size → byteArrayRead ix 0 = 2 →
     (depositor.key ∉ sg ∨
       ((ix.size = 9 ∨ 17 ≤ ix.size) ∧ byteArrayReadU64 ix 1 = 0) ∨
-      (r0.magic = 0 ∧ receipt.key ∉ sg)) →
+      (r0.magic = 0 ∧ receipt.key ∉ sg) ∨
+      (r0.magic ≠ 0 ∧ r0.pendingWithdrawShares ≠ 0)) →
     (∃ e, vaultDispatchWith c pid ms sg ix cpiH =
       .err e { serializeTx c ms sg ix pid with cpiHandler := cpiH }) ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts

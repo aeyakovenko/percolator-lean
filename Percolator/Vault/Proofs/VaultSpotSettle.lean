@@ -301,6 +301,7 @@ private theorem handleSettle_peel_prefix {c : Chain} {pid : Pubkey} {ms : List T
       let payout ← pvExitCapLimit rData burnSh livePayout curSlot
       accruePvReceipt rData curSlot
       storeU64 vData PvOff.totalShares (totSh - burnSh)
+      pvReleaseArmed vData rData burnSh
       pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (curSh - burnSh) burnSh
       if payout > 0 then
         let accs7 ← stackAlloc 56
@@ -378,6 +379,17 @@ private theorem handleSettle_peel_prefix {c : Chain} {pid : Pubkey} {ms : List T
   exact hRun
 
 /-! ### 2. Master Op 9 (`SettleMaturedWithdrawVault`) Spot-Equity Cap Theorem (`S03.b`) -/
+
+/-- `pvReleaseArmed` writes only inside the vault data. -/
+private theorem pvReleaseArmed_writeBox {vData rData : Ptr} {amount : UInt64} {s t : SvmState}
+    (hFit : vData.toNat + 320 < 2 ^ 64) (hRun : pvReleaseArmed vData rData amount s = .ok () t) :
+    WriteBox (vData.toNat + 312) (vData.toNat + 320) s t := by
+  unfold pvReleaseArmed at hRun
+  replace hRun := SvmPeel.bind_loadU64_ok hRun
+  replace hRun := SvmPeel.bind_loadU64_ok hRun
+  replace hRun := SvmPeel.bind_loadU64_ok hRun
+  have h312 : PvOff.armedPendingShares.toNat = 312 := rfl
+  exact (writeBox_storeU64 (by omega) hRun).1.widen (by omega) (by omega)
 
 theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {cpiH : VerifyCpiHandler} {post : SvmState}
@@ -470,7 +482,7 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
   have hB5 := slotPtr_bounds S (j := 5) (by simp)
   dsimp only at hB0 hB1 hB5
   have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hMaxD : 304 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
+  have hMaxD : 320 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
   have hD0 : (AccountView.dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 := by
     unfold AccountView.dataPtr
     exact u64_add_toNat_noWrap (by omega)
@@ -480,11 +492,11 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
   have hD5 : (AccountView.dataPtr (S.slots.slotPtr 5)).toNat = (S.slots.slotPtr 5).toNat + 88 := by
     unfold AccountView.dataPtr
     exact u64_add_toNat_noWrap (by omega)
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
-  have hPendOff : PvOff.totalPendingShares.toNat + 8 ≤ 304 := by decide
+  have hPendOff : PvOff.totalPendingShares.toNat + 8 ≤ 320 := by decide
   obtain ⟨bPendRaw, _⟩ := writeBox_storeU64 (by omega) hStPend
-  have bPend : WriteBox ((S.slots.slotPtr 0).toNat + 88) ((S.slots.slotPtr 0).toNat + 88 + 304)
+  have bPend : WriteBox ((S.slots.slotPtr 0).toNat + 88) ((S.slots.slotPtr 0).toNat + 88 + 320)
       sClk sPend := bPendRaw.widen (by omega) (by omega)
   have hHdrClk : SlotHdrAgree S sClk := slotHdrAgree_of_mem_ge S
     (fun x hx => hMemClk x (by
@@ -542,6 +554,8 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
         accruePvReceipt (AccountView.dataPtr (S.slots.slotPtr 1)) curSlot
         storeU64 (AccountView.dataPtr (S.slots.slotPtr 0)) PvOff.totalShares
           (totSh - sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
+        pvReleaseArmed (AccountView.dataPtr (S.slots.slotPtr 0)) (AccountView.dataPtr (S.slots.slotPtr 1))
+          (sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
         pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2)
           (curSh - sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
           (sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
@@ -704,7 +718,7 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
     rw [hO] at hPre
     have hDisjOff : PvOff.totalShares.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
         PvOff.totalPendingShares.toNat + 8 ≤ PvOff.totalShares.toNat := by decide
-    have hOff : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
+    have hOff : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
     have hEq : sAl.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) =
         (sPreCpi S cpiH).readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) := by
       apply readU64_of_mem_eq
@@ -719,7 +733,10 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
           (S.slots.slotPtr 0).toNat + 88 + PvOff.totalShares.toNat + k := by
         rw [u64_add_toNat_noWrap (by omega), h1, hK]
       exact (hMemAbovePend _ (by omega)).trans
-        ((bPendRaw.mem _ (by omega)).trans (hMemClk _ (by
+        ((bPendRaw.mem _ (by
+          have : PvOff.totalShares.toNat = 152 := rfl
+          have : PvOff.totalPendingShares.toNat = 296 := rfl
+          omega)).trans (hMemClk _ (by
           rw [hSpEq]
           omega)))
     exact hEq.trans hPre
@@ -760,6 +777,8 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
         storeU64 (AccountView.dataPtr (S.slots.slotPtr 0)) PvOff.totalShares
           (sAl.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) -
             sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
+        pvReleaseArmed (AccountView.dataPtr (S.slots.slotPtr 0)) (AccountView.dataPtr (S.slots.slotPtr 1))
+          (sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
         pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2)
           (sAl.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.shares) -
             sClk.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares))
@@ -801,14 +820,31 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
   obtain ⟨hsCap, hPayLeLive⟩ := pvExitCapLimit_ok_spec hExitCap
   rw [hsCap] at hRun
   obtain ⟨_, sAcc, hAcc, hRun⟩ := (bind_ok_iff ..).mp hRun
-  obtain ⟨_, sTot, hStTot, hRun⟩ := (bind_ok_iff ..).mp hRun
+  obtain ⟨_, sShare, hStTot, hRun⟩ := (bind_ok_iff ..).mp hRun
+  obtain ⟨_, sTot, hRel, hRun⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨_, sRec, hAppRec, hTail⟩ := (bind_ok_iff ..).mp hRun
   have bAcc : WriteBox ((S.slots.slotPtr 1).toNat + 88) ((S.slots.slotPtr 1).toNat + 88 + 152) sAl sAcc :=
     (accruePvReceipt_writeBox (by omega) hAcc).widen (by omega) (by omega)
-  have hTotOff : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
-  obtain ⟨bTotRaw, hReadTot⟩ := writeBox_storeU64 (by omega) hStTot
-  have bTot : WriteBox ((S.slots.slotPtr 0).toNat + 88) ((S.slots.slotPtr 0).toNat + 88 + 304) sAcc sTot :=
-    bTotRaw.widen (by omega) (by omega)
+  have hTotOff : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
+  obtain ⟨bTotRaw, hReadShare⟩ := writeBox_storeU64 (by omega) hStTot
+  have bRel : WriteBox ((S.slots.slotPtr 0).toNat + 88 + 312) ((S.slots.slotPtr 0).toNat + 88 + 320)
+      sShare sTot := hD0 ▸ pvReleaseArmed_writeBox (by omega) hRel
+  have bTot : WriteBox ((S.slots.slotPtr 0).toNat + 88) ((S.slots.slotPtr 0).toNat + 88 + 320) sAcc sTot :=
+    (bTotRaw.widen (by omega) (by omega)).trans (bRel.widen (by omega) (by omega))
+  have hReadTot : sTot.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) =
+      (readVault (c.acctOrEmpty vault.key).data).totalShares -
+        (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares := by
+    have hA : (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares).toNat =
+        (S.slots.slotPtr 0).toNat + 88 + PvOff.totalShares.toNat := by
+      rw [u64_add_toNat_noWrap (by omega), hD0]
+    have h152 : PvOff.totalShares.toNat = 152 := rfl
+    have hKeep : sTot.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) =
+        sShare.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) :=
+      readU64_eq_of_mem_agree (by omega) fun x hx => bRel.mem x (by
+        have := hx.2
+        omega)
+    rw [hKeep, hReadShare]
+    rw [hBurnEq, hTotShEq]
   obtain ⟨hDisjTot, hKeyTot, hLamTot, hDLTot⟩ :=
     slot01_data_writes_preserve S (by simp) (pIdx := 10) (by simp) hV0DL hR1DL
       (fun a hNot0 hNot1 => (bTot.mem a hNot0).trans (bAcc.mem a hNot1))
@@ -901,7 +937,7 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
     have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
     have hSlot0FromTot : ∀ x : UInt64,
         (S.slots.slotPtr 0).toNat ≤ x.toNat →
-        x.toNat < (S.slots.slotPtr 0).toNat + 88 + 304 →
+        x.toNat < (S.slots.slotPtr 0).toNat + 88 + 320 →
         post.mem x = sTot.mem x := fun x hxLo hxHi =>
       (hSlot0Post x hxLo (by omega)).trans (hSlot0Rec x hxLo (by omega))
     have hLamEq : post.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) =
@@ -1019,7 +1055,7 @@ theorem settleMatured_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
             (S.slots.slotPtr 0).toNat + 88 + PvOff.totalShares.toNat + k := by
           rw [u64_add_toNat_noWrap (by omega), hAT, hK]
         exact hSlot0FromTot _ (by omega) (by omega)
-      rw [h1, hReadTot, hTotShEq, hBurnEq]
+      rw [h1, hReadTot]
     exact ⟨hLamEq, hDLEq, hTotEq⟩
   rw [hBurnEq, hCurShEq, hTotShEq] at hBndReq
   have hPayCap : payout.toNat ≤

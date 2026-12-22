@@ -56,9 +56,11 @@ structure Op9PreApply {c : Chain} {pid corePid vault receipt owner destTok dex p
     let active := if r0.shares ≥ burn then r0.shares - burn else 0
     let dt := if c.slot > r0.lastAccrualSlot then c.slot - r0.lastAccrualSlot else 0
     let newCum := PercolatorVault.satAdd64 r0.cumShareSlots (PercolatorVault.satMul64 active dt)
+    let armed := settleArmed v0 (byteArrayReadU64 (c.acctOrEmpty receipt).data 0) burn
     sTot.mem x =
-      ((((w0.writeU64 (S.slots.dataPtr 0 + PvOff.totalPendingShares) (v0.totalPendingShares - burn)).writeU64
+      (((((w0.writeU64 (S.slots.dataPtr 0 + PvOff.totalPendingShares) (v0.totalPendingShares - burn)).writeU64
         (S.slots.dataPtr 0 + PvOff.totalShares) (v0.totalShares - burn)).writeU64
+        (S.slots.dataPtr 0 + PvOff.armedPendingShares) armed).writeU64
         (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) newCum).writeU64
         (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot) c.slot).mem x
   sTotRec : ∀ (off : UInt64), off.toNat + 8 ≤ PvRecOff.size.toNat →
@@ -455,6 +457,7 @@ theorem op9_to_apply
     let payout ← pvExitCapLimit (S.slots.dataPtr 1) burn livePayout c.slot
     accruePvReceipt (S.slots.dataPtr 1) c.slot
     storeU64 (S.slots.dataPtr 0) PvOff.totalShares (v0.totalShares - burn)
+    pvReleaseArmed (S.slots.dataPtr 0) (S.slots.dataPtr 1) burn
     pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn
     if payout > 0 then
       let accs7 ← stackAlloc 56
@@ -829,7 +832,9 @@ theorem op9_to_apply
   let newCum := PercolatorVault.satAdd64 r0.cumShareSlots (PercolatorVault.satMul64 active dt)
   let sAcc := (wClk.writeU64 (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) newCum).writeU64
     (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot) c.slot
-  let sTot := sAcc.writeU64 (S.slots.dataPtr 0 + PvOff.totalShares) (v0.totalShares - burn)
+  let sTot0 := sAcc.writeU64 (S.slots.dataPtr 0 + PvOff.totalShares) (v0.totalShares - burn)
+  let newArmed := settleArmed v0 (byteArrayReadU64 (c.acctOrEmpty receipt).data 0) burn
+  let sTot := sTot0.writeU64 (S.slots.dataPtr 0 + PvOff.armedPendingShares) newArmed
   have hAccRun : accruePvReceipt (S.slots.dataPtr 1) c.slot wClk = .ok () sAcc := by
     unfold accruePvReceipt
     refine (bind_ok (rfl : loadU64 _ PvRecOff.shares wClk = _)).trans ?_
@@ -841,61 +846,6 @@ theorem op9_to_apply
     refine (bind_ok (rfl : loadU64 _ PvRecOff.cumShareSlots wClk = _)).trans ?_
     rw [hRecRd PvRecOff.cumShareSlots (by decide)]
     rfl
-  have hDispatchToApply : PercolatorVault.dispatch ACC_MEM_LO st =
-      (do
-        pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn
-        if pay > 0 then
-          let accs7 ← stackAlloc 56
-          storeU64 accs7 0  (S.slots.slotPtr 4)
-          storeU64 accs7 8  (S.slots.slotPtr 5)
-          storeU64 accs7 16 (S.slots.slotPtr 6)
-          storeU64 accs7 24 (S.slots.slotPtr 3)
-          storeU64 accs7 32 (S.slots.slotPtr 7)
-          storeU64 accs7 40 (S.slots.slotPtr 8)
-          storeU64 accs7 48 (S.slots.slotPtr 9)
-          let bump ← loadU8 (S.slots.dataPtr 0) PvOff.pdaBump
-          cpiVaultTransfer7 (S.slots.slotPtr 10) accs7 IxOp.withdrawCollateral pay
-            (AccountView.keyPtr (S.slots.slotPtr 0)) bump 1 mktStart (UInt64.ofNat m)
-        pvRequireExitGate (AccountView.dataPtr (S.slots.slotPtr 5)) pay) sTot := by
-    rw [hRoute, hPrefixToAccrue]
-    have hAfterLive : afterLive liveVal wClk =
-        (do
-          pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn
-          if pay > 0 then
-            let accs7 ← stackAlloc 56
-            storeU64 accs7 0  (S.slots.slotPtr 4)
-            storeU64 accs7 8  (S.slots.slotPtr 5)
-            storeU64 accs7 16 (S.slots.slotPtr 6)
-            storeU64 accs7 24 (S.slots.slotPtr 3)
-            storeU64 accs7 32 (S.slots.slotPtr 7)
-            storeU64 accs7 40 (S.slots.slotPtr 8)
-            storeU64 accs7 48 (S.slots.slotPtr 9)
-            let bump ← loadU8 (S.slots.dataPtr 0) PvOff.pdaBump
-            cpiVaultTransfer7 (S.slots.slotPtr 10) accs7 IxOp.withdrawCollateral pay
-              (AccountView.keyPtr (S.slots.slotPtr 0)) bump 1 mktStart (UInt64.ofNat m)
-          pvRequireExitGate (AccountView.dataPtr (S.slots.slotPtr 5)) pay) sTot := by
-      dsimp only [afterLive]
-      refine (bind_ok hCapLimitRun).trans ?_
-      refine (bind_ok hAccRun).trans ?_
-      exact bind_ok (rfl : storeU64 _ PvOff.totalShares (v0.totalShares - burn) sAcc = .ok () sTot)
-    by_cases hC0 : capNat = 0
-    · simp only [hC0, beq_self_eq_true, ↓reduceIte]
-      have hLv0 : liveVal = 0 := by
-        unfold liveVal auditProRata
-        rw [hC0, beq_false_of_ne hTotNz]
-        simp
-      rw [hLv0] at hAfterLive
-      exact (bind_ok (rfl : (Pure.pure (0 : UInt64) : SolanaM UInt64) wClk = .ok 0 wClk)).trans hAfterLive
-    · rw [ite_eq_right (by
-        rw [beq_false_of_ne hC0]
-        decide)]
-      have hLv : liveVal = UInt64.ofNat (burn.toNat * capNat.toNat / v0.totalShares.toNat) := by
-        unfold liveVal auditProRata
-        rw [beq_false_of_ne hTotNz]
-        rfl
-      have hMd : Math.mulDiv64 burn capNat v0.totalShares wClk = .ok liveVal wClk := by
-        rw [hLv, Math.mulDiv64_eval, ite_eq_left ⟨hTotNz, hPre.liveFit⟩]
-      exact (bind_ok hMd).trans hAfterLive
   have hDisj01 := slot_disj_of_nonDup S (a := 0) (b := 1) (by omega) (by omega) (by decide)
     (hNdSpec 0 (by omega)) (hNdSpec 1 (by omega))
   let w0 : SvmState := { wClk with
@@ -962,9 +912,9 @@ theorem op9_to_apply
   have hLimC : (S.slots.dataPtr 1 + PvRecOff.cumShareSlots).toNat + 8 ≤ 2 ^ 64 := by omega
   have hLimL : (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot).toNat + 8 ≤ 2 ^ 64 := by omega
   have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hMemStTot : MemStackOr st sTot (vaultLocalWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) := by
+  have hMemStTot0 : MemStackOr st sTot0 (vaultLocalWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) := by
     intro x hx
-    dsimp only [sTot, sAcc]
+    dsimp only [sTot0, sAcc]
     rw [mem_writeU64_outside_span _ _ _ _ hLim0 (fun h => hx (Or.inr (Or.inl ⟨by
         change (S.slots.dataPtr 0).toNat ≤ x.toNat
         have := h.1
@@ -987,8 +937,8 @@ theorem op9_to_apply
         have := h.2
         omega⟩)))]
     exact hMemStW x hx
-  have hSTotMem (x : Ptr) :
-      sTot.mem x =
+  have hSTotMem0 (x : Ptr) :
+      sTot0.mem x =
         ((((w0.writeU64 (S.slots.dataPtr 0 + PvOff.totalPendingShares) newPend).writeU64
           (S.slots.dataPtr 0 + PvOff.totalShares) (v0.totalShares - burn)).writeU64
           (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) newCum).writeU64
@@ -1014,12 +964,12 @@ theorem op9_to_apply
         fun h => hDisj0R PvRecOff.lastAccrualSlot (by decide) hIn0 h
       have hOutC : ¬ inSpan (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) 8 x :=
         fun h => hDisj0R PvRecOff.cumShareSlots (by decide) hIn0 h
-      dsimp only [sTot]
+      dsimp only [sTot0]
       rw [mem_writeU64_in_span _ _ _ x hLim0 hIn0,
         mem_writeU64_outside_span _ _ _ _ hLimL hOutL,
         mem_writeU64_outside_span _ _ _ _ hLimC hOutC,
         mem_writeU64_in_span _ _ _ x hLim0 hIn0]
-    · dsimp only [sTot, sAcc]
+    · dsimp only [sTot0, sAcc]
       rw [mem_writeU64_outside_span _ _ _ _ hLim0 hIn0]
       by_cases hInL : inSpan (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot) 8 x
       · rw [mem_writeU64_in_span _ _ _ x hLimL hInL, mem_writeU64_in_span _ _ _ x hLimL hInL]
@@ -1029,17 +979,17 @@ theorem op9_to_apply
         · rw [mem_writeU64_outside_span _ _ _ _ hLimC hInC, mem_writeU64_outside_span _ _ _ _ hLimC hInC,
             mem_writeU64_outside_span _ _ _ _ hLim0 hIn0]
           exact hWClkMem x
-  have hSTotRec (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat)
+  have hSTotRec0 (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat)
       (hNeC : off.toNat + 8 ≤ PvRecOff.cumShareSlots.toNat ∨ PvRecOff.cumShareSlots.toNat + 8 ≤ off.toNat)
       (hNeL : off.toNat + 8 ≤ PvRecOff.lastAccrualSlot.toNat ∨ PvRecOff.lastAccrualSlot.toNat + 8 ≤ off.toNat) :
-      sTot.readU64 (S.slots.dataPtr 1 + off) = byteArrayReadU64 (c.acctOrEmpty receipt).data off.toNat := by
+      sTot0.readU64 (S.slots.dataPtr 1 + off) = byteArrayReadU64 (c.acctOrEmpty receipt).data off.toNat := by
     have hAdd : (S.slots.dataPtr 1 + off).toNat = (S.slots.dataPtr 1).toNat + off.toNat :=
       u64_add_toNat_noWrap (by omega)
     refine (readU64_eq_of_mem_agree (by omega) fun z hz => ?_).trans
       (hWReadSlot 1 (by omega) (by decide) off (by
         rw [hK1, hPre.recSize]
         exact ho))
-    dsimp only [sTot, sAcc]
+    dsimp only [sTot0, sAcc]
     rw [mem_writeU64_outside_span _ _ _ _ hLim0 (fun h => by
         rcases hDisj01 with hL | hR
         · change (S.slots.slotPtr 0).toNat + 88 + (c.acctOrEmpty vault).data.size ≤ (S.slots.slotPtr 1).toNat at hL
@@ -1064,6 +1014,183 @@ theorem op9_to_apply
         have := hz.1
         have := hz.2
         omega)]
+  have hArmFit : PvOff.armedPendingShares.toNat + 8 ≤ PvOff.size.toNat := by decide
+  have hOffA : (S.slots.dataPtr 0 + PvOff.armedPendingShares).toNat =
+      (S.slots.dataPtr 0).toNat + PvOff.armedPendingShares.toNat := u64_add_toNat_noWrap (by omega)
+  have hLimA : (S.slots.dataPtr 0 + PvOff.armedPendingShares).toNat + 8 ≤ 2 ^ 64 := by omega
+  have hVaultRd (off : UInt64) (ho : off.toNat + 8 ≤ PvOff.size.toNat)
+      (hNeS : off.toNat + 8 ≤ PvOff.totalShares.toNat ∨ PvOff.totalShares.toNat + 8 ≤ off.toNat)
+      (hNeP : off.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
+        PvOff.totalPendingShares.toNat + 8 ≤ off.toNat) :
+      sTot0.readU64 (S.slots.dataPtr 0 + off) = byteArrayReadU64 (c.acctOrEmpty vault).data off.toNat := by
+    have hAdd : (S.slots.dataPtr 0 + off).toNat = (S.slots.dataPtr 0).toNat + off.toNat :=
+      u64_add_toNat_noWrap (by omega)
+    refine (readU64_eq_of_mem_agree (by omega) fun z hz => ?_).trans (hStU64 0 (by omega) off (by
+      rw [hK0, hPre.vaultSize]
+      exact ho))
+    have hGe : STACK_MEM_HI.toNat ≤ z.toNat := by
+      have hB01 : STACK_MEM_HI.toNat ≤ (S.slots.slotPtr 0).toNat := (hBnd 0 (by omega)).1.1
+      have := hz.1
+      omega
+    have hOut (off1 : UInt64) (h1 : off1.toNat + 8 ≤ PvRecOff.size.toNat) :
+        ¬ inSpan (S.slots.dataPtr 1 + off1) 8 z := fun h => by
+      have hA1 : (S.slots.dataPtr 1 + off1).toNat = (S.slots.dataPtr 1).toNat + off1.toNat :=
+        u64_add_toNat_noWrap (by omega)
+      rcases hDisj01 with hL | hR
+      · change (S.slots.slotPtr 0).toNat + 88 + (c.acctOrEmpty vault).data.size ≤ (S.slots.slotPtr 1).toNat at hL
+        rw [hPre.vaultSize] at hL
+        have := h.1
+        have := hz.2
+        omega
+      · change (S.slots.slotPtr 1).toNat + 88 + (c.acctOrEmpty receipt).data.size ≤ (S.slots.slotPtr 0).toNat at hR
+        rw [hPre.recSize] at hR
+        have := h.2
+        have := hz.1
+        omega
+    have hWSP : wClk.mem z = SP.slots.sPre.mem z := hMemW z fun bad => by
+      rcases bad with hLo | hF
+      · exact Nat.not_lt_of_ge hGe hLo
+      · exact hF
+    dsimp only [sTot0, sAcc]
+    rw [mem_writeU64_outside_span _ _ _ _ hLim0 (fun h => by
+        have := h.1
+        have := h.2
+        have := hz.1
+        have := hz.2
+        omega),
+      mem_writeU64_outside_span _ _ _ _ hLimL (hOut _ hLastFit),
+      mem_writeU64_outside_span _ _ _ _ hLimC (hOut _ hCumFit), hWSP,
+      pendChain_sPre_mem S hLenM hSetup.keys newPend hPre.vaultSize z,
+      mem_writeU64_outside_span _ _ _ _ hLimP (fun h => by
+        have := h.1
+        have := h.2
+        have := hz.1
+        have := hz.2
+        omega)]
+    rfl
+  have hRelRun : pvReleaseArmed (S.slots.dataPtr 0) (S.slots.dataPtr 1) burn sTot0 = .ok () sTot := by
+    unfold pvReleaseArmed
+    refine (bind_ok (rfl : loadU64 _ PvOff.ammExitEpoch sTot0 = _)).trans ?_
+    rw [hVaultRd PvOff.ammExitEpoch (by decide) (by decide) (by decide)]
+    refine (bind_ok (rfl : loadU64 _ PvRecOff.magic sTot0 = _)).trans ?_
+    rw [hSTotRec0 PvRecOff.magic (by decide) (by decide) (by decide)]
+    refine (bind_ok (rfl : loadU64 _ PvOff.armedPendingShares sTot0 = _)).trans ?_
+    rw [hVaultRd PvOff.armedPendingShares (by decide) (by decide) (by decide)]
+    rfl
+  have hMemStTot : MemStackOr st sTot (vaultLocalWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) := by
+    intro x hx
+    dsimp only [sTot]
+    rw [mem_writeU64_outside_span _ _ _ _ hLimA (fun h => hx (Or.inr (Or.inl ⟨by
+        change (S.slots.dataPtr 0).toNat ≤ x.toNat
+        have := h.1
+        omega, by
+        change x.toNat < (S.slots.dataPtr 0).toNat + PvOff.size.toNat
+        have := h.2
+        omega⟩)))]
+    exact hMemStTot0 x hx
+  have hArmOut (off1 : UInt64) (h1 : off1.toNat + 8 ≤ PvRecOff.size.toNat) (x : Ptr)
+      (hA : inSpan (S.slots.dataPtr 0 + PvOff.armedPendingShares) 8 x)
+      (hR1 : inSpan (S.slots.dataPtr 1 + off1) 8 x) : False := by
+    have hA1 : (S.slots.dataPtr 1 + off1).toNat = (S.slots.dataPtr 1).toNat + off1.toNat :=
+      u64_add_toNat_noWrap (by omega)
+    rcases hDisj01 with hL | hR
+    · change (S.slots.slotPtr 0).toNat + 88 + (c.acctOrEmpty vault).data.size ≤ (S.slots.slotPtr 1).toNat at hL
+      rw [hPre.vaultSize] at hL
+      have := hA.2
+      have := hR1.1
+      omega
+    · change (S.slots.slotPtr 1).toNat + 88 + (c.acctOrEmpty receipt).data.size ≤ (S.slots.slotPtr 0).toNat at hR
+      rw [hPre.recSize] at hR
+      have := hA.1
+      have := hR1.2
+      omega
+  have hSTotMem (x : Ptr) :
+      sTot.mem x =
+        (((((w0.writeU64 (S.slots.dataPtr 0 + PvOff.totalPendingShares) newPend).writeU64
+          (S.slots.dataPtr 0 + PvOff.totalShares) (v0.totalShares - burn)).writeU64
+          (S.slots.dataPtr 0 + PvOff.armedPendingShares) newArmed).writeU64
+          (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) newCum).writeU64
+          (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot) c.slot).mem x := by
+    by_cases hIn : inSpan (S.slots.dataPtr 0 + PvOff.armedPendingShares) 8 x
+    · dsimp only [sTot]
+      rw [mem_writeU64_in_span _ _ _ x hLimA hIn,
+        mem_writeU64_outside_span _ _ _ _ hLimL (fun h => hArmOut _ hLastFit x hIn h),
+        mem_writeU64_outside_span _ _ _ _ hLimC (fun h => hArmOut _ hCumFit x hIn h),
+        mem_writeU64_in_span _ _ _ x hLimA hIn]
+    · dsimp only [sTot]
+      rw [mem_writeU64_outside_span _ _ _ _ hLimA hIn, hSTotMem0 x]
+      by_cases hInL : inSpan (S.slots.dataPtr 1 + PvRecOff.lastAccrualSlot) 8 x
+      · rw [mem_writeU64_in_span _ _ _ x hLimL hInL, mem_writeU64_in_span _ _ _ x hLimL hInL]
+      · rw [mem_writeU64_outside_span _ _ _ _ hLimL hInL, mem_writeU64_outside_span _ _ _ _ hLimL hInL]
+        by_cases hInC : inSpan (S.slots.dataPtr 1 + PvRecOff.cumShareSlots) 8 x
+        · rw [mem_writeU64_in_span _ _ _ x hLimC hInC, mem_writeU64_in_span _ _ _ x hLimC hInC]
+        · rw [mem_writeU64_outside_span _ _ _ _ hLimC hInC, mem_writeU64_outside_span _ _ _ _ hLimC hInC,
+            mem_writeU64_outside_span _ _ _ _ hLimA hIn]
+  have hSTotRec (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat)
+      (hNeC : off.toNat + 8 ≤ PvRecOff.cumShareSlots.toNat ∨ PvRecOff.cumShareSlots.toNat + 8 ≤ off.toNat)
+      (hNeL : off.toNat + 8 ≤ PvRecOff.lastAccrualSlot.toNat ∨ PvRecOff.lastAccrualSlot.toNat + 8 ≤ off.toNat) :
+      sTot.readU64 (S.slots.dataPtr 1 + off) = byteArrayReadU64 (c.acctOrEmpty receipt).data off.toNat := by
+    have hAdd : (S.slots.dataPtr 1 + off).toNat = (S.slots.dataPtr 1).toNat + off.toNat :=
+      u64_add_toNat_noWrap (by omega)
+    refine (readU64_eq_of_mem_agree (by omega) fun z hz => ?_).trans (hSTotRec0 off ho hNeC hNeL)
+    dsimp only [sTot]
+    exact mem_writeU64_outside_span _ _ _ _ hLimA (fun h => hArmOut off ho z h hz)
+  have hDispatchToApply : PercolatorVault.dispatch ACC_MEM_LO st =
+      (do
+        pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn
+        if pay > 0 then
+          let accs7 ← stackAlloc 56
+          storeU64 accs7 0  (S.slots.slotPtr 4)
+          storeU64 accs7 8  (S.slots.slotPtr 5)
+          storeU64 accs7 16 (S.slots.slotPtr 6)
+          storeU64 accs7 24 (S.slots.slotPtr 3)
+          storeU64 accs7 32 (S.slots.slotPtr 7)
+          storeU64 accs7 40 (S.slots.slotPtr 8)
+          storeU64 accs7 48 (S.slots.slotPtr 9)
+          let bump ← loadU8 (S.slots.dataPtr 0) PvOff.pdaBump
+          cpiVaultTransfer7 (S.slots.slotPtr 10) accs7 IxOp.withdrawCollateral pay
+            (AccountView.keyPtr (S.slots.slotPtr 0)) bump 1 mktStart (UInt64.ofNat m)
+        pvRequireExitGate (AccountView.dataPtr (S.slots.slotPtr 5)) pay) sTot := by
+    rw [hRoute, hPrefixToAccrue]
+    have hAfterLive : afterLive liveVal wClk =
+        (do
+          pvApplyWithdrawReceipt (S.slots.slotPtr 1) (S.slots.slotPtr 2) (r0.shares - burn) burn
+          if pay > 0 then
+            let accs7 ← stackAlloc 56
+            storeU64 accs7 0  (S.slots.slotPtr 4)
+            storeU64 accs7 8  (S.slots.slotPtr 5)
+            storeU64 accs7 16 (S.slots.slotPtr 6)
+            storeU64 accs7 24 (S.slots.slotPtr 3)
+            storeU64 accs7 32 (S.slots.slotPtr 7)
+            storeU64 accs7 40 (S.slots.slotPtr 8)
+            storeU64 accs7 48 (S.slots.slotPtr 9)
+            let bump ← loadU8 (S.slots.dataPtr 0) PvOff.pdaBump
+            cpiVaultTransfer7 (S.slots.slotPtr 10) accs7 IxOp.withdrawCollateral pay
+              (AccountView.keyPtr (S.slots.slotPtr 0)) bump 1 mktStart (UInt64.ofNat m)
+          pvRequireExitGate (AccountView.dataPtr (S.slots.slotPtr 5)) pay) sTot := by
+      dsimp only [afterLive]
+      refine (bind_ok hCapLimitRun).trans ?_
+      refine (bind_ok hAccRun).trans ?_
+      refine (bind_ok (rfl : storeU64 _ PvOff.totalShares (v0.totalShares - burn) sAcc = .ok () sTot0)).trans ?_
+      exact bind_ok hRelRun
+    by_cases hC0 : capNat = 0
+    · simp only [hC0, beq_self_eq_true, ↓reduceIte]
+      have hLv0 : liveVal = 0 := by
+        unfold liveVal auditProRata
+        rw [hC0, beq_false_of_ne hTotNz]
+        simp
+      rw [hLv0] at hAfterLive
+      exact (bind_ok (rfl : (Pure.pure (0 : UInt64) : SolanaM UInt64) wClk = .ok 0 wClk)).trans hAfterLive
+    · rw [ite_eq_right (by
+        rw [beq_false_of_ne hC0]
+        decide)]
+      have hLv : liveVal = UInt64.ofNat (burn.toNat * capNat.toNat / v0.totalShares.toNat) := by
+        unfold liveVal auditProRata
+        rw [beq_false_of_ne hTotNz]
+        rfl
+      have hMd : Math.mulDiv64 burn capNat v0.totalShares wClk = .ok liveVal wClk := by
+        rw [hLv, Math.mulDiv64_eval, ite_eq_left ⟨hTotNz, hPre.liveFit⟩]
+      exact (bind_ok hMd).trans hAfterLive
   exact ⟨wClk, w0, sTot, ⟨hRoomW, hWAlloc, hWSl, hWCfg, hMemW0, hWClkMem, rfl, hWAlloc, hWSl,
     hWCfg, hMemStTot, hSTotMem, hSTotRec, hDispatchToApply⟩⟩
 
@@ -1093,7 +1220,8 @@ theorem op9_partial_mid
     let r0 := readReceipt (c.acctOrEmpty receipt).data
     let burn := r0.pendingWithdrawShares
     let remSh := r0.shares - burn
-    let aPart := settlePartialLocal vault receipt v0 r0 c.slot burn
+    let armed := settleArmed v0 (byteArrayReadU64 (c.acctOrEmpty receipt).data 0) burn
+    let aPart := settlePartialLocal vault receipt v0 armed r0 c.slot burn
     let runtime := coreSplCpiHandler corePid pid
     let linked := [pubkeyToBytes corePid]
     let st := swapCpi runtime linked S.slots.sPre
@@ -1105,7 +1233,7 @@ theorem op9_partial_mid
       tMid.slot = c.slot ∧
       CfgEq (swapCpi runtime linked (vEntry S STACK_MEM_HI)) tMid ∧
       MemStackOr st tMid (vaultLocalWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) := by
-  intro wm v0 r0 burn remSh aPart runtime linked st
+  intro wm v0 r0 burn remSh armed aPart runtime linked st
   have hLen11 : 11 ≤ wm.length := Nat.le_trans (Nat.le_add_right 11 m) hLenM
   have hNeVR : vault ≠ receipt := prefix_key_ne S hLenM (i := 0) (j := 1) (by omega) (by omega) (by decide)
   have hValidSt : ValidSerializedInput st ACC_MEM_LO S.slots.specs (UInt64.ofNat settleMaturedIx.size) :=
@@ -1199,7 +1327,7 @@ theorem op9_partial_mid
   have hMidEnc : Contract.Encodes c ⟨pid, wm, []⟩ (aPart.apply c.acctOrEmpty) mid := by
     have hDone : mid.mem =
         (Contract.writeWords (S.slots.dataPtr 1)
-          (Contract.writeWords (S.slots.dataPtr 0) w0 (settleVaultWords v0 burn))
+          (Contract.writeWords (S.slots.dataPtr 0) w0 (settleVaultWords v0 armed burn))
           (settlePartialRecWords r0 c.slot burn)).mem := by
       funext x
       have hW6 (u v : SvmState) (h : u.mem x = v.mem x) (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat)
@@ -1222,7 +1350,7 @@ theorem op9_partial_mid
     have hNd0 : S.slots.nonDup ⟨0, h0Lt⟩ = true := S.full ⟨0, h0Lt⟩ (show 0 < 11 + m by omega)
     have hNd1 : S.slots.nonDup ⟨1, h1Lt⟩ = true := S.full ⟨1, h1Lt⟩ (show 1 < 11 + m by omega)
     exact Query.Update2.encode_words2 (s := ⟨pid, wm, []⟩) (b := S.slots) (i := ⟨0, h0Lt⟩) (j := ⟨1, h1Lt⟩)
-      hNd0 hNd1 hNeVR (hPre.vaultSize.symm ▸ settle_vault_words_fits v0 burn)
+      hNd0 hNd1 hNeVR (hPre.vaultSize.symm ▸ settle_vault_words_fits v0 armed burn)
       (hPre.recSize.symm ▸ settle_partial_words_fits r0 c.slot burn) hP.memW0 hDone
   have h8 : (8 : UInt64).toNat = 8 := rfl
   have hMidFrame : MemStackOr st mid (vaultLocalWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) := by
@@ -1254,52 +1382,55 @@ theorem op9_partial_mid
   exact ⟨mid, hApplyPart, hMidEnc, hRoomMid0, hP.sTotAlloc, hP.sTotSlot, hCfgMid0, hMidFrame⟩
 
 /-- Patching vault `totalPendingShares` (296) and `totalShares` (152) preserves vault size and `pdaBump` (4). -/
-theorem settleVaultWords_bump (db : AccountDb) (vault : Pubkey) (v0 : VaultView) (burn : UInt64)
+theorem settleVaultWords_bump (db : AccountDb) (vault : Pubkey) (v0 : VaultView) (armed burn : UInt64)
     (hSz : (db vault).data.size = PvOff.size.toNat) :
-    ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data.size = PvOff.size.toNat ∧
-      byteArrayRead ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data PvOff.pdaBump.toNat =
-        byteArrayRead (db vault).data PvOff.pdaBump.toNat := by
+    ((Contract.words vault (settleVaultWords v0 armed burn)).apply db vault).data.size = PvOff.size.toNat ∧
+      byteArrayRead ((Contract.words vault (settleVaultWords v0 armed burn)).apply db vault).data
+        PvOff.pdaBump.toNat = byteArrayRead (db vault).data PvOff.pdaBump.toNat := by
   dsimp only [settleVaultWords, Contract.words, Contract.apply]
-  rw [ite_eq_left rfl, ite_eq_left rfl]
+  rw [ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl]
   refine ⟨by
-    rw [patch_size, patch_size, hSz], ?_⟩
+    rw [patch_size, patch_size, patch_size, hSz], ?_⟩
   have hLt : PvOff.pdaBump.toNat < (db vault).data.size := by
     rw [hSz]
     decide
-  have hLt1 : PvOff.pdaBump.toNat < (patch (db vault).data PvOff.totalPendingShares.toNat
-      (u64ToLeBytes (v0.totalPendingShares - burn))).size := by
-    rw [patch_size]
-    exact hLt
-  have hB1 : byteArrayRead (patch (db vault).data PvOff.totalPendingShares.toNat
-      (u64ToLeBytes (v0.totalPendingShares - burn))) PvOff.pdaBump.toNat =
-      byteArrayRead (db vault).data PvOff.pdaBump.toNat := by
-    rw [patch_byte hLt, ite_eq_right (by decide)]
+  have hKeep (ba : ByteArray) (off : Nat) (v : UInt64) (h : PvOff.pdaBump.toNat < ba.size)
+      (hOff : PvOff.pdaBump.toNat < off) :
+      byteArrayRead (patch ba off (u64ToLeBytes v)) PvOff.pdaBump.toNat =
+        byteArrayRead ba PvOff.pdaBump.toNat := by
+    rw [patch_byte h, ite_eq_right (by omega)]
     unfold byteArrayRead
-    rw [dite_eq_left hLt]
-  rw [patch_byte hLt1, ite_eq_right (by decide)]
-  have hEq1 : (patch (db vault).data PvOff.totalPendingShares.toNat
-      (u64ToLeBytes (v0.totalPendingShares - burn)))[PvOff.pdaBump.toNat]'hLt1 =
-      byteArrayRead (patch (db vault).data PvOff.totalPendingShares.toNat
-        (u64ToLeBytes (v0.totalPendingShares - burn))) PvOff.pdaBump.toNat := by
-    unfold byteArrayRead
-    rw [dite_eq_left hLt1]
-  exact hEq1.trans hB1
+    rw [dite_eq_left h]
+  rw [hKeep _ _ _ (by
+      rw [patch_size, patch_size]
+      exact hLt) (by decide),
+    hKeep _ _ _ (by
+      rw [patch_size]
+      exact hLt) (by decide),
+    hKeep _ _ _ hLt (by decide)]
 
 /-- Reading `totalShares` and `totalPendingShares` after applying `settleVaultWords`. -/
-theorem settleVaultWords_reads (db : AccountDb) (vault : Pubkey) (v0 : VaultView) (burn : UInt64)
+theorem settleVaultWords_reads (db : AccountDb) (vault : Pubkey) (v0 : VaultView) (armed burn : UInt64)
     (hSz : (db vault).data.size = PvOff.size.toNat) :
-    byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data
+    byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 armed burn)).apply db vault).data
         PvOff.totalShares.toNat = v0.totalShares - burn ∧
-      byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data
+      byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 armed burn)).apply db vault).data
         PvOff.totalPendingShares.toNat = v0.totalPendingShares - burn := by
   dsimp only [settleVaultWords, Contract.words, Contract.apply]
-  rw [ite_eq_left rfl, ite_eq_left rfl]
+  rw [ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl]
   have hFitV (off : UInt64) (ho : off.toNat + 8 ≤ PvOff.size.toNat) (ba : ByteArray)
       (hB : ba.size = PvOff.size.toNat) : off.toNat + 8 ≤ ba.size := hB ▸ ho
-  refine ⟨Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ ((patch_size ..).trans hSz)), ?_⟩
-  rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
-    (hFitV _ (by decide) _ ((patch_size ..).trans hSz)) (by decide)]
-  exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ hSz)
+  have hSz1 (ba : ByteArray) (off : Nat) (v : UInt64) (hB : ba.size = PvOff.size.toNat) :
+      (patch ba off (u64ToLeBytes v)).size = PvOff.size.toNat := (patch_size ..).trans hB
+  constructor
+  · rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitV _ (by decide) _ (hSz1 _ _ _ (hSz1 _ _ _ hSz))) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ (hSz1 _ _ _ hSz))
+  · rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitV _ (by decide) _ (hSz1 _ _ _ (hSz1 _ _ _ hSz))) (by decide),
+      HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitV _ (by decide) _ (hSz1 _ _ _ hSz)) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ hSz)
 
 private theorem words_apply_other_pre (k k0 : Pubkey) (fs : Contract.Words) (db : AccountDb)
     (hNe : k ≠ k0) : (Contract.words k0 fs).apply db k = db k := by
@@ -1321,15 +1452,15 @@ private theorem words_apply_eq_at (k : Pubkey) (fs : Contract.Words) (db1 db2 : 
 /-- Word-level post-state effects of `settlePartialLocal` (vault shares/pending & receipt
     shares/queue clearing). -/
 theorem settlePartialLocal_effects (c : Chain) (vault receipt : Pubkey)
-    (v0 : VaultView) (r0 : ReceiptView) (slot burn : UInt64)
+    (v0 : VaultView) (armed : UInt64) (r0 : ReceiptView) (slot burn : UInt64)
     (hNeVR : vault ≠ receipt)
     (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
     (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat) :
-    let aPart := settlePartialLocal vault receipt v0 r0 slot burn
+    let aPart := settlePartialLocal vault receipt v0 armed r0 slot burn
     (∀ k, k ≠ vault → k ≠ receipt → aPart.apply c.acctOrEmpty k = c.acctOrEmpty k) ∧
     (∀ k, (aPart.apply c.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports) ∧
     aPart.apply c.acctOrEmpty vault =
-      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault ∧
+      (Contract.words vault (settleVaultWords v0 armed burn)).apply c.acctOrEmpty vault ∧
     byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalShares.toNat =
       v0.totalShares - burn ∧
     byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalPendingShares.toNat =
@@ -1353,10 +1484,10 @@ theorem settlePartialLocal_effects (c : Chain) (vault receipt : Pubkey)
     dsimp only [aPart, settlePartialLocal, Contract.apply]
     rw [Contract.words_lamports, Contract.words_lamports]
   have hAppV : aPart.apply c.acctOrEmpty vault =
-      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault := by
+      (Contract.words vault (settleVaultWords v0 armed burn)).apply c.acctOrEmpty vault := by
     dsimp only [aPart, settlePartialLocal, Contract.apply]
     exact words_apply_other_pre vault receipt _ _ hNeVR
-  have hVReads := settleVaultWords_reads c.acctOrEmpty vault v0 burn hVSz
+  have hVReads := settleVaultWords_reads c.acctOrEmpty vault v0 armed burn hVSz
   have hSzP (ba : ByteArray) (off : Nat) (w : UInt64) : (patch ba off (u64ToLeBytes w)).size = ba.size :=
     patch_size ..
   have hRecEq : (aPart.apply c.acctOrEmpty receipt).data =

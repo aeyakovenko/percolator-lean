@@ -909,7 +909,8 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
       (c.acctOrEmpty receipt.key).owner = pid ∧
       UInt64.ofNat (c.acctOrEmpty receipt.key).data.size = PvRecOff.size ∧
       ((r0.magic = 0 ∧ receipt.key ∈ sg) ∨
-        (r0.magic = MAGIC_PVREC ∧ r0.vault = vault.key ∧ r0.owner = depositor.key)) ∧
+        (r0.magic = MAGIC_PVREC ∧ r0.vault = vault.key ∧ r0.owner = depositor.key ∧
+          r0.pendingWithdrawShares = 0)) ∧
       0 < amount := by
   have hOp := dispatch_op_eq_cpi S cpiH 2 hIx hTag
   have hRun : handleDepositVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
@@ -1012,7 +1013,8 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
       ((readReceipt (c.acctOrEmpty receipt.key).data).magic = 0 ∧ receipt.key ∈ sg) ∨
       ((readReceipt (c.acctOrEmpty receipt.key).data).magic = MAGIC_PVREC ∧
         (readReceipt (c.acctOrEmpty receipt.key).data).vault = vault.key ∧
-        (readReceipt (c.acctOrEmpty receipt.key).data).owner = depositor.key) := by
+        (readReceipt (c.acctOrEmpty receipt.key).data).owner = depositor.key ∧
+        (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares = 0) := by
     obtain ⟨rMagic, _, hLoadM, hRun⟩ := (bind_ok_iff ..).mp hRun
     obtain ⟨rfl, rfl⟩ := SvmStep.ok.inj hLoadM
     rw [hRMagEq] at hRun
@@ -1025,9 +1027,24 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
       obtain ⟨hRVault, hRun⟩ := SvmPeel.bind_require_ok (by
         rw [CheckedDispatch.bind_ok (pubkeyEq_run ..)] at hRun
         exact hRun)
-      obtain ⟨hROwn, _⟩ := SvmPeel.bind_require_ok (by
+      obtain ⟨hROwn, hRun⟩ := SvmPeel.bind_require_ok (by
         rw [CheckedDispatch.bind_ok (pubkeyEq_run ..)] at hRun
         exact hRun)
+      obtain ⟨hPend, _⟩ := SvmPeel.bind_require_ok (by
+        rw [CheckedDispatch.bind_ok (show loadU64 (AccountView.dataPtr (S.slots.slotPtr 1))
+          PvRecOff.pendingWithdrawShares (sPreCpi S cpiH) = .ok _ (sPreCpi S cpiH) from rfl)] at hRun
+        exact hRun)
+      have hPend' : (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares = 0 := by
+        have h1 := readData_u64_sPreCpi S cpiH (i := 1) (by simp) (off := PvRecOff.pendingWithdrawShares.toNat)
+          (by
+            simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+            rw [hRSzNat]
+            decide)
+        simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
+        rw [show AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares =
+            AccountView.dataPtr (S.slots.slotPtr 1) + UInt64.ofNat PvRecOff.pendingWithdrawShares.toNat from rfl,
+          h1] at hPend
+        exact beq_iff_eq.mp hPend
       have hRV' : (readReceipt (c.acctOrEmpty receipt.key).data).vault = vault.key := by
         have h1 := readData_pubkey_sPreCpi S cpiH (i := 1) (by simp) (off := PvRecOff.vault.toNat) (by
           simp only [List.getElem_cons_succ, List.getElem_cons_zero]
@@ -1048,7 +1065,7 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
             AccountView.dataPtr (S.slots.slotPtr 1) + UInt64.ofNat PvRecOff.owner.toNat from rfl, h1,
           readPubkey_key_sPreCpi S cpiH (i := 2) (by simp)] at hROwn
         exact beq_iff_eq.mp hROwn
-      exact Or.inr ⟨beq_iff_eq.mp hRMag, hRV', hRO'⟩
+      exact Or.inr ⟨beq_iff_eq.mp hRMag, hRV', hRO', hPend'⟩
   have hWrV' : vault.isWritable = true := isWritable_of_metaIsWritable S.keys (i := ⟨0, by simp⟩) hWrV
   have hWrR' : receipt.isWritable = true := isWritable_of_metaIsWritable S.keys (i := ⟨1, by simp⟩) hWrR
   have hVOwn' : (c.acctOrEmpty vault.key).owner = pid := by
@@ -1099,6 +1116,25 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
 theorem depositVaultSafetyAndAuth_proved : DepositVaultSafetyAndAuth :=
   fun _ _ _ _ _ _ _ S hIx hTag hOk => depositVault_peel S _ hIx hTag hOk
 
+private theorem bind_require_errs {β : Type} {s : SvmState} (b : Bool) (e : UInt64) {k : Unit → SolanaM β}
+    (h : b = true → ∃ e', k () s = .err e' s) : ∃ e', (SolanaM.require b e >>= k) s = .err e' s := by
+  cases b with
+  | false => exact ⟨e, bind_err rfl⟩
+  | true =>
+    obtain ⟨e', h'⟩ := h rfl
+    exact ⟨e', (CheckedDispatch.bind_ok (show SolanaM.require true e s = .ok () s from rfl)).trans h'⟩
+
+private theorem pureAll_errs_bind {α β : Type} {s : SvmState} {m : SolanaM α} {k : α → SolanaM β}
+    (hm : PureAll m) (h : ∀ a, ∃ e, k a s = .err e s) : ∃ e, (m >>= k) s = .err e s := by
+  cases hM : m s with
+  | err e t =>
+    obtain rfl := hm.err_state _ _ _ hM
+    exact ⟨e, bind_err hM⟩
+  | ok a t =>
+    obtain rfl := hm.ok_state _ _ _ hM
+    obtain ⟨e, he⟩ := h a
+    exact ⟨e, (CheckedDispatch.bind_ok hM).trans he⟩
+
 private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler)
     {vault receipt depositor depTok dex vaultPfl mint dexVault tokProg percProg : TxAccMeta}
@@ -1108,7 +1144,9 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
     (hIx : 0 < ix.size) (hTag : byteArrayRead ix 0 = 2)
     (hBad : depositor.key ∉ sg ∨
       ((ix.size = 9 ∨ 17 ≤ ix.size) ∧ byteArrayReadU64 ix 1 = 0) ∨
-      ((readReceipt (c.acctOrEmpty receipt.key).data).magic = 0 ∧ receipt.key ∉ sg)) :
+      ((readReceipt (c.acctOrEmpty receipt.key).data).magic = 0 ∧ receipt.key ∉ sg) ∨
+      ((readReceipt (c.acctOrEmpty receipt.key).data).magic ≠ 0 ∧
+        (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares ≠ 0)) :
     ∃ e, vaultDispatchWith c pid ms sg ix cpiH = .err e (sPreCpi S cpiH) := by
   subst hMs
   have hOp := dispatch_op_eq_cpi S cpiH 2 hIx hTag
@@ -1255,7 +1293,7 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
           have hSz1 := acctSize_toNat_eq S (i := 1) (by simp)
           simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSz1
           rwa [hSz1] at this
-        rcases hBad with hNoSg | ⟨_, hAmt0⟩ | ⟨hMag0, hNoRSg⟩
+        rcases hBad with hNoSg | ⟨_, hAmt0⟩ | ⟨hMag0, hNoRSg⟩ | ⟨hMagNe, hPendNe⟩
         · exact absurd (List.contains_iff_mem.mp hDepSg) hNoSg
         · exfalso
           rw [hAmt0] at hAmtPos
@@ -1290,6 +1328,51 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
           have hReqE : SolanaM.require false Err.missingRequiredSignature (sPreCpi S cpiH) =
               .err Err.missingRequiredSignature (sPreCpi S cpiH) := rfl
           rw [bind_err hReqE]
+        · rw [← hAssocMid2, CheckedDispatch.bind_ok hM20]
+          have hRMagEq : (sPreCpi S cpiH).readU32
+              (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.magic) =
+              (readReceipt (c.acctOrEmpty receipt.key).data).magic := by
+            have h0 := readData_u32_sPreCpi S cpiH (i := 1) (by simp) (off := PvRecOff.magic.toNat)
+              (by
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+                rw [hRSzNat]
+                decide)
+            simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h0
+            simpa [readReceipt, PvRecOff.magic, u64_add_0] using h0
+          have hLM : loadU32 (AccountView.dataPtr (S.slots.slotPtr 1)) PvRecOff.magic (sPreCpi S cpiH) =
+              .ok (readReceipt (c.acctOrEmpty receipt.key).data).magic (sPreCpi S cpiH) := by
+            unfold loadU32
+            exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) hRMagEq
+          rw [CheckedDispatch.bind_ok hLM]
+          have hZ : ((readReceipt (c.acctOrEmpty receipt.key).data).magic == 0) = false :=
+            beq_eq_false_iff_ne.mpr hMagNe
+          simp only [hZ, Bool.false_eq_true, ↓reduceIte]
+          have hPendRead : (sPreCpi S cpiH).readU64
+              (AccountView.dataPtr (S.slots.slotPtr 1) + PvRecOff.pendingWithdrawShares) =
+              (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares := by
+            have h1 := readData_u64_sPreCpi S cpiH (i := 1) (by simp)
+              (off := PvRecOff.pendingWithdrawShares.toNat)
+              (by
+                simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+                rw [hRSzNat]
+                decide)
+            simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h1
+            exact h1
+          refine bind_require_errs _ _ fun _ => ?_
+          refine pureAll_errs_bind (pureAll_pubkeyEq ..) fun _ => bind_require_errs _ _ fun _ => ?_
+          refine pureAll_errs_bind (pureAll_pubkeyEq ..) fun _ => bind_require_errs _ _ fun _ => ?_
+          have hLP : loadU64 (AccountView.dataPtr (S.slots.slotPtr 1)) PvRecOff.pendingWithdrawShares
+              (sPreCpi S cpiH) =
+              .ok (readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares (sPreCpi S cpiH) := by
+            unfold loadU64
+            exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) hPendRead
+          rw [CheckedDispatch.bind_ok hLP]
+          have hPF : ((readReceipt (c.acctOrEmpty receipt.key).data).pendingWithdrawShares == 0) = false :=
+            beq_eq_false_iff_ne.mpr hPendNe
+          rw [hPF]
+          exact ⟨VErr.withdrawAlreadyPending, by rw [bind_err (show SolanaM.require false
+            VErr.withdrawAlreadyPending (sPreCpi S cpiH) =
+              .err VErr.withdrawAlreadyPending (sPreCpi S cpiH) from rfl)]⟩
   · have hF : (decide (UInt64.ofNat (vault :: receipt :: depositor :: depTok :: dex :: vaultPfl ::
         mint :: dexVault :: tokProg :: percProg :: rest).length ≥ 10) &&
         ((TxBuilderAuto.ixSlice S.slots).len == 9 || decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 17))) = false :=

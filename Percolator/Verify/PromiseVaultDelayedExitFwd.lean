@@ -42,6 +42,8 @@ svm_struct PvVault where
   | totalShares : u64 @ 152
   | delay : u64 @ 264
   | totalPending : u64 @ 296
+  | exitEpoch : u64 @ 304
+  | armed : u64 @ 312
 /-- Typed view of the `VaultReceipt` account (`PvRecOff`). -/
 svm_struct PvRec where
   | magic : u32 @ 0
@@ -58,6 +60,7 @@ svm_struct PvRec where
   | cum : u64 @ 136
   | lastAccrual : u64 @ 144
 view_write wr_total PvVault.read PvVault.size PvOff.totalPendingShares totalPending PvVault.set_totalPending_succeeds
+view_write wr_armed PvVault.read PvVault.size PvOff.armedPendingShares armed PvVault.set_armed_succeeds
 view_write wr_pending PvRec.read PvRec.size PvRecOff.pendingWithdrawShares pending PvRec.set_pending_succeeds
 view_write wr_unlock PvRec.read PvRec.size PvRecOff.withdrawUnlockSlot unlock PvRec.set_unlock_succeeds
 view_write wr_start PvRec.read PvRec.size PvRecOff.startSlot startSlot PvRec.set_startSlot_succeeds
@@ -113,6 +116,60 @@ def accrued (r : PvRec) (slot : UInt64) : PvRec :=
       (if r.shares ≥ r.pending then r.shares - r.pending else 0)
       (if slot > r.lastAccrual then slot - r.lastAccrual else 0)),
     lastAccrual := slot }
+/-- The stamp a queued receipt carries. -/
+def stampOf (c : Chain) (k : Pubkey) : UInt64 := pvStampOf (byteArrayReadU64 (c.acctOrEmpty k).data 0)
+/-- The stamp word keeps the receipt magic in its low half. -/
+theorem pvStampWord_toUInt32 (epoch : UInt64) : (pvStampWord epoch).toUInt32 = MAGIC_PVREC := by
+  unfold pvStampWord MAGIC_PVREC
+  apply UInt32.toNat_inj.mp
+  have h1 : (0x524C5650 : UInt32).toUInt64.toNat = 0x524C5650 := by decide
+  have h2 : (32 : UInt64).toNat % 64 = 32 := by decide
+  have h3 : (0x524C5650 : UInt32).toNat = 0x524C5650 := by decide
+  rw [UInt64.toNat_toUInt32, UInt64.toNat_or, UInt64.toNat_shiftLeft, h1, h2, h3, Nat.or_mod_two_pow,
+    Nat.shiftLeft_eq, Nat.mod_mod_of_dvd _ (by decide : (2:Nat) ^ 32 ∣ 2 ^ 64), Nat.mul_mod_left, Nat.or_zero]
+/-- An arm epoch below `2 ^ 32` (Op 7 enforces it) reads back from the stamp word. -/
+theorem pvStampOf_stampWord (epoch : UInt64) (h : epoch < 0x100000000) : pvStampOf (pvStampWord epoch) = epoch := by
+  unfold pvStampOf pvStampWord MAGIC_PVREC
+  apply UInt64.toNat_inj.mp
+  have hn : epoch.toNat < 2 ^ 32 := UInt64.lt_iff_toNat_lt.mp h
+  have h1 : (0x524C5650 : UInt32).toUInt64.toNat = 0x524C5650 := by decide
+  have h2 : (32 : UInt64).toNat % 64 = 32 := by decide
+  have h3 : epoch.toNat <<< 32 < 2 ^ 64 := by rw [Nat.shiftLeft_eq]; omega
+  rw [UInt64.toNat_shiftRight, UInt64.toNat_or, UInt64.toNat_shiftLeft, h1, h2, Nat.mod_eq_of_lt h3,
+    Nat.shiftRight_or_distrib, Nat.shiftLeft_shiftRight]
+  rw [show (0x524C5650 : Nat) >>> 32 = 0 from by decide, Nat.zero_or]
+/-- Writing the stamp word keeps the magic and every other receipt field. -/
+theorem wr_stampWord {s : SvmState} {p epoch : UInt64} (span : SpanValid p PvRec.size) :
+    PvRec.read (s.writeU64 (p + PvRecOff.magic) (pvStampWord epoch)) p = { PvRec.read s p with magic := MAGIC_PVREC }
+ := by
+  have hM : (s.writeU64 (p + PvRecOff.magic) (pvStampWord epoch)).readU32 p = MAGIC_PVREC := by
+    have hp : p + PvRecOff.magic = p := u64_add_0 p
+    rw [hp, readU32_eq_readU64_toUInt32, SvmState.readU64_writeU64_same]
+    exact pvStampWord_toUInt32 epoch
+  have hp : p + PvRecOff.magic = p := u64_add_0 p
+  rw [hp] at hM ⊢
+  have hB : p.toNat + 8 < 2 ^ 64 := by
+    have h2 := span.2
+    have hsz : PvRec.size.toNat = 152 := rfl
+    omega
+  have out (x : UInt64) (hx : p.toNat + 8 ≤ x.toNat) : (s.writeU64 p (pvStampWord epoch)).mem x = s.mem x :=
+    CPI.mem_writeU64_outside_nat s p x _ hB (.inr hx)
+  have word (off : UInt64) (h8 : 8 ≤ off.toNat) (hs : off.toNat + 8 ≤ PvRec.size.toNat) :
+      (s.writeU64 p (pvStampWord epoch)).readU64 (p + off) = s.readU64 (p + off) := by
+    have f := span.field_noWrap (off := off) (w := 8) hs
+    exact readU64_eq_of_mem_agree f.2.1 fun x hx => out x (by have := hx.1; have := f.1; omega)
+  have key (off : UInt64) (h8 : 8 ≤ off.toNat) (hs : off.toNat + 32 ≤ PvRec.size.toNat) :
+      readPubkey (s.writeU64 p (pvStampWord epoch)) (p + off) = readPubkey s (p + off) := by
+    have f := span.field_noWrap (off := off) (w := 32) hs
+    exact readPubkey_eq_of_mem_agree f.2.1 fun x hx => out x (by have := hx.1; have := f.1; omega)
+  unfold PvRec.read
+  simp only [PvRec.magicOff, PvRec.vaultOff, PvRec.ownerOff, PvRec.sharesOff, PvRec.lastDepositOff,
+    PvRec.pendingOff, PvRec.unlockOff, PvRec.startSlotOff, PvRec.requestSlotOff, PvRec.exitCapOff,
+    PvRec.minSharesOff, PvRec.cumOff, PvRec.lastAccrualOff, u64_add_0]
+  rw [hM, key 8 (by decide) (by decide), key 40 (by decide) (by decide), word 72 (by decide) (by decide),
+    word 80 (by decide) (by decide), word 88 (by decide) (by decide), word 96 (by decide) (by decide),
+    word 104 (by decide) (by decide), word 112 (by decide) (by decide), word 120 (by decide) (by decide),
+    word 128 (by decide) (by decide), word 136 (by decide) (by decide), word 144 (by decide) (by decide)]
 /-- The receipt after a queued request of `ix`'s shares at `c`'s slot, vault and portfolio equity. -/
 def requested (c : Chain) (vault pfl : Pubkey) (ix : ByteArray) (r : PvRec) : PvRec :=
   { accrued r c.slot with
@@ -725,7 +782,7 @@ def cancelIndex : CancelPos → Fin (exitMetas vault receipt owner ow tail).leng
 private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.Update2 ι len α β}
     {S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid}
     {index : ι → Fin (exitMetas vault receipt owner ow tail).length}
-    {newPend : UInt64} {fs₂ : Contract.Words} {res : PvRec}
+    {fs₁ fs₂ : Contract.Words} {res : PvRec} {resV : PvVault}
     (hi : index u.first = ⟨0, slot!⟩) (hj : index u.second = ⟨1, slot!⟩)
     (safe : u.Safe) (signed : P.Signed [owner])
     (funded : Funded c (exitMetas vault receipt owner ow tail)) (R : Bound pid vault receipt owner c)
@@ -736,13 +793,20 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
       (u.Written (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot
         (S.slots.dataPtr (index u.first)) (S.slots.dataPtr (index u.second)) S.slots.sPre))
     (hEval : u.eval (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot =
-      .ok ([(PvOff.totalPendingShares, newPend)], fs₂))
+      .ok (fs₁, fs₂))
+    (hV : ∀ st : SvmState, SpanValid (vd S) PvVault.size → PvVault.read st (vd S) = vaultOf c vault →
+      PvVault.read (Contract.writeWords (vd S) st fs₁) (vd S) = resV)
     (hRec : ∀ st : SvmState, SpanValid (rd S) PvRec.size → PvRec.read st (rd S) = recOf c receipt →
       PvRec.read (Contract.writeWords (rd S) st fs₂) (rd S) = res) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
       recOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) receipt = res ∧
-      vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault =
-        { vaultOf c vault with totalPending := newPend } := by
+      vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault = resV := by
+  have fit₁ : ∀ f ∈ fs₁, f.1.toNat + 8 ≤ PvVault.size.toNat := by
+    have hFit := (safe _ _ _ _ hEval).2.2.2.1
+    intro f hf
+    have hf' := hFit f hf
+    simp only [Query.inputs, hi, exitMetas, List.getElem_cons_zero] at hf'
+    exact R.vSize ▸ hf'
   have fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRec.size.toNat := by
     have hFit := (safe _ _ _ _ hEval).2.2.2.2.2.2
     intro f hf
@@ -767,7 +831,7 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
     (fun _ h => by
       rw [hi, hj] at h
       exact h) (by svm_slots_writable) funded
-  obtain ⟨fs₁, fs₂', w, eqW, memW, postMem⟩ := wr
+  obtain ⟨fs₁', fs₂', w, eqW, memW, postMem⟩ := wr
   rw [hEval, Except.ok.injEq, Prod.mk.injEq] at eqW
   obtain ⟨rfl, rfl⟩ := eqW
   rw [hi, hj] at postMem
@@ -784,22 +848,26 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
         fun x hv hr => cross x ⟨Nat.le_trans (fn.1 ▸ Nat.le_add_right _ _) hr.1,
           Nat.lt_of_lt_of_le hr.2 (fn.1 ▸ Nat.add_assoc (rd S).toNat f.1.toNat 8 ▸
             Nat.add_le_add_left (hfs f List.mem_cons_self) _)⟩ hv
-  have rV : PvVault.read t (vd S) = { vaultOf c vault with totalPending := newPend } := by
+  have keepR : ∀ (st : SvmState) (fs : Contract.Words), (∀ f ∈ fs, f.1.toNat + 8 ≤ PvVault.size.toNat) →
+      PvRec.read (Contract.writeWords (vd S) st fs) (rd S) = PvRec.read st (rd S) := by
+    intro st fs hfs
+    induction fs generalizing st with
+    | nil => rfl
+    | cons f rest ih =>
+      refine (ih _ (fun g hg => hfs g (List.mem_cons_of_mem _ hg))).trans ?_
+      have fn := vSpan.field_noWrap (off := f.1) (w := 8) (hfs f List.mem_cons_self)
+      exact PvRec.read_eq_of_memStackOr rSpan (TxForward.fwd_storeU64 (vd S) f.1 f.2 st fn.2.1).mem
+        fun x hr hv => cross x hr ⟨Nat.le_trans (fn.1 ▸ Nat.le_add_right _ _) hv.1,
+          Nat.lt_of_lt_of_le hv.2 (fn.1 ▸ Nat.add_assoc (vd S).toNat f.1.toNat 8 ▸
+            Nat.add_le_add_left (hfs f List.mem_cons_self) _)⟩
+  have rV : PvVault.read t (vd S) = resV := by
     refine (PvVault.read_eq_of_memStackOr vSpan (fun x _ => congrFun postMem x) (fun _ _ h => h)).trans ?_
     rw [keepV _ fs₂ fit₂]
-    simp only [Contract.writeWords, wr_total vSpan, PvVault.read_eq_of_memStackOr vSpan memW (fun _ _ h => h), eV]
+    exact hV w vSpan ((PvVault.read_eq_of_memStackOr vSpan memW (fun _ _ h => h)).trans eV)
   have rR : PvRec.read t (rd S) = res := by
     refine (PvRec.read_eq_of_memStackOr rSpan (fun x _ => congrFun postMem x) (fun _ _ h => h)).trans ?_
     apply hRec _ rSpan
-    dsimp only [Contract.writeWords]
-    have fn := vSpan.field_noWrap (off := PvOff.totalPendingShares) (w := 8) (by decide)
-    have hKeep : PvRec.read (w.writeU64 (vd S + PvOff.totalPendingShares) newPend) (rd S) = PvRec.read w (rd S) :=
-      PvRec.read_eq_of_memStackOr rSpan
-        (TxForward.fwd_storeU64 (vd S) PvOff.totalPendingShares newPend w fn.2.1).mem fun x hr hv =>
-        cross x hr ⟨Nat.le_trans (fn.1 ▸ Nat.le_add_right _ _) hv.1,
-          Nat.lt_of_lt_of_le hv.2 (fn.1 ▸ Nat.add_assoc (vd S).toNat PvOff.totalPendingShares.toNat 8 ▸
-            Nat.add_le_add_left (by decide) _)⟩
-    exact hKeep.trans ((PvRec.read_eq_of_memStackOr rSpan memW (fun _ _ h => h)).trans eR)
+    exact (keepR w fs₁ fit₁).trans ((PvRec.read_eq_of_memStackOr rSpan memW (fun _ _ h => h)).trans eR)
   exact ⟨t, p, (post_view p ⟨1, slot!⟩ receipt (svm_codec PvRec) (Nat.le_of_eq R.rSize.symm)).trans rR,
     (post_view p ⟨0, slot!⟩ vault (svm_codec PvVault) (Nat.le_of_eq R.vSize.symm)).trans rV⟩
 
@@ -934,10 +1002,13 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
   refine commit_exit_update2 (fs₂ :=
       [(PvRecOff.cumShareSlots, res.cum), (PvRecOff.lastAccrualSlot, res.lastAccrual),
        (PvRecOff.pendingWithdrawShares, res.pending), (PvRecOff.withdrawRequestSlot, res.requestSlot),
-       (PvRecOff.withdrawUnlockSlot, res.unlock), (PvRecOff.exitCapPayout, res.exitCap)])
+       (PvRecOff.withdrawUnlockSlot, res.unlock), (PvRecOff.exitCapPayout, res.exitCap),
+       (PvRecOff.magic, pvStampWord (vaultOf c vault).exitEpoch)])
+    (fs₁ := [(PvOff.totalPendingShares, (vaultOf c vault).totalPending + ixReq ix)])
+    (resV := { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix })
     rfl rfl requestWithdrawVault_safe signed funded R
     (PercolatorVault.requestAction.verify requestWithdrawVault_safe requestWithdrawVault_bounded S requestIndex
-      STACK_MEM_HI c.slot time route) ?_ ?_
+      STACK_MEM_HI c.slot time route) ?_ ?_ ?_
   · have hEqCap : (if equity (pflOf c pfl) == 0 then
         (Pure.pure (f := Query.Scalar) 0) else
         Query.Scalar.mulDiv (ixReq ix) (equity (pflOf c pfl)) (vaultOf c vault).totalShares).eval =
@@ -957,7 +1028,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
     refine (Query.Update2.eval_ok ..).mpr ⟨len,
       ⟨ixReq ix, (recOf c receipt).shares, (vaultOf c vault).totalShares, (vaultOf c vault).delay,
        (vaultOf c vault).totalPending, (recOf c receipt).lastAccrual, (recOf c receipt).cum,
-       (pflOf c pfl).capital, (pflOf c pfl).totalLockedMm⟩, ?_,
+       (pflOf c pfl).capital, (pflOf c pfl).totalLockedMm, (vaultOf c vault).exitEpoch⟩, ?_,
       ⟨c.slot + (vaultOf c vault).delay, res.exitCap, (vaultOf c vault).totalPending + ixReq ix, res.cum⟩, ?_,
       rfl, rfl⟩
     · svm_query_ok [PercolatorVault.requestAction, requestQuery]
@@ -981,10 +1052,13 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
             (recOf c receipt).shares - (recOf c receipt).pending else 0) = (recOf c receipt).shares := by
           simp [idle]
         simp only [res, requested, accrued, hAct]
+  · intro st vSpan hSt
+    simp only [Contract.writeWords, wr_total vSpan, hSt]
   · intro st rSpan hSt
-    simp only [Contract.writeWords, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan, wr_pending rSpan,
-      wr_last rSpan, wr_cum rSpan, hSt]
-    rfl
+    simp only [Contract.writeWords, wr_stampWord rSpan, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan,
+      wr_pending rSpan, wr_last rSpan, wr_cum rSpan, hSt]
+    have hMag : (recOf c receipt).magic = MAGIC_PVREC := R.rMagic
+    simp only [res, requested, accrued, ← hMag]
 /-- **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots`
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`WithdrawVault`'s timer gate),
     priced at the exit cap `requested` snapshots. -/
@@ -1018,7 +1092,9 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
       recOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) receipt =
         cancelled (recOf c receipt) c.slot ∧
       vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault = { vaultOf c vault with
-        totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending } := by
+        totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+        armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+          (recOf c receipt).pending } := by
   have vNeR : vault ≠ receipt := S.key_ne (i := ⟨0, slot!⟩) (j := ⟨1, slot!⟩) (Fin.ne_of_val_ne Nat.zero_ne_one)
   have hOp : CheckedDispatch.OpcodeInput 6 ACC_MEM_LO (σ S) :=
     ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
@@ -1043,13 +1119,23 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
        (PvRecOff.pendingWithdrawShares, 0), (PvRecOff.withdrawRequestSlot, 0),
        (PvRecOff.withdrawUnlockSlot, 0), (PvRecOff.exitCapPayout, 0),
        (PvRecOff.startSlot, c.slot)])
+    (fs₁ := [(PvOff.totalPendingShares, (vaultOf c vault).totalPending - (recOf c receipt).pending),
+      (PvOff.armedPendingShares, pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt)
+        (vaultOf c vault).armed (recOf c receipt).pending)])
+    (resV := { vaultOf c vault with
+      totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+      armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+        (recOf c receipt).pending })
     rfl rfl cancelWithdrawVault_safe signed funded R
     (PercolatorVault.cancelAction.verify cancelWithdrawVault_safe cancelWithdrawVault_bounded S cancelIndex
-      STACK_MEM_HI c.slot ck.1 route) ?_ ?_
+      STACK_MEM_HI c.slot ck.1 route) ?_ ?_ ?_
   · refine (Query.Update2.eval_ok ..).mpr ⟨packet,
       ⟨(recOf c receipt).pending, (vaultOf c vault).totalPending, (recOf c receipt).shares,
-       (recOf c receipt).lastAccrual, (recOf c receipt).cum⟩, ?_,
-      ⟨(vaultOf c vault).totalPending - (recOf c receipt).pending, res.cum⟩, ?_, rfl, rfl⟩
+       (recOf c receipt).lastAccrual, (recOf c receipt).cum, (vaultOf c vault).exitEpoch,
+       (vaultOf c vault).armed, stampOf c receipt⟩, ?_,
+      ⟨(vaultOf c vault).totalPending - (recOf c receipt).pending, res.cum,
+       pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+         (recOf c receipt).pending⟩, ?_, rfl, rfl⟩
     · svm_query_ok [PercolatorVault.cancelAction, cancelQuery]
       exact ⟨by simp [Query.inputs, cancelIndex, exitMetas, vNeR], S.metaWritable ⟨0, slot!⟩ rfl,
         S.metaWritable ⟨1, slot!⟩ rfl, decide_eq_true (List.mem_singleton_self _),
@@ -1059,6 +1145,8 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
     · simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
         Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, pend, ↓reduceIte]
       rfl
+  · intro st vSpan hSt
+    simp only [Contract.writeWords, wr_armed vSpan, wr_total vSpan, hSt]
   · intro st rSpan hSt
     simp only [Contract.writeWords, wr_start rSpan, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan,
       wr_pending rSpan, wr_last rSpan, wr_cum rSpan, hSt]
@@ -1087,7 +1175,9 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
           requested c vault pfl ix₂ (cancelled (recOf c receipt) c.slot) ∧
         vaultOf (commitTx (commitTx c (exitMetas vault receipt owner false []) [owner] t₁) RM [owner] t₂) vault =
           { vaultOf c vault with
-            totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix₂ } := by
+            totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix₂,
+            armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+              (recOf c receipt).pending } := by
   obtain ⟨t₁, p₁, q₁, v₁⟩ := vault_cancel_withdraw_exists (P := P) S₁ fc signed R tag₁ packet pend
   have ⟨nv, nr⟩ : pfl ≠ vault ∧ pfl ≠ receipt := ⟨S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨0, slot!⟩)
     (Fin.ne_of_val_ne (show 3 ≠ 0 by decide)), S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨1, slot!⟩)
@@ -1191,7 +1281,9 @@ def RequestAmmExitOk (x : Query.Inputs AmmExitPos) : Prop :=
   let totCap := freeCap + lockedMm
   let pendVal := UInt64.ofNat (pendSh.toNat * totCap.toNat / totSh.toNat)
   let remEq := if totCap ≥ pendVal then totCap - pendVal else 0
-  AmmExitAccountsOk x ∧ 0 < totSh ∧ 0 < pendSh ∧ pendSh ≤ totSh ∧
+  AmmExitAccountsOk x ∧ x.writable .vault = true ∧
+  byteArrayReadU64 vData PvOff.armedPendingShares.toNat = 0 ∧
+  byteArrayReadU64 vData PvOff.ammExitEpoch.toNat < 0xFFFFFFFF ∧ 0 < totSh ∧ 0 < pendSh ∧ pendSh ≤ totSh ∧
   freeCap.toNat + lockedMm.toNat < 2 ^ 64 ∧
   (pendVal > freeCap ∨ (totIm > 0 ∧ totIm > remEq / 5))
 
@@ -1201,7 +1293,7 @@ theorem requestVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
     (h : PercolatorVault.requestAmmExitQuery.eval x = .ok bump) :
     RequestAmmExitOk x ∧ bump = byteArrayRead (x.acct .vault).data PvOff.pdaBump.toNat := by
   svm_query_ok [PercolatorVault.requestAmmExitQuery] at h
-  obtain ⟨hBase, hSh, totCap, hAdd, pendVal, hMd, hLiq, hBump⟩ := h
+  obtain ⟨hBase, hWr, hArmed, hEpoch, hSh, totCap, hAdd, pendVal, hMd, hLiq, hBump⟩ := h
   simp only [Query.add, Query.mulDiv, Query.Scalar.query, Query.Scalar.add, Query.Scalar.mulDiv] at hAdd hMd
   split at hAdd
   · rename_i hFit
@@ -1209,16 +1301,17 @@ theorem requestVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
     split at hMd
     · obtain rfl := Except.ok.inj hMd
       simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hSh hLiq
-      exact ⟨⟨ammExitBaseQuery_ok_sound hBase, hSh.1.1, hSh.1.2, hSh.2, hFit, hLiq⟩, hBump.symm⟩
+      exact ⟨⟨ammExitBaseQuery_ok_sound hBase, hWr, hArmed, hEpoch, hSh.1.1, hSh.1.2,
+        hSh.2, hFit, hLiq⟩, hBump.symm⟩
     · simp at hMd
   · simp at hAdd
 
-/-- Op 8 (`CancelVaultAmmExit`) query soundness (Issue #189): acceptance guarantees full 5-account
-    isolation, `vault.totalPendingShares == 0`, and the vault's PDA bump. -/
+/-- Op 8 (`CancelVaultAmmExit`) query soundness (Issues #189, #367): acceptance guarantees full 5-account
+    isolation, `vault.armedPendingShares == 0`, and the vault's PDA bump. -/
 theorem cancelVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
     (h : PercolatorVault.cancelAmmExitQuery.eval x = .ok bump) :
     AmmExitAccountsOk x ∧
-    byteArrayReadU64 (x.acct .vault).data PvOff.totalPendingShares.toNat = 0 ∧
+    byteArrayReadU64 (x.acct .vault).data PvOff.armedPendingShares.toNat = 0 ∧
     bump = byteArrayRead (x.acct .vault).data PvOff.pdaBump.toNat := by
   svm_query_ok [PercolatorVault.cancelAmmExitQuery] at h
   obtain ⟨hBase, hZero, hBump⟩ := h
@@ -1236,23 +1329,24 @@ private theorem ammExit_op (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHa
   exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet, (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
 
 private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (cpiH : VerifyCpiHandler) (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8) :
-    runVaultAmmExit q op ACC_MEM_LO (sPreCpi S cpiH) =
+    (cpiH : VerifyCpiHandler) (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8)
+    (commit : Ptr → SolanaM Unit) :
+    runVaultAmmExit q op commit ACC_MEM_LO (sPreCpi S cpiH) =
       match q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
       | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
-        cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump op (sPreCpi S cpiH) := by
+        (commit (vd S) >>= fun _ => cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
+          (AccountView.keyPtr (sp S 0)) bump op) (sPreCpi S cpiH) := by
   let mkSlot (v p a m x : AccountView) : AmmExitPos → AccountView
     | .vault => v | .vaultPfl => p | .vaultAuthPda => a | .matcherProg => m | .ammCtx => x
-  have hEq : runVaultAmmExit q op ACC_MEM_LO (sPreCpi S cpiH) =
+  have hEq : runVaultAmmExit q op commit ACC_MEM_LO (sPreCpi S cpiH) =
       (parseVault5 mkSlot ACC_MEM_LO >>= fun cur => q.run cur >>= fun bump =>
-        cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+        commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
           (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
     simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, bind_assoc, pure_bind]
     rfl
   rw [hEq, VerifiedHandler.cursor_query_bind_eq (s := sPreCpi S cpiH) S.slots (ammExitIndex h5) q
-    (fun cur bump => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+    (fun cur bump => commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
       (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op)
     (parseVault5_ok mkSlot S h5 (s := sPreCpi S cpiH) rfl (ammExitIndex h5) fun i => by
       cases i
@@ -1271,10 +1365,10 @@ theorem vault_request_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 
       match PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
       | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
-        cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 3 (sPreCpi S cpiH) :=
+        (pvArmAmmExit (vd S) >>= fun _ => cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
+          (AccountView.keyPtr (sp S 0)) bump 3) (sPreCpi S cpiH) :=
   (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (ammExit_op S cpiH 7 tag packet)).trans
-    (runVaultAmmExit_eq_query S h5 cpiH _ requestVaultAmmExit_bounded 3)
+    (runVaultAmmExit_eq_query S h5 cpiH _ requestVaultAmmExit_bounded 3 _)
 
 /-- Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) under any CPI handler
     `cpiH` passed `RequestAmmExitOk` (5-account isolation, positive bounded pending shares, and
@@ -1298,18 +1392,21 @@ theorem vault_cancel_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5
       | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 4 (sPreCpi S cpiH) :=
-  (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (ammExit_op S cpiH 8 tag packet)).trans
-    (runVaultAmmExit_eq_query S h5 cpiH _ cancelVaultAmmExit_bounded 4)
+          (AccountView.keyPtr (sp S 0)) bump 4 (sPreCpi S cpiH) := by
+  refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (ammExit_op S cpiH 8 tag packet)).trans ?_
+  refine (runVaultAmmExit_eq_query S h5 cpiH _ cancelVaultAmmExit_bounded 4 (fun _ => pure ())).trans ?_
+  cases PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+  | error e => rfl
+  | ok bump => simp only [pure_bind]
 
 /-- Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) under any
-    CPI handler `cpiH` passed full 5-account isolation and requires `vault.totalPendingShares == 0`. -/
+    CPI handler `cpiH` passed full 5-account isolation and requires `vault.armedPendingShares == 0`. -/
 theorem vault_cancel_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
     (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) {post : SvmState}
     (hOk : PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = .ok () post) :
     let x := Query.inputs c ms sg ix pid (ammExitIndex h5)
     AmmExitAccountsOk x ∧
-    byteArrayReadU64 (x.acct .vault).data PvOff.totalPendingShares.toNat = 0 := by
+    byteArrayReadU64 (x.acct .vault).data PvOff.armedPendingShares.toNat = 0 := by
   rw [vault_cancel_amm_exit_dispatch S h5 cpiH tag packet] at hOk
   cases hEv : PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
   | error e => simp [hEv] at hOk

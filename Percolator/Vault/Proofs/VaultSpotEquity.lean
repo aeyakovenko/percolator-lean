@@ -235,7 +235,7 @@ private theorem slot01_disj_hdr {c : Chain} {ms : List TxAccMeta} {sg : List Pub
   dsimp only at hB0 hB1 hBJ
   rw [hV0Sz] at hB0
   rw [hR1Sz] at hB1
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
   have hNot0 : ¬ ((S.slots.slotPtr 0).toNat + 88 ≤ a.toNat ∧
       a.toNat < (S.slots.slotPtr 0).toNat + 88 + PvOff.size.toNat) := by
@@ -283,7 +283,7 @@ private theorem readU64_slot_off_eq {c : Chain} {ms : List TxAccMeta} {sg : List
       hOff, hK]
   exact hDisj (by omega) (by omega)
 
-/-- Writing ONLY inside `slot 0` data (`[slotPtr 0 + 88, slotPtr 0 + 88 + 304)`) and/or
+/-- Writing ONLY inside `slot 0` data (`[slotPtr 0 + 88, slotPtr 0 + 88 + 320)`) and/or
     `slot 1` data (`[slotPtr 1 + 88, slotPtr 1 + 88 + 152)`) preserves `SlotHdrAgree`,
     every slot's `keyPtr` (`+8..+40`), and `slot 0`'s `lamports` (`+72..+80`) and `dataLen` (`+80..+88`). -/
 theorem slot01_data_writes_preserve {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -626,17 +626,29 @@ private theorem withdrawWrites_emit_box {vPtr rPtr : AccountView} {a : WithdrawR
       sV.readU64 (AccountView.dataPtr vPtr + PvOff.totalShares) = b.newTotSh ∧
       WriteBox (AccountView.dataPtr rPtr).toNat ((AccountView.dataPtr rPtr).toNat + PvRecOff.size.toNat) sV sR ∧
       cont sR = .ok () post := by
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
   unfold withdrawVaultWrites withdrawReceiptWrites LeanSVM.Writes.emit at hRun
   obtain ⟨_, sv1, hv1, hRun⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨_, sv2, hv2, hRun⟩ := (bind_ok_iff ..).mp hRun
-  have hO1 : PvOff.totalPendingShares.toNat + 8 ≤ 304 := by decide
-  have hO2 : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
+  have hO1 : PvOff.totalPendingShares.toNat + 8 ≤ 320 := by decide
+  have hO2 : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
   obtain ⟨bv1, _⟩ := writeBox_storeU64 (by omega) hv1
   obtain ⟨bv2, rv2⟩ := writeBox_storeU64 (by omega) hv2
-  have bvAll : WriteBox (AccountView.dataPtr vPtr).toNat ((AccountView.dataPtr vPtr).toNat + PvOff.size.toNat) s sv2 :=
-    (bv1.widen (by omega) (by omega)).trans (bv2.widen (by omega) (by omega))
+  obtain ⟨_, sv3, hv3, hRun⟩ := (bind_ok_iff ..).mp hRun
+  have hO3 : PvOff.armedPendingShares.toNat + 8 ≤ 320 := by decide
+  obtain ⟨bv3, _⟩ := writeBox_storeU64 (by omega) hv3
+  have bvAll : WriteBox (AccountView.dataPtr vPtr).toNat ((AccountView.dataPtr vPtr).toNat + PvOff.size.toNat) s sv3 :=
+    ((bv1.widen (by omega) (by omega)).trans (bv2.widen (by omega) (by omega))).trans
+      (bv3.widen (by omega) (by omega))
+  have rv3 : sv3.readU64 (AccountView.dataPtr vPtr + PvOff.totalShares) = b.newTotSh := by
+    have hA : (AccountView.dataPtr vPtr + PvOff.totalShares).toNat =
+        (AccountView.dataPtr vPtr).toNat + PvOff.totalShares.toNat := u64_add_toNat_noWrap (by omega)
+    refine (readU64_eq_of_mem_agree (by omega) fun x hx => ?_).trans rv2
+    have h1 := hx.2
+    have h152 : PvOff.totalShares.toNat = 152 := rfl
+    have h312 : PvOff.armedPendingShares.toNat = 312 := rfl
+    exact bv3.mem x (by omega)
   obtain ⟨_, sr1, hr1, hRun⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨_, sr2, hr2, hRun⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨_, sr3, hr3, hRun⟩ := (bind_ok_iff ..).mp hRun
@@ -654,7 +666,7 @@ private theorem withdrawWrites_emit_box {vPtr rPtr : AccountView} {a : WithdrawR
   have ho7 : PvRecOff.withdrawUnlockSlot.toNat + 8 ≤ 152 := by decide
   have ho8 : PvRecOff.exitCapPayout.toNat + 8 ≤ 152 := by decide
   have brAll : WriteBox (AccountView.dataPtr rPtr).toNat
-      ((AccountView.dataPtr rPtr).toNat + PvRecOff.size.toNat) sv2 sr8 :=
+      ((AccountView.dataPtr rPtr).toNat + PvRecOff.size.toNat) sv3 sr8 :=
     ((writeBox_storeU64 (by omega) hr1).1.widen (by omega) (by omega)).trans <|
     ((writeBox_storeU64 (by omega) hr2).1.widen (by omega) (by omega)).trans <|
     ((writeBox_storeU64 (by omega) hr3).1.widen (by omega) (by omega)).trans <|
@@ -663,7 +675,7 @@ private theorem withdrawWrites_emit_box {vPtr rPtr : AccountView} {a : WithdrawR
     ((writeBox_storeU64 (by omega) hr6).1.widen (by omega) (by omega)).trans <|
     ((writeBox_storeU64 (by omega) hr7).1.widen (by omega) (by omega)).trans
       ((writeBox_storeU64 (by omega) hr8).1.widen (by omega) (by omega))
-  exact ⟨sv2, sr8, bvAll, rv2, brAll, hCont⟩
+  exact ⟨sv3, sr8, bvAll, rv3, brAll, hCont⟩
 
 private theorem withdrawAfter_spec {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
@@ -988,10 +1000,10 @@ private theorem withdraw_slot0_readback {c : Chain} {ms : List TxAccMeta} {sg : 
   have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
   have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
   have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
-  have hMaxD : 304 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
-  have hTotOff : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
+  have hMaxD : 320 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
+  have hTotOff : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
   have hD0 : (AccountView.dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 := by
     unfold AccountView.dataPtr
     exact u64_add_toNat_noWrap (by omega)
@@ -1201,14 +1213,14 @@ theorem withdrawVault_spotEquityCap {c : Chain} {pid : Pubkey} {ms : List TxAccM
   have hB1 := slotPtr_bounds S (j := 1) (by simp)
   dsimp only at hB0 hB1
   have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hMaxD : 304 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
+  have hMaxD : 320 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
   have hD0 : (AccountView.dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 := by
     unfold AccountView.dataPtr
     exact u64_add_toNat_noWrap (by omega)
   have hD1 : (AccountView.dataPtr (S.slots.slotPtr 1)).toNat = (S.slots.slotPtr 1).toNat + 88 := by
     unfold AccountView.dataPtr
     exact u64_add_toNat_noWrap (by omega)
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
   have hV0Slot : (Query.cursor S (withdrawVaultIndex h11)).slot .vault = S.slots.slotPtr 0 := rfl
   have hR1Slot : (Query.cursor S (withdrawVaultIndex h11)).slot .receipt = S.slots.slotPtr 1 := rfl

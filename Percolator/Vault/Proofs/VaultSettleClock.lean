@@ -551,9 +551,14 @@ theorem writeWords_closedRecWords_mem (s : SvmState) (base : Ptr)
             omega)]
   exact hAux 19 (Nat.le_refl _)
 
-def settleVaultWords (v0 : VaultView) (burn : UInt64) : Contract.Words :=
+/-- `armedPendingShares` after Op 9 burns `burn` shares of a receipt whose word 0 is `word0`. -/
+def settleArmed (v0 : VaultView) (word0 burn : UInt64) : UInt64 :=
+  pvArmedAfter v0.ammExitEpoch (pvStampOf word0) v0.armedPendingShares burn
+
+def settleVaultWords (v0 : VaultView) (armed burn : UInt64) : Contract.Words :=
   [(PvOff.totalPendingShares, v0.totalPendingShares - burn),
-   (PvOff.totalShares, v0.totalShares - burn)]
+   (PvOff.totalShares, v0.totalShares - burn),
+   (PvOff.armedPendingShares, armed)]
 
 def settlePartialRecWords (r0 : ReceiptView) (slot burn : UInt64) : Contract.Words :=
   let active := if r0.shares ≥ r0.pendingWithdrawShares then r0.shares - r0.pendingWithdrawShares else 0
@@ -570,13 +575,13 @@ def settlePartialRecWords (r0 : ReceiptView) (slot burn : UInt64) : Contract.Wor
    (PvRecOff.withdrawUnlockSlot, 0),
    (PvRecOff.exitCapPayout, 0)]
 
-def settlePartialLocal (vault receipt : Pubkey) (v0 : VaultView) (r0 : ReceiptView)
+def settlePartialLocal (vault receipt : Pubkey) (v0 : VaultView) (armed : UInt64) (r0 : ReceiptView)
     (slot burn : UInt64) : Contract :=
-  .seq (Contract.words vault (settleVaultWords v0 burn))
+  .seq (Contract.words vault (settleVaultWords v0 armed burn))
     (Contract.words receipt (settlePartialRecWords r0 slot burn))
 
-def settleCloseDataLocal (vault receipt : Pubkey) (v0 : VaultView) (burn : UInt64) : Contract :=
-  .seq (Contract.words vault (settleVaultWords v0 burn))
+def settleCloseDataLocal (vault receipt : Pubkey) (v0 : VaultView) (armed burn : UInt64) : Contract :=
+  .seq (Contract.words vault (settleVaultWords v0 armed burn))
     (Contract.words receipt closedRecWords)
 
 theorem settle_partial_words_fits :
@@ -589,10 +594,11 @@ theorem settle_partial_words_fits :
   all_goals decide
 
 theorem settle_vault_words_fits :
-    ∀ (v0 : VaultView) (burn : UInt64), Contract.Fits PvOff.size.toNat (settleVaultWords v0 burn) := by
-  intro v0 burn p hp
+    ∀ (v0 : VaultView) (armed burn : UInt64),
+      Contract.Fits PvOff.size.toNat (settleVaultWords v0 armed burn) := by
+  intro v0 armed burn p hp
   simp only [settleVaultWords, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl
+  rcases hp with rfl | rfl | rfl
   all_goals dsimp only
   all_goals decide
 
@@ -852,8 +858,8 @@ theorem op9_nav_spot
       have hD0' : (AccountView.dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 := hD0
       have hSpan0V : SpanValid (AccountView.dataPtr (S.slots.slotPtr 0)) PvVault.size :=
         ⟨by omega, by
-          have : PvVault.size.toNat = 304 := rfl
-          have : PvOff.size.toNat = 304 := rfl
+          have : PvVault.size.toNat = 320 := rfl
+          have : PvOff.size.toNat = 320 := rfl
           omega⟩
       have hVRead : PvVault.read sPend (AccountView.dataPtr (S.slots.slotPtr 0)) =
           PvVault.readBytes ((pendChain c vault newPend).acctOrEmpty vault).data := by

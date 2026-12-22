@@ -300,8 +300,8 @@ theorem vault_op6_foot : HandlerFoot 64 Percolator.PercolatorVault.handleCancelW
       simp only
       decide) hx)
   · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl
-    exact Or.inl (off_rec (by
+    rcases hf with rfl | rfl
+    all_goals exact Or.inl (off_rec (by
       simp only
       decide) hx)
 
@@ -600,7 +600,7 @@ theorem vault_op5_foot : HandlerFoot 320 Percolator.PercolatorVault.handleReques
       writes_emit_act (writes_emit_act event_emit_act fun f hf x hx => ?_) fun f hf x hx => ?_).start
       (k₂ := 256) (by decide)
   · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals exact Or.inr (off_rec (by
       simp only
       decide) hx)

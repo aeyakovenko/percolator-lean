@@ -571,7 +571,8 @@ private theorem op9_full_burn
     exact hCloseRun
   let cClose := closeChain c receipt owner
   let SClose := closePrefix S hLenM
-  let aClose := settleCloseDataLocal vault receipt v0 burn
+  let armedNew := settleArmed v0 (byteArrayReadU64 (c.acctOrEmpty receipt).data 0) burn
+  let aClose := settleCloseDataLocal vault receipt v0 armedNew burn
   have hRelCl := closeChain_specs_rel (c := c) hNeRO wm []
   have hPtrCl (j : Nat) (hj : j < 11 + m) : SClose.slots.slotPtr j = S.slots.slotPtr j :=
     accPtr_eq_of_rel hRelCl ACC_MEM_LO j
@@ -649,7 +650,7 @@ private theorem op9_full_burn
           exact (closeChain_mem_eq S hLenM STACK_MEM_HI x h1 h2).symm
     have hDone : tClose.mem =
         (Contract.writeWords (SClose.slots.dataPtr 1)
-          (Contract.writeWords (SClose.slots.dataPtr 0) wClose (settleVaultWords v0 burn))
+          (Contract.writeWords (SClose.slots.dataPtr 0) wClose (settleVaultWords v0 armedNew burn))
           closedRecWords).mem := by
       funext x
       rw [hDPtrCl 0 (by omega), hDPtrCl 1 (by omega), writeWords_closedRecWords_mem _ _ (by omega) x]
@@ -657,6 +658,10 @@ private theorem op9_full_burn
       · rw [ite_eq_left hInD1, hInData x hInD1]
         rfl
       · rw [ite_eq_right hInD1]
+        have hArmFit : PvOff.armedPendingShares.toNat + 8 ≤ PvOff.size.toNat := by decide
+        have hLimA : (S.slots.dataPtr 0 + PvOff.armedPendingShares).toNat + 8 ≤ 2 ^ 64 := by
+          rw [u64_add_toNat_noWrap (by omega)]
+          omega
         have hDisjLam0 (j : Nat) (hj : j = 1 ∨ j = 2)
             (hLam : (S.slots.slotPtr j + ABI.accLamportsOffset).toNat ≤ x.toNat ∧
               x.toNat < (S.slots.slotPtr j + ABI.accLamportsOffset).toNat + 8)
@@ -682,7 +687,8 @@ private theorem op9_full_burn
             x.toNat < (S.slots.slotPtr 1 + ABI.accLamportsOffset).toNat + 8
         · rw [hInRL x hIn1]
           dsimp only [settleVaultWords, Contract.writeWords]
-          rw [mem_writeU64_outside_span _ _ _ _ hLimS (fun h => hDisjLam0 1 (Or.inl rfl) hIn1 _ (by decide) h),
+          rw [mem_writeU64_outside_span _ _ _ _ hLimA (fun h => hDisjLam0 1 (Or.inl rfl) hIn1 _ (by decide) h),
+            mem_writeU64_outside_span _ _ _ _ hLimS (fun h => hDisjLam0 1 (Or.inl rfl) hIn1 _ (by decide) h),
             mem_writeU64_outside_span _ _ _ _ hLimP (fun h => hDisjLam0 1 (Or.inl rfl) hIn1 _ (by decide) h)]
           dsimp only [wClose]
           rw [ite_eq_left hIn1]
@@ -691,7 +697,8 @@ private theorem op9_full_burn
               x.toNat < (S.slots.slotPtr 2 + ABI.accLamportsOffset).toNat + 8
           · rw [hInOL x hIn2, hLamSlot 1 (by omega), hLamSlot 2 (by omega)]
             dsimp only [settleVaultWords, Contract.writeWords]
-            rw [mem_writeU64_outside_span _ _ _ _ hLimS (fun h => hDisjLam0 2 (Or.inr rfl) hIn2 _ (by decide) h),
+            rw [mem_writeU64_outside_span _ _ _ _ hLimA (fun h => hDisjLam0 2 (Or.inr rfl) hIn2 _ (by decide) h),
+              mem_writeU64_outside_span _ _ _ _ hLimS (fun h => hDisjLam0 2 (Or.inr rfl) hIn2 _ (by decide) h),
               mem_writeU64_outside_span _ _ _ _ hLimP (fun h => hDisjLam0 2 (Or.inr rfl) hIn2 _ (by decide) h)]
             dsimp only [wClose]
             rw [ite_eq_right hIn1, ite_eq_left hIn2]
@@ -708,6 +715,9 @@ private theorem op9_full_burn
                 have := h.2
                 omega⟩)]
             dsimp only [settleVaultWords, Contract.writeWords]
+            by_cases hInA : inSpan (S.slots.dataPtr 0 + PvOff.armedPendingShares) 8 x
+            · rw [mem_writeU64_in_span _ _ _ x hLimA hInA, mem_writeU64_in_span _ _ _ x hLimA hInA]
+            rw [mem_writeU64_outside_span _ _ _ _ hLimA hInA, mem_writeU64_outside_span _ _ _ _ hLimA hInA]
             by_cases hInS : inSpan (S.slots.dataPtr 0 + PvOff.totalShares) 8 x
             · rw [mem_writeU64_in_span _ _ _ x hLimS hInS, mem_writeU64_in_span _ _ _ x hLimS hInS]
             · rw [mem_writeU64_outside_span _ _ _ _ hLimS hInS, mem_writeU64_outside_span _ _ _ _ hLimS hInS]
@@ -725,10 +735,10 @@ private theorem op9_full_burn
     have hNdCl0 : SClose.slots.nonDup ⟨0, h0Lt⟩ = true := SClose.full ⟨0, h0Lt⟩ (show 0 < 11 + m by omega)
     have hNdCl1 : SClose.slots.nonDup ⟨1, h1Lt⟩ = true := SClose.full ⟨1, h1Lt⟩ (show 1 < 11 + m by omega)
     exact Query.Update2.encode_words2 (s := ⟨pid, wm, []⟩) (b := SClose.slots) (i := ⟨0, h0Lt⟩) (j := ⟨1, h1Lt⟩)
-      hNdCl0 hNdCl1 hNeVR (hSzVCl.symm ▸ settle_vault_words_fits v0 burn)
+      hNdCl0 hNdCl1 hNeVR (hSzVCl.symm ▸ settle_vault_words_fits v0 armedNew burn)
       (hSzRCl.symm ▸ closedRecWords_fits) hMemWCl hDone
   have hAppClV : aClose.apply cClose.acctOrEmpty vault =
-      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault := by
+      (Contract.words vault (settleVaultWords v0 armedNew burn)).apply c.acctOrEmpty vault := by
     dsimp only [aClose, settleCloseDataLocal, Contract.apply]
     rw [words_apply_other vault receipt _ _ hNeVR]
     have hV0 : cClose.acctOrEmpty vault = c.acctOrEmpty vault := by
@@ -753,7 +763,7 @@ private theorem op9_full_burn
     rw [accPtr_eq_of_rel hRelCl ACC_MEM_LO j,
       (closeChain_meta (c := c) hNeRO (wm[j]'hj).key).2.2.2] at hE
     exact hE
-  have hVReadsCl := settleVaultWords_reads c.acctOrEmpty vault v0 burn hPre.vaultSize
+  have hVReadsCl := settleVaultWords_reads c.acctOrEmpty vault v0 armedNew burn hPre.vaultSize
   have hTotVCl : byteArrayReadU64 (aClose.apply cClose.acctOrEmpty vault).data PvOff.totalShares.toNat =
       v0.totalShares - burn := by
     rw [hAppClV]
@@ -826,7 +836,7 @@ private theorem op9_full_burn
           omega))) hClCore hCloseEnc
     have hBumpT : tClose.readU8 (S.slots.dataPtr 0 + PvOff.pdaBump) =
         byteArrayRead (cClose.acctOrEmpty vault).data PvOff.pdaBump.toNat := by
-      have hVB := settleVaultWords_bump c.acctOrEmpty vault v0 burn hPre.vaultSize
+      have hVB := settleVaultWords_bump c.acctOrEmpty vault v0 armedNew burn hPre.vaultSize
       rw [(closeChain_meta (c := c) hNeRO vault).2.2.1]
       exact read_bump_of_encodes S (by omega) rfl hWrV (hNdSpec 0 (by omega)) hCloseEncC
         (by
@@ -1171,12 +1181,13 @@ private theorem op9_partial_burn
   have hBeqF : (burn == r0.shares) = false := beq_false_of_ne hFull'
   rw [hBeqF]
   let remSh := r0.shares - burn
-  let aPart := settlePartialLocal vault receipt v0 r0 c.slot burn
+  let armedNew := settleArmed v0 (byteArrayReadU64 (c.acctOrEmpty receipt).data 0) burn
+  let aPart := settlePartialLocal vault receipt v0 armedNew r0 c.slot burn
   obtain ⟨tMid, hApplyPart, hMidEnc, hRoomMid, hAllocMid, hSlotMid, hCfgMid, hMidFrame⟩ :=
     op9_partial_mid hLenM hPre S wClk w0 sTot hP hFull
   obtain ⟨hAppPartOther, hPartLam, hAppPartV, hTotVPart, hPendVPart, hRecShPart,
     hRecPendPart, hRecReqPart, hRecUnlPart, hRecCapPart⟩ :=
-    settlePartialLocal_effects c vault receipt v0 r0 c.slot burn hNeVR hPre.vaultSize hPre.recSize
+    settlePartialLocal_effects c vault receipt v0 armedNew r0 c.slot burn hNeVR hPre.vaultSize hPre.recSize
   have hPendDecP : withdrawPendDec burn burn = burn := by
     unfold withdrawPendDec
     exact ite_eq_left (UInt64.le_refl burn)
@@ -1217,7 +1228,7 @@ private theorem op9_partial_burn
         omega))) hPartCore hMidEnc
     have hBumpMid : tMid.readU8 (S.slots.dataPtr 0 + PvOff.pdaBump) =
         byteArrayRead (c.acctOrEmpty vault).data PvOff.pdaBump.toNat := by
-      have hVB := settleVaultWords_bump c.acctOrEmpty vault v0 burn hPre.vaultSize
+      have hVB := settleVaultWords_bump c.acctOrEmpty vault v0 armedNew burn hPre.vaultSize
       have hPartSz : (aPart.apply c.acctOrEmpty vault).data.size = PvOff.size.toNat := by
         rw [hAppPartV]
         exact hVB.1

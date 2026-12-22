@@ -11,8 +11,10 @@ AMM-exit-control opcodes, paired 1-to-1 with concrete outer-existential (`∃`)
 non-vacuity witnesses:
 - Op 5 (`RequestWithdrawVault`): queue withdrawal shares, snapshot exit cap, accrue share-slots.
 - Op 6 (`CancelWithdrawVault`): cancel queued withdrawal, decrement `totalPendingShares`, reset `startSlot`.
-- Op 7 (`RequestVaultAmmExit`): 5-account isolation + genuine liquidity-shortfall gate before AMM exit CPI.
-- Op 8 (`CancelVaultAmmExit`): 5-account isolation + zero-pending-shares gate (Issue #189) before AMM cancel CPI.
+- Op 7 (`RequestVaultAmmExit`): 5-account isolation + genuine liquidity-shortfall gate + writable,
+  not-already-armed vault before AMM exit CPI. Arming snapshots `totalPendingShares` (#367).
+- Op 8 (`CancelVaultAmmExit`): 5-account isolation + zero-armed-pending-shares gate (#189, #367) before
+  AMM cancel CPI. Requests queued after the arm (stamped with the current `ammExitEpoch`) never block it.
 
 ## Named Trust Assumptions
 - **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the transaction slot `c.slot`.
@@ -45,9 +47,9 @@ abbrev vaultDispatchWith (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
 abbrev VaultLive (c : Chain) (ms : List TxAccMeta) : Prop :=
   ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
 
-/-! ### Decoded `PercolatorVault` (304 B) & `VaultReceipt` (152 B) Views -/
+/-! ### Decoded `PercolatorVault` (320 B) & `VaultReceipt` (152 B) Views -/
 
-/-- Decoded fields of a `PercolatorVault` account (`PvOff`, 304 bytes). -/
+/-- Decoded fields of a `PercolatorVault` account (`PvOff`, 320 bytes). -/
 structure VaultView where
   magic              : UInt32
   pdaBump            : UInt8
@@ -57,6 +59,8 @@ structure VaultView where
   allowedMatcherProg : Pubkey
   withdrawDelaySlots : UInt64
   totalPendingShares : UInt64
+  ammExitEpoch       : UInt64
+  armedPendingShares : UInt64
   deriving DecidableEq, Repr
 
 def readVault (b : ByteArray) : VaultView where
@@ -68,6 +72,8 @@ def readVault (b : ByteArray) : VaultView where
   allowedMatcherProg := byteArrayReadPubkey b PvOff.allowedMatcherProg.toNat
   withdrawDelaySlots := byteArrayReadU64 b PvOff.withdrawDelaySlots.toNat
   totalPendingShares := byteArrayReadU64 b PvOff.totalPendingShares.toNat
+  ammExitEpoch       := byteArrayReadU64 b PvOff.ammExitEpoch.toNat
+  armedPendingShares := byteArrayReadU64 b PvOff.armedPendingShares.toNat
 
 /-- Decoded fields of a `VaultReceipt` account (`PvRecOff`, 152 bytes). -/
 structure ReceiptView where
@@ -134,6 +140,20 @@ def cancelledReceipt (r : ReceiptView) (slot : UInt64) : ReceiptView :=
     exitCapPayout         := 0
     startSlot             := slot }
 
+/-- Vault view after cancelling `r`: pending drops by `r`'s queued shares; `armedPendingShares` drops
+    by them only when `r`'s epoch stamp (high half of receipt word 0) predates the current arm. -/
+def cancelledVault (v : VaultView) (r : ReceiptView) (word0 : UInt64) : VaultView :=
+  { v with
+    totalPendingShares := v.totalPendingShares - r.pendingWithdrawShares
+    armedPendingShares :=
+      pvArmedAfter v.ammExitEpoch (pvStampOf word0) v.armedPendingShares r.pendingWithdrawShares }
+
+/-- A request stamped with the current arm epoch never releases armed shares (#367). -/
+theorem cancelledVault_postArm (v : VaultView) (r : ReceiptView) (word0 : UInt64)
+    (h : pvStampOf word0 = v.ammExitEpoch) :
+    (cancelledVault v r word0).armedPendingShares = v.armedPendingShares := by
+  simp [cancelledVault, pvArmedAfter, h]
+
 def requestWithdrawMetas (vault receipt owner vaultPfl percProg : Pubkey)
     (mkts : List Pubkey := []) : List TxAccMeta :=
   [⟨vault, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨vaultPfl, false⟩, ⟨percProg, false⟩] ++
@@ -148,7 +168,7 @@ def cancelWithdrawMetas (vault receipt owner : Pubkey) : List TxAccMeta :=
 def cancelWithdrawIx : ByteArray := ⟨#[6]⟩
 
 def ammExitMetas (vault vaultPfl vaultAuthPda matcherProg ammCtx : Pubkey) : List TxAccMeta :=
-  [⟨vault, false⟩, ⟨vaultPfl, false⟩, ⟨vaultAuthPda, false⟩, ⟨matcherProg, false⟩, ⟨ammCtx, true⟩]
+  [⟨vault, true⟩, ⟨vaultPfl, false⟩, ⟨vaultAuthPda, false⟩, ⟨matcherProg, false⟩, ⟨ammCtx, true⟩]
 
 def requestAmmExitIx : ByteArray := ⟨#[7]⟩
 
@@ -192,7 +212,8 @@ def AmmExitLiquidityShortfall (v : VaultView) (p : PortfolioHeader) : Prop :=
        DEAD_PV_SHARES`, `pendingWithdrawShares = 0`, and non-overflowing sums, Op 5 succeeds,
        increments `vault.totalPendingShares` by `reqShares`, updates `receipt` to `requestedReceipt`
        (accruing share-slots, setting `unlockSlot = c.slot + delay`, snapshotting `exitCapPayout`),
-       and leaves all other accounts unchanged.
+       and leaves all other accounts unchanged. Receipt word 0 becomes `pvStampWord v0.ammExitEpoch`,
+       the epoch stamp that keeps this request out of any already-armed snapshot (#367).
     2. **Backward soundness (any portfolio, flat or open):** Any passing Op 5 requires `owner ∈ sg`,
        distinct writable vault/receipt owned by `pid` with valid magics/cross-links, pinned portfolio
        owned by `percProg`, `0 < reqShares ≤ shares ≤ totalShares`, `DEAD_PV_SHARES` floor,
@@ -224,7 +245,8 @@ def RequestWithdrawBooksAndAuth : Prop :=
       (runVault c pid ms [ownerKey] ix).accts vaultKey = some v' ∧
       readVault v'.data = { v0 with totalPendingShares := v0.totalPendingShares + reqShares } ∧
       (runVault c pid ms [ownerKey] ix).accts receiptKey = some r' ∧
-      readReceipt r'.data = requestedReceipt v0 p0 r0 c.slot reqShares) ∧
+      readReceipt r'.data = requestedReceipt v0 p0 r0 c.slot reqShares ∧
+      byteArrayReadU64 r'.data 0 = pvStampWord v0.ammExitEpoch) ∧
     (∀ k, k ≠ vaultKey → k ≠ receiptKey →
       (runVault c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
   (∀ c pid ms sg ix,
@@ -255,6 +277,7 @@ def RequestWithdrawBooksAndAuth : Prop :=
       readVault v'.data = { v0 with totalPendingShares := v0.totalPendingShares + reqShares } ∧
       (runVault c pid ms sg ix).accts receipt.key = some r' ∧
       readReceipt r'.data = requestedReceipt v0 p0 r0 c.slot reqShares ∧
+      byteArrayReadU64 r'.data 0 = pvStampWord v0.ammExitEpoch ∧
       (∀ k, k ≠ vault.key → k ≠ receipt.key → (runVault c pid ms sg ix).accts k = c.accts k))
 
 /-! ### Promise 2: `RequestWithdrawVault` Rejects Unsigned / Duplicate / Out-of-Bounds Calls (Op 5) -/
@@ -280,7 +303,8 @@ def RequestWithdrawRejectsUnauthorizedOrInvalid : Prop :=
 /-- Op 6 (`CancelWithdrawVault`) on REAL `Percolator.PercolatorVault.dispatch`:
     1. **Forward liveness:** For any bound vault, receipt, and owner signer whose vault pending total
        covers `r0.pendingWithdrawShares`, Op 6 unconditionally commits regardless of portfolio state,
-       subtracts `r0.pendingWithdrawShares` from `vault.totalPendingShares`, clears the receipt's
+       subtracts `r0.pendingWithdrawShares` from `vault.totalPendingShares` (and from
+       `armedPendingShares` only if the request predates the arm, `cancelledVault`), clears the receipt's
        queued fields while restarting `startSlot := c.slot` and accruing share-slots, and leaves all
        other accounts unchanged.
     2. **Backward soundness:** Any passing Op 6 enforces `owner ∈ sg`, distinct writable vault and
@@ -301,8 +325,7 @@ def CancelWithdrawBooksAndAuth : Prop :=
     vaultOk c pid ms [ownerKey] ix = true ∧
     (∃ v' r',
       (runVault c pid ms [ownerKey] ix).accts vaultKey = some v' ∧
-      readVault v'.data =
-        { v0 with totalPendingShares := v0.totalPendingShares - r0.pendingWithdrawShares } ∧
+      readVault v'.data = cancelledVault v0 r0 (byteArrayReadU64 rA.data 0) ∧
       (runVault c pid ms [ownerKey] ix).accts receiptKey = some r' ∧
       readReceipt r'.data = cancelledReceipt r0 c.slot) ∧
     (∀ k, k ≠ vaultKey → k ≠ receiptKey →
@@ -323,7 +346,7 @@ def CancelWithdrawBooksAndAuth : Prop :=
       r0.pendingWithdrawShares ≤ v0.totalPendingShares ∧
       (runVault c pid ms sg ix).accts vault.key = some v' ∧
       readVault v'.data =
-        { v0 with totalPendingShares := v0.totalPendingShares - r0.pendingWithdrawShares } ∧
+        cancelledVault v0 r0 (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0) ∧
       (runVault c pid ms sg ix).accts receipt.key = some r' ∧
       readReceipt r'.data = cancelledReceipt r0 c.slot ∧
       (∀ k, k ≠ vault.key → k ≠ receipt.key → (runVault c pid ms sg ix).accts k = c.accts k))
@@ -343,7 +366,8 @@ def CancelWithdrawRejectsUnauthorized : Prop :=
 
 /-- Any passing Op 7 (`RequestVaultAmmExit`) on REAL `Percolator.PercolatorVault.dispatch` under
     ANY CPI handler `cpiH` passed full 5-account isolation (`AmmExitIsolation`) and verified a
-    genuine liquidity shortfall (`AmmExitLiquidityShortfall`). -/
+    genuine liquidity shortfall (`AmmExitLiquidityShortfall`), on a writable vault that was not already
+    armed (`armedPendingShares = 0`), so a re-call cannot re-snapshot later requests (#367). -/
 def RequestVaultAmmExitGuardAndIsolation : Prop :=
   ∀ c pid ms sg ix cpiH post,
     LocalTxSetup c ms sg ix pid →
@@ -354,7 +378,9 @@ def RequestVaultAmmExitGuardAndIsolation : Prop :=
       AmmExitIsolation c pid vault vaultPfl vaultAuthPda matcherProg ammCtx ∧
       AmmExitLiquidityShortfall
         (readVault (c.acctOrEmpty vault.key).data)
-        (PortfolioHeader.readBytes (c.acctOrEmpty vaultPfl.key).data)
+        (PortfolioHeader.readBytes (c.acctOrEmpty vaultPfl.key).data) ∧
+      metaIsWritable ms vault.key = true ∧
+      (readVault (c.acctOrEmpty vault.key).data).armedPendingShares = 0
 
 /-! ### Promise 6: `RequestVaultAmmExit` Rejects Zero-Pending / Sufficient-Liquidity Calls (Op 7) -/
 
@@ -373,12 +399,13 @@ def RequestVaultAmmExitRejectsNoShortfall : Prop :=
       .err e { serializeTx c ms sg ix pid with cpiHandler := cpiH }) ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
 
-/-! ### Promise 7: `CancelVaultAmmExit` Isolation & Zero-Pending Gate (Op 8, Issue #189) -/
+/-! ### Promise 7: `CancelVaultAmmExit` Isolation & Zero-Armed-Pending Gate (Op 8, #189 / #367) -/
 
 /-- Any passing Op 8 (`CancelVaultAmmExit`, Issue #189) on REAL `Percolator.PercolatorVault.dispatch`
     under ANY CPI handler `cpiH` passed full 5-account isolation (`AmmExitIsolation`) and verified
-    `vault.totalPendingShares = 0`. -/
-def CancelVaultAmmExitRequiresZeroPending : Prop :=
+    `vault.armedPendingShares = 0`: every share queued when the exit was armed has been paid or
+    cancelled. It does not require `totalPendingShares = 0`. -/
+def CancelVaultAmmExitRequiresZeroArmed : Prop :=
   ∀ c pid ms sg ix cpiH post,
     LocalTxSetup c ms sg ix pid →
     0 < ix.size → byteArrayRead ix 0 = 8 →
@@ -386,18 +413,18 @@ def CancelVaultAmmExitRequiresZeroPending : Prop :=
     ∃ vault vaultPfl vaultAuthPda matcherProg ammCtx rest,
       ms = vault :: vaultPfl :: vaultAuthPda :: matcherProg :: ammCtx :: rest ∧
       AmmExitIsolation c pid vault vaultPfl vaultAuthPda matcherProg ammCtx ∧
-      (readVault (c.acctOrEmpty vault.key).data).totalPendingShares = 0
+      (readVault (c.acctOrEmpty vault.key).data).armedPendingShares = 0
 
-/-! ### Promise 8: `CancelVaultAmmExit` Rejects Non-Zero Pending Shares (Op 8, Issue #189) -/
+/-! ### Promise 8: `CancelVaultAmmExit` Rejects Unsettled Armed Shares (Op 8, #189 / #367) -/
 
 /-- Under ANY CPI handler `cpiH`, Op 8 (`CancelVaultAmmExit`) rejects BEFORE CPI whenever
-    `vault.totalPendingShares ≠ 0`, preventing same-tx cancel starvation while withdrawals wait. -/
-def CancelVaultAmmExitRejectsPendingWithdraw : Prop :=
+    `vault.armedPendingShares ≠ 0`, preventing same-tx cancel starvation while pre-arm requests wait. -/
+def CancelVaultAmmExitRejectsArmedPending : Prop :=
   ∀ c pid vault vaultPfl vaultAuthPda matcherProg ammCtx rest sg ix cpiH,
     let ms := vault :: vaultPfl :: vaultAuthPda :: matcherProg :: ammCtx :: rest
     LocalTxSetup c ms sg ix pid →
     0 < ix.size → byteArrayRead ix 0 = 8 →
-    (readVault (c.acctOrEmpty vault.key).data).totalPendingShares ≠ 0 →
+    (readVault (c.acctOrEmpty vault.key).data).armedPendingShares ≠ 0 →
     (∃ e, vaultDispatchWith c pid ms sg ix cpiH =
       .err e { serializeTx c ms sg ix pid with cpiHandler := cpiH }) ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
@@ -466,7 +493,7 @@ def RequestVaultAmmExitGuardAndIsolationNV : Prop :=
     LocalTxSetup c ms [] ix pid ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 7 ∧
     AmmExitIsolation c pid
-      ⟨vaultKey, false⟩ ⟨pflKey, false⟩ ⟨authKey, false⟩ ⟨matcherKey, false⟩ ⟨ammCtxKey, true⟩ ∧
+      ⟨vaultKey, true⟩ ⟨pflKey, false⟩ ⟨authKey, false⟩ ⟨matcherKey, false⟩ ⟨ammCtxKey, true⟩ ∧
     AmmExitLiquidityShortfall
       (readVault (c.acctOrEmpty vaultKey).data)
       (PortfolioHeader.readBytes (c.acctOrEmpty pflKey).data) ∧
@@ -489,25 +516,26 @@ def RequestVaultAmmExitRejectsNoShortfallNV : Prop :=
     vaultOk cBad pid ms [] ix = false ∧ (runVault cBad pid ms [] ix).accts = cBad.accts ∧
     vaultDispatchWith cGood pid ms [] ix cpiH = .ok () post
 
-def CancelVaultAmmExitRequiresZeroPendingNV : Prop :=
+def CancelVaultAmmExitRequiresZeroArmedNV : Prop :=
   ∃ c pid vaultKey pflKey authKey matcherKey ammCtxKey cpiH post,
     let ms := ammExitMetas vaultKey pflKey authKey matcherKey ammCtxKey
     let ix := cancelAmmExitIx
     LocalTxSetup c ms [] ix pid ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 8 ∧
     AmmExitIsolation c pid
-      ⟨vaultKey, false⟩ ⟨pflKey, false⟩ ⟨authKey, false⟩ ⟨matcherKey, false⟩ ⟨ammCtxKey, true⟩ ∧
-    (readVault (c.acctOrEmpty vaultKey).data).totalPendingShares = 0 ∧
+      ⟨vaultKey, true⟩ ⟨pflKey, false⟩ ⟨authKey, false⟩ ⟨matcherKey, false⟩ ⟨ammCtxKey, true⟩ ∧
+    (readVault (c.acctOrEmpty vaultKey).data).armedPendingShares = 0 ∧
+    0 < (readVault (c.acctOrEmpty vaultKey).data).totalPendingShares ∧
     vaultDispatchWith c pid ms [] ix cpiH = .ok () post
 
-def CancelVaultAmmExitRejectsPendingWithdrawNV : Prop :=
+def CancelVaultAmmExitRejectsArmedPendingNV : Prop :=
   ∃ cBad cGood pid vaultKey pflKey authKey matcherKey ammCtxKey cpiH e post,
     let ms := ammExitMetas vaultKey pflKey authKey matcherKey ammCtxKey
     let ix := cancelAmmExitIx
     LocalTxSetup cBad ms [] ix pid ∧ LocalTxSetup cGood ms [] ix pid ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 8 ∧
-    (readVault (cBad.acctOrEmpty vaultKey).data).totalPendingShares ≠ 0 ∧
-    (readVault (cGood.acctOrEmpty vaultKey).data).totalPendingShares = 0 ∧
+    (readVault (cBad.acctOrEmpty vaultKey).data).armedPendingShares ≠ 0 ∧
+    (readVault (cGood.acctOrEmpty vaultKey).data).armedPendingShares = 0 ∧
     vaultDispatchWith cBad pid ms [] ix cpiH =
       .err e { serializeTx cBad ms [] ix pid with cpiHandler := cpiH } ∧
     vaultOk cBad pid ms [] ix = false ∧ (runVault cBad pid ms [] ix).accts = cBad.accts ∧
@@ -519,10 +547,10 @@ def VaultPromises : Prop :=
   RequestWithdrawBooksAndAuth ∧ RequestWithdrawRejectsUnauthorizedOrInvalid ∧
   CancelWithdrawBooksAndAuth ∧ CancelWithdrawRejectsUnauthorized ∧
   RequestVaultAmmExitGuardAndIsolation ∧ RequestVaultAmmExitRejectsNoShortfall ∧
-  CancelVaultAmmExitRequiresZeroPending ∧ CancelVaultAmmExitRejectsPendingWithdraw ∧
+  CancelVaultAmmExitRequiresZeroArmed ∧ CancelVaultAmmExitRejectsArmedPending ∧
   RequestWithdrawBooksAndAuthNV ∧ RequestWithdrawRejectsUnauthorizedOrInvalidNV ∧
   CancelWithdrawBooksAndAuthNV ∧ CancelWithdrawRejectsUnauthorizedNV ∧
   RequestVaultAmmExitGuardAndIsolationNV ∧ RequestVaultAmmExitRejectsNoShortfallNV ∧
-  CancelVaultAmmExitRequiresZeroPendingNV ∧ CancelVaultAmmExitRejectsPendingWithdrawNV
+  CancelVaultAmmExitRequiresZeroArmedNV ∧ CancelVaultAmmExitRejectsArmedPendingNV
 
 end Percolator.Vault.Audit

@@ -223,13 +223,18 @@ theorem pvCancel_eval (R : Bound pid vault receipt owner c) (ne : vault ≠ rece
     (h3 : 3 ≤ (exitMetas vault receipt owner false tail).length) :
     cancelAction.eval (reIdx pvCanPos (Query.inputs c (exitMetas vault receipt owner false tail) sg ix pid
       (prefixIndex 3 h3))) c.slot =
-      .ok ([(296, (vaultOf c vault).totalPending - (recOf c receipt).pending)],
+      .ok ([(296, (vaultOf c vault).totalPending - (recOf c receipt).pending),
+          (312, pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+            (recOf c receipt).pending)],
         [(136, (cancelled (recOf c receipt) c.slot).cum), (144, c.slot), (88, 0), (112, 0), (96, 0), (120, 0),
           (104, c.slot)]) := by
   refine (Query.Update2.eval_ok ..).mpr ⟨packet,
     ⟨(recOf c receipt).pending, (vaultOf c vault).totalPending, (recOf c receipt).shares,
-      (recOf c receipt).lastAccrual, (recOf c receipt).cum⟩, ?_,
-    ⟨(vaultOf c vault).totalPending - (recOf c receipt).pending, (cancelled (recOf c receipt) c.slot).cum⟩,
+      (recOf c receipt).lastAccrual, (recOf c receipt).cum, (vaultOf c vault).exitEpoch, (vaultOf c vault).armed,
+      stampOf c receipt⟩, ?_,
+    ⟨(vaultOf c vault).totalPending - (recOf c receipt).pending, (cancelled (recOf c receipt) c.slot).cum,
+      pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+        (recOf c receipt).pending⟩,
     ?_, rfl, rfl⟩
   · svm_query_ok [cancelAction, cancelQuery]
     exact ⟨by simp [Query.inputs, reIdx, pvCanPos, prefixIndex, exitMetas, ne],
@@ -257,7 +262,8 @@ theorem pvRequest_eval {mkts : List TxAccMeta} (R : Bound pid vault receipt owne
       (prefixIndex 5 h5))) c.slot =
       .ok ([(296, (vaultOf c vault).totalPending + ixReq ix)],
         [(136, (requested c vault pfl ix (recOf c receipt)).cum), (144, c.slot), (88, ixReq ix), (112, c.slot),
-          (96, c.slot + (vaultOf c vault).delay), (120, (requested c vault pfl ix (recOf c receipt)).exitCap)]) := by
+          (96, c.slot + (vaultOf c vault).delay), (120, (requested c vault pfl ix (recOf c receipt)).exitCap),
+          (0, pvStampWord (vaultOf c vault).exitEpoch)]) := by
   let res := requested c vault pfl ix (recOf c receipt)
   have hEqCap : (if equity (pflOf c pfl) == 0 then
       (Pure.pure (f := Query.Scalar) 0) else
@@ -278,7 +284,7 @@ theorem pvRequest_eval {mkts : List TxAccMeta} (R : Bound pid vault receipt owne
   refine (Query.Update2.eval_ok ..).mpr ⟨len,
     ⟨ixReq ix, (recOf c receipt).shares, (vaultOf c vault).totalShares, (vaultOf c vault).delay,
       (vaultOf c vault).totalPending, (recOf c receipt).lastAccrual, (recOf c receipt).cum,
-      (pflOf c pfl).capital, (pflOf c pfl).totalLockedMm⟩, ?_,
+      (pflOf c pfl).capital, (pflOf c pfl).totalLockedMm, (vaultOf c vault).exitEpoch⟩, ?_,
     ⟨c.slot + (vaultOf c vault).delay, res.exitCap, (vaultOf c vault).totalPending + ixReq ix, res.cum⟩, ?_,
     rfl, rfl⟩
   · svm_query_ok [requestAction, requestQuery]
@@ -357,7 +363,7 @@ theorem pvRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
   let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending + ixReq ix)])
     (.words receipt [(136, (requested c vault pfl ix (recOf c receipt)).cum), (144, c.slot),
       (88, ixReq ix), (112, c.slot), (96, c.slot + (vaultOf c vault).delay),
-      (120, (requested c vault pfl ix (recOf c receipt)).exitCap)])
+      (120, (requested c vault pfl ix (recOf c receipt)).exitCap), (0, pvStampWord (vaultOf c vault).exitEpoch)])
   have model : requestAction.model (reIdx pvReqPos (Query.inputs c (exitMetas vault receipt owner false
       (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) sg ix pid (prefixIndex 5 N.setup.lenLe))) c.slot = K := by
     simp only [Query.Update2.model, hE, Query.Update2.contract]
@@ -371,9 +377,10 @@ theorem pvRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
   have view := commit_view h N.funded enK (fun k => (words_lamports _ _ _ _).trans (words_lamports _ _ _ _))
   refine ⟨c₂, step, ?_, ?_⟩
   · refine (congrArg (fun a : ChainAcct => PvRec.readBytes a.data) (view receipt)).trans
-      ((pvRequest_rec c.acctOrEmpty vault receipt _ _ c.slot _ _ _ (Ne.symm ne)
+      ((pvRequest_rec c.acctOrEmpty vault receipt _ _ c.slot _ _ _ _ (Ne.symm ne)
         (Nat.le_of_eq R.rSize.symm)).trans ?_)
-    change requested c vault pfl ix (recOf c receipt) = _
+    change { requested c vault pfl ix (recOf c receipt) with magic := MAGIC_PVREC } = _
+    rw [← R.rMagic]
     rfl
   · exact (congrArg (fun a : ChainAcct => PvVault.readBytes a.data) (view vault)).trans
       (pvTotal_rec c.acctOrEmpty vault receipt _ _ ne (Nat.le_of_eq R.vSize.symm))
@@ -407,7 +414,9 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
       (exitMetas vault receipt owner false []) sg ix
       (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
         vaultOf c₁ vault = { vaultOf c vault with
-          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+          armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+            (recOf c receipt).pending })
       (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
       (PvRequeueReady pid vault receipt owner pfl perc mkts)
       (fun c' ix' c₂ => recOf c₂ receipt = requested c' vault pfl ix' (recOf c' receipt) ∧
@@ -415,7 +424,9 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
           totalPending := (vaultOf c' vault).totalPending + ixReq ix' }) := by
   have ne : vault ≠ receipt := C.setup.valid ⟨1, by decide⟩ ⟨0, by decide⟩ (by decide)
   have hE := pvCancel_eval (tail := []) (ix := ix) C.bound ne C.nonempty C.pend C.auth C.setup.lenLe
-  let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending - (recOf c receipt).pending)])
+  let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending - (recOf c receipt).pending),
+      (312, pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+        (recOf c receipt).pending)])
     (.words receipt [(136, (cancelled (recOf c receipt) c.slot).cum), (144, c.slot), (88, 0), (112, 0), (96, 0),
       (120, 0), (104, c.slot)])
   have model : cancelAction.model (reIdx pvCanPos (Query.inputs c (exitMetas vault receipt owner false [])
@@ -431,11 +442,13 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
   have view := commit_view h C.funded enK (fun k => (words_lamports _ _ _ _).trans (words_lamports _ _ _ _))
   have rec₁ : recOf c₁ receipt = cancelled (recOf c receipt) c.slot :=
     (congrArg (fun a : ChainAcct => PvRec.readBytes a.data) (view receipt)).trans
-      (pvQueue_rec c.acctOrEmpty vault receipt _ _ c.slot (Ne.symm ne) (Nat.le_of_eq C.bound.rSize.symm))
+      (pvQueue_rec c.acctOrEmpty vault receipt _ _ _ c.slot (Ne.symm ne) (Nat.le_of_eq C.bound.rSize.symm))
   have vlt : vaultOf c₁ vault = { vaultOf c vault with
-      totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending } :=
+      totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+      armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+        (recOf c receipt).pending } :=
     (congrArg (fun a : ChainAcct => PvVault.readBytes a.data) (view vault)).trans
-      (pvTotal_rec c.acctOrEmpty vault receipt _ _ ne (Nat.le_of_eq C.bound.vSize.symm))
+      (pvTotalArmed_rec c.acctOrEmpty vault receipt _ _ _ ne (Nat.le_of_eq C.bound.vSize.symm))
   refine ⟨c₁, step, ⟨rec₁, vlt⟩, fun c' sg' ix' hSign' N => ?_⟩
   have kr := N.keptReceipt
   have kv := N.keptVault
@@ -461,7 +474,9 @@ theorem vault_cancel_request_exists (hSign : Signers isOffCurve allowed sg)
       (exitMetas vault receipt owner false []) sg ix
       (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
         vaultOf c₁ vault = { vaultOf c vault with
-          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+          armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+            (recOf c receipt).pending })
       (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
       (PvRequeueReady pid vault receipt owner pfl perc mkts) (fun _ ix' c₂ => (vaultOf c₂ vault).totalPending =
         (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix') :=
@@ -476,7 +491,9 @@ theorem vault_cancel_requeue_cap_growth (hSign : Signers isOffCurve allowed sg)
       (exitMetas vault receipt owner false []) sg ix
       (fun c₁ => recOf c₁ receipt = cancelled (recOf c receipt) c.slot ∧
         vaultOf c₁ vault = { vaultOf c vault with
-          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending })
+          totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending,
+          armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+            (recOf c receipt).pending })
       (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts))
       (PvRequeueReady pid vault receipt owner pfl perc mkts)
       (fun c' ix' c₂ => PvCapGrows c c' c₂ vault receipt pfl ix') :=

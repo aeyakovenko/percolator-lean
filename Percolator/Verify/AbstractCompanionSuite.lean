@@ -486,7 +486,7 @@ theorem percolatorVault_init_pins_authorities {input : Ptr} {s t : SvmState}
   obtain ⟨⟨⟩, written, hWr, hMarkets⟩ := (bind_ok_iff ..).mp hW
   refine ⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog, delay, zeroed, written, beforeCpi,
     hp, hDelay, hZero, fun span x hl hh => ?_, ?_, hMarkets, hCpi⟩
-  · have hn : (PvOff.size >>> 3).toNat = 38 := rfl
+  · have hn : (PvOff.size >>> 3).toNat = 40 := rfl
     have hzero : (0 : UInt64).toNat = 0 := rfl
     simp only [PvOff.size, PvOff.totalShares, UInt64.reduceToNat] at span hl hh ⊢
     exact (zeroWords_exact _ _ _ _ _ (by omega) hZero).2.1 x (by omega) (by omega)
@@ -534,7 +534,7 @@ private theorem depositChecks {input : Ptr} {s t : SvmState}
   obtain ⟨receipt, hReceipt, h⟩ := bind_pureM_ok h
   svm_peel_ext_all h
   obtain ⟨hSig, _, st0, h⟩ := freshReceiptJoin h fun h => by
-    (iterate 5 svm_peel_step_ext h)
+    (iterate 6 svm_peel_step_ext h)
     exact ⟨(), _, h⟩
   obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (pvOptIxPure _ _ _) ..).mp h
   step h with slot _ _
@@ -582,7 +582,8 @@ def withdrawCursor (vault receipt owner destTok dex pfl auth mint dexVault tokPr
     | .dexVault => dexVault
     | .tokProg => tokProg
     | .percProg => percProg, ix, prog⟩
-/-- Peel `withdrawQuery.run`: state is unchanged, all 18 `WithdrawRead` fields match `s`, and the
+set_option maxHeartbeats 800000 in
+/-- Peel `withdrawQuery.run`: state is unchanged, all 21 `WithdrawRead` fields match `s`, and the
     receipt-owner signature and magic/binding checks hold. -/
 theorem withdrawQuery_run_ok {p : LeanSVM.Verify.Query.Cursor WithdrawPos} {s sQ : SvmState}
     {a : WithdrawRead} (h : withdrawQuery.run p s = .ok a sQ) :
@@ -609,7 +610,10 @@ theorem withdrawQuery_run_ok {p : LeanSVM.Verify.Query.Cursor WithdrawPos} {s sQ
       s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.cumShareSlots),
       s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.totalIm),
       s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.capital),
-      s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.totalLockedMm)⟩ := by
+      s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.totalLockedMm),
+      s.readU64 ((p.slot .vault).dataPtr + PvOff.ammExitEpoch),
+      s.readU64 ((p.slot .vault).dataPtr + PvOff.armedPendingShares),
+      pvStampOf (s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.magic))⟩ := by
   have qBind : ∀ {α β} (q : LeanSVM.Verify.Query WithdrawPos 9 α)
       (f : α → LeanSVM.Verify.Query WithdrawPos 9 β) (p : LeanSVM.Verify.Query.Cursor WithdrawPos),
       (q >>= f).run p = (q.run p >>= fun a => (f a).run p) := fun _ _ _ => rfl

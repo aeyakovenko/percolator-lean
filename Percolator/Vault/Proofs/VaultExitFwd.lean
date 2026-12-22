@@ -404,7 +404,8 @@ private theorem withdrawAction_eval_extract
     let receipt := (wm[1]'(by omega)).key
     let v0 := readVault (c.acctOrEmpty vault).data
     let r0 := readReceipt (c.acctOrEmpty receipt).data
-    fs1 = [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh)] ∧
+    fs1 = [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh),
+      (PvOff.armedPendingShares, plan.newArmed)] ∧
     fs2 = [(PvRecOff.cumShareSlots, plan.newCum), (PvRecOff.lastAccrualSlot, c.slot),
       (PvRecOff.shares, plan.newRecSh), (PvRecOff.minShares, plan.newMin),
       (PvRecOff.pendingWithdrawShares, plan.newRecPend),
@@ -542,16 +543,16 @@ theorem withdrawLocal_queue_effects_of_eval
     have hSkipV : (Contract.words vault fs1).apply c.acctOrEmpty receipt = c.acctOrEmpty receipt := by
       rw [hFs1]
       dsimp only [Contract.words, Contract.apply]
-      rw [ite_eq_right hNeVR.symm, ite_eq_right hNeVR.symm]
+      iterate 3 rw [ite_eq_right hNeVR.symm]
     exact congrArg ChainAcct.data (words_apply_eq_of_at receipt fs2 _ _ hSkipV)
   have hFitR (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat) (ba : ByteArray)
       (hB : ba.size = PvRecOff.size.toNat) : off.toNat + 8 ≤ ba.size := hB ▸ ho
   refine ⟨?_, ?_, ?_, ?_, fun hPartial => ?_⟩
   · rw [hDV, hFs1]
     dsimp only [Contract.words, Contract.apply]
-    rw [ite_eq_left rfl, ite_eq_left rfl]
-    rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by
-      rw [hSzP, hVSz]
+    iterate 3 rw [ite_eq_left rfl]
+    iterate 2 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by
+      simp only [hSzP, hVSz]
       decide) (by decide)]
     rw [Contract.byteArrayReadU64_patch_u64 (by
       rw [hVSz]
@@ -974,8 +975,8 @@ theorem op3_clock_swapCpi
         (wm[5]'(by omega)).key := by
       have hSpan0V : SpanValid (AccountView.dataPtr (S.slots.slotPtr 0)) PvVault.size :=
         ⟨by omega, by
-          have : PvVault.size.toNat = 304 := rfl
-          have : PvOff.size.toNat = 304 := rfl
+          have : PvVault.size.toNat = 320 := rfl
+          have : PvOff.size.toNat = 320 := rfl
           omega⟩
       have hVRead : PvVault.read s1 (AccountView.dataPtr (S.slots.slotPtr 0)) =
           PvVault.readBytes (c.acctOrEmpty (wm[0]'(by omega)).key).data := by
@@ -1384,7 +1385,10 @@ private theorem op3_zero_swapCpi
         PvOff.totalShares.toNat = _
     rw [hSkipR]
     dsimp only [withdrawVaultWrites, Writes.words, Writes.put, Writes.nil, Contract.words, Contract.apply]
-    rw [ite_eq_left rfl, ite_eq_left rfl]
+    iterate 3 rw [ite_eq_left rfl]
+    rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by
+      rw [hSzPatch, hSzPatch, hSzV]
+      decide) (by decide)]
     rw [Contract.byteArrayReadU64_patch_u64 (by
       rw [hSzPatch, hSzV]
       decide)]
@@ -1730,7 +1734,7 @@ private theorem op3_zero_swapCpi
     have hSkipV : (Contract.words vault (withdrawVaultWrites rd c.slot plan).words).apply c.acctOrEmpty receipt =
         c.acctOrEmpty receipt := by
       dsimp only [withdrawVaultWrites, Writes.words, Writes.put, Writes.nil, Contract.words, Contract.apply]
-      rw [ite_eq_right hNeVR.symm, ite_eq_right hNeVR.symm]
+      iterate 3 rw [ite_eq_right hNeVR.symm]
     change byteArrayReadU64 ((Contract.words receipt (withdrawReceiptWrites rd c.slot plan).words).apply
         ((Contract.words vault (withdrawVaultWrites rd c.slot plan).words).apply c.acctOrEmpty) receipt).data
         PvRecOff.shares.toNat = _

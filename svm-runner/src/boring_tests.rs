@@ -13947,7 +13947,7 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     for kp in [&lp1, &donor] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
     let pv_vault_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
     let pv_vault = pv_vault_kp.pubkey();
-    assert_eq!(e.svm.get_account(&pv_vault).unwrap().data.len(), 304, "PercolatorVault is 304 B");
+    assert_eq!(e.svm.get_account(&pv_vault).unwrap().data.len(), PV_SIZE, "PercolatorVault is 320 B");
     let (pv_pda, pv_bump) = Address::find_program_address(&[b"pvlt", pv_vault.as_ref()], &pv_prog);
     let pv_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     e.portfolios.push(pv_pfl);
@@ -14303,9 +14303,8 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
         ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
         &e.payer, &[&e.payer], 515,
         "Op 8 FAILS while real liquidity shortfall persists -> 515");
-    // #189: Op 8 rejects unconditionally while totalPendingShares > 0 (even 1 share
-    // covered by free cash) so a same-tx deposit + Op 8 before exitUnlockSlot cannot
-    // clear an armed AMM exit while an LP withdrawal is queued.
+    // #189 / #367: Op 8 waits only for requests queued when Op 7 armed. Cancelling the
+    // pre-arm request releases the gate, and a dust request made after the arm does not hold it.
     send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
     assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
     assert!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT) > 0,
@@ -14313,23 +14312,17 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     let ix_dust8 = req_ix(&e, 1, &[m]);
     send_ok(&mut e.svm, ix_dust8, &e.payer, &[&e.payer, &lp1]);
     assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 1);
-    send_err_custom(&mut e.svm,
-        ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
-        &e.payer, &[&e.payer], 515,
-        "Op 8 FAILS while totalPendingShares > 0 (#189) -> 515");
-    assert!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT) > 0,
-        "Op 8 rejection preserves exitRequestSlot");
-    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 1,
-        "Op 8 does not touch totalPendingShares");
-    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
-    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
     send_ok(&mut e.svm,
         ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
         &e.payer, &[&e.payer]);
     assert_eq!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT), 0,
-        "Op 8 SUCCEEDS once totalPendingShares == 0");
-    // Re-arm a pending exit, drain pending to 0, then Op 8 SUCCEEDS via the
-    // totalPendingShares == 0 fast path.
+        "#367: a post-arm request does not block Op 8");
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 1,
+        "Op 8 does not touch totalPendingShares");
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    // Re-arm a pending exit, cancel the armed request, then Op 8 SUCCEEDS via the
+    // armedPendingShares == 0 path.
     let big_req2 = r(&e, PVR_SHARES) - 1_001;
     let ix_big8 = req_ix(&e, big_req2, &[m]);
     send_ok(&mut e.svm, ix_big8, &e.payer, &[&e.payer, &lp1]);
@@ -14793,6 +14786,206 @@ pub fn test_96_vault_dust_pending_permissionless_settle_reopens_amm(
     send_ok(&mut e.svm, ix_long2, &e.payer, &[&e.payer, &taker.kp]);
     println!("       [t96] #194: Alice paid {}, keeper settled Bob's dust share (paid {} to Bob), Op 8 reopened the AMM",
         alice_paid, bob_paid);
+}
+
+pub fn test_97_vault_top_up_and_requeue_cannot_pin_amm_exit(
+    elf: &[u8],
+    adapter_elf: &[u8],
+    pv_elf: &[u8],
+    oracle_amm_elf: &[u8],
+) {
+    let mut e = BoringEnv::new(elf);
+    let adp_prog = Address::new_unique();
+    let pv_prog = Address::new_unique();
+    let amm_prog = Address::new_unique();
+    e.svm.add_program(adp_prog, adapter_elf).unwrap();
+    e.svm.add_program(pv_prog, pv_elf).unwrap();
+    e.svm.add_program(amm_prog, oracle_amm_elf).unwrap();
+
+    // ---- Market + Pyth V2 feed + OracleAdapter (same shape as test 69) ----
+    let pyth_prog_id = Address::from_str_const("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+    let fid = [0x97u8; 32];
+    let mut clk: Clock = e.svm.get_sysvar();
+    if clk.unix_timestamp < 1_760_000_000 { clk.unix_timestamp = 1_760_000_000; e.svm.set_sysvar(&clk); }
+    let make_p = |price_e6: u64, ts: i64, sl: u64| -> Vec<u8> {
+        let mut d = vec![0u8; 133];
+        d[0..8].copy_from_slice(&[34, 241, 35, 99, 157, 126, 244, 205]);
+        d[40] = 1; d[41..73].copy_from_slice(&fid);
+        d[73..81].copy_from_slice(&(price_e6 as i64).to_le_bytes());
+        d[81..89].copy_from_slice(&50_000u64.to_le_bytes());
+        d[89..93].copy_from_slice(&(-6i32).to_le_bytes());
+        d[93..101].copy_from_slice(&ts.to_le_bytes());
+        d[125..133].copy_from_slice(&sl.to_le_bytes());
+        d
+    };
+    let adp_kp = create_prog_acc_kp(&mut e.svm, &adp_prog, ADP_SIZE);
+    let adp = adp_kp.pubkey();
+    let (orac_pda, orac_bump) = Address::find_program_address(&[b"orac", adp.as_ref()], &adp_prog);
+    let feed = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
+    e.svm.set_account(feed, Account { lamports: 10_000_000, data: make_p(100 * POS_SCALE, clk.unix_timestamp, e.slot),
+        owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
+    let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let cm = ix_create_market(e.prog_id, e.dex, m, e.mint, orac_pda, e.admin.pubkey(), 100 * POS_SCALE, 10, 500, 1000,
+        500, 50, 0, 75, 1_000_000 * POS_SCALE);
+    send_ok(&mut e.svm, cm, &e.payer, &[&e.payer, &e.admin]);
+    e.markets.push(m);
+    let m_id = read_u64(&e.svm, &m, 8);
+    let mut ia = vec![0u8; 60];
+    ia[0] = 0; ia[1] = orac_bump; ia[2] = 1;
+    ia[4..12].copy_from_slice(&60u64.to_le_bytes());
+    ia[12..20].copy_from_slice(&100u64.to_le_bytes());
+    ia[28..60].copy_from_slice(&fid);
+    send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
+        AccountMeta::new(adp, true), AccountMeta::new_readonly(e.admin.pubkey(), false),
+        AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(m, false),
+        AccountMeta::new_readonly(feed, false),
+    ], data: ia }, &e.payer, &[&e.payer, &adp_kp]);
+    // One oracle step at spot $100: advance `by` slots, republish the feed, crank the adapter into `m`.
+    let crank = |e: &mut BoringEnv, by: u64| {
+        e.advance_slot(by);
+        let clk: Clock = e.svm.get_sysvar();
+        e.svm.set_account(feed, Account { lamports: 10_000_000, data: make_p(100 * POS_SCALE, clk.unix_timestamp, clk.slot),
+            owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
+        send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
+            AccountMeta::new_readonly(adp, false), AccountMeta::new(m, false),
+            AccountMeta::new_readonly(feed, false), AccountMeta::new_readonly(orac_pda, false),
+            AccountMeta::new_readonly(e.prog_id, false),
+        ], data: vec![1] }, &e.payer, &[&e.payer]);
+    };
+
+    // ---- Vault: Alice ($10k) + Bob ($1), 40-slot queued-withdrawal cooldown ----
+    const DELAY: u64 = 40;
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+    let keeper = Keypair::new();
+    for kp in [&alice, &bob, &keeper] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
+    let pv_vault_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
+    let pv_vault = pv_vault_kp.pubkey();
+    let (pv_pda, pv_bump) = Address::find_program_address(&[b"pvlt", pv_vault.as_ref()], &pv_prog);
+    let pv_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+    e.portfolios.push(pv_pfl);
+    let pv_fee_tok = create_tok_acc(&mut e.svm, &e.mint, &pv_pda, 0);
+    let alice_tok = create_tok_acc(&mut e.svm, &e.mint, &alice.pubkey(), 10_000 * POS_SCALE);
+    let bob_tok = create_tok_acc(&mut e.svm, &e.mint, &bob.pubkey(), 3 * POS_SCALE);
+    let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &keeper.pubkey(), 0);
+    let alice_rec_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_REC_SIZE);
+    let bob_rec_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_REC_SIZE);
+    let (alice_rec, bob_rec) = (alice_rec_kp.pubkey(), bob_rec_kp.pubkey());
+    let mut init = ix_init_pv_vault(pv_prog, pv_vault, e.payer.pubkey(), e.dex, pv_pfl, pv_pda, pv_fee_tok,
+        e.prog_id, amm_prog, pv_bump, 30, 20_000 * POS_SCALE, POS_SCALE, &[m_id]);
+    init.data.extend_from_slice(&DELAY.to_le_bytes());
+    send_ok(&mut e.svm, init, &e.payer, &[&e.payer, &pv_vault_kp]);
+    send_ok(&mut e.svm, with_fresh_pv_receipt(ix_deposit_pv_mkts(pv_prog, pv_vault, alice_rec, alice.pubkey(), alice_tok,
+        e.dex, pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10_000 * POS_SCALE, &[])),
+        &e.payer, &[&e.payer, &alice, &alice_rec_kp]);
+    send_ok(&mut e.svm, with_fresh_pv_receipt(ix_deposit_pv_mkts(pv_prog, pv_vault, bob_rec, bob.pubkey(), bob_tok,
+        e.dex, pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE, &[])),
+        &e.payer, &[&e.payer, &bob, &bob_rec_kp]);
+    let alice_sh = read_u64(&e.svm, &alice_rec, PVR_SHARES);
+    let bob_sh = read_u64(&e.svm, &bob_rec, PVR_SHARES);
+    assert_eq!((alice_sh, bob_sh), (10_000 * POS_SCALE - 1_000, POS_SCALE));
+
+    // ---- Vault-owned OracleAmm, then a taker opens 100 units long => the AMM is SHORT 100 units ----
+    let pv_amm_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
+    let pv_amm = pv_amm_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_oracle_amm(amm_prog, pv_amm, pv_pfl, e.prog_id, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5,
+        10_000, 200 * POS_SCALE, 200 * POS_SCALE, 20_000, 60, 100, Some(fid)), &e.payer, &[&e.payer, &pv_amm_kp]);
+    send_ok(&mut e.svm, ix_set_pv_matcher(pv_prog, pv_vault, e.payer.pubkey(), pv_pfl, pv_pda, e.prog_id, Some(pv_amm), None),
+        &e.payer, &[&e.payer, &pv_vault_kp]);
+    let taker = e.create_trader(20_000 * POS_SCALE, 10_000 * POS_SCALE);
+    // `mode` 0 opens a long (limit above spot). `mode` 1 is the long taker's reduce-only close (limit below
+    // spot), served by the AMM's always-on reducing quote.
+    let trade = |e: &BoringEnv, mode: u8, units: u64| -> Instruction {
+        ix_trade_with_matcher(e.prog_id, e.dex, m, taker.pfl, taker.kp.pubkey(), pv_pfl, amm_prog, pv_amm, Some(feed), mode,
+            true, units * POS_SCALE, if mode == 0 { 102 * POS_SCALE } else { 98 * POS_SCALE })
+    };
+    let refresh = |e: &mut BoringEnv, pfl: Address| {
+        send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pfl, false), &e.payer, &[&e.payer]);
+    };
+    crank(&mut e, 1);
+    let ix_open = trade(&e, 0, 100);
+    send_ok(&mut e.svm, ix_open, &e.payer, &[&e.payer, &taker.kp]);
+    refresh(&mut e, pv_pfl);
+    assert!(read_u64(&e.svm, &pv_pfl, 104) > 0, "vault portfolio carries IM for the 100-unit short");
+
+    // ---- Bob has two receipts. Bob (1 dust share) and Alice (60%) queue BEFORE the exit is armed ----
+    let bob2_rec_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_REC_SIZE);
+    let bob2_rec = bob2_rec_kp.pubkey();
+    let deposit = |rec: Address, amount: u64| -> Instruction {
+        ix_deposit_pv_mkts(pv_prog, pv_vault, rec, bob.pubkey(), bob_tok, e.dex, pv_pfl, e.mint, e.dex_vault,
+            TOKEN_PROGRAM_ID, e.prog_id, amount, &[])
+    };
+    let top_up = deposit(bob_rec, 10);
+    // The vault carries an open leg now, so the second receipt is funded through the open-vault deposit.
+    let dep2 = with_fresh_pv_receipt(ix_deposit_pv_open(pv_prog, pv_vault, bob2_rec, bob.pubkey(), bob_tok, e.dex,
+        pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE, &[m], pv_amm, &[feed]));
+    send_ok(&mut e.svm, dep2, &e.payer, &[&e.payer, &bob, &bob2_rec_kp]);
+    let req = |owner: Address, rec: Address, shares: u64| -> Instruction {
+        ix_request_withdraw_pv(pv_prog, pv_vault, rec, owner, pv_pfl, e.prog_id, shares, &[m])
+    };
+    let cancel = |rec: Address| ix_cancel_withdraw_pv(pv_prog, pv_vault, rec, bob.pubkey());
+    let armed = |e: &BoringEnv| read_u64(&e.svm, &pv_vault, PV_ARMED_PENDING_SHARES);
+    let pending = |e: &BoringEnv| read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES);
+    send_ok(&mut e.svm, req(bob.pubkey(), bob_rec, 1), &e.payer, &[&e.payer, &bob]);
+    let alice_req = alice_sh / 10 * 6;
+    send_ok(&mut e.svm, req(alice.pubkey(), alice_rec, alice_req), &e.payer, &[&e.payer, &alice]);
+    let alice_unlock = read_u64(&e.svm, &alice_rec, PVR_WITHDRAW_UNLOCK_SLOT);
+    let op7 = || ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm);
+    let op8 = || ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm);
+    assert_eq!((armed(&e), read_u64(&e.svm, &pv_vault, PV_AMM_EXIT_EPOCH)), (0, 0));
+    send_ok(&mut e.svm, op7(), &e.payer, &[&e.payer]);
+    assert_eq!((armed(&e), read_u64(&e.svm, &pv_vault, PV_AMM_EXIT_EPOCH)), (alice_req + 1, 1),
+        "Op 7 snapshots the queued shares under a new epoch");
+
+    // ---- Variant A: a top-up onto a queued receipt is rejected, so the lockup cannot be restarted ----
+    let dep_slot = read_u64(&e.svm, &bob_rec, PVR_LAST_DEPOSIT_SLOT);
+    send_err_custom(&mut e.svm, top_up, &e.payer, &[&e.payer, &bob], 515, "#367 A: top-up on a queued receipt");
+    assert_eq!(read_u64(&e.svm, &bob_rec, PVR_LAST_DEPOSIT_SLOT), dep_slot);
+
+    // ---- Variant C: cancel + re-request in the arm slot moves Bob behind the arm ----
+    send_ok(&mut e.svm, cancel(bob_rec), &e.payer, &[&e.payer, &bob]);
+    assert_eq!(armed(&e), alice_req, "cancelling a pre-arm request releases it");
+    e.svm.expire_blockhash();
+    send_ok(&mut e.svm, req(bob.pubkey(), bob_rec, 1), &e.payer, &[&e.payer, &bob]);
+    assert_eq!((armed(&e), pending(&e)), (alice_req, alice_req + 1), "a post-arm request is not armed");
+    // A post-arm request and its cancel never release Alice's armed shares (second receipt too).
+    send_ok(&mut e.svm, req(bob.pubkey(), bob2_rec, 1_000), &e.payer, &[&e.payer, &bob]);
+    send_ok(&mut e.svm, cancel(bob2_rec), &e.payer, &[&e.payer, &bob]);
+    assert_eq!(armed(&e), alice_req, "post-arm cancel leaves Alice's armed shares unchanged");
+    e.svm.expire_blockhash();
+    send_ok(&mut e.svm, req(bob.pubkey(), bob2_rec, 1_000), &e.payer, &[&e.payer, &bob]);
+    assert_eq!((armed(&e), pending(&e)), (alice_req, alice_req + 1_001));
+
+    // Alice is still unpaid: Op 8 stays closed (#189), and Op 7 cannot re-snapshot.
+    send_err_custom(&mut e.svm, op8(), &e.payer, &[&e.payer], 515, "#367: Op 8 waits for Alice's pre-arm request");
+    e.svm.expire_blockhash();
+    send_err_custom(&mut e.svm, op7(), &e.payer, &[&e.payer], 515, "#367: no re-arm while armed shares remain");
+
+    // ---- Unwind, let Alice's request mature, and let a keeper settle it (Op 9) ----
+    crank(&mut e, 1);
+    refresh(&mut e, pv_pfl);
+    let ix_close = trade(&e, 1, 100);
+    send_ok(&mut e.svm, ix_close, &e.payer, &[&e.payer, &taker.kp]);
+    while e.slot < alice_unlock { crank(&mut e, 2); }
+    crank(&mut e, 1);
+    assert_eq!(read_u64(&e.svm, &pv_pfl, 104), 0, "vault portfolio is flat after the unwind");
+    e.svm.expire_blockhash();
+    send_err_custom(&mut e.svm, op8(), &e.payer, &[&e.payer], 515, "#367: matured but unpaid still blocks Op 8");
+    let mut settle = ix_withdraw_pv_mkts(pv_prog, pv_vault, alice_rec, alice.pubkey(), alice_tok, e.dex, pv_pfl,
+        pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 0, &[]);
+    settle.accounts[2].is_signer = false;
+    settle.data = vec![9];
+    send_ok(&mut e.svm, settle, &keeper, &[&keeper]);
+    assert_eq!((armed(&e), pending(&e)), (0, 1_001), "Bob's two post-arm requests are still queued");
+
+    // Op 8 reopens the AMM although Bob still has requests queued.
+    e.svm.expire_blockhash();
+    send_ok(&mut e.svm, op8(), &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT), 0, "Op 8 cleared the AMM exit");
+    crank(&mut e, 1);
+    let ix_long = trade(&e, 0, 10);
+    send_ok(&mut e.svm, ix_long, &e.payer, &[&e.payer, &taker.kp]);
+    println!("       [t97] #367: top-up rejected, post-arm requests ignored, Op 8 reopened after Alice's Op 9");
 }
 
 /// 74. Issue #52 #1/#2 + Issue #56 #1/#2/#13a clean-room regressions (vault same-slot gate, 20% IM cap on
@@ -20531,6 +20724,14 @@ mod tests {
         let pv = load_elf("percolator_vault.so");
         let oamm = load_elf("oracle_amm_matcher.so");
         test_96_vault_dust_pending_permissionless_settle_reopens_amm(&e, &adp, &pv, &oamm);
+    }
+    #[test]
+    fn boring_97_vault_top_up_and_requeue_cannot_pin_amm_exit() {
+        let e = load_elf("percolator.so");
+        let adp = load_elf("oracle_adapter.so");
+        let pv = load_elf("percolator_vault.so");
+        let oamm = load_elf("oracle_amm_matcher.so");
+        test_97_vault_top_up_and_requeue_cannot_pin_amm_exit(&e, &adp, &pv, &oamm);
     }
     #[test]
     fn boring_74_vault_amm_52_56_fixes() {

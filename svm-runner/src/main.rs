@@ -293,7 +293,7 @@ const REW_SIZE: usize = 408;
 const EPOCH_SIZE: usize = 112;
 const BID_SIZE: usize = 120;
 const PROP_AMM_SIZE: usize = 272;
-const PV_SIZE: usize = 304;
+const PV_SIZE: usize = 320;
 const PV_MAGIC: usize = 0;
 const PV_PDA_BUMP: usize = 4;
 const PV_ALLOWED_COUNT: usize = 5;
@@ -312,6 +312,8 @@ const PV_TOTAL_DEPOSITED: usize = 272;
 const PV_TOTAL_TAKEOVER_FEES: usize = 280;
 const PV_TOTAL_TAKEOVER_COUNT: usize = 288;
 const PV_TOTAL_PENDING_SHARES: usize = 296;
+const PV_AMM_EXIT_EPOCH: usize = 304;
+const PV_ARMED_PENDING_SHARES: usize = 312;
 const PV_REC_SIZE: usize = 152;
 const PVR_SHARES: usize = 72;
 const PVR_LAST_DEPOSIT_SLOT: usize = 80;
@@ -1333,7 +1335,7 @@ fn ix_request_vault_amm_exit(
     Instruction {
         program_id: pv_prog,
         accounts: vec![
-            AccountMeta::new_readonly(vault, false),
+            AccountMeta::new(vault, false),
             AccountMeta::new_readonly(pv_pfl, false),
             AccountMeta::new_readonly(pv_auth_pda, false),
             AccountMeta::new_readonly(matcher_prog, false),

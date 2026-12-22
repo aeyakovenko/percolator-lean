@@ -150,24 +150,24 @@ open Percolator.PercolatorVault Percolator.Verify.PromiseVaultDelayedExitFwd
 theorem pvCancel_inv {x : Query.Inputs (Fin 3)} {c : Chain} (h : PvCancelEnabled x c) :
     x.writable 1 = true ∧ x.signer 2 = true ∧ x.key 0 ≠ x.key 1 ∧ 152 ≤ (x.acct 1).data.size ∧
       byteArrayReadPubkey (x.acct 1).data 8 = x.key 0 ∧ byteArrayReadPubkey (x.acct 1).data 40 = x.key 2 ∧
-      ∃ total cum, (PercolatorVault.cancelAction.model (reIdx pvCanPos x) c.slot) =
-        .seq (.words (x.key 0) [(296, total)])
+      ∃ total armed cum, (PercolatorVault.cancelAction.model (reIdx pvCanPos x) c.slot) =
+        .seq (.words (x.key 0) [(296, total), (312, armed)])
           (.words (x.key 1) [(136, cum), (144, c.slot), (88, 0), (112, 0), (96, 0), (120, 0), (104, c.slot)]) := by
   obtain ⟨⟨f1, f2⟩, en⟩ := h
   have en' := en
   obtain ⟨_, q, read, b, _, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp en
   svm_query_ok [cancelAction, cancelQuery] at read
   obtain ⟨ne, _, wr, sig, _, _, size, _, vault, owner, rfl⟩ := read
-  refine ⟨wr, sig, ?_, ?_, of_decide_eq_true vault, of_decide_eq_true owner, b.newPend, b.newCum, ?_⟩
+  refine ⟨wr, sig, ?_, ?_, of_decide_eq_true vault, of_decide_eq_true owner, b.newPend, b.newArmed, b.newCum, ?_⟩
   · exact of_decide_eq_false (Bool.not_eq_true' _ ▸ ne)
   · exact Nat.le_trans (Nat.le_of_eq (congrArg UInt64.toNat size).symm) (UInt64.toNat_ofNat' .. ▸ Nat.mod_le ..)
   · simp only [Query.Update2.model, en', Query.Update2.contract]
     rfl
 
 /-- The receipt after the writes of an exit-queue transaction on the vault and receipt. -/
-theorem pvQueue_rec (db : AccountDb) (v r : Pubkey) (total cum slot : UInt64) (ne : r ≠ v)
+theorem pvQueue_rec (db : AccountDb) (v r : Pubkey) (total armed cum slot : UInt64) (ne : r ≠ v)
     (size : 152 ≤ (db r).data.size) :
-    PvRec.readBytes ((Contract.seq (.words v [(296, total)]) (.words r
+    PvRec.readBytes ((Contract.seq (.words v [(296, total), (312, armed)]) (.words r
       [(136, cum), (144, slot), (88, 0), (112, 0), (96, 0), (120, 0), (104, slot)])).apply db r).data =
       { PvRec.readBytes (db r).data with
         cum := cum, lastAccrual := slot, pending := 0, requestSlot := 0, unlock := 0, exitCap := 0,
@@ -194,11 +194,11 @@ theorem compiled_pv_cancelWithdraw_resets_start_slot {c : Chain} {pid : Pubkey} 
   obtain ⟨S, en, eff⟩ := pvCancel_exitStep.ok_exit (fun _ => trivial) hB hPos hOp hOk
   match ms, S.lenLe, en, eff with
   | v :: r :: o :: rest, _, en, eff =>
-    obtain ⟨wr, sig, ne, size, vault, owner, total, cum, model⟩ := pvCancel_inv en
+    obtain ⟨wr, sig, ne, size, vault, owner, total, armed, cum, model⟩ := pvCancel_inv en
     have eff := eff.trans (congrArg (fun K : Contract => K.commit ⟨pid, v :: r :: o :: rest, sg⟩ c) model)
     refine ⟨v, r, o, rest, rfl, of_decide_eq_true sig, owner, vault, fun a ha => ?_⟩
     rw [commit_apply (s := ⟨pid, v :: r :: o :: rest, sg⟩) (k := r.key) wr (eff ▸ ha :)]
-    have e := pvQueue_rec c.acctOrEmpty v.key r.key total cum c.slot (Ne.symm ne) size
+    have e := pvQueue_rec c.acctOrEmpty v.key r.key total armed cum c.slot (Ne.symm ne) size
     exact ⟨congrArg PvRec.pending e, congrArg PvRec.requestSlot e, congrArg PvRec.unlock e, congrArg PvRec.exitCap e,
       congrArg PvRec.startSlot e⟩
 
@@ -206,7 +206,7 @@ theorem compiled_pv_cancelWithdraw_resets_start_slot {c : Chain} {pid : Pubkey} 
 
 /-- The vault's `totalPendingShares` after the writes of an exit-queue transaction. -/
 theorem pvTotal_rec (db : AccountDb) (v r : Pubkey) (total : UInt64) (fs : Contract.Words) (ne : v ≠ r)
-    (size : 304 ≤ (db v).data.size) :
+    (size : 320 ≤ (db v).data.size) :
     PvVault.readBytes ((Contract.seq (.words v [(296, total)]) (.words r fs)).apply db v).data =
       { PvVault.readBytes (db v).data with totalPending := total } := by
   have e : (Contract.seq (.words v [(296, total)]) (.words r fs)).apply db v =
@@ -218,26 +218,50 @@ theorem pvTotal_rec (db : AccountDb) (v r : Pubkey) (total : UInt64) (fs : Contr
     | (simp [patch_size]
        omega)) [PvVault.readBytes, PvVault.magicOff,
     PvVault.percProgOff, PvVault.portfolioOff, PvVault.totalSharesOff, PvVault.delayOff, PvVault.totalPendingOff,
+    PvVault.exitEpochOff, PvVault.armedOff,
     Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_pk_disjoint,
     Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_u32_disjoint,
     HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
 
-/-- The receipt after the writes of `RequestWithdrawVault`. -/
-theorem pvRequest_rec (db : AccountDb) (v r : Pubkey) (total cum slot req unlock cap : UInt64) (ne : r ≠ v)
-    (size : 152 ≤ (db r).data.size) :
-    PvRec.readBytes ((Contract.seq (.words v [(296, total)]) (.words r
-      [(136, cum), (144, slot), (88, req), (112, slot), (96, unlock), (120, cap)])).apply db r).data =
-      { PvRec.readBytes (db r).data with
-        cum := cum, lastAccrual := slot, pending := req, requestSlot := slot, unlock := unlock,
-        exitCap := cap } := by
+/-- The vault's `totalPendingShares` and `armedPendingShares` after the writes of a cancel. -/
+theorem pvTotalArmed_rec (db : AccountDb) (v r : Pubkey) (total armed : UInt64) (fs : Contract.Words) (ne : v ≠ r)
+    (size : 320 ≤ (db v).data.size) :
+    PvVault.readBytes ((Contract.seq (.words v [(296, total), (312, armed)]) (.words r fs)).apply db v).data =
+      { PvVault.readBytes (db v).data with totalPending := total, armed := armed } := by
+  have e : (Contract.seq (.words v [(296, total), (312, armed)]) (.words r fs)).apply db v =
+      { db v with data := patch (patch (db v).data 296 (u64ToLeBytes total)) 312 (u64ToLeBytes armed) } :=
+    (words_apply_other _ _ _ _ ne).trans (by simp [Contract.words, Contract.apply])
+  rw [e]
   simp (disch := first
     | omega
     | (simp [patch_size]
-       omega)) [PvRec.readBytes, Contract.words, Contract.apply, ne,
+       omega)) [PvVault.readBytes, PvVault.magicOff,
+    PvVault.percProgOff, PvVault.portfolioOff, PvVault.totalSharesOff, PvVault.delayOff, PvVault.totalPendingOff,
+    PvVault.exitEpochOff, PvVault.armedOff,
+    Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_pk_disjoint,
+    Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_u32_disjoint,
+    HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
+
+/-- The receipt after the writes of `RequestWithdrawVault`, including the epoch stamp in word 0. -/
+theorem pvRequest_rec (db : AccountDb) (v r : Pubkey) (total cum slot req unlock cap epoch : UInt64) (ne : r ≠ v)
+    (size : 152 ≤ (db r).data.size) :
+    PvRec.readBytes ((Contract.seq (.words v [(296, total)]) (.words r
+      [(136, cum), (144, slot), (88, req), (112, slot), (96, unlock), (120, cap),
+        (0, pvStampWord epoch)])).apply db r).data =
+      { PvRec.readBytes (db r).data with
+        magic := MAGIC_PVREC, cum := cum, lastAccrual := slot, pending := req, requestSlot := slot, unlock := unlock,
+        exitCap := cap } := by
+  have magic (d : ByteArray) (h : 8 ≤ d.size) :
+      byteArrayReadU32 (patch d 0 (u64ToLeBytes (pvStampWord epoch))) 0 = MAGIC_PVREC := by
+    rw [byteArrayReadU32_eq_u64_toUInt32, Contract.byteArrayReadU64_patch_u64 (by omega)]
+    exact pvStampWord_toUInt32 epoch
+  simp (disch := first
+    | omega
+    | (simp [patch_size]
+       omega)) [PvRec.readBytes, Contract.words, Contract.apply, ne, magic,
     PvRec.magicOff, PvRec.vaultOff, PvRec.ownerOff, PvRec.sharesOff, PvRec.lastDepositOff, PvRec.pendingOff,
     PvRec.unlockOff, PvRec.startSlotOff, PvRec.requestSlotOff, PvRec.exitCapOff, PvRec.minSharesOff,
     PvRec.cumOff, PvRec.lastAccrualOff, Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_pk_disjoint,
-    Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_u32_disjoint,
     HandlerCpiWriteback.byteArrayReadU64_patch_disjoint,
     Contract.byteArrayReadU64_patch_u64]
 
@@ -259,12 +283,12 @@ theorem mulDiv_eval_ok {a b d r : UInt64} (h : (Query.Scalar.mulDiv a b d).eval 
 theorem pvRequest_inv {x : Query.Inputs (Fin 5)} {s : Scope} {c : Chain} (h : PvRequestEnabled x s c)
     (self : x.acct = fun i => c.acctOrEmpty (x.key i)) :
     x.writable 1 = true ∧ x.signer 2 = true ∧ x.key 0 ≠ x.key 1 ∧ (recOf c (x.key 1)).owner = x.key 2 ∧
-      152 ≤ (x.acct 1).data.size ∧ 304 ≤ (x.acct 0).data.size ∧
+      152 ≤ (x.acct 1).data.size ∧ 320 ≤ (x.acct 0).data.size ∧
       let new := requested c (x.key 0) (x.key 3) x.ix (recOf c (x.key 1))
       PercolatorVault.requestAction.model (reIdx pvReqPos x) c.slot =
         .seq (.words (x.key 0) [(296, (vaultOf c (x.key 0)).totalPending + ixReq x.ix)])
           (.words (x.key 1) [(136, new.cum), (144, c.slot), (88, ixReq x.ix), (112, c.slot), (96, new.unlock),
-            (120, new.exitCap)]) := by
+            (120, new.exitCap), (0, pvStampWord (vaultOf c (x.key 0)).exitEpoch)]) := by
   obtain ⟨⟨⟨f1, f2⟩, en⟩, _⟩ := h
   have en' := en
   obtain ⟨_, a, read, b, comp, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp en
@@ -321,9 +345,21 @@ theorem pvRequest_inv {x : Query.Inputs (Fin 5)} {s : Scope} {c : Chain} (h : Pv
             (if c.slot > (PvRec.readBytes (c.acctOrEmpty (x.key 1)).data).lastAccrual then
               c.slot - (PvRec.readBytes (c.acctOrEmpty (x.key 1)).data).lastAccrual else 0))),
         (144, c.slot), (88, ixReq x.ix), (112, c.slot),
-        (96, c.slot + byteArrayReadU64 (c.acctOrEmpty (x.key 0)).data PvOff.withdrawDelaySlots.toNat), (120, cap)]
+        (96, c.slot + byteArrayReadU64 (c.acctOrEmpty (x.key 0)).data PvOff.withdrawDelaySlots.toNat), (120, cap),
+        (0, pvStampWord (byteArrayReadU64 (c.acctOrEmpty (x.key 0)).data PvOff.ammExitEpoch.toNat))]
       rw [← vlt, ← rec₁]
       rfl
+
+/-- An accepted `RequestWithdrawVault` found the receipt magic. -/
+theorem pvRequest_magic {x : Query.Inputs (Fin 5)} {s : Scope} {c : Chain} (h : PvRequestEnabled x s c)
+    (self : x.acct = fun i => c.acctOrEmpty (x.key i)) : (recOf c (x.key 1)).magic = MAGIC_PVREC := by
+  obtain ⟨⟨⟨_, _⟩, en⟩, _⟩ := h
+  obtain ⟨_, a, read, _⟩ := (Query.Update2.eval_ok ..).mp en
+  svm_query_ok [requestAction, requestQuery] at read
+  obtain ⟨_, _, _, _, _, _, _, _, magic, _⟩ := read
+  change byteArrayReadU32 (c.acctOrEmpty (x.key 1)).data PvRecOff.magic.toNat = MAGIC_PVREC
+  rw [← congrFun self 1]
+  exact magic
 
 /-- **Op 5 read-off** (locked timer and cap): a success passed the leg checks and queued exactly `requested`,
     with `unlock` one delay after the request slot and `exitCap` priced at the portfolio equity. -/
@@ -339,11 +375,16 @@ theorem compiled_pv_requestWithdraw_locks_timer_and_cap {c : Chain} {pid : Pubke
   | v :: r :: o :: p :: q :: mkts, _, hB, hOk =>
     obtain ⟨S, en, eff⟩ := pvRequest_exitStep.ok_exit (fun _ => trivial) hB hPos hOp hOk
     obtain ⟨wr, sig, ne, owner, size, _, model⟩ := pvRequest_inv (c := c) en rfl
+    have magic : (recOf c r.key).magic = MAGIC_PVREC := by
+      have h := pvRequest_magic (c := c) en rfl
+      exact h
     obtain ⟨pnl, legs, _⟩ := en.2
     have eff := eff.trans (congrArg (fun K : Contract => K.commit ⟨pid, v :: r :: o :: p :: q :: mkts, sg⟩ c) model)
     refine ⟨v, r, o, p, q, mkts, rfl, of_decide_eq_true sig, owner, ⟨pnl, legs⟩, fun a ha => ?_⟩
     rw [commit_apply (s := ⟨pid, v :: r :: o :: p :: q :: mkts, sg⟩) (k := r.key) wr (eff ▸ ha :)]
-    exact pvRequest_rec _ _ _ _ _ _ _ _ _ ne.symm size
+    refine (pvRequest_rec _ _ _ _ _ _ _ _ _ _ ne.symm size).trans ?_
+    simp only [requested, ← magic]
+    rfl
 
 /-- **Op 5 forward**: from `PrefixWithDup` and `PvRequestEnabled` the request succeeds with its exact commit. -/
 theorem vault_request_delayed_exists {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}

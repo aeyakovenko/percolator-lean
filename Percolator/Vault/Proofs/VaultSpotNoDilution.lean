@@ -76,10 +76,10 @@ private theorem pvApplyDepositReceipt_spec {rData vData : Ptr} {existing : Bool}
       ¬ (vData.toNat ≤ a.toNat ∧ a.toNat < vData.toNat + PvOff.size.toNat) →
       ¬ (rData.toNat ≤ a.toNat ∧ a.toNat < rData.toNat + PvRecOff.size.toNat) →
       t.mem a = s.mem a) := by
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
-  have hvO1 : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
-  have hvO2 : PvOff.totalDeposited.toNat + 8 ≤ 304 := by decide
+  have hvO1 : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
+  have hvO2 : PvOff.totalDeposited.toNat + 8 ≤ 320 := by decide
   have hvDisj : PvOff.totalShares.toNat + 8 ≤ PvOff.totalDeposited.toNat ∨
       PvOff.totalDeposited.toNat + 8 ≤ PvOff.totalShares.toNat := by decide
   have hrO1 : PvRecOff.shares.toNat + 8 ≤ 152 := by decide
@@ -122,7 +122,7 @@ private theorem pvApplyDepositReceipt_spec {rData vData : Ptr} {existing : Bool}
   obtain ⟨_, s6, hR5, hRun⟩ := (bind_ok_iff ..).mp hRun
   replace hRun := SvmPeel.bind_loadU64_ok hRun
   obtain ⟨bTotRaw, rTot⟩ := writeBox_storeU64 (by omega) hStTot
-  have bTot : WriteBox vData.toNat (vData.toNat + 304) s0 s1 := bTotRaw.widen (by omega) (by omega)
+  have bTot : WriteBox vData.toNat (vData.toNat + 320) s0 s1 := bTotRaw.widen (by omega) (by omega)
   have bRec : WriteBox rData.toNat (rData.toNat + 152) s1 s6 :=
     ((writeBox_storeU64 (by omega) hR1).1.widen (by omega) (by omega)).trans <|
     ((writeBox_storeU64 (by omega) hR2).1.widen (by omega) (by omega)).trans <|
@@ -130,7 +130,7 @@ private theorem pvApplyDepositReceipt_spec {rData vData : Ptr} {existing : Bool}
     ((writeBox_storeU64 (by omega) hR4).1.widen (by omega) (by omega)).trans
       ((writeBox_storeU64 (by omega) hR5).1.widen (by omega) (by omega))
   obtain ⟨bDepRaw, _⟩ := writeBox_storeU64 (by omega) hRun
-  have bDep : WriteBox vData.toNat (vData.toNat + 304) s6 t := bDepRaw.widen (by omega) (by omega)
+  have bDep : WriteBox vData.toNat (vData.toNat + 320) s6 t := bDepRaw.widen (by omega) (by omega)
   have hTotRead : t.readU64 (vData + PvOff.totalShares) = newTotSh := by
     have hVOff : (vData + PvOff.totalShares).toNat = vData.toNat + PvOff.totalShares.toNat :=
       u64_add_toNat_noWrap (by omega)
@@ -296,7 +296,7 @@ private theorem handleDeposit_peel_prefix {c : Chain} {pid : Pubkey} {ms : List 
   have hB1 := slotPtr_bounds S (j := 1) (by omega)
   dsimp only at hB1
   have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hMaxD : 304 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
+  have hMaxD : 320 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
   have hRecN : PvRecOff.size.toNat = 152 := rfl
   have hD1 : (AccountView.dataPtr (S.slots.slotPtr 1)).toNat = (S.slots.slotPtr 1).toNat + 88 := by
     unfold AccountView.dataPtr
@@ -335,6 +335,8 @@ private theorem handleDeposit_peel_prefix {c : Chain} {pid : Pubkey} {ms : List 
     obtain ⟨_, hRun⟩ := pure_bind_peel PureOp.pureM hRun
     obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
     obtain ⟨_, hRun⟩ := pure_bind_peel PureOp.pureM hRun
+    obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
+    replace hRun := SvmPeel.bind_loadU64_ok hRun
     obtain ⟨_, hCont⟩ := SvmPeel.bind_require_ok hRun
     exact ⟨sPreCpi S cpiH, WriteBox.refl _ _ _, hCont⟩
 
@@ -396,8 +398,8 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
   have hB5 := slotPtr_bounds S (j := 5) (by simp)
   dsimp only at hB0 hB1 hB5
   have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hMaxD : 304 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
-  have hPvN : PvOff.size.toNat = 304 := rfl
+  have hMaxD : 320 ≤ MAX_ACCOUNT_DATA_LEN.toNat := by decide
+  have hPvN : PvOff.size.toNat = 320 := rfl
   have hRecN : PvRecOff.size.toNat = 152 := rfl
   have hD0 : (AccountView.dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 := by
     unfold AccountView.dataPtr
@@ -631,7 +633,7 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
         decide)
     have hO : UInt64.ofNat PvOff.totalShares.toNat = PvOff.totalShares := rfl
     rw [hO] at hPre
-    have hOff : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
+    have hOff : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
     have hEq : sAl.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) =
         (sPreCpi S cpiH).readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + PvOff.totalShares) := by
       apply readU64_of_mem_eq
@@ -819,10 +821,10 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
     rw [hV0DL] at hB0
     have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
     have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
-    have hTotOff : PvOff.totalShares.toNat + 8 ≤ 304 := by decide
+    have hTotOff : PvOff.totalShares.toNat + 8 ≤ 320 := by decide
     have hPostApp : ∀ x : UInt64,
         (S.slots.slotPtr 0).toNat ≤ x.toNat →
-        x.toNat < (S.slots.slotPtr 0).toNat + 88 + 304 →
+        x.toNat < (S.slots.slotPtr 0).toNat + 88 + 320 →
         post.mem x = sApp.mem x := fun x hxLo hxHi =>
       (hSlot0Post x hxLo (by omega)).trans
         (hMemA x (by

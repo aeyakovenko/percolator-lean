@@ -16,8 +16,8 @@ transactions for Half 1 opcodes:
 - Op 7 (`RequestVaultAmmExit`): shortfall with accepting matcher CPI → `0`,
   zero pending → `VErr.withdrawNotRequested`, sufficient liquidity → `VErr.insufficientLiquidity`,
   wrong matcher program → `VErr.matcherNotAllowed`.
-- Op 8 (`CancelVaultAmmExit`): zero pending with accepting matcher CPI → `0`,
-  nonzero pending → `VErr.withdrawAlreadyPending`, wrong matcher program → `VErr.matcherNotAllowed`.
+- Op 8 (`CancelVaultAmmExit`): zero armed shares with accepting matcher CPI → `0` (even with
+  post-arm shares queued), nonzero armed → `VErr.withdrawAlreadyPending`, wrong matcher program → `VErr.matcherNotAllowed`.
 -/
 namespace Percolator.Vault.Abi
 
@@ -37,8 +37,9 @@ abbrev pvAuthKey    : Pubkey :=
 abbrev pvMatcherKey : Pubkey := ⟨20, 0, 0, 0⟩
 abbrev pvAmmCtxKey  : Pubkey := ⟨21, 0, 0, 0⟩
 
-/-- Build a 304-byte `PercolatorVault` account (`PvOff`). -/
-def mkVaultAcct (totSh delay totPend : UInt64) (bump : UInt8 := 255) : ChainAcct :=
+/-- Build a 320-byte `PercolatorVault` account (`PvOff`), never armed unless `epoch`/`armed` given. -/
+def mkVaultAcct (totSh delay totPend : UInt64) (bump : UInt8 := 255) (epoch armed : UInt64 := 0) :
+    ChainAcct :=
   ⟨pvVaultKey, pvPid, 1,
     ⟨⟨u32ToLeBytes MAGIC_PVAULT ++ [bump, 1, 0, 0] ++
       pubkeyToBytes pvPercKey ++ List.replicate 32 0 ++
@@ -46,7 +47,7 @@ def mkVaultAcct (totSh delay totPend : UInt64) (bump : UInt8 := 255) : ChainAcct
       u64ToLeBytes totSh ++ List.replicate 8 0 ++
       pubkeyToBytes pvMatcherKey ++ List.replicate 64 0 ++
       u64ToLeBytes delay ++ List.replicate 24 0 ++
-      u64ToLeBytes totPend⟩⟩,
+      u64ToLeBytes totPend ++ u64ToLeBytes epoch ++ u64ToLeBytes armed⟩⟩,
     false⟩
 
 /-- Build a 152-byte `VaultReceipt` account (`PvRecOff`). -/
@@ -211,6 +212,12 @@ def ammLiquidAccts : List ChainAcct :=
    mkVaultPflAcct 800_000 200_000 0,
    mkAmmCtxAcct]
 
+-- Armed fixture: the shortfall vault after an Op 7 (`epoch = 1`, snapshot of 600_000 still queued).
+def ammArmedAccts : List ChainAcct :=
+  [mkVaultAcct 1_000_000 100 600_000 255 1 600_000,
+   mkVaultPflAcct 400_000 600_000 100_000,
+   mkAmmCtxAcct]
+
 -- Zero-pending fixture (passes Op 8, fails Op 7 with `VErr.withdrawNotRequested`).
 def ammZeroPendingAccts : List ChainAcct :=
   [mkVaultAcct 1_000_000 100 0,
@@ -243,10 +250,20 @@ def ammZeroPendingAccts : List ChainAcct :=
   let c := WitnessAuto.mkChain 50 ammZeroPendingAccts
   runVaultEntryWith c ammExitTestMetas [] cancelAmmExitIx acceptMatcherCpi == 0
 
--- Op 8 nonzero pending rejected BEFORE CPI with `VErr.withdrawAlreadyPending` (Issue #189).
+-- Op 8 unsettled armed shares rejected BEFORE CPI with `VErr.withdrawAlreadyPending` (#189).
+#guard
+  let c := WitnessAuto.mkChain 50 ammArmedAccts
+  (runVaultEntry c ammExitTestMetas [] cancelAmmExitIx).1 == VErr.withdrawAlreadyPending
+
+-- Op 8 passes with shares still queued when none of them is armed (#367).
 #guard
   let c := WitnessAuto.mkChain 50 ammShortfallAccts
-  (runVaultEntry c ammExitTestMetas [] cancelAmmExitIx).1 == VErr.withdrawAlreadyPending
+  runVaultEntryWith c ammExitTestMetas [] cancelAmmExitIx acceptMatcherCpi == 0
+
+-- Op 7 on an already-armed vault rejected BEFORE CPI, so it cannot re-snapshot (#367).
+#guard
+  let c := WitnessAuto.mkChain 50 ammArmedAccts
+  (runVaultEntry c ammExitTestMetas [] requestAmmExitIx).1 == VErr.withdrawAlreadyPending
 
 -- Op 8 spoofed matcher program rejected BEFORE CPI with `VErr.matcherNotAllowed`.
 #guard

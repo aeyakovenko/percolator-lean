@@ -7,7 +7,7 @@
   - Owns a cross-margin `percolator` `Portfolio` via cryptographically verified PDA
     `SHA-256("pvlt" || vault.key || [pdaBump] || progId || "ProgramDerivedAddress")`
     (`!(isSigner vaultAuthPda)` + `sysSha256` check in `InitVault` closes EOA signer spoofing!).
-  - **Zero Persistent Operator / Strategist Keys (Compact `304 B` Adminless Layout)**:
+  - **Zero Persistent Operator / Strategist Keys (Compact `320 B` Adminless Layout)**:
     * `SetVaultMatcher` is strictly ONE-SHOT (`vaultPfl.matcherCtx == 0`), authorized by `isSigner vault`,
       and pins `ammCtx.percolatorProg == percProg` + immutable `allowedMarkets` subset + safe AMM bounds.
       Deployers bundle `InitVault + SetVaultMatcher` atomically and discard the `vault` keypair; LPs
@@ -999,7 +999,7 @@ decreasing_by
 
 /-! ### 5 Minimal Permissionless Percolator Liquidity Vault Instructions -/
 
-/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`304 B`)
+/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`320 B`)
     `PercolatorVault` with IMMUTABLE `(allowedMatcherProg, allowedMarkets)`
     and CPI `percolator::InitPortfolio` owned by off-curve `vaultAuthPda`.
     Requires `isSigner vault` (closes 2-tx mempool front-running hijack on `vault`!) AND
@@ -1162,6 +1162,8 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     SolanaM.require (rMagic == MAGIC_PVREC) PErr.invalidMagic
     SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
     SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr depositor)) PErr.ownerMismatch
+    -- #367: a top-up would restart the lockup of a queued request, so the LP cancels it (Op 6) first.
+    SolanaM.require ((← loadU64 rData PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending
 
   let minSharesOut ← OracleAmmMatcher.ammOptIxU64 ix 17 9
   let curSlot ← getClockSlot
@@ -1229,6 +1231,20 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let ownLam ← AccountView.lamports owner
   AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
   AccountView.setLamports receipt 0
+
+/-- Op 9: release `amount` shares from the armed snapshot if this receipt was queued before the arm. -/
+@[noinline] def pvReleaseArmed (vData rData : Ptr) (amount : UInt64) : SolanaM Unit := do
+  let epoch ← loadU64 vData PvOff.ammExitEpoch
+  let word0 ← loadU64 rData PvRecOff.magic
+  let armed ← loadU64 vData PvOff.armedPendingShares
+  storeU64 vData PvOff.armedPendingShares (pvArmedAfter epoch (pvStampOf word0) armed amount)
+
+/-- Op 7: start a new arm epoch and snapshot the shares queued before it. -/
+@[noinline] def pvArmAmmExit (vData : Ptr) : SolanaM Unit := do
+  let epoch ← loadU64 vData PvOff.ammExitEpoch
+  let pend ← loadU64 vData PvOff.totalPendingShares
+  storeU64 vData PvOff.ammExitEpoch (epoch + 1)
+  storeU64 vData PvOff.armedPendingShares pend
 
 @[inline] def withdrawAfter (n : UInt64) (a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan)
     (p : LeanSVM.Verify.Query.Cursor WithdrawPos) : SolanaM Unit := do
@@ -1505,7 +1521,7 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
   SolanaM.require (rc == 0) rc
 
 @[inline] def runVaultAmmExit (q : LeanSVM.Verify.Query AmmExitPos 0 UInt8) (op : UInt8)
-    (input : Ptr) : SolanaM Unit := do
+    (commit : Ptr → SolanaM Unit) (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 5) Err.invalidInstructionData
   let vaultPfl     ← AccountView.nextCursor vault
@@ -1524,6 +1540,7 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .matcherProg => matcherProg
     | .ammCtx => ammCtx
   let bump ← q.run ⟨slot, ix, progId⟩
+  commit (AccountView.dataPtr vault)
   cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
     (AccountView.keyPtr vault) bump op
 
@@ -1532,24 +1549,27 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
     cash, or post-exit IM exceeds 20% of remaining equity). Validates all five accounts and
     requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.owner == matcherProg`,
     `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
+    Issue #367: requires `armedPendingShares == 0`, then bumps `ammExitEpoch` and snapshots
+    `armedPendingShares := totalPendingShares`, the requests Op 8 will wait for.
     Vault PDA signed CPI to `matcherProg` Op 3 (`RequestAmmExit`).
-    Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
+    Accounts (5): `0. vault (W)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
     `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[7]`. -/
 def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit :=
-  runVaultAmmExit requestAmmExitQuery 3 input
+  runVaultAmmExit requestAmmExitQuery 3 pvArmAmmExit input
 
 /-- Op 8 (`CancelVaultAmmExit`): permissionless cancel of vault-owned LP AMM exit,
-    allowed ONLY when `totalPendingShares == 0` (pending withdrawal owners clear their
-    own request with Op 6 first before anyone can cancel the AMM exit, preventing
-    same-tx deposit + cancel + trade starvation across the exit window; Issue #189).
-    Issue #194: a matured request whose owner never returns is settled by any keeper with Op 9
-    (`SettleMaturedWithdrawVault`, paid to the owner), so this gate cannot be pinned shut by dust.
+    allowed ONLY when `armedPendingShares == 0`: every request queued before the current arm has been
+    paid or cancelled (Issue #189: no deposit + cancel + trade before those owners are paid).
+    Issue #367: a request made after the arm (including a cancel and re-request) carries the current
+    `ammExitEpoch` and does not hold this gate. Op 2 rejects a deposit onto a queued receipt, so a
+    top-up cannot move a queued request's lockup. A matured pre-arm request whose owner never returns
+    is settled by any keeper with Op 9 (Issue #194).
     Validates accounts identically to Op 7 (matcher isolation, `vaultPfl` ownership).
     Vault PDA signed CPI to `matcherProg` Op 4 (`CancelAmmExit`).
     Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
     `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[8]`. -/
 def handleCancelVaultAmmExit (input : Ptr) : SolanaM Unit :=
-  runVaultAmmExit cancelAmmExitQuery 4 input
+  runVaultAmmExit cancelAmmExitQuery 4 (fun _ => pure ()) input
 
 /-- Op 9 (`SettleMaturedWithdrawVault`, Issue #194): PERMISSIONLESS settlement of a MATURED queued
     withdrawal. A departed LP whose dust request stays queued forever would otherwise pin
@@ -1640,6 +1660,7 @@ def handleSettleMaturedWithdrawVault (input : Ptr) : SolanaM Unit := do
 
   -- Checks-Effects-Interactions: burn shares & auto-close empty receipt BEFORE CPI!
   storeU64 vData PvOff.totalShares (totSh - burnSh)
+  pvReleaseArmed vData rData burnSh  -- before the receipt close wipes the epoch stamp (#367)
   pvApplyWithdrawReceipt receipt owner (curSh - burnSh) burnSh
 
   if payout > 0 then

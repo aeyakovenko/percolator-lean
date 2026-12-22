@@ -1738,8 +1738,8 @@ private theorem base_slot_reads {c : Chain} {wm : List TxAccMeta} {sg : List Pub
       (hData0 k (by
         rw [hSzV]
         change k < PvVault.size.toNat at hk
-        have : PvVault.size.toNat = 304 := rfl
-        change k < 304
+        have : PvVault.size.toNat = 320 := rfl
+        change k < 320
         omega)).symm).symm
   have hVPflU : readPubkey u (dataPtr (S.slots.slotPtr 0) + PvOff.vaultPortfolio) = (wm[5]'(by omega)).key := by
     change (PvVault.read u (dataPtr (S.slots.slotPtr 0))).portfolio = _
@@ -4501,9 +4501,10 @@ private theorem mid_mem_frame
     (UInt64.le_of_eq (hRImg.length hQ.2.2.2.1).symm)
   have hFitV : ∀ g ∈ (withdrawVaultWrites rd c.slot plan).words, g.1.toNat + 8 ≤ PvOff.size.toNat := by
     intro g hg
-    change g ∈ [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh)] at hg
+    change g ∈ [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh),
+      (PvOff.armedPendingShares, plan.newArmed)] at hg
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl
+    rcases hg with rfl | rfl | rfl
     all_goals
       dsimp only
       decide
@@ -5486,7 +5487,8 @@ private theorem local_burns_apply
     unfold vaultWithdrawLocal Query.CpiUpdate2.localModel
     rw [hEv]
     rfl
-  have hW1 : fs₁ = [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh)] :=
+  have hW1 : fs₁ = [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh),
+      (PvOff.armedPendingShares, plan.newArmed)] :=
     hFs1.symm
   have hW2 : fs₂ = [(PvRecOff.cumShareSlots, plan.newCum), (PvRecOff.lastAccrualSlot, c.slot),
       (PvRecOff.shares, plan.newRecSh), (PvRecOff.minShares, plan.newMin),
@@ -5521,11 +5523,12 @@ private theorem local_burns_apply
   · rw [hAppV, hW1]
     simp only [Contract.words, Contract.apply, ↓reduceIte]
     rw [← hQ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-    exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ (by rw [hSzPatch, hSzV]))
+    rw [byteArrayReadU64_patch_disjoint (hFitV _ (by decide) _ (by simp only [hSzPatch, hSzV])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ (by simp only [hSzPatch, hSzV]))
   · rw [hAppV, hW1]
     simp only [Contract.words, Contract.apply, ↓reduceIte]
     rw [← hQ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-    rw [byteArrayReadU64_patch_disjoint (hFitV _ (by decide) _ (by rw [hSzPatch, hSzV])) (by decide)]
+    iterate 2 rw [byteArrayReadU64_patch_disjoint (hFitV _ (by decide) _ (by simp only [hSzPatch, hSzV])) (by decide)]
     exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ hSzV)
   · rw [hAppR, hW2]
     simp only [Contract.words, Contract.apply, ↓reduceIte]
@@ -6059,7 +6062,10 @@ theorem vaultWithdrawLocal_enabled_of_base
      (recOf c (wm[1]'(by omega)).key).cum,
      (pflOf c (wm[5]'(by omega)).key).totalIm,
      (pflOf c (wm[5]'(by omega)).key).capital,
-     (pflOf c (wm[5]'(by omega)).key).totalLockedMm⟩
+     (pflOf c (wm[5]'(by omega)).key).totalLockedMm,
+     (vaultOf c (wm[0]'(by omega)).key).exitEpoch,
+     (vaultOf c (wm[0]'(by omega)).key).armed,
+     pvStampOf (byteArrayReadU64 (c.acctOrEmpty (wm[1]'(by omega)).key).data PvRecOff.magic.toNat)⟩
   let pendDec := if rd.burnSh ≥ rd.pendingSh then rd.pendingSh else rd.burnSh
   let newVaultPend := rd.curPend - pendDec
   let cap := rd.freeCap + rd.lockedMm

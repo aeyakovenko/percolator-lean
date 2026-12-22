@@ -45,10 +45,10 @@ namespace VErr
   def insufficientLiquidity  : UInt64 := 517
 end VErr
 
-/-! ### Exact Byte Offsets: `PercolatorVault` (304B, zero strategist/pause fields!), `VaultReceipt` (152B) -/
+/-! ### Exact Byte Offsets: `PercolatorVault` (320B, zero strategist/pause fields!), `VaultReceipt` (152B) -/
 
 namespace PvOff
-  def size               : UInt64 := 304
+  def size               : UInt64 := 320
   def magic              : UInt64 := 0   -- u32 ("PVLT")
   def pdaBump            : UInt64 := 4   -- u8
   def allowedCount       : UInt64 := 5   -- u8 (1..8, IMMUTABLE pinned market allowlist count!)
@@ -68,11 +68,14 @@ namespace PvOff
   def totalTakeoverFees  : UInt64 := 280 -- u64 (monotonic saturating cumulative keeper fees swept by takeovers)
   def totalTakeoverCount : UInt64 := 288 -- u64 (monotonic saturating cumulative liquidation takeover count)
   def totalPendingShares : UInt64 := 296 -- u64 (exact sum of all receipts' pendingWithdrawShares, Bug #5)
+  def ammExitEpoch       : UInt64 := 304 -- u64 (count of AMM exit arms, bumped by each Op 7, #367)
+  def armedPendingShares : UInt64 := 312 -- u64 (shares queued before the current arm, still unpaid)
 end PvOff
 
 namespace PvRecOff
   def size            : UInt64 := 152
   def magic           : UInt64 := 0  -- u32 ("PVLR")
+  -- bytes 4..7: `vault.ammExitEpoch` when the queued request was made (the high half of word 0, `pvStampOf`)
   def vault           : UInt64 := 8  -- Pubkey (32)
   def owner           : UInt64 := 40 -- Pubkey (32)
   def shares          : UInt64 := 72 -- u64
@@ -105,6 +108,17 @@ def checkPvVault (vault : AccountView) (progId : Ptr) : SolanaM Unit := do
 /-- Saturating `UInt64` addition (monotonic counters never wrap). -/
 @[inline] def satAdd64 (a b : UInt64) : UInt64 :=
   if a <= 0xFFFFFFFFFFFFFFFF - b then a + b else 0xFFFFFFFFFFFFFFFF
+
+/-- Receipt word 0 as written by `RequestWithdrawVault`: the magic with the arm epoch above it. -/
+@[inline] def pvStampWord (epoch : UInt64) : UInt64 := MAGIC_PVREC.toUInt64 ||| (epoch <<< 32)
+
+/-- The arm epoch stamped on a receipt whose word 0 is `word`. -/
+@[inline] def pvStampOf (word : UInt64) : UInt64 := word >>> 32
+
+/-- `armedPendingShares` after `amount` queued shares leave a receipt stamped `stamp`: only requests
+    made before the current arm (`stamp < epoch`) count. Saturates, so it never adds a failure path. -/
+@[noinline] def pvArmedAfter (epoch stamp armed amount : UInt64) : UInt64 :=
+  if stamp < epoch then (if amount <= armed then armed - amount else 0) else armed
 
 /-- Saturating `UInt64` multiplication. -/
 @[inline] def satMul64 (a b : UInt64) : UInt64 :=

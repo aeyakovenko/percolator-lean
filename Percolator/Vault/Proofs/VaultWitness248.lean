@@ -495,7 +495,8 @@ private theorem withdrawZeroEffects_of_zeroRefines
     (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot v res fs1 fs2).mp hEv
   have hQ := withdrawQuery_basic hEv'.2.1
   have hC := withdrawCompute_fields hEv'.2.2.1
-  have hFs1 : fs1 = [(PvOff.totalPendingShares, res.newVaultPend), (PvOff.totalShares, res.newTotSh)] :=
+  have hFs1 : fs1 = [(PvOff.totalPendingShares, res.newVaultPend), (PvOff.totalShares, res.newTotSh),
+      (PvOff.armedPendingShares, res.newArmed)] :=
     hEv'.2.2.2.1.symm
   have hFs2 : fs2 = [(PvRecOff.cumShareSlots, res.newCum), (PvRecOff.lastAccrualSlot, c.slot),
       (PvRecOff.shares, res.newRecSh), (PvRecOff.minShares, res.newMin),
@@ -547,9 +548,11 @@ private theorem withdrawZeroEffects_of_zeroRefines
          (PvRecOff.pendingWithdrawShares, res.newRecPend), (PvRecOff.withdrawRequestSlot, res.newReqSlot),
          (PvRecOff.withdrawUnlockSlot, res.newUnlock), (PvRecOff.exitCapPayout, res.newExitCap)]).apply
         ((Contract.words vault [(PvOff.totalPendingShares, res.newVaultPend),
-          (PvOff.totalShares, res.newTotSh)]).apply c.acctOrEmpty) vault =
+          (PvOff.totalShares, res.newTotSh),
+          (PvOff.armedPendingShares, res.newArmed)]).apply c.acctOrEmpty) vault =
         (Contract.words vault [(PvOff.totalPendingShares, res.newVaultPend),
-          (PvOff.totalShares, res.newTotSh)]).apply c.acctOrEmpty vault := by
+          (PvOff.totalShares, res.newTotSh),
+          (PvOff.armedPendingShares, res.newArmed)]).apply c.acctOrEmpty vault := by
       dsimp only [Contract.words, Contract.apply]
       simp only [hNeVR, ↓reduceIte]
     dsimp only [Contract.apply]
@@ -558,6 +561,10 @@ private theorem withdrawZeroEffects_of_zeroRefines
     simp only [↓reduceIte]
     have hSzPatch (ba : ByteArray) (off : Nat) (w : UInt64) :
         (patch ba off (u64ToLeBytes w)).size = ba.size := patch_size ..
+    rw [LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (by
+        rw [hSzPatch, hSzPatch, hVSz]
+        decide) (by decide)]
     rw [Contract.byteArrayReadU64_patch_u64 (by
       rw [hSzPatch, hVSz]
       decide)]
@@ -575,7 +582,8 @@ private theorem withdrawZeroEffects_of_zeroRefines
     rw [hIn0, hIn1, hFs1, hFs2]
     dsimp only [Query.CpiUpdate2.localContract]
     have hSkipV : (Contract.words vault [(PvOff.totalPendingShares, res.newVaultPend),
-        (PvOff.totalShares, res.newTotSh)]).apply c.acctOrEmpty receipt =
+        (PvOff.totalShares, res.newTotSh),
+          (PvOff.armedPendingShares, res.newArmed)]).apply c.acctOrEmpty receipt =
         c.acctOrEmpty receipt := by
       dsimp only [Contract.words, Contract.apply]
       simp only [hNeVR.symm, ↓reduceIte]
