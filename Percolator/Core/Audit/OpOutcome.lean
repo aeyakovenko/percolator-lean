@@ -17,6 +17,9 @@ account metas) are not covered here. Claims are about `.accts`, not the whole `C
 
 Footprint ranges are `(offset, width)` byte spans. Model stores are 8-byte words, so a span can
 cover bytes that a store rewrites with their old value.
+
+`StoresWithin` rejects `transfer` and `invoke`, so this schema cannot yet host lamport-moving ops
+(such as account close) or CPI ops. It is not yet one schema for every Core op.
 -/
 
 set_option autoImplicit false

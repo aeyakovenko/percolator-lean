@@ -18,7 +18,7 @@ Each instance holds on the `LocalTxSetup` domain only (see `Percolator.Core.Audi
 Byte spans are word-granular: the Op 14 span includes the `magic` bytes, which the store rewrites
 with their old value (the exact decoded effect is `StartWindDownPermissionless`).
 
-Only Op 14 is a permissionless crank. Ops 4 and 22 need an authority signature.
+Only Op 14 is a permissionless crank. Ops 4, 5 and 22 need a signature.
 
 Non-vacuity: an accepting transaction for Ops 4, 5, 14 and the Op 22 bind arm, and a rejected one
 for Op 14. The Op 22 clear arm has no witness here.
