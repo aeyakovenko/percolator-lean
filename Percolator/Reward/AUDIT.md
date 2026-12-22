@@ -113,7 +113,8 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
 ### 3. `StartEpochConservesPotAndClearsTerminal` (Op 1 — `StartEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.startEpochConservesPotAndClearsTerminal_proved`
 - **Witness:** `StartEpochConservesPotAndClearsTerminalNV`
-  (`startEpochConservesPotAndClearsTerminalNV_proved`)
+  (`startEpochConservesPotAndClearsTerminalNV_proved`). Promise and witness cover only epochs that
+  receive no fees from Core; section 15 covers an epoch funded by Core fees.
 - **What it guarantees:** Any passing Op 1 call on REAL `RewardModule.dispatch` (under
   distinct-key `LocalTxSetup`, `RewardLive`, and `defaultCpiHandler`) checks
   `cfg.magic = MAGIC_REWARD`, fresh `epochAcc.magic = 0`, idle

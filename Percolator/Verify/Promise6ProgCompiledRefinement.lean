@@ -9,10 +9,10 @@ import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
   Percolator.Verify.Promise6ProgCompiledRefinement — 6-program compiled refinement via `OpContractAuto`
   (#176 / #206 G2 / #220 Stage 1 & Stage 2). Proves (`[propext, Classical.choice, Quot.sound]`,
-  0 `WaveHandlers`, ZERO `coreRebalance`, ZERO `lowerVNav`, ZERO `CoreRely` in `progAdm`, arbitrary
-  `0 ≤ s.vNav ≤ s.userCash`): `CoreOpSpec`, `coreOpContract` (21/21 opcodes), `CoreOpStep`,
-  `core_committed_opStep`, `core_compiled_refines_opStep`, `core_txTrace_refines_star`, `core_compiled_refines_star`,
-  `percolator6_compiled_trace_safe`, `percolator6_multiProg_*`, and `compiled_6prog_refinement_witness`.
+  0 `WaveHandlers`, ZERO `coreRebalance`, ZERO `lowerVNav`, arbitrary `0 ≤ s.vNav ≤ s.userCash`): `coreOpContract`
+  (21/21 opcodes), `core_compiled_refines_*`, `percolator6_compiled_trace_safe`, `percolator6_multiProg_*`.
+  `progAdm` has ZERO `CoreRely`, but the only call from another program into Core that it admits is `InsuranceModule`
+  Op 2 (`Withdraw`). All other instructions that call Core (Insurance deposit, Vault, Reward) are not covered.
   Remaining honest boundary: `s.iReserved = 0` matches on-chain `InsuranceModule`'s cap-only queue (`c = 0`). -/
 import LeanSVM.Verify.OpContractAuto
 import Percolator.Verify.PromiseCrossProgram6
