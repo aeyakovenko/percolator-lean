@@ -217,7 +217,13 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 ## 4. Layer 0: compiled handler and kernel specs
 
 Unless a row says otherwise, every theorem in this section is **compiled (backward)**: it starts from a
-successful run of the named Lean handler and derives guards and effects.
+successful run of the named Lean handler and derives guards and effects. The exceptions are Op 10 and Op 11: their
+specs start from a run of the old text `handleRefreshLeg` / `handleTrade` in
+[`LegacyTrade`](Percolator/Core/Proofs/LegacyTrade.lean), which is not deployed.
+[`handleRefreshLegDsl_iff_old`](Percolator/Verify/TypedRefreshDslBridge.lean#L1617) and
+[`handleTradeDsl_iff_old`](Percolator/Verify/TypedTradeDslBridge.lean#L317) carry them to the deployed handlers, for
+input at `ACC_MEM_LO` with the memory of a serialized transaction within `AgaveTxBounds` (Op 10 also needs at least
+one instruction byte and the initial stack pointer).
 
 ### 4.1 Core: all 21 live opcodes
 
@@ -756,7 +762,9 @@ a deployed ProgramData account is frozen to begin with is an operational check (
 - **`trade_summary` is the direct trade, opcode `11`** (`handleTradeDsl`; opcode `10` is `handleRefreshLegDsl`). It
   establishes that the accounts supplied in the two authority slots (`ownerL`, `ownerS`) both signed and that
   the two portfolio keys are distinct. It does **not** establish that those signers equal the owners stored in
-  the portfolios: `handleTrade_spec` does not export that equality.
+  the portfolios: `handleTrade_spec` does not export that equality. Its run is one of the old text `handleTrade`, which
+  is not deployed. [`handleTradeDsl_iff_old`](Percolator/Verify/TypedTradeDslBridge.lean#L317) carries it to the
+  deployed `handleTradeDsl` under the premises it already has: a serialized transaction within `AgaveTxBounds`.
 - **`liquidate_summary` is read off the successful run**, through the one shared symbolic execution
   [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L732) (also the source of
   `compiled_liquidate_passes_guard`). It chains `unpack → getClockSlot → findLegLoop → settleAndRefreshLeg →`
@@ -800,7 +808,7 @@ on the netted-trade kit of [`AbstractTradeAndLiqSpecs`](Percolator/Verify/Abstra
 
 | Fact | Theorem | Assumed, and what is not concluded |
 |---|---|---|
-| **Netted trade, opcode 11 with mode byte 4.** A residual that is opened passes opening-trade margin on both portfolios. A hand-off that uses up the rest passes it on its receiver. Since `#342` this is [`TradeImOk`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L160): `totalIm <= capital + totalLockedMm + pending posPnl`, not the strict `capital + totalLockedMm` bound | [`handleTrade_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L148), through [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L93) and the rule [`NettedFlipIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L80) | The layout [`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1042) of the two portfolios is a hypothesis. An IM check writes stack scratch, so the inequality checked first is concluded at `post` only under `StackRoom` of 320 bytes at the later check ([`BothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L36), [`HandOffIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L56)). Opcode 23 is not covered |
+| **Netted trade, opcode 11 with mode byte 4.** A residual that is opened passes opening-trade margin on both portfolios. A hand-off that uses up the rest passes it on its receiver. Since `#342` this is [`TradeImOk`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L160): `totalIm <= capital + totalLockedMm + pending posPnl`, not the strict `capital + totalLockedMm` bound | [`handleTrade_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L148), through [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L93) and the rule [`NettedFlipIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L80) | The run is one of the old text `handleTrade`, which is not deployed. [`handleTradeDsl_iff_old`](Percolator/Verify/TypedTradeDslBridge.lean#L317) carries the result to the deployed `handleTradeDsl` only for input at `ACC_MEM_LO` with the memory of a serialized transaction within `AgaveTxBounds`; the theorem itself allows any input. The layout [`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1042) of the two portfolios is a hypothesis. An IM check writes stack scratch, so the inequality checked first is concluded at `post` only under `StackRoom` of 320 bytes at the later check ([`BothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L36), [`HandOffIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L56)). Opcode 23 is not covered |
 | **Liquidation does not loop.** A second `Liquidate` on a leg that carries [`SettledHealthy`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L187) fails | [`handleLiquidate_partial_second_errors_of_post`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L696) | `SettledHealthy` is a **hypothesis** about the state the second attempt runs on. It is not derived from the post-state of a first liquidation |
 | **Winner payout, no double claim (`#202`).** `ClaimResolved` credits exactly `resolvedPayout` (`posPnl * resolvedNum / resolvedDen`) to the capital read at `post`, through the final dust sweep. At `post` the claimed leg `i` has `posPnl = 0` and `resolvedPayout = 0` | [`handleClaimResolved_exact_payout`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L858) | Layout `PFrame` and 8 bytes of stack at the parsed state are hypotheses. Both `#202` conjuncts come from [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L843), where [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L423) keeps the header and all 8 legs. They are facts about `post` of this one run: no second `ClaimResolved` run is modelled |
 

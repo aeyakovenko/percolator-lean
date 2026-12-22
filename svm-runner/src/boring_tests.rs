@@ -10465,12 +10465,12 @@ pub fn test_53_issue20_k200_spread_decoupling(elf: &[u8]) {
 }
 
 /// 54. Issue #20 AMM Follow-up Regression (`/tmp/bugs.md`):
-///     1. `prepMatcherOffersLoop` passes `openCapBps = min(8 * maxMoveBps, imBps - mmBps)` to matchers
-///        instead of raw `maxMoveBps`, so at `maxMove = 4` (`mm = 500`, `im = 1000` -> `openCapBps = 32 bps`)
+///     1. `prepOffersLoopDsl` passes `imBps - mmBps` as the open cap to matchers instead of raw `maxMoveBps`,
+///        so at `maxMove = 4` (`mm = 500`, `im = 1000` -> open cap 500 bps)
 ///        with realistic Pyth `conf = 5 bps`, zero-lag `OracleAmmMatcher` opens SUCCEED (previously rejected 604!),
-///        while opens outside `32 bps` STILL reject `Custom(604)`.
+///        while opens outside `500 bps` STILL reject `Custom(604)`.
 ///     2. `OracleAmmMatcher` reduce-only (`mode = 1`) exits are NOT band-limited at all: during a fast `+5%`
-///        feed move (15x outside `openCapBps = 32 bps`), `mode = 1` exits SUCCEED both when the AMM reduces its
+///        feed move (the quote with its edge is outside the 500 bps cap), `mode = 1` exits SUCCEED both when the AMM reduces its
 ///        own inventory AND when the AMM is flat/absorbing at live feed price + edge, while `mode = 0` opens STILL reject 604.
 pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
     elf: &[u8],
@@ -10503,7 +10503,7 @@ pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
         let adp_acc = adp_kp.pubkey();
         let (orac_pda, orac_bump) = Address::find_program_address(&[b"orac", adp_acc.as_ref()], &adp_prog);
         let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
-        // K=200 regime: `im = 1000`, `mm = 500`, `liqFee = 50`, `tradeFee = 5`, `maxMove = 4` -> `openCapBps = 32 bps`!
+        // K=200 regime: `im = 1000`, `mm = 500`, `liqFee = 50`, `tradeFee = 5`, `maxMove = 4` -> open cap `im - mm = 500 bps`!
         send_ok(
             &mut e.svm,
             ix_create_market(e.prog_id, e.dex, mkt, e.mint, orac_pda, e.admin.pubkey(), 100 * POS_SCALE, 20, 500, 1000, 500, 50, 5, 4, 1_000_000 * POS_SCALE),
@@ -10534,7 +10534,7 @@ pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
     let amm_ctx_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
     let amm_ctx = amm_ctx_kp.pubkey();
     // Tight AMM profile: baseSpread=10, reduceSpread=5, maxSkew=10, impact=5, confMult=10_000 (1.0x conf = 5 bps)
-    // -> zero-lag open edge = 10 + 5 + 5(conf) = ~20 bps <= 32 bps (previously rejected 604 when band was 4 bps!)
+    // -> zero-lag open edge = 10 + 5 + 5(conf) = ~20 bps <= 500 bps (previously rejected 604 when band was 4 bps!)
     // #375: the hybrid after-hours adapter cannot be bound by `InitOracleAmm` (302).
     let hybrid_mid = read_u64(&e.svm, &hybrid_mkt, 8);
     send_err_custom(
@@ -10569,7 +10569,7 @@ pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
     // Actually: first let taker1 close Long 2 during +5% fast move, then reset to $100, open taker2 Short 1 (AMM Long 1),
     // and test -5% fast-move drop!
 
-    // 2. Fast-move UP (+5%): live feed jumps to $105.00 while mark stays $100.00 (openCapBps = 32 bps -> markHi = $100.32).
+    // 2. Fast-move UP (+5%): live feed jumps to $105.00 while mark stays $100.00 (open cap 500 bps -> markHi = $105.00, below feed + edge).
     //    2a. Opening fill (`mode = 0`) STILL rejects `Custom(604)`!
     write_feed(&mut e.svm, 105 * POS_SCALE, 50_000, e.slot);
     send_err_custom(

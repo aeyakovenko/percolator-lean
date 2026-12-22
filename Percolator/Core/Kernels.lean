@@ -261,8 +261,8 @@ def computeMarginWithAdlFloor (effQty oi raw markPrice bps floor : UInt64) : Sol
 /-- Live same-slot 5-dimension coherent verification of open leg `lp` against its real `Market` account `mkt`:
     - Normal leg (`bankruptMark == 0` or `requireLocked == true`): enforces `bankruptMark == 0`,
       exact `leg.entryK == mkt.kSide` (price & funding), `(mkt.lastOracleSlot != curSlot || leg.postOracle == 1)`
-      (same-slot pre-oracle staleness & zero-`dK` cancellation), AND live ADL/margin coherence
-      (`leg.cachedMm == computeMarginWithAdlFloor(effQtyCeil rawB oi raw, oi, raw, markP, mmBps, minMm)`),
+      (same-slot pre-oracle staleness & zero-`dK` cancellation), AND live ADL/margin coherence:
+      `leg.cachedMm` is `computeMarginWithAdlFloor(effQtyCeil rawB oi raw, ..)`, but at least `minMm` if `rawB > 0`,
       plus, when `requireLocked`, the same exact live coherence for `leg.cachedIm` at `imBps` (`#56 #9`).
     - Bankrupt-probed leg (`bankruptMark == 1`, allowed ONLY in `Liquidate` when `requireLocked == false`):
       re-verifies LIVE against `mkt` that `leg.entryK > mkt.kSide` and `loss > posPnl + freeCap + lockedMm`,
