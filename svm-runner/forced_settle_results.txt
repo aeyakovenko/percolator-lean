@@ -145,6 +145,8 @@ RESULT y5 after a 3-unit fill: equity 2802699325 IM 270000000; 60% owner's full 
 RESULT y5 then refresh + Op 7: ok
 RESULT y6 reopen alone: 24 keys, 896 bytes of 1232
 RESULT y6 8 refreshes + reopen: 25 keys, 992 bytes of 1232
+RESULT y7 Op 7 before the payment: ok
 RESULT y7 stranger's Core deposit into the vault portfolio: equity 2502399400 -> 3002399400
+RESULT y7 Op 7 after the payment: InstructionError(1, Custom(517))
 RESULT y7 the queued owner's full Op 3 after it: ok, 8195 CU for refresh + Op 3 on one market
-test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.80s
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 2.26s

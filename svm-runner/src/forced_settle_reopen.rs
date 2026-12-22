@@ -267,6 +267,16 @@ fn forced_settle_y7_stranger_gift_to_the_vault_portfolio() {
     send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &a]);
     let unlock = w.slot + DELAY;
     while w.slot < unlock { w.tick(2, 100 * U); }
+    let arm = ix_request_vault_amm_exit(w.pv_prog, w.vault, w.pfl, w.pda, w.amm_prog, w.amm);
+    let short = |w: &mut W| {
+        // Simulated: would Op 7 pass, i.e. is the vault short?
+        let mut tx = Transaction::new_with_payer(&[w.refresh_ix(w.pfl), arm.clone()], Some(&w.payer.pubkey()));
+        w.svm.expire_blockhash();
+        tx.sign(&[&w.payer], w.svm.latest_blockhash());
+        w.svm.simulate_transaction(tx).map(|_| "ok".to_string()).unwrap_or_else(|e| format!("{:?}", e.err))
+    };
+    let r = short(&mut w);
+    println!("RESULT y7 Op 7 before the payment: {r}");
     let donor = Keypair::new();
     w.svm.airdrop(&donor.pubkey(), 1_000_000_000).unwrap();
     let tok = create_tok_acc(&mut w.svm, &w.mint, &donor.pubkey(), 500 * U);
@@ -274,6 +284,8 @@ fn forced_settle_y7_stranger_gift_to_the_vault_portfolio() {
     send_ok(&mut w.svm, ix_deposit_collateral(w.prog, w.dex, w.pfl, donor.pubkey(), tok, w.mint, w.dex_vault,
         TOKEN_PROGRAM_ID, 500 * U), &w.payer, &[&w.payer, &donor]);
     println!("RESULT y7 stranger's Core deposit into the vault portfolio: equity {e0} -> {}", w.cap());
+    let r = short(&mut w);
+    println!("RESULT y7 Op 7 after the payment: {r}");
     let ixs = [w.refresh_ix(w.pfl), w.exit_ix(true, shares)];
     w.svm.expire_blockhash();
     let meta = send_ixs_try_meta(&mut w, &ixs, &a);
