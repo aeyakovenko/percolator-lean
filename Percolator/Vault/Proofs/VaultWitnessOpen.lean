@@ -119,13 +119,15 @@ private def openAccts0 : List ChainAcct :=
   [mkVaultA 10, wRecA, wOwnA, wDestA, wDexA, openPflA, wMintA, wDexVaultA,
    mkOpenMktA 32, openAmmA, openFeedA]
 
-private def openChain0 : Chain :=
+/-- Open-leg fixture: a vault portfolio with one fresh open leg. -/
+def openChain0 : Chain :=
   { accts := acctLookup openAccts0
     slot := 32
     unixTimestamp := 1000
     keysConsistent := acctLookup_key openAccts0 }
 
-private def openReqMetas0 : List TxAccMeta :=
+/-- Op 5 accounts of the open-leg fixture. -/
+def openReqMetas0 : List TxAccMeta :=
   requestWithdrawMetas wVaultPk wRecPk wOwnPk wPflPk wCorePid [wMktPk]
 
 private def openRefMetas0 : List TxAccMeta :=
@@ -342,7 +344,8 @@ private theorem open0_funded : LedgerFunds openChain0 := by
     · exact absurd (mkBytes_size .. ▸ hSz165) (by decide)
     · exact absurd (mkBytes_size .. ▸ hSz165) (by decide)
 
-private theorem open0_reqSetup :
+/-- The open-leg Op 5 transaction is within Agave bounds with distinct keys. -/
+theorem open0_reqSetup :
     LocalTxSetup openChain0 openReqMetas0 wSg (requestWithdrawIx 100000) wPid := by
   refine ⟨fun m0 hm => ?_, by decide, by decide, by decide⟩
   simp only [openReqMetas0, requestWithdrawMetas, List.map_cons, List.map_nil, List.cons_append,
@@ -404,6 +407,109 @@ private theorem legOf_eq_typedLegOf (c : Chain) (k : Pubkey) (j : Nat) :
 private theorem readLegAt_eq_typedLegOf (b : ByteArray) (j : Nat) :
     readLegAt b j = TypedChainComposition.legOf ⟨Pubkey.zero, Pubkey.zero, 0, b, false⟩ j := rfl
 
+/-- Leg 0 is the only active leg of the fixture's vault portfolio. -/
+theorem open0_idle (i : Nat) (hi : i < 8) (ne : i ≠ 0) :
+    (TypedChainComposition.legOf (openChain0.acctOrEmpty wPflPk) i).active = 0 := by
+  rw [open0_A5]
+  exact openPfl_restIdle i hi ne
+
+/-- Leg 0 of the fixture's vault portfolio is active, long and trades on the fixture market. -/
+theorem open0_leg :
+    (TypedChainComposition.legOf (openChain0.acctOrEmpty wPflPk) 0).active = 1 ∧
+      (TypedChainComposition.legOf (openChain0.acctOrEmpty wPflPk) 0).market = wMktPk ∧
+      (TypedChainComposition.legOf (openChain0.acctOrEmpty wPflPk) 0).side = SIDE_LONG := by
+  rw [open0_A5]
+  exact ⟨openPflL0Read.1, openPflL0Read.2.2.2.2.1, openPflL0Read.2.1⟩
+
+/-- The open-leg fixture binds its receipt. -/
+theorem open0_bound : Bound wPid wVaultPk wRecPk wOwnPk openChain0 := by
+  have hV0 := mkVaultRead 10 (Or.inr rfl)
+  have hR0 := wRecRead
+  exact
+  { vOwner := by rw [open0_A0]
+    vSize := by
+      rw [open0_A0]
+      exact mkBytes_size ..
+    vMagic := by
+      rw [vaultOf, open0_A0]
+      exact hV0.1
+    rOwner := by rw [open0_A1]
+    rSize := by
+      rw [open0_A1]
+      exact mkBytes_size ..
+    rMagic := by
+      rw [recOf, open0_A1]
+      exact hR0.1
+    rVault := by
+      rw [recOf, open0_A1]
+      exact hR0.2.1
+    rMine := by
+      rw [recOf, open0_A1]
+      exact hR0.2.2.1 }
+
+/-- The open-leg fixture pins its vault portfolio. -/
+theorem open0_pinned : Pinned wVaultPk wPflPk wCorePid openChain0 := by
+  have hV0 := mkVaultRead 10 (Or.inr rfl)
+  have hP0 := openPflHdrRead
+  exact
+  { percKey := by
+      rw [vaultOf, open0_A0]
+      exact hV0.2.1
+    pflKey := by
+      rw [vaultOf, open0_A0]
+      exact hV0.2.2.1
+    owner := by rw [open0_A5]
+    size := by
+      rw [open0_A5]
+      exact mkBytes_size ..
+    magic := by
+      rw [pflOf, open0_A5]
+      exact hP0.1
+    fits := by
+      rw [pflOf, open0_A5, hP0.2.2.2.2.2.1, hP0.2.2.1]
+      decide }
+
+/-- The open leg of the fixture is ready: fresh market, settled marks, margin met. -/
+theorem open0_ready : PortfolioReady openChain0 openReqMetas0 wPflPk wCorePid 0 := by
+  have hL0 := openPflL0Read
+  have hM32 := openMktRead 32 (Or.inl rfl)
+  refine ⟨by
+      rw [open0_A5, openPfl_legSum_zero]
+      rfl,
+    fun i hi hAct hSide => ?_⟩
+  by_cases hi0 : i = 0
+  · subst hi0
+    unfold OpenLegReady MarketReady MarginReady
+    rw [open0_A5]
+    refine ⟨hL0.2.2.2.2.2.2.2.2.1, hL0.2.2.2.2.2.2.2.2.2.2.2.2,
+      ⟨5, by decide, by decide, by
+        rw [hL0.2.2.2.2.1]
+        rfl⟩,
+      by rw [hL0.2.2.2.2.1, open0_A11],
+      by
+        rw [hL0.2.2.2.2.1, open0_A11]
+        exact mkBytes_size ..,
+      by
+        rw [hL0.2.2.2.2.1, open0_A11]
+        exact hM32.1,
+      by
+        rw [hL0.2.2.2.2.1, open0_A11]
+        simp only [Percolator.Core.Kernels.Specs.kSideOf, hL0.2.1, hL0.2.2.2.2.2.2.1,
+          hM32.2.2.2.2.2.2.1, beq_self_eq_true, ↓reduceIte],
+      fun _ => by
+        rw [hL0.2.2.2.2.1, open0_A11]
+        exact hM32.2.2.2.2.1,
+      fun _ => hL0.2.2.1,
+      by
+        rw [hL0.2.2.2.2.1, open0_A11]
+        simp only [effNat, oiOf, rawOf, marginReqNat, adlDustNat, newMarginNat, marginAdlFloorNat,
+          hL0.2.1, hL0.2.2.2.2.2.1, hL0.2.2.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.1,
+          hM32.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.2.2.2.2.1,
+          hM32.2.2.2.2.2.2.2.2.2.2.2, ↓reduceIte]
+        decide⟩
+  · rw [open0_A5] at hAct
+    exact absurd (openPfl_restIdle i hi hi0) hAct
+
 /-- **Issue `#248(a)/(b)` Crown Jewel — 4-Step Open-Leg Delayed Exit (`delay = 10 > 0`):**
     1. REAL Op 5 (`RequestWithdrawVault`) at slot 32 on an open long-leg vault (`totalIm = 100_000`),
        queuing `pending = 100_000`, `unlock = 42`, `exitCap = 105_000`,
@@ -419,81 +525,9 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
   have hL0 := openPflL0Read
   have hM32 := openMktRead 32 (Or.inl rfl)
   have hM42 := openMktRead 42 (Or.inr rfl)
-  have hBound0 : Bound wPid wVaultPk wRecPk wOwnPk openChain0 :=
-    { vOwner := by rw [open0_A0]
-      vSize := by
-        rw [open0_A0]
-        exact mkBytes_size ..
-      vMagic := by
-        rw [vaultOf, open0_A0]
-        exact hV0.1
-      rOwner := by rw [open0_A1]
-      rSize := by
-        rw [open0_A1]
-        exact mkBytes_size ..
-      rMagic := by
-        rw [recOf, open0_A1]
-        exact hR0.1
-      rVault := by
-        rw [recOf, open0_A1]
-        exact hR0.2.1
-      rMine := by
-        rw [recOf, open0_A1]
-        exact hR0.2.2.1 }
-  have hPin0 : Pinned wVaultPk wPflPk wCorePid openChain0 :=
-    { percKey := by
-        rw [vaultOf, open0_A0]
-        exact hV0.2.1
-      pflKey := by
-        rw [vaultOf, open0_A0]
-        exact hV0.2.2.1
-      owner := by rw [open0_A5]
-      size := by
-        rw [open0_A5]
-        exact mkBytes_size ..
-      magic := by
-        rw [pflOf, open0_A5]
-        exact hP0.1
-      fits := by
-        rw [pflOf, open0_A5, hP0.2.2.2.2.2.1, hP0.2.2.1]
-        decide }
-  have hReady0 : PortfolioReady openChain0 openReqMetas0 wPflPk wCorePid 0 := by
-    refine ⟨by
-        rw [open0_A5, openPfl_legSum_zero]
-        rfl,
-      fun i hi hAct hSide => ?_⟩
-    by_cases hi0 : i = 0
-    · subst hi0
-      unfold OpenLegReady MarketReady MarginReady
-      rw [open0_A5]
-      refine ⟨hL0.2.2.2.2.2.2.2.2.1, hL0.2.2.2.2.2.2.2.2.2.2.2.2,
-        ⟨5, by decide, by decide, by
-          rw [hL0.2.2.2.2.1]
-          rfl⟩,
-        by rw [hL0.2.2.2.2.1, open0_A11],
-        by
-          rw [hL0.2.2.2.2.1, open0_A11]
-          exact mkBytes_size ..,
-        by
-          rw [hL0.2.2.2.2.1, open0_A11]
-          exact hM32.1,
-        by
-          rw [hL0.2.2.2.2.1, open0_A11]
-          simp only [Percolator.Core.Kernels.Specs.kSideOf, hL0.2.1, hL0.2.2.2.2.2.2.1,
-            hM32.2.2.2.2.2.2.1, beq_self_eq_true, ↓reduceIte],
-        fun _ => by
-          rw [hL0.2.2.2.2.1, open0_A11]
-          exact hM32.2.2.2.2.1,
-        fun _ => hL0.2.2.1,
-        by
-          rw [hL0.2.2.2.2.1, open0_A11]
-          simp only [effNat, oiOf, rawOf, marginReqNat, adlDustNat, newMarginNat, marginAdlFloorNat,
-            hL0.2.1, hL0.2.2.2.2.2.1, hL0.2.2.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.1,
-            hM32.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.2.2.2.1, hM32.2.2.2.2.2.2.2.2.2.1,
-            hM32.2.2.2.2.2.2.2.2.2.2.2, ↓reduceIte]
-          decide⟩
-    · rw [open0_A5] at hAct
-      exact absurd (openPfl_restIdle i hi hi0) hAct
+  have hBound0 := open0_bound
+  have hPin0 := open0_pinned
+  have hReady0 := open0_ready
   -- Step 1: REAL Op 5 RequestWithdrawVault at slot 32
   obtain ⟨hOkReq, hReqSlot, hReqTs, hRecReq, hVaultReq, hVDataReq, hFrameReq, hShapeReq, hLedgerReq⟩ :=
     op5_request_exact (c := openChain0) (mkts := [TxAccMeta.mk wMktPk false]) (pnl := 0)

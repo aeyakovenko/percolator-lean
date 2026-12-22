@@ -1,10 +1,10 @@
-import Percolator.Audit.ExitStepQueueInstances
+import Percolator.Audit.ExitStepVaultScan
 
 /-!
 # Percolator.Audit.ExitStepVaultRequest
 
-Vault Op 5 (`RequestWithdrawVault`) as an `ExitStepIff` instance. Its handler scans the trailing market
-accounts before the queue update, so the setup `PvRequestPre` reads them from the `Scope`.
+Vault Op 5 (`RequestWithdrawVault`) as an `ExitStepIff` instance with no setup premise. Its handler scans the
+trailing market accounts before the queue update, so the guard `PvRequestEnabled` reads them from the `Scope`.
 -/
 
 set_option autoImplicit false
@@ -22,20 +22,9 @@ open Percolator.PercolatorVault Percolator.Verify.PromiseVaultDelayedExitFwd
 open Percolator.Verify.PromiseDelayedExitFwdKit
 open Percolator.Verify Percolator.Vault.Proofs
 open Percolator.Core.Kernels Percolator.Verify.TypedChainComposition SymExec
-open LeanSVM.Verify.MathSpecs
+open LeanSVM.Verify.MathSpecs Percolator.Verify.PromiseCoreKernelFwd
 
 def pvReqPos : RequestPos → Fin 5 | .vault => 0 | .receipt => 1 | .owner => 2 | .vaultPfl => 3 | .percProg => 4
-
-/-- No leg of the portfolio account `a` is active. -/
-def PvIdle (a : ChainAcct) : Prop := ∀ i : Fin MAX_LEGS.toNat, byteArrayRead a.data (legActive i).toNat = 0
-
-/-- Op 5 setup. The vault portfolio is `PortfolioReady` (any mix of open and flat legs, with the trailing
-    accounts in `s.metas` holding the markets of the open legs) and its NAV fits. The leg scan is derived for
-    a `LocalTxSetup` transaction (all keys distinct, Agave size limits), or when no leg is active. -/
-def PvRequestPre (x : Query.Inputs (Fin 5)) (s : Scope) (c : Chain) : Prop :=
-  ∃ pnl, PortfolioReady c s.metas (x.key 3) (x.key 4) pnl ∧
-    (equity (pflOf c (x.key 3))).toNat + pnl.toNat < 2 ^ 64 ∧
-    (LocalTxSetup c s.metas s.signers x.ix s.program ∨ PvIdle (c.acctOrEmpty (x.key 3)))
 
 /-- The typed `active` field of leg `i` is the byte at `legActive i`. -/
 private theorem legOf_idle (a : ChainAcct) (i : Nat) (hi : i < 8)
@@ -48,40 +37,63 @@ private theorem legOf_idle (a : ChainAcct) (i : Nat) (hi : i < 8)
   rw [byteArrayRead_sliceBytes _ _ _ _ (by decide), ← off]
   exact idle
 
-/-- A portfolio with no active leg needs no further setup. -/
-theorem PvRequestPre.of_idle {x : Query.Inputs (Fin 5)} {s : Scope} {c : Chain}
-    (idle : PvIdle (c.acctOrEmpty (x.key 3))) : PvRequestPre x s c := by
-  have off : ∀ i < 8, (legOf (c.acctOrEmpty (x.key 3)) i).active = 0 := fun i hi =>
-    legOf_idle (c.acctOrEmpty (x.key 3)) i hi (idle ⟨i, hi⟩)
-  have zero : legSum Leg.posPnl (c.acctOrEmpty (x.key 3)) = 0 := by
+/-- A portfolio with no active leg passes the leg checks with no unclaimed PnL. -/
+theorem PvLegs.of_idle {c : Chain} {ms : List TxAccMeta} {pfl perc : Pubkey}
+    (idle : ∀ i : Fin MAX_LEGS.toNat, byteArrayRead (c.acctOrEmpty pfl).data (legActive i).toNat = 0) :
+    PvLegs c ms pfl perc 0 := by
+  have off : ∀ i < 8, (legOf (c.acctOrEmpty pfl) i).active = 0 := fun i hi =>
+    legOf_idle (c.acctOrEmpty pfl) i hi (idle ⟨i, hi⟩)
+  have zero : legSum Leg.posPnl (c.acctOrEmpty pfl) = 0 := by
     unfold legSum
     rw [show List.range MAX_LEGS.toNat = [0, 1, 2, 3, 4, 5, 6, 7] from rfl]
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, off 0 (by decide), off 1 (by decide),
       off 2 (by decide), off 3 (by decide), off 4 (by decide), off 5 (by decide), off 6 (by decide),
       off 7 (by decide), ↓reduceIte, Nat.add_zero]
-  have ready : PortfolioReady c s.metas (x.key 3) (x.key 4) 0 := by
-    unfold PortfolioReady
-    refine And.intro ?_ ?_
-    · rw [zero]
-      exact UInt64.toNat_zero
-    · intro i hi L act _
-      exact absurd (off i hi) act
-  have fit : (equity (pflOf c (x.key 3))).toNat + (0 : UInt64).toNat < 2 ^ 64 := by
-    rw [show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero]
-    exact UInt64.toNat_lt _
-  exact ⟨0, ready, fit, .inr idle⟩
+  refine ⟨⟨?_, fun i hi act _ => absurd (off i hi) act⟩, fun i hi act _ => absurd (off i hi) act⟩
+  rw [zero]
+  exact UInt64.toNat_zero
 
-/-- Exact Op 5 guard. -/
-def PvRequestEnabled (x : Query.Inputs (Fin 5)) (c : Chain) : Prop :=
-  ∃ fs, PercolatorVault.requestAction.eval (reIdx pvReqPos x) c.slot = .ok fs
+/-- Exact Op 5 guard: the queue update's own checks, then the leg scan of the vault portfolio with an
+    unclaimed PnL whose NAV fits. -/
+def PvRequestEnabled (x : Query.Inputs (Fin 5)) (s : Scope) (c : Chain) : Prop :=
+  (∃ fs, PercolatorVault.requestAction.eval (reIdx pvReqPos x) c.slot = .ok fs) ∧
+    ∃ pnl, PvLegs c s.metas (x.key 3) (x.key 4) pnl ∧ (equity (pflOf c (x.key 3))).toNat + pnl.toNat < 2 ^ 64
 
-/-- The clock-and-NAV prefix of Op 5 succeeds on a flat, pinned portfolio. -/
-private theorem flat_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+/-- A query update that evaluates has pinned the vault portfolio and Core program. -/
+private theorem pinned_of_eval {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (h5 : 5 ≤ ms.length)
+    (h : ∃ fs, PercolatorVault.requestAction.eval
+      (reIdx pvReqPos (Query.inputs c ms sg ix pid (prefixIndex 5 h5))) c.slot = .ok fs) :
+    let x := Query.inputs c ms sg ix pid (prefixIndex 5 h5)
+    Pinned (x.key 0) (x.key 3) (x.key 4) c ∧ PvVault.size.toNat ≤ (c.acctOrEmpty (x.key 0)).data.size := by
+  intro x
+  obtain ⟨fs, hEval⟩ := h
+  obtain ⟨_, a, read, b, comp, _, _⟩ := (Query.Update2.eval_ok ..).mp hEval
+  svm_query_ok [PercolatorVault.requestAction, requestQuery] at read
+  obtain ⟨_, _, _, _, ⟨_, vsz, _⟩, percK, _, _, _, _, _, _, _, pflK, pflOwn, pflSz, pflMag, hA⟩ := read
+  subst hA
+  have sizeEq : ∀ (k : Fin 5) (w : UInt64), UInt64.ofNat (x.acct k).data.size = w →
+      (x.acct k).data.size = w.toNat := by
+    intro k w h
+    have lt : (x.acct k).data.size < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
+      (hB.2.1 _ (List.getElem_mem (Nat.lt_of_lt_of_le k.isLt h5)))
+    rw [← h, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lt]
+  have fits : (pflOf c (x.key 3)).capital.toNat + (pflOf c (x.key 3)).totalLockedMm.toNat < 2 ^ 64 := by
+    simp only [PercolatorVault.requestAction, requestCompute, requestComputeSpec,
+      Query.Scalar.eval_ok_bind, Query.Scalar.add, Query.succeeds_test] at comp
+    obtain ⟨_, _, _, tot, _⟩ := comp
+    exact tot.1
+  exact ⟨⟨(of_decide_eq_true percK).symm, (of_decide_eq_true pflK).symm, of_decide_eq_true pflOwn,
+    sizeEq 3 _ pflSz, pflMag, fits⟩, Nat.le_of_eq (sizeEq 0 _ vsz).symm⟩
+
+/-- The clock-and-NAV prefix of Op 5 succeeds on a pinned portfolio that passes the leg checks. -/
+private theorem open_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (S : StrictInput.Prefix 5 c ms sg ix pid) (h5 : 5 ≤ ms.length) {vault pfl perc : Pubkey}
     (kv : S.slots.key ⟨0, by omega⟩ = vault) (kp : S.slots.key ⟨3, by omega⟩ = pfl)
     (kq : S.slots.key ⟨4, by omega⟩ = perc) (N : Pinned vault pfl perc c)
-    (vfit : PvVault.size.toNat ≤ (c.acctOrEmpty vault).data.size) (idle : ∀ i : Fin MAX_LEGS.toNat,
-      byteArrayRead (S.slots.acct ⟨3, by omega⟩).data (legActive i).toNat = 0) :
+    (vfit : PvVault.size.toNat ≤ (c.acctOrEmpty vault).data.size) {pnl : UInt64}
+    (legs : PvLegs c ms (ms[3]'(by omega)).key (ms[4]'(by omega)).key pnl)
+    (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) :
     TxExecution (fun _ => False)
       (requestClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 3) (S.slots.slotPtr 4))
       S.slots.sPre fun r _ => r = c.slot := by
@@ -90,6 +102,14 @@ private theorem flat_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
     change STACK_MEM_HI.toNat % 8 = 0
     decide)
   have room64 := S.room (by decide : 264 ≤ STACK_MEM_HI.toNat)
+  have size : (c.acctOrEmpty (ms[3]'(by omega)).key).data.size = PflOff.size.toNat := by
+    have e : (ms[3]'(by omega)).key = pfl := kp
+    exact e ▸ N.size
+  have fresh := reqFresh_of_walk S.slots h5 (S.full ⟨3, by omega⟩ (show 3 < 5 by decide)) (f 4 (by decide)) size legs.1
+    fun i hi act side => by
+      obtain ⟨j, hj, lo, key, firsts⟩ := legs.2 i hi act side
+      exact ⟨j, hj, lo, key, fun k hk h1 h2 =>
+        slotFacts S.slots hk ((canonical_nonDup S.bounds hk).mpr (firsts k hk h1 h2))⟩
   unfold requestClock
   show TxExecution _ _ _ _
   svm_fwd_step using [ck.1]
@@ -100,19 +120,96 @@ private theorem flat_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
     (UInt64.ofNat ms.length - 5)]
   refine fwd_ctx room64 ck.2 fun m s5 fS top ctx room5 => ?_
   have acc5 := hmem.trans_same fS
-  have size : (S.slots.acct ⟨3, by omega⟩).data.size = PflOff.size.toNat := by
-    have e : S.slots.acct ⟨3, by omega⟩ = c.acctOrEmpty pfl := kp ▸ rfl
-    rw [e]
-    exact N.size
-  have fresh := fresh_of_idle_on S.slots (ip := 3) (by omega) (f 3 (by decide)) size idle 2
-    (if (UInt64.ofNat ms.length - 5) > 0 then S.slots.slotPtr 5 else 0) (AccountView.keyPtr (S.slots.slotPtr 4))
-    (UInt64.ofNat ms.length - 5)
-  have navFit : (equity (pflOf c pfl)).toNat + (0 : UInt64).toNat < 2 ^ 64 := UInt64.toNat_lt _
   show TxExecution _ _ _ _
   svm_fwd_step using [fwd_nav_on S.slots (iv := 0) (ip := 3) (iq := 4) (by omega) (by omega) (by omega)
     (f 0 (by decide)) (f 3 (by decide)) (f 4 (by decide)) (fun _ => rfl) kv kp kq N vfit fresh navFit
     acc5 top ctx room5]
   exact ⟨c.slot, _, TxForward.fwd_pure _ c.slot, rfl⟩
+
+/-- The market-context setup of `requestClock`, split off from its continuation. -/
+private theorem ctx_assoc {α : Type} (x y z : UInt64) (k : Ptr → SolanaM α) :
+    ((stackAlloc 24 >>= fun m => storeU64 m 0 x >>= fun _ => storeU64 m 8 y >>= fun _ => storeU64 m 16 z >>=
+      fun _ => pure m) >>= k) = (stackAlloc 24 >>= fun m => storeU64 m 0 x >>= fun _ => storeU64 m 8 y >>=
+      fun _ => storeU64 m 16 z >>= fun _ => k m) := by
+  simp only [bind_assoc, pure_bind]
+
+/-- A successful clock prefix has run the leg scan, so the leg checks hold and the NAV fits. -/
+private theorem legs_of_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {pid : Pubkey} (S : StrictInput.Prefix 5 c ms sg ix pid) (h5 : 5 ≤ ms.length) {pfl : Pubkey}
+    (kp : S.slots.key ⟨3, by omega⟩ = pfl) (size : (c.acctOrEmpty pfl).data.size = PflOff.size.toNat)
+    {slot : UInt64} {wClk : SvmState}
+    (h : requestClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 3) (S.slots.slotPtr 4)
+      S.slots.sPre = .ok slot wClk) :
+    ∃ pnl, PvLegs c ms pfl (ms[4]'(by omega)).key pnl ∧ (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64 := by
+  have h3 : 3 < ms.length := by omega
+  have key : ms[3].key = pfl := kp
+  rw [← key] at size ⊢
+  clear kp key
+  have f4 := S.facts 4 (by omega) (by decide)
+  have nd3 : S.slots.nonDup ⟨3, by omega⟩ = true := S.full ⟨3, by omega⟩ (show 3 < 5 by decide)
+  have ck := (fwd_clock_of PercolatorVault.getClockSlot) S.slots.sPre (S.room (by decide)) (by
+    change STACK_MEM_HI.toNat % 8 = 0
+    decide)
+  unfold requestClock at h
+  rw [bind_ok ck.1.run] at h
+  simp only [← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
+  rw [bind_ok (fwd_mktStart_of S.slots (i := 4) (by omega) f4 ck.1.mem (UInt64.ofNat ms.length - 5)).run] at h
+  obtain ⟨m, t, alloc, acc, top, ctx, room⟩ := fwd_ctx (k := fun m => pure m)
+    (Q := fun m t => MemStackOr S.slots.sPre t (fun _ => False) ∧ t.stackSp = m ∧
+      CtxAt t m (if UInt64.ofNat ms.length - 5 > 0 then S.slots.slotPtr 5 else 0)
+        (AccountView.keyPtr (S.slots.slotPtr 4)) (UInt64.ofNat ms.length - 5) ∧ StackRoom t 200)
+    (S.room (by decide : 264 ≤ STACK_MEM_HI.toNat)) ck.2
+    fun m t fS top ctx room => ⟨m, t, TxForward.fwd_pure t m, ck.1.mem.trans_same fS, top, ctx, room⟩
+  replace h := (congrFun (ctx_assoc (if UInt64.ofNat ms.length - 5 > 0 then S.slots.slotPtr 5 else 0)
+    (AccountView.keyPtr (S.slots.slotPtr 4)) (UInt64.ofNat ms.length - 5) fun m =>
+      loadFreshPvNav (AccountView.dataPtr (S.slots.slotPtr 0)) (S.slots.slotPtr 3) (S.slots.slotPtr 4) m c.slot 2
+        >>= fun _ => pure c.slot) _).trans h
+  replace h := (bind_ok alloc.run).symm.trans h
+  obtain ⟨_, _, nav, _⟩ := (bind_ok_iff ..).mp h
+  unfold loadFreshPvNav at nav
+  obtain ⟨_, _, q, nav⟩ := (bind_ok_iff ..).mp nav
+  obtain ⟨_, e⟩ := (pubkeyEq_ok_iff ..).mp q
+  rw [e] at nav
+  obtain ⟨_, nav⟩ := bind_require_ok nav
+  obtain ⟨_, _, q, nav⟩ := (bind_ok_iff ..).mp nav
+  obtain ⟨_, e⟩ := (pubkeyEq_ok_iff ..).mp q
+  rw [e] at nav
+  obtain ⟨_, nav⟩ := bind_require_ok nav
+  rw [bind_ok (rfl : AccountView.dataLen _ _ = _)] at nav
+  obtain ⟨_, nav⟩ := bind_require_ok nav
+  rw [bind_ok (rfl : loadU32 _ _ _ = _)] at nav
+  obtain ⟨_, nav⟩ := bind_require_ok nav
+  obtain ⟨pnl, u, scan, nav⟩ := (bind_ok_iff ..).mp nav
+  have legs := scan_inv S.bounds h5 f4 ((canonical_nonDup S.bounds (by omega)).mp nd3) size acc top ctx room scan
+  have fresh := reqFresh_of_walk S.slots h5 nd3 f4 size legs.1 fun i hi act side => by
+    obtain ⟨j, hj, lo, key, firsts⟩ := legs.2 i hi act side
+    exact ⟨j, hj, lo, key, fun k hk h1 h2 =>
+      slotFacts S.slots hk ((canonical_nonDup S.bounds hk).mpr (firsts k hk h1 h2))⟩
+  obtain ⟨_, _, run, _⟩ := fresh t m acc top ctx room
+  obtain ⟨_, same⟩ := SvmStep.ok.inj (scan.symm.trans run.run)
+  have fit : PortfolioHeader.size.toNat ≤ (S.slots.acct ⟨3, by omega⟩).data.size :=
+    Nat.le_trans (by decide) (Nat.le_of_eq size.symm)
+  have f3 := slotFacts S.slots (by omega) nd3
+  have view := f3.readStruct (svm_codec PortfolioHeader) fit
+  have accU : MemStackOr S.slots.sPre u (fun _ => False) := same ▸ acc.trans_same run.mem
+  have cap := (accU.readU64_outside (f3.spanValid fit) (off := PflOff.capital) (by decide) (fun _ _ h => h)).trans
+    (congrArg PortfolioHeader.capital view)
+  have locked := (accU.readU64_outside (f3.spanValid fit) (off := PflOff.totalLockedMm) (by decide)
+    (fun _ _ h => h)).trans (congrArg PortfolioHeader.totalLockedMm view)
+  rw [bind_ok (rfl : loadU64 _ _ u = _), bind_ok (rfl : loadU64 _ _ u = _)] at nav
+  obtain ⟨tot, _, add, nav⟩ := (bind_ok_iff ..).mp nav
+  obtain ⟨_, val, _, st⟩ := (checkedAdd64_ok_iff ..).mp add
+  obtain ⟨_, _, add, _⟩ := (bind_ok_iff ..).mp nav
+  have sum := ((checkedAdd64_ok_iff ..).mp add).1
+  rw [val] at sum
+  refine ⟨pnl, legs, ?_⟩
+  have e : equity (pflOf c (ms[3]'(by omega)).key) =
+      u.readU64 (AccountView.dataPtr (S.slots.slotPtr 3) + PflOff.capital) +
+        u.readU64 (AccountView.dataPtr (S.slots.slotPtr 3) + PflOff.totalLockedMm) := by
+    rw [cap, locked]
+    rfl
+  rw [e]
+  exact sum
 
 /-- A successful run of Op 5's query update has executed the clock prefix at the chain slot. -/
 private theorem clock_of_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -198,34 +295,6 @@ private theorem request_markers {c : Chain} {ms : List TxAccMeta} {sg : List Pub
   exact fun
     | 0, _ => m0 | 1, _ => m1 | 2, _ => m2 | 3, _ => m3 | 4, _ => m4 | k + 5, hk => absurd hk (by omega)
 
-/-- The clock-and-NAV prefix of Op 5 succeeds on a pinned, `PortfolioReady` portfolio with open legs. -/
-private theorem open_clock {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (L : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length) {vault pfl perc : Pubkey}
-    (kv : L.slots.key ⟨0, by omega⟩ = vault) (kp : L.slots.key ⟨3, by omega⟩ = pfl)
-    (kq : L.slots.key ⟨4, by omega⟩ = perc) (N : Pinned vault pfl perc c)
-    (vfit : PvVault.size.toNat ≤ (c.acctOrEmpty vault).data.size) {pnl : UInt64}
-    (size : (c.acctOrEmpty (ms[3]'(by omega)).key).data.size = PflOff.size.toNat)
-    (ready : PortfolioReady c ms (ms[3]'(by omega)).key (ms[4]'(by omega)).key pnl)
-    (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) :
-    TxExecution (fun _ => False)
-      (requestClock (UInt64.ofNat ms.length) (L.slots.slotPtr 0) (L.slots.slotPtr 3) (L.slots.slotPtr 4))
-      L.slots.sPre fun r _ => r = c.slot := by
-  have ck := (fwd_clock_of PercolatorVault.getClockSlot) L.slots.sPre (L.room (by decide)) (stack_aligned L)
-  have room64 : StackRoom L.slots.sPre 264 := L.room (by decide)
-  unfold requestClock
-  show TxExecution _ _ _ _
-  svm_fwd_step using [ck.1]
-  have hmem := ck.1.mem
-  simp only [← TypedEwmaAndOcoSpecs.ite_bind_solana]
-  show TxExecution _ _ _ _
-  svm_fwd_step using [fwd_mktStart L (i := 4) (by omega) hmem (UInt64.ofNat ms.length - 5)]
-  refine fwd_ctx room64 ck.2 fun m s5 fS top ctx room5 => ?_
-  have acc5 := hmem.trans_same fS
-  show TxExecution _ _ _ _
-  svm_fwd_step using [fwd_nav L (iv := 0) (ip := 3) (iq := 4) (by omega) (by omega) (by omega) kv kp kq N
-    vfit (reqFresh_of_ready L h5 size ready) navFit acc5 top ctx room5]
-  exact ⟨c.slot, _, TxForward.fwd_pure _ c.slot, rfl⟩
-
 /-- Op 5 rejects fewer than five accounts. -/
 private theorem request_short {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (hB : AgaveTxBounds c ms sg ix) (short : ms.length < 5) :
@@ -248,12 +317,12 @@ private theorem request_short {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
     cases hReq
 
 /-- **Vault Op 5** `RequestWithdrawVault`, on open or flat portfolios. -/
-theorem pvRequest_exitStep : ExitStepIff pvDispatch 5 (fun _ : Fin 5 => .distinct) PvRequestPre
-      (fun x _ c => PvRequestEnabled x c) none
+theorem pvRequest_exitStep : ExitStepIff pvDispatch 5 (fun _ : Fin 5 => .distinct) (fun _ _ _ => True)
+      PvRequestEnabled none
       (fun x s c => (PercolatorVault.requestAction.model (reIdx pvReqPos x) c.slot).commit s c) := by
   refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen hPos hOp => ?_)
     (fun c pid ms sg ix hB hPos hOp hLen hAl => ?_) (fun c pid ms sg ix hB hPos hOp short => ?_)
-  · intro x ⟨pnl, ready, navSum, scan⟩
+  · intro x _
     let index : RequestPos → Fin ms.length := fun i => prefixIndex 5 hLen (pvReqPos i)
     let run := PercolatorVault.requestAction.run
       (requestClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 3) (S.slots.slotPtr 4))
@@ -301,7 +370,7 @@ theorem pvRequest_exitStep : ExitStepIff pvDispatch 5 (fun _ : Fin 5 => .distinc
         (requestClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 3) (S.slots.slotPtr 4))
         S.slots.sPre c.slot wClk →
         (Contract.succeeded (PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid)) = true ↔
-          PvRequestEnabled x c) ∧
+          ∃ fs, PercolatorVault.requestAction.eval (reIdx pvReqPos x) c.slot = .ok fs) ∧
         (Contract.succeeded (PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid)) = true →
           (executeChainTxn c pid PercolatorVault.dispatch ms sg ix).accts =
             (PercolatorVault.requestAction.model (reIdx pvReqPos x) c.slot).commit ⟨pid, ms, sg⟩ c) := by
@@ -311,49 +380,32 @@ theorem pvRequest_exitStep : ExitStepIff pvDispatch 5 (fun _ : Fin 5 => .distinc
         c.slot time route
       exact of_outcome (Contract.refines (prog := PercolatorVault.dispatch) (ix := ix) ver.valid)
         (PercolatorVault.requestAction.enabled requestWithdrawVault_safe index c.slot)
-    have clock : PvRequestEnabled x c ∨ Contract.succeeded (PercolatorVault.dispatch ACC_MEM_LO S.slots.sPre) = true →
+    have run_clock : Contract.succeeded (PercolatorVault.dispatch ACC_MEM_LO S.slots.sPre) = true →
         ∃ wClk, TxExecState (fun _ => False)
           (requestClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 3) (S.slots.slotPtr 4))
           S.slots.sPre c.slot wClk := by
-      rintro (⟨fs, hEval⟩ | hOk)
-      · obtain ⟨_, a, read, b, comp, _, _⟩ := (Query.Update2.eval_ok ..).mp hEval
-        svm_query_ok [PercolatorVault.requestAction, requestQuery] at read
-        obtain ⟨_, _, _, _, ⟨_, vsz, _⟩, percK, _, _, _, _, _, _, _, pflK, pflOwn, pflSz, pflMag, hA⟩ := read
-        subst hA
-        have sizeEq : ∀ (k : Fin 5) (w : UInt64), UInt64.ofNat (x.acct k).data.size = w →
-            (x.acct k).data.size = w.toNat := by
-          intro k w h
-          have lt : (x.acct k).data.size < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
-            (S.bounds.2.1 _ (List.getElem_mem (Nat.lt_of_lt_of_le k.isLt hLen)))
-          rw [← h, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lt]
-        have fits : (pflOf c (x.key 3)).capital.toNat + (pflOf c (x.key 3)).totalLockedMm.toNat < 2 ^ 64 := by
-          simp only [PercolatorVault.requestAction, requestCompute, requestComputeSpec,
-            Query.Scalar.eval_ok_bind, Query.Scalar.add, Query.succeeds_test] at comp
-          obtain ⟨_, _, _, tot, _⟩ := comp
-          exact tot.1
-        have N : Pinned (x.key 0) (x.key 3) (x.key 4) c :=
-          ⟨(of_decide_eq_true percK).symm, (of_decide_eq_true pflK).symm, of_decide_eq_true pflOwn,
-            sizeEq 3 _ pflSz, pflMag, fits⟩
-        have vfit : PvVault.size.toNat ≤ (c.acctOrEmpty (x.key 0)).data.size := Nat.le_of_eq (sizeEq 0 _ vsz).symm
-        rcases scan with L | idle
-        · have size : (c.acctOrEmpty (x.key 3)).data.size = PflOff.size.toNat := N.size
-          obtain ⟨_, w, time, rfl⟩ := open_clock L hLen rfl rfl rfl N vfit size ready navSum
-          exact ⟨w, time⟩
-        · obtain ⟨_, w, time, rfl⟩ := flat_clock S hLen rfl rfl rfl N vfit idle
-          exact ⟨w, time⟩
-      · rw [route] at hOk
-        cases hr : run S.slots.sPre with
-        | err e t =>
-          rw [hr] at hOk
-          cases hOk
-        | ok u t => exact clock_of_run S hLen hr
-    refine ⟨⟨fun h => ?_, fun h => ?_⟩, fun h => ?_⟩
-    · obtain ⟨w, time⟩ := clock (.inr h)
-      exact (verified w time).1.mp h
-    · obtain ⟨w, time⟩ := clock (.inl h)
-      exact (verified w time).1.mpr h
-    · obtain ⟨w, time⟩ := clock (.inr h)
-      exact (verified w time).2 h
+      intro hOk
+      rw [route] at hOk
+      cases hr : run S.slots.sPre with
+      | err e t =>
+        rw [hr] at hOk
+        cases hOk
+      | ok u t => exact clock_of_run S hLen hr
+    have checks : Contract.succeeded (PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid)) = true ↔
+        PvRequestEnabled x ⟨pid, ms, sg⟩ c := by
+      constructor
+      · intro h
+        obtain ⟨w, time⟩ := run_clock h
+        have hEval := (verified w time).1.mp h
+        have N := (pinned_of_eval S.bounds hLen hEval).1
+        exact ⟨hEval, legs_of_clock S hLen rfl N.size time.run⟩
+      · rintro ⟨hEval, pnl, legs, navSum⟩
+        obtain ⟨N, vfit⟩ := pinned_of_eval S.bounds hLen hEval
+        obtain ⟨_, w, time, rfl⟩ := open_clock S hLen rfl rfl rfl N vfit legs navSum
+        exact (verified w time).1.mpr hEval
+    refine ⟨checks, fun h => ?_⟩
+    obtain ⟨w, time⟩ := run_clock h
+    exact (verified w time).2 h
   · have op := StrictInput.opcode hB hOp (by decide) pid STACK_MEM_HI
     rw [show PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleRequestWithdrawVault ACC_MEM_LO (serializeTx c ms sg ix pid) from
