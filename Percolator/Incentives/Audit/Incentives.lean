@@ -163,10 +163,13 @@ def Op4ApplyGovProposal : Prop :=
       incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat ≤ c.slot.toNat) →
     incRejects c pid ms sg ix)
 
-/-- Op 6 (`CloseReceiptCheckpoint`): owner-signed rent drain + frame + reject + `AgaveTxBounds` alias reject. -/
+/-- Op 6 (`CloseReceiptCheckpoint`). A close is signed by the receipt owner, happens only once claims are open,
+    and drops an unclaimed score only on an explicit forfeit. The record disappears, its rent goes to the owner
+    and nothing else changes. Other signers, early closes and `chk = owner` are rejected. Last, a successful
+    close leaves the record marked dead, so later instructions of the same transaction cannot use it. -/
 def Op6CloseReceiptCheckpoint : Prop :=
-  (∀ c pid cfg chk owner dest rest sg ix,
-    let ms := cfg :: chk :: owner :: dest :: rest
+  (∀ c pid cfg chk owner rest sg ix,
+    let ms := cfg :: chk :: owner :: rest
     LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
     incOk c pid ms sg ix = true →
     let c0 := cfgOf c cfg.key
@@ -174,23 +177,28 @@ def Op6CloseReceiptCheckpoint : Prop :=
     let c' := runInc c pid ms sg ix
     owner.key ∈ sg ∧ k0.cfg = cfg.key ∧ k0.owner = owner.key ∧
     incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat k0.lastEpoch.toNat ≤ c.slot.toNat ∧
-    (k0.hasClaimed = 1 ∨ k0.epochScore = 0 ∨ (if 2 ≤ ix.size then byteArrayRead ix 1 else 0) = 1) ∧
+    (k0.hasClaimed = 1 ∨ k0.epochScore = 0 ∨ byteArrayRead ix 1 = 1) ∧
     c'.accts chk.key = none ∧
-    (c'.acctOrEmpty dest.key).lamports.toNat =
-      (c.acctOrEmpty dest.key).lamports.toNat + (c.acctOrEmpty chk.key).lamports.toNat ∧
-    (∀ k, k ≠ chk.key → k ≠ dest.key → c'.accts k = c.accts k)) ∧
-  (∀ c pid cfg chk owner dest rest sg ix,
-    let ms := cfg :: chk :: owner :: dest :: rest
+    (c'.acctOrEmpty owner.key).lamports.toNat =
+      (c.acctOrEmpty owner.key).lamports.toNat + (c.acctOrEmpty chk.key).lamports.toNat ∧
+    (∀ k, k ≠ chk.key → k ≠ owner.key → c'.accts k = c.accts k)) ∧
+  (∀ c pid cfg chk owner rest sg ix,
+    let ms := cfg :: chk :: owner :: rest
     LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
     let c0 := cfgOf c cfg.key
     let k0 := chkOf c chk.key
     (owner.key ∉ sg ∨ k0.owner ≠ owner.key ∨
       c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat k0.lastEpoch.toNat) →
     incRejects c pid ms sg ix) ∧
-  (∀ c pid cfg chk owner dest rest sg ix,
-    let ms := cfg :: chk :: owner :: dest :: rest
-    AgaveTxBounds c ms sg ix → 1 ≤ ix.size → byteArrayRead ix 0 = 6 → chk.key = dest.key →
-    incRejects c pid ms sg ix)
+  (∀ c pid cfg chk owner rest sg ix,
+    let ms := cfg :: chk :: owner :: rest
+    AgaveTxBounds c ms sg ix → 1 ≤ ix.size → byteArrayRead ix 0 = 6 → chk.key = owner.key →
+    incRejects c pid ms sg ix) ∧
+  (∀ c pid cfg chk owner rest sg ix post,
+    let ms := cfg :: chk :: owner :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
+    IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post →
+    post.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = IncentivesModule.DEAD_MAGIC)
 
 /-- Op 7 (`CloseAppliedProposal`): post-deadline rent drain + frame + reject + `AgaveTxBounds` alias reject. -/
 def Op7CloseAppliedProposal : Prop :=
@@ -734,16 +742,16 @@ def Op4ApplyGovProposalKind1NV : Prop :=
     (IncentiveTarget.readBytes t'.data).pendingWeight = (propOf c prop).newValue ∧
     0 < (IncentiveTarget.readBytes t'.data).pendingActivateEpoch.toNat
 def Op6CloseReceiptCheckpointNV : Prop :=
-  ∃ c pid cfg chk owner dest k0 d0 d',
-    let ms := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
-    let msAlias := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨chk, true⟩]
+  ∃ c pid cfg chk owner k0 o0 o',
+    let ms := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, true⟩]
+    let msAlias := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨chk, true⟩]
     let ix : ByteArray := ⟨#[6, 0]⟩
     LocalTxSetup c ms [owner] ix pid ∧ LocalTxSetup c ms [] ix pid ∧
-    AgaveTxBounds c msAlias [owner] ix ∧ IncLive c ms ∧ c.accts chk = some k0 ∧
-    c.accts dest = some d0 ∧ 0 < k0.lamports.toNat ∧ incOk c pid ms [owner] ix = true ∧
-    (runInc c pid ms [owner] ix).accts chk = none ∧ (runInc c pid ms [owner] ix).accts dest = some d' ∧
-    d'.lamports.toNat = d0.lamports.toNat + k0.lamports.toNat ∧
-    incRejects c pid ms [] ix ∧ incRejects c pid msAlias [owner] ix
+    AgaveTxBounds c msAlias [chk] ix ∧ IncLive c ms ∧ c.accts chk = some k0 ∧
+    c.accts owner = some o0 ∧ 0 < k0.lamports.toNat ∧ incOk c pid ms [owner] ix = true ∧
+    (runInc c pid ms [owner] ix).accts chk = none ∧ (runInc c pid ms [owner] ix).accts owner = some o' ∧
+    o'.lamports.toNat = o0.lamports.toNat + k0.lamports.toNat ∧
+    incRejects c pid ms [] ix ∧ incRejects c pid msAlias [chk] ix
 def Op7CloseAppliedProposalNV : Prop :=
   ∃ cGood cBad pid cfg prop applied dest a0 d0 d',
     let ms := [⟨cfg, false⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨dest, true⟩]

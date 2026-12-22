@@ -917,7 +917,7 @@ private theorem epochCapSumInv_step :
         fun _ h => h⟩
     | 6 =>
       have hTag : byteArrayRead ix 0 = 6 := UInt8.toNat_inj.mp hOp
-      obtain ⟨_, chk, _, dest, _, _, hChkSz, hChkNone, hDestSome, hDestOwn, hDestData, hFr⟩ :=
+      obtain ⟨_, chk, dest, _, _, hChkMag, hChkNone, hDestSome, hDestOwn, hDestData, hFr⟩ :=
         op6_epoch_inv_spec S hLive hLen hTag hOk
       have hKeep : ∀ k, k ≠ chk.key →
           ((c.accts k).isSome → ((runInc c pid ms sg ix).accts k).isSome) ∧
@@ -939,9 +939,7 @@ private theorem epochCapSumInv_step :
           exact hSz rfl
       refine ⟨targets, pools, epochCapState_of_preserved hSt hSlot
         (by
-          have hK := hKeep cfgKey fun h => by
-            rw [h, hChkSz] at hCfgSzSt
-            exact absurd hCfgSzSt (by decide)
+          have hK := hKeep cfgKey fun h => absurd ((h ▸ hChkMag).symm.trans hSt.2.2.2.2.1) (by decide)
           have hCEq : cfgOf (runInc c pid ms sg ix) cfgKey = cfgOf c cfgKey := by
             unfold cfgOf
             rw [hK.2.2]
@@ -952,9 +950,7 @@ private theorem epochCapSumInv_step :
         (fun tk htk => by
           have hPre := hSt.2.2.2.2.2.2.2.2.2.1 tk htk
           have hSzT := hPre.2.2.1
-          have hK := hKeep tk fun h => by
-            rw [h, hChkSz] at hSzT
-            exact absurd hSzT (by decide)
+          have hK := hKeep tk fun h => absurd ((h ▸ hChkMag).symm.trans hPre.2.2.2.1) (by decide)
           refine ⟨hK.1 hPre.1, hK.2.1.trans hPre.2.1,
             (congrArg ByteArray.size hK.2.2).trans hPre.2.2.1, ?_⟩
           unfold tgtOf
@@ -971,9 +967,7 @@ private theorem epochCapSumInv_step :
         (fun tp htp => by
           have hPre := hSt.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 tp htp
           have hSzP := hPre.2.2.1
-          have hK := hKeep tp.2 fun h => by
-            rw [h, hChkSz] at hSzP
-            exact absurd hSzP (by decide)
+          have hK := hKeep tp.2 fun h => absurd ((h ▸ hChkMag).symm.trans hPre.2.2.2.1) (by decide)
           have hPEq : poolOf (runInc c pid ms sg ix) tp.2 = poolOf c tp.2 := by
             unfold poolOf
             rw [hK.2.2]

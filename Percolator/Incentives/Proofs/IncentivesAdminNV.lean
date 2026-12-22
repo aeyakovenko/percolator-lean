@@ -145,36 +145,36 @@ theorem op6_nv_proved : Op6CloseReceiptCheckpointNV := by
   have h1 := runInc_eval_once (c := cOp6) (pid := incPid) (ms := msOp6) (sg := [incOwnerKey])
     (ix := ⟨#[6, 0]⟩)
     (pred := fun c' => (c'.accts incChkKey).isNone &&
-      match c'.accts incDestKey with
+      match c'.accts incOwnerKey with
       | some d' => d'.lamports.toNat == 1_500_000
       | none => false)
     (by decide +kernel)
   have hBadSg : incOk cOp6 incPid msOp6 [] ⟨#[6, 0]⟩ = false := by decide +kernel
-  have hBadAl : incOk cOp6 incPid msOp6Alias [incOwnerKey] ⟨#[6, 0]⟩ = false := by decide +kernel
+  have hBadAl : incOk cOp6 incPid msOp6Alias [incChkKey] ⟨#[6, 0]⟩ = false := by decide +kernel
   have hS1 : LocalTxSetup cOp6 msOp6 [incOwnerKey] ⟨#[6, 0]⟩ incPid :=
     mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide)
   have hS2 : LocalTxSetup cOp6 msOp6 [] ⟨#[6, 0]⟩ incPid :=
     mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide)
-  have hBAl : AgaveTxBounds cOp6 msOp6Alias [incOwnerKey] ⟨#[6, 0]⟩ :=
+  have hBAl : AgaveTxBounds cOp6 msOp6Alias [incChkKey] ⟨#[6, 0]⟩ :=
     mk_agaveTxBounds (by decide +kernel) (by decide) (by decide)
   have hCheck := h1.2
   cases hk : (runInc cOp6 incPid msOp6 [incOwnerKey] ⟨#[6, 0]⟩).accts incChkKey with
   | some _ => simp [hk] at hCheck
   | none =>
-    cases hd : (runInc cOp6 incPid msOp6 [incOwnerKey] ⟨#[6, 0]⟩).accts incDestKey with
+    cases hd : (runInc cOp6 incPid msOp6 [incOwnerKey] ⟨#[6, 0]⟩).accts incOwnerKey with
     | none => simp [hk, hd] at hCheck
     | some d' =>
       simp only [hk, hd, Option.isNone_none, Bool.true_and, beq_iff_eq] at hCheck
       have hk0 : cOp6.accts incChkKey = some (mkChkAcct 1 0 110 500) := rfl
-      have hd0 : cOp6.accts incDestKey =
-          some ⟨incDestKey, systemProgId, 500_000, ByteArray.empty, false⟩ := rfl
+      have hd0 : cOp6.accts incOwnerKey =
+          some ⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩ := rfl
       have hLam : d'.lamports.toNat =
-          (⟨incDestKey, systemProgId, 500_000, ByteArray.empty, false⟩ : ChainAcct).lamports.toNat +
+          (⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩ : ChainAcct).lamports.toNat +
           (mkChkAcct 1 0 110 500).lamports.toNat := by
         rw [hCheck]
         decide
-      exact ⟨cOp6, incPid, incCfgKey, incChkKey, incOwnerKey, incDestKey,
-        mkChkAcct 1 0 110 500, ⟨incDestKey, systemProgId, 500_000, ByteArray.empty, false⟩, d',
+      exact ⟨cOp6, incPid, incCfgKey, incChkKey, incOwnerKey,
+        mkChkAcct 1 0 110 500, ⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩, d',
         hS1, hS2, hBAl, live_of_mkChain _ _ _ (by decide), hk0, hd0, by decide, h1.1, hk, hd,
         hLam, rejects_of_incOk_false hBadSg, rejects_of_incOk_false hBadAl⟩
 

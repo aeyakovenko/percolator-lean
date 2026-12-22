@@ -194,11 +194,23 @@ def ixOp5Good : ByteArray := ixOp5 2 1_000_000 incCfgKey incPropKey
 def ixOp5Bad : ByteArray := ixOp5 4 1_000_000 incCfgKey incPropKey
 
 def cOp6 : Chain := WitnessAuto.mkChain 120
-  [cfgStd, mkChkAcct 1 0 110 500, ⟨incDestKey, systemProgId, 500_000, ByteArray.empty, false⟩]
-def msOp6 : List TxAccMeta :=
-  [⟨incCfgKey, false⟩, ⟨incChkKey, true⟩, ⟨incOwnerKey, false⟩, ⟨incDestKey, true⟩]
-def msOp6Alias : List TxAccMeta :=
-  [⟨incCfgKey, false⟩, ⟨incChkKey, true⟩, ⟨incOwnerKey, false⟩, ⟨incChkKey, true⟩]
+  [cfgStd, mkChkAcct 1 0 110 500, ⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩]
+/-- `cOp6` with the score of 500 still unclaimed. -/
+def cOp6Unclaimed : Chain := WitnessAuto.mkChain 120
+  [cfgStd, mkChkAcct 0 0 110 500, ⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩]
+/-- An unclaimed checkpoint as Op 6 leaves it in memory, refilled with lamports. -/
+def deadChk : ChainAcct :=
+  let a := mkChkAcct 0 0 110 500
+  { a with data := HandlerContract.patch a.data 0 (u64ToLeBytes IncentivesModule.DEAD_MAGIC.toUInt64) }
+def cOp2Dead : Chain := WitnessAuto.mkChain 110
+  [cfgStd, mkTargetAcct 5_000 0 0, mkPoolAcct 0 500 0 0, deadChk, mkVaultReceiptAcct 1_000 0 100 0]
+def cOp3Dead : Chain := WitnessAuto.mkChain 120
+  [cfgStd, mkPoolAcct 0 500 1_000 0, deadChk, mkSplMintAcct 0, mkSplTokAcct incDestTokKey incMintKey incOwnerKey 0]
+def cOp6Dead : Chain := WitnessAuto.mkChain 120
+  [cfgStd, deadChk, ⟨incOwnerKey, systemProgId, 500_000, ByteArray.empty, false⟩]
+def msOp6 : List TxAccMeta := [⟨incCfgKey, false⟩, ⟨incChkKey, true⟩, ⟨incOwnerKey, true⟩]
+def msOp6ReadOnlyOwner : List TxAccMeta := [⟨incCfgKey, false⟩, ⟨incChkKey, true⟩, ⟨incOwnerKey, false⟩]
+def msOp6Alias : List TxAccMeta := [⟨incCfgKey, false⟩, ⟨incChkKey, true⟩, ⟨incChkKey, true⟩]
 
 def cOp7Good : Chain := WitnessAuto.mkChain 140
   [cfgStd, mkGovPropAcct 1 2 0 7 5_000 100, mkAppliedAcct 1 7,
@@ -257,11 +269,24 @@ def msOp8 : List TxAccMeta := [⟨incCfgKey, true⟩, ⟨incPropKey, false⟩, �
 #guard (runIncEntry cOp5 msOp5 [] ixOp5Good).1 != 0
 #guard (runIncEntry cOp5 msOp5 [incPayerKey] ixOp5Bad).1 == IErr.badParams
 
--- Op 6: positive drain + unsigned reject + chk=dest alias reject
+-- Op 6: positive close + unsigned, read-only owner, early, chk=owner alias, and missing forfeit byte rejects
 #guard let (rc, c') := runIncEntry cOp6 msOp6 [incOwnerKey] ⟨#[6, 0]⟩
-  rc == 0 && (c'.accts incChkKey).isNone && (c'.acctOrEmpty incDestKey).lamports == 1_500_000
+  rc == 0 && (c'.accts incChkKey).isNone && (c'.acctOrEmpty incOwnerKey).lamports == 1_500_000
 #guard (runIncEntry cOp6 msOp6 [] ⟨#[6, 0]⟩).1 == Err.missingRequiredSignature
-#guard (runIncEntry cOp6 msOp6Alias [incOwnerKey] ⟨#[6, 0]⟩).1 == IErr.badParams
+#guard (runIncEntry cOp6 msOp6ReadOnlyOwner [incOwnerKey] ⟨#[6, 0]⟩).1 == Err.invalidAccountData
+#guard (runIncEntry { cOp6 with slot := 114 } msOp6 [incOwnerKey] ⟨#[6, 0]⟩).1 == IErr.claimNotOpen
+#guard (runIncEntry cOp6 msOp6Alias [incChkKey] ⟨#[6, 0]⟩).1 == IErr.badParams
+#guard (runIncEntry cOp6 msOp6 [incOwnerKey] ⟨#[6]⟩).1 == Err.invalidInstructionData
+-- Op 6: an unclaimed score is lost only on an explicit forfeit
+#guard (runIncEntry cOp6Unclaimed msOp6 [incOwnerKey] ⟨#[6, 0]⟩).1 == IErr.nothingToClaim
+#guard (runIncEntry cOp6Unclaimed msOp6 [incOwnerKey] ⟨#[6, 2]⟩).1 == IErr.nothingToClaim
+#guard let (rc, c') := runIncEntry cOp6Unclaimed msOp6 [incOwnerKey] ⟨#[6, 1]⟩
+  rc == 0 && (c'.accts incChkKey).isNone && (c'.acctOrEmpty incOwnerKey).lamports == 1_500_000
+
+-- A checkpoint closed by Op 6 and refilled in the same transaction is refused by Ops 2, 3 and 6
+#guard (runIncEntry cOp2Dead msOp2 [incOwnerKey] ⟨#[2, 0]⟩).1 == IErr.staleEpoch
+#guard (runIncEntry cOp3Dead msOp3 [incOwnerKey] ⟨#[3]⟩).1 == GErr.badMagic
+#guard (runIncEntry cOp6Dead msOp6 [incOwnerKey] ⟨#[6, 1]⟩).1 == Err.invalidAccountData
 
 -- Op 7: positive post-deadline drain + premature reject + applied=dest alias reject
 #guard let (rc, c') := runIncEntry cOp7Good msOp7 [] ⟨#[7]⟩

@@ -6157,3 +6157,6 @@ fn main() {
 
 #[cfg(test)]
 mod canonical_address_tests;
+
+#[cfg(test)]
+mod close_checkpoint_tests;

@@ -281,134 +281,21 @@ private theorem drain_dest_keeps_owner_data {c : Chain} {ms : List TxAccMeta} {s
     rw [hPostLive]
     exact hDataEq
 
-private theorem op6_meta {input : Ptr} {s s' : SvmState}
-    (hLo : 41 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : handleCloseReceiptCheckpoint input s = .ok () s') :
-    ∃ n cfg ix progId chk owner dest pre, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
-      AccountView.nextCursor cfg s = .ok chk s ∧ AccountView.nextCursor chk s = .ok owner s ∧
-      AccountView.nextCursor owner s = .ok dest s ∧ 4 ≤ n.toNat ∧
-      s.readU64 (chk + ABI.accDataLenOffset) = ReceiptCheckpoint.size ∧
-      s.readU8 (chk + ABI.accIsWritableOffset) ≠ 0 ∧
-      pre.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
-      (SpanValid (AccountView.dataPtr chk) ReceiptCheckpoint.size →
-        WritesOnly s pre [(AccountView.dataPtr chk, ReceiptCheckpoint.size)]) ∧
-      ((pre.mem dest = 0xFF ∧ IncentivesModule.drainClosedAccount chk dest pre = .ok () s') ∨
-       (pre.mem dest = 2 ∧ IncentivesModule.drainClosedAccount chk owner pre = .ok () s')) := by
-  simp only [handleCloseReceiptCheckpoint_eq] at h
-  unfold claimOpenSlot checkRec AccountView.requireNonDup IncentivesModule.resolveDrainDest at h
-  simp only [bind_assoc] at h
-  svm_symexec +split h
-  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-      UInt64.le_iff_toNat_le.mp hreq, hreq_7, hreq_10, Nat.le_trans hframe.spLe hHi,
-      fun valid => by close_writes_only hframe,
-      Or.inl ⟨by simpa [SvmState.readU8, u64_add_0] using hc_1, h⟩⟩
-  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-      UInt64.le_iff_toNat_le.mp hreq, hreq_7, hreq_10, Nat.le_trans hframe.spLe hHi,
-      fun valid => by close_writes_only hframe,
-      Or.inr ⟨by
-        simp only [SvmState.readU8, u64_add_0] at *
-        assumption, h⟩⟩
-  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-      UInt64.le_iff_toNat_le.mp hreq, hreq_7, hreq_10, Nat.le_trans hframe.spLe hHi,
-      fun valid => by close_writes_only hframe,
-      Or.inl ⟨by simpa [SvmState.readU8, u64_add_0] using hc_1, h⟩⟩
-  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-      UInt64.le_iff_toNat_le.mp hreq, hreq_7, hreq_10, Nat.le_trans hframe.spLe hHi,
-      fun valid => by close_writes_only hframe,
-      Or.inr ⟨by
-        simp only [SvmState.readU8, u64_add_0] at *
-        assumption, h⟩⟩
-
 theorem op6_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray}
     (S : LocalTxSetup c ms sg ix pid) (hLive : IncLive c ms)
     (hLen : 1 ≤ ix.size) (hTag : byteArrayRead ix 0 = 6) (hOk : incOk c pid ms sg ix = true) :
-    ∃ cfg chk owner dest rest, ms = cfg :: chk :: owner :: dest :: rest ∧
+    ∃ cfg chk owner rest, ms = cfg :: chk :: owner :: rest ∧
       let c' := runInc c pid ms sg ix
-      (c.acctOrEmpty chk.key).data.size = 160 ∧ c'.accts chk.key = none ∧
-      ((c.accts dest.key).isSome → (c'.accts dest.key).isSome) ∧
-      (c'.acctOrEmpty dest.key).owner = (c.acctOrEmpty dest.key).owner ∧
-      (c'.acctOrEmpty dest.key).data = (c.acctOrEmpty dest.key).data ∧
-      (∀ k, k ≠ chk.key → k ≠ dest.key → c'.accts k = c.accts k) := by
-  obtain ⟨post, hDisp⟩ := incOk_iff_ok.mp hOk
-  have hRun : handleCloseReceiptCheckpoint ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
-    (dispatch_eq_of_opcode (op := 6) (opcodeInput_of_bounds S.bounds 6 (by omega) hTag)).symm.trans hDisp
-  obtain ⟨n, cfgV, ixS, progV, chkV, ownV, dstV, pre, hp, hc1, hc2, hc3, hN4,
-    hChkLen, hChkWrS, hPreSp, hPreWO, hBr⟩ := op6_meta (sp_ge 41 (by decide)) sp_le hRun
-  obtain ⟨hNeq, _⟩ := len_ge_of_parse_op68 S hp
-  obtain ⟨cfg, chk, owner, dest, rest, rfl⟩ := list_extract4_op68 (hNeq ▸ hN4)
-  let ms' := cfg :: chk :: owner :: dest :: rest
-  change LocalTxSetup c ms' sg ix pid at S
-  change IncLive c ms' at hLive
-  obtain ⟨_, rfl, _, rfl⟩ := parse_eq_of_bounds S.bounds hp
-  have hK := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms']) hc1
-  have hO := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms']) (hK ▸ hc2)
-  have hD := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms']) (hO ▸ hc3)
-  subst hK
-  subst hO
-  subst hD
-  have hChkSz : (c.acctOrEmpty chk.key).data.size = 160 := by
-    have h := slot_dataLen_toNat S (j := 1) (by simp [ms'])
-    rw [hChkLen] at h
-    exact h.symm
-  have hChkWr := slot_writable_meta S (j := 1) (by simp [ms']) hChkWrS
-  have hWO := hPreWO (slot_spanValid S (j := 1) (by simp [ms']) (sz := ReceiptCheckpoint.size)
-    (le_size_add_pad (by decide)))
-  have hDrain : IncentivesModule.drainClosedAccount
-      (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 1)
-      (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 3) pre = .ok () post := by
-    rcases hBr with ⟨_, hDr⟩ | ⟨hDup2, _⟩
-    · exact hDr
-    · exfalso
-      have hI1 := serializeTx_slot_info c ms' sg ix pid S.bounds (j := 1) (by simp [ms'])
-        (nonDup_of_local S (j := 1) (by simp [ms']))
-      have hID := serializeTx_slot_info c ms' sg ix pid S.bounds (j := 3) (by simp [ms'])
-        (nonDup_of_local S (j := 3) (by simp [ms']))
-      have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-      have h1C := hI1.1
-      have h1D := hID.1
-      have hDP1 := dataPtr_toNat_eq pid S.bounds (j := 1) (by simp [ms'])
-        (nonDup_of_local S (j := 1) (by simp [ms']))
-      have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
-      have h160 : ReceiptCheckpoint.size.toNat = 160 := rfl
-      have hEq : pre.mem (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 3) =
-          (serializeTx c ms' sg ix pid).mem (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 3) :=
-        hWO _ (by omega) fun w hw hIn => by
-          simp only [List.mem_singleton] at hw
-          rw [hw] at hIn
-          change inSpan (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 1))
-            ReceiptCheckpoint.size (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 3) at hIn
-          unfold inSpan at hIn
-          rcases slot_disjoint_ne S (i := 1) (j := 3) (by simp [ms']) (by simp [ms']) (by decide)
-            with hlt | hgt
-          · omega
-          · omega
-      have hFF := (serializeTx_valid_input_of_bounds c ms' sg ix pid S.bounds).slotsValid 3 (by
-        rw [txAccSpecs_length]
-        simp [ms'])
-      have hnd3 : ((txAccSpecs c ms' sg)[3]'(by
-        rw [txAccSpecs_length]
-        simp [ms'])).isDup = false := nonDup_of_local S (j := 3) (by simp [ms'])
-      unfold ValidAccSlot at hFF
-      rw [hnd3] at hFF
-      simp only [Bool.false_eq_true, ↓reduceIte] at hFF
-      have hM0 : (serializeTx c ms' sg ix pid).mem (accPtr ACC_MEM_LO (txAccSpecs c ms' sg) 3) = 0xFF :=
-        by simpa [SvmState.readU8, u64_add_0] using hFF.1
-      rw [hEq, hM0] at hDup2
-      exact absurd hDup2 (by decide)
-  have hDestKeep := drain_dest_keeps_owner_data S hLive (jC := 1) (jD := 3)
-    (szC := ReceiptCheckpoint.size) (by simp [ms']) (by simp [ms']) (by decide)
-    hChkSz (by decide) hChkWr hPreSp hWO (by decide) hDrain
-  have hRunEq : runInc c pid ms' sg ix = commitTx c ms' sg post := runInc_of_ok hDisp
-  obtain ⟨_, _, _, _, _, hNone, _, hFr⟩ :=
-    op6_closeReceiptCheckpoint_proved.1 c pid cfg chk owner dest rest sg ix S hLive hLen hTag hOk
-  refine ⟨cfg, chk, owner, dest, rest, rfl, hChkSz, hNone, ?_, ?_, ?_, hFr⟩
-  · rw [hRunEq]
-    exact hDestKeep.1
-  · rw [hRunEq]
-    exact hDestKeep.2.1
-  · rw [hRunEq]
-    exact hDestKeep.2.2
+      (chkOf c chk.key).magic = INC_CHK_MAGIC ∧ c'.accts chk.key = none ∧
+      ((c.accts owner.key).isSome → (c'.accts owner.key).isSome) ∧
+      (c'.acctOrEmpty owner.key).owner = (c.acctOrEmpty owner.key).owner ∧
+      (c'.acctOrEmpty owner.key).data = (c.acctOrEmpty owner.key).data ∧
+      (∀ k, k ≠ chk.key → k ≠ owner.key → c'.accts k = c.accts k) := by
+  obtain ⟨cfg, chk, owner, rest, rfl⟩ := list_extract3_op68 (closeCheckpoint_count S hLen hTag hOk)
+  obtain ⟨hNone, hOwner, hSome, hFrame, hMagic⟩ := closeCheckpoint_effect S hLive hLen hTag hOk
+  exact ⟨cfg, chk, owner, rest, rfl, hMagic, hNone, hSome, by rw [hOwner],
+    by rw [hOwner], hFrame⟩
 
 private theorem op7_meta {input : Ptr} {s s' : SvmState}
     (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

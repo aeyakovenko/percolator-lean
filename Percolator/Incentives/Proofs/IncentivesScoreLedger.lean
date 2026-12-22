@@ -1475,7 +1475,7 @@ private theorem poolScoreLedger_step {c : Chain} {pid cfgKey targetKey : Pubkey}
           exact chk_magic_ne_of_byte0_zero hRecM0 hM))⟩
     | 6 =>
       have hTag6 : byteArrayRead ix 0 = 6 := UInt8.toNat_inj.mp hTag
-      obtain ⟨_, chk, _, dest, _, _, hChkSz, hChkNone, hDestSome, hDestOwn, hDestData, hFr⟩ :=
+      obtain ⟨_, chk, dest, _, _, hChkMag, hChkNone, hDestSome, hDestOwn, hDestData, hFr⟩ :=
         op6_epoch_inv_spec S hLive hLen hTag6 hOk
       have hKeep : ∀ k, k ≠ chk.key →
           ((c.accts k).isSome → (c'.accts k).isSome) ∧
@@ -1489,15 +1489,11 @@ private theorem poolScoreLedger_step {c : Chain} {pid cfgKey targetKey : Pubkey}
             unfold Chain.acctOrEmpty
             rw [hEq]
           exact ⟨fun hs => hEq ▸ hs, congrArg ChainAcct.owner hA, congrArg ChainAcct.data hA⟩
-      have hKC := hKeep cfgKey fun h => by
-        rw [h, hChkSz] at hCfgSzSt
-        exact absurd hCfgSzSt (by decide)
+      have hKC := hKeep cfgKey fun h => absurd ((h ▸ hChkMag).symm.trans hSt.2.2.2.2.1) (by decide)
       have hCV : cfgOf c' cfgKey = cfgOf c cfgKey := by
         unfold cfgOf
         rw [hKC.2.2]
-      have hKP := hKeep poolKey fun h => by
-        rw [h, hChkSz] at hPoolSzSt
-        exact absurd hPoolSzSt (by decide)
+      have hKP := hKeep poolKey fun h => absurd ((h ▸ hChkMag).symm.trans hSt.2.2.2.2.2.2.2.2.1) (by decide)
       have hChkDead : ¬ ((c'.acctOrEmpty chk.key).owner = pid ∧
           (c'.acctOrEmpty chk.key).data.size = ReceiptCheckpoint.size.toNat ∧
           (chkOf c' chk.key).magic = INC_CHK_MAGIC ∧ (chkOf c' chk.key).cfg = cfgKey ∧

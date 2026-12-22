@@ -497,17 +497,6 @@ theorem incentives_no_open_epoch_rewrite (input : Ptr) (s s' : SvmState) (hLo : 
 abbrev ForfeitSigned (s : SvmState) (receipt : AccountView) (ownerKey : Ptr) (forfeitPrev : UInt8) : Prop :=
   forfeitPrev ≠ 0 → ∃ owner, nextCursor receipt s = .ok owner s ∧ s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
     readPubkey s (keyPtr owner) = readPubkey s ownerKey
-@[svm_symexec_rule]
-theorem step_checkForfeit {β : Type} {n : UInt64} {receipt : AccountView} {ownerKey : Ptr} {forfeitPrev : UInt8}
-    {f : Unit → SolanaM β} {r : β} {s t : SvmState}
-    (h : (checkForfeit n receipt ownerKey forfeitPrev >>= f) s = .ok r t) :
-    ForfeitSigned s receipt ownerKey forfeitPrev ∧ f () s = .ok r t := by
-  obtain ⟨u, mid, run, rest⟩ := (bind_ok_iff ..).mp h
-  unfold checkForfeit at run
-  svm_symexec +split run
-  all_goals cases hpost
-  · exact ⟨fun _ => ⟨owner, hcursor, hreq_1, hreq_2⟩, rest⟩
-  · exact ⟨fun live => (hc live).elim, rest⟩
 /-- Score credited for `dt` uncounted slots: `floor(shares * dt / epochLen)`. -/
 def receiptScoreNat (shares dt epochLen : Nat) : Nat := shares * dt / epochLen
 /-- Once the watermark has advanced to `max(min(now, epochEnd), counted)`, a resubmission at the same slot
@@ -942,59 +931,76 @@ theorem incentives_drainClosedAccount_effect {acc dest : AccountView} {s s' : Sv
   have := hAccMagicDisj
   rw [← UInt64.add_zero (dataPtr acc)] at this hDestMagicDisj ⊢
   refine ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
-abbrev IncentivesDrainTargetChoice (_s : SvmState) (owner dest target : AccountView) (_ownerIdx : UInt8) : Prop :=
-  target = dest ∨ target = owner
-theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
+private theorem parsePrefix3_ok {input next next1 next2 after : Ptr} {s : SvmState} {err : UInt64}
+    (count : s.readU64 input ≥ 3) (d0 : (firstAccount input).requireNonDup err s = .ok () s)
+    (c0 : nextCursor (firstAccount input) s = .ok next s) (d1 : AccountView.requireNonDup next err s = .ok () s)
+    (c1 : nextCursor next s = .ok next1 s) (d2 : AccountView.requireNonDup next1 err s = .ok () s)
+    (c2 : nextCursor next1 s = .ok next2 s) (skip : skipAccounts next2 (s.readU64 input - 3) s = .ok after s) :
+    VerifiedHandler.parsePrefixStrict 3 input err s = .ok
+      ⟨Fin.cases (firstAccount input) (Fin.cases next (Fin.cases next1 Fin.elim0)),
+        ⟨after + 8, s.readU64 after⟩, after + 8 + s.readU64 after⟩ s := by
+  have num : numAccounts input s = .ok (s.readU64 input) s := rfl
+  have len : rawLoadU64 after s = .ok (s.readU64 after) s := rfl
+  have count' : decide (s.readU64 input ≥ UInt64.ofNat 3) = true := decide_eq_true count
+  simp only [VerifiedHandler.parsePrefixStrict, VerifiedHandler.parseSlotsStrict, Bind.bind, SolanaM.bind, num,
+    SolanaM.require, count', ↓reduceIte, Pure.pure, SolanaM.pure, d0, c0, d1, c1, d2, c2]
+  have skip' : skipAccounts next2 (s.readU64 input - UInt64.ofNat 3) s = .ok after s := skip
+  simp only [skip', len]
+open Percolator.Incentives.Impl.CloseCheckpoint in
+/-- Op 6 on any input: only the signing receipt owner closes a checkpoint, only once claims are open for its last
+    epoch, and an unclaimed score needs the forfeit byte. The close then writes exactly three words: the dead marker,
+    the owner's balance plus the checkpoint's whole balance, and a zero checkpoint balance. -/
+theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : handleCloseReceiptCheckpoint input s = .ok () s') : ∃ n cfg ix progId chk owner dest target pre,
-      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok chk s ∧
-      nextCursor chk s = .ok owner s ∧ nextCursor owner s = .ok dest s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      (ReceiptCheckpoint.read s (dataPtr chk)).cfg = readPubkey s (keyPtr cfg) ∧
-      (ReceiptCheckpoint.read s (dataPtr chk)).owner = readPubkey s (keyPtr owner) ∧
-      claimOpenSlotNat (IncentiveConfig.read s (dataPtr cfg)).genesisSlot.toNat
-        (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots.toNat
-        (ReceiptCheckpoint.read s (dataPtr chk)).lastEpoch.toNat ≤ s.slot.toNat ∧
-      ((ReceiptCheckpoint.read s (dataPtr chk)).hasClaimed = 1 ∨
-        (ReceiptCheckpoint.read s (dataPtr chk)).epochScore = 0 ∨
-        (if 2 ≤ ix.len.toNat then s.readU8 (ix.ptr + 1) else 0) = 1) ∧
-      IncentivesDrainTargetChoice pre owner dest target 2 ∧ (SpanValid (dataPtr chk) ReceiptCheckpoint.size →
-        (ReceiptCheckpoint.read pre (dataPtr chk)).epochScore = 0 ∧
-        (ReceiptCheckpoint.read pre (dataPtr chk)).hasClaimed = 0) ∧
-      IncentivesModule.drainClosedAccount chk target pre = .ok () s' := by
-  simp only [handleCloseReceiptCheckpoint_eq] at h
-  run_unfolded +split h [claimOpenSlot, checkRec, IncentivesModule.resolveDrainDest]
-  all_goals
-    exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hcursor_2, hreq_8, hkey,
-      hkey_1, claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸ UInt64.le_iff_toNat_le.mp hreq_9,
-      (or_assoc.mp hreq_10).imp_right (.imp_right fun forfeit => by
-        first | cases forfeit | simpa [show 2 ≤ _ from UInt64.le_iff_toNat_le.mp hc] using forfeit),
-      by first | exact .inl rfl | exact .inr rfl, fun valid => ⟨by svm_struct_update, by svm_struct_update⟩, h⟩
+    (h : handleCloseReceiptCheckpoint input s = .ok () s') :
+    ∃ cur clk, VerifiedHandler.parsePrefixStrict count input IErr.badParams s = .ok cur s ∧
+      getClockSlot s = .ok s.slot clk ∧
+      let cfg := IncentiveConfig.read s (dataPtr (cur.slot config))
+      let chk := ReceiptCheckpoint.read s (dataPtr (cur.slot checkpoint))
+      s.readU8 (cur.slot owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      chk.cfg = readPubkey s (keyPtr (cur.slot config)) ∧ chk.owner = readPubkey s (keyPtr (cur.slot owner)) ∧
+      claimOpenSlotNat cfg.genesisSlot.toNat cfg.epochLenSlots.toNat chk.lastEpoch.toNat ≤ s.slot.toNat ∧
+      (chk.hasClaimed = 1 ∨ chk.epochScore = 0 ∨ s.readU8 (cur.ix.ptr + 1) = 1) ∧
+      let ownerLamports := cur.slot owner + ABI.accLamportsOffset
+      let chkLamports := cur.slot checkpoint + ABI.accLamportsOffset
+      (clk.readU64 ownerLamports).toNat + (clk.readU64 chkLamports).toNat < 2 ^ 64 ∧
+      s' = ((clk.writeU64 (dataPtr (cur.slot checkpoint) + ReceiptCheckpoint.magicOff)
+        IncentivesModule.DEAD_MAGIC.toUInt64).writeU64
+        ownerLamports (clk.readU64 ownerLamports + clk.readU64 chkLamports)).writeU64 chkLamports 0 := by
+  unfold handleCloseReceiptCheckpoint DslEvent.verifiedBody at h
+  simp only [Query.argByteAt, Incentives.Impl.claimOpenScalar, Incentives.Impl.scalarMul, Query.Scalar.add,
+    Query.Scalar.run_bind, Query.Scalar.run_pure] at h
+  simp only [bind_assoc, pure_bind] at h
+  svm_symexec h
+  refine ⟨_, _, parsePrefix3_ok hreq hrequireNonDup hcursor hrequireNonDup_1 hcursor_1 hrequireNonDup_2 hcursor_2
+    hskipAccounts, hgetClockSlot, hreq_10, hreq_12, hreq_13, claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸
+    UInt64.le_iff_toNat_le.mp hreq_15, or_assoc.mp hreq_14, hadd_3, ?_⟩
+  subst hs₂ hs₃
+  exact hs₄
 theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
     (inputClose inputSub : Ptr) (sClose sClose' sSub sSub' : SvmState)
     (hLoClose : 41 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hLoSub : 265 ≤ sSub.stackSp.toNat) (hHiSub : sSub.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (close : handleCloseReceiptCheckpoint inputClose sClose = .ok () sClose')
     (sub : handleSubmitReceipt inputSub sSub = .ok () sSub') :
-    ∃ nClose cfgClose ixClose progIdClose chkClose ownerClose destClose
-      nSub cfgSub ixSub progIdSub targetSub poolSub chkSub receiptSub,
-      parseIxOnly inputClose sClose = .ok (nClose, cfgClose, ixClose, progIdClose) sClose ∧
-      nextCursor cfgClose sClose = .ok chkClose sClose ∧ nextCursor chkClose sClose = .ok ownerClose sClose ∧
-      nextCursor ownerClose sClose = .ok destClose sClose ∧
+    ∃ curClose nSub cfgSub ixSub progIdSub targetSub poolSub chkSub receiptSub,
+      VerifiedHandler.parsePrefixStrict Incentives.Impl.CloseCheckpoint.count inputClose IErr.badParams sClose =
+        .ok curClose sClose ∧
       parseIxOnly inputSub sSub = .ok (nSub, cfgSub, ixSub, progIdSub) sSub ∧
       nextCursor cfgSub sSub = .ok targetSub sSub ∧ nextCursor targetSub sSub = .ok poolSub sSub ∧
       nextCursor poolSub sSub = .ok chkSub sSub ∧ nextCursor chkSub sSub = .ok receiptSub sSub ∧
-      (sClose.slot.toNat ≤ sSub.slot.toNat → (IncentiveConfig.read sClose (dataPtr cfgClose)).genesisSlot =
-          (IncentiveConfig.read sSub (dataPtr cfgSub)).genesisSlot →
-        (IncentiveConfig.read sClose (dataPtr cfgClose)).epochLenSlots =
-          (IncentiveConfig.read sSub (dataPtr cfgSub)).epochLenSlots →
-        (ReceiptCheckpoint.read sClose (dataPtr chkClose)).lastEpoch = (EpochPool.read sSub (dataPtr poolSub)).epoch →
-        False) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, hpClose, hc1, hc2, hc3, -, -, -, hCloseLate, -⟩ :=
-    incentives_closeReceiptCheckpoint_owner_signed_and_drains inputClose sClose sClose' hLoClose hHiClose close
+      let cfgClose := IncentiveConfig.read sClose (dataPtr (curClose.slot Incentives.Impl.CloseCheckpoint.config))
+      let chkClose := ReceiptCheckpoint.read sClose
+        (dataPtr (curClose.slot Incentives.Impl.CloseCheckpoint.checkpoint))
+      (sClose.slot.toNat ≤ sSub.slot.toNat →
+        cfgClose.genesisSlot = (IncentiveConfig.read sSub (dataPtr cfgSub)).genesisSlot →
+        cfgClose.epochLenSlots = (IncentiveConfig.read sSub (dataPtr cfgSub)).epochLenSlots →
+        chkClose.lastEpoch = (EpochPool.read sSub (dataPtr poolSub)).epoch → False) := by
+  obtain ⟨_, _, hpClose, -, -, -, -, hCloseLate, -⟩ :=
+    incentives_closeReceiptCheckpoint_owner_signed_once_claims_open inputClose sClose sClose' hLoClose hHiClose close
   obtain ⟨_, _, _, _, _, _, _, _, hpSub, hs1, hs2, hs3, hs4, -, -, -, -, hSubEarly, -⟩ :=
     incentives_submitReceipt_readonly_and_anti_double_count inputSub sSub sSub' hLoSub hHiSub sub
-  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hpClose, hc1, hc2, hc3, hpSub, hs1, hs2, hs3, hs4,
+  exact ⟨_, _, _, _, _, _, _, _, _, hpClose, hpSub, hs1, hs2, hs3, hs4,
     fun hLater gEq lEq eEq => by grind⟩
 theorem incentives_closeAppliedProposal_drains_after_deadline (input : Ptr) (s s' : SvmState)
     (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

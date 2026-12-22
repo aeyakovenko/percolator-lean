@@ -1,13 +1,15 @@
 import Percolator.Incentives.Impl.DslKit
 import Percolator.GovernanceModule
+import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.DslCloseSilent
 
 /-!
 # Percolator.Incentives.Impl.ClaimDsl
 
-DSL ledger stages of Op 3 (`ClaimEpoch`), Op 6 (`CloseReceiptCheckpoint`) and Op 7
-(`CloseAppliedProposal`). Each declares the reads, the post-clock checks and the word writes. The module
-keeps the account parser and guards ahead of the stage, the one-byte flag stores, and the `MintTo` CPI or
-account drain after it.
+Op 6 (`CloseReceiptCheckpoint`) as one declared handler, and the DSL ledger stages of Op 3 (`ClaimEpoch`) and
+Op 7 (`CloseAppliedProposal`). Each stage declares its reads, post-clock checks and writes. For those two ops
+the module keeps the account parser and guards ahead of the stage, and the `MintTo` CPI or account drain
+after it.
 -/
 namespace Percolator.Incentives.Impl
 
@@ -18,6 +20,7 @@ open LeanSVM.Verify
 open LeanSVM.Verify.Query
 open LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.DslPostStage
+open LeanSVM.Verify.DslCloseSilent
 open Percolator.IncentivesModule
 open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC)
 
@@ -124,67 +127,37 @@ structure ClaimRead where
 
 /-! ### Op 6 (`CloseReceiptCheckpoint`) -/
 
-/-- Decoded inputs of Op 6. -/
-structure CloseChkRead where
-  forfeit   : UInt8
-  genesis   : UInt64
-  epochLen  : UInt64
-  lastEpoch : UInt64
-  claimed   : UInt8
-  score     : UInt64
+accounts CloseCheckpoint := config, checkpoint, owner
 
-/-- Op 6 guards and reads. Accounts: `0: cfg`, `1: chk (W)`, `2: owner (S)`. -/
-@[inline] def closeChkReadQ (forfeit : UInt8) : Query (Fin 3) 0 CloseChkRead := do
-  let genesis ← Query.word 0 IncentiveConfig.genesisSlotOff
-  let epochLen ← Query.word 0 IncentiveConfig.epochLenSlotsOff
-  let lastEpoch ← Query.word 1 ReceiptCheckpoint.lastEpochOff
-  let claimed ← Query.byte 1 ReceiptCheckpoint.hasClaimedOff
-  let score ← Query.word 1 ReceiptCheckpoint.epochScoreOff
-  return ⟨forfeit, genesis, epochLen, lastEpoch, claimed, score⟩
-
-/-- Op 6 pre-forfeit guards. Accounts: `0: cfg`, `1: chk (W)`, `2: owner (S)`. -/
-@[inline] def closeChkGuardQ : Query (Fin 3) 0 Unit := do
-  Query.check (← Query.writable 1) Err.invalidAccountData
-  Query.check (← Query.signer 2) Err.missingRequiredSignature
-  Query.check (← Query.same (.field 1 ReceiptCheckpoint.cfgOff) (.account 0)) IErr.cfgMismatch
-  Query.check (← Query.same (.field 1 ReceiptCheckpoint.ownerOff) (.account 2)) IErr.notOwner
-
-/-- Flattened Op 6 pre-forfeit guards. -/
-@[inline] def closeChkGuardStage (cfg chk owner : AccountView)
-    (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit :=
-  unroll_handler [closeChkGuardQ]
-    (closeChkGuardQ.run ⟨slot3 cfg chk owner, ix, progId⟩)
-
-/-- Op 6 post-clock checks. -/
-@[inline] def closeChkCompute (r : CloseChkRead) (nowSlot : UInt64) : Scalar Unit := do
-  let (_, _, claimOpen) ← claimOpenScalar r.genesis r.epochLen r.lastEpoch
-  Scalar.require (nowSlot >= claimOpen) IErr.claimNotOpen
-  Scalar.require (r.claimed == 1 || r.score == 0 || r.forfeit == 1) IErr.nothingToClaim
-
-/-- Op 6 declarative post-stage: reads checkpoint/config words, verifies claim window,
-    and clears both `epochScore` and `hasClaimed` in the post-clock state. -/
-@[inline] def closeChkCommit (clock : SolanaM UInt64) (forfeit : UInt8) :
-    VerifiedPostStage (Fin 3) 0 Unit UInt64 Unit :=
-  VerifiedPostStageN.mk1
-    (prefixStage := fun p => do
-      let r ← (closeChkReadQ forfeit).run p
-      let nowSlot ← clock
-      (closeChkCompute r nowSlot).run)
-    (target := 1)
-    (read := fun _ => Query.word 1 0)
-    (compute := fun _ _ _ => Pure.pure ())
-    (fields := fun _ chkW0 _ _ =>
-      Writes.nil
-        |> putU8 0 4 chkW0 0
-        |>.put ReceiptCheckpoint.epochScoreOff 0)
-
-/-- `closeChkCommit` on the parsed accounts, flattened to straight-line code. -/
-@[inline] def closeChkStage (clock : SolanaM UInt64) (forfeit : UInt8)
-    (cfg chk owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit :=
-  unroll_post_stage [closeChkCommit, closeChkReadQ, closeChkCompute, claimOpenScalar,
-    scalarMul, putU8]
-    ((closeChkCommit clock forfeit).run VerifiedHandler.noClock
-      ⟨slot3 cfg chk owner, ix, progId⟩)
+open CloseCheckpoint in
+/-- Op 6: the receipt owner closes a checkpoint once claims are open for its last epoch, and gets its rent.
+    An unclaimed score blocks the close unless the owner gives it up with `forfeit = 1`.
+    Data: `[6, forfeit]`. The closed record is marked dead, so it cannot be used again even if someone
+    refills it later in the same transaction. -/
+@[inline] def closeCheckpoint :
+    VerifiedCloseHandlerSilent (Fin CloseCheckpoint.count) 2 (UInt64 × UInt64 × UInt64) Unit where
+  target := checkpoint
+  dest := owner
+  specs := [
+    (config, { owner := .program, minSize := IncentiveConfig.size, tag := some (0, INC_CFG_MAGIC) }),
+    (checkpoint, { writable := true, owner := .program, minSize := ReceiptCheckpoint.size,
+                   tag := some (0, INC_CHK_MAGIC) }),
+    (owner, { signer := true, writable := true })]
+  distinct := [(checkpoint, owner)]
+  read := do
+    Query.check (← Query.same (.field checkpoint ReceiptCheckpoint.cfgOff) (.account config)) IErr.cfgMismatch
+    Query.check (← Query.same (.field checkpoint ReceiptCheckpoint.ownerOff) (.account owner)) IErr.notOwner
+    let claimed ← Query.byte checkpoint ReceiptCheckpoint.hasClaimedOff
+    let score ← Query.word checkpoint ReceiptCheckpoint.epochScoreOff
+    let forfeit ← Query.argByteAt 1
+    Query.check (claimed == 1 || score == 0 || forfeit == 1) IErr.nothingToClaim
+    return (← Query.word config IncentiveConfig.genesisSlotOff,
+      ← Query.word config IncentiveConfig.epochLenSlotsOff,
+      ← Query.word checkpoint ReceiptCheckpoint.lastEpochOff)
+  compute := fun (genesis, epochLen, lastEpoch) nowSlot => do
+    let (_, _, claimOpen) ← claimOpenScalar genesis epochLen lastEpoch
+    Scalar.require (nowSlot >= claimOpen) IErr.claimNotOpen
+  fields := fun _ _ _ => Writes.nil |>.put ReceiptCheckpoint.magicOff DEAD_MAGIC.toUInt64
 
 /-! ### Op 7 (`CloseAppliedProposal`) -/
 

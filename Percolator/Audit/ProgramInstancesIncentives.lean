@@ -59,7 +59,7 @@ def incWrites : UInt8 → List Nat
   | 3 => [1, 2, 4, 5]
   | 4 => [0, 2, 3]
   | 5 => [0, 1]
-  | 6 => [1, 3]
+  | 6 => [1, 2]
   | 7 => [2, 3]
   | 8 => [0, 2]
   | _ => []
@@ -125,10 +125,10 @@ theorem inc_post {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pub
     have hOp5 := (op5_allocRecord_proved.2.2.1 c pid payer record sysProg rest sg ix (hMs ▸ S)
       (hMs ▸ live) (by omega) hOp (hMs ▸ ok)).2.2.2.2.2.2 k h.1 h.2
     exact hMs ▸ hOp5
-  · obtain ⟨cfg, chk, owner, dest, rest, hMs, hRest⟩ := op6_epoch_inv_spec S live hPos hOp ok
+  · obtain ⟨cfg, chk, owner, rest, hMs, hRest⟩ := op6_epoch_inv_spec S live hPos hOp ok
     obtain ⟨_, _, _, _, _, hFrame⟩ := hRest
     refine .of_frame (by decide) fun k hk => ?_
-    have h : k ≠ chk.key ∧ k ≠ dest.key := by simpa [incWrites, hMs] using hk
+    have h : k ≠ chk.key ∧ k ≠ owner.key := by simpa [incWrites, hMs] using hk
     exact hFrame k h.1 h.2
   · obtain ⟨cfg, prop, applied, dest, rest, hMs, hRest⟩ := op7_epoch_inv_spec S live hPos hOp ok
     obtain ⟨_, _, _, _, _, hFrame⟩ := hRest

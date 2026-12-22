@@ -22,7 +22,8 @@
                           before the bounded apply deadline
     5 `AllocRecord`       permissionless System-program allocation of a canonical record address
     6 `CloseReceiptCheckpoint`
-                          owner-signed rent reclaim after claims open, once nothing remains to claim
+                          owner-signed close after claims open, once nothing remains to claim or the
+                          owner forfeits it with data byte 1. The rent goes to the owner
     7 `CloseAppliedProposal`
                           permissionless rent reclaim after the bounded governance-apply deadline
     8 `VetoPendingActivation`
@@ -46,7 +47,7 @@
   so a score never exceeds the receipt's share count and queued shares earn nothing. Once a withdrawal is
   requested, counted slots also stop at `withdrawRequestSlot`. Every submission needs the receipt owner's
   signature. The watermark advances only when the credited delta is positive, preserving uncounted slots
-  on zero-delta calls. A submission with `forfeitPrev != 0` discards the unclaimed score of an older epoch.
+  on zero-delta calls. A submission with `forfeitPrev == 1` discards the unclaimed score of an older epoch.
   Receipt layouts: target kinds `0` (vault receipt) and
   `1`/`2` (insurance and buffer pool receipts) are supported. Kinds `3` and `4` can be registered as targets,
   and `SubmitReceipt` rejects them until a receipt layout exists for them.
@@ -66,17 +67,10 @@ open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify
+open LeanSVM.Verify.DslCloseSilent LeanSVM.Verify.DslGenericEntry
+open Percolator.Incentives.Impl (closeCheckpoint)
 open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
   checkSplMint allocPrefix allocTail)
-
-@[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
-    SolanaM AccountView := do
-  let tag ← loadU8 dest 0
-  if tag == 0xFF then
-    pure dest
-  else do
-    SolanaM.require (tag == ownerIdx) err
-    pure owner
 
 /-- Drain all rent from a closed record into `dest`, then stamp the closed magic. -/
 def drainClosedAccount (acc dest : AccountView) : SolanaM Unit := do
@@ -235,16 +229,6 @@ def handleInitEpochPool (input : Ptr) : SolanaM Unit := do
     getClockSlot
   Percolator.Incentives.Impl.initEpochPoolStage poolClock cfg target pool ix progId
 
-/-- `forfeitPrev != 0` discards an unclaimed score, so it needs a sixth account: the signing receipt owner
-    (whose key is at `ownerKey` in the receipt). `forfeitPrev == 0` needs nothing. -/
-def checkForfeit (n : UInt64) (receipt : AccountView) (ownerKey : Ptr) (forfeitPrev : UInt8) : SolanaM Unit := do
-  if forfeitPrev != 0 then
-    SolanaM.require (n >= 6) Err.notEnoughAccountKeys
-    let owner ← AccountView.nextCursor receipt
-    AccountView.requireNonDup owner IErr.notOwner
-    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-    SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) ownerKey) IErr.notOwner
-
 /-- Op 2 (`SubmitReceipt`). Accounts: `cfg`, `target` (canonical address of `["inct", cfg.key, targetKey]`),
     `pool` (writable), `chk` (writable, canonical address of `["incc", cfg.key, receipt.key]`), `receipt`
     (external, read-only), and `owner` (signer, the receipt owner) on every call.
@@ -396,22 +380,12 @@ def handleAllocRecord (input : Ptr) : SolanaM Unit := do
   let (payer, record, sysProg, progId, size, lamports, buf) ← allocRecPrefix input
   allocTail payer record sysProg progId size lamports buf
 
-/-- Op 6 (`CloseReceiptCheckpoint`). Accounts: `cfg`, `chk` (writable), `owner` (signer), `dest` (writable).
-    Data: `[6]` or `[6, forfeitPrev]`. -/
-def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-  let chk ← AccountView.nextCursor cfg
-  let owner ← AccountView.nextCursor chk
-  let dest ← AccountView.nextCursor owner
-  checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-  checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
-  AccountView.requireNonDup owner IErr.badParams
-  Percolator.Incentives.Impl.closeChkGuardStage cfg chk owner ix progId
-  let forfeit ← if ix.len >= 2 then loadU8 ix.ptr 1 else pure 0
-  Percolator.Incentives.Impl.closeChkStage getClockSlot forfeit cfg chk owner ix progId
-  let target ← resolveDrainDest owner dest 2 IErr.badParams
-  drainClosedAccount chk target
+/-- Op 6 (`CloseReceiptCheckpoint`). Accounts: `cfg`, `chk` (writable), `owner` (signer, writable, gets the rent).
+    Data: `[6, forfeit]`. See `closeCheckpoint`. -/
+def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit :=
+  unroll_entry [closeCheckpoint, VerifiedCloseHandlerSilent.entry, VerifiedCloseHandlerSilent.run,
+      VerifiedCloseHandlerSilent.tailSilent]
+    (closeCheckpoint.entry getClockSlot IErr.badParams input)
 
 /-- Op 7 (`CloseAppliedProposal`). Accounts: `cfg`, `prop`, `applied` (writable), `dest` (writable).
     Data: `[7]`. -/

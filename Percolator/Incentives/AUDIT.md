@@ -3,18 +3,19 @@
 This audit guide documents the formally verified guarantees for **`Percolator.IncentivesModule`** -- the epoch-based
 SPL reward-minting and governance-parameterized emissions companion program -- stated directly over the **real compiled
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
-`39520` bytes, SHA-256 `0ae0e8040d920a6b64d78a4de10b07098901e03878a552c8836d81da254d2e2e`).
+`39680` bytes, SHA-256 `5749d80d969e4c524d307e63cdf6afdb16d47e72a9f88dd324f547a7a1af8d68`).
 
-- **Audit Statements (READ THIS -- 897L < 1,530L Impl, zero proof/verify/core imports):**
+- **Audit Statements (READ THIS -- 905L vs 1,863L of module and Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
-- **Executable ABI Suite (24 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
+- **Executable ABI Suite (33 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
   [`Percolator/Incentives/Abi/Incentives.lean`](Abi/Incentives.lean)
 - **Kernel-Checked Proofs (machine-verified, strictly `[propext, Classical.choice, Quot.sound]`):**
-  - [`IncentivesDslEq.lean`](Proofs/IncentivesDslEq.lean) -- each DSL-ported handler equals its pre-port text
+  - [`IncentivesDslEq.lean`](Proofs/IncentivesDslEq.lean) -- each DSL-ported handler except Op 6 equals its pre-port text
   - [`IncentivesHelpers.lean`](Proofs/IncentivesHelpers.lean) -- shared dispatch/frame kit
   - [`IncentivesPdaBind.lean`](Proofs/IncentivesPdaBind.lean) -- canonical SHA-256 PDA & identity-field bridges
   - [`IncentivesAdmin.lean`](Proofs/IncentivesAdmin.lean) -- Ops `0, 1, 4` + Unknown
-  - [`IncentivesClose.lean`](Proofs/IncentivesClose.lean) -- Ops `6, 7, 8` (drain, alias, veto)
+  - [`IncentivesCloseCheckpoint.lean`](Proofs/IncentivesCloseCheckpoint.lean) -- Op `6` (declared close handler)
+  - [`IncentivesClose.lean`](Proofs/IncentivesClose.lean) -- Ops `7, 8` (drain, alias, veto)
   - [`IncentivesLiveCap.lean`](Proofs/IncentivesLiveCap.lean) -- live-chain `GlobalIssuanceCap` + 2-target `*NV`
   - [`IncentivesAdminArmsNV.lean`](Proofs/IncentivesAdminArmsNV.lean) -- Op 4 Kind-1 + Op 8 Kind-0/1 `*NV`s
   - [`IncentivesAdminNV.lean`](Proofs/IncentivesAdminNV.lean) -- Half 1 `*NV`s + `incentives_admin_complete`
@@ -89,9 +90,11 @@ lake build --wfail \
    (`applied = 0`, before `applyDeadline`) stamps `applied = 1`, sets `pending = p0.newValue` at exact
    `activateEpoch = cur + activationDelayEpochs`, and conserves `cfg.weightReserve ≤ 10_000`. Before activation, a
    vetoed proposal (`passed = 2`) cancels the pending change back to `0` and releases its `weightReserve`.
-7. **Rent Reclamation (`Op 6 CloseReceiptCheckpoint`, `Op 7 CloseAppliedProposal`):** Owner closes a claimed/forfeited
-   checkpoint (or anyone closes an `AppliedProposal` at/past `applyDeadline`), crediting all lamports to distinct `dest`
-   and reaping the closed account (`accts' k = none`). Self-drain aliasing (`target == dest`) is rejected.
+7. **Rent Reclamation (`Op 6 CloseReceiptCheckpoint`, `Op 7 CloseAppliedProposal`):** The receipt owner signs to
+   close a checkpoint once claims are open, and its rent goes to that owner. An unclaimed score is lost only if the owner
+   sends the forfeit byte `1`. Anyone closes an `AppliedProposal` at/past `applyDeadline`, crediting all lamports to a
+   distinct `dest`. Both reap the closed account (`accts' k = none`) and reject closing an account into itself. Op 6 also
+   proves that the closed record is marked dead in memory, so it stays unusable if refilled in the same transaction.
 
 ---
 
@@ -147,7 +150,7 @@ with 16 concrete `*NV` witnesses (including Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, an
 | 6 | Op 3 | `Op3ClaimEpochForwardFromLedger` | -- | Fwd: discharges cap & `payout<2^64` via `PoolScoreState`. |
 | 7 | Op 4 | `Op4ApplyGovProposal` | `3*NV` | Bwd: `owner=pid`, `["inca"]`, K0 `["inct"]`/fields, K1 `t0.cfg`, res. |
 | 8 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
-| 9 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
+| 9 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: rent to owner+reap+frame+dead marker. Fwd: unsigned/early + `AgaveTxBounds` alias. |
 | 10 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
 | 11 | Op 8 | `Op8VetoPendingActivation` | `3*NV` | Bwd: `owner=pid`, K0 `["inct"]`, K1 `t0.cfg`, reserve. Fwd reject. |
 | 12 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: `≤base≤term` + snapshot `≤budget`. |
@@ -159,10 +162,10 @@ with 16 concrete `*NV` witnesses (including Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, an
 
 ## Executable Real-Entrypoint ABI Suite (`Abi/Incentives.lean`)
 
-24 `#guard` tests run the real compiled `Percolator.IncentivesModule.entrypoint` with `defaultCpiHandler` and real
+33 `#guard` tests run the real compiled `Percolator.IncentivesModule.entrypoint` with `defaultCpiHandler` and real
 SHA-256/Ed25519 off-curve PDAs (`incAuthKey` bump 254, target/pool/chk/applied bump 255):
 - Op 0 (2), Op 1 (3), Op 2 (2), Op 3 (2, real SPL `MintTo` CPI), Op 4 (2), Op 5 (3, funded Transfer+Allocate+Assign
-  `1_000_000` lamports + unsigned + bad-kind), Op 6 (3 incl. alias), Op 7 (3 incl. early & alias), Op 8 (2), Op 9/∅ (2).
+  `1_000_000` lamports + unsigned + bad-kind), Op 6 (12 incl. alias, forfeit & reuse), Op 7 (3 incl. early & alias), Op 8 (2), Op 9/∅ (2).
 
 ---
 
