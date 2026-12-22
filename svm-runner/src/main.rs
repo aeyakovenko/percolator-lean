@@ -6154,3 +6154,6 @@ fn main() {
     println!("  ALL 17 PERCOLATOR-LEAN VERIFICATION + BORING EXCHANGE + 8-LEG + REWARD + PROPAMM + FLIP + PercolatorVault + RED-TEAM + MULTI-PROGRAM FUZZ SUITES PASSED 100%!");
     println!("==================================================================================");
 }
+
+#[cfg(test)]
+mod canonical_address_tests;
