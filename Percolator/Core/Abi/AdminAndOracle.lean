@@ -10,7 +10,8 @@ Executable `#guard` ABI cases directly exercising REAL compiled
 - Op 0 (`IxOp.initDex`): classic-SPL genesis DEX + vault creation vs unsigned & already-init rejects.
 - Op 5 (`IxOp.initPortfolio`): owner-signed fresh init vs unsigned reject.
 - Op 4 (`IxOp.updateOracle`): authorized empty-market fast-snap vs unsigned & same-slot rejects.
-- Op 2 (`IxOp.createMarket`): valid market creation vs short-ix reject.
+- Op 2 (`IxOp.createMarket`): valid market creation without and with the three optional authority
+  keys vs short-ix reject.
 - Op 19 (`IxOp.closeAccount`): owner-signed empty portfolio close & rent reclaim vs unsigned &
   non-empty rejects.
 -/
@@ -56,6 +57,14 @@ def emptyClosePflAcct : ChainAcct :=
 
 def validCreateMarketIx : ByteArray :=
   createMarketIx 1_000_000 2000 1000 100 0 100 1_000_000 100 1000
+
+/-- The 187-byte form: the 81-byte form, then `rewardRecipient` at 81, `fundingCfg` at 113,
+    `maxFrontBps` at 121, `insuranceAuth` at 123 and `bufferAuth` at 155. -/
+def createMarketWithAuthsIx (reward insurance buffer : Pubkey) (fundingCfg : UInt64)
+    (maxFrontBps : UInt16) : ByteArray :=
+  validCreateMarketIx ++ ⟨⟨pubkeyToBytes reward ++ u64ToLeBytes fundingCfg ++
+    [maxFrontBps.toUInt8, (maxFrontBps >>> 8).toUInt8] ++
+    pubkeyToBytes insurance ++ pubkeyToBytes buffer⟩⟩
 
 /-! ### Op 0 (`IxOp.initDex`) Real Entrypoint `#guard`s -/
 
@@ -139,6 +148,28 @@ def validCreateMarketIx : ByteArray :=
       (Market.readBytes m.data).magic == MAGIC_MARKET &&
       (Market.readBytes m.data).status == STATUS_ACTIVE &&
       (Market.readBytes m.data).markPrice == 1_000_000
+  | _, _ => false
+
+-- The three optional authority keys are pairwise distinct with distinct words, so a swapped or
+-- shifted copy fails; the 81-byte form leaves all three keys zero.
+#guard
+  let c := WitnessAuto.mkChain 10 [openDexAcct, freshMktAcct, abiMintAcct]
+  let ms := createMarketMetas abiDexKey abiWMktKey abiWMintKey abiWOwnerKey
+  let reward : Pubkey := ⟨101, 102, 103, 104⟩
+  let insurance : Pubkey := ⟨201, 202, 203, 204⟩
+  let buffer : Pubkey := ⟨301, 302, 303, 304⟩
+  let fundingCfg : UInt64 := 0x1_0000_0000
+  let ix := createMarketWithAuthsIx reward insurance buffer fundingCfg 500
+  let (rc, c') := runAdminEntry c ms [] ix
+  let (rc0, c0) := runAdminEntry c ms [] validCreateMarketIx
+  match c'.accts abiWMktKey, c0.accts abiWMktKey with
+  | some m, some m0 =>
+    let r := Market.readBytes m.data
+    let r0 := Market.readBytes m0.data
+    ix.size == 187 && rc == 0 && r.rewardRecipient == reward && r.insuranceAuth == insurance &&
+      r.bufferAuth == buffer && r.fundingCfg == fundingCfg && r.maxFrontBps == 500 &&
+      validCreateMarketIx.size == 81 && rc0 == 0 && r0.rewardRecipient == Pubkey.zero &&
+      r0.insuranceAuth == Pubkey.zero && r0.bufferAuth == Pubkey.zero
   | _, _ => false
 
 #guard
