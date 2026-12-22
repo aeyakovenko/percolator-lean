@@ -1,5 +1,4 @@
-import Percolator.Incentives.Impl.Layout
-import LeanSVM.Svm.Decl
+import Percolator.Incentives.Impl.DslKit
 
 /-!
 # Percolator.Incentives.Impl.IncentivesDsl
@@ -20,15 +19,6 @@ open LeanSVM.Verify
 open LeanSVM.Verify.Query
 open LeanSVM.Verify.DslEvent
 open Percolator.IncentivesModule
-
-/-- Read the address of account `i`. -/
-@[inline] def accountKey {ι : Type} {l : Nat} (i : ι) : Query ι l Pubkey :=
-  ⟨fun p => loadPubkeyAt (AccountView.keyPtr (p.slot i)) 0,
-   fun x => .ok (x.key i),
-   fun _ => True,
-   fun h _ => by
-     have hk := h.key (.account i) trivial
-     exact (loadPubkeyAt_ok_iff _ 0 _ _ _).mpr ⟨by simpa [Key.ptr, Key.get, u64_add_0] using hk.symm, rfl⟩⟩
 
 /-! ### Op 1 (`InitEpochPool`) -/
 

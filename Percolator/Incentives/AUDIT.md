@@ -3,7 +3,7 @@
 This audit guide documents the formally verified guarantees for **`Percolator.IncentivesModule`** -- the epoch-based
 SPL reward-minting and governance-parameterized emissions companion program -- stated directly over the **real compiled
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
-`38760` bytes, SHA-256 `477182ff5fbb1841283dc8f9ecd0dd4845242af07f9f540667a20c65adb70561`).
+`39520` bytes, SHA-256 `0ae0e8040d920a6b64d78a4de10b07098901e03878a552c8836d81da254d2e2e`).
 
 - **Audit Statements (READ THIS -- 897L < 1,530L Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)

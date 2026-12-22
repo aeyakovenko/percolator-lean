@@ -101,26 +101,20 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   let mint ← AccountView.nextCursor cfg
   let tokProg ← AccountView.nextCursor mint
   checkRec cfg progId IncentiveConfig.size 0
-  SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+  unroll_handler [Percolator.Incentives.Impl.initCfgPermQ]
+    (Percolator.Incentives.Impl.initCfgPermQ.run
+      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
   AccountView.requireNonDup tokProg IErr.badParams
   checkTokenProg tokProg
   checkSplMint mint tokProg
-  let a ← Percolator.Incentives.Impl.initArgsQ.run ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩
-  let mData := AccountView.dataPtr mint
-  SolanaM.require ((← loadU32 mData 0) == 1) IErr.authMismatch
+  let a ← unroll_handler [Percolator.Incentives.Impl.initArgsQ]
+    (Percolator.Incentives.Impl.initArgsQ.run
+      ⟨LeanSVM.Verify.DslBranch.vec2 cfg mint, ix, progId⟩)
   let buf ← derivePda TAG_INC_MINT (AccountView.keyPtr cfg) (AccountView.keyPtr cfg) 0 progId
-  SolanaM.require (← pubkeyEq (mData + 4) (buf + 72)) IErr.authMismatch
+  SolanaM.require (← pubkeyEq (AccountView.dataPtr mint + 4) (buf + 72)) IErr.authMismatch
   let bump ← loadU8 buf 4
   let nowSlot ← getClockSlot
-  let cData := AccountView.dataPtr cfg
-  IncentiveConfig.set_magic cData INC_CFG_MAGIC
-  IncentiveConfig.set_version cData 1
-  IncentiveConfig.set_pdaBump cData bump
-  IncentiveConfig.copy_govProgram cData (ix.ptr + 49)
-  IncentiveConfig.copy_govRealm cData (ix.ptr + 81)
-  (Percolator.Incentives.Impl.initCfgWrites a nowSlot).emit cData (pure ())
-  IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)
+  Percolator.Incentives.Impl.initCfgStage a bump nowSlot cfg mint ix progId
 
 /-- Initialize one genesis target at birth: `activeWeight := weight` (immediately
     in force), `pendingWeight := 0`, `pendingActivateEpoch := 0`. -/
@@ -143,12 +137,7 @@ def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
     IErr.targetsFull
   let slice0 ← mulDiv64 initMint weight BPS_DEN
   SolanaM.require (slice0 > 0) IErr.badParams
-  IncentiveTarget.set_magic tData INC_TARGET_MAGIC
-  IncentiveTarget.set_targetKind tData kind
-  IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
-  IncentiveTarget.copy_targetKey tData (ixEntry + 1)
-  IncentiveTarget.copy_receiptProgram tData (ixEntry + 33)
-  (Percolator.Incentives.Impl.genesisTargetWrites weight idx).emit tData (pure ())
+  Percolator.Incentives.Impl.genesisTargetStage kind weight idx cfg target ixEntry progId
   return newSum
 
 /-- Protocol-level cap on genesis targets initialized in a single `InitIncentives` instruction
@@ -274,45 +263,18 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   checkRec pool progId EpochPool.size INC_POOL_MAGIC
   checkSized chk progId ReceiptCheckpoint.size
   AccountView.requireNonDup receipt IErr.receiptBad
-  SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-  let tData := AccountView.dataPtr target
-  let pData := AccountView.dataPtr pool
-  let kData := AccountView.dataPtr chk
-  let rData := AccountView.dataPtr receipt
-  IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  EpochPool.require_target pData (AccountView.keyPtr target) IErr.cfgMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) (tData + IncentiveTarget.receiptProgramOff))
-    IErr.receiptBad
-  let kind ← IncentiveTarget.get_targetKind tData
-  SolanaM.require (kind <= 2) IErr.unsupported
-  let isVault := kind == 0
-  SolanaM.require ((← AccountView.dataLen receipt) == (if isVault then 152 else 136)) IErr.receiptBad
-  SolanaM.require ((← loadU32 rData 0) == (if isVault then VAULT_RECEIPT_MAGIC else INS_RECEIPT_MAGIC))
-    IErr.receiptBad
-  SolanaM.require (← pubkeyEq (rData + (if isVault then 8 else 16)) (tData + IncentiveTarget.targetKeyOff))
-    IErr.receiptBad
-  let cur : LeanSVM.Verify.Query.Cursor (Fin 5) :=
-    ⟨LeanSVM.Verify.DslEvent.slot5 cfg target pool chk receipt, ix, progId⟩
-  let r ← (Percolator.Incentives.Impl.submitReadQ (if isVault then 72 else 8)).run cur
+  let (isVault, r) ← Percolator.Incentives.Impl.submitGuardReadStage cfg target pool chk receipt ix progId
   SolanaM.require (n >= 6) Err.notEnoughAccountKeys
   let owner ← AccountView.nextCursor receipt
   AccountView.requireNonDup owner IErr.notOwner
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+  let rData := AccountView.dataPtr receipt
+  let tData := AccountView.dataPtr target
   SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) (rData + (if isVault then 40 else 48))) IErr.notOwner
   checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (tData + IncentiveTarget.targetKeyOff) 32
   checkPdaKey chk progId TAG_INC_CHK (AccountView.keyPtr cfg) (AccountView.keyPtr receipt) 32
   let nowSlot ← getClockSlot
-  let t ← unroll_handler [Percolator.Incentives.Impl.submitCompute, Percolator.Incentives.Impl.claimOpenScalar,
-    Percolator.Incentives.Impl.scalarMul] (Percolator.Incentives.Impl.submitCompute r nowSlot).run
-  ReceiptCheckpoint.set_magic kData INC_CHK_MAGIC
-  ReceiptCheckpoint.set_hasClaimed kData 0
-  ReceiptCheckpoint.copy_cfg kData (AccountView.keyPtr cfg)
-  ReceiptCheckpoint.copy_target kData (AccountView.keyPtr target)
-  ReceiptCheckpoint.copy_receiptKey kData (AccountView.keyPtr receipt)
-  ReceiptCheckpoint.copy_owner kData (rData + (if isVault then 40 else 48))
-  (Percolator.Incentives.Impl.submitChkWrites r.epoch t).emit kData (pure ())
-  EpochPool.set_totalScore pData t.newTotal
+  Percolator.Incentives.Impl.submitCommitStage r isVault nowSlot cfg target pool chk receipt ix progId
 
 /-- CPI-free part of `ClaimEpoch`: every check, the payout and both ledger updates. Returns the mint
     arguments `(tokProg, mint, destTok, incAuth, payout, cfgKeyPtr, bump)`. -/
@@ -335,19 +297,8 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   AccountView.requireNonDup destTok IErr.badParams
   AccountView.requireNonDup incAuth IErr.badParams
   AccountView.requireNonDup tokProg IErr.badParams
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
-  checkTokenProg tokProg
-  let cData := AccountView.dataPtr cfg
-  let pData := AccountView.dataPtr pool
-  let kData := AccountView.dataPtr chk
-  EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  EpochPool.require_target pData (kData + ReceiptCheckpoint.targetOff) IErr.cfgMismatch
-  ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
-  IncentiveConfig.require_mint cData (AccountView.keyPtr mint) IErr.authMismatch
-  let (payout, bump) ← Percolator.Incentives.Impl.claimStage getClockSlot cfg pool chk ix progId
+  let (payout, bump) ←
+    Percolator.Incentives.Impl.claimStage getClockSlot cfg pool chk owner mint tokProg ix progId
   return (tokProg, mint, destTok, incAuth, payout, AccountView.keyPtr cfg, bump)
 
 /-- Op 3 (`ClaimEpoch`). Accounts: `cfg`, `pool` (writable), `chk` (writable), `owner` (signer), `mint`,
@@ -361,21 +312,9 @@ def handleClaimEpoch (input : Ptr) : SolanaM Unit := do
     already checked that `target` sits at the canonical address of `["inct", cfg.key, targetKey]`. -/
 def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
     (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : SolanaM Unit := do
-  let tData := AccountView.dataPtr target
   checkSized target progId IncentiveTarget.size
-  SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
-  SolanaM.require (targetKind <= 4) IErr.badParams
-  SolanaM.require (count < maxTargets && maxTargets <= MAX_TARGETS) IErr.targetsFull
-  let cData := AccountView.dataPtr cfg
-  let newReserve ← (Percolator.Incentives.Impl.addReserveQ newValue).run
-    ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ⟨0, 0⟩, progId⟩
-  IncentiveTarget.set_magic tData INC_TARGET_MAGIC
-  IncentiveTarget.set_targetKind tData targetKind
-  IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
-  IncentiveTarget.copy_targetKey tData (pData + GovProposal.targetKeyOff)
-  IncentiveTarget.copy_receiptProgram tData (pData + GovProposal.receiptProgramOff)
-  (Percolator.Incentives.Impl.addTargetWrites newValue activateEpoch count proposalId).emit tData (pure ())
-  (Percolator.Incentives.Impl.addConfigWrites count newReserve).emit cData (pure ())
+  Percolator.Incentives.Impl.addTargetStage count maxTargets newValue activateEpoch proposalId
+    targetKind cfg target pData progId
 
 /-- A pending value may be promoted into `active` at `currentEpoch` unless it activated exactly at
     `currentEpoch` while the previous epoch still accepts receipts (`graceOver == false`): that promotion would
@@ -386,22 +325,9 @@ def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
 /-- `SetTargetWeight`: promote an activated pending weight, then schedule `newValue` at `activateEpoch`. -/
 def applySetWeight (cfg target : AccountView) (progId pData : Ptr)
     (newValue currentEpoch activateEpoch proposalId : UInt64) (graceOver : Bool) : SolanaM Unit := do
-  let tData := AccountView.dataPtr target
   checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
-  SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
-  IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr target) (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
-  let cData := AccountView.dataPtr cfg
-  let w ← (Percolator.Incentives.Impl.setWeightQ currentEpoch fun activate epoch =>
-    promotable activate epoch graceOver).run ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ⟨0, 0⟩, progId⟩
-  let oldBound := targetWeightBound w.active w.pending w.activate
-  let effActive := effValue w.active w.pending w.activate currentEpoch
-  let newBound := if newValue > effActive then newValue else effActive
-  let remaining ← checkedSub64 w.reserve oldBound IErr.badParams
-  let newReserve ← checkedAdd64 remaining newBound
-  SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
-  (Percolator.Incentives.Impl.setWeightWrites effActive newValue activateEpoch proposalId).emit tData (pure ())
-  IncentiveConfig.set_weightReserve cData newReserve
+  Percolator.Incentives.Impl.setWeightStage newValue currentEpoch activateEpoch proposalId
+    graceOver cfg target pData progId
 
 /-- Op 4 (`ApplyGovProposal`). Accounts: `cfg` (writable), `prop` (read-only, owned by `cfg.govProgram`),
     `applied` (writable, canonical address of `["inca", cfg.key, prop.key]`), `target` (writable for target
@@ -420,53 +346,39 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
   AccountView.requireNonDup prop IErr.notGovernance
   checkSized applied progId AppliedProposal.size
-  let cData := AccountView.dataPtr cfg
-  let pData := AccountView.dataPtr prop
-  let aData := AccountView.dataPtr applied
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
-    IErr.notGovernance
-  SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
-  SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-  SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
-    IErr.notGovernance
-  SolanaM.require ((← GovProposal.get_passed pData) == 1) IErr.notPassed
-  let cur : LeanSVM.Verify.Query.Cursor (Fin 3) :=
-    ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied, ix, progId⟩
-  let r ← Percolator.Incentives.Impl.applyReadQ.run cur
+  let r ← Percolator.Incentives.Impl.applyReadStage cfg prop applied ix progId
   checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+  let pData := AccountView.dataPtr prop
   if r.actionKind == 0 then
     checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32
   let nowSlot ← getClockSlot
   let (currentEpoch, graceOver, activateEpoch) ←
     unroll_handler [Percolator.Incentives.Impl.applyCompute, Percolator.Incentives.Impl.applyDeadlineScalar,
       Percolator.Incentives.Impl.scalarMul] (Percolator.Incentives.Impl.applyCompute r nowSlot).run
-  AppliedProposal.set_magic aData INC_APPLIED_MAGIC
-  AppliedProposal.set_applied aData 1
-  AppliedProposal.copy_cfg aData (AccountView.keyPtr cfg)
-  AppliedProposal.copy_proposalKey aData (AccountView.keyPtr prop)
-  AppliedProposal.set_proposalId aData r.proposalId
+  Percolator.Incentives.Impl.appliedStage r.proposalId cfg prop applied ix progId
   if r.actionKind == 0 then
     applyAddTarget cfg target progId pData r.count r.maxTargets r.newValue activateEpoch r.proposalId
       r.targetKind
   else if r.actionKind == 1 then
     applySetWeight cfg target progId pData r.newValue currentEpoch activateEpoch r.proposalId graceOver
   else if r.actionKind == 2 then
-    SolanaM.require (promotable r.activate currentEpoch graceOver) IErr.graceOpen
-    (Percolator.Incentives.Impl.setRateWrites (effValue r.active r.pending r.activate currentEpoch) r.newValue
-      activateEpoch r.proposalId).emit cData (pure ())
+    Percolator.Incentives.Impl.setRateStage r currentEpoch activateEpoch graceOver cfg ix progId
   else
     SolanaM.fail IErr.badParams
+
+/-- Op 5 account prefix: `payer`, `record`, `sysProg` via `parseSlotsFlat`. -/
+@[inline] def allocAccounts (input : Ptr) :
+    SolanaM (AccountView × AccountView × AccountView) :=
+  unroll_entry_flat
+    (LeanSVM.Verify.DslGenericEntry.parseSlotsFlat 3 (firstAccount input) IErr.badParams
+      fun a _ => Pure.pure (a 0, a 1, a 2))
 
 /-- CPI-free part of `AllocRecord`. Returns `(payer, record, sysProg, progId, size, lamports, seedBuf)`. -/
 @[inline] def allocRecPrefix (input : Ptr) :
     SolanaM (AccountView × AccountView × AccountView × Ptr × UInt64 × UInt64 × Ptr) := do
-  let (n, payer, ix, progId) ← parseIxOnly input
+  let (n, _, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 3 && ix.len >= 74) Err.invalidInstructionData
-  let record ← AccountView.nextCursor payer
-  let sysProg ← AccountView.nextCursor record
-  AccountView.requireNonDup payer IErr.badParams
-  AccountView.requireNonDup record IErr.badParams
-  AccountView.requireNonDup sysProg IErr.badParams
+  let (payer, record, sysProg) ← allocAccounts input
   let (kind, lamports) ← Percolator.Incentives.Impl.allocArgsQ.run
     ⟨LeanSVM.Verify.DslBranch.vec1 payer, ix, progId⟩
   let tag := if kind == 0 then TAG_INC_POOL else if kind == 1 then TAG_INC_CHK
@@ -495,14 +407,9 @@ def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit := do
   checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
   checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
   AccountView.requireNonDup owner IErr.badParams
-  SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  let kData := AccountView.dataPtr chk
-  ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
-  ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
+  Percolator.Incentives.Impl.closeChkGuardStage cfg chk owner ix progId
   let forfeit ← if ix.len >= 2 then loadU8 ix.ptr 1 else pure 0
-  Percolator.Incentives.Impl.closeChkStage getClockSlot forfeit cfg chk ix progId
-  ReceiptCheckpoint.set_hasClaimed kData 0
+  Percolator.Incentives.Impl.closeChkStage getClockSlot forfeit cfg chk owner ix progId
   let target ← resolveDrainDest owner dest 2 IErr.badParams
   drainClosedAccount chk target
 
@@ -517,20 +424,9 @@ def handleCloseAppliedProposal (input : Ptr) : SolanaM Unit := do
   checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
   AccountView.requireNonDup prop IErr.notGovernance
   checkRec applied progId AppliedProposal.size INC_APPLIED_MAGIC
-  SolanaM.require (← AccountView.isWritable applied) Err.invalidAccountData
-  let cData := AccountView.dataPtr cfg
-  let pData := AccountView.dataPtr prop
-  let aData := AccountView.dataPtr applied
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
-    IErr.notGovernance
-  SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
-  SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-  SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
-    IErr.notGovernance
-  SolanaM.require (← pubkeyEq (aData + AppliedProposal.cfgOff) (AccountView.keyPtr cfg)) IErr.cfgMismatch
+  Percolator.Incentives.Impl.closeAppliedGuardStage cfg prop applied ix progId
   checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
   Percolator.Incentives.Impl.closeAppliedStage getClockSlot cfg prop applied ix progId
-  AppliedProposal.set_applied aData 0
   drainClosedAccount applied dest
 
 /-- Op 8 (`VetoPendingActivation`). Accounts: `cfg` (writable), `origProp` (read-only, owned by
@@ -548,48 +444,24 @@ def handleVetoPendingActivation (input : Ptr) : SolanaM Unit := do
   checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
   SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
   AccountView.requireNonDup origProp IErr.notGovernance
-  let cData := AccountView.dataPtr cfg
-  let pData := AccountView.dataPtr origProp
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr origProp)
-    (cData + IncentiveConfig.govProgramOff)) IErr.notGovernance
-  SolanaM.require ((← AccountView.dataLen origProp) == GovProposal.size) IErr.notGovernance
-  SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-  SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff)
-    (cData + IncentiveConfig.govRealmOff)) IErr.notGovernance
-  let cur : LeanSVM.Verify.Query.Cursor (Fin 2) := ⟨LeanSVM.Verify.DslBranch.vec2 cfg origProp, ix, progId⟩
-  let r ← Percolator.Incentives.Impl.vetoGateQ.run cur
+  let r ← Percolator.Incentives.Impl.vetoGateStage cfg origProp ix progId
   let nowSlot ← getClockSlot
   let currentEpoch ←
     unroll_handler [Percolator.Incentives.Impl.vetoEpoch] (Percolator.Incentives.Impl.vetoEpoch r nowSlot).run
   if r.actionKind == 2 then
-    (Percolator.Incentives.Impl.vetoRateQ currentEpoch r.proposalId).run
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩
-    Percolator.Incentives.Impl.clearPendingRate cData
+    Percolator.Incentives.Impl.vetoRateStage currentEpoch r.proposalId cfg ix progId
   else if r.actionKind == 0 || r.actionKind == 1 then
-    let tData := AccountView.dataPtr target
-    let pair : LeanSVM.Verify.Query.Cursor (Fin 2) := ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩
     checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
-    SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
-    IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    Percolator.Incentives.Impl.vetoTargetGuardStage cfg target ix progId
+    let pData := AccountView.dataPtr origProp
     if r.actionKind == 0 then
       checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg)
         (pData + GovProposal.targetKeyOff) 32
+      Percolator.Incentives.Impl.vetoAddStage currentEpoch r.proposalId cfg target ix progId
     else
       SolanaM.require (← pubkeyEq (AccountView.keyPtr target)
         (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
-    let w ← (Percolator.Incentives.Impl.vetoWeightQ currentEpoch r.proposalId).run pair
-    let oldBound := targetWeightBound w.active w.pending w.activate
-    if r.actionKind == 0 then
-      let count ← Percolator.Incentives.Impl.vetoAddQ.run pair
-      let newCount ← checkedSub64 count 1 IErr.badParams
-      IncentiveTarget.set_magic tData 0
-      Percolator.Incentives.Impl.clearPendingWeight tData
-      IncentiveConfig.set_targetCount cData newCount
-    else
-      Percolator.Incentives.Impl.clearPendingWeight tData
-    let rem ← checkedSub64 w.reserve oldBound IErr.badParams
-    let newReserve ← checkedAdd64 rem w.active
-    IncentiveConfig.set_weightReserve cData newReserve
+      Percolator.Incentives.Impl.vetoWeightStage currentEpoch r.proposalId cfg target ix progId
   else
     SolanaM.fail IErr.badParams
 

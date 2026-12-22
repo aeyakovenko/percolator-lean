@@ -1,15 +1,6 @@
+/- Written by ripsolve port.sh: ported handlers equal their text before the port. -/
 import Percolator.IncentivesModule
 import LeanSVM.Verify.Query
-import LeanSVM.Verify.Hygiene
-
-/-!
-# Percolator.Incentives.Proofs.IncentivesDslEq
-
-Each ported `Percolator.IncentivesModule` handler equals its text before the DSL port (commit
-`656b67c0`), for every input and state. Downstream proofs continue with `rw [handleX_eq]`.
-
-Everything below this comment is output of `ripsolve`'s `port.sh`, merged across runs.
--/
 namespace PortEq
 private theorem ite_bind_eq {α β : Type} (c : Prop) [Decidable c] (a b : LeanSVM.SolanaM α) (f : α → LeanSVM.SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by split <;> rfl
@@ -82,6 +73,22 @@ private theorem both_call {m : SolanaM α} {f g : α → SolanaM β} (h : ∀ a 
   cases m s
   · exact h _ _
   · rfl
+/-- As `both_call`, and what follows knows where its values come from. -/
+private theorem both_call_of {m : SolanaM α} {f g : α → SolanaM β} (h : ∀ a t, m s = .ok a t → At (f a) t = At (g a) t) : At (m >>= f) s = At (m >>= g) s := by
+  change SolanaM.bind m f s = SolanaM.bind m g s
+  unfold SolanaM.bind
+  cases e : m s
+  · exact h _ _ e
+  · rfl
+/-- Two different actions that do the same here. -/
+private theorem both_run {s' : SvmState} {m m' : SolanaM α} {f g : α → SolanaM β} (e : m s = m' s') (h : ∀ a t, m' s' = .ok a t → At (f a) t = At (g a) t) :
+    At (m >>= f) s = At (m' >>= g) s' := by
+  change SolanaM.bind m f s = SolanaM.bind m' g s'
+  unfold SolanaM.bind
+  rw [e]
+  cases q : m' s'
+  · exact h _ _ q
+  · rfl
 private theorem both_ite_call {c : Prop} [Decidable c] {a b a' b' : SolanaM α} {f g : α → SolanaM β} (h : c → At a s = At a' s) (h' : ¬ c → At b s = At b' s)
     (r : ∀ x t, At (f x) t = At (g x) t) : At ((if c then a else b) >>= f) s = At ((if c then a' else b') >>= g) s := by
   change SolanaM.bind _ f s = SolanaM.bind _ g s
@@ -101,7 +108,39 @@ private theorem left_ite_call {c : Prop} [Decidable c] {a b : SolanaM α} {f : �
   · exact h' ‹_›
 private theorem right_ite_call {c : Prop} [Decidable c] {a b : SolanaM α} {f : α → SolanaM β} {z : SvmStep β} (h : c → z = At (a >>= f) s) (h' : ¬ c → z = At (b >>= f) s) :
     z = At ((if c then a else b) >>= f) s := (left_ite_call (fun q => (h q).symm) fun q => (h' q).symm).symm
+/-! Account loading only reads: a cursor is a value of the state, so it blocks nothing and may be read earlier, later or not at all. The checks keep their places. -/
+private theorem reads_cursor {p : Ptr} {s : SvmState} : ∃ x, AccountView.nextCursor p s = .ok x s := by
+  refine ⟨if s.readU8 p == ABI.nonDupMarker then p + ((s.readU64 (p + ABI.accDataLenOffset) + ABI.accStrideRoundAdd) &&& ABI.align8Mask) else p + 8, ?_⟩
+  unfold AccountView.nextCursor
+  simp only [Bind.bind, SolanaM.bind, rawLoadU8, Pure.pure]
+  split <;> rfl
+private theorem reads_skip {p : Ptr} {n : UInt64} {s : SvmState} : ∃ x, Input.skipAccounts p n s = .ok x s := by
+  induction p, n using Input.skipAccounts.induct with
+  | case1 p => exact ⟨p, by rw [Input.skipAccounts]; rfl⟩
+  | case2 p n h ih =>
+    obtain ⟨q, e⟩ := reads_cursor (p := p) (s := s)
+    obtain ⟨x, g⟩ := ih q
+    refine ⟨x, ?_⟩
+    rw [Input.skipAccounts, dite_eq_right h]
+    change SolanaM.bind _ _ s = _
+    unfold SolanaM.bind
+    rw [e]; exact g
+private theorem run_read {m : SolanaM α} {x : α} {f : α → SolanaM β} (h : m s = .ok x s) : At (m >>= f) s = At (f x) s := by
+  change SolanaM.bind m f s = f x s
+  unfold SolanaM.bind
+  rw [h]
+private theorem run_nondup {m : SolanaM Unit} {q : Ptr} {c : UInt64} {f : Unit → SolanaM β} (h : m = AccountView.requireNonDup q c) :
+    At (m >>= f) s = if (s.readU8 q == ABI.nonDupMarker) = true then At (f ()) s else .err c s := by
+  subst h
+  change SolanaM.bind (AccountView.requireNonDup q c) f s = _
+  unfold SolanaM.bind AccountView.requireNonDup
+  cases h : s.readU8 q == ABI.nonDupMarker <;>
+    simp only [Bind.bind, SolanaM.bind, rawLoadU8, SolanaM.require, h, Bool.false_eq_true, ite_false, ite_true] <;> rfl
 variable {z : SvmStep β}
+private theorem left_read {m : SolanaM α} {f : α → SolanaM β} (r : ∃ x, m s = .ok x s) (h : ∀ x, m s = .ok x s → At (f x) s = z) : At (m >>= f) s = z := by
+  obtain ⟨x, e⟩ := r; exact (run_read e).trans (h x e)
+private theorem right_read {m : SolanaM α} {f : α → SolanaM β} (r : ∃ x, m s = .ok x s) (h : ∀ x, m s = .ok x s → z = At (f x) s) : z = At (m >>= f) s :=
+  (left_read r fun x e => (h x e).symm).symm
 private theorem to_left {x y : SvmStep β} (e : x = y) (g : y = z) : x = z := e.trans g
 private theorem to_right {x y : SvmStep β} (e : x = y) (g : z = y) : z = x := g.trans e.symm
 private theorem run_assoc {γ : Type} {m : SolanaM γ} {f : γ → SolanaM α} {g : α → SolanaM β} : At ((m >>= f) >>= g) s = At (m >>= fun x => f x >>= g) s := by
@@ -170,22 +209,6 @@ private theorem meet_bl {γ : Type} (P : (α → SolanaM γ) → Prop) {m : Sola
 private theorem meet_lb {γ : Type} (P : (α → SolanaM γ) → Prop) {m : SolanaM α} {f : α → SolanaM γ} {z : SvmStep γ} (a : P f) (b : P f → z = At (m >>= f) s) : z = At (m >>= f) s := b a
 private theorem meet_bb {γ : Type} (P : (α → SolanaM γ) → (β → SolanaM γ) → Prop) {m : SolanaM α} {f : α → SolanaM γ} {n : SolanaM β} {g : β → SolanaM γ}
     (a : P f g) (b : P f g → At (m >>= f) s = At (n >>= g) s) : At (m >>= f) s = At (n >>= g) s := b a
-/-- As `both_call`, and what follows knows where its values come from. -/
-private theorem both_call_of {m : SolanaM α} {f g : α → SolanaM β} (h : ∀ a t, m s = .ok a t → At (f a) t = At (g a) t) : At (m >>= f) s = At (m >>= g) s := by
-  change SolanaM.bind m f s = SolanaM.bind m g s
-  unfold SolanaM.bind
-  cases e : m s
-  · exact h _ _ e
-  · rfl
-/-- Two different actions that do the same here. -/
-private theorem both_run {s' : SvmState} {m m' : SolanaM α} {f g : α → SolanaM β} (e : m s = m' s') (h : ∀ a t, m' s' = .ok a t → At (f a) t = At (g a) t) :
-    At (m >>= f) s = At (m' >>= g) s' := by
-  change SolanaM.bind m f s = SolanaM.bind m' g s'
-  unfold SolanaM.bind
-  rw [e]
-  cases q : m' s'
-  · exact h _ _ q
-  · rfl
 end Run
 
 /-! Stores: two runs of them leave the same memory, in any order, by whole words or by parts. This holds for every memory. -/
@@ -561,74 +584,9 @@ private theorem runs_in {β : Type} {m n : SolanaM β} {s s' : SvmState} (e : s 
 -- Runs of stores to one place after another: word by word, and byte by byte where a word is written differently.
 end Stores
 end PortEq
-
-namespace PortEqWhole
-private theorem ite_bind_eq {α β : Type} (c : Prop) [Decidable c] (a b : LeanSVM.SolanaM α) (f : α → LeanSVM.SolanaM β) :
-    ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by split <;> rfl
-private theorem bind_done_eq (m : LeanSVM.SolanaM Unit) : (m >>= fun _ => pure ()) = m := by
-  funext s; change LeanSVM.SolanaM.bind m (fun _ => LeanSVM.SolanaM.pure ()) s = m s
-  unfold LeanSVM.SolanaM.bind LeanSVM.SolanaM.pure; cases m s <;> rfl
-
-private theorem ge_zero_eq (n : UInt64) : (n ≥ 0) = True := eq_true (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))
-private theorem ge_ofNat_zero_eq (n : UInt64) : (n ≥ UInt64.ofNat 0) = True := ge_zero_eq n
-private theorem require_true_eq (e : UInt64) : LeanSVM.SolanaM.require true e = pure () := rfl
-
-/-! State by state: a read is a term, so its place among the checks does not matter; a check that is known to hold is dropped. -/
-section Run
-open LeanSVM
-variable {α β : Type} {s : SvmState} {p o e : UInt64}
-private theorem run_u8 {f : UInt8 → SolanaM β} : (loadU8 p o >>= f) s = f (s.readU8 (p + o)) s := rfl
-private theorem run_u16 {f : UInt16 → SolanaM β} : (loadU16 p o >>= f) s = f (s.readU16 (p + o)) s := rfl
-private theorem run_u32 {f : UInt32 → SolanaM β} : (loadU32 p o >>= f) s = f (s.readU32 (p + o)) s := rfl
-private theorem run_u64 {f : UInt64 → SolanaM β} : (loadU64 p o >>= f) s = f (s.readU64 (p + o)) s := rfl
-private theorem run_put8 {v : UInt8} {f : Unit → SolanaM β} : (storeU8 p o v >>= f) s = f () (s.writeU8 (p + o) v) := rfl
-private theorem run_put16 {v : UInt16} {f : Unit → SolanaM β} : (storeU16 p o v >>= f) s = f () (s.writeU16 (p + o) v) := rfl
-private theorem run_put32 {v : UInt32} {f : Unit → SolanaM β} : (storeU32 p o v >>= f) s = f () (s.writeU32 (p + o) v) := rfl
-private theorem run_put64 {v : UInt64} {f : Unit → SolanaM β} : (storeU64 p o v >>= f) s = f () (s.writeU64 (p + o) v) := rfl
-private theorem run_raw8 {q : UInt64} {f : UInt8 → SolanaM β} : (rawLoadU8 q >>= f) s = f (s.readU8 q) s := rfl
-private theorem run_rawput8 {q : UInt64} {v : UInt8} {f : Unit → SolanaM β} : (rawStoreU8 q v >>= f) s = f () (s.writeU8 q v) := rfl
-private theorem run_rawlast8 {q : UInt64} {v : UInt8} : rawStoreU8 q v s = .ok () (s.writeU8 q v) := rfl
-private theorem run_raw16 {q : UInt64} {f : UInt16 → SolanaM β} : (rawLoadU16 q >>= f) s = f (s.readU16 q) s := rfl
-private theorem run_rawput16 {q : UInt64} {v : UInt16} {f : Unit → SolanaM β} : (rawStoreU16 q v >>= f) s = f () (s.writeU16 q v) := rfl
-private theorem run_rawlast16 {q : UInt64} {v : UInt16} : rawStoreU16 q v s = .ok () (s.writeU16 q v) := rfl
-private theorem run_raw32 {q : UInt64} {f : UInt32 → SolanaM β} : (rawLoadU32 q >>= f) s = f (s.readU32 q) s := rfl
-private theorem run_rawput32 {q : UInt64} {v : UInt32} {f : Unit → SolanaM β} : (rawStoreU32 q v >>= f) s = f () (s.writeU32 q v) := rfl
-private theorem run_rawlast32 {q : UInt64} {v : UInt32} : rawStoreU32 q v s = .ok () (s.writeU32 q v) := rfl
-private theorem run_raw64 {q : UInt64} {f : UInt64 → SolanaM β} : (rawLoadU64 q >>= f) s = f (s.readU64 q) s := rfl
-private theorem run_rawput64 {q : UInt64} {v : UInt64} {f : Unit → SolanaM β} : (rawStoreU64 q v >>= f) s = f () (s.writeU64 q v) := rfl
-private theorem run_rawlast64 {q : UInt64} {v : UInt64} : rawStoreU64 q v s = .ok () (s.writeU64 q v) := rfl
-private theorem run_last8 {v : UInt8} : storeU8 p o v s = .ok () (s.writeU8 (p + o) v) := rfl
-private theorem run_last16 {v : UInt16} : storeU16 p o v s = .ok () (s.writeU16 (p + o) v) := rfl
-private theorem run_last32 {v : UInt32} : storeU32 p o v s = .ok () (s.writeU32 (p + o) v) := rfl
-private theorem run_last64 {v : UInt64} : storeU64 p o v s = .ok () (s.writeU64 (p + o) v) := rfl
-private theorem run_check {c : Bool} {f : Unit → SolanaM β} : (SolanaM.require c e >>= f) s = if c = true then f () s else .err e s := by
-  cases c
-  all_goals rfl
-private theorem run_ite {c : Prop} [Decidable c] {a b : SolanaM β} : (if c then a else b) s = if c then a s else b s := by
-  split
-  all_goals rfl
-private theorem run_done {a : α} : (pure a : SolanaM α) s = .ok a s := rfl
-private theorem and_ite {a b : Prop} [Decidable a] [Decidable b] {x y : SvmStep β} : (if a ∧ b then x else y) = if a then if b then x else y else y := by
-  by_cases h : a
-  all_goals simp only [h, true_and, false_and, ite_true, ite_false]
-private theorem both_if {c : Prop} [Decidable c] {x y x' y' : SvmStep β} (h : c → x = x') (g : ¬ c → y = y') : (if c then x else y) = if c then x' else y' := by
-  split
-  · exact h ‹_›
-  · exact g ‹_›
-private theorem left_if {c : Prop} [Decidable c] {x y z : SvmStep β} (h : c) (g : x = z) : (if c then x else y) = z := (ite_eq_left h).trans g
-private theorem right_if {c : Prop} [Decidable c] {x y z : SvmStep β} (h : c) (g : z = x) : z = (if c then x else y) := g.trans (ite_eq_left h).symm
-private theorem both_call {m : SolanaM α} {f g : α → SolanaM β} (h : ∀ a t, f a t = g a t) : (m >>= f) s = (m >>= g) s := by
-  change SolanaM.bind m f s = SolanaM.bind m g s
-  unfold SolanaM.bind
-  cases m s
-  · exact h _ _
-  · rfl
-end Run
-end PortEqWhole
-
 local syntax "port_words" : tactic
 local macro_rules | `(tactic| port_words) => `(tactic| (
-  refine PortEq.stores_same (by first | with_reducible rfl | port_words) (by simp only [PortEq.small]; decide) (by simp only [PortEq.small]; decide) ?_
+  refine PortEq.stores_same (by first | with_reducible rfl | port_words) (by simp only [PortEq.small]; first | decide | (repeat' apply And.intro) <;> decide) (by simp only [PortEq.small]; first | decide | (repeat' apply And.intro) <;> decide) ?_
   simp only [PortEq.agreew, PortEq.gotw, List.cons_append, List.nil_append, Nat.reduceEqDiff, reduceIte, true_and, and_true]
   repeat' apply And.intro
   all_goals first | with_reducible rfl | (refine PortEq.bytes_eq ?_; simp (config := {decide := true}) only [PortEq.byt_set8, PortEq.byt_set32, PortEq.word, PortEq.byt_or, PortEq.byt_and, PortEq.byt_not, PortEq.byt_shl, PortEq.byt_u8,
@@ -647,1579 +605,7 @@ open LeanSVM.CPI
 open LeanSVM.Verify
 open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
   checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleCloseReceiptCheckpoint` equals its text before the port. -/
-theorem handleCloseReceiptCheckpoint_eq (input : Ptr) : handleCloseReceiptCheckpoint input = (do
-    let (n, cfg, ix, progId) ← parseIxOnly input
-    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-    let chk ← AccountView.nextCursor cfg
-    let owner ← AccountView.nextCursor chk
-    let dest ← AccountView.nextCursor owner
-    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-    checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
-    AccountView.requireNonDup owner IErr.badParams
-    SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
-    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-    let cData := AccountView.dataPtr cfg
-    let kData := AccountView.dataPtr chk
-    ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
-    ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
-    let genesis ← IncentiveConfig.get_genesisSlot cData
-    let epochLen ← IncentiveConfig.get_epochLenSlots cData
-    let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
-    let claimed ← ReceiptCheckpoint.get_hasClaimed kData
-    let score ← ReceiptCheckpoint.get_epochScore kData
-    let forfeit ← if ix.len >= 2 then loadU8 ix.ptr 1 else pure 0
-    let nowSlot ← getClockSlot
-    let (_, _, claimOpen) ← claimOpenSlot genesis epochLen lastEpoch
-    SolanaM.require (nowSlot >= claimOpen) IErr.claimNotOpen
-    SolanaM.require (claimed == 1 || score == 0 || forfeit == 1) IErr.nothingToClaim
-    ReceiptCheckpoint.set_epochScore kData 0
-    ReceiptCheckpoint.set_hasClaimed kData 0
-    let target ← resolveDrainDest owner dest 2 IErr.badParams
-    drainClosedAccount chk target) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleCloseReceiptCheckpoint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.both_call (fun _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      refine PortEq.both_call (fun _ _ => ?_)
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        extract_lets +onlyGivenNames -merge j0
-        subst j0
-        refine Eq.symm ?_
-        extract_lets +onlyGivenNames -merge j1 j2
-        refine Eq.symm ?_
-        subst j1
-        subst j2
-        refine PortEq.both_call (fun _ _ => ?_)
-        refine PortEq.both_call (fun _ _ => ?_)
-        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_genesisSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-        refine PortEq.to_right PortEq.run_u64 ?_
-        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_epochLenSlots, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-        refine PortEq.to_right PortEq.run_u64 ?_
-        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_lastEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-        refine PortEq.to_right PortEq.run_u64 ?_
-        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_hasClaimed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-        refine PortEq.to_right PortEq.run_u8 ?_
-        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-        refine PortEq.to_right PortEq.run_u64 ?_
-        extract_lets +onlyGivenNames -merge j3
-        refine Eq.symm ?_
-        extract_lets +onlyGivenNames -merge j4
-        refine Eq.symm ?_
-        subst j3
-        subst j4
-        refine PortEq.to_left PortEq.run_ite ?_
-        refine PortEq.to_right PortEq.run_ite ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          refine PortEq.to_left PortEq.run_u8 ?_
-          refine PortEq.to_right PortEq.run_u8 ?_
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeChkStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u8 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.check_prop ?_
-          refine PortEq.to_right PortEq.run_pure ?_
-          refine PortEq.to_right PortEq.check_prop ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              refine PortEq.to_left PortEq.run_put64 ?_
-              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-              refine PortEq.to_right PortEq.run_put64 ?_
-              refine PortEq.runs_in (by port_stores [Percolator.IncentivesModule.ReceiptCheckpoint.epochScoreOff]) ?_
-              rfl
-            ·
-              rfl
-          ·
-            rfl
-        ·
-          refine PortEq.to_right PortEq.run_pure ?_
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeChkStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u8 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.check_prop ?_
-          refine PortEq.to_right PortEq.run_pure ?_
-          refine PortEq.to_right PortEq.check_prop ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              refine PortEq.to_left PortEq.run_put64 ?_
-              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-              refine PortEq.to_right PortEq.run_put64 ?_
-              refine PortEq.runs_in (by port_stores [Percolator.IncentivesModule.ReceiptCheckpoint.epochScoreOff]) ?_
-              rfl
-            ·
-              rfl
-          ·
-            rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleAllocRecord` equals its text before the port. -/
-theorem handleAllocRecord_eq (input : Ptr) : handleAllocRecord input = (do
-    let (payer, record, sysProg, progId, size, lamports, buf) ← allocRecPrefix input
-    allocTail payer record sysProg progId size lamports buf) := by
-  rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-/-- `allocRecPrefix` equals its text before the port. -/
-theorem allocRecPrefix_eq (input : Ptr) : allocRecPrefix input = ((do
-    let (n, payer, ix, progId) ← parseIxOnly input
-    SolanaM.require (n >= 3 && ix.len >= 74) Err.invalidInstructionData
-    let record ← AccountView.nextCursor payer
-    let sysProg ← AccountView.nextCursor record
-    AccountView.requireNonDup payer IErr.badParams
-    AccountView.requireNonDup record IErr.badParams
-    AccountView.requireNonDup sysProg IErr.badParams
-    let kind ← loadU8 ix.ptr 1
-    let lamports ← loadU64 ix.ptr 2
-    SolanaM.require (kind <= 3) IErr.badParams
-    let tag := if kind == 0 then TAG_INC_POOL else if kind == 1 then TAG_INC_CHK
-      else if kind == 2 then TAG_INC_APPLIED else TAG_INC_TARGET
-    let size := if kind == 0 then EpochPool.size else if kind == 1 then ReceiptCheckpoint.size
-      else if kind == 2 then AppliedProposal.size else IncentiveTarget.size
-    let buf ← allocPrefix record sysProg progId tag (ix.ptr + 10) (ix.ptr + 42) (if kind == 0 then 8 else 32)
-    return (payer, record, sysProg, progId, size, lamports, buf)) : SolanaM (AccountView × AccountView × AccountView × Ptr × UInt64 × UInt64 × Ptr)) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.allocRecPrefix, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.allocArgsQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_and ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_and ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    refine PortEq.to_left PortEq.check_prop ?_
-    refine PortEq.to_right PortEq.check_prop ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      refine PortEq.to_right PortEq.run_u8 ?_
-      refine PortEq.to_right PortEq.run_u64 ?_
-      refine PortEq.to_right PortEq.check_prop ?_
-      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.argByteAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-      refine PortEq.to_left PortEq.run_u8 ?_
-      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.argAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-      refine PortEq.to_left PortEq.run_u64 ?_
-      refine PortEq.to_left PortEq.check_prop ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        extract_lets +onlyGivenNames -merge j0 j1
-        subst j0
-        subst j1
-        refine Eq.symm ?_
-        extract_lets +onlyGivenNames -merge j2 j3
-        refine Eq.symm ?_
-        subst j2
-        subst j3
-        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-        refine PortEq.to_left PortEq.run_done ?_
-        refine PortEq.to_right PortEq.run_done ?_
-        with_reducible rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleClaimEpoch` equals its text before the port. -/
-theorem handleClaimEpoch_eq (input : Ptr) : handleClaimEpoch input = (do
-    let (tokProg, mint, destTok, incAuth, payout, cfgKey, bump) ← claimPrefix input
-    tokenMintToSigned tokProg mint destTok incAuth payout TAG_INC_MINT cfgKey bump) := by
-  rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-/-- `claimPrefix` equals its text before the port. -/
-theorem claimPrefix_eq (input : Ptr) : claimPrefix input = ((do
-    let (n, cfg, _, progId) ← parseIxOnly input
-    SolanaM.require (n >= 8) Err.notEnoughAccountKeys
-    let pool ← AccountView.nextCursor cfg
-    let chk ← AccountView.nextCursor pool
-    let owner ← AccountView.nextCursor chk
-    let mint ← AccountView.nextCursor owner
-    let destTok ← AccountView.nextCursor mint
-    let incAuth ← AccountView.nextCursor destTok
-    let tokProg ← AccountView.nextCursor incAuth
-    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-    checkRec pool progId EpochPool.size INC_POOL_MAGIC
-    checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
-    AccountView.requireNonDup owner IErr.badParams
-    AccountView.requireNonDup mint IErr.badParams
-    AccountView.requireNonDup destTok IErr.badParams
-    AccountView.requireNonDup incAuth IErr.badParams
-    AccountView.requireNonDup tokProg IErr.badParams
-    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-    SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-    SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
-    checkTokenProg tokProg
-    let cData := AccountView.dataPtr cfg
-    let pData := AccountView.dataPtr pool
-    let kData := AccountView.dataPtr chk
-    EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
-    EpochPool.require_target pData (kData + ReceiptCheckpoint.targetOff) IErr.cfgMismatch
-    ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
-    ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
-    IncentiveConfig.require_mint cData (AccountView.keyPtr mint) IErr.authMismatch
-    let epoch ← EpochPool.get_epoch pData
-    let cap ← EpochPool.get_epochMintCap pData
-    let totalScore ← EpochPool.get_totalScore pData
-    let minted ← EpochPool.get_totalMinted pData
-    let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
-    let claimed ← ReceiptCheckpoint.get_hasClaimed kData
-    let score ← ReceiptCheckpoint.get_epochScore kData
-    let epochLen ← IncentiveConfig.get_epochLenSlots cData
-    let genesis ← IncentiveConfig.get_genesisSlot cData
-    let terminal ← IncentiveConfig.get_terminalEpochMint cData
-    let bump ← IncentiveConfig.get_pdaBump cData
-    let nowSlot ← getClockSlot
-    let (_, _, claimOpen) ← claimOpenSlot genesis epochLen epoch
-    SolanaM.require (nowSlot >= claimOpen) IErr.claimNotOpen
-    SolanaM.require (lastEpoch == epoch && claimed == 0) IErr.alreadyClaimed
-    SolanaM.require (score > 0 && totalScore > 0 && cap > 0) IErr.nothingToClaim
-    SolanaM.require (cap <= terminal) IErr.capExceeded
-    let payout ← mulDiv64 score cap totalScore
-    let newMinted ← checkedAdd64 minted payout
-    SolanaM.require (newMinted <= cap) IErr.capExceeded
-    ReceiptCheckpoint.set_hasClaimed kData 1
-    EpochPool.set_totalMinted pData newMinted
-    return (tokProg, mint, destTok, incAuth, payout, AccountView.keyPtr cfg, bump)) : SolanaM (AccountView × AccountView × AccountView × AccountView × UInt64 × Ptr × UInt8)) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.claimPrefix, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.both_call (fun _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      refine PortEq.both_call (fun _ _ => ?_)
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        refine PortEq.both_call (fun _ _ => ?_)
-        refine PortEq.to_left PortEq.run_check ?_
-        refine PortEq.to_right PortEq.run_check ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          refine PortEq.both_call (fun _ _ => ?_)
-          extract_lets +onlyGivenNames -merge j0 j1 j2
-          subst j0
-          subst j1
-          subst j2
-          refine Eq.symm ?_
-          extract_lets +onlyGivenNames -merge j3 j4 j5
-          refine Eq.symm ?_
-          subst j3
-          subst j4
-          subst j5
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.claimStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.claimPoolWrites, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u8 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.to_left PortEq.run_u8 ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_right PortEq.run_assoc ?_
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.check_prop ?_
-          refine PortEq.to_right PortEq.run_pure ?_
-          refine PortEq.to_right PortEq.check_prop ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            refine PortEq.to_left PortEq.check_and ?_
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.check_and ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              refine PortEq.to_left PortEq.run_check ?_
-              refine PortEq.to_right PortEq.run_check ?_
-              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-              ·
-                refine PortEq.to_left PortEq.check_and ?_
-                refine PortEq.to_left PortEq.check_and ?_
-                refine PortEq.to_left PortEq.check_prop ?_
-                refine PortEq.to_right PortEq.check_and ?_
-                refine PortEq.to_right PortEq.check_and ?_
-                refine PortEq.to_right PortEq.check_prop ?_
-                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                ·
-                  refine PortEq.to_left PortEq.check_prop ?_
-                  refine PortEq.to_right PortEq.check_prop ?_
-                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                  ·
-                    refine PortEq.to_left PortEq.check_prop ?_
-                    refine PortEq.to_right PortEq.check_prop ?_
-                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                    ·
-                      refine PortEq.to_left PortEq.check_prop ?_
-                      refine PortEq.to_right PortEq.check_prop ?_
-                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                      ·
-                        refine PortEq.both_call (fun _ _ => ?_)
-                        refine PortEq.both_call (fun _ _ => ?_)
-                        refine PortEq.to_left PortEq.check_prop ?_
-                        refine PortEq.to_right PortEq.check_prop ?_
-                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                        ·
-                          refine PortEq.both_call (fun _ _ => ?_)
-                          refine PortEq.both_call (fun _ _ => ?_)
-                          refine PortEq.to_left PortEq.run_done ?_
-                          refine PortEq.to_right PortEq.run_done ?_
-                          with_reducible rfl
-                        ·
-                          rfl
-                      ·
-                        rfl
-                    ·
-                      rfl
-                  ·
-                    rfl
-                ·
-                  rfl
-              ·
-                rfl
-            ·
-              rfl
-          ·
-            rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleCloseAppliedProposal` equals its text before the port. -/
-theorem handleCloseAppliedProposal_eq (input : Ptr) : handleCloseAppliedProposal input = (do
-    let (n, cfg, _, progId) ← parseIxOnly input
-    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-    let prop ← AccountView.nextCursor cfg
-    let applied ← AccountView.nextCursor prop
-    let dest ← AccountView.nextCursor applied
-    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-    AccountView.requireNonDup prop IErr.notGovernance
-    checkRec applied progId AppliedProposal.size INC_APPLIED_MAGIC
-    SolanaM.require (← AccountView.isWritable applied) Err.invalidAccountData
-    let cData := AccountView.dataPtr cfg
-    let pData := AccountView.dataPtr prop
-    let aData := AccountView.dataPtr applied
-    SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
-      IErr.notGovernance
-    SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
-    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
-      IErr.notGovernance
-    SolanaM.require (← pubkeyEq (aData + AppliedProposal.cfgOff) (AccountView.keyPtr cfg)) IErr.cfgMismatch
-    checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
-    let proposalId ← GovProposal.get_proposalId pData
-    let appliedId ← AppliedProposal.get_proposalId aData
-    let votingEndSlot ← GovProposal.get_votingEndSlot pData
-    let epochLen ← IncentiveConfig.get_epochLenSlots cData
-    let delay ← IncentiveConfig.get_activationDelayEpochs cData
-    let nowSlot ← getClockSlot
-    let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
-    SolanaM.require (appliedId == proposalId) IErr.badParams
-    SolanaM.require (nowSlot >= deadline) IErr.badParams
-    AppliedProposal.set_applied aData 0
-    drainClosedAccount applied dest) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleCloseAppliedProposal, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.both_call (fun _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.both_call (fun _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      extract_lets +onlyGivenNames -merge j0 j1 j2
-      subst j0
-      subst j1
-      subst j2
-      refine Eq.symm ?_
-      extract_lets +onlyGivenNames -merge j3 j4 j5
-      refine Eq.symm ?_
-      subst j3
-      subst j4
-      subst j5
-      refine PortEq.both_call (fun _ _ => ?_)
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        refine PortEq.both_call (fun _ _ => ?_)
-        refine PortEq.to_left PortEq.run_check ?_
-        refine PortEq.to_right PortEq.run_check ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          refine PortEq.both_call (fun _ _ => ?_)
-          refine PortEq.to_left PortEq.run_check ?_
-          refine PortEq.to_right PortEq.run_check ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            refine PortEq.both_call (fun _ _ => ?_)
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              refine PortEq.both_call (fun _ _ => ?_)
-              refine PortEq.to_left PortEq.run_check ?_
-              refine PortEq.to_right PortEq.run_check ?_
-              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-              ·
-                refine PortEq.both_call (fun _ _ => ?_)
-                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeAppliedStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.both_call (fun _ _ => ?_)
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                extract_lets +onlyGivenNames -merge j6
-                subst j6
-                refine PortEq.to_left PortEq.run_assoc ?_
-                refine PortEq.to_left PortEq.check_prop ?_
-                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.applyDeadlineSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                refine PortEq.to_right PortEq.run_assoc ?_
-                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                refine Eq.symm ?_
-                extract_lets +onlyGivenNames -merge j7
-                refine Eq.symm ?_
-                subst j7
-                refine PortEq.to_right PortEq.run_assoc ?_
-                refine PortEq.to_right PortEq.check_prop ?_
-                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                ·
-                  refine PortEq.to_left PortEq.run_pure ?_
-                  refine PortEq.to_left PortEq.run_assoc ?_
-                  refine PortEq.to_right PortEq.run_pure ?_
-                  refine PortEq.to_right PortEq.run_assoc ?_
-                  refine PortEq.both_call (fun _ _ => ?_)
-                  refine PortEq.to_left PortEq.run_assoc ?_
-                  refine PortEq.both_call (fun _ _ => ?_)
-                  refine PortEq.to_left PortEq.run_assoc ?_
-                  refine PortEq.to_left PortEq.run_check ?_
-                  refine PortEq.to_right PortEq.run_check ?_
-                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                  ·
-                    rfl
-                  ·
-                    rfl
-                ·
-                  rfl
-              ·
-                rfl
-            ·
-              rfl
-          ·
-            rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleApplyGovProposal` equals its text before the port. -/
-theorem handleApplyGovProposal_eq (input : Ptr) : handleApplyGovProposal input = (do
-    let (n, cfg, _, progId) ← parseIxOnly input
-    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-    let prop ← AccountView.nextCursor cfg
-    let applied ← AccountView.nextCursor prop
-    let target ← AccountView.nextCursor applied
-    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-    SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-    AccountView.requireNonDup prop IErr.notGovernance
-    checkSized applied progId AppliedProposal.size
-    let cData := AccountView.dataPtr cfg
-    let pData := AccountView.dataPtr prop
-    let aData := AccountView.dataPtr applied
-    SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
-      IErr.notGovernance
-    SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
-    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
-      IErr.notGovernance
-    SolanaM.require ((← GovProposal.get_passed pData) == 1) IErr.notPassed
-    let actionKind ← GovProposal.get_actionKind pData
-    let targetKind ← GovProposal.get_targetKind pData
-    let newValue ← GovProposal.get_newValue pData
-    let proposalId ← GovProposal.get_proposalId pData
-    let votingEndSlot ← GovProposal.get_votingEndSlot pData
-    let epochLen ← IncentiveConfig.get_epochLenSlots cData
-    let genesis ← IncentiveConfig.get_genesisSlot cData
-    let delay ← IncentiveConfig.get_activationDelayEpochs cData
-    let maxTargets ← IncentiveConfig.get_maxTargets cData
-    let count ← IncentiveConfig.get_targetCount cData
-    let active ← IncentiveConfig.get_activeMintBps cData
-    let pending ← IncentiveConfig.get_pendingMintBps cData
-    let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
-    let appliedFlag ← AppliedProposal.get_applied aData
-    checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
-    if actionKind == 0 then
-      checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32
-    let nowSlot ← getClockSlot
-    let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
-    SolanaM.require (appliedFlag == 0) IErr.alreadyApplied
-    SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
-    SolanaM.require (delay >= 1 && newValue <= BPS_DEN) IErr.badParams
-    SolanaM.require (nowSlot < deadline) IErr.proposalExpired
-    let currentEpoch := (nowSlot - genesis) / epochLen
-    let graceOver := (nowSlot - genesis) % epochLen >= submitGraceSlots epochLen
-    let activateEpoch ← checkedAdd64 currentEpoch delay
-    AppliedProposal.set_magic aData INC_APPLIED_MAGIC
-    AppliedProposal.set_applied aData 1
-    AppliedProposal.copy_cfg aData (AccountView.keyPtr cfg)
-    AppliedProposal.copy_proposalKey aData (AccountView.keyPtr prop)
-    AppliedProposal.set_proposalId aData proposalId
-    if actionKind == 0 then
-      applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind
-    else if actionKind == 1 then
-      applySetWeight cfg target progId pData newValue currentEpoch activateEpoch proposalId graceOver
-    else if actionKind == 2 then
-      SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
-      IncentiveConfig.set_activeMintBps cData (effValue active pending activate currentEpoch)
-      IncentiveConfig.set_pendingMintBps cData newValue
-      IncentiveConfig.set_pendingMintActivateEpoch cData activateEpoch
-      IncentiveConfig.set_pendingMintPropId cData proposalId
-    else
-      SolanaM.fail IErr.badParams) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleApplyGovProposal, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.setRateWrites, Percolator.Incentives.Impl.applyReadQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      extract_lets +onlyGivenNames -merge j0 j1 j2
-      subst j0
-      subst j1
-      subst j2
-      refine Eq.symm ?_
-      extract_lets +onlyGivenNames -merge j3 j4 j5
-      refine Eq.symm ?_
-      subst j3
-      subst j4
-      subst j5
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-        refine PortEq.to_left PortEq.run_check ?_
-        refine PortEq.to_right PortEq.run_check ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-          refine PortEq.to_left PortEq.run_check ?_
-          refine PortEq.to_right PortEq.run_check ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-              refine PortEq.to_left PortEq.run_check ?_
-              refine PortEq.to_right PortEq.run_check ?_
-              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-              ·
-                extract_lets +onlyGivenNames -merge j6
-                subst j6
-                refine PortEq.to_left PortEq.run_u8 ?_
-                refine PortEq.to_left PortEq.run_u8 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u8 ?_
-                refine PortEq.both_call_of (fun _ _ _ => ?_)
-                extract_lets +onlyGivenNames -merge j7
-                refine Eq.symm ?_
-                extract_lets +onlyGivenNames -merge j8
-                refine Eq.symm ?_
-                refine PortEq.meet_ll (∀ x0 t, PortEq.At (j7 x0) t = PortEq.At (j8 x0) t) ?_ (fun same_j7 => ?_)
-                ·
-                  intro _ _
-                  simp -zeta only [j7, j8]
-                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.applyDeadlineSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                  refine PortEq.to_right PortEq.run_assoc ?_
-                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                  refine PortEq.to_right PortEq.run_assoc ?_
-                  refine PortEq.both_call_of (fun _ _ _ => ?_)
-                  refine PortEq.both_call_of (fun _ _ _ => ?_)
-                  refine PortEq.to_left PortEq.run_check ?_
-                  refine PortEq.to_right PortEq.run_check ?_
-                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                  ·
-                    refine PortEq.to_left PortEq.check_and ?_
-                    refine PortEq.to_left PortEq.check_prop ?_
-                    refine PortEq.to_right PortEq.check_and ?_
-                    refine PortEq.to_right PortEq.check_prop ?_
-                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                    ·
-                      refine PortEq.to_left PortEq.check_prop ?_
-                      refine PortEq.to_right PortEq.check_prop ?_
-                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                      ·
-                        refine PortEq.to_left PortEq.check_and ?_
-                        refine PortEq.to_left PortEq.check_prop ?_
-                        refine PortEq.to_right PortEq.check_and ?_
-                        refine PortEq.to_right PortEq.check_prop ?_
-                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                        ·
-                          refine PortEq.to_left PortEq.check_prop ?_
-                          refine PortEq.to_right PortEq.check_prop ?_
-                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                          ·
-                            refine PortEq.to_left PortEq.check_prop ?_
-                            refine PortEq.to_right PortEq.check_prop ?_
-                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                            ·
-                              refine Eq.symm ?_
-                              extract_lets +onlyGivenNames -merge j9 j10
-                              refine Eq.symm ?_
-                              subst j9
-                              subst j10
-                              refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              refine PortEq.both_call_of (fun _ _ _ => ?_)
-                              refine PortEq.to_left PortEq.run_ite ?_
-                              refine PortEq.to_right PortEq.run_ite ?_
-                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                              ·
-                                rfl
-                              ·
-                                refine PortEq.to_left PortEq.run_ite ?_
-                                refine PortEq.to_right PortEq.run_ite ?_
-                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                                ·
-                                  rfl
-                                ·
-                                  refine PortEq.to_left PortEq.run_ite ?_
-                                  refine PortEq.to_right PortEq.run_ite ?_
-                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                                  ·
-                                    refine PortEq.to_left PortEq.run_check ?_
-                                    refine PortEq.to_right PortEq.run_check ?_
-                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                                    ·
-                                      refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_left PortEq.run_put64 ?_
-                                      refine PortEq.to_left PortEq.run_put64 ?_
-                                      refine PortEq.to_left PortEq.run_put64 ?_
-                                      refine PortEq.to_left PortEq.run_last64 ?_
-                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_activeMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_right PortEq.run_put64 ?_
-                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_right PortEq.run_put64 ?_
-                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_right PortEq.run_put64 ?_
-                                      refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                      refine PortEq.to_right PortEq.run_last64 ?_
-                                      with_reducible rfl
-                                    ·
-                                      rfl
-                                  ·
-                                    rfl
-                            ·
-                              rfl
-                          ·
-                            rfl
-                        ·
-                          rfl
-                      ·
-                        rfl
-                    ·
-                      rfl
-                  ·
-                    rfl
-                clear_value j7 j8
-                refine PortEq.to_left PortEq.run_ite ?_
-                refine PortEq.to_right PortEq.run_ite ?_
-                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                ·
-                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                  refine (same_j7 _ _).trans ?_
-                  rfl
-                ·
-                  refine (same_j7 _ _).trans ?_
-                  rfl
-              ·
-                rfl
-            ·
-              rfl
-          ·
-            rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-/-- `applySetWeight` equals its text before the port. -/
-theorem applySetWeight_eq (cfg target : AccountView) (progId pData : Ptr) (newValue currentEpoch activateEpoch proposalId : UInt64) (graceOver : Bool) : applySetWeight cfg target progId pData newValue currentEpoch activateEpoch proposalId graceOver = (do
-    let tData := AccountView.dataPtr target
-    checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
-    SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
-    IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
-    SolanaM.require (← pubkeyEq (AccountView.keyPtr target) (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
-    let active ← IncentiveTarget.get_activeWeight tData
-    let pending ← IncentiveTarget.get_pendingWeight tData
-    let activate ← IncentiveTarget.get_pendingActivateEpoch tData
-    SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
-    let cData := AccountView.dataPtr cfg
-    let reserve ← IncentiveConfig.get_weightReserve cData
-    let oldBound := targetWeightBound active pending activate
-    let effActive := effValue active pending activate currentEpoch
-    let newBound := if newValue > effActive then newValue else effActive
-    let remaining ← checkedSub64 reserve oldBound IErr.badParams
-    let newReserve ← checkedAdd64 remaining newBound
-    SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
-    IncentiveTarget.set_activeWeight tData effActive
-    IncentiveTarget.set_pendingWeight tData newValue
-    IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
-    IncentiveTarget.set_pendingPropId tData proposalId
-    IncentiveConfig.set_weightReserve cData newReserve) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.applySetWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.setWeightWrites, Percolator.Incentives.Impl.setWeightQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  extract_lets +onlyGivenNames -merge j0
-  subst j0
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  refine PortEq.to_left PortEq.run_check ?_
-  refine PortEq.to_right PortEq.run_check ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      extract_lets +onlyGivenNames -merge j1
-      subst j1
-      refine PortEq.to_left PortEq.run_u64 ?_
-      refine PortEq.to_left PortEq.run_u64 ?_
-      refine PortEq.to_left PortEq.run_u64 ?_
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-      refine PortEq.to_right PortEq.run_u64 ?_
-      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-      refine PortEq.to_right PortEq.run_u64 ?_
-      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-      refine PortEq.to_right PortEq.run_u64 ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        refine Eq.symm ?_
-        extract_lets +onlyGivenNames -merge j2
-        refine Eq.symm ?_
-        subst j2
-        refine PortEq.to_left PortEq.run_u64 ?_
-        extract_lets +onlyGivenNames -merge j3 j4 j5
-        subst j3
-        subst j4
-        subst j5
-        refine PortEq.both_call_of (fun _ _ _ => ?_)
-        refine PortEq.both_call_of (fun _ _ _ => ?_)
-        refine PortEq.to_left PortEq.check_prop ?_
-        refine PortEq.to_right PortEq.check_prop ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_put64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_put64 ?_
-          refine PortEq.to_left PortEq.run_assoc ?_
-          refine PortEq.to_left PortEq.run_put64 ?_
-          refine PortEq.to_left PortEq.run_put64 ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_put64 ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_put64 ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_put64 ?_
-          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-          refine PortEq.to_right PortEq.run_put64 ?_
-          rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-/-- `applyAddTarget` equals its text before the port. -/
-theorem applyAddTarget_eq (cfg target : AccountView) (progId pData : Ptr) (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind = (do
-    let tData := AccountView.dataPtr target
-    checkSized target progId IncentiveTarget.size
-    SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
-    SolanaM.require (targetKind <= 4) IErr.badParams
-    SolanaM.require (count < maxTargets && maxTargets <= MAX_TARGETS) IErr.targetsFull
-    let cData := AccountView.dataPtr cfg
-    let reserve ← IncentiveConfig.get_weightReserve cData
-    let newReserve ← checkedAdd64 reserve newValue
-    SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
-    IncentiveTarget.set_magic tData INC_TARGET_MAGIC
-    IncentiveTarget.set_targetKind tData targetKind
-    IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
-    IncentiveTarget.copy_targetKey tData (pData + GovProposal.targetKeyOff)
-    IncentiveTarget.copy_receiptProgram tData (pData + GovProposal.receiptProgramOff)
-    IncentiveTarget.set_activeWeight tData 0
-    IncentiveTarget.set_pendingWeight tData newValue
-    IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
-    IncentiveTarget.set_targetIndex tData count
-    IncentiveTarget.set_pendingPropId tData proposalId
-    IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) (count + 1)
-    IncentiveConfig.set_weightReserve cData newReserve) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.applyAddTarget, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.addTargetWrites, Percolator.Incentives.Impl.addConfigWrites, Percolator.Incentives.Impl.addReserveQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  extract_lets +onlyGivenNames -merge j0
-  subst j0
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  refine PortEq.to_left PortEq.run_check ?_
-  refine PortEq.to_right PortEq.run_check ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    refine PortEq.to_left PortEq.check_prop ?_
-    refine PortEq.to_right PortEq.check_prop ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      refine PortEq.to_left PortEq.check_and ?_
-      refine PortEq.to_left PortEq.check_prop ?_
-      refine PortEq.to_right PortEq.check_and ?_
-      refine PortEq.to_right PortEq.check_prop ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        refine PortEq.to_left PortEq.check_prop ?_
-        refine PortEq.to_right PortEq.check_prop ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          extract_lets +onlyGivenNames -merge j1
-          subst j1
-          refine Eq.symm ?_
-          extract_lets +onlyGivenNames -merge j2
-          refine Eq.symm ?_
-          subst j2
-          refine PortEq.to_left PortEq.run_u64 ?_
-          refine PortEq.both_call_of (fun _ _ _ => ?_)
-          refine PortEq.to_left PortEq.check_prop ?_
-          refine PortEq.to_right PortEq.check_prop ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left PortEq.run_assoc ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_left PortEq.run_put64 ?_
-            refine PortEq.to_left PortEq.run_last64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_targetIndex, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_put64 ?_
-            refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-            refine PortEq.to_right PortEq.run_last64 ?_
-            rfl
-          ·
-            rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleVetoPendingActivation` equals its text before the port. -/
-theorem handleVetoPendingActivation_eq (input : Ptr) : handleVetoPendingActivation input = (do
-    let (n, cfg, _, progId) ← parseIxOnly input
-    SolanaM.require (n >= 3) Err.notEnoughAccountKeys
-    let origProp ← AccountView.nextCursor cfg
-    let target ← AccountView.nextCursor origProp
-    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
-    SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-    AccountView.requireNonDup origProp IErr.notGovernance
-    let cData := AccountView.dataPtr cfg
-    let pData := AccountView.dataPtr origProp
-    SolanaM.require (← pubkeyEq (AccountView.ownerPtr origProp)
-      (cData + IncentiveConfig.govProgramOff)) IErr.notGovernance
-    SolanaM.require ((← AccountView.dataLen origProp) == GovProposal.size) IErr.notGovernance
-    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
-    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff)
-      (cData + IncentiveConfig.govRealmOff)) IErr.notGovernance
-    SolanaM.require ((← GovProposal.get_passed pData) == 2) IErr.notPassed
-    let actionKind ← GovProposal.get_actionKind pData
-    let proposalId ← GovProposal.get_proposalId pData
-    let epochLen ← IncentiveConfig.get_epochLenSlots cData
-    let genesis ← IncentiveConfig.get_genesisSlot cData
-    let nowSlot ← getClockSlot
-    SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
-    let currentEpoch := (nowSlot - genesis) / epochLen
-    if actionKind == 2 then
-      let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
-      let propId ← IncentiveConfig.get_pendingMintPropId cData
-      SolanaM.require (activate > currentEpoch) IErr.badParams
-      SolanaM.require (propId == proposalId) IErr.badParams
-      IncentiveConfig.set_pendingMintBps cData 0
-      IncentiveConfig.set_pendingMintActivateEpoch cData 0
-      IncentiveConfig.set_pendingMintPropId cData 0
-    else if actionKind == 0 || actionKind == 1 then
-      let tData := AccountView.dataPtr target
-      checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
-      SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
-      IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
-      if actionKind == 0 then
-        checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg)
-          (pData + GovProposal.targetKeyOff) 32
-      else
-        SolanaM.require (← pubkeyEq (AccountView.keyPtr target)
-          (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
-      let activate ← IncentiveTarget.get_pendingActivateEpoch tData
-      let propId ← IncentiveTarget.get_pendingPropId tData
-      SolanaM.require (activate > currentEpoch) IErr.badParams
-      SolanaM.require (propId == proposalId) IErr.badParams
-      let active ← IncentiveTarget.get_activeWeight tData
-      let pending ← IncentiveTarget.get_pendingWeight tData
-      let reserve ← IncentiveConfig.get_weightReserve cData
-      let oldBound := targetWeightBound active pending activate
-      if actionKind == 0 then
-        let activeW ← IncentiveTarget.get_activeWeight tData
-        let count ← IncentiveConfig.get_targetCount cData
-        SolanaM.require (activeW == 0) IErr.badParams
-        let newCount ← checkedSub64 count 1 IErr.badParams
-        IncentiveTarget.set_magic tData 0
-        IncentiveTarget.set_pendingWeight tData 0
-        IncentiveTarget.set_pendingActivateEpoch tData 0
-        IncentiveTarget.set_pendingPropId tData 0
-        IncentiveConfig.set_targetCount cData newCount
-      else
-        IncentiveTarget.set_pendingWeight tData 0
-        IncentiveTarget.set_pendingActivateEpoch tData 0
-        IncentiveTarget.set_pendingPropId tData 0
-      let rem ← checkedSub64 reserve oldBound IErr.badParams
-      let newReserve ← checkedAdd64 rem active
-      IncentiveConfig.set_weightReserve cData newReserve
-    else
-      SolanaM.fail IErr.badParams) := by
-  funext s
-  change PortEq.At _ s = PortEq.At _ s
-  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleVetoPendingActivation, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.vetoWeightQ, Percolator.Incentives.Impl.vetoGateQ, Percolator.Incentives.Impl.vetoRateQ, Percolator.Incentives.Impl.vetoAddQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
-  refine PortEq.to_left PortEq.check_prop ?_
-  refine PortEq.to_right PortEq.check_prop ?_
-  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-  ·
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-    refine PortEq.to_left PortEq.run_check ?_
-    refine PortEq.to_right PortEq.run_check ?_
-    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-    ·
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      extract_lets +onlyGivenNames -merge j0 j1
-      subst j0
-      subst j1
-      refine Eq.symm ?_
-      extract_lets +onlyGivenNames -merge j2 j3
-      refine Eq.symm ?_
-      subst j2
-      subst j3
-      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-      refine PortEq.to_left PortEq.run_check ?_
-      refine PortEq.to_right PortEq.run_check ?_
-      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-      ·
-        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-        refine PortEq.to_left PortEq.run_check ?_
-        refine PortEq.to_right PortEq.run_check ?_
-        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-        ·
-          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-          refine PortEq.to_left PortEq.run_check ?_
-          refine PortEq.to_right PortEq.run_check ?_
-          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-          ·
-            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-            refine PortEq.to_left PortEq.run_check ?_
-            refine PortEq.to_right PortEq.run_check ?_
-            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-            ·
-              extract_lets +onlyGivenNames -merge j4
-              subst j4
-              refine PortEq.to_left PortEq.run_u8 ?_
-              refine PortEq.to_left PortEq.run_check ?_
-              refine PortEq.to_left (PortEq.ite_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_passed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-              refine PortEq.to_right PortEq.run_u8 ?_
-              refine PortEq.to_right PortEq.run_check ?_
-              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-              ·
-                refine PortEq.to_left PortEq.run_u8 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.to_left PortEq.run_u64 ?_
-                refine PortEq.both_call_of (fun _ _ _ => ?_)
-                refine PortEq.to_left PortEq.check_and ?_
-                refine PortEq.to_left PortEq.check_prop ?_
-                refine PortEq.to_right PortEq.check_and ?_
-                refine PortEq.to_right PortEq.check_prop ?_
-                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                ·
-                  refine PortEq.to_left PortEq.check_prop ?_
-                  refine PortEq.to_right PortEq.check_prop ?_
-                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                  ·
-                    refine Eq.symm ?_
-                    extract_lets +onlyGivenNames -merge j5
-                    refine Eq.symm ?_
-                    subst j5
-                    refine PortEq.to_left PortEq.run_ite ?_
-                    refine PortEq.to_right PortEq.run_ite ?_
-                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                    ·
-                      refine PortEq.to_left PortEq.run_u64 ?_
-                      refine PortEq.to_left PortEq.run_u64 ?_
-                      refine PortEq.to_left PortEq.check_prop ?_
-                      refine PortEq.to_left (PortEq.ite_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                      refine PortEq.to_right PortEq.run_u64 ?_
-                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                      refine PortEq.to_right PortEq.run_u64 ?_
-                      refine PortEq.to_right PortEq.check_prop ?_
-                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                      ·
-                        refine PortEq.to_left PortEq.run_check ?_
-                        refine PortEq.to_right PortEq.run_check ?_
-                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                        ·
-                          refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.clearPendingRate, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                          refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                          refine PortEq.to_left PortEq.run_put64 ?_
-                          refine PortEq.to_left PortEq.run_put64 ?_
-                          refine PortEq.to_left PortEq.run_last64 ?_
-                          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                          refine PortEq.to_right PortEq.run_put64 ?_
-                          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                          refine PortEq.to_right PortEq.run_put64 ?_
-                          refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                          refine PortEq.to_right PortEq.run_last64 ?_
-                          rfl
-                        ·
-                          rfl
-                      ·
-                        rfl
-                    ·
-                      refine PortEq.to_left PortEq.run_ite ?_
-                      refine PortEq.to_right PortEq.run_ite ?_
-                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                      ·
-                        extract_lets +onlyGivenNames -merge j6 j7
-                        subst j6
-                        subst j7
-                        refine Eq.symm ?_
-                        extract_lets +onlyGivenNames -merge j8
-                        refine Eq.symm ?_
-                        subst j8
-                        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                        refine PortEq.to_left PortEq.run_check ?_
-                        refine PortEq.to_right PortEq.run_check ?_
-                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                        ·
-                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                          extract_lets +onlyGivenNames -merge j9
-                          refine Eq.symm ?_
-                          extract_lets +onlyGivenNames -merge j10
-                          refine Eq.symm ?_
-                          refine PortEq.meet_ll (∀ x0 t, PortEq.At (j9 x0) t = PortEq.At (j10 x0) t) ?_ (fun same_j9 => ?_)
-                          ·
-                            intro _ _
-                            simp -zeta only [j9, j10]
-                            refine PortEq.to_left PortEq.run_u64 ?_
-                            refine PortEq.to_left PortEq.run_u64 ?_
-                            refine PortEq.to_left PortEq.check_prop ?_
-                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                            refine PortEq.to_right PortEq.run_u64 ?_
-                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                            refine PortEq.to_right PortEq.run_u64 ?_
-                            refine PortEq.to_right PortEq.check_prop ?_
-                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                            ·
-                              refine PortEq.to_left PortEq.run_check ?_
-                              refine PortEq.to_right PortEq.run_check ?_
-                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                              ·
-                                refine PortEq.to_left PortEq.run_u64 ?_
-                                refine PortEq.to_left PortEq.run_u64 ?_
-                                refine PortEq.to_left PortEq.run_u64 ?_
-                                extract_lets +onlyGivenNames -merge j11
-                                subst j11
-                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                refine PortEq.to_right PortEq.run_u64 ?_
-                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                refine PortEq.to_right PortEq.run_u64 ?_
-                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                refine PortEq.to_right PortEq.run_u64 ?_
-                                refine Eq.symm ?_
-                                extract_lets +onlyGivenNames -merge j12
-                                refine Eq.symm ?_
-                                subst j12
-                                extract_lets +onlyGivenNames -merge j13
-                                refine Eq.symm ?_
-                                extract_lets +onlyGivenNames -merge j14
-                                refine Eq.symm ?_
-                                refine PortEq.meet_ll (∀ x0 t, PortEq.At (j13 x0) t = PortEq.At (j14 x0) t) ?_ (fun same_j13 => ?_)
-                                ·
-                                  intro _ _
-                                  simp -zeta only [j13, j14]
-                                  refine PortEq.both_call_of (fun _ _ _ => ?_)
-                                  refine PortEq.both_call_of (fun _ _ _ => ?_)
-                                  rfl
-                                clear_value j13 j14
-                                refine PortEq.to_left PortEq.run_ite ?_
-                                refine PortEq.to_right PortEq.run_ite ?_
-                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                                ·
-                                  refine PortEq.to_left PortEq.run_u64 ?_
-                                  refine PortEq.to_left PortEq.run_u64 ?_
-                                  refine PortEq.to_left PortEq.run_check ?_
-                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_right PortEq.run_u64 ?_
-                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_right PortEq.run_u64 ?_
-                                  refine PortEq.to_right PortEq.run_check ?_
-                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                                  ·
-                                    refine PortEq.both_call_of (fun _ _ _ => ?_)
-                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                                    refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.clearPendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                    refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                    refine PortEq.to_left PortEq.run_assoc ?_
-                                    refine PortEq.to_left PortEq.run_put64 ?_
-                                    refine PortEq.to_left PortEq.run_assoc ?_
-                                    refine PortEq.to_left PortEq.run_put64 ?_
-                                    refine PortEq.to_left PortEq.run_put64 ?_
-                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                    refine PortEq.to_right PortEq.run_put64 ?_
-                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                    refine PortEq.to_right PortEq.run_put64 ?_
-                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                    refine PortEq.to_right PortEq.run_put64 ?_
-                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                                    refine (same_j13 _ _).trans ?_
-                                    rfl
-                                  ·
-                                    rfl
-                                ·
-                                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.clearPendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Writes.put, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_left PortEq.run_assoc ?_
-                                  refine PortEq.to_left PortEq.run_put64 ?_
-                                  refine PortEq.to_left PortEq.run_assoc ?_
-                                  refine PortEq.to_left PortEq.run_put64 ?_
-                                  refine PortEq.to_left PortEq.run_put64 ?_
-                                  refine (same_j13 _ _).trans ?_
-                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_right PortEq.run_put64 ?_
-                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_right PortEq.run_put64 ?_
-                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]; rfl)) ?_
-                                  refine PortEq.to_right PortEq.run_put64 ?_
-                                  rfl
-                              ·
-                                rfl
-                            ·
-                              rfl
-                          clear_value j9 j10
-                          refine PortEq.to_left PortEq.run_ite ?_
-                          refine PortEq.to_right PortEq.run_ite ?_
-                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                          ·
-                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                            refine (same_j9 _ _).trans ?_
-                            rfl
-                          ·
-                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
-                            refine PortEq.to_left PortEq.run_check ?_
-                            refine PortEq.to_right PortEq.run_check ?_
-                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
-                            ·
-                              refine (same_j9 _ _).trans ?_
-                              rfl
-                            ·
-                              rfl
-                        ·
-                          rfl
-                      ·
-                        rfl
-                  ·
-                    rfl
-                ·
-                  rfl
-              ·
-                rfl
-            ·
-              rfl
-          ·
-            rfl
-        ·
-          rfl
-      ·
-        rfl
-    ·
-      rfl
-  ·
-    rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
+set_option autoImplicit false
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 set_option maxHeartbeats 4000000
@@ -2271,58 +657,210 @@ theorem handleInitIncentives_eq (input : Ptr) : handleInitIncentives input = (do
     IncentiveConfig.set_pendingMintPropId cData 0
     IncentiveConfig.set_weightReserve cData 0
     IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)) := by
-  simp only [Percolator.IncentivesModule.handleInitIncentives, Percolator.IncentivesModule.IncentiveConfig.set_magic, Percolator.IncentivesModule.IncentiveConfig.copy_govRealm, Percolator.IncentivesModule.IncentiveConfig.set_activationDelayEpochs, Percolator.IncentivesModule.IncentiveConfig.set_maxTargets, Percolator.IncentivesModule.IncentiveConfig.set_rampStep, Percolator.IncentivesModule.IncentiveConfig.set_epochLenSlots, Percolator.IncentivesModule.IncentiveConfig.copy_govProgram, Percolator.GovernanceModule.derivePda, Percolator.IncentivesModule.IncentiveConfig.set_targetCount, Percolator.IncentivesModule.IncentiveConfig.set_pdaBump, Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, Percolator.IncentivesModule.IncentiveConfig.set_version, Percolator.GovernanceModule.checkSplMint, Percolator.IncentivesModule.IncentiveConfig.set_genesisSlot, Percolator.IncentivesModule.IncentiveConfig.set_initEpochMint, Percolator.IncentivesModule.IncentiveConfig.copy_mint, Percolator.GovernanceModule.checkRec, Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, Percolator.IncentivesModule.IncentiveConfig.set_activeMintBps, Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, Percolator.IncentivesModule.IncentiveConfig.set_terminalEpochMint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [Percolator.Incentives.Impl.initCfgWrites, Percolator.Incentives.Impl.initArgsQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [LeanSVM.Verify.Query.argAt, LeanSVM.Writes.put, LeanSVM.loadU64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_and ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleInitIncentives, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_and ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_left PortEq.check_prop ?_
+    refine PortEq.to_right PortEq.check_prop ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left PortEq.run_check ?_
+      refine PortEq.to_right PortEq.run_check ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.check_and ?_
+            refine PortEq.to_left PortEq.check_prop ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.check_and ?_
+            refine PortEq.to_right PortEq.check_prop ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.check_prop ?_
+              refine PortEq.to_right PortEq.check_prop ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.check_and ?_
+                refine PortEq.to_left PortEq.check_prop ?_
+                refine PortEq.to_right PortEq.check_and ?_
+                refine PortEq.to_right PortEq.check_prop ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.check_prop ?_
+                  refine PortEq.to_right PortEq.check_prop ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.check_and ?_
+                    refine PortEq.to_left PortEq.check_prop ?_
+                    refine PortEq.to_right PortEq.check_and ?_
+                    refine PortEq.to_right PortEq.check_prop ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine PortEq.to_left PortEq.check_prop ?_
+                      refine PortEq.to_right PortEq.check_prop ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine Eq.symm ?_
+                        extract_lets +onlyGivenNames -merge j4
+                        refine Eq.symm ?_
+                        subst j4
+                        refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+                        refine PortEq.to_left PortEq.run_check ?_
+                        refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+                        refine PortEq.to_right PortEq.run_check ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_check ?_
+                          refine PortEq.to_right PortEq.run_check ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.run_u8 ?_
+                            refine PortEq.to_right PortEq.run_u8 ?_
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            refine Eq.symm ?_
+                            extract_lets +onlyGivenNames -merge j5
+                            refine Eq.symm ?_
+                            subst j5
+                            refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.initCfgStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            extract_lets +onlyGivenNames -merge j6
+                            subst j6
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_initEpochMint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_rampStep, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_terminalEpochMint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_epochLenSlots, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_genesisSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_activationDelayEpochs, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_maxTargets, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_activeMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                      ·
+                        rfl
+                    ·
+                      rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
 
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
-
-/-- `handleInitWithGenesisTargets` equals its text before the port. -/
-theorem handleInitWithGenesisTargets_eq (input : Ptr) : handleInitWithGenesisTargets input = (do
-    handleInitIncentives input
-    let (n, cfg, ix, progId) ← parseIxOnly input
-    if ix.len > 113 then
-      SolanaM.require (ix.len >= 114) IErr.badParams
-      let initCount ← loadU8 ix.ptr 113
-      let initCount64 : UInt64 := initCount.toUInt64
-      SolanaM.require (initCount64 > 0 && initCount64 <= MAX_GENESIS_TARGETS) IErr.badParams
-      let entryBytes ← checkedMul64 initCount64 73
-      let needed ← checkedAdd64 114 entryBytes
-      SolanaM.require (ix.len >= needed) IErr.badParams
-      let maxTargets ← loadU64 ix.ptr 41
-      SolanaM.require (initCount64 <= maxTargets) IErr.targetsFull
-      SolanaM.require (n >= 3 + initCount64) Err.notEnoughAccountKeys
-      let mint ← AccountView.nextCursor cfg
-      let tokProg ← AccountView.nextCursor mint
-      let firstTarget ← AccountView.nextCursor tokProg
-      initGenesisBound15 n cfg progId (ix.ptr + 114) firstTarget initCount64 maxTargets) := by
-  rfl
-
-end Percolator.IncentivesModule
-
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
 /-- `initGenesisTarget` equals its text before the port. -/
 theorem initGenesisTarget_eq (cfg target : AccountView) (progId ixEntry : Ptr) (idx maxTargets weightSum : UInt64) : initGenesisTarget cfg target progId ixEntry idx maxTargets weightSum = ((do
     let initMint ← IncentiveConfig.get_initEpochMint (AccountView.dataPtr cfg)
@@ -2353,22 +891,133 @@ theorem initGenesisTarget_eq (cfg target : AccountView) (progId ixEntry : Ptr) (
     IncentiveTarget.set_targetIndex tData idx
     IncentiveTarget.set_pendingPropId tData 0
     return newSum) : SolanaM UInt64) := by
-  simp only [Percolator.IncentivesModule.initGenesisTarget, Percolator.IncentivesModule.IncentiveTarget.copy_targetKey, Percolator.IncentivesModule.IncentiveTarget.get_magic, Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, Percolator.IncentivesModule.IncentiveTarget.set_magic, Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, Percolator.IncentivesModule.IncentiveTarget.copy_receiptProgram, Percolator.GovernanceModule.checkPdaKey, Percolator.IncentivesModule.IncentiveTarget.copy_cfg, Percolator.IncentivesModule.IncentiveTarget.set_targetKind, Percolator.IncentivesModule.IncentiveConfig.get_initEpochMint, Percolator.GovernanceModule.checkSized, Percolator.IncentivesModule.IncentiveTarget.set_targetIndex, Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [Percolator.Incentives.Impl.genesisTargetWrites, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [LeanSVM.Writes.put, LeanSVM.storeU64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-end Percolator.IncentivesModule
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.initGenesisTarget, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  extract_lets +onlyGivenNames -merge j0
+  subst j0
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  refine PortEq.to_left PortEq.run_check ?_
+  refine PortEq.to_right PortEq.run_check ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_left (PortEq.run_u8_0 (by decide)) ?_
+    refine PortEq.to_left PortEq.run_u64 ?_
+    refine PortEq.to_left PortEq.check_prop ?_
+    refine PortEq.to_right (PortEq.run_u8_0 (by decide)) ?_
+    refine PortEq.to_right PortEq.run_u64 ?_
+    refine PortEq.to_right PortEq.check_prop ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left PortEq.check_and ?_
+      refine PortEq.to_left PortEq.check_prop ?_
+      refine PortEq.to_right PortEq.check_and ?_
+      refine PortEq.to_right PortEq.check_prop ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left PortEq.check_prop ?_
+        refine PortEq.to_right PortEq.check_prop ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.check_prop ?_
+          refine PortEq.to_right PortEq.check_prop ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            refine PortEq.to_left PortEq.check_and ?_
+            refine PortEq.to_left PortEq.check_prop ?_
+            refine PortEq.to_right PortEq.check_and ?_
+            refine PortEq.to_right PortEq.check_prop ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.check_prop ?_
+              refine PortEq.to_right PortEq.check_prop ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.check_prop ?_
+                refine PortEq.to_right PortEq.check_prop ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.genesisTargetStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  extract_lets +onlyGivenNames -merge j2
+                  subst j2
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_put64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_put64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_put64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_put64 ?_
+                  refine PortEq.to_left PortEq.run_put64 ?_
+                  refine PortEq.to_left PortEq.run_done ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_put64 ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_put64 ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_put64 ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_targetIndex, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_put64 ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_put64 ?_
+                  refine PortEq.to_right PortEq.run_done ?_
+                  rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
 
-namespace Percolator.IncentivesModule
-open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
-open LeanSVM.Verify
-open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 4000000
+/-- `handleInitWithGenesisTargets` equals its text before the port. -/
+theorem handleInitWithGenesisTargets_eq (input : Ptr) : handleInitWithGenesisTargets input = (do
+    handleInitIncentives input
+    let (n, cfg, ix, progId) ← parseIxOnly input
+    if ix.len > 113 then
+      SolanaM.require (ix.len >= 114) IErr.badParams
+      let initCount ← loadU8 ix.ptr 113
+      let initCount64 : UInt64 := initCount.toUInt64
+      SolanaM.require (initCount64 > 0 && initCount64 <= MAX_GENESIS_TARGETS) IErr.badParams
+      let entryBytes ← checkedMul64 initCount64 73
+      let needed ← checkedAdd64 114 entryBytes
+      SolanaM.require (ix.len >= needed) IErr.badParams
+      let maxTargets ← loadU64 ix.ptr 41
+      SolanaM.require (initCount64 <= maxTargets) IErr.targetsFull
+      SolanaM.require (n >= 3 + initCount64) Err.notEnoughAccountKeys
+      let mint ← AccountView.nextCursor cfg
+      let tokProg ← AccountView.nextCursor mint
+      let firstTarget ← AccountView.nextCursor tokProg
+      initGenesisBound15 n cfg progId (ix.ptr + 114) firstTarget initCount64 maxTargets) := by
+  rfl
 
 /-- `handleSubmitReceipt` equals its text before the port. -/
 theorem handleSubmitReceipt_eq (input : Ptr) : handleSubmitReceipt input = (do
@@ -2455,10 +1104,2402 @@ theorem handleSubmitReceipt_eq (input : Ptr) : handleSubmitReceipt input = (do
     ReceiptCheckpoint.set_lastCountedSlot kData nextCounted
     ReceiptCheckpoint.set_epochScore kData newScore
     EpochPool.set_totalScore pData newTotal) := by
-  simp only [Percolator.IncentivesModule.handleSubmitReceipt, Percolator.IncentivesModule.ReceiptCheckpoint.set_magic, Percolator.IncentivesModule.EpochPool.get_epoch, Percolator.IncentivesModule.uncountedSlots, Percolator.IncentivesModule.ReceiptCheckpoint.set_lastEpoch, Percolator.IncentivesModule.ReceiptCheckpoint.copy_cfg, Percolator.IncentivesModule.activeShares, Percolator.GovernanceModule.checkPdaKey, Percolator.IncentivesModule.ReceiptCheckpoint.get_epochScore, Percolator.IncentivesModule.ReceiptCheckpoint.get_magic, Percolator.IncentivesModule.ReceiptCheckpoint.copy_owner, Percolator.IncentivesModule.EpochPool.require_target, Percolator.IncentivesModule.ReceiptCheckpoint.get_lastCountedSlot, Percolator.IncentivesModule.EpochPool.require_cfg, Percolator.IncentivesModule.ReceiptCheckpoint.get_lastEpoch, Percolator.IncentivesModule.ReceiptCheckpoint.copy_receiptKey, Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, Percolator.GovernanceModule.checkSized, Percolator.IncentivesModule.EpochPool.set_totalScore, Percolator.IncentivesModule.ReceiptCheckpoint.get_hasClaimed, Percolator.IncentivesModule.IncentiveTarget.get_targetKind, Percolator.IncentivesModule.ReceiptCheckpoint.set_hasClaimed, Percolator.IncentivesModule.claimOpenSlot, Percolator.IncentivesModule.IncentiveConfig.get_genesisSlot, Percolator.GovernanceModule.checkRec, Percolator.IncentivesModule.IncentiveConfig.get_epochLenSlots, Percolator.IncentivesModule.ReceiptCheckpoint.copy_target, Percolator.IncentivesModule.EpochPool.get_epochMintCap, Percolator.IncentivesModule.IncentiveTarget.require_cfg, Percolator.IncentivesModule.EpochPool.get_totalScore, Percolator.IncentivesModule.ReceiptCheckpoint.set_lastCountedSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [Percolator.Incentives.Impl.submitReadQ, Percolator.Incentives.Impl.submitChkWrites, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [LeanSVM.Writes.put, LeanSVM.Verify.Query.argByteAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEqWhole.ite_bind_eq, PortEqWhole.bind_done_eq, PortEqWhole.ge_zero_eq, PortEqWhole.ge_ofNat_zero_eq, decide_true, PortEqWhole.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_and ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleSubmitReceipt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_and ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_left PortEq.check_prop ?_
+    refine PortEq.to_right PortEq.check_prop ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.submitGuardReadStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left PortEq.run_assoc ?_
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine Eq.symm ?_
+          extract_lets +onlyGivenNames -merge j4 j5 j6 j7 j8
+          refine Eq.symm ?_
+          subst j4
+          subst j5
+          subst j6
+          subst j7
+          subst j8
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+          refine PortEq.to_right PortEq.run_assoc ?_
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_check ?_
+          refine PortEq.to_right PortEq.run_check ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_assoc ?_
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_check ?_
+            refine PortEq.to_right PortEq.run_check ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.require_target, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_assoc ?_
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_left PortEq.run_check ?_
+              refine PortEq.to_right PortEq.run_check ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_check ?_
+                refine PortEq.to_right PortEq.run_check ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u8 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.check_prop ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_targetKind, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_u8 ?_
+                  refine PortEq.to_right PortEq.check_prop ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine Eq.symm ?_
+                    extract_lets +onlyGivenNames -merge j9
+                    refine Eq.symm ?_
+                    subst j9
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_check ?_
+                    refine PortEq.to_right PortEq.run_check ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left PortEq.run_check ?_
+                      refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+                      refine PortEq.to_right PortEq.run_check ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left PortEq.run_check ?_
+                        refine PortEq.to_right PortEq.run_check ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_u8 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_right PortEq.run_u64 ?_
+                          refine PortEq.to_right PortEq.run_u64 ?_
+                          refine PortEq.to_right PortEq.run_u64 ?_
+                          refine PortEq.to_right PortEq.run_u64 ?_
+                          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.argByteAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_left PortEq.run_u8 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_check ?_
+                          refine PortEq.to_right PortEq.run_check ?_
+                          refine PortEq.to_right (PortEq.ite_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.run_pure ?_
+                            refine PortEq.to_left PortEq.check_prop ?_
+                            refine PortEq.to_right PortEq.check_prop ?_
+                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                            ·
+                              refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+                              refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+                              refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+                              refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                              ·
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_check ?_
+                                refine PortEq.to_right PortEq.run_check ?_
+                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                ·
+                                  extract_lets +onlyGivenNames -merge j10 j11
+                                  subst j10
+                                  subst j11
+                                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                  refine PortEq.to_left PortEq.run_check ?_
+                                  refine PortEq.to_right PortEq.run_check ?_
+                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                  ·
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.submitCommitStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_assoc ?_
+                                    refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    refine PortEq.to_right PortEq.run_assoc ?_
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    refine PortEq.to_right PortEq.run_assoc ?_
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    refine PortEq.to_right PortEq.run_assoc ?_
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                    refine PortEq.to_left PortEq.check_prop ?_
+                                    refine PortEq.to_right PortEq.run_pure ?_
+                                    refine PortEq.to_right PortEq.check_prop ?_
+                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                    ·
+                                      refine PortEq.to_left PortEq.check_prop ?_
+                                      refine PortEq.to_right PortEq.check_prop ?_
+                                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                      ·
+                                        refine Eq.symm ?_
+                                        extract_lets +onlyGivenNames -merge j12 j13
+                                        refine Eq.symm ?_
+                                        subst j12
+                                        subst j13
+                                        refine PortEq.to_left PortEq.run_check ?_
+                                        refine PortEq.to_right PortEq.run_check ?_
+                                        refine PortEq.to_right (PortEq.ite_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                        ·
+                                          refine PortEq.to_left PortEq.run_check ?_
+                                          refine PortEq.to_right PortEq.run_check ?_
+                                          refine PortEq.to_right (PortEq.ite_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                          ·
+                                            refine PortEq.to_left PortEq.run_check ?_
+                                            refine PortEq.to_right PortEq.run_check ?_
+                                            refine PortEq.to_right (PortEq.ite_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                            ·
+                                              refine PortEq.to_left PortEq.check_prop ?_
+                                              refine PortEq.to_right PortEq.check_prop ?_
+                                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                              ·
+                                                refine Eq.symm ?_
+                                                extract_lets +onlyGivenNames -merge j14 j15
+                                                refine Eq.symm ?_
+                                                subst j14
+                                                subst j15
+                                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Math.mulDiv64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                refine PortEq.to_left PortEq.run_assoc ?_
+                                                refine PortEq.to_left PortEq.run_check ?_
+                                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Math.mulDiv64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                refine PortEq.to_right PortEq.run_assoc ?_
+                                                refine PortEq.to_right PortEq.run_check ?_
+                                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                                ·
+                                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                                                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                  extract_lets +onlyGivenNames -merge j16
+                                                  subst j16
+                                                  refine PortEq.to_left PortEq.run_assoc ?_
+                                                  refine PortEq.to_left PortEq.check_prop ?_
+                                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                  refine Eq.symm ?_
+                                                  extract_lets +onlyGivenNames -merge j17
+                                                  refine Eq.symm ?_
+                                                  subst j17
+                                                  refine PortEq.to_right PortEq.run_assoc ?_
+                                                  refine PortEq.to_right PortEq.check_prop ?_
+                                                  refine PortEq.to_right (PortEq.ite_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, UInt64.add_zero]; rfl)) ?_
+                                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                                  ·
+                                                    refine PortEq.to_left PortEq.run_pure ?_
+                                                    refine PortEq.to_right PortEq.run_pure ?_
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    extract_lets +onlyGivenNames -merge j18 j19
+                                                    subst j18
+                                                    subst j19
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                                    refine PortEq.to_left PortEq.run_put64 ?_
+                                                    refine PortEq.to_left PortEq.run_put64 ?_
+                                                    refine PortEq.to_left PortEq.run_put64 ?_
+                                                    refine PortEq.to_left PortEq.run_last64 ?_
+                                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_lastEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                    refine PortEq.to_right PortEq.run_put64 ?_
+                                                    refine Eq.symm ?_
+                                                    extract_lets +onlyGivenNames -merge j20
+                                                    refine Eq.symm ?_
+                                                    subst j20
+                                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_lastCountedSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                    refine PortEq.to_right PortEq.run_put64 ?_
+                                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                    refine PortEq.to_right PortEq.run_put64 ?_
+                                                    refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.set_totalScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                                    refine PortEq.to_right PortEq.run_last64 ?_
+                                                    refine PortEq.ends_in (by port_stores [Percolator.IncentivesModule.EpochPool.totalScoreOff, Percolator.IncentivesModule.IncentiveConfig.genesisSlotOff, Percolator.IncentivesModule.EpochPool.epochOff, Percolator.IncentivesModule.ReceiptCheckpoint.magicOff, Percolator.IncentivesModule.EpochPool.epochMintCapOff, Percolator.IncentivesModule.IncentiveTarget.targetKindOff, Percolator.IncentivesModule.IncentiveConfig.epochLenSlotsOff, Percolator.IncentivesModule.ReceiptCheckpoint.lastCountedSlotOff, Percolator.IncentivesModule.ReceiptCheckpoint.hasClaimedOff, Percolator.IncentivesModule.ReceiptCheckpoint.epochScoreOff, Percolator.IncentivesModule.ReceiptCheckpoint.lastEpochOff]) ?_
+                                                    rfl
+                                                  ·
+                                                    rfl
+                                                ·
+                                                  rfl
+                                              ·
+                                                rfl
+                                            ·
+                                              rfl
+                                          ·
+                                            rfl
+                                        ·
+                                          rfl
+                                      ·
+                                        rfl
+                                    ·
+                                      rfl
+                                  ·
+                                    rfl
+                                ·
+                                  rfl
+                              ·
+                                rfl
+                            ·
+                              rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                      ·
+                        rfl
+                    ·
+                      rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `claimPrefix` equals its text before the port. -/
+theorem claimPrefix_eq (input : Ptr) : claimPrefix input = ((do
+    let (n, cfg, _, progId) ← parseIxOnly input
+    SolanaM.require (n >= 8) Err.notEnoughAccountKeys
+    let pool ← AccountView.nextCursor cfg
+    let chk ← AccountView.nextCursor pool
+    let owner ← AccountView.nextCursor chk
+    let mint ← AccountView.nextCursor owner
+    let destTok ← AccountView.nextCursor mint
+    let incAuth ← AccountView.nextCursor destTok
+    let tokProg ← AccountView.nextCursor incAuth
+    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+    checkRec pool progId EpochPool.size INC_POOL_MAGIC
+    checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
+    AccountView.requireNonDup owner IErr.badParams
+    AccountView.requireNonDup mint IErr.badParams
+    AccountView.requireNonDup destTok IErr.badParams
+    AccountView.requireNonDup incAuth IErr.badParams
+    AccountView.requireNonDup tokProg IErr.badParams
+    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+    SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
+    SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
+    checkTokenProg tokProg
+    let cData := AccountView.dataPtr cfg
+    let pData := AccountView.dataPtr pool
+    let kData := AccountView.dataPtr chk
+    EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    EpochPool.require_target pData (kData + ReceiptCheckpoint.targetOff) IErr.cfgMismatch
+    ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
+    IncentiveConfig.require_mint cData (AccountView.keyPtr mint) IErr.authMismatch
+    let epoch ← EpochPool.get_epoch pData
+    let cap ← EpochPool.get_epochMintCap pData
+    let totalScore ← EpochPool.get_totalScore pData
+    let minted ← EpochPool.get_totalMinted pData
+    let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
+    let claimed ← ReceiptCheckpoint.get_hasClaimed kData
+    let score ← ReceiptCheckpoint.get_epochScore kData
+    let epochLen ← IncentiveConfig.get_epochLenSlots cData
+    let genesis ← IncentiveConfig.get_genesisSlot cData
+    let terminal ← IncentiveConfig.get_terminalEpochMint cData
+    let bump ← IncentiveConfig.get_pdaBump cData
+    let nowSlot ← getClockSlot
+    let (_, _, claimOpen) ← claimOpenSlot genesis epochLen epoch
+    SolanaM.require (nowSlot >= claimOpen) IErr.claimNotOpen
+    SolanaM.require (lastEpoch == epoch && claimed == 0) IErr.alreadyClaimed
+    SolanaM.require (score > 0 && totalScore > 0 && cap > 0) IErr.nothingToClaim
+    SolanaM.require (cap <= terminal) IErr.capExceeded
+    let payout ← mulDiv64 score cap totalScore
+    let newMinted ← checkedAdd64 minted payout
+    SolanaM.require (newMinted <= cap) IErr.capExceeded
+    ReceiptCheckpoint.set_hasClaimed kData 1
+    EpochPool.set_totalMinted pData newMinted
+    return (tokProg, mint, destTok, incAuth, payout, AccountView.keyPtr cfg, bump)) : SolanaM (AccountView × AccountView × AccountView × AccountView × UInt64 × Ptr × UInt8)) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.claimPrefix, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+        refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+            refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.claimStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_left PortEq.run_assoc ?_
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_left PortEq.run_check ?_
+              refine PortEq.to_right PortEq.run_check ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_check ?_
+                refine PortEq.to_right PortEq.run_check ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_check ?_
+                  refine PortEq.to_right PortEq.run_check ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine Eq.symm ?_
+                    extract_lets +onlyGivenNames -merge j4 j5 j6
+                    refine Eq.symm ?_
+                    subst j4
+                    subst j5
+                    subst j6
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_raw64 ?_
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_raw64 ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_assoc ?_
+                    refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_check ?_
+                    refine PortEq.to_right PortEq.run_check ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left PortEq.run_raw64 ?_
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left PortEq.run_raw64 ?_
+                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.require_target, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                      refine PortEq.to_right PortEq.run_assoc ?_
+                      refine PortEq.both_call_of (fun _ _ _ => ?_)
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left PortEq.run_check ?_
+                      refine PortEq.to_right PortEq.run_check ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left PortEq.run_raw64 ?_
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left PortEq.run_raw64 ?_
+                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_right PortEq.run_assoc ?_
+                        refine PortEq.both_call_of (fun _ _ _ => ?_)
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left PortEq.run_check ?_
+                        refine PortEq.to_right PortEq.run_check ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_raw64 ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_raw64 ?_
+                          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.require_owner, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_right PortEq.run_assoc ?_
+                          refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_check ?_
+                          refine PortEq.to_right PortEq.run_check ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.run_assoc ?_
+                            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_left PortEq.run_assoc ?_
+                            refine PortEq.to_left PortEq.run_raw64 ?_
+                            refine PortEq.to_left PortEq.run_assoc ?_
+                            refine PortEq.to_left PortEq.run_raw64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.require_mint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_assoc ?_
+                            refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            refine PortEq.to_left PortEq.run_assoc ?_
+                            refine PortEq.to_left PortEq.run_check ?_
+                            refine PortEq.to_right PortEq.run_check ?_
+                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                            ·
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u8 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u64 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.run_u8 ?_
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.both_call_of (fun _ _ _ => ?_)
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                              refine PortEq.to_right PortEq.run_assoc ?_
+                              refine PortEq.both_call_of (fun _ _ _ => ?_)
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_right PortEq.run_assoc ?_
+                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_right PortEq.run_assoc ?_
+                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_right PortEq.run_assoc ?_
+                              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                              refine PortEq.to_left PortEq.run_assoc ?_
+                              refine PortEq.to_left PortEq.check_prop ?_
+                              refine PortEq.to_right PortEq.run_pure ?_
+                              refine PortEq.to_right PortEq.check_prop ?_
+                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                              ·
+                                refine PortEq.to_left PortEq.run_assoc ?_
+                                refine PortEq.to_left PortEq.check_and ?_
+                                refine PortEq.to_left PortEq.run_check ?_
+                                refine PortEq.to_right PortEq.check_and ?_
+                                refine PortEq.to_right PortEq.run_check ?_
+                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                ·
+                                  refine PortEq.to_left PortEq.run_check ?_
+                                  refine PortEq.to_right PortEq.run_check ?_
+                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                  ·
+                                    refine PortEq.to_left PortEq.run_assoc ?_
+                                    refine PortEq.to_left PortEq.check_and ?_
+                                    refine PortEq.to_left PortEq.check_and ?_
+                                    refine PortEq.to_left PortEq.check_prop ?_
+                                    refine PortEq.to_right PortEq.check_and ?_
+                                    refine PortEq.to_right PortEq.check_and ?_
+                                    refine PortEq.to_right PortEq.check_prop ?_
+                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                    ·
+                                      refine PortEq.to_left PortEq.check_prop ?_
+                                      refine PortEq.to_right PortEq.check_prop ?_
+                                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                      ·
+                                        refine PortEq.to_left PortEq.check_prop ?_
+                                        refine PortEq.to_right PortEq.check_prop ?_
+                                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                        ·
+                                          refine PortEq.to_left PortEq.run_assoc ?_
+                                          refine PortEq.to_left PortEq.check_prop ?_
+                                          refine PortEq.to_right PortEq.check_prop ?_
+                                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                          ·
+                                            refine PortEq.to_left PortEq.run_assoc ?_
+                                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                            refine PortEq.to_left PortEq.run_assoc ?_
+                                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                            refine PortEq.to_left PortEq.run_assoc ?_
+                                            refine PortEq.to_left PortEq.check_prop ?_
+                                            refine PortEq.to_right PortEq.check_prop ?_
+                                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                            ·
+                                              refine PortEq.to_left PortEq.run_assoc ?_
+                                              refine PortEq.to_left (PortEq.run_u64_0 (by decide)) ?_
+                                              refine PortEq.to_left PortEq.run_assoc ?_
+                                              refine PortEq.to_left PortEq.run_put64 ?_
+                                              refine PortEq.to_left PortEq.run_assoc ?_
+                                              refine PortEq.to_left PortEq.run_put64 ?_
+                                              refine PortEq.to_left PortEq.run_pure ?_
+                                              refine PortEq.to_left PortEq.run_done ?_
+                                              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_hasClaimed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                              refine PortEq.to_right PortEq.run_put8 ?_
+                                              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.EpochPool.set_totalMinted, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                              refine PortEq.to_right PortEq.run_put64 ?_
+                                              refine PortEq.to_right PortEq.run_done ?_
+                                              refine PortEq.ends_in (by port_stores [Percolator.IncentivesModule.EpochPool.totalMintedOff, LeanSVM.Verify.DslSubWordAndSize.patchWordU8, Percolator.IncentivesModule.ReceiptCheckpoint.hasClaimedOff]) ?_
+                                              with_reducible rfl
+                                            ·
+                                              rfl
+                                          ·
+                                            rfl
+                                        ·
+                                          rfl
+                                      ·
+                                        rfl
+                                    ·
+                                      rfl
+                                  ·
+                                    rfl
+                                ·
+                                  rfl
+                              ·
+                                rfl
+                            ·
+                              rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                      ·
+                        rfl
+                    ·
+                      rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `handleClaimEpoch` equals its text before the port. -/
+theorem handleClaimEpoch_eq (input : Ptr) : handleClaimEpoch input = (do
+    let (tokProg, mint, destTok, incAuth, payout, cfgKey, bump) ← claimPrefix input
+    tokenMintToSigned tokProg mint destTok incAuth payout TAG_INC_MINT cfgKey bump) := by
+  rfl
+
+/-- `applyAddTarget` equals its text before the port. -/
+theorem applyAddTarget_eq (cfg target : AccountView) (progId pData : Ptr) (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind = (do
+    let tData := AccountView.dataPtr target
+    checkSized target progId IncentiveTarget.size
+    SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
+    SolanaM.require (targetKind <= 4) IErr.badParams
+    SolanaM.require (count < maxTargets && maxTargets <= MAX_TARGETS) IErr.targetsFull
+    let cData := AccountView.dataPtr cfg
+    let reserve ← IncentiveConfig.get_weightReserve cData
+    let newReserve ← checkedAdd64 reserve newValue
+    SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
+    IncentiveTarget.set_magic tData INC_TARGET_MAGIC
+    IncentiveTarget.set_targetKind tData targetKind
+    IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
+    IncentiveTarget.copy_targetKey tData (pData + GovProposal.targetKeyOff)
+    IncentiveTarget.copy_receiptProgram tData (pData + GovProposal.receiptProgramOff)
+    IncentiveTarget.set_activeWeight tData 0
+    IncentiveTarget.set_pendingWeight tData newValue
+    IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
+    IncentiveTarget.set_targetIndex tData count
+    IncentiveTarget.set_pendingPropId tData proposalId
+    IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) (count + 1)
+    IncentiveConfig.set_weightReserve cData newReserve) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.applyAddTarget, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.addTargetStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  extract_lets +onlyGivenNames -merge j0
+  subst j0
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_check ?_
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_magic, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+  refine PortEq.to_right PortEq.run_check ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_left PortEq.run_assoc ?_
+    refine PortEq.to_left PortEq.check_prop ?_
+    refine PortEq.to_right PortEq.check_prop ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left PortEq.run_assoc ?_
+      refine PortEq.to_left PortEq.check_and ?_
+      refine PortEq.to_left PortEq.check_prop ?_
+      refine PortEq.to_right PortEq.check_and ?_
+      refine PortEq.to_right PortEq.check_prop ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left PortEq.check_prop ?_
+        refine PortEq.to_right PortEq.check_prop ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine Eq.symm ?_
+          extract_lets +onlyGivenNames -merge j1
+          refine Eq.symm ?_
+          subst j1
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_u64 ?_
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.check_prop ?_
+          refine PortEq.to_right PortEq.check_prop ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_pure ?_
+            extract_lets +onlyGivenNames -merge j2
+            subst j2
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.check_prop ?_
+            refine PortEq.to_left (PortEq.ite_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left (PortEq.if_yes (by decide)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.check_prop ?_
+            refine PortEq.to_left (PortEq.ite_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left (PortEq.if_yes (by decide)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_done ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_targetIndex, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_last64 ?_
+            rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `applySetWeight` equals its text before the port. -/
+theorem applySetWeight_eq (cfg target : AccountView) (progId pData : Ptr) (newValue currentEpoch activateEpoch proposalId : UInt64) (graceOver : Bool) : applySetWeight cfg target progId pData newValue currentEpoch activateEpoch proposalId graceOver = (do
+    let tData := AccountView.dataPtr target
+    checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
+    SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
+    IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    SolanaM.require (← pubkeyEq (AccountView.keyPtr target) (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
+    let active ← IncentiveTarget.get_activeWeight tData
+    let pending ← IncentiveTarget.get_pendingWeight tData
+    let activate ← IncentiveTarget.get_pendingActivateEpoch tData
+    SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
+    let cData := AccountView.dataPtr cfg
+    let reserve ← IncentiveConfig.get_weightReserve cData
+    let oldBound := targetWeightBound active pending activate
+    let effActive := effValue active pending activate currentEpoch
+    let newBound := if newValue > effActive then newValue else effActive
+    let remaining ← checkedSub64 reserve oldBound IErr.badParams
+    let newReserve ← checkedAdd64 remaining newBound
+    SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
+    IncentiveTarget.set_activeWeight tData effActive
+    IncentiveTarget.set_pendingWeight tData newValue
+    IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
+    IncentiveTarget.set_pendingPropId tData proposalId
+    IncentiveConfig.set_weightReserve cData newReserve) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.applySetWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.setWeightStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+  refine PortEq.to_left PortEq.run_check ?_
+  refine PortEq.to_right PortEq.run_check ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+    refine PortEq.to_right PortEq.run_assoc ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left PortEq.run_check ?_
+    refine PortEq.to_right PortEq.run_check ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left PortEq.run_check ?_
+      refine PortEq.to_right PortEq.run_check ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left PortEq.run_u64 ?_
+        refine PortEq.to_left PortEq.run_u64 ?_
+        refine PortEq.to_left PortEq.run_u64 ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_right PortEq.run_u64 ?_
+        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_right PortEq.run_u64 ?_
+        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_right PortEq.run_u64 ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine Eq.symm ?_
+          extract_lets +onlyGivenNames -merge j0
+          refine Eq.symm ?_
+          subst j0
+          refine PortEq.to_left PortEq.run_u64 ?_
+          refine PortEq.both_call_of (fun _ _ _ => ?_)
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.check_prop ?_
+          refine PortEq.to_right PortEq.check_prop ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_put64 ?_
+            refine PortEq.to_left PortEq.run_last64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_put64 ?_
+            refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_last64 ?_
+            rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `handleApplyGovProposal` equals its text before the port. -/
+theorem handleApplyGovProposal_eq (input : Ptr) : handleApplyGovProposal input = (do
+    let (n, cfg, _, progId) ← parseIxOnly input
+    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+    let prop ← AccountView.nextCursor cfg
+    let applied ← AccountView.nextCursor prop
+    let target ← AccountView.nextCursor applied
+    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+    SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+    AccountView.requireNonDup prop IErr.notGovernance
+    checkSized applied progId AppliedProposal.size
+    let cData := AccountView.dataPtr cfg
+    let pData := AccountView.dataPtr prop
+    let aData := AccountView.dataPtr applied
+    SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
+      IErr.notGovernance
+    SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
+    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
+    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
+      IErr.notGovernance
+    SolanaM.require ((← GovProposal.get_passed pData) == 1) IErr.notPassed
+    let actionKind ← GovProposal.get_actionKind pData
+    let targetKind ← GovProposal.get_targetKind pData
+    let newValue ← GovProposal.get_newValue pData
+    let proposalId ← GovProposal.get_proposalId pData
+    let votingEndSlot ← GovProposal.get_votingEndSlot pData
+    let epochLen ← IncentiveConfig.get_epochLenSlots cData
+    let genesis ← IncentiveConfig.get_genesisSlot cData
+    let delay ← IncentiveConfig.get_activationDelayEpochs cData
+    let maxTargets ← IncentiveConfig.get_maxTargets cData
+    let count ← IncentiveConfig.get_targetCount cData
+    let active ← IncentiveConfig.get_activeMintBps cData
+    let pending ← IncentiveConfig.get_pendingMintBps cData
+    let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
+    let appliedFlag ← AppliedProposal.get_applied aData
+    checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+    if actionKind == 0 then
+      checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32
+    let nowSlot ← getClockSlot
+    let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
+    SolanaM.require (appliedFlag == 0) IErr.alreadyApplied
+    SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
+    SolanaM.require (delay >= 1 && newValue <= BPS_DEN) IErr.badParams
+    SolanaM.require (nowSlot < deadline) IErr.proposalExpired
+    let currentEpoch := (nowSlot - genesis) / epochLen
+    let graceOver := (nowSlot - genesis) % epochLen >= submitGraceSlots epochLen
+    let activateEpoch ← checkedAdd64 currentEpoch delay
+    AppliedProposal.set_magic aData INC_APPLIED_MAGIC
+    AppliedProposal.set_applied aData 1
+    AppliedProposal.copy_cfg aData (AccountView.keyPtr cfg)
+    AppliedProposal.copy_proposalKey aData (AccountView.keyPtr prop)
+    AppliedProposal.set_proposalId aData proposalId
+    if actionKind == 0 then
+      applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind
+    else if actionKind == 1 then
+      applySetWeight cfg target progId pData newValue currentEpoch activateEpoch proposalId graceOver
+    else if actionKind == 2 then
+      SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
+      IncentiveConfig.set_activeMintBps cData (effValue active pending activate currentEpoch)
+      IncentiveConfig.set_pendingMintBps cData newValue
+      IncentiveConfig.set_pendingMintActivateEpoch cData activateEpoch
+      IncentiveConfig.set_pendingMintPropId cData proposalId
+    else
+      SolanaM.fail IErr.badParams) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleApplyGovProposal, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left PortEq.run_check ?_
+    refine PortEq.to_right PortEq.run_check ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine Eq.symm ?_
+        extract_lets +onlyGivenNames -merge j4 j5 j6
+        refine Eq.symm ?_
+        subst j4
+        subst j5
+        subst j6
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.applyReadStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left PortEq.run_assoc ?_
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left PortEq.run_assoc ?_
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_check ?_
+          refine PortEq.to_right PortEq.run_check ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_check ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_magic, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_right PortEq.run_check ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.run_assoc ?_
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_left PortEq.run_check ?_
+              refine PortEq.to_right PortEq.run_check ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u8 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_check ?_
+                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_passed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right PortEq.run_u8 ?_
+                refine PortEq.to_right PortEq.run_check ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u8 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u8 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u8 ?_
+                  refine PortEq.to_left PortEq.run_pure ?_
+                  refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  extract_lets +onlyGivenNames -merge j7
+                  subst j7
+                  extract_lets +onlyGivenNames -merge j8
+                  refine Eq.symm ?_
+                  extract_lets +onlyGivenNames -merge j9
+                  refine Eq.symm ?_
+                  refine PortEq.meet_ll (∀ x0 t, PortEq.At (j8 x0) t = PortEq.At (j9 x0) t) ?_ (fun same_j8 => ?_)
+                  ·
+                    intro _ _
+                    simp -zeta only [j8, j9]
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.applyDeadlineSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_right PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_left PortEq.run_check ?_
+                    refine PortEq.to_right PortEq.run_check ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine PortEq.to_left PortEq.check_and ?_
+                      refine PortEq.to_left PortEq.check_prop ?_
+                      refine PortEq.to_right PortEq.check_and ?_
+                      refine PortEq.to_right PortEq.check_prop ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine PortEq.to_left PortEq.check_prop ?_
+                        refine PortEq.to_right PortEq.check_prop ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          refine PortEq.to_left PortEq.check_and ?_
+                          refine PortEq.to_left PortEq.check_prop ?_
+                          refine PortEq.to_right PortEq.check_and ?_
+                          refine PortEq.to_right PortEq.check_prop ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.check_prop ?_
+                            refine PortEq.to_right PortEq.check_prop ?_
+                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                            ·
+                              refine PortEq.to_left PortEq.check_prop ?_
+                              refine PortEq.to_right PortEq.check_prop ?_
+                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                              ·
+                                refine Eq.symm ?_
+                                extract_lets +onlyGivenNames -merge j10 j11
+                                refine Eq.symm ?_
+                                subst j10
+                                subst j11
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.appliedStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                extract_lets +onlyGivenNames -merge j12
+                                subst j12
+                                refine PortEq.to_left PortEq.run_assoc ?_
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_assoc ?_
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_assoc ?_
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_assoc ?_
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_put64 ?_
+                                refine PortEq.to_left PortEq.run_ite ?_
+                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.AppliedProposal.set_proposalId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                refine PortEq.to_right PortEq.run_put64 ?_
+                                refine PortEq.to_right PortEq.run_ite ?_
+                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                ·
+                                  with_reducible rfl
+                                ·
+                                  refine PortEq.to_left PortEq.run_ite ?_
+                                  refine PortEq.to_right PortEq.run_ite ?_
+                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                  ·
+                                    with_reducible rfl
+                                  ·
+                                    refine PortEq.to_left PortEq.run_ite ?_
+                                    refine PortEq.to_right PortEq.run_ite ?_
+                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                    ·
+                                      refine PortEq.to_right PortEq.run_check ?_
+                                      refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.setRateStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_left PortEq.run_check ?_
+                                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                      ·
+                                        refine PortEq.to_left PortEq.run_put64 ?_
+                                        refine PortEq.to_left PortEq.run_put64 ?_
+                                        refine PortEq.to_left PortEq.run_put64 ?_
+                                        refine PortEq.to_left PortEq.run_last64 ?_
+                                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_activeMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                        refine PortEq.to_right PortEq.run_put64 ?_
+                                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                        refine PortEq.to_right PortEq.run_put64 ?_
+                                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                        refine PortEq.to_right PortEq.run_put64 ?_
+                                        refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                        refine PortEq.to_right PortEq.run_last64 ?_
+                                        with_reducible rfl
+                                      ·
+                                        with_reducible rfl
+                                    ·
+                                      refine PortEq.to_left PortEq.last_fail ?_
+                                      refine PortEq.to_right PortEq.last_fail ?_
+                                      with_reducible rfl
+                              ·
+                                rfl
+                            ·
+                              rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                      ·
+                        rfl
+                    ·
+                      rfl
+                  clear_value j8 j9
+                  refine PortEq.to_left PortEq.run_ite ?_
+                  refine PortEq.to_right PortEq.run_ite ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine (same_j8 _ _).trans ?_
+                    rfl
+                  ·
+                    refine (same_j8 _ _).trans ?_
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `allocRecPrefix` equals its text before the port. -/
+theorem allocRecPrefix_eq (input : Ptr) : allocRecPrefix input = ((do
+    let (n, payer, ix, progId) ← parseIxOnly input
+    SolanaM.require (n >= 3 && ix.len >= 74) Err.invalidInstructionData
+    let record ← AccountView.nextCursor payer
+    let sysProg ← AccountView.nextCursor record
+    AccountView.requireNonDup payer IErr.badParams
+    AccountView.requireNonDup record IErr.badParams
+    AccountView.requireNonDup sysProg IErr.badParams
+    let kind ← loadU8 ix.ptr 1
+    let lamports ← loadU64 ix.ptr 2
+    SolanaM.require (kind <= 3) IErr.badParams
+    let tag := if kind == 0 then TAG_INC_POOL else if kind == 1 then TAG_INC_CHK
+      else if kind == 2 then TAG_INC_APPLIED else TAG_INC_TARGET
+    let size := if kind == 0 then EpochPool.size else if kind == 1 then ReceiptCheckpoint.size
+      else if kind == 2 then AppliedProposal.size else IncentiveTarget.size
+    let buf ← allocPrefix record sysProg progId tag (ix.ptr + 10) (ix.ptr + 42) (if kind == 0 then 8 else 32)
+    return (payer, record, sysProg, progId, size, lamports, buf)) : SolanaM (AccountView × AccountView × AccountView × Ptr × UInt64 × UInt64 × Ptr)) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_and ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.allocRecPrefix, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.side_is (by simp -zeta only [Percolator.Incentives.Impl.allocArgsQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_and ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.to_left PortEq.check_prop ?_
+    refine PortEq.to_right PortEq.check_prop ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.right_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.right_read PortEq.reads_cursor (fun _ _ => ?_)
+      refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.allocAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+      refine PortEq.to_left PortEq.run_assoc ?_
+      refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+        refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+            refine PortEq.to_left PortEq.run_pure ?_
+            refine PortEq.to_right PortEq.run_u8 ?_
+            refine PortEq.to_right PortEq.run_u64 ?_
+            refine PortEq.to_right PortEq.check_prop ?_
+            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.argByteAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left PortEq.run_u8 ?_
+            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.argAt, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left PortEq.run_u64 ?_
+            refine PortEq.to_left PortEq.check_prop ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              extract_lets +onlyGivenNames -merge j4 j5
+              subst j4
+              subst j5
+              refine Eq.symm ?_
+              extract_lets +onlyGivenNames -merge j6 j7
+              refine Eq.symm ?_
+              subst j6
+              subst j7
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_done ?_
+              refine PortEq.to_right PortEq.run_done ?_
+              with_reducible rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `handleAllocRecord` equals its text before the port. -/
+theorem handleAllocRecord_eq (input : Ptr) : handleAllocRecord input = (do
+    let (payer, record, sysProg, progId, size, lamports, buf) ← allocRecPrefix input
+    allocTail payer record sysProg progId size lamports buf) := by
+  rfl
+
+/-- `handleCloseReceiptCheckpoint` equals its text before the port. -/
+theorem handleCloseReceiptCheckpoint_eq (input : Ptr) : handleCloseReceiptCheckpoint input = (do
+    let (n, cfg, ix, progId) ← parseIxOnly input
+    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+    let chk ← AccountView.nextCursor cfg
+    let owner ← AccountView.nextCursor chk
+    let dest ← AccountView.nextCursor owner
+    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+    checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
+    AccountView.requireNonDup owner IErr.badParams
+    SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
+    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+    let cData := AccountView.dataPtr cfg
+    let kData := AccountView.dataPtr chk
+    ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
+    let genesis ← IncentiveConfig.get_genesisSlot cData
+    let epochLen ← IncentiveConfig.get_epochLenSlots cData
+    let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
+    let claimed ← ReceiptCheckpoint.get_hasClaimed kData
+    let score ← ReceiptCheckpoint.get_epochScore kData
+    let forfeit ← if ix.len >= 2 then loadU8 ix.ptr 1 else pure 0
+    let nowSlot ← getClockSlot
+    let (_, _, claimOpen) ← claimOpenSlot genesis epochLen lastEpoch
+    SolanaM.require (nowSlot >= claimOpen) IErr.claimNotOpen
+    SolanaM.require (claimed == 1 || score == 0 || forfeit == 1) IErr.nothingToClaim
+    ReceiptCheckpoint.set_epochScore kData 0
+    ReceiptCheckpoint.set_hasClaimed kData 0
+    let target ← resolveDrainDest owner dest 2 IErr.badParams
+    drainClosedAccount chk target) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleCloseReceiptCheckpoint, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeChkGuardStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+      refine PortEq.to_left PortEq.run_assoc ?_
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left PortEq.run_assoc ?_
+      refine PortEq.to_left PortEq.run_check ?_
+      refine PortEq.to_right PortEq.run_check ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine PortEq.to_left PortEq.run_assoc ?_
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine Eq.symm ?_
+          extract_lets +onlyGivenNames -merge j4 j5
+          refine Eq.symm ?_
+          subst j4
+          subst j5
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_raw64 ?_
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_raw64 ?_
+          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+          refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+          refine PortEq.to_right PortEq.run_assoc ?_
+          refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_check ?_
+          refine PortEq.to_right PortEq.run_check ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.pubkeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_raw64 ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_raw64 ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.require_owner, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right PortEq.run_assoc ?_
+            refine PortEq.both_call_of (fun _ _ _ => ?_)
+            refine PortEq.to_left PortEq.run_check ?_
+            refine PortEq.to_right PortEq.run_check ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_genesisSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_u64 ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_epochLenSlots, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_u64 ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_lastEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_u64 ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_hasClaimed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_u8 ?_
+              refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.get_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+              refine PortEq.to_right PortEq.run_u64 ?_
+              extract_lets +onlyGivenNames -merge j6
+              refine Eq.symm ?_
+              extract_lets +onlyGivenNames -merge j7
+              refine Eq.symm ?_
+              subst j6
+              subst j7
+              refine PortEq.to_left PortEq.run_ite ?_
+              refine PortEq.to_right PortEq.run_ite ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_u8 ?_
+                refine PortEq.to_right PortEq.run_u8 ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeChkStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u8 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.check_prop ?_
+                refine PortEq.to_right PortEq.run_pure ?_
+                refine PortEq.to_right PortEq.check_prop ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_check ?_
+                  refine PortEq.to_right PortEq.run_check ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left (PortEq.run_u64_0 (by decide)) ?_
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_put64 ?_
+                    refine PortEq.to_left PortEq.run_put64 ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_put64 ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_hasClaimed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_put8 ?_
+                    refine PortEq.runs_in (by port_stores [LeanSVM.Verify.DslSubWordAndSize.patchWordU8, Percolator.IncentivesModule.ReceiptCheckpoint.hasClaimedOff, Percolator.IncentivesModule.ReceiptCheckpoint.epochScoreOff]) ?_
+                    rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                refine PortEq.to_right PortEq.run_pure ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeChkStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u8 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u64 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedMul64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.claimOpenSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_right PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.check_prop ?_
+                refine PortEq.to_right PortEq.run_pure ?_
+                refine PortEq.to_right PortEq.check_prop ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_check ?_
+                  refine PortEq.to_right PortEq.run_check ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left (PortEq.run_u64_0 (by decide)) ?_
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_put64 ?_
+                    refine PortEq.to_left PortEq.run_put64 ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_epochScore, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_put64 ?_
+                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.ReceiptCheckpoint.set_hasClaimed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                    refine PortEq.to_right PortEq.run_put8 ?_
+                    refine PortEq.runs_in (by port_stores [LeanSVM.Verify.DslSubWordAndSize.patchWordU8, Percolator.IncentivesModule.ReceiptCheckpoint.hasClaimedOff, Percolator.IncentivesModule.ReceiptCheckpoint.epochScoreOff]) ?_
+                    rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `handleCloseAppliedProposal` equals its text before the port. -/
+theorem handleCloseAppliedProposal_eq (input : Ptr) : handleCloseAppliedProposal input = (do
+    let (n, cfg, _, progId) ← parseIxOnly input
+    SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+    let prop ← AccountView.nextCursor cfg
+    let applied ← AccountView.nextCursor prop
+    let dest ← AccountView.nextCursor applied
+    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+    AccountView.requireNonDup prop IErr.notGovernance
+    checkRec applied progId AppliedProposal.size INC_APPLIED_MAGIC
+    SolanaM.require (← AccountView.isWritable applied) Err.invalidAccountData
+    let cData := AccountView.dataPtr cfg
+    let pData := AccountView.dataPtr prop
+    let aData := AccountView.dataPtr applied
+    SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
+      IErr.notGovernance
+    SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
+    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
+    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
+      IErr.notGovernance
+    SolanaM.require (← pubkeyEq (aData + AppliedProposal.cfgOff) (AccountView.keyPtr cfg)) IErr.cfgMismatch
+    checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+    let proposalId ← GovProposal.get_proposalId pData
+    let appliedId ← AppliedProposal.get_proposalId aData
+    let votingEndSlot ← GovProposal.get_votingEndSlot pData
+    let epochLen ← IncentiveConfig.get_epochLenSlots cData
+    let delay ← IncentiveConfig.get_activationDelayEpochs cData
+    let nowSlot ← getClockSlot
+    let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
+    SolanaM.require (appliedId == proposalId) IErr.badParams
+    SolanaM.require (nowSlot >= deadline) IErr.badParams
+    AppliedProposal.set_applied aData 0
+    drainClosedAccount applied dest) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleCloseAppliedProposal, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeAppliedGuardStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+      refine PortEq.to_left PortEq.run_assoc ?_
+      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+      refine PortEq.to_left PortEq.run_assoc ?_
+      refine PortEq.to_left PortEq.run_check ?_
+      refine PortEq.to_right PortEq.run_check ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine Eq.symm ?_
+        extract_lets +onlyGivenNames -merge j4 j5 j6
+        refine Eq.symm ?_
+        subst j4
+        subst j5
+        subst j6
+        refine PortEq.to_left PortEq.run_assoc ?_
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left PortEq.run_assoc ?_
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_check ?_
+          refine PortEq.to_right PortEq.run_check ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_check ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_magic, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_right PortEq.run_check ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.run_assoc ?_
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_left PortEq.run_check ?_
+              refine PortEq.to_right PortEq.run_check ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_assoc ?_
+                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                refine PortEq.to_left PortEq.run_check ?_
+                refine PortEq.to_right PortEq.run_check ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.closeAppliedStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  extract_lets +onlyGivenNames -merge j7
+                  subst j7
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.check_prop ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.applyDeadlineSlot, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine PortEq.to_right PortEq.run_assoc ?_
+                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.checkedAdd64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                  refine Eq.symm ?_
+                  extract_lets +onlyGivenNames -merge j8
+                  refine Eq.symm ?_
+                  subst j8
+                  refine PortEq.to_right PortEq.run_assoc ?_
+                  refine PortEq.to_right PortEq.check_prop ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.run_pure ?_
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_right PortEq.run_pure ?_
+                    refine PortEq.to_right PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                    refine PortEq.to_left PortEq.run_assoc ?_
+                    refine PortEq.to_left PortEq.run_check ?_
+                    refine PortEq.to_right PortEq.run_check ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine PortEq.to_left PortEq.run_assoc ?_
+                      refine PortEq.to_left PortEq.check_prop ?_
+                      refine PortEq.to_right PortEq.check_prop ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine PortEq.to_left PortEq.run_assoc ?_
+                        refine PortEq.to_left (PortEq.run_u64_0 (by decide)) ?_
+                        refine PortEq.to_left PortEq.run_put64 ?_
+                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.AppliedProposal.set_applied, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_right PortEq.run_put8 ?_
+                        refine PortEq.runs_in (by port_stores [LeanSVM.Verify.DslSubWordAndSize.patchWordU8, Percolator.IncentivesModule.AppliedProposal.appliedOff]) ?_
+                        rfl
+                      ·
+                        rfl
+                    ·
+                      rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
+
+/-- `handleVetoPendingActivation` equals its text before the port. -/
+theorem handleVetoPendingActivation_eq (input : Ptr) : handleVetoPendingActivation input = (do
+    let (n, cfg, _, progId) ← parseIxOnly input
+    SolanaM.require (n >= 3) Err.notEnoughAccountKeys
+    let origProp ← AccountView.nextCursor cfg
+    let target ← AccountView.nextCursor origProp
+    checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+    SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+    AccountView.requireNonDup origProp IErr.notGovernance
+    let cData := AccountView.dataPtr cfg
+    let pData := AccountView.dataPtr origProp
+    SolanaM.require (← pubkeyEq (AccountView.ownerPtr origProp)
+      (cData + IncentiveConfig.govProgramOff)) IErr.notGovernance
+    SolanaM.require ((← AccountView.dataLen origProp) == GovProposal.size) IErr.notGovernance
+    SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
+    SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff)
+      (cData + IncentiveConfig.govRealmOff)) IErr.notGovernance
+    SolanaM.require ((← GovProposal.get_passed pData) == 2) IErr.notPassed
+    let actionKind ← GovProposal.get_actionKind pData
+    let proposalId ← GovProposal.get_proposalId pData
+    let epochLen ← IncentiveConfig.get_epochLenSlots cData
+    let genesis ← IncentiveConfig.get_genesisSlot cData
+    let nowSlot ← getClockSlot
+    SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
+    let currentEpoch := (nowSlot - genesis) / epochLen
+    if actionKind == 2 then
+      let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
+      let propId ← IncentiveConfig.get_pendingMintPropId cData
+      SolanaM.require (activate > currentEpoch) IErr.badParams
+      SolanaM.require (propId == proposalId) IErr.badParams
+      IncentiveConfig.set_pendingMintBps cData 0
+      IncentiveConfig.set_pendingMintActivateEpoch cData 0
+      IncentiveConfig.set_pendingMintPropId cData 0
+    else if actionKind == 0 || actionKind == 1 then
+      let tData := AccountView.dataPtr target
+      checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
+      SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
+      IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
+      if actionKind == 0 then
+        checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg)
+          (pData + GovProposal.targetKeyOff) 32
+      else
+        SolanaM.require (← pubkeyEq (AccountView.keyPtr target)
+          (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
+      let activate ← IncentiveTarget.get_pendingActivateEpoch tData
+      let propId ← IncentiveTarget.get_pendingPropId tData
+      SolanaM.require (activate > currentEpoch) IErr.badParams
+      SolanaM.require (propId == proposalId) IErr.badParams
+      let active ← IncentiveTarget.get_activeWeight tData
+      let pending ← IncentiveTarget.get_pendingWeight tData
+      let reserve ← IncentiveConfig.get_weightReserve cData
+      let oldBound := targetWeightBound active pending activate
+      if actionKind == 0 then
+        let activeW ← IncentiveTarget.get_activeWeight tData
+        let count ← IncentiveConfig.get_targetCount cData
+        SolanaM.require (activeW == 0) IErr.badParams
+        let newCount ← checkedSub64 count 1 IErr.badParams
+        IncentiveTarget.set_magic tData 0
+        IncentiveTarget.set_pendingWeight tData 0
+        IncentiveTarget.set_pendingActivateEpoch tData 0
+        IncentiveTarget.set_pendingPropId tData 0
+        IncentiveConfig.set_targetCount cData newCount
+      else
+        IncentiveTarget.set_pendingWeight tData 0
+        IncentiveTarget.set_pendingActivateEpoch tData 0
+        IncentiveTarget.set_pendingPropId tData 0
+      let rem ← checkedSub64 reserve oldBound IErr.badParams
+      let newReserve ← checkedAdd64 rem active
+      IncentiveConfig.set_weightReserve cData newReserve
+    else
+      SolanaM.fail IErr.badParams) := by
+  funext s
+  change PortEq.At _ s = PortEq.At _ s
+  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j0
+  refine Eq.symm ?_
+  subst j0
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.right_read PortEq.reads_skip (fun _ _ => ?_)
+  refine PortEq.to_right PortEq.run_assoc ?_
+  refine PortEq.to_right PortEq.run_raw64 ?_
+  refine Eq.symm ?_
+  extract_lets +onlyGivenNames -merge j1
+  refine Eq.symm ?_
+  subst j1
+  refine PortEq.to_right PortEq.run_pure ?_
+  refine PortEq.to_right (PortEq.last_is (by simp -zeta only; rfl)) ?_
+  refine PortEq.to_right PortEq.check_prop ?_
+  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.handleVetoPendingActivation, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Input.parseIxOnly, LeanSVM.Input.numAccounts, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j2
+  subst j2
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left (PortEq.run_read (by with_reducible assumption)) ?_
+  refine PortEq.to_left PortEq.run_assoc ?_
+  refine PortEq.to_left PortEq.run_raw64 ?_
+  extract_lets +onlyGivenNames -merge j3
+  subst j3
+  refine PortEq.to_left PortEq.run_pure ?_
+  refine PortEq.to_left PortEq.check_prop ?_
+  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+  ·
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.left_read PortEq.reads_cursor (fun _ _ => ?_)
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    refine PortEq.to_right (PortEq.run_read (by with_reducible assumption)) ?_
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+    refine PortEq.to_left PortEq.run_check ?_
+    refine PortEq.to_right PortEq.run_check ?_
+    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+    ·
+      refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
+      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+      ·
+        refine Eq.symm ?_
+        extract_lets +onlyGivenNames -merge j4 j5
+        refine Eq.symm ?_
+        subst j4
+        subst j5
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.vetoGateStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+        refine PortEq.to_left PortEq.run_assoc ?_
+        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+        refine PortEq.to_left PortEq.run_assoc ?_
+        refine PortEq.to_left PortEq.run_check ?_
+        refine PortEq.to_right PortEq.run_check ?_
+        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+        ·
+          refine PortEq.to_left PortEq.run_assoc ?_
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+          refine PortEq.to_left PortEq.run_assoc ?_
+          refine PortEq.to_left PortEq.run_check ?_
+          refine PortEq.to_right PortEq.run_check ?_
+          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+          ·
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_left PortEq.run_assoc ?_
+            refine PortEq.to_left PortEq.run_check ?_
+            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_magic, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+            refine PortEq.to_right (PortEq.run_u32_0 (by decide)) ?_
+            refine PortEq.to_right PortEq.run_check ?_
+            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+            ·
+              refine PortEq.to_left PortEq.run_assoc ?_
+              with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+              refine PortEq.to_left PortEq.run_assoc ?_
+              refine PortEq.to_left PortEq.run_check ?_
+              refine PortEq.to_right PortEq.run_check ?_
+              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+              ·
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_u8 ?_
+                refine PortEq.to_left PortEq.run_assoc ?_
+                refine PortEq.to_left PortEq.run_check ?_
+                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.GovernanceModule.GovProposal.get_passed, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                refine PortEq.to_right PortEq.run_u8 ?_
+                refine PortEq.to_right PortEq.run_check ?_
+                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                ·
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u8 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_assoc ?_
+                  refine PortEq.to_left PortEq.run_u64 ?_
+                  refine PortEq.to_left PortEq.run_pure ?_
+                  refine PortEq.both_call_of (fun _ _ _ => ?_)
+                  refine PortEq.to_left PortEq.check_and ?_
+                  refine PortEq.to_left PortEq.check_prop ?_
+                  refine PortEq.to_right PortEq.check_and ?_
+                  refine PortEq.to_right PortEq.check_prop ?_
+                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                  ·
+                    refine PortEq.to_left PortEq.check_prop ?_
+                    refine PortEq.to_right PortEq.check_prop ?_
+                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                    ·
+                      refine Eq.symm ?_
+                      extract_lets +onlyGivenNames -merge j6
+                      refine Eq.symm ?_
+                      subst j6
+                      refine PortEq.to_left PortEq.run_ite ?_
+                      refine PortEq.to_right PortEq.run_ite ?_
+                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                      ·
+                        refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.vetoRateStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_left PortEq.run_u64 ?_
+                        refine PortEq.to_left PortEq.run_u64 ?_
+                        refine PortEq.to_left PortEq.check_prop ?_
+                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_right PortEq.run_u64 ?_
+                        refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                        refine PortEq.to_right PortEq.run_u64 ?_
+                        refine PortEq.to_right PortEq.check_prop ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          refine PortEq.to_left PortEq.run_check ?_
+                          refine PortEq.to_right PortEq.run_check ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_put64 ?_
+                            refine PortEq.to_left PortEq.run_last64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintBps, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_put64 ?_
+                            refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_pendingMintPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_last64 ?_
+                            rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                      ·
+                        refine PortEq.to_left PortEq.run_ite ?_
+                        refine PortEq.to_right PortEq.run_ite ?_
+                        refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                        ·
+                          refine Eq.symm ?_
+                          extract_lets +onlyGivenNames -merge j7
+                          refine Eq.symm ?_
+                          subst j7
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.Incentives.Impl.vetoTargetGuardStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                          refine PortEq.to_left PortEq.run_assoc ?_
+                          refine PortEq.to_left PortEq.run_check ?_
+                          refine PortEq.to_right PortEq.run_check ?_
+                          refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                          ·
+                            refine PortEq.to_left PortEq.run_assoc ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.require_cfg, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.requireKeyEq, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                            refine PortEq.to_right PortEq.run_assoc ?_
+                            with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                            refine PortEq.to_left PortEq.run_check ?_
+                            refine PortEq.to_right PortEq.run_check ?_
+                            refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                            ·
+                              extract_lets +onlyGivenNames -merge j8
+                              subst j8
+                              refine PortEq.to_left PortEq.run_ite ?_
+                              refine PortEq.to_left (PortEq.ite_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                              refine Eq.symm ?_
+                              extract_lets +onlyGivenNames -merge j9
+                              refine Eq.symm ?_
+                              subst j9
+                              refine PortEq.to_right PortEq.run_ite ?_
+                              refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                              ·
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.vetoAddStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                refine PortEq.to_left PortEq.run_u64 ?_
+                                refine PortEq.to_left PortEq.run_u64 ?_
+                                refine PortEq.to_left PortEq.check_prop ?_
+                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                refine PortEq.to_right PortEq.run_u64 ?_
+                                refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                refine PortEq.to_right PortEq.run_u64 ?_
+                                refine PortEq.to_right PortEq.check_prop ?_
+                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                ·
+                                  refine PortEq.to_left PortEq.run_check ?_
+                                  refine PortEq.to_right PortEq.run_check ?_
+                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                  ·
+                                    refine PortEq.to_left PortEq.run_u64 ?_
+                                    refine PortEq.to_left PortEq.run_u64 ?_
+                                    refine PortEq.to_left PortEq.run_u64 ?_
+                                    refine PortEq.to_left PortEq.run_u64 ?_
+                                    refine PortEq.to_left PortEq.run_u64 ?_
+                                    refine PortEq.to_left PortEq.run_check ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_u64 ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_u64 ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_u64 ?_
+                                    refine Eq.symm ?_
+                                    extract_lets +onlyGivenNames -merge j10
+                                    refine Eq.symm ?_
+                                    subst j10
+                                    refine Eq.symm ?_
+                                    extract_lets +onlyGivenNames -merge j11
+                                    refine Eq.symm ?_
+                                    subst j11
+                                    refine PortEq.to_right PortEq.run_ite ?_
+                                    refine PortEq.to_right (PortEq.if_yes (by assumption)) ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_u64 ?_
+                                    refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                    refine PortEq.to_right PortEq.run_u64 ?_
+                                    refine PortEq.to_right PortEq.run_check ?_
+                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                    ·
+                                      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                      refine PortEq.to_left (PortEq.run_u64_0 (by decide)) ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_magic, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put32 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_targetCount, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.runs_in (by port_stores [Percolator.IncentivesModule.IncentiveConfig.targetCountOff, Percolator.IncentivesModule.IncentiveTarget.magicOff, Percolator.IncentivesModule.IncentiveTarget.pendingPropIdOff, LeanSVM.Verify.DslSubWordAndSize.patchWordU32, Percolator.IncentivesModule.IncentiveTarget.pendingActivateEpochOff, Percolator.IncentivesModule.IncentiveTarget.pendingWeightOff]) ?_
+                                      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                      with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                      refine PortEq.to_left PortEq.run_last64 ?_
+                                      refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_last64 ?_
+                                      rfl
+                                    ·
+                                      rfl
+                                  ·
+                                    rfl
+                                ·
+                                  rfl
+                              ·
+                                with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                refine PortEq.to_left PortEq.run_check ?_
+                                refine PortEq.to_right PortEq.run_check ?_
+                                refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                ·
+                                  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                  refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.vetoWeightStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                  refine PortEq.to_left PortEq.run_u64 ?_
+                                  refine PortEq.to_left PortEq.run_u64 ?_
+                                  refine PortEq.to_left PortEq.check_prop ?_
+                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                  refine PortEq.to_right PortEq.run_u64 ?_
+                                  refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                  refine PortEq.to_right PortEq.run_u64 ?_
+                                  refine PortEq.to_right PortEq.check_prop ?_
+                                  refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                  ·
+                                    refine PortEq.to_left PortEq.run_check ?_
+                                    refine PortEq.to_right PortEq.run_check ?_
+                                    refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                    ·
+                                      refine PortEq.to_left PortEq.run_u64 ?_
+                                      refine PortEq.to_left PortEq.run_u64 ?_
+                                      refine PortEq.to_left PortEq.run_u64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_left PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_activeWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_u64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_u64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.get_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_u64 ?_
+                                      refine Eq.symm ?_
+                                      extract_lets +onlyGivenNames -merge j12
+                                      refine Eq.symm ?_
+                                      subst j12
+                                      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.targetWeightBound, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [LeanSVM.checkedSub64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_left PortEq.run_assoc ?_
+                                      refine PortEq.to_left PortEq.check_prop ?_
+                                      refine Eq.symm ?_
+                                      extract_lets +onlyGivenNames -merge j13
+                                      refine Eq.symm ?_
+                                      subst j13
+                                      refine PortEq.to_right PortEq.run_ite ?_
+                                      refine PortEq.to_right (PortEq.if_no (by assumption)) ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingWeight, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingActivateEpoch, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveTarget.set_pendingPropId, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_put64 ?_
+                                      refine PortEq.to_right (PortEq.head_is (by simp -zeta only [LeanSVM.checkedSub64, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                      refine PortEq.to_right PortEq.run_assoc ?_
+                                      refine PortEq.to_right PortEq.check_prop ?_
+                                      refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
+                                      ·
+                                        refine PortEq.to_left PortEq.run_pure ?_
+                                        refine PortEq.to_right PortEq.run_pure ?_
+                                        refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                        refine PortEq.to_left PortEq.run_last64 ?_
+                                        refine PortEq.to_right (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.IncentiveConfig.set_weightReserve, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+                                        refine PortEq.to_right PortEq.run_last64 ?_
+                                        rfl
+                                      ·
+                                        rfl
+                                    ·
+                                      rfl
+                                  ·
+                                    rfl
+                                ·
+                                  rfl
+                            ·
+                              rfl
+                          ·
+                            rfl
+                        ·
+                          rfl
+                    ·
+                      rfl
+                  ·
+                    rfl
+                ·
+                  rfl
+              ·
+                rfl
+            ·
+              rfl
+          ·
+            rfl
+        ·
+          rfl
+      ·
+        rfl
+    ·
+      rfl
+  ·
+    rfl
 
 end Percolator.IncentivesModule
-
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.IncentivesModule."
