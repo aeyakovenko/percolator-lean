@@ -254,3 +254,37 @@ fn forced_settle_y6_reopen_transaction_size_with_eight_markets() {
         println!("RESULT y6 {name}: {} keys, {size} bytes of 1232", m.account_keys.len());
     }
 }
+
+/// A stranger pays straight into the vault's portfolio through Core (no vault deposit, no shares).
+#[test]
+fn forced_settle_y7_stranger_gift_to_the_vault_portfolio() {
+    let mut w = W::cfg(Cfg { units: 24, alice: 1_500 * U, ..Cfg::default() });
+    w.mv(100 * U);
+    w.claim_all();
+    let a = w.alice.insecure_clone();
+    let shares = read_u64(&w.svm, &w.alice_rec, PVR_SHARES);
+    let req = ix_request_withdraw_pv(w.pv_prog, w.vault, w.alice_rec, a.pubkey(), w.pfl, w.prog, shares, &[w.m]);
+    send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &a]);
+    let unlock = w.slot + DELAY;
+    while w.slot < unlock { w.tick(2, 100 * U); }
+    let donor = Keypair::new();
+    w.svm.airdrop(&donor.pubkey(), 1_000_000_000).unwrap();
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &donor.pubkey(), 500 * U);
+    let e0 = w.cap();
+    send_ok(&mut w.svm, ix_deposit_collateral(w.prog, w.dex, w.pfl, donor.pubkey(), tok, w.mint, w.dex_vault,
+        TOKEN_PROGRAM_ID, 500 * U), &w.payer, &[&w.payer, &donor]);
+    println!("RESULT y7 stranger's Core deposit into the vault portfolio: equity {e0} -> {}", w.cap());
+    let ixs = [w.refresh_ix(w.pfl), w.exit_ix(true, shares)];
+    w.svm.expire_blockhash();
+    let meta = send_ixs_try_meta(&mut w, &ixs, &a);
+    println!("RESULT y7 the queued owner's full Op 3 after it: {meta}");
+}
+
+fn send_ixs_try_meta(w: &mut W, ixs: &[Instruction], kp: &Keypair) -> String {
+    let mut tx = Transaction::new_with_payer(ixs, Some(&kp.pubkey()));
+    tx.sign(&[kp], w.svm.latest_blockhash());
+    match w.svm.send_transaction(tx) {
+        Ok(m) => format!("ok, {} CU for refresh + Op 3 on one market", m.compute_units_consumed),
+        Err(e) => format!("{:?}", e.err),
+    }
+}
