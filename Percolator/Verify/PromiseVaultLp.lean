@@ -3,6 +3,7 @@ import LeanSVM.Verify.SharePoolAuto
 import Percolator.Verify.AbstractWorld
 import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.PromiseLpExitGame
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # PercolatorVault LP user promises
@@ -192,7 +193,7 @@ private theorem countersJoin {c : Prop} [Decidable c] {α β : Type} {a : Solana
     exit-gate inequality for payouts up to half of equity. Headroom only: no executable withdrawal tx. -/
 theorem vault_takeover_authorization {input : Ptr} {s t : SvmState}
     (h : handleVaultTakeoverLiquidate input s = .ok () t) : TakeoverChecks input s t := by
-  unfold handleVaultTakeoverLiquidate at h
+  rw [handleVaultTakeoverLiquidate_eq] at h
   obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
   dsimp only at h
   obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h

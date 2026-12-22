@@ -1,4 +1,5 @@
 import Percolator.Vault.Proofs.VaultSpotSettle
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultSpotNoDilution
@@ -240,7 +241,7 @@ private theorem handleDeposit_peel_prefix {c : Chain} {pid : Pubkey} {ms : List 
         storeU64 accs7 48 (S.slots.slotPtr 8)
         cpiVaultTransfer7 (S.slots.slotPtr 9) accs7 IxOp.depositCollateral
           (byteArrayReadU64 ix 1) 0 0 0) sR0 = .ok () post := by
-  unfold handleDepositVault at hRun
+  rw [handleDepositVault_eq] at hRun
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
   obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   rw [CheckedDispatch.bind_ok (nextCursor_sPreCpi S cpiH (i := 0) (by omega))] at hRun

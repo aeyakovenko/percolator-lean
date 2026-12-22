@@ -1,4 +1,5 @@
 import Percolator.Vault.Proofs.VaultCpiWithdraw
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultCpi
@@ -74,7 +75,7 @@ private theorem settleMatured_peel {c : Chain} {ms : List TxAccMeta} {sg : List 
   have hOp := dispatch_op_eq_cpi S cpiH 9 hIx hTag
   have hRun : handleSettleMaturedWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
     (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).symm.trans hOk
-  unfold handleSettleMaturedWithdrawVault at hRun
+  rw [handleSettleMaturedWithdrawVault_eq] at hRun
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
   obtain ⟨_, s0, hGeReq, hRun⟩ := (bind_ok_iff ..).mp hRun
   have h11 : 11 ≤ ms.length ∧ s0 = sPreCpi S cpiH := by
@@ -532,7 +533,7 @@ private theorem settleMatured_err_before_store {c : Chain} {ms : List TxAccMeta}
   rw [TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp]
   have hTr0 : (sPreCpi S cpiH).cpiTrace = [] := rfl
   change ∃ e t, handleSettleMaturedWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = .err e t ∧ t.cpiTrace = []
-  unfold handleSettleMaturedWithdrawVault
+  rw [handleSettleMaturedWithdrawVault_eq]
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)]
   dsimp only
   have hGe : (decide (UInt64.ofNat (vault :: receipt :: owner :: destTok :: dex :: vaultPfl ::
@@ -913,7 +914,7 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
   have hOp := dispatch_op_eq_cpi S cpiH 2 hIx hTag
   have hRun : handleDepositVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
     (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).symm.trans hOk
-  unfold handleDepositVault at hRun
+  rw [handleDepositVault_eq] at hRun
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
   obtain ⟨_, s0, hGeReq, hRun⟩ := (bind_ok_iff ..).mp hRun
   have h10 : 10 ≤ ms.length ∧ (ix.size = 9 ∨ 17 ≤ ix.size) ∧ s0 = sPreCpi S cpiH := by
@@ -1114,7 +1115,7 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
   change ∃ e, PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = .err e (sPreCpi S cpiH)
   rw [TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp]
   change ∃ e, handleDepositVault ACC_MEM_LO (sPreCpi S cpiH) = .err e (sPreCpi S cpiH)
-  unfold handleDepositVault
+  rw [handleDepositVault_eq]
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)]
   dsimp only
   by_cases hLenOk : (decide (UInt64.ofNat (vault :: receipt :: depositor :: depTok :: dex :: vaultPfl ::

@@ -1,6 +1,7 @@
 import Percolator.Verify.AbstractInsuranceSpecs
 import Percolator.Verify.PromiseVaultLp
 import Percolator.Verify.PromiseVaultWithdrawStack
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Companion backward safety (`#200` items 1, 2, 14)
@@ -384,7 +385,7 @@ theorem pvDeposit_requires_owner_signer {input : Ptr} {s t : SvmState}
         s.readU32 (receipt.dataPtr + PvRecOff.magic) = MAGIC_PVREC ∧
         readPubkey s (receipt.dataPtr + PvRecOff.vault) = accKey s vault ∧
         readPubkey s (receipt.dataPtr + PvRecOff.owner) = accKey s depositor) := by
-  unfold handleDepositVault at run
+  rw [handleDepositVault_eq] at run
   pvHead run
   (iterate 17 pstep run)
   (iterate 14 svm_peel_step_ext run)

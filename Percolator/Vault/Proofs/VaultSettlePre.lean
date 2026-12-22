@@ -1,5 +1,6 @@
 import Percolator.Vault.Proofs.VaultSettleClock
 import Percolator.Verify.PromiseVaultWithdrawStack
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultSettlePre
@@ -473,7 +474,7 @@ theorem op9_to_apply
       handleSettleMaturedWithdrawVault ACC_MEM_LO st =
         (if (capNat == 0) = true then Pure.pure (0 : UInt64) >>= afterLive
          else Math.mulDiv64 burn capNat v0.totalShares >>= afterLive) wClk := by
-    unfold handleSettleMaturedWithdrawVault
+    rw [handleSettleMaturedWithdrawVault_eq]
     have hInj := SvmStep.ok.inj
       (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
     rw [bind_ok (hInj.1 ▸ hValidSt.parseIxOnly_valid)]

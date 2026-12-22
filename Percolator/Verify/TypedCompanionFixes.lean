@@ -9,6 +9,7 @@ import Percolator.LimitMatcher
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
 import Percolator.Oracles.Proofs.EwmaDslEq
+import Percolator.Vault.Proofs.VaultDslEq
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
@@ -141,7 +142,7 @@ theorem percolatorVault_fresh_receipt_requires_signer {input : Ptr} {s s' : SvmS
     (cursor : nextCursor vault s = .ok receipt s) (fresh : s.readU32 (dataPtr receipt +
     PercolatorVault.PvRecOff.magic) = 0) (success : PercolatorVault.handleDepositVault input s = .ok () s') :
     AccountView.isSigner receipt s = .ok true s := by
-  unfold PercolatorVault.handleDepositVault at success
+  rw [PercolatorVault.handleDepositVault_eq] at success
   svm_symexec success using [PercolatorVault.checkPvVault, PercolatorVault.requireNonDup,
     PercolatorVault.checkSplTokenProg]
   cases hparse.symm.trans parsed
@@ -307,7 +308,7 @@ theorem percolatorVault_initVault_enforces_minDeposit_le_depositCap {input : Ptr
       parseStrict8 input PErr.aliasedAccounts s =
         .ok (vault, payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId) s ∧
       (s.readU64 (ix.ptr + 12) = 0 ∨ s.readU64 (ix.ptr + 20) ≤ s.readU64 (ix.ptr + 12)) := by
-  unfold PercolatorVault.handleInitVault at h
+  rw [PercolatorVault.handleInitVault_eq] at h
   svm_symexec +split h using [PercolatorVault.checkSplTokenOwnerPtr, OracleAmmMatcher.ammOptIxU64]
   all_goals
     refine ⟨vault, _payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId,
@@ -320,7 +321,7 @@ theorem percolatorVault_depositVault_enforces_ix_len {input : Ptr} {s s' : SvmSt
     (h : PercolatorVault.handleDepositVault input s = .ok () s') :
     ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, vault, ix, progId) s ∧ (ix.len = 9 ∨ 17 ≤ ix.len.toNat) := by
-  unfold PercolatorVault.handleDepositVault at h
+  rw [PercolatorVault.handleDepositVault_eq] at h
   svm_symexec h using [PercolatorVault.checkPvVault, PercolatorVault.requireNonDup,
     PercolatorVault.checkSplTokenProg]
   exact ⟨n, vault, ix, progId, hparse, hreq.2.elim Or.inl (fun h17 => Or.inr (UInt64.le_iff_toNat_le.mp h17))⟩
@@ -339,7 +340,7 @@ theorem percolatorVault_depositVault_rejects_truncated_minShares {input : Ptr} {
     · have hLe := UInt64.le_iff_toNat_le.mp h17
       have h17n : (17 : UInt64).toNat = 17 := rfl
       omega
-  unfold PercolatorVault.handleDepositVault
+  rw [PercolatorVault.handleDepositVault_eq]
   simp only [Bind.bind, SolanaM.bind]
   rw [hp]
   dsimp only

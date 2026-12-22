@@ -1,4 +1,5 @@
 import Percolator.Vault.Proofs.VaultSpotEquity
+import Percolator.Vault.Proofs.VaultDslEq
 
 /-!
 # Percolator.Vault.Proofs.VaultSpotSettle
@@ -314,7 +315,7 @@ private theorem handleSettle_peel_prefix {c : Chain} {pid : Pubkey} {ms : List T
         cpiVaultTransfer7 (S.slots.slotPtr 10) accs7 IxOp.withdrawCollateral payout
           (AccountView.keyPtr (S.slots.slotPtr 0)) bump 1 mktStart nMkts
       pvRequireExitGate (AccountView.dataPtr (S.slots.slotPtr 5)) payout) (sPreCpi S cpiH) = .ok () post := by
-  unfold handleSettleMaturedWithdrawVault at hRun
+  rw [handleSettleMaturedWithdrawVault_eq] at hRun
   rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
   obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   rw [CheckedDispatch.bind_ok (nextCursor_sPreCpi S cpiH (i := 0) (by omega))] at hRun

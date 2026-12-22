@@ -11,6 +11,9 @@ import Percolator.RewardModule
 import Percolator.Reward.Impl.RewardDsl
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
+import Percolator.Vault.Impl.VaultDsl
+import Percolator.Vault.Impl.VaultGuardsDsl
+import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule

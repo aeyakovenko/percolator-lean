@@ -9,6 +9,7 @@ import LeanSVM.Verify.PeelFrameAuto
 import LeanSVM.Verify.MathAuto
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.Hygiene
+import Percolator.Vault.Proofs.VaultDslEq
 /-!
 # Compiled companion handler specifications
 -/
@@ -468,7 +469,7 @@ theorem percolatorVault_init_pins_authorities {input : Ptr} {s t : SvmState}
         storeU64 d PvOff.withdrawDelaySlots delay) zeroed = .ok () written ∧
       copyPvMarketsLoop (d + PvOff.allowedMarkets) (ix.ptr + 28) 0 count.toUInt64 written = .ok () beforeCpi ∧
       cpiInitPvPortfolio perc dex pfl auth vault.keyPtr bump beforeCpi = .ok () t := by
-  unfold handleInitVault at h
+  rw [handleInitVault_eq] at h
   obtain ⟨⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
   dsimp only at h
   svm_peel_ext_all h
@@ -522,7 +523,7 @@ private theorem freshReceiptJoin {α : Type} {magic : UInt32} {receipt : Account
   · exact ⟨fun hz => (hn (beq_iff_eq.mpr hz)).elim, other h⟩
 private theorem depositChecks {input : Ptr} {s t : SvmState}
     (h : handleDepositVault input s = .ok () t) : DepositChecks input s := by
-  unfold handleDepositVault at h
+  rw [handleDepositVault_eq] at h
   obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
   dsimp only at h
   svm_peel_step_ext h
