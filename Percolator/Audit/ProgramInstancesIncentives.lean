@@ -16,7 +16,8 @@ one configuration account `cfgKey` and one `epoch`.
   initialize target accounts that had no magic, so it has no key footprint.
 - `Adm`: `LocalTxSetup` (distinct instruction keys) and funded writable accounts. The aliased
   Op 6 layout `dest = owner` is therefore not covered.
-- `Env`: external steps that keep accounts and slot.
+- `Env`: `outsideStep`, one instruction of any other program under the runtime rules. No SPL Token
+  assumption is needed: the invariant reads only accounts owned by `pid`, and the clock.
 Liveness: wait until the claim window opens, then `ClaimEpoch`. No forward theorem was found for
 `SubmitReceipt` under `Percolator/`, so Submit and Claim are witnessed separately and not
 composed.
@@ -146,13 +147,115 @@ theorem inc_post {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pub
 def IncBound (pid cfgKey : Pubkey) (epoch : UInt64) (c : Chain) : Prop :=
   ∃ targets pools, EpochCapState c pid cfgKey epoch targets pools
 
-private theorem epochCapState_congr {c c' : Chain} (hA : c'.accts = c.accts) (hS : c'.slot = c.slot)
-    {pid cfgKey : Pubkey} {epoch : UInt64} {targets : List Pubkey} {pools : List (Pubkey × Pubkey)}
-    (h : EpochCapState c pid cfgKey epoch targets pools) :
-    EpochCapState c' pid cfgKey epoch targets pools := by
-  unfold EpochCapState cfgOf tgtOf poolOf Chain.acctOrEmpty at h ⊢
-  rw [hA, hS]
-  exact h
+/-- `EpochCapState` reads only accounts owned by `pid`, and the clock. It survives any change that
+    keeps the owner and data of those accounts and gives `pid` only all-zero new accounts. -/
+private theorem epochCapState_outside {c c' : Chain} {pid cfgKey : Pubkey} {epoch : UInt64}
+    {targets : List Pubkey} {pools : List (Pubkey × Pubkey)}
+    (h : EpochCapState c pid cfgKey epoch targets pools) (env : outsideStep pid c c') :
+    EpochCapState { c' with slot := c.slot } pid cfgKey epoch targets pools := by
+  have hPid : pid ≠ systemProgId := h.1
+  have keep : ∀ k, (c.accts k).isSome → (c.acctOrEmpty k).owner = pid →
+      ∃ a', c'.accts k = some a' ∧ a'.owner = pid ∧ a'.data = (c.acctOrEmpty k).data := by
+    intro k hS hO
+    obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp hS
+    have hA : c.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, ha]
+    rw [hA] at hO ⊢
+    exact env.keeps ha hO
+  have same : ∀ k, (c.accts k).isSome → (c.acctOrEmpty k).owner = pid →
+      (c'.accts k).isSome ∧
+        (({ c' with slot := c.slot } : Chain).acctOrEmpty k).owner = pid ∧
+        (({ c' with slot := c.slot } : Chain).acctOrEmpty k).data = (c.acctOrEmpty k).data := by
+    intro k hS hO
+    obtain ⟨a', ha', hO', hD⟩ := keep k hS hO
+    have hA : ({ c' with slot := c.slot } : Chain).acctOrEmpty k = a' := by
+      simp [Chain.acctOrEmpty, ha']
+    exact ⟨by rw [ha']; rfl, hA ▸ hO', hA ▸ hD⟩
+  have back : ∀ k, (({ c' with slot := c.slot } : Chain).acctOrEmpty k).owner = pid →
+      (c.acctOrEmpty k).owner = pid ∧
+        (c.acctOrEmpty k).data = (({ c' with slot := c.slot } : Chain).acctOrEmpty k).data ∨
+      ∀ i, i < (({ c' with slot := c.slot } : Chain).acctOrEmpty k).data.size →
+        byteArrayRead (({ c' with slot := c.slot } : Chain).acctOrEmpty k).data i = 0 := by
+    intro k hO
+    cases hk : c'.accts k with
+    | none =>
+      have hSys : (({ c' with slot := c.slot } : Chain).acctOrEmpty k).owner = systemProgId := by
+        simp [Chain.acctOrEmpty, hk]
+        rfl
+      exact absurd (hO.symm.trans hSys) hPid
+    | some a' =>
+      have hA : ({ c' with slot := c.slot } : Chain).acctOrEmpty k = a' := by
+        simp [Chain.acctOrEmpty, hk]
+      rw [hA] at hO ⊢
+      rcases env.owned hk hO with ⟨a, ha, hOwn, hD⟩ | hz
+      · have hA0 : c.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, ha]
+        exact .inl ⟨hA0 ▸ hOwn, hA0 ▸ hD⟩
+      · exact .inr hz
+  have zeroMagic : ∀ d : ByteArray, (∀ i, i < d.size → byteArrayRead d i = 0) → 4 ≤ d.size →
+      byteArrayReadU32 d 0 = 0 := by
+    intro d hz h4
+    unfold byteArrayReadU32
+    rw [hz 0 (by omega), hz (0 + 1) (by omega), hz (0 + 2) (by omega), hz (0 + 3) (by omega)]
+    rfl
+  obtain ⟨_, hCfgS, hCfgO, hCfgSz, hMag, hLen, hInit, hW, hNd, hT, hTall, hSum, hNd1, hNd2, hP,
+    hPall, hEarly, hNow, hCap⟩ := h
+  obtain ⟨sCfg, sCfgO, sCfgD⟩ := same cfgKey hCfgS hCfgO
+  have eCfg : cfgOf { c' with slot := c.slot } cfgKey = cfgOf c cfgKey := by
+    unfold cfgOf; rw [sCfgD]
+  have eTgt : ∀ tk ∈ targets, tgtOf { c' with slot := c.slot } tk = tgtOf c tk := by
+    intro tk htk
+    unfold tgtOf; rw [(same tk (hT tk htk).1 (hT tk htk).2.1).2.2]
+  have ePool : ∀ tp ∈ pools, poolOf { c' with slot := c.slot } tp.2 = poolOf c tp.2 := by
+    intro tp htp
+    unfold poolOf; rw [(same tp.2 (hP tp htp).1 (hP tp htp).2.1).2.2]
+  have eSum : (targets.map fun tk => tgtBound (tgtOf { c' with slot := c.slot } tk)) =
+      targets.map fun tk => tgtBound (tgtOf c tk) :=
+    List.map_congr_left fun tk htk => by rw [eTgt tk htk]
+  have eCap : (pools.map fun tp => (poolOf { c' with slot := c.slot } tp.2).epochMintCap.toNat) =
+      pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat :=
+    List.map_congr_left fun tp htp => by rw [ePool tp htp]
+  unfold EpochCapState
+  dsimp only
+  rw [eCfg, eSum, eCap]
+  refine ⟨hPid, sCfg, sCfgO, by rw [sCfgD]; exact hCfgSz, hMag, hLen, hInit, hW, hNd, ?_, ?_, hSum,
+    hNd1, hNd2, ?_, ?_, hEarly, ?_, hCap⟩
+  · intro tk htk
+    obtain ⟨hS, hO, hSz, hM, hC⟩ := hT tk htk
+    obtain ⟨sS, sO, sD⟩ := same tk hS hO
+    exact ⟨sS, sO, by rw [sD]; exact hSz, by rw [eTgt tk htk]; exact hM,
+      by rw [eTgt tk htk]; exact hC⟩
+  · intro tk hO hSz hM hC
+    rcases back tk hO with ⟨hO0, hD⟩ | hz
+    · have e : tgtOf { c' with slot := c.slot } tk = tgtOf c tk := by
+        unfold tgtOf; rw [hD]
+      exact hTall tk hO0 (by rw [hD]; exact hSz) (e ▸ hM) (e ▸ hC)
+    · have h0 : (tgtOf { c' with slot := c.slot } tk).magic = 0 :=
+        zeroMagic _ hz (by rw [hSz]; decide)
+      rw [h0] at hM
+      exact absurd hM (by decide)
+  · intro tp htp
+    obtain ⟨hS, hO, hSz, hM, hC, hE, hTg, hPda, hMint⟩ := hP tp htp
+    obtain ⟨sS, sO, sD⟩ := same tp.2 hS hO
+    rw [ePool tp htp]
+    exact ⟨sS, sO, by rw [sD]; exact hSz, hM, hC, hE, hTg, hPda, hMint⟩
+  · intro pk hO hSz hM hC hE
+    rcases back pk hO with ⟨hO0, hD⟩ | hz
+    · have e : poolOf { c' with slot := c.slot } pk = poolOf c pk := by
+        unfold poolOf; rw [hD]
+      rw [e] at hM hC hE ⊢
+      exact hPall pk hO0 (by rw [hD]; exact hSz) hM hC hE
+    · have h0 : (poolOf { c' with slot := c.slot } pk).magic = 0 :=
+        zeroMagic _ hz (by rw [hSz]; decide)
+      rw [h0] at hM
+      exact absurd hM (by decide)
+  · intro hGe hEq tp htp
+    have hOld := hNow hGe hEq tp htp
+    dsimp only at hOld ⊢
+    rw [ePool tp htp]
+    by_cases h0 : (poolOf c tp.2).epochMintCap.toNat = 0
+    · exact ⟨fun h => absurd h0 (Nat.ne_of_gt h), h0 ▸ Nat.zero_le _⟩
+    · have htk := hOld.1 (Nat.pos_of_ne_zero h0)
+      rw [eTgt tp.1 htk]
+      exact hOld
 
 /-- `ProgramContract` of the Incentives module for configuration `cfgKey` and `epoch`. -/
 def incContract (pid cfgKey : Pubkey) (epoch : UInt64) : ProgramContract incProgram pid where
@@ -196,9 +299,14 @@ def incContract (pid cfgKey : Pubkey) (epoch : UInt64) : ProgramContract incProg
       hPid S live hLen hOp ok hT hP
     subst hc hKey
     exact ⟨targets, [], hSt⟩
-  Env := fun c c' => c'.accts = c.accts ∧ c'.slot = c.slot
-  env_inv := fun c c' ⟨targets, pools, hSt⟩ env =>
-    ⟨targets, pools, epochCapState_congr env.1 env.2 hSt⟩
+  Env := outsideStep pid
+  env_inv := fun c c' ⟨targets, pools, hSt⟩ env => by
+    refine ⟨targets, pools, ?_⟩
+    have hGe : c.slot.toNat ≤ c'.slot.toNat := by
+      obtain ⟨_, _, hExt⟩ := env
+      exact hExt.slotMono
+    exact epochCapSumInv_proved.2.1 { c' with slot := c.slot } pid cfgKey epoch targets pools c'.slot
+      (epochCapState_outside hSt env) hGe
   tick_inv := fun c slot ⟨targets, pools, hSt⟩ hGe =>
     ⟨targets, pools, epochCapSumInv_proved.2.1 c pid cfgKey epoch targets pools slot hSt hGe⟩
   footprint := incFootprint
@@ -208,7 +316,9 @@ def incContract (pid cfgKey : Pubkey) (epoch : UInt64) : ProgramContract incProg
     exact (inc_post hMem adm.1 adm.2 hPos hOp ok).1 fp hFp k hk
 
 /-- **Mint cap**: across every contract trace from a successful `InitIncentives`, the epoch's pools
-    have together recorded at most the epoch base mint, itself at most `terminalEpochMint`. -/
+    have together recorded at most the epoch base mint, itself at most `terminalEpochMint`. A trace
+    consists of Incentives transactions (`Adm`), clock advances, and instructions of other programs
+    (`outsideStep`; see there for what is not covered). -/
 theorem inc_cap_trace {pid cfgKey : Pubkey} {epoch : UInt64} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (incContract pid cfgKey epoch).Genesis c0)

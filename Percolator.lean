@@ -60,6 +60,7 @@ import Percolator.Audit.ExitStepShort
 import Percolator.Audit.ExitStepProofs
 import Percolator.Audit.ExitStepCorollaries
 import Percolator.Audit.ExitStepInstances
+import Percolator.Audit.ProgramInstancesMatchersWitness
 import Percolator.Audit.ExitStepSolvency
 import Percolator.Audit.ExitStepQueueInstances
 import Percolator.Audit.ExitStepVaultRequest

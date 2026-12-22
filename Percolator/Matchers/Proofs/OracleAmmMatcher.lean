@@ -224,7 +224,7 @@ theorem oracleAmmExitControlAuthCooldownAndFrame_proved :
           hC0Mag,
           hInfo1.2.2.2.1.symm.trans (hLpKey.trans hC0LpPfl),
           hInfo1.2.2.2.2.1.symm.trans (hLpOwn.trans hC0Perc),
-          hSz1, hP0Mag, hInfo2.2.2.2.2.2.2.2.1.mp hSig, hP0Own.symm, hCtxEq,
+          hSz1, hP0Mag, hInfo2.2.2.2.2.2.2.2.1.mp hSig, hP0Own.symm, hCtxEq, hrb.owner_eq,
           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
         · change byteArrayReadU32 ctx'.data AmmOff.magic.toNat = MAGIC_MRET
           rw [amm_pres_u32 b hNd0 hSz0 hrb (off := AmmOff.magic) (by decide) (by omega)

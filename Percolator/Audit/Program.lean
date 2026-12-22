@@ -1,5 +1,6 @@
 import Percolator.Audit.ExitStepCorollaries
 import LeanSVM.Verify.Hygiene
+import LeanSVM.Verify.ProgramTrace
 
 /-!
 # Percolator.Audit.Program
@@ -10,6 +11,8 @@ over its real `ProgramDispatch`:
 - `step`: a per-op post-specification of every successful admissible transaction,
 - a ledger invariant `Inv` with `Genesis`, per-op `ledgerVC`, clock and environment conditions, and
 - an optional per-op `footprint` with its frame condition.
+
+`outsideStep` is the `Env` of contracts whose invariant reads only the program's own accounts.
 
 From these: `ProgramContract.trace`, `ProgramContract.frame` and `ProgramContract.liveness`.
 
@@ -300,6 +303,61 @@ theorem liveness {P0 P1 P2 : Chain → Prop} {R1 R2 R : Chain → Chain → Prop
   (composeLiveness first second hRel).withInvariant fun _ _ _ hInv hs => K.step_inv hInv hs
 
 end ProgramContract
+
+/-! ### 3. Instructions of other programs -/
+
+/-- One instruction of some program other than `pid`, under the Solana runtime rules
+    (`AgaveExternalIxStep`), signed by any keys. The runtime keeps the owner and data of every account
+    that program does not own, and gives it only all-zero accounts.
+
+    **NOT covered:** the program at `pid` being entered by CPI from another program; a transaction of
+    another program that reaches a second program by CPI, which then writes accounts the outer
+    program does not own (for example a DEX whose CPI to System debits a wallet). -/
+def outsideStep (pid : Pubkey) (c c' : Chain) : Prop :=
+  ∃ ext, ext ≠ pid ∧
+    AgaveExternalIxStep ext (fun _ => False) (fun _ => False) (fun _ => True) c c'
+
+/-- An outside step is an external step of the underlying `DslChainStep` relation when that
+    relation lets every key sign and marks no key as a program address. -/
+theorem outsideStep_benign {P : ProgramDispatch} {pid : Pubkey} {c c' : Chain}
+    (h : outsideStep pid c c') :
+    DslChainStep pid P.entrypoint P.cpiHandler (fun _ => False) (fun _ => False) (fun _ => True)
+      c .externalBenign c' := by
+  obtain ⟨ext, hNe, hExt⟩ := h
+  have E := agaveExternalIxStep_to_agaveExternalEffects hNe hExt
+  exact .externalBenign E.1 E.2.1 E.2.2.1 E.2.2.2
+
+/-- A contract whose `Env` allows an outside step has it in its traces, at the signer parameters
+    under which every key may sign. -/
+theorem ProgramContract.step_outside {P : ProgramDispatch} {pid : Pubkey}
+    (K : ProgramContract P pid) {c c' : Chain} (h : outsideStep pid c c') (allowed : K.Env c c') :
+    K.Step (fun _ => False) (fun _ => False) (fun _ => True) c .externalBenign c' :=
+  .env (outsideStep_benign h) allowed
+
+/-- An outside step keeps the owner and data of every account owned by `pid`. -/
+theorem outsideStep.keeps {pid k : Pubkey} {c c' : Chain} {a : ChainAcct}
+    (h : outsideStep pid c c') (hk : c.accts k = some a) (hOwn : a.owner = pid) :
+    ∃ a', c'.accts k = some a' ∧ a'.owner = pid ∧ a'.data = a.data := by
+  obtain ⟨ext, hNe, hExt⟩ := h
+  obtain ⟨_, _, hPost⟩ := hExt.ownerRule k a hk (by rw [hOwn]; exact hNe.symm)
+  exact ⟨_, hPost, hOwn, rfl⟩
+
+/-- After an outside step, an account owned by `pid` either was owned by `pid` with the same data,
+    or holds only zero bytes. -/
+theorem outsideStep.owned {pid k : Pubkey} {c c' : Chain} {a' : ChainAcct}
+    (h : outsideStep pid c c') (hk : c'.accts k = some a') (hOwn : a'.owner = pid) :
+    (∃ a, c.accts k = some a ∧ a.owner = pid ∧ a.data = a'.data) ∨
+      ∀ i, i < a'.data.size → byteArrayRead a'.data i = 0 := by
+  by_cases hOld : ∃ a, c.accts k = some a ∧ a.owner = pid
+  · obtain ⟨a, ha, hO⟩ := hOld
+    obtain ⟨b, hb, _, hData⟩ := h.keeps ha hO
+    cases Option.some.inj (hk.symm.trans hb)
+    exact .inl ⟨a, ha, hO, hData.symm⟩
+  · obtain ⟨ext, hNe, hExt⟩ := h
+    refine .inr (hExt.assignZeroInit pid k a' hNe.symm ?_ hk hOwn)
+    cases ha : c.accts k with
+    | none => exact .inl rfl
+    | some a => exact .inr ⟨a, rfl, fun hO => hOld ⟨a, ha, hO⟩⟩
 
 end Percolator.Audit
 

@@ -8,12 +8,15 @@ import LeanSVM.Verify.Hygiene
 
 `ProgramContract` over the real `Percolator.Matcher.dispatch` (PropAMM) and
 `Percolator.LimitMatcher.dispatch`, each for one context account `key`.
-- `Inv`: `key` still holds a context with the return magic and the pinned identity fields.
+- `Inv`: `key` is still owned by the program and holds a context with the return magic and the pinned
+  identity fields.
   PropAMM pins `owner`, `allowedCount` and the eight allowed markets. LimitMatcher pins
   `owner`, `percolatorProg` and `dex`.
 - `Post` / `footprint`: a successful transaction changes only the first account.
 - `Adm`: serialization bounds and funded writable accounts. Aliased accounts are not excluded.
-- `Env`: external steps that keep the accounts.
+- `Env`: `outsideStep`, one instruction of any other program under the runtime rules. No SPL Token
+  assumption is needed: the invariant reads only the program-owned context account.
+  **NOT covered:** entry by CPI from Core (the normal way a matcher is called); see `outsideStep`.
 The quote / place-order witnesses are taken from the audit non-vacuity theorems and run on the
 same contract. OracleAmmMatcher is in `ProgramInstancesOracleAmm`.
 -/
@@ -64,6 +67,35 @@ theorem acctOrEmpty_of_accts {c : Chain} {k : Pubkey} {a : ChainAcct}
     (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp [Chain.acctOrEmpty, h]
 
+/-- Per-op effect on the context account `ms[0]`, and the account frame. `magic` reads the return
+    magic and `Held v` says the data holds a context with identity `v`. Op 0 starts from a zero
+    magic. Every other op keeps the account's owner and every identity it held. -/
+def CtxPost {V : Type} (magic : ByteArray → UInt32) (Held : V → ByteArray → Prop) (op : UInt8)
+    (c : Chain) (ms : List TxAccMeta) (post : Pubkey → Option ChainAcct) : Prop :=
+  CtxOnly c ms post ∧ ∃ ctx rest, ms = ctx :: rest ∧
+    (op = 0 → magic (c.acctOrEmpty ctx.key).data = 0) ∧
+    (op ≠ 0 → ∃ a', post ctx.key = some a' ∧ a'.owner = (c.acctOrEmpty ctx.key).owner ∧
+      ∀ v, Held v (c.acctOrEmpty ctx.key).data → Held v a'.data)
+
+/-- "`key` is owned by `pid` and holds identity `v`" survives every op satisfying `CtxPost`. -/
+theorem CtxPost.bound {V : Type} {magic : ByteArray → UInt32} {Held : V → ByteArray → Prop}
+    (hMagic : ∀ v d, Held v d → magic d ≠ 0) {pid key : Pubkey} {v : V} {op : UInt8}
+    {c c' : Chain} {ms : List TxAccMeta}
+    (inv : ∃ a, c.accts key = some a ∧ a.owner = pid ∧ Held v a.data)
+    (post : CtxPost magic Held op c ms c'.accts) :
+    ∃ a, c'.accts key = some a ∧ a.owner = pid ∧ Held v a.data := by
+  obtain ⟨a, ha, hOwn, held⟩ := inv
+  obtain ⟨⟨ctx, rest, hMs, hFrame⟩, ctx2, rest2, hMs2, hInit, hStep⟩ := post
+  cases (List.cons.inj (hMs.symm.trans hMs2)).1
+  by_cases hk : key = ctx.key
+  · have hA := acctOrEmpty_of_accts (hk ▸ ha)
+    rw [hA] at hInit hStep
+    by_cases h0 : op = 0
+    · exact absurd (hInit h0) (hMagic v _ held)
+    · obtain ⟨a', ha', hOwn', keep⟩ := hStep h0
+      exact ⟨a', hk ▸ ha', hOwn'.trans (hA ▸ hOwn), keep v held⟩
+  · exact ⟨a, (hFrame key hk).trans ha, hOwn, held⟩
+
 /-! ### 2. PropAMM -/
 
 /-- Identity fields that Op 1 and Op 2 preserve and a second Op 0 cannot overwrite. -/
@@ -78,58 +110,34 @@ def PropHeld (v : PropPin) (data : ByteArray) : Prop :=
     (readPropCtx data).allowedCount = v.count ∧
     ∀ i, i < MAX_LEGS.toNat → readPropAllowed data i = v.allowed i
 
-/-- `key` holds a PropAMM context with identity `v`. -/
-def PropBound (key : Pubkey) (v : PropPin) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ PropHeld v a.data
-
-/-- Per-op effect on the context account, and the account frame. -/
-def PropPost (op : UInt8) (c : Chain) (ms : List TxAccMeta) (post : Pubkey → Option ChainAcct) :
-    Prop :=
-  CtxOnly c ms post ∧ ∃ ctx rest, ms = ctx :: rest ∧
-    (op = 0 → (readPropCtx (c.acctOrEmpty ctx.key).data).ret.magic = 0) ∧
-    (op ≠ 0 → ∃ a', post ctx.key = some a' ∧
-      ∀ v, PropHeld v (c.acctOrEmpty ctx.key).data → PropHeld v a'.data)
+/-- `key` is owned by `pid` and holds a PropAMM context with identity `v`. -/
+def PropBound (pid key : Pubkey) (v : PropPin) (c : Chain) : Prop :=
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ PropHeld v a.data
 
 theorem prop_post {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {op : UInt8} (hMem : op ∈ [0, 1, 2]) (hB : AgaveTxBounds c ms sg ix)
     (live : Live c ms) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
     (ok : matcherOk c pid ms sg ix = true) :
-    PropPost op c ms (runMatcher c pid ms sg ix).accts := by
+    CtxPost (fun d => (readPropCtx d).ret.magic) PropHeld op c ms
+      (runMatcher c pid ms sg ix).accts := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl
   · obtain ⟨ctx, owner, rest, ctx', hMs, hRest⟩ :=
       matcherInitPinsAuthorityAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, hMagic, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hFrame⟩ := hRest
+    obtain ⟨_, _, _, _, _, _, hMagic, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hFrame⟩ := hRest
     exact ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun _ => hMagic, fun h => absurd rfl h⟩
   · obtain ⟨ctx, owner, rest, ctx', hMs, hRest⟩ :=
       matcherUpdateAuthAndImmutableAllowlist_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hMagic, hOwner, _, _, _, _, hCount, hList, hFrame⟩ := hRest
-    refine ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun h => by simp at h, fun _ => ⟨ctx', hCtx, ?_⟩⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hKeep, hMagic, hOwner, _, _, _, _, hCount, hList, hFrame⟩ := hRest
+    refine ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun h => by simp at h, fun _ => ⟨ctx', hCtx, hKeep, ?_⟩⟩
     intro v ⟨_, hO, hC, hA⟩
     exact ⟨hMagic, hOwner.trans hO, hCount.trans hC, fun i hi => (hList i hi).trans (hA i hi)⟩
   · obtain ⟨ctx, rest, ctx', hMs, hRest⟩ :=
       matcherQuoteBoundsReturnAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hRet, _, hOwner, _, _, _, _, hCount, hList, hFrame⟩ := hRest
-    refine ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun h => by simp at h, fun _ => ⟨ctx', hCtx, ?_⟩⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hKeep, hRet, _, hOwner, _, _, _, _, hCount, hList, hFrame⟩ := hRest
+    refine ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun h => by simp at h, fun _ => ⟨ctx', hCtx, hKeep, ?_⟩⟩
     intro v ⟨_, hO, hC, hA⟩
     exact ⟨by rw [hRet], hOwner.trans hO, hCount.trans hC, fun i hi => (hList i hi).trans (hA i hi)⟩
-
-theorem PropBound.of_post {key : Pubkey} {v : PropPin} {op : UInt8} {c c' : Chain}
-    {ms : List TxAccMeta} (inv : PropBound key v c) (post : PropPost op c ms c'.accts) :
-    PropBound key v c' := by
-  obtain ⟨a, ha, held⟩ := inv
-  obtain ⟨⟨ctx, rest, hMs, hFrame⟩, ctx2, rest2, hMs2, hInit, hStep⟩ := post
-  cases (List.cons.inj (hMs.symm.trans hMs2)).1
-  by_cases hk : key = ctx.key
-  · have hA := acctOrEmpty_of_accts (hk ▸ ha)
-    rw [hA] at hInit hStep
-    by_cases h0 : op = 0
-    · have hZero := hInit h0
-      rw [held.1] at hZero
-      exact absurd hZero (by decide)
-    · obtain ⟨a', ha', keep⟩ := hStep h0
-      exact ⟨a', hk ▸ ha', keep v held⟩
-  · exact ⟨a, (hFrame key hk).trans ha, held⟩
 
 private def propHandler (op : UInt8) (input : Ptr) : SolanaM Unit :=
   if op == 0 then Percolator.Matcher.handleInitPropAmm input
@@ -157,13 +165,14 @@ def propContract (pid key : Pubkey) (v : PropPin) :
     · have hNo := h.resolve_left h0
       exact (matcherRejectsBadAuthOrPausedOrUnknown_proved c pid ms sg ix adm.1
         (Nat.pos_of_ne_zero h0) (.inr (.inr (.inr (byte_ge_of_unassigned hNo))))).1
-  Post := fun op c ms _ _ post => PropPost op c ms post
+  Post := fun op c ms _ _ post => CtxPost (fun d => (readPropCtx d).ret.magic) PropHeld op c ms post
   step := fun _ hMem c ms sg ix adm hPos hOp ok => by
     rw [plainProgram_ok] at ok
     rw [plainProgram_run]
     exact prop_post hMem adm.1 adm.2 hPos hOp ok
-  Inv := PropBound key v
-  ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post => inv.of_post post
+  Inv := PropBound pid key v
+  ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post =>
+    post.bound (fun _ _ h => by rw [h.1]; decide) inv
   Genesis := fun c => ∃ c0 ctx rest sg ix,
     AgaveTxBounds c0 (ctx :: rest) sg ix ∧ Live c0 (ctx :: rest) ∧ 0 < ix.size ∧
     byteArrayRead ix 0 = 0 ∧ matcherOk c0 pid (ctx :: rest) sg ix = true ∧ ctx.key = key ∧
@@ -172,12 +181,14 @@ def propContract (pid key : Pubkey) (v : PropPin) :
   genesis_inv := fun c ⟨c0, ctx, rest, sg, ix, hB, live, hPos, hOp, ok, hKey, hc, hView⟩ => by
     obtain ⟨ctx2, owner, rest2, ctx', hMs, hRest⟩ :=
       matcherInitPinsAuthorityAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, _⟩ := hRest
+    obtain ⟨_, _, _, _, hPid, _, _, _, _, _, _, _, _, hCtx, hKeep, _⟩ := hRest
     cases (List.cons.inj hMs).1
     subst hc hKey
-    exact ⟨ctx', hCtx, hView ctx' hCtx⟩
-  Env := fun c c' => c'.accts = c.accts
-  env_inv := fun c c' ⟨a, ha, held⟩ env => ⟨a, (congrFun env key).trans ha, held⟩
+    exact ⟨ctx', hCtx, hKeep.trans hPid, hView ctx' hCtx⟩
+  Env := outsideStep pid
+  env_inv := fun _ _ ⟨_, ha, hOwn, held⟩ env => by
+    obtain ⟨a', ha', hOwn', hData⟩ := env.keeps ha hOwn
+    exact ⟨a', ha', hOwn', hData ▸ held⟩
   tick_inv := fun _ _ inv _ => inv
   footprint := fun _ ms => some ((ms.take 1).map TxAccMeta.key)
   frameVC := fun op hMem c ms sg ix fp hFp adm hPos hOp ok k hk _ => by
@@ -186,13 +197,15 @@ def propContract (pid key : Pubkey) (v : PropPin) :
     cases hFp
     exact (prop_post hMem adm.1 adm.2 hPos hOp ok).1.frame hk
 
-/-- Across every contract trace from a successful `InitPropAmm`, the context keeps its owner and
-    allowlist. -/
+/-- Across every contract trace from a successful `InitPropAmm`, the context stays owned by the
+    program and keeps its owner and allowlist. A trace consists of top-level PropAMM transactions
+    (`Adm`), clock advances, and instructions of other programs (`outsideStep`).
+    **NOT covered:** entry by CPI from Core; see `outsideStep`. -/
 theorem prop_binding_trace {pid key : Pubkey} {v : PropPin} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (propContract pid key v).Genesis c0)
     (h : ReachChain ((propContract pid key v).Step isOffCurve isProgPda allowed) c0 cN tr) :
-    PropBound key v cN :=
+    PropBound pid key v cN :=
   (propContract pid key v).trace hGen h
 
 /-- The identity stored in a context's bytes. -/
@@ -221,13 +234,13 @@ theorem prop_quote_nonempty : ∃ c pid ctx rest sg ix,
     matcherQuoteBoundsReturnAndFrameNV_proved
   obtain ⟨ctx2, rest2, _, hMs2, hRest⟩ :=
     matcherQuoteBoundsReturnAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-  obtain ⟨_, _, hMagic, _⟩ := hRest
+  obtain ⟨_, hPid, hMagic, _⟩ := hRest
   cases (List.cons.inj (hMs2.symm.trans hMs)).1
   subst hMs
   obtain ⟨a, ha, hM⟩ := accts_of_data (P := fun d => (readPropCtx d).ret.magic = MAGIC_MRET) hMagic
     (by decide)
   have hA := acctOrEmpty_of_accts ha
-  refine ⟨c, pid, ctx, rest, sg, ix, ⟨a, ha, ?_⟩, ⟨hB, live⟩, hPos, hOp, ?_, ?_⟩
+  refine ⟨c, pid, ctx, rest, sg, ix, ⟨a, ha, hA ▸ hPid, ?_⟩, ⟨hB, live⟩, hPos, hOp, ?_, ?_⟩
   · rw [hA]
     exact ⟨hM, rfl, rfl, fun _ _ => rfl⟩
   · rw [plainProgram_ok]
@@ -248,7 +261,7 @@ theorem prop_genesis_nonempty : ∃ c0 pid ctx rest sg ix,
     rfl, fun a ha => ?_⟩
   obtain ⟨ctx2, _, _, ctx', hMs, hRest⟩ :=
     matcherInitPinsAuthorityAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hMagic, _⟩ := hRest
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, _, hMagic, _⟩ := hRest
   cases (List.cons.inj hMs).1
   cases Option.some.inj (ha.symm.trans hCtx)
   rw [acctOrEmpty_of_accts ha]
@@ -267,83 +280,61 @@ def BookHeld (v : BookPin) (data : ByteArray) : Prop :=
   (readLimitBook data).ret.magic = MAGIC_MRET ∧ (readLimitBook data).owner = v.owner ∧
     (readLimitBook data).percolatorProg = v.percolatorProg ∧ (readLimitBook data).dex = v.dex
 
-/-- `key` holds an order book with identity `v`. -/
-def BookBound (key : Pubkey) (v : BookPin) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ BookHeld v a.data
+/-- `key` is owned by `pid` and holds an order book with identity `v`. -/
+def BookBound (pid key : Pubkey) (v : BookPin) (c : Chain) : Prop :=
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ BookHeld v a.data
 
-/-- Per-op effect on the book account, and the account frame. -/
-def BookPost (op : UInt8) (c : Chain) (ms : List TxAccMeta) (post : Pubkey → Option ChainAcct) :
-    Prop :=
-  CtxOnly c ms post ∧ ∃ ctx rest, ms = ctx :: rest ∧
-    (op = 0 → (readLimitBook (c.acctOrEmpty ctx.key).data).ret.magic = 0) ∧
-    (op ≠ 0 → ∃ a', post ctx.key = some a' ∧
-      ∀ v, BookHeld v (c.acctOrEmpty ctx.key).data → BookHeld v a'.data)
-
-private theorem BookPost.of_headers {op : UInt8} {c : Chain} {ms : List TxAccMeta}
+private theorem book_post_of_headers {op : UInt8} {c : Chain} {ms : List TxAccMeta}
     {post : Pubkey → Option ChainAcct} {ctx : TxAccMeta} {rest : List TxAccMeta} {a' : ChainAcct}
     (hOp : op ≠ 0) (hMs : ms = ctx :: rest) (hCtx : post ctx.key = some a')
+    (hKeep : a'.owner = (c.acctOrEmpty ctx.key).owner)
     (hFrame : ∀ k, k ≠ ctx.key → post k = c.accts k)
     (hMagic : (readLimitBook a'.data).ret.magic = MAGIC_MRET)
     (hOwner : (readLimitBook a'.data).owner = (readLimitBook (c.acctOrEmpty ctx.key).data).owner)
     (hProg : (readLimitBook a'.data).percolatorProg =
       (readLimitBook (c.acctOrEmpty ctx.key).data).percolatorProg)
     (hDex : (readLimitBook a'.data).dex = (readLimitBook (c.acctOrEmpty ctx.key).data).dex) :
-    BookPost op c ms post :=
+    CtxPost (fun d => (readLimitBook d).ret.magic) BookHeld op c ms post :=
   ⟨⟨ctx, rest, hMs, hFrame⟩, ctx, rest, hMs, fun h => absurd h hOp,
-    fun _ => ⟨a', hCtx, fun _ h => ⟨hMagic, hOwner.trans h.2.1, hProg.trans h.2.2.1,
+    fun _ => ⟨a', hCtx, hKeep, fun _ h => ⟨hMagic, hOwner.trans h.2.1, hProg.trans h.2.2.1,
       hDex.trans h.2.2.2⟩⟩⟩
 
 theorem book_post {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {op : UInt8} (hMem : op ∈ [0, 1, 2, 3, 4, 5]) (hB : AgaveTxBounds c ms sg ix)
     (live : Live c ms) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
     (ok : limitMatcherOk c pid ms sg ix = true) :
-    BookPost op c ms (runLimitMatcher c pid ms sg ix).accts := by
+    CtxPost (fun d => (readLimitBook d).ret.magic) BookHeld op c ms
+      (runLimitMatcher c pid ms sg ix).accts := by
   have cancel : byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 4 → op ≠ 0 →
-      BookPost op c ms (runLimitMatcher c pid ms sg ix).accts := fun h34 hNe => by
+      CtxPost (fun d => (readLimitBook d).ret.magic) BookHeld op c ms
+      (runLimitMatcher c pid ms sg ix).accts := fun h34 hNe => by
     obtain ⟨ctx, owner, rest, ctx', hMs, hRest⟩ :=
       limitCancelAuthClearsAndFrame_proved c pid ms sg ix hB live hPos h34 ok
-    obtain ⟨_, _, _, _, _, hCtx, hMagic, hOwner, hProg, hDex, _, _, _, hFrame⟩ := hRest
-    exact .of_headers hNe hMs hCtx hFrame hMagic hOwner hProg hDex
+    obtain ⟨_, _, _, _, _, hCtx, hKeep, hMagic, hOwner, hProg, hDex, _, _, _, hFrame⟩ := hRest
+    exact book_post_of_headers hNe hMs hCtx hKeep hFrame hMagic hOwner hProg hDex
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl
   · obtain ⟨ctx, owner, percProg, dex, rest, ctx', hMs, hRest⟩ :=
       limitInitPinsOwnerDexProgAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, hMagic, _, _, _, _, _, _, _, _, _, _, _, hFrame⟩ := hRest
+    obtain ⟨_, _, _, _, _, hMagic, _, _, _, _, _, _, _, _, _, _, _, _, hFrame⟩ := hRest
     exact ⟨⟨ctx, _, hMs, hFrame⟩, ctx, _, hMs, fun _ => hMagic, fun h => absurd rfl h⟩
   · obtain ⟨ctx, owner, rest, ctx', hMs, hRest⟩ :=
       limitPlaceOrderAuthValidationAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hCtx, hMagic, hOwner, hProg, hDex, _, _, _, _, _, _, _,
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hCtx, hKeep, hMagic, hOwner, hProg, hDex, _, _, _, _, _, _, _,
       _, _, _, _, _, hFrame⟩ := hRest
-    exact .of_headers (by decide) hMs hCtx hFrame hMagic hOwner hProg hDex
+    exact book_post_of_headers (by decide) hMs hCtx hKeep hFrame hMagic hOwner hProg hDex
   · obtain ⟨ctx, sysvarIx, lpPfl, rest, ctx', _, hMs, hRest⟩ :=
       limitFillCallerAuthReturnAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hRet, _, _, hOwner, hProg, hDex, _,
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hKeep, hRet, _, _, hOwner, hProg, hDex, _,
       hFrame⟩ := hRest
-    exact .of_headers (by decide) hMs hCtx hFrame (by rw [hRet]) hOwner hProg hDex
+    exact book_post_of_headers (by decide) hMs hCtx hKeep hFrame (by rw [hRet]) hOwner hProg hDex
   · exact cancel (.inl hOp) (by decide)
   · exact cancel (.inr hOp) (by decide)
   · obtain ⟨ctx, mkt, rest, ctx', hMs, hRest⟩ :=
       limitCrankTrailingMonotoneAndFresh_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hMagic, hOwner, hProg, hDex, _, _,
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hCtx, hKeep, hMagic, hOwner, hProg, hDex, _, _,
       _, hFrame⟩ := hRest
-    exact .of_headers (by decide) hMs hCtx hFrame hMagic hOwner hProg hDex
-
-theorem BookBound.of_post {key : Pubkey} {v : BookPin} {op : UInt8} {c c' : Chain}
-    {ms : List TxAccMeta} (inv : BookBound key v c) (post : BookPost op c ms c'.accts) :
-    BookBound key v c' := by
-  obtain ⟨a, ha, held⟩ := inv
-  obtain ⟨⟨ctx, rest, hMs, hFrame⟩, ctx2, rest2, hMs2, hInit, hStep⟩ := post
-  cases (List.cons.inj (hMs.symm.trans hMs2)).1
-  by_cases hk : key = ctx.key
-  · have hA := acctOrEmpty_of_accts (hk ▸ ha)
-    rw [hA] at hInit hStep
-    by_cases h0 : op = 0
-    · have hZero := hInit h0
-      rw [held.1] at hZero
-      exact absurd hZero (by decide)
-    · obtain ⟨a', ha', keep⟩ := hStep h0
-      exact ⟨a', hk ▸ ha', keep v held⟩
-  · exact ⟨a, (hFrame key hk).trans ha, held⟩
+    exact book_post_of_headers (by decide) hMs hCtx hKeep hFrame hMagic hOwner hProg hDex
 
 private def bookHandler (op : UInt8) (input : Ptr) : SolanaM Unit :=
   if op == 0 then Percolator.LimitMatcher.handleInitBook input
@@ -374,13 +365,14 @@ def limitContract (pid key : Pubkey) (v : BookPin) :
     · have hNo := h.resolve_left h0
       exact (limitRejectsBadAuthOrPausedOrUnknown_proved c pid ms sg ix adm.1
         (Nat.pos_of_ne_zero h0) (.inr (.inr (.inr (.inr (byte_ge_of_unassigned hNo)))))).1
-  Post := fun op c ms _ _ post => BookPost op c ms post
+  Post := fun op c ms _ _ post => CtxPost (fun d => (readLimitBook d).ret.magic) BookHeld op c ms post
   step := fun _ hMem c ms sg ix adm hPos hOp ok => by
     rw [plainProgram_ok] at ok
     rw [plainProgram_run]
     exact book_post hMem adm.1 adm.2 hPos hOp ok
-  Inv := BookBound key v
-  ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post => inv.of_post post
+  Inv := BookBound pid key v
+  ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post =>
+    post.bound (fun _ _ h => by rw [h.1]; decide) inv
   Genesis := fun c => ∃ c0 ctx rest sg ix,
     AgaveTxBounds c0 (ctx :: rest) sg ix ∧ Live c0 (ctx :: rest) ∧ 0 < ix.size ∧
     byteArrayRead ix 0 = 0 ∧ limitMatcherOk c0 pid (ctx :: rest) sg ix = true ∧ ctx.key = key ∧
@@ -389,12 +381,14 @@ def limitContract (pid key : Pubkey) (v : BookPin) :
   genesis_inv := fun c ⟨c0, ctx, rest, sg, ix, hB, live, hPos, hOp, ok, hKey, hc, hView⟩ => by
     obtain ⟨ctx2, owner, percProg, dex, rest2, ctx', hMs, hRest⟩ :=
       limitInitPinsOwnerDexProgAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, _⟩ := hRest
+    obtain ⟨_, _, _, hPid, _, _, _, _, _, hCtx, hKeep, _⟩ := hRest
     cases (List.cons.inj hMs).1
     subst hc hKey
-    exact ⟨ctx', hCtx, hView ctx' hCtx⟩
-  Env := fun c c' => c'.accts = c.accts
-  env_inv := fun c c' ⟨a, ha, held⟩ env => ⟨a, (congrFun env key).trans ha, held⟩
+    exact ⟨ctx', hCtx, hKeep.trans hPid, hView ctx' hCtx⟩
+  Env := outsideStep pid
+  env_inv := fun _ _ ⟨_, ha, hOwn, held⟩ env => by
+    obtain ⟨a', ha', hOwn', hData⟩ := env.keeps ha hOwn
+    exact ⟨a', ha', hOwn', hData ▸ held⟩
   tick_inv := fun _ _ inv _ => inv
   footprint := fun _ ms => some ((ms.take 1).map TxAccMeta.key)
   frameVC := fun op hMem c ms sg ix fp hFp adm hPos hOp ok k hk _ => by
@@ -403,13 +397,15 @@ def limitContract (pid key : Pubkey) (v : BookPin) :
     cases hFp
     exact (book_post hMem adm.1 adm.2 hPos hOp ok).1.frame hk
 
-/-- Across every contract trace from a successful `InitBook`, the book keeps its owner, program
-    and dex. -/
+/-- Across every contract trace from a successful `InitBook`, the book stays owned by the program
+    and keeps its owner, program and dex. A trace consists of top-level LimitMatcher transactions
+    (`Adm`), clock advances, and instructions of other programs (`outsideStep`).
+    **NOT covered:** entry by CPI from Core; see `outsideStep`. -/
 theorem limit_binding_trace {pid key : Pubkey} {v : BookPin} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (limitContract pid key v).Genesis c0)
     (h : ReachChain ((limitContract pid key v).Step isOffCurve isProgPda allowed) c0 cN tr) :
-    BookBound key v cN :=
+    BookBound pid key v cN :=
   (limitContract pid key v).trace hGen h
 
 /-- The identity stored in a book's bytes. -/
@@ -426,12 +422,12 @@ theorem limit_place_nonempty : ∃ c pid ctx rest sg ix,
   obtain ⟨c, pid, ms, sg, ix, hB, live, hPos, hOp, ok⟩ := limitPlaceOrderAuthValidationAndFrameNV_proved
   obtain ⟨ctx, owner, rest, _, hMs, hRest⟩ :=
     limitPlaceOrderAuthValidationAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-  obtain ⟨_, _, _, _, hMagic, _⟩ := hRest
+  obtain ⟨_, _, _, hPid, hMagic, _⟩ := hRest
   subst hMs
   obtain ⟨a, ha, hM⟩ := accts_of_data (P := fun d => (readLimitBook d).ret.magic = MAGIC_MRET) hMagic
     (by decide)
   have hA := acctOrEmpty_of_accts ha
-  refine ⟨c, pid, ctx, owner :: rest, sg, ix, ⟨a, ha, ?_⟩, ⟨hB, live⟩, hPos, hOp, ?_⟩
+  refine ⟨c, pid, ctx, owner :: rest, sg, ix, ⟨a, ha, hA ▸ hPid, ?_⟩, ⟨hB, live⟩, hPos, hOp, ?_⟩
   · rw [hA]
     exact ⟨hM, rfl, rfl, rfl⟩
   · rw [plainProgram_ok]
@@ -450,7 +446,7 @@ theorem limit_genesis_nonempty : ∃ c0 pid ctx rest sg ix,
     hPos, hOp, ok, rfl, rfl, fun a ha => ?_⟩
   obtain ⟨ctx2, _, _, _, _, ctx', hMs, hRest⟩ :=
     limitInitPinsOwnerDexProgAndFrame_proved c0 pid _ sg ix hB live hPos hOp ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, hMagic, _⟩ := hRest
+  obtain ⟨_, _, _, _, _, _, _, _, _, hCtx, _, hMagic, _⟩ := hRest
   cases (List.cons.inj hMs).1
   cases Option.some.inj (ha.symm.trans hCtx)
   rw [acctOrEmpty_of_accts ha]

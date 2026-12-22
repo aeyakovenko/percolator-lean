@@ -75,7 +75,7 @@ theorem matcherQuoteBoundsReturnAndFrameNV_of_m3
   have hPos : 0 < ix.size := by decide
   have hOp : byteArrayRead ix 0 = 2 := by decide
   have hOk : matcherOk c mPid mQuoteMetas [] ix = true := by decide +kernel
-  obtain ⟨ctx, rest, ctx', hMs, _, _, _, _, hK1, hK8, hFits, _, _, hLook, hRet, hLegs, _, _, _, _, _, _,
+  obtain ⟨ctx, rest, ctx', hMs, _, _, _, _, hK1, hK8, hFits, _, _, hLook, _, hRet, hLegs, _, _, _, _, _, _,
     _, hFrame⟩ := hM3 c mPid mQuoteMetas [] ix hB hL hPos hOp hOk
   have hCtxEq : ctx = ⟨mCtxKey, true⟩ := by
     cases hMs
