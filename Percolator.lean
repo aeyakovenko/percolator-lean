@@ -69,4 +69,5 @@ import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Audit.ExitStepWitnesses
+import Percolator.Audit.ProgramInstancesOracleAmm
 import Percolator.Verify.HygieneCheck

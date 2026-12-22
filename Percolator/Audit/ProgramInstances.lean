@@ -1,5 +1,6 @@
 import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Governance.Proofs.GovernanceNV
+import Percolator.Governance.Abi.Governance
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -10,10 +11,14 @@ import LeanSVM.Verify.Hygiene
 - `Inv`: `RealmEscrowSolvent` (vault SPL balance covers the sum of live vote escrows).
 - `Post`: a live escrow whose owner did not sign keeps its owner and bytes (owner-only frame).
 - `Adm`: `GovTxBounds` (distinct keys), `auth` not a signer, no escrow PDA collision.
-- `Env`: no external account writes. External-program steps are not covered.
+- `Env` (`GovEnv`): a transaction of any other program, in which `auth` does not sign. Accounts
+  owned by `pid` keep owner and data, no account becomes a non-zero `pid`-owned account, and the
+  vault keeps its token fields and at least its token balance.
 - `footprint`: claimed for ops 5 (`FinalizeProposal`) and 10 (`VetoProposal`) only.
 Ops 5 and 10 also get `ExitStepIff` instances, and Op 5 a liveness stage through it.
 Op 2 gets a forward wait-then-unlock liveness.
+`gov_funded_voter_trace` is a concrete trace from `InitGovRealm`: an external token transfer funds
+a new voter, who then locks.
 -/
 
 set_option autoImplicit false
@@ -24,7 +29,8 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslEvent LeanSVM.Verify.DslLiveness
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslTrailAndMatcher
 open Percolator Percolator.GovernanceModule Percolator.Governance.Impl Percolator.Governance.Audit
-open Percolator.Governance.Proofs
+open Percolator.Governance.Proofs Percolator.Governance.Abi LeanSVM.Verify.DslLedger
+open LeanSVM.Svm.WitnessKit (mkZeroBytes)
 
 /-- The compiled Governance module with the default CPI runtime. -/
 def govProgram : ProgramDispatch := { entrypoint := Percolator.GovernanceModule.dispatch }
@@ -125,6 +131,96 @@ def GovOwnerFrame (pid : Pubkey) (c : Chain) (sg : List Pubkey)
     (VoteEscrow.readBytes a.data).owner ∉ sg →
     ∃ a', post k = some a' ∧ a'.owner = pid ∧ a'.data = a.data ∧ a'.lamports ≠ 0
 
+/-- What a transaction of a program other than `pid`, not signed by `auth`, leaves in place under
+    the runtime rules. `owned` and `fresh`: only `pid` changes the data of its accounts, and an
+    account handed to `pid` arrives zeroed. `vaultKept`: the SPL Token program moves a balance out
+    of `auth`'s undelegated account, or changes its fields, only with `auth`'s authority. A close
+    authority set on the vault is assumed not to close it. -/
+structure GovEnv (pid vault auth : Pubkey) (c c' : Chain) : Prop where
+  owned : ∀ k a, c.accts k = some a → a.owner = pid →
+    ∃ lam, a.lamports.toNat ≤ lam.toNat ∧ c'.accts k = some { a with lamports := lam }
+  fresh : ∀ k a', c'.accts k = some a' → a'.owner = pid →
+    (∃ a, c.accts k = some a ∧ a.owner = pid) ∨
+      ∀ i, i < a'.data.size → byteArrayRead a'.data i = 0
+  vaultKept : ∀ a, c.accts vault = some a → a.owner = splTokenProgId → a.splOwner = auth →
+    a.splDelegateOpt = 0 → a.lamports ≠ 0 → ∃ a', c'.accts vault = some a' ∧ a'.owner = a.owner ∧
+      a'.data.size = a.data.size ∧ a'.lamports ≠ 0 ∧ a'.splMint = a.splMint ∧
+      a'.splOwner = a.splOwner ∧ a'.splDelegateOpt = a.splDelegateOpt ∧
+      a'.splDelegate = a.splDelegate ∧ a'.splCloseAuthOpt = a.splCloseAuthOpt ∧
+      a'.splCloseAuth = a.splCloseAuth ∧ a'.splIsNative = a.splIsNative ∧
+      a'.splState = a.splState ∧ a.splAmount.toNat ≤ a'.splAmount.toNat
+
+private theorem escrowContrib_zeroed {pid realm k : Pubkey} {a : ChainAcct}
+    (h : ∀ i, i < a.data.size → byteArrayRead a.data i = 0) :
+    escrowContrib pid realm k (some a) = 0 := by
+  unfold escrowContrib
+  dsimp only
+  split
+  · rename_i hc
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    have hz : ∀ i, i < 4 → byteArrayRead a.data (VoteEscrow.magicOff.toNat + i) = 0 := fun i hi => by
+      refine h _ ?_
+      rw [hc.2]
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi _) (by decide)
+    have hMagic : (VoteEscrow.readBytes a.data).magic = 0 := by
+      change byteArrayReadU32 a.data VoteEscrow.magicOff.toNat = 0
+      have h0 := hz 0 (by decide)
+      rw [Nat.add_zero] at h0
+      unfold byteArrayReadU32
+      rw [h0, hz 1 (by decide), hz 2 (by decide), hz 3 (by decide)]
+      rfl
+    rw [hMagic, show ((0 : UInt32) == GOV_ESCROW_MAGIC) = false by decide]
+    rfl
+  · rfl
+
+private theorem escrowContrib_foreign {pid realm k : Pubkey} {a : ChainAcct} (h : a.owner ≠ pid) :
+    escrowContrib pid realm k (some a) = 0 := by
+  simp [escrowContrib, h]
+
+private theorem sumKeys_le {κ α : Type} {contrib : κ → α → Nat} {db db' : κ → α}
+    (h : ∀ k, contrib k (db' k) ≤ contrib k (db k)) (ks : List κ) :
+    sumKeys contrib ks db' ≤ sumKeys contrib ks db := by
+  induction ks with
+  | nil => exact Nat.le_refl _
+  | cons k rest ih => exact Nat.add_le_add (h k) ih
+
+/-- `RealmEscrowSolvent` survives every `GovEnv` step. -/
+theorem GovEnv.solvent {pid realm vault auth : Pubkey} {c c' : Chain}
+    (inv : RealmEscrowSolvent pid realm vault auth c.accts) (env : GovEnv pid vault auth c c') :
+    RealmEscrowSolvent pid realm vault auth c'.accts := by
+  obtain ⟨⟨rA, hr, hrO, hrS, hrM, hrV, hrL⟩, ⟨vA, hv, hvO, hvS, hvA, hvD, hvN, hvSt, hvL⟩,
+    ks, hNd, hCov, hSolv⟩ := inv
+  have le : ∀ k, escrowContrib pid realm k (c'.accts k) ≤ escrowContrib pid realm k (c.accts k) := by
+    intro k
+    cases h' : c'.accts k with
+    | none => exact Nat.zero_le _
+    | some a' =>
+      by_cases hOwn : a'.owner = pid
+      · rcases env.fresh k a' h' hOwn with ⟨a, ha, haO⟩ | hZero
+        · obtain ⟨lam, _, hPost⟩ := env.owned k a ha haO
+          cases Option.some.inj (h'.symm.trans hPost)
+          rw [ha]
+          exact Nat.le_refl _
+        · rw [escrowContrib_zeroed hZero]
+          exact Nat.zero_le _
+      · rw [escrowContrib_foreign hOwn]
+        exact Nat.zero_le _
+  obtain ⟨lam, hLam, hr'⟩ := env.owned realm rA hr hrO
+  obtain ⟨vA', hv', hO, hS, hL, _, hA, hD, _, _, _, hN, hSt, hAmt⟩ :=
+    env.vaultKept vA hv hvO hvA hvD hvL
+  refine ⟨⟨_, hr', hrO, hrS, hrM, hrV, fun h0 => hrL ?_⟩,
+    ⟨vA', hv', hO.trans hvO, hS.trans hvS, hA.trans hvA, hD.trans hvD, hN.trans hvN,
+      hSt.trans hvSt, hL⟩,
+    ks, hNd, fun k hk => hCov k (Nat.ne_of_gt
+      (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hk) (le k))), ?_⟩
+  · have h0' : lam = 0 := h0
+    rw [h0'] at hLam
+    exact UInt64.toNat_inj.mp (Nat.le_zero.mp hLam)
+  · refine Nat.le_trans (sumKeys_le le ks) (Nat.le_trans hSolv ?_)
+    unfold vaultSplBalance
+    rw [hv, hv']
+    exact hAmt
+
 private def govOps : List UInt8 := (List.range 11).map UInt8.ofNat
 
 /-- `ProgramContract` of the Governance module for one realm. -/
@@ -164,11 +260,8 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
     subst hc hAuth
     exact escrowGenesisAndPreservation_proved.1 c0 pid ⟨realm, true⟩ mint ⟨vault, false⟩ tok rest sg ix
       hB hPos hOp ok hr hv hn hz
-  Env := fun c c' => c'.accts = c.accts
-  env_inv := fun c c' inv env => by
-    change RealmEscrowSolvent pid realm vault auth c'.accts
-    rw [env]
-    exact inv
+  Env := GovEnv pid vault auth
+  env_inv := fun _ _ inv env => env.solvent inv
   tick_inv := fun _ _ inv _ => inv
   footprint := fun op ms =>
     if op = 5 then some ((ms.take 1).map TxAccMeta.key)
@@ -312,6 +405,277 @@ theorem gov_wait_unlock_liveness (pid realm vault auth escrow owner ownerTok min
       exact hFwd.1
     · rw [govProgram_run]
       exact ⟨hFwd.2.2.1, hFwd.2.2.2.1⟩
+
+/-! ### 4. Witness: a voter funded by another program after `InitGovRealm`, then locking -/
+
+@[instance_reducible]
+private def chainAcctDecEq : DecidableEq ChainAcct := fun a b =>
+  decidable_of_iff (a.key = b.key ∧ a.owner = b.owner ∧ a.lamports = b.lamports ∧ a.data = b.data ∧
+    a.executable = b.executable) (by
+    cases a
+    cases b
+    simp)
+
+attribute [local instance] chainAcctDecEq
+
+private abbrev funderKey : Pubkey := ⟨201, 202, 203, 204⟩
+private abbrev funderTokKey : Pubkey := ⟨205, 206, 207, 208⟩
+
+private def fundedC0 : Chain := Svm.WitnessKit.mkChain
+  [ (abiRealmKey, mkFreshRealmAcct)
+  , (abiMintKey, mkMintAcct 1000)
+  , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
+  , (splTokenProgId, abiSplProgAcct)
+  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000) ]
+  10
+
+private def fundedC1 : Chain := Svm.WitnessKit.mkChain
+  [ (abiRealmKey, mkRealmAcct 50)
+  , (abiMintKey, mkMintAcct 1000)
+  , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
+  , (splTokenProgId, abiSplProgAcct)
+  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000) ]
+  10
+
+/-- The external transaction: 300 tokens move from the funder into a new voter token account, and a
+    zeroed escrow account is allocated to the program. -/
+private def fundedC2 : Chain := Svm.WitnessKit.mkChain
+  [ (abiRealmKey, mkRealmAcct 50)
+  , (abiMintKey, mkMintAcct 1000)
+  , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
+  , (splTokenProgId, abiSplProgAcct)
+  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 700)
+  , (abiOwnTokKey, mkSplTokAcct abiOwnTokKey abiOwnerKey 300)
+  , (abiEscrowKey, ⟨abiEscrowKey, abiGovPid, 1_000_000, mkZeroBytes VoteEscrow.size.toNat, false⟩) ]
+  10
+
+private theorem fundedInit_bounds :
+    GovTxBounds fundedC0 initRealmMs [abiRealmKey] initRealmIx50 :=
+  ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
+
+private theorem fundedInit_ok :
+    govOk fundedC0 abiGovPid initRealmMs [abiRealmKey] initRealmIx50 = true := by
+  decide +kernel
+
+private theorem chain_ext {a b : Chain} (h : a.accts = b.accts) (hs : a.slot = b.slot)
+    (he : a.epochStartTimestamp = b.epochStartTimestamp) (hp : a.epoch = b.epoch)
+    (hl : a.leaderScheduleEpoch = b.leaderScheduleEpoch) (hu : a.unixTimestamp = b.unixTimestamp)
+    (hr : a.rent = b.rent) : a = b := by
+  cases a
+  cases b
+  subst h hs he hp hl hu hr
+  rfl
+
+/-- `InitGovRealm` writes only the realm account. -/
+private theorem fundedInit_run :
+    runGov fundedC0 abiGovPid initRealmMs [abiRealmKey] initRealmIx50 = fundedC1 := by
+  have hRealm : (runGov fundedC0 abiGovPid initRealmMs [abiRealmKey] initRealmIx50).accts
+      abiRealmKey = fundedC1.accts abiRealmKey := by
+    decide +kernel
+  have hOk := fundedInit_ok
+  unfold govOk at hOk
+  unfold runGov executeChainTxn at hRealm ⊢
+  dsimp only at hRealm ⊢
+  cases hEx : GovernanceModule.dispatch ACC_MEM_LO
+      (serializeTx fundedC0 initRealmMs [abiRealmKey] initRealmIx50 abiGovPid) with
+  | err e t =>
+    rw [hEx] at hOk
+    cases hOk
+  | ok u sPost =>
+    rw [hEx] at hRealm
+    refine chain_ext (funext fun k => ?_) rfl rfl rfl rfl rfl rfl
+    change (commitTx fundedC0 initRealmMs [abiRealmKey] sPost).accts k = _
+    by_cases hk : k = abiRealmKey
+    · subst hk
+      exact hRealm
+    · have hSame : fundedC1.accts k = fundedC0.accts k := by
+        unfold fundedC0 fundedC1 Svm.WitnessKit.mkChain
+        simp [List.find?, beq_false_of_ne (Ne.symm hk)]
+      rcases commitTx_accts_cases fundedC0 initRealmMs [abiRealmKey] sPost k with
+        h | ⟨j, _, _, hW, _⟩
+      · exact h.trans hSame.symm
+      · simp [initRealmMs, metaIsWritable, Ne.symm hk] at hW
+
+private theorem fundedGenesis :
+    (govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey).Genesis fundedC1 := by
+  have hZero : ∀ k, escrowContrib abiGovPid abiRealmKey k (fundedC0.accts k) = 0 := by
+    intro k
+    by_cases h0 : k = abiRealmKey
+    · subst h0
+      decide +kernel
+    cases ha : fundedC0.accts k with
+    | none => rfl
+    | some a =>
+      refine escrowContrib_foreign ?_
+      unfold fundedC0 Svm.WitnessKit.mkChain at ha
+      simp only [List.find?, beq_false_of_ne (Ne.symm h0), Option.map_eq_some_iff] at ha
+      obtain ⟨e, he, rfl⟩ := ha
+      revert he
+      repeat' split
+      all_goals intro he
+      all_goals cases he
+      all_goals decide +kernel
+  exact ⟨fundedC0, ⟨abiMintKey, false⟩, ⟨splTokenProgId, false⟩, [], [abiRealmKey], initRealmIx50,
+    fundedInit_bounds, by decide, by decide, fundedInit_ok, by decide, by decide, by decide +kernel,
+    hZero, by decide +kernel, fundedInit_run.symm⟩
+
+/-- Every `fundedC1` account other than the funder's is unchanged by the external transaction. -/
+private theorem funded_kept (k : Pubkey) (a : ChainAcct) (h : fundedC1.accts k = some a)
+    (hk : k ≠ funderTokKey) : fundedC2.accts k = some a := by
+  have hNew : ∀ x, fundedC1.accts x = none → k ≠ x := fun x hx hkx => by
+    rw [hkx, hx] at h
+    cases h
+  have h1 := hNew abiOwnTokKey (by decide +kernel)
+  have h2 := hNew abiEscrowKey (by decide +kernel)
+  rw [← h]
+  unfold fundedC1 fundedC2 Svm.WitnessKit.mkChain
+  simp [List.find?, beq_false_of_ne (Ne.symm hk), beq_false_of_ne (Ne.symm h1),
+    beq_false_of_ne (Ne.symm h2)]
+
+/-- The accounts the external transaction adds or rewrites. -/
+private theorem funded_changed (k : Pubkey) (a' : ChainAcct) (h : fundedC2.accts k = some a')
+    (hOwn : a'.owner = abiGovPid) :
+    fundedC1.accts k = some a' ∨
+      (fundedC1.accts k = none ∧ ∀ i, i < a'.data.size → byteArrayRead a'.data i = 0) := by
+  by_cases hF : k = funderTokKey
+  · subst hF
+    have hA : fundedC2.accts funderTokKey = some (mkSplTokAcct funderTokKey funderKey 700) := by
+      decide +kernel
+    cases Option.some.inj (h.symm.trans hA)
+    exact absurd hOwn (by decide +kernel)
+  by_cases hT : k = abiOwnTokKey
+  · subst hT
+    have hA : fundedC2.accts abiOwnTokKey = some (mkSplTokAcct abiOwnTokKey abiOwnerKey 300) := by
+      decide +kernel
+    cases Option.some.inj (h.symm.trans hA)
+    exact absurd hOwn (by decide +kernel)
+  by_cases hE : k = abiEscrowKey
+  · subst hE
+    have hA : fundedC2.accts abiEscrowKey = some ⟨abiEscrowKey, abiGovPid, 1_000_000,
+        mkZeroBytes VoteEscrow.size.toNat, false⟩ := by
+      decide +kernel
+    cases Option.some.inj (h.symm.trans hA)
+    refine .inr ⟨by decide +kernel, ?_⟩
+    change ∀ i, i < (mkZeroBytes VoteEscrow.size.toNat).size →
+      byteArrayRead (mkZeroBytes VoteEscrow.size.toNat) i = 0
+    decide +kernel
+  refine .inl ?_
+  rw [← h]
+  unfold fundedC1 fundedC2 Svm.WitnessKit.mkChain
+  simp [List.find?, beq_false_of_ne (Ne.symm hF), beq_false_of_ne (Ne.symm hT),
+    beq_false_of_ne (Ne.symm hE)]
+
+private theorem funded_funder_owner (a : ChainAcct) (h : fundedC1.accts funderTokKey = some a) :
+    a.splOwner = funderKey := by
+  have hA : fundedC1.accts funderTokKey = some (mkSplTokAcct funderTokKey funderKey 1000) := by
+    decide +kernel
+  cases Option.some.inj (h.symm.trans hA)
+  decide +kernel
+
+private theorem funded_env : GovEnv abiGovPid abiVaultKey abiEscAuthKey fundedC1 fundedC2 := by
+  refine ⟨fun k a h hOwn => ?_, fun k a' h hOwn => ?_, fun a h _ _ _ hLive => ?_⟩
+  · have hk : k ≠ funderTokKey := fun hk => by
+      subst hk
+      have hA : fundedC1.accts funderTokKey = some (mkSplTokAcct funderTokKey funderKey 1000) := by
+        decide +kernel
+      cases Option.some.inj (h.symm.trans hA)
+      exact absurd hOwn (by decide +kernel)
+    exact ⟨a.lamports, Nat.le_refl _, funded_kept k a h hk⟩
+  · rcases funded_changed k a' h hOwn with hSame | ⟨_, hZero⟩
+    · exact .inl ⟨a', hSame, hOwn⟩
+    · exact .inr hZero
+  · exact ⟨a, funded_kept _ a h (by decide), rfl, rfl, hLive, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      rfl, Nat.le_refl _⟩
+
+/-- The same pair of states is also a runtime external step, with the escrow authority as the only
+    key that cannot sign. -/
+private theorem funded_benign : DslChainStep abiGovPid govProgram.entrypoint govProgram.cpiHandler
+    (· = abiEscAuthKey) (· = abiEscAuthKey) (fun _ => True) fundedC1 .externalBenign fundedC2 := by
+  refine .externalBenign (fun k a h hOwn => ?_) (fun k a' hNone h hOwn => ?_)
+    (fun k a h hTok hNo _ _ => ?_)
+    (Nat.le_of_eq (by simp only [fundedC1, fundedC2, Svm.WitnessKit.mkChain]))
+  · obtain ⟨lam, hLam, hPost⟩ := funded_env.owned k a h hOwn
+    exact ⟨lam, hLam, hPost⟩
+  · rcases funded_changed k a' h hOwn with hSame | ⟨_, hZero⟩
+    · rw [hNone] at hSame
+      cases hSame
+    · exact hZero
+  · have hk : k ≠ funderTokKey := fun hk => by
+      subst hk
+      rw [funded_funder_owner a h] at hNo
+      rcases hNo with ⟨hOff, _⟩ | ⟨_, hNot⟩
+      · exact absurd hOff (by decide)
+      · exact hNot trivial
+    exact ⟨a, funded_kept k a h hk, hTok, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+
+private abbrev fundedSg : List Pubkey := [abiOwnerKey, abiEscrowKey]
+
+private theorem fundedLock_ok :
+    govOk fundedC2 abiGovPid lockMs fundedSg (lockVoteIx 100) = true := by
+  decide +kernel
+
+private theorem fundedLock_adm :
+    (govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey).Adm fundedC2 lockMs fundedSg
+      (lockVoteIx 100) := by
+  refine ⟨⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩, by decide,
+    fun m hm hNe a hOwn hSize _ _ => ?_⟩
+  simp only [lockMs, lockVoteMetas, List.mem_cons, List.not_mem_nil, or_false] at hm hOwn hSize
+  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact absurd rfl hNe
+  all_goals revert hOwn hSize
+  all_goals decide +kernel
+
+private abbrev fundedK := govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey
+
+private abbrev fundedStep : Chain → LivenessEvent → Chain → Prop :=
+  fundedK.Step (· = abiEscAuthKey) (· = abiEscAuthKey) (fun _ => True)
+
+private abbrev fundedEv : LivenessEvent := .tx lockMs fundedSg (lockVoteIx 100)
+
+private def fundedC3 : Chain := govProgram.run fundedC2 abiGovPid lockMs fundedSg (lockVoteIx 100)
+
+private theorem funded_facts : fundedC1.accts abiOwnTokKey = none ∧
+    (fundedC2.acctOrEmpty abiOwnTokKey).splAmount = 300 := by
+  decide +kernel
+
+private theorem funded_post : (fundedC3.acctOrEmpty abiVaultKey).splAmount = 100 ∧
+    (fundedC3.acctOrEmpty abiOwnTokKey).splAmount = 200 := by
+  unfold fundedC3
+  rw [govProgram_run]
+  decide +kernel
+
+attribute [local irreducible] fundedC0 fundedC1 fundedC2
+
+private theorem funded_sign : ∀ k ∈ fundedSg, True ∧ ¬ k = abiEscAuthKey := fun k hk =>
+  ⟨trivial, fun h => by
+    subst h
+    exact absurd hk (by decide)⟩
+
+private theorem funded_env_step : fundedStep fundedC1 .externalBenign fundedC2 :=
+  .env funded_benign funded_env
+
+private theorem funded_tx_step : fundedStep fundedC2 fundedEv fundedC3 := by
+  unfold fundedC3
+  exact .tx _ _ _ _ fundedLock_adm funded_sign ((govProgram_ok ..).trans fundedLock_ok)
+
+/-- **Non-vacuity of `GovEnv`**: from a successful `InitGovRealm` (`c1`), one external step moves 300
+    tokens into a token account that did not exist and allocates the voter's zeroed escrow account.
+    That voter's `LockVoteCoins` of 100 then succeeds in a contract trace. The final state is solvent
+    with 100 tokens in the vault. -/
+theorem gov_funded_voter_trace : ∃ c1 c2 c3 : Chain,
+    let K := govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey
+    let step := K.Step (· = abiEscAuthKey) (· = abiEscAuthKey) (fun _ => True)
+    K.Genesis c1 ∧ c1.accts abiOwnTokKey = none ∧
+    (c2.acctOrEmpty abiOwnTokKey).splAmount = 300 ∧
+    step c1 .externalBenign c2 ∧ step c2 (.tx lockMs [abiOwnerKey, abiEscrowKey] (lockVoteIx 100)) c3 ∧
+    ReachChain step c1 c3 [.externalBenign, .tx lockMs [abiOwnerKey, abiEscrowKey] (lockVoteIx 100)] ∧
+    (c3.acctOrEmpty abiVaultKey).splAmount = 100 ∧
+    (c3.acctOrEmpty abiOwnTokKey).splAmount = 200 ∧ K.Inv c3 := by
+  have hReach : ReachChain fundedStep fundedC1 fundedC3 [.externalBenign, fundedEv] :=
+    .cons funded_env_step (.cons funded_tx_step (.nil _))
+  exact ⟨fundedC1, fundedC2, fundedC3, fundedGenesis, funded_facts.1, funded_facts.2,
+    funded_env_step, funded_tx_step, hReach, funded_post.1, funded_post.2,
+    gov_solvency_trace fundedGenesis hReach⟩
 
 end Percolator.Audit
 

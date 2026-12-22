@@ -15,7 +15,7 @@ import LeanSVM.Verify.Hygiene
 - `Adm`: serialization bounds and funded writable accounts. Aliased accounts are not excluded.
 - `Env`: external steps that keep the accounts.
 The quote / place-order witnesses are taken from the audit non-vacuity theorems and run on the
-same contract. OracleAmmMatcher is not instantiated.
+same contract. OracleAmmMatcher is in `ProgramInstancesOracleAmm`.
 -/
 
 set_option autoImplicit false
@@ -45,7 +45,7 @@ private theorem empty_ix_rejected {c : Chain} {pid : Pubkey} {ms : List TxAccMet
       h1, decide_false, Bool.false_eq_true, ↓reduceIte]
     rfl
 
-private theorem byte_ge_of_unassigned {n : Nat} {b : UInt8}
+theorem byte_ge_of_unassigned {n : Nat} {b : UInt8}
     (h : b ∉ (List.range n).map UInt8.ofNat) : n ≤ b.toNat :=
   Nat.le_of_not_lt fun hlt =>
     h (List.mem_map.mpr ⟨_, List.mem_range.mpr hlt, UInt8.ofNat_toNat⟩)
@@ -60,7 +60,7 @@ theorem CtxOnly.frame {c : Chain} {ms : List TxAccMeta} {post : Pubkey → Optio
   obtain ⟨ctx, rest, rfl, hFrame⟩ := h
   exact hFrame k (by simpa using hk)
 
-private theorem acctOrEmpty_of_accts {c : Chain} {k : Pubkey} {a : ChainAcct}
+theorem acctOrEmpty_of_accts {c : Chain} {k : Pubkey} {a : ChainAcct}
     (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp [Chain.acctOrEmpty, h]
 
@@ -200,7 +200,7 @@ def propPinOf (data : ByteArray) : PropPin :=
   ⟨(readPropCtx data).owner, (readPropCtx data).allowedCount, readPropAllowed data⟩
 
 /-- An account whose bytes decode to a non-zero return magic is live. -/
-private theorem accts_of_data {c : Chain} {k : Pubkey} {P : ByteArray → Prop} (h : P (c.acctOrEmpty k).data)
+theorem accts_of_data {c : Chain} {k : Pubkey} {P : ByteArray → Prop} (h : P (c.acctOrEmpty k).data)
     (hEmpty : ¬ P ByteArray.empty) : ∃ a, c.accts k = some a ∧ P a.data := by
   cases ha : c.accts k with
   | some a => exact ⟨a, rfl, acctOrEmpty_of_accts ha ▸ h⟩
