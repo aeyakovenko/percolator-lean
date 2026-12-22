@@ -151,7 +151,6 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
   else pure 0
 
 
-def handleDeposit (input : Ptr) : SolanaM Unit := do handleDepositK (← peekPoolKind input) input
 def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input
 def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
   handleRequestWithdrawK (← peekPoolKind input) input

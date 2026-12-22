@@ -1893,6 +1893,19 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         dirty_rec,
         Account { lamports: 10_000_000, data: dirty_ins_data, owner: ins_prog, executable: false, rent_epoch: 0 },
     ).unwrap();
+    send_err(
+        &mut e.svm,
+        ix_ins_deposit_signed(
+            ins_prog, pool, dirty_rec, attacker.kp.pubkey(), e.dex, btc, attacker.tok,
+            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1,
+        ),
+        &e.payer, &[&e.payer, &dirty_rec_kp, &attacker.kp],
+        "Deposit must reject an unused receipt that holds shares or a queued exit",
+    );
+    e.svm.set_account(
+        dirty_rec,
+        Account { lamports: 10_000_000, data: vec![0u8; INS_REC_SIZE], owner: ins_prog, executable: false, rent_epoch: 0 },
+    ).unwrap();
     send_ok(
         &mut e.svm,
         ix_ins_deposit_signed(
@@ -1901,7 +1914,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         ),
         &e.payer, &[&e.payer, &dirty_rec_kp, &attacker.kp],
     );
-    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "Fresh InsuranceModule::Deposit MUST zero dirty shares -> exact 1 share!");
+    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "first deposit into a clean receipt mints exactly 1 share");
     send_err_custom(
         &mut e.svm,
         ix_ins_withdraw(
@@ -11318,7 +11331,7 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         ix_ok.accounts[1] = AccountMeta::new(bob_rec.pubkey(), true);
         send_ok(&mut e.svm, ix_ok, &e.payer, &[&e.payer, &bob_rec, &bob]);
         assert_eq!(read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES), expected);
-        // Legacy 9-byte deposit still works (minShares = 0).
+        // A zero floor (minShares = 0) accepts any mint.
         let tot_sh2 = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
         let nav2 = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
         send_ok(

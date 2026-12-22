@@ -16,7 +16,7 @@ open LeanSVM.Math
 open LeanSVM.CPI
 open Percolator
 
-/-- The ten non-duplicate accounts of Ops 1 and 2, in order from `pool`. -/
+/-- The ten non-duplicate accounts of Op 2, in order from `pool`. -/
 @[inline] def poolAccounts10 (pool : AccountView) :
     SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView ×
       AccountView × AccountView × AccountView × AccountView × AccountView) :=
@@ -34,29 +34,6 @@ open Percolator
      exact (LeanSVM.Verify.loadPubkeyAt_ok_iff _ 0 _ _ _).mpr
        ⟨by simpa [LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.Key.get, LeanSVM.Verify.u64_add_0]
          using hk.symm, rfl⟩⟩
-
-/-- Check that slot `i` is SPL Token or Token-2022, retaining `checkTokenOr2022ProgWithErr`. -/
-@[inline] def queryCheckTokenOr2022 {ι : Type} {l : Nat} (i : ι) (err : UInt64) :
-    LeanSVM.Verify.Query ι l Unit where
-  run p := LeanSVM.Token2022.checkTokenOr2022ProgWithErr (p.slot i) err
-  eval x := if x.key i = LeanSVM.Verify.splTokenProgId ∨
-      x.key i = LeanSVM.Verify.splToken2022ProgId then .ok () else .error err
-  bounded _ := True
-  valid {x p s} h _ := by
-    simp only [LeanSVM.Token2022.checkTokenOr2022ProgWithErr, Bind.bind, SolanaM.bind,
-      SolanaM.require, LeanSVM.Verify.Query.result]
-    rw [(LeanSVM.Verify.Token2022Specs.keyIsSplToken_spec ..).mpr ⟨rfl, rfl⟩]
-    dsimp only
-    rw [(LeanSVM.Verify.Token2022Specs.keyIsToken2022_spec ..).mpr ⟨rfl, rfl⟩]
-    have hk := h.key (.account i) trivial
-    dsimp only [LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.Key.get] at hk
-    rw [hk]
-    dsimp only
-    rw [← Bool.decide_or]
-    by_cases hOk : x.key i = LeanSVM.Verify.splTokenProgId ∨
-        x.key i = LeanSVM.Verify.splToken2022ProgId
-    · simp [hOk, SolanaM.pure]
-    · simp [hOk, SolanaM.fail]
 
 /-- Check that slot `i` is the Solana System Program (`0...0`), retaining `checkSystemProg`. -/
 @[inline] def queryCheckSystemProg {ι : Type} {l : Nat} (i : ι) :

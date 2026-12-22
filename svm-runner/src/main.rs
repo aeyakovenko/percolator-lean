@@ -1825,7 +1825,7 @@ fn ix_ins_deposit_min_shares(
     let mut ix = ix_ins_deposit(
         ins_prog, pool, receipt, owner, dex, mkt, src_tok, mint, vault_pda, tok_prog, perc_prog, amount,
     );
-    ix.data.extend_from_slice(&min_shares.to_le_bytes());
+    ix.data[9..17].copy_from_slice(&min_shares.to_le_bytes());
     ix
 }
 
@@ -1860,7 +1860,7 @@ fn ix_ins_deposit(
     dex: Address, mkt: Address, src_tok: Address, mint: Address, vault_pda: Address,
     tok_prog: Address, perc_prog: Address, amount: u64,
 ) -> Instruction {
-    let mut data = vec![0u8; 9];
+    let mut data = vec![0u8; 17];
     data[0] = 1;
     data[1..9].copy_from_slice(&amount.to_le_bytes());
     Instruction {
