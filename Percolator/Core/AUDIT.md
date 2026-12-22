@@ -50,18 +50,33 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 ---
 
+## Trade-only sibling-gain credit (`#342`)
+
+Ops 11 and 23 may cover an initial-margin shortfall with the funded share
+`floor(min(posPnl, P+) * min(R, P+) / P+)` of each gain on a market other than the traded one
+(`P+ = totalPosPnl`, `R = realizedPool`), zero when the market is stale, in wind-down or resolved
+([`Kernels.requireTradeIm`](Kernels.lean)). Every open leg still needs `lockedMm >= cachedMm` from realized capital.
+Op 7 (withdraw) and Op 12 (liquidate) do not call it. The audit statements conclude only the looser
+`pflTradeImOk` (`totalIm <= capital + totalLockedMm + pending posPnl`). The funded and freshness bounds are the
+kernel theorems `fundedLegPnl_le`, `fundedLegPnl_le_pool` and `creditedLegPnl_stale` in
+[`AbstractTradeAndLiqSpecs`](../Verify/AbstractTradeAndLiqSpecs.lean).
+
+Deployment note: this changes the certified bytes, so it ships under new program IDs like any Core change.
+
+---
+
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
 Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@4b6b636d`:
 
 | Metric | Before (`461d829e`) | After (`iss-229-reach`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
-| `Impl` (DSL specs) | `377` | `1,754` | `+1,377L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `262L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
-| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,468`** | **`-681L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `2,123` | `+869L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`48/48` promises + paired `*NV`) |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.66x`** | `+0.16x` | `(Impl + Audit) / Impl = 1.66x` |
+| `Impl` (DSL specs) | `377` | `1,752` | `+1,375L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `262L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
+| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,514`** | **`-635L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
+| `Audit` (statements + `*NV`) | `1,254` | `2,124` | `+870L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`48/48` promises + paired `*NV`) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.65x`** | `+0.15x` | `(Impl + Audit) / Impl = 1.65x` |
 | `SvmAud` (reached SDK) | `2,471` | `3,398` | `+927L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `46,017` | `+31,093L` | Full DSL proofs & `*NV` witnesses (`5,544` Proofs + `56` Audit theorems) |
+| `Proofs` | `14,924` | `46,034` | `+31,110L` | Full DSL proofs & `*NV` witnesses (`5,545` Proofs + `56` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`48/48`** | **`+7`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -115,7 +130,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **8** | `VaultOps.handleDepositInsurance` | `Impl/Cash.lean` (`depositInsuranceHandler`) | `Audit/Cash.lean`: `DepositInsuranceBooksAndSolvency`, `DepositInsuranceRejectsUnsigned` | Permissionless depositor-signed credit to `Market.insurance` + `Dex.{totalInsurance,vaultBalance}` in `ACTIVE`/`WINDDOWN`, preserving 5-bucket solvency and SPL custody. |
 | **9** | `VaultOps.handleWithdrawInsurance` | `Impl/VaultPayoutsDsl.lean` (`withdrawInsuranceHandler`) | `Audit/BufferAndIns.lean`: `WithdrawInsuranceBooksAndAuth`, `WithdrawInsuranceRejectsUnauthorized` | `Market.insuranceAuth`-signed PDA SPL payout debiting `Market.insurance` + `Dex.{totalInsurance,vaultBalance}` with nonzero-auth check, 4-account frame, solvency preservation, and unsigned/unauthorized/overdraft rejection. |
 | **10** | `TradeAndLiqOps.handleRefreshLeg` | `Impl/TradeDsl.lean` (`handleRefreshLegDsl`) | `Audit/TradeAndLiq.lean`: `RefreshLegSafetyAndFrame`, `RefreshLegRejectsResolved` | Permissionless leg refresh (`optFlag == 2` bankruptcy probe vs `optFlag == 0` settle/refresh) with frame and resolved-market rejection. |
-| **11** | `TradeAndLiqOps.handleTrade` | `Impl/TradeDsl.lean` (`handleTradeDsl`) | `Audit/TradeAndLiq.lean`: `TradeAuthSolvencyAndFrame`, `TradeRejectsUnsignedOrAliased` | Bilateral signed trade with IM/MM firewalls, solvency preservation, and unsigned/aliased rejection. |
+| **11** | `TradeAndLiqOps.handleTrade` | `Impl/TradeDsl.lean` (`handleTradeDsl`) | `Audit/TradeAndLiq.lean`: `TradeAuthSolvencyAndFrame`, `TradeRejectsUnsignedOrAliased` | Bilateral signed trade with IM/MM firewalls (opening margin `pflTradeImOk`, `#342`), solvency preservation, and unsigned/aliased rejection. |
 | **12** | `TradeAndLiqOps.handleLiquidate` | `Impl/LiquidateDsl.lean` (`handleLiquidateDsl`) | `Audit/LiquidateDsl.lean`: `LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial` | Mode 0 bankruptcy safety, Mode 1 full & `#107` partial takeover + fee cap + positive-fee `*NV`, and `AgaveTxBounds` invalid-liquidation rejection. |
 | **13** | `TradeAndLiqOps.handleClearDeadLeg` | `Impl/AdminOpsDsl.lean` (`clearDeadLegHeaderQuery`, `clearDeadLegCloseHandler`) | `Audit/WindDown.lean`: `ClearDeadLegSettlesAndClears`, `ClearDeadLegRejectsResolved` | Permissionless dead-leg clearing (`cap == 0` dust sweep + wind-down/zero-OI side clearing), preserving 5-bucket solvency and portfolio margin invariants. |
 | **14** | `SimpleOps.handleStartWindDown` | `Impl/Core.lean` (`startWindDownHandler`, `dsl_entry`) | `Audit/Core.lean`: `StartWindDownPermissionless`, `StartWindDownRejectsFresh` | Exact `RefinesEv` refinement to `startWindDownHandler`: permissionless stale-oracle transition `ACTIVE → WINDDOWN` and strict rejection while oracle is fresh. |
@@ -124,7 +139,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **19** | `SimpleOps.handleCloseAccount` | `Impl/SimpleOpsDsl.lean` (`closeAccountHandler`) | `Audit/AdminAndOracle.lean`: `CloseAccountAuthAndRentReturn`, `CloseAccountRejectsUnauthorizedOrNonEmpty` | Authority-signed zero-state portfolio/market tombstoning with full rent reclaim. |
 | **21** | `VaultOps.handleClaimReward` | `Impl/VaultPayoutsDsl.lean` (`claimRewardHandler`) | `Audit/BufferAndIns.lean`: `ClaimRewardBooksAndAuth`, `ClaimRewardRejectsUnauthorized` | `Market.rewardRecipient`-signed PDA SPL payout (`reqAmt = 0` claims full `rewardAccrued`) debiting `Market.rewardAccrued` + `Dex.{totalRewards,vaultBalance}` with nonzero-auth check, 4-account frame, solvency preservation, and unauthorized rejection. |
 | **22** | `SimpleOps.handleSetPortfolioMatcher` | `Impl/Core.lean` (`clearMatcherHandler`, `bindMatcherHandler`) | `Audit/Core.lean`: `SetMatcherOwnerOnly`, `SetMatcherRejectsUnsigned` | Exact `RefinesEv` refinement to `bindMatcherHandler` (3 accounts) and `clearMatcherHandler` (2 accounts): owner-only matcher binding/clearing with strict rejection of non-owner or unsigned callers. |
-| **23** | `TradeAndLiqOps.handleTradeWithMatcher` | `Impl/TradeMatcherDsl.lean` (`handleTradeWithMatcherDsl`) | `Audit/TradeAndLiq.lean`: `TradeWithMatcherAuthSolvencyAndFrame`, `TradeWithMatcherRejectsUnsignedOrBadMatcher` | External matcher CPI auth/bounds/header checks, bilateral trade & IM/MM firewalls, and solvency preservation. |
+| **23** | `TradeAndLiqOps.handleTradeWithMatcher` | `Impl/TradeMatcherDsl.lean` (`handleTradeWithMatcherDsl`) | `Audit/TradeAndLiq.lean`: `TradeWithMatcherAuthSolvencyAndFrame`, `TradeWithMatcherRejectsUnsignedOrBadMatcher` | External matcher CPI auth/bounds/header checks, bilateral trade & IM/MM firewalls (opening margin `pflTradeImOk`, `#342`), and solvency preservation. |
 | **24** | `VaultOps.handleDepositBuffer` | `Impl/Cash.lean` (`depositBufferHandler`) | `Audit/BufferAndIns.lean`: `DepositBufferBooksAndSolvency`, `DepositBufferRejectsUnsigned` | Permissionless depositor-signed credit to `Market.buffer` + `Dex.{totalBuffer,vaultBalance}` in `ACTIVE`/`WINDDOWN`, preserving solvency and SPL custody. |
 | **25** | `VaultOps.handleWithdrawBuffer` | `Impl/VaultPayoutsDsl.lean` (`withdrawBufferHandler`) | `Audit/BufferAndIns.lean`: `WithdrawBufferBooksAndAuth`, `WithdrawBufferRejectsUnauthorized` | `Market.bufferAuth`-signed PDA SPL payout debiting `Market.buffer` + `Dex.{totalBuffer,vaultBalance}` with nonzero-auth check, 4-account frame, solvency preservation, and unsigned/unauthorized/overdraft rejection. |
 

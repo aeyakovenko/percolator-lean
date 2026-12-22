@@ -194,25 +194,26 @@ theorems).
 
 | Core kernel | Source | Spec |
 |---|---|---|
-| `settleAndRefreshLeg` | [`settleAndRefreshLeg`](Percolator/Core/Kernels.lean#L970) | [`settleAndRefreshLeg_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L1099), [`settleAndRefreshLeg_core`](Percolator/Verify/AbstractKernelSpecs.lean#L1035) |
-| `settleFirewallLoss` | [`settleFirewallLoss`](Percolator/Core/Kernels.lean#L937) | [`settleFirewallLoss_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L831), [`compiled_firewall_exhausts_equity_first`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L180) |
-| `realizeWinnerPnl`, `realizeFrontedPnl` | [`realizeWinnerPnl`](Percolator/Core/Kernels.lean#L831) | [`realizeWinnerPnl_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L389), [`realizeFrontedPnl_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L254) |
-| `writeOffShortfall` | [`writeOffShortfall`](Percolator/Core/Kernels.lean#L874) | [`writeOffShortfall_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L417), [`compiled_buffer_absorbs_shortfall`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L194) |
-| `creditMarketFromLoser` | [`creditMarketFromLoser`](Percolator/Core/Kernels.lean#L788) | [`creditMarketFromLoser_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L318) |
-| `syncLegMargins` | [`syncLegMargins`](Percolator/Core/Kernels.lean#L736) | [`syncLegMargins_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L528), [`syncLegMargins_sums`](Percolator/Verify/AbstractKernelSpecs.lean#L630) |
+| `settleAndRefreshLeg` | [`settleAndRefreshLeg`](Percolator/Core/Kernels.lean#L1027) | [`settleAndRefreshLeg_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L1099), [`settleAndRefreshLeg_core`](Percolator/Verify/AbstractKernelSpecs.lean#L1035) |
+| `settleFirewallLoss` | [`settleFirewallLoss`](Percolator/Core/Kernels.lean#L994) | [`settleFirewallLoss_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L831), [`compiled_firewall_exhausts_equity_first`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L180) |
+| `realizeWinnerPnl`, `realizeFrontedPnl` | [`realizeWinnerPnl`](Percolator/Core/Kernels.lean#L888) | [`realizeWinnerPnl_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L389), [`realizeFrontedPnl_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L254) |
+| `writeOffShortfall` | [`writeOffShortfall`](Percolator/Core/Kernels.lean#L931) | [`writeOffShortfall_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L417), [`compiled_buffer_absorbs_shortfall`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L194) |
+| `creditMarketFromLoser` | [`creditMarketFromLoser`](Percolator/Core/Kernels.lean#L845) | [`creditMarketFromLoser_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L318) |
+| `syncLegMargins` | [`syncLegMargins`](Percolator/Core/Kernels.lean#L793) | [`syncLegMargins_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L528), [`syncLegMargins_sums`](Percolator/Verify/AbstractKernelSpecs.lean#L630) |
 | `computeMarginReq`, `computeMarginWithFloor`, `computeMarginWithAdlFloor` | [`computeMarginReq`](Percolator/Core/Kernels.lean#L280) | [`computeMarginReq_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L620), [`computeMarginWithFloor_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L626), [`computeMarginWithAdlFloor_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L637) |
 | `mulDiv64Sat`, `mulDiv64CeilSat`, `creditSatGain` | [`mulDiv64CeilSat`](Percolator/Core/Kernels.lean#L233) | [`mulDiv64Sat_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L571), [`mulDiv64CeilSat_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L589), [`creditSatGain_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L844) |
-| `deriveAdlU64`, `proportionalRawRedU64`, `postAdlRawAddU64`, `proportionalOiForRawU64` | [`deriveAdlU64`](Percolator/Core/Kernels.lean#L661) | [`deriveAdlU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L641), [`proportionalRawRedU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L672), [`postAdlRawAddU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L683), [`proportionalOiForRawU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L678) |
+| `deriveAdlU64`, `proportionalRawRedU64`, `postAdlRawAddU64`, `proportionalOiForRawU64` | [`deriveAdlU64`](Percolator/Core/Kernels.lean#L718) | [`deriveAdlU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L641), [`proportionalRawRedU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L672), [`postAdlRawAddU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L683), [`proportionalOiForRawU64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L678) |
 | `effQtyCeil`, `legCloseCap`, `legEffectiveQty` | [`effQtyCeil`](Percolator/Core/Kernels.lean#L245) | [`effQtyCeil_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L728), [`legCloseCap_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L733), [`legEffectiveQty_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L745) |
-| `sideCapAndRedU64` | [`sideCapAndRedU64`](Percolator/Core/Kernels.lean#L1065) | [`sideCapAndRedU64_spec`](Percolator/Verify/AbstractCensorshipBounds.lean#L235), [`compiled_close_strictly_reduces_position`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L298) |
+| `sideCapAndRedU64` | [`sideCapAndRedU64`](Percolator/Core/Kernels.lean#L1122) | [`sideCapAndRedU64_spec`](Percolator/Verify/AbstractCensorshipBounds.lean#L235), [`compiled_close_strictly_reduces_position`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L298) |
 | `findLegLoop`, `findEmptySlotLoop`, `freeLegIfEmpty`, `checkAllLegsFlatLoop` | [`findLegLoop`](Percolator/Core/Kernels.lean#L170) | [`findLegLoop_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L792), [`findEmptySlotLoop_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L802), [`freeLegIfEmpty_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L876), [`checkAllLegsFlatLoop_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L811) |
 | `verifyLegFreshAgainstMkt`, `verifyLegMktFresh`, `checkAllLegsFreshLoop`, `requirePortfolioIm` | [`verifyLegFreshAgainstMkt`](Percolator/Core/Kernels.lean#L304) | [`verifyLegFreshAgainstMkt_spec`](Percolator/Verify/AbstractKernelSpecs.lean#L20), [`verifyLegMktFresh_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L79), [`checkAllLegsFreshLoop_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L912), [`requirePortfolioIm_header`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L141) |
 | `mulHi64`, `satAddGain`, `adlDustMargin`, `activeEffQty` | [`mulHi64`](Percolator/Core/Kernels.lean#L218) | [`mulHi64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L526), [`satAddGain_toNat`](Percolator/Verify/AbstractKernelSpecs.lean#L841), [`adlDustMargin_toNat`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L634), [`activeEffQty_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L737) |
 | `legPtrAt`, `zeroWordsLoop`, `findMktInArrLoop`, `findMktInTrailLoop` | [`legPtrAt`](Percolator/Core/Kernels.lean#L164) | [`legPtrAt_eq`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L232), [`zeroWordsLoop_eq`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L832), [`findMktInArrLoop_pure`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L44), [`findMktInTrailLoop_readback`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L53) |
-| `tradeCore` | [`tradeCore`](Percolator/Core/Kernels.lean#L1143) | [`tradeCore_openImChecks`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L156) (opening IM checks only) |
+| `requireTradeIm`, `fundedLegPnl`, `sumFundedPnlLoop` (`#342`) | [`requireTradeIm`](Percolator/Core/Kernels.lean#L649) | [`requireTradeIm_header`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L301), [`fundedLegPnl_le`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L169), [`fundedLegPnl_le_pool`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L198), [`creditedLegPnl_stale`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L227) |
+| `tradeCore` | [`tradeCore`](Percolator/Core/Kernels.lean#L1200) | [`tradeCore_openImChecks`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L336) (opening trade-margin checks only) |
 | `oracleCompute` (side pay) | [`oracleCompute`](Percolator/Core/Impl/AdminOpsDsl.lean#L34) | [`applySidePay_usd_roundtrip_bleed_bound`](Percolator/Verify/TypedAdlSafety.lean#L83) (arithmetic) |
 | `validateMatcherHeader`, `validateMatcherLeg` | [`validateMatcherHeader`](Percolator/Core/TradeAndLiqOps.lean#L262) | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L27), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L33) |
-| `settleMatcherOffersLoop`, matcher CPI | [`settleMatcherOffersLoop`](Percolator/Core/TradeAndLiqOps.lean#L397) | [`settleMatcherOffersLoop_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1009), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L802), [`matcherCpi_three_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L812) |
+| `settleMatcherOffersLoop`, matcher CPI | [`settleMatcherOffersLoop`](Percolator/Core/TradeAndLiqOps.lean#L397) | [`settleMatcherOffersLoop_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1241), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L981), [`matcherCpi_three_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L991) |
 
 **Kernels with no dedicated spec theorem in this stack:** `bilateralReduceCore`,
 `closeSingleLegSide`, `applyExecSpread`, `creditTradeFee`, `creditLegRaw`, `debitLegRaw`, `findOrAllocLegSlot`,
@@ -221,12 +222,12 @@ theorems).
 `checkDexVaultAndMint`, `checkFundingCfg`, `getClockSlot`, `checkOracleFresh` and `sideEffQty` have no
 dedicated theorem either; they are unfolded inside the handler specs that run through them. `tradeCore` has
 only the opening-margin statement above and the hand-off IM check
-[`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L857). `tradeNettedCore` has only the
-flip rule [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L91): under an assumed
+[`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1036). `tradeNettedCore` has only the
+flip rule [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L93): under an assumed
 portfolio layout, an opened residual passes IM on both portfolios and a hand-off that uses up the rest passes it on its
 receiver. `sweepResolvedDust` has only the frame
-[`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L240) (it keeps the portfolio
-header and all 8 legs, which is how [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L663)
+[`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L420) (it keeps the portfolio
+header and all 8 legs, which is how [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842)
 reads the claimed leg's `posPnl = 0` and `resolvedPayout = 0` at `post`, `#202`). The legacy
 stack carried invariant-preservation frames for most of these; they were removed. An auditor must read these
 kernels in source.
@@ -317,17 +318,17 @@ kernels in source.
 | **7** | `handleWithdrawCollateral` | [`handleWithdrawCollateral`](Percolator/Core/VaultOps.lean#L54) | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1823) | [`withdrawCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L248), [`compiled_withdraw_guards_match_model`](Percolator/Verify/PromiseCoreFlatExit.lean#L144) |
 | **8** | `handleDepositInsurance` | [`handleDepositInsurance`](Percolator/Core/VaultOps.lean#L68) | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1393) | — |
 | **9** | `handleWithdrawInsurance` | [`handleWithdrawInsurance`](Percolator/Core/VaultOps.lean#L76) | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1397) | — |
-| **10** | `handleRefreshLeg` | [`handleRefreshLeg`](Percolator/Core/TradeAndLiqOps.lean#L77) | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L725) | — |
-| **11** | `handleTrade` | [`handleTrade`](Percolator/Core/TradeAndLiqOps.lean#L125) | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L188) | [`trade_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L223) |
-| **12** | `handleLiquidate` | [`handleLiquidate`](Percolator/Core/TradeAndLiqOps.lean#L188) | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L552) | [`liquidate_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L272), [`healthy_position_immune_to_liquidation`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L109) |
-| **13** | `handleClearDeadLeg` | [`handleClearDeadLeg`](Percolator/Core/TradeAndLiqOps.lean#L190) | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L825) | — |
+| **10** | `handleRefreshLeg` | [`handleRefreshLeg`](Percolator/Core/TradeAndLiqOps.lean#L77) | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L904) | — |
+| **11** | `handleTrade` | [`handleTrade`](Percolator/Core/TradeAndLiqOps.lean#L125) | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L368) | [`trade_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L223) |
+| **12** | `handleLiquidate` | [`handleLiquidate`](Percolator/Core/TradeAndLiqOps.lean#L188) | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L731) | [`liquidate_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L272), [`healthy_position_immune_to_liquidation`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L109) |
+| **13** | `handleClearDeadLeg` | [`handleClearDeadLeg`](Percolator/Core/TradeAndLiqOps.lean#L190) | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1004) | — |
 | **14** | `handleStartWindDown` | [`handleStartWindDown`](Percolator/Core/SimpleOps.lean#L77) | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L431) | [`compiled_startWindDown_needs_stale_oracle`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L247) |
 | **16** | `handleResolveMarket` | [`handleResolveMarket`](Percolator/Core/SimpleOps.lean#L81) | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1978) | — |
-| **17** | `handleClaimResolved` | [`handleClaimResolved`](Percolator/Core/TradeAndLiqOps.lean#L239) | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L663) | [`payout_matches_compiled_claim`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L239) |
+| **17** | `handleClaimResolved` | [`handleClaimResolved`](Percolator/Core/TradeAndLiqOps.lean#L239) | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842) | [`payout_matches_compiled_claim`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L239) |
 | **19** | `handleCloseAccount` | [`handleCloseAccount`](Percolator/Core/SimpleOps.lean#L93) | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2734) | — |
 | **21** | `handleClaimReward` | [`handleClaimReward`](Percolator/Core/VaultOps.lean#L99) | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1416) | — |
 | **22** | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher`](Percolator/Core/SimpleOps.lean#L104) | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1058) | — |
-| **23** | `handleTradeWithMatcher` | [`handleTradeWithMatcher`](Percolator/Core/TradeAndLiqOps.lean#L452) | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1031) | [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1091) |
+| **23** | `handleTradeWithMatcher` | [`handleTradeWithMatcher`](Percolator/Core/TradeAndLiqOps.lean#L452) | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1263) | [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1323) |
 | **24** | `handleDepositBuffer` | [`handleDepositBuffer`](Percolator/Core/VaultOps.lean#L83) | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) | — |
 | **25** | `handleWithdrawBuffer` | [`handleWithdrawBuffer`](Percolator/Core/VaultOps.lean#L92) | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) | — |
 | **Dead** (`1,3,15,18,20,≥26`) | `SolanaM.fail PErr.invalidInstruction` | [`dispatch`](Percolator/Core/Dispatch.lean#L14) | [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L91) | [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L171) (conditional on the artifact) |
@@ -355,7 +356,7 @@ sound abstraction of its handlers is manual review until the refinement is prove
 ([`PROOFS.md` gap G2](PROOFS.md#8-known-proof-gaps)).
 
 **Tests.** Runtime coverage is in [`svm-runner/src/main.rs`](svm-runner/src/main.rs) and
-[`svm-runner/src/boring_tests.rs`](svm-runner/src/boring_tests.rs) (97 `#[test]` functions, counted from
+[`svm-runner/src/boring_tests.rs`](svm-runner/src/boring_tests.rs) (106 `#[test]` functions, counted from
 source, not re-run for this document). Tests are execution evidence, not theorems.
 
 ---

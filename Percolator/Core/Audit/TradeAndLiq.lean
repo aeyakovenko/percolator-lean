@@ -84,17 +84,26 @@ def pflBookOk (b0 b1 : ByteArray) : Prop :=
   let h1 := PortfolioHeader.readBytes b1
   h1.magic = h0.magic ∧ h1.dex = h0.dex ∧ (pflTotalsExact b0 → pflTotalsExact b1)
 
+/-- Unrealized `posPnl` pending on the 8 legs of the portfolio account bytes `b`. -/
+def pflPendingGain (b : ByteArray) : Nat :=
+  ((List.range 8).map fun j => if (legAt b j).active = 0 then 0 else (legAt b j).posPnl.toNat).sum
+
+/-- Post-trade initial-margin coverage (`#342`): `totalIm ≤ capital + totalLockedMm + pending posPnl`.
+    Trades only. The kernel (`Kernels.requireTradeIm`) counts at most the funded pro-rata share of each
+    fresh sibling gain, so this bound is looser than the on-chain gate. Withdrawals never count it. -/
+def pflTradeImOk (b : ByteArray) : Prop :=
+  let h := PortfolioHeader.readBytes b
+  h.totalIm.toNat ≤ h.capital.toNat + h.totalLockedMm.toNat + pflPendingGain b
+
 /-- Mode-0 open/increase trade invariants: active market, fresh oracle, `execPrice` spread clamp
-    within `imBps - mmBps`, and post-trade initial-margin coverage on both counterparties. -/
-def tradeOpenGuards (slot : UInt64) (m0 : Market) (execPrice : UInt64) (pL1 pS1 : PortfolioHeader) :
-    Prop :=
+    within `imBps - mmBps`, and post-trade initial-margin coverage (`pflTradeImOk`) on both counterparties. -/
+def tradeOpenGuards (slot : UInt64) (m0 : Market) (execPrice : UInt64) (b1 b2 : ByteArray) : Prop :=
   m0.status = STATUS_ACTIVE ∧
   mktOracleFresh m0 slot ∧
   (execPrice = 0 ∨
     (let diff := if execPrice > m0.markPrice then execPrice - m0.markPrice else m0.markPrice - execPrice
      diff.toNat ≤ m0.markPrice.toNat * (m0.imBps - m0.mmBps).toNat / BPS_DEN.toNat)) ∧
-  pL1.totalIm.toNat ≤ pL1.capital.toNat + pL1.totalLockedMm.toNat ∧
-  pS1.totalIm.toNat ≤ pS1.capital.toNat + pS1.totalLockedMm.toNat
+  pflTradeImOk b1 ∧ pflTradeImOk b2
 
 /-! ### Op 10 (`RefreshLeg`): Permissionless Single-Leg Refresh, Bankrupt Probe & Frame -/
 
@@ -175,8 +184,7 @@ def TradeAuthSolvencyAndFrame : Prop :=
       pflBookOk (c.acctOrEmpty pflL.key).data pL'.data ∧
       pflBookOk (c.acctOrEmpty pflS.key).data pS'.data ∧
       (byteArrayRead ix 1 = 0 →
-        tradeOpenGuards c.slot m0 execPrice
-          (PortfolioHeader.readBytes pL'.data) (PortfolioHeader.readBytes pS'.data)) ∧
+        tradeOpenGuards c.slot m0 execPrice pL'.data pS'.data) ∧
       (∀ k, k ≠ dex.key → k ≠ mkt.key → k ≠ pflL.key → k ≠ pflS.key →
         (runCore c pid ms sg ix).accts k = c.accts k)
 
@@ -197,7 +205,7 @@ def TradeRejectsUnsignedOrAliased : Prop :=
     `hCpi : VerifyCpiHandler` enforces valid offer count `1 ≤ k ≤ 8`, non-aliased portfolios,
     taker auth, LP-pinned external `matcherProg`/`matcherCtx`, post-CPI `matcherHeaderValid` and
     per-leg `matcherQuoteBound` (via `externalMatcherSpec` binding `maxQty`/`limitPrice`/fill),
-    post-trade IM (`pflImOk`) on open legs, `dexBucketLedger` 5-bucket solvency, frozen DEX/market
+    post-trade IM (`pflTradeImOk`) on open legs, `dexBucketLedger` 5-bucket solvency, frozen DEX/market
     rules, `pflTotalsExact`, and exact non-interference outside the touched slots. -/
 def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
   ∀ c pid ms sg ix hCpi,
@@ -224,8 +232,7 @@ def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
         matcherHeaderValid (MatcherRetHeader.readBytes mc'.data) (preSeq + 1) ∧
         ∀ j, j < k → matcherQuoteBound ix mc'.data j) ∧
       ((matcherOfferAt ix (k - 1)).1 = 0 →
-        pflImOk (PortfolioHeader.readBytes pT'.data) ∧
-        pflImOk (PortfolioHeader.readBytes pL'.data)) ∧
+        pflTradeImOk pT'.data ∧ pflTradeImOk pL'.data) ∧
       dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
       (dexBucketLedger dex.key).total c'.accts = (dexBucketLedger dex.key).total c.accts ∧
       (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧

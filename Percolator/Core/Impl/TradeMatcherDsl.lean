@@ -79,10 +79,6 @@ def matcherQuoteBound (ix mcData : ByteArray) (j : Nat) : Prop :=
   (externalMatcherSpec maxQty limitPrice (takerIsBuyingOf mode takerIsLong)).quoteRel
     (fun _ => 0) (fun _ => 0) (matcherLegQuoteAt mcData j)
 
-/-- Post-trade initial-margin sufficiency (`totalIm ≤ capital + totalLockedMm`). -/
-def pflImOk (p : PortfolioHeader) : Prop :=
-  p.totalIm.toNat ≤ p.capital.toNat + p.totalLockedMm.toNat
-
 /-- Canonical account metadata list for Op 23 (`TradeWithMatcher`) over `mkts`. -/
 def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : Pubkey)
     (mkts : List Pubkey) : List TxAccMeta :=

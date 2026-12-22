@@ -231,17 +231,17 @@ successful run of the named Lean handler and derives guards and effects.
 | 7 | `handleWithdrawCollateral` | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1823) |
 | 8 | `handleDepositInsurance` | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1393) |
 | 9 | `handleWithdrawInsurance` | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1397) |
-| 10 | `handleRefreshLeg` | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L725) |
-| 11 | `handleTrade` | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L188) |
-| 12 | `handleLiquidate` | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L552) |
-| 13 | `handleClearDeadLeg` | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L825) |
+| 10 | `handleRefreshLeg` | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L904) |
+| 11 | `handleTrade` | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L368) |
+| 12 | `handleLiquidate` | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L731) |
+| 13 | `handleClearDeadLeg` | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1004) |
 | 14 | `handleStartWindDown` | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L431) |
 | 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1978) |
-| 17 | `handleClaimResolved` | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L663) |
+| 17 | `handleClaimResolved` | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842) |
 | 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2734) |
 | 21 | `handleClaimReward` | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1416) |
 | 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1058) |
-| 23 | `handleTradeWithMatcher` | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1031), [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1091) |
+| 23 | `handleTradeWithMatcher` | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1263), [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1323) |
 | 24 | `handleDepositBuffer` | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) |
 | 25 | `handleWithdrawBuffer` | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) |
 
@@ -347,7 +347,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | Matcher | [`matcher_init_pins_authorities`](Percolator/Verify/TypedMatcherSpecs.lean#L63), [`matcher_match_return_header_and_bounds`](Percolator/Verify/TypedMatcherSpecs.lean#L262) |
 | LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L45), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L109), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L34) |
 | OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L100), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L88), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L406) |
-| Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L27), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L33), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L802), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1358) |
+| Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L27), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L33), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L981), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1590) |
 | Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3063), [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3088), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3108), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1205), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1219) |
 
 **Scope notes on these specs** (carried over from before the reduction; the theorems are unchanged):
@@ -755,23 +755,33 @@ a deployed ProgramData account is frozen to begin with is an operational check (
   the two portfolio keys are distinct. It does **not** establish that those signers equal the owners stored in
   the portfolios: `handleTrade_spec` does not export that equality.
 - **`liquidate_summary` is read off the successful run**, through the one shared symbolic execution
-  [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L552) (also the source of
+  [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L731) (also the source of
   `compiled_liquidate_passes_guard`). It chains `unpack → getClockSlot → findLegLoop → settleAndRefreshLeg →`
-  [`liqFreshState`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L228) and the liquidatable guard directly from
+  [`liqFreshState`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L408) and the liquidatable guard directly from
   `run`: the parsed accounts, the clock sample `slot`, the leg index `i` found for the market, the state `settled` after
   that leg is settled (mode from instruction byte 1), the freshness loop succeeding on `fresh = liqFreshState settled …`
   (so, given the portfolio frame and `StackRoom fresh 192`, every active non-flat leg was refreshed at `slot`), and "a
   shortfall, or portfolio equity below total cached MM, or (Mode 1, `#366`) the target leg's capital + lock + PnL below
   half its own cached MM". The trailing-account cursor and count in the
-  loop context are pinned: they are the outputs of [`liqTrail`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L212),
+  loop context are pinned: they are the outputs of [`liqTrail`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L392),
   the handler's own trailing-account block, on the instruction's account count and mode. **Not in `liquidate_summary`
   yet:** the fee cap, the fee transfer and any description of `post`. The fee cap remains only in
-  [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L552), which pins neither `maxFee` nor the
+  [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L731), which pins neither `maxFee` nor the
   transfer states.
 - With no `WaveHandlers` premise (`core_wave_handlers tw` supplied internally, §6.7):
   [`compiled_trace_abstract_solvency`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L85) and
   [`compiled_trace_vault_no_delegate`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L329).
 - Witness: [`absRel_witness`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L347).
+
+**Funded sibling credit (`#342`, Ops 11 / 23 only).** The kernel gate
+[`requireTradeIm`](Percolator/Core/Kernels.lean#L649) keeps the freshness and `lockedMm >= cachedMm` checks, and may
+cover a shortfall of `capital + totalLockedMm` below `totalIm` with the funded pro-rata share of sibling gains.
+[`fundedLegPnl_le`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L169) bounds that share by the leg's `posPnl`,
+[`fundedLegPnl_le_pool`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L198) by the market's `realizedPool`, and
+[`creditedLegPnl_stale`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L227) gives zero for a stale, wind-down or
+resolved market. The transaction-level statements conclude only the looser
+[`pflTradeImOk`](Percolator/Core/Audit/TradeAndLiq.lean#L94) (all pending `posPnl`): the funded, sibling-only limits
+are kernel facts. Withdrawals (Op 7) are unchanged.
 
 ### 6.3 Compiled backward safety and forward cranks (two files, `#200`)
 
@@ -780,16 +790,16 @@ narrow gap **G3** for three opcodes. They do not discharge **G2**.
 
 **[`PromiseCoreBackwardSafety`](Percolator/Verify/PromiseCoreBackwardSafety.lean)** reads one fact out of one run each,
 on the netted-trade kit of [`AbstractTradeAndLiqSpecs`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean)
-([`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L857),
-[`ImOk`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L905),
-[`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L908),
-[`tradeStage`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L951)):
+([`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1036),
+[`TradeImOk`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L157),
+[`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1087),
+[`tradeStage`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1183)):
 
 | Fact | Theorem | Assumed, and what is not concluded |
 |---|---|---|
-| **Netted trade, opcode 11 with mode byte 4.** A residual that is opened passes initial margin on both portfolios. A hand-off that uses up the rest passes it on its receiver | [`handleTrade_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L146), through [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L91) and the rule [`NettedFlipIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L78) | The layout [`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L908) of the two portfolios is a hypothesis. An IM check writes stack scratch, so the inequality checked first is concluded at `post` only under `StackRoom` of 320 bytes at the later check ([`BothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L36), [`HandOffIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L54)). Opcode 23 is not covered |
-| **Liquidation does not loop.** A second `Liquidate` on a leg that carries [`SettledHealthy`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L185) fails | [`handleLiquidate_partial_second_errors_of_post`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L694) | `SettledHealthy` is a **hypothesis** about the state the second attempt runs on. It is not derived from the post-state of a first liquidation |
-| **Winner payout, no double claim (`#202`).** `ClaimResolved` credits exactly `resolvedPayout` (`posPnl * resolvedNum / resolvedDen`) to the capital read at `post`, through the final dust sweep. At `post` the claimed leg `i` has `posPnl = 0` and `resolvedPayout = 0` | [`handleClaimResolved_exact_payout`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L856) | Layout `PFrame` and 8 bytes of stack at the parsed state are hypotheses. Both `#202` conjuncts come from [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L663), where [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L240) keeps the header and all 8 legs. They are facts about `post` of this one run: no second `ClaimResolved` run is modelled |
+| **Netted trade, opcode 11 with mode byte 4.** A residual that is opened passes opening-trade margin on both portfolios. A hand-off that uses up the rest passes it on its receiver. Since `#342` this is [`TradeImOk`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L153): `totalIm <= capital + totalLockedMm + pending posPnl`, not the strict `capital + totalLockedMm` bound | [`handleTrade_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L148), through [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L93) and the rule [`NettedFlipIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L80) | The layout [`Pair`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1087) of the two portfolios is a hypothesis. An IM check writes stack scratch, so the inequality checked first is concluded at `post` only under `StackRoom` of 320 bytes at the later check ([`BothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L36), [`HandOffIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L56)). Opcode 23 is not covered |
+| **Liquidation does not loop.** A second `Liquidate` on a leg that carries [`SettledHealthy`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L187) fails | [`handleLiquidate_partial_second_errors_of_post`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L696) | `SettledHealthy` is a **hypothesis** about the state the second attempt runs on. It is not derived from the post-state of a first liquidation |
+| **Winner payout, no double claim (`#202`).** `ClaimResolved` credits exactly `resolvedPayout` (`posPnl * resolvedNum / resolvedDen`) to the capital read at `post`, through the final dust sweep. At `post` the claimed leg `i` has `posPnl = 0` and `resolvedPayout = 0` | [`handleClaimResolved_exact_payout`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L858) | Layout `PFrame` and 8 bytes of stack at the parsed state are hypotheses. Both `#202` conjuncts come from [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842), where [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L420) keeps the header and all 8 legs. They are facts about `post` of this one run: no second `ClaimResolved` run is modelled |
 
 **Op 14 contract.** Start with [`permissionless`](Percolator/Verify/PromiseWindDown.lean#L247).
 An active, live market with a stale oracle can enter wind-down without any signature.
@@ -839,7 +849,7 @@ about the values written, and none discharges **G2**.
 The market part of a wall is [`SolventW`](Percolator/Verify/PromiseCoreKernelFootprints.lean#L50) (outside `buffer`,
 `cumBadDebtPaid`, and the four oracle fields) or [`BankruptW`](Percolator/Verify/PromiseCoreKernelFootprints.lean#L53)
 (adding `buffer` and `cumBadDebtPaid`, still outside the four oracle fields). The `TradeWithMatcher` prep loop stays
-inside its wall and yields `EntM` ([`prep_mkt`](Percolator/Verify/PromiseCoreKernelFootprints.lean#L424)). A wall is an
+inside its wall and yields `EntM` ([`prep_mkt`](Percolator/Verify/PromiseCoreKernelFootprints.lean#L432)). A wall is an
 upper bound on the written bytes, not the exact field list; placement inside serialized slots happens in
 `PromiseCoreWaveHandlers*`.
 
@@ -979,7 +989,7 @@ for the 21-opcode field frames (§6.4) and `HandlerRel` for `MktInsStepLaw` and 
 | `vault` | 6, 7, 8, 9, 21, 24, 25 | [`vaultOpsKept`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean#L403) | [`PromiseCoreWaveHandlersVault`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean) |
 | `trade` | 10, 17 | [`refreshLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L752), [`claimResolved_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1257) | [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) |
 | `trade` | 13 | [`clearDeadLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1504) | same |
-| `trade` | 11 (`Trade`, modes 0 to 4) | [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) | [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) |
+| `trade` | 11 (`Trade`, modes 0 to 4) | [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L932) | [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) |
 | `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1394) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
 | `trade` | 12 (`Liquidate`, mode 0 with zero fee and mode 1 with zero or positive fee, SPL Token v1 or Token-2022) | [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1374) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) on [`PromiseCoreWaveHandlersLiqFee`](Percolator/Verify/PromiseCoreWaveHandlersLiqFee.lean) |
 | all | 21 of 21 | [`core_handler_kept`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1417), [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1421) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) |
@@ -999,10 +1009,10 @@ How the pieces fit:
 - [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) defines the trade
   relation [`TR`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L69) (dex and market clauses, each portfolio
   keeps its header identity and carries `totalLockedMm = Σ legLock`), proves that `tradeCore` in modes 0 to 3 and
-  `tradeNettedCore` keep it ([`tradeCore_pres`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L587),
-  [`tradeNettedCore_pres`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L612)), and lifts it through
+  `tradeNettedCore` keep it ([`tradeCore_pres`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L589),
+  [`tradeNettedCore_pres`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L614)), and lifts it through
   `commitTx` for a dex, a market and two portfolio slots of any bundle
-  ([`quadStep_of_slots`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L700), used by opcodes 11 and 12).
+  ([`quadStep_of_slots`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L702), used by opcodes 11 and 12).
 - [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) runs the handler
   through the matcher CPI ([`twm_mid`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1049), sharing
   `prep_slots` of §6.4), keeps `TR` across the settle loop for every offered market

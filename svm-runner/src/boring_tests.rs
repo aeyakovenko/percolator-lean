@@ -1257,6 +1257,126 @@ pub fn test_boring_withdraw_margin_checks_and_freshness(elf: &[u8]) {
     e.check("t11-final");
 }
 
+/// `#342`: the funded pro-rata share of a fresh sibling gain counts for opening-trade IM, never for withdrawals.
+pub fn test_boring_funded_sibling_gain_trade_credit(elf: &[u8]) {
+    let mut e = BoringEnv::new(elf);
+    let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 0, 400);
+    let eth = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 0, 400);
+    let t = e.create_trader(1_000 * POS_SCALE, 40 * POS_SCALE);
+    let mm = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let l1 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let l2 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+
+    // `t` is long 1 BTC and short 2 ETH (against `l1` and `l2`, 1 each).
+    e.trade(btc, &t, &mm, 0, POS_SCALE);
+    e.trade(eth, &l1, &t, 0, POS_SCALE);
+    e.trade(eth, &l2, &t, 0, POS_SCALE);
+    // Both -> $90: BTC loses $10, the ETH short gains $20. Nobody has paid the ETH gain yet (`R = 0`).
+    e.update_oracle(btc, 90 * POS_SCALE, 0, 0);
+    e.update_oracle(eth, 90 * POS_SCALE, 0, 0);
+    e.touch_oracle(btc);
+    e.refresh(btc, &mm);
+    e.refresh(btc, &t);
+    e.refresh(eth, &t);
+    assert_eq!(e.capital(&t), 30 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &eth, MKT_TOTAL_POS_PNL), 20 * POS_SCALE);
+
+    let open_btc = |e: &BoringEnv, qty: u64| {
+        with_trailing_markets(
+            ix_trade(e.prog_id, e.dex, btc, t.pfl, t.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 0, qty),
+            &[eth],
+        )
+    };
+    let buy_fails = |e: &mut BoringEnv, qty: u64, label: &str| {
+        let ix = open_btc(e, qty);
+        send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp], 107, label);
+    };
+    let withdraw_4_fails = |e: &mut BoringEnv, label: &str| {
+        let ix = with_trailing_markets(
+            ix_withdraw_collateral(
+                e.prog_id, e.dex, t.pfl, t.kp.pubkey(), t.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, 4 * POS_SCALE,
+            ),
+            &[btc, eth],
+        );
+        send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp], 107, label);
+    };
+
+    // +1 BTC needs IM $36 against $30 of capital. An unfunded gain earns nothing.
+    buy_fails(&mut e, POS_SCALE, "#342 unfunded sibling gain is not credited");
+    // `l1` pays $10 of the $20: the gain stays pending (all-or-nothing realize), half of it funded.
+    e.refresh(eth, &l1);
+    e.refresh(eth, &t);
+    assert_eq!(read_u64(&e.svm, &eth, MKT_REALIZED_POOL), 10 * POS_SCALE);
+    assert_eq!(e.capital(&t), 30 * POS_SCALE);
+    // Withdrawals are unchanged: IM is $27, so $4 of the $30 cannot leave despite the $10 funded gain.
+    withdraw_4_fails(&mut e, "#342 funded sibling gain is never withdrawable");
+    // +2 BTC needs IM $45: more than $30 + $10 funded, less than $30 + $20 face value.
+    buy_fails(&mut e, 2 * POS_SCALE, "#342 only the funded pro-rata share is credited");
+    // +1 BTC needs IM $36 <= $30 + $10.
+    let ix = open_btc(&e, POS_SCALE);
+    send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp]);
+    assert_eq!(read_u64(&e.svm, &t.pfl, 104), 36 * POS_SCALE);
+    assert_eq!(e.capital(&t), 30 * POS_SCALE);
+    withdraw_4_fails(&mut e, "#342 nothing withdrawable after a credited trade");
+    e.check("t342-credited-open");
+}
+
+/// `#342`: a funded gain on a flat sibling leg stops counting once that market's oracle goes stale.
+pub fn test_boring_stale_sibling_gain_not_credited(elf: &[u8]) {
+    let mut e = BoringEnv::new(elf);
+    let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 0, 400);
+    let eth = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 0, 400);
+    let t = e.create_trader(1_000 * POS_SCALE, 40 * POS_SCALE);
+    let mm = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let l1 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let l2 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let w = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+    let l3 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+
+    e.trade(btc, &t, &mm, 0, POS_SCALE);
+    e.trade(eth, &l1, &t, 0, POS_SCALE);
+    e.trade(eth, &l2, &t, 0, POS_SCALE);
+    e.trade(eth, &l3, &w, 0, 2 * POS_SCALE);
+    e.update_oracle(btc, 90 * POS_SCALE, 0, 0);
+    e.update_oracle(eth, 90 * POS_SCALE, 0, 0);
+    e.touch_oracle(btc);
+    e.refresh(btc, &mm);
+    e.refresh(btc, &t);
+    e.refresh(eth, &w);
+    e.refresh(eth, &t);
+    // `t` closes ETH against `l1` / `l2`, who pay $20 of the $40 pending: `t` is flat with a half-funded $20.
+    e.trade(eth, &l1, &t, 1, POS_SCALE);
+    e.trade(eth, &l2, &t, 1, POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &eth, MKT_TOTAL_POS_PNL), 40 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &eth, MKT_REALIZED_POOL), 20 * POS_SCALE);
+    assert_eq!(e.capital(&t), 30 * POS_SCALE);
+
+    // Let ETH go stale while BTC stays fresh. +3 BTC needs IM $36: the $10 funded share is not credited.
+    e.advance_slot(100);
+    e.touch_oracle(btc);
+    e.refresh(btc, &mm);
+    e.refresh(btc, &t);
+    let open_btc = |e: &BoringEnv| {
+        with_trailing_markets(
+            ix_trade(e.prog_id, e.dex, btc, t.pfl, t.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 0, 3 * POS_SCALE),
+            &[eth],
+        )
+    };
+    let ix = open_btc(&e);
+    send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp], 107, "#342 stale sibling gain");
+
+    // Same state with a fresh ETH oracle: the trade passes.
+    e.touch_oracle(eth);
+    e.touch_oracle(btc);
+    e.refresh(btc, &mm);
+    e.refresh(btc, &t);
+    let ix = open_btc(&e);
+    send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &t.kp, &mm.kp]);
+    assert_eq!(read_u64(&e.svm, &t.pfl, 104), 36 * POS_SCALE);
+    assert_eq!(e.capital(&t), 30 * POS_SCALE);
+    e.check("t342-stale-then-fresh");
+}
+
 /// 12. Boring external `matcher.so` CPI-Out PropAMM single-signer fills (two takers + direct EOA LP withdrawal).
 pub fn test_boring_matcher_amm_single_signer_fills(elf: &[u8], matcher_elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
@@ -20654,6 +20774,8 @@ mod tests {
     #[test] fn boring_12_matcher_amm_single_signer_fills() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); test_boring_matcher_amm_single_signer_fills(&e, &m); }
     #[test] fn boring_13_insurance_lp_deposit_yield_withdraw() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_boring_insurance_lp_deposit_fee_yield_withdraw(&e, &ins); }
     #[test] fn boring_14_market_winddown_exit_and_tombstone() { let e = load_elf("percolator.so"); test_boring_market_winddown_exit_orders_and_tombstone(&e); }
+    #[test] fn boring_funded_sibling_gain_trade_credit_342() { let e = load_elf("percolator.so"); test_boring_funded_sibling_gain_trade_credit(&e); }
+    #[test] fn boring_stale_sibling_gain_not_credited_342() { let e = load_elf("percolator.so"); test_boring_stale_sibling_gain_not_credited(&e); }
     #[test] fn boring_15_security_revival_and_dirty_init_regressions() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_security_revival_and_dirty_init_regressions(&e, &ins); }
     #[test] fn boring_16_audited_security_regressions() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let ins = load_elf("insurance_module.so"); test_audited_security_regressions(&e, &m, &ins); }
     #[test] fn boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(&e, &ins); }

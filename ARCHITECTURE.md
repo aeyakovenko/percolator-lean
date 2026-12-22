@@ -237,7 +237,7 @@ All ten production companion programs live in `Percolator/*.lean`, compile to st
 # 1. Build the typed core, Lean 4 specs & TypedHygieneCheck, compile + --certify the
 #    11 production ELFs (plus the test-only evil_matcher.so and noop fixtures), run all 17
 #    LiteSVM verification/fuzz suites, and run the standalone Rust/LiteSVM release tests
-#    (`cargo test --release`; 97 `#[test]` functions in `boring_tests.rs`):
+#    (`cargo test --release`; 106 `#[test]` functions in `boring_tests.rs`):
 ./scripts/build-and-test.sh
 
 # 2. Or run the standalone Rust/LiteSVM release tests directly:
