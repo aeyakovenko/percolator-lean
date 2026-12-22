@@ -3,13 +3,14 @@
 This audit guide documents the formally verified guarantees for **`Percolator.IncentivesModule`** -- the epoch-based
 SPL reward-minting and governance-parameterized emissions companion program -- stated directly over the **real compiled
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
-`38976` bytes, SHA-256 `bd8bc77198694e2cc61d11fa8f47db2bf57822ebf00b0232c9b336f37ff55d08`).
+`38760` bytes, SHA-256 `477182ff5fbb1841283dc8f9ecd0dd4845242af07f9f540667a20c65adb70561`).
 
-- **Audit Statements (READ THIS -- 897L < 932L Impl, zero proof/verify/core imports):**
+- **Audit Statements (READ THIS -- 897L < 1,530L Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
 - **Executable ABI Suite (24 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
   [`Percolator/Incentives/Abi/Incentives.lean`](Abi/Incentives.lean)
 - **Kernel-Checked Proofs (machine-verified, strictly `[propext, Classical.choice, Quot.sound]`):**
+  - [`IncentivesDslEq.lean`](Proofs/IncentivesDslEq.lean) -- each DSL-ported handler equals its pre-port text
   - [`IncentivesHelpers.lean`](Proofs/IncentivesHelpers.lean) -- shared dispatch/frame kit
   - [`IncentivesPdaBind.lean`](Proofs/IncentivesPdaBind.lean) -- canonical SHA-256 PDA & identity-field bridges
   - [`IncentivesAdmin.lean`](Proofs/IncentivesAdmin.lean) -- Ops `0, 1, 4` + Unknown
@@ -44,8 +45,8 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
 
 ## Reading Lean as a Rust Engineer (90-Second Primer)
 
-Only [`Audit/Incentives.lean`](Audit/Incentives.lean) and [`IncentivesModule.lean`](../IncentivesModule.lean) require
-human review. Lean's small kernel verifies every file in `Proofs/` under standard axioms only (`0` `sorry`, `0` `admit`,
+Only [`Audit/Incentives.lean`](Audit/Incentives.lean), [`IncentivesModule.lean`](../IncentivesModule.lean) and its DSL
+stages in [`Impl/`](Impl/) require human review. Lean's small kernel verifies every file in `Proofs/` under standard axioms only (`0` `sorry`, `0` `admit`,
 `0` `native_decide`):
 
 | Lean syntax | Rust mental model |

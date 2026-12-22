@@ -365,7 +365,8 @@ theorem claimPrefix_forward {c : Chain} {pid : Pubkey}
     (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) +
       EpochPool.totalMintedOff) ((poolOf c pool.key).totalMinted + payU)
   refine ⟨payU, s4, ?_, hPayNat⟩
-  unfold claimPrefix claimOpenSlot
+  simp only [claimPrefix_eq]
+  unfold claimOpenSlot
   simp only [bind_assoc]
   rw [bind_ok hp]
   dsimp only

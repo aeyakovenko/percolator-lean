@@ -271,8 +271,8 @@ private theorem closeChk_extra {input : Ptr} {s s' : SvmState}
         WritesOnly s pre [(AccountView.dataPtr chk, ReceiptCheckpoint.size)]) ∧
       ((pre.mem dest = 0xFF ∧ IncentivesModule.drainClosedAccount chk dest pre = .ok () s') ∨
        (pre.mem dest = 2 ∧ IncentivesModule.drainClosedAccount chk owner pre = .ok () s')) := by
-  unfold handleCloseReceiptCheckpoint claimOpenSlot checkRec AccountView.requireNonDup
-    IncentivesModule.resolveDrainDest at h
+  simp only [handleCloseReceiptCheckpoint_eq] at h
+  unfold claimOpenSlot checkRec AccountView.requireNonDup IncentivesModule.resolveDrainDest at h
   simp only [bind_assoc] at h
   svm_symexec +split h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
@@ -524,8 +524,8 @@ private theorem closeApp_extra {input : Ptr} {s s' : SvmState}
       (SpanValid (AccountView.dataPtr applied) AppliedProposal.size →
         WritesOnly s pre [(AccountView.dataPtr applied, AppliedProposal.size)]) ∧
       IncentivesModule.drainClosedAccount applied dest pre = .ok () s' := by
-  unfold handleCloseAppliedProposal applyDeadlineSlot checkRec AccountView.requireNonDup
-    checkPdaKey at h
+  simp only [handleCloseAppliedProposal_eq] at h
+  unfold applyDeadlineSlot checkRec AccountView.requireNonDup checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
@@ -764,7 +764,8 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
           (IncentiveConfig.read s (AccountView.dataPtr cfg)).weightReserve.toNat -
             tgtBound (IncentiveTarget.read s (AccountView.dataPtr target)) +
             (IncentiveTarget.read s (AccountView.dataPtr target)).activeWeight.toNat < 2 ^ 64)) := by
-  unfold handleVetoPendingActivation checkRec checkPdaKey at h
+  simp only [handleVetoPendingActivation_eq] at h
+  unfold checkRec checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec +split h
   rotate_left 3

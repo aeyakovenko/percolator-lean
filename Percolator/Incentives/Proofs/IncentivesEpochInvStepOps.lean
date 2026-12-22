@@ -247,7 +247,8 @@ private theorem op2_meta {input : Ptr} {s s' : SvmState}
         let p' := EpochPool.read s' (AccountView.dataPtr pool)
         p'.magic = p0.magic ∧ p'.cfg = p0.cfg ∧ p'.epoch = p0.epoch ∧ p'.target = p0.target ∧
         p'.epochMintCap = p0.epochMintCap ∧ p'.totalMinted = p0.totalMinted) := by
-  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [handleSubmitReceipt_eq] at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   have h6 : (6 : UInt64).toNat = 6 := rfl
@@ -468,7 +469,8 @@ private theorem op3_pool_fields_mid {input : Ptr} {s mid : SvmState}
         let pM := EpochPool.read mid (AccountView.dataPtr pool)
         pM.magic = p0.magic ∧ pM.cfg = p0.cfg ∧ pM.epoch = p0.epoch ∧
         pM.target = p0.target ∧ pM.epochMintCap = p0.epochMintCap) := by
-  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [claimPrefix_eq] at h
+  unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
   have h8 : (8 : UInt64).toNat = 8 := rfl

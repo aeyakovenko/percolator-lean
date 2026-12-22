@@ -101,7 +101,8 @@ private theorem op2_chk_owner_meta {input : Ptr} {s s' : SvmState}
         SpanValid (AccountView.dataPtr chk) ReceiptCheckpoint.size →
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size),
           (AccountView.dataPtr chk, ReceiptCheckpoint.size)]) := by
-  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [handleSubmitReceipt_eq] at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
@@ -222,7 +223,8 @@ private theorem op3_score_mid {input : Ptr} {s mid : SvmState}
           (AccountView.dataPtr chk) ReceiptCheckpoint.size →
         (EpochPool.read mid (AccountView.dataPtr pool)).totalScore =
           (EpochPool.read s (AccountView.dataPtr pool)).totalScore) := by
-  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [claimPrefix_eq] at h
+  unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, hparse, hcursor, hcursor_1, by assumption,

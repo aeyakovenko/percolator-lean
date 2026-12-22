@@ -25,7 +25,14 @@ import Percolator.Governance.Impl.GovDsl
 import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Incentives.Impl.Layout
 import Percolator.Incentives.Impl.IncentivesDsl
+import Percolator.Incentives.Impl.DslKit
+import Percolator.Incentives.Impl.InitDsl
+import Percolator.Incentives.Impl.SubmitDsl
+import Percolator.Incentives.Impl.ClaimDsl
+import Percolator.Incentives.Impl.ApplyDsl
+import Percolator.Incentives.Impl.VetoDsl
 import Percolator.IncentivesModule
+import Percolator.Incentives.Proofs.IncentivesDslEq
 import Percolator.Core.Check
 import Percolator.Vault.Audit.VaultAll
 import Percolator.Vault.CrossAudit

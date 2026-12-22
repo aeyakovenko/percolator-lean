@@ -171,7 +171,8 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
           spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size (AccountView.dataPtr receipt) 136 →
           (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
             readPubkey s (AccountView.keyPtr owner))) := by
-  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [handleSubmitReceipt_eq] at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, owner,
@@ -231,8 +232,8 @@ theorem applyGov_kind0_cfg_targetKey {input : Ptr} {s s' : SvmState}
             (AccountView.dataPtr prop) GovProposal.size →
           (IncentiveTarget.read s' (AccountView.dataPtr target)).targetKey =
             (GovProposal.read s (AccountView.dataPtr prop)).targetKey)) := by
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -294,8 +295,8 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
             readPubkey s (AccountView.keyPtr cfg) ∧
           readPubkey s (AccountView.keyPtr target) =
             (GovProposal.read s (AccountView.dataPtr prop)).targetKey)) := by
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -352,7 +353,8 @@ theorem veto_owners_cfg {input : Ptr} {s s' : SvmState}
         readPubkey s (AccountView.ownerPtr target) = readPubkey s progId ∧
         (IncentiveTarget.read s (AccountView.dataPtr target)).cfg =
           readPubkey s (AccountView.keyPtr cfg)) := by
-  run_unfolded +split h [handleVetoPendingActivation, checkRec, checkPdaKey]
+  simp only [handleVetoPendingActivation_eq] at h
+  run_unfolded +split h [checkRec, checkPdaKey]
   rotate_left 3
   cases h
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1, hreq_1,
@@ -386,7 +388,8 @@ theorem claimPrefix_owners {input : Ptr} {s mid : SvmState}
       readPubkey s (AccountView.ownerPtr cfg) = readPubkey s progId ∧
       readPubkey s (AccountView.ownerPtr pool) = readPubkey s progId ∧
       readPubkey s (AccountView.ownerPtr chk) = readPubkey s progId := by
-  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [claimPrefix_eq] at h
+  unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, hparse, hcursor, hcursor_1, hreq_1, hreq_4, hreq_7⟩

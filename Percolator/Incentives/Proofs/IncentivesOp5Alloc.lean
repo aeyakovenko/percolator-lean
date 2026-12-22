@@ -419,7 +419,7 @@ theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : Byt
   let specs := txAccSpecs c ms [payerKey]
   let s0 := serializeTx c ms [payerKey] ix pid
   change allocRecPrefix ACC_MEM_LO s0 = .ok args mid at hPre
-  unfold allocRecPrefix at hPre
+  simp only [allocRecPrefix_eq] at hPre
   simp only [bind_ok_iff, require_ok_iff, pure_ok_iff, loadU8, loadU64, rawLoadU8_ok_iff,
     rawLoadU64_ok_iff] at hPre
   obtain ⟨⟨n, payer, ixS, progId⟩, s1, hParse, _, s2, ⟨_, rfl⟩,

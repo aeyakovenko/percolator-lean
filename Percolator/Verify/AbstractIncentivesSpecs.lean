@@ -1,5 +1,5 @@
 import Percolator.Verify.AbstractGovernanceSpecs
-import Percolator.IncentivesModule
+import Percolator.Incentives.Proofs.IncentivesDslEq
 import Percolator.PercolatorVault
 import Percolator.InsuranceModule
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
@@ -161,7 +161,8 @@ theorem incentives_claimEpoch_strictly_bounded (input : Ptr) (s s' : SvmState) (
       claimPrefix input s = .ok args mid ∧ Claimed s mid cfg pool chk owner args.2.2.2.2.1 := by
   obtain ⟨args, mid, pre, -⟩ := (bind_ok_iff ..).mp h
   have run := pre
-  run_unfolded pre [claimPrefix, claimOpenSlot, checkRec]
+  simp only [claimPrefix_eq] at pre
+  run_unfolded pre [claimOpenSlot, checkRec]
   subst hret
   have minted := MathAuto.toNat_add_eq hadd_3
   have guard := minted ▸ UInt64.le_iff_toNat_le.mp hreq_17
@@ -340,8 +341,8 @@ theorem incentives_applyGov_cpi_free_timelocked_and_schedule_immutable (input : 
       nextCursor prop s = .ok applied s ∧ nextCursor applied s = .ok target s ∧
       Applied s s' cfg prop applied target progId := by
   refine ⟨by cpi_free, ?_⟩
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   all_goals
@@ -605,7 +606,8 @@ theorem submitReceipt_requires_owner_signer (input : Ptr) (s s' : SvmState)
       nextCursor pool s = .ok chk s ∧ nextCursor chk s = .ok receipt s ∧ nextCursor receipt s = .ok owner s ∧
       s.readU8 owner = 255 ∧ s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ readPubkey s (keyPtr owner) = readPubkey s
         (dataPtr receipt + if (IncentiveTarget.read s (dataPtr target)).targetKind = 0 then 40 else 48) := by
-  run_unfolded h [handleSubmitReceipt, claimOpenSlot, checkRec, checkSized]
+  simp only [handleSubmitReceipt_eq] at h
+  run_unfolded h [claimOpenSlot, checkRec, checkSized]
   refine ⟨_, _, _, _, _, _, _, _, _, hparse, hreq_20, hcursor, hcursor_1, hcursor_2,
     hcursor_3, hcursor_4, ?_, hreq_21, hreq_22⟩
   unfold AccountView.requireNonDup at hrequireNonDup_5
@@ -618,7 +620,8 @@ theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s
       nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧ nextCursor pool s = .ok chk s ∧
       nextCursor chk s = .ok receipt s ∧
       Submitted s s' cfg target pool chk receipt progId (s.readU8 (ix.ptr + 1)) := by
-  run_unfolded h [handleSubmitReceipt, claimOpenSlot, checkRec, checkSized, checkPdaKey]
+  simp only [handleSubmitReceipt_eq] at h
+  run_unfolded h [claimOpenSlot, checkRec, checkSized, checkPdaKey]
   simp only [hF₂.slotEq, hF₁.slotEq] at *
   have early := claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸ UInt64.lt_iff_toNat_lt.mp hreq_26
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3,
@@ -756,7 +759,8 @@ private theorem init_spec {input : Ptr} {s s' : SvmState} (hLo : 145 ≤ s.stack
     ∃ n cfg ix progId mint tokProg, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       nextCursor cfg s = .ok mint s ∧ nextCursor mint s = .ok tokProg s ∧
       (SpanValid (dataPtr cfg) IncentiveConfig.size → Born s' cfg) ∧ MintBound s s' cfg mint tokProg progId := by
-  run_unfolded h [handleInitIncentives, checkRec, checkSplMint]
+  simp only [handleInitIncentives_eq] at h
+  run_unfolded h [checkRec, checkSplMint]
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, mint, tokProg, hparse, hcursor, hcursor_1, fun _ => ?_,
     htokProg, hreq_6, hreq_7, hreq_8, hreq_13, hreq_9, fun aboveCfg aboveProg aboveAuth => ?_,
     fun valid apart aboveKey => ?_⟩
@@ -917,7 +921,7 @@ theorem incentives_allocRecord_system_only_and_canonical_pda (input : Ptr) (s s'
   refine ⟨by cpi_free, rfl, ?_⟩
   obtain ⟨args, mid, pre, tail⟩ := (bind_ok_iff ..).mp h
   have run := pre
-  unfold allocRecPrefix at pre
+  rw [allocRecPrefix_eq] at pre
   svm_symexec pre
   obtain ⟨buf, u, alloc, ⟨⟩⟩ := (bind_ok_iff ..).mp pre
   have all := allocated hLo hHi alloc tail
@@ -958,7 +962,8 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) 
         (ReceiptCheckpoint.read pre (dataPtr chk)).epochScore = 0 ∧
         (ReceiptCheckpoint.read pre (dataPtr chk)).hasClaimed = 0) ∧
       IncentivesModule.drainClosedAccount chk target pre = .ok () s' := by
-  run_unfolded +split h [handleCloseReceiptCheckpoint, claimOpenSlot, checkRec, IncentivesModule.resolveDrainDest]
+  simp only [handleCloseReceiptCheckpoint_eq] at h
+  run_unfolded +split h [claimOpenSlot, checkRec, IncentivesModule.resolveDrainDest]
   all_goals
     exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hcursor_2, hreq_8, hkey,
       hkey_1, claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸ UInt64.le_iff_toNat_le.mp hreq_9,
@@ -1012,7 +1017,8 @@ theorem incentives_closeAppliedProposal_drains_after_deadline (input : Ptr) (s s
             (IncentiveConfig.read entry (dataPtr cfg)).epochLenSlots.toNat ≤ entry.slot.toNat ∧
       (SpanValid (dataPtr applied) AppliedProposal.size → (AppliedProposal.read pre (dataPtr applied)).applied = 0) ∧
       IncentivesModule.drainClosedAccount applied dest pre = .ok () s' := by
-  run_unfolded h [handleCloseAppliedProposal, applyDeadlineSlot, checkRec, checkPdaKey]
+  simp only [handleCloseAppliedProposal_eq] at h
+  run_unfolded h [applyDeadlineSlot, checkRec, checkPdaKey]
   have fit := applyDeadline_toNat hadd hmul hadd_1
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, dest, s₁, s₃, hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_8,
     hreq_9, hreq_10, hreq_11, hreq_12, atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_13, hreq_14, fit.1,
@@ -1142,7 +1148,8 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
       nextCursor cfg s = .ok origProp s ∧ nextCursor origProp s = .ok target s ∧
       VetoPending s s' cfg origProp target progId := by
   refine ⟨by cpi_free, ?_⟩
-  run_unfolded +split h [handleVetoPendingActivation, checkRec, checkPdaKey]
+  simp only [handleVetoPendingActivation_eq] at h
+  run_unfolded +split h [checkRec, checkPdaKey]
   rotate_left 3
   cases h
   all_goals refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1,
@@ -1399,7 +1406,8 @@ theorem incentives_setWeight_reserve_accounted (cfg target : AccountView) (progI
       c.weightReserve.toNat - oldBound.toNat + newBound.toNat ∧
     (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat ≤ 10_000 := by
   intro c t oldBound active newBound
-  run_unfolded h [applySetWeight, checkRec, promotable]
+  simp only [applySetWeight_eq] at h
+  run_unfolded h [checkRec, promotable]
   rw [show (IncentiveConfig.read s' (dataPtr cfg)).weightReserve = c.weightReserve - oldBound + newBound by
     svm_struct_update]
   exact ⟨(MathAuto.toNat_add_eq hadd).trans (congrArg (· + _) (MathAuto.toNat_sub_eq hsub)),
@@ -1415,7 +1423,8 @@ theorem incentives_addTarget_registry_preserved (cfg target : AccountView) (prog
     (h : applyAddTarget cfg target progId pData count maxTargets weight activate proposal kind s = .ok () s') :
     TargetRegistryInv (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat
       (IncentiveTarget.read s' (dataPtr target) :: rest) := by
-  run_unfolded h [applyAddTarget, checkSized]
+  simp only [applyAddTarget_eq] at h
+  run_unfolded h [checkSized]
   have reserve : (IncentiveConfig.read s' (dataPtr cfg)).weightReserve =
       (IncentiveConfig.read s (dataPtr cfg)).weightReserve + weight := by svm_struct_update
   have active : (IncentiveTarget.read s' (dataPtr target)).activeWeight = 0 := by svm_struct_update
@@ -1438,7 +1447,8 @@ theorem incentives_setWeight_registry_preserved (cfg target : AccountView) (prog
       (IncentiveTarget.read s' (dataPtr target) :: rest) := by
   have reserve := incentives_setWeight_reserve_accounted cfg target progId pData weight cur activate proposal grace
     s s' validCfg validTarget apart h
-  run_unfolded h [applySetWeight, checkRec, promotable]
+  simp only [applySetWeight_eq] at h
+  run_unfolded h [checkRec, promotable]
   let t := IncentiveTarget.read s (dataPtr target)
   have active : (IncentiveTarget.read s' (dataPtr target)).activeWeight =
       effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch cur := by svm_struct_update

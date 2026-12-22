@@ -294,8 +294,8 @@ private theorem op6_meta {input : Ptr} {s s' : SvmState}
         WritesOnly s pre [(AccountView.dataPtr chk, ReceiptCheckpoint.size)]) ∧
       ((pre.mem dest = 0xFF ∧ IncentivesModule.drainClosedAccount chk dest pre = .ok () s') ∨
        (pre.mem dest = 2 ∧ IncentivesModule.drainClosedAccount chk owner pre = .ok () s')) := by
-  unfold handleCloseReceiptCheckpoint claimOpenSlot checkRec AccountView.requireNonDup
-    IncentivesModule.resolveDrainDest at h
+  simp only [handleCloseReceiptCheckpoint_eq] at h
+  unfold claimOpenSlot checkRec AccountView.requireNonDup IncentivesModule.resolveDrainDest at h
   simp only [bind_assoc] at h
   svm_symexec +split h
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
@@ -422,8 +422,8 @@ private theorem op7_meta {input : Ptr} {s s' : SvmState}
       (SpanValid (AccountView.dataPtr applied) AppliedProposal.size →
         WritesOnly s pre [(AccountView.dataPtr applied, AppliedProposal.size)]) ∧
       IncentivesModule.drainClosedAccount applied dest pre = .ok () s' := by
-  unfold handleCloseAppliedProposal applyDeadlineSlot checkRec AccountView.requireNonDup
-    checkPdaKey at h
+  simp only [handleCloseAppliedProposal_eq] at h
+  unfold applyDeadlineSlot checkRec AccountView.requireNonDup checkPdaKey at h
   simp only [bind_assoc] at h
   have h4 : (4 : UInt64).toNat = 4 := rfl
   svm_symexec h
@@ -522,7 +522,8 @@ private theorem op8_meta {input : Ptr} {s s' : SvmState}
       (p0.actionKind = 2 →
         SpanValid (AccountView.dataPtr cfg) IncentiveConfig.size →
         WritesOnly s s' [(AccountView.dataPtr cfg, IncentiveConfig.size)]) := by
-  unfold handleVetoPendingActivation checkRec checkPdaKey at h
+  simp only [handleVetoPendingActivation_eq] at h
+  unfold checkRec checkPdaKey at h
   simp only [bind_assoc] at h
   have h3 : (3 : UInt64).toNat = 3 := rfl
   svm_symexec +split h

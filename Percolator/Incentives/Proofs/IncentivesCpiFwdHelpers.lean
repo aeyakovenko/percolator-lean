@@ -71,7 +71,8 @@ theorem claimPrefix_cfg {input : Ptr} {s mid : SvmState}
     CfgKept s mid ∧ mid.callerProgramId = s.callerProgramId ∧
     mid.txDataAllocated = s.txDataAllocated ∧ mid.slot = s.slot ∧
     mid.callerSlotOrigDataLens = s.callerSlotOrigDataLens ∧ mid.cpiTrace = s.cpiTrace := by
-  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [claimPrefix_eq] at h
+  unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
   have hClk := getClockSlot_cfg hgetClockSlot

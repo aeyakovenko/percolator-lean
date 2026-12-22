@@ -90,7 +90,8 @@ private theorem submit_extra {input : Ptr} {s s' : SvmState}
           (AccountView.dataPtr pool) EpochPool.size →
         (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).magic = INC_CHK_MAGIC ∧
         (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).hasClaimed = 0) := by
-  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [handleSubmitReceipt_eq] at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
@@ -122,7 +123,8 @@ private theorem submit_score_eq {input : Ptr} {s s' : SvmState}
             then 0 else (ReceiptCheckpoint.read s (AccountView.dataPtr chk)).epochScore.toNat) +
           ((EpochPool.read s' (AccountView.dataPtr pool)).totalScore.toNat -
             (EpochPool.read s (AccountView.dataPtr pool)).totalScore.toNat)) := by
-  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [handleSubmitReceipt_eq] at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
@@ -796,7 +798,8 @@ theorem claimPrefix_extra {input : Ptr} {s mid : SvmState}
           (AccountView.dataPtr pool, EpochPool.size)]) := by
   have hCpiEq : mid.cpiHandler = s.cpiHandler :=
     cpiHandler_eq_of_cpiFree (by cpi_free) h
-  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [claimPrefix_eq] at h
+  unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
   subst hret

@@ -6,6 +6,7 @@
 -/
 import Percolator.Verify.Promise6ProgGovIncSteps
 import Percolator.Governance.Proofs.Helpers
+import Percolator.Incentives.Proofs.IncentivesDslEq
 
 set_option autoImplicit false
 namespace Percolator.Verify.Promise6ProgGovIncExtra
@@ -549,7 +550,7 @@ private theorem footLam_of_ownFrame {s t : SvmState} {input : Ptr} {accs : List 
 theorem inc_op8_footLam : HandlerFootLam 200 Percolator.IncentivesModule.handleVetoPendingActivation := by
   intro input accs ixLen s t hv hr hSpHi h
   refine footLam_of_ownFrame hv hSpHi ?_
-  unfold Percolator.IncentivesModule.handleVetoPendingActivation at h
+  simp only [Percolator.IncentivesModule.handleVetoPendingActivation_eq] at h
   obtain ⟨⟨n, cfg, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
   have hS1 := PureM.parseIxOnly _ _ _ _ hp
   rw [hS1] at h1 hp

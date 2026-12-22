@@ -226,7 +226,8 @@ private theorem init_extra_full {input : Ptr} {s s' : SvmState}
         c'.magic = INC_CFG_MAGIC ∧ 0 < c'.epochLenSlots.toNat ∧
         c'.initEpochMint.toNat ≤ c'.terminalEpochMint.toNat ∧
         c'.genesisSlot = s.slot ∧ c'.weightReserve = 0) := by
-  unfold handleInitIncentives checkRec checkSplMint at h
+  simp only [handleInitIncentives_eq] at h
+  unfold checkRec checkSplMint at h
   simp only [bind_assoc] at h
   svm_symexec h
   have hN3 : 3 ≤ v.1.toNat := UInt64.le_iff_toNat_le.mp hreq.1
@@ -272,7 +273,8 @@ private theorem initGenesisTarget_spec {cfg target : AccountView} {progId ixEntr
       t'.magic = INC_TARGET_MAGIC ∧ t'.cfg = accKey s cfg ∧
       t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧
       newSum.toNat = weightSum.toNat + t'.activeWeight.toNat) := by
-  unfold initGenesisTarget checkSized checkPdaKey at h
+  simp only [initGenesisTarget_eq] at h
+  unfold checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
   have hNewLe : newSum.toNat ≤ BPS_DEN.toNat := by
@@ -899,7 +901,7 @@ theorem op0_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   obtain ⟨post, hDisp⟩ := incOk_iff_ok.mp hOk
   have hRun : handleInitWithGenesisTargets ACC_MEM_LO s0 = .ok () post :=
     (dispatch_eq_of_opcode (op := 0) (opcodeInput_of_bounds S.bounds 0 (by omega) hTag)).symm.trans hDisp
-  unfold handleInitWithGenesisTargets at hRun
+  simp only [handleInitWithGenesisTargets_eq] at hRun
   obtain ⟨_, s1, hInit, hAfter⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨n, cfgV, ixS, progIdV, hp, hN3, hIx113, hCfgOwnS, hCfgLenS, hCfgMag0S, hCfgWrS,
     hSp1Hi, hSp1Lo, hInitPost⟩ := init_extra_full (sp_ge 145 (by decide)) sp_le hInit

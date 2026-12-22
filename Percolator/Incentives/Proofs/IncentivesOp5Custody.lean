@@ -196,7 +196,7 @@ private theorem allocRecPrefix_default_ok {c : Chain} {pid : Pubkey} {payer reco
     MemStackOr s0 sMid (fun _ => False) := by
   intro ms s0 kind
   change allocRecPrefix ACC_MEM_LO s0 = .ok (pAcc, rAcc, sAcc, progId, recSize, lamports, buf) sMid at hPre
-  unfold allocRecPrefix at hPre
+  simp only [allocRecPrefix_eq] at hPre
   simp only [bind_ok_iff, require_ok_iff, pure_ok_iff, loadU8, loadU64, rawLoadU8_ok_iff,
     rawLoadU64_ok_iff] at hPre
   obtain ⟨⟨n, payerV, ixS, progIdV⟩, s1, hParse, _, s2, ⟨_, hS2Eq⟩,
@@ -304,7 +304,7 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
     else if kind = 2 then AppliedProposal.size else IncentiveTarget.size
   let pAcc := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
   let rAcc := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1
-  unfold handleAllocRecord at hRun
+  simp only [handleAllocRecord_eq] at hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨⟨pA, rA, sA, pId, rSz, lmp, buf⟩, sMid, hPre, hTail⟩
   obtain ⟨rfl, rfl, rfl, rfl, hKindLe, hSysKey, rfl, rfl, hSpMLo, hSpMHi, hHandM, hCidM, hPrivM, hOrigM, hMemM⟩ :=
     allocRecPrefix_default_ok S hLen hPre

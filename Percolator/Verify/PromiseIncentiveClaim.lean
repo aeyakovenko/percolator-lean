@@ -134,7 +134,7 @@ theorem claim_prefix (h : Ready s i specs width) :
     rwa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h.valid.lenLt64]
   have nc (j : Nat) (hj : j < 7) := h.valid.nextCursor_at (k := j) (by omega)
   have nd (j : Nat) (hj : j < 8) := h.valid.requireNonDup_at (Nat.lt_of_lt_of_le hj len) (h.nd j hj) IErr.badParams
-  unfold claimPrefix
+  simp only [claimPrefix_eq]
   refine (bind_ok h.valid.parseIxOnly_valid).trans ?_
   refine (bind_ok (require_succeeds _ _ _ count)).trans ?_
   iterate 7 refine (bind_ok (nc _ (by decide))).trans ?_

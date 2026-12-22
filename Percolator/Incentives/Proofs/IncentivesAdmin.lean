@@ -48,7 +48,8 @@ private theorem init_extra {input : Ptr} {s s' : SvmState}
       (SpanValid (AccountView.dataPtr cfg) IncentiveConfig.size →
         WritesOnly s s' [(AccountView.dataPtr cfg, IncentiveConfig.size)] ∧
         (IncentiveConfig.read s' (AccountView.dataPtr cfg)).magic = INC_CFG_MAGIC) := by
-  unfold handleInitIncentives checkRec checkSplMint at h
+  simp only [handleInitIncentives_eq] at h
+  unfold checkRec checkSplMint at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, hparse, hreq_2, hreq_3, hreq_4, hreq_5,
@@ -246,7 +247,7 @@ private theorem initWithGenesis_len113 {c : Chain} {ms : List TxAccMeta} {sg : L
     (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ms.length) (hLen : ix.size = 113)
     (h : handleInitWithGenesisTargets ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () s') :
     handleInitIncentives ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () s' := by
-  unfold handleInitWithGenesisTargets at h
+  simp only [handleInitWithGenesisTargets_eq] at h
   obtain ⟨u, mid, hInit, hRest⟩ := (bind_ok_iff ..).mp h
   cases u
   obtain ⟨n, cfg, ixs, progId, hp, _, _, _, _, _, _, _, _, _, _, hPost⟩ :=
@@ -299,7 +300,8 @@ private theorem applyGov_extra {input : Ptr} {s s' : SvmState}
       s.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
       s.readU64 (applied + ABI.accDataLenOffset) = AppliedProposal.size ∧
       s.readU8 (applied + ABI.accIsWritableOffset) ≠ 0 := by
-  unfold handleApplyGovProposal checkRec checkSized at h
+  simp only [handleApplyGovProposal_eq] at h
+  unfold checkRec checkSized at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -318,8 +320,8 @@ private theorem applyGov_proposalId {input : Ptr} {s s' : SvmState}
           (GovProposal.read s (AccountView.dataPtr prop)).actionKind = 1 →
           (IncentiveTarget.read s' (AccountView.dataPtr target)).pendingPropId =
             (GovProposal.read s (AccountView.dataPtr prop)).proposalId)) := by
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -352,8 +354,8 @@ private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
           WritesOnly s s'
             [(AccountView.dataPtr cfg, IncentiveConfig.size),
              (AccountView.dataPtr applied, AppliedProposal.size)])) := by
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -586,7 +588,7 @@ theorem op0_initIncentives_proved : Op0InitIncentives := by
     intro post hDisp
     have hRun : handleInitWithGenesisTargets ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
       (dispatch_eq_of_opcode (op := 0) (opcodeInput_of_bounds S.bounds 0 (by omega) hTag)).symm.trans hDisp
-    unfold handleInitWithGenesisTargets at hRun
+    simp only [handleInitWithGenesisTargets_eq] at hRun
     obtain ⟨u, mid, hInit, _⟩ := (bind_ok_iff ..).mp hRun
     cases u
     obtain ⟨_, _, _, _, hp, hCfgLen, hMag0, hSg, _, hI0, hIT, hEL, hDel, hM1, hM2, _⟩ :=

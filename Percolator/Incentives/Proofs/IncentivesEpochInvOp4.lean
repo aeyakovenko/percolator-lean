@@ -95,8 +95,8 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
           WritesOnly s s' [(AccountView.dataPtr cfg, IncentiveConfig.size),
             (AccountView.dataPtr applied, AppliedProposal.size)])) := by
   have h4 : (4 : UInt64).toNat = 4 := rfl
-  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
-    promotable, checkRec, checkSized, checkPdaKey]
+  simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
@@ -453,7 +453,7 @@ private theorem op5_bounds {input : Ptr} {s mid : SvmState}
     (h : allocRecPrefix input s = .ok res mid) :
     ∃ n cfg ix progId, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       3 ≤ n.toNat ∧ 74 ≤ ix.len.toNat := by
-  unfold allocRecPrefix at h
+  simp only [allocRecPrefix_eq] at h
   obtain ⟨⟨n, cfg, ix, progId⟩, s1, hp, hR⟩ := (bind_ok_iff ..).mp h
   have hS1 : s1 = s := (parseIxOnly_ok_elim input s s1 (n, cfg, ix, progId) hp).1
   subst s1
@@ -481,7 +481,7 @@ theorem op5_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   have hRun : handleAllocRecord ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
     (dispatch_eq_of_opcode (op := 5) (opcodeInput_of_bounds S.bounds 5 (by omega) hTag)).symm.trans hDisp
   have hRunU := hRun
-  unfold handleAllocRecord at hRunU
+  simp only [handleAllocRecord_eq] at hRunU
   obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hRunU
   obtain ⟨n, cfg, ixS, prog, hp, hN3, hIx74⟩ := op5_bounds hPre
   obtain ⟨hNeq, hIxeq⟩ := len_ge_of_parse_op4 S hp
