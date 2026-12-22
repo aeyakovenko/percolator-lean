@@ -96,7 +96,6 @@ const INS_POOL_DELAY: usize = 152;
 const INS_POOL_MARKET_ID: usize = 160;
 const INS_REC_SIZE: usize = 136;
 const INS_REC_MAGIC: usize = 0;
-const INS_REC_BUCKET: usize = 4;
 const INS_REC_SHARES: usize = 8;
 const INS_REC_PENDING: usize = 88;
 const INS_REC_UNLOCK: usize = 96;

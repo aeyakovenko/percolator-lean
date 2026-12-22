@@ -18,7 +18,7 @@
      - Subsequent deposits mint `floor(amount * totalShares / nav)` (zero dilution!).
      - CPIs into Core `Op 8 DepositInsurance(amount)` forwarding `owner` as signer.
   4. `Withdraw` (Op 2): Permissionless LP exit at ANY time — EVEN when `mkt.insFronted > 0`!
-     - Enforces optional `cooldownSlots` (`curSlot >= (lastDepositBucket << 4) + cooldownSlots`).
+     - Enforces optional `cooldownSlots` (`curSlot >= lastDepositSlot + cooldownSlots`).
      - Cash-only pro-rata payout: `payout = floor(burnShares * I / totalShares) <= I`!
      - Because `DEAD_INS_SHARES = 1_000` stays locked in `totalShares`, EVERY LP can burn 100%
        of their receipt shares even while `insFronted > 0` (zero lock-in!), while staying LPs
