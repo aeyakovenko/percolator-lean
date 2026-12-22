@@ -155,6 +155,32 @@ theorem cancelledVault_postArm (v : VaultView) (r : ReceiptView) (word0 : UInt64
     (cancelledVault v r word0).armedPendingShares = v.armedPendingShares := by
   simp [cancelledVault, pvArmedAfter, h]
 
+/-- Issue #378: the request predates the current arm and cancelling it would leave other armed shares. -/
+def CancelHeld (v : VaultView) (r : ReceiptView) (word0 : UInt64) : Prop :=
+  pvStampOf word0 < v.ammExitEpoch ∧ 0 < r.pendingWithdrawShares ∧
+    r.pendingWithdrawShares < v.armedPendingShares
+
+/-- A cancel that is not held leaves the armed snapshot unchanged or empties it (#378). -/
+theorem cancelledVault_armed_kept_or_zero (v : VaultView) (r : ReceiptView) (word0 : UInt64)
+    (h : ¬CancelHeld v r word0) :
+    (cancelledVault v r word0).armedPendingShares = v.armedPendingShares ∨
+      (cancelledVault v r word0).armedPendingShares = 0 := by
+  unfold CancelHeld at h
+  simp only [cancelledVault, pvArmedAfter]
+  split
+  · rename_i hArm
+    split
+    · rename_i hLe
+      by_cases hPos : 0 < r.pendingWithdrawShares
+      · have hEq : r.pendingWithdrawShares = v.armedPendingShares :=
+          UInt64.le_antisymm hLe (UInt64.not_lt.mp fun hLt => h ⟨hArm, hPos, hLt⟩)
+        exact Or.inr (by rw [hEq, UInt64.sub_self])
+      · have hZero : r.pendingWithdrawShares = 0 :=
+          UInt64.le_antisymm (UInt64.not_lt.mp hPos) (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))
+        exact Or.inl (by rw [hZero, UInt64.sub_zero])
+    · exact Or.inr rfl
+  · exact Or.inl rfl
+
 def requestWithdrawMetas (vault receipt owner vaultPfl percProg : Pubkey)
     (mkts : List Pubkey := []) : List TxAccMeta :=
   [⟨vault, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨vaultPfl, false⟩, ⟨percProg, false⟩] ++
@@ -300,18 +326,21 @@ def RequestWithdrawRejectsUnauthorizedOrInvalid : Prop :=
           v0.totalShares - byteArrayReadU64 ix 1 < DEAD_PV_SHARES))) →
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
 
-/-! ### Promise 3: `CancelWithdrawVault` Books, Auth & Unconditional Liveness (Op 6) -/
+/-! ### Promise 3: `CancelWithdrawVault` Books, Auth & Liveness When Not Held (Op 6) -/
 
 /-- Op 6 (`CancelWithdrawVault`) on REAL `Percolator.PercolatorVault.dispatch`:
     1. **Forward liveness:** For any bound vault, receipt, and owner signer whose vault pending total
-       covers `r0.pendingWithdrawShares`, Op 6 unconditionally commits regardless of portfolio state,
+       covers `r0.pendingWithdrawShares` and whose request is not `CancelHeld` (#378), Op 6 commits
+       regardless of portfolio state,
        subtracts `r0.pendingWithdrawShares` from `vault.totalPendingShares` (and from
        `armedPendingShares` only if the request predates the arm, `cancelledVault`), clears the receipt's
        queued fields while restarting `startSlot := c.slot` and accruing share-slots, and leaves all
        other accounts unchanged.
     2. **Backward soundness:** Any passing Op 6 enforces `owner ∈ sg`, distinct writable vault and
        receipt owned by `pid` with valid magics/cross-links, `r0.pendingWithdrawShares ≤
-       v0.totalPendingShares`, exact vault & receipt updates, and full non-interference. -/
+       v0.totalPendingShares`, a request that is not `CancelHeld` (so the armed snapshot is kept or
+       emptied, `cancelledVault_armed_kept_or_zero`), exact vault & receipt updates, and full
+       non-interference. -/
 def CancelWithdrawBooksAndAuth : Prop :=
   (∀ c pid vaultKey receiptKey ownerKey ix vA rA,
     let ms := cancelWithdrawMetas vaultKey receiptKey ownerKey
@@ -324,6 +353,7 @@ def CancelWithdrawBooksAndAuth : Prop :=
     c.accts receiptKey = some rA → rA.owner = pid → rA.data.size = PvRecOff.size.toNat →
     r0.magic = MAGIC_PVREC → r0.vault = vaultKey → r0.owner = ownerKey →
     r0.pendingWithdrawShares ≤ v0.totalPendingShares →
+    ¬CancelHeld v0 r0 (byteArrayReadU64 rA.data 0) →
     vaultOk c pid ms [ownerKey] ix = true ∧
     (∃ v' r',
       (runVault c pid ms [ownerKey] ix).accts vaultKey = some v' ∧
@@ -346,6 +376,7 @@ def CancelWithdrawBooksAndAuth : Prop :=
       (c.acctOrEmpty receipt.key).owner = pid ∧ r0.magic = MAGIC_PVREC ∧
       r0.vault = vault.key ∧ r0.owner = owner.key ∧
       r0.pendingWithdrawShares ≤ v0.totalPendingShares ∧
+      ¬CancelHeld v0 r0 (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0) ∧
       (runVault c pid ms sg ix).accts vault.key = some v' ∧
       readVault v'.data =
         cancelledVault v0 r0 (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0) ∧
@@ -453,6 +484,20 @@ def CancelVaultAmmExitWaitsForPreArm : Prop :=
       .err VErr.withdrawAlreadyPending { serializeTx c ms sg ix pid with cpiHandler := cpiH } ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
 
+/-! ### Promise 10: `CancelWithdrawVault` Cannot Shrink the Armed Snapshot (Op 6, #378) -/
+
+/-- Op 6 rejects, leaving every account unchanged, when the request is `CancelHeld`: it was queued before
+    the current arm and other armed shares would remain. The rule does not depend on the clock. -/
+def CancelWithdrawRejectsHeld : Prop :=
+  ∀ c pid vault receipt owner rest sg ix,
+    let ms := vault :: receipt :: owner :: rest
+    let v0 := readVault (c.acctOrEmpty vault.key).data
+    let r0 := readReceipt (c.acctOrEmpty receipt.key).data
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 6 →
+    CancelHeld v0 r0 (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0) →
+    vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
+
 /-! ### Concrete Outer-Existential (`∃`) Non-Vacuity Witnesses (1-to-1 Paired) -/
 
 def RequestWithdrawBooksAndAuthNV : Prop :=
@@ -509,6 +554,23 @@ def CancelWithdrawRejectsUnauthorizedNV : Prop :=
     (readReceipt r0.data).owner = ownerKey ∧
     vaultOk c pid ms [] ix = false ∧ (runVault c pid ms [] ix).accts = c.accts ∧
     vaultOk c pid ms [ownerKey] ix = true
+
+/-- The same receipt is rejected while one other armed share exists and cancelled when it is the whole
+    snapshot. -/
+def CancelWithdrawRejectsHeldNV : Prop :=
+  ∃ cBad cGood pid vaultKey receiptKey ownerKey,
+    let ms := cancelWithdrawMetas vaultKey receiptKey ownerKey
+    let ix := cancelWithdrawIx
+    LocalTxSetup cBad ms [ownerKey] ix pid ∧ LocalTxSetup cGood ms [ownerKey] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 6 ∧
+    CancelHeld (readVault (cBad.acctOrEmpty vaultKey).data)
+      (readReceipt (cBad.acctOrEmpty receiptKey).data)
+      (byteArrayReadU64 (cBad.acctOrEmpty receiptKey).data 0) ∧
+    (readVault (cGood.acctOrEmpty vaultKey).data).armedPendingShares =
+      (readReceipt (cGood.acctOrEmpty receiptKey).data).pendingWithdrawShares ∧
+    0 < (readVault (cGood.acctOrEmpty vaultKey).data).armedPendingShares ∧
+    vaultOk cBad pid ms [ownerKey] ix = false ∧ (runVault cBad pid ms [ownerKey] ix).accts = cBad.accts ∧
+    vaultOk cGood pid ms [ownerKey] ix = true
 
 def RequestVaultAmmExitGuardAndIsolationNV : Prop :=
   ∃ c pid vaultKey pflKey authKey matcherKey ammCtxKey cpiH post,
@@ -585,11 +647,11 @@ def VaultPromises : Prop :=
   CancelWithdrawBooksAndAuth ∧ CancelWithdrawRejectsUnauthorized ∧
   RequestVaultAmmExitGuardAndIsolation ∧ RequestVaultAmmExitRejectsNoShortfall ∧
   CancelVaultAmmExitRequiresZeroArmed ∧ CancelVaultAmmExitRejectsArmedPending ∧
-  CancelVaultAmmExitWaitsForPreArm ∧
+  CancelVaultAmmExitWaitsForPreArm ∧ CancelWithdrawRejectsHeld ∧
   RequestWithdrawBooksAndAuthNV ∧ RequestWithdrawRejectsUnauthorizedOrInvalidNV ∧
   CancelWithdrawBooksAndAuthNV ∧ CancelWithdrawRejectsUnauthorizedNV ∧
   RequestVaultAmmExitGuardAndIsolationNV ∧ RequestVaultAmmExitRejectsNoShortfallNV ∧
   CancelVaultAmmExitRequiresZeroArmedNV ∧ CancelVaultAmmExitRejectsArmedPendingNV ∧
-  CancelVaultAmmExitWaitsForPreArmNV
+  CancelVaultAmmExitWaitsForPreArmNV ∧ CancelWithdrawRejectsHeldNV
 
 end Percolator.Vault.Audit

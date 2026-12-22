@@ -389,8 +389,15 @@ structure CancelPlan where
   newCum : UInt64
   newArmed : UInt64
 
+/-- Issue #378: a request queued before the arm may be cancelled only if no other armed shares would
+    remain, so cancels cannot shrink the snapshot Op 8 waits for. -/
+@[inline] def pvCancelHeld (epoch stamp armed pending : UInt64) : Bool :=
+  stamp < epoch && 0 < pending && pending < armed
+
 @[inline] def cancelCompute (a : CancelRead) (slot : UInt64) :
     LeanSVM.Verify.Query.Scalar CancelPlan :=
+  (LeanSVM.Verify.Query.Scalar.require (!pvCancelHeld a.epoch a.stamp a.armed a.oldPend)
+    VErr.withdrawAlreadyPending).bind fun _ =>
   (LeanSVM.Verify.Query.Scalar.sub a.curPend a.oldPend).bind fun newPend =>
     let active := if a.shares >= a.oldPend then a.shares - a.oldPend else 0
     let dt := if slot > a.lastSlot then slot - a.lastSlot else 0

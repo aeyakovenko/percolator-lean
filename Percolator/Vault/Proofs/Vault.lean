@@ -1142,11 +1142,19 @@ private theorem cancel_write_rec {r0 : PvRec} {slot : UInt64} {st : SvmState} {r
   simp only [Contract.writeWords, wr_start rSpan, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan,
     wr_pending rSpan, wr_last rSpan, wr_cum rSpan, hSt]
 
+private theorem pvCancelHeld_iff (v : VaultView) (r : ReceiptView) (word0 : UInt64) :
+    PercolatorVault.pvCancelHeld v.ammExitEpoch (pvStampOf word0) v.armedPendingShares
+      r.pendingWithdrawShares = true ↔ CancelHeld v r word0 := by
+  simp only [PercolatorVault.pvCancelHeld, CancelHeld, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+
 theorem cancelWithdrawBooksAndAuth_proved : CancelWithdrawBooksAndAuth := by
   constructor
-  · -- Forward liveness (unconditional on portfolio state!)
+  · -- Forward liveness (independent of portfolio state)
     intro c pid vaultKey receiptKey ownerKey ix vA rA ms v0 r0 S hLive hIx hTag
-      hvA hvOwn hvSz hvMag hrA hrOwn hrSz hrMag hrVault hrOwner hPendLe
+      hvA hvOwn hvSz hvMag hrA hrOwn hrSz hrMag hrVault hrOwner hPendLe hNotHeld
+    have hFree : PercolatorVault.pvCancelHeld v0.ammExitEpoch (pvStampOf (byteArrayReadU64 rA.data 0))
+        v0.armedPendingShares r0.pendingWithdrawShares = false :=
+      Bool.eq_false_iff.mpr fun h => hNotHeld ((pvCancelHeld_iff ..).mp h)
     have h3 : 3 ≤ ms.length := by simp [ms, cancelWithdrawMetas]
     have hRoute := parseCancel3_route S h3 hIx hTag
     have ck := (fwd_clock_of PercolatorVault.getClockSlot) S.slots.sPre (S.room (by decide)) (stack_aligned_sPre S)
@@ -1177,7 +1185,8 @@ theorem cancelWithdrawBooksAndAuth_proved : CancelWithdrawBooksAndAuth := by
           decide_eq_true hrOwn, congrArg UInt64.ofNat hrSz, hrMag,
           decide_eq_true hrVault, decide_eq_true hrOwner, rfl⟩
       · simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
-          Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, hPendLe, ↓reduceIte]
+          Query.Scalar.require, Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, hFree, hPendLe,
+          Bool.not_false, ↓reduceIte]
         rfl
     have hEn := (PercolatorVault.cancelAction.enabled cancelWithdrawVault_safe (canIdx h3) c.slot).mpr ⟨_, hEval⟩
     obtain ⟨⟨⟩, t, hExecRun, _⟩ := ver.forward hEn
@@ -1294,9 +1303,21 @@ theorem cancelWithdrawBooksAndAuth_proved : CancelWithdrawBooksAndAuth := by
       have hWrR' : receipt.isWritable = true :=
         isWritable_of_metaIsWritable S.keys (i := ⟨1, by omega⟩) hWrR
       simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
-        Pure.pure, Query.Scalar.pure] at hC0
+        Query.Scalar.require, Pure.pure, Query.Scalar.pure] at hC0
+      generalize hb : PercolatorVault.pvCancelHeld _ _ _ _ = held at hC0
+      cases held
+      case true => cases hC0
+      simp only [Bool.not_false, ↓reduceIte, Except.bind, Bind.bind] at hC0
+      have hNotHeld : ¬CancelHeld (readVault (c.acctOrEmpty vault.key).data)
+          (readReceipt (c.acctOrEmpty receipt.key).data)
+          (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0) := fun h =>
+        Bool.false_ne_true (hb.symm.trans ((pvCancelHeld_iff ..).mpr h))
       split at hC0
+      case h_1 => cases hC0
+      rename_i newPend heq
+      split at heq
       · rename_i hPendLe
+        obtain rfl := Except.ok.inj heq
         have hB0Eq := Except.ok.inj hC0
         subst hB0Eq
         have hVSizeNat : (c.acctOrEmpty vault.key).data.size = PvOff.size.toNat := by
@@ -1345,8 +1366,8 @@ theorem cancelWithdrawBooksAndAuth_proved : CancelWithdrawBooksAndAuth := by
               exact h)
         refine ⟨vault, receipt, owner, rest, v', r', rfl,
           hNe', hWrV', hWrR', hSg', hOwnV', hMagV, hOwnR', hMagR, hRVault', hROwn', hPendLe,
-          hv', hReadV, hr', hReadR, hFrame⟩
-      · cases hC0
+          hNotHeld, hv', hReadV, hr', hReadR, hFrame⟩
+      · cases heq
 
 theorem cancelWithdrawRejectsUnauthorized_proved : CancelWithdrawRejectsUnauthorized := by
   intro c pid vault receipt owner rest sg ix ms r0 S hIx hTag hBad
@@ -1367,6 +1388,33 @@ theorem cancelWithdrawRejectsUnauthorized_proved : CancelWithdrawRejectsUnauthor
     rcases hBad with hNoSg | hNeOwn
     · exact hNoSg (of_decide_eq_true hSg)
     · exact hNeOwn (of_decide_eq_true hROwn)
+  exact Query.Update.outcome_rollback_of_disabled hDis
+    (Contract.refines (prog := PercolatorVault.dispatch) (ix := ix) ver.valid)
+
+theorem cancelWithdrawRejectsHeld_proved : CancelWithdrawRejectsHeld := by
+  intro c pid vault receipt owner rest sg ix ms v0 r0 S hIx hTag hHeld
+  have h3 : 3 ≤ ms.length := by simp [ms]
+  have hRoute := parseCancel3_route S h3 hIx hTag
+  have ck := (fwd_clock_of PercolatorVault.getClockSlot) S.slots.sPre (S.room (by decide)) (stack_aligned_sPre S)
+  have ver := PercolatorVault.cancelAction.verify cancelWithdrawVault_safe cancelWithdrawVault_bounded
+    S (canIdx h3) STACK_MEM_HI c.slot ck.1 hRoute
+  rw [sPre_with_sp S] at ver
+  have hDis : ¬(PercolatorVault.cancelAction.model (Query.inputs c ms sg ix pid (canIdx h3)) c.slot).Enabled
+      (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
+    intro hEn
+    obtain ⟨_, hEval⟩ := (PercolatorVault.cancelAction.enabled cancelWithdrawVault_safe (canIdx h3) c.slot).mp hEn
+    obtain ⟨_, a0, hQ0, b0, hC0, _⟩ := (Query.Update2.eval_ok ..).mp hEval
+    svm_query_ok [PercolatorVault.cancelAction, cancelQuery] at hQ0
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, hA0⟩ := hQ0
+    subst hA0
+    have hT : PercolatorVault.pvCancelHeld v0.ammExitEpoch
+        (pvStampOf (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 0)) v0.armedPendingShares
+        r0.pendingWithdrawShares = true := (pvCancelHeld_iff ..).mpr hHeld
+    simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.require] at hC0
+    generalize hb : PercolatorVault.pvCancelHeld _ _ _ _ = held at hC0
+    cases held
+    case false => exact Bool.false_ne_true (hb.symm.trans hT)
+    cases hC0
   exact Query.Update.outcome_rollback_of_disabled hDis
     (Contract.refines (prog := PercolatorVault.dispatch) (ix := ix) ver.valid)
 
@@ -1523,6 +1571,8 @@ theorem cancelVaultAmmExitWaitsForPreArm_proved : CancelVaultAmmExitWaitsForPreA
 
 private def witReqChain : Chain := WitnessAuto.mkChain 20 reqHappyAccts
 private def witCancelChain : Chain := WitnessAuto.mkChain 35 cancelHappyAccts
+private def witHeldChain : Chain := WitnessAuto.mkChain 35 cancelHeldAccts
+private def witSoleChain : Chain := WitnessAuto.mkChain 35 cancelSoleArmedAccts
 private def witAmmShortfallChain : Chain := WitnessAuto.mkChain 50 ammShortfallAccts
 private def witAmmZeroChain : Chain := WitnessAuto.mkChain 50 ammZeroPendingAccts
 private def witAmmArmedChain : Chain := WitnessAuto.mkChain 50 ammArmedAccts
@@ -1742,6 +1792,7 @@ theorem cancelWithdrawBooksAndAuthNV_proved : CancelWithdrawBooksAndAuthNV := by
       (by
         rw [hrPend, hVPend]
         exact UInt64.le_refl _)
+      (fun h => absurd h.1 (by decide +kernel))
   refine ⟨witCancelChain, pvPid, pvVaultKey, pvRecKey, pvOwnerKey, _, _, v', r',
     witCancelSetupSigned, witCancelChain_live, by decide, rfl, hvA, hrA,
     by
@@ -1782,10 +1833,47 @@ theorem cancelWithdrawRejectsUnauthorizedNV_proved : CancelWithdrawRejectsUnauth
     hvA rfl hvSz hvMag hrA rfl hrSz hrMag hrV hrOwn
     (by
       rw [hrPend, hVPend]
-      exact UInt64.le_refl _)).1
+      exact UInt64.le_refl _)
+    (fun h => absurd h.1 (by decide +kernel))).1
   exact ⟨witCancelChain, pvPid, pvVaultKey, pvRecKey, pvOwnerKey, _, _,
     witCancelSetupUnsigned, witCancelSetupSigned, by decide, rfl,
     hvA, hrA, hrOwn, hFail.1, hFail.2, hPass⟩
+
+private theorem witSole_live : VaultLive witSoleChain cancelMetas := by
+  intro k _ a ha
+  have hMem := List.mem_of_find?_eq_some ha
+  simp only [cancelSoleArmedAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl
+  all_goals decide
+
+theorem cancelWithdrawRejectsHeldNV_proved : CancelWithdrawRejectsHeldNV := by
+  have setBad : LocalTxSetup witHeldChain cancelMetas [pvOwnerKey] cancelWithdrawIx pvPid :=
+    ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
+  have setGood : LocalTxSetup witSoleChain cancelMetas [pvOwnerKey] cancelWithdrawIx pvPid :=
+    ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
+  have hHeld : CancelHeld (readVault (witHeldChain.acctOrEmpty pvVaultKey).data)
+      (readReceipt (witHeldChain.acctOrEmpty pvRecKey).data)
+      (byteArrayReadU64 (witHeldChain.acctOrEmpty pvRecKey).data 0) := by
+    unfold CancelHeld
+    decide +kernel
+  have hBad := cancelWithdrawRejectsHeld_proved witHeldChain pvPid
+    ⟨pvVaultKey, true⟩ ⟨pvRecKey, true⟩ ⟨pvOwnerKey, false⟩ [] [pvOwnerKey] cancelWithdrawIx
+    setBad (by decide) rfl hHeld
+  have hProps :
+      (readVault (witSoleChain.acctOrEmpty pvVaultKey).data).armedPendingShares =
+        (readReceipt (witSoleChain.acctOrEmpty pvRecKey).data).pendingWithdrawShares ∧
+      0 < (readVault (witSoleChain.acctOrEmpty pvVaultKey).data).armedPendingShares := by
+    decide +kernel
+  have hvA : witSoleChain.accts pvVaultKey = some (mkVaultAcct 1_000_000 100 200_000 255 1 200_000) := rfl
+  have hrA : witSoleChain.accts pvRecKey =
+      some (mkReceiptAcct pvOwnerKey 500_000 200_000 120 10 20 200_000 20) := rfl
+  have hGood := (cancelWithdrawBooksAndAuth_proved.1 witSoleChain pvPid pvVaultKey pvRecKey pvOwnerKey
+    cancelWithdrawIx _ _ setGood witSole_live (by decide) rfl
+    hvA rfl (by decide +kernel) (by decide +kernel) hrA rfl (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun h => absurd h.2.2 (by decide +kernel))).1
+  exact ⟨witHeldChain, witSoleChain, pvPid, pvVaultKey, pvRecKey, pvOwnerKey, setBad, setGood,
+    by decide, rfl, hHeld, hProps.1, hProps.2, hBad.1, hBad.2, hGood⟩
 
 private theorem step_ok_of_succeeded {step : SvmStep Unit} (h : Contract.succeeded step = true) :
     ∃ post, step = .ok () post := by
@@ -1887,6 +1975,7 @@ theorem vault_complete : VaultPromises :=
    cancelVaultAmmExitRequiresZeroArmed_proved,
    cancelVaultAmmExitRejectsArmedPending_proved,
    cancelVaultAmmExitWaitsForPreArm_proved,
+   cancelWithdrawRejectsHeld_proved,
    requestWithdrawBooksAndAuthNV_proved,
    requestWithdrawRejectsUnauthorizedOrInvalidNV_proved,
    cancelWithdrawBooksAndAuthNV_proved,
@@ -1895,7 +1984,8 @@ theorem vault_complete : VaultPromises :=
    requestVaultAmmExitRejectsNoShortfallNV_proved,
    cancelVaultAmmExitRequiresZeroArmedNV_proved,
    cancelVaultAmmExitRejectsArmedPendingNV_proved,
-   cancelVaultAmmExitWaitsForPreArmNV_proved⟩
+   cancelVaultAmmExitWaitsForPreArmNV_proved,
+   cancelWithdrawRejectsHeldNV_proved⟩
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedPercolatorVault
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.PercolatorVault LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.AbstractCompanionSuite (percolatorVault_deposit_withdraw_nav_bounds)
-def expectedElfSize : Nat := 74128
-def expectedSha256Hex : String := "18894f03d2378f4bfee31ac354d5fd18aa41497c48c3363a6866d0d1fb94334a"
+def expectedElfSize : Nat := 74192
+def expectedSha256Hex : String := "18aaa6b5efe8f7898950f5e7e006977842bf1ed4549540017b70e8952fe4af86"
 def rows : OpcodeRows :=
   [(0, handleInitVault), (1, handleSetVaultMatcher),
     (2, handleDepositVault), (3, handleWithdrawVault),

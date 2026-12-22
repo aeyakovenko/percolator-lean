@@ -219,7 +219,9 @@ variable {c : Chain} {pid vault receipt owner pfl perc : Pubkey} {sg : List Pubk
 
 /-- Op 6's query on a bound receipt. -/
 theorem pvCancel_eval (R : Bound pid vault receipt owner c) (ne : vault ≠ receipt) (packet : 0 < ix.size)
-    (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) (auth : owner ∈ sg)
+    (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
+    (free : pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+      (recOf c receipt).pending = false) (auth : owner ∈ sg)
     (h3 : 3 ≤ (exitMetas vault receipt owner false tail).length) :
     cancelAction.eval (reIdx pvCanPos (Query.inputs c (exitMetas vault receipt owner false tail) sg ix pid
       (prefixIndex 3 h3))) c.slot =
@@ -244,8 +246,8 @@ theorem pvCancel_eval (R : Bound pid vault receipt owner c) (ne : vault ≠ rece
       ⟨decide_eq_true R.vOwner, congrArg UInt64.ofNat R.vSize, R.vMagic⟩,
       decide_eq_true R.rOwner, congrArg UInt64.ofNat R.rSize, R.rMagic,
       decide_eq_true R.rVault, decide_eq_true R.rMine, rfl⟩
-  · simp only [cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
-      Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, pend, ↓reduceIte]
+  · simp only [cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub, Query.Scalar.require,
+      Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, free, pend, Bool.not_false, ↓reduceIte]
     rfl
 
 /-- Op 5's query on a bound receipt and pinned portfolio with a fresh request. -/
@@ -321,6 +323,8 @@ structure PvCancelReady (pid vault receipt owner : Pubkey) (sg : List Pubkey) (i
   tag : byteArrayRead ix 0 = 6
   nonempty : 0 < ix.size
   pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending
+  free : pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+    (recOf c receipt).pending = false
 
 /-- What Vault Op 5 needs at `c`, a state keeping the receipt and vault of `c₁`. -/
 structure PvRequeueReady (pid vault receipt owner pfl perc : Pubkey) (mkts : List TxAccMeta) (c₁ c : Chain)
@@ -423,7 +427,7 @@ theorem pvCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCur
         vaultOf c₂ vault = { vaultOf c' vault with
           totalPending := (vaultOf c' vault).totalPending + ixReq ix' }) := by
   have ne : vault ≠ receipt := C.setup.valid ⟨1, by decide⟩ ⟨0, by decide⟩ (by decide)
-  have hE := pvCancel_eval (tail := []) (ix := ix) C.bound ne C.nonempty C.pend C.auth C.setup.lenLe
+  have hE := pvCancel_eval (tail := []) (ix := ix) C.bound ne C.nonempty C.pend C.free C.auth C.setup.lenLe
   let K : Contract := .seq (.words vault [(296, (vaultOf c vault).totalPending - (recOf c receipt).pending),
       (312, pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
         (recOf c receipt).pending)])

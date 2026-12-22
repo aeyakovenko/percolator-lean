@@ -919,12 +919,14 @@ theorem vault_cancel_refines (w : TypedWorld) (s : W)
     (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
     (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
-    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
+    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
+    (free : PercolatorVault.pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+      (recOf c receipt).pending = false) :
     QueueResult P w .vault S exitD fun y =>
       recOf y receipt = cancelled (recOf c receipt) c.slot ∧
       if (recOf c receipt).pending = 0 then queueView s c vault = queueView s y vault
       else VaultStep (queueView s c vault) (queueView s y vault) := by
-  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S funded signed R tag packet pend
+  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S funded signed R tag packet pend free
   refine queue_refines rfl core token step (vault_owned R) ⟨rc, ?_⟩
   unfold queueView
   rw [q]

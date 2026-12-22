@@ -1086,12 +1086,15 @@ theorem vault_request_matures_after_delay (S : LocalTxSetup c RM [owner] ix pid)
      ⟨t, p, q⟩)
     (fun _ _ => rfl) due pos rfl
 /-- **`CancelWithdrawVault` exists** (`S99`): for the receipt owner, compiled `dispatch` commits on any chain whose
-    vault pending total covers the receipt's request, whatever the portfolio holds. It clears the request, restarts
-    the risk clock (`cancelled`) and subtracts the receipt's pending shares from `totalPending`. -/
+    vault pending total covers the receipt's request and whose request is not held in the armed snapshot (`free`,
+    #378), whatever the portfolio holds. It clears the request, restarts the risk clock (`cancelled`) and subtracts
+    the receipt's pending shares from `totalPending`. -/
 theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
     (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
-    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
+    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
+    (free : pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+      (recOf c receipt).pending = false) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
       recOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) receipt =
         cancelled (recOf c receipt) c.slot ∧
@@ -1147,7 +1150,8 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
         decide_eq_true R.rOwner, congrArg UInt64.ofNat R.rSize, R.rMagic,
         decide_eq_true R.rVault, decide_eq_true R.rMine, rfl⟩
     · simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
-        Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, pend, ↓reduceIte]
+        Query.Scalar.require, Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, free, pend,
+        Bool.not_false, ↓reduceIte]
       rfl
   · intro st vSpan hSt
     simp only [Contract.writeWords, wr_armed vSpan, wr_total vSpan, hSt]
@@ -1167,6 +1171,8 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
     (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag₁ : byteArrayRead ix 0 = 6)
     (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
+    (free : pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
+      (recOf c receipt).pending = false)
     (tag₂ : byteArrayRead ix₂ 0 = 5) (len : 9 ≤ ix₂.size) (pos : 0 < ixReq ix₂)
     (le : ixReq ix₂ ≤ (recOf c receipt).shares) (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
     (dead : DEAD_PV_SHARES ≤ (vaultOf c vault).totalShares - ixReq ix₂)
@@ -1182,7 +1188,7 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
             totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix₂,
             armed := pvArmedAfter (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
               (recOf c receipt).pending } := by
-  obtain ⟨t₁, p₁, q₁, v₁⟩ := vault_cancel_withdraw_exists (P := P) S₁ fc signed R tag₁ packet pend
+  obtain ⟨t₁, p₁, q₁, v₁⟩ := vault_cancel_withdraw_exists (P := P) S₁ fc signed R tag₁ packet pend free
   have ⟨nv, nr⟩ : pfl ≠ vault ∧ pfl ≠ receipt := ⟨S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨0, slot!⟩)
     (Fin.ne_of_val_ne (show 3 ≠ 0 by decide)), S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨1, slot!⟩)
       (Fin.ne_of_val_ne (show 3 ≠ 1 by decide))⟩

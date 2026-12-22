@@ -590,7 +590,7 @@ machine outcome with the literal type of one Layer 0 theorem, so it is exactly a
 | Target | ELF | `expectedElfSize` | Leaf | Operation-level theorems (all conditional on `art`, `obs`) |
 |---|---|---:|---|---|
 | `Core` | `percolator.so` | `133,304` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | [`certified_core_refines_dispatch_ok`](Percolator/Verify/TypedCertifiedCore.lean#L154), [`certified_core_chain_step_preserves_globalInv`](Percolator/Verify/TypedCertifiedCore.lean#L71) (no `WaveHandlers` premise: `core_wave_handlers` is supplied internally, as in `certified_core_trace_*` in `PromiseCertifiedForward`) |
-| `PercolatorVault` | `percolator_vault.so` | `74,128` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | [`certified_percolatorVault_deposit_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L27), [`certified_percolatorVault_withdraw_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L35) |
+| `PercolatorVault` | `percolator_vault.so` | `74,192` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | [`certified_percolatorVault_deposit_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L27), [`certified_percolatorVault_withdraw_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L35) |
 | `InsuranceModule` | `insurance_module.so` | `29,184` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | [`certified_insuranceModule_withdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L29), [`certified_insuranceModule_requestWithdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L41) |
 | `RewardModule` | `reward_module.so` | `37,896` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | [`certified_rewardModule_init_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L29), [`certified_rewardModule_startEpoch_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L37), [`rewardModule_entrypoint_startEpoch_requires_vault_owner`](Percolator/Verify/TypedCertifiedRewardModule.lean#L45), [`certified_rewardModule_submitBid_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L54), [`certified_rewardModule_claimQuote_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L62) |
 | `GovernanceModule` | `governance_module.so` | `27,840` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | [`certified_governanceModule_lock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L30), [`certified_governanceModule_unlock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L38), [`certified_governanceModule_castVote_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L47) |
@@ -1607,7 +1607,7 @@ Write permission uses the full list.
 [`request_dispatch`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L267) identifies the pool-kind handler with
 the dispatched run. [`request_forward`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L320) proves its exact receipt update.
 This includes short instructions, arithmetic errors, and zero NAV for closed or replaced markets.
-[`request_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1020) carries both outcomes into the ledger.
+[`request_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1022) carries both outcomes into the ledger.
 [`request_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L305) relates the pinned ELF to the same database
 and success bit, assuming a checked artifact, runtime obligations and an aligned entry stack
 with 41 bytes of room. The binary evidence must still be supplied.
@@ -1826,18 +1826,18 @@ to any list with distinct keys in the first two positions, including read-only r
 [`cancel_verified`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L144) reads the resulting typed receipt.
 The exact database comparison covers all five writes, untouched bytes, rejection and deletion
 of a drained receipt. The liveness theorem below assumes funding to keep the receipt.
-[`cancel_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1006) embeds both outcomes in the six-program trace.
+[`cancel_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1008) embeds both outcomes in the six-program trace.
 For a program distinct from Core and SPL Token, initial ledger funding suffices for custody and
 continued backing of the ledger. The request and cancellation queue theorems below
 use these contract steps. They identify the exact committed database alongside the typed receipt
 and prove that an initially funded ledger stays funded.
-[`local_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L982) extends any funded ledger history with
-the transaction, including a rejection. For a funded pool, [`history`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1290)
+[`local_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L984) extends any funded ledger history with
+the transaction, including a rejection. For a funded pool, [`history`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1292)
 derives the ledger, compiled Insurance log and six-program safety for any sequence of successful
 requests and cancellations. The initial state needs a Core-linked six-program invariant and a
 complete receipt index. The [SDK index](https://github.com/aeyakovenko/lean-svm/blob/4b6b636d2313ca4b5a8432bec319019706cd9f06/LeanSVM/Verify/ReceiptIndex.lean) accounts for locked shares and
 bounds pending balances. A request needs no separate queue coverage premise.
-[`replace`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1310) appends a cancellation and a new request
+[`replace`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1312) appends a cancellation and a new request
 from entry conditions, with the exact cap. Each event records both account keys and the instruction.
 Only the Core projection uses idle. This history covers one pool. Each action can have its own
 signer list, writable flags and trailing accounts. The two transactions in a replacement share
@@ -1885,11 +1885,11 @@ initial six-program relation still requires `iReserved = 0` (with `vNav ≤ user
 |---|---|
 | [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L948) | `RequestWithdrawVault` commits for the receipt owner on an **open** vault portfolio (any legs, any `totalIm`, any trailing markets): the receipt queues the request and snapshots the exit cap `floor(req * (capital + totalLockedMm) / totalShares)` (verified via `Query.Update2`, with SIMD-0460 read/write bounds [`requestWithdrawVault_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L736) / [`requestWithdrawVault_safe`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L741)) |
 | [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1069) | That step, then a wait of the delay, opens `WithdrawVault`'s timer gate |
-| [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1091) | `CancelWithdrawVault` commits, clears the request and takes it off the pending total (verified via `Query.Update2`, with SIMD-0460 read/write bounds [`cancelWithdrawVault_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L756) / [`cancelWithdrawVault_safe`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L761)) |
-| [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1162) | Cancel, then a fresh request, as one `ExitTrace`. The receipt ends queuing exactly the new request |
-| [`vault_request_amm_exit_dispatch`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1370) / [`vault_request_amm_exit_ok_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1384) | Op 7 (`RequestVaultAmmExit`) runs on `Query` with SIMD-0460 read bounds ([`requestVaultAmmExit_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1246)), exact dispatch/error equivalence and CPI handoff (op 3), and backward 5-account isolation (including `ammCtx.key == vaultPfl.matcherCtx`) + liquidity-shortfall soundness ([`requestVaultAmmExit_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1298)) |
-| [`vault_cancel_amm_exit_dispatch`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1396) / [`vault_cancel_amm_exit_ok_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1412) | Op 8 (`CancelVaultAmmExit`, Issues #189 and #367) runs on `Query` with SIMD-0460 read bounds ([`cancelVaultAmmExit_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1251)), exact dispatch/error equivalence and CPI handoff (op 4), and backward 5-account isolation + `armedPendingShares == 0` soundness, not a claim that nothing is queued ([`cancelVaultAmmExit_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1317)) |
-| [`vault_request_amm_exit_arms`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1437) / [`armed_covers_after_releases`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1501) | Issue #367: Op 7 hands the matcher CPI a bumped epoch and `armedPendingShares = totalPendingShares`, and, separately, for any list of releases applied by `pvArmedAfter`, a snapshot covering `own` plus the pre-arm releases leaves `armed >= own` (that coverage is a hypothesis, not tied to receipts; [`cancelVaultAmmExit_armed_error`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1523): a nonzero `armed` makes Op 8 reject) |
+| [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1091) | `CancelWithdrawVault` commits, clears the request and takes it off the pending total, for a request that is not held in the armed snapshot (#378: a pre-arm request with `0 < pending < armed` is refused) (verified via `Query.Update2`, with SIMD-0460 read/write bounds [`cancelWithdrawVault_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L756) / [`cancelWithdrawVault_safe`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L761)) |
+| [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1166) | Cancel, then a fresh request, as one `ExitTrace`, under the same not-held premise (#378). The receipt ends queuing exactly the new request |
+| [`vault_request_amm_exit_dispatch`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1376) / [`vault_request_amm_exit_ok_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1390) | Op 7 (`RequestVaultAmmExit`) runs on `Query` with SIMD-0460 read bounds ([`requestVaultAmmExit_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1252)), exact dispatch/error equivalence and CPI handoff (op 3), and backward 5-account isolation (including `ammCtx.key == vaultPfl.matcherCtx`) + liquidity-shortfall soundness ([`requestVaultAmmExit_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1304)) |
+| [`vault_cancel_amm_exit_dispatch`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1402) / [`vault_cancel_amm_exit_ok_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1418) | Op 8 (`CancelVaultAmmExit`, Issues #189 and #367) runs on `Query` with SIMD-0460 read bounds ([`cancelVaultAmmExit_bounded`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1257)), exact dispatch/error equivalence and CPI handoff (op 4), and backward 5-account isolation + `armedPendingShares == 0` soundness, not a claim that nothing is queued ([`cancelVaultAmmExit_sound`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1323)) |
+| [`vault_request_amm_exit_arms`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1443) / [`armed_covers_after_releases`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1507) | Issue #367: Op 7 hands the matcher CPI a bumped epoch and `armedPendingShares = totalPendingShares`, and, separately, for any list of releases applied by `pvArmedAfter`, a snapshot covering `own` plus the pre-arm releases leaves `armed >= own` (that coverage is a hypothesis, not tied to receipts; [`cancelVaultAmmExit_armed_error`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L1529): a nonzero `armed` makes Op 8 reject) |
 
 - [`PortfolioReady`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L386) uses chain account data. The sum of positive PnL
   over active legs must fit a word. Each active nonflat leg needs a trailing Core market, matching slot,
@@ -2082,12 +2082,13 @@ strictly increasing market IDs on recreation or full Agave transaction equivalen
 differs from Core and SPL Token. [`vault_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L891)
 and [`vault_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L917)
 apply it to successful vault queue operations on the committed database. The request assumes sufficient
-aggregate shares. Cancellation of a zero request stutters. These lemmas project total shares and pending
+aggregate shares, and cancellation a request that is not held in the armed snapshot (#378). Cancellation
+of a zero request stutters. These lemmas project total shares and pending
 shares, leaving the other fields of the input model unchanged. Linked paid withdrawals and a general
 representation of NAV and insurance reserves remain open.
 
-[`insurance_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1049) and
-[`insurance_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1081) use the verified contract outcomes for the
+[`insurance_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1051) and
+[`insurance_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1083) use the verified contract outcomes for the
 insurance program. The view reads the supply from the pool and sums pending shares over the caller's
 receipt list. The modified receipt must occur once. Request requires room for that receipt's full share
 balance alongside the other pending amounts. Cancel removes its pending shares or leaves an empty

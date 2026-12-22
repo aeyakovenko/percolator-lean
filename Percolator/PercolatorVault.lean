@@ -1492,6 +1492,9 @@ def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
 
 /-- Op 6 (`CancelWithdrawVault`): clear a queued withdrawal and reset the receipt's LATEST `startSlot`.
     Bug #5: subtracts receipt's `pendingWithdrawShares` from `vault.totalPendingShares`.
+    Issue #378: a request queued before the current arm is rejected (`withdrawAlreadyPending`) while
+    other armed shares remain (`pendingWithdrawShares < armedPendingShares`). Otherwise a large request
+    could arm the exit and be withdrawn from the snapshot, leaving a dust request to hold Op 8 shut.
     Accounts (3): `0. vault (W)`, `1. receipt (W)`, `2. owner (S)`. Ix data (`>= 1` B): `[6]`. -/
 def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
   let (vault, receipt, owner, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
@@ -1559,7 +1562,8 @@ def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit :=
 
 /-- Op 8 (`CancelVaultAmmExit`): permissionless cancel of vault-owned LP AMM exit,
     allowed ONLY when `armedPendingShares == 0`: every request queued before the current arm has been
-    paid or cancelled (Issue #189: no deposit + cancel + trade before those owners are paid).
+    paid, or cancelled by Op 6 as the whole remaining snapshot (Issue #378). No deposit + cancel +
+    trade can happen while those owners are unpaid (Issue #189).
     Issue #367: a request made after the arm (including a cancel and re-request) carries the current
     `ammExitEpoch` and does not hold this gate. Op 2 rejects a deposit onto a queued receipt, so a
     top-up cannot move a queued request's lockup. A matured pre-arm request whose owner never returns

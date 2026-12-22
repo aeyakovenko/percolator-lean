@@ -196,6 +196,27 @@ def cancelMetas : List TxAccMeta :=
   let c := WitnessAuto.mkChain 35 accts
   (runVaultEntry c cancelMetas [pvOwnerKey] cancelWithdrawIx).1 == Err.arithmeticOverflow
 
+-- Issue #378: a pre-arm request (stamp 0 < epoch 1) with one other armed share is refused.
+def cancelHeldAccts : List ChainAcct :=
+  [mkVaultAcct 1_000_000 100 200_001 255 1 200_001,
+   mkReceiptAcct pvOwnerKey 500_000 200_000 120 10 20 200_000 20]
+
+#guard
+  let c := WitnessAuto.mkChain 35 cancelHeldAccts
+  (runVaultEntry c cancelMetas [pvOwnerKey] cancelWithdrawIx).1 == VErr.withdrawAlreadyPending
+
+-- The same receipt as the whole armed snapshot cancels and empties it.
+def cancelSoleArmedAccts : List ChainAcct :=
+  [mkVaultAcct 1_000_000 100 200_000 255 1 200_000,
+   mkReceiptAcct pvOwnerKey 500_000 200_000 120 10 20 200_000 20]
+
+#guard
+  let c := WitnessAuto.mkChain 35 cancelSoleArmedAccts
+  let (rc, c') := runVaultEntry c cancelMetas [pvOwnerKey] cancelWithdrawIx
+  match c'.accts pvVaultKey with
+  | some v => rc == 0 && (readVault v.data).armedPendingShares == 0
+  | none => false
+
 /-! ### Op 7 (`RequestVaultAmmExit`) & Op 8 (`CancelVaultAmmExit`) Real Entrypoint `#guard`s -/
 
 def ammExitTestMetas : List TxAccMeta :=
