@@ -66,7 +66,7 @@ def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
 /-- `verifyOracleAdapterPda`, the helper through which `InitOracleAmm` binds each `OracleAdapter`,
     succeeds only if the adapter has `ewmaAlphaBps = 0`: an EWMA adapter (`ewmaAlphaBps != 0`) is
     rejected, because its smoothed mark differs from the raw feed (#372). This is a statement about
-    the helper; the `InitOracleAmm` call path is exercised by the ABI `#guard`s. -/
+    the helper. The `InitOracleAmm` call path is exercised by the ABI `#guard`s. -/
 def OracleAmmAdapterRejectsEwma : Prop :=
   ∀ (adp : LeanSVM.AccountView) (mData : LeanSVM.Ptr) (s t : LeanSVM.SvmState),
     verifyOracleAdapterPda adp mData s = .ok () t →
