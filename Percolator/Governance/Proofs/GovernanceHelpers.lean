@@ -129,6 +129,20 @@ theorem slot_u32_eq {s1 s2 : SvmState} {p off : Ptr} {sz : Nat}
     simpa using this
   exact mem_eq_u32 h0 (hAt 1 (by decide)) (hAt 2 (by decide)) (hAt 3 (by decide))
 
+/-- `readU32` depends on the four bytes at `p` only. -/
+theorem u32_eq_of_mem4 {s1 s2 : SvmState} {p : Ptr} (hFit : p.toNat + 4 < 2 ^ 64)
+    (hMem : ∀ x : Ptr, p.toNat ≤ x.toNat → x.toNat < p.toNat + 4 → s1.mem x = s2.mem x) :
+    s1.readU32 p = s2.readU32 p := by
+  have hAt : ∀ k : UInt64, k.toNat < 4 → s1.mem (p + k) = s2.mem (p + k) := by
+    intro k hk
+    have hP : (p + k).toNat = p.toNat + k.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    exact hMem _ (by omega) (by omega)
+  have h0 : s1.mem p = s2.mem p := by
+    have := hAt 0 (by decide)
+    simpa using this
+  exact mem_eq_u32 h0 (hAt 1 (by decide)) (hAt 2 (by decide)) (hAt 3 (by decide))
+
 theorem writeU32_meta (s : SvmState) (p : Ptr) (v : UInt32) :
     (s.writeU32 p v).cpiHandler = s.cpiHandler ∧
     (s.writeU32 p v).callerSlotPrivileges = s.callerSlotPrivileges ∧
@@ -324,6 +338,31 @@ theorem commit_spl_slot_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
   · have hL := hC.lamports
     rw [hC.acct] at hL
     exact hL.symm ▸ hLamPost
+
+/-- `commit_spl_slot_facts` for the close-authority option. -/
+theorem commit_spl_slot_closeAuth {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState} {j : Nat}
+    (hB : GovTxBounds c ms sg ix) (hj : j < ms.length)
+    (hF : SlotFacts (canonical hB.1 pid) j hj)
+    (hSzPre : (c.acctOrEmpty (ms[j]'hj).key).data.size = 165)
+    (hC : WritableSlotCommit c ms sg sPost j hj)
+    (hLen : sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset) = 165) :
+    ∃ a', (commitTx c ms sg sPost).accts (ms[j]'hj).key = some a' ∧
+      a'.splCloseAuthOpt = sPost.readU32 (AccountView.dataPtr ((canonical hB.1 pid).slotPtr j) + 129) := by
+  have hLenNat : (sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + ABI.accDataLenOffset)).toNat = 165 := by
+    change (sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset)).toNat = 165
+    rw [hLen]
+    rfl
+  have hSv := (hF.spanValid (w := 165) (Nat.le_of_eq hSzPre.symm)).2
+  have h165 : (165 : UInt64).toNat = 165 := rfl
+  have hNW : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j)).toNat +
+      (sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + ABI.accDataLenOffset)).toNat < 2 ^ 64 := by
+    rw [hLenNat]
+    exact hSv
+  refine ⟨_, hC.lookup, ?_⟩
+  have hR := hC.readU32 129 (by omega) hNW
+  rw [hC.acct] at hR
+  exact hR
 
 /-- For any key `k` whose serialized slot memory (from `+40` through end of data) is preserved
     between `b.sPre` and `sPost`, `commitTx` either preserves `c.accts k` unchanged or reaps it

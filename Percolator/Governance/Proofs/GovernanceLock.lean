@@ -92,6 +92,9 @@ structure LockStepFacts (c : Chain) (pid : Pubkey)
     let ms := realm :: escrow :: voter :: voterTok :: mint :: vault :: tok :: rest
     (runGov c pid ms sg ix).accts k = c.accts k ∨
       ((runGov c pid ms sg ix).accts k = none ∧ (c.acctOrEmpty k).lamports = 0)
+  vCloseLive : (c.acctOrEmpty vault.key).lamports ≠ 0 → ∀ v',
+    (runGov c pid (realm :: escrow :: voter :: voterTok :: mint :: vault :: tok :: rest) sg ix).accts vault.key = some v' →
+    v'.splCloseAuthOpt = (c.acctOrEmpty vault.key).splCloseAuthOpt
 
 theorem lock_step_facts {c : Chain} {pid : Pubkey}
     {realm escrow voter voterTok mint vault tok : TxAccMeta} {rest : List TxAccMeta}
@@ -484,7 +487,7 @@ theorem lock_step_facts {c : Chain} {pid : Pubkey}
         (by simp [ms] : 5 < ms.length) (hIsDup 5 (by simp [ms]))).mp hDstWr
     refine ⟨F.ixLen, F.voterSig, F.amtPos, F.realmMint, F.realmVault, F.escOwn, F.escSz, hSrcSz, F.vaultSz,
       F.freshSig, F.existCheck, ?_, ?_, ?_,
-      hSrcBalMid ▸ hDebit, hDstBalMid ▸ hCredit, ?_, ?_, ?_, ?_, ?_⟩
+      hSrcBalMid ▸ hDebit, hDstBalMid ▸ hCredit, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rcases hSrcAuthMid with hOwn | hDel
       · exact .inl (hSrcOwnMid.symm.trans (hOwn.trans hKey2Mid))
       · exact .inr (hSrcDelMid.symm.trans hDel)
@@ -708,6 +711,91 @@ theorem lock_step_facts {c : Chain} {pid : Pubkey}
       change y.toNat < (b.slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size at hy2
       exact (hPostOut35 j hj hj3 hj5 y (by omega) (by omega)).trans
         (hMidSlot j hj hj1 y (by omega) (by omega))
+    · -- The vault keeps its close-authority option
+      intro hVLam v' hAt
+      rw [hCommit] at hAt
+      have hF5Fit := hF5.fits
+      have h165 : (c.acctOrEmpty vault.key).data.size = 165 := F.vaultSz
+      have hS5 : (b.acct ⟨5, by simp [ms]⟩).data.size = 165 := F.vaultSz
+      have hAccDataOff : ABI.accDataOffset.toNat = 88 := rfl
+      have hAccLamOff : ABI.accLamportsOffset.toNat = 72 := rfl
+      have hDp3 : (AccountView.dataPtr (b.slotPtr 3)).toNat = (b.slotPtr 3).toNat + 88 := by
+        unfold AccountView.dataPtr
+        have := hF3.fits
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have hDp5 : (AccountView.dataPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 88 := by
+        unfold AccountView.dataPtr
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have h129 : (129 : UInt64).toNat = 129 := rfl
+      have h64 : (64 : UInt64).toNat = 64 := rfl
+      have hP129 : (AccountView.dataPtr (b.slotPtr 5) + 129).toNat = (b.slotPtr 5).toNat + 217 := by
+        rw [UInt64.toNat_add, hDp5, h129, Nat.mod_eq_of_lt (by omega)]
+      have hP3 : (AccountView.dataPtr (b.slotPtr 3) + 64).toNat = (b.slotPtr 3).toNat + 152 := by
+        have := hF3.fits
+        rw [UInt64.toNat_add, hDp3, h64, Nat.mod_eq_of_lt (by omega)]
+      have hP5 : (AccountView.dataPtr (b.slotPtr 5) + 64).toNat = (b.slotPtr 5).toNat + 152 := by
+        rw [UInt64.toNat_add, hDp5, h64, Nat.mod_eq_of_lt (by omega)]
+      have hL3 : (b.slotPtr 3 + ABI.accLamportsOffset).toNat = (b.slotPtr 3).toNat + 72 := by
+        have := hF3.fits
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hL5 : (b.slotPtr 5 + ABI.accLamportsOffset).toNat = (b.slotPtr 5).toNat + 72 := by
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hCpi : sPost.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+          mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) := by
+        refine u32_eq_of_mem4 (by omega) (fun x h1 h2 => ?_)
+        refine hCpiFrame x (Nat.le_trans (hSlotLo 5 (by simp [ms])) (by omega)) ?_
+        intro hFp
+        unfold SplTransferFootprintGen at hFp
+        rcases hFp with h1 | h2 | h3 | h4
+        · unfold inSpan at h1
+          have h65 : (65 : UInt64).toNat = 65 := rfl
+          exact hSlotDisj 5 3 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+        · unfold inSpan at h2
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          omega
+        · unfold inSpan at h3
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact hSlotDisj 5 3 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+        · unfold inSpan at h4
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          omega
+      have hMid : mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+          (c.acctOrEmpty vault.key).splCloseAuthOpt := by
+        have hA : AccountView.dataPtr (b.slotPtr 5) + 129 = b.slotPtr 5 + 217 := by
+          unfold AccountView.dataPtr ABI.accDataOffset
+          rw [UInt64.add_assoc]
+          rfl
+        have hEq : mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+            b.sPre.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) := by
+          rw [hA]
+          exact slot_u32_eq (off := 217) (by omega) (by
+            have : (217 : UInt64).toNat = 217 := rfl
+            change (217 : UInt64).toNat + 4 ≤ 88 + (c.acctOrEmpty vault.key).data.size
+            omega) (hMidSlot 5 (by simp [ms]) (by decide))
+        exact hEq.trans (hF5.readU32 129 (by
+          change 133 ≤ (c.acctOrEmpty vault.key).data.size
+          omega))
+      have hLam5Mid : mid.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) =
+          (c.acctOrEmpty vault.key).lamports :=
+        (slot_u64_eq (off := ABI.accLamportsOffset) (by omega) (by omega)
+          (hMidSlot 5 (by simp [ms]) (by decide))).trans hF5.lamports
+      have hLam5Post : sPost.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) ≠ 0 := by
+        unfold SplTransferLamports TransferLamports at hLamSpec
+        intro hZ
+        have h0 : (sPost.readU64 (b.slotPtr 5 + ABI.accLamportsOffset)).toNat = 0 :=
+          congrArg UInt64.toNat hZ
+        have hM : (mid.readU64 (b.slotPtr 5 + ABI.accLamportsOffset)).toNat =
+            (c.acctOrEmpty vault.key).lamports.toNat := congrArg UInt64.toNat hLam5Mid
+        have hNat : (c.acctOrEmpty vault.key).lamports.toNat = 0 := by omega
+        exact hVLam (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hNat))
+      have hC5 : WritableSlotCommit c ms sg sPost 5 (by simp [ms]) :=
+        commit_writable_slot (by simp [ms]) (hIsDup 5 (by simp [ms])) hWr5 hLam5Post
+      obtain ⟨a', hLk, hCls⟩ :=
+        commit_spl_slot_closeAuth hB (by simp [ms]) hF5 F.vaultSz hC5 hDstLenPost
+      change (commitTx c ms sg sPost).accts vault.key = some a' at hLk
+      rw [hLk] at hAt
+      cases Option.some.inj hAt
+      exact hCls.trans (hCpi.trans hMid)
 
 /-! ### 2. Main Theorem (`LockVoteCoinsExactCredit`) -/
 

@@ -387,6 +387,12 @@ structure UnlockStepFacts (c : Chain) (pid : Pubkey)
     let ms := realm :: escrow :: owner :: ownerTok :: mint :: vault :: escAuth :: tok :: rest
     (runGov c pid ms sg ix).accts k = c.accts k ∨
       ((runGov c pid ms sg ix).accts k = none ∧ (c.acctOrEmpty k).lamports = 0)
+  vCloseLive : (c.acctOrEmpty vault.key).splIsNative = 0 → (c.acctOrEmpty vault.key).lamports ≠ 0 → ∀ v',
+    (runGov c pid (realm :: escrow :: owner :: ownerTok :: mint :: vault :: escAuth :: tok :: rest) sg ix).accts vault.key = some v' →
+    v'.splCloseAuthOpt = (c.acctOrEmpty vault.key).splCloseAuthOpt
+  otCloseLive : (c.acctOrEmpty ownerTok.key).lamports ≠ 0 → ∀ v',
+    (runGov c pid (realm :: escrow :: owner :: ownerTok :: mint :: vault :: escAuth :: tok :: rest) sg ix).accts ownerTok.key = some v' →
+    v'.splCloseAuthOpt = (c.acctOrEmpty ownerTok.key).splCloseAuthOpt
 
 theorem unlock_step_facts {c : Chain} {pid : Pubkey}
     {realm escrow owner ownerTok mint vault escAuth tok : TxAccMeta} {rest : List TxAccMeta}
@@ -808,7 +814,7 @@ theorem unlock_step_facts {c : Chain} {pid : Pubkey}
     refine ⟨F.ixLen, F.ownerSig, F.amtPos, F.realmOwn, F.realmSz, F.realmMagic, F.realmVault,
       F.escOwn, F.escSz, F.escMagic, F.escRealm, F.escOwner, F.escLe, F.escUnlock,
       hVaultSz, F.otSz, ?_, ?_, ?_, ?_,
-      hSrcBalMid ▸ hDebit, hDstBalMid ▸ hCredit, ?_, ?_, ?_, ?_, ?_⟩
+      hSrcBalMid ▸ hDebit, hDstBalMid ▸ hCredit, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rcases hSrcAuthMid with hOwn | hDel
       · exact .inl (hSrcOwnMid.symm.trans (hOwn.trans hKey6Mid))
       · exact .inr (hSrcDelMid.symm.trans hDel)
@@ -1092,6 +1098,178 @@ theorem unlock_step_facts {c : Chain} {pid : Pubkey}
       change y.toNat < (b.slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size at hy2
       exact (hPostOut53 j hj hj5 hj3 y (by omega) (by omega)).trans
         (hMidSlot j hj hj1 y (by omega) (by omega))
+    · -- The vault keeps its close-authority option
+      intro hNonNat hVLam v' hAt
+      rw [hCommit] at hAt
+      have hF5Fit := hF5.fits
+      have h165 : (c.acctOrEmpty vault.key).data.size = 165 := hVaultSz
+      have hS5 : (b.acct ⟨5, by simp [ms]⟩).data.size = 165 := hVaultSz
+      have hAccDataOff : ABI.accDataOffset.toNat = 88 := rfl
+      have hAccLamOff : ABI.accLamportsOffset.toNat = 72 := rfl
+      have hDp3 : (AccountView.dataPtr (b.slotPtr 3)).toNat = (b.slotPtr 3).toNat + 88 := by
+        unfold AccountView.dataPtr
+        have := hF3.fits
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have hDp5 : (AccountView.dataPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 88 := by
+        unfold AccountView.dataPtr
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have h129 : (129 : UInt64).toNat = 129 := rfl
+      have h64 : (64 : UInt64).toNat = 64 := rfl
+      have hP129 : (AccountView.dataPtr (b.slotPtr 5) + 129).toNat = (b.slotPtr 5).toNat + 217 := by
+        rw [UInt64.toNat_add, hDp5, h129, Nat.mod_eq_of_lt (by omega)]
+      have hP3 : (AccountView.dataPtr (b.slotPtr 3) + 64).toNat = (b.slotPtr 3).toNat + 152 := by
+        have := hF3.fits
+        rw [UInt64.toNat_add, hDp3, h64, Nat.mod_eq_of_lt (by omega)]
+      have hP5 : (AccountView.dataPtr (b.slotPtr 5) + 64).toNat = (b.slotPtr 5).toNat + 152 := by
+        rw [UInt64.toNat_add, hDp5, h64, Nat.mod_eq_of_lt (by omega)]
+      have hL3 : (b.slotPtr 3 + ABI.accLamportsOffset).toNat = (b.slotPtr 3).toNat + 72 := by
+        have := hF3.fits
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hL5 : (b.slotPtr 5 + ABI.accLamportsOffset).toNat = (b.slotPtr 5).toNat + 72 := by
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hCpi : sPost.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+          mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) := by
+        refine u32_eq_of_mem4 (by omega) (fun x h1 h2 => ?_)
+        refine hCpiFrame x (Nat.le_trans (hSlotLo 5 (by simp [ms])) (by omega)) ?_
+        intro hFp
+        unfold SplTransferFootprintGen at hFp
+        rcases hFp with h1 | h2 | h3 | h4
+        · unfold inSpan at h1
+          have h65 : (65 : UInt64).toNat = 65 := rfl
+          omega
+        · unfold inSpan at h2
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact hSlotDisj 5 3 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+        · unfold inSpan at h3
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          omega
+        · unfold inSpan at h4
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact hSlotDisj 5 3 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+      have hMid : mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+          (c.acctOrEmpty vault.key).splCloseAuthOpt := by
+        have hA : AccountView.dataPtr (b.slotPtr 5) + 129 = b.slotPtr 5 + 217 := by
+          unfold AccountView.dataPtr ABI.accDataOffset
+          rw [UInt64.add_assoc]
+          rfl
+        have hEq : mid.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) =
+            b.sPre.readU32 (AccountView.dataPtr (b.slotPtr 5) + 129) := by
+          rw [hA]
+          exact slot_u32_eq (off := 217) (by omega) (by
+            have : (217 : UInt64).toNat = 217 := rfl
+            change (217 : UInt64).toNat + 4 ≤ 88 + (c.acctOrEmpty vault.key).data.size
+            omega) (hMidSlot 5 (by simp [ms]) (by decide))
+        exact hEq.trans (hF5.readU32 129 (by
+          change 133 ≤ (c.acctOrEmpty vault.key).data.size
+          omega))
+      have hLam5Mid : mid.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) =
+          (c.acctOrEmpty vault.key).lamports :=
+        (slot_u64_eq (off := ABI.accLamportsOffset) (by omega) (by omega)
+          (hMidSlot 5 (by simp [ms]) (by decide))).trans hF5.lamports
+      have hLam5Post : sPost.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) ≠ 0 := by
+        unfold SplTransferLamports TransferLamports at hLamSpec
+        rw [hSrcNatMid, hNonNat] at hLamSpec
+        simp only [↓reduceIte, Nat.add_zero] at hLamSpec
+        intro hZ
+        have h0 : (sPost.readU64 (b.slotPtr 5 + ABI.accLamportsOffset)).toNat = 0 :=
+          congrArg UInt64.toNat hZ
+        have hM : (mid.readU64 (b.slotPtr 5 + ABI.accLamportsOffset)).toNat =
+            (c.acctOrEmpty vault.key).lamports.toNat := congrArg UInt64.toNat hLam5Mid
+        have hNat : (c.acctOrEmpty vault.key).lamports.toNat = 0 := by omega
+        exact hVLam (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hNat))
+      have hC5 : WritableSlotCommit c ms sg sPost 5 (by simp [ms]) :=
+        commit_writable_slot (by simp [ms]) (hIsDup 5 (by simp [ms])) hWr5 hLam5Post
+      obtain ⟨a', hLk, hCls⟩ :=
+        commit_spl_slot_closeAuth hB (by simp [ms]) hF5 hVaultSz hC5 hSrcLenPost
+      change (commitTx c ms sg sPost).accts vault.key = some a' at hLk
+      rw [hLk] at hAt
+      cases Option.some.inj hAt
+      exact hCls.trans (hCpi.trans hMid)
+    · -- The destination keeps its close-authority option
+      intro hOtLam v' hAt
+      rw [hCommit] at hAt
+      have hF3Fit := hF3.fits
+      have h165 : (c.acctOrEmpty ownerTok.key).data.size = 165 := F.otSz
+      have hS5 : (b.acct ⟨3, by simp [ms]⟩).data.size = 165 := F.otSz
+      have hAccDataOff : ABI.accDataOffset.toNat = 88 := rfl
+      have hAccLamOff : ABI.accLamportsOffset.toNat = 72 := rfl
+      have hDp5 : (AccountView.dataPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 88 := by
+        unfold AccountView.dataPtr
+        have := hF5.fits
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have hDp3 : (AccountView.dataPtr (b.slotPtr 3)).toNat = (b.slotPtr 3).toNat + 88 := by
+        unfold AccountView.dataPtr
+        rw [UInt64.toNat_add, hAccDataOff, Nat.mod_eq_of_lt (by omega)]
+      have h129 : (129 : UInt64).toNat = 129 := rfl
+      have h64 : (64 : UInt64).toNat = 64 := rfl
+      have hP129 : (AccountView.dataPtr (b.slotPtr 3) + 129).toNat = (b.slotPtr 3).toNat + 217 := by
+        rw [UInt64.toNat_add, hDp3, h129, Nat.mod_eq_of_lt (by omega)]
+      have hP5 : (AccountView.dataPtr (b.slotPtr 5) + 64).toNat = (b.slotPtr 5).toNat + 152 := by
+        have := hF5.fits
+        rw [UInt64.toNat_add, hDp5, h64, Nat.mod_eq_of_lt (by omega)]
+      have hP3 : (AccountView.dataPtr (b.slotPtr 3) + 64).toNat = (b.slotPtr 3).toNat + 152 := by
+        rw [UInt64.toNat_add, hDp3, h64, Nat.mod_eq_of_lt (by omega)]
+      have hL5 : (b.slotPtr 5 + ABI.accLamportsOffset).toNat = (b.slotPtr 5).toNat + 72 := by
+        have := hF5.fits
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hL3 : (b.slotPtr 3 + ABI.accLamportsOffset).toNat = (b.slotPtr 3).toNat + 72 := by
+        rw [UInt64.toNat_add, hAccLamOff, Nat.mod_eq_of_lt (by omega)]
+      have hCpi : sPost.readU32 (AccountView.dataPtr (b.slotPtr 3) + 129) =
+          mid.readU32 (AccountView.dataPtr (b.slotPtr 3) + 129) := by
+        refine u32_eq_of_mem4 (by omega) (fun x h1 h2 => ?_)
+        refine hCpiFrame x (Nat.le_trans (hSlotLo 3 (by simp [ms])) (by omega)) ?_
+        intro hFp
+        unfold SplTransferFootprintGen at hFp
+        rcases hFp with h1 | h2 | h3 | h4
+        · unfold inSpan at h1
+          have h65 : (65 : UInt64).toNat = 65 := rfl
+          exact hSlotDisj 3 5 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+        · unfold inSpan at h2
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          omega
+        · unfold inSpan at h3
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact hSlotDisj 3 5 (by simp [ms]) (by simp [ms]) (by decide) x (by omega) (by omega) (by omega) (by omega)
+        · unfold inSpan at h4
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          omega
+      have hMid : mid.readU32 (AccountView.dataPtr (b.slotPtr 3) + 129) =
+          (c.acctOrEmpty ownerTok.key).splCloseAuthOpt := by
+        have hA : AccountView.dataPtr (b.slotPtr 3) + 129 = b.slotPtr 3 + 217 := by
+          unfold AccountView.dataPtr ABI.accDataOffset
+          rw [UInt64.add_assoc]
+          rfl
+        have hEq : mid.readU32 (AccountView.dataPtr (b.slotPtr 3) + 129) =
+            b.sPre.readU32 (AccountView.dataPtr (b.slotPtr 3) + 129) := by
+          rw [hA]
+          exact slot_u32_eq (off := 217) (by omega) (by
+            have : (217 : UInt64).toNat = 217 := rfl
+            change (217 : UInt64).toNat + 4 ≤ 88 + (c.acctOrEmpty ownerTok.key).data.size
+            omega) (hMidSlot 3 (by simp [ms]) (by decide))
+        exact hEq.trans (hF3.readU32 129 (by
+          change 133 ≤ (c.acctOrEmpty ownerTok.key).data.size
+          omega))
+      have hLam3Mid : mid.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) =
+          (c.acctOrEmpty ownerTok.key).lamports :=
+        (slot_u64_eq (off := ABI.accLamportsOffset) (by omega) (by omega)
+          (hMidSlot 3 (by simp [ms]) (by decide))).trans hF3.lamports
+      have hLam3Post : sPost.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 := by
+        unfold SplTransferLamports TransferLamports at hLamSpec
+        intro hZ
+        have h0 : (sPost.readU64 (b.slotPtr 3 + ABI.accLamportsOffset)).toNat = 0 :=
+          congrArg UInt64.toNat hZ
+        have hM : (mid.readU64 (b.slotPtr 3 + ABI.accLamportsOffset)).toNat =
+            (c.acctOrEmpty ownerTok.key).lamports.toNat := congrArg UInt64.toNat hLam3Mid
+        have hNat : (c.acctOrEmpty ownerTok.key).lamports.toNat = 0 := by omega
+        exact hOtLam (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hNat))
+      have hC3 : WritableSlotCommit c ms sg sPost 3 (by simp [ms]) :=
+        commit_writable_slot (by simp [ms]) (hIsDup 3 (by simp [ms])) hWr3 hLam3Post
+      obtain ⟨a', hLk, hCls⟩ :=
+        commit_spl_slot_closeAuth hB (by simp [ms]) hF3 F.otSz hC3 hDstLenPost
+      change (commitTx c ms sg sPost).accts ownerTok.key = some a' at hLk
+      rw [hLk] at hAt
+      cases Option.some.inj hAt
+      exact hCls.trans (hCpi.trans hMid)
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 
