@@ -10,8 +10,7 @@ Declarative `#128` DSL implementation for Op 23 (`IxOp.tradeWithMatcher`):
 - Executable external matcher pinning (`DslTrailAndMatcher.checkMatcher`) and 0-signer
   `svm_invoke_signed` CPI-then-read (`invokeMatcher1Dsl` / `invokeMatcher3Dsl`), definitionally
   equal to `DslTrailAndMatcher.invokeMatcher`
-- Declarative `DslArith` quote validation (`validateMatcherQuote`) paired with the named
-  `CounterpartySpec` (`externalMatcherSpec`) for untrusted external PropAMM / matcher programs
+- Quote validation (`validateMatcherQuoteRun`) for untrusted external PropAMM / matcher programs
 - Bounded `MAX_LEGS = 8` market offer prep and atomic settlement loops over `Kernels.tradeCore`
   and `Kernels.tradeNettedCore` (enforcing post-trade IM and open-leg freshness)
 - Zero-allocation sBPF entrypoint (`tradeWithMatcherEntry`), the handler that `Dispatch` calls.
@@ -21,25 +20,6 @@ namespace Percolator.Core.Impl
 open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query
 open LeanSVM.Verify.DslArith LeanSVM.Verify.DslTrailAndMatcher
 open Percolator Percolator.Core.Kernels
-
-/-- Pure return-header validity predicate for an external matcher CPI response. -/
-def matcherHeaderValid (hdr : MatcherRetHeader) (reqSeq : UInt64) : Prop :=
-  hdr.magic = MAGIC_MRET ∧ hdr.status = 0 ∧ hdr.seq = reqSeq
-
-/-- Pure per-leg adversarial quote validity predicate enforcing price/fill bounds and
-    economic buy/sell `limitPrice` protection inside core `percolator`. -/
-def matcherQuoteValid (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) (q : MatcherQuote) : Prop :=
-  0 < q.price.toNat ∧ q.price.toNat ≤ MAX_PRICE.toNat ∧
-  0 < q.size.toNat ∧ q.size.toNat ≤ maxQty.toNat ∧
-  (limitPrice ≠ 0 →
-    if takerIsBuying ≠ 0 then q.price.toNat ≤ limitPrice.toNat
-    else limitPrice.toNat ≤ q.price.toNat)
-
-/-- Named `CounterpartySpec` documenting the untrusted external matcher trust boundary for Op 23. -/
-def externalMatcherSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) :
-    CounterpartySpec MatcherQuote where
-  label := "ExternalPropAmmMatcher"
-  quoteRel := fun _ _ q => matcherQuoteValid maxQty limitPrice takerIsBuying q
 
 /-- Pure `DslArith` `Scalar` validator for a single external matcher leg quote `(price, size)`. -/
 @[inline] def validateMatcherQuoteRun (maxQty limitPrice : UInt64) (takerIsBuying : UInt8)
@@ -51,45 +31,6 @@ def externalMatcherSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) :
     else
       SolanaM.require (q.price >= limitPrice) PErr.execPriceClamp
   return q
-
-/-- Decode offer `j` `(mode, takerIsLong, maxQty, limitPrice)` from Op 23 instruction bytes. -/
-def matcherOfferAt (ix : ByteArray) (j : Nat) : UInt8 × UInt8 × UInt64 × UInt64 :=
-  let off := 2 + 18 * j
-  (byteArrayRead ix off, byteArrayRead ix (off + 1),
-   byteArrayReadU64 ix (off + 2), byteArrayReadU64 ix (off + 10))
-
-/-- Decode post-CPI leg `j` `MatcherQuote` `(execPrice, fillQty)` from `matcherCtx` bytes. -/
-def matcherLegQuoteAt (mcData : ByteArray) (j : Nat) : MatcherQuote :=
-  ⟨byteArrayReadU64 mcData (16 + 16 * j), byteArrayReadU64 mcData (24 + 16 * j)⟩
-
-/-- Economic buy/sell direction flag for taker on an Op 23 offer `(mode, takerIsLong)`. -/
-def takerIsBuyingOf (mode takerIsLong : UInt8) : UInt8 :=
-  if (mode != 1 && takerIsLong != 0) || (mode == 1 && takerIsLong == 0) then 1 else 0
-
-/-- Per-leg quote validity bound against the named `CounterpartySpec` (`externalMatcherSpec`). -/
-def matcherQuoteBound (ix mcData : ByteArray) (j : Nat) : Prop :=
-  let (mode, takerIsLong, maxQty, limitPrice) := matcherOfferAt ix j
-  (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ 0 < maxQty.toNat ∧
-  (externalMatcherSpec maxQty limitPrice (takerIsBuyingOf mode takerIsLong)).quoteRel
-    (fun _ => 0) (fun _ => 0) (matcherLegQuoteAt mcData j)
-
-/-- Canonical account metadata list for Op 23 (`TradeWithMatcher`) over `mkts`. -/
-def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : Pubkey)
-    (mkts : List Pubkey) : List TxAccMeta :=
-  [⟨dex, true⟩, ⟨takerPfl, true⟩, ⟨takerOwner, false⟩,
-   ⟨lpPfl, true⟩, ⟨matcherProg, false⟩, ⟨matcherCtx, true⟩] ++
-    mkts.map fun m => ⟨m, true⟩
-
-/-- Canonical Op 23 DEX 5-bucket ledger view (`DslLedger.LedgerSpec`) over `[dexKey]`. -/
-def dexBucketLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
-  keys := [dexKey]
-  nodup := by simp
-  contrib := fun _ o => match o with
-    | none => 0
-    | some a =>
-      let d := Dex.readBytes a.data
-      d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-        d.totalRewards.toNat + d.totalBuffer.toNat
 
 /-- 6-slot account tuple adapter for Op 23 `Fin 6` header `Query`. -/
 @[inline] def slot6Tm (a0 a1 a2 a3 a4 a5 : AccountView) : Fin 6 → AccountView

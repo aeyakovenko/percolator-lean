@@ -8,8 +8,7 @@ Declarative `#128` DSL wiring and zero-allocation certified lowering of Op 12
 - `DslGenericEntry` (`withPrefixFlat 7` + `unroll_entry_flat`),
 - declarative `Query` prefix validators (`liqStateQuery`, `liqCustodyQuery`,
   `checkLiqStateDsl`, `checkLiqCustodyDsl`),
-- PDA-signed SPL `TransferChecked` fee CPI (`runLiqFeeCpi`),
-- `DslLedger` (`dexLiabilityLedger` 5-bucket DEX solvency footprint spec).
+- PDA-signed SPL `TransferChecked` fee CPI (`runLiqFeeCpi`).
 -/
 namespace Percolator.Core.Impl
 
@@ -268,35 +267,5 @@ def handleLiquidateDsl (input : Ptr) : SolanaM Unit := do
         Market.set_adlShort mData (← deriveAdlU64 oiS' rS')
   debitLegRaw mData fData slotIdx rawClose curSlot
   freeLegIfEmpty fData slotIdx
-
-/-! ### 3. Canonical Transaction Builders & `DslLedger` Footprint Spec -/
-
-/-- Canonical account list for Op 12 (`IxOp.liquidate`) in Mode 0 or Mode 1. -/
-def liquidateMetas (dex mkt pfl liqTok mint vault : Pubkey)
-    (tokProg : Pubkey := splTokenProgId)
-    (mode1 : Option (Pubkey × Pubkey) := none)
-    (trail : List Pubkey := []) : List TxAccMeta :=
-  let base :=
-    [ ⟨dex, true⟩, ⟨mkt, true⟩, ⟨pfl, true⟩, ⟨liqTok, true⟩
-    , ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩ ]
-  let extra := match mode1 with
-    | some (liqPfl, liqOwner) => [⟨liqPfl, true⟩, ⟨liqOwner, false⟩]
-    | none => []
-  base ++ extra ++ trail.map fun k => ⟨k, false⟩
-
-/-- Canonical 10-byte instruction data `[12, mode:u8, reqQty:u64 LE]`. -/
-def liquidateIx (mode : UInt8) (reqQty : UInt64 := 0) : ByteArray :=
-  ⟨⟨[IxOp.liquidate, mode] ++ u64ToLeBytes reqQty⟩⟩
-
-/-- `DslLedger.LedgerSpec` tracking a DEX's 5-bucket liabilities (`C + I + R + F + B`). -/
-def dexLiabilityLedger (dexKey : Pubkey) : LedgerSpec where
-  keys := [dexKey]
-  nodup := by simp
-  contrib := fun _ oa => match oa with
-    | some a =>
-      let d := Dex.readBytes a.data
-      d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-        d.totalRewards.toNat + d.totalBuffer.toNat
-    | none => 0
 
 end Percolator.Core.Impl

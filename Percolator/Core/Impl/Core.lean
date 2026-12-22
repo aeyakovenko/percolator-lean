@@ -106,12 +106,4 @@ open Percolator
       |>.put (PortfolioHeader.matcherCtxOff + 8) k.w1
       |>.put PortfolioHeader.matcherCtxOff k.w0
 
-/-- Canonical account list for Op 14 (`IxOp.startWindDown`, permissionless). -/
-def windDownMetas (mktKey : Pubkey) : List TxAccMeta :=
-  [⟨mktKey, true⟩]
-
-/-- Canonical account list for Op 22 (`IxOp.setPortfolioMatcher`, bind mode). -/
-def bindMatcherMetas (pflKey ownerKey matcherKey : Pubkey) : List TxAccMeta :=
-  [⟨pflKey, true⟩, ⟨ownerKey, false⟩, ⟨matcherKey, false⟩]
-
 end Percolator.Core.Impl

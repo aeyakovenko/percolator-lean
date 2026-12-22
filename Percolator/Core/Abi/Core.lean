@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Vocabulary
 import Percolator.Core.Impl.Core
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Impl.Cash

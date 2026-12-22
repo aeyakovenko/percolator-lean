@@ -131,24 +131,4 @@ structure DepositRead where
   depositHandler Market.size MAGIC_MARKET Market.dexOff
     Market.bufferOff Dex.totalBufferOff true
 
-/-- Canonical 7-account list for Op 6 (`IxOp.depositCollateral`). -/
-def depositCollateralMetas (dex pfl owner srcTok mint vault : Pubkey)
-    (tokProg : Pubkey := splTokenProgId) : List TxAccMeta :=
-  [ ⟨dex, true⟩, ⟨pfl, true⟩, ⟨owner, false⟩, ⟨srcTok, true⟩
-  , ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩ ]
-
-/-- Canonical 9-byte instruction data for Op 6 (`IxOp.depositCollateral`). -/
-def depositCollateralIx (amount : UInt64) : ByteArray :=
-  amountIx IxOp.depositCollateral amount
-
-/-- Canonical 7-account list for Op 8 (`IxOp.depositInsurance`). -/
-def depositInsuranceMetas (dex mkt depositor srcTok mint vault : Pubkey)
-    (tokProg : Pubkey := splTokenProgId) : List TxAccMeta :=
-  [ ⟨dex, true⟩, ⟨mkt, true⟩, ⟨depositor, false⟩, ⟨srcTok, true⟩
-  , ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩ ]
-
-/-- Canonical 9-byte instruction data for Op 8 (`IxOp.depositInsurance`). -/
-def depositInsuranceIx (amount : UInt64) : ByteArray :=
-  amountIx IxOp.depositInsurance amount
-
 end Percolator.Core.Impl

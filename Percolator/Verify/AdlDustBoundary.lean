@@ -1,4 +1,4 @@
-import Percolator.Core.Impl.Withdraw
+import Percolator.Core.Audit.Vocabulary
 namespace Percolator.Verify.AdlDustBoundary
 open Percolator Percolator.Core.Impl
 /-- The first unit of open interest taken off a side by auto-deleveraging raises a leg's maintenance margin by one atom (from 100 to 101

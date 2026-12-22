@@ -5,9 +5,7 @@ import Percolator.Core.Kernels
 # Percolator.Core.Impl.Withdraw
 
 Declarative `LeanSVM.Verify.VerifiedCpiHandler2` specification for REAL compiled
-`Percolator.Core.dispatch` Op 7 (`IxOp.withdrawCollateral`, `VaultOps.handleWithdrawCollateral`)
-plus pure margin-at-current-marks and 5-bucket solvency definitions built exclusively from
-`Percolator.Layout` constants.
+`Percolator.Core.dispatch` Op 7 (`IxOp.withdrawCollateral`, `VaultOps.handleWithdrawCollateral`).
 -/
 namespace Percolator.Core.Impl
 
@@ -169,81 +167,5 @@ inductive WithdrawSlot where
   fields₁  := withdrawCollateralHandler.fields₁
   fields₂  := withdrawCollateralHandler.fields₂
   after    := withdrawCollateralHandler.after
-
-/-- Canonical account list for Op 7 (`IxOp.withdrawCollateral`), with optional trailing markets. -/
-def withdrawMetas (dex pfl owner destTok mint vault : Pubkey)
-    (tokProg : Pubkey := splTokenProgId) (trail : List Pubkey := []) : List TxAccMeta :=
-  [ ⟨dex, true⟩, ⟨pfl, true⟩, ⟨owner, false⟩, ⟨destTok, true⟩
-  , ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩ ] ++
-    trail.map fun k => ⟨k, false⟩
-
-/-- Canonical 9-byte instruction data `[op, amount:u64 LE]`. -/
-def amountIx (op : UInt8) (amount : UInt64) : ByteArray :=
-  ⟨#[ op
-    , (amount &&& 0xFF).toUInt8, ((amount >>> 8) &&& 0xFF).toUInt8
-    , ((amount >>> 16) &&& 0xFF).toUInt8, ((amount >>> 24) &&& 0xFF).toUInt8
-    , ((amount >>> 32) &&& 0xFF).toUInt8, ((amount >>> 40) &&& 0xFF).toUInt8
-    , ((amount >>> 48) &&& 0xFF).toUInt8, ((amount >>> 56) &&& 0xFF).toUInt8 ]⟩
-
-/-- Canonical 9-byte instruction data for Op 7 (`IxOp.withdrawCollateral`). -/
-def withdrawIx (amount : UInt64) : ByteArray :=
-  amountIx IxOp.withdrawCollateral amount
-
-/-- Exact ceiling division `⌈a / d⌉` matching `mulDiv64Ceil` (0 when `a = 0` or `d = 0`). -/
-def ceilDiv (a d : Nat) : Nat :=
-  if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
-
-/-- Active open-interest word for `l.side` on `m`. -/
-def legOi (l : Leg) (m : Market) : UInt64 :=
-  if l.side == SIDE_LONG then m.oiLong else m.oiShort
-
-/-- Active raw-basis denominator word for `l.side` on `m`. -/
-def legRaw (l : Leg) (m : Market) : UInt64 :=
-  if l.side == SIDE_LONG then m.rawBasisLong else m.rawBasisShort
-
-/-- Exact ADL-adjusted effective quantity `effQtyCeil` for leg `l` against market `m`. -/
-def legEffQtyNat (l : Leg) (m : Market) : Nat :=
-  let oi := legOi l m
-  let raw := legRaw l m
-  if raw == 0 then 0
-  else if oi >= raw then l.rawBasis.toNat
-  else ceilDiv (l.rawBasis.toNat * oi.toNat) raw.toNat
-
-/-- Exact post-ADL rounding cushion `adlDustMargin` for `eff` against `(oi, raw)`. -/
-def legAdlDustNat (eff : Nat) (oi raw : UInt64) : Nat :=
-  (Percolator.Core.Kernels.adlDustMargin (UInt64.ofNat eff) oi raw).toNat
-
-/-- Exact margin requirement (`computeMarginWithAdlFloor` + `minMm` floor) at `bps` and `m.markPrice`. -/
-def legMarginNat (l : Leg) (m : Market) (bps : UInt64) : Nat :=
-  let eff := legEffQtyNat l m
-  let raw0 :=
-    if eff = 0 then 0
-    else ceilDiv (ceilDiv (eff * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat +
-      legAdlDustNat eff (legOi l m) (legRaw l m)
-  let exp0 := if eff = 0 then 0 else if raw0 < m.minMm.toNat then m.minMm.toNat else raw0
-  if 0 < l.rawBasis.toNat ∧ exp0 < m.minMm.toNat then m.minMm.toNat else exp0
-
-/-- Expected initial margin (`expM`) of leg `l` at current mark `m.markPrice` and `m.imBps`. -/
-def legExpIm (l : Leg) (m : Market) : Nat := legMarginNat l m m.imBps
-
-/-- Read leg slot `j` (`0 ≤ j < MAX_LEGS`) from raw portfolio account bytes. -/
-def legAt (d : ByteArray) (j : Nat) : Leg :=
-  portfolioLayout.readSlotBytes d j
-
-/-- Whether leg `l` is active and non-flat. -/
-def isOpenLeg (l : Leg) : Bool :=
-  l.active != 0 && l.side != SIDE_FLAT
-
-/-- Sum of live expected initial margins (`legExpIm`) across all active non-flat legs against `c`. -/
-def sumOpenExpIm (c : Chain) (d : ByteArray) : Nat :=
-  (List.range MAX_LEGS.toNat).foldl
-    (fun acc j =>
-      let l := legAt d j
-      if isOpenLeg l then acc + legExpIm l (Market.readBytes (c.acctOrEmpty l.market).data) else acc) 0
-
-/-- 5-bucket DEX solvency (`C + I + R + F + B ≤ V`, hence `C + I + R + B ≤ V`). -/
-def dexSolvent (d : Dex) : Prop :=
-  d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-    d.totalRewards.toNat + d.totalBuffer.toNat ≤ d.vaultBalance.toNat
 
 end Percolator.Core.Impl

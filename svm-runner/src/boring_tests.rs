@@ -721,7 +721,7 @@ pub fn test_boring_position_flip_long_to_short(elf: &[u8]) {
 /// 5. Boring bid/ask `execPrice` spread fills & clamp rejections (`Custom(130)`).
 pub fn test_boring_exec_price_bid_ask_spread(elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
-    // imBps = 1000, mmBps = 500 -> openCapBps = min(8 * maxMoveBps, imBps - mmBps) = 500 bps ([$95, $105] valid band at $100 mark)
+    // imBps = 1000, mmBps = 500 -> openCapBps = imBps - mmBps = 500 bps ([$95, $105] valid band at $100 mark)
     let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 0, 200);
     let taker = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
     let maker = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
@@ -2707,7 +2707,7 @@ pub fn test_18_mode4_netting_flip_and_adversarial_edge_cases(elf: &[u8]) {
     e.check("t18-3stage-atomic-flip");
 
     // (f) mode=4 execPrice spread direction consistency across ALL 3 stages + out-of-clamp rejection:
-    //     Out-of-clamp execPrice ($106 vs $100 mark, openCapBps = min(8*75, 1000-500) = 500 bps = $5) rejected with ExecPriceClamp(130)
+    //     Out-of-clamp execPrice ($106 vs $100 mark, openCapBps = 1000 - 500 = 500 bps = $5) rejected with ExecPriceClamp(130)
     send_err_custom(
         &mut e.svm,
         with_trailing_markets(
@@ -5402,7 +5402,7 @@ fn test_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault(
     let taker2 = e.create_trader(20_000 * POS_SCALE, 5_000 * POS_SCALE);
 
     // 2a. Worst-of-Two Lag Shield: live feed jumps to $103.80 (±$0.10 conf) while Market markPrice = $100.00
-    //     (openCapBps = min(8*maxMove, im-mm) = 400 bps -> markHi = $104.00)!
+    //     (openCapBps = imBps - mmBps = 400 bps -> markHi = $104.00)!
     //     With Issue #14 Finding 1 fail-closed fix, `ask = $104.00 + edgeBps > markHi ($104.00)` rejects
     //     immediately inside CPI with `Custom(604)` (`AErr.oracleDiverged`) instead of clamping to `$104.00`!
     //     And for a smaller jump ($100.40 ± $0.10 -> `ask ≈ $100.85 <= $104.00`), taker limit `$100.50` rejects `Custom(130)`!
@@ -8237,7 +8237,7 @@ pub fn test_42_issue14_oracle_amm_non_reducing_clamp_fail_closed(
     );
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, lp.pfl, lp.kp.pubkey(), Some(amm_ctx)), &e.payer, &[&e.payer, &lp.kp]);
 
-    // Case 1 (Buy): Spot rises to $104.80 (`openCapBps = min(8*75, 1000-500) = 500 bps` -> `markHi = $105.00`,
+    // Case 1 (Buy): Spot rises to $104.80 (`openCapBps = 1000 - 500 = 500 bps` -> `markHi = $105.00`,
     // `refP = $104.80 <= markHi = $105.00`), while `edgeBps >= 30 bps` pushes `ask >= $105.11 > markHi = $105.00`.
     // Old buggy code clamped `ask` down to `$105.00` (stripping spread + fee-on-top!);
     // Fixed code MUST reject with Custom(604) (`AErr.oracleDiverged`)!
@@ -10384,19 +10384,19 @@ pub fn test_52_change3_k_scale_eliminates_reduced_side_bleed(elf: &[u8]) {
     );
 }
 
-/// 53. Issue #20 (`openSpreadCapBps = min(8 * maxMoveBps, imBps - mmBps)`):
+/// 53. Issue #20 (`openCapBps = imBps - mmBps`, whatever `maxMoveBps` is):
 ///     Decouples tight high-K oracle speed limits from normal opening bid/ask spreads while keeping
 ///     every opening fill strictly within the IM->MM safety gap!
 ///     - Market 1 (`imBps = 1000, mmBps = 500, liqFeeBps = 50, maxMoveBps = 4`):
-///       `openCapBps = min(8 * 4, 1000 - 500) = 32 bps` -> `+32 bps` & `-32 bps` SUCCEED,
-///       `+33 bps` & `-33 bps` REJECTED with `PErr.execPriceClamp (130)`!
+///       `openCapBps = 1000 - 500 = 500 bps` -> `+500 bps` & `-500 bps` SUCCEED,
+///       `+501 bps` & `-501 bps` REJECTED with `PErr.execPriceClamp (130)`!
 ///     - Market 2 (`imBps = 520, mmBps = 500, liqFeeBps = 50, maxMoveBps = 10`):
-///       `openCapBps = min(8 * 10, 520 - 500) = 20 bps` -> `+20 bps` SUCCEEDS,
+///       `openCapBps = 520 - 500 = 20 bps` -> `+20 bps` SUCCEEDS,
 ///       `+21 bps` REJECTED with `PErr.execPriceClamp (130)`!
 pub fn test_53_issue20_k200_spread_decoupling(elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
 
-    // Market 1: 5% MM, K≈200 tight oracle clamp (`maxMoveBps = 4` -> `openCapBps = 8 * 4 = 32 bps`)
+    // Market 1: 5% MM, K≈200 tight oracle clamp (`maxMoveBps = 4`), `openCapBps = 1000 - 500 = 500 bps`
     let m1 = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     send_ok(
         &mut e.svm,
@@ -10438,7 +10438,7 @@ pub fn test_53_issue20_k200_spread_decoupling(elf: &[u8]) {
     assert_eq!(e.capital(&bob),   bob_pre,   "Cut 9a: -500 bps maker paid exact $5.00 spread");
     e.check("t53-m1-im-gap-cap");
 
-    // Market 2: `imBps - mmBps = 20 bps < 8 * maxMoveBps = 80 bps` -> `openCapBps = 20 bps`!
+    // Market 2: `openCapBps = imBps - mmBps = 20 bps`!
     let m2 = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     send_ok(
         &mut e.svm,
@@ -10461,7 +10461,7 @@ pub fn test_53_issue20_k200_spread_decoupling(elf: &[u8]) {
     e.trade_ext(m2, &carol, &dave, 0, POS_SCALE, 100_200_000);
     e.check("t53-m2-im-gap-cap");
 
-    println!("       [t53] Issue #20 K=200 Spread Decoupling PASSED: maxMoveBps=4 allows +/-32 bps & rejects +/-33 bps (130); imGap=20 caps at +20 bps & rejects +21 bps (130)!");
+    println!("       [t53] Issue #20 K=200 Spread Decoupling PASSED: maxMoveBps=4 allows +/-500 bps & rejects +/-501 bps (130); imGap=20 caps at +20 bps & rejects +21 bps (130)!");
 }
 
 /// 54. Issue #20 AMM Follow-up Regression (`/tmp/bugs.md`):
