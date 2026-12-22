@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.ClearDeadLegHeader
 import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseCoreCranksFwd
@@ -383,45 +384,6 @@ private theorem crankClockLeg {β : Type} (S : LocalTxSetup ch (crankMetas dex m
     bindRun (require_succeeds _ _ _ (decide_eq_true (UInt64.lt_iff_toNat_lt.mpr hi))),
     bindRun ((Leg.require_market_ok_iff ..).mpr ⟨(congrArg Leg.market c1.rl).trans (lk.trans kT.symm), rfl⟩)]
 
-private theorem handleClearDeadLeg_eq (input : Ptr) : handleClearDeadLeg input =
-    (do
-      let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack input
-      (ta_priv% checkDexMarketPortfolio) dex mkt pfl progId
-      let dData := AccountView.dataPtr dex
-      let mData := AccountView.dataPtr mkt
-      let fData := AccountView.dataPtr pfl
-      Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-      PortfolioHeader.require_dex fData (AccountView.keyPtr dex) PErr.dexMismatch
-      let st ← Market.get_status mData
-      SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-      let curSlot ← Percolator.Core.Kernels.getClockSlot
-      let mid ← Market.get_marketId mData
-      let slotIdx ← findLegLoop fData mid 0
-      SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
-      let lp := legPtrAt fData slotIdx
-      Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
-      let side ← Leg.get_side lp
-      let rawB ← Leg.get_rawBasis lp
-      SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
-      let sf ← settleAndRefreshLeg dData mData fData slotIdx curSlot
-      if sf > 0 then
-        let n ← LeanSVM.Input.numAccounts input
-        let mktArr ← stackAlloc 8
-        storeU64 mktArr 0 mkt
-        let tc := if n > 3 then n - 3 else 0
-        let ts ← if tc > 0 then AccountView.nextCursor pfl else pure 0
-        let freshCtx ← stackAlloc 40
-        storeU64 freshCtx 0 progId
-        storeU64 freshCtx 8 mktArr
-        storeU64 freshCtx 16 1
-        storeU64 freshCtx 24 ts
-        storeU64 freshCtx 32 tc
-        checkAllLegsFreshLoop fData freshCtx curSlot 0 false
-      Percolator.Core.Impl.clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
-        ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩
-      syncLegMargins mData fData slotIdx curSlot
-      freeLegIfEmpty fData slotIdx) := rfl
-
 private theorem op13_close_and_sync {S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid}
     {i nM nI : UInt64} {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} {t2 : SvmState}
     (wd : Wired S i) (hi : i.toNat < 8) (actv : L.active ≠ 0) (hit : LegMatch S.slots.sPre (dat S 2) M.marketId i)
@@ -545,7 +507,7 @@ theorem op13_clearDeadLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (c
   have first := wd.first
   have room := S.room (k := 256) (by decide)
   obtain ⟨v, sp0⟩ : ∃ v, S.slots.sPre.stackSp = v := ⟨_, rfl⟩
-  rw [handleClearDeadLeg_eq]
+  rw [handleClearDeadLeg_legacy]
   simp only [wd.up, wd.chk, wd.rq1, wd.rq2]
   generalize legOf ch pfl i.toNat = L at *
   generalize mktOf ch mkt = M at *

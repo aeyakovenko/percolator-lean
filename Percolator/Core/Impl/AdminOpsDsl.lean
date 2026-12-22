@@ -7,6 +7,7 @@ Declarative `#128` DSL (`VerifiedHandlerEv`, `VerifiedHandlerNEv`, `DeclEvent.si
 `DslBranch`, `DslArith`, `DslLoop`) specifications compiled directly into `Percolator.Core`:
 - `updateOracleHandler` (Op 4 `IxOp.updateOracle`)
 - `claimPayoutHandler` (Op 17 `IxOp.claimResolved`)
+- `clearDeadLegHeaderQuery`, `clearDeadLegCloseHandler` (Op 13 `IxOp.clearDeadLeg`)
 -/
 namespace Percolator.Core.Impl
 
@@ -178,6 +179,27 @@ def claimCompute : ClaimRead → UInt64 → Scalar (UInt64 × UInt64 × UInt64 �
 /-- Explicit 8-slot leg lookup in a 2-account `(mkt, pfl)` cursor. -/
 @[inline] def findLegIdx2 (mid : UInt64) : Query (Fin 2) 0 UInt64 :=
   findMapList (matchLegAt2 mid) id (queryFail PErr.legNotFound) [0, 1, 2, 3, 4, 5, 6, 7]
+
+/-- Op 13 (`IxOp.clearDeadLeg`) header over `(dex, mkt, pfl)`: writable flags, ownership, exact
+    sizes, magics, DEX linkage, and a non-resolved status, which it returns. -/
+@[inline] def clearDeadLegHeaderQuery : Query (Fin 3) 0 UInt8 := do
+  Query.check (← Query.writable 0) Err.invalidAccountData
+  Query.check (← Query.writable 1) Err.invalidAccountData
+  Query.check (← Query.writable 2) Err.invalidAccountData
+  Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  Query.check ((← Query.size 0) == Dex.size) Err.invalidAccountData
+  Query.check ((← Query.tag 0 Dex.magicOff) == MAGIC_DEX) PErr.invalidMagic
+  Query.check (← Query.same (.owner 1) .program) Err.illegalOwner
+  Query.check ((← Query.size 1) == Market.size) Err.invalidAccountData
+  Query.check ((← Query.tag 1 Market.magicOff) == MAGIC_MARKET) PErr.invalidMagic
+  Query.check (← Query.same (.owner 2) .program) Err.illegalOwner
+  Query.check ((← Query.size 2) == PflOff.size) Err.invalidAccountData
+  Query.check ((← Query.tag 2 PortfolioHeader.magicOff) == MAGIC_PORTFOLIO) PErr.invalidMagic
+  Query.check (← Query.same (.field 1 Market.dexOff) (.account 0)) PErr.dexMismatch
+  Query.check (← Query.same (.field 2 PortfolioHeader.dexOff) (.account 0)) PErr.dexMismatch
+  let st ← Query.byte 1 Market.statusOff
+  Query.check (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
+  return st
 
 /-- Decoded inputs for Op 13 (`IxOp.clearDeadLeg`) close step:
     `(isLong, lb, w0, rawB)` and `(oi, raw, actLegs)`. -/

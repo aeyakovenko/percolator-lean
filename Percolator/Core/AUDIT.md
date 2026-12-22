@@ -5,7 +5,7 @@ This audit guide documents the formally verified promises for **`Percolator.Core
 - **Declarative DSL Handlers (`handler = model`, READ THIS — 21/21 ALL Live Core Ops!):**
   - [`Percolator/Core/Impl/Core.lean`](Impl/Core.lean) — Op 14 (`startWindDownHandler`) and Op 22 (`clearMatcherHandler`, `bindMatcherHandler`) on `VerifiedHandlerEv` (`DeclEvent.silent`, zero `sol_log_64` overhead)
   - [`Percolator/Core/Impl/SimpleOpsDsl.lean`](Impl/SimpleOpsDsl.lean) — Ops 5, 16, 19 (`initPortfolioHandler`, `resolveMarketHandler`, `closeAccountHandler`) on `VerifiedHandlerEv` / `VerifiedHandlerNEv 2` / `VerifiedCloseHandlerSilent` (zero `sol_log_64` overhead)
-  - [`Percolator/Core/Impl/AdminOpsDsl.lean`](Impl/AdminOpsDsl.lean) — Ops 4, 13, 17 (`updateOracleHandler`, `clearDeadLegCloseHandler`, `claimPayoutHandler`) on `VerifiedHandlerEv` / `VerifiedHandlerNEv 2` / `VerifiedHandlerNEv 3` (`DeclEvent.silent`, `DslArith`, `DslBranch`, `DslMultiWrite`)
+  - [`Percolator/Core/Impl/AdminOpsDsl.lean`](Impl/AdminOpsDsl.lean) — Ops 4, 13, 17 (`updateOracleHandler`, `clearDeadLegHeaderQuery` + `clearDeadLegCloseHandler`, `claimPayoutHandler`) on `VerifiedHandlerEv` / `VerifiedHandlerNEv 2` / `VerifiedHandlerNEv 3` (`DeclEvent.silent`, `DslArith`, `DslBranch`, `DslMultiWrite`)
   - [`Percolator/Core/Impl/InitOpsDsl.lean`](Impl/InitOpsDsl.lean) — Ops 0, 2 (`initDexCheckHandler`, `initDexWriteHandler`, `createMarketValidateHandler`, `createMarketInitHandler`) on `VerifiedHandlerEv` (`DeclEvent.silent`)
   - [`Percolator/Core/Impl/Cash.lean`](Impl/Cash.lean) — Ops 6, 8, 24 (`depositCollateralHandler`, `depositInsuranceHandler`, `depositBufferHandler`) on shared `Query.CpiUpdate2` + `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/VaultPayoutsDsl.lean`](Impl/VaultPayoutsDsl.lean) — Ops 9, 25, 21 (`withdrawInsuranceHandler`, `withdrawBufferHandler`, `claimRewardHandler`) on shared `Query.CpiUpdate2` `payoutHandler` + PDA `SplTransferCall` + `DslArith.pubkeyEq4`
@@ -56,12 +56,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 
 | Metric | Before (`461d829e`) | After (`iss-229-reach`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
-| `Impl` (DSL specs) | `377` | `1,736` | `+1,359L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
-| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,478`** | **`-671L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
+| `Impl` (DSL specs) | `377` | `1,754` | `+1,377L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `262L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
+| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,468`** | **`-681L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
 | `Audit` (statements + `*NV`) | `1,254` | `2,123` | `+869L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`48/48` promises + paired `*NV`) |
 | `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.66x`** | `+0.16x` | `(Impl + Audit) / Impl = 1.66x` |
 | `SvmAud` (reached SDK) | `2,471` | `3,398` | `+927L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `45,975` | `+31,051L` | Full DSL proofs & `*NV` witnesses (`5,545` Proofs + `56` Audit theorems) |
+| `Proofs` | `14,924` | `46,015` | `+31,091L` | Full DSL proofs & `*NV` witnesses (`5,544` Proofs + `56` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`48/48`** | **`+7`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -71,12 +71,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`131,504` bytes** (`16,396` sBPF v3 instructions, `88` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `644` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `967f218b3b726ae408e3a53588af1fbb5fd33d26b4a4f9762485a95f2f5c1c7c` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`375` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **Binary:** `build/percolator.so` — **`131,848` bytes** (`16,439` sBPF v3 instructions, `88` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `650` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `cbe0bbb7c70699c16f1951f44b6fb2c4673b28a813d2df16c7f21d2cb4db972f` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`377` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `104/104` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `131,504 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `131,848 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -90,13 +90,13 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,320 CU` |
 | **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,088 / 6,699 CU` |
 | **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,216 / 32,307 CU` |
-| **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,355 CU` |
+| **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,379 CU` |
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
 | **16** | `ResolveMarket` (Suite 11) | `Impl/SimpleOpsDsl.lean`: `resolveMarketHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `474 CU` |
 | **17** | `ClaimResolved` | `Impl/AdminOpsDsl.lean`: `claimPayoutHandler` (`VerifiedHandlerNEv 3`, `DeclEvent.silent`) | Suite 4 / 12 PASS |
 | **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,153 CU` |
 | **22** | `SetPortfolioMatcher` (clear / bind) | `Impl/Core.lean`: `clearMatcherHandler` / `bindMatcherHandler` | `186 / 218 CU` |
-| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `handleTradeWithMatcherDsl` | `6,162 / 4,950 CU` |
+| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `handleTradeWithMatcherDsl` | `6,160 / 4,948 CU` |
 
 ---
 
@@ -117,7 +117,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **10** | `TradeAndLiqOps.handleRefreshLeg` | `Impl/TradeDsl.lean` (`handleRefreshLegDsl`) | `Audit/TradeAndLiq.lean`: `RefreshLegSafetyAndFrame`, `RefreshLegRejectsResolved` | Permissionless leg refresh (`optFlag == 2` bankruptcy probe vs `optFlag == 0` settle/refresh) with frame and resolved-market rejection. |
 | **11** | `TradeAndLiqOps.handleTrade` | `Impl/TradeDsl.lean` (`handleTradeDsl`) | `Audit/TradeAndLiq.lean`: `TradeAuthSolvencyAndFrame`, `TradeRejectsUnsignedOrAliased` | Bilateral signed trade with IM/MM firewalls, solvency preservation, and unsigned/aliased rejection. |
 | **12** | `TradeAndLiqOps.handleLiquidate` | `Impl/LiquidateDsl.lean` (`handleLiquidateDsl`) | `Audit/LiquidateDsl.lean`: `LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial` | Mode 0 bankruptcy safety, Mode 1 full & `#107` partial takeover + fee cap + positive-fee `*NV`, and `AgaveTxBounds` invalid-liquidation rejection. |
-| **13** | `TradeAndLiqOps.handleClearDeadLeg` | `Impl/AdminOpsDsl.lean` (`clearDeadLegCloseHandler`) | `Audit/WindDown.lean`: `ClearDeadLegSettlesAndClears`, `ClearDeadLegRejectsResolved` | Permissionless dead-leg clearing (`cap == 0` dust sweep + wind-down/zero-OI side clearing), preserving 5-bucket solvency and portfolio margin invariants. |
+| **13** | `TradeAndLiqOps.handleClearDeadLeg` | `Impl/AdminOpsDsl.lean` (`clearDeadLegHeaderQuery`, `clearDeadLegCloseHandler`) | `Audit/WindDown.lean`: `ClearDeadLegSettlesAndClears`, `ClearDeadLegRejectsResolved` | Permissionless dead-leg clearing (`cap == 0` dust sweep + wind-down/zero-OI side clearing), preserving 5-bucket solvency and portfolio margin invariants. |
 | **14** | `SimpleOps.handleStartWindDown` | `Impl/Core.lean` (`startWindDownHandler`, `dsl_entry`) | `Audit/Core.lean`: `StartWindDownPermissionless`, `StartWindDownRejectsFresh` | Exact `RefinesEv` refinement to `startWindDownHandler`: permissionless stale-oracle transition `ACTIVE → WINDDOWN` and strict rejection while oracle is fresh. |
 | **16** | `SimpleOps.handleResolveMarket` | `Impl/SimpleOpsDsl.lean` (`resolveMarketHandler`) | `Audit/WindDown.lean`: `ResolveMarketTransitions`, `ResolveMarketRejectsInvalid` | Permissionless transition from flat wind-down market to `STATUS_RESOLVED` with orphan dust sweep. |
 | **17** | `TradeAndLiqOps.handleClaimResolved` | `Impl/AdminOpsDsl.lean` (`claimPayoutHandler`) | `Audit/WindDown.lean`: `ClaimResolvedPayoutAndSolvency`, `ClaimResolvedRejectsNonResolved` | Permissionless resolved-market pro-rata claim payout from `realizedPool` to `PortfolioHeader.capital` + `Dex.totalCapital` with zeroing of claimed leg `posPnl`. |
@@ -143,7 +143,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Trusted Base, Axioms & Hygiene
 
-- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`56` theorems) and `Percolator.Core.Proofs.` (`5,545` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, and **0** unconstrained existentials. Two Op 12 proof files raise the `maxHeartbeats` budget, which affects elaboration time only, not soundness.
+- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`56` theorems) and `Percolator.Core.Proofs.` (`5,544` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, and **0** unconstrained existentials. Two Op 12 proof files raise the `maxHeartbeats` budget, which affects elaboration time only, not soundness.
 - **Named Runtime / Chain Assumptions:**
   - `AgaveTxBounds` — Agave transaction wire layout & non-wrap bounds (`LocalTxSetup`).
   - `VaultLive` / `auditLedgerFunds` / `CpiPolicyAgave` / `defaultCpiHandler` — Classic SPL Token v1 transfer semantics (`auditLedgerFunds` is assumed once at Genesis and carried inductively by `CoreAuditReachable` with zero per-step `VaultLive` re-assumption; Token-2022 accounting is proven separately in `AbstractToken2022VaultCpi` + `PromiseToken2022Trace` under `CpiPolicyAgaveToken2022` and `Token2022NoOwnerEscalation`).

@@ -1351,52 +1351,13 @@ private theorem clearDeadLeg_tail_step {ch : Chain} {dex mkt pfl : TxAccMeta} {r
         · exact hkM rfl
         · exact hkP rfl)
 
-private theorem handleClearDeadLeg_eq (input : Ptr) : handleClearDeadLeg input =
-    (do
-      let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack input
-      (ta_priv% checkDexMarketPortfolio) dex mkt pfl progId
-      let dData := AccountView.dataPtr dex
-      let mData := AccountView.dataPtr mkt
-      let fData := AccountView.dataPtr pfl
-      Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-      PortfolioHeader.require_dex fData (AccountView.keyPtr dex) PErr.dexMismatch
-      let st ← Market.get_status mData
-      SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-      let curSlot ← Percolator.Core.Kernels.getClockSlot
-      let mid ← Market.get_marketId mData
-      let slotIdx ← findLegLoop fData mid 0
-      SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
-      let lp := legPtrAt fData slotIdx
-      Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
-      let side ← Leg.get_side lp
-      let rawB ← Leg.get_rawBasis lp
-      SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
-      let sf ← settleAndRefreshLeg dData mData fData slotIdx curSlot
-      if sf > 0 then
-        let n ← LeanSVM.Input.numAccounts input
-        let mktArr ← stackAlloc 8
-        storeU64 mktArr 0 mkt
-        let tc := if n > 3 then n - 3 else 0
-        let ts ← if tc > 0 then AccountView.nextCursor pfl else pure 0
-        let freshCtx ← stackAlloc 40
-        storeU64 freshCtx 0 progId
-        storeU64 freshCtx 8 mktArr
-        storeU64 freshCtx 16 1
-        storeU64 freshCtx 24 ts
-        storeU64 freshCtx 32 tc
-        checkAllLegsFreshLoop fData freshCtx curSlot 0 false
-      Impl.clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
-        ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩
-      syncLegMargins mData fData slotIdx curSlot
-      freeLegIfEmpty fData slotIdx) := rfl
-
 theorem clearDeadLegSettlesAndClears_proved : ClearDeadLegSettlesAndClears := by
   intro ch pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_iff_ok.mp hOk
   have h : handleClearDeadLeg ACC_MEM_LO (serializeTx ch ms sg ix pid) = .ok () post := by
     erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
-  rw [handleClearDeadLeg_eq] at h
+  rw [handleClearDeadLeg_legacy] at h
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at h
   obtain ⟨b, d, m, p, I, h⟩ := dmp_entry_extract S.bounds h
   have hLen : 3 ≤ ms.length := b.hLen
@@ -1695,7 +1656,7 @@ theorem clearDeadLegRejectsResolved_proved : ClearDeadLegRejectsResolved := by
   have hH : handleClearDeadLeg ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
     erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
-  unfold handleClearDeadLeg at hH
+  rw [handleClearDeadLeg_legacy] at hH
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at hH
   obtain ⟨b, _, m, _, I, hH⟩ := dmp_entry_extract S.bounds hH
   svm_symexec hH

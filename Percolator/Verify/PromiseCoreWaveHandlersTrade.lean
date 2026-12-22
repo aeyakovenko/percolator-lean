@@ -5,6 +5,7 @@
   `DmpEntry.finish`, `settle_dm`, `refreshLeg_both`, `sweep_keeps`, `claimResolved_both`,
   `closeLong_rel`, `closeShort_rel`, `close_rel`, `clearDeadLeg_both`.
 -/
+import Percolator.Core.Proofs.ClearDeadLegHeader
 import Percolator.Verify.PromiseCoreWaveHandlers
 import Percolator.Verify.AbstractSimpleSpecs
 import Percolator.Verify.PromiseCoreKernelFootprints
@@ -1345,45 +1346,7 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
     StepBoth (DexBucketsRel (opDexOk ix .clearDeadLeg)) InsRel w (opKept ix .clearDeadLeg) .clearDeadLeg ch
       (commitTx ch metas signers sPost) ∧ DmpAuth w ch metas (· ≠ STATUS_RESOLVED) := by
   change handleClearDeadLeg _ _ = _ at h
-  have hDef : handleClearDeadLeg ACC_MEM_LO (serializeTxWithCpi ch metas signers ix w.progId hCpi) =
-      (do
-        let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack ACC_MEM_LO
-        (ta_priv% checkDexMarketPortfolio) dex mkt pfl progId
-        let dData := AccountView.dataPtr dex
-        let mData := AccountView.dataPtr mkt
-        let fData := AccountView.dataPtr pfl
-        Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-        PortfolioHeader.require_dex fData (AccountView.keyPtr dex) PErr.dexMismatch
-        let st ← Market.get_status mData
-        SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-        let curSlot ← Percolator.Core.Kernels.getClockSlot
-        let mid ← Market.get_marketId mData
-        let slotIdx ← findLegLoop fData mid 0
-        SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
-        let lp := legPtrAt fData slotIdx
-        Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
-        let side ← Leg.get_side lp
-        let rawB ← Leg.get_rawBasis lp
-        SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
-        let sf ← settleAndRefreshLeg dData mData fData slotIdx curSlot
-        if sf > 0 then
-          let n ← LeanSVM.Input.numAccounts ACC_MEM_LO
-          let mktArr ← stackAlloc 8
-          storeU64 mktArr 0 mkt
-          let tc := if n > 3 then n - 3 else 0
-          let ts ← if tc > 0 then AccountView.nextCursor pfl else pure 0
-          let freshCtx ← stackAlloc 40
-          storeU64 freshCtx 0 progId
-          storeU64 freshCtx 8 mktArr
-          storeU64 freshCtx 16 1
-          storeU64 freshCtx 24 ts
-          storeU64 freshCtx 32 tc
-          checkAllLegsFreshLoop fData freshCtx curSlot 0 false
-        Percolator.Core.Impl.clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
-          ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩
-        syncLegMargins mData fData slotIdx curSlot
-        freeLegIfEmpty fData slotIdx) (serializeTxWithCpi ch metas signers ix w.progId hCpi) := rfl
-  rw [hDef] at h
+  rw [handleClearDeadLeg_legacy] at h
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at h
   obtain ⟨b, I, h⟩ := dmpEntry_full ctx h
   have E := I.entry

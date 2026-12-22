@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.ClearDeadLegHeader
 import LeanSVM.Verify.SymExec
 import LeanSVM.Verify.StructFrameAuto
 import Percolator.Core.TradeAndLiqOps
@@ -828,7 +829,7 @@ theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleCle
       ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, slice, pid⟩ beforeClose = .ok () afterClose ∧
     syncLegMargins (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) i slot afterClose = .ok () synced ∧
     freeLegIfEmpty (AccountView.dataPtr pfl) i synced = .ok () post := by
-  unfold handleClearDeadLeg at h
+  rw [handleClearDeadLeg_legacy] at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
   iterate 3 skipStep h
   svm_symexec h

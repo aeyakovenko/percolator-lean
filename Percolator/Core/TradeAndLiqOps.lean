@@ -190,15 +190,12 @@ def handleLiquidate (input : Ptr) : SolanaM Unit :=
 
 def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
   let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack input
-  checkDexMarketPortfolio dex mkt pfl progId
+  let st ← unroll_entry_flat [Impl.clearDeadLegHeaderQuery, LeanSVM.Verify.DslEvent.slot3]
+    (Impl.clearDeadLegHeaderQuery.run ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩ :
+      SolanaM UInt8)
   let dData := AccountView.dataPtr dex
   let mData := AccountView.dataPtr mkt
   let fData := AccountView.dataPtr pfl
-  Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-  PortfolioHeader.require_dex fData (AccountView.keyPtr dex) PErr.dexMismatch
-
-  let st ← Market.get_status mData
-  SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
   let curSlot ← getClockSlot
   let mid ← Market.get_marketId mData
   let slotIdx ← findLegLoop fData mid 0
