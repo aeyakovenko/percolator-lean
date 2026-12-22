@@ -63,6 +63,7 @@ import Percolator.Audit.ExitStepInstances
 import Percolator.Audit.ProgramInstancesMatchersCpiWitness
 import Percolator.Audit.ProgramInstancesMatchersWitness
 import Percolator.Audit.ExitStepSolvency
+import Percolator.Audit.ExitStepToken2022
 import Percolator.Audit.ExitStepQueueInstances
 import Percolator.Audit.ExitStepVaultRequest
 import Percolator.Audit.ExitStepReadback
@@ -86,4 +87,5 @@ import Percolator.Verify.RiskArith
 import Percolator.Core.Proofs.RiskInstances
 import Percolator.Verify.RiskTradeArith
 import Percolator.Core.Proofs.RiskTradeInstances
+import Percolator.Core.Proofs.ExitStepToken2022Instances
 import Percolator.Verify.HygieneCheck
