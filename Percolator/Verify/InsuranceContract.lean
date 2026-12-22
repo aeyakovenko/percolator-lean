@@ -11,7 +11,6 @@ open LeanSVM LeanSVM.Verify HandlerContract Percolator.InsuranceModule
 /-- Typed view of the `InsReceipt` account (`InsRecOff`). -/
 svm_struct InsReceipt where
   | magic : u32 @ 0
-  | bucket : u32 @ 4
   | shares : u64 @ 8
   | pool : pubkey @ 16
   | owner : pubkey @ 48
