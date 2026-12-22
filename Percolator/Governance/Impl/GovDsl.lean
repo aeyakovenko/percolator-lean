@@ -14,6 +14,7 @@ namespace Percolator.GovernanceModule.Dsl
 
 open LeanSVM
 open LeanSVM.Math
+open LeanSVM.Svm.Decl
 open LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator.GovernanceModule
 
@@ -38,15 +39,38 @@ open Percolator.GovernanceModule
 
 theorem addQ_eq {ι : Type} {l : Nat} (a b : UInt64) : (addQ a b : Query ι l UInt64) = Query.add a b := rfl
 
+/-- A classic SPL mint (after `requireNonDup`): owned by `tokProg`, 82 bytes, initialized,
+    no freeze authority. -/
+@[inline] def splMintQ {ι : Type} {l : Nat} (mint tokProg : ι) : Query ι l Unit := do
+  Query.check (← Query.same (.owner mint) (.account tokProg)) GErr.mintMismatch
+  Query.check ((← Query.size mint) == 82) GErr.mintMismatch
+  Query.check ((← Query.byte mint 45) == 1) GErr.mintMismatch
+  Query.check ((← Query.tag mint 46) == 0) GErr.mintMismatch
+
+/-- An initialized classic SPL token account of `mint` (after `requireNonDup`). -/
+@[inline] def userSplAccountQ {ι : Type} {l : Nat} (tok tokProg mint : ι) : Query ι l Unit := do
+  Query.check (← Query.same (.owner tok) (.account tokProg)) GErr.vaultMismatch
+  Query.check ((← Query.size tok) == 165) GErr.vaultMismatch
+  Query.check (← Query.same (.field tok 0) (.account mint)) GErr.vaultMismatch
+  Query.check ((← Query.byte tok 108) == 1) GErr.vaultMismatch
+
+/-- No delegate and no close authority on an escrow vault token account. -/
+@[inline] def splVaultNoAuthQ {ι : Type} {l : Nat} (tok : ι) : Query ι l Unit := do
+  Query.check ((← Query.tag tok 72) == 0) GErr.vaultMismatch
+  Query.check ((← Query.tag tok 129) == 0) GErr.vaultMismatch
+
 /-! ### 2. Op 0 (`InitGovRealm`) -/
 
 inductive InitSlot where
-  | realm
+  | realm | mint | vault | tokProg
 
-@[inline] def initCursor (realm : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) :
-    Query.Cursor InitSlot where
+@[inline] def initCursor (realm mint vault tokProg : AccountView)
+    (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor InitSlot where
   slot
     | .realm => realm
+    | .mint => mint
+    | .vault => vault
+    | .tokProg => tokProg
   ix := ix
   pid := progId
 
@@ -56,18 +80,25 @@ inductive InitSlot where
   Query.check (← Query.signer .realm) Err.missingRequiredSignature
   Query.check (← Query.writable .realm) Err.invalidAccountData
 
-/-- The voting period is positive. -/
-@[inline] def initPeriodQ : Query InitSlot 9 UInt64 := do
+/-- Op 0 mint check and positive voting period. -/
+@[inline] def initMintPeriodQ : Query InitSlot 9 UInt64 := do
+  splMintQ .mint .tokProg
   let period ← Query.arg 1
   Query.check (period > 0) GErr.badParams
   return period
 
+/-- Op 0 `GovRealm` scalar word writes (`votingPeriodSlots`, `nextProposalId`). -/
+@[inline] def initRealmWrites (period : UInt64) : Writes :=
+  Writes.nil
+    |>.put GovRealm.nextProposalIdOff 0
+    |>.put GovRealm.votingPeriodSlotsOff period
+
 /-! ### 3. Op 1 (`LockVoteCoins`) -/
 
 inductive LockSlot where
-  | realm | escrow | voter | voterTok | mint | vault
+  | realm | escrow | voter | voterTok | mint | vault | tokProg
 
-@[inline] def lockCursor (realm escrow voter voterTok mint vault : AccountView)
+@[inline] def lockCursor (realm escrow voter voterTok mint vault tokProg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor LockSlot where
   slot
     | .realm => realm
@@ -76,8 +107,13 @@ inductive LockSlot where
     | .voterTok => voterTok
     | .mint => mint
     | .vault => vault
+    | .tokProg => tokProg
   ix := ix
   pid := progId
+
+/-- The voter signs Op 1. -/
+@[inline] def lockVoterQ : Query LockSlot 9 Unit := do
+  Query.check (← Query.signer .voter) Err.missingRequiredSignature
 
 /-- Decoded Op 1 arguments: amount, mint decimals, escrow magic and the new escrow total. -/
 structure LockArgs where
@@ -86,8 +122,9 @@ structure LockArgs where
   magic    : UInt32
   total    : UInt64
 
-/-- Pinned mint and vault, and an escrow that is blank (and signing) or this voter's own. -/
+/-- SPL mint, pinned mint and vault, and an escrow that is blank (and signing) or this voter's own. -/
 @[inline] def lockArgsQ : Query LockSlot 9 LockArgs := do
+  splMintQ .mint .tokProg
   Query.check (← Query.same (.field .realm GovRealm.mintOff) (.account .mint)) GErr.mintMismatch
   Query.check (← Query.same (.field .realm GovRealm.escrowVaultOff) (.account .vault)) GErr.vaultMismatch
   let amount ← Query.arg 1
@@ -106,12 +143,22 @@ structure LockArgs where
   let total ← addQ (if magic == 0 then 0 else held) amount
   return ⟨amount, decimals, magic, total⟩
 
+/-- Op 1 fresh `VoteEscrow` word writes (`unlockSlot := 0`, `amount := total`). -/
+@[inline] def lockFreshEscrowWrites (total : UInt64) : Writes :=
+  Writes.nil
+    |>.put VoteEscrow.amountOff total
+    |>.put VoteEscrow.unlockSlotOff 0
+
+/-- Op 1 existing `VoteEscrow` word write (`amount := total`). -/
+@[inline] def lockExistingEscrowWrites (total : UInt64) : Writes :=
+  Writes.nil.put VoteEscrow.amountOff total
+
 /-! ### 4. Op 2 (`UnlockVoteCoins`) -/
 
 inductive UnlockSlot where
-  | realm | escrow | owner | ownerTok | mint | vault
+  | realm | escrow | owner | ownerTok | mint | vault | tokProg
 
-@[inline] def unlockCursor (realm escrow owner ownerTok mint vault : AccountView)
+@[inline] def unlockCursor (realm escrow owner ownerTok mint vault tokProg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : Query.Cursor UnlockSlot where
   slot
     | .realm => realm
@@ -120,8 +167,14 @@ inductive UnlockSlot where
     | .ownerTok => ownerTok
     | .mint => mint
     | .vault => vault
+    | .tokProg => tokProg
   ix := ix
   pid := progId
+
+/-- The owner signs and the escrow is writable. -/
+@[inline] def unlockAuthQ : Query UnlockSlot 9 Unit := do
+  Query.check (← Query.signer .owner) Err.missingRequiredSignature
+  Query.check (← Query.writable .escrow) Err.invalidAccountData
 
 /-- The escrow is this owner's escrow of this realm, and mint and vault are pinned. -/
 @[inline] def unlockPinsQ : Query UnlockSlot 9 Unit := do
@@ -139,7 +192,9 @@ structure UnlockArgs where
   bump       : UInt8
   decimals   : UInt8
 
+/-- Destination SPL token account check and decoded Op 2 arguments. -/
 @[inline] def unlockArgsQ : Query UnlockSlot 9 UnlockArgs := do
+  userSplAccountQ .ownerTok .tokProg .mint
   let amount ← Query.arg 1
   Query.check (amount > 0) GErr.badParams
   let unlockSlot ← Query.word .escrow VoteEscrow.unlockSlotOff
@@ -147,6 +202,16 @@ structure UnlockArgs where
   let bump ← Query.byte .realm GovRealm.escAuthBumpOff
   let decimals ← Query.byte .mint 44
   return ⟨amount, unlockSlot, escrowed, bump, decimals⟩
+
+/-- Op 2 post-clock time-lock check and escrow debit. -/
+@[inline] def unlockComputeS (a : UnlockArgs) (nowSlot : UInt64) : Scalar UInt64 := do
+  Scalar.require (nowSlot >= a.unlockSlot) GErr.stillLocked
+  Scalar.require (a.escrowed >= a.amount) GErr.insufficient
+  return a.escrowed - a.amount
+
+/-- Op 2 `VoteEscrow` debit write (`amount := rest`). -/
+@[inline] def unlockEscrowWrites (rest : UInt64) : Writes :=
+  Writes.nil.put VoteEscrow.amountOff rest
 
 /-! ### 5. Op 3 (`CreateProposal`) -/
 
@@ -162,6 +227,11 @@ inductive CreateSlot where
   ix := ix
   pid := progId
 
+/-- Writable program-owned `GovProposal` that signs the transaction. -/
+@[inline] def createPropQ : Query CreateSlot 75 Unit := do
+  sizedQ .prop GovProposal.size
+  Query.check (← Query.signer .prop) Err.missingRequiredSignature
+
 /-- Decoded Op 3 arguments, read before the clock. -/
 structure CreateArgs where
   liveSupply : UInt64
@@ -170,6 +240,11 @@ structure CreateArgs where
   actionKind : UInt8
   targetKind : UInt8
   newValue   : UInt64
+
+/-- Computed Op 3 outputs: voting end slot and incremented proposal id. -/
+structure CreateOut where
+  endSlot : UInt64
+  nextId  : UInt64
 
 /-- A fresh proposal account, the realm's mint with a positive supply, and the arguments. -/
 @[inline] def createArgsQ : Query CreateSlot 75 CreateArgs := do
@@ -185,6 +260,25 @@ structure CreateArgs where
   let targetKind ← Query.argByteAt 2
   let newValue ← Query.arg 3
   return ⟨liveSupply, proposalId, period, actionKind, targetKind, newValue⟩
+
+/-- Op 3 post-clock checked arithmetic (`endSlot`, `nextId`). -/
+@[inline] def createComputeS (a : CreateArgs) (nowSlot : UInt64) : Scalar CreateOut := do
+  let endSlot ← Scalar.add nowSlot a.period
+  let nextId ← Scalar.add a.proposalId 1
+  return ⟨endSlot, nextId⟩
+
+/-- Op 3 `GovRealm` word write (`nextProposalId`). -/
+@[inline] def createRealmWrites (out : CreateOut) : Writes :=
+  Writes.nil.put GovRealm.nextProposalIdOff out.nextId
+
+/-- Op 3 `GovProposal` trailing word writes (`newValue`, `votingEndSlot`, `snapshotSupply`,
+    `yesVotes`). -/
+@[inline] def createPropWrites (a : CreateArgs) (out : CreateOut) : Writes :=
+  Writes.nil
+    |>.put GovProposal.yesVotesOff 0
+    |>.put GovProposal.snapshotSupplyOff a.liveSupply
+    |>.put GovProposal.votingEndSlotOff out.endSlot
+    |>.put GovProposal.newValueOff a.newValue
 
 /-! ### 6. Op 4 (`CastVote`) -/
 
@@ -236,13 +330,21 @@ structure VoteArgs where
   return ⟨endSlot, proposalId, yes, amount, unlockSlot, vMagic, vId, voted, sameRealm⟩
 
 /-- One vote per proposal, inside the window, with a positive weight. Returns the new tally. -/
-@[inline] def voteTallyQ (a : VoteArgs) (nowSlot : UInt64) : Query VoteSlot 0 UInt64 := do
-  Query.check (a.vMagic == 0 || a.vMagic == GOV_VOTE_MAGIC) GErr.badMagic
+@[inline] def voteTallyS (a : VoteArgs) (nowSlot : UInt64) : Scalar UInt64 := do
+  Scalar.require (a.vMagic == 0 || a.vMagic == GOV_VOTE_MAGIC) GErr.badMagic
   let sameProp := a.vMagic == GOV_VOTE_MAGIC && a.sameRealm && a.vId == a.proposalId
-  Query.check (!sameProp || a.voted == 0) GErr.alreadyVoted
-  Query.check (nowSlot < a.endSlot) GErr.votingClosed
-  Query.check (a.amount > 0) GErr.insufficient
-  addQ a.yes a.amount
+  Scalar.require (!sameProp || a.voted == 0) GErr.alreadyVoted
+  Scalar.require (nowSlot < a.endSlot) GErr.votingClosed
+  Scalar.require (a.amount > 0) GErr.insufficient
+  Scalar.add a.yes a.amount
+
+/-- Op 4 `VoteEscrow` lock-extension write. -/
+@[inline] def voteEscrowWrites (a : VoteArgs) : Writes :=
+  Writes.nil.put VoteEscrow.unlockSlotOff (maxU64 a.unlockSlot a.endSlot)
+
+/-- Op 4 `GovProposal` yes-vote tally write. -/
+@[inline] def votePropWrites (newYes : UInt64) : Writes :=
+  Writes.nil.put GovProposal.yesVotesOff newYes
 
 /-! ### 7. Op 7 (`CloseVoteEscrow`) -/
 
@@ -270,6 +372,17 @@ structure EscrowCloseArgs where
   let amount ← Query.word .escrow VoteEscrow.amountOff
   let unlockSlot ← Query.word .escrow VoteEscrow.unlockSlotOff
   return ⟨amount, unlockSlot⟩
+
+/-- Op 7 post-clock checks: escrow must be empty and unlocked. -/
+@[inline] def escrowCloseComputeS (a : EscrowCloseArgs) (nowSlot : UInt64) : Scalar Unit := do
+  Scalar.require (a.amount == 0) GErr.insufficient
+  Scalar.require (nowSlot >= a.unlockSlot) GErr.stillLocked
+
+/-- Op 7 `VoteEscrow` clearing word writes (`amount := 0`, `unlockSlot := 0`). -/
+@[inline] def escrowCloseWrites (_ : Unit) : Writes :=
+  Writes.nil
+    |>.put VoteEscrow.unlockSlotOff 0
+    |>.put VoteEscrow.amountOff 0
 
 /-! ### 8. Op 8 (`CloseVoteRecord`) -/
 
@@ -319,6 +432,14 @@ structure LiveVote where
   let endSlot ← Query.word .prop GovProposal.votingEndSlotOff
   return ⟨voteRealmMatches && voteProposalId == proposalId, endSlot⟩
 
+/-- Op 8 post-clock check for a live proposal: different proposal or voting window closed. -/
+@[inline] def recordCloseLiveS (v : LiveVote) (nowSlot : UInt64) : Scalar Unit :=
+  Scalar.require (!v.sameProp || nowSlot >= v.endSlot) GErr.badParams
+
+/-- Op 8 check when the proposal is not live: it must be closed or purged. -/
+@[inline] def recordCloseDeadS (closed : Bool) : Scalar Unit :=
+  Scalar.require closed GErr.badParams
+
 /-! ### 9. Op 9 (`CloseProposal`) -/
 
 inductive PropCloseSlot where
@@ -348,5 +469,17 @@ structure PropCloseArgs where
   let endSlot ← Query.word .prop GovProposal.votingEndSlotOff
   let period ← Query.word .realm GovRealm.votingPeriodSlotsOff
   return ⟨passed, actionKind, endSlot, period⟩
+
+/-- Op 9 post-clock checks: non-passing (or veto) proposal past the finalization window. -/
+@[inline] def propCloseComputeS (a : PropCloseArgs) (nowSlot : UInt64) : Scalar Unit := do
+  let finalSlot ← Scalar.add a.endSlot a.period
+  Scalar.require (a.passed == 0 || a.actionKind == 3) GErr.alreadyPassed
+  Scalar.require (nowSlot >= finalSlot) GErr.badParams
+
+/-! ### 10. Op 6 (`AllocVoteRecord`) -/
+
+/-- Decoded rent lamports argument of Op 6. -/
+@[inline] def allocArgsQ : Query (Fin 3) 73 UInt64 :=
+  Query.arg 1
 
 end Percolator.GovernanceModule.Dsl

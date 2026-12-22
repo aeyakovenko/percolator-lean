@@ -9,8 +9,8 @@ open Percolator Percolator.GovernanceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.AbstractGovernanceSpecs (gov_lock_credits_exact_amount
   gov_unlock_owner_only_and_disjoint_from_voting
   gov_castVote_no_double_vote_and_locks_past_end)
-def expectedElfSize : Nat := 27840
-def expectedSha256Hex : String := "134481025f37937cacb2a05371addc1204cbbf719206834b74a52a7fbe82e667"
+def expectedElfSize : Nat := 28272
+def expectedSha256Hex : String := "666f0f3a7b95d48034c6303576a57e19d50ef95e697970eb8e0432b2acf98d84"
 def rows : OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins),
     (2, handleUnlockVoteCoins), (3, handleCreateProposal),
