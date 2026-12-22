@@ -14,9 +14,9 @@ B4 `RiskGatedLegOp` instantiations and thin risk-gate corollaries (`percolator-l
 1. `op7_parse_short` and `op7_parse_alias`: Op 7 (`IxOp.withdrawCollateral`) parser rejection arms
    for `ms.length < 7` and `DupViolates (fun _ : Fin 7 => .distinct) ms` over `AgaveTxBounds`
    (without `LocalTxSetup`).
-2. `op7_flat_riskGatedLegOp`: full `RiskGatedLegOp` instance for Op 7 (`WithdrawCollateral` on a
-   flat portfolio) over `coreDispatch .classic`, reusing `withdrawCollateralBooksAndOwner_proved`
-   and `op7_flat_withdraw_exists`.
+2. `op7_flat_riskGatedLegOp`: `RiskGatedLegOp` instance for Op 7 (`WithdrawCollateral`) on the
+   restricted flat-portfolio domain `op7FlatPre`, over `coreDispatch .classic`, reusing
+   `withdrawCollateralBooksAndOwner_proved` and `op7_flat_withdraw_exists`.
 3. `op7_open_im_gate_of_ok`: open-leg Op 7 IM-gate read-off (`PortfolioHeaderImOk` and
    `PortfolioImOk`).
 4. Thin corollaries connecting `Risk.lean` to Op 11 mode 0 (`op11_mode0_im_gate_of_ok`) and
@@ -154,10 +154,10 @@ def op7Auth (x : Query.Inputs (Fin 7)) (_s : Scope) (_c : Chain) : Prop :=
   (x.acct 4).owner = x.key 6 ∧ (x.acct 5).owner = x.key 6 ∧
   x.key 3 ≠ x.key 5 ∧ amt ≤ d0.totalCapital ∧ amt ≤ d0.vaultBalance
 
-/-- Open-leg freshness predicate for Op 7 (`WithdrawCollateral`): every active open leg has a
-    fresh oracle in the trailing market list. -/
+/-- Spec-level open-leg oracle predicate for Op 7 (`WithdrawCollateral`), see
+    `PortfolioOpenLegsOracleFresh`. It is not the compiled gate, and is vacuous under `op7FlatPre`. -/
 def op7Fresh (x : Query.Inputs (Fin 7)) (s : Scope) (c : Chain) : Prop :=
-  PortfolioOpenLegsFresh c (x.acct 1).data (s.metas.drop 7)
+  PortfolioOpenLegsOracleFresh c (x.acct 1).data (s.metas.drop 7)
 
 /-- Initial-margin gate for Op 7 (`WithdrawCollateral`), excluding unrealized `posPnl`. -/
 def op7Gate (_h : HealthNotion) (x : Query.Inputs (Fin 7)) (_s : Scope) (_c : Chain) : Prop :=
@@ -176,7 +176,7 @@ def op7EffSpec : SplEffectSpec 7 where
     pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dex bump) (pubkeyToBytes pid) = pubkeyToBytes k ∧
     ConcreteIsOffCurvePda k
 
-/-- Exact postcondition for a passing Op 7 (`WithdrawCollateral`) transaction. -/
+/-- Postcondition relation for a passing Op 7 (`WithdrawCollateral`) transaction. -/
 def op7Post (x : Query.Inputs (Fin 7)) (_s : Scope) (c : Chain)
     (accts' : Pubkey → Option ChainAcct) : Prop :=
   let amt := byteArrayReadU64 x.ix 1
@@ -193,7 +193,16 @@ def op7Post (x : Query.Inputs (Fin 7)) (_s : Scope) (c : Chain)
       vaultFrame4 c c' (x.key 0) (x.key 1) (x.key 5) (x.key 3) ∧
       splV1Flow c c' (x.key 5) (x.key 3) (x.key 0) (x.key 1) amt
 
-/-- Static chain/SPL/PDA setup preconditions for flat Op 7 (`WithdrawCollateral`). -/
+/-- Restricted domain of the flat Op 7 (`WithdrawCollateral`) instance.
+
+    Static setup: `VaultLive`, `Funded`, a program other than Token-2022, size bounds, exactly the
+    `withdrawMetas` account list (so no trailing markets) and the single owner signer.
+
+    Domain restrictions that are NOT characterized as runtime rejections: every leg is inactive,
+    the margin sum `(capital - amt) + totalLockedMm` does not overflow `u64`, `SplTransferFacts`
+    holds (token account layout, mint, authority, `amt ≤` vault balance, no destination overflow),
+    and the vault is the off-curve dex vault PDA. The instance says nothing about transactions
+    outside this domain. -/
 def op7FlatPre (x : Query.Inputs (Fin 7)) (s : Scope) (c : Chain) : Prop :=
   let amt := byteArrayReadU64 x.ix 1
   let d0 := Dex.readBytes (x.acct 0).data
@@ -229,7 +238,7 @@ private theorem localTxSetup_of_prefix7 {c : Chain} {ms : List TxAccMeta} {sg : 
 
 private theorem flatFresh_of_idle {c : Chain} {pData : ByteArray} {trail : List TxAccMeta}
     (hIdle : ∀ j : Nat, j < MAX_LEGS.toNat → (legAt pData j).active = 0) :
-    PortfolioOpenLegsFresh c pData trail := by
+    PortfolioOpenLegsOracleFresh c pData trail := by
   intro j hj l hOpen
   have hAct : (legAt pData j).active = 0 := hIdle j hj
   change isOpenLeg (legAt pData j) = true at hOpen
@@ -253,7 +262,11 @@ private theorem runCore_eq_dispatch {c : Chain} {pid : Pubkey} {ms : List TxAccM
   · rfl
 
 /-- **Core Op 7 (`WithdrawCollateral`, flat portfolio)** as a `RiskGatedLegOp` instance over
-    `coreDispatch .classic` (`Percolator.Core.dispatch`) for any `health : HealthNotion`. -/
+    `coreDispatch .classic` (`Percolator.Core.dispatch`) for any `health : HealthNotion`.
+
+    Restricted to `op7FlatPre`. On this domain `Fresh` is vacuous (no active legs), so success is
+    decided by `Auth ∧ Gate`: the forward direction uses neither `Fresh` nor `SplPre`, whose token
+    facts are already assumed through `SplTransferFacts`. `SplPre` is recovered on success. -/
 theorem op7_flat_riskGatedLegOp (health : HealthNotion) :
     RiskGatedLegOp (coreDispatch .classic) IxOp.withdrawCollateral (fun _ => True)
       (fun _ : Fin 7 => .distinct) health op7FlatPre op7Auth op7Fresh op7Gate
@@ -493,11 +506,12 @@ theorem op7_flat_riskGatedLegOp (health : HealthNotion) :
       exact ⟨⟨hAuth, hFresh, hGate, hSplPre⟩, hPost⟩
     have hForward : (op7Auth x s c ∧ op7Fresh x s c ∧ op7Gate health x s c ∧ SplPre (some op7EffSpec) x c) →
         coreOk c pid ms sg ix = true ∧ op7Post x s c (runCore c pid ms sg ix).accts := by
-      rintro ⟨hAuth, _, hGate, _⟩
+      -- `Fresh` is vacuous for idle legs, and the token facts behind `SplPre` come from
+      -- `SplTransferFacts` in `op7FlatPre`, so neither hypothesis is needed here.
+      rintro ⟨hAuth, _hFreshVacuous, hGate, _hSplPreInDomain⟩
       obtain ⟨hLen9, hAmtPos, _, _, _, hDexOwn, hDexSz, hDexMag, hPflOwn, hPflSz,
         hPflMag, hPflDex, hPflOwnK, _, hMintEq, hVltEq, _, _, _, hTcLe, hVbLe⟩ := hAuth
       obtain ⟨hCapLe, hMarg⟩ := hGate
-      -- witPolicy used directly below
       have hPda' : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (x.key 0)
           (Dex.readBytes (c.acctOrEmpty (x.key 0)).data).vaultBump) (pubkeyToBytes pid) =
           pubkeyToBytes (x.key 5) := hPda

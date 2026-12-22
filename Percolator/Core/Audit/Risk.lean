@@ -9,14 +9,15 @@ Generic B4 risk-gated leg operation schema (`RiskGatedLegOp`), portfolio health 
 `PortfolioImOk`) over REAL compiled `Percolator.Core.dispatch` (`percolator-lean#332`).
 
 - `HealthNotion` parameterizes per-leg vs portfolio-wide health (`percolator-lean#265`).
-- `PortfolioHealthy` gives the target-leg-independent settled-equity vs maintenance-margin check
-  (for `.portfolio`) and the per-leg settled-equity check (for `.perLeg`, matching
-  `LiquidateRejectsHealthyOrStale`).
+- `PortfolioHealthy` gives the per-leg settled-equity check (for `.perLeg`, matching
+  `LiquidateRejectsHealthyOrStale`) and a proposed target-leg-independent settled-equity vs
+  maintenance-margin check (for `.portfolio`, no compiled correspondence proof yet).
 - `PortfolioHeaderImOk` / `PortfolioImOk` capture the initial-margin gate with unrealized gains
   excluded (shared by Ops 7, 11, and 23).
-- `RiskGatedLegOp` captures `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff`, exact committed
-  accounts on success, exact rollback on failure, and `DupViolates` / short-account reject arms
-  over `PrefixWithDup n roles` (without `LocalTxSetup`).
+- `RiskGatedLegOp` captures `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff` under `Pre`, where
+  success implies the relation `Post` on the committed accounts, failure rolls back exactly, and
+  `DupViolates` / short-account transactions are rejected (without `LocalTxSetup`). `Post` is a
+  relation: the schema does not claim a unique committed-account map.
 -/
 
 set_option autoImplicit false
@@ -30,15 +31,17 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Audit
 /-! ### 1. Health Granularity & Target-Leg-Independent Portfolio Health -/
 
 /-- Health evaluation granularity (`percolator-lean#265`, `#332` B4):
-    - `perLeg`: per-leg settled equity vs maintenance margin (with sibling leg credit/locks);
-    - `portfolio`: target-leg-independent portfolio-wide settled equity vs portfolio MM. -/
+    - `perLeg`: per-leg settled equity vs maintenance margin (with sibling leg credit/locks).
+      The liquidation corollary in `RiskInstances` covers this notion.
+    - `portfolio`: PROPOSED target-leg-independent portfolio-wide settled equity vs portfolio MM,
+      pending a compiled correspondence proof. -/
 inductive HealthNotion where
   | perLeg
   | portfolio
   deriving DecidableEq, Repr
 
 /-- Target-leg-independent settled-equity contribution of a single leg slot `l` at `(c, c.slot)`.
-    Matches `Kernels.sumPortfolioEqLoop`:
+    Modeled on `Kernels.sumPortfolioEqLoop` (correspondence not proved):
     - open non-bankrupt leg (`side ≠ SIDE_FLAT ∧ bankruptMark = 0`): `lockedMm + creditedLegPnl`
     - open bankrupt-probed leg (`side ≠ SIDE_FLAT ∧ bankruptMark ≠ 0`): `0`
     - flat leg with pending gain (`side = SIDE_FLAT`): `creditedLegPnl`. -/
@@ -81,7 +84,8 @@ def portfolioMmAtMarksNat (c : Chain) (pData : ByteArray) : Nat :=
       else acc) 0
 
 /-- Portfolio health predicate parameterized by `HealthNotion` (`percolator-lean#265`, `#332`):
-    - `.portfolio`: target-leg-independent `portfolioMmAtMarksNat + portfolioFundingLossNat ≤ portfolioSettledEquityNat`
+    - `.portfolio`: PROPOSED (no compiled correspondence proof yet) target-leg-independent check
+      `portfolioMmAtMarksNat + portfolioFundingLossNat ≤ portfolioSettledEquityNat`
     - `.perLeg`: every active open leg targeting `mkt` meets its settled-equity vs MM threshold
       (matching `LiquidateRejectsHealthyOrStale`). -/
 def PortfolioHealthy (h : HealthNotion) (c : Chain) (pData : ByteArray) (mkt : Pubkey) : Prop :=
@@ -112,8 +116,14 @@ def PortfolioImOk (c : Chain) (pData : ByteArray) : Prop :=
   let p := PortfolioHeader.readBytes pData
   PortfolioHeaderImOk p ∧ sumOpenExpIm c pData ≤ p.capital.toNat + p.totalLockedMm.toNat
 
-/-- Every active open leg in `pData` has a fresh oracle against `c` at `c.slot` via trailing markets `trail`. -/
-def PortfolioOpenLegsFresh (c : Chain) (pData : ByteArray) (trail : List TxAccMeta) : Prop :=
+/-- Spec-level oracle helper: every active open leg in `pData` has a market in `trail` that is
+    `STATUS_ACTIVE` and satisfies `mktOracleFresh` (oracle age) at `c.slot`.
+
+    This is NOT the compiled withdrawal gate `checkAllLegsFreshLoop` (`requireLocked = true`), and
+    that loop does not check market status or oracle age. This predicate in turn does not give
+    same-slot `lastRefreshSlot`, `entryK = kSide` funding sync, the post-oracle flag,
+    `bankruptMark = 0`, `lockedMm ≥ cachedMm`, or cached MM/IM coherence. -/
+def PortfolioOpenLegsOracleFresh (c : Chain) (pData : ByteArray) (trail : List TxAccMeta) : Prop :=
   ∀ j < MAX_LEGS.toNat,
     let l := legAt pData j
     isOpenLeg l = true →
@@ -122,19 +132,21 @@ def PortfolioOpenLegsFresh (c : Chain) (pData : ByteArray) (trail : List TxAccMe
       let mk := Market.readBytes (c.acctOrEmpty l.market).data
       mk.status = STATUS_ACTIVE ∧ mktOracleFresh mk c.slot
 
-/-- Strictly reducing trade check on a leg (`rawBasis` shrinks while preserving side, or full close). -/
+/-- Strictly reducing trade check on an open leg with positive basis: either a full close
+    (inactive or flat, with zero post-trade basis), or an active same-side leg with smaller basis. -/
 def LegStrictlyReduces (lPre lPost : Leg) : Prop :=
-  lPre.active ≠ 0 ∧ lPre.side ≠ SIDE_FLAT ∧
-  (lPost.active = 0 ∨ lPost.side = SIDE_FLAT ∨
-    (lPost.side = lPre.side ∧ lPost.rawBasis < lPre.rawBasis))
+  lPre.active ≠ 0 ∧ lPre.side ≠ SIDE_FLAT ∧ 0 < lPre.rawBasis ∧
+  ((lPost.rawBasis = 0 ∧ (lPost.active = 0 ∨ lPost.side = SIDE_FLAT)) ∨
+    (lPost.active ≠ 0 ∧ lPost.side = lPre.side ∧ lPost.rawBasis < lPre.rawBasis))
 
 /-! ### 3. Generic B4 Schema: `RiskGatedLegOp` -/
 
 /-- Generic risk-gated leg operation specification (`percolator-lean#332` B4) over a compiled
     `ProgramDispatch`:
     1. On every `PrefixWithDup n roles` tx with opcode `op`, mode matching `modeOk`, and static
-       precondition `Pre`: `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff`, exact postcondition
-       `Post` on `(P.run ...).accts` on success, and exact rollback `c.accts` on failure.
+       precondition `Pre`: `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff`. Success implies the
+       relation `Post` on `(P.run ...).accts` (not necessarily a unique account map), and failure
+       rolls back to exactly `c.accts`.
     2. On every `AgaveTxBounds` tx with `DupViolates roles ms`: reject with `c.accts` unchanged.
     3. On every `AgaveTxBounds` tx with `ms.length < n`: reject with `c.accts` unchanged. -/
 def RiskGatedLegOp {n : Nat} (P : ProgramDispatch) (op : UInt8) (modeOk : ByteArray → Prop)
