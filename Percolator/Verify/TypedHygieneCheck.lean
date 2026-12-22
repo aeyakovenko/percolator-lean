@@ -12,6 +12,7 @@ import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Verify.RiskArith
 import Percolator.Verify.RiskTradeArith
+import Percolator.Audit.ExitStepOracleAmmAudit
 import LeanSVM.Verify.Hygiene
 
 /-!

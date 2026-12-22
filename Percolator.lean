@@ -77,6 +77,7 @@ import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Audit.ExitStepWitnesses
 import Percolator.Audit.ProgramInstancesOracleAmm
+import Percolator.Audit.ExitStepOracleAmmAudit
 import Percolator.Audit.ProgramInstancesGovWitness
 import Percolator.Core.Audit.Risk
 import Percolator.Verify.RiskArith
