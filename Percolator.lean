@@ -89,4 +89,6 @@ import Percolator.Core.Proofs.RiskInstances
 import Percolator.Verify.RiskTradeArith
 import Percolator.Core.Proofs.RiskTradeInstances
 import Percolator.Core.Proofs.ExitStepToken2022Instances
+import Percolator.Core.Audit.OpOutcome
+import Percolator.Core.Proofs.OpOutcomeInstances
 import Percolator.Verify.HygieneCheck
