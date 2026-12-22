@@ -1,6 +1,6 @@
 import Percolator.Verify.CoreGenesisTraceExtraFix
 import Percolator.Verify.CoreGenesisTraceWitness
-import Percolator.Core.Proofs.LiquidateDslNVMode0ArmA
+import Percolator.Core.Proofs.LiquidateDslNVMode0Arms
 import Percolator.Core.Proofs.BufferAndIns
 
 /-!
@@ -363,7 +363,14 @@ theorem corePostGenesisTrace_op12_liquidate_witness :
         concreteTypedWorld.vaultKey ∧
       dexBucketVaultSolvent c1 concreteTypedWorld.progId concreteTypedWorld.dexKey
         concreteTypedWorld.vaultKey := by
-  obtain ⟨sPost, hDisp0, _, _, _, _⟩ := liqA_exec liqA_setup
+  obtain ⟨sPost, hDisp0⟩ : ∃ s, Percolator.Core.dispatch ACC_MEM_LO
+      (serializeTx liqChainA liqMetasA [] (liquidateIx 0 0) liqPid) = .ok () s := by
+    have h : coreOk liqChainA liqPid liqMetasA [] (liquidateIx 0 0) = true :=
+      (Bool.and_eq_true_iff.mp armA_run).1
+    unfold coreOk Contract.succeeded at h
+    split at h
+    · exact ⟨_, ‹_›⟩
+    · exact absurd h Bool.false_ne_true
   have hPidEq : concreteTypedWorld.progId = liqPid := rfl
   have hDisp : Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx liqChainA liqMetasA [] (liquidateIx 0 0) concreteTypedWorld.progId) =

@@ -58,10 +58,10 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 |---|---:|---:|---:|---|
 | `Impl` (DSL specs) | `377` | `1,736` | `+1,359L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
 | `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,560`** | **`-589L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `2,092` | `+838L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`47/47` promises + paired `*NV`) |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.63x`** | `+0.13x` | `(Impl + Audit) / Impl = 1.63x` |
-| `SvmAud` (reached SDK) | `2,471` | `3,365` | `+894L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `45,338` | `+30,414L` | Full DSL proofs & `*NV` witnesses (`5,610` Proofs + `55` Audit theorems) |
+| `Audit` (statements + `*NV`) | `1,254` | `2,111` | `+857L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`47/47` promises + paired `*NV`) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.64x`** | `+0.14x` | `(Impl + Audit) / Impl = 1.64x` |
+| `SvmAud` (reached SDK) | `2,471` | `3,398` | `+927L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
+| `Proofs` | `14,924` | `45,315` | `+30,391L` | Full DSL proofs & `*NV` witnesses (`5,607` Proofs + `56` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`47/47`** | **`+6`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -143,7 +143,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Trusted Base, Axioms & Hygiene
 
-- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`55` theorems) and `Percolator.Core.Proofs.` (`5,610` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
+- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`56` theorems) and `Percolator.Core.Proofs.` (`5,607` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
 - **Named Runtime / Chain Assumptions:**
   - `AgaveTxBounds` — Agave transaction wire layout & non-wrap bounds (`LocalTxSetup`).
   - `VaultLive` / `auditLedgerFunds` / `CpiPolicyAgave` / `defaultCpiHandler` — Classic SPL Token v1 transfer semantics (`auditLedgerFunds` is assumed once at Genesis and carried inductively by `CoreAuditReachable` with zero per-step `VaultLive` re-assumption; Token-2022 accounting is proven separately in `AbstractToken2022VaultCpi` + `PromiseToken2022Trace` under `CpiPolicyAgaveToken2022` and `Token2022NoOwnerEscalation`).

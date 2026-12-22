@@ -683,7 +683,8 @@ theorem op12_rejects_healthy_perLeg_or_stale {c : Chain} {pid : Pubkey}
     (runCore c pid (dex :: mkt :: pfl :: liqTok :: mint :: vault :: tok :: rest) sg ix).accts =
       c.accts :=
   liquidateRejectsHealthyOrStale_proved c pid dex mkt pfl liqTok mint vault tok rest sg ix hB hPos hOp
-    (hBad.elim Or.inl (fun hH => Or.inr (Or.inr hH)))
+    (hBad.elim Or.inl (fun hH => Or.inr (Or.inr fun j hj hA hM hS hR =>
+      ⟨(hH j hj hA hM hS hR).1, Or.inl (hH j hj hA hM hS hR).2⟩)))
 
 #eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Core.Proofs."
 

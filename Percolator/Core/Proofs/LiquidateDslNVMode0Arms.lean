@@ -62,7 +62,7 @@ private def checkF4 (c' : Chain) : Bool :=
     decide ((legAt p.data 0).rawBasis = 0)
   | _, _, _ => false
 
-private theorem armA_run :
+theorem armA_run :
     (coreOk liqChainA liqPid liqMetasA [] (liquidateIx 0 0) &&
       checkA (runCore liqChainA liqPid liqMetasA [] (liquidateIx 0 0))) = true := by
   decide +kernel
