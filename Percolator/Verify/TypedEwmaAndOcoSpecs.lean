@@ -1,6 +1,7 @@
 import LeanSVM.Verify.UInt64ArithAuto
 import Percolator.EwmaOracle
 import Percolator.LimitMatcher
+import Percolator.Oracles.Proofs.EwmaDslEq
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM.Input LeanSVM.CPI LeanSVM.Math
 open Percolator Percolator.LimitMatcher Percolator.EwmaOracle Percolator.OracleAdapter
@@ -215,7 +216,8 @@ private theorem storesLive {d next slot floored : UInt64} {wasLive : Bool} {sC s
 theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :
     CrankAccounts input s fun cfg mkt live ewo perc st => ∃ sC, CrankOut s s' cfg mkt live ewo perc st sC := by
-  unfold EwmaOracle.handleCrank at h
+  rw [EwmaOracle.handleCrank_eq_ref] at h
+  unfold EwmaOracle.crankRef at h
   svm_symexec h
   refine ⟨_, _, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_2, hreq_3, hreq_4,
     hreq_5, by simpa using hreq_6, rfl, hreq_7, hreq_8, hreq_9, hreq_10, hreq_11, fun hD => ?_⟩
@@ -287,7 +289,8 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
       s1.readU8 (dataPtr mkt + MktOff.status) = STATUS_ACTIVE ∧
       readPubkey s1 (dataPtr mkt + MktOff.oracleAuth) =
         readPubkey s1 (keyPtr ewo) ∧ (mode == MODE_AFTER_HOURS || mode == MODE_TERMINAL) = true := by
-  unfold handleInitEwmaOracle at h
+  rw [handleInitEwmaOracle_eq_ref] at h
+  unfold initRef at h
   svm_symexec h
   obtain ⟨_, s1, hV, h⟩ := step_bind h
   svm_symexec h

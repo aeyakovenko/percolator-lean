@@ -30,7 +30,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 | **GovernanceModule** | `governance_module.so` | `26,704` | [`Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | Ops 5, 10 on `#128` DSL (`#255` closed, `Audit/Impl = 0.99x`) | Realms, proposals, vote records, voting-token escrow |
 | **IncentivesModule** | `incentives_module.so` | `38,680` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | Real `dispatch` + `Abi/` (`#260` closed) | Emission targets, epoch pools, incentive mint PDA |
 | **OracleAdapter** | `oracle_adapter.so` | `25,072` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `Audit/Impl = 0.82x`) | Adapter config & bound market oracle updates (no cash) |
-| **EwmaOracle** | `ewma_oracle.so` | `26,928` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
+| **EwmaOracle** | `ewma_oracle.so` | `27,360` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
 | **Matcher** | `matcher.so` | `12,176` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; quotes only for delegated LP portfolio |
 | **LimitMatcher** | `limit_matcher.so` | `20,088` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; personal 8-slot orderbook for delegated LP |
 | **OracleAmmMatcher** | `oracle_amm_matcher.so` | `35,392` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; EV+ oracle AMM for delegated LP |

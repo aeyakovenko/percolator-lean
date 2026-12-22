@@ -10,6 +10,7 @@ import Percolator.Reward.Impl.RewardDsl
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
 import Percolator.EwmaOracle
+import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
 import Percolator.Core.Check

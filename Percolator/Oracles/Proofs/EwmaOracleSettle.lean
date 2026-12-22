@@ -2,6 +2,7 @@ import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaOracleCrank
 import Percolator.Oracles.Proofs.EwmaPyth
 import Percolator.Oracles.Proofs.OraclesPyth
+import Percolator.Oracles.Proofs.EwmaDslEq
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleSettle
@@ -128,7 +129,8 @@ private theorem triggerSettle_ok_facts
              then STATE_TERMINATED else STATE_SETTLING)) := by
   have hv := hB.valid_input pid
   have hSpLen : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
-  unfold handleTriggerSettle at hOk
+  rw [handleTriggerSettle_eq_ref] at hOk
+  unfold settleRef at hOk
   obtain ⟨⟨n, cfgP, ixS, progIdP⟩, hParse, hOk⟩ := step_parseIxOnly hOk
   rw [hv.parseIxOnly_valid] at hParse
   cases hParse

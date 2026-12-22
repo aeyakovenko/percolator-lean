@@ -1,5 +1,6 @@
 import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.OraclesCpiHelper
+import Percolator.Oracles.Proofs.EwmaDslEq
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleCrank
@@ -487,7 +488,8 @@ def ewoCrankPost
 
 theorem ewo_handleCrank_eq_pre_bind_post (input : Ptr) :
     Percolator.EwmaOracle.handleCrank input = (ewoCrankPre input >>= ewoCrankPost) := by
-  unfold Percolator.EwmaOracle.handleCrank ewoCrankPre ewoCrankPost
+  rw [Percolator.EwmaOracle.handleCrank_eq_ref]
+  unfold Percolator.EwmaOracle.crankRef ewoCrankPre ewoCrankPost
   simp only [ewo_bind_assoc, ewo_pure_bind]
 
 theorem cpiFree_ewoCrankPre (input : Ptr) : CpiFree (ewoCrankPre input) := by

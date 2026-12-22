@@ -1,4 +1,5 @@
 import Percolator.Oracles.Proofs.EwmaOracleInitHelper
+import Percolator.Oracles.Proofs.EwmaDslEq
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleInit
@@ -311,7 +312,8 @@ private theorem initEwma_ok_preconds
        post.readU64 (d0 + EwoOff.decaySlots) = decaySlots) := by
   have hv := hB.valid_input pid
   have hSpLen : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
-  unfold handleInitEwmaOracle at hOk
+  rw [handleInitEwmaOracle_eq_ref] at hOk
+  unfold initRef at hOk
   obtain ⟨⟨n, cfgP, ixS, progIdP⟩, hParse, hOk⟩ := step_parseIxOnly hOk
   rw [hv.parseIxOnly_valid] at hParse
   cases hParse

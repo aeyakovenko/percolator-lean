@@ -8,6 +8,7 @@ import LeanSVM.Verify.Token2022Specs
 import Percolator.LimitMatcher
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
+import Percolator.Oracles.Proofs.EwmaDslEq
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
@@ -258,7 +259,8 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
           0 ∧ ((pubTime ≤ s.unixTimestamp ∧ s.unixTimestamp - pubTime ≤ maxAge) ∨ (s.unixTimestamp < pubTime
           ∧ pubTime - s.unixTimestamp ≤ 30)) ∧ sClock.readU64 (dataPtr settleFeed + PythOff.postedSlot) ≤
           s.slot) := by
-  unfold EwmaOracle.handleTriggerSettle at h
+  rw [EwmaOracle.handleTriggerSettle_eq_ref] at h
+  unfold EwmaOracle.settleRef at h
   svm_symexec h
   obtain ⟨⟨curSlot, curTs⟩, sClock, hClock, h⟩ := SymExec.step_bind h
   obtain ⟨rfl, rfl⟩ := getClockSlotAndTs_ok hClock

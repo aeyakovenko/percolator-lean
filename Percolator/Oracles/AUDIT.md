@@ -2,14 +2,14 @@
 
 This audit guide documents the formally verified security promises for both Percolator companion oracle programs — **`Percolator.OracleAdapter`** and **`Percolator.EwmaOracle`** — stated directly over their **real compiled `dispatch` and `entrypoint`** functions with **ZERO transitive import of `Percolator.Core` / `PercolatorCore` / `Percolator.Verify`** in `Audit/`.
 
-- **Audit Statements (READ THIS — 1,220L total vs 1,465L Impl = `0.83x`):**
+- **Audit Statements (READ THIS — 1,220L total vs 1,671L Impl = `0.73x`):**
   - [`Percolator/Oracles/Audit/OracleAdapter.lean`](Audit/OracleAdapter.lean) (562L vs 872L Impl = `0.64x`) — 5 universal promises + 7 concrete `*NV` witnesses (incl. Pyth V2 `expo = -8` loaded-market + funding and Hybrid AH 328B)
-  - [`Percolator/Oracles/Audit/EwmaOracle.lean`](Audit/EwmaOracle.lean) (640L vs 593L Impl = `1.08x`) — 7 universal promises + 11 concrete `*NV` witnesses (incl. pinned 136B `liveFeedId`/`settleFeedId` Init, Pyth V2 `expo = -8` loaded crank, `STATE_SETTLING`, `MODE_AFTER_HOURS`, and Pyth V2 `TriggerSettle`)
+  - [`Percolator/Oracles/Audit/EwmaOracle.lean`](Audit/EwmaOracle.lean) (640L vs 799L Impl = `0.80x`) — 7 universal promises + 11 concrete `*NV` witnesses (incl. pinned 136B `liveFeedId`/`settleFeedId` Init, Pyth V2 `expo = -8` loaded crank, `STATE_SETTLING`, `MODE_AFTER_HOURS`, and Pyth V2 `TriggerSettle`)
   - [`Percolator/Oracles/Audit/OraclesAll.lean`](Audit/OraclesAll.lean) (18L) — Combined master bundle (`OraclesAllPromises`)
 - **Executable ABI Suites (28 `#guard`s):**
   - [`Percolator/Oracles/Abi/OracleAdapter.lean`](Abi/OracleAdapter.lean) (203L) — 12 direct `OracleAdapter.entrypoint` `#guard`s (`5/5/2`, real off-curve SHA-256 PDA `["orac", adp, 252]`)
   - [`Percolator/Oracles/Abi/EwmaOracle.lean`](Abi/EwmaOracle.lean) (240L) — 16 `#guard`s (`5/4/5/2`: 14 direct `EwmaOracle.entrypoint` + 2 `runEwma` dispatch-committed checks, real off-curve SHA-256 PDA `["ewo", cfg, 254]`)
-- **Kernel-Checked Proofs (21 leaves, machine-verified, no human read needed):**
+- **Kernel-Checked Proofs (22 leaves, machine-verified, no human read needed):**
   - [`Percolator/Oracles/Proofs/OracleAdapterCommon.lean`](Proofs/OracleAdapterCommon.lean) (1,022L) — Shared SVM/frame/clock/PDA/Custom-feed helpers for `OracleAdapter`
   - [`Percolator/Oracles/Proofs/OraclesCpiHelper.lean`](Proofs/OraclesCpiHelper.lean) (903L) — Shared CPI `UpdateOracle` payload extraction & `parseOracleFeed` state-equality lemmas
   - [`Percolator/Oracles/Proofs/OraclesCpiBound.lean`](Proofs/OraclesCpiBound.lean) (994L) — Exact CPI target (`percProg`), metas (`[mkt(W,¬S), pda(¬W,S)]`), and PDA signer seeds (`["orac", adp, bump]` / `["ewo", cfg, bump]`) binding over arbitrary post-CPI states
@@ -36,7 +36,7 @@ This audit guide documents the formally verified security promises for both Perc
 
 ## Reading Lean as a Rust Engineer (2-Minute Primer)
 
-You do **not** need to know Lean to audit what these oracle programs guarantee. Only `Audit/*.lean` (1,220L of concise universal promises) and the two on-chain programs ([`OracleAdapter.lean`](../OracleAdapter.lean), [`EwmaOracle.lean`](../EwmaOracle.lean)) require human review:
+You do **not** need to know Lean to audit what these oracle programs guarantee. Only `Audit/*.lean` (1,220L of concise universal promises) and the two on-chain programs ([`OracleAdapter.lean`](../OracleAdapter.lean), [`EwmaOracle.lean`](../EwmaOracle.lean) with its handlers in [`EwmaDsl.lean`](../Oracle/Impl/EwmaDsl.lean)) require human review:
 
 | Lean syntax | Rust mental model |
 |---|---|
@@ -105,23 +105,27 @@ Master theorems:
 | Layer | File(s) | LOC | Notes |
 |---|---|---:|---|
 | **Impl (deployed)** | `Percolator/OracleAdapter.lean` | 872 | Untouched (0 ELF changes) |
-| **Impl (deployed)** | `Percolator/EwmaOracle.lean` | 593 | Untouched (0 ELF changes) |
-| **Impl Total** | 2 files | **1,465** | — |
+| **Impl (deployed)** | `Percolator/EwmaOracle.lean` | 59 | Dispatcher over the DSL handlers |
+| **Impl (deployed)** | `Percolator/Oracle/Impl/EwmaDsl.lean` | 740 | `LeanSVM.Svm` DSL guards and `VerifiedPostStage` commits |
+| **Impl Total** | 3 files | **1,671** | — |
 | **Audit Surface** | `Percolator/Oracles/Audit/OracleAdapter.lean` | 562 | `Audit / Impl = 0.64x`, ZERO `Percolator.Core` / `Verify` import |
-| **Audit Surface** | `Percolator/Oracles/Audit/EwmaOracle.lean` | 640 | `Audit / Impl = 1.08x`, ZERO `Percolator.Core` / `Verify` import |
+| **Audit Surface** | `Percolator/Oracles/Audit/EwmaOracle.lean` | 640 | `Audit / Impl = 0.80x`, ZERO `Percolator.Core` / `Verify` import |
 | **Audit Surface** | `Percolator/Oracles/Audit/OraclesAll.lean` | 18 | Combined bundle (`OraclesAllPromises`) |
-| **Audit Total** | 3 files | **1,220** | **Combined `Audit / Impl = 0.83x` (`< 0.85x`)** |
+| **Audit Total** | 3 files | **1,220** | **Combined `Audit / Impl = 0.73x` (`< 0.85x`)** |
 | **Executable ABI** | `Percolator/Oracles/Abi/{OracleAdapter,EwmaOracle}.lean` | 443 | 28 `#guard`s (`12` direct Adapter + `14` direct & `2` commit EWMA) |
-| **Machine Proofs** | `Percolator/Oracles/Proofs/*.lean` (21 leaves) | 18,193 | All new Pyth/Frame/NV leaves `< 785L` |
+| **Machine Proofs** | `Percolator/Oracles/Proofs/*.lean` (22 leaves) | 18,845 | All new Pyth/Frame/NV leaves `< 785L` |
 
 ### Transitive Import Isolation (`Audit/` ZERO Core / Verify Leak)
 The complete transitive `Percolator.*` import closure of `Percolator.Oracles.Audit.OraclesAll` contains only:
-`Percolator.Layout`, `Percolator.OracleAdapter`, `Percolator.EwmaOracle`, and `Percolator.Oracles.Audit.*` (**0** references to `Percolator.Core`, `PercolatorCore`, `Percolator.Verify`, or `Percolator.Oracles.Proofs`).
+`Percolator.Layout`, `Percolator.OracleAdapter`, `Percolator.EwmaOracle`, `Percolator.Oracle.Impl.EwmaDsl`, and `Percolator.Oracles.Audit.*` (**0** references to `Percolator.Core`, `PercolatorCore`, `Percolator.Verify`, or `Percolator.Oracles.Proofs`).
 
-### Certified sBPF Binaries (Unmodified — Exact `TypedCertified*` Pins)
-Both companion oracle implementations were verified directly over their existing compiled `dispatch`/`entrypoint` without modifying `Percolator/OracleAdapter.lean` or `Percolator/EwmaOracle.lean`. The pinned certified ELF artifacts in [`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) are:
+### Certified sBPF Binaries (Exact `TypedCertified*` Pins)
+`Percolator/OracleAdapter.lean` is verified over its existing compiled `dispatch`/`entrypoint`. `ewma_oracle.so`
+is built from the DSL handlers in `Percolator/Oracle/Impl/EwmaDsl.lean`.
+[`EwmaDslEq.lean`](Proofs/EwmaDslEq.lean) proves each handler equal, on every input and `SvmState`, to its
+straight-line load/store form, and the handler promises rewrite with those equalities. The pinned certified ELF artifacts in [`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) are:
 - `build/oracle_adapter.so`: `25,072 B`, SHA-256 `63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4`
-- `build/ewma_oracle.so`: `26,928 B`, SHA-256 `299097d7b1e76558cb739d1d3d43b85fc3b02a741a4ed08d688ee55a032f02a7`
+- `build/ewma_oracle.so`: `27,360 B`, SHA-256 `d6247893d2476e67401984ea513e724fca808c72ebed0cd45e5268b34bc99252`
 
 *Deployment note:* These hashes pin the current repository source and certified artifacts on `main`. Historical devnet/mainnet deployments from earlier revisions (such as earlier r16 builds) may have different ELF bytes; always compare on-chain programdata SHA-256 against the exact pinned hashes above before relying on these proofs for a live deployment.
 

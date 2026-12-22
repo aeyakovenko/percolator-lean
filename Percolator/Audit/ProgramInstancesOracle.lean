@@ -2,6 +2,7 @@ import Percolator.Audit.Program
 import Percolator.Oracles.Proofs.EwmaOracleCrankPost
 import Percolator.Oracles.Proofs.EwmaOracleSettle
 import Percolator.Oracles.Proofs.EwmaOracleNV
+import Percolator.Oracles.Proofs.EwmaDslEq
 import LeanSVM.Verify.LinkedCpiAuto
 import LeanSVM.Verify.Hygiene
 
@@ -158,7 +159,8 @@ private theorem sw_pda (cfg ewoPda : AccountView) (bump : UInt8) (progId : Ptr) 
     | sw_step
 
 private theorem sw_init (input : Ptr) : SwapCpiFree (handleInitEwmaOracle input) := by
-  unfold handleInitEwmaOracle
+  rw [handleInitEwmaOracle_eq_ref]
+  unfold initRef
   repeat' first
     | with_reducible exact sw_clock
     | with_reducible exact sw_pda _ _ _ _
@@ -204,7 +206,8 @@ private theorem sw_feed (feed : AccountView) (key owner fid : Ptr) (ty : UInt8) 
     | sw_step
 
 private theorem sw_settle (input : Ptr) : SwapCpiFree (EwmaOracle.handleTriggerSettle input) := by
-  unfold EwmaOracle.handleTriggerSettle
+  rw [EwmaOracle.handleTriggerSettle_eq_ref]
+  unfold EwmaOracle.settleRef
   repeat' first
     | with_reducible exact sw_clock
     | with_reducible exact sw_feed _ _ _ _ _ _ _ _ _ _
