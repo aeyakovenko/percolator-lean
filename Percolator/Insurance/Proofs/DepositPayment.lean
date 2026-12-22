@@ -245,6 +245,17 @@ theorem final_key (M : Mid N a b mid) (hMem : post.mem = t.mem)
   rw [hMem, hKeep i x hIn (Or.inl (by omega))]
   exact mid_same M hIn (Or.inl (by omega))
 
+theorem core_key {inv : CpiInvocation} (hMem : post.mem = t.mem)
+    (hProg : readPubkey t inv.progKeyPtr = (DepositMeaning.poolOf (named N)).core)
+    (hPtr : inv.progKeyPtr = AccountView.keyPtr (addr hB pid core))
+    (hKey : ∀ i, readPubkey post (AccountView.keyPtr (addr hB pid i)) = (named N).key i) :
+    (DepositMeaning.poolOf (named N)).core = (named N).key core := by
+  rw [← hProg, hPtr, ← hKey core]
+  exact readPubkey_eq_of_memEqRange (by
+    have := key_at N core
+    have := addr_fits N core
+    omega) fun x _ => by rw [hMem]
+
 theorem split_ten (h : 10 ≤ ms.length) : ∃ m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 rest,
     ms = m0 :: m1 :: m2 :: m3 :: m4 :: m5 :: m6 :: m7 :: m8 :: m9 :: rest := by
   match ms, h with
@@ -271,12 +282,7 @@ theorem depositPaysCore : DepositPaysCore := by
     rw [hTrace, hT, hMem, List.map_singleton, hData, hMetas, hPtr, hKey core]
     simp only [← hKey]
     rfl
-  have hCore : (DepositMeaning.poolOf (named N)).core = (named N).key core := by
-    rw [← hProg, hPtr, ← hKey core]
-    exact readPubkey_eq_of_memEqRange (by
-      have := key_at N core
-      have := addr_fits N core
-      omega) fun x _ => by rw [hMem]
+  have hCore := core_key hMem hProg hPtr hKey
   subst hA
   subst hMs
   have hNe : m5.key ≠ m7.key := by
