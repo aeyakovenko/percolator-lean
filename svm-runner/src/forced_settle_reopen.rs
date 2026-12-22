@@ -66,8 +66,15 @@ fn y2(lever: bool) {
     if lever {
         let arm = ix_request_vault_amm_exit(w.pv_prog, w.vault, w.pfl, w.pda, w.amm_prog, w.amm);
         let payer = w.payer.insecure_clone();
-        let res = code(&mut w, &[arm], &payer);
-        println!("RESULT y2 lever {lever}: Op 7 with only the victim's request queued: {res}");
+        let ixs = [w.refresh_ix(w.pfl), arm];
+        let res = code(&mut w, &ixs, &payer);
+        println!("RESULT y2 lever {lever}: refresh + Op 7 with only the victim's request queued: {res}");
+        // Cooldown 0: a fill that would add risk, straight after the arm, same slot.
+        let t = w.taker.insecure_clone();
+        let fill = ix_trade_with_matcher(w.prog, w.dex, w.m, w.taker_pfl, t.pubkey(), w.pfl, w.amm_prog, w.amm,
+            Some(w.feed), 0, false, U, 98 * U);
+        let res = code(&mut w, &[fill], &t);
+        println!("RESULT y2 lever {lever}: increasing fill in the arm's slot: {res}");
     }
 }
 
