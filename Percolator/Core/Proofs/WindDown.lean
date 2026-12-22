@@ -66,15 +66,6 @@ private theorem coreFail_of_no_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMet
   | err _ _ =>
     exact ⟨by simp [coreOk, Contract.succeeded, h], by simp [runCore, executeChainTxn, h]⟩
 
-private theorem dispatch_route_op {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {op : UInt8}
-    (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      route op ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  have hR := dispatch_route S hPos
-  rw [hOp] at hR
-  exact hR
-
 private theorem dexSolvent_of_sum_eq {d0 d1 : Dex}
     (hSum : bucketSum d1 = bucketSum d0) (hV : d1.vaultBalance = d0.vaultBalance)
     (hSol : dexSolvent d0) : dexSolvent d1 := by
@@ -303,7 +294,7 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_iff_ok.mp hOk
   have hH : handleResolveMarket ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
+    erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
   have hEff := resolveMarket_effect S.bounds hLive hH
   obtain ⟨b1, d1, m1, hd1, hm1, hDex1, hWd1, hOiL, hOiS, hRawL, hRawS, hAct, hNz⟩ := hEff.1
@@ -1403,7 +1394,7 @@ theorem clearDeadLegSettlesAndClears_proved : ClearDeadLegSettlesAndClears := by
   intro ch pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_iff_ok.mp hOk
   have h : handleClearDeadLeg ACC_MEM_LO (serializeTx ch ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
+    erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
   rw [handleClearDeadLeg_eq] at h
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at h
@@ -1702,7 +1693,7 @@ theorem clearDeadLegRejectsResolved_proved : ClearDeadLegRejectsResolved := by
   intro c pid dex mkt pfl rest sg ix ms m0 S hPos hOp hBad
   refine coreFail_of_no_ok fun post hRun => ?_
   have hH : handleClearDeadLeg ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
+    erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
   unfold handleClearDeadLeg at hH
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at hH
@@ -2138,7 +2129,7 @@ theorem claimResolvedPayoutAndSolvency_proved : ClaimResolvedPayoutAndSolvency :
   intro ch pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_iff_ok.mp hOk
   have h : handleClaimResolved ACC_MEM_LO (serializeTx ch ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
+    erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
   have hDef : handleClaimResolved ACC_MEM_LO (serializeTx ch ms sg ix pid) =
       (do
@@ -2362,7 +2353,7 @@ theorem claimResolvedRejectsNonResolved_proved : ClaimResolvedRejectsNonResolved
   intro c pid dex mkt pfl rest sg ix ms m0 S hPos hOp hBad
   refine coreFail_of_no_ok fun post hRun => ?_
   have hH : handleClaimResolved ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
+    erw [dispatch_route S hPos, hOp] at hRun
     exact hRun
   have hDef : handleClaimResolved ACC_MEM_LO (serializeTx c ms sg ix pid) =
       (do

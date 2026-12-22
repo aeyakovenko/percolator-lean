@@ -159,13 +159,6 @@ theorem pflTotalsExact_iff_pflExact (d : ByteArray) :
     obtain ⟨b, c, a⟩ := h4 j hj h0
     exact ⟨a, b, c⟩
 
-theorem dispatch_route_op {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      Percolator.Verify.TypedChainComposition.route (byteArrayRead ix 0) ACC_MEM_LO
-        (serializeTx c ms sg ix pid) :=
-  Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route S hPos
-
 theorem coreOk_true_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} :
     coreOk c pid ms sg ix = true ↔

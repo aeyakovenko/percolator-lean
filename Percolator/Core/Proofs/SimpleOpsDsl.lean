@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.WindDown
 import Percolator.Verify.TypedChainComposition
+import Percolator.Verify.RefineWindDown
 import LeanSVM.Verify.ConstructiveExitAuto
 
 /-!
@@ -18,14 +19,7 @@ open LeanSVM.Verify.DslBranch LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verif
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.CheckedDispatch
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
 open Percolator.Verify.TypedChainComposition
-
-private theorem dispatch_route {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c metas signers ix pid) (len : 0 < ix.size) :
-    Core.dispatch ACC_MEM_LO S.slots.sPre = route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre := by
-  have byte := S.ixByte 0 len
-  rw [u64_add_0] at byte
-  rw [dispatch_eq_route (fwd_parseIxOnly S.slots).run (S.ixLen ▸ len), byte]
-  rfl
+open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route)
 
 /-! ### 1. Word-List & Zero-Writes Fit Helpers -/
 

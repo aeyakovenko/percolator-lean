@@ -34,23 +34,16 @@ open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandl
 open Percolator.Core.Kernels Percolator.Core.VaultOps Percolator.Core.Abi
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.AbstractToken2022VaultCpi
 open Percolator.Verify.TypedChainComposition
+open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route)
 
 /-! ### 1. Shared Dispatch, Solvency & Tightened SPL Delegate Authority Helpers -/
-
-private theorem dispatch_route_op {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    (hPos : 0 < ix.size) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      Percolator.Verify.TypedChainComposition.route (byteArrayRead ix 0) ACC_MEM_LO
-        (serializeTx c ms sg ix pid) :=
-  Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route S hPos
 
 private theorem dispatch_op9_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.withdrawInsurance) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleWithdrawInsurance ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_route_op S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 theorem dispatch_op24_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -58,7 +51,7 @@ theorem dispatch_op24_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.depositBuffer) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleDepositBuffer ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_route_op S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 private theorem dispatch_op25_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -66,7 +59,7 @@ private theorem dispatch_op25_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pu
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.withdrawBuffer) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleWithdrawBuffer ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_route_op S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 theorem dispatch_op21_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -74,7 +67,7 @@ theorem dispatch_op21_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.claimReward) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleClaimReward ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_route_op S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 theorem coreOk_of_dispatch_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
