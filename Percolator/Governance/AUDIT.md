@@ -66,7 +66,7 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
   - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`143` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
   - SHA-256: `327b50f73c69a07915da6420dbb399753774677516a86f3610822cae88804cae` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
-  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`327b50f7...`) + `incentives_module.so` (`4fc407a4...`) pair.
+  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`327b50f7...`) + `incentives_module.so` (`bd8bc771...`) pair.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**
   - `26` `#guard` assertions covering Op 0 Genesis (3), Op 5 (4), Op 10 (3), Op 2 with real off-curve SHA-256/Ed25519 PDA SPL `TransferChecked` (6, incl. wrong-owner err 711), Op 1 exact-credit & SPL transfer (4), unknown/empty dispatch (2), and concrete post-state mutations on `GovProposal.passed` and SPL vault/destination balances (4).

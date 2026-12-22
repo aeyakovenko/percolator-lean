@@ -12,6 +12,8 @@ import Percolator.PercolatorVault
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
+import Percolator.Incentives.Impl.Layout
+import Percolator.Incentives.Impl.IncentivesDsl
 import Percolator.IncentivesModule
 import Percolator.Core.Check
 import Percolator.Vault.Audit.VaultAll

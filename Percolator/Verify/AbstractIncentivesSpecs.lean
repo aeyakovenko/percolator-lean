@@ -679,20 +679,28 @@ theorem incentives_initEpochPool_cap_within_schedule (input : Ptr) (s s' : SvmSt
     ∃ n cfg ix progId target pool, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧
       PoolOpened s s' cfg target pool ix.ptr progId := by
-  run_unfolded h [handleInitEpochPool, checkRec, checkSized, checkPdaKey]
-  have rate : _ ≤ 10_000 := UInt64.le_iff_toNat_le.mp hreq_14.2
-  rw [baseEpochMint_toNat _ _ _ _ (UInt64.le_iff_toNat_le.mp hreq_14.1),
+  unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
+  simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
+  svm_symexec h
+  have rate : _ ≤ 10_000 := UInt64.le_iff_toNat_le.mp hreq_15.2
+  rw [baseEpochMint_toNat _ _ _ _ (UInt64.le_iff_toNat_le.mp hreq_15.1),
     show IncentivesModule.BPS_DEN.toNat = 10_000 from rfl] at hmulDiv_2
-  rw [hF₁.slotEq] at hreq_13
+  rw [hF₁.slotEq] at hreq_14
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
-    rate, Nat.min_le_left .., hreq_13, atCanonicalPda (len := 8) hF₁ hHi hderivePda hreq_10, fun validPool => ?_⟩
+    rate, Nat.min_le_left .., hreq_14, atCanonicalPda (len := 8) hF₁ hHi hderivePda hreq_11, fun validPool => ?_⟩
   have capEq : (EpochPool.read s' (dataPtr pool)).epochMintCap = targetCap := by svm_struct_update
   refine ⟨by svm_struct_update, capEq ▸ hmulDiv_2_1.trans (hmulDiv_2 ▸ rfl),
-    capEq ▸ hmulDiv_2_1.symm ▸ Nat.le_trans (mul_bps_div_le (UInt64.le_iff_toNat_le.mp hreq_15))
+    capEq ▸ hmulDiv_2_1.symm ▸ Nat.le_trans (mul_bps_div_le (UInt64.le_iff_toNat_le.mp hreq_16))
       (hmulDiv_2.symm ▸ mul_bps_div_le rate),
-    fun above apart => copied_key_at_entry validPool (by decide) apart above hHi hframe (fun x => by
-      split_or_imp
-      all_goals exact fun w => inSpan_of_field validPool (by decide) w) hcopy_1⟩
+    fun _ _ => by
+      show readPubkey s' (dataPtr pool + EpochPool.targetOff) = _
+      have written : s' = writePubkey s₁₃ (dataPtr pool + EpochPool.targetOff) (readPubkey s (keyPtr target + 0)) := by
+        simp only [hs₁₇, hs₁₆, hs₁₅, hs₁₄, writePubkey, UInt64.add_assoc]
+      rw [written, readPubkey_writePubkey_same, u64_add_0]
+      have room : (dataPtr pool).toNat + 104 < 2 ^ 64 := validPool.2
+      have off : EpochPool.targetOff.toNat = 72 := rfl
+      rw [UInt64.toNat_add, off]
+      omega⟩
 /-- Freeze before claim. A successful `SubmitReceipt` ran strictly before `claimOpenSlot` of its pool's epoch and
     a successful `ClaimEpoch` ran at or after it. For one schedule and epoch every accepted submission therefore
     precedes every claim: the target's `totalScore` cannot grow once claims are open, so all claimants of that

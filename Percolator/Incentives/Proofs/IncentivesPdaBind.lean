@@ -131,15 +131,21 @@ theorem initPool_cfg_epoch {input : Ptr} {s s' : SvmState}
           spansDisjoint (AccountView.dataPtr pool) EpochPool.size (AccountView.keyPtr cfg) 32 →
           (EpochPool.read s' (AccountView.dataPtr pool)).cfg = readPubkey s (AccountView.keyPtr cfg))) := by
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
-  simp only [bind_assoc] at h
+  simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1, hkey,
     fun validPool => ⟨by svm_struct_update, fun aboveCfg djCfg => ?_⟩⟩
-  have validCfgKey : SpanValid (AccountView.keyPtr v.2.1) 32 := ⟨aboveCfg.1, aboveCfg.2⟩
-  have hC := (copyPubkeyAt_spec validPool (by decide)
-    (spansDisjoint_sub_left validPool (by decide) djCfg) (Nat.le_of_lt aboveCfg.2) hcopy).1
-  exact (by svm_struct_update : (EpochPool.read s' (AccountView.dataPtr pool)).cfg =
-    (EpochPool.read s₆ (AccountView.dataPtr pool)).cfg).trans (hC.trans (by svm_struct_update))
+  have written : s₉ = writePubkey s₅ (AccountView.dataPtr pool + EpochPool.cfgOff)
+      (readPubkey s (AccountView.keyPtr v.2.1 + 0)) := by
+    simp only [hs₉, hs₈, hs₇, hs₆, writePubkey, UInt64.add_assoc]
+  refine (by svm_struct_update : (EpochPool.read s' (AccountView.dataPtr pool)).cfg =
+    (EpochPool.read s₉ (AccountView.dataPtr pool)).cfg).trans ?_
+  show readPubkey s₉ (AccountView.dataPtr pool + EpochPool.cfgOff) = _
+  rw [written, readPubkey_writePubkey_same, u64_add_0]
+  have room : (AccountView.dataPtr pool).toNat + 104 < 2 ^ 64 := validPool.2
+  have off : EpochPool.cfgOff.toNat = 8 := rfl
+  rw [UInt64.toNat_add, off]
+  omega
 
 theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

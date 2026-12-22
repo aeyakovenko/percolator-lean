@@ -558,21 +558,7 @@ theorem inc_op1_foot : HandlerFoot 200 Percolator.IncentivesModule.handleInitEpo
   have nd2 : (accs[2]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) hNd2
   refine own_of_act_c (k := 200) (by omega) nd2 hOwn2 hSz2 (by omega) h7 ?_
   unfold Percolator.IncentivesModule.IncentiveTarget.require_cfg
-    Percolator.IncentivesModule.IncentiveTarget.get_activeWeight
-    Percolator.IncentivesModule.IncentiveTarget.get_pendingWeight
-    Percolator.IncentivesModule.IncentiveTarget.get_pendingActivateEpoch
-    Percolator.IncentivesModule.IncentiveConfig.get_initEpochMint
-    Percolator.IncentivesModule.IncentiveConfig.get_rampStep
-    Percolator.IncentivesModule.IncentiveConfig.get_terminalEpochMint
-    Percolator.IncentivesModule.IncentiveConfig.get_epochLenSlots
-    Percolator.IncentivesModule.IncentiveConfig.get_genesisSlot
-    Percolator.IncentivesModule.IncentiveConfig.get_activeMintBps
-    Percolator.IncentivesModule.IncentiveConfig.get_pendingMintBps
-    Percolator.IncentivesModule.IncentiveConfig.get_pendingMintActivateEpoch
-    Percolator.IncentivesModule.EpochPool.get_magic Percolator.IncentivesModule.EpochPool.set_magic
-    Percolator.IncentivesModule.EpochPool.copy_cfg Percolator.IncentivesModule.EpochPool.set_epoch
-    Percolator.IncentivesModule.EpochPool.set_epochMintCap Percolator.IncentivesModule.EpochPool.set_totalScore
-    Percolator.IncentivesModule.EpochPool.set_totalMinted Percolator.IncentivesModule.EpochPool.copy_target
+  simp only [Percolator.Incentives.Impl.initEpochPoolStage_run, loadPubkeyAt, bind_assoc]
   apply ActFrame.start
   case h => foot_go [govClock_act, checkPdaKey_act]
   case hk => decide

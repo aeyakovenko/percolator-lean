@@ -69,7 +69,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .insuranceModule => 28744
   | .rewardModule => 39152
   | .governanceModule => 26704
-  | .incentivesModule => 38680
+  | .incentivesModule => 38976
   | .oracleAdapter => 25072
   | .oracleAmmMatcher => 35392
   | .ewmaOracle => 27360
@@ -84,7 +84,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .insuranceModule => "f452cbdca1896fd0ac89e1b3f8accc5215e8b3a9a720dd22b29ff1a28fedde7c"
   | .rewardModule => "fc30e969443b4281641047bfbb01c0d9b2459a2b4a6130ba078828a9339f3ed1"
   | .governanceModule => "327b50f73c69a07915da6420dbb399753774677516a86f3610822cae88804cae"
-  | .incentivesModule => "4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5"
+  | .incentivesModule => "bd8bc77198694e2cc61d11fa8f47db2bf57822ebf00b0232c9b336f37ff55d08"
   | .oracleAdapter => "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"
   | .oracleAmmMatcher => "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c"
   | .ewmaOracle => "d6247893d2476e67401984ea513e724fca808c72ebed0cd45e5268b34bc99252"

@@ -100,11 +100,11 @@ private theorem op1_meta {input : Ptr} {s s' : SvmState}
       (SpanValid (AccountView.dataPtr pool) EpochPool.size →
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size)]) := by
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
-  simp only [bind_assoc] at h
+  simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
     UInt64.le_iff_toNat_le.mp hreq.1, UInt64.le_iff_toNat_le.mp hreq.2,
-    hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_8, hreq_9, hreq_7, hreq_11,
+    hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_8, hreq_9, hreq_7, hreq_12,
     fun valid => by close_writes_only hframe⟩
 
 theorem op1_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}

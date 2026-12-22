@@ -36,7 +36,7 @@ private theorem op1_totalScore_meta {input : Ptr} {s s' : SvmState}
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size)] ∧
         (EpochPool.read s' (AccountView.dataPtr pool)).totalScore = 0) := by
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
-  simp only [bind_assoc] at h
+  simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   have h3 : (3 : UInt64).toNat = 3 := rfl
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1, ?_,

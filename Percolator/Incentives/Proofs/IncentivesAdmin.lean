@@ -276,13 +276,18 @@ private theorem initPool_extra {input : Ptr} {s s' : SvmState}
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size)] ∧
         (EpochPool.read s' (AccountView.dataPtr pool)).magic = INC_POOL_MAGIC) := by
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
-  simp only [bind_assoc] at h
+  simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
-  rw [hF₁.slotEq] at hreq_12
+  rw [hF₁.slotEq] at hreq_13
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
-    hreq_2, hreq_5, hreq_9, hreq_7, hreq_11,
-    UInt64.lt_iff_toNat_lt.mp hreq_12.1, UInt64.le_iff_toNat_le.mp hreq_12.2,
-    fun valid => ⟨by close_writes_only hframe, by svm_struct_update⟩⟩
+    hreq_2, hreq_5, hreq_9, hreq_7, hreq_12,
+    UInt64.lt_iff_toNat_lt.mp hreq_13.1, UInt64.le_iff_toNat_le.mp hreq_13.2,
+    fun valid => ⟨by close_writes_only hframe, ?_⟩⟩
+  refine (by svm_struct_update : (EpochPool.read s' (AccountView.dataPtr pool)).magic =
+    (EpochPool.read s₅ (AccountView.dataPtr pool)).magic).trans ?_
+  show s₅.readU32 (AccountView.dataPtr pool + 0) = _
+  rw [u64_add_0, hs₅, u64_add_0]
+  exact Percolator.Incentives.Impl.readU32_writeU64_patch _ _ _ _
 
 private theorem applyGov_extra {input : Ptr} {s s' : SvmState}
     (h : handleApplyGovProposal input s = .ok () s') :
