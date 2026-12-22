@@ -222,7 +222,7 @@ theorems).
 dedicated theorem either; they are unfolded inside the handler specs that run through them. `tradeCore` has
 only the opening-margin statement above and the hand-off IM check
 [`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L837). `tradeNettedCore` has only the
-flip rule [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L91): under an assumed
+flip rule [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L92): under an assumed
 portfolio layout, an opened residual passes IM on both portfolios and a hand-off that uses up the rest passes it on its
 receiver. `sweepResolvedDust` has only the frame
 [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L236) (it keeps the portfolio
@@ -338,7 +338,7 @@ kernels in source.
   establishes signatures from the accounts supplied in the two authority slots and two distinct portfolio keys. It does
   not establish that those signers equal the owners stored in the portfolios.
 - [`liquidate_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L271) chains
-  `unpack → getClockSlot → findLegLoop → settleAndRefreshLeg → liqFreshState` and the liquidatable guard
+  `unpack → getClockSlot → findLegLoop → settleAndRefreshLegLiq → liqFreshState` and the liquidatable guard
   directly from the successful run, via the one shared execution `handleLiquidate_spec`; the loop context's
   trailing cursor and count are bound to the handler's own `liqTrail` block. The fee cap, the fee transfer and
   `post` are not in it; the fee cap is only

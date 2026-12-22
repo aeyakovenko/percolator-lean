@@ -12,6 +12,7 @@
 import Percolator.Verify.PromiseCoreLiqAndAdl
 import Percolator.Verify.AbstractTradeAndLiqSpecs
 import Percolator.Verify.PromiseCoreKernelFootprints
+import Percolator.Verify.AbstractKernelSpecsMode0Settle
 
 namespace Percolator.Verify.PromiseCoreBackwardSafety
 
@@ -651,7 +652,19 @@ theorem handleLiquidate_partial_second_errors_of_post {input : Ptr} {post : SvmS
       parsed pre settled afterFresh i slot shortfall trailCnt hParse hClock hSel hSettle _ hFresh => by
     have q := summary dex mkt victim liqTok mint vault tokProg slice pid parsed pre i slot hParse hClock hSel
     have hi : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hSel.2
-    obtain ⟨rfl, hBkI, hLeI, hSib, hSetRoom⟩ := settle_noop hi q hSettle
+    obtain ⟨ab, hStd⟩ : ∃ ab, settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot ab pre =
+        .ok shortfall settled := by
+      unfold settleAndRefreshLegLiq at hSettle
+      generalize ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) = isM at hSettle
+      cases isM
+      · exact ⟨false, hSettle⟩
+      · refine ⟨true, ?_⟩
+        rw [← Percolator.Verify.AbstractKernelSpecsMode0Settle.mode0_eq_std (fun h => by
+          obtain ⟨_, _, hl⟩ := h
+          rw [← q.settled] at hl
+          exact UInt64.lt_irrefl _ hl)]
+        exact hSettle
+    obtain ⟨rfl, hBkI, hLeI, hSib, hSetRoom⟩ := settle_noop hi q hStd
     have hFreshSp : (liqFreshState settled mkt pid trail trailCnt).stackSp.toNat =
         settled.stackSp.toNat - 48 := by
       unfold liqFreshState liqArrState

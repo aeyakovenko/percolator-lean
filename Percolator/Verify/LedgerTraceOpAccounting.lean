@@ -92,7 +92,7 @@ theorem liquidate_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
   · rcases R.tail with ⟨_, sK, M', H', L', cK, _, _, _, _, hFree⟩ | ⟨_, _, _, _, _, _, _, tk⟩
     · obtain ⟨fw, -, -, -, -⟩ := PromiseCoreWaveHandlersTrade.free_tail E.frame R.leg hFree
       have hFr : MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2]) :=
-        (cK.w.weaken fun _ hx => dirty R.leg (.inl hx)).trans_same (fw.weaken fun _ hx => dirty R.leg (.inr hx))
+        R.frame.trans_same ((cK.w.weaken fun _ hx => dirty R.leg (.inl hx)).trans_same (fw.weaken fun _ hx => dirty R.leg (.inr hx)))
       let Dk : Pubkey → Prop := fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2
       refine (hScope.funds.existing.dataCreditFrame (D := Dk) hFr fun j hj => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
@@ -105,7 +105,7 @@ theorem liquidate_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
       · exact coreNotNative (nd 1) (En.writable 1 (by decide)) hm (isM.2.1 ▸ by decide) (Or.inl hFr)
       · exact coreNotNative (nd 2) (En.writable 2 (by decide)) hp (isP.2.1 ▸ by decide) (Or.inl hFr)
     · have pre : MemStackOr b.sPre sM (b.inDirtyDataSlots [0, 1, 2]) :=
-        R.ctx.w.weaken fun _ hx => dirty R.leg (.inl hx)
+        R.frame
       obtain ⟨b9, l, T⟩ := liq_takeover hB b nd En R.leg (still pre) (R.ctx.rl ▸ R.active)
         (R.room.mono (by decide)) tk
       have hFr : MemStackOr b9.sPre sPost (b9.inDirtyDataSlots [0, 1, 2, 7]) :=

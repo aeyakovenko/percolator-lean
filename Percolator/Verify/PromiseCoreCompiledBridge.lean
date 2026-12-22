@@ -276,7 +276,7 @@ theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquida
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
       Core.Kernels.findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost =
         .ok i clockPost ∧
-      Core.Kernels.settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
+      Core.Kernels.settleAndRefreshLegLiq dex.dataPtr mkt.dataPtr victim.dataPtr i slot
         ((if ix.len > 1 then parsed.readU8 (ix.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
       liqTrail (parsed.readU64 input) (if ix.len > 1 then parsed.readU8 (ix.ptr + 1) else 0) tokProg
         (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) ∧
