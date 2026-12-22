@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 
 /-!
@@ -259,7 +260,8 @@ private theorem closeEscrow_sym (input : Ptr) (s sPost : SvmState)
         ¬ SymExec.WSpan (AccountView.dataPtr escrow + VoteEscrow.amountOff) 8 x →
         ¬ SymExec.WSpan (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff) 8 x →
         sMid.mem x = s.mem x) := by
-  unfold handleCloseVoteEscrow checkRec at hOk
+  rw [handleCloseVoteEscrow_eq] at hOk
+  unfold checkRec at hOk
   svm_symexec hOk
   obtain ⟨target, sT, hRes, hDrain⟩ := (bind_ok_iff ..).mp hOk
   have hResEq := resolveDrainDest_state_eq hRes
@@ -791,7 +793,8 @@ private theorem closeVoteRec_sym (input : Ptr) (s sPost : SvmState)
       (∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat →
         ¬ SymExec.WSpan (AccountView.dataPtr voteRec + VoteRecord.votedOff) 1 x →
         sMid.mem x = s.mem x) := by
-  unfold handleCloseVoteRecord checkRec checkPdaKey at hOk
+  rw [handleCloseVoteRecord_eq] at hOk
+  unfold checkRec checkPdaKey at hOk
   svm_symexec hOk
   obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hOk
   obtain ⟨_, _, hPdaSpLo, hPdaSpHi, hPdaMem⟩ := derivePda_ok (by omega) hHi hPda
@@ -938,7 +941,8 @@ private theorem closeProp_sym (input : Ptr) (s sPost : SvmState)
       s.readU8 (prop + ABI.accIsWritableOffset) ≠ 0 ∧
       drainClosedAccount prop dest sMid = .ok () sPost ∧
       (∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat → sMid.mem x = s.mem x) := by
-  unfold handleCloseProposal checkRec finalizeEndSlot at hOk
+  rw [handleCloseProposal_eq] at hOk
+  unfold checkRec finalizeEndSlot at hOk
   svm_symexec hOk
   refine ⟨_, _, _, _, _, _, s₁, hparse, hcursor, hcursor_1, hreq_2, hreq_7, hOk, fun x hx => ?_⟩
   refine hframe.mem x (by

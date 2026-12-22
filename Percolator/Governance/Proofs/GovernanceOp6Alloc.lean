@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 import LeanSVM.Verify.TypedCpi
 import LeanSVM.Verify.SplTokenSpecs
@@ -641,7 +642,9 @@ theorem allocVoteRecord_step_facts {c : Chain} {pid : Pubkey}
     have hRun : handleAllocVoteRecord ACC_MEM_LO b.sPre = .ok () sPost := by
       rw [dispatch_eq_of_tag hB.1 hPos, hOp] at hDisp
       exact hDisp
-    unfold handleAllocVoteRecord allocVotePrefix allocPrefix at hRun
+    unfold handleAllocVoteRecord at hRun
+    rw [allocVotePrefix_eq] at hRun
+    unfold allocPrefix at hRun
     obtain ⟨args, mid, hPre, hTail⟩ := (bind_ok_iff ..).mp hRun
     svm_symexec hPre
     obtain ⟨buf, sPda, hPda, hPreTail⟩ := (bind_ok_iff ..).mp hPre

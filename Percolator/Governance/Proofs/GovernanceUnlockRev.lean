@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 import LeanSVM.Verify.SplTokenSpecs
 import LeanSVM.Verify.TxCpiWallAuto
@@ -127,7 +128,8 @@ private theorem unlockPrefix_sym (input : Ptr) (s mid : SvmState)
       ((AccountView.dataPtr escrow + VoteEscrow.amountOff).toNat + 8 < 2 ^ 64 →
         mid.readU64 (AccountView.dataPtr escrow + VoteEscrow.amountOff) =
           s.readU64 (AccountView.dataPtr escrow + VoteEscrow.amountOff) - s.readU64 (ix.ptr + 1)) := by
-  unfold unlockPrefix checkRec checkUserSplAccount at h
+  rw [unlockPrefix_eq] at h
+  unfold checkRec checkUserSplAccount at h
   svm_symexec h
   subst hret
   have hClk := getClockSlot_meta hgetClockSlot

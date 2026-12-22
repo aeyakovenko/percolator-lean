@@ -21,6 +21,8 @@ import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
+import Percolator.Governance.Impl.GovDsl
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Incentives.Impl.Layout
 import Percolator.Incentives.Impl.IncentivesDsl
 import Percolator.IncentivesModule

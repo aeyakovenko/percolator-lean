@@ -2,6 +2,7 @@
   Percolator.Verify.Promise6ProgGovIncSteps — Compiled `GovernanceModule` & `IncentivesModule` pure
   footprints and direct `CoreRely` discharge (ZERO `CoreRely` premise, #220 Stage 2 / #176 M10).
 -/
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Verify.Promise6ProgCompanionKit
 import LeanSVM.Verify.Footprint
 import Percolator.GovernanceModule
@@ -343,7 +344,7 @@ private theorem act3_cp_3 {p1 p2 p3 : Ptr} {n1 n2 n3 : Nat} {o src : UInt64} (hl
 
 theorem gov_op0_foot : HandlerFoot 128 Percolator.GovernanceModule.handleInitGovRealm := by
   intro input accs ixLen s t hv hr h
-  unfold Percolator.GovernanceModule.handleInitGovRealm at h
+  rw [Percolator.GovernanceModule.handleInitGovRealm_eq] at h
   obtain ⟨⟨n, realm, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
   have hS1 := PureM.parseIxOnly _ _ _ _ hp
   subst hS1
@@ -385,7 +386,7 @@ theorem gov_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
 
 theorem gov_op3_foot : HandlerFoot 128 Percolator.GovernanceModule.handleCreateProposal := by
   intro input accs ixLen s t hv hr h
-  unfold Percolator.GovernanceModule.handleCreateProposal at h
+  rw [Percolator.GovernanceModule.handleCreateProposal_eq] at h
   obtain ⟨⟨n, realm, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
   have hS1 := PureM.parseIxOnly _ _ _ _ hp
   subst hS1
@@ -440,7 +441,7 @@ theorem gov_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
 
 theorem gov_op4_foot : HandlerFoot 200 Percolator.GovernanceModule.handleCastVote := by
   intro input accs ixLen s t hv hr h
-  unfold Percolator.GovernanceModule.handleCastVote at h
+  rw [Percolator.GovernanceModule.handleCastVote_eq] at h
   obtain ⟨⟨n, prop, _, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
   have hS1 := PureM.parseIxOnly _ _ _ _ hp
   subst hS1

@@ -6,11 +6,13 @@ This audit guide documents the formally verified promises for **`Percolator.Gove
   - [`Percolator/Governance/Impl/Layout.lean`](Impl/Layout.lean) — Constants, `GErr` error codes, typed `svm_struct` layouts (`GovRealm`, `VoteEscrow`, `GovProposal`, `VoteRecord`), and pure majority arithmetic (`strictMajority`, `strictVetoMajority`, `finalizeEndSlot`).
   - [`Percolator/Governance/Impl/Handlers.lean`](Impl/Handlers.lean) — `#128` DSL handlers (`finalizeProposalHandler : VerifiedHandlerEv`, `vetoProposalHandler : VerifiedHandlerNEv 2`, both `DeclEvent.silent` / 0 CU), `DslLedger.LedgerSpec` escrow liability model (`escrowLedger`), 1-line cross-program read-only consumer contracts (`ProposalPassedContract`, `ProposalVetoedContract`), and canonical meta/ix builders.
   - [`Percolator/GovernanceModule.lean`](../GovernanceModule.lean) — Deployed program dispatcher wiring Op 5 (`FinalizeProposal`) and Op 10 (`VetoProposal`) directly via `dsl_entry` (true `handler = model`, zero dead shadow handlers) alongside the remaining 9 handlers.
+  - [`Percolator/Governance/Impl/GovDsl.lean`](Impl/GovDsl.lean) — `Query` guard and read phases run by Ops 0–4 and 7–9. Account loading, duplicate checks, shared SPL checks, PDA derivations, clock reads, stores and CPIs stay in `GovernanceModule.lean`.
 - **Audit Statements (`Audit/`, human-audited — `Audit/ < Impl/`):**
   - [`Percolator/Governance/Audit/Governance.lean`](Audit/Governance.lean) — 8 universal protocol promises + 8 paired 1-to-1 concrete outer-existential (`∃`) `*NV` witnesses bundled in `@[irreducible] def AllPromises`, stated over `AgaveTxBounds`, `DslLedger.LedgerSpec`, and real `GovernanceModule.dispatch`.
 - **Executable Real-Entrypoint ABI Suite (`Abi/`, 30 `#guard`s):**
   - [`Percolator/Governance/Abi/Governance.lean`](Abi/Governance.lean) — Fast `WitnessKit` fixtures (including real off-curve SHA-256/Ed25519 escrow authority PDA `abiEscAuthKey`, bump `255`) executing real `Percolator.GovernanceModule.entrypoint` across Op 0, Op 1, Op 2, Op 5, Op 8, Op 10, and unknown/empty opcodes.
-- **Kernel-Checked Proofs (`Proofs/`, machine-verified, no human read needed — all 15 leaves `<= 1,100L`):**
+- **Kernel-Checked Proofs (`Proofs/`, machine-verified, no human read needed — 16 files):**
+  - [`Percolator/Governance/Proofs/GovDslEq.lean`](Proofs/GovDslEq.lean) — Written by ripsolve `port.sh`: each of the Op 0–4 and 6–9 handlers equals its text before the port (`656b67c0`), for every input and state.
   - [`Percolator/Governance/Proofs/Helpers.lean`](Proofs/Helpers.lean) & [`GovernanceHelpers.lean`](Proofs/GovernanceHelpers.lean) — Exact `dsl_entry` identities, byte-level `patchPassedWord0`/`splAmount` bridge, `derivePda_ok`, `commit_slot_frame`, and `commit_spl_slot_facts`.
   - [`Percolator/Governance/Proofs/Governance.lean`](Proofs/Governance.lean) — Exact `↔` proofs for Op 5 (`FinalizeProposalIff`) and Op 10 (`VetoProposalIff`), unknown/empty opcode rejection, and Op 2 rejection (including `escrow.owner ≠ signer`, with exact `GErr.notOwner = 711` verified in `Abi/Governance.lean:239`).
   - [`Percolator/Governance/Proofs/GovernanceUnlockFwd.lean`](Proofs/GovernanceUnlockFwd.lean) — `∀` forward Op 2 (`UnlockVoteCoinsForward`) exit liveness over real `GovernanceModule.dispatch` + SPL `TransferChecked` PDA CPI.
@@ -27,16 +29,16 @@ Physical program-ID isolation: `GovernanceModule` holds **ZERO mint authority** 
 
 | Op | Instruction | Implementation Style | CPIs | Status |
 |---|---|---|---|---|
-| 0 | `InitGovRealm` | Direct `SolanaM` (uses `derivePda`) | None | Genesis solvency (`EscrowGenesisAndPreservation.1`) proved: birth-freezes mint (no freeze auth), single `escrowVault`, `votingPeriodSlots > 0`, canonical bump |
-| 1 | `LockVoteCoins` | Direct `SolanaM` (uses `derivePda`) | SPL `TransferChecked` (voter-signed) | Exact-credit + exact SPL transfer (`LockVoteCoinsExactCredit`) & solvency preservation proved |
-| 2 | `UnlockVoteCoins` | Direct `SolanaM` | SPL `TransferChecked` (PDA-signed `["govv", realm, bump]`) | `∀` forward exit liveness (`UnlockVoteCoinsForward`), unsigned/wrong-owner/locked/zero/overdraw rejection (`UnlockVoteCoinsRejectsUnsignedOrLocked`), & solvency preservation proved |
-| 3 | `CreateProposal` | Direct `SolanaM` | None | Snapshots live mint supply (`> 0`), increments `nextProposalId`, opens `[slot, slot + period)`; escrow immutability & solvency preservation proved |
-| 4 | `CastVote` | Direct `SolanaM` (uses `checkPdaKey`) | None | Canonical `VoteRecord` PDA `["govr", prop, voter]`; preserves `magic`, `realm`, `owner`, `amount` with monotonic `e0.unlockSlot ≤ e'.unlockSlot`, and preserves escrow solvency |
+| 0 | `InitGovRealm` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` (`derivePda`) | None | Genesis solvency (`EscrowGenesisAndPreservation.1`) proved: birth-freezes mint (no freeze auth), single `escrowVault`, `votingPeriodSlots > 0`, canonical bump |
+| 1 | `LockVoteCoins` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` (`derivePda`) | SPL `TransferChecked` (voter-signed) | Exact-credit + exact SPL transfer (`LockVoteCoinsExactCredit`) & solvency preservation proved |
+| 2 | `UnlockVoteCoins` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` | SPL `TransferChecked` (PDA-signed `["govv", realm, bump]`) | `∀` forward exit liveness (`UnlockVoteCoinsForward`), unsigned/wrong-owner/locked/zero/overdraw rejection (`UnlockVoteCoinsRejectsUnsignedOrLocked`), & solvency preservation proved |
+| 3 | `CreateProposal` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` | None | Snapshots live mint supply (`> 0`), increments `nextProposalId`, opens `[slot, slot + period)`; escrow immutability & solvency preservation proved |
+| 4 | `CastVote` | Mixed `Query` (`GovDsl.lean`, incl. post-clock `voteTallyQ`) + `SolanaM` (`checkPdaKey`) | None | Canonical `VoteRecord` PDA `["govr", prop, voter]`; preserves `magic`, `realm`, `owner`, `amount` with monotonic `e0.unlockSlot ≤ e'.unlockSlot`, and preserves escrow solvency |
 | 5 | `FinalizeProposal` | **`#128` DSL `VerifiedHandlerEv` + `dsl_entry` (`DeclEvent.silent`)** | None | **100% `handler = model`:** exact `↔` spec (`FinalizeProposalIff`), strict majority `2 * yes > max(snapshot, live)` within `slot < endSlot + period`, sets `passed := 1` |
-| 6 | `AllocVoteRecord` | Direct `SolanaM` (uses `derivePda`) | System Program only | Permissionless canonical `VoteRecord` allocation; escrow immutability & solvency preservation proved |
-| 7 | `CloseVoteEscrow` | Direct `SolanaM` | None | Owner-signed rent reclaim of empty (`amount == 0`) & unlocked escrow (`DEAD_MAGIC` tombstone); escrow exclusivity & solvency preservation proved |
-| 8 | `CloseVoteRecord` | Direct `SolanaM` (uses `checkPdaKey`) | None | Voter-signed rent reclaim after proposal voting closes (`DEAD_MAGIC` tombstone), or once the proposal account is no longer program-owned (purged, even if re-funded with lamports); escrow immutability & solvency preservation proved |
-| 9 | `CloseProposal` | Direct `SolanaM` | None | Permissionless rent reclaim of non-passing or veto proposal after finalization window (`DEAD_MAGIC` tombstone); escrow immutability & solvency preservation proved |
+| 6 | `AllocVoteRecord` | Mixed `Query` (arg read) + `SolanaM` (`derivePda`) | System Program only | Permissionless canonical `VoteRecord` allocation; escrow immutability & solvency preservation proved |
+| 7 | `CloseVoteEscrow` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` | None | Owner-signed rent reclaim of empty (`amount == 0`) & unlocked escrow (`DEAD_MAGIC` tombstone); escrow exclusivity & solvency preservation proved |
+| 8 | `CloseVoteRecord` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` (`checkPdaKey`) | None | Voter-signed rent reclaim after proposal voting closes (`DEAD_MAGIC` tombstone), or once the proposal account is no longer program-owned (purged, even if re-funded with lamports); escrow immutability & solvency preservation proved |
+| 9 | `CloseProposal` | Mixed `Query` (`GovDsl.lean`) + `SolanaM` | None | Permissionless rent reclaim of non-passing or veto proposal after finalization window (`DEAD_MAGIC` tombstone); escrow immutability & solvency preservation proved |
 | 10 | `VetoProposal` | **`#128` DSL `VerifiedHandlerNEv 2` + `dsl_entry` (`DeclEvent.silent`)** | None | **100% `handler = model`:** exact `↔` spec (`VetoProposalIff`), atomic 2-target flip (`vetoProp.passed := 1`, `origProp.passed := 2`) |
 | `≥ 11` / empty | Unknown / empty ix | `GovernanceModule.dispatch` | None | Universally proved to abort with `GErr.badOp` / `Err.invalidInstructionData` and zero account mutation |
 
@@ -62,11 +64,11 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 ## Certified Binary, LiteSVM & Axiom Verification Summary
 
 - **Certified sBPF v3 Binary (`build/governance_module.so`):**
-  - Size: `26,720` bytes (`.text`: `26,384` B, `.rodata`: `0` B, `3,298` instructions, `0` heap bytes)
-  - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`143` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
-  - SHA-256: `5cb6653b11b189254456fa7c8fa4c46d05f734e7aa08181ac73bf36a12fcd39f` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
+  - Size: `27,840` bytes (`.text`: `27,504` B, `.rodata`: `0` B, `3,438` instructions, `0` heap bytes)
+  - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`138` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
+  - SHA-256: `7c1d6c3b6f9ff9b2f73aee6e5a8e98709a395b38b1bf2fd97a18f5511622ed4c` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
-  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`5cb6653b...`) + `incentives_module.so` (`bd8bc771...`) pair.
+  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`7c1d6c3b...`) + `incentives_module.so` (`bd8bc771...`) pair.
   - `boring_79` also covers Op 8 `CloseVoteRecord` after Op 9 purges the proposal and its address is re-funded with `890,880` lamports: the record's rent reaches `dest`.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**
@@ -81,11 +83,11 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 
 | Layer | Files | Total Lines | Code LOC | Role |
 |---|---|---|---|---|
-| `Impl/` | `Impl/Layout.lean` (105L / 74c), `Impl/Handlers.lean` (254L / 179c) | 359 | 253 | Human-audited `#128` DSL handlers, layouts, `DslLedger` model, consumer contracts |
-| `ProgImpl` | `GovernanceModule.lean` | 510 | 393 | Deployed dispatcher (`dsl_entry` for Ops 5 & 10 + 9 remaining handlers) |
-| `Audit/` | `Audit/Governance.lean` | 317 | 251 | Human-audited 8 universal promises + 8 paired `*NV` witnesses (**`Audit / Impl = 0.992x`** code LOC, **`Audit / (Impl + ProgImpl) = 0.389x`**) |
+| `Impl/` | `Impl/Layout.lean` (105L / 74c), `Impl/Handlers.lean` (254L / 179c), `Impl/GovDsl.lean` (352L / 257c) | 711 | 510 | Human-audited `#128` DSL handlers, layouts, `DslLedger` model, consumer contracts, `Query` phases |
+| `ProgImpl` | `GovernanceModule.lean` | 451 | 334 | Deployed dispatcher (`dsl_entry` for Ops 5 & 10 + 9 remaining handlers) |
+| `Audit/` | `Audit/Governance.lean` | 317 | 251 | Human-audited 8 universal promises + 8 paired `*NV` witnesses (**`Audit / Impl = 0.492x`** code LOC, **`Audit / (Impl + ProgImpl) = 0.297x`**) |
 | `Abi/` | `Abi/Governance.lean` | 308 | 238 | 30 executable real-entrypoint `#guard` tests |
-| `Proofs/` | 15 leaves (`<= 1,100L` each; `Helpers`, `Governance`, `GovernanceHelpers`, `GovernanceUnlockFwd`, `GovernanceLockPrefix`, `GovernanceLock`, `GovernanceUnlockRev`, `GovernanceOpsInitCreate`, `GovernanceOp4CastVote`, `GovernanceOp6Alloc`, `GovernanceOpsClose`, `GovernanceEscrowBytes`, `GovernanceEscrowLedger`, `GovernanceKernelWitnesses`, `GovernanceNV`) | 11,084 | 10,628 | Machine-verified proofs (1,612 audited theorems, no human read required) |
+| `Proofs/` | 16 files (`Helpers`, `Governance`, `GovernanceHelpers`, `GovernanceUnlockFwd`, `GovernanceLockPrefix`, `GovernanceLock`, `GovernanceUnlockRev`, `GovernanceOpsInitCreate`, `GovernanceOp4CastVote`, `GovernanceOp6Alloc`, `GovernanceOpsClose`, `GovernanceEscrowBytes`, `GovernanceEscrowLedger`, `GovernanceKernelWitnesses`, `GovernanceNV`, `GovDslEq`) | 13,891 | 13,381 | Machine-verified proofs (1,684 audited theorems, no human read required) |
 
 ---
 
@@ -101,6 +103,6 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 
 ## Honest Known Gaps & Future Scope
 
-1. **Remaining Opcodes Pending `#128` DSL Migration:** Ops 0, 1, 2, 3, 4, 6, 7, 8, and 9 still execute as direct `SolanaM` bodies in `GovernanceModule.lean` (many require `derivePda`/`checkPdaKey` or duplicate-destination resolution `resolveDrainDest`). Their escrow safety, byte-mutation exclusivity, forward exit liveness (Op 2), exact-credit (Op 1), and full-op Genesis+Preservation solvency are now universally proved in `Audit/Governance.lean` directly over real `GovernanceModule.dispatch`; migrating those remaining handlers to `#128` DSL combinators would further compress proof LOC.
+1. **Handlers Not Yet Whole on the `#128` DSL (`#274`):** Ops 5 and 10 are whole DSL handlers. Ops 0–4 and 7–9 run some of their guard checks and reads as `Query` phases, and Op 6 reads only its argument that way. Account loading, duplicate checks, shared SPL checks, PDA derivations, several signer and writable checks, clock reads and most checks after them (Op 4 runs its post-clock checks via `voteTallyQ`), stores, CPIs and close drains are still direct `SolanaM` code in `GovernanceModule.lean`. [`Proofs/GovDslEq.lean`](Proofs/GovDslEq.lean) proves each of these handlers equal to its text at `656b67c0`. That file is written by `port.sh`, so it is over the usual line-length and file-size limits.
 2. **External-Program / Multi-Tx Trace Composition:** `EscrowGenesisAndPreservation` proves Genesis from Op 0 and single-step preservation across EVERY GovernanceModule opcode (0–10 + unknown) on arbitrary real `Chain` states; lifting this into an interleaved `ChainTrace` with arbitrary external Solana programs (using `externalTx_pda_vault_non_debit` for unsolicited SPL donations and Agave foreign-owner non-interference) is clean follow-on work.
 3. **Token-2022 Extensions:** `GovernanceModule` pins classic 82-byte mints (`freeze_authority == None`) and 165-byte SPL accounts via `checkTokenProg`; Token-2022 mints with transfer fees or hooks are rejected by design.

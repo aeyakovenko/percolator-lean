@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import LeanSVM.Verify.SplExitAuto
 import LeanSVM.Verify.ConstructiveExitAuto
@@ -203,7 +204,7 @@ private theorem unlockPrefix_runs_partial
     (f0.readU8 5 (z0 (by decide))).trans R.realmBump
   have clk := clock_plain S.slots.sPre (S.room (by decide)) (stack_aligned S)
   clear f0 f1 f2 f3 f4 f5 f7 z0 z1 z3
-  unfold unlockPrefix
+  rw [unlockPrefix_eq]
   generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 0 = a₀ at *
   generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 1 = a₁ at *
   generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 2 = a₂ at *

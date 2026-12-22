@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 
 /-!
@@ -79,7 +80,8 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         sPost.readU32 (AccountView.dataPtr realm) = GOV_REALM_MAGIC ∧
         readPubkey sPost (AccountView.dataPtr realm + GovRealm.escrowVaultOff) =
           readPubkey s (AccountView.keyPtr vault)) := by
-  unfold handleInitGovRealm checkRec checkSplMint checkSplAccount checkUserSplAccount at hOk
+  rw [handleInitGovRealm_eq] at hOk
+  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at hOk
   svm_symexec hOk
   obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hOk
   obtain ⟨_, _, _, hPdaSpHi, hPdaMem⟩ := derivePda_ok hLo hHi hPda
@@ -552,7 +554,8 @@ private theorem createProposal_sym (input : Ptr) (s sPost : SvmState)
           ¬ SymExec.WSpan (AccountView.dataPtr realm + GovRealm.nextProposalIdOff) 8 x →
           ¬ inSpan (AccountView.dataPtr prop) GovProposal.size x →
           sPost.mem x = s.mem x) := by
-  unfold handleCreateProposal checkRec checkSized at hOk
+  rw [handleCreateProposal_eq] at hOk
+  unfold checkRec checkSized at hOk
   svm_symexec hOk
   have hRMag : s.readU32 (AccountView.dataPtr realm) = GOV_REALM_MAGIC := by
     simpa [UInt64.add_zero] using hreq_3

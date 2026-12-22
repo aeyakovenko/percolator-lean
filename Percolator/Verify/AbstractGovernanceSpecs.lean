@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import LeanSVM.Verify.AgaveAuto
 import LeanSVM.Verify.DispatchAuto
 import LeanSVM.Verify.TxEnv
@@ -739,7 +740,8 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
       nextCursor escrow s = .ok voteRec s ∧ nextCursor voteRec s = .ok voter s ∧
       VoteCast s s' prop escrow voteRec voter progId := by
   refine ⟨by cpi_free, ?_⟩
-  unfold handleCastVote checkRec checkSized checkPdaKey at h
+  rw [handleCastVote_eq] at h
+  unfold checkRec checkSized checkPdaKey at h
   svm_symexec h
   refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_7, hkey,
     hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_17, UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_15,
@@ -784,7 +786,8 @@ theorem gov_unlock_owner_only_and_disjoint_from_voting (input : Ptr) (s s' : Svm
       Exited s mid realm escrow ownerTok vault (s.readU64 (ix.ptr + 1)) := by
   obtain ⟨args, mid, pre, -⟩ := (bind_ok_iff ..).mp h
   have run := pre
-  unfold unlockPrefix checkRec checkUserSplAccount at pre
+  rw [unlockPrefix_eq] at pre
+  unfold checkRec checkUserSplAccount at pre
   svm_symexec pre
   subst hret
   have unlocked := UInt64.le_iff_toNat_le.mp hreq_15
@@ -809,7 +812,8 @@ theorem gov_init_pins_unfreezable_single_vault (input : Ptr) (s s' : SvmState) (
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : handleInitGovRealm input s = .ok () s') :
     ∃ n realm ix progId mint vault, parseIxOnly input s = .ok (n, realm, ix, progId) s ∧
       nextCursor realm s = .ok mint s ∧ nextCursor mint s = .ok vault s ∧ RealmPinned s s' realm mint vault := by
-  unfold handleInitGovRealm checkRec checkSplMint checkSplAccount checkUserSplAccount at h
+  rw [handleInitGovRealm_eq] at h
+  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at h
   svm_symexec h
   refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_9, fun aboveVault aboveMint => ?_,
     fun valid => ⟨by close_writes_only hframe, fun apart aboveKey => ?_⟩⟩
@@ -827,7 +831,8 @@ theorem createProposal_requires_prop_signer (input : Ptr) (s s' : SvmState)
     ∃ n realm ix progId prop,
       parseIxOnly input s = .ok (n, realm, ix, progId) s ∧ nextCursor realm s = .ok prop s ∧
       s.readU8 (prop + ABI.accIsSignerOffset) ≠ 0 := by
-  unfold handleCreateProposal checkRec checkSized at h
+  rw [handleCreateProposal_eq] at h
+  unfold checkRec checkSized at h
   simp only [bind_assoc] at h
   svm_symexec h 20
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, hparse, hcursor, hreq_7⟩
@@ -840,7 +845,8 @@ theorem gov_createProposal_writes_only_realm_and_proposal (input : Ptr) (s s' : 
       (SpanValid (dataPtr realm) GovRealm.size → SpanValid (dataPtr prop) GovProposal.size →
         WritesOnly s s' [(dataPtr realm, GovRealm.size), (dataPtr prop, GovProposal.size)]) := by
   refine ⟨by cpi_free, ?_⟩
-  unfold handleCreateProposal checkRec checkSized at h
+  rw [handleCreateProposal_eq] at h
+  unfold checkRec checkSized at h
   svm_symexec h
   exact ⟨_, _, _, _, prop, hparse, hcursor, fun validRealm validProp => by close_writes_only hframe⟩
 /-- What a successful `LockVoteCoins` checked in `s` and credited in `mid` (the state handed to the transfer):
@@ -876,7 +882,8 @@ theorem gov_lock_credits_exact_amount (input : Ptr) (s s' : SvmState) (hLo : 145
       Locked s mid realm escrow voter vault (s.readU64 (ix.ptr + 1)) := by
   obtain ⟨args, mid, pre, -⟩ := (bind_ok_iff ..).mp h
   have run := pre
-  unfold lockPrefix checkRec checkSized checkSplMint checkSplAccount checkUserSplAccount at pre
+  rw [lockPrefix_eq] at pre
+  unfold checkRec checkSized checkSplMint checkSplAccount checkUserSplAccount at pre
   svm_symexec +split pre
   all_goals
     subst hret
@@ -939,7 +946,8 @@ theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
         (VoteEscrow.read pre (dataPtr escrow)).amount = 0 ∧
         (VoteEscrow.read pre (dataPtr escrow)).unlockSlot = 0) ∧
       drainClosedAccount escrow target pre = .ok () s' := by
-  unfold handleCloseVoteEscrow checkRec resolveDrainDest at h
+  rw [handleCloseVoteEscrow_eq] at h
+  unfold checkRec resolveDrainDest at h
   svm_symexec +split h
   all_goals
     exact ⟨n, escrow, _, progId, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hreq_5, hkey, hreq_6,
@@ -971,7 +979,8 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
           readPubkey entry progId)) ∧
       (VoteRecord.read pre (dataPtr voteRec)).voted = 0 ∧
       drainClosedAccount voteRec target pre = .ok () s' := by
-  unfold handleCloseVoteRecord checkRec checkPdaKey resolveDrainDest at h
+  rw [handleCloseVoteRecord_eq] at h
+  unfold checkRec checkPdaKey resolveDrainDest at h
   svm_symexec +split h
   all_goals
     exact ⟨_, _, _, _, prop, voter, dest, _, s₁, _, hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6,
@@ -992,7 +1001,8 @@ theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : Svm
       (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
           (GovRealm.read s (dataPtr realm)).votingPeriodSlots.toNat ≤ s.slot.toNat ∧
       drainClosedAccount prop dest pre = .ok () s' := by
-  unfold handleCloseProposal finalizeEndSlot checkRec at h
+  rw [handleCloseProposal_eq] at h
+  unfold finalizeEndSlot checkRec at h
   svm_symexec h
   exact ⟨n, prop, _, progId, realm, dest, _, hparse, hcursor, hcursor_1, hkey, hreq_8,
     by grind [GovProposal.read, GovRealm.read], by grind [GovProposal.read, GovRealm.read], h⟩
@@ -1150,7 +1160,7 @@ theorem gov_allocVoteRecord_system_only_and_canonical_pda (input : Ptr) (s s' : 
   refine ⟨by cpi_free, rfl, ?_⟩
   obtain ⟨args, mid, pre, tail⟩ := (bind_ok_iff ..).mp h
   have run := pre
-  unfold allocVotePrefix at pre
+  rw [allocVotePrefix_eq] at pre
   svm_symexec pre
   obtain ⟨buf, u, alloc, ⟨⟩⟩ := (bind_ok_iff ..).mp pre
   exact ⟨_, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, run, rfl, rfl, allocated hLo hHi alloc tail⟩

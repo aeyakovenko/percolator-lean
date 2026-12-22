@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Governance
 import Percolator.Governance.Proofs.GovernanceLock
@@ -282,7 +283,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleInitGovRealm at hDisp
+      rw [handleInitGovRealm_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT
@@ -292,7 +293,8 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleLockVoteCoins lockPrefix at hDisp
+      unfold handleLockVoteCoins at hDisp
+      rw [lockPrefix_eq] at hDisp
       obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
@@ -303,7 +305,8 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleUnlockVoteCoins unlockPrefix at hDisp
+      unfold handleUnlockVoteCoins at hDisp
+      rw [unlockPrefix_eq] at hDisp
       obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
@@ -314,7 +317,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleCreateProposal at hDisp
+      rw [handleCreateProposal_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT
@@ -324,7 +327,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleCastVote at hDisp
+      rw [handleCastVote_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT
@@ -341,7 +344,9 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       exact min_accts_of_req hB.1 (k := 3) (by decide) of_decide_eq_true hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleAllocVoteRecord allocVotePrefix allocPrefix at hDisp
+      unfold handleAllocVoteRecord at hDisp
+      rw [allocVotePrefix_eq] at hDisp
+      unfold allocPrefix at hDisp
       obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
@@ -352,7 +357,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleCloseVoteEscrow at hDisp
+      rw [handleCloseVoteEscrow_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT
@@ -361,7 +366,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       exact min_accts_of_req hB.1 (k := 3) (by decide) of_decide_eq_true hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleCloseVoteRecord at hDisp
+      rw [handleCloseVoteRecord_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT
@@ -370,7 +375,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       exact min_accts_of_req hB.1 (k := 4) (by decide) of_decide_eq_true hReq
     · intro hOp
       rw [hOp] at hDisp
-      unfold handleCloseProposal at hDisp
+      rw [handleCloseProposal_eq] at hDisp
       obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
       obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
       dsimp only at hN hT

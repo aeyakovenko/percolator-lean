@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 import LeanSVM.Verify.SplTokenSpecs
 import LeanSVM.Verify.TxCpiWallAuto
@@ -137,7 +138,8 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
           (AccountView.keyPtr voter).toNat + 32 < 2 ^ 64 →
           (VoteEscrow.read mid (AccountView.dataPtr escrow)).owner =
             readPubkey s (AccountView.keyPtr voter))) := by
-  unfold lockPrefix checkRec checkSized checkSplMint checkSplAccount checkUserSplAccount at hPre
+  rw [lockPrefix_eq] at hPre
+  unfold checkRec checkSized checkSplMint checkSplAccount checkUserSplAccount at hPre
   svm_symexec +split hPre
   · -- Branch 1: fresh escrow (`magic = 0`)
     obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hPre

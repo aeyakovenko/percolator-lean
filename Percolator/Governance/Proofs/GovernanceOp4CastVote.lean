@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.GovernanceHelpers
 
 /-!
@@ -84,7 +85,8 @@ private theorem castVote_sym (input : Ptr) (s sPost : SvmState)
           (AccountView.dataPtr prop + GovProposal.yesVotesOff) 8 →
         (s.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff)).toNat ≤
           (sPost.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff)).toNat) := by
-  unfold handleCastVote checkRec checkSized checkPdaKey at hOk
+  rw [handleCastVote_eq] at hOk
+  unfold checkRec checkSized checkPdaKey at hOk
   svm_symexec hOk
   obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hOk
   obtain ⟨_, _, hPdaSpLo, hPdaSpHi, hPdaMem⟩ := derivePda_ok (by omega) hHi hPda

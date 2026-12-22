@@ -34,6 +34,7 @@
   backed by a single vault that nobody can freeze.
 -/
 import LeanSVM.Token2022
+import Percolator.Governance.Impl.GovDsl
 import Percolator.Governance.Impl.Handlers
 
 namespace Percolator.GovernanceModule
@@ -162,14 +163,13 @@ def handleInitGovRealm (input : Ptr) : SolanaM Unit := do
   let mint ← AccountView.nextCursor realm
   let vault ← AccountView.nextCursor mint
   let tokProg ← AccountView.nextCursor vault
-  checkRec realm progId GovRealm.size 0
-  SolanaM.require (← AccountView.isSigner realm) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable realm) Err.invalidAccountData
+  let cur := Dsl.initCursor realm ix progId
+  AccountView.requireNonDup realm GErr.aliased
+  Dsl.initRealmQ.run cur
   AccountView.requireNonDup tokProg GErr.aliased
   checkTokenProg tokProg
   checkSplMint mint tokProg
-  let period ← loadU64 ix.ptr 1
-  SolanaM.require (period > 0) GErr.badParams
+  let period ← Dsl.initPeriodQ.run cur
   let buf ← derivePda TAG_GOV_ESCROW (AccountView.keyPtr realm) (AccountView.keyPtr realm) 0 progId
   checkSplAccount vault tokProg (AccountView.keyPtr mint) (buf + 72)
   let bump ← loadU8 buf 4
@@ -194,30 +194,19 @@ def handleInitGovRealm (input : Ptr) : SolanaM Unit := do
   let mint ← AccountView.nextCursor voterTok
   let vault ← AccountView.nextCursor mint
   let tokProg ← AccountView.nextCursor vault
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  checkSized escrow progId VoteEscrow.size
+  let cur := Dsl.lockCursor realm escrow voter voterTok mint vault ix progId
+  AccountView.requireNonDup realm GErr.aliased
+  (Dsl.recQ .realm GovRealm.size GOV_REALM_MAGIC : Query Dsl.LockSlot 9 Unit).run cur
+  AccountView.requireNonDup escrow GErr.aliased
+  (Dsl.sizedQ .escrow VoteEscrow.size : Query Dsl.LockSlot 9 Unit).run cur
   AccountView.requireNonDup voter GErr.aliased
   AccountView.requireNonDup voterTok GErr.aliased
   AccountView.requireNonDup tokProg GErr.aliased
   SolanaM.require (← AccountView.isSigner voter) Err.missingRequiredSignature
   checkTokenProg tokProg
   checkSplMint mint tokProg
-  GovRealm.require_mint (AccountView.dataPtr realm) (AccountView.keyPtr mint) GErr.mintMismatch
-  GovRealm.require_escrowVault (AccountView.dataPtr realm) (AccountView.keyPtr vault) GErr.vaultMismatch
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) GErr.badParams
-  let decimals ← loadU8 (AccountView.dataPtr mint) 44
+  let ⟨amount, decimals, magic, total⟩ ← Dsl.lockArgsQ.run cur
   let eData := AccountView.dataPtr escrow
-  let magic ← VoteEscrow.get_magic eData
-  let held ← VoteEscrow.get_amount eData
-  let sameRealm ← VoteEscrow.eq_realm eData (AccountView.keyPtr realm)
-  let sameOwner ← VoteEscrow.eq_owner eData (AccountView.keyPtr voter)
-  SolanaM.require (magic == 0 || magic == GOV_ESCROW_MAGIC) GErr.badMagic
-  if magic == 0 then
-    SolanaM.require (← AccountView.isSigner escrow) Err.missingRequiredSignature
-  SolanaM.require (magic == 0 || sameRealm) GErr.realmMismatch
-  SolanaM.require (magic == 0 || sameOwner) GErr.notOwner
-  let total ← checkedAdd64 (if magic == 0 then 0 else held) amount
   let buf ← derivePda TAG_GOV_ESCROW (AccountView.keyPtr realm) (AccountView.keyPtr realm) 0 progId
   checkSplAccount vault tokProg (AccountView.keyPtr mint) (buf + 72)
   if magic == 0 then
@@ -249,8 +238,11 @@ def handleLockVoteCoins (input : Ptr) : SolanaM Unit := do
   let vault ← AccountView.nextCursor mint
   let escAuth ← AccountView.nextCursor vault
   let tokProg ← AccountView.nextCursor escAuth
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  checkRec escrow progId VoteEscrow.size GOV_ESCROW_MAGIC
+  let cur := Dsl.unlockCursor realm escrow owner ownerTok mint vault ix progId
+  AccountView.requireNonDup realm GErr.aliased
+  (Dsl.recQ .realm GovRealm.size GOV_REALM_MAGIC : Query Dsl.UnlockSlot 9 Unit).run cur
+  AccountView.requireNonDup escrow GErr.aliased
+  (Dsl.recQ .escrow VoteEscrow.size GOV_ESCROW_MAGIC : Query Dsl.UnlockSlot 9 Unit).run cur
   AccountView.requireNonDup owner GErr.aliased
   AccountView.requireNonDup mint GErr.aliased
   AccountView.requireNonDup vault GErr.aliased
@@ -259,24 +251,13 @@ def handleLockVoteCoins (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable escrow) Err.invalidAccountData
   checkTokenProg tokProg
-  let rData := AccountView.dataPtr realm
-  let eData := AccountView.dataPtr escrow
-  VoteEscrow.require_realm eData (AccountView.keyPtr realm) GErr.realmMismatch
-  VoteEscrow.require_owner eData (AccountView.keyPtr owner) GErr.notOwner
-  GovRealm.require_mint rData (AccountView.keyPtr mint) GErr.mintMismatch
-  GovRealm.require_escrowVault rData (AccountView.keyPtr vault) GErr.vaultMismatch
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr vault) (AccountView.keyPtr ownerTok))) GErr.vaultMismatch
+  Dsl.unlockPinsQ.run cur
   checkUserSplAccount ownerTok tokProg (AccountView.keyPtr mint)
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) GErr.badParams
-  let unlockSlot ← VoteEscrow.get_unlockSlot eData
-  let escrowed ← VoteEscrow.get_amount eData
-  let bump ← GovRealm.get_escAuthBump rData
-  let decimals ← loadU8 (AccountView.dataPtr mint) 44
+  let ⟨amount, unlockSlot, escrowed, bump, decimals⟩ ← Dsl.unlockArgsQ.run cur
   let nowSlot ← getClockSlot
   SolanaM.require (nowSlot >= unlockSlot) GErr.stillLocked
   let rest ← checkedSub64 escrowed amount GErr.insufficient
-  VoteEscrow.set_amount eData rest
+  VoteEscrow.set_amount (AccountView.dataPtr escrow) rest
   return (tokProg, vault, mint, ownerTok, escAuth, amount, decimals, AccountView.keyPtr realm, bump)
 
 /-- Op 2 (`UnlockVoteCoins`). Accounts: `realm`, `escrow` (writable), `owner` (signer), `ownerTok`, `mint`,
@@ -293,23 +274,16 @@ def handleCreateProposal (input : Ptr) : SolanaM Unit := do
   SolanaM.require (n >= 3 && ix.len >= 75) Err.invalidInstructionData
   let prop ← AccountView.nextCursor realm
   let mint ← AccountView.nextCursor prop
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  checkSized prop progId GovProposal.size
+  let cur := Dsl.createCursor realm prop mint ix progId
+  AccountView.requireNonDup realm GErr.aliased
+  (Dsl.recQ .realm GovRealm.size GOV_REALM_MAGIC : Query Dsl.CreateSlot 75 Unit).run cur
+  AccountView.requireNonDup prop GErr.aliased
+  (Dsl.sizedQ .prop GovProposal.size : Query Dsl.CreateSlot 75 Unit).run cur
   SolanaM.require (← AccountView.isSigner prop) Err.missingRequiredSignature
   AccountView.requireNonDup mint GErr.aliased
-  SolanaM.require (← AccountView.isWritable realm) Err.invalidAccountData
+  let ⟨liveSupply, proposalId, period, actionKind, targetKind, newValue⟩ ← Dsl.createArgsQ.run cur
   let rData := AccountView.dataPtr realm
   let pData := AccountView.dataPtr prop
-  SolanaM.require ((← GovProposal.get_magic pData) == 0) Err.accountAlreadyInitialized
-  GovRealm.require_mint rData (AccountView.keyPtr mint) GErr.mintMismatch
-  SolanaM.require ((← AccountView.dataLen mint) >= 82) GErr.mintMismatch
-  let liveSupply ← loadU64 (AccountView.dataPtr mint) 36
-  SolanaM.require (liveSupply > 0) GErr.badParams
-  let proposalId ← GovRealm.get_nextProposalId rData
-  let period ← GovRealm.get_votingPeriodSlots rData
-  let actionKind ← loadU8 ix.ptr 1
-  let targetKind ← loadU8 ix.ptr 2
-  let newValue ← loadU64 ix.ptr 3
   let nowSlot ← getClockSlot
   let endSlot ← checkedAdd64 nowSlot period
   let nextId ← checkedAdd64 proposalId 1
@@ -330,46 +304,32 @@ def handleCreateProposal (input : Ptr) : SolanaM Unit := do
 /-- Op 4 (`CastVote`). Accounts: `prop` (writable), `escrow` (writable), `voteRec` (writable, canonical address
     of `["govr", prop.key, voter.key]`), `voter` (signer). Data: `[4]`. -/
 def handleCastVote (input : Ptr) : SolanaM Unit := do
-  let (n, prop, _, progId) ← parseIxOnly input
+  let (n, prop, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 4) Err.notEnoughAccountKeys
   let escrow ← AccountView.nextCursor prop
   let voteRec ← AccountView.nextCursor escrow
   let voter ← AccountView.nextCursor voteRec
-  checkRec prop progId GovProposal.size GOV_PROP_MAGIC
-  checkRec escrow progId VoteEscrow.size GOV_ESCROW_MAGIC
+  let cur := Dsl.voteCursor prop escrow voteRec voter ix progId
+  AccountView.requireNonDup prop GErr.aliased
+  (Dsl.recQ .prop GovProposal.size GOV_PROP_MAGIC : Query Dsl.VoteSlot 0 Unit).run cur
+  AccountView.requireNonDup escrow GErr.aliased
+  (Dsl.recQ .escrow VoteEscrow.size GOV_ESCROW_MAGIC : Query Dsl.VoteSlot 0 Unit).run cur
   AccountView.requireNonDup voter GErr.aliased
-  SolanaM.require (← AccountView.isSigner voter) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable prop) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable escrow) Err.invalidAccountData
-  let pData := AccountView.dataPtr prop
-  let eData := AccountView.dataPtr escrow
-  let vData := AccountView.dataPtr voteRec
-  checkSized voteRec progId VoteRecord.size
-  SolanaM.require (← pubkeyEq (eData + VoteEscrow.realmOff) (pData + GovProposal.realmOff)) GErr.realmMismatch
-  VoteEscrow.require_owner eData (AccountView.keyPtr voter) GErr.notOwner
-  let endSlot ← GovProposal.get_votingEndSlot pData
-  let proposalId ← GovProposal.get_proposalId pData
-  let yes ← GovProposal.get_yesVotes pData
-  let amount ← VoteEscrow.get_amount eData
-  let unlockSlot ← VoteEscrow.get_unlockSlot eData
-  let vMagic ← VoteRecord.get_magic vData
-  let vId ← VoteRecord.get_proposalId vData
-  let voted ← VoteRecord.get_voted vData
-  let sameRealm ← pubkeyEq (vData + VoteRecord.realmOff) (pData + GovProposal.realmOff)
+  Dsl.voteSignerQ.run cur
+  AccountView.requireNonDup voteRec GErr.aliased
+  (Dsl.sizedQ .voteRec VoteRecord.size : Query Dsl.VoteSlot 0 Unit).run cur
+  let args ← Dsl.voteArgsQ.run cur
   checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
   let nowSlot ← getClockSlot
-  SolanaM.require (vMagic == 0 || vMagic == GOV_VOTE_MAGIC) GErr.badMagic
-  let sameProp := vMagic == GOV_VOTE_MAGIC && sameRealm && vId == proposalId
-  SolanaM.require (!sameProp || voted == 0) GErr.alreadyVoted
-  SolanaM.require (nowSlot < endSlot) GErr.votingClosed
-  SolanaM.require (amount > 0) GErr.insufficient
-  let newYes ← checkedAdd64 yes amount
+  let newYes ← (Dsl.voteTallyQ args nowSlot).run cur
+  let pData := AccountView.dataPtr prop
+  let vData := AccountView.dataPtr voteRec
   VoteRecord.set_magic vData GOV_VOTE_MAGIC
   VoteRecord.set_voted vData 1
   VoteRecord.copy_realm vData (pData + GovProposal.realmOff)
-  VoteRecord.set_proposalId vData proposalId
+  VoteRecord.set_proposalId vData args.proposalId
   VoteRecord.copy_voter vData (AccountView.keyPtr voter)
-  VoteEscrow.set_unlockSlot eData (maxU64 unlockSlot endSlot)
+  VoteEscrow.set_unlockSlot (AccountView.dataPtr escrow) (maxU64 args.unlockSlot args.endSlot)
   GovProposal.set_yesVotes pData newYes
 
 /-- Op 5 (`FinalizeProposal`). Accounts: `prop` (writable), `realm`, `mint`. Data: `[5]`. Permissionless.
@@ -380,21 +340,19 @@ def handleFinalizeProposal (input : Ptr) : SolanaM Unit :=
 /-- Op 7 (`CloseVoteEscrow`). Accounts: `escrow` (writable), `owner` (signer), `dest` (writable).
     Data: `[7]`. -/
 def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit := do
-  let (n, escrow, _, progId) ← parseIxOnly input
+  let (n, escrow, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 3) Err.notEnoughAccountKeys
   let owner ← AccountView.nextCursor escrow
   let dest ← AccountView.nextCursor owner
-  checkRec escrow progId VoteEscrow.size GOV_ESCROW_MAGIC
+  let cur := Dsl.escrowCloseCursor escrow owner ix progId
+  AccountView.requireNonDup escrow GErr.aliased
+  (Dsl.recQ .escrow VoteEscrow.size GOV_ESCROW_MAGIC : Query Dsl.EscrowCloseSlot 0 Unit).run cur
   AccountView.requireNonDup owner GErr.aliased
-  SolanaM.require (← AccountView.isWritable escrow) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  let eData := AccountView.dataPtr escrow
-  VoteEscrow.require_owner eData (AccountView.keyPtr owner) GErr.notOwner
-  let amount ← VoteEscrow.get_amount eData
-  let unlockSlot ← VoteEscrow.get_unlockSlot eData
+  let ⟨amount, unlockSlot⟩ ← Dsl.escrowCloseQ.run cur
   let nowSlot ← getClockSlot
   SolanaM.require (amount == 0) GErr.insufficient
   SolanaM.require (nowSlot >= unlockSlot) GErr.stillLocked
+  let eData := AccountView.dataPtr escrow
   VoteEscrow.set_amount eData 0
   VoteEscrow.set_unlockSlot eData 0
   let target ← resolveDrainDest owner dest 1 GErr.aliased
@@ -403,58 +361,41 @@ def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit := do
 /-- Op 8 (`CloseVoteRecord`). Accounts: `voteRec` (writable), `prop`, `voter` (signer), `dest` (writable).
     Data: `[8]`. -/
 def handleCloseVoteRecord (input : Ptr) : SolanaM Unit := do
-  let (n, voteRec, _, progId) ← parseIxOnly input
+  let (n, voteRec, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 4) Err.notEnoughAccountKeys
   let prop ← AccountView.nextCursor voteRec
   let voter ← AccountView.nextCursor prop
   let dest ← AccountView.nextCursor voter
-  checkRec voteRec progId VoteRecord.size GOV_VOTE_MAGIC
+  let cur := Dsl.recordCloseCursor voteRec prop voter ix progId
+  AccountView.requireNonDup voteRec GErr.aliased
+  (Dsl.recQ .voteRec VoteRecord.size GOV_VOTE_MAGIC : Query Dsl.RecordCloseSlot 0 Unit).run cur
   checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
   AccountView.requireNonDup prop GErr.aliased
   AccountView.requireNonDup voter GErr.aliased
-  SolanaM.require (← AccountView.isWritable voteRec) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner voter) Err.missingRequiredSignature
-  let vData := AccountView.dataPtr voteRec
-  let pData := AccountView.dataPtr prop
-  let propOwnerMatches ← pubkeyEq (AccountView.ownerPtr prop) progId
-  let propLen ← AccountView.dataLen prop
-  let propMagic ← if propLen == GovProposal.size then loadU32 pData 0 else pure 0
-  let propLive := propOwnerMatches && propLen == GovProposal.size && propMagic == GOV_PROP_MAGIC
-  let propGc := !propOwnerMatches
-  let propClosed :=
-    (propOwnerMatches && propLen == GovProposal.size && propMagic == DEAD_MAGIC) || propGc
-  let voteVoterMatches ← pubkeyEq (vData + VoteRecord.voterOff) (AccountView.keyPtr voter)
-  SolanaM.require voteVoterMatches GErr.notOwner
+  Dsl.recordSignerQ.run cur
+  let ⟨propLive, propClosed⟩ ← Dsl.propStateQ.run cur
   if propLive then
-    let voteRealmMatches ← pubkeyEq (vData + VoteRecord.realmOff) (pData + GovProposal.realmOff)
-    let proposalId ← GovProposal.get_proposalId pData
-    let voteProposalId ← VoteRecord.get_proposalId vData
-    let endSlot ← GovProposal.get_votingEndSlot pData
+    let ⟨sameProp, endSlot⟩ ← Dsl.liveVoteQ.run cur
     let nowSlot ← getClockSlot
-    let sameProp := voteRealmMatches && voteProposalId == proposalId
     SolanaM.require (!sameProp || nowSlot >= endSlot) GErr.badParams
   else
     SolanaM.require propClosed GErr.badParams
-  VoteRecord.set_voted vData 0
+  VoteRecord.set_voted (AccountView.dataPtr voteRec) 0
   let target ← resolveDrainDest voter dest 2 GErr.aliased
   drainClosedAccount voteRec target
 
 /-- Op 9 (`CloseProposal`). Accounts: `prop` (writable), `realm`, `dest` (writable). Data: `[9]`. -/
 def handleCloseProposal (input : Ptr) : SolanaM Unit := do
-  let (n, prop, _, progId) ← parseIxOnly input
+  let (n, prop, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 3) Err.notEnoughAccountKeys
   let realm ← AccountView.nextCursor prop
   let dest ← AccountView.nextCursor realm
-  checkRec prop progId GovProposal.size GOV_PROP_MAGIC
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  SolanaM.require (← AccountView.isWritable prop) Err.invalidAccountData
-  let pData := AccountView.dataPtr prop
-  let rData := AccountView.dataPtr realm
-  GovProposal.require_realm pData (AccountView.keyPtr realm) GErr.realmMismatch
-  let passed ← GovProposal.get_passed pData
-  let actionKind ← GovProposal.get_actionKind pData
-  let endSlot ← GovProposal.get_votingEndSlot pData
-  let period ← GovRealm.get_votingPeriodSlots rData
+  let cur := Dsl.propCloseCursor prop realm ix progId
+  AccountView.requireNonDup prop GErr.aliased
+  (Dsl.recQ .prop GovProposal.size GOV_PROP_MAGIC : Query Dsl.PropCloseSlot 0 Unit).run cur
+  AccountView.requireNonDup realm GErr.aliased
+  (Dsl.recQ .realm GovRealm.size GOV_REALM_MAGIC : Query Dsl.PropCloseSlot 0 Unit).run cur
+  let ⟨passed, actionKind, endSlot, period⟩ ← Dsl.propCloseQ.run cur
   let nowSlot ← getClockSlot
   let finalSlot ← finalizeEndSlot endSlot period
   SolanaM.require (passed == 0 || actionKind == 3) GErr.alreadyPassed
@@ -471,7 +412,7 @@ def handleCloseProposal (input : Ptr) : SolanaM Unit := do
   AccountView.requireNonDup payer GErr.aliased
   AccountView.requireNonDup voteRec GErr.aliased
   AccountView.requireNonDup sysProg GErr.aliased
-  let lamports ← loadU64 ix.ptr 1
+  let lamports ← (Query.arg 1 : Query Unit 73 UInt64).run ⟨fun _ => payer, ix, progId⟩
   let buf ← allocPrefix voteRec sysProg progId TAG_GOV_VOTE (ix.ptr + 9) (ix.ptr + 41) 32
   return (payer, voteRec, sysProg, progId, lamports, buf)
 

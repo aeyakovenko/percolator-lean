@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.Helpers
 
 /-!
@@ -873,7 +874,8 @@ theorem unlockVoteCoinsRejectsUnsignedOrLocked_proved : UnlockVoteCoinsRejectsUn
     intro post hRun
     rw [dispatch_eq_of_tag hB.1 hPos, hOp] at hRun
     change handleUnlockVoteCoins ACC_MEM_LO b.sPre = .ok () post at hRun
-    unfold handleUnlockVoteCoins unlockPrefix at hRun
+    unfold handleUnlockVoteCoins at hRun
+    rw [unlockPrefix_eq] at hRun
     obtain ⟨_, _, hPre, _⟩ := read_only_bind_elim hRun
     have hNd : ∀ j : Fin ms.length, b.nonDup j = true := by
       intro j
