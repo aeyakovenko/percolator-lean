@@ -795,8 +795,8 @@ decreasing_by
   let cum      ← loadU64 rData PvRecOff.cumShareSlots
   let active := if shares >= pending then shares - pending else 0
   let dt     := if curSlot > lastSlot then curSlot - lastSlot else 0
-  storeU64 rData PvRecOff.cumShareSlots (satAdd64 cum (satMul64 active dt))
-  storeU64 rData PvRecOff.lastAccrualSlot curSlot
+  (LeanSVM.Writes.put PvRecOff.cumShareSlots (satAdd64 cum (satMul64 active dt)) <|
+    LeanSVM.Writes.put PvRecOff.lastAccrualSlot curSlot .nil).emit rData (pure ())
 
 /-- Queued-withdrawal gate: requires a pending request, `burnSh <= pending`, `curSlot >= unlock`, and
     returns `min(livePayout, floor(burnSh * exitCapPayout / pending))` (upside capped at request time;

@@ -4,7 +4,8 @@ import Percolator.PercolatorVault
 # Percolator.Vault.Proofs.VaultDslEq
 
 Each vault handler with a declarative guard stage equals its hand-written text before the port, for every
-input and machine state. The texts were taken from git (commit `08f9fd01`) by `ripsolve`'s `port.sh`.
+input and machine state. The old texts are those of commit `08f9fd01`. The handler proofs rewrite with one
+`rfl` lemma per guard stage.
 -/
 namespace Percolator.PercolatorVault
 
@@ -16,8 +17,20 @@ open Percolator
 open LeanSVM.Verify.Query
 
 set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-set_option maxHeartbeats 1000000
+
+/-- The write stage of `accruePvReceipt` equals its two stores. -/
+theorem accruePvReceipt_eq (rData : Ptr) (curSlot : UInt64) : accruePvReceipt rData curSlot = (do
+    let shares   ← loadU64 rData PvRecOff.shares
+    let pending  ← loadU64 rData PvRecOff.pendingWithdrawShares
+    let lastSlot ← loadU64 rData PvRecOff.lastAccrualSlot
+    let cum      ← loadU64 rData PvRecOff.cumShareSlots
+    let active := if shares >= pending then shares - pending else 0
+    let dt     := if curSlot > lastSlot then curSlot - lastSlot else 0
+    storeU64 rData PvRecOff.cumShareSlots (satAdd64 cum (satMul64 active dt))
+    storeU64 rData PvRecOff.lastAccrualSlot curSlot) := by
+  unfold accruePvReceipt
+  simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, bind_pure]
+  all_goals rfl
 
 /-- The checks of `initVaultQuery`, as plain code. -/
 theorem initVaultQuery_run (p : Cursor InitPos) :
