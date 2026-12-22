@@ -1,17 +1,15 @@
 import Percolator.Core.Impl.TradeStep
+import Percolator.Core.Proofs.Settle
 
-/-! # What `openBoth` does, proved for every input that it accepts -/
+/-! # What `openBoth` and `movePremium` do, proved for every input that they accept -/
 namespace Percolator.Core.Proofs.TradeStep
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeStep
+open Percolator.Core.Impl.Settle (least excess Side Pool Trader)
+open Percolator.Core.Proofs.Settle
 
 /-! ### Words -/
 
-/-- Gain (or loss, negative) of the old position up to counter `k`, rounded down. -/
-def accrued (k : UInt64) (x : Trader) : Int :=
-  (x.size.toNat : Int) * (k.toNat - x.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
-def worth (x : Trader) : Int := x.cash.toNat + x.unpaid.toNat
-def ceilDiv (a d : Nat) : Nat := (a + d - 1) / d
 /-- Price difference to the mark for `qty` contracts, rounded up. -/
 def gap (t : Terms) (qty price : UInt64) : Nat :=
   ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) POS_SCALE.toNat
@@ -20,159 +18,43 @@ def feeOf (t : Terms) (qty : UInt64) : Nat :=
 /-- What the buyer pays the seller for the price: positive above the mark, negative below. -/
 def priceDiff (t : Terms) (qty price : UInt64) : Int :=
   if t.mark ≤ price then gap t qty price else -gap t qty price
+/-- All claims and the two old positions' results fit in 64 bits: 18 trillion dollars. Beyond that a gain is cut. -/
+def Fits (m : Book) (b s : Trader) : Prop :=
+  m.money.owed.toNat + b.unpaid.toNat + s.unpaid.toNat + (accrued m.long.k b).natAbs + (accrued m.short.k s).natAbs
+    < 2 ^ 64 - 1
 
 /-! ### The parts -/
 
-theorem least_toNat (a b : UInt64) : (least a b).toNat = min a.toNat b.toNat := by
-  unfold least
-  split <;> rename_i h <;> rw [UInt64.le_iff_toNat_le] at h <;> omega
-theorem excess_toNat (a b : UInt64) : (excess a b).toNat = a.toNat - b.toNat := by
-  unfold excess
-  split <;> rename_i h
-  · exact UInt64.toNat_sub_of_le _ _ h
-  · rw [UInt64.le_iff_toNat_le] at h
-    have : (0 : UInt64).toNat = 0 := rfl
-    omega
-theorem sub_toNat {a b : UInt64} (h : b.toNat ≤ a.toNat) : (a - b).toNat = a.toNat - b.toNat :=
-  UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr h)
+theorem bringUpToDate_ok {t : Terms} {k : UInt64} {p p' : Pool} {x x' : Trader}
+    (h : (bringUpToDate t k p x).eval = .ok (p', x')) :
+    Moves t.lendBps p p' x x' (booked k p x) ∧ x'.entryK = k := by
+  simp only [bringUpToDate, Scalar.eval_ok_bind] at h
+  obtain ⟨⟨p1, x1, u⟩, h1, v, h2, h3⟩ := h
+  dsimp only at h2 h3
+  have h0 : u = 0 := of_decide_eq_true (Scalar.eval_ok_require.mp h2)
+  subst h0
+  obtain ⟨m1, k1, -⟩ := settle_ok t.lendBps h1
+  obtain ⟨m2, k2, -⟩ := payGains_ok h3
+  have := m1.trans m2
+  rw [show ((0 : UInt64).toNat : Int) = 0 from rfl, Int.add_zero] at this
+  exact ⟨this, k2.trans k1⟩
 
-theorem scale : LeanSVM.Verify.BPS_SCALE = BPS_DEN := rfl
-
-/-- A loss rounded up is the rounded-down negative gain. -/
-theorem accrued_eq (k : UInt64) (x : Trader) :
-    accrued k x = ((x.size.toNat * (k.toNat - x.entryK.toNat) / (POS_SCALE * K_SCALE).toNat : Nat) : Int) -
-      (ceilDiv (x.size.toNat * (x.entryK.toNat - k.toNat)) (POS_SCALE * K_SCALE).toNat : Nat) := by
-  have hd : (POS_SCALE * K_SCALE).toNat = 10000000000 := by decide
-  have he : ((POS_SCALE.toNat : Int) * K_SCALE.toNat) = 10000000000 := by decide
-  unfold accrued ceilDiv
-  rw [hd, he]
-  rcases Nat.le_total x.entryK.toNat k.toNat with h | h
-  · obtain ⟨n, hn⟩ := Nat.exists_eq_add_of_le h
-    have e1 : (k.toNat : Int) - x.entryK.toNat = n := by omega
-    have e2 : k.toNat - x.entryK.toNat = n := by omega
-    have e3 : x.entryK.toNat - k.toNat = 0 := by omega
-    rw [e1, e2, e3, Nat.mul_zero, ← Int.natCast_mul]
-    omega
-  · obtain ⟨n, hn⟩ := Nat.exists_eq_add_of_le h
-    have e1 : (k.toNat : Int) - x.entryK.toNat = -(n : Int) := by omega
-    have e2 : k.toNat - x.entryK.toNat = 0 := by omega
-    have e3 : x.entryK.toNat - k.toNat = n := by omega
-    rw [e1, e2, e3, Nat.mul_zero, Int.mul_neg, ← Int.natCast_mul]
-    omega
-
-/-- The market's numbers around the settling and paying of one trader: contracts and fees stay, money and
-    claims are only moved between the market and this trader, and lent insurance is remembered. -/
-structure Moves (lendBps : UInt64) (p p' : Pool) (x x' : Trader) (gain : Int) : Prop where
-  same : p'.longs = p.longs ∧ p'.shorts = p.shorts ∧ p'.openLegs = p.openLegs ∧ p'.fees = p.fees ∧ x'.size = x.size
-  worth : worth x' = worth x + gain
-  claims : x'.unpaid.toNat ≤ (x.unpaid.toNat + gain).toNat
-  money : p'.cash.toNat + p'.insurance.toNat + x'.cash.toNat = p.cash.toNat + p.insurance.toNat + x.cash.toNat
-  owed : p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat
-  lent : p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat
-  limit : p'.lent.toNat ≤ max p.lent.toNat ((p.insurance.toNat + p.lent.toNat) * lendBps.toNat / BPS_DEN.toNat)
-
-theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} (lendBps : UInt64)
-    (h : (settle k p x).eval = .ok (p', x')) : Moves lendBps p p' x x' (accrued k x) ∧ x'.entryK = k := by
-  simp only [settle, Scalar.eval_ok_bind] at h
-  obtain ⟨won, h1, lost, h2, gains, h3, owed, h4, left, h5, cash, h6, ins, h7, wait, h8, h⟩ := h
-  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨rfl, rfl⟩ := h
-  have hAcc := accrued_eq k x
-  have e1 := (mulDivFloor_exact h1).2.2.1
-  have e2 := (mulDivCeil_exact h2).2.2.1
-  rw [excess_toNat] at e1 e2
-  rw [ceilDiv, ← e1, ← e2] at hAcc
-  have e3 := (checkedAdd_exact h3).2.2
-  have e4 := (checkedAdd_exact h4).2.2
-  obtain ⟨l5, -, e5⟩ := checkedSub_exact h5
-  obtain ⟨l6, -, e6⟩ := checkedSub_exact h6
-  have e7 := (checkedAdd_exact h7).2.2
-  have e8 := (checkedAdd_exact h8).2.2
-  have m1 := least_toNat lost gains
-  have s1 := sub_toNat (a := lost) (b := least lost gains) (by omega)
-  have m2 := least_toNat (lost - least lost gains) p.lent
-  have s2 := sub_toNat (a := lost - least lost gains) (b := least (lost - least lost gains) p.lent) (by omega)
-  have s3 := sub_toNat (a := p.lent) (b := least (lost - least lost gains) p.lent) (by omega)
-  have s4 := sub_toNat (a := gains) (b := least lost gains) (by omega)
-  refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
-  · dsimp only [worth]
-    omega
-  all_goals
-    dsimp only
-    omega
-
-theorem payGains_ok {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
-    Moves t.lendBps p p' x x' 0 ∧ x'.entryK = x.entryK := by
-  simp only [payGains, Scalar.eval_ok_bind] at h
-  obtain ⟨all, h1, limit, h2, funds, h3, ins, h4, owed, h5, cash, h6, h⟩ := h
-  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨rfl, rfl⟩ := h
-  have e1 := (checkedAdd_exact h1).2.2
-  have e2 := (mulDivFloor_exact h2).2.2.1
-  rw [e1] at e2
-  have e3 := (checkedAdd_exact h3).2.2
-  obtain ⟨l4, -, e4⟩ := checkedSub_exact h4
-  obtain ⟨l5, -, e5⟩ := checkedSub_exact h5
-  have e6 := (checkedAdd_exact h6).2.2
-  have m1 := least_toNat p.insurance (excess limit p.lent)
-  rw [excess_toNat] at m1
-  generalize hp : (if p.owed ≤ funds then x.unpaid else 0) = paid at *
-  have hPaid : paid.toNat = 0 ∨ (paid = x.unpaid ∧ p.owed.toNat ≤ funds.toNat) := by
-    split at hp
-    · exact .inr ⟨hp.symm, UInt64.le_iff_toNat_le.mp (by assumption)⟩
-    · exact .inl (hp ▸ rfl)
-  have hLe : paid.toNat ≤ x.unpaid.toNat := by
-    rcases hPaid with h0 | ⟨h0, -⟩
-    · omega
-    · rw [h0]
-      exact Nat.le_refl _
-  have m2 := least_toNat paid p.cash
-  have s1 := sub_toNat (a := paid) (b := least paid p.cash) (by omega)
-  have s2 := sub_toNat (a := p.cash) (b := least paid p.cash) (by omega)
-  have s3 := sub_toNat (a := x.unpaid) (b := paid) hLe
-  have hSum : p.lent.toNat + (paid - least paid p.cash).toNat < 2 ^ 64 := by
-    have := all.toNat_lt
-    omega
-  have s4 : (p.lent + (paid - least paid p.cash)).toNat = _ := LeanSVM.Verify.MathAuto.toNat_add_eq hSum
-  rw [scale] at e2
-  refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
-  · dsimp only [worth]
-    omega
-  all_goals
-    dsimp only
-    omega
-
-theorem Moves.trans {b : UInt64} {p p' p'' : Pool} {x x' x'' : Trader} {g : Int} (h : Moves b p p' x x' g)
-    (h' : Moves b p' p'' x' x'' 0) : Moves b p p'' x x'' g := by
-  obtain ⟨⟨a1, a2, a3, a4, a5⟩, w, c, m, o, l, u⟩ := h
-  obtain ⟨⟨a1', a2', a3', a4', a5'⟩, w', c', m', o', l', u'⟩ := h'
-  rw [l] at u'
-  exact ⟨⟨a1' ▸ a1, a2' ▸ a2, a3' ▸ a3, a4' ▸ a4, a5' ▸ a5⟩, by omega, by omega, by omega, by omega, by omega,
-    by omega⟩
-
-theorem grow_ok {t : Terms} {x x' : Trader} {qty gets pays : UInt64} (h : (grow t x qty gets pays).eval = .ok x') :
-    x'.size.toNat = x.size.toNat + qty.toNat ∧ x'.cash.toNat + pays.toNat = x.cash.toNat + gets.toNat ∧
-    x'.unpaid = x.unpaid ∧ x'.entryK = x.entryK ∧ x'.mm.toNat ≤ x'.cash.toNat ∧
-    x'.mm.toNat = max t.minMargin.toNat (ceilDiv (ceilDiv (x'.size.toNat * t.mark.toNat) POS_SCALE.toNat *
-      t.mmBps.toNat) BPS_DEN.toNat) ∧
-    x'.im.toNat = max t.minMargin.toNat (ceilDiv (ceilDiv (x'.size.toNat * t.mark.toNat) POS_SCALE.toNat *
-      t.imBps.toNat) BPS_DEN.toNat) := by
+theorem grow_ok {t : Terms} {side : Side} {x x' : Trader} {qty gets pays : UInt64}
+    (h : (grow t side x qty gets pays).eval = .ok x') :
+    x'.units.toNat = x.units.toNat + qty.toNat ∧ x'.cash.toNat + pays.toNat = x.cash.toNat + gets.toNat ∧
+    x'.unpaid = x.unpaid ∧ x'.entryK = x.entryK ∧ x'.mm.toNat ≤ x'.cash.toNat := by
   simp only [grow, Scalar.eval_ok_bind] at h
-  obtain ⟨more, h1, cash, h2, size, h3, value, h4, mm, h5, im, h6, u, h7, h⟩ := h
+  obtain ⟨more, h1, cash, h2, units, h3, y, h4, u, h5, h⟩ := h
   simp only [Scalar.eval_ok_pure] at h
   subst h
   have e1 := (checkedAdd_exact h1).2.2
   obtain ⟨l2, -, e2⟩ := checkedSub_exact h2
   have e3 := (checkedAdd_exact h3).2.2
-  have e4 := (mulDivCeil_exact h4).2.2.1
-  have e5 := (mulDivCeil_exact h5).2.2.1
-  have e6 := (mulDivCeil_exact h6).2.2.1
-  have e7 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true (Scalar.eval_ok_require.mp h7))
-  have big (a b : UInt64) : (if a ≤ b then b else a).toNat = max a.toNat b.toNat := by
-    split <;> rename_i h <;> rw [UInt64.le_iff_toNat_le] at h <;> omega
-  refine ⟨e3, by dsimp only; omega, rfl, rfl, e7, ?_, ?_⟩
-  · rw [big, e5, e4, scale, ceilDiv, ceilDiv]
-  · rw [big, e6, e4, scale, ceilDiv, ceilDiv]
+  have e4 := (setMargins_ok h4).1
+  have e5 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true (Scalar.eval_ok_require.mp h5))
+  have c1 : y.units = units := by rw [e4]
+  have c2 : y.cash = cash := by rw [e4]
+  exact ⟨c1 ▸ e3, by rw [c2]; omega, by rw [e4], by rw [e4], e5⟩
 
 /-- One side pays the difference `d` and the other nothing. -/
 theorem direction (d : UInt64) (c : Prop) [Decidable c] :
@@ -190,76 +72,76 @@ theorem direction (d : UInt64) (c : Prop) [Decidable c] :
 /-! ### The trade -/
 
 /-- What an accepted trade did. The DEX totals (B) are the handler's.
-    `p`, `b` and `s` are the market, buyer and seller before; `'` is after. -/
-structure Opened (t : Terms) (qty price : UInt64) (p p' : Pool) (b b' s s' : Trader) : Prop where
+    `m`, `b` and `s` are the market, buyer and seller before; `'` is after. -/
+structure Opened (t : Terms) (qty price : UInt64) (m m' : Book) (b b' s s' : Trader) : Prop where
   /-- Both positions and both sides of the market grow by exactly the quantity (1, 10). -/
-  sizes : b'.size.toNat = b.size.toNat + qty.toNat ∧ s'.size.toNat = s.size.toNat + qty.toNat ∧
-    p'.longs.toNat = p.longs.toNat + qty.toNat ∧ p'.shorts.toNat = p.shorts.toNat + qty.toNat
-  /-- Nothing of the old positions is left to settle (2). -/
-  settled : b'.entryK = t.kLong ∧ s'.entryK = t.kShort
+  sizes : b'.units.toNat = b.units.toNat + qty.toNat ∧ s'.units.toNat = s.units.toNat + qty.toNat ∧
+    m'.long.contracts.toNat = m.long.contracts.toNat + qty.toNat ∧
+    m'.short.contracts.toNat = m.short.contracts.toNat + qty.toNat
+  /-- Nothing of the old positions is left to settle, and the trade does not move the counters (2). -/
+  settled : b'.entryK = m.long.k ∧ s'.entryK = m.short.k ∧ m'.long.k = m.long.k ∧ m'.short.k = m.short.k
   /-- Each side pays the price difference and the fee, nothing else (3). -/
-  buyer : worth b' = worth b + accrued t.kLong b - priceDiff t qty price - feeOf t qty
-  seller : worth s' = worth s + accrued t.kShort s + priceDiff t qty price - feeOf t qty
+  buyer : worth b' = worth b + accrued m.long.k b - priceDiff t qty price - feeOf t qty
+  seller : worth s' = worth s + accrued m.short.k s + priceDiff t qty price - feeOf t qty
   /-- Both fees go to the market's reward account (4). -/
-  fees : p'.fees.toNat = p.fees.toNat + 2 * feeOf t qty
+  fees : m'.fees.toNat = m.fees.toNat + 2 * feeOf t qty
   /-- A trade never turns cash into a claim: claims grow only by gains (A). -/
-  claims : b'.unpaid.toNat ≤ (b.unpaid.toNat + accrued t.kLong b).toNat ∧
-    s'.unpaid.toNat ≤ (s.unpaid.toNat + accrued t.kShort s).toNat
+  claims : b'.unpaid.toNat ≤ (b.unpaid.toNat + accrued m.long.k b).toNat ∧
+    s'.unpaid.toNat ≤ (s.unpaid.toNat + accrued m.short.k s).toNat
   /-- Money is moved between the market and the two traders, never made or lost (C). -/
-  money : p'.cash.toNat + p'.insurance.toNat + p'.fees.toNat + b'.cash.toNat + s'.cash.toNat =
-    p.cash.toNat + p.insurance.toNat + p.fees.toNat + b.cash.toNat + s.cash.toNat
+  money : m'.money.cash.toNat + m'.money.insurance.toNat + m'.fees.toNat + b'.cash.toNat + s'.cash.toNat =
+    m.money.cash.toNat + m.money.insurance.toNat + m.fees.toNat + b.cash.toNat + s.cash.toNat
   /-- The market owes exactly the traders' claims more or less (C). -/
-  owed : p'.owed.toNat + b.unpaid.toNat + s.unpaid.toNat = p.owed.toNat + b'.unpaid.toNat + s'.unpaid.toNat
+  owed : m'.money.owed.toNat + b.unpaid.toNat + s.unpaid.toNat =
+    m.money.owed.toNat + b'.unpaid.toNat + s'.unpaid.toNat
   /-- Insurance leaves only as a loan that is remembered, and only up to the market's limit (C). -/
-  lent : p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat ∧
-    p'.lent.toNat ≤ max p.lent.toNat ((p.insurance.toNat + p.lent.toNat) * t.lendBps.toNat / BPS_DEN.toNat)
+  lent : m'.money.insurance.toNat + m'.money.lent.toNat = m.money.insurance.toNat + m.money.lent.toNat ∧
+    m'.money.lent.toNat ≤ max m.money.lent.toNat
+      ((m.money.insurance.toNat + m.money.lent.toNat) * t.lendBps.toNat / BPS_DEN.toNat)
   /-- The maintenance margin is there in cash. -/
   margin : b'.mm.toNat ≤ b'.cash.toNat ∧ s'.mm.toNat ≤ s'.cash.toNat
   /-- The price was near the mark. -/
   near : (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) ≤
     t.mark.toNat * (t.imBps.toNat - t.mmBps.toNat) / BPS_DEN.toNat
 
-theorem openBoth_ok {t : Terms} {qty price : UInt64} {p p' : Pool} {b b' s s' : Trader}
-    (h : (openBoth t qty price p b s).eval = .ok (p', b', s')) : Opened t qty price p p' b b' s s' := by
+theorem gap_eq (t : Terms) (price : UInt64) : (excess price t.mark + excess t.mark price).toNat =
+    (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) := by
+  have x1 := excess_toNat price t.mark
+  have x2 := excess_toNat t.mark price
+  have := price.toNat_lt
+  have := t.mark.toNat_lt
+  rw [add_toNat (by omega), x1, x2]
+
+theorem openBoth_ok {t : Terms} {qty price : UInt64} {m m' : Book} {b b' s s' : Trader} (hFit : Fits m b s)
+    (h : (openBoth t qty price m b s).eval = .ok (m', b', s')) : Opened t qty price m m' b b' s s' := by
   simp only [openBoth, Scalar.eval_ok_bind] at h
-  obtain ⟨-, -, spread, h1, maxGap, h2, u, h3, ⟨p1, b1⟩, h4, ⟨p2, b2⟩, h5, ⟨p3, s1⟩, h6, ⟨p4, s2⟩, h7, h⟩ := h
-  dsimp only at h h5 h6 h7
+  obtain ⟨-, -, spread, h1, maxGap, h2, u, h3, ⟨p2, b2⟩, h4, ⟨p4, s2⟩, h6, h⟩ := h
+  dsimp only at h h6
   obtain ⟨longs, h8, shorts, h9, value, h10, -, -, diff, h11, fee, h12, bOut, h13, sOut, h14, b3, h15, s3, h16,
     both, h17, fees, h18, legs, h19, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, rfl, rfl⟩ := h
-  obtain ⟨mB, kB⟩ := settle_ok t.lendBps h4
-  obtain ⟨mB', kB'⟩ := payGains_ok h5
-  obtain ⟨mS, kS⟩ := settle_ok t.lendBps h6
-  obtain ⟨mS', kS'⟩ := payGains_ok h7
-  obtain ⟨⟨a1, a2, a3, a4, a5⟩, wB, cB, nB, oB, lB, uB⟩ := mB.trans mB'
-  obtain ⟨⟨a1', a2', a3', a4', a5'⟩, wS, cS, nS, oS, lS, uS⟩ := mS.trans mS'
+  obtain ⟨⟨a5, wB, cB, nB, oB, lB, uB⟩, kB⟩ := bringUpToDate_ok h4
+  obtain ⟨⟨a5', wS, cS, nS, oS, lS, uS⟩, kS⟩ := bringUpToDate_ok h6
+  unfold Fits at hFit
+  have fB : booked m.long.k m.money b = accrued m.long.k b := booked_eq (by omega)
+  rw [fB] at wB cB
+  have fS : booked m.short.k p2 s = accrued m.short.k s := booked_eq (by omega)
+  rw [fS] at wS cS
   rw [lB] at uS
-  obtain ⟨g1, g2, g3, g4, g5, -, -⟩ := grow_ok h15
-  obtain ⟨g1', g2', g3', g4', g5', -, -⟩ := grow_ok h16
+  obtain ⟨g1, g2, g3, g4, g5⟩ := grow_ok h15
+  obtain ⟨g1', g2', g3', g4', g5'⟩ := grow_ok h16
   have e1 := (checkedSub_exact h1).2.2
   have e2 := (mulDivFloor_exact h2).2.2.1
   rw [e1] at e2
-  have gEq : (excess price t.mark + excess t.mark price).toNat =
-      (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) := by
-    have x1 := excess_toNat price t.mark
-    have x2 := excess_toNat t.mark price
-    have := price.toNat_lt
-    have := t.mark.toNat_lt
-    rw [LeanSVM.Verify.MathAuto.toNat_add_eq (by omega), x1, x2]
   have e3 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true (Scalar.eval_ok_require.mp h3))
-  rw [gEq] at e3
+  rw [gap_eq] at e3
   have e8 := (checkedAdd_exact h8).2.2
   have e9 := (checkedAdd_exact h9).2.2
   have e11 := (mulDivCeil_exact h11).2.2.1
-  rw [gEq] at e11
+  rw [gap_eq] at e11
   have eD : diff.toNat = gap t qty price := by rw [e11, gap, ceilDiv]
-  have eF : fee.toNat = feeOf t qty := by
-    simp only [shareOfValue, Scalar.eval_ok_bind] at h12
-    obtain ⟨v, v1, v2⟩ := h12
-    have w1 := (mulDivCeil_exact v1).2.2.1
-    have w2 := (mulDivCeil_exact v2).2.2.1
-    rw [w2, w1, scale, feeOf, ceilDiv, ceilDiv]
+  have eF : fee.toNat = feeOf t qty := shareOfValue_ok h12
   have e13 := (checkedAdd_exact h13).2.2
   have e14 := (checkedAdd_exact h14).2.2
   have e17 := (checkedAdd_exact h17).2.2
@@ -268,13 +150,10 @@ theorem openBoth_ok {t : Terms} {qty price : UInt64} {p p' : Pool} {b b' s s' : 
   have hPrice : (if t.mark ≤ price then (diff.toNat : Int) else -diff.toNat) = priceDiff t qty price := by
     rw [eD, priceDiff]
   rw [hPrice] at hDir
-  rw [a1', a1] at e8
-  rw [a2', a2] at e9
-  rw [a4', a4] at e18
   unfold worth at wB wS
   rw [a5] at g1
   rw [a5'] at g1'
-  refine ⟨⟨g1, g1', e8, e9⟩, ⟨by rw [g4, kB', kB], by rw [g4', kS', kS]⟩, ?_, ?_, by dsimp only; omega,
+  refine ⟨⟨g1, g1', e8, e9⟩, ⟨g4.trans kB, g4'.trans kS, rfl, rfl⟩, ?_, ?_, by dsimp only; omega,
     ⟨by rw [g3]; exact cB, by rw [g3']; exact cS⟩, by dsimp only; omega, ?_, ⟨by dsimp only; omega, ?_⟩,
     ⟨g5, g5'⟩, by rwa [e2, scale] at e3⟩
   · unfold worth
@@ -288,5 +167,117 @@ theorem openBoth_ok {t : Terms} {qty price : UInt64} {p p' : Pool} {b b' s s' : 
     omega
   · dsimp only
     omega
+
+/-! ### The premium -/
+
+/-- The trade's distance from the mark in millionths, cut at the market's largest move per step. -/
+def distance (t : Terms) (price : UInt64) : Nat :=
+  Nat.min (((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat)) * 1000000 / t.mark.toNat)
+    (t.maxMoveBps.toNat * 100)
+/-- The stored premium of a trade at `price`. -/
+def target (t : Terms) (price : UInt64) : Nat :=
+  if t.mark ≤ price then PREM_ZERO.toNat + distance t price else PREM_ZERO.toNat - distance t price
+
+theorem scaled_toNat {a c : UInt64} (h : a.toNat ≤ 10 ^ 13) :
+    (a * POS_SCALE / c).toNat = a.toNat * 1000000 / c.toNat := by
+  have ps : POS_SCALE.toNat = 1000000 := by decide
+  rw [UInt64.toNat_div, UInt64.toNat_mul, ps, Nat.mod_eq_of_lt (by omega)]
+
+/-- A share of at most a quarter, and at most `qty` of `contracts`. -/
+theorem part_ok {n w qty contracts : Nat} (hw : w ≤ 250000) (hs : w * contracts ≤ qty * 1000000) :
+    4 * (n * w / 1000000) ≤ n ∧ n * w / 1000000 * contracts ≤ n * qty := by
+  have a1 : n * w ≤ n * 250000 := Nat.mul_le_mul_left _ hw
+  refine ⟨by omega, Nat.le_of_mul_le_mul_right (c := 1000000) ?_ (by decide)⟩
+  calc n * w / 1000000 * contracts * 1000000
+      = n * w / 1000000 * 1000000 * contracts := Nat.mul_right_comm _ _ _
+    _ ≤ n * w * contracts := Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
+    _ = n * (w * contracts) := Nat.mul_assoc _ _ _
+    _ ≤ n * (qty * 1000000) := Nat.mul_le_mul_left _ hs
+    _ = n * qty * 1000000 := (Nat.mul_assoc _ _ _).symm
+
+theorem weighted_toNat {n w : UInt64} (hn : n.toNat ≤ 2 * 10 ^ 12) (hw : w.toNat ≤ 250000) :
+    (n * w / POS_SCALE).toNat = n.toNat * w.toNat / 1000000 := by
+  have ps : POS_SCALE.toNat = 1000000 := by decide
+  have : n.toNat * w.toNat ≤ 2 * 10 ^ 12 * 250000 := Nat.mul_le_mul hn hw
+  rw [UInt64.toNat_div, UInt64.toNat_mul, ps, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt this (by decide))]
+
+/-- What a trade does to the premium average `old`, in a market with prices and quantities in range. -/
+structure Pulled (t : Terms) (qty contracts price old new : UInt64) : Prop where
+  /-- Without a fee, or in a market that does not keep it, nothing. -/
+  free : t.feeBps = 0 ∨ t.premium = false → new = old
+  /-- It moves towards the trade's own premium and never past it. -/
+  between : min old.toNat (target t price) ≤ new.toNat ∧ new.toNat ≤ max old.toNat (target t price)
+  /-- At most a quarter of the way. -/
+  quarter : 4 * ((new.toNat : Int) - old.toNat).natAbs ≤ ((target t price : Int) - old.toNat).natAbs
+  /-- At most the trade's share of the open contracts of the way. -/
+  share : ((new.toNat : Int) - old.toNat).natAbs * contracts.toNat ≤
+    ((target t price : Int) - old.toNat).natAbs * qty.toNat
+
+theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
+    (hMove : t.maxMoveBps.toNat ≤ 10000) (hPrice : price.toNat ≤ 10 ^ 12) (hMark : t.mark.toNat ≤ 10 ^ 12)
+    (hQty : qty.toNat ≤ 10 ^ 13)
+    (hOld : PREM_ZERO.toNat ≤ old.toNat + 10 ^ 6 ∧ old.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) :
+    Pulled t qty contracts price old (movePremium t qty contracts price old) := by
+  have z : PREM_ZERO.toNat = 4611686018427387904 := by decide
+  have mw : MAX_PREM_WEIGHT_E6.toNat = 250000 := by decide
+  have g := gap_eq t price
+  have hd : (least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100)).toNat =
+      distance t price := by
+    have h2 : (t.maxMoveBps * 100).toNat = t.maxMoveBps.toNat * 100 := by
+      rw [UInt64.toNat_mul, show (100 : UInt64).toNat = 100 from rfl]
+      exact Nat.mod_eq_of_lt (by omega)
+    rw [least_toNat, scaled_toNat (by omega), h2, g]
+    rfl
+  have hD : distance t price ≤ 10 ^ 6 := Nat.le_trans (Nat.min_le_right _ _) (by omega)
+  have hw : (least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6).toNat =
+      Nat.min (qty.toNat * 1000000 / contracts.toNat) 250000 := by
+    rw [least_toNat, scaled_toNat hQty, mw]
+  unfold movePremium
+  dsimp only
+  generalize least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100) = d at *
+  generalize least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6 = w at *
+  have hShare : w.toNat * contracts.toNat ≤ qty.toNat * 1000000 := by
+    rw [hw]
+    exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.min_le_left _ _)) (Nat.div_mul_le_self _ _)
+  have hQuarter : w.toNat ≤ 250000 := by
+    rw [hw]
+    exact Nat.min_le_right _ _
+  have hT : (if t.mark ≤ price then PREM_ZERO + d else PREM_ZERO - d).toNat = target t price := by
+    unfold target
+    split
+    · rw [add_toNat (by omega), hd]
+    · rw [sub_toNat (by omega), hd]
+  have hNear : PREM_ZERO.toNat ≤ target t price + 10 ^ 6 ∧ target t price ≤ PREM_ZERO.toNat + 10 ^ 6 := by
+    unfold target
+    split <;> omega
+  generalize (if t.mark ≤ price then PREM_ZERO + d else PREM_ZERO - d) = goal at *
+  clear hw g hd hD hMove hPrice hMark hQty
+  by_cases hf : (t.feeBps = 0 || !t.premium) = true
+  · rw [ite_eq_left hf]
+    exact ⟨fun _ => rfl, by omega, by omega, by simp⟩
+  · rw [ite_eq_right hf]
+    by_cases hc : old ≤ goal
+    · rw [ite_eq_left hc]
+      rw [UInt64.le_iff_toNat_le] at hc
+      have s1 := sub_toNat hc
+      have e := weighted_toNat (n := goal - old) (w := w) (by omega) hQuarter
+      obtain ⟨p1, p2⟩ := part_ok (n := (goal - old).toNat) hQuarter hShare
+      rw [← e] at p1 p2
+      generalize (goal - old) * w / POS_SCALE = q at *
+      have a := add_toNat (a := old) (b := q) (by omega)
+      have n1 : (((old + q).toNat : Int) - old.toNat).natAbs = q.toNat := by omega
+      have n2 : ((target t price : Int) - old.toNat).natAbs = (goal - old).toNat := by omega
+      exact ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, by omega, by rw [n1, n2]; exact p2⟩
+    · rw [ite_eq_right hc]
+      rw [UInt64.le_iff_toNat_le] at hc
+      have s1 := sub_toNat (a := old) (b := goal) (by omega)
+      have e := weighted_toNat (n := old - goal) (w := w) (by omega) hQuarter
+      obtain ⟨p1, p2⟩ := part_ok (n := (old - goal).toNat) hQuarter hShare
+      rw [← e] at p1 p2
+      generalize (old - goal) * w / POS_SCALE = q at *
+      have a := sub_toNat (a := old) (b := q) (by omega)
+      have n1 : (((old - q).toNat : Int) - old.toNat).natAbs = q.toNat := by omega
+      have n2 : ((target t price : Int) - old.toNat).natAbs = (old - goal).toNat := by omega
+      exact ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, by omega, by rw [n1, n2]; exact p2⟩
 
 end Percolator.Core.Proofs.TradeStep
