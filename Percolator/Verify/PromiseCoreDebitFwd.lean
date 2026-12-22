@@ -15,6 +15,9 @@ vault signer and classic SPL transfer checks use the Core input state. The SDK t
 these checks across the three ledger writes. Under these conditions `invoke` proves
 the nested call succeeds and its writeback passes the runtime checks.
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 set_option autoImplicit false
 namespace Percolator.Verify.PromiseCoreDebitFwd
 

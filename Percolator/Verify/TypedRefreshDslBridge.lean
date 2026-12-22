@@ -9,6 +9,9 @@ Exact semantic equivalence on valid serialized Agave inputs between the deployed
 handlers (`Impl.handleRefreshLegDsl`, `Impl.handleTradeDsl`) and the legacy `TradeAndLiqOps`
 specifications (`handleRefreshLeg`, `handleTrade`).
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.TypedRefreshDslBridge
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler

@@ -2,6 +2,9 @@ import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.TypedOracleAmmSpecs
 
 /- Checked OracleAmmMatcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedOracleAmmMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.AccountView

@@ -11,6 +11,9 @@ Compact helper lemmas for Op 10 (`RefreshLeg`) and Op 11 (`Trade`):
 - `tradeNettedCore_qty_pos`: `0 < qty` on `mode = 4`.
 - `serializeTx_ix_u64` & `args_block_readback`: instruction-data and stack-staged `TradeArgs` readback.
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Core.Proofs.TradeOpenGuards
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto

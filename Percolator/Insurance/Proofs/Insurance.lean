@@ -15,6 +15,9 @@ import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
 Kernel-pure proofs of all `Percolator.Insurance.Audit` promises and concrete outer-existential (`∃`)
 non-vacuity witnesses directly over REAL compiled `Percolator.InsuranceModule.dispatch`.
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Insurance.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto

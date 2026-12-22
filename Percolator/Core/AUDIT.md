@@ -52,7 +52,7 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@4b6b636d`:
 
 | Metric | Before (`461d829e`) | After (`iss-229-reach`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -61,7 +61,7 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 | `Audit` (statements + `*NV`) | `1,254` | `2,123` | `+869L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`48/48` promises + paired `*NV`) |
 | `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.66x`** | `+0.16x` | `(Impl + Audit) / Impl = 1.66x` |
 | `SvmAud` (reached SDK) | `2,471` | `3,398` | `+927L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `46,015` | `+31,091L` | Full DSL proofs & `*NV` witnesses (`5,544` Proofs + `56` Audit theorems) |
+| `Proofs` | `14,924` | `46,017` | `+31,093L` | Full DSL proofs & `*NV` witnesses (`5,544` Proofs + `56` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`48/48`** | **`+7`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -71,12 +71,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`131,848` bytes** (`16,439` sBPF v3 instructions, `88` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `650` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `cbe0bbb7c70699c16f1951f44b6fb2c4673b28a813d2df16c7f21d2cb4db972f` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`131,864` bytes** (`16,441` sBPF v3 instructions, `88` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `652` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `ed537428e1941780782db85deaff4cf431f3d3d82762f61eab4238d6bd40b2f2` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`377` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
-- **LiteSVM Execution Evidence:** `104/104` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
+- **LiteSVM Execution Evidence:** `105/105` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `131,848 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `131,864 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -88,7 +88,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **7** | `WithdrawCollateral` (0-leg) | `Impl/Withdraw.lean`: `withdrawCollateralHandler` + PDA SPL CPI | `2,212 CU` |
 | **9, 25, 21** | `Withdraw{Insurance,Buffer}` / `ClaimReward` | `Impl/VaultPayoutsDsl.lean`: shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,860 / 1,873 / 1,872 CU` |
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,320 CU` |
-| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,088 / 6,699 CU` |
+| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,094 / 6,705 CU` |
 | **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,216 / 32,307 CU` |
 | **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,379 CU` |
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |

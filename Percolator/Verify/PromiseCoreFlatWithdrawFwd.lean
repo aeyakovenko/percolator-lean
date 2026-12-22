@@ -24,6 +24,9 @@ import LeanSVM.Verify.ConstructivePdaTransferAuto
 import LeanSVM.Verify.SplExitAuto
 import Percolator.Verify.PromiseCoreWindDownFwd
 
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
+
 namespace Percolator.Verify.PromiseCoreFlatWithdrawFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)
 

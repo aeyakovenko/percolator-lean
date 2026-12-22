@@ -12,6 +12,9 @@ Kernel-pure universal proofs directly over REAL compiled `Percolator.Core.dispat
 - `liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndPartial`
 - `liquidateRejectsInvalid_proved : LiquidateRejectsInvalid`
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Core.Proofs.LiqHelpers
 
 open LeanSVM hiding getClockSlot

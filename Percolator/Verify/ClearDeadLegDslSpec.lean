@@ -13,6 +13,9 @@ Compact (`< 500L`), kernel-pure verification leaf for the `#128` declarative
 - `writeU64_clear_side_eq_writeU8`: word-0 mask equals literal `s.writeU8 (lp + Leg.sideOff) SIDE_FLAT`
 - `clearDeadLegClose_ctx`: backward `Ctx` + `StackStep` + exact side/ADL/activeLegs spec
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.ClearDeadLegDslSpec
 
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler

@@ -6,6 +6,9 @@ import Percolator.Verify.AbstractKernelSpecs
 import Percolator.Verify.ClaimResolvedDslSpec
 /-! Successful executions of the typed trading handlers, at the states where handlers read/write:
 quote validation, freshness walks, the IM check and the `handleTrade` signer prefix. -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.AbstractTradeAndLiqSpecs
 open LeanSVM LeanSVM.Input LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SymExec
 open WireAuto.CpiBufAuto Percolator.Core.TradeAndLiqOps

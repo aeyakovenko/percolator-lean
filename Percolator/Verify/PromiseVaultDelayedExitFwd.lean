@@ -26,6 +26,9 @@ import Percolator.Verify.PromiseCoreKernelFootprints
 import Percolator.Verify.TypedCertifiedPercolatorVault
 import LeanSVM.Verify.MonadPres
 
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
+
 namespace Percolator.Verify.PromiseVaultDelayedExitFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame

@@ -64,7 +64,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 131848
+  | .core => 131864
   | .percolatorVault => 74128
   | .insuranceModule => 29184
   | .rewardModule => 37896
@@ -74,22 +74,22 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .oracleAmmMatcher => 35688
   | .ewmaOracle => 27360
   | .matcher => 12096
-  | .limitMatcher => 22280
+  | .limitMatcher => 22320
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "cbe0bbb7c70699c16f1951f44b6fb2c4673b28a813d2df16c7f21d2cb4db972f"
+  | .core => "ed537428e1941780782db85deaff4cf431f3d3d82762f61eab4238d6bd40b2f2"
   | .percolatorVault => "18894f03d2378f4bfee31ac354d5fd18aa41497c48c3363a6866d0d1fb94334a"
   | .insuranceModule => "25d400b18368aaf509f124fd218b5bb421ac19b370efacaa0e9255ed780627c5"
-  | .rewardModule => "2f709177ece0de571b5370a4202e1e9566927b10f4a7cfbf39bea61537e2963e"
-  | .governanceModule => "7c1d6c3b6f9ff9b2f73aee6e5a8e98709a395b38b1bf2fd97a18f5511622ed4c"
+  | .rewardModule => "9b7524afa2109befa7b70498023dff5744762b36bd63cd69d1475d9af08f4c8a"
+  | .governanceModule => "134481025f37937cacb2a05371addc1204cbbf719206834b74a52a7fbe82e667"
   | .incentivesModule => "477182ff5fbb1841283dc8f9ecd0dd4845242af07f9f540667a20c65adb70561"
   | .oracleAdapter => "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d"
   | .oracleAmmMatcher => "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628"
   | .ewmaOracle => "d6247893d2476e67401984ea513e724fca808c72ebed0cd45e5268b34bc99252"
   | .matcher => "1276ed50d540fe9787d531bd7796716fb91d4c0e344687519c11f518512e5d32"
-  | .limitMatcher => "5e4fad81c93c3e496176767fe196cc4147e564c26f4baf8452fc04e16217a466"
+  | .limitMatcher => "c0b6871499a24281c2b66a9cb895ad0175f88b36e6bc1b2e0e23fd9e27dd585d"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/

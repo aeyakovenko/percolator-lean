@@ -13,6 +13,9 @@ Abstract forward execution of compiled `Percolator.Core.dispatch` Op 21 (`IxOp.c
    `(dexVault, qVault)` SPL balance updates.
 3. `claimReward_dispatch_standalone`: standalone `defaultCpiHandler` variant for `coreOk`.
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Reward.Proofs
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify MathSpecs TxForward ConstructiveAuto

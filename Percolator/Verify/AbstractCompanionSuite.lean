@@ -15,6 +15,9 @@ import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 /-!
 # Compiled companion handler specifications
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.AbstractCompanionSuite
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
 open LeanSVM.Verify.SvmPeel LeanSVM.Verify.PeelFrameAuto LeanSVM.Verify.MathAuto LeanSVM.Math LeanSVM.Verify.MathSpecs

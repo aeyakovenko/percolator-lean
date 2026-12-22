@@ -6,6 +6,9 @@ import Percolator.Verify.TypedRefreshDslBridge
 Exact semantic equivalence on valid serialized Agave inputs between the deployed `#128` DSL
 Op 11 handler (`Impl.handleTradeDsl`) and the legacy `TradeAndLiqOps.handleTrade` specification.
 -/
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.TypedTradeDslBridge
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler

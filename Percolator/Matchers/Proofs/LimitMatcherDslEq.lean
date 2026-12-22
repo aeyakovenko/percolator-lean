@@ -143,6 +143,7 @@ theorem handleCancelOrder_eq : handleCancelOrder = Ref.handleCancelOrder := by
     simp only [clearOrderSlot_unit, unlinkRun, Dsl.slotOff]
     simp only [sm_bind_assoc, sm_pure_bind, query_pure_run, gt_iff_lt, UInt64.lt_irrefl, ↓reduceIte, ite_bind_fun,
       loadU8, loadU32, loadU64, storeU8, storeU64, UInt64.add_assoc, bind_pure_unit, Bool.false_eq_true]
+    try rfl
 
 set_option maxHeartbeats 4000000 in
 theorem handleCrankTrailing_eq : handleCrankTrailing = Ref.handleCrankTrailing := by

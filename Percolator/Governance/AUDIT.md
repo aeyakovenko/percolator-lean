@@ -66,9 +66,9 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 - **Certified sBPF v3 Binary (`build/governance_module.so`):**
   - Size: `27,840` bytes (`.text`: `27,504` B, `.rodata`: `0` B, `3,438` instructions, `0` heap bytes)
   - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`138` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
-  - SHA-256: `7c1d6c3b6f9ff9b2f73aee6e5a8e98709a395b38b1bf2fd97a18f5511622ed4c` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
+  - SHA-256: `134481025f37937cacb2a05371addc1204cbbf719206834b74a52a7fbe82e667` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
-  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`7c1d6c3b...`) + `incentives_module.so` (`477182ff...`) pair.
+  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`13448102...`) + `incentives_module.so` (`477182ff...`) pair.
   - `boring_79` also covers Op 8 `CloseVoteRecord` after Op 9 purges the proposal and its address is re-funded with `890,880` lamports: the record's rent reaches `dest`.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**

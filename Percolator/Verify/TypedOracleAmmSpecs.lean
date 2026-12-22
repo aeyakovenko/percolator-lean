@@ -2,6 +2,9 @@ import Percolator.OracleAmmMatcher
 import Percolator.Verify.AbstractCompanionSuite
 import LeanSVM.Verify.Hygiene
 import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
+
+-- Keep `readU8` opaque to `simp`; the SDK tags `readU8 = mem` as `@[simp]`.
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Math LeanSVM.Verify.DoStep
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher

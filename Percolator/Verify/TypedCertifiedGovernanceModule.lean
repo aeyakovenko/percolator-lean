@@ -10,7 +10,7 @@ open Percolator.Verify.AbstractGovernanceSpecs (gov_lock_credits_exact_amount
   gov_unlock_owner_only_and_disjoint_from_voting
   gov_castVote_no_double_vote_and_locks_past_end)
 def expectedElfSize : Nat := 27840
-def expectedSha256Hex : String := "7c1d6c3b6f9ff9b2f73aee6e5a8e98709a395b38b1bf2fd97a18f5511622ed4c"
+def expectedSha256Hex : String := "134481025f37937cacb2a05371addc1204cbbf719206834b74a52a7fbe82e667"
 def rows : OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins),
     (2, handleUnlockVoteCoins), (3, handleCreateProposal),
