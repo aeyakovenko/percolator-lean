@@ -271,15 +271,46 @@ private theorem mulDiv64Ceil_eq_ceilDiv {a b d q : UInt64} {s t : SvmState}
   obtain ⟨hdPos, hEq, hSp', hMem⟩ := LeanSVM.Math.mulDiv64Ceil_ok_spec a b d q s t hSp h
   exact ⟨hEq.trans (ceilDiv_eq_nat (a.toNat * b.toNat) d.toNat hdPos).symm, hSp', hMem⟩
 
-private theorem effQtyCeil_eq_legEffQtyNat {L : Leg} {M : Market} {eff : UInt64} {s t : SvmState}
+/-- The effective quantity in the words of the kernel: compared as `UInt64`. -/
+private theorem liqEffQtyCeilNat_eq (L : Leg) (M : Market) :
+    liqEffQtyCeilNat M L.side L.rawBasis =
+      if legRaw L M == 0 then 0
+      else if legOi L M ≥ legRaw L M then L.rawBasis.toNat
+      else Impl.ceilDiv (L.rawBasis.toNat * (legOi L M).toNat) (legRaw L M).toNat := by
+  have h0 (x : UInt64) : (x == 0) = true ↔ x.toNat = 0 := by
+    rw [beq_iff_eq, ← UInt64.toNat_inj]
+    rfl
+  unfold liqEffQtyCeilNat legOi legRaw
+  by_cases h : L.side = SIDE_LONG
+  all_goals simp [h, h0, UInt64.le_iff_toNat_le]
+
+/-- The rounding cushion of the promises is the one the kernel computes. -/
+private theorem adlDustMargin_toNat (eff oi raw : UInt64) :
+    (adlDustMargin eff oi raw).toNat = legAdlDustNat eff.toNat oi raw := by
+  have h0 : eff = 0 ↔ eff.toNat = 0 := by
+    rw [← UInt64.toNat_inj]
+    rfl
+  unfold adlDustMargin legAdlDustNat
+  by_cases c : raw = 0 ∨ raw ≤ oi ∨ eff.toNat = 0
+  · rw [ite_eq_left c, ite_eq_left (by simpa [h0, or_assoc] using c)]
+    rfl
+  · rw [ite_eq_right c, ite_eq_right (by simpa [h0, or_assoc] using c)]
+    have hz : eff.toNat ≠ 0 := fun h => c (.inr (.inr h))
+    have h1 : (eff - 1).toNat = eff.toNat - 1 :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.one_le_iff_ne_zero.mpr hz))
+    have := eff.toNat_lt
+    rw [UInt64.toNat_add, UInt64.toNat_div, h1]
+    show ((eff.toNat - 1) / 2000000 + 1) % 2 ^ 64 = _
+    omega
+
+private theorem effQtyCeil_eq_liqEffQtyCeilNat {L : Leg} {M : Market} {eff : UInt64} {s t : SvmState}
     (hSp : 8 ≤ s.stackSp.toNat)
     (h : effQtyCeil L.rawBasis (legOi L M) (legRaw L M) s = .ok eff t) :
-    eff.toNat = legEffQtyNat L M ∧
+    eff.toNat = liqEffQtyCeilNat M L.side L.rawBasis ∧
     (t.stackSp = s.stackSp ∨ t.stackSp = s.stackSp - 8) ∧
     (∀ x : UInt64, (x < s.stackSp - 8 ∨ s.stackSp ≤ x) → t.mem x = s.mem x) := by
   unfold effQtyCeil at h
-  unfold legEffQtyNat
-  dsimp only
+  rw [liqEffQtyCeilNat_eq]
   split at h
   · rename_i hRaw0
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp h
@@ -296,10 +327,10 @@ private theorem sp_sub8_toNat {sp : UInt64} (h : 8 ≤ sp.toNat) : (sp - 8).toNa
   UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr h)
 
 private theorem computeMarginWithAdlFloor_eq {L : Leg} {M : Market} {eff bps exp0 : UInt64}
-    {s t : SvmState} (hSp : 16 ≤ s.stackSp.toNat) (hEff : eff.toNat = legEffQtyNat L M)
+    {s t : SvmState} (hSp : 16 ≤ s.stackSp.toNat) (hEff : eff.toNat = liqEffQtyCeilNat M L.side L.rawBasis)
     (h : computeMarginWithAdlFloor eff (legOi L M) (legRaw L M) M.markPrice bps M.minMm s = .ok exp0 t) :
     exp0.toNat =
-      (let e := legEffQtyNat L M
+      (let e := liqEffQtyCeilNat M L.side L.rawBasis
        let raw0 :=
          if e = 0 then 0
          else Impl.ceilDiv (Impl.ceilDiv (e * M.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat +
@@ -312,10 +343,10 @@ private theorem computeMarginWithAdlFloor_eq {L : Leg} {M : Market} {eff bps exp
   · subst hEz
     simp only [beq_self_eq_true, ↓reduceIte] at h
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp h
-    have hE0 : legEffQtyNat L M = 0 := hEff.symm
+    have hE0 : liqEffQtyCeilNat M L.side L.rawBasis = 0 := hEff.symm
     exact ⟨by simp [hE0], Nat.sub_le _ _, Nat.le_refl _, fun _ _ => rfl⟩
   · have hEbe : (eff == 0) = false := beq_false_of_ne hEz
-    have hEnz : legEffQtyNat L M ≠ 0 := by
+    have hEnz : liqEffQtyCeilNat M L.side L.rawBasis ≠ 0 := by
       intro hz
       exact hEz (UInt64.toNat_inj.mp (hEff.trans hz))
     simp only [hEbe, Bool.false_eq_true, ↓reduceIte] at h
@@ -335,11 +366,12 @@ private theorem computeMarginWithAdlFloor_eq {L : Leg} {M : Market} {eff bps exp
     obtain ⟨hFit, hR, _, rfl⟩ := (checkedAdd64_ok_iff ..).mp hAdd
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hP
     have hDust : (adlDustMargin eff (legOi L M) (legRaw L M)).toNat =
-        legAdlDustNat (legEffQtyNat L M) (legOi L M) (legRaw L M) := by
-      simp [legAdlDustNat, ← hEff]
+        legAdlDustNat (liqEffQtyCeilNat M L.side L.rawBasis) (legOi L M) (legRaw L M) := by
+      rw [adlDustMargin_toNat, hEff]
     have hRNat : r.toNat =
-        Impl.ceilDiv (Impl.ceilDiv (legEffQtyNat L M * M.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat +
-          legAdlDustNat (legEffQtyNat L M) (legOi L M) (legRaw L M) := by
+        Impl.ceilDiv (Impl.ceilDiv (liqEffQtyCeilNat M L.side L.rawBasis * M.markPrice.toNat) POS_SCALE.toNat *
+          bps.toNat) BPS_DEN.toNat +
+          legAdlDustNat (liqEffQtyCeilNat M L.side L.rawBasis) (legOi L M) (legRaw L M) := by
       rw [hR, u64_add_toNat_noWrap hFit, hR0, hQ1, hEff, hDust]
     have hSp2Lo : s.stackSp.toNat - 16 ≤ t.stackSp.toNat ∧ t.stackSp.toNat ≤ s.stackSp.toNat := by
       rcases hSp1 with e1 | e1
@@ -375,7 +407,7 @@ private theorem verifyLegFresh_cachedIm_eq_legExpIm {pfl lp mkt progId cur : UIn
   have hSpec := Percolator.Core.Kernels.Specs.verifyLegFreshAgainstMkt_spec pfl lp mkt progId cur true s t h
   obtain ⟨_, _, _, s1, effRaw, s2, expMm0, hEff, hMm, _, hIm⟩ :=
     hSpec.resolve_right fun bad => Bool.noConfusion bad.2.1
-  obtain ⟨hEffNat, hSp1, hMem1⟩ := effQtyCeil_eq_legEffQtyNat (by omega) hEff
+  obtain ⟨hEffNat, hSp1, hMem1⟩ := effQtyCeil_eq_liqEffQtyCeilNat (by omega) hEff
   have hSp1B : 32 ≤ s1.stackSp.toNat ∧ s1.stackSp.toNat ≤ s.stackSp.toNat := by
     rcases hSp1 with e | e
     · rw [e]

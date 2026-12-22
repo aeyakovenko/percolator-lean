@@ -22,11 +22,6 @@ open Percolator Percolator.Core Percolator.Core.Impl
 
 /-! ### Pure `Layout`-Level Predicates & Transaction Builders -/
 
-/-- Sum of the 5 accounting buckets tracked by `Dex` (`C + I + R + F + B`). -/
-def dexBucketSum (d : Dex) : Nat :=
-  d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-    d.totalRewards.toNat + d.totalBuffer.toNat
-
 /-- Immutable DEX identity and vault balance fields preserved by non-vault ops. -/
 def dexIdentFrozen (d0 d1 : Dex) : Prop :=
   d1.magic = d0.magic ∧ d1.quoteMint = d0.quoteMint ∧
@@ -204,8 +199,8 @@ def TradeRejectsUnsignedOrAliased : Prop :=
 /-- Any passing Op 23 (`IxOp.tradeWithMatcher`) on REAL `Percolator.Core.dispatch` under ANY
     `hCpi : VerifyCpiHandler` enforces valid offer count `1 ≤ k ≤ 8`, non-aliased portfolios,
     taker auth, LP-pinned external `matcherProg`/`matcherCtx`, post-CPI `matcherHeaderValid` and
-    per-leg `matcherQuoteBound` (via `externalMatcherSpec` binding `maxQty`/`limitPrice`/fill),
-    post-trade IM (`pflTradeImOk`) on open legs, `dexBucketLedger` 5-bucket solvency, frozen DEX/market
+    per-leg `matcherQuoteBound` (binding `maxQty`/`limitPrice`/fill),
+    post-trade IM (`pflTradeImOk`) on open legs, `dexLiabilityLedger` 5-bucket solvency, frozen DEX/market
     rules, `pflTotalsExact`, and exact non-interference outside the touched slots. -/
 def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
   ∀ c pid ms sg ix hCpi,
@@ -234,7 +229,7 @@ def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
       ((matcherOfferAt ix (k - 1)).1 = 0 →
         pflTradeImOk pT'.data ∧ pflTradeImOk pL'.data) ∧
       dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
-      (dexBucketLedger dex.key).total c'.accts = (dexBucketLedger dex.key).total c.accts ∧
+      (dexLiabilityLedger dex.key).total c'.accts = (dexLiabilityLedger dex.key).total c.accts ∧
       (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
       (PortfolioHeader.readBytes pT'.data).magic = pT0.magic ∧
       (PortfolioHeader.readBytes pT'.data).dex = pT0.dex ∧

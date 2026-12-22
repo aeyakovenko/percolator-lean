@@ -1245,9 +1245,9 @@ private theorem twm_mkt0_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMet
   rw [hMktEq, ← hKey]
   exact hRb.readStruct (svm_codec Market) (Nat.le_of_eq mS.len.symm)
 
-private theorem dexBucketLedger_total_some {accts : Pubkey → Option ChainAcct} {k : Pubkey} {a : ChainAcct}
-    (h : accts k = some a) : (dexBucketLedger k).total accts = dexBucketSum (Dex.readBytes a.data) := by
-  unfold dexBucketLedger DslLedger.KeyedLedger.total DslLedger.sumKeys dexBucketSum
+private theorem dexLiabilityLedger_total_some {accts : Pubkey → Option ChainAcct} {k : Pubkey} {a : ChainAcct}
+    (h : accts k = some a) : (dexLiabilityLedger k).total accts = dexBucketSum (Dex.readBytes a.data) := by
+  unfold dexLiabilityLedger DslLedger.KeyedLedger.total DslLedger.sumKeys dexBucketSum
   dsimp only
   rw [h]
   simp only [DslLedger.sumKeys, Nat.add_zero]
@@ -1298,7 +1298,7 @@ theorem tradeWithMatcherAuthSolvencyAndFrameNV_proved : TradeWithMatcherAuthSolv
     twm_mkt0_readback twmSetup hFunded hIxPos hIxOp hRun rfl hCommitM
   have hSum' : dexBucketSum (Dex.readBytes d'.data) =
       dexBucketSum (Dex.readBytes Percolator.Verify.PromiseCoreKernelFwd.wDex.data) :=
-    ((dexBucketLedger_total_some hd').symm.trans hSum).trans (dexBucketLedger_total_some hD0)
+    ((dexLiabilityLedger_total_some hd').symm.trans hSum).trans (dexLiabilityLedger_total_some hD0)
   have hM0Empty : twmChain.acctOrEmpty (wk 11) = Percolator.Verify.PromiseCoreKernelFwd.wMkt := by
     rw [Chain.acctOrEmpty, hM0]
   rw [hM0Empty] at hFrz

@@ -1235,11 +1235,11 @@ theorem tradeWithMatcherAuthSolvencyAndFrame_proved : TradeWithMatcherAuthSolven
     twm_commit_pfl M.lpo rb3 (hTr0.pp false).id (hTr0.pp false).locks
   obtain ⟨hTkOwn, hSig, hLpCtx, hLpCtxNz, hProgExec, hProgNe, hCtxOwn⟩ := twm_auth_of_run S hH
   have k8 : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp M.hk
-  have hLedger : (dexBucketLedger dex.key).total (commitTx c ms' sg sPost).accts =
-      (dexBucketLedger dex.key).total c.accts := by
+  have hLedger : (dexLiabilityLedger dex.key).total (commitTx c ms' sg sPost).accts =
+      (dexLiabilityLedger dex.key).total c.accts := by
     have hOld0 : c.accts dex.key = some (fullB S pid |>.acct ⟨0, by simp⟩) := M.dex.old
     have hLd' : (commitTx c ms' sg sPost).accts dex.key = some ((commitTx c ms' sg sPost).acctOrEmpty dex.key) := hLd
-    unfold DslLedger.KeyedLedger.total DslLedger.sumKeys dexBucketLedger
+    unfold DslLedger.KeyedLedger.total DslLedger.sumKeys dexLiabilityLedger
     simp only [DslLedger.sumKeys, hLd', hOld0, Nat.add_zero]
     exact hSum
   have hPflIm : (matcherOfferAt ix ((byteArrayRead ix 1).toNat - 1)).1 = 0 →
@@ -1336,7 +1336,7 @@ theorem tradeWithMatcherAuthSolvencyAndFrame_proved : TradeWithMatcherAuthSolven
       have hM := M.hModeOk j hjK
       have hP := hU64C (16 + 16 * j) (by omega)
       have hS := hU64C (24 + 16 * j) (by omega)
-      dsimp only [matcherQuoteBound, externalMatcherSpec, matcherLegQuoteAt]
+      dsimp only [matcherQuoteBound, matcherLegQuoteAt]
       rw [hP, hS]
       exact ⟨hM, Nat.lt_of_lt_of_le hQ.2.2.1 hQ.2.2.2.1, hQ⟩
   refine ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest,

@@ -791,7 +791,7 @@ cover a shortfall of `capital + totalLockedMm` below `totalIm` with the funded p
 [`fundedLegPnl_le_pool`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L205) by the market's `realizedPool`, and
 [`creditedLegPnl_stale`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L234) gives zero for a stale, wind-down or
 resolved market. The transaction-level statements conclude only the looser
-[`pflTradeImOk`](Percolator/Core/Audit/TradeAndLiq.lean#L94) (all pending `posPnl`): the funded, sibling-only limits
+[`pflTradeImOk`](Percolator/Core/Audit/TradeAndLiq.lean#L89) (all pending `posPnl`): the funded, sibling-only limits
 are kernel facts. Withdrawals (Op 7) are unchanged.
 
 ### 6.3 Compiled backward safety and forward cranks (two files, `#200`)

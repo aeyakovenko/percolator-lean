@@ -7,5 +7,5 @@ theorem adlDust_jump_boundary {l : Leg} {m m' : Market} (hside : l.side = SIDE_L
     (hraw : m.rawBasisLong = 1_000_000) (hprice : m.markPrice = 1_000) (hmin : m.minMm = 10) (hoi : m.oiLong = 1_000_000)
     (hraw' : m'.rawBasisLong = 1_000_000) (hprice' : m'.markPrice = 1_000) (hmin' : m'.minMm = 10) (hoi' : m'.oiLong = 999_999) :
     legMarginNat l m 1_000 = 100 ∧ legMarginNat l m' 1_000 = 101 := by
-  constructor <;> (simp only [legMarginNat, legEffQtyNat, legOi, legRaw, *, beq_self_eq_true, ite_true]; decide +kernel)
+  constructor <;> (simp only [legMarginNat, Percolator.Core.Audit.liqEffQtyCeilNat, legOi, legRaw, *, beq_self_eq_true, ite_true]; decide +kernel)
 end Percolator.Verify.AdlDustBoundary

@@ -28,12 +28,6 @@ def liqBaseLinked (c : Chain) (dex mkt pfl liqTok mint vault tok : TxAccMeta) : 
   mint.key = d0.quoteMint ∧ vault.key = d0.vaultPda ∧ liqTok.key ≠ vault.key ∧
   (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId)
 
-/-- Closed-form ADL-adjusted effective quantity (`effQtyCeil`) for `rawB` on `side` of `m`. -/
-def liqEffQtyCeilNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
-  let oi := if side = SIDE_LONG then m.oiLong.toNat else m.oiShort.toNat
-  let raw := if side = SIDE_LONG then m.rawBasisLong.toNat else m.rawBasisShort.toNat
-  if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else ceilDiv (rawB.toNat * oi) raw
-
 /-- Closed-form floor closeable quantity (`legCloseCap`) for `rawB` on `side` of `m`. -/
 def liqLegCloseCapNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
   let oi := if side = SIDE_LONG then m.oiLong.toNat else m.oiShort.toNat

@@ -209,7 +209,8 @@ private theorem withdrawIns_eff_delta {c : Chain} {pid dexKey vaultKey : Pubkey}
       | none => exact absurd hSzDexNat (by
           simp only [Chain.acctOrEmpty, hcD]
           decide)
-      | some d0 => simp [L, KeyedLedger.localSum, sumKeys, dexLiabilityLedger, hcD, Chain.acctOrEmpty, dexSum]
+      | some d0 => simp [L, KeyedLedger.localSum, sumKeys, dexLiabilityLedger, Percolator.Core.Audit.dexBucketSum, hcD,
+          Chain.acctOrEmpty, dexSum]
     have hDb1Vault : db1 vaultKey = c.acctOrEmpty vaultKey :=
       hDb1Of vaultKey (hKeyVault ▸ hInj 5 1 (by decide)) (hKeyVault ▸ hInj 5 0 (by decide))
     have hDb1Tok : db1 (xv.key .tok) = c.acctOrEmpty (xv.key .tok) :=

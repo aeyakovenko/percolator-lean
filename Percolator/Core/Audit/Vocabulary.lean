@@ -1,5 +1,4 @@
 import Percolator.Layout
-import Percolator.Core.Kernels
 import LeanSVM.Svm.Decl
 
 /-!
@@ -100,27 +99,18 @@ def dexSolvent (d : Dex) : Prop :=
   d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
     d.totalRewards.toNat + d.totalBuffer.toNat ≤ d.vaultBalance.toNat
 
-/-- `DslLedger.LedgerSpec` tracking a DEX's 5-bucket liabilities (`C + I + R + F + B`). -/
-def dexLiabilityLedger (dexKey : Pubkey) : LedgerSpec where
+/-- Sum of the 5 accounting buckets tracked by `Dex` (`C + I + R + F + B`). -/
+def _root_.Percolator.Core.Audit.dexBucketSum (d : Dex) : Nat :=
+  d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
+    d.totalRewards.toNat + d.totalBuffer.toNat
+
+/-- The liabilities of a DEX (the five buckets) as a `DslLedger.LedgerSpec`. -/
+def dexLiabilityLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
   keys := [dexKey]
   nodup := by simp
   contrib := fun _ oa => match oa with
-    | some a =>
-      let d := Dex.readBytes a.data
-      d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-        d.totalRewards.toNat + d.totalBuffer.toNat
+    | some a => Audit.dexBucketSum (Dex.readBytes a.data)
     | none => 0
-
-/-- Canonical Op 23 DEX 5-bucket ledger view (`DslLedger.LedgerSpec`) over `[dexKey]`. -/
-def dexBucketLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
-  keys := [dexKey]
-  nodup := by simp
-  contrib := fun _ o => match o with
-    | none => 0
-    | some a =>
-      let d := Dex.readBytes a.data
-      d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-        d.totalRewards.toNat + d.totalBuffer.toNat
 
 /-! ### Margin -/
 
@@ -136,21 +126,19 @@ def legOi (l : Leg) (m : Market) : UInt64 :=
 def legRaw (l : Leg) (m : Market) : UInt64 :=
   if l.side == SIDE_LONG then m.rawBasisLong else m.rawBasisShort
 
-/-- Exact ADL-adjusted effective quantity `effQtyCeil` for leg `l` against market `m`. -/
-def legEffQtyNat (l : Leg) (m : Market) : Nat :=
-  let oi := legOi l m
-  let raw := legRaw l m
-  if raw == 0 then 0
-  else if oi >= raw then l.rawBasis.toNat
-  else ceilDiv (l.rawBasis.toNat * oi.toNat) raw.toNat
+/-- Closed-form ADL-adjusted effective quantity (`effQtyCeil`) for `rawB` on `side` of `m`. -/
+def _root_.Percolator.Core.Audit.liqEffQtyCeilNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
+  let oi := if side = SIDE_LONG then m.oiLong.toNat else m.oiShort.toNat
+  let raw := if side = SIDE_LONG then m.rawBasisLong.toNat else m.rawBasisShort.toNat
+  if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else ceilDiv (rawB.toNat * oi) raw
 
-/-- Exact post-ADL rounding cushion `adlDustMargin` for `eff` against `(oi, raw)`. -/
+/-- Rounding cushion after an ADL: one atom per started 2 contracts. Zero on a side that was never cut. -/
 def legAdlDustNat (eff : Nat) (oi raw : UInt64) : Nat :=
-  (Percolator.Core.Kernels.adlDustMargin (UInt64.ofNat eff) oi raw).toNat
+  if raw = 0 ∨ raw ≤ oi ∨ eff = 0 then 0 else (eff - 1) / 2_000_000 + 1
 
 /-- Exact margin requirement (`computeMarginWithAdlFloor` + `minMm` floor) at `bps` and `m.markPrice`. -/
 def legMarginNat (l : Leg) (m : Market) (bps : UInt64) : Nat :=
-  let eff := legEffQtyNat l m
+  let eff := Audit.liqEffQtyCeilNat m l.side l.rawBasis
   let raw0 :=
     if eff = 0 then 0
     else ceilDiv (ceilDiv (eff * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat +
@@ -183,12 +171,6 @@ def matcherQuoteValid (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) (q : 
     if takerIsBuying ≠ 0 then q.price.toNat ≤ limitPrice.toNat
     else limitPrice.toNat ≤ q.price.toNat)
 
-/-- Named `CounterpartySpec` documenting the untrusted external matcher trust boundary for Op 23. -/
-def externalMatcherSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) :
-    CounterpartySpec MatcherQuote where
-  label := "ExternalPropAmmMatcher"
-  quoteRel := fun _ _ q => matcherQuoteValid maxQty limitPrice takerIsBuying q
-
 /-- Decode offer `j` `(mode, takerIsLong, maxQty, limitPrice)` from Op 23 instruction bytes. -/
 def matcherOfferAt (ix : ByteArray) (j : Nat) : UInt8 × UInt8 × UInt64 × UInt64 :=
   let off := 2 + 18 * j
@@ -203,11 +185,10 @@ def matcherLegQuoteAt (mcData : ByteArray) (j : Nat) : MatcherQuote :=
 def takerIsBuyingOf (mode takerIsLong : UInt8) : UInt8 :=
   if (mode != 1 && takerIsLong != 0) || (mode == 1 && takerIsLong == 0) then 1 else 0
 
-/-- Per-leg quote validity bound against the named `CounterpartySpec` (`externalMatcherSpec`). -/
+/-- Per-leg quote validity bound of the matcher's answer. -/
 def matcherQuoteBound (ix mcData : ByteArray) (j : Nat) : Prop :=
   let (mode, takerIsLong, maxQty, limitPrice) := matcherOfferAt ix j
   (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ 0 < maxQty.toNat ∧
-  (externalMatcherSpec maxQty limitPrice (takerIsBuyingOf mode takerIsLong)).quoteRel
-    (fun _ => 0) (fun _ => 0) (matcherLegQuoteAt mcData j)
+  matcherQuoteValid maxQty limitPrice (takerIsBuyingOf mode takerIsLong) (matcherLegQuoteAt mcData j)
 
 end Percolator.Core.Impl
