@@ -9,6 +9,7 @@ import Percolator.Core.Proofs.WindDown
 import Percolator.Core.Proofs.TradeAndLiq
 import Percolator.Core.Proofs.LiquidateDslNV
 import Percolator.Core.Proofs.Ledger
+import Percolator.Core.Proofs.WithdrawReachNV
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -610,7 +611,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    p16, p16r, p13, p13r, p17, p17r,
    p10, p10r, p11, p11r, p23, p23r,
    p12_0, p12_1, p12r, p12rh,
-   coreBucketVaultLedger_proved, pflMarginHeaderLedger_proved,
+   coreBucketVaultLedger_proved, pflMarginHeaderLedger_proved, withdrawCollateralIMReachable_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
@@ -627,6 +628,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    nv16, nv16r, nv13, nv13r, nv17, nv17r,
    nv10, nv10r, nv11, nv11r, nv23, nv23r,
    nv12_0, nv12_1, nv12r, nv12rh,
-   coreBucketVaultLedgerNV_proved, pflMarginHeaderLedgerNV_proved⟩
+   coreBucketVaultLedgerNV_proved, pflMarginHeaderLedgerNV_proved,
+   withdrawCollateralIMReachableNV_proved⟩
 
 end Percolator.Core.Proofs

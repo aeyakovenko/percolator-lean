@@ -132,7 +132,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
   LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧
-  CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧
+  CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧ WithdrawCollateralIMReachable ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
@@ -154,6 +154,6 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV ∧
   LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
   LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV ∧
-  CoreBucketVaultLedgerNV ∧ PflMarginHeaderLedgerNV
+  CoreBucketVaultLedgerNV ∧ PflMarginHeaderLedgerNV ∧ WithdrawCollateralIMReachableNV
 
 end Percolator.Core.Audit
