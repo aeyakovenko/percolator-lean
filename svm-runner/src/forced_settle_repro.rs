@@ -544,3 +544,5 @@ fn forced_settle_d2_stranger_pins_the_pool() {
 
 #[path = "forced_settle_more.rs"]
 mod more;
+#[path = "forced_settle_design.rs"]
+mod design;

@@ -1,3 +1,9 @@
+test forced_settle_repro::design::forced_settle_n1_arm_made_on_an_idle_request ... RESULT n1 arm with only the victim's request queued: 0, Custom(517)
+RESULT n1 request long matured; [own request, arm], then Op 9 in the same slot pays 960959720; armed 9999999000 -> 0; attacker cancels and Op 8 reopens
+test forced_settle_repro::design::forced_settle_n2_counterparty_holds_the_exit_gate ... RESULT n2 victim 62% of the vault, armed 1000000000, owner's Op 3 for all shares: 1, Custom(510)
+RESULT n2 owner can take at most 850585937 of 1000000000 shares (851383161); the rest is stuck while the position stands
+RESULT n2 [close, Op 9] at 90: 149414063 shares, recorded cap 149554104, paid 119851318; armed 0
+test forced_settle_repro::design::forced_settle_n3_pin_is_cleared_in_an_earlier_transaction ... RESULT n3 two pairs pinned; their losers refreshed one per earlier slot; owner then gets 1000959720
 RESULT 100->95 (claimed)->100: exitCap 1000959720 forced 960959720 fair 1000959720 victim loss 40000000 (3.996% of fair); Alice gets 9052636474 vs 9012636478 (+39999996)
 RESULT 100->95 (claimed)->100: totals forced 10013596194 control 10013596198
 RESULT owner self-withdraw: 1000959720
@@ -79,4 +85,4 @@ RESULT q4 feed moved, no crank, refresh vault: Op 3 refused 1, Custom(509); Op 9
 RESULT q4 crank, no refresh: Op 3 refused 1, Custom(122); Op 9 refused 1, Custom(122)
 RESULT q4 refresh, then crank: Op 3 refused 2, Custom(122); Op 9 refused 2, Custom(122)
 RESULT q4 crank, then refresh: Op 3 paid 998559720; Op 9 paid 998559720
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.15s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.63s

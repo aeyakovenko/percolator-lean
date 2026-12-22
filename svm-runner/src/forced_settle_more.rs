@@ -3,7 +3,7 @@
 use super::*;
 
 /// A new funded portfolio.
-fn portfolio(w: &mut W, dep: u64) -> (Keypair, Address, Address) {
+pub(super) fn portfolio(w: &mut W, dep: u64) -> (Keypair, Address, Address) {
     let kp = Keypair::new();
     w.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
     let tok = create_tok_acc(&mut w.svm, &w.mint, &kp.pubkey(), dep);
@@ -14,7 +14,7 @@ fn portfolio(w: &mut W, dep: u64) -> (Keypair, Address, Address) {
     (kp, tok, pfl)
 }
 
-fn trade(w: &mut W, kp: &Keypair, pfl: Address, mode: u8, is_long: bool, units: u64) {
+pub(super) fn trade(w: &mut W, kp: &Keypair, pfl: Address, mode: u8, is_long: bool, units: u64) {
     // A close (mode 1) trades against the position's side.
     let limit = if is_long != (mode == 1) { w.price * 102 / 100 } else { w.price * 98 / 100 };
     let ix = ix_trade_with_matcher(w.prog, w.dex, w.m, pfl, kp.pubkey(), w.pfl, w.amm_prog, w.amm, Some(w.feed),
