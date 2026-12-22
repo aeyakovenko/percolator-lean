@@ -6163,3 +6163,6 @@ mod close_checkpoint_tests;
 
 #[cfg(test)]
 mod forced_settle_repro;
+
+#[cfg(test)]
+mod pool_queue_probe;

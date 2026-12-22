@@ -1,0 +1,148 @@
+//! Attacks on the sentence "within the next D slots no more shares can leave than are requested now"
+//! (insurance pool with a withdraw delay D > 0, no expiry, one pending request per receipt).
+use super::*;
+
+const D: u64 = 50;
+const U: u64 = 1_000_000;
+
+struct P {
+    svm: LiteSVM,
+    prog: Address,
+    ins: Address,
+    dex: Address,
+    mint: Address,
+    vault: Address,
+    mkt: Address,
+    pool: Address,
+    payer: Keypair,
+    slot: u64,
+}
+
+struct Lp {
+    kp: Keypair,
+    tok: Address,
+    rec: Address,
+}
+
+impl P {
+    fn new() -> P {
+        let mut svm = mainnet_svm();
+        let (prog, ins) = (Address::new_unique(), Address::new_unique());
+        let load = |n: &str| std::fs::read(repo_root().join("build").join(n)).unwrap();
+        svm.add_program(prog, &load("percolator.so")).unwrap();
+        svm.add_program(ins, &load("insurance_module.so")).unwrap();
+        set_slot(&mut svm, 100);
+        let (payer, admin) = (Keypair::new(), Keypair::new());
+        for kp in [&payer, &admin] {
+            svm.airdrop(&kp.pubkey(), 10_000_000_000).unwrap();
+        }
+        let mint = Address::new_unique();
+        svm.set_account(mint, Account { lamports: 10_000_000, data: make_spl_mint(6, 100_000_000_000_000, &admin.pubkey()),
+            owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0 }).unwrap();
+        let dex = create_prog_acc(&mut svm, &prog, DEX_SIZE);
+        let (vault, bump) = derive_dex_vault(&prog, &dex);
+        send_ok(&mut svm, ix_init_dex(prog, dex, admin.pubkey(), mint, vault, TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
+            bump, 6, 0, SPL_TOKEN_RENT_MIN), &payer, &[&payer, &admin]);
+        let mkt = create_prog_acc(&mut svm, &prog, MKT_SIZE);
+        let (pool, pbump) = derive_ins_pool_with_delay(&ins, &mkt, 0, D);
+        send_ok(&mut svm, ix_create_market_full_ins(prog, dex, mkt, mint, admin.pubkey(), admin.pubkey(), 100 * U,
+            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, None, Some(pool)),
+            &payer, &[&payer, &admin]);
+        send_ok(&mut svm, ix_ins_init_pool_with_delay(ins, pool, payer.pubkey(), mkt, dex, mint, prog, pbump, 0,
+            2_500_000, D), &payer, &[&payer]);
+        P { svm, prog, ins, dex, mint, vault, mkt, pool, payer, slot: 100 }
+    }
+    fn at(&mut self, slot: u64) {
+        self.slot = slot;
+        set_slot(&mut self.svm, slot);
+        self.svm.expire_blockhash();
+    }
+    fn lp(&mut self, amount: u64) -> Lp {
+        let kp = Keypair::new();
+        self.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut self.svm, &self.mint, &kp.pubkey(), 2 * amount);
+        let rec_kp = create_prog_acc_kp(&mut self.svm, &self.ins, INS_REC_SIZE);
+        let lp = Lp { kp, tok, rec: rec_kp.pubkey() };
+        let ix = ix_ins_deposit_signed(self.ins, self.pool, lp.rec, lp.kp.pubkey(), self.dex, self.mkt, lp.tok,
+            self.mint, self.vault, TOKEN_PROGRAM_ID, self.prog, amount);
+        send_ok(&mut self.svm, ix, &self.payer, &[&self.payer, &rec_kp, &lp.kp]);
+        lp
+    }
+    /// "ok" or the program's error.
+    fn run(&mut self, ix: Instruction, lp: &Lp) -> String {
+        self.svm.expire_blockhash();
+        send_ixs_try(&mut self.svm, &[ix], &self.payer, &[&self.payer, &lp.kp]).map(|_| "ok".to_string())
+            .unwrap_or_else(|e| e.split("InstructionError(").nth(1).and_then(|r| r.split("),").next())
+                .unwrap().to_string())
+    }
+    fn request(&mut self, lp: &Lp, shares: u64) -> String {
+        let ix = ix_ins_request_withdraw(self.ins, self.pool, lp.rec, lp.kp.pubkey(), self.mkt, shares);
+        self.run(ix, lp)
+    }
+    fn cancel(&mut self, lp: &Lp) -> String {
+        let ix = ix_ins_cancel_withdraw(self.ins, lp.rec, lp.kp.pubkey());
+        self.run(ix, lp)
+    }
+    fn top_up(&mut self, lp: &Lp, amount: u64) -> String {
+        let ix = ix_ins_deposit(self.ins, self.pool, lp.rec, lp.kp.pubkey(), self.dex, self.mkt, lp.tok, self.mint,
+            self.vault, TOKEN_PROGRAM_ID, self.prog, amount);
+        self.run(ix, lp)
+    }
+    fn withdraw(&mut self, lp: &Lp, shares: u64) -> String {
+        let ix = ix_ins_withdraw(self.ins, self.pool, lp.rec, lp.kp.pubkey(), self.dex, self.mkt, lp.tok, self.mint,
+            self.vault, TOKEN_PROGRAM_ID, self.prog, shares);
+        self.run(ix, lp)
+    }
+    fn total(&self) -> u64 { read_u64(&self.svm, &self.pool, INS_POOL_TOTAL_SHARES) }
+    fn shares(&self, lp: &Lp) -> u64 { read_u64(&self.svm, &lp.rec, INS_REC_SHARES) }
+}
+
+/// Observation at slot T with 30 of 100 requested: every way to get more out before T + D.
+#[test]
+fn pool_queue_p1_no_more_shares_than_requested_leave_before_t_plus_d() {
+    let mut p = P::new();
+    let (a, b) = (p.lp(60 * U), p.lp(40 * U));
+    p.at(110);
+    assert_eq!(p.request(&a, 30 * U), "ok");
+    p.at(200);
+    let t = p.slot;
+    let start = p.total();
+    println!("RESULT p1 pending at T: 30000000 of {start}");
+    println!("RESULT p1 second request on a pending receipt: {}", p.request(&a, 10 * U));
+    println!("RESULT p1 withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
+    println!("RESULT p1 top up the queued receipt: {}", p.top_up(&a, 10 * U));
+    println!("RESULT p1 then withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
+    let c = p.lp(20 * U);
+    println!("RESULT p1 newcomer requests: {}", p.request(&c, p.shares(&c)));
+    println!("RESULT p1 holder without a request withdraws: {}", p.withdraw(&b, U));
+    println!("RESULT p1 holder without a request requests: {}", p.request(&b, p.shares(&b)));
+    let before = p.total();
+    println!("RESULT p1 pending receipt leaves in full at T: {}", p.withdraw(&a, 30 * U));
+    assert_eq!(before - p.total(), 30 * U);
+    println!("RESULT p1 the same owner asks again: {}", p.request(&a, p.shares(&a)));
+    p.at(t + D - 1);
+    let left = p.total();
+    for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
+        println!("RESULT p1 slot T+D-1, {name}: {}", p.withdraw(lp, U));
+    }
+    assert_eq!(p.total(), left);
+    p.at(t + D);
+    for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
+        println!("RESULT p1 slot T+D, {name} (requested in slot T): {}", p.withdraw(lp, U));
+    }
+}
+
+/// Cancel and ask again cannot shorten the wait; a standing request is not refused at any later time.
+#[test]
+fn pool_queue_p2_cancel_restarts_and_a_request_never_lapses() {
+    let mut p = P::new();
+    let a = p.lp(60 * U);
+    let b = p.lp(40 * U);
+    assert_eq!(p.request(&a, p.shares(&a)), "ok");
+    assert_eq!(p.request(&b, p.shares(&b)), "ok");
+    p.at(100 + D);
+    println!("RESULT p2 matured, cancel + ask again: {} {}", p.cancel(&a), p.request(&a, p.shares(&a)));
+    println!("RESULT p2 withdraw right after: {}", p.withdraw(&a, U));
+    p.at(100 + 100 * D);
+    println!("RESULT p2 request made 100 delays ago: {}", p.withdraw(&b, p.shares(&b)));
+}
