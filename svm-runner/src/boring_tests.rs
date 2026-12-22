@@ -4010,7 +4010,7 @@ pub fn test_25_network_outage_reprice_exit_snap_and_zero_ins_drain(
 ///   Positive user-experience verification across ALL 7 weird real-world scenarios:
 ///     Cell 1: Cross-Margin Hedged Spread (`Long BTC + Short ETH`, 10x gross) survives 12h halt + -20% correlated crash -> EXACT $100 equity, 0 liq!
 ///     Cell 2: Partial Outage (BTC live -15%, ETH oracle paused 30m -> then >1h dead):
-///             BTC liquidates cleanly with ETH.lockedMm bit-for-bit untouched; dead ETH blocks new opens (Custom 105)
+///             BTC liquidates cleanly, ETH leg stays open and its lockedMm drains before the buffer (#336). Dead ETH blocks new opens (Custom 105)
 ///             YET still allows voluntary `mode=1`/`mode=4` real-price exit ($92) without killing the market, and never blocks BTC!
 ///     Cell 3: Voluntary De-Risking (`mode=4` partial close 8/10 BTC at real spot $82 on slot 1 of restart) saves cross-margin account
 ///             holding `BTC + ETH` through the full `$99 -> $82` ramp with 0 liquidation & 0 keeper fee!
@@ -9862,8 +9862,8 @@ pub fn test_49_change2_buffer_charge_repays_front_and_orphan_sweep(elf: &[u8]) {
 ///     Trader holds spare free collateral + losing short in honest market `M` + self-matched long in
 ///     hostile market `N` where the trader runs the oracle. When `M` moves 12% against the short:
 ///     - Without any `RefreshLeg` on `M`, settling the loss in `N` strips free collateral and allows
-///       bankrupt mode-0 liquidation on `M`, charging `M`'s buffer (`> 0`, exactly $46) and netting the
-///       trader's three accounts that exact charge.
+///       bankrupt mode-0 liquidation on `M`. The $46 shortfall comes out of sibling `N`'s `lockedMm`
+///       (#336), so `M`'s buffer charge is `0` and the trader's three accounts net `0`.
 ///     - With ONE permissionless `RefreshLeg` on `M` before the `N` strip, the accrued loss on `M` is
 ///       settled against free collateral first; the subsequent `N` strip + mode-0 default attempt is
 ///       rejected, `M`'s buffer charge is `0`, `cumBadDebtPaid == 0`, and trader net gain is `0`.
@@ -9991,7 +9991,8 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
 ///     then the trader strips free collateral via market `N` and attempts bankrupt liquidation on `M`:
 ///     - After 4 or 5 unrefreshed max moves: bankrupt default attempt FAILS (`buffer` charged = `0`,
 ///       `cumBadDebtPaid = 0`), and a keeper immediately takes the position over (`mode = 1` succeeds).
-///     - After 6 or 7 unrefreshed max moves: bankrupt default attempt SUCCEEDS and charges `M`'s buffer (`> 0`).
+///     - After 6 or 7 unrefreshed max moves: bankrupt default attempt SUCCEEDS, drawing sibling `N`'s
+///       `lockedMm` (#336) and leaving `M`'s buffer untouched.
 pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
     fn try_send(e: &mut BoringEnv, ix: Instruction, signers: &[&Keypair]) -> Result<(), String> {
         e.svm.expire_blockhash();
@@ -21383,7 +21384,7 @@ mod tests {
         let me = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
         let mj = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
 
-        let lp = e.create_trader(20_100 * POS_SCALE, 20_000 * POS_SCALE);
+        let lp = e.create_trader(20_000 * POS_SCALE, 20_000 * POS_SCALE);
         let victim = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
         let victim2 = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
         let atk_win = e.create_trader(10_000 * POS_SCALE, 10_000 * POS_SCALE);

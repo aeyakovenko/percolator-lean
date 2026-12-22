@@ -867,7 +867,8 @@ private theorem waterfall_nat (loss pp cap lk r1 r2 r3 f l : UInt64)
 /-! ### 3. Mode 0 Waterfall (`#336`) Settled Facts -/
 
 private theorem sumOtherActiveLocksFrom_congr {s s' : SvmState} {p skip : Ptr}
-    (h : ∀ k < 8, Leg.read s' (legPtrAt p (UInt64.ofNat k)) = Leg.read s (legPtrAt p (UInt64.ofNat k))) :
+    (h : ∀ k < 8, k ≠ skip.toNat →
+      Leg.read s' (legPtrAt p (UInt64.ofNat k)) = Leg.read s (legPtrAt p (UInt64.ofNat k))) :
     sumOtherActiveLocksFrom s' p skip 0 = sumOtherActiveLocksFrom s p skip 0 := by
   unfold sumOtherActiveLocksFrom
   congr 1
@@ -877,7 +878,10 @@ private theorem sumOtherActiveLocksFrom_congr {s s' : SvmState} {p skip : Ptr}
     have := List.mem_range.mp hk
     omega
   dsimp only
-  rw [Nat.zero_add, h k hk8]
+  rw [Nat.zero_add]
+  by_cases hks : k = skip.toNat
+  · simp [hks]
+  · rw [ite_eq_right hks, ite_eq_right hks, h k hk8 hks]
 
 set_option maxHeartbeats 2000000 in
 theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
@@ -914,7 +918,9 @@ theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       (Leg.read t (legPtrAt p slotIdx)).posPnl = 0 ∧
       (ab = true → 0 < writeOffNat → ∀ k < 8,
         (Leg.read t (legPtrAt p (UInt64.ofNat k))).active ≠ 0 →
-        (Leg.read t (legPtrAt p (UInt64.ofNat k))).lockedMm = 0)) ∧
+        (Leg.read t (legPtrAt p (UInt64.ofNat k))).lockedMm = 0) ∧
+      (ab = true →
+        sumOtherActiveLocksFrom t p slotIdx 0 = sumOtherActiveLocksFrom s p slotIdx 0 - sfNat)) ∧
     (L0.entryK ≤ kSide →
       sf = 0 ∧
       H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat ≤
@@ -954,7 +960,7 @@ theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
     obtain ⟨_, hMm, hPos, hGe, hZ, hCap⟩ := settleAndRefreshLeg_liq_facts pf hi hSide hRaw hSp h
     refine ⟨hStd false h, hMm, fun hp => ?_, hGe, hZ, hCap⟩
     obtain ⟨a, b, c, d', e, g, i, j⟩ := hPos hp
-    exact ⟨a, b, c, d', e, g, i, j, fun h => by cases h⟩
+    exact ⟨a, b, c, d', e, g, i, j, fun h => (by cases h), fun h => (by cases h)⟩
   · have h : settleAndRefreshLegMode0 d m p slotIdx curSlot s = .ok sf t := hSet
     by_cases hl : Mode0Loss s m p slotIdx
     case neg =>
@@ -1005,7 +1011,7 @@ theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       have hOi := mkt_oi_eq_of_noOi pf hSp.2 hTOi.1
       have hRoomSp := hSp
       obtain ⟨hRet1, hRet2, _, ⟨D1, M1, H1, L1, hD1, hM1, hH1, hL1, _, _, hCapH, hLeq, _, _, _, _, hBuf,
-        hInsGe, hInsEq, _, hRel, hZero, hWo⟩, _, hOthSp⟩ :=
+        hInsGe, hInsEq, _, hRel, hZero, hWo⟩, _, hOthSp, hDebit⟩ :=
         settleFirewallLossMode0_spec pf hi pp loss cA.rd cA.rm cA.rh cA.rl hk2
       dsimp only at hRet1 hRet2 hCapH hLeq hBuf hInsEq hRel hZero hWo hOthSp
       have hLegsA : ∀ k < 8, Leg.read sA (legPtrAt p (UInt64.ofNat k)) =
@@ -1016,7 +1022,9 @@ theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
           rw [UInt64.ofNat_toNat]
           exact cA.rl
         · exact Ctx.other_leg pf hi8 (Specs.ofNat_lt8 hk) (Specs.ofNat_ne hk e).symm cA
-      rw [sumOtherActiveLocksFrom_congr hLegsA] at hBuf hWo
+      have hSumA : sumOtherActiveLocksFrom sA p slotIdx 0 = sumOtherActiveLocksFrom s p slotIdx 0 :=
+        sumOtherActiveLocksFrom_congr fun k hk _ => hLegsA k hk
+      rw [hSumA] at hBuf hWo hDebit
       obtain ⟨_, sE, hSetE, hTail⟩ := (bind_ok_iff ..).mp hf
       obtain ⟨rE, wE⟩ := Leg.read_after_set_entryK (legPtrAt p slotIdx) kS sB sE f.vl hSetE
       have cB : Ctx sB sB d m p (legPtrAt p slotIdx) D1 M1 H1 L1 := ⟨hD1, hM1, hH1, hL1, MemStackOr.refl _ _⟩
@@ -1114,7 +1122,12 @@ theorem settleAndRefreshLegLiq_liq_facts {d m p : Ptr} (pf : PFrame d m p)
             minU (loss - minU loss pp - minU (loss - minU loss pp) (PortfolioHeader.read s p).capital)
               (Leg.read s (legPtrAt p slotIdx)).lockedMm) = sf' := hRet2.symm
         rw [hRemEq, hSfNatEq] at hBuf hWo
-        refine ⟨hKsEq ▸ hLt, hKsEq ▸ hSfNatEq ▸ hPos1, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        have hSumT : sumOtherActiveLocksFrom t p slotIdx 0 =
+            sumOtherActiveLocksFrom s p slotIdx 0 - sf'.toNat := by
+          rw [sumOtherActiveLocksFrom_congr (s := sB) fun k hk hne =>
+            hOthT _ (Specs.ofNat_lt8 hk) (Specs.ofNat_ne hk hne), hDebit, hRemEq]
+        rw [hSfNatEq] at hSumT
+        refine ⟨hKsEq ▸ hLt, hKsEq ▸ hSfNatEq ▸ hPos1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => hKsEq ▸ hSumT⟩
         · rw [cAll.rm, hBufT, hBuf, ← hKsEq]
           rfl
         · rw [cAll.rm, hInsT]

@@ -151,7 +151,7 @@ All four on-chain account structures are zero-copy fixed-size byte buffers decla
 | `0` | `4` | `magic` | `"PFLO"` (`0x4F4C4650`) |
 | `4` | `1` | `legCount` | Active leg count (`0..8`) *(bytes 5..7 reserved 0)* |
 | `8` | `8` | `portfolioId` | Monotonic portfolio ID |
-| `16` | `8` | `totalLockedMm` | Sum of active legs' isolated `lockedMm` |
+| `16` | `8` | `totalLockedMm` | Sum of active legs' per-leg `lockedMm` |
 | `24` | `32` | `dex` | Owning `Dex` pubkey |
 | `56` | `32` | `owner` | Owner pubkey |
 | `88` | `8` | `capital` | Free shared cross-margin collateral |
@@ -179,7 +179,7 @@ All four on-chain account structures are zero-copy fixed-size byte buffers decla
 | `72` | `8` | `cachedMm` | Latest MM requirement for this leg |
 | `80` | `8` | `cachedIm` | Latest IM requirement for this leg |
 | `88` | `8` | `lastRefreshSlot` | Same-slot refresh witness |
-| `96` | `8` | `lockedMm` | Isolated per-leg MM firewall |
+| `96` | `8` | `lockedMm` | Per-leg MM lock. Shared portfolio: cross-margined (Op 12 Mode 0 drains sibling locks, `#336`). Separate portfolios: isolated |
 
 
 ---

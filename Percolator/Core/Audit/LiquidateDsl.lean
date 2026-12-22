@@ -105,7 +105,7 @@ def liqAllOtherActiveLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
     **0-credit policy (`#337`):** a sibling leg whose market has a stale oracle, or is in
     `STATUS_WINDDOWN` or `STATUS_RESOLVED`, contributes NONE of its unrealized `posPnl` to the
     victim's health. This is deliberate and conservative: such gains have no fresh price behind
-    them. It can make a portfolio liquidatable that a mark-to-last-price view would call healthy;
+    them. It can make a portfolio liquidatable that a mark-to-last-price view would call healthy.
     `LiquidateZeroCreditSiblingPolicyNV` witnesses both cases. -/
 def liqCreditedPnlNat (m : Market) (posPnl : UInt64) (slot : UInt64) : Nat :=
   if posPnl = 0 then 0
@@ -220,7 +220,9 @@ def LiquidateMode0BankruptcySafety : Prop :=
         (m0.insFronted = 0 → m1.insurance = m0.insurance) ∧
         fee.toNat ≤ liqMaxFeeNat m0 l0.side l0.rawBasis ∧
         p1.capital = 0 ∧ l1.rawBasis = 0 ∧ l1.active = 0 ∧ l1.side = SIDE_FLAT ∧
-        legsFramedExceptLockedMm (c.acctOrEmpty pfl.key).data p'.data j) ∧
+        legsFramedExceptLockedMm (c.acctOrEmpty pfl.key).data p'.data j ∧
+        liqAllOtherActiveLockSumNat p'.data j =
+          liqAllOtherActiveLockSumNat (c.acctOrEmpty pfl.key).data j - sfNat) ∧
       (∀ k a, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key → k ≠ liqTok.key → k ≠ vault.key →
         c.accts k = some a →
         ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
@@ -272,6 +274,9 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         0 < closeQty ∧ closeQty ≤ l0.rawBasis ∧
         liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat p0Data j +
           liqOtherCredPnlSumNat c p0Data j < totMm ∧
+        -- `#338`: the runtime tests sibling health against settled free capital. This spec uses
+        -- the upper bound `liqSettledEquityMaxNat` (exact on loss and flat, slack on gain), so a
+        -- success promises only "no sibling is sick even with that larger free capital".
         (liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 l0.side l0.rawBasis ∨
           ¬ liqHasUnderMmSibling c p0Data j
             (liqSettledEquityMaxNat m0 p0 l0 - liqLegMmNat m0 l0.side l0.rawBasis)) ∧
@@ -338,6 +343,9 @@ def LiquidateRejectsHealthyOrStale : Prop :=
         (liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
             liqSettledEquityMinNat m0 p0 l0 +
               liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j ∨
+          -- `#338`: sufficient, not necessary. A sibling must be sick even with the upper bound
+          -- `liqSettledEquityMaxNat`. The runtime uses settled free capital, which can be lower
+          -- on a gaining leg, so it may reject cases this premise does not cover.
           (liqLegMmNat m0 l0.side l0.rawBasis ≤ liqSettledEquityMinNat m0 p0 l0 ∧
             liqHasUnderMmSibling c p0Data j
               (liqSettledEquityMaxNat m0 p0 l0 - liqLegMmNat m0 l0.side l0.rawBasis))))) →

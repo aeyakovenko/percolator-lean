@@ -2470,6 +2470,7 @@ fn main() {
     // SUITE 4: Truly Permissionless Cross-Margin Containment + Bug 1B / 1C + Stale-Leg Non-Blocking!
     //   4A: Alice crosses permissionless adversarial `SCAM` with `BTC` in the SAME 8-leg portfolio!
     //       - Verifies stale `SCAM` oracle CANNOT DoS-freeze `RefreshLeg(SCAM)` or `Liquidate(BTC)`!
+    //       - Verifies the `SCAM` shortfall drains the sibling `BTC.lockedMm` before the buffer (#336).
     //       - Verifies bankrupt partial liquidation forces full close (`Bug 1C`), `SCAM` attacker
     //         extraction is strictly bounded by `R_SCAM`, unrelated `Bob`'s BTC PnL/capital is
     //         100% untouched, AND `I_BTC` / `I_ETH` are 100% BIT-FOR-BIT UNTOUCHED!
@@ -2558,7 +2559,9 @@ fn main() {
     assert_eq!(pfl_free_capital(&svm, &alice_pfl), 0, "Bug 1B: bankrupt cross-margin portfolio freeCapital == 0");
     assert_eq!(leg_locked_mm_for_mkt(&svm, &alice_pfl, scam_mid), 0, "Bug 1B: bankrupt SCAM leg lockedMm == 0");
     assert_eq!(leg_locked_mm_for_mkt(&svm, &alice_pfl, btc_mid), 0, "#336: SCAM shortfall drains sibling BTC.lockedMm before the buffer");
-    assert_eq!(read_u64(&svm, &scam_mkt, MKT_BUFFER), scam_buf0, "#336: sibling lock covers the SCAM shortfall, buffer untouched");
+    // SCAM has no buffer deposit (`scam_buf0 == 0`), so this only pins that the buffer stays empty. The loss
+    // exceeds the whole portfolio: the sibling lock is drained and the remainder is written off.
+    assert_eq!(read_u64(&svm, &scam_mkt, MKT_BUFFER), scam_buf0, "SCAM buffer stays empty");
     assert_eq!(count_active_legs(&svm, &alice_pfl), 1, "Bug 1C: bankrupt partial SCAM liq MUST force full close of SCAM leg (only BTC remains)!");
     // Unrelated honest Bob (no SCAM leg) & I_BTC / I_ETH are 100% BIT-FOR-BIT UNTOUCHED!
     assert_eq!(pfl_total_capital(&svm, &bob_pfl), bob_cap_before, "Unrelated user Bob capital untouched by SCAM!");

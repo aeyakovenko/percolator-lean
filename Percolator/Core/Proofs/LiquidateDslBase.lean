@@ -401,7 +401,9 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
           (∀ k < 8, (Leg.read sM (legPtrAt (P.b.dataPtr 2) (.ofNat k))).active ≠ 0 →
             (Leg.read sM (legPtrAt (P.b.dataPtr 2) (.ofNat k))).lockedMm = 0) ∧
           (pflTotalsExact p0Data →
-            (PortfolioHeader.read sM (P.b.dataPtr 2)).totalLockedMm = 0))) ∧
+            (PortfolioHeader.read sM (P.b.dataPtr 2)).totalLockedMm = 0)) ∧
+        Percolator.Verify.AbstractKernelSpecsMode0.sumOtherActiveLocksFrom sM (P.b.dataPtr 2) slotIdx 0 =
+          liqAllOtherActiveLockSumNat p0Data slotIdx.toNat - sfNat) ∧
       m0.insurance ≤ (Market.read sM (P.b.dataPtr 1)).insurance ∧
       (m0.insFronted = 0 → (Market.read sM (P.b.dataPtr 1)).insurance = m0.insurance) ∧
       liqFee = 0 ∧

@@ -271,7 +271,9 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
       (l0.active = 0 → l1 = l0) ∧
       l1.lockedMm ≤ l0.lockedMm ∧
       { l1 with lockedMm := l0.lockedMm } = l0 ∧
-      (0 < rem'.toNat → idx.toNat ≤ k → k ≠ skipIdx.toNat → l0.active ≠ 0 → l1.lockedMm = 0)) := by
+      (0 < rem'.toNat → idx.toNat ≤ k → k ≠ skipIdx.toNat → l0.active ≠ 0 → l1.lockedMm = 0)) ∧
+    sumOtherActiveLocksFrom s' p skipIdx idx.toNat =
+      sumOtherActiveLocksFrom s p skipIdx idx.toNat - rem.toNat := by
   have f := pf.leg hSkip
   rw [drainSiblingLocksLoop] at h
   by_cases hGe : idx ≥ MAX_LEGS
@@ -283,7 +285,8 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
       unfold sumOtherActiveLocksFrom
       rw [show 8 - idx.toNat = 0 by omega]
       rfl
-    refine ⟨by omega, Nat.le_refl _, rfl, hD, hM, by simpa using hH, hL, by simp, fun k hk => ?_⟩
+    refine ⟨by omega, Nat.le_refl _, rfl, hD, hM, by simpa using hH, hL, by simp, fun k hk => ?_,
+      by omega⟩
     refine ⟨fun _ => rfl, fun _ => rfl, UInt64.le_refl _, ?_, fun _ hGeK => by omega⟩
     cases Leg.read s (legPtrAt p (UInt64.ofNat k))
     rfl
@@ -313,6 +316,14 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
           l1.lockedMm ≤ l0.lockedMm ∧
           { l1 with lockedMm := l0.lockedMm } = l0 ∧
           (k = idx.toNat → k ≠ skipIdx.toNat → 0 < rem1.toNat → l0.active ≠ 0 → l1.lockedMm = 0)) →
+        (if idx.toNat = skipIdx.toNat then 0
+          else if (Leg.read s1 (legPtrAt p idx)).active ≠ 0 then
+            (Leg.read s1 (legPtrAt p idx)).lockedMm.toNat
+          else 0) =
+          (if idx.toNat = skipIdx.toNat then 0
+            else if (Leg.read s (legPtrAt p idx)).active ≠ 0 then
+              (Leg.read s (legPtrAt p idx)).lockedMm.toNat
+            else 0) - rem.toNat →
         rem'.toNat = rem.toNat - sumOtherActiveLocksFrom s p skipIdx idx.toNat ∧
         rem'.toNat ≤ rem.toNat ∧
         s'.stackSp = s.stackSp ∧
@@ -327,9 +338,11 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
           (l0.active = 0 → l1 = l0) ∧
           l1.lockedMm ≤ l0.lockedMm ∧
           { l1 with lockedMm := l0.lockedMm } = l0 ∧
-          (0 < rem'.toNat → idx.toNat ≤ k → k ≠ skipIdx.toNat → l0.active ≠ 0 → l1.lockedMm = 0)) := by
-      intro rem1 s1 hTail hRem1Nat hRem1Le hSp1 hD1 hM1 hH1 hL1 hSub1Le hLegs1
-      obtain ⟨hTailRem, hTailLe, hSpTail, hD2, hM2, hH2, hL2, hSub2Le, hLegsTail⟩ :=
+          (0 < rem'.toNat → idx.toNat ≤ k → k ≠ skipIdx.toNat → l0.active ≠ 0 → l1.lockedMm = 0)) ∧
+        sumOtherActiveLocksFrom s' p skipIdx idx.toNat =
+          sumOtherActiveLocksFrom s p skipIdx idx.toNat - rem.toNat := by
+      intro rem1 s1 hTail hRem1Nat hRem1Le hSp1 hD1 hM1 hH1 hL1 hSub1Le hLegs1 hTerm
+      obtain ⟨hTailRem, hTailLe, hSpTail, hD2, hM2, hH2, hL2, hSub2Le, hLegsTail, hSumTail⟩ :=
         drainSiblingLocksLoop_spec pf hSkip (idx + 1) rem1 rem' hD1 hM1 hH1 hL1 hTail
       have hSumEq1 : sumOtherActiveLocksFrom s1 p skipIdx (idx + 1).toNat =
           sumOtherActiveLocksFrom s p skipIdx (idx.toNat + 1) := by
@@ -368,8 +381,19 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
         rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hSub2Le),
             UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hSubTotLe), hSub1, h1, h2, h3]
         omega
+      have hSumDeb : sumOtherActiveLocksFrom s' p skipIdx idx.toNat =
+          sumOtherActiveLocksFrom s p skipIdx idx.toNat - rem.toNat := by
+        have hStep' := sumOtherActiveLocksFrom_step s' p skipIdx idx.toNat i8
+        rw [hOfNatIdx] at hStep'
+        have hIdxFix : Leg.read s' (legPtrAt p idx) = Leg.read s1 (legPtrAt p idx) := by
+          have h := (hLegsTail idx.toNat i8).1 (Or.inl (by omega))
+          rwa [hOfNatIdx] at h
+        rw [hIdxSucc] at hSumTail hSumEq1
+        rw [hStep', hIdxFix, hTerm, hSumTail, hSumEq1, hRem1Nat, hSumStep]
+        have arith : ∀ q r S : Nat, q - r + (S - (r - q)) = q + S - r := fun q r S => by omega
+        exact arith _ _ _
       refine ⟨?_, Nat.le_trans hTailLe hRem1Le, hSpTail.trans hSp1, hD2, hM2, hH2Final, hL2, hSubTotLe,
-        fun k hk => ?_⟩
+        fun k hk => ?_, hSumDeb⟩
       · dsimp only at hSumStep
         rw [hTailRem, hSumEq1, hRem1Nat, hSumStep]
         omega
@@ -492,7 +516,25 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
           have hTk' : (rem - (rem - take)).toNat ≤ H.totalLockedMm.toNat := by
             rw [hRemSubEq, ← hTot0Eq]
             exact hTkLeTot
-          refine hCombine (rem - take) sc' hTail ?_ (by omega) hSpC hDC hMC hHC' hLC hTk' fun k hk => ?_
+          have hTerm : (if idx.toNat = skipIdx.toNat then 0
+              else if (Leg.read sc' (legPtrAt p idx)).active ≠ 0 then
+                (Leg.read sc' (legPtrAt p idx)).lockedMm.toNat
+              else 0) =
+              (if idx.toNat = skipIdx.toNat then 0
+                else if (Leg.read s (legPtrAt p idx)).active ≠ 0 then
+                  (Leg.read s (legPtrAt p idx)).lockedMm.toNat
+                else 0) - rem.toNat := by
+            have hIdxC : Leg.read sc' (legPtrAt p idx) =
+                { Leg.read s (legPtrAt p idx) with lockedMm := lk - take } :=
+              (Leg.read_eq_of_structMemWrites fIdx.vl f.vp hFitTot (spansDisjoint_symm fIdx.pl) hWriteC).trans
+                hReadIdxB
+            rw [ite_eq_right hNeSkipNat, ite_eq_right hNeSkipNat, hIdxC]
+            dsimp only
+            rw [ite_eq_left hActNe0, ite_eq_left hActNe0, ← hLkEq, UInt64.toNat_sub_of_le _ _ hTakeLeLk, hTakeNat]
+            have hM : rem.toNat.min lk.toNat = if rem.toNat ≤ lk.toNat then rem.toNat else lk.toNat := rfl
+            rw [hM]
+            split <;> omega
+          refine hCombine (rem - take) sc' hTail ?_ (by omega) hSpC hDC hMC hHC' hLC hTk' (fun k hk => ?_) hTerm
           · simp only [hNeSkipNat, ↓reduceIte, hRem1Nat, hTakeNat, hLkEq]
             rw [ite_eq_left hActNe0]
             have hM : rem.toNat.min (Leg.read s (legPtrAt p idx)).lockedMm.toNat =
@@ -562,7 +604,7 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
             · rw [h0, ← hLkEq]
               exact hTk0)
           refine hCombine rem s hTail (by simp [hNeSkipNat, hActNe0, hLk0]) (Nat.le_refl _) rfl
-            hD hM (by simpa using hH) hL (by simp) fun k hk => ?_
+            hD hM (by simpa using hH) hL (by simp) (fun k hk => ?_) (by simp [hLk0])
           refine ⟨fun _ => rfl, fun _ => rfl, UInt64.le_refl _, ?_, fun hKIdx _ _ _ => ?_⟩
           · cases Leg.read s (legPtrAt p (UInt64.ofNat k))
             rfl
@@ -577,7 +619,7 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
           rw [← hActEq]
           exact Classical.byContradiction fun hne => hActNz (bne_iff_ne.mpr hne)
         refine hCombine rem s hTail (by simp [hNeSkipNat, hAct0]) (Nat.le_refl _) rfl
-          hD hM (by simpa using hH) hL (by simp) fun k hk => ?_
+          hD hM (by simpa using hH) hL (by simp) (fun k hk => ?_) (by simp [hAct0])
         refine ⟨fun _ => rfl, fun _ => rfl, UInt64.le_refl _, ?_, fun hKIdx _ _ hA => ?_⟩
         · cases Leg.read s (legPtrAt p (UInt64.ofNat k))
           rfl
@@ -598,7 +640,13 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
             have h0 : (0 : UInt64).toNat = 0 := rfl
             omega))
           exact Classical.byContradiction fun hne => hDo ⟨hRpos, bne_iff_ne.mpr hne⟩
-      refine hCombine rem s hTail ?_ (Nat.le_refl _) rfl hD hM (by simpa using hH) hL (by simp) fun k hk => ?_
+      refine hCombine rem s hTail ?_ (Nat.le_refl _) rfl hD hM (by simpa using hH) hL (by simp)
+        (fun k hk => ?_) (by
+          rcases hOr with hR0 | hEqS
+          · subst hR0
+            simp
+          · subst hEqS
+            simp)
       · rcases hOr with hR0 | hEqS
         · subst hR0
           simp

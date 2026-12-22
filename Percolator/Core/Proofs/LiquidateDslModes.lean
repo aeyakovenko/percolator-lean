@@ -629,6 +629,21 @@ theorem liquidateRejectsInvalid_proved : LiquidateRejectsInvalid := by
         have hInSg := hInfo8.2.2.2.2.2.2.2.1.mp hSigPre
         exact hNotIn hInSg
 
+private theorem liqAllOtherActiveLockSumNat_eq_sumOther {d : ByteArray} {s : SvmState} {p : Ptr}
+    (slot : UInt64)
+    (h : ∀ k < 8, k ≠ slot.toNat → legAt d k = Leg.read s (legPtrAt p (UInt64.ofNat k))) :
+    liqAllOtherActiveLockSumNat d slot.toNat =
+      Percolator.Verify.AbstractKernelSpecsMode0.sumOtherActiveLocksFrom s p slot 0 := by
+  unfold Percolator.Verify.AbstractKernelSpecsMode0.sumOtherActiveLocksFrom liqAllOtherActiveLockSumNat
+  have h8 : MAX_LEGS.toNat = 8 := rfl
+  rw [h8, foldl_active_skip (fun k => legAt d k), Nat.zero_add]
+  refine congrArg List.sum (List.map_congr_left fun k hk => ?_)
+  have hk8 : k < 8 := List.mem_range.mp hk
+  rw [Nat.zero_add]
+  by_cases hks : k = slot.toNat
+  · simp [hks]
+  · rw [ite_eq_right hks, ite_eq_right hks, h k hk8 hks]
+
 /-! ### 3. Mode 0 Bankruptcy Safety (`LiquidateMode0BankruptcySafety`) -/
 
 theorem sf_trans {P : Ptr → Prop} {s1 s2 s3 : SvmState}
@@ -1603,7 +1618,7 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
     debit_free_liq_post M.pf M.hi hR1Room64 hDeb hFree
   have hSfPos : 0 < M.shortfall := M.hHealth.1 hB0
   obtain ⟨hKLt, hBkLt, hBufDr, hInsGeM, hInsEqM, hFee0M, hCapM0, hLkM0, hPnlM0, hRcFull⟩ := M.hHealth.2.1 hSfPos
-  obtain ⟨hBufM, hDrainM⟩ := hBufDr hB0
+  obtain ⟨hBufM, hDrainM, hDebitM⟩ := hBufDr hB0
   have hBufPost : (Market.read sPost mData).buffer = (Market.read M.sM mData).buffer :=
     readU64_eq_of_mem_agree (Nat.le_of_lt (sub_span_valid hVm (off := Market.bufferOff) (len := 8) (by decide)).2)
       (mkt_read_field_unch hVm hVp M.pf.mp M.hRoom.2 hFPost Market.bufferOff 8
@@ -1713,7 +1728,7 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
       exact Nat.min_le_left _ _
     refine ⟨M.hLegPre.1, M.hLegPre.2.1, M.hLegPre.2.2.2 ▸ M.hSideNe, M.hLegPre.2.2.1 ▸ M.hRawBPos,
       hKLt, hBkLt, ?_, ?_, ?_,
-      fun hF0 => hInsPost.trans (hInsEqM hF0), hFeeBound, hCapPost0, hRawPost0, hActPost0, hSidePost0, ?_⟩
+      fun hF0 => hInsPost.trans (hInsEqM hF0), hFeeBound, hCapPost0, hRawPost0, hActPost0, hSidePost0, ?_, ?_⟩
     · rw [hBufPost]
       rw [← hKey2] at hBufM
       exact hBufM
@@ -1736,20 +1751,27 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
       · exact hTotPost0.trans ((congrArg PortfolioHeader.totalLockedMm hS1HdrEq).trans (hT hTot))
     · rw [hInsPost]
       exact hInsGeM
-    intro k hk hNeK
-    have hMl : MAX_LEGS.toNat = 8 := by decide
-    rw [hLegPostRead k (by omega), hKey2, hLegPreRead k (by omega)]
-    have hkU : (UInt64.ofNat k).toNat < 8 := by
-      rw [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
-                                        omega)]
-      omega
-    have hNeU : UInt64.ofNat k ≠ M.slotIdx := fun e => hNeK (by
-      have := congrArg UInt64.toNat e
-      rwa [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
-                                         omega)] at this)
-    rw [(hPostOth1 (UInt64.ofNat k) hkU hNeU).trans (hS1LegEq (UInt64.ofNat k) hkU)]
-    have h := M.hOtherLegsM (UInt64.ofNat k) hkU hNeU
-    exact ⟨h.1, UInt64.le_iff_toNat_le.mpr h.2.1, h.2.2.1⟩
+    · intro k hk hNeK
+      have hMl : MAX_LEGS.toNat = 8 := by decide
+      rw [hLegPostRead k (by omega), hKey2, hLegPreRead k (by omega)]
+      have hkU : (UInt64.ofNat k).toNat < 8 := by
+        rw [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
+                                          omega)]
+        omega
+      have hNeU : UInt64.ofNat k ≠ M.slotIdx := fun e => hNeK (by
+        have := congrArg UInt64.toNat e
+        rwa [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
+                                           omega)] at this)
+      rw [(hPostOth1 (UInt64.ofNat k) hkU hNeU).trans (hS1LegEq (UInt64.ofNat k) hkU)]
+      have h := M.hOtherLegsM (UInt64.ofNat k) hkU hNeU
+      exact ⟨h.1, UInt64.le_iff_toNat_le.mpr h.2.1, h.2.2.1⟩
+    · rw [← hKey2] at hDebitM
+      rw [← hDebitM]
+      refine liqAllOtherActiveLockSumNat_eq_sumOther M.slotIdx fun k hk hNe => ?_
+      have hkU : (UInt64.ofNat k).toNat < 8 := Specs.ofNat_lt8 hk
+      have hNeU : UInt64.ofNat k ≠ M.slotIdx := Specs.ofNat_ne hk hNe
+      rw [hLegPostRead k hk]
+      exact (hPostOth1 (UInt64.ofNat k) hkU hNeU).trans (hS1LegEq (UInt64.ofNat k) hkU)
   · intro k a h0 h1 h2 h3 h5 hLk
     rw [hRunCommit]
     have hNotDirty : ∀ i : Fin 7, i.val ∈ ([0, 1, 2, 5, 3] : List Nat) → k ≠ b.key i := by

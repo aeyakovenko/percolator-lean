@@ -272,7 +272,9 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       let l0 := Leg.read s (legPtrAt p (UInt64.ofNat k))
       let l1 := Leg.read s' (legPtrAt p (UInt64.ofNat k))
       (l0.active = 0 → l1 = l0) ∧ l1.lockedMm ≤ l0.lockedMm ∧
-      { l1 with lockedMm := l0.lockedMm } = l0 ∧ (ret.2 = 0 → l1 = l0)) := by
+      { l1 with lockedMm := l0.lockedMm } = l0 ∧ (ret.2 = 0 → l1 = l0)) ∧
+    sumOtherActiveLocksFrom s' p slotIdx 0 =
+      sumOtherActiveLocksFrom s p slotIdx 0 - rem3.toNat := by
   have hSpFinal : s'.stackSp = s.stackSp := by
     have hF := (settleFirewallLossMode0_foot (UInt64.lt_iff_toNat_lt.mpr hi) h).2
     exact UInt64.toNat_inj.mp (Nat.le_antisymm hF.2 hF.1)
@@ -371,17 +373,19 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         { l1 with lockedMm := l0.lockedMm } = l0 ∧ (rem3 = 0 → l1 = l0)) ∧
       (0 < sfAfterSib.toNat → ∀ k < 8, k ≠ slotIdx.toNat →
         (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).active ≠ 0 →
-        (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).lockedMm = 0) := by
+        (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).lockedMm = 0) ∧
+      sumOtherActiveLocksFrom s4 p slotIdx 0 =
+        sumOtherActiveLocksFrom s p slotIdx 0 - rem3.toNat := by
     by_cases hRemPos : rem3 > 0
     · rw [ite_eq_left hRemPos] at hDrain
-      obtain ⟨hSfNat, hSfLe, _, hD4, hM4, hH4, hL4, _, hLegs4⟩ :=
+      obtain ⟨hSfNat, hSfLe, _, hD4, hM4, hH4, hL4, _, hLegs4, hSum4⟩ :=
         drainSiblingLocksLoop_spec pf hi 0 rem3 sfAfterSib c3.rd c3.rm c3.rh c3.rl hDrain
       have hEx4 : L.active ≠ 0 →
           PflExact H (fun j => Leg.read s (legPtrAt p (.ofNat j))) →
           PflExact (PortfolioHeader.read s4 p) (fun j => Leg.read s4 (legPtrAt p (.ofNat j))) :=
         fun hA hE => drainSiblingLocksLoop_pflExact pf hi 0 rem3 sfAfterSib hDrain (c3.rh ▸ hEx3 hA hE)
       refine ⟨hSum3 ▸ hSfNat, hSfLe, hD4, hM4, by rw [hH4, hH3Eq, hH2Eq],
-        by rw [hH4, hH3Eq, hH2Eq], by rw [hH4, hH3Eq, hH2Eq], hL4, hEx4, ?_, ?_⟩
+        by rw [hH4, hH3Eq, hH2Eq], by rw [hH4, hH3Eq, hH2Eq], hL4, hEx4, ?_, ?_, hSum3 ▸ hSum4⟩
       · intro k hk hne
         have hLk := hLegs4 k hk
         rw [hOth3 k hk hne] at hLk
@@ -407,13 +411,15 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         by rw [c3.rh, hH3Eq, hH2Eq], by rw [c3.rh, hH3Eq, hH2Eq], by rw [c3.rh, hH3Eq, hH2Eq],
         c3.rl, fun hA hE => c3.rh ▸ hEx3 hA hE, ?_, fun hPos => by
           have h0 : (0 : UInt64).toNat = 0 := rfl
-          omega⟩
+          omega, by
+          rw [hSum3, hRem0]
+          simp⟩
       intro k hk hne
       rw [hOth3 k hk hne]
       refine ⟨fun _ => rfl, UInt64.le_refl _, ?_, fun _ => rfl⟩
       cases Leg.read s (legPtrAt p (UInt64.ofNat k))
       rfl
-  obtain ⟨hSfNat, hSfLe, hD4, hM4, hH4Mag, hH4Dex, hH4Cap, hL4, hEx4, hLegs4, hZeroSib4⟩ := hS4
+  obtain ⟨hSfNat, hSfLe, hD4, hM4, hH4Mag, hH4Dex, hH4Cap, hL4, hEx4, hLegs4, hZeroSib4, hSum4⟩ := hS4
   have c4 : Ctx s4 s4 d m p (legPtrAt p slotIdx) D M1 (PortfolioHeader.read s4 p) L3 :=
     ⟨hD4, hM4, rfl, hL4, MemStackOr.refl _ _⟩
   obtain ⟨writeOff, s5, hWo, h⟩ := (bind_ok_iff ..).mp h
@@ -616,7 +622,21 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         rw [hL3Eq]
         grind [minU]⟩,
       fun hWoPos => ?_⟩,
-    hEx7, fun k hk hne => ?_⟩
+    hEx7, fun k hk hne => ?_, by
+      change _ = sumOtherActiveLocksFrom s p slotIdx 0 - rem3.toNat
+      rw [← hSum4]
+      unfold sumOtherActiveLocksFrom
+      congr 1
+      apply List.map_congr_left
+      intro j hj
+      have hj8 : j < 8 := by
+        have := List.mem_range.mp hj
+        omega
+      dsimp only
+      by_cases hjs : 0 + j = slotIdx.toNat
+      · simp [hjs]
+      · simp only [Nat.zero_add] at hjs ⊢
+        rw [ite_eq_right hjs, ite_eq_right hjs, hOth47 j hj8 hjs]⟩
   · have hSum := (hRel7.ins.live hLive).1
     have hFr := hFr7.1
     exact UInt64.le_iff_toNat_le.mpr (by omega)

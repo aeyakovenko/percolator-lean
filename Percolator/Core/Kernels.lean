@@ -1029,9 +1029,9 @@ def settleFirewallLossMode0 (dexData mktData pflData : Ptr) (slotIdx posPnl loss
 /-- Settle `entryK → kSide` with the per-leg `lockedMm` firewall:
     1. Burns `lp.posPnl` first,
     2. Debits shared `freeCapital` (`PflOff.capital`) second,
-    3. Debits ONLY this leg's isolated `lp.lockedMm` third — **NEVER** any other leg's `lockedMm`!
+    3. Debits ONLY this leg's `lp.lockedMm` third, never a sibling leg's on this path.
     Guarantees BOTH:
-    - **Zero Cross-Market Contagion**: no market `M_atk` can EVER reduce `M_real.lockedMm`, AND
+    - **Shared-portfolio cross-margin**: only Op 12 Mode 0 (`#336`) drains siblings, separate portfolios isolated, AND
     - **Zero Bug 1B Shielding**: `shortfall > 0 ⇒ freeCapital' == 0 ∧ lp.lockedMm' == 0` ALWAYS!
     Charges market `m`'s own bad-debt `buffer` on shortfall; if that charge leaves `buffer == 0`
     while `STATUS_ACTIVE`, flips the market to `STATUS_WINDDOWN` immediately in this instruction.
@@ -1097,7 +1097,7 @@ def settleAndRefreshLegMode0 (dexData mktData pflData : Ptr) (slotIdx curSlot : 
   return shortfall
 
 /-- Op 12 dispatch wrapper: Mode 0 uses `settleAndRefreshLegMode0` (draining sibling locks
-    before buffer write-off); Mode 1 uses standard `settleAndRefreshLeg ... false`. -/
+    before buffer write-off), and Mode 1 uses standard `settleAndRefreshLeg ... false`. -/
 @[inline] def settleAndRefreshLegLiq (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64)
     (isMode0 : Bool) : SolanaM UInt64 :=
   if isMode0 then settleAndRefreshLegMode0 dexData mktData pflData slotIdx curSlot

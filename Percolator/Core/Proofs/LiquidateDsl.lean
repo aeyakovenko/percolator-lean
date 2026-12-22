@@ -1094,7 +1094,7 @@ private theorem liqHasUnderMmSibling_mono {c : Chain} {pData : ByteArray} {j a b
     dsimp only at hS ⊢
     omega
 
-private theorem foldl_active_skip (L : Nat → Leg) (j : Nat) (l : List Nat) (a : Nat) :
+theorem foldl_active_skip (L : Nat → Leg) (j : Nat) (l : List Nat) (a : Nat) :
     l.foldl (fun acc k => if k = j then acc else
       if (L k).active ≠ 0 then acc + (L k).lockedMm.toNat else acc) a =
     a + (l.map fun k => if k = j then 0 else
@@ -1213,7 +1213,10 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
          (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl = 0 ∧
          ((byteArrayRead ix 1 == 0) = true → 0 < writeOffNat → ∀ k < 8,
            (Leg.read sSet (legPtrAt (P.b.dataPtr 2) (.ofNat k))).active ≠ 0 →
-           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) (.ofNat k))).lockedMm = 0)) ∧
+           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) (.ofNat k))).lockedMm = 0) ∧
+         ((byteArrayRead ix 1 == 0) = true →
+           sumOtherActiveLocksFrom sSet (P.b.dataPtr 2) slotIdx 0 =
+             sumOtherActiveLocksFrom P.b.sPre (P.b.dataPtr 2) slotIdx 0 - sfNat)) ∧
        (l0.entryK ≤ kSide →
          shortfall = 0 ∧
          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ≤
@@ -1712,7 +1715,9 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
             (0 < writeOffNat →
               (∀ k < 8, (Leg.read sM (legPtrAt fData (.ofNat k))).active ≠ 0 →
                 (Leg.read sM (legPtrAt fData (.ofNat k))).lockedMm = 0) ∧
-              (pflTotalsExact p0Data → (PortfolioHeader.read sM fData).totalLockedMm = 0))) ∧
+              (pflTotalsExact p0Data → (PortfolioHeader.read sM fData).totalLockedMm = 0)) ∧
+            Percolator.Verify.AbstractKernelSpecsMode0.sumOtherActiveLocksFrom sM fData slotIdx 0 =
+              liqAllOtherActiveLockSumNat p0Data slotIdx.toNat - sfNat) ∧
           m0.insurance ≤ (Market.read sM mData).insurance ∧
           (m0.insFronted = 0 → (Market.read sM mData).insurance = m0.insurance) ∧
           liqFee = 0 ∧
@@ -1738,7 +1743,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         change (c.acctOrEmpty (b.key 2)).data = (c.acctOrEmpty P.pfl.key).data
         rw [hKey2]
       refine ⟨hMode0Sf, fun hSfPos => ?_, fun hSf0 => ?_⟩
-      · obtain ⟨hKLt, hBkLt, hBufSet, hInsGeSet, hInsEqSet, hCapS0, hLkS0, hPnlS0, hDrain⟩ := hSetBk hSfPos
+      · obtain ⟨hKLt, hBkLt, hBufSet, hInsGeSet, hInsEqSet, hCapS0, hLkS0, hPnlS0, hDrain, hDebit⟩ := hSetBk hSfPos
         have hFC0 : freeCap = 0 := hCapSet.trans hCapS0
         have hLL0 : legLock = 0 := hLockSet.trans hLkS0
         have hPP0 : posPnl = 0 := hPnlSet.trans hPnlS0
@@ -1778,7 +1783,23 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           replace hLocks : sumOtherActiveLocksFrom P.b.sPre (P.b.dataPtr 2) slotIdx 0 =
               liqAllOtherActiveLockSumNat (c.acctOrEmpty P.pfl.key).data slotIdx.toNat := hLocks
           simp only [hAb, ↓reduceIte, hLocks] at hBufSet hDrain
-          refine ⟨by rw [hMktEqM]; exact hBufSet, fun hW => ?_⟩
+          have hSumM : sumOtherActiveLocksFrom sM fData slotIdx 0 =
+              sumOtherActiveLocksFrom sSet fData slotIdx 0 := by
+            unfold sumOtherActiveLocksFrom
+            congr 1
+            refine List.map_congr_left fun k hk => ?_
+            have hk8 : k < 8 := by
+              have := List.mem_range.mp hk
+              omega
+            dsimp only
+            rw [Nat.zero_add]
+            by_cases hks : k = slotIdx.toNat
+            · simp [hks]
+            · rw [ite_eq_right hks, ite_eq_right hks,
+                hOthSet _ (Specs.ofNat_lt8 hk8) (Specs.ofNat_ne hk8 hks)]
+          have hDeb := hDebit hAb
+          rw [← hSumM, hLocks] at hDeb
+          refine ⟨by rw [hMktEqM]; exact hBufSet, fun hW => ?_, hDeb⟩
           have hZero : ∀ k < 8, (Leg.read sM (legPtrAt fData (.ofNat k))).active ≠ 0 →
               (Leg.read sM (legPtrAt fData (.ofNat k))).lockedMm = 0 := fun k hk hA => by
             by_cases hKs : UInt64.ofNat k = slotIdx
