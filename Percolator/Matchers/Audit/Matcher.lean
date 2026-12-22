@@ -40,6 +40,7 @@ def MatcherInitPinsAuthorityAndFrame : Prop :=
       c0.ret.magic = 0 ∧ 36 ≤ ix.size ∧ 1 ≤ nAllowed ∧ nAllowed ≤ MAX_LEGS.toNat ∧
       28 + nAllowed * 8 ≤ ix.size ∧ halfSp ≤ BPS_DEN ∧ 0 < maxFill ∧
       (runMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readPropCtx ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.ret.status = 0 ∧ c'.owner = owner.key ∧
       c'.halfSpreadBps = halfSp ∧ c'.impactBps = impact ∧ c'.maxFillQty = maxFill ∧
@@ -68,6 +69,7 @@ def MatcherUpdateAuthAndImmutableAllowlist : Prop :=
       c0.ret.magic = MAGIC_MRET ∧ 28 ≤ ix.size ∧
       byteArrayReadU64 ix 4 ≤ BPS_DEN ∧ 0 < byteArrayReadU64 ix 20 ∧
       (runMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readPropCtx ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.owner = c0.owner ∧
       c'.paused = byteArrayRead ix 1 ∧
@@ -129,6 +131,7 @@ def MatcherQuoteBoundsReturnAndFrame : Prop :=
       1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 32 + k * 48 ≤ ix.size ∧
       1 ≤ c0.allowedCount.toNat ∧ c0.allowedCount.toNat ≤ MAX_LEGS.toNat ∧
       (runMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readPropCtx ctx'.data
       c'.ret = ⟨MAGIC_MRET, 0, byteArrayReadU64 ix 24⟩ ∧
       (∀ j, j < k → PropQuoteLegBound (c.acctOrEmpty ctx.key).data ctx'.data ix j) ∧

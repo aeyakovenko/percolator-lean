@@ -110,7 +110,7 @@ theorem limitCancelAuthClearsAndFrame_proved : LimitCancelAuthClearsAndFrame := 
           (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
             rw [hSz0']
             decide)).symm.trans hMag0,
-          hLook, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2, ?_,
+          hLook, rb.owner_eq, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2, ?_,
           fun h4 => absurd (hOp3.symm.trans h4) (by decide),
           fun k hNe => by
             rw [runLimitMatcher, hChain]
@@ -225,7 +225,7 @@ theorem limitCancelAuthClearsAndFrame_proved : LimitCancelAuthClearsAndFrame := 
           (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
             rw [hSz0']
             decide)).symm.trans hMag0,
-          hLook, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
+          hLook, rb.owner_eq, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
           fun h3 => absurd (hOp4.symm.trans h3) (by decide), ?_,
           fun k hNe => by
             rw [runLimitMatcher, hChain]
@@ -509,7 +509,7 @@ theorem limitCrankTrailingMonotoneAndFresh_proved : LimitCrankTrailingMonotoneAn
           rw [hMktSz']
           decide)).symm.trans hMktSt,
         hFresh1', hFresh2', hAct0', hType0', hMid0', hFlg0',
-        hLook, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2, ?_, ?_,
+        hLook, rb.owner_eq, ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2, ?_, ?_,
         fun k hNe => by
           rw [runLimitMatcher, hChain]
           exact commitTx_eq_of_slot0_data b (by decide) hLive hNd0 hFrame hNe⟩

@@ -37,6 +37,7 @@ def LimitInitPinsOwnerDexProgAndFrame : Prop :=
       (c.acctOrEmpty dex.key).owner = percProg.key ∧
       (c.acctOrEmpty dex.key).data.size = DexOff.size.toNat ∧ d0.magic = MAGIC_DEX ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readLimitBook ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.ret.status = 0 ∧ c'.owner = owner.key ∧
       c'.percolatorProg = percProg.key ∧ c'.dex = dex.key ∧ c'.paused = 0 ∧
@@ -75,6 +76,7 @@ def LimitPlaceOrderAuthValidationAndFrame : Prop :=
       54 ≤ ix.size ∧ slotIdx < MAX_ORDERS.toNat ∧ otype ≤ OrdType.twap ∧
       0 < mid ∧ 0 < remQ ∧ limP ≤ MAX_PRICE ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readLimitBook ctx'.data
       let s' := readOrderSlot ctx'.data slotIdx
       c'.ret.magic = MAGIC_MRET ∧ c'.owner = c0.owner ∧
@@ -273,6 +275,7 @@ def LimitFillCallerAuthReturnAndFrame : Prop :=
         c0.dex lpPfl.key ctx.key c0.percolatorProg ∧
       1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 32 + k * 48 ≤ ix.size ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readLimitBook ctx'.data
       c'.ret = ⟨MAGIC_MRET, 0, byteArrayReadU64 ix 24⟩ ∧
       (∀ j, j < k → LimitFillLegBound (c.acctOrEmpty ctx.key).data ctx'.data ix slotOf j) ∧
@@ -297,6 +300,7 @@ def LimitCancelAuthClearsAndFrame : Prop :=
       owner.key ∈ sg ∧ owner.key = c0.owner ∧ metaIsWritable ms ctx.key = true ∧
       (c.acctOrEmpty ctx.key).owner = pid ∧ c0.ret.magic = MAGIC_MRET ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readLimitBook ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.owner = c0.owner ∧
       c'.percolatorProg = c0.percolatorProg ∧ c'.dex = c0.dex ∧ c'.paused = c0.paused ∧
@@ -333,6 +337,7 @@ def LimitCrankTrailingMonotoneAndFresh : Prop :=
       o0.active ≠ 0 ∧ o0.orderType = OrdType.trailingStop ∧
       o0.marketId = m0.marketId ∧ (o0.flags &&& OrdFlag.triggered) = 0 ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readLimitBook ctx'.data
       let o' := readOrderSlot ctx'.data slotIdx
       c'.ret.magic = MAGIC_MRET ∧ c'.owner = c0.owner ∧

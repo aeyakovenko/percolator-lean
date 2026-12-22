@@ -49,6 +49,7 @@ def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
       maxSkew ≤ BPS_DEN ∧ maxSkew.toNat + crossB.toNat ≤ baseSp.toNat + redSp.toNat ∧
       1 ≤ maxUtil ∧ maxUtil ≤ 20_000 ∧
       (runOracleAmm c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readAmmCtx ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.ret.status = 0 ∧
       c'.lpPfl = lpPfl.key ∧ c'.percolatorProg = percProg.key ∧
@@ -151,6 +152,7 @@ def OracleAmmQuoteAuthRiskReturnAndFrame : Prop :=
       feedAcc.key = readAmmSlotFeedAccount (c.acctOrEmpty ctx.key).data mSlot ∧
       (c.acctOrEmpty feedAcc.key).owner = readAmmSlotFeedOwner (c.acctOrEmpty ctx.key).data mSlot ∧
       (runOracleAmm c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readAmmCtx ctx'.data
       let execP := readQuotePrice ctx'.data 0
       let fillQ := readQuoteQty ctx'.data 0
@@ -194,6 +196,7 @@ def OracleAmmExitControlAuthCooldownAndFrame : Prop :=
       (c.acctOrEmpty lpPfl.key).data.size = PflOff.size.toNat ∧
       p0.magic = MAGIC_PORTFOLIO ∧ lpOwner.key ∈ sg ∧ lpOwner.key = p0.owner ∧
       (runOracleAmm c pid ms sg ix).accts ctx.key = some ctx' ∧
+      ctx'.owner = (c.acctOrEmpty ctx.key).owner ∧
       let c' := readAmmCtx ctx'.data
       c'.ret.magic = MAGIC_MRET ∧ c'.lpPfl = c0.lpPfl ∧ c'.dex = c0.dex ∧
       c'.percolatorProg = c0.percolatorProg ∧ c'.allowedCount = c0.allowedCount ∧

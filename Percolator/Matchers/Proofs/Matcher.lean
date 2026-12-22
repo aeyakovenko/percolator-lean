@@ -175,7 +175,7 @@ theorem matcherInitPinsAuthorityAndFrame_proved : MatcherInitPinsAuthorityAndFra
         (sPre_readU32_u64 b hNd0 (off := 0) (by
           rw [hSz0']
           decide)).symm.trans hMag0,
-        hIx36, hN1, hN8, hNLen, hHalf, hFill, hLook,
+        hIx36, hN1, hN8, hNLen, hHalf, hFill, hLook, rb.owner_eq,
         (slotReadback_readU32 rb (off := 0) (by
           rw [hSz00]
           decide)).trans hPMag,
@@ -362,7 +362,7 @@ theorem matcherUpdateAuthAndImmutableAllowlist_proved : MatcherUpdateAuthAndImmu
         (sPre_readU32_u64 b hNd0 (off := PropOff.magic) (by
           rw [hSz0']
           decide)).symm.trans hMag0,
-        hIx28, hHalf, hFill, hLook,
+        hIx28, hHalf, hFill, hLook, rb.owner_eq,
         (slotReadback_readU32 rb (off := 0) (by
           rw [hSz00]
           decide)).trans hPMag,
@@ -546,7 +546,7 @@ theorem matcherQuoteBoundsReturnAndFrame_proved : MatcherQuoteBoundsReturnAndFra
         change (b.sPre.readU8 (b.dataPtr 0 + PropOff.allowedCount)).toUInt64.toNat ≤ 8 at hA8
         rw [hAlc0] at hA8
         exact hA8,
-      hLook,
+      hLook, rb.owner_eq,
       by
         dsimp only [readPropCtx, readMatcherReturn]
         rw [slotReadback_readU32 rb (off := 0) (by

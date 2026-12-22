@@ -97,7 +97,7 @@ theorem limitFillCallerAuthReturnAndFrameNV_of_l3
   have hOp : byteArrayRead lFillIxNV 0 = 2 := by decide
   have hOk := lFillOkNV
   obtain ⟨ctx, sysvarIx, lpPfl, rest, ctx', _, hMs, _, _, _, _, _, _, _, _, _, _, _, _,
-    hK1, hK8, hFits, hLook, hRet, hLegs, _, _, _, _, _, hFrame⟩ :=
+    hK1, hK8, hFits, hLook, _, hRet, hLegs, _, _, _, _, _, hFrame⟩ :=
     hL3 lFillChainNV lPid lFillMetas [] lFillIxNV hB hL hPos hOp hOk
   have hCtxEq : ctx = ⟨lCtxKey, true⟩ := by
     cases hMs

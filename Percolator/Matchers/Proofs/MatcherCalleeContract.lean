@@ -37,7 +37,7 @@ theorem matcher_returns_ok
     (hHead : PropAskHeadroom ix) :
     ∃ ctx rest, ms = ctx :: rest ∧
       MatcherReturnOk c (runMatcher c pid ms sg ix) ctx.key ix preSeq := by
-  obtain ⟨ctx, rest, ctx', hMs, _, _, _, _, hK1, hK8, hFits, _, _, hLook, hRet, hLegs,
+  obtain ⟨ctx, rest, ctx', hMs, _, _, _, _, hK1, hK8, hFits, _, _, hLook, _, hRet, hLegs,
     _, _, _, _, _, _, _, hFrame⟩ := hM3 c pid ms sg ix hB hLive hPos hOp hOk
   refine ⟨ctx, rest, hMs, ctx', hLook, hK1, hK8, hFits, ?_, ?_, hFrame⟩
   · rw [← hSeq]
@@ -65,7 +65,7 @@ theorem limitMatcher_returns_ok
     ∃ ctx sysvarIx lpPfl rest, ms = ctx :: sysvarIx :: lpPfl :: rest ∧
       MatcherReturnOk c (runLimitMatcher c pid ms sg ix) ctx.key ix preSeq := by
   obtain ⟨ctx, sysvarIx, lpPfl, rest, ctx', _, hMs, _, _, _, _, _, _, _, _, _, _, _, _,
-    hK1, hK8, hFits, hLook, hRet, hLegs, _, _, _, _, _, hFrame⟩ :=
+    hK1, hK8, hFits, hLook, _, hRet, hLegs, _, _, _, _, _, hFrame⟩ :=
     hL3 c pid ms sg ix hB hLive hPos hOp hOk
   refine ⟨ctx, sysvarIx, lpPfl, rest, hMs, ctx', hLook, hK1, hK8, hFits, ?_, ?_, hFrame⟩
   · rw [← hSeq]
@@ -89,8 +89,8 @@ theorem oracleAmm_returns_ok
     ∃ ctx feedAcc lpPfl rest, ms = ctx :: feedAcc :: lpPfl :: rest ∧
       MatcherReturnOk c (runOracleAmm c pid ms sg ix) ctx.key ix preSeq := by
   obtain ⟨ctx, feedAcc, lpPfl, rest, ctx', _, hMs, _, _, _, h80, hK1Eq, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, hLook, hRet, hExecPos, hExecLe, hFLe, _, _, _, _, _, _, _, _, _, _, _, _,
-    hFrame⟩ := hA2 c pid ms sg ix hB hLive hPos hOp hOk
+    _, _, _, _, _, _, _, _, hLook, _, hRet, hExecPos, hExecLe, hFLe, _, _, _, _, _, _, _, _, _, _, _,
+    _, hFrame⟩ := hA2 c pid ms sg ix hB hLive hPos hOp hOk
   have hK1 : (byteArrayRead ix 1).toNat = 1 := by
     rw [hK1Eq]
     rfl

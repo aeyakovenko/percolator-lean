@@ -525,7 +525,7 @@ theorem oracleAmmInitPinsPortfolioMarketsAndFrame_proved :
         refine ⟨ctx, lpPfl, percProg, rest, ctx', rfl,
           hCtxSig, hCtxWr, hCtxOwn, hSz0Pre, hC0Mag, hLpKeyNz, hPercExec, hPercNePid,
           hNM1, hNM8, hIxLen, hBase1, hRedLe, hBaseDen, hCrossLe, hSkewDen, hEvPlus, hUtil1, hUtilMax,
-          hCtxEq, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
+          hCtxEq, hrb.owner_eq, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
         · change byteArrayReadU32 ctx'.data AmmOff.magic.toNat = MAGIC_MRET
           rw [slotReadback_readU32_u64 hrb (by
             rw [hSz0F]
@@ -899,7 +899,7 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
           hC0Allow ▸ hNAGe1, hC0Allow ▸ hNALe8, hC0Allow ▸ hMSlotNat, hMidS,
           hInfo2.2.2.2.1.symm.trans (hLpKey.trans hC0LpPfl),
           hInfo2.2.2.2.2.1.symm.trans (hLpOwn.trans hC0Perc),
-          hSz2, hP0Mag, hP0Dex, hP0Ctx, hFeedKey, hFeedOwn, hCtxEq,
+          hSz2, hP0Mag, hP0Dex, hP0Ctx, hFeedKey, hFeedOwn, hCtxEq, hrb.owner_eq,
           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
         · -- c'.ret = ⟨MAGIC_MRET, 0, reqSeq⟩
           have h1 : byteArrayReadU32 ctx'.data AmmOff.magic.toNat = MAGIC_MRET := by

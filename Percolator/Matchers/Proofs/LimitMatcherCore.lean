@@ -286,7 +286,7 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
             (sPre_readU32_u64 b hNd3 (off := DexOff.magic) (by
               rw [hDexSz']
               decide)).symm.trans hDexMag,
-            hLook,
+            hLook, rb.owner_eq,
             (slotReadback_readU32 rb (off := 0) (by
               rw [hSz00]
               decide)).trans hPMag,
@@ -496,7 +496,7 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
         (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
           rw [hSz0']
           decide)).symm.trans hMag0,
-        hIx54, hSlotNat, hOtype, hMidPos, hRemPos, hLimLe, hLook,
+        hIx54, hSlotNat, hOtype, hMidPos, hRemPos, hLimLe, hLook, rb.owner_eq,
         ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
         ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
         fun k hNe => by
@@ -820,7 +820,7 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           hSysAuth,
           by omega, by
             have : MAX_LEGS.toNat = 8 := rfl
-            omega, by omega, hLook,
+            omega, by omega, hLook, rb.owner_eq,
           by
             dsimp only [readLimitBook, readMatcherReturn]
             rw [slotReadback_readU32 rb (off := 0) (by

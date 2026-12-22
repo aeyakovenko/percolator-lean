@@ -127,7 +127,7 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrameNV_of_a2
   have hOp : byteArrayRead aQuoteIncIx 0 = 2 := by decide
   have hOk := aQuoteIncOk
   obtain ⟨ctx, feedAcc, lpPfl, rest, ctx', mSlot, hMs, _, _, _, h80, hK1Eq, _, _, _, _, _,
-    hSlotLt, _, _, _, _, _, _, _, _, _, hLook, hRet, hPPos, hPLe, hFLe, _, hContent,
+    hSlotLt, _, _, _, _, _, _, _, _, _, hLook, _, hRet, hPPos, hPLe, hFLe, _, hContent,
     _, _, _, _, _, _, _, _, _, _, hFrame⟩ :=
     hA2 aQuoteIncChain aPid aQuoteMetas [] aQuoteIncIx hB hL hPos hOp hOk
   have hCtxEq : ctx = ⟨aCtxKey, true⟩ := by
@@ -180,7 +180,7 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrameNV_of_a2
   have hOpR : byteArrayRead aQuoteRedIx 0 = 2 := by decide
   have hOkR := aQuoteRedOk
   obtain ⟨ctxR, feedAccR, lpPflR, restR, ctx'R, mSlotR, hMsR, _, _, _, h80R, hK1EqR, _, _, _, _, _,
-    hSlotLtR, _, _, _, _, _, _, _, _, _, hLookR, hRetR, hPPosR, hPLeR, hFLeR, _, hContentR,
+    hSlotLtR, _, _, _, _, _, _, _, _, _, hLookR, _, hRetR, hPPosR, hPLeR, hFLeR, _, hContentR,
     _, _, _, _, _, _, _, _, _, _, hFrameR⟩ :=
     hA2 aQuoteRedChain aPid aQuoteMetas [] aQuoteRedIx hBR hLR hPosR hOpR hOkR
   have hEqMetas : ctxR = ctx ∧ lpPflR = lpPfl := by
