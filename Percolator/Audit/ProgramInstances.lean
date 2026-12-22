@@ -420,13 +420,19 @@ attribute [local instance] chainAcctDecEq
 
 private abbrev funderKey : Pubkey := ⟨201, 202, 203, 204⟩
 private abbrev funderTokKey : Pubkey := ⟨205, 206, 207, 208⟩
+private abbrev payerKey : Pubkey := ⟨209, 210, 211, 212⟩
+
+/-- The system account that pays the rent of the two accounts the external transaction creates. -/
+private def payerAcct (lamports : UInt64) : ChainAcct :=
+  ⟨payerKey, systemProgId, lamports, mkZeroBytes 0, false⟩
 
 private def fundedC0 : Chain := Svm.WitnessKit.mkChain
   [ (abiRealmKey, mkFreshRealmAcct)
   , (abiMintKey, mkMintAcct 1000)
   , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
   , (splTokenProgId, abiSplProgAcct)
-  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000) ]
+  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000)
+  , (payerKey, payerAcct 3_000_000) ]
   10
 
 private def fundedC1 : Chain := Svm.WitnessKit.mkChain
@@ -434,11 +440,13 @@ private def fundedC1 : Chain := Svm.WitnessKit.mkChain
   , (abiMintKey, mkMintAcct 1000)
   , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
   , (splTokenProgId, abiSplProgAcct)
-  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000) ]
+  , (funderTokKey, mkSplTokAcct funderTokKey funderKey 1000)
+  , (payerKey, payerAcct 3_000_000) ]
   10
 
-/-- The external transaction: 300 tokens move from the funder into a new voter token account, and a
-    zeroed escrow account is allocated to the program. -/
+/-- The external transaction: 300 tokens move from the funder into a new voter token account, a
+    zeroed escrow account is allocated to the program, and the payer is debited 2,000,000 lamports,
+    1,000,000 for each new account. -/
 private def fundedC2 : Chain := Svm.WitnessKit.mkChain
   [ (abiRealmKey, mkRealmAcct 50)
   , (abiMintKey, mkMintAcct 1000)
@@ -446,7 +454,8 @@ private def fundedC2 : Chain := Svm.WitnessKit.mkChain
   , (splTokenProgId, abiSplProgAcct)
   , (funderTokKey, mkSplTokAcct funderTokKey funderKey 700)
   , (abiOwnTokKey, mkSplTokAcct abiOwnTokKey abiOwnerKey 300)
-  , (abiEscrowKey, ⟨abiEscrowKey, abiGovPid, 1_000_000, mkZeroBytes VoteEscrow.size.toNat, false⟩) ]
+  , (abiEscrowKey, ⟨abiEscrowKey, abiGovPid, 1_000_000, mkZeroBytes VoteEscrow.size.toNat, false⟩)
+  , (payerKey, payerAcct 1_000_000) ]
   10
 
 private theorem fundedInit_bounds :
@@ -519,9 +528,9 @@ private theorem fundedGenesis :
     fundedInit_bounds, by decide, by decide, fundedInit_ok, by decide, by decide, by decide +kernel,
     hZero, by decide +kernel, fundedInit_run.symm⟩
 
-/-- Every `fundedC1` account other than the funder's is unchanged by the external transaction. -/
+/-- Every `fundedC1` account other than the funder's and the payer is unchanged by the external transaction. -/
 private theorem funded_kept (k : Pubkey) (a : ChainAcct) (h : fundedC1.accts k = some a)
-    (hk : k ≠ funderTokKey) : fundedC2.accts k = some a := by
+    (hk : k ≠ funderTokKey) (hPay : k ≠ payerKey) : fundedC2.accts k = some a := by
   have hNew : ∀ x, fundedC1.accts x = none → k ≠ x := fun x hx hkx => by
     rw [hkx, hx] at h
     cases h
@@ -530,7 +539,7 @@ private theorem funded_kept (k : Pubkey) (a : ChainAcct) (h : fundedC1.accts k =
   rw [← h]
   unfold fundedC1 fundedC2 Svm.WitnessKit.mkChain
   simp [List.find?, beq_false_of_ne (Ne.symm hk), beq_false_of_ne (Ne.symm h1),
-    beq_false_of_ne (Ne.symm h2)]
+    beq_false_of_ne (Ne.symm h2), beq_false_of_ne (Ne.symm hPay)]
 
 /-- The accounts the external transaction adds or rewrites. -/
 private theorem funded_changed (k : Pubkey) (a' : ChainAcct) (h : fundedC2.accts k = some a')
@@ -559,11 +568,17 @@ private theorem funded_changed (k : Pubkey) (a' : ChainAcct) (h : fundedC2.accts
     change ∀ i, i < (mkZeroBytes VoteEscrow.size.toNat).size →
       byteArrayRead (mkZeroBytes VoteEscrow.size.toNat) i = 0
     decide +kernel
+  by_cases hP : k = payerKey
+  · subst hP
+    have hA : fundedC2.accts payerKey = some (payerAcct 1_000_000) := by
+      decide +kernel
+    cases Option.some.inj (h.symm.trans hA)
+    exact absurd hOwn (by decide +kernel)
   refine .inl ?_
   rw [← h]
   unfold fundedC1 fundedC2 Svm.WitnessKit.mkChain
   simp [List.find?, beq_false_of_ne (Ne.symm hF), beq_false_of_ne (Ne.symm hT),
-    beq_false_of_ne (Ne.symm hE)]
+    beq_false_of_ne (Ne.symm hE), beq_false_of_ne (Ne.symm hP)]
 
 private theorem funded_funder_owner (a : ChainAcct) (h : fundedC1.accts funderTokKey = some a) :
     a.splOwner = funderKey := by
@@ -571,6 +586,12 @@ private theorem funded_funder_owner (a : ChainAcct) (h : fundedC1.accts funderTo
     decide +kernel
   cases Option.some.inj (h.symm.trans hA)
   decide +kernel
+
+private theorem funded_payer (a : ChainAcct) (h : fundedC1.accts payerKey = some a) :
+    a = payerAcct 3_000_000 := by
+  have hA : fundedC1.accts payerKey = some (payerAcct 3_000_000) := by
+    decide +kernel
+  exact Option.some.inj (h.symm.trans hA)
 
 private theorem funded_env : GovEnv abiGovPid abiVaultKey abiEscAuthKey fundedC1 fundedC2 := by
   refine ⟨fun k a h hOwn => ?_, fun k a' h hOwn => ?_, fun a h _ _ _ hLive => ?_⟩
@@ -580,11 +601,15 @@ private theorem funded_env : GovEnv abiGovPid abiVaultKey abiEscAuthKey fundedC1
         decide +kernel
       cases Option.some.inj (h.symm.trans hA)
       exact absurd hOwn (by decide +kernel)
-    exact ⟨a.lamports, Nat.le_refl _, funded_kept k a h hk⟩
+    have hPay : k ≠ payerKey := fun hPay => by
+      subst hPay
+      cases funded_payer a h
+      exact absurd hOwn (by decide +kernel)
+    exact ⟨a.lamports, Nat.le_refl _, funded_kept k a h hk hPay⟩
   · rcases funded_changed k a' h hOwn with hSame | ⟨_, hZero⟩
     · exact .inl ⟨a', hSame, hOwn⟩
     · exact .inr hZero
-  · exact ⟨a, funded_kept _ a h (by decide), rfl, rfl, hLive, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  · exact ⟨a, funded_kept _ a h (by decide) (by decide), rfl, rfl, hLive, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, Nat.le_refl _⟩
 
 /-- The same pair of states is also a runtime external step, with the escrow authority as the only
@@ -606,7 +631,11 @@ private theorem funded_benign : DslChainStep abiGovPid govProgram.entrypoint gov
       rcases hNo with ⟨hOff, _⟩ | ⟨_, hNot⟩
       · exact absurd hOff (by decide)
       · exact hNot trivial
-    exact ⟨a, funded_kept k a h hk, hTok, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+    have hPay : k ≠ payerKey := fun hPay => by
+      subst hPay
+      cases funded_payer a h
+      exact absurd hTok.1 (by decide +kernel)
+    exact ⟨a, funded_kept k a h hk hPay, hTok, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
 
 private abbrev fundedSg : List Pubkey := [abiOwnerKey, abiEscrowKey]
 
@@ -644,6 +673,17 @@ private theorem funded_post : (fundedC3.acctOrEmpty abiVaultKey).splAmount = 100
   rw [govProgram_run]
   decide +kernel
 
+/-- The external transaction conserves lamports: what the payer loses is what the two new accounts
+    hold. -/
+private theorem funded_lamports :
+    (fundedC1.acctOrEmpty payerKey).lamports.toNat = 3_000_000 ∧
+    (fundedC1.acctOrEmpty abiOwnTokKey).lamports.toNat = 0 ∧
+    (fundedC1.acctOrEmpty abiEscrowKey).lamports.toNat = 0 ∧
+    (fundedC2.acctOrEmpty payerKey).lamports.toNat +
+      (fundedC2.acctOrEmpty abiOwnTokKey).lamports.toNat +
+      (fundedC2.acctOrEmpty abiEscrowKey).lamports.toNat = 3_000_000 := by
+  decide +kernel
+
 attribute [local irreducible] fundedC0 fundedC1 fundedC2
 
 private theorem funded_sign : ∀ k ∈ fundedSg, True ∧ ¬ k = abiEscAuthKey := fun k hk =>
@@ -661,7 +701,8 @@ private theorem funded_tx_step : fundedStep fundedC2 fundedEv fundedC3 := by
 /-- **Non-vacuity of `GovEnv`**: from a successful `InitGovRealm` (`c1`), one external step moves 300
     tokens into a token account that did not exist and allocates the voter's zeroed escrow account.
     That voter's `LockVoteCoins` of 100 then succeeds in a contract trace. The final state is solvent
-    with 100 tokens in the vault. -/
+    with 100 tokens in the vault. The external step conserves lamports across the payer, the voter
+    token account and the escrow. -/
 theorem gov_funded_voter_trace : ∃ c1 c2 c3 : Chain,
     let K := govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey
     let step := K.Step (· = abiEscAuthKey) (· = abiEscAuthKey) (fun _ => True)
@@ -670,12 +711,18 @@ theorem gov_funded_voter_trace : ∃ c1 c2 c3 : Chain,
     step c1 .externalBenign c2 ∧ step c2 (.tx lockMs [abiOwnerKey, abiEscrowKey] (lockVoteIx 100)) c3 ∧
     ReachChain step c1 c3 [.externalBenign, .tx lockMs [abiOwnerKey, abiEscrowKey] (lockVoteIx 100)] ∧
     (c3.acctOrEmpty abiVaultKey).splAmount = 100 ∧
-    (c3.acctOrEmpty abiOwnTokKey).splAmount = 200 ∧ K.Inv c3 := by
+    (c3.acctOrEmpty abiOwnTokKey).splAmount = 200 ∧ K.Inv c3 ∧
+    ∃ payer : Pubkey, (c1.acctOrEmpty payer).lamports.toNat = 3_000_000 ∧
+      (c1.acctOrEmpty payer).lamports.toNat + (c1.acctOrEmpty abiOwnTokKey).lamports.toNat +
+          (c1.acctOrEmpty abiEscrowKey).lamports.toNat =
+        (c2.acctOrEmpty payer).lamports.toNat + (c2.acctOrEmpty abiOwnTokKey).lamports.toNat +
+          (c2.acctOrEmpty abiEscrowKey).lamports.toNat := by
   have hReach : ReachChain fundedStep fundedC1 fundedC3 [.externalBenign, fundedEv] :=
     .cons funded_env_step (.cons funded_tx_step (.nil _))
   exact ⟨fundedC1, fundedC2, fundedC3, fundedGenesis, funded_facts.1, funded_facts.2,
     funded_env_step, funded_tx_step, hReach, funded_post.1, funded_post.2,
-    gov_solvency_trace fundedGenesis hReach⟩
+    gov_solvency_trace fundedGenesis hReach, payerKey, funded_lamports.1, by
+      rw [funded_lamports.1, funded_lamports.2.1, funded_lamports.2.2.1, funded_lamports.2.2.2]⟩
 
 end Percolator.Audit
 
