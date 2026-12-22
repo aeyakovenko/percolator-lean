@@ -7,11 +7,10 @@ open LeanSVM LeanSVM.CPI
 open LeanSVM.Verify (parseStrict7Trail)
 
 /-!
-The account declarations in `Percolator.TypedAccounts` check each slot's attributes
-in wire order. The vault handlers check the instruction length first, then the
-signature and writable flags, then the state account owners, sizes, and magics.
-These bundles parse the wire slots and reject duplicates so each handler can
-retain that validation order and its error precedence.
+The vault handlers check the instruction length first, then the signature and
+writable flags, then the state account owners, sizes, and magics. These bundles
+only parse the wire slots and reject duplicates, so each handler keeps that
+validation order and its error precedence.
 -/
 svm_accounts VaultTransferAccs (dupErr := PErr.aliasedAccounts) where
   | dex       : readOnly
