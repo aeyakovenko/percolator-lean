@@ -10,6 +10,7 @@ import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
 import Percolator.Oracles.Proofs.EwmaDslEq
 import Percolator.Vault.Proofs.VaultDslEq
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
@@ -216,7 +217,8 @@ theorem limitMatcher_crankTrailing_requires_active (input : Ptr) (s s' : SvmStat
     LimitMatcher.handleCrankTrailing input s = .ok () s') : ∃ (ctx mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId
     : Ptr) (s1 : SvmState), parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, mkt, ix, progId) s1 ∧ s1.readU8
     (dataPtr mkt + MktOff.status) = STATUS_ACTIVE := by
-  unfold LimitMatcher.handleCrankTrailing at h
+  rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at h
   svm_symexec h 20
   exact ⟨_, _, _, _, _, hparse, by assumption⟩
 theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt64) (s s' : SvmState) (h :

@@ -6,10 +6,10 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 **unified Op 23 callee CPI contract** (`MatcherReturnOk` / `MatcherCpiReturnOk` + `cpi_of_dispatch`):
 
 1. **`Percolator.Matcher`** (PropAMM / Spread Matcher — 515L incl. DSL module, 272 B `PropCtx`)
-2. **`Percolator.LimitMatcher`** (Personal 8-Slot Limit/SL/TP/Trailing/TWAP/OCO Orderbook Matcher — 828L, 896 B `LimitBookCtx`)
+2. **`Percolator.LimitMatcher`** (Personal 8-Slot Limit/SL/TP/Trailing/TWAP/OCO Orderbook Matcher — 1,079L over three files, 896 B `LimitBookCtx`)
 3. **`Percolator.OracleAmmMatcher`** (Zero-Owner Multi-Market EV+ Oracle AMM Matcher — 1,342L, 1,856 B `OracleAmmCtx`)
 
-- **Audit Statements (READ THIS — 1,069L total, 39.8% of raw program LOC / 34.6% w/ shared `Impl/Common.lean`):**
+- **Audit Statements (READ THIS — 1,069L total, 36.4% of raw program LOC / 32.0% w/ shared `Impl/Common.lean`):**
   - [`Percolator/Matchers/Audit/Common.lean`](Audit/Common.lean) — Unified Op 23 callee contract (`MatcherReturnOk`, `MatcherCpiReturnOk`, `MatcherCpiCallPre`, `MatcherDispatchSvmSpec`, `PropAskHeadroom`, `PropCpiAskHeadroom`)
   - [`Percolator/Matchers/Audit/Matcher.lean`](Audit/Matcher.lean) — PropAMM (4 universal + 4 `*NV`)
   - [`Percolator/Matchers/Audit/LimitMatcher.lean`](Audit/LimitMatcher.lean) — LimitMatcher (6 universal + 6 `*NV`)
@@ -34,20 +34,30 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 ## Audit Surface LOC Ratio (`Audit/ < Impl/`)
 
 Every companion matcher maintains a strictly smaller human-audited statement surface than its
-on-chain implementation (`1,069L / 2,685L = 39.8%` of raw Impl, `1,069L / 2,026L = 52.8%` of
+on-chain implementation (`1,069L / 2,936L = 36.4%` of raw Impl):
 non-comment Impl code):
 
 | Component | On-Chain Program (`Impl`) | Audit Statements (`Audit/`) | Ratio (`Audit / Impl`) | Executable ABI (`Abi/`) |
 |---|---:|---:|---:|---:|
 | `Percolator.Matcher` | 515L | 198L | 38.4% | 133L (10 `#guard`s) |
-| `Percolator.LimitMatcher` | 828L | 417L | 50.4% | 216L (11 `#guard`s) |
+| `Percolator.LimitMatcher` | 1,079L | 417L | 38.6% | 216L (11 `#guard`s) |
 | `Percolator.OracleAmmMatcher` | 1,342L | 286L | 21.3% | 262L (11 `#guard`s) |
 | Shared Callee Contract & Master Bundle | +404L (`Impl/Common.lean`) | +168L (`Audit/Common.lean` 147L + `Audit/MatchersAll.lean` 21L) | — | — |
-| **Total** | **2,685L** (3,089L w/ shared) | **1,069L** | **39.8%** (34.6% w/ shared) | **611L (32 `#guard`s)** |
+| **Total** | **2,936L** (3,340L w/ shared) | **1,069L** | **36.4%** (32.0% w/ shared) | **611L (32 `#guard`s)** |
 
-Machine-checked proof leaves (`Percolator/Matchers/Proofs/*.lean`): **22,193L** across 28 modular
+Machine-checked proof leaves (`Percolator/Matchers/Proofs/*.lean`): **23,593L** across 35 modular
 leaves (including `MatcherCalleeContract.lean`, `LimitMatcherFokTwap.lean`,
-`LimitMatcherFill{Books,Loop,L3}.lean`, `OracleAmm{Feed,Quote,QuoteTx,QuoteNV}.lean`).
+`LimitMatcherFill{Books,Loop,L3}.lean`, `LimitMatcherDsl*.lean`, `OracleAmm{Feed,Quote,QuoteTx,QuoteNV}.lean`).
+
+### `LimitMatcher` handlers on the `LeanSVM.Svm` DSL
+
+The six deployed handlers are declared in [`Impl/LimitMatcherDsl.lean`](Impl/LimitMatcherDsl.lean), over the
+kernels of [`Impl/LimitMatcherBase.lean`](Impl/LimitMatcherBase.lean).
+[`Proofs/LimitMatcherDslRef.lean`](Proofs/LimitMatcherDslRef.lean) keeps the earlier hand-written handlers,
+and [`Proofs/LimitMatcherDslRefine.lean`](Proofs/LimitMatcherDslRefine.lean) collects the `handle*_eq`
+equalities between the two. Five hold on every input and state. `InitBook` reads its three public keys before
+it zeroes the book, so its equality is stated for serialized runtime inputs (`ValidSerializedInput`), where no
+account key can overlap the book's data.
 
 ---
 

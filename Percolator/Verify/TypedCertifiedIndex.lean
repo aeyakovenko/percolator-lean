@@ -74,7 +74,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .oracleAmmMatcher => 35648
   | .ewmaOracle => 27360
   | .matcher => 12096
-  | .limitMatcher => 20088
+  | .limitMatcher => 22280
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
@@ -89,7 +89,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .oracleAmmMatcher => "6e2d9651726f4f5048263edaaa48ebf708654c361c0578f26f04144f86fc47e0"
   | .ewmaOracle => "d6247893d2476e67401984ea513e724fca808c72ebed0cd45e5268b34bc99252"
   | .matcher => "1276ed50d540fe9787d531bd7796716fb91d4c0e344687519c11f518512e5d32"
-  | .limitMatcher => "d32d93141776af41de6a1aeaff27c6a511b5a935f0d73165c89cf4a55848b936"
+  | .limitMatcher => "5e4fad81c93c3e496176767fe196cc4147e564c26f4baf8452fc04e16217a466"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/

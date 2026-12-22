@@ -152,7 +152,8 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
   have hParse : ∃ ctx owner percProg dex ix progId,
       Input.parseStrict4 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, owner, percProg, dex, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handleInitBook at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handleInitBook_eq (hB.valid_input pid)] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handleInitBook at hDisp
     obtain ⟨⟨ctx, owner, percProg, dex, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, owner, percProg, dex, ix, progId,
       by rwa [(Input.parseStrict4_sound _ _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
@@ -198,7 +199,8 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
               rw [h88]
               omega), h88]
           have hSz0 : (c.acctOrEmpty ctx.key).data.size = BookOff.size.toNat := by
-            unfold handleInitBook at hDisp
+            rw [Percolator.LimitMatcher.DslEq.handleInitBook_eq (hB.valid_input pid)] at hDisp
+            unfold Percolator.LimitMatcher.Ref.handleInitBook at hDisp
             svm_symexec hDisp
             cases hParse.symm.trans hparse
             rw [hA0] at hreq_4
@@ -348,7 +350,8 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
   have hParse : ∃ ctx owner ix progId,
       Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, owner, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handlePlaceOrder at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at hDisp
     obtain ⟨⟨ctx, owner, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, owner, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, ownV, ixS, progV, hParse⟩ := hParse
@@ -630,7 +633,8 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
   have hParse : ∃ ctx sysvarIx lpPfl ix progId,
       Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, sysvarIx, lpPfl, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handleFillOrders at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
     obtain ⟨⟨ctx, sysvarIx, lpPfl, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, sysvarIx, lpPfl, ix, progId,
       by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
@@ -662,7 +666,8 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
         have h88 : (88 : UInt64).toNat = 88 := rfl
         have hB896 : BookOff.size.toNat = 896 := rfl
         have hSz0 : (c.acctOrEmpty ctx.key).data.size = BookOff.size.toNat := by
-          unfold handleFillOrders at hDisp
+          rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
+          unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
           svm_symexec hDisp
           cases hParse.symm.trans hparse
           rw [hA0] at hreq_3

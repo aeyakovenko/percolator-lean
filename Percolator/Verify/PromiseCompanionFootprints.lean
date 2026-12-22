@@ -32,6 +32,7 @@ import Percolator.LimitMatcher
 import Percolator.Verify.TypedOracleAmmSpecs
 import LeanSVM.Verify.CpiLoopSpecs
 import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 namespace Percolator.Verify.PromiseCompanionFootprints
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Verify.MathSpecs LeanSVM.Input
@@ -393,32 +394,38 @@ theorem checkCaller_foot {a b l p q : Ptr} {s t : SvmState}
 /-! ### Handlers: every write is program-owned data of a real slot -/
 theorem initBook_foot : HandlerFoot 0 handleInitBook := by
   intro input accs ixLen s t hv _ h
-  unfold handleInitBook at h
+  rw [Percolator.LimitMatcher.DslEq.handleInitBook_eq hv] at h
+  unfold Percolator.LimitMatcher.Ref.handleInitBook at h
   svm_symexec +split h
   all_goals own_done 896 slot4 hv hparse
 theorem placeOrder_foot : HandlerFoot 0 handlePlaceOrder := by
   intro input accs ixLen s t hv _ h
-  unfold handlePlaceOrder at h
+  rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at h
   svm_symexec +split h using [clearOrderSlot_foot]
   all_goals own_done 896 slot2 hv hparse
 theorem fillOrders_foot : HandlerFoot 2048 handleFillOrders := by
   intro input accs ixLen s t hv hr h
-  unfold handleFillOrders at h
+  rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleFillOrders at h
   svm_symexec +split h using [checkCaller_foot, fillBatch_foot]
   all_goals own_done 896 slot3 hv hparse
 theorem cancelOrder_foot : HandlerFoot 0 handleCancelOrder := by
   intro input accs ixLen s t hv _ h
-  unfold handleCancelOrder at h
+  rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleCancelOrder at h
   svm_symexec +split h using [clearOrderSlot_foot]
   all_goals own_done 896 slot2 hv hparse
 theorem cancelAll_foot : HandlerFoot 0 handleCancelAll := by
   intro input accs ixLen s t hv _ h
-  unfold handleCancelAll at h
+  rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleCancelAll at h
   svm_symexec +split h using [clearAll_foot]
   all_goals own_done 896 slot2 hv hparse
 theorem crankTrailing_foot : HandlerFoot 40 handleCrankTrailing := by
   intro input accs ixLen s t hv hr h
-  unfold handleCrankTrailing at h
+  rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at h
   svm_symexec +split h using [clockSlot_foot]
   all_goals own_done 896 slot2 hv hparse
 

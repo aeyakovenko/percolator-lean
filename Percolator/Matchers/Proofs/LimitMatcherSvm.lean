@@ -1,5 +1,6 @@
 import Percolator.Matchers.Proofs.LimitMatcherFillSvm
 import Percolator.Matchers.Proofs.SvmKit
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 
 /-!
 # Percolator.Matchers.Proofs.LimitMatcherSvm
@@ -427,7 +428,16 @@ theorem initBook_svm
     post.readU8 (dataPtr ctx + BookOff.paused) = 0 ∧
     (∀ i : UInt64, i.toNat < 8 → post.readU8 (orderPtrAt (dataPtr ctx) i + OrdOff.active) = 0) ∧
     memEqOutside post.mem s.mem (inSpanNat (dataPtr ctx) 896) := by
-  unfold handleInitBook at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleInitBook_eq_of input s (fun c o pp dx _ _ _ h => by
+    cases hParse.symm.trans h
+    have hd : (dataPtr ctx).toNat + 896 < 2 ^ 64 := by
+      have h88 : (88 : UInt64).toNat = 88 := rfl
+      change (ctx + 88).toNat + 896 < 2 ^ 64
+      rw [UInt64.toNat_add, h88, Nat.mod_eq_of_lt (by omega)]
+      omega
+    exact ⟨DslEq.apart_of_disjoint hOwnDisj hd hOwnFit, DslEq.apart_of_disjoint hProgDisj hd hProgFit,
+      DslEq.apart_of_disjoint hDexDisj hd hDexFit⟩)] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleInitBook at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have h88 : (88 : UInt64).toNat = 88 := rfl
@@ -482,7 +492,8 @@ theorem placeOrder_svm
     rw [u64_add_toNat_noWrap (by
       rw [h256]
       omega), h256]
-  unfold handlePlaceOrder at hOk
+  rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
 -- Peel the order-type validation and optional OCO check join points (both pure read-only!)
@@ -856,7 +867,8 @@ theorem fillOrders_svm
       rw [h88]
       omega), h88]
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  unfold handleFillOrders at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleFillOrders at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   obtain ⟨_, s1, hCall, hOk⟩ := step_bind hOk
@@ -1033,7 +1045,8 @@ theorem cancelOrder_svm
     rw [u64_add_toNat_noWrap (by
       rw [h88]
       omega), h88]
-  unfold handleCancelOrder at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleCancelOrder at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_7
@@ -1060,7 +1073,8 @@ theorem cancelAll_svm
     rw [u64_add_toNat_noWrap (by
       rw [h88]
       omega), h88]
-  unfold handleCancelAll at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleCancelAll at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   obtain ⟨_, _, hAll0, hOut⟩ := clearAllOrdersLoop_spec (by omega) hOk
@@ -1119,7 +1133,8 @@ theorem crankTrailing_svm
       rw [h88]
       omega), h88]
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  unfold handleCrankTrailing at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have hClkRes := getClockSlot_ok_spec _ s s₁ (by omega) hSpNe (by assumption)

@@ -11,6 +11,7 @@ import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.Hygiene
 import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.Matchers.Proofs.OracleAmmMatcherRef
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 /-!
 # Compiled companion handler specifications
 -/
@@ -46,7 +47,8 @@ theorem limitMatcher_place_requires_owner_signer {input : Ptr} {s t : SvmState}
       accKey s owner = readPubkey s (book.dataPtr + BookOff.owner) ∧
       s.readU32 (book.dataPtr + BookOff.magic) = MAGIC_MRET ∧
       (s.readU8 (ix.ptr + 1)).toUInt64 < MAX_ORDERS := by
-  unfold handlePlaceOrder at h
+  rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at h
   obtain ⟨⟨book, owner, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
   dsimp only at h
   svm_peel_ext_all h
@@ -81,7 +83,8 @@ theorem limitMatcher_match_checks_lpPfl_and_caller {input : Ptr} {s s' : SvmStat
        readPubkey s (p + 102) = accKey s lpPfl ∧ readPubkey s (p + 168) = accKey s ctx ∧
        readPubkey s (p + 2 + accBytes) = readPubkey s (AccountView.dataPtr ctx + BookOff.percolatorProg) ∧
        s.readU8 (p + (36 + accBytes)) = IxOp.tradeWithMatcher) := by
-  unfold LimitMatcher.handleFillOrders at h
+  rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleFillOrders at h
   obtain ⟨⟨ctx, sysvarIx, lpPfl, ix, progId⟩, hP, k⟩ := bind_pureM_ok h
   dsimp only at k
   svm_peel_ext_all k

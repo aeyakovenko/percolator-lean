@@ -2,6 +2,7 @@ import LeanSVM.Verify.UInt64ArithAuto
 import Percolator.EwmaOracle
 import Percolator.LimitMatcher
 import Percolator.Oracles.Proofs.EwmaDslEq
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM.Input LeanSVM.CPI LeanSVM.Math
 open Percolator Percolator.LimitMatcher Percolator.EwmaOracle Percolator.OracleAdapter
@@ -40,7 +41,8 @@ theorem limitMatcher_oco_cancel_clears_slot (input : Ptr) (s s' : SvmState)
         let op := orderPtrAt (dataPtr ctx) slot
         (∀ x : UInt64, op.toNat ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0) ∧
         s'.readU8 (op + OrdOff.active) = 0 ∧ s'.readU64 (op + OrdOff.remainingQty) = 0) := by
-  unfold handleCancelOrder at h
+  rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at h
+  unfold Percolator.LimitMatcher.Ref.handleCancelOrder at h
   svm_symexec h
   refine ⟨_, _, _, _, _, hparse, hreq_1, hreq_6, rfl, hreq_7, fun hNW => ?_⟩
   unfold clearOrderSlot at h

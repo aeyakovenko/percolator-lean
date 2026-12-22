@@ -646,7 +646,8 @@ theorem limitMatcher_dispatch_svm_spec :
     simpa using hRun
   have hParse3 : ∃ ctx sys lp ix progId,
       Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts cs = .ok (ctx, sys, lp, ix, progId) cs := by
-    unfold Percolator.LimitMatcher.handleFillOrders at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
     obtain ⟨⟨ctx, sys, lp, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, sys, lp, ix, progId, by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, sysV, lpV, ixS, progV, hParse3⟩ := hParse3
@@ -666,7 +667,8 @@ theorem limitMatcher_dispatch_svm_spec :
       rw [hAfter, h8]
       omega), hAfter, h8]
   have hCtxSz : ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen = LimitMatcher.BookOff.size := by
-    unfold Percolator.LimitMatcher.handleFillOrders at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
     svm_symexec hDisp
     cases hParse3.symm.trans hparse
     rw [hA0] at hreq_3

@@ -1,4 +1,5 @@
 import Percolator.Matchers.Proofs.LimitMatcherFillLoop
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 
 /-!
 # Percolator.Matchers.Proofs.LimitMatcherFillL3
@@ -1038,7 +1039,8 @@ theorem fillOrders_books_svm
     rw [u64_add_toNat_noWrap (by
       rw [h88]
       omega), h88]
-  unfold handleFillOrders at hOk
+  rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hOk
+  unfold Percolator.LimitMatcher.Ref.handleFillOrders at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
   obtain ⟨_, s1, hCall, hOk⟩ := step_bind hOk

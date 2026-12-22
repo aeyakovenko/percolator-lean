@@ -2,6 +2,7 @@ import Percolator.Verify.AbstractInsuranceSpecs
 import Percolator.Verify.PromiseVaultLp
 import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.Vault.Proofs.VaultDslEq
+import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 
 /-!
 # Companion backward safety (`#200` items 1, 2, 14)
@@ -425,7 +426,8 @@ theorem limitMatcher_cancelAll_requires_owner_signer {input : Ptr} {s t : SvmSta
       s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ accOwner s book = readPubkey s prog ∧
       s.readU32 (book.dataPtr + LimitMatcher.BookOff.magic) = MAGIC_MRET ∧
       accKey s owner = readPubkey s (book.dataPtr + LimitMatcher.BookOff.owner) := by
-  unfold LimitMatcher.handleCancelAll at run
+  rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at run
+  unfold Percolator.LimitMatcher.Ref.handleCancelAll at run
   obtain ⟨⟨book, owner, ix, prog⟩, hp, run⟩ := bind_pureM_ok run
   dsimp only at run
   svm_peel_ext_all run

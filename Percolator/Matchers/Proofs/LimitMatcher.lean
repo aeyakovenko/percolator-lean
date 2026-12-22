@@ -28,7 +28,8 @@ theorem limitCancelAuthClearsAndFrame_proved : LimitCancelAuthClearsAndFrame := 
     have hParse : ∃ ctx owner ix progId,
         Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
           .ok (ctx, owner, ix, progId) (serializeTx c ms sg ixData pid) := by
-      unfold handleCancelOrder at hDisp
+      rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at hDisp
+      unfold Percolator.LimitMatcher.Ref.handleCancelOrder at hDisp
       obtain ⟨⟨ctx, owner, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
       exact ⟨ctx, owner, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
     obtain ⟨ctxV, ownV, ixS, progV, hParse⟩ := hParse
@@ -150,7 +151,8 @@ theorem limitCancelAuthClearsAndFrame_proved : LimitCancelAuthClearsAndFrame := 
     have hParse : ∃ ctx owner ix progId,
         Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
           .ok (ctx, owner, ix, progId) (serializeTx c ms sg ixData pid) := by
-      unfold handleCancelAll at hDisp
+      rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at hDisp
+      unfold Percolator.LimitMatcher.Ref.handleCancelAll at hDisp
       obtain ⟨⟨ctx, owner, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
       exact ⟨ctx, owner, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
     obtain ⟨ctxV, ownV, ixS, progV, hParse⟩ := hParse
@@ -276,7 +278,8 @@ theorem limitCrankTrailingMonotoneAndFresh_proved : LimitCrankTrailingMonotoneAn
   have hParse : ∃ ctx mkt ix progId,
       Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctx, mkt, ix, progId) (serializeTx c ms sg ixData pid) := by
-    unfold handleCrankTrailing at hDisp
+    rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at hDisp
+    unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at hDisp
     obtain ⟨⟨ctx, mkt, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, mkt, ix, progId, by rwa [(Input.parseStrict2_sound _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, mktV, ixS, progV, hParse⟩ := hParse
@@ -306,7 +309,8 @@ theorem limitCrankTrailingMonotoneAndFresh_proved : LimitCrankTrailingMonotoneAn
         show STACK_MEM_HI - 40 ≠ 0
         decide
       have ⟨hIx2, hMktSz⟩ : 2 ≤ ixData.size ∧ (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat := by
-        unfold handleCrankTrailing at hDisp
+        rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at hDisp
+        unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at hDisp
         svm_symexec hDisp
         cases hParse.symm.trans hparse
         rw [hIxEq] at hreq
@@ -559,7 +563,8 @@ theorem limitRejectsBadAuthOrPausedOrUnknown_proved : LimitRejectsBadAuthOrPause
     rcases hBad with ⟨hOp0, hNoSig⟩ | ⟨hOp134, hNoAuth⟩ | ⟨hOp2, hBadFill⟩ | ⟨hOp5, hInact⟩ | hGe6
     · rw [hOp0] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleInitBook at hDisp
+      rw [Percolator.LimitMatcher.DslEq.handleInitBook_eq (hB.valid_input pid)] at hDisp
+      unfold Percolator.LimitMatcher.Ref.handleInitBook at hDisp
       svm_symexec hDisp
       have hv := hB.valid_input pid
       obtain ⟨_, hLenS, hA0, hA1, _, _, _, _, hNd0', hNd1', _, _⟩ := hv.parseStrict4_ok hparse
@@ -621,22 +626,26 @@ theorem limitRejectsBadAuthOrPausedOrUnknown_proved : LimitRejectsBadAuthOrPause
       rcases hOp134 with hOp1 | hOp3 | hOp4
       · rw [hOp1] at hDisp
         simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-        unfold handlePlaceOrder at hDisp
+        rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at hDisp
+        unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at hDisp
         svm_symexec hDisp
         exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_4, hreq_6⟩
       · rw [hOp3] at hDisp
         simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-        unfold handleCancelOrder at hDisp
+        rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at hDisp
+        unfold Percolator.LimitMatcher.Ref.handleCancelOrder at hDisp
         svm_symexec hDisp
         exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_4, hreq_6⟩
       · rw [hOp4] at hDisp
         simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-        unfold handleCancelAll at hDisp
+        rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at hDisp
+        unfold Percolator.LimitMatcher.Ref.handleCancelAll at hDisp
         svm_symexec hDisp
         exact hAuthContra ⟨_, _, _, _, hparse, hreq, hreq_3, hreq_5⟩
     · rw [hOp2] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleFillOrders at hDisp
+      rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
+      unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
       svm_symexec hDisp
       obtain ⟨_, _, hCall, _⟩ := step_bind hDisp
       have ⟨_, hSys⟩ := checkCaller_spec hCall
@@ -679,7 +688,8 @@ theorem limitRejectsBadAuthOrPausedOrUnknown_proved : LimitRejectsBadAuthOrPause
       have hSpLo : 41 ≤ (serializeTx c ms sg ixData pid).stackSp.toNat := by
         show 41 ≤ STACK_MEM_HI.toNat
         decide
-      unfold handleCrankTrailing at hDisp
+      rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at hDisp
+      unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at hDisp
       svm_symexec hDisp
       have hv := hB.valid_input pid
       obtain ⟨_, hLenS, hA0, hA1, _, _, hNd0', hNd1'⟩ := hv.parseStrict2_ok hparse
