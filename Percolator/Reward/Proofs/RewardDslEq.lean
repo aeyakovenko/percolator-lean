@@ -303,6 +303,22 @@ theorem handleInitReward_eq (input : Ptr) : handleInitReward input = (do
   iterate 28 (try refine congrArg (Bind.bind _) (funext fun _ => ?_))
   simp only [initRun_eq_stage, DslEvent.slot5_0]
   unfold initPrefix
+  have hInitArgs : ∀ (cur : Query.Cursor Dsl.InitSlot),
+      Dsl.initIxArgsQ.run cur = (do
+        let bump ← loadU8 cur.ix.ptr 1
+        let burnMode ← loadU8 cur.ix.ptr 2
+        let epochSlots ← loadU64 cur.ix.ptr 4
+        let minBatchQuote ← loadU64 cur.ix.ptr 12
+        let initReserveRateE6 ← loadU64 cur.ix.ptr 20
+        Pure.pure ⟨bump, burnMode, epochSlots, minBatchQuote, initReserveRateE6⟩) := fun _ => rfl
+  have hInitChk : ∀ (a : Dsl.InitIxArgs),
+      (Dsl.initParamChecksScalar a).run = (do
+        SolanaM.require (a.epochSlots >= MIN_EPOCH_SLOTS && a.epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
+        SolanaM.require (a.minBatchQuote >= 1) PErr.invalidParams
+        SolanaM.require (a.minBatchQuote <= 4_611_686_018_427) PErr.invalidParams
+        SolanaM.require (a.initReserveRateE6 >= MIN_RATE_E6 && a.initReserveRateE6 <= MAX_RATE_E6)
+          PErr.invalidParams) := fun _ => rfl
+  simp only [hInitArgs, hInitChk, DslEvent.verifiedBody]
   repeat' (first
     | with_reducible refine (initCfgQ_bind ..).trans ?_
     | with_reducible refine (initMarketQ_bind ..).trans ?_
@@ -366,9 +382,11 @@ theorem startEpochTail_eq (cfg epochAcc : AccountView) (mktTerminal : Bool) (pul
     · rfl
     · rfl
   have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
-  simp only [DslEvent.verifiedBody, Dsl.startCommit, noClock, emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil,
-    DeclEvent.emit, DeclEvent.of, Event.emit, Fin.val_zero, hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le,
-    ge_iff_le, decide_true]
+  simp only [DslEvent.verifiedBody, Dsl.startCommit, Dsl.startPotQ, Dsl.startEpochFieldsWrites,
+    run_bind, run_pure, check, word, Query.add, Scalar.query, Scalar.add,
+    noClock, emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+    DeclEvent.emit, DeclEvent.of, Event.emit, Fin.val_zero, hReq, bind_assoc, pure_bind, hIte,
+    UInt64.zero_le, ge_iff_le, decide_true]
 
 set_option linter.unusedSimpArgs false in
 /-- Op 1 (`StartEpoch`) as straight-line `SolanaM`. -/
@@ -510,13 +528,428 @@ theorem handleSettleEpoch_eq (input : Ptr) : handleSettleEpoch input = (do
     · rfl
     · rfl
   have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
+  have hPaidRun : ∀ (qPot totBids virtBids : UInt64),
+      (Dsl.settleQuotePaidScalar qPot totBids virtBids).run = (do
+        let denom ← checkedAdd64 totBids virtBids
+        mulDiv64 qPot totBids denom) := fun _ _ _ => rfl
   simp only [DslEvent.verifiedBody, settleAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
-    nextCursor_discard,
+    nextCursor_discard, hPaidRun, Dsl.settleSinkQ, Dsl.settlePostQ, vec3,
     Dsl.settleOpenQ, DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3,
     DslEvent.slot5_4, Dsl.settleArgsQ, Dsl.rewardCfgQ,
-    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, noClock,
-    emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of, Event.emit, Fin.val_zero,
-    hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le, ge_iff_le, decide_true]
+    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    Scalar.query, Scalar.sub, Query.sub, noClock,
+    emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of,
+    Event.emit, Fin.val_zero, hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le, ge_iff_le, decide_true]
+
+private theorem writeU8_comm_ne (s : SvmState) (a b : UInt64) (v w : UInt8) (h : a ≠ b) :
+    (s.writeU8 a v).writeU8 b w = (s.writeU8 b w).writeU8 a v := by
+  simp only [SvmState.writeU8, SvmState.mk.injEq, and_true]
+  funext x
+  by_cases hxa : x = a
+  · rw [hxa]
+    have hxb : (a == b) = false := beq_eq_false_iff_ne.mpr h
+    simp [hxb]
+  · by_cases hxb : x = b
+    · rw [hxb]
+      have hba : (b == a) = false := beq_eq_false_iff_ne.mpr (Ne.symm h)
+      simp [hba]
+    · simp [beq_eq_false_iff_ne.mpr hxa, beq_eq_false_iff_ne.mpr hxb]
+
+private theorem writeU8_overwrite (s : SvmState) (a : UInt64) (v w : UInt8) :
+    (s.writeU8 a v).writeU8 a w = s.writeU8 a w := by
+  simp only [SvmState.writeU8, SvmState.mk.injEq, and_true]
+  funext x
+  by_cases hxa : x = a
+  · rw [hxa]
+    simp
+  · simp [beq_eq_false_iff_ne.mpr hxa]
+
+private theorem u64_add_ne_of_lt (p : UInt64) (i j : UInt64) (h : i ≠ j) : p + i ≠ p + j := by
+  intro heq
+  apply h
+  have h1 := congrArg (fun x => x - p) heq
+  have h2 : ∀ a : UInt64, p + a - p = a := fun a => by
+    apply UInt64.toBitVec_inj.mp
+    simp only [UInt64.toBitVec_sub, UInt64.toBitVec_add]
+    rw [BitVec.add_comm, BitVec.add_sub_cancel]
+  rw [h2 i, h2 j] at h1
+  exact h1
+
+private theorem u64_add_assoc_3 (p d : UInt64) : p + d + 2 + 1 = p + d + 3 := by
+  apply UInt64.toBitVec_inj.mp
+  exact BitVec.add_assoc _ _ _
+
+private theorem writeU32_comm_off (s : SvmState) (p d1 d2 : UInt64) (v1 v2 : UInt32)
+    (h : ∀ i j : Nat, i < 4 → j < 4 → d1 + UInt64.ofNat i ≠ d2 + UInt64.ofNat j) :
+    (s.writeU32 (p + d1) v1).writeU32 (p + d2) v2 =
+      (s.writeU32 (p + d2) v2).writeU32 (p + d1) v1 := by
+  simp only [SvmState.writeU32, SvmState.writeU16]
+  have hne : ∀ i j : UInt64, i.toNat < 4 → j.toNat < 4 → p + d1 + i ≠ p + d2 + j := by
+    intro i j hi hj
+    have ha : ∀ a b : UInt64, p + a + b = p + (a + b) := fun a b => by
+      apply UInt64.toBitVec_inj.mp
+      exact BitVec.add_assoc _ _ _
+    rw [ha, ha]
+    exact u64_add_ne_of_lt p _ _ (by
+      have hi' : i = UInt64.ofNat i.toNat := by simp
+      have hj' : j = UInt64.ofNat j.toNat := by simp
+      rw [hi', hj']
+      exact h i.toNat j.toNat hi hj)
+  have h00 : p + d1 ≠ p + d2 := by simpa using hne 0 0 (by decide) (by decide)
+  have h01 : p + d1 ≠ p + d2 + 1 := by simpa using hne 0 1 (by decide) (by decide)
+  have h02 : p + d1 ≠ p + d2 + 2 := by simpa using hne 0 2 (by decide) (by decide)
+  have h03 : p + d1 ≠ p + d2 + 2 + 1 := by
+    rw [u64_add_assoc_3]
+    simpa using hne 0 3 (by decide) (by decide)
+  have h10 : p + d1 + 1 ≠ p + d2 := by simpa using hne 1 0 (by decide) (by decide)
+  have h11 : p + d1 + 1 ≠ p + d2 + 1 := hne 1 1 (by decide) (by decide)
+  have h12 : p + d1 + 1 ≠ p + d2 + 2 := hne 1 2 (by decide) (by decide)
+  have h13 : p + d1 + 1 ≠ p + d2 + 2 + 1 := by
+    rw [u64_add_assoc_3]
+    exact hne 1 3 (by decide) (by decide)
+  have h20 : p + d1 + 2 ≠ p + d2 := by simpa using hne 2 0 (by decide) (by decide)
+  have h21 : p + d1 + 2 ≠ p + d2 + 1 := hne 2 1 (by decide) (by decide)
+  have h22 : p + d1 + 2 ≠ p + d2 + 2 := hne 2 2 (by decide) (by decide)
+  have h23 : p + d1 + 2 ≠ p + d2 + 2 + 1 := by
+    rw [u64_add_assoc_3]
+    exact hne 2 3 (by decide) (by decide)
+  have h30 : p + d1 + 2 + 1 ≠ p + d2 := by
+    rw [u64_add_assoc_3]
+    simpa using hne 3 0 (by decide) (by decide)
+  have h31 : p + d1 + 2 + 1 ≠ p + d2 + 1 := by
+    rw [u64_add_assoc_3]
+    exact hne 3 1 (by decide) (by decide)
+  have h32 : p + d1 + 2 + 1 ≠ p + d2 + 2 := by
+    rw [u64_add_assoc_3]
+    exact hne 3 2 (by decide) (by decide)
+  have h33 : p + d1 + 2 + 1 ≠ p + d2 + 2 + 1 := by
+    rw [u64_add_assoc_3, u64_add_assoc_3]
+    exact hne 3 3 (by decide) (by decide)
+  rw [writeU8_comm_ne _ _ _ _ _ h30, writeU8_comm_ne _ _ _ _ _ h20,
+      writeU8_comm_ne _ _ _ _ _ h10, writeU8_comm_ne _ _ _ _ _ h00,
+      writeU8_comm_ne _ _ _ _ _ h31, writeU8_comm_ne _ _ _ _ _ h21,
+      writeU8_comm_ne _ _ _ _ _ h11, writeU8_comm_ne _ _ _ _ _ h01,
+      writeU8_comm_ne _ _ _ _ _ h32, writeU8_comm_ne _ _ _ _ _ h22,
+      writeU8_comm_ne _ _ _ _ _ h12, writeU8_comm_ne _ _ _ _ _ h02,
+      writeU8_comm_ne _ _ _ _ _ h33, writeU8_comm_ne _ _ _ _ _ h23,
+      writeU8_comm_ne _ _ _ _ _ h13, writeU8_comm_ne _ _ _ _ _ h03]
+
+private theorem writeU64_comm_zero_off (s : SvmState) (p d : UInt64) (v1 v2 : UInt64)
+    (hlo : 8 ≤ d.toNat) (hhi : d.toNat + 8 < 2 ^ 64) :
+    (s.writeU64 p v1).writeU64 (p + d) v2 = (s.writeU64 (p + d) v2).writeU64 p v1 := by
+  have hp0 : p = p + 0 := by
+    apply UInt64.toBitVec_inj.mp
+    exact (BitVec.add_zero _).symm
+  have hp4 : p + d + 4 = p + (d + 4) := by
+    apply UInt64.toBitVec_inj.mp
+    exact BitVec.add_assoc _ _ _
+  have hd4 : (d + 4).toNat = d.toNat + 4 := by
+    rw [UInt64.toNat_add]
+    have h4 : (4 : UInt64).toNat = 4 := rfl
+    have hsz : UInt64.size = 2 ^ 64 := rfl
+    rw [h4]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hdAux : ∀ (a b : UInt64), a.toNat ≤ 4 → 8 ≤ b.toNat → b.toNat + 4 < 2 ^ 64 →
+      ∀ i j : Nat, i < 4 → j < 4 → a + UInt64.ofNat i ≠ b + UInt64.ofNat j := by
+    intro a b ha hb1 hb2 i j hi hj heq
+    have hnat := congrArg UInt64.toNat heq
+    rw [UInt64.toNat_add, UInt64.toNat_add] at hnat
+    have hi' : (UInt64.ofNat i).toNat = i := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (by omega)
+    have hj' : (UInt64.ofNat j).toNat = j := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (by omega)
+    rw [hi', hj'] at hnat
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
+    omega
+  simp only [SvmState.writeU64]
+  rw [hp4]
+  have hp0' : s.writeU32 p v1.toUInt32 = s.writeU32 (p + 0) v1.toUInt32 := by rw [← hp0]
+  rw [hp0']
+  rw [writeU32_comm_off _ p 4 d _ _ (hdAux 4 d (by decide) hlo (by omega)),
+      writeU32_comm_off _ p 0 d _ _ (hdAux 0 d (by decide) hlo (by omega)),
+      writeU32_comm_off _ p 4 (d + 4) _ _ (hdAux 4 (d + 4) (by decide) (by omega) (by omega)),
+      writeU32_comm_off _ p 0 (d + 4) _ _ (hdAux 0 (d + 4) (by decide) (by omega) (by omega)),
+      ← hp0]
+
+private theorem writeU64_zero_writeU32 (s : SvmState) (p : UInt64) (u : UInt32) :
+    (s.writeU64 p 0).writeU32 p u = s.writeU64 p u.toUInt64 := by
+  have hp0 : p = p + 0 := by
+    apply UInt64.toBitVec_inj.mp
+    exact (BitVec.add_zero _).symm
+  have hu32 : u.toUInt64.toUInt32 = u := by
+    apply UInt32.toNat_inj.mp
+    simp
+  have huHi : (u.toUInt64 >>> 32).toUInt32 = 0 := by
+    apply UInt32.toNat_inj.mp
+    have hlt : u.toNat < 2 ^ 32 := u.toNat_lt
+    have hsh : (u.toUInt64 >>> 32).toNat = u.toNat / 2 ^ 32 := by
+      rw [UInt64.toNat_shiftRight]
+      simp [Nat.shiftRight_eq_div_pow]
+    have h0 : (u.toUInt64 >>> 32).toNat = 0 := by
+      rw [hsh]
+      exact Nat.div_eq_of_lt hlt
+    simp [h0]
+  have hcomm : ∀ (t : SvmState) (v : UInt32),
+      (t.writeU32 (p + 4) 0).writeU32 p v = (t.writeU32 p v).writeU32 (p + 4) 0 := by
+    intro t v
+    have h1 : (t.writeU32 (p + 4) 0).writeU32 p v = (t.writeU32 (p + 4) 0).writeU32 (p + 0) v := by
+      rw [← hp0]
+    rw [h1, writeU32_comm_off t p 4 0 0 v (by
+      intro i j hi hj heq
+      have hnat := congrArg UInt64.toNat heq
+      rw [UInt64.toNat_add, UInt64.toNat_add] at hnat
+      have hi' : (UInt64.ofNat i).toNat = i := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt (by omega)
+      have hj' : (UInt64.ofNat j).toNat = j := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt (by omega)
+      have h4 : (4 : UInt64).toNat = 4 := rfl
+      have h0 : (0 : UInt64).toNat = 0 := rfl
+      rw [hi', hj', h4, h0] at hnat
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
+      omega), ← hp0]
+  have hovw : ∀ (t : SvmState) (v1 v2 : UInt32),
+      (t.writeU32 p v1).writeU32 p v2 = t.writeU32 p v2 := by
+    intro t v1 v2
+    simp only [SvmState.writeU32, SvmState.writeU16]
+    have hA : p + 2 + 1 = p + 3 := by
+      apply UInt64.toBitVec_inj.mp
+      exact BitVec.add_assoc _ _ _
+    have h01 : p ≠ p + 1 := by simp
+    have h02 : p ≠ p + 2 := by simp
+    have h03 : p ≠ p + 2 + 1 := by
+      rw [hA]
+      simp
+    have h12 : p + 1 ≠ p + 2 := u64_add_ne_of_lt p 1 2 (by decide)
+    have h13 : p + 1 ≠ p + 2 + 1 := by
+      rw [hA]
+      exact u64_add_ne_of_lt p 1 3 (by decide)
+    have h23 : p + 2 ≠ p + 2 + 1 := by
+      rw [hA]
+      exact u64_add_ne_of_lt p 2 3 (by decide)
+    rw [writeU8_comm_ne _ _ _ _ _ h03.symm, writeU8_comm_ne _ _ _ _ _ h02.symm,
+        writeU8_comm_ne _ _ _ _ _ h01.symm, writeU8_overwrite,
+        writeU8_comm_ne _ _ _ _ _ h13.symm, writeU8_comm_ne _ _ _ _ _ h12.symm,
+        writeU8_overwrite,
+        writeU8_comm_ne _ _ _ _ _ h23.symm, writeU8_overwrite, writeU8_overwrite]
+  have h0lo : (0 : UInt64).toUInt32 = 0 := rfl
+  have h0hi : ((0 : UInt64) >>> 32).toUInt32 = 0 := rfl
+  simp only [SvmState.writeU64, hu32, huHi, h0lo, h0hi]
+  rw [hcomm, hovw]
+
+private theorem zeroWords_step (p off n : UInt64) (h : (n == 0) = false) :
+    zeroWords p off n = (do
+      storeU64 p off 0
+      zeroWords p (off + 8) (n - 1)) := by
+  rw [zeroWords.eq_def]
+  simp [h]
+
+private theorem zeroWords_zero (p off : UInt64) : zeroWords p off 0 = Pure.pure () := by
+  rw [zeroWords.eq_def]
+  rfl
+
+private theorem zeroFillWrites_eq_zeroWords (p off : UInt64) (n : Nat) (h : n < 2 ^ 64)
+    (done : LeanSVM.Writes) :
+    (LeanSVM.Svm.DeclExt.zeroFillWrites off n done).emit p (Pure.pure ()) =
+      (do zeroWords p off (UInt64.ofNat n)
+          done.emit p (Pure.pure ())) := by
+  induction n generalizing off with
+  | zero =>
+    have h0 : UInt64.ofNat 0 = 0 := rfl
+    rw [h0, zeroWords_zero]
+    simp only [LeanSVM.Svm.DeclExt.zeroFillWrites, pure_bind]
+  | succ k ih =>
+    have hne : (UInt64.ofNat (k + 1) == 0) = false := by
+      apply beq_eq_false_iff_ne.mpr
+      intro heq
+      have hnat := congrArg UInt64.toNat heq
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h] at hnat
+      simp at hnat
+    have hsub : UInt64.ofNat (k + 1) - 1 = UInt64.ofNat k := by
+      apply UInt64.toNat_inj.mp
+      have hk1 : (UInt64.ofNat (k + 1)).toNat = k + 1 := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt h
+      have hk : (UInt64.ofNat k).toNat = k := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt (by omega)
+      have h1 : (1 : UInt64).toNat = 1 := rfl
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hk1, hk, h1]
+      omega
+    rw [zeroWords_step p off (UInt64.ofNat (k + 1)) hne, hsub]
+    simp only [LeanSVM.Svm.DeclExt.zeroFillWrites, LeanSVM.Writes.put, bind_assoc]
+    rw [ih (off + 8) (by omega)]
+
+private theorem zeroWords_comm_writeU64_zero (p off : UInt64) (n : Nat)
+    (hlo : 8 ≤ off.toNat) (hhi : off.toNat + 8 * n < 2 ^ 64) (s : SvmState) :
+    (do zeroWords p off (UInt64.ofNat n)
+        storeU64 p 0 0) s =
+      zeroWords p off (UInt64.ofNat n) (s.writeU64 p 0) := by
+  induction n generalizing off s with
+  | zero =>
+    have h0 : UInt64.ofNat 0 = 0 := rfl
+    rw [h0, zeroWords_zero]
+    simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, storeU64, rawStoreU64, UInt64.add_zero]
+  | succ k ih =>
+    have hlt : k + 1 < 2 ^ 64 := by omega
+    have hne : (UInt64.ofNat (k + 1) == 0) = false := by
+      apply beq_eq_false_iff_ne.mpr
+      intro heq
+      have hnat := congrArg UInt64.toNat heq
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt] at hnat
+      simp at hnat
+    have hsub : UInt64.ofNat (k + 1) - 1 = UInt64.ofNat k := by
+      apply UInt64.toNat_inj.mp
+      have hk1 : (UInt64.ofNat (k + 1)).toNat = k + 1 := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt hlt
+      have hk : (UInt64.ofNat k).toNat = k := by
+        rw [UInt64.toNat_ofNat']
+        exact Nat.mod_eq_of_lt (by omega)
+      have h1 : (1 : UInt64).toNat = 1 := rfl
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hk1, hk, h1]
+      omega
+    have hoff8 : (off + 8).toNat = off.toNat + 8 := by
+      rw [UInt64.toNat_add]
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      rw [h8]
+      exact Nat.mod_eq_of_lt (by omega)
+    rw [zeroWords_step p off (UInt64.ofNat (k + 1)) hne, hsub]
+    have hih := ih (off + 8) (by omega) (by omega) (s.writeU64 (p + off) 0)
+    simp only [Bind.bind, SolanaM.bind, storeU64, rawStoreU64] at hih ⊢
+    rw [hih, writeU64_comm_zero_off s p off 0 0 hlo (by omega)]
+
+theorem claimCloseWrites_eq (p : Ptr) :
+    Dsl.claimCloseWrites.emit p (Pure.pure ()) =
+      (do zeroWords p 0 (BidOff.size >>> 3)
+          storeU32 p BidOff.magic MAGIC_CLOSED) := by
+  funext s
+  have h15 : (BidOff.size >>> 3) = 15 := rfl
+  rw [h15]
+  unfold Dsl.claimCloseWrites
+  rw [zeroFillWrites_eq_zeroWords p 8 14 (by decide)]
+  rw [zeroWords_step p 0 15 (by decide)]
+  have h08 : (0 : UInt64) + 8 = 8 := rfl
+  have h14 : (15 : UInt64) - 1 = UInt64.ofNat 14 := rfl
+  rw [h08, h14]
+  simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, BidOff.magic,
+    storeU64, storeU32, rawStoreU64, rawStoreU32, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure,
+    UInt64.add_zero]
+  have hcomm := zeroWords_comm_writeU64_zero p 8 14 (by decide) (by decide) s
+  simp only [Bind.bind, SolanaM.bind, storeU64, rawStoreU64, UInt64.add_zero] at hcomm
+  rw [← hcomm]
+  cases hzw : zeroWords p 8 (UInt64.ofNat 14) s with
+  | ok u t =>
+    simp only [writeU64_zero_writeU32]
+  | err e t => rfl
+
+theorem claimCloseData_eq (r : AccountView) :
+    claimCloseData r =
+      (do zeroWords (AccountView.dataPtr r) 0 (BidOff.size >>> 3)
+          storeU32 (AccountView.dataPtr r) BidOff.magic MAGIC_CLOSED) :=
+  (DslEvent.verifiedBody_eq _ _).trans (claimCloseWrites_eq (AccountView.dataPtr r))
+
+private theorem ite_bind_sol {α β : Type} (c : Prop) [Decidable c] (t e : SolanaM α)
+    (f : α → SolanaM β) : (ite c t e >>= f) = ite c (t >>= f) (e >>= f) := by
+  split
+  · rfl
+  · rfl
+
+set_option linter.unusedSimpArgs false in
+private theorem claimRun_eq
+    (cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg : AccountView)
+    (ix : LeanSVM.ByteSlice) (progId : Ptr) :
+    claimRun cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg
+      ⟨DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint quoteTokProg,
+        ix, progId⟩ =
+    (do
+      SolanaM.require (← AccountView.isSigner bidder) Err.missingRequiredSignature
+      SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+      SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
+      SolanaM.require (← AccountView.isWritable bidReceipt) Err.invalidAccountData
+      SolanaM.require (← AccountView.isWritable bidder) Err.invalidAccountData
+      SolanaM.require (!(← pubkeyEq (AccountView.keyPtr bidReceipt) (AccountView.keyPtr bidder))) PErr.aliasedAccounts
+      checkRewardCfg cfg progId
+      checkEpochAcc epochAcc cfg progId
+      let cData := AccountView.dataPtr cfg
+      let eData := AccountView.dataPtr epochAcc
+      let rData := AccountView.dataPtr bidReceipt
+      SolanaM.require ((← loadU8 eData EpochOff.settled) == 1) RErr.epochNotEnded
+      SolanaM.require (← pubkeyEq (AccountView.ownerPtr bidReceipt) progId) Err.illegalOwner
+      SolanaM.require ((← AccountView.dataLen bidReceipt) == BidOff.size) Err.invalidAccountData
+      SolanaM.require ((← loadU32 rData BidOff.magic) == MAGIC_BID) PErr.invalidMagic
+      SolanaM.require (← pubkeyEq (rData + BidOff.cfg) (AccountView.keyPtr cfg)) RErr.epochMismatch
+      SolanaM.require (← pubkeyEq (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)) RErr.epochMismatch
+      SolanaM.require (← pubkeyEq (rData + BidOff.bidder) (AccountView.keyPtr bidder)) PErr.unauthorized
+      let epId ← loadU64 eData EpochOff.epochId
+      SolanaM.require ((← loadU64 rData BidOff.epochId) == epId) RErr.epochMismatch
+      SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteVault) (cData + RewOff.quoteVault)) RErr.vaultMismatch
+      SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteMint) (cData + RewOff.quoteMint)) RErr.mintMismatch
+      SolanaM.require (!(← pubkeyEq (AccountView.keyPtr quoteVault) (AccountView.keyPtr bidderQuoteTok)))
+        PErr.aliasedAccounts
+      LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
+      requireKeyEq (AccountView.ownerPtr quoteMint) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
+      requireKeyEq (AccountView.ownerPtr quoteVault) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
+      let qPot     ← loadU64 eData EpochOff.quotePot
+      let virtBids ← loadU64 eData EpochOff.virtBids
+      let totBids  ← loadU64 eData EpochOff.totalBids
+      let bidAmt   ← loadU64 rData BidOff.amount
+      let mut payout : UInt64 := 0
+      if bidAmt > 0 && totBids > 0 then
+        let denom ← checkedAdd64 totBids virtBids
+        payout ← mulDiv64 qPot bidAmt denom
+      zeroWords rData 0 (BidOff.size >>> 3)
+      storeU32 rData BidOff.magic MAGIC_CLOSED
+      let recLam ← AccountView.lamports bidReceipt
+      let bidLam ← AccountView.lamports bidder
+      AccountView.setLamports bidder (← checkedAdd64 bidLam recLam)
+      AccountView.setLamports bidReceipt 0
+      let newClaimedBids ← checkedAdd64 (← loadU64 eData EpochOff.claimedBids) bidAmt
+      SolanaM.require (newClaimedBids <= totBids) Err.arithmeticOverflow
+      storeU64 eData EpochOff.claimedBids newClaimedBids
+      if payout > 0 then
+        let newClaimed ← checkedAdd64 (← loadU64 eData EpochOff.claimedQuote) payout
+        let quotePaid  ← loadU64 eData EpochOff.quotePaid
+        SolanaM.require (newClaimed <= quotePaid) Err.arithmeticOverflow
+        storeU64 eData EpochOff.claimedQuote newClaimed
+        let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) payout Err.arithmeticOverflow
+        storeU64 cData RewOff.pendingClaims newPend
+      if totBids > 0 && newClaimedBids == totBids then
+        let curClaimedQ ← loadU64 eData EpochOff.claimedQuote
+        let quotePaid   ← loadU64 eData EpochOff.quotePaid
+        let dust        ← checkedSub64 quotePaid curClaimedQ Err.arithmeticOverflow
+        if dust > 0 then
+          let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) dust Err.arithmeticOverflow
+          let newRoll ← checkedAdd64 (← loadU64 cData RewOff.rolloverQuote) dust
+          storeU64 cData RewOff.pendingClaims newPend
+          storeU64 cData RewOff.rolloverQuote newRoll
+          storeU64 eData EpochOff.claimedQuote quotePaid
+      if payout > 0 then
+        let qDec ← loadU8 cData RewOff.quoteDecimals
+        let bump ← loadU8 cData RewOff.pdaBump
+        tokenTransferCheckedSigned quoteTokProg quoteVault quoteMint bidderQuoteTok rewAuthPda payout qDec
+          TAG_REW_AUTH (AccountView.keyPtr cfg) bump
+      log64 EVT_CLAIM_QUOTE epId bidAmt payout (← loadU64 eData EpochOff.claimedQuote)) := by
+  unfold claimRun claimPrefix checkRewardCfg checkEpochAcc requireKeyEq
+  have hReq : SolanaM.require true Err.invalidInstructionData = Pure.pure () := rfl
+  have hPayoutRun : ∀ (a : Dsl.ClaimArgs),
+      (Dsl.claimPayoutScalar a).run = (do
+        let denom ← checkedAdd64 a.totBids a.virtBids
+        mulDiv64 a.qPot a.bidAmt denom) := fun _ => rfl
+  simp only [DslEvent.verifiedBody, claimCloseData_eq, hPayoutRun,
+    Dsl.claimGuardQ, Dsl.claimArgsQ, Dsl.claimBidsQ,
+    Dsl.claimQuoteStage, Dsl.claimPendStage, Dsl.claimDustQ, Dsl.claimDustCommit, Dsl.claimCpiMetaQ,
+    Dsl.claimCommit, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
+    DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.rewardCfgQ,
+    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    Scalar.query, Scalar.add, Scalar.sub, Query.add, Query.sub, noClock,
+    emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit,
+    DeclEvent.of, Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one,
+    hReq, bind_assoc, pure_bind, UInt64.zero_le, ge_iff_le, decide_true]
+  simp only [ite_bind_sol, bind_assoc, pure_bind]
 
 set_option linter.unusedSimpArgs false in
 /-- Op 4 (`ClaimQuote`) as straight-line `SolanaM`. -/
@@ -619,12 +1052,9 @@ theorem handleClaimQuote_eq (input : Ptr) : handleClaimQuote input = (do
         TAG_REW_AUTH (AccountView.keyPtr cfg) bump
 
     log64 EVT_CLAIM_QUOTE epId bidAmt payout (← loadU64 eData EpochOff.claimedQuote)) := by
-  unfold handleClaimQuote checkRewardCfg checkEpochAcc requireKeyEq
-  simp only [DslEvent.verifiedBody, claimAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
-    nextCursor_discard, Dsl.claimGuardQ, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
-    DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.claimArgsQ, Dsl.rewardCfgQ,
-    Dsl.epochAccQ,
-    run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, bind_assoc, pure_bind]
+  unfold handleClaimQuote
+  simp only [claimRun_eq, DslEvent.verifiedBody, claimAccounts, parseIxOnly, requireNonDup,
+    requireNonDup_nextCursor_comm, nextCursor_discard, bind_assoc, pure_bind]
 
 set_option linter.unusedSimpArgs false in
 /-- Op 2 (`SubmitBid`) as straight-line `SolanaM`. -/
@@ -723,9 +1153,10 @@ theorem handleSubmitBid_eq (input : Ptr) : handleSubmitBid input = (do
     nextCursor_discard,
     Dsl.bidOpenQ, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
     DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.bidArgsQ, Dsl.bidReceiptQ,
+    Dsl.bidReceiptSignerQ, Dsl.bidPreTransferQ,
     Dsl.rewardCfgQ, Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word,
-    byte, arg, noClock, emitTargets, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of,
-    Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one, Fin.val_one,
+    byte, arg, noClock, emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit,
+    DeclEvent.of, Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one, Fin.val_one,
     hReq, bind_assoc, pure_bind, hIte,
     UInt64.zero_le, ge_iff_le, decide_true]
 
@@ -745,6 +1176,16 @@ theorem settleRun_eq_stage
     settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur =
       (Dsl.settleCommit
         (settlePrefix n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg)).run noClock cur :=
+  DslEvent.verifiedBody_eq _ _
+
+/-- The code Op 4 runs is the declarative `Dsl.claimCommit` stage. -/
+theorem claimRun_eq_stage
+    (cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg : AccountView)
+    (cur : Query.Cursor Dsl.ClaimSlot) :
+    claimRun cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg cur =
+      (Dsl.claimCommit
+        (claimPrefix cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint
+          quoteTokProg)).run noClock cur :=
   DslEvent.verifiedBody_eq _ _
 
 end Percolator.RewardModule

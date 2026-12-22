@@ -872,7 +872,7 @@ theorem rewardModule_startEpoch_recreated_clears (input : Ptr) (s : SvmState) (n
     dsimp only
     rw [bind_ok (require_succeeds _ _ _ (decide_eq_true (UInt64.le_iff_toNat_le.mpr
         (by simpa using hIx : (1 : UInt64).toNat ≤ ix.len.toNat)))),
-      bind_ok (show loadU8 ix.ptr 0 s = .ok 1 s by simp [loadU8, hOp])]
+      bind_ok (show loadU8 ix.ptr 0 s = .ok 1 s by simpa [loadU8, rawLoadU8] using congrArg (SvmStep.ok · s) hOp)]
     exact hRun
   exact ⟨hDisp, by simp [RewardModule.entrypoint, SolanaM.runEntry, hDisp]⟩
 

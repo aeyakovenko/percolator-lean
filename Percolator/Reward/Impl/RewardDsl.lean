@@ -1,5 +1,6 @@
 import Percolator.Reward.Impl.Layout
 import LeanSVM.Svm.Decl
+import LeanSVM.Svm.DeclExt
 import LeanSVM.Svm.DeclStage
 
 /-!
@@ -12,6 +13,9 @@ the handler that `RewardModule.dispatch` runs.
 * `initCommit`, `startCommit`: the `VerifiedPostStage` final `RewardCfg` words of Ops 0 and 1.
 * `submitBidCommit`: the `VerifiedPostStageN 2` post-CPI stage of Op 2 (`SubmitBid`).
 * `settleCommit`: the `VerifiedPostStage` final `RewardCfg` commit of Op 3 (`SettleEpoch`).
+* `claimCloseWrites`, `claimQuoteStage`, `claimPendStage`, `claimDustCommit`, `claimCommit`:
+  the declarative close, ledger, dust-sweep (`VerifiedPostStageN 2`) and final log
+  (`VerifiedPostStage`) stages of Op 4 (`ClaimQuote`).
 
 Slot indices are `Fin` numbers into the `slot5` / `slot8` tables of `lean-svm` (`startCursor` for the
 ten accounts of Op 1). Account loading, CPIs, syscalls and the remaining writes stay in
@@ -70,6 +74,32 @@ end InitSlot
   Query.check ((← Query.tag .mkt MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
   Query.check (← Query.same (.account .dex) (.field .mkt MktOff.dex)) RErr.dexMismatch
   Query.check (← Query.same (.account .quoteMint) (.field .dex DexOff.quoteMint)) RErr.mintMismatch
+
+/-- Decoded instruction arguments of Op 0 (`InitReward`). -/
+structure InitIxArgs where
+  bump              : UInt8
+  burnMode          : UInt8
+  epochSlots        : UInt64
+  minBatchQuote     : UInt64
+  initReserveRateE6 : UInt64
+
+/-- Read Op 0 instruction arguments: `(bump, burnMode, epochSlots, minBatchQuote, initReserveRateE6)`. -/
+@[inline] def initIxArgsQ : Query InitSlot 28 InitIxArgs := do
+  let bump ← Query.argByteAt 1
+  let burnMode ← Query.argByteAt 2
+  let epochSlots ← Query.arg 4
+  let minBatchQuote ← Query.arg 12
+  let initReserveRateE6 ← Query.arg 20
+  return ⟨bump, burnMode, epochSlots, minBatchQuote, initReserveRateE6⟩
+
+/-- Validate Op 0 batch-configuration parameters. -/
+@[inline] def initParamChecksScalar (a : InitIxArgs) : Query.Scalar Unit := do
+  Query.Scalar.require (a.epochSlots >= MIN_EPOCH_SLOTS && a.epochSlots <= MAX_EPOCH_SLOTS)
+    PErr.invalidParams
+  Query.Scalar.require (a.minBatchQuote >= 1) PErr.invalidParams
+  Query.Scalar.require (a.minBatchQuote <= 4_611_686_018_427) PErr.invalidParams
+  Query.Scalar.require (a.initReserveRateE6 >= MIN_RATE_E6 && a.initReserveRateE6 <= MAX_RATE_E6)
+    PErr.invalidParams
 
 /-- The three batch parameters Op 0 commits last. -/
 structure InitParams where
@@ -132,6 +162,26 @@ inductive StartSlot where
   Query.check (← Query.same (.owner .quoteVault) (.account .quoteTokProg)) PErr.invalidTokenProg
   Query.check ((← Query.size .quoteVault) >= 165) RErr.vaultMismatch
   Query.check (← Query.same (.field .quoteVault 32) (.account .rewAuth)) RErr.recipientBad
+
+/-- Read `cfg` pot parameters, add `pulled` to `rolloverQuote`, and check minimum batch funding. -/
+@[inline] def startPotQ (mktTerminal : Bool) (pulled : UInt64) :
+    Query StartSlot 0 (UInt64 × UInt64 × UInt64) := do
+  let roll ← Query.word .cfg RewOff.rolloverQuote
+  let totalPot ← Query.add roll pulled
+  let minBatch ← Query.word .cfg RewOff.minBatchQuote
+  let resRate ← Query.word .cfg RewOff.reserveRateE6
+  Query.check (totalPot >= minBatch || (mktTerminal && totalPot > 0)) RErr.belowMinBatch
+  return (totalPot, minBatch, resRate)
+
+/-- Five aligned `u64` fields written when initialising a fresh `EpochState`. -/
+@[inline] def startEpochFieldsWrites (newId epochPot virtBids curSlot endSlot : UInt64) :
+    LeanSVM.Writes :=
+  LeanSVM.Writes.nil
+    |>.put EpochOff.endSlot endSlot
+    |>.put EpochOff.startSlot curSlot
+    |>.put EpochOff.virtBids virtBids
+    |>.put EpochOff.quotePot epochPot
+    |>.put EpochOff.epochId newId
 
 /-- Values fixed by `StartEpoch` before the final `RewardCfg` commit. -/
 structure StartDone where
@@ -203,6 +253,16 @@ structure BidArgs where
   let epId ← Query.word .epoch EpochOff.epochId
   let rMagic ← Query.tag .receipt BidOff.magic
   return ⟨amount, epId, rMagic⟩
+
+/-- A fresh `BidReceipt` must sign its own initialisation. -/
+@[inline] def bidReceiptSignerQ : Query BidSlot 9 Unit := do
+  Query.check (← Query.signer .receipt) Err.missingRequiredSignature
+
+/-- Read pre-transfer escrow balance and `cfg.targetDecimals`. -/
+@[inline] def bidPreTransferQ : Query BidSlot 9 (UInt64 × UInt8) := do
+  let preBal ← Query.word .escrow 64
+  let tDec ← Query.byte .cfg RewOff.targetDecimals
+  return (preBal, tDec)
 
 /-- An existing receipt must be this bidder's receipt for this epoch. -/
 @[inline] def bidReceiptQ (rMagic : UInt32) (epId : UInt64) : Query BidSlot 9 Unit := do
@@ -291,6 +351,24 @@ structure SettleArgs where
   let bump ← Query.byte .cfg RewOff.pdaBump
   let burnMode ← Query.byte .cfg RewOff.burnMode
   return ⟨qPot, virtBids, totBids, epId, bump, burnMode⟩
+
+/-- Exact `xy = k` clearing payout `floor(Q_e * B_e / (B_e + B_virt))` when `totBids > 0`. -/
+@[inline] def settleQuotePaidScalar (qPot totBids virtBids : UInt64) : Query.Scalar UInt64 := do
+  let denom ← Query.Scalar.add totBids virtBids
+  Query.Scalar.mulDiv qPot totBids denom
+
+/-- Dead-sink account validation for `burnMode = 1` (`0: cfg`, `1: targetEscrow`, `2: burnSinkTok`).
+    Returns `cfg.targetDecimals`. -/
+@[inline] def settleSinkQ : Query (Fin 3) 0 UInt8 := do
+  Query.check (← Query.same (.account 2) (.field 0 RewOff.burnSinkTok)) RErr.sinkMismatch
+  Query.check (!(← Query.same (.account 1) (.account 2))) PErr.aliasedAccounts
+  Query.byte 0 RewOff.targetDecimals
+
+/-- Compute `rollover = qPot - quotePaid` and read `cfg.reserveRateE6`. -/
+@[inline] def settlePostQ (qPot quotePaid : UInt64) : Query SettleSlot 0 (UInt64 × UInt64) := do
+  let rollover ← Query.sub qPot quotePaid
+  let prevRate ← Query.word .cfg RewOff.reserveRateE6
+  return (rollover, prevRate)
 
 /-- Values fixed by settlement before the final `RewardCfg` commit. -/
 structure SettleDone where
@@ -392,5 +470,90 @@ structure ClaimArgs where
   let totBids ← Query.word .epoch EpochOff.totalBids
   let bidAmt ← Query.word .receipt BidOff.amount
   return ⟨qPot, virtBids, totBids, bidAmt⟩
+
+/-- Exact uniform `xy = k` payout: `floor(Q_e * b_i / (B_e + B_virt))`. -/
+@[inline] def claimPayoutScalar (a : ClaimArgs) : Query.Scalar UInt64 := do
+  let denom ← Query.Scalar.add a.totBids a.virtBids
+  Query.Scalar.mulDiv a.qPot a.bidAmt denom
+
+/-- Clear all 120 bytes of `BidReceipt` and stamp `MAGIC_CLOSED` at offset 0. -/
+@[inline] def claimCloseWrites : LeanSVM.Writes :=
+  LeanSVM.Svm.DeclExt.zeroFillWrites 8 14
+    (LeanSVM.Writes.nil.put BidOff.magic MAGIC_CLOSED.toUInt64)
+
+/-- Add `bidAmt` to `epoch.claimedBids`, checking `<= totBids`. -/
+@[inline] def claimBidsQ (bidAmt totBids : UInt64) : Query ClaimSlot 0 UInt64 := do
+  let cur ← Query.word .epoch EpochOff.claimedBids
+  let newClaimedBids ← Query.add cur bidAmt
+  Query.check (newClaimedBids <= totBids) Err.arithmeticOverflow
+  return newClaimedBids
+
+/-- Increment `epoch.claimedQuote` by `payout`, checking `<= quotePaid`. -/
+@[inline] def claimQuoteStage (payout : UInt64) :
+    VerifiedPostStage ClaimSlot 0 Unit UInt64 UInt64 :=
+  VerifiedPostStageN.mk1 (prefixStage := fun _ => Pure.pure ()) (target := .epoch)
+    (read := fun _ => do
+      let cur ← Query.word .epoch EpochOff.claimedQuote
+      let newClaimed ← Query.add cur payout
+      let quotePaid ← Query.word .epoch EpochOff.quotePaid
+      Query.check (newClaimed <= quotePaid) Err.arithmeticOverflow
+      return newClaimed)
+    (compute := fun _ v _ => Pure.pure v)
+    (fields := fun _ _ _ newClaimed => LeanSVM.Writes.nil.put EpochOff.claimedQuote newClaimed)
+
+/-- Decrement `cfg.pendingClaims` by `payout`. -/
+@[inline] def claimPendStage (payout : UInt64) :
+    VerifiedPostStage ClaimSlot 0 Unit UInt64 UInt64 :=
+  VerifiedPostStageN.mk1 (prefixStage := fun _ => Pure.pure ()) (target := .cfg)
+    (read := fun _ => do
+      let pend ← Query.word .cfg RewOff.pendingClaims
+      Query.sub pend payout)
+    (compute := fun _ v _ => Pure.pure v)
+    (fields := fun _ _ _ newPend => LeanSVM.Writes.nil.put RewOff.pendingClaims newPend)
+
+/-- Compute final-receipt rounding dust: `(quotePaid, quotePaid - claimedQuote)`. -/
+@[inline] def claimDustQ : Query ClaimSlot 0 (UInt64 × UInt64) := do
+  let curClaimedQ ← Query.word .epoch EpochOff.claimedQuote
+  let quotePaid ← Query.word .epoch EpochOff.quotePaid
+  let dust ← Query.sub quotePaid curClaimedQ
+  return (quotePaid, dust)
+
+/-- Sweep final-receipt rounding `dust` from `cfg.pendingClaims` into `cfg.rolloverQuote`
+    and set `epoch.claimedQuote := quotePaid`. -/
+@[inline] def claimDustCommit (quotePaid dust : UInt64) :
+    VerifiedPostStageN 2 ClaimSlot 0 Unit (UInt64 × UInt64) (UInt64 × UInt64) :=
+  VerifiedPostStageN.mk2 (prefixStage := fun _ => Pure.pure ()) (t₁ := .cfg) (t₂ := .epoch)
+    (read := fun _ => do
+      let pend ← Query.word .cfg RewOff.pendingClaims
+      let newPend ← Query.sub pend dust
+      let roll ← Query.word .cfg RewOff.rolloverQuote
+      let newRoll ← Query.add roll dust
+      return (newPend, newRoll))
+    (compute := fun _ v _ => Pure.pure v)
+    (f₁ := fun _ _ _ v =>
+      LeanSVM.Writes.nil.put RewOff.rolloverQuote v.2 |>.put RewOff.pendingClaims v.1)
+    (f₂ := fun _ _ _ _ => LeanSVM.Writes.nil.put EpochOff.claimedQuote quotePaid)
+
+/-- Read `(quoteDecimals, pdaBump)` from `cfg` for the quote payout CPI. -/
+@[inline] def claimCpiMetaQ : Query ClaimSlot 0 (UInt8 × UInt8) := do
+  let qDec ← Query.byte .cfg RewOff.quoteDecimals
+  let bump ← Query.byte .cfg RewOff.pdaBump
+  return (qDec, bump)
+
+/-- Values fixed by `ClaimQuote` before the final event log. -/
+structure ClaimDone where
+  epId   : UInt64
+  bidAmt : UInt64
+  payout : UInt64
+
+/-- Op 4 final stage. `prefixStage` performs the guards, close, ledger updates, dust sweep and
+    quote transfer CPI. The stage then reads `epoch.claimedQuote` and logs the claim event. -/
+@[inline] def claimCommit (prefixStage : Query.Cursor ClaimSlot → SolanaM ClaimDone) :
+    VerifiedPostStage ClaimSlot 0 ClaimDone UInt64 UInt64 :=
+  VerifiedPostStageN.mk1 (prefixStage := prefixStage) (target := .epoch)
+    (read := fun _ => Query.word .epoch EpochOff.claimedQuote)
+    (compute := fun _ claimedQ _ => Pure.pure claimedQ)
+    (fields := fun _ _ _ _ => LeanSVM.Writes.nil)
+    (event := fun d _ _ claimedQ => DeclEvent.of EVT_CLAIM_QUOTE d.epId d.bidAmt d.payout claimedQ)
 
 end Percolator.RewardModule.Dsl

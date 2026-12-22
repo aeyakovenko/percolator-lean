@@ -577,7 +577,6 @@ with `PErr.aliasedAccounts`. `unroll_entry_flat` flattens it to straight-line co
 @[inline] def initPrefix (n : UInt64) (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
     targetMint targetEscrow targetTokProg : AccountView) (cur : LeanSVM.Verify.Query.Cursor Dsl.InitSlot) :
     SolanaM Dsl.InitParams := do
-  let ix := cur.ix
   let progId := cur.pid
   Dsl.initCfgQ.run cur
 
@@ -630,11 +629,7 @@ with `PErr.aliasedAccounts`. `unroll_entry_flat` flattens it to straight-line co
   SolanaM.require ((← loadU64 (AccountView.dataPtr targetEscrow) 64) == 0) RErr.vaultMismatch
   SolanaM.require (!(← pubkeyEq (AccountView.keyPtr quoteVault) (AccountView.keyPtr targetEscrow))) PErr.aliasedAccounts
 
-  let bump              ← loadU8  ix.ptr 1
-  let burnMode          ← loadU8  ix.ptr 2
-  let epochSlots        ← loadU64 ix.ptr 4
-  let minBatchQuote     ← loadU64 ix.ptr 12
-  let initReserveRateE6 ← loadU64 ix.ptr 20
+  let ⟨bump, burnMode, epochSlots, minBatchQuote, initReserveRateE6⟩ ← Dsl.initIxArgsQ.run cur
   verifyRewAuthPda cfg rewAuthPda bump progId
   SolanaM.require (burnMode <= 1) RErr.badBurnMode
   -- A mint with active freeze_authority could permanently freeze targetEscrow in either burnMode!
@@ -649,12 +644,8 @@ with `PErr.aliasedAccounts`. `unroll_entry_flat` flattens it to straight-line co
     SolanaM.require (!(← isNativeMint effTargetMint)) RErr.badBurnMode
     -- `is_native == COption::None` on the escrow: a wrapped-SOL escrow can never be burned.
     SolanaM.require ((← loadU32 (AccountView.dataPtr targetEscrow) 109) == 0) RErr.badBurnMode
-  SolanaM.require (epochSlots >= MIN_EPOCH_SLOTS && epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
-  SolanaM.require (minBatchQuote >= 1) PErr.invalidParams
-  -- At `MAX_RATE_E6`, one epoch retains at most `floor((2^62-1) * 10^6 / 10^12)`.
-  -- Capping `minBatchQuote` here keeps every valid rate able to fund a configured batch.
-  SolanaM.require (minBatchQuote <= 4_611_686_018_427) PErr.invalidParams
-  SolanaM.require (initReserveRateE6 >= MIN_RATE_E6 && initReserveRateE6 <= MAX_RATE_E6) PErr.invalidParams
+  unroll_handler [Dsl.initParamChecksScalar]
+    (Dsl.initParamChecksScalar ⟨bump, burnMode, epochSlots, minBatchQuote, initReserveRateE6⟩).run
 
   let cData := AccountView.dataPtr cfg
   zeroWords cData 0 (RewOff.size >>> 3)
@@ -730,14 +721,11 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
 @[inline] def startEpochInit (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
     SolanaM Dsl.StartDone := do
   let cData := AccountView.dataPtr cfg
-  let roll ← loadU64 cData RewOff.rolloverQuote
-  let totalPot ← checkedAdd64 roll pulled
-  let minBatch ← loadU64 cData RewOff.minBatchQuote
-  let resRate ← loadU64 cData RewOff.reserveRateE6
+  let cfgCur : LeanSVM.Verify.Query.Cursor Dsl.StartSlot := ⟨fun _ => cfg, ⟨0, 0⟩, 0⟩
   -- Decide funding from the full pot before rate-based truncation. A terminal market
   -- (`!mktIsLive || STATUS_RESOLVED`) is always permitted to drain any positive pot (`totalPot > 0`)
   -- so final `rewardAccrued` and post-close `rolloverQuote` are never permanently stranded.
-  SolanaM.require (totalPot >= minBatch || (mktTerminal && totalPot > 0)) RErr.belowMinBatch
+  let (totalPot, minBatch, resRate) ← (Dsl.startPotQ mktTerminal pulled).run cfgCur
   -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
   -- this epoch, and the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
   -- On terminal dust (`totalPot < minBatch || totalPot == 1`), `virtBids = 0` clears 100% of
@@ -758,11 +746,8 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   storeU32 eData EpochOff.magic MAGIC_EPOCH
   storeU8  eData EpochOff.settled 0
   pubkeyCopy (eData + EpochOff.cfg) (AccountView.keyPtr cfg)
-  storeU64 eData EpochOff.epochId newId
-  storeU64 eData EpochOff.quotePot epochPot
-  storeU64 eData EpochOff.virtBids virtBids
-  storeU64 eData EpochOff.startSlot curSlot
-  storeU64 eData EpochOff.endSlot endSlot
+  unroll_post_stage [Dsl.startEpochFieldsWrites]
+    ((Dsl.startEpochFieldsWrites newId epochPot virtBids curSlot endSlot).emit eData (pure ()))
 
   -- Update `RewardCfg` active epoch pointer; `Dsl.startCommit` writes the conservation buckets.
   pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
@@ -854,18 +839,18 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   -- Validate or fresh-initialize `BidReceipt` (zero-init on first use!)
   let rData := AccountView.dataPtr bidReceipt
   if args.rMagic == 0 then
-    SolanaM.require (← AccountView.isSigner bidReceipt) Err.missingRequiredSignature
+    Dsl.bidReceiptSignerQ.run cur
     zeroWords rData 0 (BidOff.size >>> 3)
     storeU32 rData BidOff.magic MAGIC_BID
     pubkeyCopy (rData + BidOff.cfg) (AccountView.keyPtr cfg)
     pubkeyCopy (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)
     pubkeyCopy (rData + BidOff.bidder) (AccountView.keyPtr bidder)
-    storeU64 rData BidOff.epochId args.epId
+    unroll_post_stage []
+      ((LeanSVM.Writes.nil.put BidOff.epochId args.epId).emit rData (pure ()))
   else
     (Dsl.bidReceiptQ args.rMagic args.epId).run cur
   -- Transfer irrevocable target tokens into `targetEscrow` and credit EXACT received delta (Gap R6!)
-  let preBal ← loadU64 (AccountView.dataPtr targetEscrow) 64
-  let tDec ← loadU8 (AccountView.dataPtr cfg) RewOff.targetDecimals
+  let (preBal, tDec) ← Dsl.bidPreTransferQ.run cur
   tokenTransferChecked targetTokProg bidderTargetTok targetMint targetEscrow bidder args.amount tDec
   return (args.epId, preBal)
 
@@ -912,8 +897,8 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
   -- Compute exact `xy = k` uniform batch clearing (`quotePaid + rollover == qPot`)
   let mut quotePaid : UInt64 := 0
   if totBids > 0 then
-    let denom ← checkedAdd64 totBids virtBids
-    quotePaid ← mulDiv64 qPot totBids denom
+    quotePaid ← unroll_handler [Dsl.settleQuotePaidScalar]
+      (Dsl.settleQuotePaidScalar qPot totBids virtBids).run
     -- Burn ALL `totBids` in ONE single O(1) CPI!
     if burnMode == 0 then
       tokenBurnSigned targetTokProg targetEscrow targetMint rewAuthPda totBids (AccountView.keyPtr cfg) bump
@@ -921,20 +906,20 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
       SolanaM.require (n >= 7) Err.notEnoughAccountKeys
       let burnSinkTok ← AccountView.nextCursor targetTokProg
       requireNonDup burnSinkTok
-      SolanaM.require (← pubkeyEq (AccountView.keyPtr burnSinkTok) (cData + RewOff.burnSinkTok)) RErr.sinkMismatch
-      SolanaM.require (!(← pubkeyEq (AccountView.keyPtr targetEscrow) (AccountView.keyPtr burnSinkTok))) PErr.aliasedAccounts
-      let tDec ← loadU8 cData RewOff.targetDecimals
+      let tDec ← Dsl.settleSinkQ.run
+        ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg targetEscrow burnSinkTok, cur.ix, cur.pid⟩
       tokenTransferCheckedSigned targetTokProg targetEscrow targetMint burnSinkTok rewAuthPda totBids tDec
         TAG_REW_AUTH (AccountView.keyPtr cfg) bump
 
-  let rollover ← checkedSub64 qPot quotePaid Err.arithmeticOverflow
-  let prevRate ← loadU64 cData RewOff.reserveRateE6
+  let (rollover, prevRate) ← (Dsl.settlePostQ qPot quotePaid).run cur
   let nextRate ← nextReserveRateU64 prevRate qPot totBids virtBids
 
   -- Commit settled epoch + global 3-bucket escrow conservation + monotonic totals
-  storeU8  eData EpochOff.settled 1
-  storeU64 eData EpochOff.quotePaid quotePaid
-  storeU64 cData RewOff.activeQuote 0
+  storeU8 eData EpochOff.settled 1
+  unroll_post_stage []
+    ((LeanSVM.Writes.nil.put EpochOff.quotePaid quotePaid).emit eData (pure ()))
+  unroll_post_stage []
+    ((LeanSVM.Writes.nil.put RewOff.activeQuote 0).emit cData (pure ()))
   return ⟨epId, quotePaid, totBids, rollover, nextRate⟩
 
 /-- Op 3 guards, CPI and `Dsl.settleCommit`, unrolled to straight-line code
@@ -968,6 +953,61 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
     ⟨LeanSVM.Verify.DslEvent.slot5 cfg epochAcc targetEscrow targetMint targetTokProg, ix, progId⟩
   settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur
 
+/-- Unrolled declarative close writes for `BidReceipt` (120B zero-fill + `MAGIC_CLOSED`). -/
+@[inline] def claimCloseData (bidReceipt : AccountView) : SolanaM Unit :=
+  unroll_post_stage [Dsl.claimCloseWrites, LeanSVM.Svm.DeclExt.zeroFillWrites]
+    (Dsl.claimCloseWrites.emit (AccountView.dataPtr bidReceipt) (pure ()))
+
+/-- Op 4 before its final log stage: guards, payout, receipt close, ledger updates, dust sweep and CPI. -/
+@[inline] def claimPrefix
+    (cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.ClaimSlot) : SolanaM Dsl.ClaimDone := do
+  let epId ← Dsl.claimGuardQ.run cur
+  LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
+  let args ← Dsl.claimArgsQ.run cur
+  let payout ←
+    if args.bidAmt > 0 && args.totBids > 0 then
+      unroll_handler [Dsl.claimPayoutScalar] (Dsl.claimPayoutScalar args).run
+    else pure 0
+
+  -- Checks-Effects-Interactions: permanently close `bidReceipt` (`claimCloseWrites`),
+  -- refund 100% of rent lamports to `bidder`, update `claimedBids` / `claimedQuote` /
+  -- `pendingClaims`, and sweep any final-receipt rounding dust to `rolloverQuote` BEFORE SPL CPI!
+  claimCloseData bidReceipt
+  let recLam ← AccountView.lamports bidReceipt
+  let bidLam ← AccountView.lamports bidder
+  AccountView.setLamports bidder (← checkedAdd64 bidLam recLam)
+  AccountView.setLamports bidReceipt 0
+  let newClaimedBids ← (Dsl.claimBidsQ args.bidAmt args.totBids).run cur
+  unroll_post_stage []
+    ((LeanSVM.Writes.nil.put EpochOff.claimedBids newClaimedBids).emit (AccountView.dataPtr epochAcc) (pure ()))
+  if payout > 0 then
+    unroll_post_stage [Dsl.claimQuoteStage]
+      ((Dsl.claimQuoteStage payout).run LeanSVM.Verify.VerifiedHandler.noClock cur)
+    unroll_post_stage [Dsl.claimPendStage]
+      ((Dsl.claimPendStage payout).run LeanSVM.Verify.VerifiedHandler.noClock cur)
+  if args.totBids > 0 && newClaimedBids == args.totBids then
+    let (quotePaid, dust) ← Dsl.claimDustQ.run cur
+    if dust > 0 then
+      unroll_post_stage [Dsl.claimDustCommit]
+        ((Dsl.claimDustCommit quotePaid dust).run LeanSVM.Verify.VerifiedHandler.noClock cur)
+  if payout > 0 then
+    let (qDec, bump) ← Dsl.claimCpiMetaQ.run cur
+    tokenTransferCheckedSigned quoteTokProg quoteVault quoteMint bidderQuoteTok rewAuthPda payout qDec
+      TAG_REW_AUTH (AccountView.keyPtr cfg) bump
+
+  return ⟨epId, args.bidAmt, payout⟩
+
+/-- Op 4 guards, close, ledger updates, CPI and `Dsl.claimCommit`, unrolled to straight-line code
+    (kernel `rfl` against the declarative stage). -/
+@[inline] def claimRun
+    (cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.ClaimSlot) : SolanaM Unit :=
+  unroll_post_stage [Dsl.claimCommit]
+    ((Dsl.claimCommit
+      (claimPrefix cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint
+        quoteTokProg)).run LeanSVM.Verify.VerifiedHandler.noClock cur)
+
 /-- Op 4 (`ClaimQuote`): O(1) claim of exact uniform-price quote payout from ANY settled epoch,
     automatically closing `bidReceipt` (`zeroWords` + `MAGIC_CLOSED`) and refunding 100%
     of its rent lamports back to `bidder` (zero rent leak, zero same-tx revival!).
@@ -990,55 +1030,7 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
   let cur : LeanSVM.Verify.Query.Cursor Dsl.ClaimSlot :=
     ⟨LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
       quoteTokProg, ix, progId⟩
-  let epId ← Dsl.claimGuardQ.run cur
-  LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
-  let ⟨qPot, virtBids, totBids, bidAmt⟩ ← Dsl.claimArgsQ.run cur
-  let cData := AccountView.dataPtr cfg
-  let eData := AccountView.dataPtr epochAcc
-  let rData := AccountView.dataPtr bidReceipt
-
-  -- Compute exact uniform `xy = k` payout: `floor(Q_e * b_i / (B_e + B_virt))`
-  let mut payout : UInt64 := 0
-  if bidAmt > 0 && totBids > 0 then
-    let denom ← checkedAdd64 totBids virtBids
-    payout ← mulDiv64 qPot bidAmt denom
-
-  -- Checks-Effects-Interactions: permanently close `bidReceipt` (`zeroWords` + `MAGIC_CLOSED`),
-  -- refund 100% of rent lamports to `bidder`, update `claimedBids` / `claimedQuote` /
-  -- `pendingClaims`, and sweep any final-receipt rounding dust to `rolloverQuote` BEFORE SPL CPI!
-  zeroWords rData 0 (BidOff.size >>> 3)
-  storeU32 rData BidOff.magic MAGIC_CLOSED
-  let recLam ← AccountView.lamports bidReceipt
-  let bidLam ← AccountView.lamports bidder
-  AccountView.setLamports bidder (← checkedAdd64 bidLam recLam)
-  AccountView.setLamports bidReceipt 0
-  let newClaimedBids ← checkedAdd64 (← loadU64 eData EpochOff.claimedBids) bidAmt
-  SolanaM.require (newClaimedBids <= totBids) Err.arithmeticOverflow
-  storeU64 eData EpochOff.claimedBids newClaimedBids
-  if payout > 0 then
-    let newClaimed ← checkedAdd64 (← loadU64 eData EpochOff.claimedQuote) payout
-    let quotePaid  ← loadU64 eData EpochOff.quotePaid
-    SolanaM.require (newClaimed <= quotePaid) Err.arithmeticOverflow
-    storeU64 eData EpochOff.claimedQuote newClaimed
-    let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) payout Err.arithmeticOverflow
-    storeU64 cData RewOff.pendingClaims newPend
-  if totBids > 0 && newClaimedBids == totBids then
-    let curClaimedQ ← loadU64 eData EpochOff.claimedQuote
-    let quotePaid   ← loadU64 eData EpochOff.quotePaid
-    let dust        ← checkedSub64 quotePaid curClaimedQ Err.arithmeticOverflow
-    if dust > 0 then
-      let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) dust Err.arithmeticOverflow
-      let newRoll ← checkedAdd64 (← loadU64 cData RewOff.rolloverQuote) dust
-      storeU64 cData RewOff.pendingClaims newPend
-      storeU64 cData RewOff.rolloverQuote newRoll
-      storeU64 eData EpochOff.claimedQuote quotePaid
-  if payout > 0 then
-    let qDec ← loadU8 cData RewOff.quoteDecimals
-    let bump ← loadU8 cData RewOff.pdaBump
-    tokenTransferCheckedSigned quoteTokProg quoteVault quoteMint bidderQuoteTok rewAuthPda payout qDec
-      TAG_REW_AUTH (AccountView.keyPtr cfg) bump
-
-  log64 EVT_CLAIM_QUOTE epId bidAmt payout (← loadU64 eData EpochOff.claimedQuote)
+  claimRun cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg cur
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
