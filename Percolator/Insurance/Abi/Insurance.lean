@@ -327,7 +327,7 @@ private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
       (InsReceiptView.readBytes r.data).shares == 1_000
   | _, _ => false
 
--- Same fixture with `mkt.insFronted = 0` clears `depositNav` and reaches `IErr.minSharesNotMet` (510)
+-- Same fixture with `mkt.insFronted = 0` passes that check and reaches `IErr.minSharesNotMet` (510)
 #guard
   let c := mkInsChain 80 (depositTestAccts 10_000 0)
   (runEntry c depositMs [insOwnerKey] (depositIxMin 5_000 999_999)).1 == IErr.minSharesNotMet

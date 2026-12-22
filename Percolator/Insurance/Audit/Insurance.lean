@@ -58,7 +58,6 @@ svm_struct InsPoolView where
 /-- Typed read/write view of `InsReceipt` (`InsRecOff`, 136 bytes). -/
 svm_struct InsReceiptView where
   | magic : u32 @ 0
-  | bucket : u32 @ 4
   | shares : u64 @ 8
   | pool : pubkey @ 16
   | owner : pubkey @ 48

@@ -125,23 +125,6 @@ theorem sw_checkTokenOr2022 (a : AccountView) (e : UInt64) :
   exact SwapCpiFree.bind (sw_keyIsSplToken _) fun _ =>
     SwapCpiFree.bind (sw_keyIsToken2022 _) fun _ => SwapCpiFree.require _ _
 
-theorem sw_requireMarketId (pData mData : Ptr) : SwapCpiFree (requireMarketId pData mData) := by
-  unfold requireMarketId
-  exact SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ => SwapCpiFree.require _ _
-
-theorem sw_depositNav (kind : UInt8) (mData : Ptr) : SwapCpiFree (depositNav kind mData) := by
-  unfold depositNav
-  exact SwapCpiFree.cond _
-    (fun _ => SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ =>
-      SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ =>
-      SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ => SwapCpiFree.pure _)
-    (fun _ => SwapCpiFree.loadU64 _ _)
-
-theorem sw_depositMintShares (kind : UInt8) (mData a t n : UInt64) :
-    SwapCpiFree (depositMintShares kind mData a t n) :=
-  SwapCpiFree.mulDiv64 a t n
-
 theorem sw_getClockSlot : SwapCpiFree InsuranceModule.getClockSlot := by
   unfold InsuranceModule.getClockSlot
   exact SwapCpiFree.bind (SwapCpiFree.stackAlloc _) fun _ =>

@@ -18,7 +18,7 @@
      - Subsequent deposits mint `floor(amount * totalShares / nav)` (zero dilution!).
      - CPIs into Core `Op 8 DepositInsurance(amount)` forwarding `owner` as signer.
   4. `Withdraw` (Op 2): Permissionless LP exit at ANY time — EVEN when `mkt.insFronted > 0`!
-     - Enforces optional `cooldownSlots` (`curSlot >= (lastDepositBucket << 4) + cooldownSlots`).
+     - Enforces optional `cooldownSlots` (`curSlot >= lastDepositSlot + cooldownSlots`).
      - Cash-only pro-rata payout: `payout = floor(burnShares * I / totalShares) <= I`!
      - Because `DEAD_INS_SHARES = 1_000` stays locked in `totalShares`, EVERY LP can burn 100%
        of their receipt shares even while `insFronted > 0` (zero lock-in!), while staying LPs
@@ -27,8 +27,8 @@
      - If `payout > 0`, PDA-signed CPI (`invoke_signed`) into Core `Op 9 WithdrawInsurance(payout)`.
   5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`,
      zeroing all bytes and permanently stamping `MAGIC_CLOSED` ("DEAD") to prevent same-tx revival.
-  6. Optional `minShares` deposit slippage guard (17-byte `Deposit`; `IErr.minSharesNotMet`), checked
-     before any state write or CPI.
+  6. `minShares` deposit slippage guard (a required field of the 17-byte `Deposit`, 0 for no floor,
+     error `IErr.minSharesNotMet`), checked before any state write or CPI.
   7. Optional bank-run-resistant queued exits: `InitPool` may bind `withdrawDelaySlots > 0` into a
      5-seed PDA `["ins_pool", mkt.key, cooldownSlots_le, withdrawDelaySlots_le, bump]` (a zero delay keeps
      the legacy 4-seed address). `RequestWithdraw` (Op 4) queues shares without burning them (the LP
@@ -151,7 +151,6 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
   else pure 0
 
 
-def handleDeposit (input : Ptr) : SolanaM Unit := do handleDepositK (← peekPoolKind input) input
 def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input
 def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
   handleRequestWithdrawK (← peekPoolKind input) input

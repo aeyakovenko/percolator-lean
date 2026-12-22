@@ -213,9 +213,6 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
   have h4_0 : byteArrayReadU32 ba4 0 = byteArrayReadU32 ba 0 := by
     rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
       patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
-  have h4_4 : byteArrayReadU32 ba4 4 = byteArrayReadU32 ba 4 := by
-    rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
-      patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
   have h4_8 : byteArrayReadU64 ba4 8 = byteArrayReadU64 ba 8 := by
     rw [byteArrayReadU64_patch_disjoint (by omega) (by decide),
       byteArrayReadU64_patch_disjoint (by omega) (by decide),
@@ -260,15 +257,14 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
       { InsReceiptView.readBytes ba with
         pending := pending, requestSlot := reqSlot, unlock := unlock, exitCap := exitCap } := by
     unfold InsReceiptView.readBytes
-    simp only [InsReceiptView.magicOff, InsReceiptView.bucketOff, InsReceiptView.sharesOff,
+    simp only [InsReceiptView.magicOff, InsReceiptView.sharesOff,
       InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff,
       InsReceiptView.pendingOff, InsReceiptView.unlockOff, InsReceiptView.startSlotOff,
       InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff, InsReceiptView.minSharesOff,
       UInt64.reduceToNat]
-    rw [h4_0, h4_4, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
+    rw [h4_0, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
   refine ⟨h4, ?_⟩
   have h5_0 : byteArrayReadU32 ba5 0 = byteArrayReadU32 ba4 0 := patch_u32_disjoint (by omega) (by decide)
-  have h5_4 : byteArrayReadU32 ba5 4 = byteArrayReadU32 ba4 4 := patch_u32_disjoint (by omega) (by decide)
   have h5_8 : byteArrayReadU64 ba5 8 = byteArrayReadU64 ba4 8 := byteArrayReadU64_patch_disjoint (by omega) (by decide)
   have h5_16 : byteArrayReadPubkey ba5 16 = byteArrayReadPubkey ba4 16 := patch_pk_disjoint (by omega) (by decide)
   have h5_48 : byteArrayReadPubkey ba5 48 = byteArrayReadPubkey ba4 48 := patch_pk_disjoint (by omega) (by decide)
@@ -288,12 +284,12 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
     byteArrayReadU64_patch_disjoint (by omega) (by decide)
   have h5 : InsReceiptView.readBytes ba5 = { InsReceiptView.readBytes ba4 with startSlot := startSlot } := by
     unfold InsReceiptView.readBytes
-    simp only [InsReceiptView.magicOff, InsReceiptView.bucketOff, InsReceiptView.sharesOff,
+    simp only [InsReceiptView.magicOff, InsReceiptView.sharesOff,
       InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff,
       InsReceiptView.pendingOff, InsReceiptView.unlockOff, InsReceiptView.startSlotOff,
       InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff, InsReceiptView.minSharesOff,
       UInt64.reduceToNat]
-    rw [h5_0, h5_4, h5_8, h5_16, h5_48, h5_80, h5_88, h5_96, h5_104, h5_112, h5_120, h5_128]
+    rw [h5_0, h5_8, h5_16, h5_48, h5_80, h5_88, h5_96, h5_104, h5_112, h5_120, h5_128]
   rw [h5, h4]
 
 private theorem mkInsChain_mem {slot : UInt64} {accts : List ChainAcct} {k : Pubkey} {a : ChainAcct}

@@ -67,7 +67,7 @@ theorem insCancel_rec (c : Chain) (r o : Pubkey) (size : (c.acctOrEmpty r).data.
   simp (disch := first | omega | (simp [patch_size, size])) [recOf, InsReceipt.readBytes, cancelContract,
     Record.model, cancelAction, Writes.put, Writes.nil, Contract.words, Contract.apply,
     InsRecOff.pendingWithdrawShares, InsRecOff.withdrawRequestSlot, InsRecOff.withdrawUnlockSlot,
-    InsRecOff.exitCapPayout, InsRecOff.startSlot, InsReceipt.magicOff, InsReceipt.bucketOff,
+    InsRecOff.exitCapPayout, InsRecOff.startSlot, InsReceipt.magicOff,
     InsReceipt.sharesOff, InsReceipt.poolOff, InsReceipt.ownerOff, InsReceipt.depositSlotOff,
     InsReceipt.pendingOff, InsReceipt.unlockOff, InsReceipt.startSlotOff, InsReceipt.requestSlotOff,
     InsReceipt.exitCapOff, InsReceipt.minSharesOff, patch_pk_disjoint, patch_u32_disjoint,
@@ -98,7 +98,7 @@ theorem insReq_rec (db : AccountDb) (r : Pubkey) (req slot delay cap : UInt64) (
     | omega
     | (simp [patch_size]
        omega)) [InsReceipt.readBytes, Contract.words, Contract.apply,
-    InsReceipt.magicOff, InsReceipt.bucketOff, InsReceipt.sharesOff, InsReceipt.poolOff, InsReceipt.ownerOff,
+    InsReceipt.magicOff, InsReceipt.sharesOff, InsReceipt.poolOff, InsReceipt.ownerOff,
     InsReceipt.depositSlotOff, InsReceipt.pendingOff, InsReceipt.unlockOff, InsReceipt.startSlotOff,
     InsReceipt.requestSlotOff, InsReceipt.exitCapOff, InsReceipt.minSharesOff, patch_pk_disjoint,
     patch_u32_disjoint, HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
