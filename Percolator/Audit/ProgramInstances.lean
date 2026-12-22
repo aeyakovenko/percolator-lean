@@ -1,0 +1,291 @@
+import Percolator.Audit.ProgramInstancesOracle
+import Percolator.Governance.Proofs.GovernanceNV
+import LeanSVM.Verify.Hygiene
+
+/-!
+# Percolator.Audit.ProgramInstances
+
+`ProgramContract` over the real `Percolator.GovernanceModule.dispatch`, for one realm (`realm`,
+`vault`, escrow authority `auth`). The EWMA oracle instance is in `ProgramInstancesOracle`.
+- `Inv`: `RealmEscrowSolvent` (vault SPL balance covers the sum of live vote escrows).
+- `Post`: a live escrow whose owner did not sign keeps its owner and bytes (owner-only frame).
+- `Adm`: `GovTxBounds` (distinct keys), `auth` not a signer, no escrow PDA collision.
+- `Env`: no external account writes. External-program steps are not covered.
+- `footprint`: claimed for ops 5 (`FinalizeProposal`) and 10 (`VetoProposal`) only.
+Ops 5 and 10 also get `ExitStepIff` instances. Op 2 gets a forward wait-then-unlock liveness.
+-/
+
+set_option autoImplicit false
+
+namespace Percolator.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslEvent LeanSVM.Verify.DslLiveness
+open LeanSVM.Verify.ConstructiveChainAuto
+open Percolator Percolator.GovernanceModule Percolator.Governance.Impl Percolator.Governance.Audit
+open Percolator.Governance.Proofs
+
+/-- The compiled Governance module with the default CPI runtime. -/
+def govProgram : ProgramDispatch := { entrypoint := Percolator.GovernanceModule.dispatch }
+
+theorem govProgram_exec (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) :
+    govProgram.exec c pid ms sg ix = GovernanceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) := by
+  unfold ProgramDispatch.exec
+  rw [show govProgram.cpiHandler = defaultCpiHandler from rfl, serializeTxWithCpi_default]
+  rfl
+
+theorem govProgram_ok (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : govProgram.ok c pid ms sg ix = govOk c pid ms sg ix := by
+  unfold ProgramDispatch.ok govOk
+  rw [govProgram_exec]
+
+theorem govProgram_run (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : govProgram.run c pid ms sg ix = runGov c pid ms sg ix := by
+  unfold ProgramDispatch.run runGov executeChainTxn
+  rw [govProgram_exec]
+  rfl
+
+/-- Opcode routing of the Governance module. -/
+def govHandler (op : UInt8) (input : Ptr) : SolanaM Unit :=
+  if op == 0 then handleInitGovRealm input
+  else if op == 1 then handleLockVoteCoins input
+  else if op == 2 then handleUnlockVoteCoins input
+  else if op == 3 then handleCreateProposal input
+  else if op == 4 then handleCastVote input
+  else if op == 5 then handleFinalizeProposal input
+  else if op == 6 then handleAllocVoteRecord input
+  else if op == 7 then handleCloseVoteEscrow input
+  else if op == 8 then handleCloseVoteRecord input
+  else if op == 9 then handleCloseProposal input
+  else if op == 10 then handleVetoProposal input
+  else SolanaM.fail GErr.badOp
+
+theorem gov_route (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) :
+    govProgram.exec c pid ms sg ix =
+      govHandler (byteArrayRead ix 0) ACC_MEM_LO (serializeTx c ms sg ix pid) := by
+  rw [govProgram_exec]
+  exact dispatch_eq_of_tag (pid := pid) hB hPos
+
+/-! ### 1. `ExitStepIff` instances: Op 5 and Op 10 -/
+
+/-- Op 5 (`FinalizeProposal`) as an `ExitStepIff` over the real dispatcher. -/
+theorem gov_finalize_exitStep : ExitStepIff govProgram 5 (fun _ : Fin 3 => .distinct)
+    (fun _ _ _ => True)
+    (fun x s c => (finalizeProposalHandler.model x c.slot).Enabled (fun _ _ => False) s c.acctOrEmpty)
+    none (fun x s c => (finalizeProposalHandler.model x c.slot).commit s c) := by
+  refine exitStep_iff_strictParse govProgram 5 GErr.aliased (finalizeProposalHandler.run getClockSlot)
+    (fun x c => finalizeProposalHandler.model x c.slot) (by decide)
+    (fun c pid ms sg ix hB hPos hOp => ?_) (fun c pid ms sg ix S hLen hPos hOp => ?_)
+  · rw [gov_route c pid ms sg ix hB hPos, hOp, show govProgram.cpiHandler = defaultCpiHandler from rfl,
+      serializeTxWithCpi_default]
+    change handleFinalizeProposal ACC_MEM_LO _ = _
+    rw [handleFinalizeProposal_eq]
+    rfl
+  · obtain ⟨w, hClk⟩ := clock_exec (pid := pid) S.bounds
+    have hv := (finalizeProposalHandler.verify_prefix finalizeProposalHandler_safe
+      finalizeProposalHandler_bounded S GErr.aliased STACK_MEM_HI c.slot hLen hClk).valid
+    have hEq := dispatch_eq_op5 (pid := pid) S.bounds hPos hOp
+    have hPre : { S.slots.sPre with stackSp := STACK_MEM_HI } = S.slots.sPre := rfl
+    rw [hPre, ← hEq] at hv
+    rw [govProgram_ok, govProgram_run]
+    exact Contract.refines (prog := GovernanceModule.dispatch) (ix := ix) hv
+
+/-- Op 10 (`VetoProposal`) as an `ExitStepIff` over the real dispatcher. -/
+theorem gov_veto_exitStep : ExitStepIff govProgram 10 (fun _ : Fin 4 => .distinct)
+    (fun _ _ _ => True)
+    (fun x s c => (vetoProposalHandler.model x c.slot).Enabled (fun _ _ => False) s c.acctOrEmpty)
+    none (fun x s c => (vetoProposalHandler.model x c.slot).commit s c) := by
+  refine exitStep_iff_strictParse govProgram 10 GErr.aliased (vetoProposalHandler.run getClockSlot)
+    (fun x c => vetoProposalHandler.model x c.slot) (by decide)
+    (fun c pid ms sg ix hB hPos hOp => ?_) (fun c pid ms sg ix S hLen hPos hOp => ?_)
+  · rw [gov_route c pid ms sg ix hB hPos, hOp, show govProgram.cpiHandler = defaultCpiHandler from rfl,
+      serializeTxWithCpi_default]
+    change handleVetoProposal ACC_MEM_LO _ = _
+    rw [handleVetoProposal_eq]
+    rfl
+  · obtain ⟨w, hClk⟩ := clock_exec (pid := pid) S.bounds
+    have hv := (vetoProposalHandler.verify_prefix vetoProposalHandler_safe
+      vetoProposalHandler_bounded S GErr.aliased STACK_MEM_HI c.slot hLen hClk).valid
+    have hEq := dispatch_eq_op10 (pid := pid) S.bounds hPos hOp
+    have hPre : { S.slots.sPre with stackSp := STACK_MEM_HI } = S.slots.sPre := rfl
+    rw [hPre, ← hEq] at hv
+    rw [govProgram_ok, govProgram_run]
+    exact Contract.refines (prog := GovernanceModule.dispatch) (ix := ix) hv
+
+/-! ### 2. The Governance `ProgramContract` -/
+
+/-- A live vote escrow whose owner did not sign keeps its program owner and its bytes. -/
+def GovOwnerFrame (pid : Pubkey) (c : Chain) (sg : List Pubkey)
+    (post : Pubkey → Option ChainAcct) : Prop :=
+  ∀ k a, c.accts k = some a → a.owner = pid → a.data.size = VoteEscrow.size.toNat →
+    (VoteEscrow.readBytes a.data).magic = GOV_ESCROW_MAGIC → a.lamports ≠ 0 →
+    (VoteEscrow.readBytes a.data).owner ∉ sg →
+    ∃ a', post k = some a' ∧ a'.owner = pid ∧ a'.data = a.data ∧ a'.lamports ≠ 0
+
+private def govOps : List UInt8 := (List.range 11).map UInt8.ofNat
+
+/-- `ProgramContract` of the Governance module for one realm. -/
+def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid where
+  ops := govOps
+  handler := govHandler
+  route := fun op _ c ms sg ix hB hPos hOp => by
+    subst hOp
+    rw [show govProgram.cpiHandler = defaultCpiHandler from rfl, serializeTxWithCpi_default]
+    exact gov_route c pid ms sg ix hB hPos
+  Adm := fun c ms sg ix => GovTxBounds c ms sg ix ∧ auth ∉ sg ∧
+    NoEscrowPdaCollision c pid realm auth ms
+  closed := fun c ms sg ix adm h => by
+    have hBad : ix.size = 0 ∨ 11 ≤ (byteArrayRead ix 0).toNat := h.imp_right fun hNot => by
+      refine Nat.le_of_not_lt fun hlt => hNot ?_
+      exact List.mem_map.mpr ⟨_, List.mem_range.mpr hlt, UInt8.ofNat_toNat⟩
+    rw [govProgram_ok]
+    exact (governanceRejectsUnknownOpcode_proved c pid ms sg ix adm.1 hBad).1
+  Post := fun _ c _ sg _ post => GovOwnerFrame pid c sg post
+  step := fun _ _ c ms sg ix adm _ _ _ k a ha hOwn hSize hMagic hLive hSign => by
+    rw [govProgram_run]
+    rcases escrowBytesOnlyOwnerOrVoteLock_proved c pid ms sg ix k a adm.1 ha hOwn hSize hMagic hLive with
+      hSame | hSigned
+    · exact hSame
+    · exact absurd hSigned.1 hSign
+  Inv := fun c => RealmEscrowSolvent pid realm vault auth c.accts
+  ledgerVC := fun _ _ c ms sg ix inv adm _ _ _ _ => by
+    rw [govProgram_run]
+    exact escrowGenesisAndPreservation_proved.2 c pid realm vault auth ms sg ix adm.1 adm.2.1 adm.2.2 inv
+  Genesis := fun c => ∃ c0 mint tok rest sg ix,
+    let ms : List TxAccMeta := ⟨realm, true⟩ :: mint :: ⟨vault, false⟩ :: tok :: rest
+    GovTxBounds c0 ms sg ix ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ govOk c0 pid ms sg ix = true ∧
+    (c0.acctOrEmpty realm).lamports ≠ 0 ∧ (c0.acctOrEmpty vault).lamports ≠ 0 ∧
+    (c0.acctOrEmpty vault).splIsNative = 0 ∧ (∀ k, escrowContrib pid realm k (c0.accts k) = 0) ∧
+    (c0.acctOrEmpty vault).splOwner = auth ∧ c = runGov c0 pid ms sg ix
+  genesis_inv := fun c ⟨c0, mint, tok, rest, sg, ix, hB, hPos, hOp, ok, hr, hv, hn, hz, hAuth, hc⟩ => by
+    subst hc hAuth
+    exact escrowGenesisAndPreservation_proved.1 c0 pid ⟨realm, true⟩ mint ⟨vault, false⟩ tok rest sg ix
+      hB hPos hOp ok hr hv hn hz
+  Env := fun c c' => c'.accts = c.accts
+  env_inv := fun c c' inv env => by
+    change RealmEscrowSolvent pid realm vault auth c'.accts
+    rw [env]
+    exact inv
+  tick_inv := fun _ _ inv _ => inv
+  footprint := fun op ms =>
+    if op = 5 then some ((ms.take 1).map TxAccMeta.key)
+    else if op = 10 then some ((ms.take 2).map TxAccMeta.key) else none
+  frameVC := fun op _ c ms sg ix fp hFp adm hPos hOp ok k hk live => by
+    rw [govProgram_ok] at ok
+    rw [govProgram_run]
+    have hLen := dispatch_min_accts_core adm.1 hPos ok
+    have keep : ∀ d : Chain, d.accts k = c.accts k ∨ (d.accts k = none ∧ (c.acctOrEmpty k).lamports = 0) →
+        d.accts k = c.accts k := fun _ h => h.resolve_right fun dead => live dead.2
+    by_cases h5 : op = 5
+    · subst h5
+      cases hFp
+      have h3 : 3 ≤ ms.length := hLen.2.2.2.2.2.1 hOp
+      rcases ms with _ | ⟨prop, _ | ⟨r, _ | ⟨mint, rest⟩⟩⟩
+      all_goals simp only [List.length_nil, List.length_cons] at h3
+      all_goals try omega
+      exact keep _ ((finalize_step_frame adm.1 hPos hOp ok).2 k (by simpa using hk))
+    · by_cases h10 : op = 10
+      · subst h10
+        cases hFp
+        have h4 : 4 ≤ ms.length := hLen.2.2.2.2.2.2.2.2.2.2 hOp
+        rcases ms with _ | ⟨vp, _ | ⟨orig, _ | ⟨r, _ | ⟨mint, rest⟩⟩⟩⟩
+        all_goals simp only [List.length_nil, List.length_cons] at h4
+        all_goals try omega
+        have hk' : k ≠ vp.key ∧ k ≠ orig.key := by simpa using hk
+        exact keep _ ((veto_step_frame adm.1 hPos hOp ok).2.2 k hk'.1 hk'.2)
+      · simp [h5, h10] at hFp
+
+/-- Escrow solvency across every Governance trace from a successful `InitGovRealm`. -/
+theorem gov_solvency_trace {pid realm vault auth : Pubkey} {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
+    (hGen : (govContract pid realm vault auth).Genesis c0)
+    (h : ReachChain ((govContract pid realm vault auth).Step isOffCurve isProgPda allowed) c0 cN tr) :
+    RealmEscrowSolvent pid realm vault auth cN.accts :=
+  (govContract pid realm vault auth).trace hGen h
+
+/-- The Governance genesis predicate is inhabited by the state after a concrete successful
+    `InitGovRealm`. -/
+theorem gov_genesis_nonempty : ∃ c0 pid realm mint vault tok sg ix,
+    let ms : List TxAccMeta := [⟨realm, true⟩, mint, ⟨vault, false⟩, tok]
+    govOk c0 pid ms sg ix = true ∧
+    (govContract pid realm vault (c0.acctOrEmpty vault).splOwner).Genesis (runGov c0 pid ms sg ix) := by
+  obtain ⟨c0, _, pid, realm, mint, vault, auth, _, hB, ok, hr, hv, hn, hAuth, hz, _⟩ :=
+    escrowGenesisAndPreservationNV_proved
+  refine ⟨c0, pid, realm, ⟨mint, false⟩, vault, ⟨splTokenProgId, false⟩, [realm], _, ok, c0,
+    ⟨mint, false⟩, ⟨splTokenProgId, false⟩, [], [realm], _, hB, ?_, ?_, ok, hr, hv, hn, hz, rfl, rfl⟩
+  · exact Nat.succ_pos _
+  · rfl
+
+/-! ### 3. Liveness: wait for the time lock, then unlock -/
+
+/-- Premises of `UnlockVoteCoinsForward` (all but the time lock) together with contract admissibility. -/
+structure UnlockReady (pid realm vault auth escrow owner ownerTok mint : Pubkey) (sg : List Pubkey)
+    (amount : UInt64) (dec : UInt8) (c : Chain) : Prop where
+  setup : LocalTxSetup c (unlockVoteMetas realm escrow owner ownerTok mint vault auth) sg
+    (unlockVoteIx amount) pid
+  signed : owner ∈ sg
+  noAuthSig : auth ∉ sg
+  noCollision : NoEscrowPdaCollision c pid realm auth
+    (unlockVoteMetas realm escrow owner ownerTok mint vault auth)
+  realmAcct : (c.acctOrEmpty realm).owner = pid ∧ (c.acctOrEmpty realm).data.size = GovRealm.size.toNat ∧
+    (GovRealm.readBytes (c.acctOrEmpty realm).data).magic = GOV_REALM_MAGIC ∧
+    (GovRealm.readBytes (c.acctOrEmpty realm).data).mint = mint ∧
+    (GovRealm.readBytes (c.acctOrEmpty realm).data).escrowVault = vault
+  escrowAcct : (c.acctOrEmpty escrow).owner = pid ∧
+    (c.acctOrEmpty escrow).data.size = VoteEscrow.size.toNat ∧ (c.acctOrEmpty escrow).lamports ≠ 0 ∧
+    (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).magic = GOV_ESCROW_MAGIC ∧
+    (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).realm = realm ∧
+    (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).owner = owner
+  amountOk : 0 < amount ∧ amount ≤ (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).amount
+  live : (c.acctOrEmpty vault).lamports ≠ 0 ∧ (c.acctOrEmpty ownerTok).lamports ≠ 0
+  spl : SplTransferFacts (c.acctOrEmpty vault) (c.acctOrEmpty mint) (c.acctOrEmpty ownerTok) mint auth
+    amount dec
+  pda : pdaDerive (pda3SeedsBytes TAG_GOV_ESCROW realm
+    (GovRealm.readBytes (c.acctOrEmpty realm).data).escAuthBump) (pubkeyToBytes pid) = pubkeyToBytes auth
+  offCurve : ConcreteIsOffCurvePda auth
+
+/-- Exact token movement of an unlock of `amount` from `vault` to `ownerTok`. -/
+def Unlocked (vault ownerTok : Pubkey) (amount : UInt64) (c c' : Chain) : Prop :=
+  (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - amount ∧
+  (c'.acctOrEmpty ownerTok).splAmount = (c.acctOrEmpty ownerTok).splAmount + amount
+
+/-- From a locked escrow: advance the clock to `unlockSlot`, then `UnlockVoteCoins` succeeds with the
+    exact token movement and the realm stays solvent. -/
+theorem gov_wait_unlock_liveness (pid realm vault auth escrow owner ownerTok mint : Pubkey)
+    (sg : List Pubkey) (amount unlockSlot : UInt64) (dec : UInt8) {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k) :
+    let Ready := UnlockReady pid realm vault auth escrow owner ownerTok mint sg amount dec
+    let K := govContract pid realm vault auth
+    LivenessStage (K.Step isOffCurve isProgPda allowed)
+      (fun c => (Ready c ∧ c.slot ≤ unlockSlot ∧
+        (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).unlockSlot = unlockSlot) ∧ K.Inv c)
+      (fun c => True ∧ K.Inv c) (Unlocked vault ownerTok amount) := by
+  intro Ready K
+  refine K.liveness (P1 := fun c => Ready c ∧
+      (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).unlockSlot ≤ c.slot)
+    (K.waitStage (fun _ => unlockSlot) (fun c h => UInt64.le_iff_toNat_le.mp h.2.1) fun c h => ?_)
+    (K.txStage (Rel := Unlocked vault ownerTok amount)
+      (fun _ => unlockVoteMetas realm escrow owner ownerTok mint vault auth) (fun _ => sg)
+      (fun _ => unlockVoteIx amount) fun c h => ?_)
+    (fun _ _ _ _ _ _ hWait hUnlock => by
+      subst hWait
+      exact hUnlock)
+  · exact ⟨{ h.1 with setup := ⟨h.1.setup.sizes, h.1.setup.count, h.1.setup.packet, h.1.setup.keys⟩ },
+      h.2.2 ▸ UInt64.le_refl _⟩
+  · obtain ⟨r, hSlot⟩ := h
+    have hFwd := unlockVoteCoinsForward_proved c pid realm escrow owner ownerTok mint vault auth sg
+      amount dec r.setup r.signed r.realmAcct.1 r.realmAcct.2.1 r.realmAcct.2.2.1 r.realmAcct.2.2.2.1
+      r.realmAcct.2.2.2.2 r.escrowAcct.1 r.escrowAcct.2.1 r.escrowAcct.2.2.1 r.escrowAcct.2.2.2.1
+      r.escrowAcct.2.2.2.2.1 r.escrowAcct.2.2.2.2.2 r.amountOk.1 r.amountOk.2 hSlot r.live.1 r.live.2
+      r.spl r.pda r.offCurve
+    refine ⟨⟨⟨r.setup.bounds, r.setup.keys⟩, r.noAuthSig, r.noCollision⟩, hSign, ?_, trivial, ?_⟩
+    · rw [govProgram_ok]
+      exact hFwd.1
+    · rw [govProgram_run]
+      exact ⟨hFwd.2.2.1, hFwd.2.2.2.1⟩
+
+end Percolator.Audit
+
+#eval LeanSVM.Verify.Hygiene.auditCurrentModule "Percolator.Audit."
