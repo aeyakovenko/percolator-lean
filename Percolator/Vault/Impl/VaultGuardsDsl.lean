@@ -134,7 +134,7 @@ inductive TakeoverPos where
   | vault | ammCtx | dex | mkt | vaultFeeTok | tokProg | vaultPfl | percProg
 
 open TakeoverPos in
-/-- Pinned accounts, a paused (reduce-only) matcher and a live market of the vault's DEX. -/
+/-- Pinned accounts, a paused (reduce-only) matcher and a market belonging to the vault's DEX. -/
 @[inline] def takeoverQuery : Query TakeoverPos 0 Unit := do
   pvVaultQuery vault
   check (← same (.account percProg) (.field vault PvOff.percProg)) VErr.progMismatch
