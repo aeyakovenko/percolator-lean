@@ -67,6 +67,7 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
   - SHA-256: `5cb6653b11b189254456fa7c8fa4c46d05f734e7aa08181ac73bf36a12fcd39f` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
   - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`5cb6653b...`) + `incentives_module.so` (`bd8bc771...`) pair.
+  - `boring_79` also covers Op 8 `CloseVoteRecord` after Op 9 purges the proposal and its address is re-funded with `890,880` lamports: the record's rent reaches `dest`.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**
   - `30` `#guard` assertions covering Op 0 Genesis (3), Op 5 (4), Op 10 (3), Op 2 with real off-curve SHA-256/Ed25519 PDA SPL `TransferChecked` (6, incl. wrong-owner err 711), Op 1 exact-credit & SPL transfer (4), unknown/empty dispatch (2), Op 8 reclaim against a dust-funded purged proposal plus the live-proposal rejection (4), and concrete post-state mutations on `GovProposal.passed` and SPL vault/destination balances (4).

@@ -17393,6 +17393,43 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
         705,
         "cannot close vetoed origProp",
     );
+
+    // #373: dust sent to the purged proposal's address must not lock a voter's VoteRecord rent.
+    assert!(
+        svm.get_account(&v_pre).map_or(true, |acc| acc.lamports == 0),
+        "Op 9 purged v_pre"
+    );
+    svm.airdrop(&v_pre, 890_880).unwrap();
+    let dusted = svm.get_account(&v_pre).unwrap();
+    assert_eq!(dusted.owner, Address::default(), "v_pre is system-owned");
+    assert!(dusted.data.is_empty(), "v_pre has no data");
+    assert_eq!(dusted.lamports, 890_880, "v_pre holds only the dust");
+    let voter = &voters[0].0;
+    let (rec, _) = Address::find_program_address(
+        &[&TAG_GOVR, v_pre.as_ref(), voter.pubkey().as_ref()],
+        &gov_id,
+    );
+    let rec_rent = svm.get_account(&rec).unwrap().lamports;
+    assert!(rec_rent > 0, "record holds rent");
+    let rent_dest = Keypair::new().pubkey();
+    svm.airdrop(&rent_dest, 1_000_000).unwrap();
+    send_ok(
+        &mut svm,
+        Instruction::new_with_bytes(
+            gov_id,
+            &[8],
+            vec![
+                AccountMeta::new(rec, false),
+                AccountMeta::new_readonly(v_pre, false),
+                AccountMeta::new_readonly(voter.pubkey(), true),
+                AccountMeta::new(rent_dest, false),
+            ],
+        ),
+        &payer,
+        &[&payer, voter],
+    );
+    assert_eq!(svm.get_account(&rent_dest).unwrap().lamports, 1_000_000 + rec_rent);
+    assert_eq!(svm.get_account(&rec).map_or(0, |acc| acc.lamports), 0, "record drained");
     println!("  [t79] Case 1 (veto before ApplyGovProposal + CloseProposal) OK");
 
     // -----------------------------------------------------------------------
