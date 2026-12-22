@@ -152,13 +152,12 @@ theorem deposit_bounded : deposit.toCpiUpdate2.Bounded := by
     | refine Nat.le_trans ?_ hIx
       decide
 
-/-- What a successful dispatch of opcode 1 establishes, before the call to Core is decoded. -/
+/-- What a successful deposit establishes, before the call to Core is decoded. -/
 theorem post_spec (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (hClock : InsuranceModule.getClockSlot st = .ok c.slot w)
-    (hOk : dispatch ACC_MEM_LO st = .ok () post) :
+    (hClock : InsuranceModule.getClockSlot st = .ok c.slot w) (hOk : handleDeposit ACC_MEM_LO st = .ok () post) :
     ∃ N : Named hB pid, deposit.PostSpec (Query.inputs c ms sg ix pid (prefixIndex 10 N.len)) c.slot
         (Query.slotCursor (slots hB pid) (prefixIndex 10 N.len)) w post := by
-  rw [dispatch_eq_at hB hSt hPos hOp] at hOk
+  rw [handleDeposit_eq] at hOk
   have N : Named hB pid := named_of_ok hB hSt hOk
   exact ⟨N, deposit.backward_ok_prefix deposit_bounded (slots hB pid) hSt _ N.len N.full hClock hOk⟩
 

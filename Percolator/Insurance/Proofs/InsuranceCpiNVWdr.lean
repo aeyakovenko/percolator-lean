@@ -101,7 +101,7 @@ theorem dispatch_rejects_unknown_opcode_nv : DispatchRejectsUnknownOpcodeNV := b
   have hRej := dispatch_rejects_unknown_opcode c insPid ms [insOwnerKey] ix defaultCpiHandler hS
     (Or.inr (by decide))
   exact ⟨c, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey, ix, defaultCpiHandler,
-    hS, by decide, by decide, hRej.1, hRej.2⟩
+    hS, by decide, by decide, hRej⟩
 
 /-! ### 2. Real 2-Level Linked-CPI `Op 2 Withdraw` Settlement Witness (`Core Op 9 -> SPL v1`) -/
 

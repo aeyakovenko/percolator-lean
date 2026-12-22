@@ -76,14 +76,14 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
     by_cases hOk : insCpiOk c pid ms sg ix cpi = true
     · have hIxPos : 0 < ix.size := Classical.byContradiction fun h0 => by
         have hEq0 : ix.size = 0 := Nat.eq_zero_of_not_pos h0
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)
         rw [hRej] at hOk
         cases hOk
       have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
         have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
           have : (6 : UInt8).toNat = 6 := rfl
           omega)
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
         rw [hRej] at hOk
         cases hOk
       let op := byteArrayRead ix 0

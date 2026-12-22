@@ -60,16 +60,14 @@ theorem getClockSlot_frame {s s' : SvmState} {slot : UInt64}
         mem_writeU64_outside_span _ _ x _ (hNo 8 (by decide)) (hOut 8 (by decide)),
         ← hBuf0, mem_writeU64_outside_span _ _ x _ (hNo 0 (by decide)) (hOut 0 (by decide))]
 
-private theorem insCpiOk_false_of_not_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem insCpiOk_false_of_not_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
     (hNo : ∀ s', InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) ≠ .ok () s') :
-    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts := by
-  unfold insCpiOk runInsCpi executeChainTxnWithCpi Contract.succeeded
-  cases h : InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) with
-  | ok u s' =>
-    cases u
-    exact absurd h (hNo s')
-  | err e s' => simp [h]
+    insCpiOk c pid ms sg ix cpi = false := by
+  unfold insCpiOk Contract.succeeded
+  split
+  · next h => exact absurd h (hNo _)
+  · rfl
 
 private theorem sWithCpi_ixLt64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) : ix.size < 2 ^ 64 := by

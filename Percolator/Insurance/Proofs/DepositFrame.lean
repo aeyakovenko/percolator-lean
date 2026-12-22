@@ -84,6 +84,23 @@ theorem header_same (M : Mid N a b mid) (hP : InsPoolOff.size.toNat ≤ ((named 
     have h4 := h.2
     omega
 
+/-- The call to Core, stage by stage. -/
+theorem call_stages (M : Mid N a b mid) (hCall : depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t) :
+    ∃ m u call, Stages (.field pool InsPoolOff.percolatorProg) 544 72 (addr hB pid core) (depositCpi.data a c.slot b)
+      (depositCpi.entries a c.slot b) (cursor N) mid m u t call := by
+  have hStack : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+  have hSp := M.sp
+  exact stages (s := mid) (t := t) (ix := depositCpi.data a c.slot b)
+    (entries := depositCpi.entries a c.slot b) (ixReserve := 72) (reserve := 544) (by decide) (show 9 ≤ 72 by decide)
+    (by decide) (show 40 + 72 * 7 ≤ 544 by decide) (by
+      rw [hSp]
+      decide) (by
+      intro e _
+      have := addr_fits N e.1
+      refine ⟨addr_lo N e.1, ?_⟩
+      change (addr hB pid e.1).toNat + 88 ≤ _
+      omega) hCall
+
 /-- The state at the call to Core, for a run started under any CPI environment. -/
 structure AtCall (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (mid u t : SvmState) (call : CpiCallArgs) :
     Prop where
@@ -109,16 +126,7 @@ theorem at_call (M : Mid N a b mid) (hP : InsPoolOff.size.toNat ≤ ((named N).a
     (hCall : depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t) : ∃ u call, AtCall N a b mid u t call := by
   have hStack : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
   have hSp := M.sp
-  obtain ⟨m, u, call, T⟩ := stages (s := mid) (t := t) (ix := depositCpi.data a c.slot b)
-    (entries := depositCpi.entries a c.slot b) (ixReserve := 72) (reserve := 544) (by decide) (show 9 ≤ 72 by decide)
-    (by decide) (show 40 + 72 * 7 ≤ 544 by decide) (by
-      rw [hSp]
-      decide) (by
-      intro e _
-      have := addr_fits N e.1
-      refine ⟨addr_lo N e.1, ?_⟩
-      change (addr hB pid e.1).toNat + 88 ≤ _
-      omega) hCall
+  obtain ⟨m, u, call, T⟩ := call_stages M hCall
   have hSpM : m.stackSp = STACK_MEM_HI - 40 - 72 := by rw [T.sp, hSp]
   have mem (x : Ptr) (hx : STACK_MEM_HI.toNat ≤ x.toNat) : u.mem x = mid.mem x := by
     have h1 : (STACK_MEM_HI - 40 - 72).toNat ≤ STACK_MEM_HI.toNat := by decide

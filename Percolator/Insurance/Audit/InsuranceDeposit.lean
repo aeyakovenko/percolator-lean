@@ -99,6 +99,14 @@ def DepositNV : Prop :=
     (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares ≠ 0 ∧
     insCpiOk c pid good [owner] ix cpi = true ∧ insCpiOk c pid bad [owner] ix cpi = false
 
+/-- Every proved promise about the opcodes that call Core, and about a failed call to any opcode. -/
+@[irreducible] def InsuranceCpiPromises : Prop :=
+  DepositMintsProRata ∧ DepositPaysCore ∧ FailedCallChangesNothing ∧ WithdrawCashOnlyAndBounds ∧
+  WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧ DispatchRejectsUnknownOpcode ∧
+  InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧ DepositNV ∧
+  WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧ DelayedExitLiveNV ∧
+  DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
+
 theorem failedCallChangesNothing : FailedCallChangesNothing := by
   intro c pid ms sg ix cpi h
   unfold insCpiOk HandlerContract.Contract.succeeded at h

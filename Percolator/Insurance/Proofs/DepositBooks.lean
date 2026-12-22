@@ -86,6 +86,52 @@ abbrev poolWritten (hB : AgaveTxBounds c ms sg ix) (pid : Pubkey) (w : SvmState)
     SvmState :=
   Contract.writeWords ((slots hB pid).dataPtr 0) w (deposit.fields₁ a c.slot b).words
 
+theorem pool_total {w : SvmState}
+    (hMid : mid = Contract.writeWords ((slots hB pid).dataPtr 1) (poolWritten hB pid w a b)
+      (deposit.fields₂ a c.slot b).words)
+    (hSame : ∀ x, InWindow N pool x → post.mem x = mid.mem x)
+    (hSize : InsPoolOff.size.toNat ≤ ((named N).acct pool).data.size) :
+    post.readU64 ((slots hB pid).dataPtr 0 + 16) = b.newTotal := by
+  have hRoom := room
+  have hSz : InsPoolOff.size.toNat = 168 := rfl
+  have hRz : InsRecOff.size.toNat = 136 := rfl
+  have hFit := addr_fits N pool
+  have hFitR := addr_fits N receipt
+  have hLo := addr_lo N pool
+  have hStack : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+  have hP : ((slots hB pid).dataPtr 0).toNat = (addr hB pid pool).toNat + 88 := data_at N pool
+  have hR : ((slots hB pid).dataPtr 1).toNat = (addr hB pid receipt).toNat + 88 := data_at N receipt
+  have hTot : ((slots hB pid).dataPtr 0 + InsPoolOff.totalShares).toNat = ((slots hB pid).dataPtr 0).toNat + 16 :=
+    u64_add_toNat_noWrap (by
+      change _ + 16 < _
+      omega)
+  have apart {x : Ptr} (h1 : ((slots hB pid).dataPtr 0).toNat ≤ x.toNat)
+      (h2 : x.toNat < ((slots hB pid).dataPtr 0).toNat + 168) :
+      ¬ inSpanNat ((slots hB pid).dataPtr 1) InsRecOff.size.toNat x := fun h => by
+    have h3 := h.1
+    have h4 := h.2
+    exact windows_disjoint (N := N) (i := pool) (j := receipt) (by decide) (x := x) ⟨by omega, by omega⟩
+      ⟨by omega, by omega⟩
+  have at_ {off : UInt64} (h : off.toNat < 168) :
+      ((slots hB pid).dataPtr 0 + off).toNat = ((slots hB pid).dataPtr 0).toNat + off.toNat :=
+    u64_add_toNat_noWrap (by omega)
+  have hAt := at_ (off := 16) (by decide)
+  have n16 : (16 : UInt64).toNat = 16 := rfl
+  have h8 : (8 : UInt64).toNat = 8 := rfl
+  refine (readU64_eq_of_memEqRange (s2 := poolWritten hB pid w a b) (by omega) fun x hx => ?_).trans
+    (read_word (size := 168) (by omega) (by decide) ?_)
+  · have h3 := hx.1
+    have h4 := hx.2
+    refine (hSame x ⟨by omega, by omega⟩).trans ?_
+    rw [hMid]
+    exact writeWords_off (size := InsRecOff.size.toNat) (by omega) (receipt_words_fit a c.slot b)
+      (apart (by omega) (by omega))
+  · intro f hf
+    obtain rfl := List.mem_singleton.mp hf
+    exact ⟨by
+      dsimp only
+      decide, Or.inl rfl⟩
+
 theorem pool_after (M : Mid N a b mid) {w : SvmState}
     (hMid : mid = Contract.writeWords ((slots hB pid).dataPtr 1) (poolWritten hB pid w a b)
       (deposit.fields₂ a c.slot b).words)
@@ -130,23 +176,7 @@ theorem pool_after (M : Mid N a b mid) {w : SvmState}
     have h5 := h.1
     have h6 := h.2
     omega
-  have total : post.readU64 ((slots hB pid).dataPtr 0 + 16) = b.newTotal := by
-    have hAt := at_ (off := 16) (by decide)
-    have n16 : (16 : UInt64).toNat = 16 := rfl
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    refine (readU64_eq_of_memEqRange (s2 := poolWritten hB pid w a b) (by omega) fun x hx => ?_).trans
-      (read_word (size := 168) (by omega) (by decide) ?_)
-    · have h3 := hx.1
-      have h4 := hx.2
-      refine (hSame x ⟨by omega, by omega⟩).trans ?_
-      rw [hMid]
-      exact writeWords_off (size := InsRecOff.size.toNat) (by omega) (receipt_words_fit a c.slot b)
-        (apart (by omega) (by omega))
-    · intro f hf
-      obtain rfl := List.mem_singleton.mp hf
-      exact ⟨by
-        dsimp only
-        decide, Or.inl rfl⟩
+  have total := pool_total hMid hSame hSize
   simp only [InsPoolView.read, InsPoolView.mk.injEq]
   have lt {off : UInt64} {n : Nat} (h : off.toNat + n ≤ 168) (hn : 0 < n) :
       ((slots hB pid).dataPtr 0 + off).toNat + n ≤ 2 ^ 64 := by

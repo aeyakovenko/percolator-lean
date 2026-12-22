@@ -72,11 +72,15 @@ theorem granted : ∀ e ∈ (depositCpi.entries seen chain.slot
       { minted := 200, newTotal := 2_200, newShares := 1_200 }).list,
     Granted (slots (bounds cpiDepMs (by decide)) insPid) (LeanSVM.Verify.VerifiedHandler.prefixIndex 10 names.len e.1)
       e.2.1 e.2.2 := by
+  have all : ∀ e ∈ [(dex, true, false), (mkt, true, false), (owner, false, true), (src, true, false),
+      (mint, false, false), (vault, true, false), (token, false, false)],
+      (view.acct e.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat ∧
+        (e.2.1 = true → view.writable e.1 = true ∧ (view.acct e.1).executable = false) ∧
+        (e.2.2 = true → view.key e.1 ∈ [insOwnerKey]) := by
+    decide +kernel
   intro e he
-  simp only [depositCpi, DslBoundCpiExt.BoundCpiSpecExt.unsigned, DslBoundCpiExt.BoundEntries.cons,
-    DslBoundCpiExt.BoundEntries.nil, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals exact ⟨names.full _, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  obtain ⟨size, write, sign⟩ := all e he
+  exact ⟨names.full _, size, write, sign⟩
 
 theorem depositNV : DepositNV := by
   obtain ⟨post, hOk⟩ := deposit_works (by decide) (by decide +kernel) names (by decide) checks read price

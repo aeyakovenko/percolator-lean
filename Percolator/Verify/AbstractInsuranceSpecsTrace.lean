@@ -62,16 +62,17 @@ theorem moduleInsStep_refines_insPoolTrace {percProgId poolKey : Pubkey} {st1 st
   cases hStep with
   | @modDeposit _ _ _ _ _ _ _ _ a tx bounds kind run parse _ core init layout contract =>
     subst tx
-    obtain ⟨_, parse', writable, -⟩ := tx_insDeposit_refines_gen bounds kind run
+    obtain ⟨_, parse', _, tail⟩ := tx_insDeposit_refines_gen bounds kind run
     cases parse.unique parse'
-    obtain ⟨n, pool, r, o, d, m, t, q, v, tp, pc, ix, pid, hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-      _, _, _, _, _, _, _, ref⟩ := compiled_insDeposit_refines_insPoolStep
-        (by decide : 672 < STACK_MEM_HI.toNat) (Nat.le_refl _) kind run
-    cases parse.unique (a := a) (b := ⟨n, pool, r, o, d, m, t, q, v, tp, pc, ix, pid⟩)
-      ⟨hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-    subst core
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, hM⟩ := ref ⟨layout, writable⟩ rfl contract
-    exact .single ((hM.resolve_left fun h => absurd h.1 (Nat.ne_of_gt init)).2.2.2.2.2.2.1 maxFrontBps)
+    rw [core] at tail
+    obtain ⟨minted, total, hAllow, hCash, hFront, hStatus, hShares, _, _, _, hPrice, _⟩ := tail layout contract
+    rcases hPrice with ⟨hNone, _⟩ | ⟨_, hNav, _, _, hMint, hNew⟩
+    · exact absurd hNone (Nat.ne_of_gt init)
+    · have hCash := (congrArg UInt64.toNat hCash).trans (u64_add_toNat_noWrap hAllow)
+      rw [poolCashOff_zero] at hCash
+      dsimp only [poolState]
+      rw [hCash, hFront, hStatus, hShares, hNew]
+      exact .single (.deposit _ _ _ _ _ _ hNav hMint)
   | @modWithdraw _ _ _ _ _ _ _ _ a tx bounds kind run parse _ core own len magic mktId burn
       layout contract =>
     subst tx

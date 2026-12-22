@@ -27,17 +27,6 @@ open LeanSVM.Verify.ExitViewAuto
 
 /-! ### Shared Dispatch, Prefix & Bridge Helpers -/
 
-private theorem wd_insCpiOk_false_of_not_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
-    (hNo : ∀ s', InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) ≠ .ok () s') :
-    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts := by
-  unfold insCpiOk runInsCpi executeChainTxnWithCpi Contract.succeeded
-  cases h : InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) with
-  | ok u s' =>
-    cases u
-    exact absurd h (hNo s')
-  | err e s' => simp [h]
-
 private theorem wd_ixLt64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) : ix.size < 2 ^ 64 := by
   have := S.bounds.2.2
@@ -867,7 +856,7 @@ theorem withdraw_rejects_invalid_call : WithdrawRejectsInvalidCall := by
   intro c pid pool receipt owner dex mkt dest mint vault tok core rest sg ix cpi
   dsimp only
   intro S hIx hOp hBad
-  refine wd_insCpiOk_false_of_not_ok fun s' hRun => ?_
+  refine insCpiOk_false_of_not_ok fun s' hRun => ?_
   have hOk : insCpiOk c pid (pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault ::
       tok :: core :: rest) sg ix cpi = true := by
     simp [insCpiOk, Contract.succeeded, hRun]

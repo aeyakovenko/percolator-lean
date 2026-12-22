@@ -181,10 +181,12 @@ structure Stages (target : TargetKey ι) (reserve ixReserve : UInt64) (program :
   wire : CpiInvokeSpec m u call program ⟨s.stackSp - ixReserve, UInt64.ofNat ix.byteLen⟩
     (toMetaEntries p entries.list) (toAccountViews p entries.list)
   signed : SignedCpiCallSpec call u t
+  frame : AccountFrameAuto.StepFrame (writableByte call u) reserve.toNat m t
   infosAt : call.infosPtr = s.stackSp - ixReserve - reserve + UInt64.ofNat (40 + 16 * entries.list.length)
   infosLen : call.infosLen = UInt64.ofNat entries.list.length
   metasAt : (call.inv u).metasPtr = s.stackSp - ixReserve - reserve + 40
   metasLen : (call.inv u).metasLen = UInt64.ofNat entries.list.length
+  linkedBefore : m.linkedCalleeProgs = s.linkedCalleeProgs
   linked : u.linkedCalleeProgs = s.linkedCalleeProgs
   handler : u.cpiHandler = s.cpiHandler
   privileges : u.callerSlotPrivileges = s.callerSlotPrivileges
@@ -251,7 +253,7 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
   have hSp' : s1.stackSp = s0.stackSp - ixReserve := hSp
   have hBuf : (s0.stackSp - ixReserve - reserve).toNat = s0.stackSp.toNat - ixReserve.toNat - reserve.toNat := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hIxSp]
-  obtain ⟨u, hMar, wire, signed, _⟩ := invokeSigned_spec hResAl (by
+  obtain ⟨u, hMar, wire, signed, frame⟩ := invokeSigned_spec hResAl (by
       simp only [toMetaEntries, toAccountViews, List.length_map]
       omega) (by
       unfold StackRoom
@@ -275,6 +277,7 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
     trace := hTr
     wire := wire
     signed := signed
+    frame := frame
     infosAt := by
       dsimp only [callArgs]
       rw [hSp']
@@ -289,6 +292,7 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
     metasLen := by
       rw [hLen]
       simp only [toMetaEntries, List.length_map]
+    linkedBefore := hLnk
     linked := (((marshal_free _ _ _ _ _).preserves_cfg hMar).2).trans hLnk
     handler := (((marshal_free _ _ _ _ _).preserves_cfg hMar).1).trans hHan
     privileges := wire.privileges.trans hPriv

@@ -121,10 +121,10 @@ theorem mid_written {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : Depo
 
 /-- A successful deposit, started in any state `st` that holds the transaction's input, with the clock read into `w`:
     the checks and the price, the state in which Core was called, and Core's return. -/
-theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (hClock : InsuranceModule.getClockSlot st = .ok c.slot w)
+theorem ran_handler (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
+    (hClock : InsuranceModule.getClockSlot st = .ok c.slot w)
     (hSp : w.stackSp = STACK_MEM_HI - 40) (hTr : w.cpiTrace = [])
-    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : dispatch ACC_MEM_LO st = .ok () post) :
+    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : handleDeposit ACC_MEM_LO st = .ok () post) :
     ∃ (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (mid t : SvmState),
       17 ≤ ix.size ∧ (∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) ∧ depositRead.eval (named N) = .ok a ∧
       (depositPrice a c.slot).eval = .ok b ∧
@@ -132,7 +132,7 @@ theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem =
         (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words ∧
       Mid N a b mid ∧ depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t ∧
       post.mem = t.mem ∧ post.cpiTrace = t.cpiTrace := by
-  obtain ⟨N, hIx, hSat, _, hPost⟩ := post_spec hB hSt hPos hOp hClock hOk
+  obtain ⟨N, hIx, hSat, _, hPost⟩ := post_spec hB hSt hClock hOk
   refine ⟨N, ?_⟩
   cases hRead : deposit.read.eval (named N) with
   | error _ =>
@@ -149,6 +149,21 @@ theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem =
       obtain ⟨_, t, hCall, hLog⟩ := (bind_ok_iff ..).mp hPost
       cases hLog
       exact ⟨a, b, _, t, hIx, hSat, hRead, hPrice, rfl, mid_written hSat hSp hTr hMem, hCall, rfl, rfl⟩
+
+/-- The same for a run of the deployed dispatcher. -/
+theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (hClock : InsuranceModule.getClockSlot st = .ok c.slot w)
+    (hSp : w.stackSp = STACK_MEM_HI - 40) (hTr : w.cpiTrace = [])
+    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : dispatch ACC_MEM_LO st = .ok () post) :
+    ∃ (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (mid t : SvmState),
+      17 ≤ ix.size ∧ (∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) ∧ depositRead.eval (named N) = .ok a ∧
+      (depositPrice a c.slot).eval = .ok b ∧
+      mid = Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
+        (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words ∧
+      Mid N a b mid ∧ depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t ∧
+      post.mem = t.mem ∧ post.cpiTrace = t.cpiTrace :=
+  ran_handler hB hSt hClock hSp hTr hMem
+    ((congrFun (handleDeposit_eq _) st).trans ((dispatch_eq_at hB hSt hPos hOp).symm.trans hOk))
 
 theorem ran (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1)
     (hOk : dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () post) :
