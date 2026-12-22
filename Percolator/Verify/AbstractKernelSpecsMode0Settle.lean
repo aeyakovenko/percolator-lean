@@ -272,7 +272,7 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       let l0 := Leg.read s (legPtrAt p (UInt64.ofNat k))
       let l1 := Leg.read s' (legPtrAt p (UInt64.ofNat k))
       (l0.active = 0 → l1 = l0) ∧ l1.lockedMm ≤ l0.lockedMm ∧
-      { l1 with lockedMm := l0.lockedMm } = l0) := by
+      { l1 with lockedMm := l0.lockedMm } = l0 ∧ (ret.2 = 0 → l1 = l0)) := by
   have hSpFinal : s'.stackSp = s.stackSp := by
     have hF := (settleFirewallLossMode0_foot (UInt64.lt_iff_toNat_lt.mpr hi) h).2
     exact UInt64.toNat_inj.mp (Nat.le_antisymm hF.2 hF.1)
@@ -368,7 +368,7 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         let l0 := Leg.read s (legPtrAt p (UInt64.ofNat k))
         let l1 := Leg.read s4 (legPtrAt p (UInt64.ofNat k))
         (l0.active = 0 → l1 = l0) ∧ l1.lockedMm ≤ l0.lockedMm ∧
-        { l1 with lockedMm := l0.lockedMm } = l0) ∧
+        { l1 with lockedMm := l0.lockedMm } = l0 ∧ (rem3 = 0 → l1 = l0)) ∧
       (0 < sfAfterSib.toNat → ∀ k < 8, k ≠ slotIdx.toNat →
         (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).active ≠ 0 →
         (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).lockedMm = 0) := by
@@ -385,7 +385,9 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       · intro k hk hne
         have hLk := hLegs4 k hk
         rw [hOth3 k hk hne] at hLk
-        exact ⟨hLk.2.1, hLk.2.2.1, hLk.2.2.2.1⟩
+        refine ⟨hLk.2.1, hLk.2.2.1, hLk.2.2.2.1, fun h0 => ?_⟩
+        rw [h0] at hRemPos
+        exact absurd hRemPos (by decide)
       · intro hPos k hk hne hAct4
         have hLk := hLegs4 k hk
         have hActEq : (Leg.read s4 (legPtrAt p (UInt64.ofNat k))).active =
@@ -408,7 +410,7 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
           omega⟩
       intro k hk hne
       rw [hOth3 k hk hne]
-      refine ⟨fun _ => rfl, UInt64.le_refl _, ?_⟩
+      refine ⟨fun _ => rfl, UInt64.le_refl _, ?_, fun _ => rfl⟩
       cases Leg.read s (legPtrAt p (UInt64.ofNat k))
       rfl
   obtain ⟨hSfNat, hSfLe, hD4, hM4, hH4Mag, hH4Dex, hH4Cap, hL4, hEx4, hLegs4, hZeroSib4⟩ := hS4
@@ -636,7 +638,7 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       grind [minU]
     · rw [hOth47 k hk hks] at hActK ⊢
       exact hZeroSib4 hSfPos k hk hks hActK
-  · rw [hOth47 k hk hne]
+  · rw [hOth47 k hk hne, show (ret.2 = 0) = (rem3 = 0) by rw [congrArg Prod.snd hRetEq]]
     exact hLegs4 k hk hne
 
 theorem tailK_ret {d m p slot cur pp r0 r : UInt64} {s s' : SvmState}
@@ -776,8 +778,14 @@ theorem mode0_loss_split {d m p i cur sf : UInt64} (pf : PFrame d m p) (hi : i.t
     ∃ (kS pp loss pp' sf' : UInt64) (sA sB : SvmState),
       Ctx s sA d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
         (Leg.read s (legPtrAt p i)) ∧
-      settleFirewallLossMode0 d m p i pp loss sA = .ok (pp', sf') sB ∧ StackRoom sB 48 ∧
-      finK d m p i cur kS pp' sf' sB = .ok sf s' := by
+      settleFirewallLossMode0 d m p i pp loss sA = .ok (pp', sf') sB ∧ StackRoom sB 64 ∧
+      finK d m p i cur kS pp' sf' sB = .ok sf s' ∧
+      kS = s.readU64 (m + if ((Leg.read s (legPtrAt p i)).side == SIDE_LONG) = true
+        then Market.kLongOff else Market.kShortOff) ∧
+      pp = (Leg.read s (legPtrAt p i)).posPnl ∧
+      loss.toNat = Nat.min (2 ^ 64 - 1) (((Leg.read s (legPtrAt p i)).rawBasis.toNat *
+        ((Leg.read s (legPtrAt p i)).entryK - kS).toNat + POS_SCALE.toNat * K_SCALE.toNat - 1) /
+          (POS_SCALE.toNat * K_SCALE.toNat)) := by
   obtain ⟨hc, hg, hlt⟩ := hl
   have f := pf.leg hi
   have c : Ctx s s d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
@@ -790,7 +798,7 @@ theorem mode0_loss_split {d m p i cur sf : UInt64} (pf : PFrame d m p) (hi : i.t
   obtain ⟨e2, es2⟩ := (loadU64_ok_iff ..).mp h2
   rw [es2] at h
   obtain ⟨posPnl, t3, h3, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨-, es3⟩ := (loadU64_ok_iff ..).mp h3
+  obtain ⟨e3, es3⟩ := (loadU64_ok_iff ..).mp h3
   rw [es3] at h
   replace hc : (side != SIDE_FLAT && rawB > 0) = true := e1 ▸ e2 ▸ hc
   simp only [hc, ↓reduceIte] at h
@@ -808,13 +816,21 @@ theorem mode0_loss_split {d m p i cur sf : UInt64} (pf : PFrame d m p) (hi : i.t
     exact hlt
   simp only [hg', hl', ↓reduceIte] at h
   obtain ⟨loss, sA, hk1, h⟩ := (bind_ok_iff ..).mp h
-  have hspA := (mulDiv64CeilSat_spec (by decide) (hSp.mono (by decide)) hk1).2
+  have hsp0 := mulDiv64CeilSat_spec (by decide) (hSp.mono (by decide)) hk1
+  have hspA := hsp0.2
+  have hLossEq : loss.toNat = Nat.min (2 ^ 64 - 1) (((Leg.read s (legPtrAt p i)).rawBasis.toNat *
+      ((Leg.read s (legPtrAt p i)).entryK - kS).toNat + POS_SCALE.toNat * K_SCALE.toNat - 1) /
+        (POS_SCALE.toNat * K_SCALE.toNat)) := by
+    have hDenEq : (POS_SCALE * K_SCALE).toNat = POS_SCALE.toNat * K_SCALE.toNat := by decide
+    have hR : rawB = (Leg.read s (legPtrAt p i)).rawBasis := e2
+    have hK : entryK = (Leg.read s (legPtrAt p i)).entryK := e5
+    rw [hsp0.1, hDenEq, hR, hK]
   have cA := c.stackOnly f hspA.2.1
   obtain ⟨⟨pp', sf'⟩, sB, hk2, h⟩ := (bind_ok_iff ..).mp h
-  have spB : StackRoom sB 48 := match hSp, hspA.1, (settleFirewallLossMode0_foot
+  have spB : StackRoom sB 64 := match hSp, hspA.1, (settleFirewallLossMode0_foot
       (UInt64.lt_iff_toNat_lt.mpr hi) hk2).2 with
     | ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩ => ⟨by omega, by omega⟩
-  exact ⟨kS, posPnl, loss, pp', sf', sA, sB, cA, hk2, spB, h⟩
+  exact ⟨kS, posPnl, loss, pp', sf', sA, sB, cA, hk2, spB, h, e4.trans (by rw [e1]; rfl), e3, hLossEq⟩
 
 /-- **Mode 0 settlement as a `DM` step** with header identity, leg activity, and whole-portfolio `PflExact`
     transport (sibling locks move, so no single-leg `LegMove` exists). -/
@@ -842,11 +858,11 @@ theorem settleAndRefreshLegMode0_dm {d m p i cur sf : UInt64} {ok : DexOp → Pr
     rw [UInt64.ofNat_toNat]
     exact c1.rl ▸ move
   case pos =>
-    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf⟩ := mode0_loss_split pf hi hSp hl h
+    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf, -⟩ := mode0_loss_split pf hi hSp hl h
     obtain ⟨-, -, -, ⟨D1, M1, H1, L1, hD1, hM1, hH1, hL1, hMag, hDex, -, hL, hb, hV, -, -, -, -, -, -, rel, -⟩,
       hEx, -⟩ := settleFirewallLossMode0_spec pf hi pp loss cA.rd cA.rm cA.rh cA.rl hk2
     obtain ⟨-, D2, M2, H2, L2, c2, hb2, hV2, -, lock, rel2⟩ :=
-      finK_spec pf hi cur kS pp' sf' sf sB s' hD1 hM1 hH1 hL1 spB
+      finK_spec pf hi cur kS pp' sf' sf sB s' hD1 hM1 hH1 hL1 (spB.mono (by decide))
         (fun _ _ _ _ r h => (realizeWinnerPnl_foot r.1 h).2) hf
     obtain ⟨id1, id2, id3⟩ : _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using lock.identity
     have act1 : L1.active = (Leg.read s (legPtrAt p i)).active := by rw [hL]
@@ -888,7 +904,7 @@ theorem settleAndRefreshLegMode0_zero_cap {d m p i cur sf : UInt64} (pf : PFrame
     rw [mode0_eq_std hl] at h
     exact settle_shortfall_zero_cap pf hi (hSp.mono (by decide)) h hsf
   case pos =>
-    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf⟩ := mode0_loss_split pf hi hSp hl h
+    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf, -⟩ := mode0_loss_split pf hi hSp hl h
     have hnz : sf' ≠ 0 := (finK_ret hf) ▸ hsf
     obtain ⟨r1, r2, -, ⟨D1, M1, H1, L1, -, -, hH1, hL1, -, -, -, -, -, -, -, -, -, -, -, -, -, hZero, -⟩, -⟩ :=
       settleFirewallLossMode0_spec pf hi pp loss cA.rd cA.rm cA.rh cA.rl hk2

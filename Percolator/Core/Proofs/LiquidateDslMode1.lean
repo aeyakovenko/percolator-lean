@@ -872,6 +872,7 @@ private theorem mode1_body_spec {dData mData fData lData mktKey freshCtx : Ptr}
 
 /-! ### 3. Mode 1 Takeover, Partial Remainder, Solvency & Frame (`LiquidateMode1TakeoverAndPartial`) -/
 
+set_option maxHeartbeats 1000000 in
 theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndPartial := by
   intro c pid ms sg ix S hLive _ hIx2 hOp hMode1 hOk
   obtain ⟨sPost, hRun⟩ := coreOk_true_iff_op12.mp hOk
@@ -1595,11 +1596,22 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
             PortfolioHeader.read b9.sPre fData := by
           rw [← hKey2]
           exact hP0Read.symm
-        obtain ⟨hHealthM1, hHealthPre⟩ := M.hHealth.2.2 hSf0
+        obtain ⟨hHealthM1, hHealthPre, hNoSick⟩ := M.hHealth.2.2 hSf0
         refine ⟨M.hLegPre.1, M.hLegPre.2.1, M.hRawCloseBounds.1, hRawPreEq ▸ M.hRawCloseBounds.2,
-          ?_, ?_, hRawPreEq ▸ hRawPost, ?_, ?_, hTl1Act, hSidePreEq ▸ hTl1Side, hTl1Raw, ?_, ?_, ?_⟩
+          ?_, ?_, ?_, hRawPreEq ▸ hRawPost, ?_, ?_, hTl1Act, hSidePreEq ▸ hTl1Side, hTl1Raw, ?_, ?_, ?_⟩
         · rw [hP0Key, hSidePreEq, hRawPreEq]
           exact hHealthPre
+        · rw [hP0Key, hSidePreEq, hRawPreEq]
+          change liqLegMmNat (Market.read b9.sPre mData) M.side M.rawB ≤
+              liqSettledEquityMinNat (Market.read b9.sPre mData) (PortfolioHeader.read b9.sPre fData)
+                (Leg.read b9.sPre (legPtrAt fData M.slotIdx)) →
+            ¬liqHasUnderMmSibling c (c.acctOrEmpty M.P.pfl.key).data M.slotIdx.toNat
+              (liqSettledEquityMaxNat (Market.read b9.sPre mData) (PortfolioHeader.read b9.sPre fData)
+                  (Leg.read b9.sPre (legPtrAt fData M.slotIdx)) -
+                liqLegMmNat (Market.read b9.sPre mData) (Leg.read b9.sPre (legPtrAt fData M.slotIdx)).side
+                  (Leg.read b9.sPre (legPtrAt fData M.slotIdx)).rawBasis) at hNoSick
+          rw [hSidePreEq, hRawPreEq] at hNoSick
+          exact (Nat.lt_or_ge _ _).imp id hNoSick
         · rw [hFeeEq, hPostAvailEq, hSidePreEq, hRawPreEq]
           have hSum : M.availCap.toNat - M.liqFee.toNat + M.liqFee.toNat = M.availCap.toNat := by omega
           rw [hSum]
@@ -1623,7 +1635,8 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
             have := congrArg UInt64.toNat e
             rwa [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
                                                omega)] at this)
-          exact (hPostOthM (UInt64.ofNat k) hkU hNeU).trans (M.hOtherLegsM (UInt64.ofNat k) hkU hNeU)
+          exact (hPostOthM (UInt64.ofNat k) hkU hNeU).trans
+            ((M.hOtherLegsM (UInt64.ofNat k) hkU hNeU).2.2.2 (.inr hSf0))
         · intro k hk hNeK
           have hMl : MAX_LEGS.toNat = 8 := by decide
           have hk8 : k < 8 := by omega
@@ -1800,3 +1813,4 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
 end Percolator.Core.Proofs
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs."
+

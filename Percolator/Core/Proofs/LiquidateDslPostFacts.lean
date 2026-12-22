@@ -319,7 +319,8 @@ theorem debit_free_liq_post {d m p : Ptr} (pf : PFrame d m p) {slotIdx rawSub cu
       (PortfolioHeader.read s3 p).capital = 0 ∧
       (Leg.read s3 (legPtrAt p slotIdx)).rawBasis = 0 ∧
       (Leg.read s3 (legPtrAt p slotIdx)).active = 0 ∧
-      (Leg.read s3 (legPtrAt p slotIdx)).side = SIDE_FLAT) := by
+      (Leg.read s3 (legPtrAt p slotIdx)).side = SIDE_FLAT ∧
+      (PortfolioHeader.read s3 p).totalLockedMm = (PortfolioHeader.read s1 p).totalLockedMm) := by
   have hi8 : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hi
   have f := pf.leg hi8
   obtain ⟨hFrHdr, hFrOth, hFrZero, hFrKeep⟩ := freeLegIfEmpty_liq_post pf.vp hi hFree
@@ -409,7 +410,12 @@ theorem debit_free_liq_post {d m p : Ptr} (pf : PFrame d m p) {slotIdx rawSub cu
     obtain ⟨hA3, hS3, hR3⟩ := hFrZero hSide2 hRaw2 hPnl2 hCapLk2.2
     exact ⟨by
       rw [hFrHdr]
-      exact hCapLk2.1, hR3, hA3, hS3⟩
+      exact hCapLk2.1, hR3, hA3, hS3, by
+      rw [hFrHdr, cAll.rh]
+      dsimp only
+      rw [hCap0, hL2Lk, hLk0, hNewMm0]
+      unfold lockRebal minU
+      simp⟩
 
 /-! ### 4. Taker Other-Legs Frame (`findOrAllocLegSlot`, `creditLegRaw`) -/
 

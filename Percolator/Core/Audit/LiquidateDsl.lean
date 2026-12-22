@@ -1,5 +1,6 @@
 import Percolator.Core.Impl.LiquidateDsl
 import Percolator.Core.Audit.TradeAndLiq
+import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -89,8 +90,23 @@ def liqOtherLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
       let l := legAt pData k
       if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.bankruptMark = 0 then acc + l.lockedMm.toNat else acc) 0
 
+/-- Sum of `lockedMm` over ALL active sibling legs `k ≠ j` (flat and bankrupt-marked included):
+    the collateral the Mode 0 waterfall drains before any buffer write-off (`#336`). -/
+def liqAllOtherActiveLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl (fun acc k =>
+    if k = j then acc
+    else
+      let l := legAt pData k
+      if l.active ≠ 0 then acc + l.lockedMm.toNat else acc) 0
+
 /-- Credited portion of `posPnl` against market `m` at `slot`, matching `Kernels.creditedLegPnl`:
-    full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`mktOracleFresh`), else `0`. -/
+    full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`mktOracleFresh`), else `0`.
+
+    **0-credit policy (`#337`):** a sibling leg whose market has a stale oracle, or is in
+    `STATUS_WINDDOWN` or `STATUS_RESOLVED`, contributes NONE of its unrealized `posPnl` to the
+    victim's health. This is deliberate and conservative: such gains have no fresh price behind
+    them. It can make a portfolio liquidatable that a mark-to-last-price view would call healthy;
+    `LiquidateZeroCreditSiblingPolicyNV` witnesses both cases. -/
 def liqCreditedPnlNat (m : Market) (posPnl : UInt64) (slot : UInt64) : Nat :=
   if posPnl = 0 then 0
   else if m.status = STATUS_ACTIVE ∧ mktOracleFresh m slot then posPnl.toNat else 0
@@ -107,6 +123,25 @@ def liqOtherCredPnlSumNat (c : Chain) (pData : ByteArray) (j : Nat) : Nat :=
         acc + liqCreditedPnlNat mk l.posPnl c.slot
       else acc) 0
 
+/-- Pre-state settled-equity upper bound after `settleAndRefreshLeg` with `shortfall = 0`
+    (exact on loss and flat, and `≥` settled equity on gain). -/
+def liqSettledEquityMaxNat (m0 : Market) (p0 : PortfolioHeader) (l0 : Leg) : Nat :=
+  let base := p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat
+  if liqKSide m0 l0 < l0.entryK then base - Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1)
+  else base + l0.rawBasis.toNat * (liqKSide m0 l0 - l0.entryK).toNat / (POS_SCALE.toNat * K_SCALE.toNat)
+
+/-- Some active open sibling leg `k ≠ j` is under its cached maintenance margin even when granted
+    `freeCapUB` of shared free capital (`#338`): a bankrupt-marked leg with non-zero margin, or a
+    leg whose `freeCapUB + lockedMm + credited posPnl` falls short of `cachedMm`. -/
+def liqHasUnderMmSibling (c : Chain) (pData : ByteArray) (j freeCapUB : Nat) : Prop :=
+  ∃ k < MAX_LEGS.toNat, k ≠ j ∧
+    let l := legAt pData k
+    l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧
+      (if l.bankruptMark ≠ 0 then 0 < l.cachedMm.toNat
+       else
+         let mk := Market.readBytes (c.acctOrEmpty l.market).data
+         freeCapUB + l.lockedMm.toNat + liqCreditedPnlNat mk l.posPnl c.slot < l.cachedMm.toNat)
+
 /-- Every active non-flat leg in portfolio bytes `pData` was refreshed at `slot`. -/
 def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
   ∀ k < MAX_LEGS.toNat,
@@ -116,6 +151,14 @@ def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
 /-- Every portfolio leg slot other than `idx` is bit-for-bit preserved from `d0` to `d1`. -/
 abbrev legsFramedExcept (d0 d1 : ByteArray) (idx : Nat) : Prop :=
   ∀ k < MAX_LEGS.toNat, k ≠ idx → legAt d1 k = legAt d0 k
+
+/-- Every portfolio leg slot other than `idx` is preserved from `d0` to `d1` except that an
+    ACTIVE slot's `lockedMm` may have decreased (the Mode 0 cross-portfolio waterfall, `#336`). -/
+abbrev legsFramedExceptLockedMm (d0 d1 : ByteArray) (idx : Nat) : Prop :=
+  ∀ k < MAX_LEGS.toNat, k ≠ idx →
+    ((legAt d0 k).active = 0 → legAt d1 k = legAt d0 k) ∧
+    (legAt d1 k).lockedMm ≤ (legAt d0 k).lockedMm ∧
+    { legAt d1 k with lockedMm := (legAt d0 k).lockedMm } = legAt d0 k
 
 /-- Exact SPL token custody flow (`vault → liqTok`) for Op 12 liquidation fee payout. -/
 def liqSplFlow (c c' : Chain) (vault liqTok : Pubkey) (fee : UInt64) : Prop :=
@@ -163,16 +206,21 @@ def LiquidateMode0BankruptcySafety : Prop :=
         let l1 := legAt p'.data j
         let sfNat := Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) -
           (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
+        let writeOffNat := sfNat - liqAllOtherActiveLockSumNat (c.acctOrEmpty pfl.key).data j
         let fee := d0.vaultBalance - d1.vaultBalance
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧ l0.side ≠ SIDE_FLAT ∧ 0 < l0.rawBasis ∧
         liqKSide m0 l0 < l0.entryK ∧
         0 < sfNat ∧
-        m1.buffer.toNat = m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
+        m1.buffer.toNat = m0.buffer.toNat - Nat.min writeOffNat m0.buffer.toNat ∧
+        (0 < writeOffNat →
+          p1.capital = 0 ∧
+          (∀ k < MAX_LEGS.toNat, (legAt p'.data k).active ≠ 0 → (legAt p'.data k).lockedMm = 0) ∧
+          (pflTotalsExact (c.acctOrEmpty pfl.key).data → p1.totalLockedMm = 0)) ∧
         m0.insurance ≤ m1.insurance ∧
         (m0.insFronted = 0 → m1.insurance = m0.insurance) ∧
         fee.toNat ≤ liqMaxFeeNat m0 l0.side l0.rawBasis ∧
         p1.capital = 0 ∧ l1.rawBasis = 0 ∧ l1.active = 0 ∧ l1.side = SIDE_FLAT ∧
-        legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j) ∧
+        legsFramedExceptLockedMm (c.acctOrEmpty pfl.key).data p'.data j) ∧
       (∀ k a, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key → k ≠ liqTok.key → k ≠ vault.key →
         c.accts k = some a →
         ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
@@ -224,6 +272,9 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         0 < closeQty ∧ closeQty ≤ l0.rawBasis ∧
         liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat p0Data j +
           liqOtherCredPnlSumNat c p0Data j < totMm ∧
+        (liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 l0.side l0.rawBasis ∨
+          ¬ liqHasUnderMmSibling c p0Data j
+            (liqSettledEquityMaxNat m0 p0 l0 - liqLegMmNat m0 l0.side l0.rawBasis)) ∧
         postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) +
           liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j < totMm ∧
         l1.rawBasis = l0.rawBasis - closeQty ∧
@@ -260,7 +311,11 @@ def LiquidateRejectsInvalid : Prop :=
           ∀ liqPfl liqOwner tail, rest = liqPfl :: liqOwner :: tail → liqOwner.key ∉ sg))) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-/-! ### Op 12 (`Liquidate`): Reject Stale Oracle (106), Stale Other Leg (122), or Healthy Victim (116) -/
+/-! ### Op 12 (`Liquidate`): Reject Stale Oracle (106), Stale Other Leg (122), or Healthy Victim (116)
+
+A victim is healthy when the whole portfolio covers its total maintenance margin, OR when the
+targeted leg covers its own margin while some OTHER leg is under-margin (`#338`: the healthy side
+of a hedge may not be taken while the losing side is what is sick). -/
 
 def LiquidateRejectsHealthyOrStale : Prop :=
   ∀ c pid dex mkt pfl liqTok mint vault tok rest sg ix,
@@ -280,9 +335,12 @@ def LiquidateRejectsHealthyOrStale : Prop :=
         let loss := if liqKSide m0 l0 < l0.entryK then Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) else 0
         l0.active ≠ 0 → l0.marketId = m0.marketId → l0.side ≠ SIDE_FLAT → 0 < l0.rawBasis →
         loss ≤ p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ∧
-        liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
-          liqSettledEquityMinNat m0 p0 l0 +
-            liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j)) →
+        (liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
+            liqSettledEquityMinNat m0 p0 l0 +
+              liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j ∨
+          (liqLegMmNat m0 l0.side l0.rawBasis ≤ liqSettledEquityMinNat m0 p0 l0 ∧
+            liqHasUnderMmSibling c p0Data j
+              (liqSettledEquityMaxNat m0 p0 l0 - liqLegMmNat m0 l0.side l0.rawBasis))))) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (All Arms & Reject Codes) -/
@@ -417,11 +475,25 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cCross msCross [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
     coreOk cCross pid msCross [liqOwner] ix = false ∧ (runCore cCross pid msCross [liqOwner] ix).accts = cCross.accts
 
+/-- `#337` 0-credit policy witness: a sibling gain on a `STATUS_WINDDOWN` market, and one on a
+    stale-oracle market, both credit exactly `0` toward victim health, while the same gain on a
+    fresh `STATUS_ACTIVE` market credits in full. Predicate-level: it instantiates the health terms
+    on concrete chain bytes and does not run a transaction. -/
+def LiquidateZeroCreditSiblingPolicyNV : Prop :=
+  ∃ (cFresh cStale cWind : Chain) (pData : ByteArray),
+    liqOtherCredPnlSumNat cFresh pData 0 = (legAt pData 1).posPnl.toNat ∧
+    0 < (legAt pData 1).posPnl.toNat ∧
+    (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data).status = STATUS_ACTIVE ∧
+    ¬ mktOracleFresh (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data) cStale.slot ∧
+    liqOtherCredPnlSumNat cStale pData 0 = 0 ∧
+    (Market.readBytes (cWind.acctOrEmpty (legAt pData 1).market).data).status = STATUS_WINDDOWN ∧
+    liqOtherCredPnlSumNat cWind pData 0 = 0
+
 /-- Bundled Op 12 (`LiquidateDsl`) audit promises and 1-to-1 non-vacuity witnesses. -/
 def LiquidateDslPromises : Prop :=
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
   LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧
   LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
-  LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV
+  LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV ∧ LiquidateZeroCreditSiblingPolicyNV
 
 end Percolator.Core.Audit

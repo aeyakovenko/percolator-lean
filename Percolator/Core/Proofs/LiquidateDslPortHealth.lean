@@ -612,6 +612,204 @@ termination_by (MAX_LEGS - idx).toNat
 decreasing_by
   all_goals exact maxLegs_sub_succ_lt hGe
 
+/-- Leg `k` of the portfolio passes the sibling-sickness probe of `hasUnderMmLegLoop` at `s`. -/
+def LegNotSick (s : SvmState) (pflData : Ptr) (cred : Nat → Nat) (k : Nat) : Prop :=
+  let l := Leg.read s (legPtrAt pflData (UInt64.ofNat k))
+  l.active ≠ 0 → l.side ≠ SIDE_FLAT →
+    (l.bankruptMark ≠ 0 → l.cachedMm.toNat = 0) ∧
+    (l.bankruptMark = 0 →
+      l.cachedMm.toNat ≤ (PortfolioHeader.read s pflData).capital.toNat + l.lockedMm.toNat + cred k)
+
+private theorem lt_satAdd3 {mm a b c : UInt64} (h : ¬ Kernels.satAdd64 (Kernels.satAdd64 a b) c < mm) :
+    mm.toNat ≤ a.toNat + b.toNat + c.toNat := by
+  have h' := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h)
+  rw [satAdd64_toNat, satAdd64_toNat] at h'
+  have := mm.toNat_lt
+  omega
+
+private theorem lt_satAdd2 {mm a b : UInt64} (h : ¬ Kernels.satAdd64 a b < mm) :
+    mm.toNat ≤ a.toNat + b.toNat := by
+  have h' := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp h)
+  rw [satAdd64_toNat] at h'
+  have := mm.toNat_lt
+  omega
+
+/-- A `0` result of the sibling-sickness loop means `acc` was `0` and no remaining leg is sick. -/
+theorem hasUnderMmLegLoop_spec (pflData freshCtx curSlot idx acc res : UInt64)
+    (cred : Nat → Nat) (s s' : SvmState)
+    (hVp : SpanValid pflData PflOff.size)
+    (hSp : StackRoom s (8 * (8 - idx.toNat)))
+    (hCred : ∀ (k : Nat), k < 8 → ∀ (st : SvmState) (m : UInt64),
+      MemStackOr s st (fun _ => False) →
+      (∀ x : Ptr, s.stackSp.toNat ≤ x.toNat → st.mem x = s.mem x) →
+      let lp := legPtrAt pflData (UInt64.ofNat k)
+      let l := Leg.read st lp
+      l.active ≠ 0 → (l.side = SIDE_FLAT ∨ l.bankruptMark = 0) →
+      (l.posPnl = 0 → cred k = 0) ∧
+      (0 < l.posPnl → resolveLegMkt lp freshCtx st = .ok m st →
+        liqCreditedPnlNat (Market.read st (AccountView.dataPtr m)) l.posPnl curSlot = cred k))
+    (h : hasUnderMmLegLoop pflData freshCtx curSlot idx acc s = .ok res s') :
+    Percolator.Core.Kernels.Specs.StepOK s s' (8 * (8 - idx.toNat)) ∧ RtMeta s s' ∧
+      SymFrame (fun _ => False) s s' ∧
+      (res = 0 → acc = 0 ∧ ∀ k, idx.toNat ≤ k → k < 8 → LegNotSick s pflData cred k) := by
+  unfold hasUnderMmLegLoop at h
+  by_cases hGe : idx ≥ MAX_LEGS
+  · rw [dite_eq_left hGe] at h
+    obtain ⟨hRes, hSt⟩ := (pure_ok_iff ..).mp h
+    have hGeN : 8 ≤ idx.toNat := by
+      have := UInt64.le_iff_toNat_le.mp hGe
+      have h8 : MAX_LEGS.toNat = 8 := rfl
+      omega
+    rw [hSt]
+    exact ⟨Percolator.Core.Kernels.Specs.StepOK.refl s _, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _,
+      fun h0 => ⟨hRes.symm.trans h0, fun k hk hk8 => by omega⟩⟩
+  · rw [dite_eq_right hGe] at h
+    have hLt : idx.toNat < 8 := by
+      have h8 : MAX_LEGS.toNat = 8 := rfl
+      have : ¬ (MAX_LEGS.toNat ≤ idx.toNat) := fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
+      omega
+    have hIdxEq : UInt64.ofNat idx.toNat = idx := UInt64.ofNat_toNat
+    have hNext : (idx + 1).toNat = idx.toNat + 1 := by
+      have h1 : (1 : UInt64).toNat = 1 := rfl
+      rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+    have hSp8 : StackRoom s 8 := hSp.mono (by omega)
+    have hFinishStep : ∀ {acc' : UInt64} {s2 : SvmState},
+        (acc' = 0 → acc = 0 ∧ LegNotSick s pflData cred idx.toNat) →
+        Percolator.Core.Kernels.Specs.StepOK s s2 8 → RtMeta s s2 →
+        SymFrame (fun _ => False) s s2 →
+        hasUnderMmLegLoop pflData freshCtx curSlot (idx + 1) acc' s2 = .ok res s' →
+        Percolator.Core.Kernels.Specs.StepOK s s' (8 * (8 - idx.toNat)) ∧ RtMeta s s' ∧
+          SymFrame (fun _ => False) s s' ∧
+          (res = 0 → acc = 0 ∧ ∀ k, idx.toNat ≤ k → k < 8 → LegNotSick s pflData cred k) := by
+      intro acc' s2 hAcc' hOk2 hRt2 hFr2 hRecIn
+      have hSpNext : StackRoom s2 (8 * (8 - (idx + 1).toNat)) :=
+        ⟨by have := hOk2.1.1
+            have := hSp.1
+            omega, Nat.le_trans hOk2.1.2 hSp.2⟩
+      have hCredNext : ∀ (k : Nat), k < 8 → ∀ (st : SvmState) (m : UInt64),
+          MemStackOr s2 st (fun _ => False) →
+          (∀ x : Ptr, s2.stackSp.toNat ≤ x.toNat → st.mem x = s2.mem x) →
+          let lp := legPtrAt pflData (UInt64.ofNat k)
+          let l := Leg.read st lp
+          l.active ≠ 0 → (l.side = SIDE_FLAT ∨ l.bankruptMark = 0) →
+          (l.posPnl = 0 → cred k = 0) ∧
+          (0 < l.posPnl → resolveLegMkt lp freshCtx st = .ok m st →
+            liqCreditedPnlNat (Market.read st (AccountView.dataPtr m)) l.posPnl curSlot = cred k) :=
+        fun k hk st m hM hAbove => hCred k hk st m (hOk2.2.1.trans_same hM) fun x hx =>
+          (hAbove x (Nat.le_trans hOk2.1.2 hx)).trans (hFr2.mem x (fun hOr => hOr.elim (by omega) id))
+      obtain ⟨hOkRec, hRtRec, hFrRec, hRec⟩ :=
+        hasUnderMmLegLoop_spec pflData freshCtx curSlot (idx + 1) acc' res cred s2 s'
+          hVp hSpNext hCredNext hRecIn
+      refine ⟨(hOk2.trans hOkRec).mono (by omega), hRt2.trans hRtRec, hFr2.trans_same hFrRec,
+        fun h0 => ?_⟩
+      obtain ⟨hA0, hRest⟩ := hRec h0
+      obtain ⟨hAcc0, hHead⟩ := hAcc' hA0
+      refine ⟨hAcc0, fun k hk hk8 => ?_⟩
+      by_cases e : k = idx.toNat
+      · rw [e]
+        exact hHead
+      · have h2 := hRest k (by omega) hk8
+        have hkU : UInt64.ofNat k < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr (by
+          rw [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
+                                            omega)]
+          exact hk8)
+        have hLegEq : Leg.read s2 (legPtrAt pflData (UInt64.ofNat k)) =
+            Leg.read s (legPtrAt pflData (UInt64.ofNat k)) :=
+          Leg.read_eq_of_memStackOr (legSpanValid hVp hkU) hOk2.2.1 fun _ _ h => h
+        have hHdrEq : PortfolioHeader.read s2 pflData = PortfolioHeader.read s pflData :=
+          PortfolioHeader.read_eq_of_memStackOr (Percolator.Core.Kernels.Specs.legLayout.hdrSpan_valid hVp) hOk2.2.1 fun _ _ h => h
+        unfold LegNotSick at h2 ⊢
+        rwa [hLegEq, hHdrEq] at h2
+    by_cases hAcc : acc = 0
+    case neg =>
+      have hNe : (acc != 0) = true := bne_iff_ne.mpr hAcc
+      simp only [hNe, ↓reduceIte, pure_bind] at h
+      exact hFinishStep (fun h0 => absurd h0 hAcc) (Percolator.Core.Kernels.Specs.StepOK.refl s 8)
+        ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+    case pos =>
+      have hNe : (acc != 0) = false := by
+        rw [hAcc]
+        rfl
+      simp only [hNe, Bool.false_eq_true, ↓reduceIte] at h
+      have hCredIdx := hCred idx.toNat hLt s
+      dsimp only at hCredIdx
+      rw [hIdxEq] at hCredIdx
+      have hNS : ∀ v : UInt64, (v = 0 → LegNotSick s pflData cred idx.toNat) →
+          (v = 0 → acc = 0 ∧ LegNotSick s pflData cred idx.toNat) := fun v hv h0 => ⟨hAcc, hv h0⟩
+      have hOne : ((1 : UInt64) = 0 → acc = 0 ∧ LegNotSick s pflData cred idx.toNat) :=
+        fun h0 => absurd h0 (by decide)
+      have hStop := Percolator.Core.Kernels.Specs.StepOK.refl s 8
+      svm_symexec +split h
+      · exact hFinishStep hOne hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+      · refine hFinishStep (fun _ => ⟨hAcc, ?_⟩) hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+        unfold LegNotSick
+        rw [hIdxEq]
+        dsimp only
+        intro _ _
+        refine ⟨fun _ => ?_, fun h0 => absurd h0 hc_2⟩
+        have h1 : ¬ 0 < (Leg.read s (legPtrAt pflData idx)).cachedMm.toNat :=
+          fun hlt => hc_3 (UInt64.lt_iff_toNat_lt.mpr hlt)
+        omega
+      · obtain ⟨mF, s2e, h2e, h⟩ := (bind_ok_iff ..).mp h
+        have hS2e := resolveLegMkt_state_eq h2e
+        subst s2e
+        obtain ⟨cPnl, s2f, h2f, h⟩ := (bind_ok_iff ..).mp h
+        obtain ⟨eqv, s2g, h2g, hIf⟩ := (bind_ok_iff ..).mp h
+        obtain ⟨hEqv, hS2g⟩ := (pure_ok_iff ..).mp h2g
+        subst hS2g
+        obtain ⟨hCP, hOkF, hRtF, hFrF⟩ := creditedLegPnl_spec hSp8 h2f
+        have hBkL : (Leg.read s (legPtrAt pflData idx)).bankruptMark = 0 := Classical.not_not.mp hc_2
+        have hC := (hCredIdx _ (MemStackOr.refl _ _) (fun _ _ => rfl) hc (Or.inr hBkL)).2 hc_3 h2e
+        have hCP' : cPnl.toNat = cred idx.toNat := hCP.trans hC
+        split at hIf
+        · obtain ⟨v, s3, h3, hRec⟩ := (bind_ok_iff ..).mp hIf
+          obtain ⟨hv, hs3⟩ := (pure_ok_iff ..).mp h3
+          subst hv hs3
+          exact hFinishStep hOne hOkF hRtF hFrF hRec
+        · rename_i hGe'
+          obtain ⟨v, s3, h3, hRec⟩ := (bind_ok_iff ..).mp hIf
+          obtain ⟨hv, hs3⟩ := (pure_ok_iff ..).mp h3
+          subst hv hs3
+          refine hFinishStep (fun _ => ⟨hAcc, ?_⟩) hOkF hRtF hFrF hRec
+          unfold LegNotSick
+          rw [hIdxEq]
+          dsimp only
+          intro _ _
+          refine ⟨fun h0 => absurd hBkL h0, fun _ => ?_⟩
+          rw [hEqv] at hGe'
+          have := lt_satAdd3 hGe'
+          rwa [hCP'] at this
+      · exact hFinishStep hOne hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+      · refine hFinishStep (fun _ => ⟨hAcc, ?_⟩) hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+        have hBkL : (Leg.read s (legPtrAt pflData idx)).bankruptMark = 0 := Classical.not_not.mp hc_2
+        have hP0 : (Leg.read s (legPtrAt pflData idx)).posPnl = 0 := UInt64.toNat_inj.mp (by
+          have h0 : (0 : UInt64).toNat = 0 := rfl
+          have : ¬ 0 < (Leg.read s (legPtrAt pflData idx)).posPnl.toNat :=
+            fun hlt => hc_3 (UInt64.lt_iff_toNat_lt.mpr hlt)
+          omega)
+        have hC0 := (hCredIdx 0 (MemStackOr.refl _ _) (fun _ _ => rfl) hc (Or.inr hBkL)).1 hP0
+        unfold LegNotSick
+        rw [hIdxEq]
+        dsimp only
+        intro _ _
+        refine ⟨fun h0 => absurd hBkL h0, fun _ => ?_⟩
+        have := lt_satAdd2 hc_4
+        change (Leg.read s (legPtrAt pflData idx)).cachedMm.toNat ≤
+          (PortfolioHeader.read s pflData).capital.toNat +
+            (Leg.read s (legPtrAt pflData idx)).lockedMm.toNat at this
+        omega
+      · refine hFinishStep (fun _ => ⟨hAcc, ?_⟩) hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+        unfold LegNotSick
+        rw [hIdxEq]
+        exact fun _ hS => absurd hS hc_1
+      · refine hFinishStep (fun _ => ⟨hAcc, ?_⟩) hStop ⟨rfl, rfl, rfl, rfl⟩ (SymFrame.refl _ _) h
+        unfold LegNotSick
+        rw [hIdxEq]
+        exact fun hA _ => absurd hA hc
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by
+  all_goals exact maxLegs_sub_succ_lt hGe
+
 private theorem foldl_skip_congr (f g : Nat → Nat) (xs : List Nat) (j init : Nat)
     (h : ∀ k ∈ xs, k ≠ j → f k = g k) :
     xs.foldl (fun a k => if k = j then a else a + f k) init =

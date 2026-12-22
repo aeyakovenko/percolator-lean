@@ -1602,7 +1602,8 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
   obtain ⟨hPostOth1, hPostFreshSlot, hMode0Post⟩ :=
     debit_free_liq_post M.pf M.hi hR1Room64 hDeb hFree
   have hSfPos : 0 < M.shortfall := M.hHealth.1 hB0
-  obtain ⟨hKLt, hBkLt, hBufM, hInsGeM, hInsEqM, hFee0M, hCapM0, hLkM0, hPnlM0, hRcFull⟩ := M.hHealth.2.1 hSfPos
+  obtain ⟨hKLt, hBkLt, hBufDr, hInsGeM, hInsEqM, hFee0M, hCapM0, hLkM0, hPnlM0, hRcFull⟩ := M.hHealth.2.1 hSfPos
+  obtain ⟨hBufM, hDrainM⟩ := hBufDr hB0
   have hBufPost : (Market.read sPost mData).buffer = (Market.read M.sM mData).buffer :=
     readU64_eq_of_mem_agree (Nat.le_of_lt (sub_span_valid hVm (off := Market.bufferOff) (len := 8) (by decide)).2)
       (mkt_read_field_unch hVm hVp M.pf.mp M.hRoom.2 hFPost Market.bufferOff 8
@@ -1614,7 +1615,7 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
   have hRawS1 : M.rawClose = (Leg.read s1 (legPtrAt fData M.slotIdx)).rawBasis := by
     rw [hS1LegEq M.slotIdx (UInt64.lt_iff_toNat_lt.mp M.hi)]
     exact hRcFull.trans M.hLegM.1.symm
-  obtain ⟨hCapPost0, hRawPost0, hActPost0, hSidePost0⟩ :=
+  obtain ⟨hCapPost0, hRawPost0, hActPost0, hSidePost0, hTotPost0⟩ :=
     hMode0Post hRawS1 ((congrArg PortfolioHeader.capital hS1HdrEq).trans hCapM0)
       ((congrArg Leg.lockedMm (hS1LegEq M.slotIdx (UInt64.lt_iff_toNat_lt.mp M.hi))).trans hLkM0)
       ((congrArg Leg.posPnl (hS1LegEq M.slotIdx (UInt64.lt_iff_toNat_lt.mp M.hi))).trans hPnlM0)
@@ -1711,10 +1712,28 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
       rw [M.hLegPre.2.2.2, M.hLegPre.2.2.1, ← hRcFull, M.hFeePost.2.2.1]
       exact Nat.min_le_left _ _
     refine ⟨M.hLegPre.1, M.hLegPre.2.1, M.hLegPre.2.2.2 ▸ M.hSideNe, M.hLegPre.2.2.1 ▸ M.hRawBPos,
-      hKLt, hBkLt, ?_, ?_,
+      hKLt, hBkLt, ?_, ?_, ?_,
       fun hF0 => hInsPost.trans (hInsEqM hF0), hFeeBound, hCapPost0, hRawPost0, hActPost0, hSidePost0, ?_⟩
     · rw [hBufPost]
+      rw [← hKey2] at hBufM
       exact hBufM
+    · intro hW
+      rw [← hKey2] at hDrainM
+      obtain ⟨hZ, hT⟩ := hDrainM hW
+      refine ⟨hCapPost0, fun k hk hA => ?_, fun hTot => ?_⟩
+      · have hMl : MAX_LEGS.toNat = 8 := by decide
+        have hk8 : k < 8 := by omega
+        have hkU : (UInt64.ofNat k).toNat < 8 := by
+          rw [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64; omega)]
+          exact hk8
+        rw [hLegPostRead k hk8] at hA ⊢
+        by_cases hEq : UInt64.ofNat k = M.slotIdx
+        · rw [hEq] at hA
+          exact absurd hActPost0 hA
+        · have e := (hPostOth1 (UInt64.ofNat k) hkU hEq).trans (hS1LegEq (UInt64.ofNat k) hkU)
+          rw [e] at hA ⊢
+          exact hZ k hk8 hA
+      · exact hTotPost0.trans ((congrArg PortfolioHeader.totalLockedMm hS1HdrEq).trans (hT hTot))
     · rw [hInsPost]
       exact hInsGeM
     intro k hk hNeK
@@ -1728,8 +1747,9 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
       have := congrArg UInt64.toNat e
       rwa [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
                                          omega)] at this)
-    exact ((hPostOth1 (UInt64.ofNat k) hkU hNeU).trans (hS1LegEq (UInt64.ofNat k) hkU)).trans
-      (M.hOtherLegsM (UInt64.ofNat k) hkU hNeU)
+    rw [(hPostOth1 (UInt64.ofNat k) hkU hNeU).trans (hS1LegEq (UInt64.ofNat k) hkU)]
+    have h := M.hOtherLegsM (UInt64.ofNat k) hkU hNeU
+    exact ⟨h.1, UInt64.le_iff_toNat_le.mpr h.2.1, h.2.2.1⟩
   · intro k a h0 h1 h2 h3 h5 hLk
     rw [hRunCommit]
     have hNotDirty : ∀ i : Fin 7, i.val ∈ ([0, 1, 2, 5, 3] : List Nat) → k ≠ b.key i := by

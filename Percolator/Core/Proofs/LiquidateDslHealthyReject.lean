@@ -78,9 +78,16 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
           intro hEq
           rw [hEq] at hMidNe
           exact hMidNe (M.hLegPre.2.1.trans (congrArg Market.marketId hM0Read))
-        have hOth := M.hOtherLegsM (UInt64.ofNat k) hkU hNeIdx
-        have hFr := M.hFreshM (UInt64.ofNat k) hkU hNeIdx (hOth.symm ▸ hActK) (hOth.symm ▸ hSideK)
-        rw [hOth, M.hCurSlot] at hFr
+        -- framing: a sibling is unchanged except possibly for a drained `lockedMm`
+        have hRel := M.hOtherLegsM (UInt64.ofNat k) hkU hNeIdx
+        dsimp only at hRel
+        obtain ⟨_, _, hRest, _⟩ := hRel
+        have hA := congrArg Leg.active hRest
+        have hS := congrArg Leg.side hRest
+        have hR := congrArg Leg.lastRefreshSlot hRest
+        dsimp only at hA hS hR
+        have hFr := M.hFreshM (UInt64.ofNat k) hkU hNeIdx (hA.symm ▸ hActK) (hS.symm ▸ hSideK)
+        rw [hR, M.hCurSlot] at hFr
         exact hSlotNe hFr
       · have hj8 : M.slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp M.hi
         have hSlotEq : UInt64.ofNat M.slotIdx.toNat = M.slotIdx := UInt64.ofNat_toNat
@@ -90,13 +97,16 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
           simp only [List.cons.injEq] at hMs
           exact congrArg TxAccMeta.key hMs.2.2.1.symm
         rw [hLegPreRead M.slotIdx.toNat hj8, hSlotEq, ← hM0Read, ← hP0Read] at hJ
-        obtain ⟨hLossLe, hPortGe⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
+        obtain ⟨hLossLe, hCases⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
           (M.hLegPre.2.2.2 ▸ M.hSideNe) (M.hLegPre.2.2.1 ▸ M.hRawBPos)
         by_cases hSf0 : M.shortfall = 0
-        · have hLt := (M.hHealth.2.2 hSf0).2
-          rw [hPflKey] at hLt
-          rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hPortGe
-          exact absurd hLt (Nat.not_lt_of_ge hPortGe)
+        · obtain ⟨_, hLt, hNoSick⟩ := M.hHealth.2.2 hSf0
+          rw [hPflKey] at hLt hNoSick
+          rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hCases
+          rcases hCases with hPortGe | ⟨hMmLe, hSick⟩
+          · exact absurd hLt (Nat.not_lt_of_ge hPortGe)
+          · rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hNoSick
+            exact hNoSick hMmLe hSick
         · have hSfPos : 0 < M.shortfall := UInt64.lt_iff_toNat_lt.mpr (by
             have h0 : (0 : UInt64).toNat = 0 := rfl
             have : M.shortfall.toNat ≠ 0 := fun e => hSf0 (UInt64.toNat_inj.mp e)
