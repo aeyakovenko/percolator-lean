@@ -1813,4 +1813,3 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
 end Percolator.Core.Proofs
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs."
-

@@ -921,4 +921,3 @@ theorem settleAndRefreshLegMode0_zero_cap {d m p i cur sf : UInt64} (pf : PFrame
 end Percolator.Verify.AbstractKernelSpecsMode0Settle
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.AbstractKernelSpecsMode0Settle."
-
