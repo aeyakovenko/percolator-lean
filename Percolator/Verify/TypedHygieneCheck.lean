@@ -10,6 +10,7 @@ import Percolator.Verify.AdlDustBoundary
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
+import Percolator.Verify.RiskArith
 import LeanSVM.Verify.Hygiene
 
 /-!
