@@ -1052,7 +1052,9 @@ theorem initReward_peel_prePda {s0 sPost : SvmState} {nAccs ixLen : Nat}
       exact Or.inr (beq_iff_eq.mp hEq6)
     · left
       cases hEq : (s0.readU8 (slot 9) == ABI.nonDupMarker)
-      · exact absurd (by simp [bne, hEq]) hC
+      · exact absurd (by
+          rw [bne, hEq]
+          rfl) hC
       · exact beq_iff_eq.mp hEq
   have hRun := peelIfCont (fun h => (peelReq h).2) hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨tProgDup, _, hL, hRun⟩
@@ -1064,7 +1066,9 @@ theorem initReward_peel_prePda {s0 sPost : SvmState} {nAccs ixLen : Nat}
       exact Or.inr (beq_iff_eq.mp hEq8)
     · left
       cases hEq : (s0.readU8 (slot 11) == ABI.nonDupMarker)
-      · exact absurd (by simp [bne, hEq]) hC
+      · exact absurd (by
+          rw [bne, hEq]
+          rfl) hC
       · exact beq_iff_eq.mp hEq
   have hRun := peelIfCont (fun h => (peelReq h).2) hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
