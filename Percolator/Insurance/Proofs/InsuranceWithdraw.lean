@@ -1,5 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
-import Percolator.Insurance.Proofs.InsuranceDepositCommit
+import Percolator.Insurance.Proofs.InsuranceDispatch
+import Percolator.Insurance.Proofs.InsuranceDslEq
 import Percolator.Insurance.Proofs.InsuranceWithdrawCommit
 import Percolator.Verify.InsuranceContract
 import Percolator.Verify.PromiseDelayedExitFwdKit
@@ -245,12 +246,6 @@ private theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap
       InsRecOff.shares, UInt64.reduceToNat]
     rw [wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide),
       wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide)]
-  have f4 : byteArrayReadU32 b6 4 = byteArrayReadU32 bs 4 := by
-    simp only [b6, b5, b4, b3, b2, b1, InsRecOff.exitCapPayout, InsRecOff.withdrawUnlockSlot,
-      InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, InsRecOff.minShares,
-      InsRecOff.shares, UInt64.reduceToNat]
-    rw [wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide),
-      wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide)]
   have f8 : byteArrayReadU64 b6 8 = nSh := by
     simp only [b6, b5, b4, b3, b2, InsRecOff.exitCapPayout, InsRecOff.withdrawUnlockSlot,
       InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, InsRecOff.minShares,
@@ -296,12 +291,12 @@ private theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap
       InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, UInt64.reduceToNat]
     rw [wd_patch_u64_disj (by decide), wd_patch_u64_disj (by decide), wd_patch_u64_disj (by decide),
       wd_patch_u64_disj (by decide), h2]
-  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff, InsReceiptView.bucketOff,
+  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff,
     InsReceiptView.sharesOff, InsReceiptView.poolOff, InsReceiptView.ownerOff,
     InsReceiptView.depositSlotOff, InsReceiptView.pendingOff, InsReceiptView.unlockOff,
     InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff,
     InsReceiptView.minSharesOff, UInt64.reduceToNat]
-  rw [f0, f4, f8, f16, f48, f80, f88, f96, f104, f112, h6, f128]
+  rw [f0, f8, f16, f48, f80, f88, f96, f104, f112, h6, f128]
 
 /-! ### Core Backward Extraction for Op 2 (`Withdraw`) -/
 
@@ -616,7 +611,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
               vault.key tok.key ix wm) c.slot (withdrawPlanOf c pool.key receipt.key dex.key
               mkt.key dest.key vault.key tok.key ix wm)).words) := by
         simpa only [hInEq] using hMidEnc
-      have hClkFr := dep_getClockSlot_frame (s := s0) rfl hTime.run
+      have hClkFr := getClockSlot_frame (s := s0) rfl hTime.run
       have hIdxProps : idx .pool = ⟨0, by omega⟩ ∧ idx .receipt = ⟨1, by omega⟩ ∧
           idx .owner = ⟨2, by omega⟩ ∧ idx .dex = ⟨3, by omega⟩ ∧ idx .mkt = ⟨4, by omega⟩ ∧
           idx .dest = ⟨5, by omega⟩ ∧ idx .mint = ⟨6, by omega⟩ ∧ idx .vault = ⟨7, by omega⟩ ∧

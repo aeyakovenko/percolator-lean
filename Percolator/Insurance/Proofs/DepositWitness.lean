@@ -89,7 +89,7 @@ theorem depositNV : DepositNV := by
     split
     · next hBad =>
       rw [dispatch_eq (bounds selfPay (by decide)) (by decide) (by decide +kernel)] at hBad
-      exact absurd (named_of_ok (bounds selfPay (by decide)) hBad).distinct (by decide)
+      exact absurd (named_of_tx (bounds selfPay (by decide)) hBad).distinct (by decide)
     · rfl
 
 end Percolator.Insurance.Proofs.DepositWitness

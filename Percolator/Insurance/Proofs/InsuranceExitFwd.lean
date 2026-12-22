@@ -949,7 +949,7 @@ theorem withdraw_live : WithdrawLive := by
     hFull10 (st := s0) rfl c.slot hTime hEv
   have hSafe := (withdraw_layout k) (Query.inputs c ms [owner] ix pid (withdrawIndex {}))
     c.slot rd plan _ _ hEv
-  have hClkFr := dep_getClockSlot_frame (s := s0) rfl hTime.run
+  have hClkFr := getClockSlot_frame (s := s0) rfl hTime.run
   have hClkCfg := wd_clock_cfg hTime.run
   obtain ⟨post, hAfter, hPres0, hPres1, hSettle4⟩ := wd_after_ok_abstract S hLive rfl hPool hRec hPosHyp
     (withdrawIndex {}) hMsLen hIdxProps hClkFr.1 hClkCfg.2 hClkFr.2 hClkCfg.1 rd plan hPayEq rfl

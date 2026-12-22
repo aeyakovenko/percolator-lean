@@ -1,6 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Abi.InsuranceCpi
-import Percolator.Insurance.Proofs.InsuranceDeposit
+import Percolator.Insurance.Proofs.InsuranceDispatch
 import Percolator.Insurance.Proofs.InsuranceWithdraw
 import Percolator.Verify.PromiseInsBufWithdrawCpi
 import LeanSVM.Verify.Hygiene

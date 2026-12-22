@@ -58,14 +58,6 @@ theorem layout_same (M : Mid N a b mid) (hP : InsPoolOff.size.toNat ≤ ((named 
     have h2 := h.2
     exact ⟨by omega, by omega⟩
 
-theorem writeWords_mem (p : Ptr) (s : SvmState) (fs : Contract.Words) :
-    ∃ m, Contract.writeWords p s fs = { s with mem := m } := by
-  induction fs generalizing s with
-  | nil => exact ⟨s.mem, rfl⟩
-  | cons f rest ih =>
-    obtain ⟨m, h⟩ := ih (s.writeU64 (p + f.1) f.2)
-    exact ⟨m, h.trans rfl⟩
-
 /-- A deposit that passes the checks and has a price succeeds when Core accepts the call. -/
 theorem deposit_works (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (N : Named hB pid) (hIx : 17 ≤ ix.size)
     (hSat : ∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) (hRead : depositRead.eval (named N) = .ok a)

@@ -227,21 +227,6 @@ theorem ro_checkTokenOr2022 (a : AccountView) (e : UInt64) :
   exact ro_bind (ro_keyIsSplToken _) fun _ =>
     ro_bind (ro_keyIsToken2022 _) fun _ => ro_require _ _
 
-theorem ro_requireMarketId (pData mData : Ptr) : ReadOnly (requireMarketId pData mData) := by
-  unfold requireMarketId
-  exact ro_bind (ro_loadU64 _ _) fun _ => ro_bind (ro_loadU64 _ _) fun _ => ro_require _ _
-
-theorem ro_depositNav (kind : UInt8) (mData : Ptr) : ReadOnly (depositNav kind mData) := by
-  unfold depositNav
-  exact ro_cond _
-    (fun _ => ro_bind (ro_loadU64 _ _) fun _ => ro_bind (ro_loadU64 _ _) fun _ =>
-      ro_bind (ro_require _ _) fun _ => ro_pure _)
-    (fun _ => ro_loadU64 _ _)
-
-theorem ro_depositMintShares (kind : UInt8) (mData a t n : UInt64) :
-    ReadOnly (depositMintShares kind mData a t n) :=
-  ro_mulDiv64 a t n
-
 theorem ro_peekPoolKind (input : Ptr) : ReadOnly (peekPoolKind input) := by
   unfold peekPoolKind
   exact ro_bind (ro_parseIxOnly _) fun _ =>

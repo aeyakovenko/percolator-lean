@@ -1,4 +1,5 @@
 import LeanSVM.Verify.DslBoundCpiExt
+import LeanSVM.Verify.LinkedCpiAuto
 import LeanSVM.Verify.SplExitAuto
 import Percolator.Insurance.Audit.InsuranceDeposit
 
@@ -44,22 +45,39 @@ theorem clock_run (hB : AgaveTxBounds c ms sg ix) :
   simp only [bind_ok_iff, require_ok_iff, loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] at hRun ⊢
   exact hRun
 
-theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) :
-    dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) =
-      deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO
-        (serializeTxWithCpi c ms sg ix pid cpi) := by
+/-- The state in which the checks run: the stack below the clock, everything else as the transaction starts. -/
+structure Clocked (hB : AgaveTxBounds c ms sg ix) (pid : Pubkey) (cpi : VerifyCpiHandler) (w : SvmState) : Prop where
+  sp : w.stackSp = STACK_MEM_HI - 40
+  trace : w.cpiTrace = []
+  mem : MemStackOr (slots hB pid).sPre w (fun _ => False)
+  linked : w.linkedCalleeProgs = []
+  handler : w.cpiHandler = cpi
+  privileges : w.callerSlotPrivileges = (serializeTxWithCpi c ms sg ix pid cpi).callerSlotPrivileges
+
+theorem clocked (hB : AgaveTxBounds c ms sg ix) (pid : Pubkey) (cpi : VerifyCpiHandler) : ∃ w,
+    InsuranceModule.getClockSlot (serializeTxWithCpi c ms sg ix pid cpi) = .ok c.slot w ∧ Clocked hB pid cpi w := by
+  obtain ⟨m, hw⟩ := clock_run (pid := pid) (cpi := cpi) hB
+  exact ⟨_, hw.run, rfl, rfl, hw.mem, rfl, rfl, rfl⟩
+
+/-- Any state holding the transaction's input is parsed the same way, whatever answers a call. -/
+theorem valid_at (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem) :
+    ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
+  LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := serializeTx c ms sg ix pid) hSt (hB.valid_input pid)
+
+theorem dispatch_eq_at (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) :
+    dispatch ACC_MEM_LO st = deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO st := by
   let b := slots hB pid
-  have hv := hB.valid_input_withCpi pid cpi
+  have hv := valid_at hB hSt
   have hLen : (UInt64.ofNat ix.size).toNat = ix.size := b.ixSlice_len_toNat
   have hGe : UInt64.ofNat ix.size ≥ 1 := UInt64.le_iff_toNat_le.mpr (by
     rw [hLen]
     exact hPos)
-  have hTag : (serializeTxWithCpi c ms sg ix pid cpi).readU8
-      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = 1 := by
+  have hTag : st.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = 1 := by
     have h : (slots hB pid).sPre.readU8 ((TxBuilderAuto.ixSlice b).ptr + 0) = byteArrayRead ix 0 :=
       TxBuilderAuto.readIxByte b 0 hPos
     rw [hOp] at h
-    exact h
+    exact (congrFun hSt _).trans h
   unfold InsuranceModule.dispatch
   rw [CheckedDispatch.bind_ok hv.parseIxOnly_valid]
   dsimp only
@@ -68,16 +86,22 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : 
   rw [hTag, ← handleDeposit_eq]
   rfl
 
+theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) :
+    dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) =
+      deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO
+        (serializeTxWithCpi c ms sg ix pid cpi) :=
+  dispatch_eq_at (pid := pid) hB rfl hPos hOp
+
 /-- The ten named accounts are pairwise distinct, whatever follows them. -/
 structure Named (hB : AgaveTxBounds c ms sg ix) (pid : Pubkey) : Prop where
   len : 10 ≤ ms.length
   full : ∀ j : Fin 10, (slots hB pid).nonDup (prefixIndex 10 len j) = true
   distinct : ((ms.take 10).map TxAccMeta.key).Nodup
 
-theorem named_of_ok (hB : AgaveTxBounds c ms sg ix) {t : SvmState}
-    (hOk : deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO
-      (serializeTxWithCpi c ms sg ix pid cpi) = .ok () t) : Named hB pid := by
-  have hv := hB.valid_input_withCpi pid cpi
+theorem named_of_ok (hB : AgaveTxBounds c ms sg ix) {st t : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
+    (hOk : deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO st = .ok () t) :
+    Named hB pid := by
+  have hv := valid_at hB hSt
   unfold VerifiedCpiHandler2.entry at hOk
   have hLen : 10 ≤ ms.length := by
     obtain ⟨_, _, hParse, _⟩ := (bind_ok_iff ..).mp hOk
@@ -96,6 +120,11 @@ theorem named_of_ok (hB : AgaveTxBounds c ms sg ix) {t : SvmState}
   · have hDistinct := Classical.not_not.mp hA
     exact ⟨hLen, fun j => (⟨hB, hDistinct⟩ : HandlerContract.StrictInput.Prefix 10 c ms sg ix pid).full _ j.isLt,
       hDistinct⟩
+
+theorem named_of_tx (hB : AgaveTxBounds c ms sg ix) {t : SvmState}
+    (hOk : deposit.entry InsuranceModule.getClockSlot PErr.aliasedAccounts ACC_MEM_LO
+      (serializeTxWithCpi c ms sg ix pid cpi) = .ok () t) : Named hB pid :=
+  named_of_ok (st := serializeTxWithCpi c ms sg ix pid cpi) hB rfl hOk
 
 theorem poolCashOff_le (kind : UInt8) : (poolCashOff kind).toNat + 8 ≤ MktOff.size.toNat := by
   unfold poolCashOff
@@ -124,16 +153,13 @@ theorem deposit_bounded : deposit.toCpiUpdate2.Bounded := by
       decide
 
 /-- What a successful dispatch of opcode 1 establishes, before the call to Core is decoded. -/
-theorem post_spec (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1)
-    (hOk : dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () post) :
-    ∃ (N : Named hB pid) (w : SvmState), w.stackSp = STACK_MEM_HI - 40 ∧ w.cpiTrace = [] ∧
-      MemStackOr (slots hB pid).sPre w (fun _ => False) ∧
-      deposit.PostSpec (Query.inputs c ms sg ix pid (prefixIndex 10 N.len)) c.slot
+theorem post_spec (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (hClock : InsuranceModule.getClockSlot st = .ok c.slot w)
+    (hOk : dispatch ACC_MEM_LO st = .ok () post) :
+    ∃ N : Named hB pid, deposit.PostSpec (Query.inputs c ms sg ix pid (prefixIndex 10 N.len)) c.slot
         (Query.slotCursor (slots hB pid) (prefixIndex 10 N.len)) w post := by
-  rw [dispatch_eq hB hPos hOp] at hOk
-  have N : Named hB pid := named_of_ok hB hOk
-  obtain ⟨m, hw⟩ := clock_run (pid := pid) (cpi := cpi) hB
-  exact ⟨N, _, rfl, rfl, hw.mem, deposit.backward_ok_prefix deposit_bounded (slots hB pid)
-    (st := serializeTxWithCpi c ms sg ix pid cpi) rfl _ N.len N.full hw.run hOk⟩
+  rw [dispatch_eq_at hB hSt hPos hOp] at hOk
+  have N : Named hB pid := named_of_ok hB hSt hOk
+  exact ⟨N, deposit.backward_ok_prefix deposit_bounded (slots hB pid) hSt _ N.len N.full hClock hOk⟩
 
 end Percolator.Insurance.Proofs.DepositRun

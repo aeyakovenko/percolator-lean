@@ -1,4 +1,5 @@
 import LeanSVM.Verify.DslBoundCpiExt
+import LeanSVM.Verify.LinkedCpiAuto
 
 /-!
 # Percolator.Insurance.Proofs.CallTrace
@@ -12,6 +13,7 @@ namespace Percolator.Insurance.Proofs.CallTrace
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.DslCpiBind LeanSVM.Verify.DslCpiEffect LeanSVM.Verify.MathSpecs
+open LeanSVM.Verify.LinkedCpiAuto
 
 theorem span_of_sub_lt {x p k : UInt64} (hNW : p.toNat + k.toNat ≤ 2 ^ 64) (h : x - p < k) :
     p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + k.toNat := by
@@ -133,6 +135,38 @@ theorem metas_at {s u : SvmState} {call : CpiCallArgs} {program : AccountView} {
   obtain ⟨_, _, hPtr, hLen, _⟩ := IxHdrReady.of_write bound run
   exact ⟨(memReadU64_eq_readU64 ..).trans hPtr, (memReadU64_eq_readU64 ..).trans hLen⟩
 
+theorem bind_ok_eq {α β : Type} {m : SolanaM α} {k : α → SolanaM β} {s s' : SvmState} {v : α} (h : m s = .ok v s') :
+    (m >>= k) s = k v s' := by
+  simp only [Bind.bind, SolanaM.bind, h]
+
+theorem emit_seq (ix : IxBytes) (buf off : UInt64) (done : SolanaM Unit) (s : SvmState) :
+    ix.emit buf off done s = (ix.emit buf off (pure ()) >>= fun _ => done) s := by
+  rw [ix.valid, ix.valid]
+  induction ix.atoms generalizing off s with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [writeIxAtoms, Bind.bind, SolanaM.bind]
+    split
+    · exact ih ..
+    · rfl
+
+theorem emit_free (ix : IxBytes) (buf off : UInt64) : SwapCpiFree (ix.emit buf off (pure ())) := by
+  rw [ix.valid]
+  induction ix.atoms generalizing off with
+  | nil => exact SwapCpiFree.pure ()
+  | cons x xs ih =>
+    refine SwapCpiFree.bind ?_ fun _ => ih _
+    cases x with
+    | u8 v => exact SwapCpiFree.storeU8 _ _ _
+    | u16 v => exact SwapCpiFree.storeU16 _ _ _
+    | u32 v => exact SwapCpiFree.storeU32 _ _ _
+    | u64 v => exact SwapCpiFree.storeU64 _ _ _
+
+theorem marshal_free (call : CpiCallArgs) (program : AccountView) (ix : LeanSVM.ByteSlice) (entries : List MetaEntry)
+    (views : List AccountView) : SwapCpiFree (marshal call program ix entries views) :=
+  SwapCpiFree.bind (SwapCpiFree.writeInfosList _ _) fun _ => SwapCpiFree.bind (SwapCpiFree.writeMetasList _ _) fun _ =>
+    SwapCpiFree.writeInstruction _ _ _ _ _ _
+
 variable {ι : Type} {target : TargetKey ι} {reserve ixReserve : UInt64} {s t : SvmState} {program : AccountView}
   {ix : IxBytes} {entries : BoundEntries ι} {p : Query.Cursor ι} {err : UInt64}
 
@@ -148,8 +182,40 @@ structure Stages (target : TargetKey ι) (reserve ixReserve : UInt64) (program :
     (toMetaEntries p entries.list) (toAccountViews p entries.list)
   signed : SignedCpiCallSpec call u t
   infosAt : call.infosPtr = s.stackSp - ixReserve - reserve + UInt64.ofNat (40 + 16 * entries.list.length)
+  infosLen : call.infosLen = UInt64.ofNat entries.list.length
   metasAt : (call.inv u).metasPtr = s.stackSp - ixReserve - reserve + 40
   metasLen : (call.inv u).metasLen = UInt64.ofNat entries.list.length
+  linked : u.linkedCalleeProgs = s.linkedCalleeProgs
+  handler : u.cpiHandler = s.cpiHandler
+  privileges : u.callerSlotPrivileges = s.callerSlotPrivileges
+  resume : ∀ cpi linked err t', CpiStep call 0 (swapCpi cpi linked u) t' →
+    invokeBoundExt target reserve ixReserve program ix entries none p err (swapCpi cpi linked s) = .ok () t'
+
+theorem invoke_resumed {u : SvmState} {ixS : LeanSVM.ByteSlice} {es : List MetaEntry} {vs : List AccountView}
+    (hResAl : ((reserve + 7) &&& 0xfffffffffffffff8) = reserve)
+    (hMar : marshal (callArgs (s.stackSp - reserve) es vs 0 0) program ixS es vs
+      { s with stackSp := s.stackSp - reserve } = .ok () u)
+    (hStep : CpiStep (callArgs (s.stackSp - reserve) es vs 0 0) 0 u t) :
+    invokeSigned reserve program ixS es vs 0 0 s = .ok () t := by
+  unfold invokeSigned
+  rw [bind_ok_eq (stackAlloc_ok_ext s reserve hResAl), bind_ok_eq hMar]
+  unfold CpiStep at hStep
+  exact (bind_ok_eq (k := fun rc => SolanaM.require (rc == 0) rc) hStep).trans rfl
+
+/-- The same call from its parts: the pinned program, the bytes written (`m`), the tables written (`u`), the syscall. -/
+theorem call_resumed {m u : SvmState} (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
+    (hResAl : ((reserve + 7) &&& 0xfffffffffffffff8) = reserve) (hKey : accKey s program = target.read s p)
+    (hEmit : ix.emit (s.stackSp - ixReserve) 0 (pure ()) { s with stackSp := s.stackSp - ixReserve } = .ok () m)
+    (hMar : marshal (callArgs (m.stackSp - reserve) (toMetaEntries p entries.list) (toAccountViews p entries.list) 0 0)
+      program ⟨s.stackSp - ixReserve, ix.len⟩ (toMetaEntries p entries.list) (toAccountViews p entries.list)
+      { m with stackSp := m.stackSp - reserve } = .ok () u)
+    (hStep : CpiStep (callArgs (m.stackSp - reserve) (toMetaEntries p entries.list) (toAccountViews p entries.list)
+      0 0) 0 u t) : invokeBoundExt target reserve ixReserve program ix entries none p err s = .ok () t := by
+  unfold invokeBoundExt
+  rw [bind_ok_eq ((requireProgTarget_ok_iff ..).mpr ⟨rfl, hKey⟩), bind_ok_eq (stackAlloc_ok_ext s ixReserve hIxAl)]
+  refine ((emit_seq ..).trans (bind_ok_eq hEmit)).trans ?_
+  exact (congrFun (invokeBody_eq_invokeSigned reserve program (s.stackSp - ixReserve) ix.len entries 0 0 p) m).trans
+    (invoke_resumed hResAl hMar hStep)
 
 theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
     (hIxFit : ix.byteLen ≤ ixReserve.toNat) (hResAl : ((reserve + 7) &&& 0xfffffffffffffff8) = reserve)
@@ -166,13 +232,16 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
   obtain ⟨⟨⟩, s0, hPin, hRest⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨rfl, hKey⟩ := (requireProgTarget_ok_iff ..).mp hPin
   simp only [Bind.bind, SolanaM.bind, stackAlloc_ok_ext s0 ixReserve hIxAl] at hRest
-  obtain ⟨s1, hW, hBytes, hFrame, hSp, _, _, hTr, _⟩ := IxBytes.write_spec (s0.stackSp - ixReserve) 0 ix _
+  obtain ⟨s1, hW, hBytes, hFrame, hSp, hHan, _, hTr, hPriv, _, hLnk, _⟩ := IxBytes.write_spec (s0.stackSp - ixReserve)
+    0 ix (pure ())
     { s0 with stackSp := s0.stackSp - ixReserve } (by
       rw [u64_add_0, hIxSp]
       omega) (by
       change 0 + ix.byteLen < 2 ^ 64
       omega)
-  have hBody := hW.symm.trans hRest
+  have hW : ix.emit (s0.stackSp - ixReserve) 0 (pure ()) { s0 with stackSp := s0.stackSp - ixReserve } =
+    .ok () s1 := hW
+  have hBody := ((emit_seq ..).trans (bind_ok_eq hW)).symm.trans hRest
   have hInv : invokeSigned reserve program ⟨s0.stackSp - ixReserve, UInt64.ofNat ix.byteLen⟩
       (toMetaEntries p entries.list) (toAccountViews p entries.list) 0 0 s1 = .ok () t := by
     dsimp only [IxBytes.byteLen]
@@ -210,6 +279,9 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
       dsimp only [callArgs]
       rw [hSp']
       simp only [toMetaEntries, List.length_map]
+    infosLen := by
+      dsimp only [callArgs]
+      rw [toAccountViews, List.length_map]
     metasAt := by
       rw [hPtr]
       dsimp only [callArgs]
@@ -217,6 +289,18 @@ theorem stages (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixReserve)
     metasLen := by
       rw [hLen]
       simp only [toMetaEntries, List.length_map]
+    linked := (((marshal_free _ _ _ _ _).preserves_cfg hMar).2).trans hLnk
+    handler := (((marshal_free _ _ _ _ _).preserves_cfg hMar).1).trans hHan
+    privileges := wire.privileges.trans hPriv
+    resume := fun cpi linked err t' hStep =>
+      call_resumed hIxAl hResAl (by
+        cases target with
+        | const _ => exact hKey
+        | key _ => exact hKey) ((emit_free _ _ _).ok cpi linked hW) (by
+        have h := (marshal_free _ _ _ _ _).ok cpi linked hMar
+        dsimp only [IxBytes.byteLen] at h
+        rw [← ix.lenEq] at h
+        exact h) hStep
   }
 
 /-- Address `x` is no field the callee may write: it lies in front of, or behind, every passed account's fields. -/
