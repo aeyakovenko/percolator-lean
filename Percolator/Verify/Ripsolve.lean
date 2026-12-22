@@ -160,6 +160,9 @@ theorem share_ratio {a x s b y t m n q r u v : Nat} (hm : a * x = m) (hq : m / s
     _ = a * (x * t) := Nat.mul_assoc ..
     _ ≤ a * (y * s) := Nat.mul_le_mul_left a l
     _ = a * y * s := (Nat.mul_assoc ..).symm
+theorem scale_le (m : Nat) {a b : Nat} (p : 0 < m) (h : a * m ≤ b * m) : a ≤ b := Nat.le_of_mul_le_mul_right h p
+theorem quot_low {n d q : Nat} (h : n / d = q) : q * d ≤ n := h ▸ Nat.div_mul_le_self n d
+theorem quot_high {n d q : Nat} (h : n / d = q) (p : 0 < d) : n < (q + 1) * d := h ▸ by rw [Nat.mul_comm]; exact Nat.lt_mul_div_succ n p
 /-- One operation after another. -/
 inductive Runs {σ : Type} (step : σ → σ → Prop) : σ → σ → Prop
   | refl (s : σ) : Runs step s s
@@ -330,6 +333,48 @@ partial def openScalars (e : Expr) : MetaM Expr := do
   let cs ← e.getUsedConstants.filterM scalarTyped
   if cs.isEmpty then return e
   openScalars (← Core.betaReduce (← deltaExpand e cs.contains))
+/-- The field of a record that is written out: `(⟨a, b⟩ : R).x` is `a`. -/
+def readRecords (e : Expr) : MetaM Expr := Core.transform e (post := fun x => do
+  let .const n _ := x.getAppFn | return .continue
+  let some info := (← getEnv).getProjectionFnInfo? n | return .continue
+  let args := x.getAppArgs
+  if args.size ≤ info.numParams then return .continue
+  let .const c _ := args[info.numParams]!.getAppFn | return .continue
+  if c != info.ctorName || args[info.numParams]!.getAppNumArgs ≤ info.numParams + info.i then return .continue
+  return .done (mkAppN (args[info.numParams]!.getArg! (info.numParams + info.i)) (args.extract (info.numParams + 1) args.size)).headBeta)
+/-- Two records are equal when their fields are. -/
+elab "split_records" : tactic => do
+  let cs ← withMainContext do
+    let mut a : Array Name := (← instantiateMVars (← getMainTarget)).getUsedConstants
+    for h in ← getLCtx do if !h.isImplementationDetail then a := a ++ (← instantiateMVars h.type).getUsedConstants
+    a.filterM fun c => do
+      let some (.ctorInfo i) := (← getEnv).find? c | return false
+      return c != ``Prod.mk && isStructure (← getEnv) i.induct && ![`Init, `Std, `Lean, `LeanSVM].contains c.getRoot && (← getEnv).contains (c ++ `injEq)
+  for c in cs.toList.eraseDups do
+    let i := mkIdent (`_root_ ++ c ++ `injEq)
+    evalTactic (← `(tactic| try simp only [$i:ident, and_assoc] at *))
+/-- Whether `e` is `x` or a pair with `x` in it. -/
+partial def partOf (x : FVarId) (e : Expr) : Bool := e == .fvar x || e.isAppOfArity ``Prod.mk 4 && (partOf x e.appFn!.appArg! || partOf x e.appArg!)
+/-- A result with one name, `m.eval = .ok p`, gets one name per field: `p_payout`; for pairs `p_1`, `p_2`. -/
+elab "name_results" : tactic => do
+  repeat
+    let found ← withMainContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail || (← isProp d.type) then continue
+        let .const c _ := (← whnfR d.type).getAppFn | continue
+        if values.contains c then continue  -- a 64-bit number is a record too
+        let some info := getStructureInfo? (← getEnv) c | continue
+        let isResult := fun (e : Expr) => (e.find? fun x => x.isAppOfArity ``Except.ok 3 && partOf d.fvarId x.appArg!).isSome
+        let mut used := isResult (← instantiateMVars (← getMainTarget))
+        for h in ← getLCtx do if !h.isImplementationDetail then used := used || isResult (← instantiateMVars h.type)
+        if used then
+          let base := d.userName.eraseMacroScopes.toString
+          let ns := if c == ``Prod then #["1", "2"] else info.fieldNames.map toString
+          return some (d.fvarId, ns.map fun n => Name.mkSimple s!"{base}_{n}")
+      return none
+    let some (x, ns) := found | break
+    let gs ← (← getMainGoal).cases x #[{ varNames := ns.toList }]
+    replaceMainGoal (gs.map (·.mvarId)).toList
 /-- Facts go into the statement, so that everything below sees them. -/
 elab "revert_facts" : tactic => withMainContext do
   let hs ← (← getLCtx).foldlM (init := #[]) fun a d => do if d.isImplementationDetail || !(← isProp d.type) then return a else return a.push d.fvarId
@@ -340,8 +385,11 @@ elab "open_program" : tactic => withMainContext do
   let g ← getMainGoal
   let t ← instantiateMVars (← g.getType)
   let t ← openScalars (← openHandlers t)
-  let used := (computations t).foldl (fun s m => m.getUsedConstants.foldl .insert s) {}
-  let t ← openAll used t
+  let used := (computations t).foldl (fun s m => s ++ m.getUsedConstants) #[]
+  -- one that returns a record is opened: only a number can stay as it is
+  let mut keep : NameSet := {}
+  for n in used do if ← forallTelescope (← getConstInfo n).type fun _ r => return values.contains ((← whnfR r).getAppFn.constName?.getD .anonymous) then keep := keep.insert n
+  let t ← readRecords (← openAll keep t)
   replaceMainGoal [← g.replaceTargetDefEq t]
 /-- Facts back into the context as `g1, g2, ..`; a successful run becomes its conditions and its value. -/
 elab "take_facts" : tactic => do
@@ -408,16 +456,100 @@ elab "unwrap_facts" : tactic => do
       let some (_, a, r) := (← instantiateMVars (← (← getFVarId h).getType)).eq? | return false
       return r.isAppOfArity ``UInt64.toNat 1 && r.appArg!.isFVar && !a.isFVar && !a.containsFVar r.appArg!.fvarId!
     if value then evalTactic (← `(tactic| try simp only [← $h:ident]))
+/-! ### Signed numbers and sums over lists
+A signed number is a difference of two natural ones, and a relation between signed numbers one between natural ones. -/
+theorem diff_nat (n : Nat) : (n : Int) = (n : Int) - ((0 : Nat) : Int) := by omega
+theorem diff_lit (z : Int) (n : Nat) (h : z = n) : z = (n : Int) - ((0 : Nat) : Int) := by omega
+theorem diff_any (z : Int) : z = ((z.toNat : Nat) : Int) - (((-z).toNat : Nat) : Int) := by omega
+theorem diff_neg {a : Int} {p n : Nat} (h : a = (p : Int) - n) : -a = (n : Int) - p := by omega
+theorem diff_add {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) : a + b = ((p + q : Nat) : Int) - ((n + m : Nat) : Int) := by omega
+theorem diff_sub {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) : a - b = ((p + m : Nat) : Int) - ((n + q : Nat) : Int) := by omega
+theorem diff_mul {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) :
+    a * b = ((p * q + n * m : Nat) : Int) - ((p * m + n * q : Nat) : Int) := by
+  subst h k; simp only [Int.sub_mul, Int.mul_sub, Int.natCast_add, Int.natCast_mul]; omega
+theorem diff_ite {c : Prop} [Decidable c] {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) :
+    (if c then a else b) = ((if c then p else q : Nat) : Int) - ((if c then n else m : Nat) : Int) := by split <;> assumption
+theorem diff_sum {α : Type _} (l : List α) (f : α → Int) (p n : α → Nat) (h : ∀ x, f x = (p x : Int) - n x) :
+    (l.map f).sum = (((l.map p).sum : Nat) : Int) - (((l.map n).sum : Nat) : Int) := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp only [List.map_cons, List.sum_cons, ih, h, Int.natCast_add]; omega
+theorem diff_le {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) : (a ≤ b) = (p + m ≤ q + n) := propext (by omega)
+theorem diff_lt {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) : (a < b) = (p + m < q + n) := propext (by omega)
+theorem diff_eq {a b : Int} {p n q m : Nat} (h : a = (p : Int) - n) (k : b = (q : Int) - m) : (a = b) = (p + m = q + n) := propext (by omega)
+/-- A proof of `e = p - n` for natural `p` and `n`. -/
+partial def diff (e : Expr) : MetaM Expr := do
+  if let some k := e.int? then if 0 ≤ k then return ← mkAppM ``diff_lit #[e, mkNatLit k.toNat, ← mkEqRefl e]
+  match e.getAppFnArgs with
+  | (``Nat.cast, #[_, _, n]) | (``IntCast.intCast, #[_, _, n]) => if (← whnfR (← inferType n)).isConstOf ``Nat then mkAppM ``diff_nat #[n] else mkAppM ``diff_any #[e]
+  | (``Int.ofNat, #[n]) => mkAppM ``diff_nat #[n]
+  | (``Neg.neg, #[_, _, a]) => mkAppM ``diff_neg #[← diff a]
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => mkAppM ``diff_add #[← diff a, ← diff b]
+  | (``HSub.hSub, #[_, _, _, _, a, b]) => mkAppM ``diff_sub #[← diff a, ← diff b]
+  | (``HMul.hMul, #[_, _, _, _, a, b]) => mkAppM ``diff_mul #[← diff a, ← diff b]
+  | (``ite, #[_, c, i, a, b]) => mkAppOptM ``diff_ite #[c, i, none, none, none, none, none, none, ← diff a, ← diff b]
+  | (``List.sum, #[_, _, _, l]) =>
+    let (``List.map, #[t, _, f, xs]) := l.getAppFnArgs | mkAppM ``diff_any #[e]
+    let (p, n, h) ← withLocalDeclD `x t fun x => do
+      let h ← diff (f.beta #[x])
+      let some (_, _, r) := (← instantiateMVars (← inferType h)).eq? | throwError "diff"
+      return (← mkLambdaFVars #[x] r.appFn!.appArg!.appArg!, ← mkLambdaFVars #[x] r.appArg!.appArg!, ← mkLambdaFVars #[x] h)
+    mkAppM ``diff_sum #[xs, f, p, n, h]
+  | _ => mkAppM ``diff_any #[e]
+def signedRelation (e : Expr) : Simp.SimpM Simp.Step := do
+  let go (t a b : Expr) (lem : Name) : Simp.SimpM Simp.Step := do
+    if !(← whnfR t).isConstOf ``Int then return .continue
+    let pf ← mkAppM lem #[← diff a, ← diff b]
+    let some (_, _, r) := (← instantiateMVars (← inferType pf)).eq? | return .continue
+    return .done { expr := r, proof? := some pf }
+  match e.getAppFnArgs with
+  | (``LE.le, #[t, _, a, b]) => go t a b ``diff_le
+  | (``LT.lt, #[t, _, a, b]) => go t a b ``diff_lt
+  | (``Eq, #[t, a, b]) => go t a b ``diff_eq
+  | _ => return .continue
+elab "signed_to_nat" : tactic => withMainContext do
+  let g ← getMainGoal
+  let t ← instantiateMVars (← g.getType)
+  if (t.find? (·.isConstOf ``Int)).isNone then return
+  let (r, _) ← Simp.main t (← Simp.mkContext) (methods := { post := signedRelation })
+  replaceMainGoal [← applySimpResultToTarget g t r]
+theorem sum_add {α : Type _} (l : List α) (f g : α → Nat) : (l.map fun x => f x + g x).sum = (l.map f).sum + (l.map g).sum := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp only [List.map_cons, List.sum_cons, ih]; omega
+theorem sum_mul {α : Type _} (l : List α) (c : Nat) (f : α → Nat) : (l.map fun x => c * f x).sum = c * (l.map f).sum := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp only [List.map_cons, List.sum_cons, ih, Nat.mul_add]
+theorem sum_mul' {α : Type _} (l : List α) (c : Nat) (f : α → Nat) : (l.map fun x => f x * c).sum = c * (l.map f).sum := by
+  simp only [Nat.mul_comm _ c, sum_mul]
+theorem sum_const {α : Type _} (l : List α) (c : Nat) : (l.map fun _ => c).sum = c * l.length := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp only [List.map_cons, List.sum_cons, List.length_cons, ih, Nat.mul_add]; omega
+/-- Sums over a list as sums of products that no longer come apart: `sum (x * (a + c))` is `sum (x * a) + c * sum x`. -/
+elab "plain_sums" : tactic => do
+  let t ← withMainContext do instantiateMVars (← getMainTarget)
+  if (t.find? (·.isConstOf ``List.sum)).isNone then return
+  -- the program's constants first: matching `a * (b + c)` with a large one would count it down
+  evalTactic (← `(tactic| try simp only [closed64, closed8, Nat.reduceMul, Nat.reduceAdd, Nat.mul_zero, Nat.zero_mul, Nat.add_zero, Nat.zero_add]))
+  evalTactic (← `(tactic| try simp only [List.map_append, List.sum_append, List.map_cons, List.sum_cons, List.map_nil, List.sum_nil, List.map_map, Function.comp_def,
+    sum_add, sum_const, sum_mul, sum_mul', Nat.mul_add, Nat.add_mul, Nat.mul_zero, Nat.zero_mul, Nat.add_zero, Nat.zero_add]))
 macro "flatten_start " l:tactic : tactic => `(tactic| (
   try dsimp only
   intros
+  name_results
+  try dsimp only at *
   revert_facts
   open_program
   try dsimp only
   one_spelling
+  signed_to_nat
+  plain_sums
   ($l:tactic)
   take_facts
-  try (apply Iff.trans (Has.eval (by has_rule) _))
+  try first | apply Iff.trans (Has.eval (by has_rule) _) | apply (Has.eval (by has_rule) _).mpr
+  split_records
   try to_props
   facts_to_props
   name_choices
@@ -452,4 +584,16 @@ elab "keep" hs:(ppSpace colGt ident)* : tactic => withMainContext do
     todo := (collectFVars {} (← instantiateMVars (← f.getType))).fvarIds.toList ++ todo
   let drop := (← getLCtx).foldl (init := #[]) fun a d => if d.isImplementationDetail || need.contains d.fvarId then a else a.push d.fvarId
   replaceMainGoal [← g.tryClearMany drop]
+/-- A number inside a product moves to the front, where `omega` reads it as a coefficient. -/
+simproc_decl number_first (_ * _) := fun e => do
+  let_expr HMul.hMul N _ _ _ a b := e | return .continue
+  unless N.isConstOf ``Nat && a.nat?.isNone do return .continue
+  if b.nat?.isSome then return .visit { expr := ← mkAppM ``HMul.hMul #[b, a], proof? := mkApp2 (mkConst ``Nat.mul_comm) a b }
+  let_expr HMul.hMul _ _ _ _ n c := b | return .continue
+  if n.nat?.isNone then return .continue
+  return .visit { expr := ← mkAppM ``HMul.hMul #[n, ← mkAppM ``HMul.hMul #[a, c]], proof? := mkApp3 (mkConst ``Nat.mul_left_comm) a n c }
+/-- Inequalities between products: write every product out, then compare the monomials. -/
+elab "monomials" : tactic => do
+  for d in ← withMainContext getLCtx do if d.userName.toString.startsWith "ds" then evalTactic (← `(tactic| try subst $(mkIdent d.userName):ident))
+  evalTactic (← `(tactic| (try simp only [Nat.mul_assoc, Nat.mul_comm, Nat.mul_left_comm, Nat.add_mul, Nat.mul_add, Nat.mul_one, Nat.one_mul, Nat.succ_eq_add_one] at *) <;> (try simp only [number_first] at *) <;> omega))
 end Ripsolve.Flat

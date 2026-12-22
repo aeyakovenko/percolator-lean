@@ -76,6 +76,7 @@ import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
+import Percolator.Verify.OracleAmmExit
 import Percolator.Audit.ExitStepWitnesses
 import Percolator.Audit.ProgramInstancesOracleAmm
 import Percolator.Audit.ProgramInstancesGovWitness
