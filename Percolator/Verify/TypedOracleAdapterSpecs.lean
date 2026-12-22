@@ -371,6 +371,7 @@ theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState
   rw [handleCrank_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   unfold crankBody at h
+  flatten_guards at h
   svm_symexec h
   obtain ⟨⟨curSlot, curTs⟩, s1, hClk, h⟩ := step_bind h
   svm_symexec h
@@ -456,6 +457,7 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
   rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hp, h⟩ := step_parseIxOnly h
   unfold initBody at h
+  flatten_guards at h
   svm_symexec h
   refine ⟨n, adp, ix, progId, admin, percProg, mkt, _, _, hp, hcursor, hcursor_1, hcursor_2,
     rfl, rfl, fun hv dp dm df np nm nf => ?_⟩
@@ -486,6 +488,7 @@ theorem oracleAdapter_init_pythV2_rejects_zero_feedId (input : Ptr) (s s' : SvmS
   rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   unfold initBody at h
+  flatten_guards at h
   svm_symexec h
   refine ⟨n, adp, ix, progId, hParse, fun hLen hPyth => ?_⟩
   rw [ite_eq_left (by simp [hLen, hPyth])] at h
@@ -498,6 +501,7 @@ theorem oracleAdapter_init_maxFeedAge_capped (input : Ptr) (s s' : SvmState)
   rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   unfold initBody at h
+  flatten_guards at h
   svm_symexec h
   exact ⟨n, adp, ix, progId, hParse, (show (_ ∧ _) ∧ _ from ‹_›).1.1⟩
 end Percolator.Verify.TypedOracleAdapterSpecs

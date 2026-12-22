@@ -531,6 +531,7 @@ private theorem initAdapter_writes_and_post
     (by svm_frame_close : readPubkey s' (aData + AdpOff.feedOwner) = readPubkey u (ownerPtr feed)).trans hOut.2.2.2,
     by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 
+set_option maxHeartbeats 600000 in
 private theorem initAdapter_ok_preconds
     {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {post : SvmState}
@@ -580,6 +581,7 @@ private theorem initAdapter_ok_preconds
   rw [hv.parseIxOnly_valid] at hParse
   cases hParse
   unfold initBody at hOk
+  flatten_guards at hOk
   have hSpLen : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
   svm_symexec hOk
   have hNGe5 : 5 ≤ ms.length := length_ge_of_u64 hB (by decide) hreq

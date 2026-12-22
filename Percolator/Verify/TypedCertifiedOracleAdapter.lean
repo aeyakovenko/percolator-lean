@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedOracleAdapter
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.OracleAdapter
 open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedOracleAdapterSpecs
-def expectedElfSize : Nat := 25072
-def expectedSha256Hex : String := "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"
+def expectedElfSize : Nat := 25032
+def expectedSha256Hex : String := "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     OracleAdapter.entrypoint input s = (0, post) ↔ OracleAdapter.dispatch input s = .ok () post :=
   runEntry_ok_iff

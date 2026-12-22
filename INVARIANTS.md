@@ -134,7 +134,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
 | `RewardModule` | `reward_module.so` | `39,152` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | cursor scratch |
 | `GovernanceModule` | `governance_module.so` | `26,704` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | cursor scratch |
 | `IncentivesModule` | `incentives_module.so` | `38,976` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | cursor scratch |
-| `OracleAdapter` | `oracle_adapter.so` | `25,072` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | cursor scratch |
+| `OracleAdapter` | `oracle_adapter.so` | `25,032` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | cursor scratch |
 | `OracleAmmMatcher` | `oracle_amm_matcher.so` | `35,392` | [`TypedCertifiedOracleAmmMatcher`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean) | cursor scratch |
 | `EwmaOracle` | `ewma_oracle.so` | `27,360` | [`TypedCertifiedEwmaOracle`](Percolator/Verify/TypedCertifiedEwmaOracle.lean) | cursor scratch |
 | `Matcher` | `matcher.so` | `12,096` | [`TypedCertifiedMatcher`](Percolator/Verify/TypedCertifiedMatcher.lean) | cursor scratch |

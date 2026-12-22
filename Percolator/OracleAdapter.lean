@@ -35,39 +35,6 @@ open LeanSVM.Math
 open LeanSVM.CPI
 open Percolator
 
-def MAGIC_ADAPTER : UInt32 := 0x5044414F -- "OADP"
-def MAGIC_FEED    : UInt32 := 0x44454546 -- "FEED"
-def TAG_ORAC_AUTH : UInt32 := 0x6361726F -- "orac"
-
-/-- F3: upper bound on adapter `maxFeedAge` (slots/seconds), matching `Market.maxStaleness <= MAX_STALENESS`. -/
-def MAX_ORACLE_STALENESS : UInt64 := 9_000
-
-/-- Supported on-chain oracle account formats. -/
-def FEED_CUSTOM      : UInt8 := 0
-def FEED_PYTH_V2     : UInt8 := 1
-def FEED_CHAINLINK   : UInt8 := 2
-def FEED_SWITCHBOARD : UInt8 := 3
-
-/-- Exact Anchor 8-byte account discriminators (`sha256("account:<Name>")[..8]` LE). -/
-def DISC_PYTH_V2     : UInt64 := 0xCDF47E9D6323F122 -- sha256("account:PriceUpdateV2")[..8]
-def DISC_CHAINLINK   : UInt64 := 0x754981804245B360 -- sha256("account:Transmissions")[..8]
-def DISC_SWITCHBOARD : UInt64 := 0x28DBD70AC46C1BC4 -- sha256("account:PullFeedAccountData")[..8]
-
-/-- Adapter flag bits (`AdpOff.flags`). -/
-def FLAG_HAS_QUOTE : UInt8 := 1
-def FLAG_PIN_FID   : UInt8 := 2
-def FLAG_PIN_QFID  : UInt8 := 4
-def FLAG_HYBRID_AH : UInt8 := 8  -- Hybrid after-hours EWMA fallback when base feed is stale/wide-conf
-
-namespace OErr
-  def feedStale       : UInt64 := 300
-  def feedWideConf    : UInt64 := 301
-  def feedMismatch    : UInt64 := 302
-  def progMismatch    : UInt64 := 303
-  def badFeedFormat   : UInt64 := 304
-  def badFeedId       : UInt64 := 305
-end OErr
-
 namespace FeedOff
   def size        : UInt64 := 32
   def magic       : UInt64 := 0  -- u32 ("FEED")
@@ -113,9 +80,6 @@ namespace SwitchboardOff
   def resSlot     : UInt64 := 2368 -- u64 (`CurrentResult.slot`)
   def scaleToE6   : UInt64 := 1_000_000_000_000 -- 10^(18 - 6) = 10^12
 end SwitchboardOff
-
-def validAdapterSize (len : UInt64) : Bool :=
-  len == AdpOff.size || len == AdpOff.hybridSize
 
 /-- Compile-time layout bounds proof: every field across `AdpOff`, `FeedOff`, `PythOff`,
     `ChainlinkOff`, and `SwitchboardOff` fits strictly inside its checked account size! -/
@@ -534,33 +498,8 @@ def getClockSlotAndTs : SolanaM (UInt64 × UInt64) := do
                    (← rawLoadU8 percProg) == ABI.nonDupMarker &&
                    (← rawLoadU8 mkt) == ABI.nonDupMarker &&
                    (← rawLoadU8 feed) == ABI.nonDupMarker) PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isSigner adp) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable adp) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr adp) progId) Err.illegalOwner
-  let adpLen ← AccountView.dataLen adp
-  SolanaM.require (validAdapterSize adpLen) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr adp) 0) == 0) Err.accountAlreadyInitialized
-  -- Verify `mkt` is a genuine active/winddown Percolator market owned by `percProg` with nonzero `oracleAuth`
-  -- (`adp` MUST sign to block 2-tx mempool front-running hijack; zero persistent adapter admin!).
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-  SolanaM.require ((← loadU8 mData MktOff.status) != STATUS_TOMBSTONED) PErr.invalidStatus
-  let oa0 ← loadU64 mData (MktOff.oracleAuth + 0)
-  let oa1 ← loadU64 mData (MktOff.oracleAuth + 8)
-  let oa2 ← loadU64 mData (MktOff.oracleAuth + 16)
-  let oa3 ← loadU64 mData (MktOff.oracleAuth + 24)
-  SolanaM.require ((oa0 ||| oa1 ||| oa2 ||| oa3) != 0) PErr.unauthorized
-
-  let pdaBump     ← loadU8  ix.ptr 1
-  let feedType    ← loadU8  ix.ptr 2
-  let qFeedType   ← loadU8  ix.ptr 3
-  let maxFeedAge  ← loadU64 ix.ptr 4
-  let maxConfBps  ← loadU64 ix.ptr 12
-  let fundBpsStep ← loadU64 ix.ptr 20
-  SolanaM.require (feedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
-  SolanaM.require (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN && fundBpsStep <= BPS_DEN) PErr.invalidParams
+  let ⟨adpLen, pdaBump, feedType, qFeedType, maxFeedAge, maxConfBps, fundBpsStep⟩ ←
+    Percolator.Oracle.Impl.initGuards.run ⟨Percolator.Oracle.Impl.adapterSlots adp admin percProg mkt feed, ix, progId⟩
 
   if ix.len >= 60 && feedType == FEED_PYTH_V2 then
     let fid0 ← loadU64 ix.ptr 28
@@ -751,13 +690,9 @@ def invokeOracleUpdate (adp mkt oracAuthPda percProg : AccountView)
                    (← rawLoadU8 feed) == ABI.nonDupMarker &&
                    (← rawLoadU8 oracAuthPda) == ABI.nonDupMarker &&
                    (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr adp) progId) Err.illegalOwner
-  let adpLen ← AccountView.dataLen adp
-  SolanaM.require (validAdapterSize adpLen) Err.invalidAccountData
+  let adpLen ← Percolator.Oracle.Impl.crankGuards.run
+    ⟨Percolator.Oracle.Impl.adapterSlots adp mkt feed oracAuthPda percProg, ⟨0, 0⟩, progId⟩
   let aData := AccountView.dataPtr adp
-  SolanaM.require ((← loadU32 aData AdpOff.magic) == MAGIC_ADAPTER) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (aData + AdpOff.percProg)) OErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt)      (aData + AdpOff.market))   PErr.marketMismatch
 
   let (curSlot, curTs) ← getClockSlotAndTs
   let maxAge     ← loadU64 aData AdpOff.maxFeedAge
@@ -859,6 +794,19 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
     ((Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩)
 
 /-! ### DSL stage equations (the continuation form the proofs reason about) -/
+
+/-- Rewrite the `initGuards` / `crankGuards` queries at `h` into their straight-line load and guard sequence. -/
+macro "flatten_guards " "at " h:ident : tactic =>
+  `(tactic| (simp (config := { zeta := false, zetaHave := false }) only [Percolator.Oracle.Impl.initGuards,
+      Percolator.Oracle.Impl.crankGuards, Percolator.Oracle.Impl.run_bind, Percolator.Oracle.Impl.run_pure,
+      Percolator.Oracle.Impl.run_check, Percolator.Oracle.Impl.run_same, Percolator.Oracle.Impl.run_signer,
+      Percolator.Oracle.Impl.run_writable, Percolator.Oracle.Impl.run_size, Percolator.Oracle.Impl.run_tag,
+      Percolator.Oracle.Impl.run_byte, Percolator.Oracle.Impl.run_word, Percolator.Oracle.Impl.run_argByteAt,
+      Percolator.Oracle.Impl.run_argAt, LeanSVM.Verify.Query.Key.ptr, (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.1, (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.2.1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.2.2,
+      LeanSVM.Verify.DslGenericEntry.solanaM_bind_assoc, pure_bind] at $h:ident))
 
 theorem initPrefix_bind {β : Type} (n : UInt64) (p : LeanSVM.Verify.Query.Cursor (Fin 1))
     (done : UInt64 × UInt64 × UInt64 → SolanaM β) :

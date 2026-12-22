@@ -265,6 +265,11 @@ theorem handleCrank_eq_pre_bind_post (input : Ptr) (s : SvmState) :
     rw [funext handleCrank_eq_stages]
     unfold crankBody crankCorePre crankCorePost
     dsimp only
+    simp only [Percolator.Oracle.Impl.crankGuards, Percolator.Oracle.Impl.run_bind, Percolator.Oracle.Impl.run_pure,
+      Percolator.Oracle.Impl.run_check, Percolator.Oracle.Impl.run_same, Percolator.Oracle.Impl.run_size,
+      Percolator.Oracle.Impl.run_tag, LeanSVM.Verify.Query.Key.ptr, (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.2.2]
     simp only [solanaM_bind_assoc, solanaM_pure_bind, solanaM_ite_bind]
   exact congrFun hFn s
 

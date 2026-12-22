@@ -1,4 +1,6 @@
+import LeanSVM.Math
 import LeanSVM.Verify.DslPostStage
+import Percolator.Layout
 
 /-!
 # Percolator.Oracle.Impl.AdapterDsl
@@ -9,13 +11,49 @@ Each opcode is a two-stage handler. The `prefixStage` argument holds the parsing
 CPI of the opcode. The declarative post-stage declares the trailing account commit, and the compiled
 `handleInitAdapter` and `handleCrank` run it through `unroll_post_stage`.
 
-* Op 0 (`InitAdapter`): commits `maxFeedAge`, `maxConfBps` and `fundingBpsPerStep`.
-* Op 1 (`Crank`): records an accepted base publication (`lastValidBaseSlot`, `lastBaseId`) after the CPI.
+* Op 0 (`InitAdapter`): `initGuards` declares the guard block and parameter checks, and `initStage`
+  commits `maxFeedAge`, `maxConfBps` and `fundingBpsPerStep`.
+* Op 1 (`Crank`): `crankGuards` declares the adapter binding checks, and `crankStage` records an accepted
+  base publication (`lastValidBaseSlot`, `lastBaseId`) after the CPI.
 -/
 
 namespace Percolator.OracleAdapter
 
 open LeanSVM
+open Percolator
+
+def MAGIC_ADAPTER : UInt32 := 0x5044414F -- "OADP"
+def MAGIC_FEED    : UInt32 := 0x44454546 -- "FEED"
+def TAG_ORAC_AUTH : UInt32 := 0x6361726F -- "orac"
+
+/-- F3: upper bound on adapter `maxFeedAge` (slots/seconds), matching `Market.maxStaleness <= MAX_STALENESS`. -/
+def MAX_ORACLE_STALENESS : UInt64 := 9_000
+
+/-- Supported on-chain oracle account formats. -/
+def FEED_CUSTOM      : UInt8 := 0
+def FEED_PYTH_V2     : UInt8 := 1
+def FEED_CHAINLINK   : UInt8 := 2
+def FEED_SWITCHBOARD : UInt8 := 3
+
+/-- Exact Anchor 8-byte account discriminators (`sha256("account:<Name>")[..8]` LE). -/
+def DISC_PYTH_V2     : UInt64 := 0xCDF47E9D6323F122 -- sha256("account:PriceUpdateV2")[..8]
+def DISC_CHAINLINK   : UInt64 := 0x754981804245B360 -- sha256("account:Transmissions")[..8]
+def DISC_SWITCHBOARD : UInt64 := 0x28DBD70AC46C1BC4 -- sha256("account:PullFeedAccountData")[..8]
+
+/-- Adapter flag bits (`AdpOff.flags`). -/
+def FLAG_HAS_QUOTE : UInt8 := 1
+def FLAG_PIN_FID   : UInt8 := 2
+def FLAG_PIN_QFID  : UInt8 := 4
+def FLAG_HYBRID_AH : UInt8 := 8  -- Hybrid after-hours EWMA fallback when base feed is stale/wide-conf
+
+namespace OErr
+  def feedStale       : UInt64 := 300
+  def feedWideConf    : UInt64 := 301
+  def feedMismatch    : UInt64 := 302
+  def progMismatch    : UInt64 := 303
+  def badFeedFormat   : UInt64 := 304
+  def badFeedId       : UInt64 := 305
+end OErr
 
 namespace AdpOff
   def size              : UInt64 := 312 -- original layout, still supported for non-hybrid adapters
@@ -43,6 +81,10 @@ namespace AdpOff
   def lastBaseId       : UInt64 := 320 -- publication identifier plus one, zero until first acceptance
 end AdpOff
 
+def validAdapterSize (len : UInt64) : Bool :=
+  len == AdpOff.size || len == AdpOff.hybridSize
+
+
 end Percolator.OracleAdapter
 
 namespace Percolator.Oracle.Impl
@@ -51,6 +93,107 @@ open LeanSVM
 open LeanSVM.Verify.DslPostStage
 open LeanSVM.Verify.DslBranch
 open Percolator.OracleAdapter
+
+/-! ### Guard blocks as declarative `Query` checks
+
+Each `Query` lists the account and instruction guards of an opcode in evaluation order. They run after the
+account walk and duplicate-marker checks, and before any write or clock read. -/
+
+open LeanSVM.Verify
+
+/-- Account roles of `InitAdapter`: `0` adapter, `1` admin, `2` percolator program, `3` market, `4` feed. -/
+@[inline] def adapterSlots (a b c d e : AccountView) : Fin 5 → AccountView := fun i =>
+  match i.val with
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | 3 => d
+  | _ => e
+
+theorem adapterSlots_eval (a b c d e : AccountView) :
+    adapterSlots a b c d e 0 = a ∧ adapterSlots a b c d e 1 = b ∧ adapterSlots a b c d e 2 = c ∧
+    adapterSlots a b c d e 3 = d ∧ adapterSlots a b c d e 4 = e :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Values `InitAdapter` carries from its guards into the writes. -/
+structure InitArgs where
+  adpLen      : UInt64
+  pdaBump     : UInt8
+  feedType    : UInt8
+  qFeedType   : UInt8
+  maxFeedAge  : UInt64
+  maxConfBps  : UInt64
+  fundBpsStep : UInt64
+
+/-- Op 0 guards: signer, writable, owner and size of the adapter, the market binding, then the parameters. -/
+@[inline] def initGuards : LeanSVM.Verify.Query (Fin 5) 28 InitArgs := do
+  Query.check (← Query.signer 0) Err.missingRequiredSignature
+  Query.check (← Query.writable 0) Err.invalidAccountData
+  Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  let adpLen ← Query.size 0
+  Query.check (validAdapterSize adpLen) Err.invalidAccountData
+  Query.check ((← Query.tag 0 0) == 0) Err.accountAlreadyInitialized
+  Query.check (← Query.same (.owner 3) (.account 2)) Err.illegalOwner
+  Query.check ((← Query.size 3) == MktOff.size) Err.invalidAccountData
+  Query.check ((← Query.tag 3 MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  Query.check ((← Query.byte 3 MktOff.status) != STATUS_TOMBSTONED) PErr.invalidStatus
+  let oa0 ← Query.word 3 (MktOff.oracleAuth + 0)
+  let oa1 ← Query.word 3 (MktOff.oracleAuth + 8)
+  let oa2 ← Query.word 3 (MktOff.oracleAuth + 16)
+  let oa3 ← Query.word 3 (MktOff.oracleAuth + 24)
+  Query.check ((oa0 ||| oa1 ||| oa2 ||| oa3) != 0) PErr.unauthorized
+  let pdaBump ← Query.argByteAt 1
+  let feedType ← Query.argByteAt 2
+  let qFeedType ← Query.argByteAt 3
+  let maxFeedAge ← Query.argAt 4
+  let maxConfBps ← Query.argAt 12
+  let fundBpsStep ← Query.argAt 20
+  Query.check (feedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
+  Query.check (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN &&
+    fundBpsStep <= BPS_DEN) PErr.invalidParams
+  return ⟨adpLen, pdaBump, feedType, qFeedType, maxFeedAge, maxConfBps, fundBpsStep⟩
+
+/-- Op 1 guards: adapter owner, size and magic, then the bound program and market. Returns the size.
+    Account roles: `0` adapter, `1` market, `2` feed, `3` PDA signer, `4` percolator program. -/
+@[inline] def crankGuards : LeanSVM.Verify.Query (Fin 5) 0 UInt64 := do
+  Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  let adpLen ← Query.size 0
+  Query.check (validAdapterSize adpLen) Err.invalidAccountData
+  Query.check ((← Query.tag 0 AdpOff.magic) == MAGIC_ADAPTER) PErr.invalidMagic
+  Query.check (← Query.same (.account 4) (.field 0 AdpOff.percProg)) OErr.progMismatch
+  Query.check (← Query.same (.account 1) (.field 0 AdpOff.market)) PErr.marketMismatch
+  return adpLen
+
+/-! `run` equations: each `Query` primitive is the corresponding `AccountView` or load operation. -/
+
+section RunEqs
+variable {ι α β : Type} {l : Nat} (p : LeanSVM.Verify.Query.Cursor ι)
+
+theorem run_bind (q : LeanSVM.Verify.Query ι l α) (f : α → LeanSVM.Verify.Query ι l β) :
+    (q >>= f).run p = q.run p >>= fun a => (f a).run p := rfl
+theorem run_pure (a : α) : (Pure.pure a : LeanSVM.Verify.Query ι l α).run p = Pure.pure a := rfl
+theorem run_check (b : Bool) (e : UInt64) : (Query.check b e : LeanSVM.Verify.Query ι l Unit).run p =
+    SolanaM.require b e := rfl
+theorem run_same (a b : Query.Key ι) : (Query.same a b : LeanSVM.Verify.Query ι l Bool).run p =
+    pubkeyEq (a.ptr p) (b.ptr p) := rfl
+theorem run_signer (i : ι) : (Query.signer i : LeanSVM.Verify.Query ι l Bool).run p =
+    AccountView.isSigner (p.slot i) := rfl
+theorem run_writable (i : ι) : (Query.writable i : LeanSVM.Verify.Query ι l Bool).run p =
+    AccountView.isWritable (p.slot i) := rfl
+theorem run_size (i : ι) : (Query.size i : LeanSVM.Verify.Query ι l UInt64).run p =
+    AccountView.dataLen (p.slot i) := rfl
+theorem run_tag (i : ι) (o : UInt64) : (Query.tag i o : LeanSVM.Verify.Query ι l UInt32).run p =
+    loadU32 (AccountView.dataPtr (p.slot i)) o := rfl
+theorem run_byte (i : ι) (o : UInt64) : (Query.byte i o : LeanSVM.Verify.Query ι l UInt8).run p =
+    loadU8 (AccountView.dataPtr (p.slot i)) o := rfl
+theorem run_word (i : ι) (o : UInt64) : (Query.word i o : LeanSVM.Verify.Query ι l UInt64).run p =
+    loadU64 (AccountView.dataPtr (p.slot i)) o := rfl
+theorem run_argByteAt (o : UInt64) : (Query.argByteAt o : LeanSVM.Verify.Query ι l UInt8).run p =
+    loadU8 p.ix.ptr o := rfl
+theorem run_argAt (o : UInt64) : (Query.argAt o : LeanSVM.Verify.Query ι l UInt64).run p =
+    loadU64 p.ix.ptr o := rfl
+
+end RunEqs
 
 /-- Op 1 commit: `newId != 0` stores the accepting slot and the publication identifier, else nothing. -/
 @[inline] def publicationWrites (newId curSlot : UInt64) : LeanSVM.Writes :=

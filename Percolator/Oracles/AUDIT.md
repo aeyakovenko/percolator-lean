@@ -120,11 +120,11 @@ The complete transitive `Percolator.*` import closure of `Percolator.Oracles.Aud
 `Percolator.Layout`, `Percolator.OracleAdapter`, `Percolator.EwmaOracle`, `Percolator.Oracle.Impl.EwmaDsl`, and `Percolator.Oracles.Audit.*` (**0** references to `Percolator.Core`, `PercolatorCore`, `Percolator.Verify`, or `Percolator.Oracles.Proofs`).
 
 ### Certified sBPF Binaries (Exact `TypedCertified*` Pins)
-`Percolator/OracleAdapter.lean` is verified over its existing compiled `dispatch`/`entrypoint`. `ewma_oracle.so`
+`oracle_adapter.so` uses DSL guard queries and post-stages in `Percolator/Oracle/Impl/AdapterDsl.lean`. `ewma_oracle.so`
 is built from the DSL handlers in `Percolator/Oracle/Impl/EwmaDsl.lean`.
 [`EwmaDslEq.lean`](Proofs/EwmaDslEq.lean) proves each handler equal, on every input and `SvmState`, to its
 straight-line load/store form, and the handler promises rewrite with those equalities. The pinned certified ELF artifacts in [`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) are:
-- `build/oracle_adapter.so`: `25,072 B`, SHA-256 `63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4`
+- `build/oracle_adapter.so`: `25,032 B`, SHA-256 `de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d`
 - `build/ewma_oracle.so`: `27,360 B`, SHA-256 `d6247893d2476e67401984ea513e724fca808c72ebed0cd45e5268b34bc99252`
 
 *Deployment note:* These hashes pin the current repository source and certified artifacts on `main`. Historical devnet/mainnet deployments from earlier revisions (such as earlier r16 builds) may have different ELF bytes; always compare on-chain programdata SHA-256 against the exact pinned hashes above before relying on these proofs for a live deployment.
