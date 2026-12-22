@@ -194,3 +194,67 @@ fn pool_queue_p4_waiting_time_zero() {
     println!("RESULT p4 request on a D = 0 pool: {}", p.request(&a, U));
     println!("RESULT p4 withdraw everything in the deposit slot: {}", p.withdraw(&a, p.shares(&a)));
 }
+
+/// Resolution of a market that had positions and a bankrupt loser: what the queued holder gets.
+#[test]
+fn pool_queue_p5_resolved_market_that_had_positions() {
+    let mut p = P::with(D, 0);
+    let a = p.lp(60 * U);
+    let b = p.lp(40 * U);
+    let mut traders = Vec::new();
+    for dep in [200 * U, 100 * U] {
+        let kp = Keypair::new();
+        p.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut p.svm, &p.mint, &kp.pubkey(), dep);
+        let pfl = create_prog_acc(&mut p.svm, &p.prog, PFL_SIZE);
+        send_ok(&mut p.svm, ix_init_portfolio(p.prog, p.dex, pfl, kp.pubkey()), &p.payer, &[&p.payer, &kp]);
+        send_ok(&mut p.svm, ix_deposit_collateral(p.prog, p.dex, pfl, kp.pubkey(), tok, p.mint, p.vault,
+            TOKEN_PROGRAM_ID, dep), &p.payer, &[&p.payer, &kp]);
+        traders.push((kp, pfl));
+    }
+    // Long 10 units at 100 against a short with 100 USDC.
+    let ix = ix_trade(p.prog, p.dex, p.mkt, traders[0].1, traders[0].0.pubkey(), traders[1].1,
+        traders[1].0.pubkey(), 0, 10 * U);
+    send_ok(&mut p.svm, ix, &p.payer, &[&p.payer, &traders[0].0, &traders[1].0]);
+    assert_eq!(p.request(&a, 30 * U), "ok");
+    let admin = p.admin.insecure_clone();
+    let (prog, mkt) = (p.prog, p.mkt);
+    step_oracle(&mut p.svm, prog, mkt, &admin, 115 * U, &p.payer);
+    let show = |p: &P, what: &str| println!("RESULT p5 {what}: insurance {} fronted {} unpaid gains {} status {}",
+        read_u64(&p.svm, &p.mkt, MKT_INSURANCE), read_u64(&p.svm, &p.mkt, MKT_INS_FRONTED),
+        read_u64(&p.svm, &p.mkt, MKT_TOTAL_POS_PNL), read_u8(&p.svm, &p.mkt, MKT_STATUS));
+    for i in [0usize, 1] {
+        let pfl = traders[i].1;
+        let ix = if i == 0 {
+            ix_refresh_leg(p.prog, p.dex, p.mkt, pfl, false)
+        } else {
+            // the loser cannot pay: bankrupt close (Liquidate mode 0)
+            let liq_tok = create_tok_acc(&mut p.svm, &p.mint, &p.payer.pubkey(), 0);
+            ix_liquidate_ext(p.prog, p.dex, p.mkt, pfl, liq_tok, p.mint, p.vault, TOKEN_PROGRAM_ID, 0, 0, None)
+        };
+        send_ok(&mut p.svm, ix, &p.payer, &[&p.payer]);
+        show(&p, ["winner refreshed", "loser closed"][i]);
+    }
+    if read_u8(&p.svm, &p.mkt, MKT_STATUS) == 0 {
+        send_ok(&mut p.svm, ix_start_wind_down(p.prog, p.mkt, admin.pubkey()), &p.payer, &[&p.payer, &admin]);
+    }
+    let now = get_slot(&p.svm);
+    p.at(now + 100);
+    for i in [0usize, 1] {
+        let ix = ix_clear_dead_leg(p.prog, p.dex, p.mkt, traders[i].1);
+        p.svm.expire_blockhash();
+        let r = send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer]).is_ok();
+        println!("RESULT p5 clear position {i}: {r}");
+    }
+    send_ok(&mut p.svm, ix_resolve_market(p.prog, p.dex, p.mkt), &p.payer, &[&p.payer]);
+    show(&p, "resolved");
+    let before = (token_amount(&p.svm, &a.tok), token_amount(&p.svm, &b.tok));
+    println!("RESULT p5 holder without a request: {}", p.withdraw(&b, U));
+    println!("RESULT p5 the pending amount: {}", p.withdraw(&a, 30 * U));
+    println!("RESULT p5 paid: requester {}, other {}", token_amount(&p.svm, &a.tok) - before.0,
+        token_amount(&p.svm, &b.tok) - before.1);
+    show(&p, "after the payout");
+    let ix = ix_claim_resolved(p.prog, p.dex, p.mkt, traders[0].1);
+    println!("RESULT p5 winner claims afterwards: {}", send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer]).is_ok());
+    show(&p, "after the claim");
+}
