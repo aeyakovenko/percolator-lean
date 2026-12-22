@@ -118,6 +118,27 @@ def auditLedgerFunds (c : Chain) : Prop :=
   (∀ k a, c.accts k = some a →
     a.owner = splTokenProgId → a.data.size = 165 → a.splIsNative ≠ 0 → a.splAmount < a.lamports)
 
+/-- What Solana does at the end of a transaction: accounts left with zero lamports disappear.
+    Everything else stays as it is in `raw`. -/
+def emptyAccountsRemoved (raw : Chain) : Chain :=
+  { raw with
+    accts := fun k => (raw.accts k).filter fun a => a.lamports != 0
+    keysConsistent := fun k a h => raw.keysConsistent k a (Option.filter_eq_some_iff.mp h).1 }
+
+/-- One instruction of another program `ext` under the Solana runtime rules
+    (`AgaveExternalIxStep`): any key may sign except the vault PDA `vaultKey`. -/
+def anyoneButVaultStep (vaultKey ext : Pubkey) (c raw : Chain) : Prop :=
+  AgaveExternalIxStep ext (fun _ => False) (fun _ => False) (· ≠ vaultKey) c raw
+
+/-- **Assumption about the deployed SPL Token program, not a Solana runtime rule** (lean-svm's
+    token rule does not give it): (a) an initialized token account owned by the vault PDA, with no
+    delegate or close authority, so that no authority of it can sign, keeps nonzero lamports;
+    (b) `auditLedgerFunds` is preserved. -/
+def splTokenLamportRule (vaultKey : Pubkey) (c raw : Chain) : Prop :=
+  (∀ k a a', c.accts k = some a → a.isInitSplTokenV1 → a.splOwner = vaultKey →
+    a.splDelegateOpt = 0 → a.splCloseAuthOpt = 0 → raw.accts k = some a' → a'.lamports ≠ 0) ∧
+  (auditLedgerFunds c → auditLedgerFunds (emptyAccountsRemoved raw))
+
 /-- Non-Agave matcher-CPI hypothesis (`matcherCtxZeroAtExit`): if a foreign callee mutates a
     writable callee-owned account's owner, then the account's data is still all-zero at CPI exit.
     Not implied by Agave alone (which allows a callee to `assign` a zeroed account and then CPI the
@@ -145,7 +166,21 @@ def matcherCtxZeroAtExit (pid : Pubkey) (h : VerifyCpiHandler) : Prop :=
       either pre-state `matcherCtx` has a nonzero byte, or `matcherCtxZeroAtExit`). Model note: the
       first disjunct rests on the pinned `CpiPolicyAgave` (`ChainExt.lean:684`, `memAllZero` on
       CPI-entry memory). Real Agave checks zeroed data at `assign` time after deserialization, so
-      it is a model-level guarantee, not an unconditional real-Agave runtime rule. -/
+      it is a model-level guarantee, not an unconditional real-Agave runtime rule.
+    - `otherProgram`: an instruction of any program other than `pid` and SPL Token (including
+      System and Token-2022).
+    - `splToken`: any classic SPL Token instruction, under `splTokenLamportRule`.
+
+    **NOT covered:**
+    - `FreezeAccount`: lean-svm's token rule keeps every initialized token account in state 1.
+      `InitDex` with `allowFreeze = 0` rejects a classic SPL mint that has a freeze authority;
+      with the `allowFreeze = 1` opt-in such a mint is accepted, and its authority freezing the
+      vault is outside this model.
+    - Core entered by CPI from the Vault or Insurance program.
+    - Transactions whose CPIs write accounts that the outer program does not own.
+    - A Token-2022 `InitDex` of another DEX.
+
+    There is no worked example yet of a state reached through `otherProgram` or `splToken`. -/
 inductive CoreAuditReachable (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8) (c0 : Chain) :
     Chain → Prop where
   | genesis {ms sg ix dex admin mint vault tokProg sysProg rest}
@@ -185,6 +220,15 @@ inductive CoreAuditReachable (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8) 
             byteArrayRead (c.acctOrEmpty ((ms[5]?.map TxAccMeta.key).getD Pubkey.zero)).data j ≠ 0) ∨
           matcherCtxZeroAtExit pid hCpi)) :
       CoreAuditReachable pid dexKey vaultKey vaultBump c0 (runCoreWithCpi c pid ms sg ix hCpi)
+  | otherProgram {c raw ext} (hReach : CoreAuditReachable pid dexKey vaultKey vaultBump c0 c)
+      (hNePid : ext ≠ pid) (hNeSpl : ext ≠ splTokenProgId)
+      (hRun : anyoneButVaultStep vaultKey ext c raw) :
+      CoreAuditReachable pid dexKey vaultKey vaultBump c0 (emptyAccountsRemoved raw)
+  | splToken {c raw} (hReach : CoreAuditReachable pid dexKey vaultKey vaultBump c0 c)
+      (hNePid : splTokenProgId ≠ pid)
+      (hRun : anyoneButVaultStep vaultKey splTokenProgId c raw)
+      (hSpl : splTokenLamportRule vaultKey c raw) :
+      CoreAuditReachable pid dexKey vaultKey vaultBump c0 (emptyAccountsRemoved raw)
 
 /-! ### C13 — Core Bucket↔Vault Solvency Ledger & Non-Vacuity Witness -/
 

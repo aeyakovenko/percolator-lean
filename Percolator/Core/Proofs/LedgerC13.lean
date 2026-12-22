@@ -263,6 +263,104 @@ theorem vaultLive_of_auditLedgerFunds {c : Chain} (hF : auditLedgerFunds c) (ms 
     VaultLive c ms :=
   ⟨fun k _ a ha => hF.1 k a ha, fun k _ a ha hO hS hN => hF.2 k a ha hO hS hN⟩
 
+private theorem emptyAccountsRemoved_eq (raw : Chain) : emptyAccountsRemoved raw = reapLedger raw := rfl
+
+private theorem zeroData_readU32 {a : ChainAcct}
+    (hZ : ∀ i, i < a.data.size → byteArrayRead a.data i = 0) : byteArrayReadU32 a.data 0 = 0 := by
+  have hb : ∀ j : Nat, byteArrayRead a.data j = 0 := fun j =>
+    if hj : j < a.data.size then hZ j hj
+    else by
+      unfold byteArrayRead
+      simp [hj]
+  unfold byteArrayReadU32
+  rw [hb 0, hb 1, hb 2, hb 3]
+  decide
+
+/-- A step of another program keeps the Core ledger invariant once the vault survives it. -/
+private theorem external_preserves_ledger {pid dexKey vaultKey ext : Pubkey} {c raw : Chain}
+    (hInv : coreChainLedgerInv c pid dexKey vaultKey) (hFunds : auditLedgerFunds c)
+    (hNePid : ext ≠ pid) (hRun : anyoneButVaultStep vaultKey ext c raw)
+    (hVault : ∀ vA, c.accts vaultKey = some vA → vA.owner = splTokenProgId → vA.data.size = 165 →
+      vA.splState = 1 → vA.splOwner = vaultKey → vA.splDelegateOpt = 0 → vA.splCloseAuthOpt = 0 →
+      ∃ vA', (reapLedger raw).accts vaultKey = some vA' ∧ vA'.owner = splTokenProgId ∧
+        vA'.data.size = 165 ∧ vA'.splState = 1 ∧ vA'.splMint = vA.splMint ∧
+        vA'.splOwner = vaultKey ∧ vA'.splDelegateOpt = 0 ∧ vA'.splCloseAuthOpt = 0 ∧
+        vA.splAmount.toNat ≤ vA'.splAmount.toNat) :
+    coreChainLedgerInv (reapLedger raw) pid dexKey vaultKey := by
+  obtain ⟨⟨dA, vA, hD, hDOwn, hDSz, hDMag, hDVp, hDBuk, hV, hVOwn, hVSz, hVSt,
+    hVMint, hVSOwn, hVDel, hVCls, hVLe, hSum⟩, hMkts, hPfls⟩ := hInv
+  obtain ⟨lam, hLam, hD'⟩ := hRun.ownerRule dexKey dA hD (hDOwn ▸ hNePid.symm)
+  have hLamNe : lam ≠ 0 := fun h => by
+    subst h
+    exact hFunds.1 _ _ hD (UInt64.toNat_inj.mp (Nat.le_zero.mp hLam))
+  obtain ⟨vA', hV', hVOwn', hVSz', hVSt', hVMint', hVSOwn', hVDel', hVCls', hVGe⟩ :=
+    hVault vA hV hVOwn hVSz hVSt hVSOwn hVDel hVCls
+  have kept : ∀ k a, (reapLedger raw).accts k = some a → a.owner = pid →
+      byteArrayReadU32 a.data 0 ≠ 0 → ∃ a0, c.accts k = some a0 ∧ a0.owner = pid ∧ a0.data = a.data := by
+    intro k a ha hOwn hMag
+    have hRaw := (reapLedger_some.mp ha).1
+    cases h0 : c.accts k with
+    | none =>
+      exact absurd (zeroData_readU32 (hRun.assignZeroInit pid k a hNePid.symm (Or.inl h0) hRaw hOwn)) hMag
+    | some a0 =>
+      by_cases hOwn0 : a0.owner = pid
+      · obtain ⟨lam0, _, hPost⟩ := hRun.ownerRule k a0 h0 (hOwn0 ▸ hNePid.symm)
+        cases Option.some.inj (hPost.symm.trans hRaw)
+        exact ⟨a0, rfl, hOwn0, rfl⟩
+      · exact absurd (zeroData_readU32 (hRun.assignZeroInit pid k a hNePid.symm
+          (Or.inr ⟨a0, h0, hOwn0⟩) hRaw hOwn)) hMag
+  refine ⟨⟨{ dA with lamports := lam }, vA', reapLedger_some.mpr ⟨hD', hLamNe⟩, hDOwn, hDSz, hDMag,
+    hDVp, hDBuk, hV', hVOwn', hVSz', hVSt', hVMint'.trans hVMint, hVSOwn', hVDel', hVCls',
+    Nat.le_trans hVLe hVGe, Nat.le_trans hSum hVGe⟩, ?_, ?_⟩
+  · intro k a ha hOwn hSz hMag hDx
+    have hNz : byteArrayReadU32 a.data 0 ≠ 0 := by
+      intro h
+      have hM : byteArrayReadU32 a.data 0 = MAGIC_MARKET := hMag
+      exact absurd (hM.symm.trans h) (by decide)
+    obtain ⟨a0, h0, hOwn0, hData⟩ := kept k a ha hOwn hNz
+    exact hData ▸ hMkts k a0 h0 hOwn0 (hData ▸ hSz) (hData ▸ hMag) (hData ▸ hDx)
+  · intro k a ha hOwn hSz hMag hDx
+    have hNz : byteArrayReadU32 a.data 0 ≠ 0 := by
+      intro h
+      have hM : byteArrayReadU32 a.data 0 = MAGIC_PORTFOLIO := hMag
+      exact absurd (hM.symm.trans h) (by decide)
+    obtain ⟨a0, h0, hOwn0, hData⟩ := kept k a ha hOwn hNz
+    exact hData ▸ hPfls k a0 h0 hOwn0 (hData ▸ hSz) (hData ▸ hMag) (hData ▸ hDx)
+
+/-- The `otherProgram` and `splToken` steps keep funds and the ledger invariant. -/
+private theorem otherProgram_preserves {pid dexKey vaultKey ext : Pubkey} {c raw : Chain}
+    (hInv : coreChainLedgerInv c pid dexKey vaultKey) (hFunds : auditLedgerFunds c)
+    (hNePid : ext ≠ pid) (hNeSpl : ext ≠ splTokenProgId)
+    (hRun : anyoneButVaultStep vaultKey ext c raw) :
+    auditLedgerFunds (reapLedger raw) ∧ coreChainLedgerInv (reapLedger raw) pid dexKey vaultKey := by
+  refine ⟨(auditLedgerFunds_iff_ledgerFunds _).mpr
+    (((auditLedgerFunds_iff_ledgerFunds c).mp hFunds).reap (hRun.native_of_ne hNeSpl)), ?_⟩
+  refine external_preserves_ledger hInv hFunds hNePid hRun fun vA hV hO hS hSt hSO hD hC => ?_
+  obtain ⟨lam, hLam, hV'⟩ := hRun.ownerRule vaultKey vA hV (hO ▸ hNeSpl.symm)
+  have hLamNe : lam ≠ 0 := fun h => by
+    subst h
+    exact hFunds.1 _ _ hV (UInt64.toNat_inj.mp (Nat.le_zero.mp hLam))
+  exact ⟨{ vA with lamports := lam }, reapLedger_some.mpr ⟨hV', hLamNe⟩, hO, hS, hSt, rfl, hSO, hD, hC,
+    Nat.le_refl _⟩
+
+private theorem splToken_preserves {pid dexKey vaultKey : Pubkey} {c raw : Chain}
+    (hInv : coreChainLedgerInv c pid dexKey vaultKey) (hFunds : auditLedgerFunds c)
+    (hNePid : splTokenProgId ≠ pid)
+    (hRun : anyoneButVaultStep vaultKey splTokenProgId c raw)
+    (hSpl : splTokenLamportRule vaultKey c raw) :
+    auditLedgerFunds (reapLedger raw) ∧ coreChainLedgerInv (reapLedger raw) pid dexKey vaultKey := by
+  refine ⟨hSpl.2 hFunds, ?_⟩
+  refine external_preserves_ledger hInv hFunds hNePid hRun fun vA hV hO hS hSt hSO hD hC => ?_
+  obtain ⟨sg, hSg, hRule⟩ := hRun.splTokenRule rfl
+  have hNot : vaultKey ∉ sg := fun h => hSg vaultKey h (Or.inr ⟨not_false, fun hNe => hNe rfl⟩)
+  rcases hRule vaultKey vA hV ⟨hO, hS, hSt⟩ with
+    ⟨a', hPost, hInit, hMint, hOwner, hDel, _, hCls, _, hGe⟩ | h | ⟨h, _⟩ | ⟨h, _⟩
+  · exact ⟨a', reapLedger_some.mpr ⟨hPost, hSpl.1 vaultKey vA a' hV ⟨hO, hS, hSt⟩ hSO hD hC hPost⟩,
+      hInit.1, hInit.2.1, hInit.2.2, hMint, hOwner.trans hSO, hDel.trans hD, hCls.trans hC, hGe⟩
+  · exact absurd (hSO ▸ h) hNot
+  · exact absurd hD h
+  · exact absurd hC h
+
 theorem coreAuditReachable_ne22 {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8} {c0 c : Chain}
     (hReach : CoreAuditReachable pid dexKey vaultKey vaultBump c0 c) :
     pid ≠ splToken2022ProgId := by
@@ -270,6 +368,8 @@ theorem coreAuditReachable_ne22 {pid dexKey vaultKey : Pubkey} {vaultBump : UInt
   | genesis _ hNe22 => exact hNe22
   | idle _ _ ih => exact ih
   | coreStep _ _ _ _ hNe22 => exact hNe22
+  | otherProgram _ _ _ _ ih => exact ih
+  | splToken _ _ _ _ ih => exact ih
 
 private theorem coreBucketVaultLedger_genesis :
     ∀ c pid ms sg ix,
@@ -463,6 +563,12 @@ theorem coreAuditReachable_inv {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8
         rw [hEq]
         exact (auditLedgerFunds_iff_ledgerFunds _).mpr (hL1.commit hAcc)
       exact ⟨hFunds2, hStep.1, hStep.2.1⟩
+  | otherProgram _ hNePid hNeSpl hRun ih =>
+    have h := otherProgram_preserves ih.2.1 ih.1 hNePid hNeSpl hRun
+    exact emptyAccountsRemoved_eq _ ▸ ⟨h.1, h.2, h.2.1⟩
+  | splToken _ hNePid hRun hSpl ih =>
+    have h := splToken_preserves ih.2.1 ih.1 hNePid hRun hSpl
+    exact ⟨h.1, h.2, h.2.1⟩
 
 /-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + Single-Step + `CoreAuditReachable` Multi-Step).** -/
 theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger :=
