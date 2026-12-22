@@ -67,7 +67,7 @@ Deployment note: this changes the certified bytes, so it ships under new program
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@4b6b636d`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@82b05a61`:
 
 | Metric | Before (`461d829e`) | After (`iss-229-reach`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
