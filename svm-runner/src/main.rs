@@ -2541,9 +2541,10 @@ fn main() {
     set_slot(&mut svm, slot_post_scam);
     send_ok(&mut svm, ix_update_oracle(prog_id, btc_mkt, btc_oracle.pubkey(), 92_160_000, 0, 0), &payer, &[&payer, &btc_oracle]);
 
+    let scam_buf0 = read_u64(&svm, &scam_mkt, MKT_BUFFER);
     // Bug 1C + Multi-Market Firewall check: Requesting PARTIAL liquidation (`reqQty = 1.0 < 2.0`) on bankrupt
     // `alice_pfl`'s SCAM leg MUST force FULL SCAM leg close (`rawBasis == 0`), drain `freeCapital` & `SCAM.lockedMm`
-    // to 0, while preserving `BTC.lockedMm` 100% INTACT and leaving `I_BTC` & `I_ETH` BIT-FOR-BIT UNTOUCHED!
+    // to 0, drain the sibling `BTC.lockedMm` before the buffer (#336; BTC leg stays open), and leave `I_BTC` & `I_ETH` BIT-FOR-BIT UNTOUCHED!
     let cu_liq = send_ixs_ok(
         &mut svm,
         &[
@@ -2556,7 +2557,8 @@ fn main() {
     );
     assert_eq!(pfl_free_capital(&svm, &alice_pfl), 0, "Bug 1B: bankrupt cross-margin portfolio freeCapital == 0");
     assert_eq!(leg_locked_mm_for_mkt(&svm, &alice_pfl, scam_mid), 0, "Bug 1B: bankrupt SCAM leg lockedMm == 0");
-    assert_eq!(leg_locked_mm_for_mkt(&svm, &alice_pfl, btc_mid), alice_btc_lock_before, "MULTI-MARKET FIREWALL: SCAM bankruptcy MUST NOT touch BTC.lockedMm!");
+    assert_eq!(leg_locked_mm_for_mkt(&svm, &alice_pfl, btc_mid), 0, "#336: SCAM shortfall drains sibling BTC.lockedMm before the buffer");
+    assert_eq!(read_u64(&svm, &scam_mkt, MKT_BUFFER), scam_buf0, "#336: sibling lock covers the SCAM shortfall, buffer untouched");
     assert_eq!(count_active_legs(&svm, &alice_pfl), 1, "Bug 1C: bankrupt partial SCAM liq MUST force full close of SCAM leg (only BTC remains)!");
     // Unrelated honest Bob (no SCAM leg) & I_BTC / I_ETH are 100% BIT-FOR-BIT UNTOUCHED!
     assert_eq!(pfl_total_capital(&svm, &bob_pfl), bob_cap_before, "Unrelated user Bob capital untouched by SCAM!");
@@ -2583,8 +2585,9 @@ fn main() {
     //     Alice1 holds Long 10 SOL (mm=$50) + Long 9 BTC2 (mm=$45) + Long 10 RUG (mm=$0.50) on $200 capital:
     //     `freeCapital = $104.50`, `SOL.lockedMm = $50`, `BTC2.lockedMm = $45`, `RUG.lockedMm = $0.50`.
     //     SOL crashes -$220 (> $154.50 SOL-accessible equity -> exact shortfall = $65.50).
-    //     Firewall drains `freeCapital` & `SOL.lockedMm` to EXACT 0 (Bug 1B: zero shielding!),
-    //     while preserving `BTC2.lockedMm == $45` and `RUG.lockedMm == $0.50` BIT-FOR-BIT INTACT!
+    //     Waterfall drains `freeCapital` & `SOL.lockedMm` to EXACT 0 (Bug 1B: zero shielding!),
+    //     then (#336) the sibling `BTC2.lockedMm` ($45) and `RUG.lockedMm` ($0.50) before any write-off;
+    //     only the remaining $20 is written off.
     {
         let s_dex = create_prog_acc(&mut svm, &prog_id, DEX_SIZE);
         let (s_vault, s_bump) = derive_dex_vault(&prog_id, &s_dex);
@@ -2629,20 +2632,21 @@ fn main() {
             ix_refresh_leg(prog_id, s_dex, rug_mkt, a1_pfl, false),
             with_trailing_markets(ix_liquidate(prog_id, s_dex, sol_mkt, a1_pfl, keeper_tok, mint, s_vault, TOKEN_PROGRAM_ID), &[btc2_mkt, rug_mkt]),
         ], &payer, &[&payer]);
-        // Bug 1B + Firewall + Pure-ADL assertion: Alice1's `freeCapital` & `SOL.lockedMm` MUST be drained to EXACT 0,
-        // `BTC2.lockedMm == $45` & `RUG.lockedMm == $0.50` MUST remain 100% isolated, AND `I_SOL` draw == EXACT 0 (Pure ADL)!
+        // Bug 1B + #336 + Pure-ADL assertion: Alice1's `freeCapital` and every `lockedMm` MUST be drained
+        // to EXACT 0 before the write-off, the sibling legs stay open, AND `I_SOL` draw == EXACT 0 (Pure ADL)!
         assert_eq!(pfl_free_capital(&svm, &a1_pfl), 0, "Bug 1B: freeCapital MUST be 0 on bankruptcy!");
         assert_eq!(leg_locked_mm_for_mkt(&svm, &a1_pfl, sol_mid), 0, "Bug 1B: SOL.lockedMm MUST be 0 on bankruptcy!");
-        assert_eq!(leg_locked_mm_for_mkt(&svm, &a1_pfl, btc2_mid), 45 * POS_SCALE, "Firewall: BTC2.lockedMm 100% protected from SOL crash!");
-        assert_eq!(leg_locked_mm_for_mkt(&svm, &a1_pfl, rug_mid), 500_000, "Firewall: RUG.lockedMm 100% protected from SOL crash!");
+        assert_eq!(leg_locked_mm_for_mkt(&svm, &a1_pfl, btc2_mid), 0, "#336: sibling BTC2.lockedMm drained before write-off");
+        assert_eq!(leg_locked_mm_for_mkt(&svm, &a1_pfl, rug_mid), 0, "#336: sibling RUG.lockedMm drained before write-off");
+        assert_eq!(count_active_legs(&svm, &a1_pfl), 2, "#336: sibling BTC2 and RUG legs stay open");
         let ins_drawn = sol_ins_pre - read_u64(&svm, &sol_mkt, MKT_INSURANCE);
         assert_eq!(ins_drawn, 0, "Pure ADL on bankruptcy: I_SOL draw == EXACT 0!");
-        // Bob1 receives 100% of Alice1's accessible equity ($154.50) via R_SOL (SOL entered STATUS_WINDDOWN)!
+        // Bob1 receives 100% of Alice1's $200 capital via R_SOL (SOL entered STATUS_WINDDOWN)!
         assert_eq!(read_u8(&svm, &sol_mkt, MKT_STATUS), 1, "Empty-buffer SOL bankruptcy entered STATUS_WINDDOWN!");
         send_ok(&mut svm, ix_clear_dead_leg(prog_id, s_dex, sol_mkt, b1_pfl), &payer, &[&payer]);
         send_ok(&mut svm, ix_resolve_market(prog_id, s_dex, sol_mkt), &payer, &[&payer]);
         send_ok(&mut svm, ix_claim_resolved(prog_id, s_dex, sol_mkt, b1_pfl), &payer, &[&payer]);
-        assert_eq!(pfl_total_capital(&svm, &b1_pfl), 1_154_500_000, "Bob1 receives exact +$154.50 backed SOL profit (Pure ADL, $0 I_SOL drain)!");
+        assert_eq!(pfl_total_capital(&svm, &b1_pfl), 1_200_000_000, "Bob1 receives exact +$200 backed SOL profit (Pure ADL, $0 I_SOL drain)!");
         assert_dex_invariants(&svm, &s_dex, &s_vault, &[sol_mkt, btc2_mkt, rug_mkt], &[a1_pfl, b1_pfl], "4B-post-bug1b-firewall");
     }
     // Restore clock slot to slot_post_scam for Suite 5 (4B used isolated s_dex)
@@ -4028,8 +4032,8 @@ fn main() {
     assert_eq!(read_u64(&svm, &w_mkts[0], MKT_ADL_LONG), ADL_ONE, "S1(a) Takeover preserves adlLong == ADL_ONE!");
     assert_eq!(read_u64(&svm, &w_mkts[0], MKT_ADL_SHORT), ADL_ONE, "S1(a) Takeover preserves adlShort == ADL_ONE!");
 
-    //   11.6c WORST-CASE 8-LEG TIER-3 FALLBACK LIQUIDATION (`mode = 0`, buffer-covered bankrupt -> partial ADL + Gap #4B + post-ADL open):
-    //   Fund a $100 buffer on mkt 0 so User A's bankruptcy is covered by buffer (stays STATUS_ACTIVE with partial ADL)!
+    //   11.6c WORST-CASE 8-LEG TIER-3 FALLBACK LIQUIDATION (`mode = 0`, sibling-lock-covered bankrupt -> partial ADL + Gap #4B + post-ADL open):
+    //   Fund a $100 buffer on mkt 0 as a backstop (mkt 0 stays STATUS_ACTIVE with partial ADL)!
     let w_buf_kp = Keypair::new();
     svm.airdrop(&w_buf_kp.pubkey(), 1_000_000_000).unwrap();
     let w_buf_tok = create_tok_acc(&mut svm, &mint, &w_buf_kp.pubkey(), 100 * POS_SCALE);
@@ -4044,16 +4048,24 @@ fn main() {
     //   Atomic ONE-tx: [7x RefreshLeg(wu_pfl, mkts 1..8) + Liquidate(mode=0, mkt 0, wu_pfl)]!
     let mut liq0_ixs: Vec<Instruction> = (1..MAX_LEGS).map(|i| ix_refresh_leg(prog_id, w_dex, w_mkts[i], wu_pfl, false)).collect();
     liq0_ixs.push(with_trailing_markets(ix_liquidate_ext(prog_id, w_dex, w_mkts[0], wu_pfl, wk_tok, mint, w_vault, TOKEN_PROGRAM_ID, 0, 0, None), &w_mkts));
+    let w_sib_locks = |svm: &LiteSVM| -> u64 {
+        (1..MAX_LEGS).map(|i| leg_locked_mm_for_mkt(svm, &wu_pfl, read_u64(svm, &w_mkts[i], MKT_MARKET_ID))).sum()
+    };
+    let w_locks_pre = w_sib_locks(&svm);
+    let w_buf_pre = read_u64(&svm, &w_mkts[0], MKT_BUFFER);
     let (cu_liq8_fallback, wire_liq8_fallback) = send_ixs_ok_measured(&mut svm, &liq0_ixs, &payer, &[&payer]);
     assert!(cu_liq8_fallback < 200_000 && wire_liq8_fallback <= 1232, "8-leg fallback Liquidate exceeded limits: {} CU, {} B", cu_liq8_fallback, wire_liq8_fallback);
-    //   Verify partial ADL occurred on mkt 0 (`0 < oiShort < rawBasisShort`, `adlShort < ADL_ONE`, `status == ACTIVE`, `cumBadDebtPaid > 0`)!
+    //   Verify partial ADL occurred on mkt 0 (`0 < oiShort < rawBasisShort`, `adlShort < ADL_ONE`, `status == ACTIVE`),
+    //   and that (#336) User A's sibling locks covered the shortfall before the buffer.
     let m0_oi_adl = read_u64(&svm, &w_mkts[0], MKT_OI_SHORT);
     let m0_rs_adl = read_u64(&svm, &w_mkts[0], MKT_RAW_BASIS_SHORT);
     let m0_adls   = read_u64(&svm, &w_mkts[0], MKT_ADL_SHORT);
     assert!(m0_oi_adl > 0 && m0_oi_adl < m0_rs_adl && m0_adls < ADL_ONE,
         "Expected partial ADL on mkt 0: oi={}, rawS={}, adlS={}", m0_oi_adl, m0_rs_adl, m0_adls);
-    assert_eq!(read_u8(&svm, &w_mkts[0], MKT_STATUS), 0, "Buffer-covered bankruptcy keeps mkt 0 STATUS_ACTIVE");
-    assert!(read_u64(&svm, &w_mkts[0], MKT_CUM_BAD_DEBT_PAID) > 0, "Buffer absorbed bad debt");
+    assert_eq!(read_u8(&svm, &w_mkts[0], MKT_STATUS), 0, "Covered bankruptcy keeps mkt 0 STATUS_ACTIVE");
+    assert!(w_sib_locks(&svm) < w_locks_pre, "#336: sibling locks absorb the shortfall");
+    assert_eq!(read_u64(&svm, &w_mkts[0], MKT_BUFFER), w_buf_pre, "#336: buffer untouched while the portfolio covers the loss");
+    assert_eq!(read_u64(&svm, &w_mkts[0], MKT_CUM_BAD_DEBT_PAID), 0, "#336: no bad debt paid");
 
     //   11.6a-Gap4B: Asymmetric-ADL Zero-Sum Oracle Settlement Check!
     //   mkt 0 currently has ASYMMETRIC ADL (`oiLong == rawBasisLong`, `oiShort < rawBasisShort`)!
@@ -5395,14 +5407,13 @@ fn main() {
 
     // =========================================================================
     // SUITE 16: FULL ADVERSARIAL RED-TEAM EXPLOIT REGRESSIONS (ALL 7 GAPS PROVEN!)
-    //   16A. Exact Cross-Market Contagion Exploit (`M_atk -> I_BTC`) DEFEATED:
+    //   16A. Cross-Market Contagion (`M_atk -> M_real`): PRESENT since #336, recorded here, not defended.
     //        - `P_atk` deposits $200, opens Long $1,000 honest BTC (`M_real`, mm=$50)
     //          + Short $1,000 permissionless `M_atk` (mm=$50).
-    //        - Attacker pumps `M_atk` +25% and refreshes/liquidates `M_atk` to drain
-    //          shared `freeCapital -> 0` and `M_atk.lockedMm -> 0` (incl. `liqFee`!).
-    //        - Per-leg `lockedMm` firewall keeps `BTC.lockedMm == $50` 100% INTACT!
-    //        - Honest `BTC` drops -0.75% -> `Liquidate(BTC, P_atk)` pays full loss +
-    //          `liqFee` strictly from `BTC.lockedMm` -> EXACT `shortfall == 0` & `I_BTC` draw == 0!
+    //        - Attacker pumps `M_atk` +25% and liquidates it; the waterfall drains `freeCapital`,
+    //          `M_atk.lockedMm` AND the sibling `BTC.lockedMm` to 0, leaving the BTC leg open.
+    //        - A -0.75% BTC tick then bankrupts that leg: mode=0 succeeds and the honest BTC market
+    //          enters WINDDOWN (`I_BTC` not drawn). Before #336 the $50 lock absorbed the tick.
     //   16B. Anonymous Unlisted-Market Drain via `matcher.so` REJECTED (`Custom(201)`):
     //        - Attacker creates `M_scam` not in PropAMM allowlist -> `TradeWithMatcher` fails!
     //   16C. PercolatorVault Strategist Rug Vectors ALL REJECTED (`Custom(507)`, `Custom(508)`):
@@ -5473,8 +5484,8 @@ fn main() {
         set_slot(&mut svm, sl_16a);
         send_ok(&mut svm, ix_update_oracle(prog_id, x_btc_mkt, x_btc_orc.pubkey(), 100 * POS_SCALE, 0, 0), &payer, &[&payer, &x_btc_orc]);
         // Bankrupt `RefreshLeg(M_atk, P_atk)` is rejected (`Custom(107)`, #109);
-        // `Liquidate(M_atk, P_atk)` settles `M_atk` directly, draining freeCapital -> 0 & M_atk.lockedMm -> 0
-        // (including any keeper liqFee attempt on M_atk!), YET BTC.lockedMm MUST remain EXACT $50!
+        // `Liquidate(M_atk, P_atk)` settles `M_atk` directly, draining freeCapital, M_atk.lockedMm and (#336)
+        // the sibling BTC.lockedMm to 0.
         send_err_custom(&mut svm, ix_refresh_leg(prog_id, x_dex, x_atk_mkt, p_atk, false),
             &payer, &[&payer], 107, "16A: bankrupt RefreshLeg(M_atk) rejected (Custom 107)");
         send_ixs_ok(&mut svm, &[
@@ -5483,25 +5494,27 @@ fn main() {
         ], &payer, &[&payer]);
         assert_eq!(pfl_free_capital(&svm, &p_atk), 0, "16A: freeCapital drained to 0 by M_atk");
         assert_eq!(leg_locked_mm_for_mkt(&svm, &p_atk, x_atk_mid), 0, "16A: M_atk leg closed & lockedMm == 0");
-        assert_eq!(leg_locked_mm_for_mkt(&svm, &p_atk, x_btc_mid), 50 * POS_SCALE, "16A FIREWALL: BTC.lockedMm == $50 BIT-FOR-BIT INTACT despite M_atk bankruptcy + liqFee!");
+        // #336: the attacker-market shortfall drains the sibling BTC lock. The BTC leg stays open unmargined.
+        assert_eq!(leg_locked_mm_for_mkt(&svm, &p_atk, x_btc_mid), 0, "16A (#336): sibling BTC.lockedMm drained by M_atk bankruptcy");
+        assert_eq!(count_active_legs(&svm, &p_atk), 1, "16A (#336): BTC leg stays open");
 
-        // Honest BTC ticks down -0.75% ($100 -> $99.25): P_atk equity on BTC = $50 - $7.50 = $42.50 < MM ($49.625)!
-        // S1(a): P_atk is solvent (shortfall == 0) -> mode=0 Pure ADL fails Custom(103), while mode=1 takeover
-        // pays full -$7.50 loss + liqFee strictly out of BTC.lockedMm ($50) with ZERO I_BTC draw and ZERO ADL!
+        // CROSS-MARKET CONTAGION (#336 design consequence): a -0.75% BTC tick ($100 -> $99.25), which the
+        // $50 BTC lock used to absorb (mode=0 rejected 103), now bankrupts the BTC leg: mode=0 Pure ADL
+        // succeeds and the honest BTC market enters STATUS_WINDDOWN. I_BTC is not drawn.
         let i_btc_pre = read_u64(&svm, &x_btc_mkt, MKT_INSURANCE);
         set_slot(&mut svm, sl_16a + 2);
         send_ok(&mut svm, ix_update_oracle(prog_id, x_btc_mkt, x_btc_orc.pubkey(), 99_250_000, 0, 0), &payer, &[&payer, &x_btc_orc]);
-        send_err_custom(&mut svm, ix_liquidate(prog_id, x_dex, x_btc_mkt, p_atk, keeper_tok, mint, x_vault, TOKEN_PROGRAM_ID), &payer, &[&payer], 103, "16A S1(a): mode=0 on solvent BTC leg rejected");
+        send_ok(&mut svm, ix_liquidate(prog_id, x_dex, x_btc_mkt, p_atk, keeper_tok, mint, x_vault, TOKEN_PROGRAM_ID), &payer, &[&payer]);
         let x_keep_tok = create_tok_acc(&mut svm, &mint, &keeper.pubkey(), 1_000 * POS_SCALE);
         let x_keep_pfl = create_prog_acc(&mut svm, &prog_id, PFL_SIZE);
         send_ok(&mut svm, ix_init_portfolio(prog_id, x_dex, x_keep_pfl, keeper.pubkey()), &payer, &[&payer, &keeper]);
         send_ok(&mut svm, ix_deposit_collateral(prog_id, x_dex, x_keep_pfl, keeper.pubkey(), x_keep_tok, mint, x_vault, TOKEN_PROGRAM_ID, 500 * POS_SCALE), &payer, &[&payer, &keeper]);
-        send_ok(&mut svm, ix_liquidate_ext(prog_id, x_dex, x_btc_mkt, p_atk, keeper_tok, mint, x_vault, TOKEN_PROGRAM_ID, 1, 0, Some((x_keep_pfl, keeper.pubkey()))), &payer, &[&payer, &keeper]);
-        assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_INSURANCE), i_btc_pre, "16A PROVEN: ZERO cross-market contagion! Honest I_BTC draw == 0!");
-        assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_REALIZED_POOL), 7_500_000, "16A PROVEN: Honest BTC counterparty receives 100% of $7.50 profit in R_BTC!");
+        assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_INSURANCE), i_btc_pre, "16A: I_BTC not drawn");
+        assert_eq!(read_u8(&svm, &x_btc_mkt, MKT_STATUS), 1, "16A (#336): honest BTC market forced into WINDDOWN");
+        assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_REALIZED_POOL), 0, "16A (#336): BTC counterparty gets no R_BTC from the drained leg");
         assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_ADL_LONG), ADL_ONE, "16A: ZERO ADL on BTC longs!");
         assert_eq!(read_u64(&svm, &x_btc_mkt, MKT_ADL_SHORT), ADL_ONE, "16A: ZERO ADL on BTC shorts!");
-        assert_dex_invariants(&svm, &x_dex, &x_vault, &[x_btc_mkt, x_atk_mkt, x_fee_mkt], &[p_atk, p_btc_s, p_scam_l, x_keep_pfl], "16A-post-contagion-defeated");
+        assert_dex_invariants(&svm, &x_dex, &x_vault, &[x_btc_mkt, x_atk_mkt, x_fee_mkt], &[p_atk, p_btc_s, p_scam_l, x_keep_pfl], "16A-post-contagion");
 
         // 16B & 16C: Anonymous M_scam drain via OracleAmmMatcher (Custom(201)) + PercolatorVault Rug Vectors (Custom(507/508))!
         // Create a dedicated Pyth V2 OracleAdapter-backed honest market `x_btc_adp_mkt` for PercolatorVault + OracleAmmMatcher!
@@ -5680,7 +5693,7 @@ fn main() {
         assert_eq!(pfl_total_capital(&svm, &px_u_pfl), 100 * POS_SCALE);
         assert_dex_invariants(&svm, &x_dex, &x_vault, &[x_btc_mkt, x_atk_mkt, x_fee_mkt, x_btc_adp_mkt, x_atk_adp_mkt, px_btc, px_eth, px_sol], &[p_atk, p_btc_s, p_scam_l, x_keep_pfl, x_pv_pfl, px_u_pfl, px_mm_pfl], "16E-final");
     }
-    println!("[PASS] Suite 16: Full Red-Team + Percolator-UX Capital Efficiency Regressions (16A M_atk->I_BTC Defeated, 16B PropAMM Allowlist, 16C PercolatorVault Rugs Blocked, 16D Mode 2/3 Fee, 16E -20% Hedged Survival & 3rd-Leg Cross Reuse!)");
+    println!("[PASS] Suite 16: Full Red-Team + Percolator-UX Capital Efficiency Regressions (16A #336 M_atk->BTC contagion recorded, 16B PropAMM Allowlist, 16C PercolatorVault Rugs Blocked, 16D Mode 2/3 Fee, 16E -20% Hedged Survival & 3rd-Leg Cross Reuse!)");
 
     // =========================================================================
     // SUITE 17: STRICT ABI DUP-STUB ATTACK REGRESSIONS (17A) +
@@ -6113,7 +6126,7 @@ fn main() {
             // === CONTINUOUS MULTI-PROGRAM INVARIANT CHECKS AFTER EVERY STEP ===
             // 1. Core DEX 4-bucket stock equality + per-leg `lockedMm` firewall sum + vault SPL backing!
             assert_dex_invariants(&svm, &f_dex, &f_vault, &f_all_mkts, &f_all_pfls, "suite17B-fuzz");
-            // 2. Honest `I_BTC` NEVER suffers bad debt or cross-market contagion!
+            // 2. Honest `I_BTC` is never drawn by bad debt from another market!
             let cur_ibtc = read_u64(&svm, &f_btc_mkt, MKT_INSURANCE);
             assert!(cur_ibtc >= f_min_ibtc, "Suite 17B: Honest BTC insurance dropped below initial $1,000! cur={} min={}", cur_ibtc, f_min_ibtc);
             f_min_ibtc = f_min_ibtc.max(cur_ibtc).min(cur_ibtc);

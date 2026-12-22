@@ -4160,7 +4160,7 @@ pub fn test_26_percolator_product_ux_outage_matrix(
 
     // =========================================================================
     // CELL 2: Partial Outage (BTC live -15%, ETH oracle paused 30m -> then >1h dead!)
-    //   - BTC liquidates cleanly while ETH.lockedMm stays bit-for-bit untouched!
+    //   - BTC liquidates cleanly; ETH leg stays open, its lockedMm drains before the buffer (#336).
     //   - Once ETH stalls > maxStaleness (9,000 slots): new opens REJECTED (Custom 105),
     //     YET voluntary `mode=4` / `mode=1` close at real price $92 SUCCEEDS without killing ETH!
     // =========================================================================
@@ -4178,14 +4178,19 @@ pub fn test_26_percolator_product_ux_outage_matrix(
         clk.slot += 2; clk.unix_timestamp += 1; e.svm.set_sysvar(&clk); e.slot = clk.slot;
         crank_pyth(&mut e, btc, btc_adp, btc_feed, btc_pda, fid_btc, 8_500_000_000, clk.unix_timestamp, clk.slot);
     }
-    // Keeper atomically runs [RefreshLeg(ETH), Liquidate(BTC)]: BTC liquidates cleanly, ETH 100% untouched!
+    let (buf0, cum0) = (read_u64(&e.svm, &btc, MKT_BUFFER), read_u64(&e.svm, &btc, MKT_CUM_BAD_DEBT_PAID));
+    // Keeper atomically runs [RefreshLeg(ETH), Liquidate(BTC)]: BTC liquidates cleanly; ETH stays open and
+    // its $30 lock covers the shortfall before the buffer (#336).
     send_ixs_ok(&mut e.svm, &[
         ix_refresh_leg(e.prog_id, e.dex, eth, p_user.pfl, false),
         with_trailing_markets(ix_liquidate(e.prog_id, e.dex, btc, p_user.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID), &[eth]),
     ], &e.payer, &[&e.payer]);
     assert_eq!(find_leg(&e, p_user.pfl, btc), (0, 0), "Cell 2: Underwater BTC liquidated cleanly during ETH outage!");
     assert_eq!(find_leg(&e, p_user.pfl, eth), (2, 5 * POS_SCALE), "Cell 2: ETH Short stayed 100% open & intact!");
-    assert_eq!(leg_locked_mm_for_mkt(&e.svm, &p_user.pfl, eth_mid), 30 * POS_SCALE, "Cell 2: ETH.lockedMm == $30 bit-for-bit untouched!");
+    assert_eq!(leg_locked_mm_for_mkt(&e.svm, &p_user.pfl, eth_mid), 0, "Cell 2 (#336): sibling ETH.lockedMm drained before the buffer");
+    assert_eq!(e.capital(&p_user), 0, "Cell 2 (#336): portfolio capital exhausted");
+    assert_eq!(read_u64(&e.svm, &btc, MKT_BUFFER), buf0, "Cell 2 (#336): sibling lock covers the shortfall, buffer untouched");
+    assert_eq!(read_u64(&e.svm, &btc, MKT_CUM_BAD_DEBT_PAID), cum0);
 
     // Now ETH stalls past maxStaleness (+5,000 more slots -> total age 9,500 > 9,000, NO WindDown called!):
     clk.slot += 5_000; clk.unix_timestamp += 2_000; e.svm.set_sysvar(&clk); e.slot = clk.slot;
@@ -4193,7 +4198,7 @@ pub fn test_26_percolator_product_ux_outage_matrix(
     send_err_custom(&mut e.svm, ix_trade(e.prog_id, e.dex, eth, mm.pfl, mm.kp.pubkey(), p_user.pfl, p_user.kp.pubkey(), 0, POS_SCALE),
         &e.payer, &[&e.payer, &mm.kp, &p_user.kp], 106, "Cell 2: mode=0 open on stale ETH rejected (106)");
     // Clean up MM's dead BTC leg first so MM has no stale second leg when paying spread on ETH!
-    // (Buffer covered p_user's shortfall 100%, so ClearDeadLeg pays MM in full and frees the BTC leg!)
+    // (p_user's own ETH lock covered the shortfall 100%, so ClearDeadLeg pays MM in full and frees the BTC leg!)
     send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, btc, mm.pfl), &e.payer, &[&e.payer]);
     // YET voluntary `mode=4` (auto-routed to `mode=1`) close at real spot $92 SUCCEEDS (users NEVER trapped!)
     send_ok(&mut e.svm, ix_trade_ext(e.prog_id, e.dex, eth, p_user.pfl, p_user.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 4, 5 * POS_SCALE, 92 * POS_SCALE),
@@ -9941,7 +9946,11 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
             ix_liquidate(e.prog_id, e.dex, m, a1.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
             &[n],
         );
+        let n_mid = read_u64(&e.svm, &n, 8);
+        let (n_lock0, n_leg0) = (leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid), find_leg(&e, a1.pfl, n));
         let r = try_send(&mut e, ix2, &[&payer]);
+        let n_lock1 = leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid);
+        assert_eq!(find_leg(&e, a1.pfl, n), n_leg0, "#336: sibling N leg stays open with same side and basis");
         let buf1 = read_u64(&e.svm, &m, MKT_BUFFER);
         let charged = buf0 - buf1;
         let cum_bd = read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID);
@@ -9955,8 +9964,8 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
 
         if !keeper_refreshes {
             assert!(r.is_ok(), "without keeper refresh, cross-market strip enables bankrupt liquidation in M");
-            assert!(charged > 0, "without keeper refresh, M's buffer must be charged (> 0)");
-            assert_eq!(charged, 46 * POS_SCALE, "expected exact $46 buffer charge with no refresh");
+            assert_eq!(n_lock0 - n_lock1, 46 * POS_SCALE, "#336: the $46 shortfall comes out of N's sibling lock");
+            assert_eq!(charged, 0, "#336: sibling lock covers the shortfall, M's buffer untouched");
             assert_eq!(cum_bd, charged, "MKT_CUM_BAD_DEBT_PAID must equal exact buffer charge");
             assert_eq!(gain, charged as i128, "trader's three accounts must gain the exact buffer charge");
             charged_no_refresh = charged;
@@ -9971,7 +9980,7 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
     }
 
     println!(
-        "       [t50] Change 4 Cross-Market Default Blocked by Keeper Refresh PASSED: no-refresh charged={} (gain={}), 1-refresh charged=0 (gain=0)!",
+        "       [t50] Change 4 Cross-Market Default Blocked by Keeper Refresh PASSED: no-refresh sibling lock absorbs, buffer charged={} (gain={}), 1-refresh charged=0 (gain=0)!",
         charged_no_refresh, gain_no_refresh
     );
 }
@@ -10041,7 +10050,11 @@ pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
             ix_liquidate(e.prog_id, e.dex, m, a1.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
             &[n],
         );
+        let n_mid = read_u64(&e.svm, &n, 8);
+        let (n_lock0, n_leg0) = (leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid), find_leg(&e, a1.pfl, n));
         let r0 = try_send(&mut e, ix0, &[&payer]);
+        let n_drawn = n_lock0 - leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid);
+        assert_eq!(find_leg(&e, a1.pfl, n), n_leg0, "#336: sibling N leg stays open with same side and basis");
         let buf1 = read_u64(&e.svm, &m, MKT_BUFFER);
         let charged = buf0 - buf1;
 
@@ -10059,22 +10072,24 @@ pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
         if steps <= 5 {
             assert!(r0.is_err(), "after {steps} unrefreshed max moves, bankrupt default MUST fail");
             assert_eq!(charged, 0, "after {steps} unrefreshed max moves, buffer charged MUST be 0");
+            assert_eq!(n_drawn, 0, "rejected liquidation leaves the sibling lock alone");
             assert!(r1.is_ok(), "after {steps} unrefreshed max moves, keeper mode=1 takeover MUST succeed");
             assert_eq!(buf2, buf0, "keeper takeover MUST leave buffer untouched");
             assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), 0);
             assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0);
         } else {
             assert!(r0.is_ok(), "after {steps} unrefreshed max moves, bankrupt default MUST succeed");
-            assert!(charged > 0, "after {steps} unrefreshed max moves, M's buffer MUST be charged (> 0)");
+            assert!(n_drawn > 0, "#336: after {steps} unrefreshed max moves, the sibling lock absorbs the shortfall");
+            assert_eq!(charged, 0, "#336: M's buffer untouched while the portfolio covers the loss");
             assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), charged);
             assert!(r1.is_err(), "after {steps} unrefreshed max moves, position already liquidated as bankrupt");
         }
-        charges.push((steps, charged));
+        charges.push((steps, n_drawn));
         e.check(&format!("t51-keeper-window-steps-{steps}"));
     }
 
     println!(
-        "       [t51] Change 4 Keeper Refresh Window (4–5 vs 6–7 Moves) PASSED: charges={:?} (4,5 => blocked + mode=1 takeover; 6,7 => buffer charged)!",
+        "       [t51] Change 4 Keeper Refresh Window (4–5 vs 6–7 Moves) PASSED: sibling_lock_drawn={:?} (4,5 => blocked + mode=1 takeover; 6,7 => sibling lock absorbs, buffer untouched)!",
         charges
     );
 }
