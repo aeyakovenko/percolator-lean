@@ -768,37 +768,39 @@ theorem initPortfolioRejectsUnsignedNV_proved : InitPortfolioRejectsUnsignedNV :
 
 /-! ### 3. Op 4 (`IxOp.updateOracle`) Promises & Non-Vacuity Witnesses -/
 
-private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 2 ≤ ms.length)
+private theorem updateOracle_verified_slots {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (hLen : 2 ≤ ms.length) (nd : ∀ i : Fin ms.length, i.val < 2 → b.nonDup i = true)
     (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.updateOracle) :
     let idx := VerifiedHandler.prefixIndex 2 hLen
     let x := Query.inputs c ms sg ix pid idx
-    Verified (updateOracleHandler.model x c.slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c S.slots.sPre
-      (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, Nat.lt_of_lt_of_le (by decide) hLen⟩])
-      (updateOracleHandler.toUpdateEv.WrittenEv x c.slot (S.slots.dataPtr 0)
-        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) := by
-  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
+    Verified (updateOracleHandler.model x c.slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c b.sPre
+      (Core.dispatch ACC_MEM_LO) (dirtyData b [⟨0, Nat.lt_of_lt_of_le (by decide) hLen⟩])
+      (updateOracleHandler.toUpdateEv.WrittenEv x c.slot (b.dataPtr 0)
+        (SvmStep.state (Core.Kernels.getClockSlot b.sPre))) := by
+  have room : ∀ k, k ≤ STACK_MEM_HI.toNat → LeanSVM.Verify.MathSpecs.StackRoom b.sPre k := fun _ h => ⟨h, Nat.le_refl _⟩
+  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) b.sPre (room _ (by decide))
     (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
-  refine updateOracleHandler.toUpdateEv.verifySlots updateOracle_safe updateOracle_bounded S.slots
-    (VerifiedHandler.prefixIndex 2 hLen) (fun j => S.nonDup _) STACK_MEM_HI c.slot hClk ?_
-  have hUnp := (TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)).run
-  have hDisp : Core.dispatch ACC_MEM_LO S.slots.sPre = handleUpdateOracle ACC_MEM_LO S.slots.sPre := by
+  refine updateOracleHandler.toUpdateEv.verifySlots updateOracle_safe updateOracle_bounded b
+    (VerifiedHandler.prefixIndex 2 hLen) (fun j => nd _ j.isLt) STACK_MEM_HI c.slot hClk ?_
+  have hUnp := (TxForward.fwd_unpack2 b PErr.aliasedAccounts hLen nd).run
+  have hDisp : Core.dispatch ACC_MEM_LO b.sPre = handleUpdateOracle ACC_MEM_LO b.sPre := by
     change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleUpdateOracle ACC_MEM_LO (serializeTx c ms sg ix pid)
-    erw [dispatch_route S hTag.1, hTag.2]
+    erw [dispatch_route_slots b hTag.1, hTag.2]
     rfl
-  have hDef : handleUpdateOracle ACC_MEM_LO S.slots.sPre =
+  have hDef : handleUpdateOracle ACC_MEM_LO b.sPre =
       (do
         let (mkt, oracleAuth, ixSlice, pidPtr) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
         updateOracleHandler.run Core.Kernels.getClockSlot
-          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pidPtr⟩) S.slots.sPre := rfl
-  change Core.dispatch ACC_MEM_LO S.slots.sPre =
+          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pidPtr⟩) b.sPre := rfl
+  change Core.dispatch ACC_MEM_LO b.sPre =
     updateOracleHandler.toUpdateEv.run Core.Kernels.getClockSlot
-      (Query.slotCursor S.slots (VerifiedHandler.prefixIndex 2 hLen)) S.slots.sPre
+      (Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen)) b.sPre
   rw [hDisp, hDef, bind_ok hUnp]
-  have hCurEq : (⟨DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) =
-      Query.slotCursor S.slots (VerifiedHandler.prefixIndex 2 hLen) := by
+  have hCurEq : (⟨DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1),
+      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+      Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen) := by
     congr 1
     funext i
     rcases i with ⟨iv, hiv⟩
@@ -808,6 +810,28 @@ private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : Li
   dsimp only
   rw [hCurEq]
   rfl
+
+theorem updateOracle_refines_slots {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (hLen : 2 ≤ ms.length) (nd : ∀ i : Fin ms.length, i.val < 2 → b.nonDup i = true)
+    (hIx : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.updateOracle) :
+    (updateOracleHandler.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 hLen))
+      c.slot).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO b.sPre))
+      (executeChainTxn c pid Core.dispatch ms sg ix).accts :=
+  Contract.refines (prog := Core.dispatch) (ix := ix)
+    (updateOracle_verified_slots b hLen nd ⟨hIx, hOp⟩).valid
+
+private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 2 ≤ ms.length)
+    (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.updateOracle) :
+    let idx := VerifiedHandler.prefixIndex 2 hLen
+    let x := Query.inputs c ms sg ix pid idx
+    Verified (updateOracleHandler.model x c.slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c S.slots.sPre
+      (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, Nat.lt_of_lt_of_le (by decide) hLen⟩])
+      (updateOracleHandler.toUpdateEv.WrittenEv x c.slot (S.slots.dataPtr 0)
+        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) :=
+  updateOracle_verified_slots S.slots hLen (fun i _ => S.nonDup i) hTag
 
 /-- **Direct Refinement:** `updateOracleHandler.model` refines REAL compiled `Percolator.Core.dispatch`
     on any valid serialized Op 4 transaction (`LocalTxSetup`). -/

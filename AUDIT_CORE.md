@@ -283,7 +283,7 @@ kernels in source.
 - **Not proved:** market PnL solvency after every opcode, finite account sums across opcodes, and general
   handler-success theorems for the 21 live handlers. Eight handlers have a single-transaction forward theorem on
   compiled `dispatch`, each under the stated restriction: `StartWindDown`
-  ([`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L83)), `ResolveMarket` only with
+  ([`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L111)), `ResolveMarket` only with
   `totalPosPnl ≠ 0` ([`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L447)),
   `CloseAccount` ([`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53)), `RefreshLeg`
   only in its one-byte form ([`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L578)),

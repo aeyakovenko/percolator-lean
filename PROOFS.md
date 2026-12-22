@@ -789,7 +789,7 @@ The [wind-down action](Percolator/Core/SimpleOps.lean) supplies the code and the
 [`allowed`](Percolator/Verify/PromiseWindDown.lean#L19) reduces its two queries to permission, layout and staleness.
 The [SDK verifier](https://github.com/aeyakovenko/lean-svm/blob/2db81bbf025d35e0640716f55885bee1deaff9a3/LeanSVM/Verify/QueryByte.lean) proves the checks on both sides of the clock
 read and the single status-byte update.
-[`windDown_refines`](Percolator/Verify/RefineWindDown.lean#L73) proves that serialized `Core.dispatch` succeeds exactly when the contract
+[`windDown_refines`](Percolator/Verify/RefineWindDown.lean#L101) proves that serialized `Core.dispatch` succeeds exactly when the contract
 is enabled, for any writable flags and signer list. It requires `LocalTxSetup` with at least
 one account and distinct keys, a nonempty
 instruction and the wind-down tag. It proves equality of the entire committed account database,
@@ -804,7 +804,7 @@ compiled `Core.dispatch` returns `.ok` and the committed accounts are described.
 
 | Opcode | Theorem | Premises | Conclusion | Not proved |
 |---|---|---|---|---|
-| 14 `StartWindDown` | [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L83) | Program-owned active market with `lastOracleSlot + maxStaleness < slot`. Funded writable slots. Empty signer list | `.ok`, a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN` ([`permissionless`](Percolator/Verify/PromiseWindDown.lean#L247)) | — |
+| 14 `StartWindDown` | [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L111) | Program-owned active market with `lastOracleSlot + maxStaleness < slot`. Funded writable slots. Empty signer list | `.ok`, a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN` ([`permissionless`](Percolator/Verify/PromiseWindDown.lean#L247)) | — |
 | 16 `ResolveMarket` | [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L447) | Program-owned DEX and a wind-down market linked to it with zero open interest, raw basis and active legs, and **`totalPosPnl ≠ 0`**. Funded writable slots. Empty signer list | An `ExitStep` that writes only the market, whose record becomes [`resolved`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L370) | The `totalPosPnl = 0` branch, which also runs the dust and orphan sweep of `sweepResolvedDust` |
 | 19 `CloseAccount` | [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) | Flat portfolio with zero capital and zero margin totals, its stored owner signs, a distinct writable recipient, no lamport overflow | `.ok`, a `ProgramAgaveStep`, commit deletes the portfolio and adds its balance to the recipient | The owner-as-recipient form is out of scope (`LocalTxSetup` requires distinct keys) |
 
@@ -812,7 +812,7 @@ Each theorem is instantiated on a concrete chain:
 [`startWindDown_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L320),
 [`closeAccount_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L340) and
 [`resolveMarket_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L773). The three theorems share one routing
-lemma, [`dispatch_route`](Percolator/Verify/RefineWindDown.lean#L19).
+lemma, [`dispatch_route`](Percolator/Verify/RefineWindDown.lean#L31).
 
 **Still open for Core in G3 after §6.5 and §6.6:** liquidation, a withdrawal from a portfolio with an active leg, an
 opening trade, and Ops 14 and 16 are not composed into a wind-down sequence.

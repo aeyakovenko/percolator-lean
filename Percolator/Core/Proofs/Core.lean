@@ -161,14 +161,21 @@ theorem startWindDownRejectsFresh_proved : StartWindDownRejectsFresh := by
 
 /-! ### 4. Op 22 Refinement (`clearMatcherHandler` & `bindMatcherHandler`) & Promises -/
 
+private theorem dispatch_op22_slots {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (hIx : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
+    Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
+      Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO b.sPre := by
+  have h := dispatch_route_slots b hIx
+  rw [hOp] at h
+  exact h
+
 private theorem dispatch_op22 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
     (hIx : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
     Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO S.slots.sPre := by
-  have h := dispatch_route S hIx
-  rw [hOp] at h
-  exact h
+      Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO S.slots.sPre :=
+  dispatch_op22_slots S.slots hIx hOp
 
 private theorem mkPortfolioSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
     (hWr : x.writable i = true) (hOwn : (x.acct i).owner = x.pid)
@@ -254,28 +261,30 @@ private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contrac
     exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
 /-- **Direct Refinement (Op 22 clear branch):** `clearMatcherHandler.model` refines REAL compiled
-    `Percolator.Core.dispatch` on any valid serialized 2-account Op 22 transaction (`LocalTxSetup`). -/
-theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    `Percolator.Core.dispatch` on any valid serialized 2-account Op 22
+    transaction (any slot bundle, distinct prefix). -/
+theorem setMatcher_clear_handler_refines_slots {c : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (nd : ∀ i : Fin ms.length, i.val < 2 → b.nonDup i = true)
     (hLen : ms.length = 2) (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
     let x := Query.inputs c ms sg ix pid (prefixIndex 2 (by omega))
     (clearMatcherHandler.model x 0).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO b.sPre))
       (executeChainTxn c pid Core.dispatch ms sg ix).accts := by
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
-    (clearMatcherHandler.toUpdateEv.verifySlots clearMatcher_safe clearMatcher_bounded S.slots
-      (prefixIndex 2 (by omega)) (fun j => S.nonDup (prefixIndex 2 (by omega) j)) STACK_MEM_HI 0
-      (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
+    (clearMatcherHandler.toUpdateEv.verifySlots clearMatcher_safe clearMatcher_bounded b
+      (prefixIndex 2 (by omega)) (fun j => nd _ j.isLt) STACK_MEM_HI 0
+      (TxForward.fwd_pure b.sPre 0) ?_).valid
   change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = _
-  rw [dispatch_op22 S hTag.1 hTag.2]
-  have hNum : Input.numAccounts ACC_MEM_LO S.slots.sPre = .ok 2 S.slots.sPre := by
-    change SvmStep.ok (S.slots.sPre.readU64 ACC_MEM_LO) _ = _
-    rw [S.slots.validInput.numAccsEq, TxSlotBundle.specs, txAccSpecs_length]
-    exact congrArg (fun n => SvmStep.ok (UInt64.ofNat n) S.slots.sPre) hLen
+  rw [dispatch_op22_slots b hTag.1 hTag.2]
+  have hNum : Input.numAccounts ACC_MEM_LO b.sPre = .ok 2 b.sPre := by
+    change SvmStep.ok (b.sPre.readU64 ACC_MEM_LO) _ = _
+    rw [b.validInput.numAccsEq, TxSlotBundle.specs, txAccSpecs_length]
+    exact congrArg (fun n => SvmStep.ok (UInt64.ofNat n) b.sPre) hLen
   have hNotGe3 : ¬ ((2 : UInt64) ≥ 3) := by decide
-  have hUnp := TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts (by omega)
-    (fun i hi => S.nonDup ⟨i, by omega⟩)
-  have hDef : Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO S.slots.sPre =
+  have hUnp := TxForward.fwd_unpack2 b PErr.aliasedAccounts (by omega)
+    (fun i hi => nd ⟨i, by omega⟩ hi)
+  have hDef : Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO b.sPre =
       (do
         if (← Input.numAccounts ACC_MEM_LO) >= 3 then
           let (pfl, owner, matcherCtx, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
@@ -284,7 +293,7 @@ theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMe
         else
           let (pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
           clearMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) S.slots.sPre := rfl
+            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) b.sPre := rfl
   rw [hDef, bind_ok hNum]
   simp only [hNotGe3, ↓reduceIte]
   rw [bind_ok hUnp.run]
@@ -297,32 +306,45 @@ theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMe
   rcases hc with rfl | rfl
   all_goals rfl
 
-/-- **Direct Refinement (Op 22 bind branch):** `bindMatcherHandler.model` refines REAL compiled
-    `Percolator.Core.dispatch` on any valid serialized `≥ 3`-account Op 22 transaction (`LocalTxSetup`). -/
-theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
+/-- **Direct Refinement (Op 22 clear branch):** `clearMatcherHandler.model` refines REAL compiled
+    `Percolator.Core.dispatch` on any valid serialized 2-account Op 22 transaction (`LocalTxSetup`). -/
+theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (hLen : ms.length = 2) (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
+    let x := Query.inputs c ms sg ix pid (prefixIndex 2 (by omega))
+    (clearMatcherHandler.model x 0).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
+      (executeChainTxn c pid Core.dispatch ms sg ix).accts :=
+  setMatcher_clear_handler_refines_slots S.slots (fun i _ => S.nonDup i) hLen hTag
+
+/-- **Direct Refinement (Op 22 bind branch):** `bindMatcherHandler.model` refines REAL compiled
+    `Percolator.Core.dispatch` on any valid serialized `≥ 3`-account Op 22
+    transaction (any slot bundle, distinct prefix). -/
+theorem setMatcher_bind_handler_refines_slots {c : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (nd : ∀ i : Fin ms.length, i.val < 3 → b.nonDup i = true)
     (hLen : 3 ≤ ms.length) (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
     let x := Query.inputs c ms sg ix pid (prefixIndex 3 hLen)
     (bindMatcherHandler.model x 0).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO b.sPre))
       (executeChainTxn c pid Core.dispatch ms sg ix).accts := by
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
-    (bindMatcherHandler.toUpdateEv.verifySlots bindMatcher_safe bindMatcher_bounded S.slots
-      (prefixIndex 3 hLen) (fun j => S.nonDup (prefixIndex 3 hLen j)) STACK_MEM_HI 0
-      (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
+    (bindMatcherHandler.toUpdateEv.verifySlots bindMatcher_safe bindMatcher_bounded b
+      (prefixIndex 3 hLen) (fun j => nd _ j.isLt) STACK_MEM_HI 0
+      (TxForward.fwd_pure b.sPre 0) ?_).valid
   change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = _
-  rw [dispatch_op22 S hTag.1 hTag.2]
-  have hNum : Input.numAccounts ACC_MEM_LO S.slots.sPre =
-      .ok (UInt64.ofNat ms.length) S.slots.sPre := by
-    change SvmStep.ok (S.slots.sPre.readU64 ACC_MEM_LO) _ = _
-    rw [S.slots.validInput.numAccsEq, TxSlotBundle.specs, txAccSpecs_length]
+  rw [dispatch_op22_slots b hTag.1 hTag.2]
+  have hNum : Input.numAccounts ACC_MEM_LO b.sPre =
+      .ok (UInt64.ofNat ms.length) b.sPre := by
+    change SvmStep.ok (b.sPre.readU64 ACC_MEM_LO) _ = _
+    rw [b.validInput.numAccsEq, TxSlotBundle.specs, txAccSpecs_length]
   have hGe3 : UInt64.ofNat ms.length ≥ 3 := by
-    have hLt : ms.length < 2 ^ 64 := Nat.lt_of_le_of_lt S.bounds.1 (by decide)
+    have hLt : ms.length < 2 ^ 64 := Nat.lt_of_le_of_lt b.hB.1 (by decide)
     rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt]
     exact hLen
-  have hUnp := TxForward.fwd_unpack3 S.slots PErr.aliasedAccounts hLen
-    (fun i hi => S.nonDup ⟨i, by omega⟩)
-  have hDef : Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO S.slots.sPre =
+  have hUnp := TxForward.fwd_unpack3 b PErr.aliasedAccounts hLen
+    (fun i hi => nd ⟨i, by omega⟩ hi)
+  have hDef : Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO b.sPre =
       (do
         if (← Input.numAccounts ACC_MEM_LO) >= 3 then
           let (pfl, owner, matcherCtx, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
@@ -331,7 +353,7 @@ theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMet
         else
           let (pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
           clearMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) S.slots.sPre := rfl
+            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) b.sPre := rfl
   rw [hDef, bind_ok hNum]
   simp only [hGe3, ↓reduceIte]
   rw [bind_ok hUnp.run]
@@ -343,6 +365,17 @@ theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMet
   have hc : iv = 0 ∨ iv = 1 ∨ iv = 2 := by omega
   rcases hc with rfl | rfl | rfl
   all_goals rfl
+
+/-- **Direct Refinement (Op 22 bind branch):** `bindMatcherHandler.model` refines REAL compiled
+    `Percolator.Core.dispatch` on any valid serialized `≥ 3`-account Op 22 transaction (`LocalTxSetup`). -/
+theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (hLen : 3 ≤ ms.length) (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher) :
+    let x := Query.inputs c ms sg ix pid (prefixIndex 3 hLen)
+    (bindMatcherHandler.model x 0).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
+      (executeChainTxn c pid Core.dispatch ms sg ix).accts :=
+  setMatcher_bind_handler_refines_slots S.slots (fun i _ => S.nonDup i) hLen hTag
 
 theorem setMatcherRejectsUnsigned_proved : SetMatcherRejectsUnsigned := by
   intro c pid pfl owner rest sg ix ms S hIx hOp hNotSig

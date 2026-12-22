@@ -15,13 +15,22 @@ local notation "dp₀" S => AccountView.dataPtr (TxSlotBundle.slotPtr (LocalTxSe
 
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
-/-- `Core.dispatch` on a serialized transaction is the route table at the first instruction byte. -/
-theorem dispatch_route (S : LocalTxSetup c metas signers ix pid) (len : 0 < ix.size) :
-    Core.dispatch ACC_MEM_LO S.slots.sPre = route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre := by
-  have byte := S.ixByte 0 len
+/-- `Core.dispatch` on a serialized transaction is the route table at the first instruction byte.
+    Stated over any slot bundle, so duplicate account keys are allowed. -/
+theorem dispatch_route_slots (b : TxSlotBundle c metas signers ix pid metas.length) (len : 0 < ix.size) :
+    Core.dispatch ACC_MEM_LO b.sPre = route (byteArrayRead ix 0) ACC_MEM_LO b.sPre := by
+  have byte := TxBuilderAuto.readIxByte b 0 len
+  change b.sPre.readU8 ((TxBuilderAuto.ixSlice b).ptr + 0) = _ at byte
   rw [u64_add_0] at byte
-  rw [dispatch_eq_route (fwd_parseIxOnly S.slots).run (S.ixLen ▸ len), byte]
-  rfl
+  have size : 0 < (TxBuilderAuto.ixSlice b).len.toNat := by
+    change 0 < b.ixSlice.len.toNat
+    rw [b.ixSlice_len_toNat]
+    exact len
+  rw [dispatch_eq_route (fwd_parseIxOnly b).run size, byte]
+
+theorem dispatch_route (S : LocalTxSetup c metas signers ix pid) (len : 0 < ix.size) :
+    Core.dispatch ACC_MEM_LO S.slots.sPre = route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre :=
+  dispatch_route_slots S.slots len
 
 /-- Op 14 accounts: the market, writable. No signer is listed. -/
 def windDownMetas (mktKey : Pubkey) : List TxAccMeta := [⟨mktKey, true⟩]
@@ -37,29 +46,31 @@ open Core.SimpleOps Core.Impl
 local notation "marketInput" f:max => Query.inputs c metas signers ix pid (fun _ : Fin 1 => ⟨0, f⟩)
 
 /-- Op 14 reads only the first account. The signer list and all writable flags are arbitrary. -/
-theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
+theorem windDown_verified_slots (b : TxSlotBundle c metas signers ix pid metas.length)
+    (first : 0 < metas.length) (nd : b.nonDup ⟨0, first⟩ = true)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
     Verified (startWindDownHandler.model (marketInput first) c.slot) (fun _ _ => False)
-      ⟨pid, metas, signers⟩ c S.slots.sPre
-      (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
-      (startWindDownHandler.toUpdateEv.WrittenEv (marketInput first) c.slot (dp₀ S)
-        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) := by
-  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
+      ⟨pid, metas, signers⟩ c b.sPre
+      (Core.dispatch ACC_MEM_LO) (dirtyData b [⟨0, first⟩])
+      (startWindDownHandler.toUpdateEv.WrittenEv (marketInput first) c.slot ((b.dataPtr 0))
+        (SvmStep.state (Core.Kernels.getClockSlot b.sPre))) := by
+  have room : ∀ k, k ≤ STACK_MEM_HI.toNat → LeanSVM.Verify.MathSpecs.StackRoom b.sPre k := fun _ h => ⟨h, Nat.le_refl _⟩
+  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) b.sPre (room _ (by decide))
     (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
-  refine startWindDownHandler.toUpdateEv.verifySlots layout bounded S.slots (fun _ => ⟨0, first⟩)
-    (fun _ => S.nonDup ⟨0, first⟩) STACK_MEM_HI c.slot hClk ?_
+  refine startWindDownHandler.toUpdateEv.verifySlots layout bounded b (fun _ => ⟨0, first⟩)
+    (fun _ => nd) STACK_MEM_HI c.slot hClk ?_
   have hBody : handleStartWindDown ACC_MEM_LO =
       startWindDownHandler.entry Core.Kernels.getClockSlot PErr.aliasedAccounts ACC_MEM_LO :=
     LeanSVM.Verify.DslEvent.verifiedBody_eq _ _
-  have hPref := VerifiedHandler.parsePrefixStrict_valid_mem (s := S.slots.sPre) 1 PErr.aliasedAccounts
-    S.slots first (fun j => by
+  have hPref := VerifiedHandler.parsePrefixStrict_valid_mem (s := b.sPre) 1 PErr.aliasedAccounts
+    b first (fun j => by
       have hj : VerifiedHandler.prefixIndex 1 first j = ⟨0, first⟩ := Fin.ext (by
         change j.val = 0
         omega)
       rw [hj]
-      exact S.nonDup ⟨0, first⟩) rfl
-  refine (dispatch_route S tag.1).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans ?_)
-  change handleStartWindDown ACC_MEM_LO S.slots.sPre = _
+      exact nd) rfl
+  refine (dispatch_route_slots b tag.1).trans ((congrArg (route · ACC_MEM_LO b.sPre) tag.2).trans ?_)
+  change handleStartWindDown ACC_MEM_LO b.sPre = _
   rw [hBody]
   unfold LeanSVM.Verify.DslEvent.VerifiedHandlerEv.entry
   rw [CheckedDispatch.bind_ok hPref]
@@ -70,12 +81,29 @@ theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 <
   rw [hIdx]
   rfl
 
+theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
+    (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
+    Verified (startWindDownHandler.model (marketInput first) c.slot) (fun _ _ => False)
+      ⟨pid, metas, signers⟩ c S.slots.sPre
+      (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
+      (startWindDownHandler.toUpdateEv.WrittenEv (marketInput first) c.slot (dp₀ S)
+        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) :=
+  windDown_verified_slots S.slots first (S.nonDup ⟨0, first⟩) tag
+
+theorem windDown_refines_slots (b : TxSlotBundle c metas signers ix pid metas.length)
+    (first : 0 < metas.length) (nd : b.nonDup ⟨0, first⟩ = true)
+    (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
+    (startWindDownHandler.model (marketInput first) c.slot).Outcome (fun _ _ => False) ⟨pid, metas, signers⟩ c
+      (Contract.succeeded (Core.dispatch ACC_MEM_LO b.sPre))
+      (executeChainTxn c pid Core.dispatch metas signers ix).accts :=
+  Contract.refines (prog := Core.dispatch) (ix := ix) (windDown_verified_slots b first nd tag).valid
+
 theorem windDown_refines (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
     (startWindDownHandler.model (marketInput first) c.slot).Outcome (fun _ _ => False) ⟨pid, metas, signers⟩ c
       (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid Core.dispatch metas signers ix).accts :=
-  Contract.refines (prog := Core.dispatch) (ix := ix) (windDown_verified S first tag).valid
+  windDown_refines_slots S.slots first (S.nonDup ⟨0, first⟩) tag
 
 /-- **Op 14, forward.** On any chain where the market is active and its oracle is stale, compiled
 `Core.dispatch` succeeds on a `StartWindDown` transaction with an empty signer list, the transaction is a

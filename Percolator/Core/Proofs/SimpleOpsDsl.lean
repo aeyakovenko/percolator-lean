@@ -19,7 +19,7 @@ open LeanSVM.Verify.DslBranch LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verif
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.CheckedDispatch
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
 open Percolator.Verify.TypedChainComposition
-open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route)
+open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route dispatch_route_slots)
 
 /-! ### 1. Word-List & Zero-Writes Fit Helpers -/
 
@@ -97,21 +97,26 @@ theorem initPortfolio_safe : initPortfolioHandler.toUpdateEv.Safe :=
         dsimp only
         decide)
 
-theorem initPortfolio_refines_dispatch : RefinesEv IxOp.initPortfolio initPortfolioHandler := by
-  intro c pid ms sg ix hLen _ S hIx hOp
+theorem initPortfolio_refines_slots {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid ms.length)
+    (hLen : 3 ≤ ms.length) (nd : ∀ i : Fin ms.length, i.val < 3 → b.nonDup i = true)
+    (hIx : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.initPortfolio) :
+    (initPortfolioHandler.model (Query.inputs c ms sg ix pid (prefixIndex 3 hLen)) 0).Outcome
+      (fun _ _ => False) ⟨pid, ms, sg⟩ c (Contract.succeeded (Core.dispatch ACC_MEM_LO b.sPre))
+      (executeChainTxn c pid Core.dispatch ms sg ix).accts := by
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
-    (initPortfolioHandler.toUpdateEv.verifySlots initPortfolio_safe initPortfolio_bounded S.slots
-      (prefixIndex 3 hLen) (fun j => S.nonDup _) STACK_MEM_HI 0 (fwd_pure _ 0) ?_).valid
-  have hUnp := TxForward.fwd_unpack3 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)
-  refine (dispatch_route S hIx).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) hOp).trans ?_)
-  change Core.SimpleOps.handleInitPortfolio ACC_MEM_LO S.slots.sPre = _
+    (initPortfolioHandler.toUpdateEv.verifySlots initPortfolio_safe initPortfolio_bounded b
+      (prefixIndex 3 hLen) (fun j => nd _ j.isLt) STACK_MEM_HI 0 (fwd_pure _ 0) ?_).valid
+  have hUnp := TxForward.fwd_unpack3 b PErr.aliasedAccounts hLen nd
+  refine (dispatch_route_slots b hIx).trans ((congrArg (route · ACC_MEM_LO b.sPre) hOp).trans ?_)
+  change Core.SimpleOps.handleInitPortfolio ACC_MEM_LO b.sPre = _
   unfold Core.SimpleOps.handleInitPortfolio
   rw [CheckedDispatch.bind_ok hUnp.run]
   dsimp only
-  refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
-  have hCur : (⟨slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) =
-      Query.slotCursor S.slots (prefixIndex 3 hLen) := by
+  refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) b.sPre).trans ?_
+  have hCur : (⟨slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
+      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+      Query.slotCursor b (prefixIndex 3 hLen) := by
     congr 1
     funext j
     match j with
@@ -120,6 +125,10 @@ theorem initPortfolio_refines_dispatch : RefinesEv IxOp.initPortfolio initPortfo
     | ⟨2, _⟩ => rfl
   rw [hCur]
   rfl
+
+theorem initPortfolio_refines_dispatch : RefinesEv IxOp.initPortfolio initPortfolioHandler := by
+  intro c pid ms sg ix hLen _ S hIx hOp
+  exact initPortfolio_refines_slots S.slots hLen (fun i _ => S.nonDup i) hIx hOp
 
 /-! ### 3. Op 16 (`resolveMarketHandler`) Bounded, Safe & `RefinesNEv` -/
 
