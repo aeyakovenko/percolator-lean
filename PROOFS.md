@@ -525,6 +525,12 @@ Internal signatures that changed for the threading, none of them a headline:
   `marketWithdraw_tok22_res`, the policy hypotheses of `tokenInitializeAccount3_tok22_frame` and the positivity
   hypotheses of `deposit_at_combined_nav_preserves_both`.
 
+**One word changed outside 64 bits.** [`legAdlDustNat`](Percolator/Core/Audit/Vocabulary.lean#L136) now states the
+rounding rule itself instead of calling the kernel. For a quantity of `2^64` or more the old definition used the
+remainder modulo `2^64`, so there the two differ. No promise changes: they use the word only through
+[`legMarginNat`](Percolator/Core/Audit/Vocabulary.lean#L140), whose quantity is never more than the leg's own 64-bit
+`rawBasis`, so `legMarginNat` is the same function for every input.
+
 ## 5. Layer 1: certified ELF bridges
 
 ### 5.1 Certification & TCB Boundary
