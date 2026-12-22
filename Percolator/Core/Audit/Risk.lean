@@ -13,7 +13,7 @@ Generic B4 risk-gated leg operation schema (`RiskGatedLegOp`), portfolio health 
   `LiquidateRejectsHealthyOrStale`) and a proposed target-leg-independent settled-equity vs
   maintenance-margin check (for `.portfolio`, no compiled correspondence proof yet).
 - `PortfolioHeaderImOk` / `PortfolioImOk` capture the initial-margin gate with unrealized gains
-  excluded (shared by Ops 7, 11, and 23).
+  excluded (Op 7). Opening trades on Ops 11 / 23 may count funded sibling gains (`#342`).
 - `RiskGatedLegOp` captures `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff` under `Pre`, where
   success implies the relation `Post` on the committed accounts, failure rolls back exactly, and
   `DupViolates` / short-account transactions are rejected (without `LocalTxSetup`). `Post` is a

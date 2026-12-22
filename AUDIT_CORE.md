@@ -224,7 +224,7 @@ dedicated theorem either; they are unfolded inside the handler specs that run th
 only the opening-margin statement above and the hand-off IM check
 [`tradeCore_handOffImCheck`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1036). `tradeNettedCore` has only the
 flip rule [`tradeNettedCore_flip_bothIm`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L93): under an assumed
-portfolio layout, an opened residual passes IM on both portfolios and a hand-off that uses up the rest passes it on its
+portfolio layout, an opened residual passes opening-trade margin (IM counting pending gains, `#342`) on both portfolios and a hand-off that uses up the rest passes it on its
 receiver. `sweepResolvedDust` has only the frame
 [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L420) (it keeps the portfolio
 header and all 8 legs, which is how [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842)
