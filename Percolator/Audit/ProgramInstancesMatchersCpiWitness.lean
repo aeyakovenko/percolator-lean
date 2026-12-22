@@ -18,8 +18,9 @@ namespace Percolator.Audit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslLiveness
 open Percolator Percolator.Matchers.Impl Percolator.Matchers.Audit Percolator.Matchers.Proofs
 
-/-- **LimitMatcher fill called by Core.** The book satisfies `Inv`, the instructions sysvar shows a
-    `TradeWithMatcher` instruction naming this dex, LP portfolio and book, and the fill is a `cpi`
+/-- **Sysvar-authenticated LimitMatcher fill callee step.** The book satisfies `Inv`, the synthetic
+    instructions sysvar passes `SysvarCallerIsTradeWithMatcher` (naming opcode 23, this dex, LP
+    portfolio and book, without proving a full Core Op 23 invocation), and the fill is a `cpi`
     step with a positive quantity after which the book keeps its identity. -/
 theorem limit_cpi_fill_nonempty : ∃ c pid ctx sysvarIx lpPfl rest sg ix,
     let ms : List TxAccMeta := ctx :: sysvarIx :: lpPfl :: rest
