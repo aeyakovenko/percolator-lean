@@ -9,7 +9,7 @@ This audit guide documents the formally verified promises for **`Percolator.Gove
 - **Audit Statements (`Audit/`, human-audited — `Audit/ < Impl/`):**
   - [`Percolator/Governance/Audit/Governance.lean`](Audit/Governance.lean) — 8 universal protocol promises + 8 paired 1-to-1 concrete outer-existential (`∃`) `*NV` witnesses bundled in `@[irreducible] def AllPromises`, stated over `AgaveTxBounds`, `DslLedger.LedgerSpec`, and real `GovernanceModule.dispatch`.
 - **Executable Real-Entrypoint ABI Suite (`Abi/`, 26 `#guard`s):**
-  - [`Percolator/Governance/Abi/Governance.lean`](Abi/Governance.lean) — Fast `WitnessKit` fixtures (including real off-curve SHA-256/Ed25519 escrow authority PDA `abiEscAuthKey`, bump `255`) executing real `Percolator.GovernanceModule.entrypoint` across Op 0, Op 1, Op 2, Op 5, Op 10, and unknown/empty opcodes.
+  - [`Percolator/Governance/Abi/Governance.lean`](Abi/Governance.lean) — Fast `WitnessKit` fixtures (including real off-curve SHA-256/Ed25519 escrow authority PDA `abiEscAuthKey`, bump `255`) executing real `Percolator.GovernanceModule.entrypoint` across Op 0, Op 1, Op 2, Op 5, Op 8, Op 10, and unknown/empty opcodes.
 - **Kernel-Checked Proofs (`Proofs/`, machine-verified, no human read needed — all 15 leaves `<= 1,100L`):**
   - [`Percolator/Governance/Proofs/Helpers.lean`](Proofs/Helpers.lean) & [`GovernanceHelpers.lean`](Proofs/GovernanceHelpers.lean) — Exact `dsl_entry` identities, byte-level `patchPassedWord0`/`splAmount` bridge, `derivePda_ok`, `commit_slot_frame`, and `commit_spl_slot_facts`.
   - [`Percolator/Governance/Proofs/Governance.lean`](Proofs/Governance.lean) — Exact `↔` proofs for Op 5 (`FinalizeProposalIff`) and Op 10 (`VetoProposalIff`), unknown/empty opcode rejection, and Op 2 rejection (including `escrow.owner ≠ signer`, with exact `GErr.notOwner = 711` verified in `Abi/Governance.lean:239`).
@@ -35,7 +35,7 @@ Physical program-ID isolation: `GovernanceModule` holds **ZERO mint authority** 
 | 5 | `FinalizeProposal` | **`#128` DSL `VerifiedHandlerEv` + `dsl_entry` (`DeclEvent.silent`)** | None | **100% `handler = model`:** exact `↔` spec (`FinalizeProposalIff`), strict majority `2 * yes > max(snapshot, live)` within `slot < endSlot + period`, sets `passed := 1` |
 | 6 | `AllocVoteRecord` | Direct `SolanaM` (uses `derivePda`) | System Program only | Permissionless canonical `VoteRecord` allocation; escrow immutability & solvency preservation proved |
 | 7 | `CloseVoteEscrow` | Direct `SolanaM` | None | Owner-signed rent reclaim of empty (`amount == 0`) & unlocked escrow (`DEAD_MAGIC` tombstone); escrow exclusivity & solvency preservation proved |
-| 8 | `CloseVoteRecord` | Direct `SolanaM` (uses `checkPdaKey`) | None | Voter-signed rent reclaim after proposal voting closes (`DEAD_MAGIC` tombstone); escrow immutability & solvency preservation proved |
+| 8 | `CloseVoteRecord` | Direct `SolanaM` (uses `checkPdaKey`) | None | Voter-signed rent reclaim after proposal voting closes (`DEAD_MAGIC` tombstone), or once the proposal account is no longer program-owned (purged, even if re-funded with lamports); escrow immutability & solvency preservation proved |
 | 9 | `CloseProposal` | Direct `SolanaM` | None | Permissionless rent reclaim of non-passing or veto proposal after finalization window (`DEAD_MAGIC` tombstone); escrow immutability & solvency preservation proved |
 | 10 | `VetoProposal` | **`#128` DSL `VerifiedHandlerNEv 2` + `dsl_entry` (`DeclEvent.silent`)** | None | **100% `handler = model`:** exact `↔` spec (`VetoProposalIff`), atomic 2-target flip (`vetoProp.passed := 1`, `origProp.passed := 2`) |
 | `≥ 11` / empty | Unknown / empty ix | `GovernanceModule.dispatch` | None | Universally proved to abort with `GErr.badOp` / `Err.invalidInstructionData` and zero account mutation |
@@ -62,14 +62,14 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 ## Certified Binary, LiteSVM & Axiom Verification Summary
 
 - **Certified sBPF v3 Binary (`build/governance_module.so`):**
-  - Size: `26,704` bytes (`.text`: `26,368` B, `.rodata`: `0` B, `3,296` instructions, `0` heap bytes)
+  - Size: `26,720` bytes (`.text`: `26,384` B, `.rodata`: `0` B, `3,298` instructions, `0` heap bytes)
   - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`143` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
-  - SHA-256: `327b50f73c69a07915da6420dbb399753774677516a86f3610822cae88804cae` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
+  - SHA-256: `5cb6653b11b189254456fa7c8fa4c46d05f734e7aa08181ac73bf36a12fcd39f` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
-  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`327b50f7...`) + `incentives_module.so` (`bd8bc771...`) pair.
+  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`5cb6653b...`) + `incentives_module.so` (`bd8bc771...`) pair.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**
-  - `26` `#guard` assertions covering Op 0 Genesis (3), Op 5 (4), Op 10 (3), Op 2 with real off-curve SHA-256/Ed25519 PDA SPL `TransferChecked` (6, incl. wrong-owner err 711), Op 1 exact-credit & SPL transfer (4), unknown/empty dispatch (2), and concrete post-state mutations on `GovProposal.passed` and SPL vault/destination balances (4).
+  - `30` `#guard` assertions covering Op 0 Genesis (3), Op 5 (4), Op 10 (3), Op 2 with real off-curve SHA-256/Ed25519 PDA SPL `TransferChecked` (6, incl. wrong-owner err 711), Op 1 exact-credit & SPL transfer (4), unknown/empty dispatch (2), Op 8 reclaim against a dust-funded purged proposal plus the live-proposal rejection (4), and concrete post-state mutations on `GovProposal.passed` and SPL vault/destination balances (4).
 - **Axiom & Hygiene Audit (`#print axioms` + `LeanSVM.Verify.Hygiene.auditNamespace`):**
   - `Percolator.Governance.Proofs.audit_complete` depends strictly on `[propext, Classical.choice, Quot.sound]` (`0` `sorry`, `0` `admit`, `0` `native_decide`, `0` `bv_decide`, `0` `Lean.ofReduceBool`, `0` `Lean.trustCompiler`).
   - Zero transitive imports of `Percolator.Core` or `Percolator.Verify` anywhere under `Percolator/Governance/`.
@@ -83,7 +83,7 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 | `Impl/` | `Impl/Layout.lean` (105L / 74c), `Impl/Handlers.lean` (254L / 179c) | 359 | 253 | Human-audited `#128` DSL handlers, layouts, `DslLedger` model, consumer contracts |
 | `ProgImpl` | `GovernanceModule.lean` | 510 | 393 | Deployed dispatcher (`dsl_entry` for Ops 5 & 10 + 9 remaining handlers) |
 | `Audit/` | `Audit/Governance.lean` | 317 | 251 | Human-audited 8 universal promises + 8 paired `*NV` witnesses (**`Audit / Impl = 0.992x`** code LOC, **`Audit / (Impl + ProgImpl) = 0.389x`**) |
-| `Abi/` | `Abi/Governance.lean` | 268 | 208 | 26 executable real-entrypoint `#guard` tests |
+| `Abi/` | `Abi/Governance.lean` | 308 | 238 | 30 executable real-entrypoint `#guard` tests |
 | `Proofs/` | 15 leaves (`<= 1,100L` each; `Helpers`, `Governance`, `GovernanceHelpers`, `GovernanceUnlockFwd`, `GovernanceLockPrefix`, `GovernanceLock`, `GovernanceUnlockRev`, `GovernanceOpsInitCreate`, `GovernanceOp4CastVote`, `GovernanceOp6Alloc`, `GovernanceOpsClose`, `GovernanceEscrowBytes`, `GovernanceEscrowLedger`, `GovernanceKernelWitnesses`, `GovernanceNV`) | 11,084 | 10,628 | Machine-verified proofs (1,612 audited theorems, no human read required) |
 
 ---

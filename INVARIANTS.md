@@ -132,7 +132,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
 | `PercolatorVault` | `percolator_vault.so` | `72,904` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | cursor scratch |
 | `InsuranceModule` | `insurance_module.so` | `29,184` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | cursor scratch |
 | `RewardModule` | `reward_module.so` | `39,152` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | cursor scratch |
-| `GovernanceModule` | `governance_module.so` | `26,704` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | cursor scratch |
+| `GovernanceModule` | `governance_module.so` | `26,720` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | cursor scratch |
 | `IncentivesModule` | `incentives_module.so` | `38,976` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | cursor scratch |
 | `OracleAdapter` | `oracle_adapter.so` | `25,032` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | cursor scratch |
 | `OracleAmmMatcher` | `oracle_amm_matcher.so` | `35,648` | [`TypedCertifiedOracleAmmMatcher`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean) | cursor scratch |

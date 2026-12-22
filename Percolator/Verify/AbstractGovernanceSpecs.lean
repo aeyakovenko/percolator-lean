@@ -967,8 +967,8 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
         (readPubkey entry (ownerPtr prop) = readPubkey entry progId ∧
           entry.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
           entry.readU32 (dataPtr prop + GovProposal.magicOff) = DEAD_MAGIC) ∨
-        (entry.readU64 (prop + ABI.accDataLenOffset) = 0 ∧
-          entry.readU64 (prop + ABI.accLamportsOffset) = 0)) ∧
+        (readPubkey entry (ownerPtr prop) ≠
+          readPubkey entry progId)) ∧
       (VoteRecord.read pre (dataPtr voteRec)).voted = 0 ∧
       drainClosedAccount voteRec target pre = .ok () s' := by
   unfold handleCloseVoteRecord checkRec checkPdaKey resolveDrainDest at h

@@ -420,7 +420,7 @@ def handleCloseVoteRecord (input : Ptr) : SolanaM Unit := do
   let propLen ← AccountView.dataLen prop
   let propMagic ← if propLen == GovProposal.size then loadU32 pData 0 else pure 0
   let propLive := propOwnerMatches && propLen == GovProposal.size && propMagic == GOV_PROP_MAGIC
-  let propGc := propLen == 0 && (← AccountView.lamports prop) == 0
+  let propGc := !propOwnerMatches
   let propClosed :=
     (propOwnerMatches && propLen == GovProposal.size && propMagic == DEAD_MAGIC) || propGc
   let voteVoterMatches ← pubkeyEq (vData + VoteRecord.voterOff) (AccountView.keyPtr voter)

@@ -265,4 +265,44 @@ def lockMs : List TxAccMeta :=
 #guard ((runGov unlockPassChain abiGovPid unlockMs [abiOwnerKey]
   (unlockVoteIx 200)).acctOrEmpty abiVaultKey).splAmount == 300
 
+/-! ### Op 8 (`CloseVoteRecord`): dust-funded purged proposal (#373) -/
+
+/-- Canonical PDA `["govr", abiPropKey, abiOwnerKey]` under `abiGovPid` (bump 250). -/
+abbrev abiVoteRecKey : Pubkey :=
+  ⟨0x21bf4f2661f319b8, 0x47c9bef03364146b, 0x7522df4f2e151703, 0x77465f563ba6de0a⟩
+
+def mkVoteRecAcct : ChainAcct :=
+  let data := patchFieldList VoteRecord.size.toNat
+    [ (VoteRecord.magicOff.toNat, u32ToLeBytes GOV_VOTE_MAGIC)
+    , (VoteRecord.votedOff.toNat, [1])
+    , (VoteRecord.realmOff.toNat, pubkeyToBytes abiRealmKey)
+    , (VoteRecord.voterOff.toNat, pubkeyToBytes abiOwnerKey) ]
+  ⟨abiVoteRecKey, abiGovPid, 1_447_680, data, false⟩
+
+/-- The address of a closed and purged proposal, re-funded by anyone with the rent minimum. -/
+def dustPropChain : Chain :=
+  mkChain
+    [ (abiVoteRecKey, mkVoteRecAcct)
+    , (abiPropKey, ⟨abiPropKey, systemProgId, 890_880, mkZeroBytes 0, false⟩)
+    , (abiOwnerKey, abiOwnerAcct)
+    , (abiOtherKey, abiOtherAcct) ]
+    151
+
+def closeVoteMs : List TxAccMeta :=
+  [⟨abiVoteRecKey, true⟩, ⟨abiPropKey, false⟩, ⟨abiOwnerKey, false⟩, ⟨abiOtherKey, true⟩]
+def closeVoteIx : ByteArray := ByteArray.mk #[8]
+def dustClosed : Chain := runGov dustPropChain abiGovPid closeVoteMs [abiOwnerKey] closeVoteIx
+
+#guard runGovEntry dustPropChain closeVoteMs [abiOwnerKey] closeVoteIx == 0
+#guard (dustClosed.acctOrEmpty abiVoteRecKey).lamports == 0
+#guard (dustClosed.acctOrEmpty abiOtherKey).lamports == 500_000 + 1_447_680
+-- A live proposal still blocks reclaim before its voting window ends
+#guard runGovEntry
+  (mkChain
+      [ (abiVoteRecKey, mkVoteRecAcct)
+      , (abiPropKey, mkProposalAcct abiPropKey 0 0 0 0 abiOtherKey 100 1000 100)
+      , (abiOwnerKey, abiOwnerAcct)
+      , (abiOtherKey, abiOtherAcct) ]
+      99) closeVoteMs [abiOwnerKey] closeVoteIx == GErr.badParams
+
 end Percolator.Governance.Abi
