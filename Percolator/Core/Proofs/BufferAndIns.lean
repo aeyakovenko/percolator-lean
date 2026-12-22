@@ -10,16 +10,14 @@ import Percolator.Verify.PromiseCoreDebitFwd
 /-!
 # Percolator.Core.Proofs.BufferAndIns
 
-Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for the 4 remaining
+Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for two
 `Percolator.Core.VaultOps` opcodes — with ZERO shadow `VerifiedCpiHandler2` handlers:
-- Op 9 (`IxOp.withdrawInsurance`, `VaultOps.handleWithdrawInsurance`)
 - Op 24 (`IxOp.depositBuffer`, `VaultOps.handleDepositBuffer`)
-- Op 25 (`IxOp.withdrawBuffer`, `VaultOps.handleWithdrawBuffer`)
 - Op 21 (`IxOp.claimReward`, `VaultOps.handleClaimReward`)
 
-Reuses `AbstractVaultSpecsCollateral` (`handleWithdrawInsurance_gen`, `handleDepositBuffer_gen_noWrap`,
-`handleWithdrawBuffer_gen`, `handleClaimReward_complete`), `PromiseCoreDebitFwd` (`reaches_transfer`),
-`PromiseCoreFlatWithdrawFwd`, `SplTokenSpecs.mirrorExecTransferChecked_base`, and `Core.Abi.BufferAndIns`.
+Reuses `AbstractVaultSpecsCollateral` (`handleDepositBuffer_gen_noWrap`, `handleClaimReward_complete`),
+`PromiseCoreDebitFwd` (`reaches_transfer`), `PromiseCoreFlatWithdrawFwd`,
+`SplTokenSpecs.mirrorExecTransferChecked_base`, and `Core.Abi.BufferAndIns`.
 -/
 namespace Percolator.Core.Proofs
 
@@ -36,7 +34,7 @@ open Percolator.Core.Kernels Percolator.Core.VaultOps Percolator.Core.Abi
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.AbstractToken2022VaultCpi
 open Percolator.Verify.TypedChainComposition
 
-/-! ### 4. Shared Concrete Fixture & Constructive Forward Witnesses (Ops 9, 24, 25, 21) -/
+/-! ### 4. Shared Concrete Fixture & Constructive Forward Witnesses (Ops 9, 24, 21) -/
 
 private def bufInsChain : Chain := WitnessAuto.mkChain 1 bufInsAccts
 
@@ -44,8 +42,6 @@ private abbrev wInsMetas : List TxAccMeta :=
   withdrawInsuranceMetas abiDexKey abiWMktKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
 private abbrev dBufMetas : List TxAccMeta :=
   depositBufferMetas abiDexKey abiWMktKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
-private abbrev wBufMetas : List TxAccMeta :=
-  withdrawBufferMetas abiDexKey abiWMktKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
 private abbrev cRewMetas : List TxAccMeta :=
   claimRewardMetas abiDexKey abiWMktKey abiWOwnerKey abiWMintKey abiVaultKey abiWDestKey
 
@@ -352,10 +348,6 @@ private theorem op24_localSetup (sg : List Pubkey) :
     LocalTxSetup bufInsChain dBufMetas sg (depositBufferIx 40_000) abiVaultPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
-private theorem op25_localSetup (sg : List Pubkey) :
-    LocalTxSetup bufInsChain wBufMetas sg (withdrawBufferIx 40_000) abiVaultPid :=
-  ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
-
 private theorem op21_localSetup (sg : List Pubkey) :
     LocalTxSetup bufInsChain cRewMetas sg (claimRewardIx 40_000) abiVaultPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
@@ -370,17 +362,6 @@ private theorem op9_dispatch_ok :
     rw [u64_add_0] at h0
     exact h0.trans (by decide)
   exact draw_dispatch_ok 0 rfl rfl S hTag
-
-private theorem op25_dispatch_ok :
-    ∃ t, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx bufInsChain wBufMetas [abiWOwnerKey] (withdrawBufferIx 40_000) abiVaultPid) = .ok () t := by
-  have S := op25_localSetup [abiWOwnerKey]
-  have hTag : S.slots.sPre.readU8 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8) =
-      Percolator.InsuranceModule.poolWithdrawOp 1 := by
-    have h0 := S.ixByte 0 (by decide)
-    rw [u64_add_0] at h0
-    exact h0.trans (by decide)
-  exact draw_dispatch_ok 1 rfl rfl S hTag
 
 private theorem depositBuffer_performs {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 7 ≤ ms.length)
@@ -742,10 +723,6 @@ private theorem op21_dispatch_ok :
       (serializeTx bufInsChain cRewMetas [abiWOwnerKey] (claimRewardIx 40_000) abiVaultPid) = .ok () t :=
   op21_dispatch_ok_of (op21_localSetup [abiWOwnerKey])
 
-private theorem dex_with_vb_ti (d : Dex) (v t : UInt64) :
-    ({ d with vaultBalance := v, totalInsurance := t }).vaultBalance = v ∧
-    ({ d with vaultBalance := v, totalInsurance := t }).totalInsurance = t := ⟨rfl, rfl⟩
-
 private theorem dex_with_vb_tb (d : Dex) (v t : UInt64) :
     ({ d with vaultBalance := v, totalBuffer := t }).vaultBalance = v ∧
     ({ d with vaultBalance := v, totalBuffer := t }).totalBuffer = t := ⟨rfl, rfl⟩
@@ -754,13 +731,11 @@ private theorem dex_with_vb_tr (d : Dex) (v t : UInt64) :
     ({ d with vaultBalance := v, totalRewards := t }).vaultBalance = v ∧
     ({ d with vaultBalance := v, totalRewards := t }).totalRewards = t := ⟨rfl, rfl⟩
 
-private theorem mkt_with_ins (m : Market) (v : UInt64) : ({ m with insurance := v }).insurance = v := rfl
-
 private theorem mkt_with_buf (m : Market) (v : UInt64) : ({ m with buffer := v }).buffer = v := rfl
 
 private theorem mkt_with_rew (m : Market) (v : UInt64) : ({ m with rewardAccrued := v }).rewardAccrued = v := rfl
 
-/-! ### 5. The 8 Non-Vacuity Witnesses & Master Theorem `bufferAndIns_complete` -/
+/-! ### 5. The 4 Non-Vacuity Witnesses & Master Theorem `bufferAndIns_complete` -/
 
 theorem op9_2022_dispatch_ok :
     Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO
@@ -768,59 +743,6 @@ theorem op9_2022_dispatch_ok :
         (withdrawInsuranceIx 40_000) abiVaultPid token2022CpiHandler)) = true :=
   (op9_iff_and_t22_nv (op9_localSetup [abiWOwnerKey])
     (coreOk_of_dispatch_ok op9_dispatch_ok.choose_spec)).2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV := by
-  have hS := op9_localSetup [abiWOwnerKey]
-  have hOk := coreOk_of_dispatch_ok op9_dispatch_ok.choose_spec
-  obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
-    withdrawInsuranceBooksAndAuth_proved.1 bufInsChain abiVaultPid wInsMetas [abiWOwnerKey]
-      (withdrawInsuranceIx 40_000) hS (bufIns_vaultLive wInsMetas) (by decide +kernel)
-      (by decide) (by decide) hOk
-  unfold wInsMetas withdrawInsuranceMetas vault7Metas at hMs
-  simp only [List.cons.injEq] at hMs
-  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
-  have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.1
-  have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.1
-  have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.1
-  have hDestEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.2.1
-  have hAmtRead : byteArrayReadU64 (withdrawInsuranceIx 40_000) 1 = 40_000 := by decide +kernel
-  have hTail := op9_iff_and_t22_nv hS hOk
-  simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
-    ⟨hS, bufIns_vaultLive wInsMetas, by decide +kernel, by decide, by decide, by decide,
-    bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
-    bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_ti ..).1, hDexEq, hAmtRead],
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Dex.totalInsurance hdRead, (dex_with_vb_ti ..).2, hDexEq, hAmtRead],
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Market.insurance hmRead, mkt_with_ins, hMktEq, hAmtRead],
-    by rw [hvAmt, hVaultEq, hAmtRead],
-    by rw [hdstAmt, hDestEq, hAmtRead],
-    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
-    hTail⟩
-
-theorem withdrawInsuranceRejectsUnauthorizedNV_proved : WithdrawInsuranceRejectsUnauthorizedNV := by
-  have S := op9_localSetup []
-  have hPos : 0 < (withdrawInsuranceIx 40_000).size := by decide
-  have hOp : byteArrayRead (withdrawInsuranceIx 40_000) 0 = IxOp.withdrawInsurance := by decide
-  obtain ⟨hFail, hKeep⟩ := withdrawInsuranceRejectsUnauthorized_proved bufInsChain abiVaultPid
-    ⟨abiDexKey, true⟩ ⟨abiWMktKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWDestKey, true⟩
-    ⟨abiWMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨splTokenProgId, false⟩ [] [] (withdrawInsuranceIx 40_000)
-    S hPos hOp (Or.inl (by simp))
-  have hSignedOk := coreOk_of_dispatch_ok op9_dispatch_ok.choose_spec
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
-    bufIns_data_props.insAuth, hFail, hKeep, hSignedOk⟩
 
 private theorem mk_dBuf_nv {c : Chain} {pid dex mkt depositor srcTok mint vault : Pubkey}
     {d0 m0 src0 v0 : ChainAcct} {amt : UInt64}
@@ -880,59 +802,6 @@ theorem depositBufferRejectsUnsignedNV_proved : DepositBufferRejectsUnsignedNV :
     abiVaultKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
     bufIns_data_props.status, hFail, hKeep, hSignedOk⟩
 
-theorem withdrawBufferBooksAndAuthNV_proved : WithdrawBufferBooksAndAuthNV := by
-  have hS := op25_localSetup [abiWOwnerKey]
-  have hOk := coreOk_of_dispatch_ok op25_dispatch_ok.choose_spec
-  obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
-    withdrawBufferBooksAndAuth_proved.1 bufInsChain abiVaultPid wBufMetas [abiWOwnerKey]
-      (withdrawBufferIx 40_000) hS (bufIns_vaultLive wBufMetas) (by decide +kernel)
-      (by decide) (by decide) hOk
-  unfold wBufMetas withdrawBufferMetas vault7Metas at hMs
-  simp only [List.cons.injEq] at hMs
-  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
-  have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.1
-  have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.1
-  have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.1
-  have hDestEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.2.1
-  have hAmtRead : byteArrayReadU64 (withdrawBufferIx 40_000) 1 = 40_000 := by decide +kernel
-  have hTail := op25_iff_and_t22_nv hS hOk
-  simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
-    ⟨hS, bufIns_vaultLive wBufMetas, by decide +kernel, by decide, by decide, by decide,
-    bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
-    bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
-    by
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
-    by rw [hvAmt, hVaultEq, hAmtRead],
-    by rw [hdstAmt, hDestEq, hAmtRead],
-    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
-    hTail⟩
-
-theorem withdrawBufferRejectsUnauthorizedNV_proved : WithdrawBufferRejectsUnauthorizedNV := by
-  have S := op25_localSetup []
-  have hPos : 0 < (withdrawBufferIx 40_000).size := by decide
-  have hOp : byteArrayRead (withdrawBufferIx 40_000) 0 = IxOp.withdrawBuffer := by decide
-  obtain ⟨hFail, hKeep⟩ := withdrawBufferRejectsUnauthorized_proved bufInsChain abiVaultPid
-    ⟨abiDexKey, true⟩ ⟨abiWMktKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWDestKey, true⟩
-    ⟨abiWMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨splTokenProgId, false⟩ [] [] (withdrawBufferIx 40_000)
-    S hPos hOp (Or.inl (by simp))
-  have hSignedOk := coreOk_of_dispatch_ok op25_dispatch_ok.choose_spec
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
-    bufIns_data_props.bufAuth, hFail, hKeep, hSignedOk⟩
-
 theorem claimRewardBooksAndAuthNV_proved : ClaimRewardBooksAndAuthNV := by
   have hS := op21_localSetup [abiWOwnerKey]
   have hOk := coreOk_of_dispatch_ok op21_dispatch_ok.choose_spec
@@ -991,15 +860,11 @@ theorem claimRewardRejectsUnauthorizedNV_proved : ClaimRewardRejectsUnauthorized
     abiVaultKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
     bufIns_data_props.rewRec, hFail, hKeep, hSignedOk⟩
 
-/-- Master completeness proof for all 4 `BufferAndIns` VaultOps opcodes (8 promises + 8 NVs). -/
+/-- Master completeness proof for the 2 `BufferAndIns` VaultOps opcodes (4 promises + 4 NVs). -/
 theorem bufferAndIns_complete : BufferAndInsPromises :=
-  ⟨withdrawInsuranceBooksAndAuth_proved, withdrawInsuranceRejectsUnauthorized_proved,
-   depositBufferBooksAndSolvency_proved, depositBufferRejectsUnsigned_proved,
-   withdrawBufferBooksAndAuth_proved, withdrawBufferRejectsUnauthorized_proved,
+  ⟨depositBufferBooksAndSolvency_proved, depositBufferRejectsUnsigned_proved,
    claimRewardBooksAndAuth_proved, claimRewardRejectsUnauthorized_proved,
-   withdrawInsuranceBooksAndAuthNV_proved, withdrawInsuranceRejectsUnauthorizedNV_proved,
    depositBufferBooksAndSolvencyNV_proved, depositBufferRejectsUnsignedNV_proved,
-   withdrawBufferBooksAndAuthNV_proved, withdrawBufferRejectsUnauthorizedNV_proved,
    claimRewardBooksAndAuthNV_proved, claimRewardRejectsUnauthorizedNV_proved⟩
 
 end Percolator.Core.Proofs

@@ -4,6 +4,8 @@ import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.InitPortfolio
+import Percolator.Core.Audit.Pots
+import Percolator.Core.Audit.PotsExact
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Audit.LiquidateDsl
@@ -116,9 +118,8 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
   DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧
   DepositInsuranceBooksAndSolvency ∧ DepositInsuranceRejectsUnsigned ∧
-  WithdrawInsuranceBooksAndAuth ∧ WithdrawInsuranceRejectsUnauthorized ∧
+  PotsPromises ∧ PotsExact ∧
   DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
-  WithdrawBufferBooksAndAuth ∧ WithdrawBufferRejectsUnauthorized ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
   InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
   InitPortfolioPromises ∧
@@ -138,9 +139,8 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
   DepositInsuranceBooksAndSolvencyNV ∧ DepositInsuranceRejectsUnsignedNV ∧
-  WithdrawInsuranceBooksAndAuthNV ∧ WithdrawInsuranceRejectsUnauthorizedNV ∧
+  PotsPromisesNV ∧ PotsExactNV ∧
   DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
-  WithdrawBufferBooksAndAuthNV ∧ WithdrawBufferRejectsUnauthorizedNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV ∧
   InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
   InitPortfolioPromisesNV ∧

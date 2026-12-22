@@ -6,10 +6,9 @@ import LeanSVM.Svm.DeclExt
 # Percolator.Core.Audit.BufferAndIns
 
 Concise user-facing promises + `*NV` witnesses over REAL compiled `Percolator.Core.dispatch` for
-the 4 live `#128` DSL market vault ops — Op 9 (`withdrawInsuranceHandler`), Op 24
-(`depositBufferHandler`), Op 25 (`withdrawBufferHandler`), and Op 21 (`claimRewardHandler`) —
-expressed via the unified vault combinators in `Audit.Withdraw`, plus `#34` self-authority
-(`auth = vault`) exact forward + backward (`iff`) SPL settlement promises for Ops 9, 25, and 21.
+Op 24 (`depositBufferHandler`) and Op 21 (`claimRewardHandler`), expressed via the unified vault combinators in
+`Audit.Withdraw`, plus the `#34` self-authority (`auth = vault`) exact forward + backward (`iff`) SPL settlement
+statements, which Op 21 uses here and Ops 9 and 25 use in `Audit/PotsExact.lean`.
 -/
 namespace Percolator.Core.Audit
 
@@ -116,28 +115,6 @@ def claimRewardIx (reqAmt : UInt64) : ByteArray := amountIx IxOp.claimReward req
 abbrev rewardVaultMs (dex st auth dst mint vlt tok : TxAccMeta) (rest : List TxAccMeta) : List TxAccMeta :=
   dex :: st :: auth :: mint :: vlt :: dst :: tok :: rest
 
-def WithdrawInsuranceBooksAndAuth : Prop :=
-  VaultTransferPromise IxOp.withdrawInsurance false stdVaultMs (fun _ ix => byteArrayReadU64 ix 1)
-    (fun dexKey auth mData amt =>
-      let m0 := Market.readBytes mData
-      m0.dex = dexKey ∧ m0.insuranceAuth ≠ Pubkey.zero ∧ m0.insuranceAuth = auth ∧ amt ≤ m0.insurance)
-    (fun d0 amt => amt ≤ d0.totalInsurance)
-    (fun d0 amt => { d0 with vaultBalance := d0.vaultBalance - amt, totalInsurance := d0.totalInsurance - amt })
-    (fun m0Data m'Data amt =>
-      Market.readBytes m'Data =
-        { Market.readBytes m0Data with insurance := (Market.readBytes m0Data).insurance - amt }) ∧
-  PayoutSplV1Iff IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
-    Dex.totalInsuranceOff false false ∧
-  PayoutSplDyn2022Iff IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
-    Dex.totalInsuranceOff false false
-
-def WithdrawInsuranceRejectsUnauthorized : Prop :=
-  VaultRejectPromise IxOp.withdrawInsurance stdVaultMs fun auth mData ix sg =>
-    auth ∉ sg ∨
-      let m0 := Market.readBytes mData
-      m0.insuranceAuth = Pubkey.zero ∨ m0.insuranceAuth ≠ auth ∨
-      (9 ≤ ix.size ∧ (byteArrayReadU64 ix 1 = 0 ∨ m0.insurance < byteArrayReadU64 ix 1))
-
 def DepositBufferBooksAndSolvency : Prop :=
   VaultTransferPromise IxOp.depositBuffer true stdVaultMs (fun _ ix => byteArrayReadU64 ix 1)
     (fun dexKey _ mData amt =>
@@ -156,28 +133,6 @@ def DepositBufferRejectsUnsigned : Prop :=
       let m0 := Market.readBytes mData
       (m0.status ≠ STATUS_ACTIVE ∧ m0.status ≠ STATUS_WINDDOWN) ∨
       (9 ≤ ix.size ∧ byteArrayReadU64 ix 1 = 0)
-
-def WithdrawBufferBooksAndAuth : Prop :=
-  VaultTransferPromise IxOp.withdrawBuffer false stdVaultMs (fun _ ix => byteArrayReadU64 ix 1)
-    (fun dexKey auth mData amt =>
-      let m0 := Market.readBytes mData
-      m0.dex = dexKey ∧ m0.bufferAuth ≠ Pubkey.zero ∧ m0.bufferAuth = auth ∧ amt ≤ m0.buffer)
-    (fun d0 amt => amt ≤ d0.totalBuffer)
-    (fun d0 amt => { d0 with vaultBalance := d0.vaultBalance - amt, totalBuffer := d0.totalBuffer - amt })
-    (fun m0Data m'Data amt =>
-      Market.readBytes m'Data =
-        { Market.readBytes m0Data with buffer := (Market.readBytes m0Data).buffer - amt }) ∧
-  PayoutSplV1Iff IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
-    Dex.totalBufferOff false false ∧
-  PayoutSplDyn2022Iff IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
-    Dex.totalBufferOff false false
-
-def WithdrawBufferRejectsUnauthorized : Prop :=
-  VaultRejectPromise IxOp.withdrawBuffer stdVaultMs fun auth mData ix sg =>
-    auth ∉ sg ∨
-      let m0 := Market.readBytes mData
-      m0.bufferAuth = Pubkey.zero ∨ m0.bufferAuth ≠ auth ∨
-      (9 ≤ ix.size ∧ (byteArrayReadU64 ix 1 = 0 ∨ m0.buffer < byteArrayReadU64 ix 1))
 
 def ClaimRewardBooksAndAuth : Prop :=
   VaultTransferPromise IxOp.claimReward false rewardVaultMs
@@ -251,16 +206,6 @@ abbrev PayoutBookAndIffNV (op : UInt8) (authOff stateBucketOff dexBucketOff : UI
     Contract.succeeded r22 = true ∧
     (commitStep c22 s22 r22).accts = (h22.model x22 0 c22.acctOrEmpty).commit s22 c22
 
-def WithdrawInsuranceBooksAndAuthNV : Prop :=
-  PayoutBookAndIffNV IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
-    Dex.totalInsuranceOff false false
-    (fun d m a dst mt v tp => vault7Metas d m a dst mt v tp)
-    Dex.totalInsurance (fun bs => (Market.readBytes bs).insurance) withdrawInsuranceIx
-
-def WithdrawInsuranceRejectsUnauthorizedNV : Prop :=
-  VaultRejectNV IxOp.withdrawInsurance (fun d m a dst mt v => withdrawInsuranceMetas d m a dst mt v)
-    (fun _ auth bs => (Market.readBytes bs).insuranceAuth = auth)
-
 def DepositBufferBooksAndSolvencyNV : Prop :=
   VaultBookNV IxOp.depositBuffer true (fun d m a src mt v => depositBufferMetas d m a src mt v)
     Dex.totalBuffer (fun bs => (Market.readBytes bs).buffer)
@@ -268,16 +213,6 @@ def DepositBufferBooksAndSolvencyNV : Prop :=
 def DepositBufferRejectsUnsignedNV : Prop :=
   VaultRejectNV IxOp.depositBuffer (fun d m a src mt v => depositBufferMetas d m a src mt v)
     (fun _ _ bs => (Market.readBytes bs).status = STATUS_ACTIVE)
-
-def WithdrawBufferBooksAndAuthNV : Prop :=
-  PayoutBookAndIffNV IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
-    Dex.totalBufferOff false false
-    (fun d m a dst mt v tp => vault7Metas d m a dst mt v tp)
-    Dex.totalBuffer (fun bs => (Market.readBytes bs).buffer) withdrawBufferIx
-
-def WithdrawBufferRejectsUnauthorizedNV : Prop :=
-  VaultRejectNV IxOp.withdrawBuffer (fun d m a dst mt v => withdrawBufferMetas d m a dst mt v)
-    (fun _ auth bs => (Market.readBytes bs).bufferAuth = auth)
 
 def ClaimRewardBooksAndAuthNV : Prop :=
   PayoutBookAndIffNV IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
@@ -290,13 +225,9 @@ def ClaimRewardRejectsUnauthorizedNV : Prop :=
     (fun _ auth bs => (Market.readBytes bs).rewardRecipient = auth)
 
 def BufferAndInsPromises : Prop :=
-  WithdrawInsuranceBooksAndAuth ∧ WithdrawInsuranceRejectsUnauthorized ∧
   DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
-  WithdrawBufferBooksAndAuth ∧ WithdrawBufferRejectsUnauthorized ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
-  WithdrawInsuranceBooksAndAuthNV ∧ WithdrawInsuranceRejectsUnauthorizedNV ∧
   DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
-  WithdrawBufferBooksAndAuthNV ∧ WithdrawBufferRejectsUnauthorizedNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV
 
 end Percolator.Core.Audit

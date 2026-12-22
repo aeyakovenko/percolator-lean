@@ -200,16 +200,38 @@ open Percolator
 /-! ### The accounts of Core and their records -/
 
 def dexRec (c : Chain) (k : Pubkey) : Dex := Dex.readBytes (c.acctOrEmpty k).data
+def marketRec (c : Chain) (k : Pubkey) : Market := Market.readBytes (c.acctOrEmpty k).data
 def portfolioRec (c : Chain) (k : Pubkey) : PortfolioHeader := PortfolioHeader.readBytes (c.acctOrEmpty k).data
+
+/-- Tokens in a token account, as a natural number (so a sum excludes overflow). -/
+def tokens (c : Chain) (k : Pubkey) : Nat := (c.acctOrEmpty k).splAmount.toNat
+
+/-- From `a` to `b` only the data bytes `lo` to `hi - 1` change. The lamports change only for wrapped SOL. -/
+def OnlyBytes (lo hi : Nat) (a b : ChainAcct) : Prop :=
+  b.owner = a.owner ∧ b.data.size = a.data.size ∧ (a.splIsNative = 0 → b.lamports = a.lamports) ∧
+  ∀ i, i < lo ∨ hi ≤ i → byteArrayRead b.data i = byteArrayRead a.data i
+
+/-- Of a token account only the balance changes (data bytes 64 to 71): same mint, same owner, and nobody new may spend
+    from it. -/
+def OnlyBalance (a b : ChainAcct) : Prop := OnlyBytes 64 72 a b
 
 /-- A dex of this program. -/
 def IsDex (c : Chain) (pid k : Pubkey) : Prop :=
   (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Dex.size.toNat ∧ (dexRec c k).magic = MAGIC_DEX
 
+/-- A market of this program, belonging to this dex. -/
+def IsMarket (c : Chain) (pid dex k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Market.size.toNat ∧
+  (marketRec c k).magic = MAGIC_MARKET ∧ (marketRec c k).dex = dex
+
 /-- A portfolio of this program, belonging to this dex. -/
 def IsPortfolio (c : Chain) (pid dex k : Pubkey) : Prop :=
   (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = PflOff.size.toNat ∧
   (portfolioRec c k).magic = MAGIC_PORTFOLIO ∧ (portfolioRec c k).dex = dex
+
+/-- An account of SPL Token that holds tokens of this mint. -/
+def IsTokenAccount (c : Chain) (mint k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = splTokenProgId ∧ (c.acctOrEmpty k).data.size = 165 ∧ (c.acctOrEmpty k).splMint = mint
 
 /-! ### InitPortfolio (Op 5) as a transaction -/
 
