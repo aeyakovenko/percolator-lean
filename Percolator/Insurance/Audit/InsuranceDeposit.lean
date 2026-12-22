@@ -107,12 +107,4 @@ def DepositNV : Prop :=
   WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧ DelayedExitLiveNV ∧
   DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
 
-theorem failedCallChangesNothing : FailedCallChangesNothing := by
-  intro c pid ms sg ix cpi h
-  unfold insCpiOk HandlerContract.Contract.succeeded at h
-  unfold runInsCpi executeChainTxnWithCpi
-  split at h
-  · cases h
-  · next hE => simp only [hE]
-
 end Percolator.Insurance.Audit

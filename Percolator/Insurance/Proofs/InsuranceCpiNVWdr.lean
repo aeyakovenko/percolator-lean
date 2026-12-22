@@ -8,8 +8,7 @@ import LeanSVM.Verify.Hygiene
 /-!
 # Percolator.Insurance.Proofs.InsuranceCpiNV
 
-Concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`) and master bundle
-`insurance_cpi_complete : InsuranceCpiPromises` for `Percolator.InsuranceModule` Half 2.
+Concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`) of the Withdraw and cross-opcode promises.
 -/
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs

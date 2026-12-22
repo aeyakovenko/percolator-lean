@@ -14,7 +14,15 @@ set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs
 
-open Percolator.Insurance.Audit
+open LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator.Insurance.Audit
+
+theorem failedCallChangesNothing : FailedCallChangesNothing := by
+  intro c pid ms sg ix cpi h
+  unfold insCpiOk HandlerContract.Contract.succeeded at h
+  unfold runInsCpi executeChainTxnWithCpi
+  split at h
+  · cases h
+  · next hE => simp only [hE]
 
 theorem insurance_cpi_complete : InsuranceCpiPromises := by
   unfold InsuranceCpiPromises

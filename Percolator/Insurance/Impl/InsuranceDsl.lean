@@ -13,7 +13,7 @@ Declarative `LeanSVM` specifications of the insurance pool instructions:
 - Op 4 `RequestWithdraw` (`Query.Update`, `handleRequestWithdrawK`)
 - Op 5 `CancelWithdraw` (`RecordAction`, `handleCancelWithdraw`)
 
-Op 1 `Deposit` (`handleDepositK`) lives in `Percolator.Insurance.Impl.DepositDsl`.
+Op 1 `Deposit` (`handleDeposit`) lives in `Percolator.Insurance.Impl.DepositDsl`.
 -/
 
 namespace Percolator.InsuranceModule

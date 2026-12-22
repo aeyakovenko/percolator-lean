@@ -204,12 +204,6 @@ structure LiquidityLayout (s : SvmState) (pool receipt dex mkt percProg : Accoun
   cpiDisjRec : ∀ a ∈ receiptViews, accSlotDisjointFrom s a receipt.dataPtr InsRecOff.size.toNat
   dexMktKeyNe : accKey s dex ≠ accKey s mkt
 open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem_sub)
-structure InsDepositLayoutOk (s : SvmState) (pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg :
-    AccountView) : Prop extends LiquidityLayout s pool receipt dex mkt percProg [dex, mkt, owner, srcTok, mint,
-    vaultPda, tokProg] [dex, mkt, owner, srcTok, mint, vaultPda, tokProg] where
-  /-- A deposit always runs the Core CPI, which passes the market as writable, and Agave rejects a CPI that
-      escalates it. On a serialized transaction this is `metaIsWritable` of the market's meta. -/
-  mktCallerWritable : SplTokenSpecs.accCallerWritable s mkt = true
 structure InsWithdrawLayoutOk (s : SvmState) (pool receipt owner dex mkt destTok mint vaultPda tokProg percProg :
     AccountView) : Prop extends LiquidityLayout s pool receipt dex mkt percProg [dex, mkt, destTok, mint, vaultPda,
     tokProg] [dex, mkt, pool, destTok, mint, vaultPda, tokProg] where
