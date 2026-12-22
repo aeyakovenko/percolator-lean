@@ -106,35 +106,39 @@ impl P {
 /// Observation at slot T with 30 of 100 requested: every way to get more out before T + D.
 #[test]
 fn pool_queue_p1_no_more_shares_than_requested_leave_before_t_plus_d() {
-    let mut p = P::new();
-    let (a, b) = (p.lp(60 * U), p.lp(40 * U));
-    p.at(110);
-    assert_eq!(p.request(&a, 30 * U), "ok");
-    p.at(200);
-    let t = p.slot;
-    let start = p.total();
-    println!("RESULT p1 pending at T: 30000000 of {start}");
-    println!("RESULT p1 second request on a pending receipt: {}", p.request(&a, 10 * U));
-    println!("RESULT p1 withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
-    println!("RESULT p1 top up the queued receipt: {}", p.top_up(&a, 10 * U));
-    println!("RESULT p1 then withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
-    let c = p.lp(20 * U);
-    println!("RESULT p1 newcomer requests: {}", p.request(&c, p.shares(&c)));
-    println!("RESULT p1 holder without a request withdraws: {}", p.withdraw(&b, U));
-    println!("RESULT p1 holder without a request requests: {}", p.request(&b, p.shares(&b)));
-    let before = p.total();
-    println!("RESULT p1 pending receipt leaves in full at T: {}", p.withdraw(&a, 30 * U));
-    assert_eq!(before - p.total(), 30 * U);
-    println!("RESULT p1 the same owner asks again: {}", p.request(&a, p.shares(&a)));
-    p.at(t + D - 1);
-    let left = p.total();
-    for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
-        println!("RESULT p1 slot T+D-1, {name}: {}", p.withdraw(lp, U));
-    }
-    assert_eq!(p.total(), left);
-    p.at(t + D);
-    for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
-        println!("RESULT p1 slot T+D, {name} (requested in slot T): {}", p.withdraw(lp, U));
+    for kind in [0u8, 1] {
+        println!("RESULT p1 pool kind {kind}");
+        let mut p = P::with(D, kind);
+
+        let (a, b) = (p.lp(60 * U), p.lp(40 * U));
+        p.at(110);
+        assert_eq!(p.request(&a, 30 * U), "ok");
+        p.at(200);
+        let t = p.slot;
+        let start = p.total();
+        println!("RESULT p1 pending at T: 30000000 of {start}");
+        println!("RESULT p1 second request on a pending receipt: {}", p.request(&a, 10 * U));
+        println!("RESULT p1 withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
+        println!("RESULT p1 top up the queued receipt: {}", p.top_up(&a, 10 * U));
+        println!("RESULT p1 then withdraw more than pending: {}", p.withdraw(&a, 30 * U + 1));
+        let c = p.lp(20 * U);
+        println!("RESULT p1 newcomer requests: {}", p.request(&c, p.shares(&c)));
+        println!("RESULT p1 holder without a request withdraws: {}", p.withdraw(&b, U));
+        println!("RESULT p1 holder without a request requests: {}", p.request(&b, p.shares(&b)));
+        let before = p.total();
+        println!("RESULT p1 pending receipt leaves in full at T: {}", p.withdraw(&a, 30 * U));
+        assert_eq!(before - p.total(), 30 * U);
+        println!("RESULT p1 the same owner asks again: {}", p.request(&a, p.shares(&a)));
+        p.at(t + D - 1);
+        let left = p.total();
+        for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
+            println!("RESULT p1 slot T+D-1, {name}: {}", p.withdraw(lp, U));
+        }
+        assert_eq!(p.total(), left);
+        p.at(t + D);
+        for (name, lp) in [("asked again", &a), ("newcomer", &c), ("late request", &b)] {
+            println!("RESULT p1 slot T+D, {name} (requested in slot T): {}", p.withdraw(lp, U));
+        }
     }
 }
 
@@ -167,10 +171,16 @@ fn pool_queue_p3_buffer_pool_and_resolved_market() {
         send_ok(&mut p.svm, ix_start_wind_down(p.prog, p.mkt, admin.pubkey()), &p.payer, &[&p.payer, &admin]);
         p.at(100 + D + 700);
         send_ok(&mut p.svm, ix_resolve_market(p.prog, p.dex, p.mkt), &p.payer, &[&p.payer]);
+        // No position was ever opened, so resolution has no dust or orphan balances to sweep.
         println!("RESULT p3 kind {kind}: market status {}", read_u8(&p.svm, &p.mkt, MKT_STATUS));
+        let (vault0, a0, b0) = (token_amount(&p.svm, &p.vault), token_amount(&p.svm, &a.tok), token_amount(&p.svm, &b.tok));
         println!("RESULT p3 kind {kind}: holder without a request withdraws: {}", p.withdraw(&b, U));
         println!("RESULT p3 kind {kind}: more than pending: {}", p.withdraw(&a, 30 * U + 1));
         println!("RESULT p3 kind {kind}: the pending amount: {}", p.withdraw(&a, 30 * U));
+        let (got_a, got_b) = (token_amount(&p.svm, &a.tok) - a0, token_amount(&p.svm, &b.tok) - b0);
+        println!("RESULT p3 kind {kind}: tokens paid: requester {got_a}, other holder {got_b}, vault lost {}",
+            vault0 - token_amount(&p.svm, &p.vault));
+        assert_eq!((got_a, got_b, vault0 - token_amount(&p.svm, &p.vault)), (30 * U, 0, 30 * U));
         println!("RESULT p3 kind {kind}: asks after resolution: {}, withdraws at once: {}",
             p.request(&b, U), p.withdraw(&b, U));
     }
