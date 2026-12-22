@@ -4,6 +4,7 @@ import Percolator.Core.SimpleOps
 import Percolator.OracleAdapter
 import Percolator.Verify.AbstractKernelSpecs
 import LeanSVM.Verify.SymExec
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.SymExec LeanSVM.Verify.Query
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent

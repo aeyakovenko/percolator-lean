@@ -7,6 +7,7 @@ import LeanSVM.Verify.HandlerCpiValidate
 import LeanSVM.Verify.HandlerCpiForwarded
 import LeanSVM.Verify.CpiCommitted
 import LeanSVM.Verify.ReadBytesInverse
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /-!
 Insurance and buffer withdrawals share one computation. The two definitional equalities below

@@ -558,7 +558,7 @@ def spillHelper_7 : String × SpillFuncCert :=
         .ixBound 36 8 0 7), (3, .ixBound 28 8 1 8), (4, .stackPtr (-4112) (-4096) (-4112) (-4112)), (2,
         .const 0), (1, .accWalkOff (.atEndIx 36) 36), (0, .callerBox true 10040 (.hdrSafe))],
         affRels := [.addEq 14 1 13, .lin 13 7 8 0, .leReg 7 3], stackSlots := [], boxSlots := [] }), (5, {
-        entries := [(15, .range 1 18446744073709551615), (14, .accWalkOff (.ixSpan 8) 0), (13, .range 0 56), (7,
+        entries := [(15, .range 1 18446744073709551615), (14, .accWalkOff (.ixSpan 8) 0), (13, .ixBound 36 1 0 56), (7,
         .ixBound 36 8 0 7), (3, .ixBound 28 8 1 8), (4, .stackPtr (-4112) (-4096) (-4112) (-4112)), (2,
         .const 0), (1, .accWalkOff (.atEndIx 36) 36), (0, .callerBox true 10040 (.hdrSafe))],
         affRels := [.addEq 14 1 13, .lin 13 7 8 0, .leReg 7 3], stackSlots := [], boxSlots := [] })],
@@ -567,7 +567,7 @@ def spillHelper_7 : String × SpillFuncCert :=
           entries := [(4, .stackPtr (-4112) (-4096) (-4112) (-4112)), (3, .ixBound 28 8 1 8), (2, .const 0), (1,
           .accWalkOff (.atEndIx 36) 36), (0, .callerBox true 10040 (.hdrSafe))], affRels := [],
           stackSlots := [], boxSlots := [] }, calleeRetVal := .range 0 1, calleeInit := [], calleeWrites := [],
-          entryClean := true, preservesAccClean := false }, writtenBlocks := [], calleeWritesEq0 := [(-4112,
+          entryClean := true, preservesAccClean := true }, writtenBlocks := [], calleeWritesEq0 := [(-4112,
           -4104)], calleeWritesNe0 := [(-4104, -4096)], nonDupParamsEq0 := [], acc0NonDupEq0 := false,
           boxWrittenBlocks := [], calleeBoxWrites := [], calleeBoxWritesEq0 := [], calleeBoxWritesNe0 := [] })
 

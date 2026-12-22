@@ -743,7 +743,8 @@ private theorem findLegLoop_go (p mid i k : UInt64) (s : SvmState)
     have h1 : s.readU8 (legPtrAt p k) ≠ 0 := by
       simpa [Leg.read, Leg.activeOff, UInt64.add_zero] using hit.1
     have h2 : s.readU64 (legPtrAt p k + Leg.marketIdOff) = mid := hit.2
-    simp [h1, h2, rawLoadU64, SolanaM.bind, SolanaM.pure]
+    have h1' : s.mem (legPtrAt p k) ≠ 0 := h1
+    simp [h1', h2, rawLoadU64, SolanaM.bind, SolanaM.pure]
   · have hLt : k.toNat < i.toNat := Nat.lt_of_le_of_ne hle (fun h => hEq (UInt64.toNat_inj.mp h))
     have hNo := first k hLt
     have hNext : (k + 1).toNat = k.toNat + 1 := Percolator.Core.Kernels.Specs.succ_toNat (by omega)

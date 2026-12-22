@@ -6,6 +6,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Math Le
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher
 open Percolator.Verify.AbstractCompanionSuite (u64_min_toNat joinUnit readIf ammTail)
 open Percolator.Verify.TypedEwmaAndOcoSpecs (ite_bind_solana)
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.TypedCompanionStrengthened
 def AmmUtilization (post mark feed equity util count : UInt64) (capState : SvmState) : Prop :=
   if util > 0 then ∃ postNot maxNot midState endState,

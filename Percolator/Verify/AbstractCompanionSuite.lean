@@ -837,7 +837,7 @@ theorem limitMatcher_stop_trigger_direction {book offer qOff idx now : UInt64} {
   all_goals
     intro hT
     simp +decide only [hT, beq_self_eq_true, ↓reduceIte] at h
-    exact stopDir (by simp [hu]) h
+    exact stopDir (by simpa using hu) h
 theorem limitMatcher_trailing_trigger_direction {book offer qOff idx now : UInt64} {s t : SvmState}
     (hSp : 16 ≤ s.stackSp.toNat)
     (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
@@ -868,7 +868,7 @@ theorem limitMatcher_trailing_trigger_direction {book offer qOff idx now : UInt6
   simp +decide only [hT, beq_self_eq_true, ↓reduceIte] at h
   obtain ⟨_, h⟩ := continueOnFill h
   step h with delta s2 hDelta
-  have ⟨h1, h2⟩ := stopDir (by simp [hu]) h
+  have ⟨h1, h2⟩ := stopDir (by simpa using hu) h
   exact ⟨delta, (Math.mulDiv64Ceil_ok_spec _ _ _ _ _ _ hSp1 hDelta).2.1, h1, fun hb => by simpa using h2 hb⟩
 /-- Untriggered stop/take-profit/trailing orders can only fill when their exact trigger condition holds
     (with trailing-stop `delta` equal to `⌈trigger * trailBps / BPS_DEN⌉`). -/

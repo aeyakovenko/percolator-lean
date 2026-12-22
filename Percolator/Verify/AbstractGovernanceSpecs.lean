@@ -654,7 +654,7 @@ theorem gov_veto_requires_strict_veto_majority_and_window (input : Ptr) (s s' : 
   refine ⟨by cpi_free, ?_⟩
   unfold handleVetoProposal LeanSVM.Verify.DslEvent.verifiedBody checkedAdd64Err at h
   svm_symexec h
-  simp only [Fin.val_zero, Nat.zero_add] at h
+  simp only [Fin.val_zero] at h
   svm_symexec h
   have hparse := skip4_eq hreq hcursor hcursor_1 hcursor_2 hcursor_3 hskipAccounts
   have hadd := u64_add_no_overflow_of_ge hreq_31

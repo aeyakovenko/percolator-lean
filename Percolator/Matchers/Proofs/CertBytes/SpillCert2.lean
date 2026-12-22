@@ -581,7 +581,7 @@ def spillHelper_2 : String × SpillFuncCert :=
         calleeParams := #[0, 1], calleeEntry := {
           entries := [(1, .stackPtr (-4112) (-4096) (-4112) (-4112)), (0, .inputPtr 0 0)], affRels := [],
           stackSlots := [], boxSlots := [] }, calleeRetVal := .range 0 1, calleeInit := [], calleeWrites := [],
-          entryClean := true, preservesAccClean := false }, writtenBlocks := [(44, [(-16, -8)]), (45, [(-8,
+          entryClean := true, preservesAccClean := true }, writtenBlocks := [(44, [(-16, -8)]), (45, [(-8,
           0)])], calleeWritesEq0 := [(-4112, -4104)], calleeWritesNe0 := [(-4104, -4096)],
           nonDupParamsEq0 := [], acc0NonDupEq0 := true, boxWrittenBlocks := [], calleeBoxWrites := [],
           calleeBoxWritesEq0 := [], calleeBoxWritesNe0 := [] })

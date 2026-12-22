@@ -23,6 +23,7 @@ import LeanSVM.Verify.ExitViewAuto
 import LeanSVM.Verify.ConstructivePdaTransferAuto
 import LeanSVM.Verify.SplExitAuto
 import Percolator.Verify.PromiseCoreWindDownFwd
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 namespace Percolator.Verify.PromiseCoreFlatWithdrawFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)

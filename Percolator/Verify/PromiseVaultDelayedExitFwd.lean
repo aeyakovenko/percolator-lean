@@ -25,6 +25,7 @@ import Percolator.Verify.PromiseCoreKernelFwd
 import Percolator.Verify.PromiseCoreKernelFootprints
 import Percolator.Verify.TypedCertifiedPercolatorVault
 import LeanSVM.Verify.MonadPres
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 namespace Percolator.Verify.PromiseVaultDelayedExitFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)

@@ -1,6 +1,7 @@
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.PromiseCoreKernelFootprints
 import Percolator.Core.Kernels
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /-!
 # Percolator.Verify.TypedRefreshDslBridge

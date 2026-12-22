@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CalleeEntry
 import Percolator.Verify.PromiseCoreDebitFwd
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /-!
 # Percolator.Reward.Proofs.RewardCrossClaimFwd

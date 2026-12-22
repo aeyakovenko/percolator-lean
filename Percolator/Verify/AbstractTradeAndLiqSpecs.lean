@@ -9,6 +9,7 @@ namespace Percolator.Verify.AbstractTradeAndLiqSpecs
 open LeanSVM LeanSVM.Input LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SymExec
 open WireAuto.CpiBufAuto Percolator.Core.TradeAndLiqOps
 open Percolator.Core.Kernels hiding getClockSlot
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 scoped macro "peel " h:ident " with " v:rcasesPat st:ident run:ident : tactic =>
   `(tactic| obtain ⟨$v, $st, $run, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
 scoped macro "skipStep " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)

@@ -1,4 +1,5 @@
 import Percolator.Verify.TypedRefreshDslBridge
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /-!
 # Percolator.Verify.TypedTradeDslBridge

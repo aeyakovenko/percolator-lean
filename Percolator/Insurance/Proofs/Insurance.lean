@@ -7,6 +7,7 @@ import LeanSVM.Verify.TypedCpiExt
 import LeanSVM.Verify.CryptoPda
 import LeanSVM.Verify.ConstructiveCpiFwd
 import LeanSVM.Verify.Hygiene
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /-!
 # Percolator.Insurance.Proofs.Insurance

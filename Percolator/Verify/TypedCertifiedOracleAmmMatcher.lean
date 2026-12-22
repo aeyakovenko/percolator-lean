@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.TypedOracleAmmSpecs
+attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 
 /- Checked OracleAmmMatcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false

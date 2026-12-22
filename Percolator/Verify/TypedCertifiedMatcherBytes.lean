@@ -22,21 +22,18 @@
   - Three concrete `RawOutcome` witnesses (one accept, two rejects) do not use that premise: the
     kernel runs the certified instruction array, and `assemble_sound` carries the run to `.text`.
 
-  Documented upstream limitations observed on real `Percolator.Matcher` (`lean-svm@2db81bbf`):
-  1. `DataLenBoundsVC` (`lean-svm#136`, `LeanSVM/Compiler/DataLenBoundsVC.lean`):
-     `synthDataLenBoundsCert` returns `none` and `checkDataLenBounds` rejects
-     `Percolator.Matcher`: while `DataLenBoundsVC.lean` supports `.stackPtr`, `.stackAddr`,
-     and checked helper-argument propagation, `Percolator.Matcher` hits the combination of
-     runtime `skipAccounts` (`fn_0_`) / `nextCursor` (`fn_1_`) loop pointer tracking
-     (`PtrKind` only tracks static `slotBase (slot : Nat)` up to fixed `minSlots`, joining
-     distinct slots to `.unknown`), dynamic loop-indexed offsets (`d + i * 8`,
-     `d + 16 + i * 16`), and unspecified helper contracts across its 12 helper calls.
-  2. `SpillCertSynth` (`lean-svm#110`, `LeanSVM/Compiler/SpillTransfer.lean:1642-1645`):
-     On `lean-svm@2db81bbf`, `CertDump` fails on `copyAllowedMarketsLoop` (`fn_11_`) block 5
-     because `spillBinTransfer .add64 (.callerBox _ n .hdrSafe)` does not accept `.ixBound`.
-     A 1-entry sound witness refinement in `SpillCert3.lean:561` (`fn_11_` blk 5 reg 13 weakened
-     under `SpillVal.le` from `.ixBound 36 1 0 56` to `.range 0 56`) closes `checkSpillProgFrame`
-     without weakening soundness (and is fixed upstream in `lean-svm@5734faf`).
+  Documented upstream limitation observed on real `Percolator.Matcher` (`lean-svm@7fca91b`):
+  * `DataLenBoundsVC` (`lean-svm#136`, `LeanSVM/Compiler/DataLenBoundsVC.lean`):
+    `synthDataLenBoundsCert` returns `none` and `checkDataLenBounds` rejects
+    `Percolator.Matcher`: while `DataLenBoundsVC.lean` supports `.stackPtr`, `.stackAddr`,
+    and checked helper-argument propagation, `Percolator.Matcher` hits the combination of
+    runtime `skipAccounts` (`fn_0_`) / `nextCursor` (`fn_1_`) loop pointer tracking
+    (`PtrKind` only tracks static `slotBase (slot : Nat)` up to fixed `minSlots`, joining
+    distinct slots to `.unknown`), dynamic loop-indexed offsets (`d + i * 8`,
+    `d + 16 + i * 16`), and unspecified helper contracts across its 12 helper calls.
+
+  The spill certificate matches `lean-svm certify --dump-cert` on `lean-svm@7fca91b`, with no
+  hand-edited entry.
 -/
 import Percolator.Matcher
 import Percolator.Matchers.Proofs.CertBytes.RawRun
