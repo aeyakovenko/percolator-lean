@@ -1,14 +1,13 @@
 import LeanSVM.RecordAction
 import LeanSVM.Verify.QueryClose
 import LeanSVM.Verify.QueryCpiUpdate
-import LeanSVM.Verify.Token2022Specs
-import Percolator.Insurance.Impl.Helpers
+import Percolator.Insurance.Impl.Queries
 
 /-!
 # Percolator.Insurance.Impl.InsuranceDsl
 
 Declarative `LeanSVM` specifications of the insurance pool instructions:
-- Op 0 `InitPool` (guard/CPI prefix then `Query.Update`, `handleInitPool`)
+- Op 0 `InitPool` (`initPoolQuery`, hand-written create CPIs, then `Query.Update`, `handleInitPool`)
 - Op 2 `Withdraw` (`Query.CpiUpdate2`, `handleWithdrawK`)
 - Op 3 `CloseReceipt` (`Query.Close`, `handleCloseReceipt`)
 - Op 4 `RequestWithdraw` (`Query.Update`, `handleRequestWithdrawK`)
@@ -94,6 +93,7 @@ open LeanSVM.Verify.Query
   let newCap := if a.delay > 0 then (if newPending == 0 then 0 else a.exitCap - capLimit) else a.exitCap
   ⟨payout, capLimit, newTotSh, newRecSh, newMin, newPending, newReqSlot, newUnlock, newCap⟩
 
+/-- Post-clock checks and payout of Op 2 (`Withdraw`). -/
 @[inline] def withdrawComputeSpec (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan := do
   Scalar.when (a.cd > 0) do
     let cdUnlock ← Scalar.add a.depSlot a.cd
@@ -116,52 +116,10 @@ open LeanSVM.Verify.Query
     Scalar.require a.tokOk PErr.invalidTokenProg
   return plan
 
-@[inline] def withdrawComputeRun (a : WithdrawRead) (slot : UInt64) : SolanaM WithdrawPlan := do
-  let _ ← if a.cd > 0 then do
-    let cdUnlock ← checkedAdd64 a.depSlot a.cd
-    SolanaM.require (slot >= cdUnlock) IErr.cooldownActive
-  else Pure.pure ()
-  let capLimit ← if a.delay > 0 then do
-    SolanaM.require (a.pendingSh > 0) IErr.withdrawNotRequested
-    SolanaM.require (a.burn <= a.pendingSh) IErr.withdrawExceedsRequest
-    SolanaM.require (slot >= a.unlockSlot) IErr.withdrawTimerActive
-    mulDiv64 a.burn a.exitCap a.pendingSh
-  else Pure.pure 0xFFFFFFFFFFFFFFFF
-  let livePayout ← mulDiv64 a.burn a.ins a.totSh
-  let plan := mkWithdrawPlan a capLimit livePayout
-  SolanaM.require (plan.payout >= a.minPayout) IErr.minPayoutNotMet
-  let _ ← if plan.payout > 0 then do
-    SolanaM.require a.wDex Err.invalidAccountData
-    SolanaM.require a.wMkt Err.invalidAccountData
-    SolanaM.require a.wDest Err.invalidAccountData
-    SolanaM.require a.wVault Err.invalidAccountData
-    SolanaM.require a.tokOk PErr.invalidTokenProg
-  else Pure.pure ()
-  return plan
-
-private theorem withdrawCompute_run_eq (a : WithdrawRead) (slot : UInt64) :
-    (withdrawComputeSpec a slot).run = withdrawComputeRun a slot := by
-  have hAssoc : ∀ {α β γ} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
-      (m.bind f).bind g = m.bind (fun x => (f x).bind g) := by
-    intro α β γ m f g
-    funext s
-    dsimp only [SolanaM.bind]
-    cases m s
-    all_goals rfl
-  have hPure : ∀ {α β} (x : α) (f : α → SolanaM β), (SolanaM.pure x).bind f = f x :=
-    fun _ _ => rfl
-  have hIte : ∀ {α β} (p : Prop) [Decidable p] (t e : SolanaM α) (f : α → SolanaM β),
-      (if p then t else e).bind f = if p then t.bind f else e.bind f := by
-    intro α β p _ t e f
-    split
-    all_goals rfl
-  simp only [withdrawComputeSpec, withdrawComputeRun, Scalar.when, Scalar.ite, Scalar.require,
-    Scalar.add, Scalar.mulDiv, Scalar.bind, Scalar.pure, Bind.bind, Pure.pure, decide_eq_true_eq,
-    hIte, hAssoc, hPure]
-
+/-- `withdrawComputeSpec`, compiled from its unrolled body. -/
 @[inline] def withdrawCompute (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan :=
-  ⟨withdrawComputeRun a slot, (withdrawComputeSpec a slot).eval,
-    fun s => withdrawCompute_run_eq a slot ▸ (withdrawComputeSpec a slot).valid s⟩
+  ⟨unroll_entry_flat (withdrawComputeSpec a slot).run, (withdrawComputeSpec a slot).eval,
+    fun s => (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) s).trans ((withdrawComputeSpec a slot).valid s)⟩
 
 end WithdrawScalar
 
@@ -266,25 +224,8 @@ open WithdrawPos LeanSVM.Verify.Query in
 def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10) Err.invalidInstructionData
-  let receipt  ← AccountView.nextCursor pool
-  let owner    ← AccountView.nextCursor receipt
-  let dex      ← AccountView.nextCursor owner
-  let mkt      ← AccountView.nextCursor dex
-  let destTok  ← AccountView.nextCursor mkt
-  let mint     ← AccountView.nextCursor destTok
-  let vaultPda ← AccountView.nextCursor mint
-  let tokProg  ← AccountView.nextCursor vaultPda
-  let percProg ← AccountView.nextCursor tokProg
-  requireNonDup pool
-  requireNonDup receipt
-  requireNonDup owner
-  requireNonDup dex
-  requireNonDup mkt
-  requireNonDup destTok
-  requireNonDup mint
-  requireNonDup vaultPda
-  requireNonDup tokProg
-  requireNonDup percProg
+  let (pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg) ←
+    poolAccounts10 pool
   let slot (i : WithdrawPos) := match i with
     | .pool => pool
     | .receipt => receipt
@@ -436,17 +377,6 @@ def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
 def handleCancelWithdraw (input : Ptr) : SolanaM Unit :=
   cancelAction.runEntry getClockSlot input
 
-/-- Read the pubkey of account slot `i` as a `Query`. -/
-@[inline] def readKey {ι : Type} {l : Nat} (i : ι) : LeanSVM.Verify.Query ι l LeanSVM.Verify.Pubkey :=
-  ⟨fun p => LeanSVM.Verify.loadPubkeyAt (AccountView.keyPtr (p.slot i)) 0,
-   fun x => .ok (x.key i),
-   fun _ => True,
-   fun h _ => by
-     have hk := h.key (.account i) trivial
-     exact (LeanSVM.Verify.loadPubkeyAt_ok_iff _ 0 _ _ _).mpr
-       ⟨by simpa [LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.Key.get, LeanSVM.Verify.u64_add_0]
-         using hk.symm, rfl⟩⟩
-
 inductive InitPos where
   | pool | payer | mkt | dex | mint | core | sys
 
@@ -458,68 +388,64 @@ structure InitPoolVals where
   delay : UInt64
   marketId : UInt64
 
-/-- Guards, rent top-up and PDA-signed `Allocate` + `Assign` of `InitPool`. -/
+/-- Scalar bounds on `InitPool` instruction parameters. -/
+@[inline] def initPoolParamsS (poolKind : UInt8)
+    (cooldownSlots withdrawDelaySlots rentLamports : UInt64) :
+    LeanSVM.Verify.Query.Scalar Unit := do
+  LeanSVM.Verify.Query.Scalar.require (poolKind <= 1) PErr.invalidParams
+  LeanSVM.Verify.Query.Scalar.require (cooldownSlots <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
+  LeanSVM.Verify.Query.Scalar.require (withdrawDelaySlots <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
+  LeanSVM.Verify.Query.Scalar.require (rentLamports >= 2_060_160) PErr.invalidParams
+
+open InitPos LeanSVM.Verify.Query in
+/-- Declarative guards, ix decoding, and account checks for Op 0 (`InitPool`). -/
+@[inline] def initPoolQuery : LeanSVM.Verify.Query InitPos 0 (InitPoolVals × UInt64) := do
+  let ixL ← ixLen
+  check (ixL >= 18) Err.invalidInstructionData
+  check (← signer payer) Err.missingRequiredSignature
+  check (← writable pool) Err.invalidAccountData
+  check (← writable payer) Err.invalidAccountData
+  queryCheckSystemProg sys
+  check (!(← signer pool)) PErr.invalidParams
+  let bump ← argByteAt 1
+  let cooldownSlots ← argAt 2
+  let rentLamports ← argAt 10
+  let withdrawDelaySlots ← branch (ixL >= 26) (argAt 18) (Pure.pure 0)
+  let poolKind ← branch (ixL >= 27) (argByteAt 26) (Pure.pure 0)
+  (initPoolParamsS poolKind cooldownSlots withdrawDelaySlots rentLamports).query
+  -- Only an uncreated System-owned 0-byte PDA: blocks re-init and dirty buffers, allows pre-funded lamports.
+  check (← same (.owner pool) (.account sys)) Err.accountAlreadyInitialized
+  check ((← size pool) == 0) Err.accountAlreadyInitialized
+  check (← same (.owner mkt) (.account core)) Err.illegalOwner
+  check ((← size mkt) >= MktOff.size) Err.invalidAccountData
+  check ((← tag mkt MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  -- Bind this exact market instance (Issue #54 #5): a market re-created at this pubkey has another id.
+  let marketId ← word mkt MktOff.marketId
+  check (← same (.field mkt MktOff.dex) (.account dex)) IErr.dexMismatch
+  check (← same (.field mkt (poolAuthOff poolKind)) (.account pool)) IErr.authMismatch
+  check (← same (.owner dex) (.account core)) Err.illegalOwner
+  check ((← size dex) >= DexOff.size) Err.invalidAccountData
+  check ((← tag dex DexOff.magic) == MAGIC_DEX) PErr.invalidMagic
+  check (← same (.field dex DexOff.quoteMint) (.account mint)) IErr.mintMismatch
+  return (⟨bump, poolKind, cooldownSlots, withdrawDelaySlots, marketId⟩, rentLamports)
+
+/-- Guards (`initPoolQuery`), then the hand-written rent top-up and PDA-signed `Allocate` + `Assign`.
+    The runtime checks the signer seeds against `pool`, which the guards refuse as a transaction signer,
+    so no SHA-256 derivation is needed here. -/
 @[inline] def initPoolPrefix (p : LeanSVM.Verify.Query.Cursor InitPos) : SolanaM InitPoolVals := do
+  let (g, rentLamports) ← initPoolQuery.run p
   let pool := p.slot .pool
   let payer := p.slot .payer
   let mkt := p.slot .mkt
-  let dex := p.slot .dex
-  let quoteMint := p.slot .mint
-  let percProg := p.slot .core
   let sysProg := p.slot .sys
-  let ix := p.ix
-  let progId := p.pid
-  SolanaM.require (ix.len >= 18) Err.invalidInstructionData
-  SolanaM.require (← AccountView.isSigner payer) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable payer) Err.invalidAccountData
-  checkSystemProg sysProg
-  SolanaM.require (!(← AccountView.isSigner pool)) PErr.invalidParams
-
-  let bump          ← loadU8  ix.ptr 1
-  let cooldownSlots ← loadU64 ix.ptr 2
-  let rentLamports  ← loadU64 ix.ptr 10
-  let withdrawDelaySlots ← if ix.len >= 26 then loadU64 ix.ptr 18 else pure 0
-  let poolKind ← if ix.len >= 27 then loadU8 ix.ptr 26 else pure 0
-  SolanaM.require (poolKind <= 1) PErr.invalidParams
-  SolanaM.require (cooldownSlots <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
-  SolanaM.require (withdrawDelaySlots <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
-  SolanaM.require (rentLamports >= 2_060_160) PErr.invalidParams
-
-  -- Require `pool` is an uncreated System-owned 0-byte PDA (blocks re-init & dirty-buffer attacks
-  -- while staying 100% immune to 1-lamport pre-funding griefing on real clusters!).
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr pool) (AccountView.keyPtr sysProg)) Err.accountAlreadyInitialized
-  SolanaM.require ((← AccountView.dataLen pool) == 0) Err.accountAlreadyInitialized
-
-  -- Verify genuine Core `Market` & `Dex` owned by `percProg` and `mkt.insuranceAuth == pool.key`!
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) >= MktOff.size) Err.invalidAccountData
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-  -- Bind the exact Core `Market` instance (Issue #54 #5): a re-created market at this pubkey differs.
-  let marketId ← loadU64 mData MktOff.marketId
-  SolanaM.require (← pubkeyEq (mData + MktOff.dex) (AccountView.keyPtr dex)) IErr.dexMismatch
-  SolanaM.require (← pubkeyEq (mData + poolAuthOff poolKind)
-    (AccountView.keyPtr pool)) IErr.authMismatch
-
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr dex) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen dex) >= DexOff.size) Err.invalidAccountData
-  let dData := AccountView.dataPtr dex
-  SolanaM.require ((← loadU32 dData DexOff.magic) == MAGIC_DEX) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (dData + DexOff.quoteMint) (AccountView.keyPtr quoteMint)) IErr.mintMismatch
-
-  -- Create `pool` PDA on-chain via SystemProgram Transfer + PDA-signed Allocate + Assign!
-  -- Combined with `!(isSigner pool)`, Agave runtime enforces exact off-curve PDA derivation
-  -- `["ins_pool", mkt.key, cooldownSlots_le, bump]`, making hand-rolled `sysSha256` redundant.
   let curLam ← AccountView.lamports pool
   if curLam < rentLamports then
     systemTransfer sysProg payer pool (rentLamports - curLam)
-  systemAllocateInsPoolSigned sysProg pool InsPoolOff.size (AccountView.keyPtr mkt) (ix.ptr + 2)
-    withdrawDelaySlots bump (poolTag poolKind)
-  systemAssignInsPoolSigned   sysProg pool progId (AccountView.keyPtr mkt) (ix.ptr + 2)
-    withdrawDelaySlots bump (poolTag poolKind)
-
-  return ⟨bump, poolKind, cooldownSlots, withdrawDelaySlots, marketId⟩
+  systemAllocateInsPoolSigned sysProg pool InsPoolOff.size (AccountView.keyPtr mkt) (p.ix.ptr + 2)
+    g.delay g.bump (poolTag g.kind)
+  systemAssignInsPoolSigned sysProg pool p.pid (AccountView.keyPtr mkt) (p.ix.ptr + 2)
+    g.delay g.bump (poolTag g.kind)
+  return g
 
 /-- Four consecutive words of a pubkey at byte offset `off`. -/
 @[inline] def putKey (off : UInt64) (k : LeanSVM.Verify.Pubkey) (next : LeanSVM.Writes) : LeanSVM.Writes :=

@@ -373,7 +373,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
       · simp [Pure.pure, SolanaM.pure] at hPeek
         exact hPeek.2.symm
     subst hPeekEq
-    unfold handleWithdrawK at hWdK
+    rw [handleWithdrawK_eq] at hWdK
     rw [bind_ok hv.parseIxOnly_valid] at hWdK
     dsimp only at hWdK
     obtain ⟨hGe10, hWdK⟩ := SvmPeel.bind_require_ok hWdK

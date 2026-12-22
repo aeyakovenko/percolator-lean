@@ -196,7 +196,7 @@ private theorem wd_dispatch_to_action {c : Chain} {pid : Pubkey} {ms : List TxAc
     rw [hRd]
     rfl
   rw [bind_ok hPeek]
-  unfold handleWithdrawK
+  rw [handleWithdrawK_eq]
   rw [bind_ok hv.parseIxOnly_valid]
   dsimp only
   have hCount : decide (UInt64.ofNat (txAccSpecs c ms sg).length ≥ 10) = true :=

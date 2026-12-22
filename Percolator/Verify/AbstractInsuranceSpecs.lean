@@ -587,7 +587,7 @@ theorem insuranceModule_initPool_enforces_rent_floor_168 {input : Ptr} {s s' : S
   unfold InsuranceModule.handleInitPool at h
   svm_symexec h
   obtain ⟨g, sG, h, _⟩ := (bind_ok_iff ..).mp h
-  unfold InsuranceModule.initPoolPrefix at h
+  rw [InsuranceModule.initPoolPrefix_eq] at h
   dsimp only at h
   svm_symexec h
   replace h := peel_optLoadU8 (peel_optLoad h)
@@ -866,7 +866,7 @@ theorem Kit.withdrawKPeel {k : UInt8} {input : Ptr} {s s' : SvmState}
           | .pool => pool | .receipt => receipt | .owner => owner | .dex => dex | .mkt => mkt
           | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg,
           ix, progId⟩ (withdrawMidState s1 pool receipt plan) = .ok () s' := by
-  unfold InsuranceModule.handleWithdrawK at h
+  rw [InsuranceModule.handleWithdrawK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup]
   let cur : Query.Cursor WithdrawPos := ⟨fun i => match i with
     | .pool => pool | .receipt => receipt | .owner => owner | .dex => dex | .mkt => mkt

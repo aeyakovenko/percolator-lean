@@ -72,15 +72,17 @@ svm_struct InsPool where
   | marketId : u64 @ 160
 
 /-- Cash NAV a queued exit is priced at, by pool kind: saturating `I + F` for insurance (`0`), `B` for a buffer pool. -/
-def navRec (k : UInt8) (m : Market) : UInt64 := if k == 0 then satAdd64 m.insurance m.insFronted else m.buffer
+def navRec (k : UInt8) (m : Market) : UInt64 :=
+  if k == 0 then InsuranceModule.satAdd64 m.insurance m.insFronted else m.buffer
 
 /-- Saturated `I + F` equals `min (I + F) (2^64 - 1)` and never undercuts unencumbered cash `I`. -/
-theorem satAdd64_toNat (a b : UInt64) : (satAdd64 a b).toNat = min (a.toNat + b.toNat) (2 ^ 64 - 1) := by
+theorem satAdd64_toNat (a b : UInt64) :
+    (InsuranceModule.satAdd64 a b).toNat = min (a.toNat + b.toNat) (2 ^ 64 - 1) := by
   have hmax : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
   have hb := b.toNat_lt
   have hsub : (0xFFFFFFFFFFFFFFFF - b).toNat = 2 ^ 64 - 1 - b.toNat := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hmax]
-  unfold satAdd64
+  unfold InsuranceModule.satAdd64
   split
   · rename_i h
     have hgt : a.toNat > (0xFFFFFFFFFFFFFFFF - b).toNat := UInt64.lt_iff_toNat_lt.mp h
@@ -90,7 +92,7 @@ theorem satAdd64_toNat (a b : UInt64) : (satAdd64 a b).toNat = min (a.toNat + b.
     have hadd : (a + b).toNat = a.toNat + b.toNat := u64_add_toNat_noWrap (by omega)
     omega
 
-theorem satAdd64_ge_left (a b : UInt64) : a ≤ satAdd64 a b := by
+theorem satAdd64_ge_left (a b : UInt64) : a ≤ InsuranceModule.satAdd64 a b := by
   apply UInt64.le_iff_toNat_le.mpr
   rw [satAdd64_toNat]
   have := a.toNat_lt

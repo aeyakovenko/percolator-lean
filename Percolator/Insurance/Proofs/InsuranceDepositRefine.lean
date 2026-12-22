@@ -5,6 +5,7 @@ the proof of `handleDepositSeq_eq` were written by ripsolve `port.sh`; the store
 import Percolator.InsuranceModule
 import LeanSVM.Verify.Query
 import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
+import Percolator.Insurance.Proofs.InsuranceDslEq
 namespace PortEq
 private theorem ite_bind_eq {α β : Type} (c : Prop) [Decidable c] (a b : LeanSVM.SolanaM α) (f : α → LeanSVM.SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
@@ -276,7 +277,8 @@ theorem run_depositAction_eq (kind : UInt8) (g : DepositPlan) (clock : SolanaM U
   exact after curSlot
 
 theorem handleDepositK_eq_seq (kind : UInt8) (input : Ptr) : handleDepositK kind input = handleDepositSeq kind input := by
-  unfold handleDepositK handleDepositSeq
+  rw [Percolator.InsuranceModule.handleDepositK_accounts_eq]
+  unfold handleDepositSeq
   simp only [run_depositAction_eq]
   rfl
 
@@ -426,7 +428,7 @@ theorem handleDepositSeq_eq (kind : UInt8) (input : Ptr) : handleDepositSeq kind
       extract_lets +onlyGivenNames -merge j0 j1
       subst j0
       subst j1
-      refine PortEq.to_left (PortEq.head_is (by simp -zeta only [Percolator.InsuranceModule.depositPrefix, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Writes.nil]; rfl)) ?_
+      refine PortEq.to_left (PortEq.head_is (Percolator.InsuranceModule.depositPrefix_eq kind _)) ?_
       extract_lets +onlyGivenNames -merge j2 j3 j4 j5 j6 j7 j8 j9 j10 j11 j12 j13
       subst j2
       subst j3

@@ -596,7 +596,7 @@ theorem withdraw_route (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 
   refine Eq.trans (show _ = handleWithdraw ACC_MEM_LO (wEntry S sp) from dispatch_eq_of_opcode op) ?_
   unfold handleWithdraw
   rw [bind_ok (withdraw_peek S sp).run]
-  unfold handleWithdrawK
+  rw [handleWithdrawK_eq]
   refine (bind_ok parse).trans ?_
   dsimp only
   refine (bind_ok (require_succeeds _ _ _ count)).trans ?_

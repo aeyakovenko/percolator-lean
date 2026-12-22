@@ -395,7 +395,7 @@ private theorem withdraw_dispatch_st (S : StrictInput.Prefix 10 c wm sg ix pid) 
   refine hDisp.trans ?_
   change (peekPoolKind ACC_MEM_LO >>= fun k' => handleWithdrawK k' ACC_MEM_LO) st = _
   rw [bind_ok hPeek]
-  unfold handleWithdrawK
+  rw [handleWithdrawK_eq]
   refine (bind_ok hParse).trans ?_
   refine (bind_ok (require_succeeds _ _ _ hCnt)).trans ?_
   iterate 9 refine (bind_ok (hNc _ (by decide))).trans ?_

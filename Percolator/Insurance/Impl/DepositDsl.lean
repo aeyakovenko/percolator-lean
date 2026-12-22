@@ -1,13 +1,13 @@
 import LeanSVM.Math
 import LeanSVM.Verify.QueryCpiUpdate
-import LeanSVM.Verify.Token2022Specs
-import Percolator.Insurance.Impl.Helpers
+import Percolator.Insurance.Impl.Queries
 
 /-!
 # Percolator.Insurance.Impl.DepositDsl
 
-Op 1 `Deposit` (`handleDepositK`): an imperative guard, pricing and receipt-init prefix (`depositPrefix`),
-then the two-account `Query.CpiUpdate2` commit (`depositAction`) whose continuation makes the Core CPI.
+Op 1 `Deposit` (`handleDepositK`): `Query` guards and `Scalar` pricing (`depositPrefix`), then the two-account
+`Query.CpiUpdate2` commit (`depositAction`). Hand-written: the first-use receipt stores in `depositPrefix`, the
+`u32` bucket store and the Core CPI in `depositAfter`.
 -/
 
 namespace Percolator.InsuranceModule
@@ -47,90 +47,147 @@ structure DepositPlan where
   oldMin : UInt64
   newRecSh : UInt64
 
+open DepositPos LeanSVM.Verify.Query in
+/-- Declarative NAV read for Op 1 (`Deposit`), retaining `@[noinline] depositNav`. -/
+@[inline] def depositNavQ (kind : UInt8) : LeanSVM.Verify.Query DepositPos 0 UInt64 :=
+  specialize
+    (branch (kind == 0)
+      (do
+        let ins ← word mkt MktOff.insurance
+        let fronted ← word mkt MktOff.insFronted
+        check (fronted == 0) PErr.nonzeroState
+        Pure.pure ins)
+      (word mkt MktOff.buffer))
+    (fun p => depositNav kind (AccountView.dataPtr (p.slot mkt))) rfl
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Pre-`minShares` guards and `amount` decode for Op 1 (`Deposit`). -/
+@[inline] def depositPreMinQ : LeanSVM.Verify.Query DepositPos 0 UInt64 := do
+  check (← writable pool) Err.invalidAccountData
+  check (← writable receipt) Err.invalidAccountData
+  check (← signer owner) Err.missingRequiredSignature
+  check (← writable dex) Err.invalidAccountData
+  check (← writable mkt) Err.invalidAccountData
+  check (← writable src) Err.invalidAccountData
+  check (← writable vault) Err.invalidAccountData
+  specialize (do
+    check (← same (.owner pool) .program) Err.illegalOwner
+    check ((← size pool) >= InsPoolOff.size) Err.invalidAccountData
+    check ((← tag pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)
+    (fun p => checkInsPool (p.slot pool) p.pid) rfl
+  queryCheckTokenOr2022 token PErr.invalidTokenProg
+  let amount ← argAt 1
+  check (amount > 0) PErr.invalidParams
+  return amount
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Optional `minShares` slippage floor (`0` for the legacy 9-byte ix). -/
+@[inline] def depositMinSharesQ : LeanSVM.Verify.Query DepositPos 0 UInt64 := do
+  let ixL ← ixLen
+  branch (ixL >= 17) (argAt 9) (Pure.pure 0)
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Pool, market, NAV, and receipt-header guards for Op 1 (`Deposit`): returns `(nav, totSh)`. -/
+@[inline] def depositPostMinQ (kind : UInt8) :
+    LeanSVM.Verify.Query DepositPos 0 (UInt64 × UInt64) := do
+  check (← same (.account core) (.field pool InsPoolOff.percolatorProg)) IErr.progMismatch
+  check (← same (.account dex) (.field pool InsPoolOff.dex)) IErr.dexMismatch
+  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
+  check (← same (.account mint) (.field pool InsPoolOff.quoteMint)) IErr.mintMismatch
+  check (← same (.owner mkt) (.account core)) Err.illegalOwner
+  check ((← size mkt) >= MktOff.size) Err.invalidAccountData
+  check ((← tag mkt MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  specialize (do
+    let pId ← word pool InsPoolOff.marketId
+    let mId ← word mkt MktOff.marketId
+    check (pId == mId) PErr.marketMismatch)
+    (fun p => requireMarketId (AccountView.dataPtr (p.slot pool))
+      (AccountView.dataPtr (p.slot mkt))) rfl
+  check ((← byte mkt MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
+  -- Live NAV before the CPI. `kind = 0` requires `mkt.insFronted == 0` (Issue #252).
+  let nav ← depositNavQ kind
+  check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
+  let totSh ← word pool InsPoolOff.totalShares
+  return (nav, totSh)
+
+/-- Minted share count and updated pool total from `depositMintS`. -/
+structure DepositMintVals where
+  minted   : UInt64
+  newTotSh : UInt64
+
+open LeanSVM.Verify.Query in
+/-- Shares minted by Op 1 (`Deposit`), the new pool total and the slippage check. -/
+@[inline] def depositMintSpec (kind : UInt8) (mData : Ptr) (totSh nav amount minShares : UInt64) :
+    Scalar DepositMintVals := do
+  let minted ← Scalar.ite (totSh == 0)
+    (do
+      Scalar.require (amount > DEAD_INS_SHARES) PErr.invalidParams
+      return amount - DEAD_INS_SHARES)
+    (do
+      Scalar.require (nav > 0) IErr.poolWipedOut
+      let m ← (Scalar.mulDiv amount totSh nav).specialize (depositMintShares kind mData amount totSh nav) rfl
+      Scalar.require (m > 0) PErr.invalidParams
+      return m)
+  let newTotSh ← Scalar.ite (totSh == 0) (Scalar.add nav amount) (Scalar.add totSh minted)
+  Scalar.require (minted >= minShares) IErr.minSharesNotMet
+  return ⟨minted, newTotSh⟩
+
+open LeanSVM.Verify.Query in
+/-- `depositMintSpec`, compiled from its unrolled body. -/
+@[inline] def depositMintS (kind : UInt8) (mData : Ptr) (totSh nav amount minShares : UInt64) :
+    Scalar DepositMintVals :=
+  ⟨unroll_entry_flat (depositMintSpec kind mData totSh nav amount minShares).run,
+    (depositMintSpec kind mData totSh nav amount minShares).eval,
+    fun s => (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) s).trans
+      ((depositMintSpec kind mData totSh nav amount minShares).valid s)⟩
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Read `receipt.magic` to dispatch fresh-init vs existing-receipt validation. -/
+@[inline] def depositReceiptMagicQ : LeanSVM.Verify.Query DepositPos 0 UInt32 :=
+  tag receipt InsRecOff.magic
+
+open DepositPos LeanSVM.Verify.Query in
+/-- A fresh `InsReceipt` must sign its own first-use initialisation. -/
+@[inline] def depositFreshReceiptQ : LeanSVM.Verify.Query DepositPos 0 Unit := do
+  check (← signer receipt) Err.missingRequiredSignature
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Existing `InsReceipt` magic, pool, and owner validation. -/
+@[inline] def depositExistingReceiptQ (rMagic : UInt32) :
+    LeanSVM.Verify.Query DepositPos 0 Unit := do
+  check (rMagic == MAGIC_INS_RECPT) PErr.invalidMagic
+  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
+  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
+
+open DepositPos LeanSVM.Verify.Query in
+/-- Read receipt share balance and `minShares` after init/check, and build `DepositPlan`. -/
+@[inline] def depositPostReceiptQ (amount minted newTotSh nav : UInt64) :
+    LeanSVM.Verify.Query DepositPos 0 DepositPlan := do
+  let oldRecSh ← word receipt InsRecOff.shares
+  let oldMin ← word receipt InsRecOff.minShares
+  let newRecSh ← add oldRecSh minted
+  return ⟨amount, minted, newTotSh, nav, oldRecSh, oldMin, newRecSh⟩
+
 /-- Every guard of Op 1, the share pricing and the first-use receipt initialisation, in order. -/
 @[inline] def depositPrefix (kind : UInt8) (cur : LeanSVM.Verify.Query.Cursor DepositPos) :
     SolanaM DepositPlan := do
-  let pool := cur.slot .pool
-  let receipt := cur.slot .receipt
-  let owner := cur.slot .owner
-  let dex := cur.slot .dex
-  let mkt := cur.slot .mkt
-  let srcTok := cur.slot .src
-  let mint := cur.slot .mint
-  let vaultPda := cur.slot .vault
-  let tokProg := cur.slot .token
-  let percProg := cur.slot .core
-  let ix := cur.ix
-  let progId := cur.pid
-  SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable dex) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable mkt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable srcTok) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable vaultPda) Err.invalidAccountData
-  checkInsPool pool progId
-  LeanSVM.Token2022.checkTokenOr2022ProgWithErr tokProg PErr.invalidTokenProg
-
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-  -- Optional slippage floor (`0` for the legacy 9-byte ix), only READ here and enforced after pricing.
-  let minShares ← if ix.len >= 17 then loadU64 ix.ptr 9 else pure 0
-
-  let pData := AccountView.dataPtr pool
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (pData + InsPoolOff.percolatorProg)) IErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)      (pData + InsPoolOff.dex))            IErr.dexMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt)      (pData + InsPoolOff.market))         IErr.mktMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mint)     (pData + InsPoolOff.quoteMint))      IErr.mintMismatch
-
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) >= MktOff.size) Err.invalidAccountData
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-  requireMarketId pData mData
-  SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
-
-  -- Read live NAV BEFORE CPI (`kind = 0` enforces `mkt.insFronted == 0` per Issue `#252`).
-  let nav ← depositNav kind mData
-
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-
-  -- Mint shares at live liquid NAV (`I` with `F == 0`, or `B`), permanently locking `DEAD_INS_SHARES`
-  -- pre-existing donated `nav`) on the first deposit! Computed (and slippage-checked) BEFORE any write.
-  let totSh ← loadU64 pData InsPoolOff.totalShares
-  let (minted, newTotSh) ←
-    if totSh == 0 then do
-      SolanaM.require (amount > DEAD_INS_SHARES) PErr.invalidParams
-      let m := amount - DEAD_INS_SHARES
-      let nTot ← checkedAdd64 nav amount
-      pure (m, nTot)
-    else do
-      SolanaM.require (nav > 0) IErr.poolWipedOut
-      let m ← depositMintShares kind mData amount totSh nav
-      SolanaM.require (m > 0) PErr.invalidParams
-      let nTot ← checkedAdd64 totSh m
-      pure (m, nTot)
-  SolanaM.require (minted >= minShares) IErr.minSharesNotMet
-
-  -- Validate or fresh-initialize `InsReceipt` (zero-init on first use, dirty-buffer safe!)
-  let rMagic ← loadU32 rData InsRecOff.magic
+  let amount ← depositPreMinQ.run cur
+  let minShares ← depositMinSharesQ.run cur
+  let (nav, totSh) ← (depositPostMinQ kind).run cur
+  let mData := AccountView.dataPtr (cur.slot .mkt)
+  let m ← (depositMintS kind mData totSh nav amount minShares).run
+  let rData := AccountView.dataPtr (cur.slot .receipt)
+  let rMagic ← depositReceiptMagicQ.run cur
   if rMagic == 0 then
-    SolanaM.require (← AccountView.isSigner receipt) Err.missingRequiredSignature
+    depositFreshReceiptQ.run cur
     zeroWords rData 0 (InsRecOff.size >>> 3)
     storeU32 rData InsRecOff.magic MAGIC_INS_RECPT
-    pubkeyCopy (rData + InsRecOff.pool)  (AccountView.keyPtr pool)
-    pubkeyCopy (rData + InsRecOff.owner) (AccountView.keyPtr owner)
+    pubkeyCopy (rData + InsRecOff.pool) (AccountView.keyPtr (cur.slot .pool))
+    pubkeyCopy (rData + InsRecOff.owner) (AccountView.keyPtr (cur.slot .owner))
   else
-    SolanaM.require (rMagic == MAGIC_INS_RECPT) PErr.invalidMagic
-    SolanaM.require (← pubkeyEq (rData + InsRecOff.pool)  (AccountView.keyPtr pool))  IErr.poolMismatch
-    SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-
-  let oldRecSh ← loadU64 rData InsRecOff.shares
-  let oldMin ← loadU64 rData InsRecOff.minShares
-  let newRecSh ← checkedAdd64 oldRecSh minted
-  return ⟨amount, minted, newTotSh, nav, oldRecSh, oldMin, newRecSh⟩
+    (depositExistingReceiptQ rMagic).run cur
+  (depositPostReceiptQ amount m.minted m.newTotSh nav).run cur
 
 /-- Smallest share balance of the current risk period after this deposit. -/
 @[inline] def depositNewMin (g : DepositPlan) : UInt64 :=
@@ -186,27 +243,10 @@ structure DepositPlan where
     the mint is checked against `minShares` BEFORE any state write or CPI). -/
 def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 10 && (ix.len == 9 || ix.len >= 17)) Err.invalidInstructionData
-  let receipt  ← AccountView.nextCursor pool
-  let owner    ← AccountView.nextCursor receipt
-  let dex      ← AccountView.nextCursor owner
-  let mkt      ← AccountView.nextCursor dex
-  let srcTok   ← AccountView.nextCursor mkt
-  let mint     ← AccountView.nextCursor srcTok
-  let vaultPda ← AccountView.nextCursor mint
-  let tokProg  ← AccountView.nextCursor vaultPda
-  let percProg ← AccountView.nextCursor tokProg
-
-  requireNonDup pool
-  requireNonDup receipt
-  requireNonDup owner
-  requireNonDup dex
-  requireNonDup mkt
-  requireNonDup srcTok
-  requireNonDup mint
-  requireNonDup vaultPda
-  requireNonDup tokProg
-  requireNonDup percProg
+  SolanaM.require (n >= 10) Err.invalidInstructionData
+  SolanaM.require (ix.len == 9 || ix.len >= 17) Err.invalidInstructionData
+  let (pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg) ←
+    poolAccounts10 pool
   let slot (i : DepositPos) := match i with
     | .pool => pool
     | .receipt => receipt

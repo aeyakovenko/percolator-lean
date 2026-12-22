@@ -160,7 +160,7 @@ private theorem op2_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAc
   subst hOpEq
   unfold handleWithdraw at hDispL
   obtain ⟨kind, hKindD, hWdL⟩ := sw_ro_peel (ro_peekPoolKind _) (sw_peekPoolKind _) hDispL
-  unfold handleWithdrawK at hWdL
+  rw [handleWithdrawK_eq] at hWdL
   obtain ⟨ixRes2, hIx2D, hWdL⟩ := sw_ro_peel (ro_parseIxOnly _) (SwapCpiFree.parseIxOnly _) hWdL
   have hIx2Eq := (SvmStep.ok.inj (hIx2D.symm.trans hParseIx)).1
   subst hIx2Eq
@@ -484,7 +484,7 @@ private theorem op2_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAc
         exact hTD
   obtain ⟨sPostD, hAfterD, hTransfer⟩ := hAfterStep
   have hWdD : handleWithdrawK kind ACC_MEM_LO sD0 = .ok () sPostD := by
-    unfold handleWithdrawK
+    rw [handleWithdrawK_eq]
     refine (bind_ok_iff ..).mpr ⟨_, sD0, hIx2D, (bind_ok_iff ..).mpr ⟨(), sD0, hReq10,
       (bind_ok_iff ..).mpr ⟨_, sD0, hN1, (bind_ok_iff ..).mpr ⟨_, sD0, hN2,
       (bind_ok_iff ..).mpr ⟨_, sD0, hN3, (bind_ok_iff ..).mpr ⟨_, sD0, hN4,

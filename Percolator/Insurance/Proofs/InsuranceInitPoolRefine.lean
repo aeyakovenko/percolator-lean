@@ -1,6 +1,7 @@
 import LeanSVM.Verify.ConstructiveChainAutoCore
 import LeanSVM.Verify.Hygiene
 import Percolator.InsuranceModule
+import Percolator.Insurance.Proofs.InsuranceDslEq
 
 /-!
 # Percolator.Insurance.Proofs.InsuranceInitPoolRefine
@@ -497,10 +498,14 @@ theorem handleInitPool_eq_steps (input : Ptr) (s : SvmState)
       | .core => core
       | .sys => sys, ix, pid⟩ hLen hCore hDex hMkt hMint).trans ?_
     dsimp only
-    unfold initPoolPrefix initPoolTail
+    rw [Percolator.InsuranceModule.initPoolPrefix_eq]
+    dsimp only
+    unfold initPoolTail
     simp only [Bind.bind, Pure.pure, bind_assoc', ite_bind', pure_bind']
   · funext t
-    unfold initPoolPrefix
+    change (initPoolPrefix _ >>= _) t = _
+    rw [Percolator.InsuranceModule.initPoolPrefix_eq]
+    dsimp only
     simp only [Bind.bind, SolanaM.bind, SolanaM.require, hLen, decide_false, Bool.false_eq_true,
       ↓reduceIte, SolanaM.fail]
 

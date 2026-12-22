@@ -424,7 +424,7 @@ theorem op2_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   rw [hOp2] at hDisp
   unfold handleWithdraw at hDisp
   obtain ⟨kind, _, hWdK⟩ := ro_peel (ro_peekPoolKind _) hDisp
-  unfold handleWithdrawK at hWdK
+  rw [handleWithdrawK_eq] at hWdK
   rw [CheckedDispatch.bind_ok hvC.parseIxOnly_valid] at hWdK
   dsimp only at hWdK
   obtain ⟨_, _, hWdK⟩ := ro_peel (ro_require _ _) hWdK
