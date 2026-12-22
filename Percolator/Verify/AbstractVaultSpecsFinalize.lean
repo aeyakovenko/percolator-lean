@@ -85,27 +85,6 @@ theorem checkedStateSlot {ctx : SvmState} {b : Slots c metas signers ix pid} {i 
     (owner.trans ((b.sPreCpi_readPubkey hCpi _).trans b.lift_progId)) len magic
   obtain rfl := (AgaveAuto.acctOrEmpty_eq_of_lookup ha).symm
   exact ⟨⟨ha, Nat.le_of_eq hs.symm, hv, writable⟩, ⟨hs, ho, hm⟩, next⟩
-theorem checkedTransfer {ctx : SvmState} {b : Slots c metas signers ix pid} (nd : ∀ i, b.nonDup i = true)
-    (sl : TransferSlots) (signer : b.key 2 ∈ signers) (distinct : sl.counterparty ≠ sl.vault)
-    {left right err : Ptr} {tail : SolanaM Unit} {t : SvmState}
-    (run : (do
-      checkDexVaultAndMint (b.dataPtr 0) (b.slotPtr sl.mint.val) (b.slotPtr sl.vault.val) (b.slotPtr 6)
-      requireKeyNe left right err
-      tail) (withFrame ctx (b.sPreCpi hCpi)) = .ok () t) :
-    Authorization b sl ∧ tail (withFrame ctx (b.sPreCpi hCpi)) = .ok () t := by
-  svm_symexec run using [checkDexVaultAndMint, checkTokenProg]
-  have ht := ((kernel_checkToken_iff ..).mp hcheckTokenOr2022ProgWithErr).1
-  simp only [accKey, frameKey] at ht hkey hkey_1 hkey_2 hkey_3
-  have rd := readCpi (hCpi := hCpi) Dex.read b (b.dataPtr 0)
-  have ownAt (i : Fin 7) (hnd : b.nonDup i = true) :
-      readPubkey (b.sPreCpi hCpi) (AccountView.ownerPtr (b.slotPtr i.val)) = (b.acct i).owner :=
-    (b.sPreCpi_readPubkey hCpi _).trans (ConstructiveChainAuto.slotFacts b i.isLt hnd).owner
-  exact ⟨⟨signer, ht.imp (fun h => (keyAt b 6 (nd 6)).symm.trans h) (fun h => (keyAt b 6 (nd 6)).symm.trans h),
-    (keyAt b sl.mint (nd sl.mint)).symm.trans (hkey.trans (congrArg Dex.quoteMint rd)),
-    (keyAt b sl.vault (nd sl.vault)).symm.trans (hkey_1.trans (congrArg Dex.vaultPda rd)),
-    (ownAt sl.mint (nd sl.mint)).symm.trans (hkey_2.trans (keyAt b 6 (nd 6))),
-    (ownAt sl.vault (nd sl.vault)).symm.trans (hkey_3.trans (keyAt b 6 (nd 6))),
-    b.key_ne distinct (nd sl.counterparty) (nd sl.vault)⟩, run⟩
 theorem fieldStep {b : Slots c metas signers ix pid} {i : Fin 7} {sz off : UInt64}
     (nd : b.nonDup i = true) (slot : StateSlot b i sz) {s post : SvmState}
     {act : SolanaM UInt64} {tail : UInt64 → SolanaM Unit} {read : SvmState → Prop}

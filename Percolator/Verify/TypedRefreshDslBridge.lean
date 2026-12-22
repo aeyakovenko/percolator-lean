@@ -1167,7 +1167,7 @@ private theorem slot_addr_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pu
     omega
 
 open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 
 private theorem checkDmp_def (x y z : AccountView) (pr : Ptr) :

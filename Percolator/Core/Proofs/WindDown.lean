@@ -18,7 +18,7 @@ Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for th
 `Op 17 ClaimResolved`), reusing existing `Percolator/Verify/` theorems.
 -/
 open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 
 namespace Percolator.Core.Proofs

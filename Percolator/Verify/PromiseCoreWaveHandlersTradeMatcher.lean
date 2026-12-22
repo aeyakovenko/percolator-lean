@@ -104,18 +104,18 @@ private theorem stkBuf_tr {d tk lp m buf : Ptr} {sz : Nat} {u v : SvmState} (q :
 def LoopW (d tk lp : Ptr) (M : Ptr → Prop) (x : Ptr) : Prop := ∃ m, M m ∧ CallW d tk lp m x
 
 /-- **Settle loop.** From a state whose `ctx` cells name the market array `arr`, the count `k ≤ 8` and the
-    `args` buffer, and whose array entries `i..k` are cursors of offered markets, `settleMatcherOffersLoop`
+    `args` buffer, and whose array entries `i..k` are cursors of offered markets, `settleOffersLoopDsl`
     keeps the trade relation of every offered market, and at or above its entry stack pointer writes only
     `LoopW` account bytes and the `args` buffer. -/
 theorem settle_rel {k : UInt64} (ctx i : UInt64) (s t : SvmState) (g : SG d tk lp M ctx arr args)
     (hr : 6400 * (8 - i.toNat) ≤ s.stackSp.toNat) (sp : s.stackSp.toNat ≤ args.toNat)
     (c8 : s.readU64 (ctx + 8) = arr) (c24 : s.readU64 (ctx + 24) = k) (c32 : s.readU64 (ctx + 32) = args)
     (hk : k ≤ MAX_LEGS) (ent : ∀ j, i ≤ j → j < k → M (AccountView.dataPtr (s.readU64 (arr + j * 8))))
-    (h : settleMatcherOffersLoop d tk lp ctx i s = .ok () t) :
+    (h : settleOffersLoopDsl d tk lp ctx i s = .ok () t) :
     (∀ m, M m → TR (quad d tk lp m) s t) ∧ (∀ m, M m → BufRel (Market.read s m) (Market.read t m)) ∧
       SymFrame (fun x => LoopW d tk lp M x ∨ inSpanNat args 40 x) s t ∧ StackStep s t (6400 * (8 - i.toNat)) := by
-  rw [settleMatcherOffersLoop] at h
-  svm_symexec +split h using [validateMatcherLeg]
+  rw [settleOffersLoopDsl] at h
+  svm_symexec +split h using [validateMatcherLegDsl, validateMatcherQuoteRun]
   all_goals first
     | exact (show t = s from by assumption) ▸
         ⟨fun _ _ => .refl, fun _ _ => .refl, SymFrame.refl _ _, StackStep.refl _ _⟩
@@ -269,9 +269,9 @@ theorem matcherStep (hInv : w.Inv c) (funded : ExitViewAuto.ExistingFunded c met
 end Commit
 
 /-! ### After the matcher CPI -/
-/-- The post-CPI tail of `handleTradeWithMatcher`: header check, the two stack buffers, the settle loop. -/
+/-- The post-CPI tail of `tradeWithMatcherEntry`: header check, the two stack buffers, the settle loop. -/
 def twmTail (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt64) : SolanaM Unit := do
-  validateMatcherHeader mc seq
+  validateMatcherHeaderDsl mc seq
   let freshCtx ← stackAlloc 40
   storeU64 freshCtx 0 pidPtr
   storeU64 freshCtx 8 mktArr
@@ -285,7 +285,7 @@ def twmTail (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt64) :
   storeU64 ctxBuf 16 mc
   storeU64 ctxBuf 24 k
   storeU64 ctxBuf 32 argsBuf
-  settleMatcherOffersLoop d tk lp ctxBuf 0
+  settleOffersLoopDsl d tk lp ctxBuf 0
 
 /-- **Post-CPI tail of opcode 23.** From a state whose market array holds cursors of offered markets, the header
     check, the two stack buffers and the settle loop keep the trade relation of every offered market, change
@@ -303,7 +303,7 @@ theorem tail_rel {d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt
   have top : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
   have k8 : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hk
   unfold twmTail at run
-  svm_symexec run using [validateMatcherHeader]
+  svm_symexec run using [validateMatcherHeaderDsl]
   have a1 : argsBuf.toNat + 80 = sC.stackSp.toNat := by svm_frame_arith
   have sp13 : sC₁₃.stackSp.toNat = argsBuf.toNat := by svm_frame_arith
   have d8 : sC₁₃.readU64 (ctxBuf + 8) = mktArr := by svm_frame_close
@@ -325,123 +325,7 @@ theorem tail_rel {d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt
     fun _ lo hx => (fS.mem _ fun h => h.elim (by omega) fun h => h.elim hx fun w => absurd w.2 (by omega)).trans
       (fT.mem _ fun h => h.elim (by omega) fun w => absurd w.2 (by omega)), hreq.1.1⟩
 
-/-- The packed request length of a matcher CPI is positive. -/
-theorem packedLen_pos {k tag : UInt64} (hk : k.toNat ≤ 8) (hT : tag.toNat < 2 ^ 8) :
-    1 ≤ ((((32 + k * 48) <<< 8) ||| tag) >>> 8).toNat := by
-  have hz : tag >>> 8 = 0 := UInt64.toNat_inj.mp (by svm_u64_arith)
-  rw [UInt64.shiftRight_or, hz, UInt64.or_zero]
-  svm_u64_arith
-
 /-! ### `#128` DSL Bridge Lemmas for `Percolator.Core.Impl.tradeWithMatcherEntry` -/
-
-theorem checkDistinctMarketIdDsl_eq (mktArr : Ptr) (mid j count : UInt64) :
-    checkDistinctMarketIdDsl mktArr mid j count = checkDistinctMarketIdLoop mktArr mid j count := by
-  have hAux : ∀ n (j : UInt64), count.toNat - j.toNat = n →
-      checkDistinctMarketIdDsl mktArr mid j count = checkDistinctMarketIdLoop mktArr mid j count := by
-    intro n
-    induction n with
-    | zero =>
-      intro j hn
-      have hge : ¬ j < count := fun hlt => by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        omega
-      rw [checkDistinctMarketIdDsl, checkDistinctMarketIdLoop, dite_eq_right hge, dite_eq_right hge]
-    | succ n ih =>
-      intro j hn
-      have hlt : j < count := UInt64.lt_iff_toNat_lt.mpr (by omega)
-      rw [checkDistinctMarketIdDsl, checkDistinctMarketIdLoop, dite_eq_left hlt, dite_eq_left hlt]
-      have hNext : count.toNat - (j + 1).toNat = n := by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        have := count.toNat_lt
-        have : (1 : UInt64).toNat = 1 := rfl
-        have := u64_add_toNat_noWrap (a := j) (b := 1) (by omega)
-        omega
-      simp only [ih (j + 1) hNext]
-  exact hAux (count.toNat - j.toNat) j rfl
-
-theorem prepOffersLoopDsl_eq (curMkt ctxBuf i : UInt64) :
-    prepOffersLoopDsl curMkt ctxBuf i = prepMatcherOffersLoop curMkt ctxBuf i := by
-  have hAux : ∀ n (curMkt i : UInt64), MAX_LEGS.toNat - i.toNat = n →
-      prepOffersLoopDsl curMkt ctxBuf i = prepMatcherOffersLoop curMkt ctxBuf i := by
-    intro n
-    induction n with
-    | zero =>
-      intro curMkt i hn
-      have hge : ¬ i < MAX_LEGS := fun hlt => by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        omega
-      rw [prepOffersLoopDsl, prepMatcherOffersLoop, dite_eq_right hge, dite_eq_right hge]
-    | succ n ih =>
-      intro curMkt i hn
-      have hlt : i < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr (by omega)
-      rw [prepOffersLoopDsl, prepMatcherOffersLoop, dite_eq_left hlt, dite_eq_left hlt]
-      have hNext : MAX_LEGS.toNat - (i + 1).toNat = n := by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        have : MAX_LEGS.toNat = 8 := rfl
-        have : (1 : UInt64).toNat = 1 := rfl
-        have := u64_add_toNat_noWrap (a := i) (b := 1) (by omega)
-        omega
-      simp only [checkDistinctMarketIdDsl_eq, ih _ (i + 1) hNext]
-  exact hAux (MAX_LEGS.toNat - i.toNat) curMkt i rfl
-
-theorem validateMatcherHeaderDsl_eq : validateMatcherHeaderDsl = validateMatcherHeader := rfl
-
-theorem validateMatcherLegDsl_eq : validateMatcherLegDsl = validateMatcherLeg := by
-  funext legRetPtr maxQty limitPrice takerIsBuying s
-  unfold validateMatcherLegDsl validateMatcherLeg validateMatcherQuoteRun
-  dsimp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, SolanaM.require, loadU64]
-  cases rawLoadU64 (legRetPtr + 0) s with
-  | err _ _ => rfl
-  | ok execPrice s1 =>
-    dsimp only
-    cases rawLoadU64 (legRetPtr + 8) s1 with
-    | err _ _ => rfl
-    | ok fillQty s2 =>
-      dsimp only
-      by_cases h1 :
-          (decide (execPrice > 0) && decide (execPrice ≤ MAX_PRICE) &&
-            decide (fillQty > 0) && decide (fillQty ≤ maxQty)) = true
-      · simp only [h1, ↓reduceIte, SolanaM.pure]
-        by_cases h2 : (limitPrice != 0) = true
-        · simp only [h2, ↓reduceIte]
-          by_cases h3 : (takerIsBuying != 0) = true
-          · simp only [h3, ↓reduceIte]
-            by_cases h4 : decide (execPrice ≤ limitPrice) = true
-            · simp only [h4, ↓reduceIte, SolanaM.bind, SolanaM.pure]
-            · simp only [h4, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.fail]
-          · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-            by_cases h4 : decide (execPrice ≥ limitPrice) = true
-            · simp only [h4, ↓reduceIte, SolanaM.bind, SolanaM.pure]
-            · simp only [h4, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.fail]
-        · simp only [h2, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
-
-theorem settleOffersLoopDsl_eq (dData takerData lpData ctxBuf i : UInt64) :
-    settleOffersLoopDsl dData takerData lpData ctxBuf i =
-      settleMatcherOffersLoop dData takerData lpData ctxBuf i := by
-  have hAux : ∀ n (i : UInt64), MAX_LEGS.toNat - i.toNat = n →
-      settleOffersLoopDsl dData takerData lpData ctxBuf i =
-        settleMatcherOffersLoop dData takerData lpData ctxBuf i := by
-    intro n
-    induction n with
-    | zero =>
-      intro i hn
-      have hge : ¬ i < MAX_LEGS := fun hlt => by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        omega
-      rw [settleOffersLoopDsl, settleMatcherOffersLoop, dite_eq_right hge, dite_eq_right hge]
-    | succ n ih =>
-      intro i hn
-      have hlt : i < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr (by omega)
-      rw [settleOffersLoopDsl, settleMatcherOffersLoop, dite_eq_left hlt, dite_eq_left hlt]
-      have hNext : MAX_LEGS.toNat - (i + 1).toNat = n := by
-        have := UInt64.lt_iff_toNat_lt.mp hlt
-        have : MAX_LEGS.toNat = 8 := rfl
-        have : (1 : UInt64).toNat = 1 := rfl
-        have := u64_add_toNat_noWrap (a := i) (b := 1) (by omega)
-        omega
-      simp only [validateMatcherLegDsl_eq, ih (i + 1) hNext]
-  exact hAux (MAX_LEGS.toNat - i.toNat) i rfl
 
 private theorem checkMatcher_ok_step (matcherProg matcherCtx : AccountView) (pid err : Ptr)
     (s s' : SvmState) (h : checkMatcher matcherProg matcherCtx pid err s = .ok () s') :
@@ -1071,8 +955,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       show (6 : UInt64).toNat = 6 from rfl, Nat.mod_eq_of_lt (by omega : (txAccSpecs c metas sg).length - 6 < 2 ^ 64),
       Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hL, Nat.mod_eq_of_lt hlt])
   rw [tradeWithMatcherBody_legacy] at run
-  simp only [a0, a1, a2, a3, a4, a5, hLenAdd, prepOffersLoopDsl_eq, validateMatcherHeaderDsl_eq,
-    settleOffersLoopDsl_eq, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at run
+  simp only [a0, a1, a2, a3, a4, a5, hLenAdd, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at run
   svm_symexec run using [checkMatcher_ok_step, getClockSlot_foot]
   obtain ⟨afterMkts, sP, hPrep, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨g1, g2, g3, g4, sp18⟩ : ctxBuf.toNat + 56 = reqBuf.toNat ∧ reqBuf.toNat + 416 = mktArr.toNat ∧
@@ -1390,7 +1273,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
 end Handler
 
 /-! ### Opcode 23 -/
-/-- **Opcode 23.** The compiled `handleTradeWithMatcher` preserves the invariant, the frozen fields and the vault
+/-- **Opcode 23.** The compiled `tradeWithMatcherEntry` preserves the invariant, the frozen fields and the vault
     ledger inequalities, for every offer count, mode and matcher program, and keeps `opKept` and `InsRel`. -/
 theorem tradeWithMatcher_both (w : TypedWorld) : HandlerBoth InsRel w .tradeWithMatcher := by
   intro c metas sg ix hCpi post hB hInv hPol _ _ run scope

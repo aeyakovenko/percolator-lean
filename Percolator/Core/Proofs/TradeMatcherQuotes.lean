@@ -5,7 +5,7 @@ import Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
 # Percolator.Core.Proofs.TradeMatcherQuotes
 
 Matcher return-quote validation and mode-0 post-trade initial-margin extraction
-over `settleMatcherOffersLoop` for Op 23 (`IxOp.tradeWithMatcher`).
+over `settleOffersLoopDsl` for Op 23 (`IxOp.tradeWithMatcher`).
 -/
 namespace Percolator.Core.Proofs
 
@@ -213,7 +213,7 @@ theorem settle_quotes_and_im {d tk lp mc ixPtr mktArr argsBuf ctxBuf k : UInt64}
     (hMktEq : ∀ j : UInt64, j < k → s.readU64 (mktArr + j * 8) = s0.readU64 (mktArr + j * 8))
     (hMcAg : ∀ x, inSpan mc (UInt64.ofNat (16 + 16 * k.toNat)) x → s.mem x = s0.mem x)
     (hIxAg : ∀ x, inSpan ixPtr (UInt64.ofNat ix.size) x → s.mem x = s0.mem x)
-    (hLoop : settleMatcherOffersLoop d tk lp ctxBuf i s = .ok () post) :
+    (hLoop : settleOffersLoopDsl d tk lp ctxBuf i s = .ok () post) :
     (∀ j : Nat, i.toNat ≤ j → j < k.toNat →
       let (mode, takerIsLong, maxQty, limitPrice) := matcherOfferAt ix j
       let q : DslTrailAndMatcher.MatcherQuote :=
@@ -224,7 +224,7 @@ theorem settle_quotes_and_im {d tk lp mc ixPtr mktArr argsBuf ctxBuf k : UInt64}
     (∀ x, inSpan mc (UInt64.ofNat (16 + 16 * k.toNat)) x → post.mem x = s0.mem x) := by
   have k8 : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hk
   have hHi64 : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
-  rw [settleMatcherOffersLoop] at hLoop
+  rw [settleOffersLoopDsl] at hLoop
   svm_symexec +split hLoop
   · have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hc
     have ik : i.toNat < k.toNat := UInt64.lt_iff_toNat_lt.mp (hC24 ▸ hc_1)
@@ -390,7 +390,7 @@ theorem settle_quotes_and_im {d tk lp mc ixPtr mktArr argsBuf ctxBuf k : UInt64}
         (SymFrame (TradeW SolventW d (AccountView.dataPtr (s0.readU64 (mktArr + i * 8))) tk lp) s₅ sAfter ∨
          SymFrame (TradeW SolventW d (AccountView.dataPtr (s0.readU64 (mktArr + i * 8))) lp tk) s₅ sAfter) →
         StackStep s₅ sAfter 6400 →
-        settleMatcherOffersLoop d tk lp ctxBuf (i + 1) sAfter = .ok () post →
+        settleOffersLoopDsl d tk lp ctxBuf (i + 1) sAfter = .ok () post →
         sAfter.readU64 (ctxBuf + 24) = k ∧
         (∀ j : Nat, i.toNat + 1 ≤ j → j < k.toNat →
           let (mode, takerIsLong, maxQty, limitPrice) := matcherOfferAt ix j
@@ -507,7 +507,7 @@ theorem settle_quotes_and_im {d tk lp mc ixPtr mktArr argsBuf ctxBuf k : UInt64}
         · exact hImNext hLast hLast0
         · have hEqLast : i.toNat = k.toNat - 1 := by omega
           have hDone : sAfter = post := by
-            rw [settleMatcherOffersLoop] at hNext
+            rw [settleOffersLoopDsl] at hNext
             split at hNext
             · simp only [Bind.bind, SolanaM.bind, loadU64, rawLoadU64] at hNext
               have hNotLt : ¬ (i + 1 < sAfter.readU64 (ctxBuf + 24)) := fun hlt => by

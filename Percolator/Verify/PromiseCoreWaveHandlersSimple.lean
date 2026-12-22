@@ -18,14 +18,6 @@ open Percolator.Core.Kernels.Specs (BufRel DexBucketsEq DexBucketsRel InsRel)
 open Percolator.Verify.PromiseCoreWaveHandlersTrade (sweep_keeps)
 
 /-! ## 1. CPI-free lift and ops 14, 5, 22 -/
-theorem cpiFree_flat (pflData idx : UInt64) : CpiHandlerFree (Core.Kernels.checkAllLegsFlatLoop pflData idx) := by
-  induction idx using Core.Kernels.checkAllLegsFlatLoop.induct pflData with
-  | case1 _ done =>
-    rw [Core.Kernels.checkAllLegsFlatLoop, dite_eq_left done]
-    cpi_free
-  | case2 _ more ih =>
-    rw [Core.Kernels.checkAllLegsFlatLoop, dite_eq_right more]
-    exact cpiFree_bind (by cpi_free) fun _ => cpiFree_bind (by cpi_free) fun _ => cpiFree_bind (by cpi_free) fun _ => ih
 theorem cpiFree_log64 (a b c d e : UInt64) : CpiHandlerFree (log64 a b c d e) := by
   intro h2 s s' v h
   unfold log64 at h ⊢
@@ -37,10 +29,9 @@ theorem cpiFree_query_ite {ι α : Type} {l : Nat} (c : Bool) (qT qF : Query ι 
   cases c
   · exact hF
   · exact hT
-/-- `cpi_free`, descending by hand to the zeroing and leg-scan loops it has no rule for. -/
+/-- `cpi_free`, descending by hand to the zeroing loop it has no rule for. -/
 macro "cpi_free_loops" : tactic => `(tactic| repeat' first
   | exact (LinkedCpiAuto.SwapCpiFree.zeroWords _ _ _).to_cpiHandlerFree
-  | exact cpiFree_flat _ _
   | exact cpiFree_log64 _ _ _ _ _
   | cpi_free
   | apply cpiFree_query_ite

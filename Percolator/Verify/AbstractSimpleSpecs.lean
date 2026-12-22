@@ -66,9 +66,6 @@ theorem dataKeyDisj {c m sg ix p k} (b : TxSlotBundle c m sg ix p k) {i j : Fin 
     spansDisjoint (b.dataPtr i.val) sz (AccountView.keyPtr (b.slotPtr j.val)) 32 := FrameAuto.slots_disjoint
   (FrameAuto.slot_data_span ni (Nat.le_trans fit (Nat.le_add_right _ _))) (FrameAuto.slot_subspan nj
     (by simp [FrameAuto.slotSize, ABI.accKeyOffset, ABI.maxPermittedDataIncrease])) (Ne.symm hne) ni nj
-theorem pureFunding (cfg : UInt64) : PureM (Core.Kernels.checkFundingCfg cfg) :=
-  PureM.ite _ (fun _ => PureM.require _ _) (fun _ => PureM.pure _)
-private instance (cfg : UInt64) : PureOp (Core.Kernels.checkFundingCfg cfg) := ⟨pureFunding cfg⟩
 theorem wSpan_inSpan {m sz o : UInt64} {n : Nat} (hv : SpanValid m sz) (h : o.toNat + n ≤ sz.toNat) {x : Ptr}
     (hx : WSpan (m + o) n x) : inSpan m sz x :=
   let hnw := u64_add_toNat_noWrap (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by omega : o.toNat ≤ sz.toNat) _) hv.2)

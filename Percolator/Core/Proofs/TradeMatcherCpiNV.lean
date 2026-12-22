@@ -1,3 +1,4 @@
+import Percolator.Core.Abi.Fixtures
 import Percolator.Core.Proofs.TradeAndLiqHelpers
 import LeanSVM.Verify.ChainLiveness
 import LeanSVM.Verify.ConstructiveCpiFwd
@@ -32,7 +33,7 @@ open Percolator.Verify.PromiseCoreKernelFootprints
   (getClockSlot_foot tradeCore_foot tradeNettedCore_foot mulDiv64CeilSat_foot TradeW SolventW
    prep_mkt ctx_cells cell_toNat wspan_range)
 open Percolator.Verify.PromiseCoreMatcherFootprints
-  (prep_slots matcherCpi_three_stack matcherCpi_single_stack)
+  (prep_slots)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
   (quad CallW LoopW callW_spans tail_rel fullB offered)
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (wk witPolicy)
@@ -59,7 +60,7 @@ def twmChain : Chain :=
 def twmMetas : List TxAccMeta :=
   tradeWithMatcherMetas (wk 10) (wk 12) (wk 13) (wk 14) (wk 20) (wk 21) [wk 11]
 
-def twmIx : ByteArray := tradeWithMatcherSingleIx 1 1 1 200
+def twmIx : ByteArray := Percolator.Core.Abi.tradeWithMatcherSingleIx 1 1 1 200
 
 def twmRetBytes : ByteArray :=
   Percolator.Verify.PromiseCoreWindDownCranksFwd.wb 32
@@ -161,34 +162,6 @@ theorem twm_priv5 :
     twmSetup.slots.sPre.callerSlotPrivileges (twmSetup.slots.slotPtr 5 + ABI.accLamportsOffset) =
       some (false, true) := by
   decide +kernel
-
-theorem twm_unpack_ok :
-    TxForward.TxExecState (fun _ => False) (TradeWithMatcherPrefixAccs.unpack ACC_MEM_LO)
-      (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub)
-      (twmSetup.slots.slotPtr 0, twmSetup.slots.slotPtr 1, twmSetup.slots.slotPtr 2,
-       twmSetup.slots.slotPtr 3, twmSetup.slots.slotPtr 4, twmSetup.slots.slotPtr 5,
-       TxBuilderAuto.ixSlice twmSetup.slots, twmSetup.slots.progIdPtr)
-      (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) := by
-  apply TxForward.fwd_of_eq
-  unfold TradeWithMatcherPrefixAccs.unpack LeanSVM.Verify.unpack6 Input.parseStrict6
-  have hv := validInput_with_cpi twmSetup twmStub
-  have hP6 : Input.parse6 ACC_MEM_LO (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) =
-      .ok (twmSetup.slots.slotPtr 0, twmSetup.slots.slotPtr 1, twmSetup.slots.slotPtr 2,
-        twmSetup.slots.slotPtr 3, twmSetup.slots.slotPtr 4, twmSetup.slots.slotPtr 5,
-        TxBuilderAuto.ixSlice twmSetup.slots, twmSetup.slots.progIdPtr)
-        (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) :=
-    hv.parse6_valid (twm_specs_len ▸ (by decide : 6 ≤ 7))
-  have hMem0 : (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub).mem =
-      twmSetup.slots.sPre.mem := rfl
-  have hNonDup (k : Nat) (hk : k < 6) :
-      AccountView.requireNonDup (twmSetup.slots.slotPtr k) PErr.aliasedAccounts
-        (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) =
-        .ok () (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) :=
-    (AccountView.requireNonDup_ok_iff ..).mpr ⟨by
-      change (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub).mem _ = _
-      rw [hMem0]
-      exact (twmSetup.facts k (Nat.lt_trans hk (by decide))).marker, rfl⟩
-  simp only [Bind.bind, SolanaM.bind, pure, SolanaM.pure, hP6, hNonDup, Nat.reduceLT]
 
 private theorem twm_cpi_sys {sP sCall : SvmState}
     (hAccAgree : ∀ a : Ptr, STACK_MEM_HI.toNat ≤ a.toNat → sP.mem a = twmSetup.slots.sPre.mem a)

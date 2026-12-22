@@ -39,7 +39,7 @@ open Percolator.Verify.PromiseCoreCranksFwd (crankMetas op10_refreshLeg_construc
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (wk witPolicy)
 
 local elab "ta_priv% " id:ident : term =>
-  pure (Lean.mkConst (Lean.mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+  pure (Lean.mkConst (Lean.mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 
 /-! ### 2. Op 10 (`RefreshLeg`): Backward Safety, Margin Sync, Frame & Rejection -/

@@ -543,7 +543,7 @@ private theorem DmpInfo.dexsRel {w : TypedWorld} {c : AccountDb} {ms : List TxAc
     cases Option.some.inj (h2.symm.trans hD')
     simpa only [dexOf, bytes] using hRefl (dexOf dA)
 open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 private theorem dmpEntry_full {hCpi : VerifyCpiHandler}
     {k : AccountView × AccountView × AccountView × LeanSVM.ByteSlice × Ptr → SolanaM Unit}

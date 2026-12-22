@@ -908,12 +908,6 @@ end Limit
 
 section Core
 open Percolator.Core Percolator.Core.VaultOps Percolator.Core.Kernels Percolator.Verify.TypedChainComposition
-private instance (d : Ptr) (m v t : AccountView) : PureOp (checkDexVaultAndMint d m v t) := ⟨by pure_auto⟩
-private theorem vaultKeys {d : Ptr} {mint vault tok : AccountView} {u : Unit} {s t : SvmState}
-    (h : checkDexVaultAndMint d mint vault tok s = .ok u t) : accKey s vault = readPubkey s (Dex.ptr_vaultPda d) := by
-  unfold checkDexVaultAndMint at h
-  svm_peel_ext_all h
-  assumption
 private theorem signedTail {rd gb : SolanaM UInt8} {f : UInt8 → UInt8 → SolanaM Unit} {s t : SvmState}
     (h : (rd >>= fun dec => gb >>= f dec) s = .ok () t) : ∃ dec bump st, f dec bump st = .ok () t :=
   let ⟨dec, _, _, h⟩ := (bind_ok_iff ..).mp h

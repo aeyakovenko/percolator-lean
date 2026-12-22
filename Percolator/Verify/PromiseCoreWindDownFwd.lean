@@ -101,11 +101,6 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       show S.slots.sPre.readU64 _ = _ from (congrArg PortfolioHeader.totalIm rd).trans im]
     rfl
   have slots := (portfolioLayout.readBytes_pre S.slots (i := ⟨0, slot!⟩) rfl (Nat.le_of_eq sz.symm)).2.1
-  have loop : TxExecState (fun _ => False) (checkAllLegsFlatLoop (dp₀ S) 0) S.slots.sPre () S.slots.sPre :=
-    fwd_of_eq (Specs.checkAllLegsFlatLoop_succeeds _ 0 _ fun j _ h8 => by
-      have e := slots j.toNat h8
-      rw [UInt64.ofNat_toNat, acct] at e
-      exact (show _ = Leg.read _ (legPtrAt _ j) from e) ▸ flat j.toNat h8)
   have hp := TxForward.fwd_parse3 S.slots (Nat.le_refl 3)
   have exec : ∃ t, Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre = .ok () t := by
     have hUnp : Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO S.slots.sPre =

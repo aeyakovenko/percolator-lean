@@ -621,12 +621,6 @@ theorem computeMarginReq_spec {eff mark bps r : UInt64} {s s' : SvmState} (hSp :
     (h : computeMarginReq eff mark bps s = .ok r s') :
     r.toNat = marginReqNat eff.toNat mark.toNat bps.toNat ∧ StepOK s s' 16 := by
   margin_fin marginReqNat [computeMarginReq]
-def marginFloorNat (eff mark bps floor : Nat) : Nat :=
-  if eff = 0 then 0 else max floor (marginReqNat eff mark bps)
-theorem computeMarginWithFloor_spec {eff mark bps floor r : UInt64} {s s' : SvmState} (hSp : StackRoom s 16)
-    (h : computeMarginWithFloor eff mark bps floor s = .ok r s') :
-    r.toNat = marginFloorNat eff.toNat mark.toNat bps.toNat floor.toNat ∧ StepOK s s' 16 := by
-  margin_fin marginFloorNat [computeMarginWithFloor, computeMarginReq] hnat
 def adlDustNat (eff oi raw : Nat) : Nat :=
   if raw = 0 ∨ raw ≤ oi ∨ eff = 0 then 0 else (eff - 1) / 2_000_000 + 1
 def marginAdlFloorNat (eff oi raw mark bps floor : Nat) : Nat :=
@@ -701,7 +695,7 @@ theorem postAdlRawAddU64_err_overfull {qty oiSide rawSide : UInt64} (s : SvmStat
   have h : oiSide > 0 ∧ oiSide ≠ rawSide ∧ ¬ oiSide < rawSide := by u64_arith
   simp [postAdlRawAddU64, beq_false_of_ne hr, h, Bind.bind, SolanaM.bind, SolanaM.pure,
     SolanaM.require, SolanaM.fail]
-/-! ### 7. `legEffectiveQty` -/
+/-! ### 7. Effective quantity -/
 /-
   Effective-quantity kernels, leg search loops, leg release and the freshness loop.
 -/
@@ -742,26 +736,6 @@ theorem activeEffQty_spec {isActive : Bool} {rawB oi raw r : UInt64} {s s' : Svm
   · obtain ⟨rfl, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
     exact ⟨rfl, StepOK.refl _ _⟩
   · exact effQtyCeil_spec hSp h
-theorem legEffectiveQty_spec {d m p lp : Ptr} (f : Frame d m p lp) {s0 s s' : SvmState} {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} {r : UInt64} (c : Ctx s0 s d m p lp D M H L) (hSp : StackRoom s 8)
-    (h : legEffectiveQty m lp s = .ok r s') :
-    r.toNat = (if L.side = SIDE_FLAT ∨ L.rawBasis = 0 then 0 else
-      let oi := if L.side = SIDE_LONG then M.oiLong else M.oiShort
-      let raw := if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort
-      if raw = 0 then 0 else if oi ≥ raw then L.rawBasis.toNat
-        else (L.rawBasis.toNat * oi.toNat + raw.toNat - 1) / raw.toNat) ∧
-    StepOK s s' 8 ∧ Ctx s0 s' d m p lp D M H L := by
-  unfold legEffectiveQty at h
-  ctx_peel h
-  by_cases hc : L.side = SIDE_FLAT ∨ L.rawBasis = 0
-  all_goals simp only [Bool.or_eq_true, beq_iff_eq, hc, ↓reduceIte] at h ⊢
-  · obtain ⟨rfl, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
-    exact ⟨rfl, StepOK.refl _ _, c⟩
-  · unfold sideEffQty at h
-    ctx_peel h
-    obtain ⟨hq, hs⟩ := effQtyCeil_spec hSp h
-    obtain ⟨e1, e2⟩ := read_mkt_oi c.rm L.side
-    exact ⟨e1 ▸ e2 ▸ hq, hs, c.stackOnly f hs.2.1⟩
 /-! ### 8. Leg-array loops, `freeLegIfEmpty`, `verifyLegFreshAgainstMkt` -/
 theorem lt8_of_not_ge {idx : UInt64} (h : ¬ idx ≥ MAX_LEGS) : idx.toNat < 8 :=
   UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)
@@ -807,27 +781,6 @@ theorem findEmptySlotLoop_spec (p idx r : UInt64) (s s' : SvmState) (h : findEmp
     | exact ⟨hpost, hret.symm ▸ .stop (ge8_of_ge hc)⟩
     | exact ⟨hpost, hret.symm ▸ .here (lt8_of_not_ge hc) hc_1⟩
     | exact (findEmptySlotLoop_spec p (idx + 1) r s s' h).imp_right (FirstRes.skip (lt8_of_not_ge hc) hc_1)
-termination_by 8 - idx.toNat
-theorem checkAllLegsFlatLoop_spec (p idx : UInt64) (s s' : SvmState) (h : checkAllLegsFlatLoop p idx s = .ok () s') :
-    s' = s ∧ ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 →
-      (Leg.read s (legPtrAt p j)).active = 0 ∧ (Leg.read s (legPtrAt p j)).side = SIDE_FLAT := by
-  rw [checkAllLegsFlatLoop] at h
-  svm_symexec +split h
-  · exact ⟨hpost, fun _ hj hj8 => absurd (ge8_of_ge hc) (by omega)⟩
-  · exact (checkAllLegsFlatLoop_spec p (idx + 1) s s' h).imp_right (legRange_step (lt8_of_not_ge hc) hreq)
-termination_by 8 - idx.toNat
-theorem checkAllLegsFlatLoop_succeeds (p idx : UInt64) (s : SvmState)
-    (hflat : ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 →
-      (Leg.read s (legPtrAt p j)).active = 0 ∧ (Leg.read s (legPtrAt p j)).side = SIDE_FLAT) :
-    checkAllLegsFlatLoop p idx s = .ok () s := by
-  rw [checkAllLegsFlatLoop]
-  split
-  · rfl
-  · have h8 := lt8_of_not_ge ‹_›
-    have hab := hflat idx (Nat.le_refl _) h8
-    exact (bind_ok_iff ..).mpr ⟨_, s, rfl, (bind_ok_iff ..).mpr ⟨_, s, rfl, (bind_ok_iff ..).mpr ⟨(), s,
-      (require_ok_iff ..).mpr ⟨Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr hab.1, beq_iff_eq.mpr hab.2⟩, rfl⟩,
-      checkAllLegsFlatLoop_succeeds p (idx + 1) s fun j hj hj8 => hflat j (by grind [succ_toNat]) hj8⟩⟩⟩
 termination_by 8 - idx.toNat
 theorem zeroWordsLoop_eq (base : UInt64) : ∀ (n : Nat) (o w : UInt64), w.toNat = n →
     zeroWordsLoop base o w = CPI.zeroWords base o w := by

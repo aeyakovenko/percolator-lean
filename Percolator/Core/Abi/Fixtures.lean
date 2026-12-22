@@ -1,4 +1,5 @@
 import LeanSVM.Verify.WitnessAuto
+import Percolator.Layout
 
 /-!
 # Percolator.Core.Abi.Fixtures
@@ -99,5 +100,10 @@ abbrev depColAccts : List ChainAcct :=
 abbrev depInsAccts : List ChainAcct :=
   [openDexAcct, mkDexMktAcct 0 0,
    openVaultAcct, openUserTokAcct, abiMintAcct]
+
+/-- Canonical 20-byte single-market (`k = 1`) instruction data for Op 23 (`TradeWithMatcher`). -/
+def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UInt64) : ByteArray :=
+  ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
+    u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
 
 end Percolator.Core.Abi

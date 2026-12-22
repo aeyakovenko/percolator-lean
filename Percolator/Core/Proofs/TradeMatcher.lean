@@ -39,7 +39,6 @@ open Percolator.Verify.PromiseCoreKernelFootprints
 open Percolator.Verify.PromiseCoreMatcherFootprints (prep_slots)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
   (quad CallW LoopW callW_spans tail_rel fullB offered
-   prepOffersLoopDsl_eq validateMatcherHeaderDsl_eq settleOffersLoopDsl_eq
    invokeMatcher1Dsl_eq_dsl invokeMatcher3Dsl_eq_dsl invokeMatcher_bundle_frame)
 
 private theorem twm_add_k_le {n k : UInt64} {L : Nat} (hn : n.toNat ≤ 7) (hk : k.toNat ≤ 8) (hL : L < 2 ^ 64)
@@ -71,7 +70,7 @@ private theorem prep_mkt_dex {input : Ptr} {specs : List SerializedAccSpec}
     (hcur : cur = accPtr input specs (6 + i.toNat)) (hi : i ≤ k)
     (hDexNw : ACC_MEM_LO.toNat ≤ dexPtr.toNat ∧ dexPtr.toNat + 32 ≤ 2 ^ 64)
     (hIxNw : ACC_MEM_LO.toNat ≤ ixPtr.toNat ∧ ixPtr.toNat + 2 + 18 * k.toNat ≤ 2 ^ 64)
-    (h : prepMatcherOffersLoop cur ctx i s = .ok r t) :
+    (h : prepOffersLoopDsl cur ctx i s = .ok r t) :
     ∀ j, i ≤ j → j < k →
       readPubkey s0 (AccountView.dataPtr (accPtr input specs (6 + j.toNat)) + Market.dexOff) =
         readPubkey s0 dexPtr ∧
@@ -79,7 +78,7 @@ private theorem prep_mkt_dex {input : Ptr} {specs : List SerializedAccSpec}
         s0.readU8 (ixPtr + (2 + j * 18)) = 4) := by
   have k8 : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hk
   have ik := UInt64.le_iff_toNat_le.mp hi
-  rw [prepMatcherOffersLoop] at h
+  rw [prepOffersLoopDsl] at h
   svm_symexec +split h using [isNonDupAcc]
   · have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hc
     have e := Percolator.Core.Kernels.Specs.succ_toNat i8
@@ -337,8 +336,7 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       show (6 : UInt64).toNat = 6 from rfl, Nat.mod_eq_of_lt (by omega : (txAccSpecs c ms sg).length - 6 < 2 ^ 64),
       Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hL, Nat.mod_eq_of_lt hlt])
   rw [Impl.tradeWithMatcherBody_legacy] at hH
-  simp only [a0, a1, a2, a3, a4, a5, hLenAdd, prepOffersLoopDsl_eq, validateMatcherHeaderDsl_eq,
-    settleOffersLoopDsl_eq, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at hH
+  simp only [a0, a1, a2, a3, a4, a5, hLenAdd, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at hH
   svm_symexec hH using [checkMatcher_ok_core, getClockSlot_foot]
   obtain ⟨afterMkts, sP, hPrep, hH⟩ := (bind_ok_iff ..).mp hH
   obtain ⟨_, _, hEq5, _, _, _⟩ := checkMatcher_ok_core _ _ _ _ _ _ hcheckMatcher

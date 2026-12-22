@@ -20,7 +20,7 @@ open Percolator
 inductive VaultSlot where
   | dex | state | auth | tok | mint | vault | tokProg
 
-/-- Shared custody guard matching `Kernels.checkDexVaultAndMint`: canonical SPL Token or
+/-- Shared custody guard: canonical SPL Token or
     Token-2022 program, `dex.quoteMint = mint`, `dex.vaultPda = vault`, and `mint`/`vault`
     owned by `tokProg`. -/
 @[inline] def checkDexVaultAndMintQuery {l : Nat} : Query VaultSlot l Unit := do

@@ -32,7 +32,7 @@ open Percolator.Verify.PromiseCoreKernelFootprints
   (getClockSlot_foot tradeCore_foot tradeNettedCore_foot mulDiv64CeilSat_foot TradeW SolventW
    prep_mkt ctx_cells cell_toNat wspan_range)
 open Percolator.Verify.PromiseCoreMatcherFootprints
-  (prep_slots matcherCpi_three_stack matcherCpi_single_stack)
+  (prep_slots)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
   (quad CallW LoopW callW_spans tail_rel fullB offered)
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (wk witPolicy)
@@ -54,7 +54,7 @@ private theorem twm_prep_core {sPre s16 : SvmState} {d0Key pidPtr ixPtr d6 p6 ne
     (hIxMaxQ : (s16.writeU64 (STACK_MEM_HI - 64) p6).readU64 (ixPtr + (2 + 2)) = 1)
     (hNext : ∀ u : SvmState, MemStackOr sPre u (fun _ => False) → AccountView.nextCursor p6 u = .ok next u) :
     ∃ sP0,
-      prepMatcherOffersLoop p6 (STACK_MEM_HI - 536) 0 s16 = .ok next sP0 ∧
+      prepOffersLoopDsl p6 (STACK_MEM_HI - 536) 0 s16 = .ok next sP0 ∧
       MemStackOr sPre sP0 (fun _ => False) ∧
       sP0.readU64 (STACK_MEM_HI - 64) = p6 ∧
       sP0.stackSp = s16.stackSp ∧ sP0.cpiHandler = s16.cpiHandler ∧
@@ -151,15 +151,15 @@ private theorem twm_prep_core {sPre s16 : SvmState} {d0Key pidPtr ixPtr d6 p6 ne
     (hReadPres (STACK_MEM_HI - 536 + 40) (by decide) (by decide)).trans h17C40
   have h8Arr : s8.readU64 mktArr = p6 :=
     (hReadPres mktArr (by decide) (by decide)).trans h17Arr
-  have hLoopEnd : prepMatcherOffersLoop next (STACK_MEM_HI - 536) (0 + 1) s8 = .ok next s8 := by
-    rw [prepMatcherOffersLoop]
+  have hLoopEnd : prepOffersLoopDsl next (STACK_MEM_HI - 536) (0 + 1) s8 = .ok next s8 := by
+    rw [prepOffersLoopDsl]
     simp only [show (0 + 1 : UInt64) < MAX_LEGS from by decide, ↓reduceDIte,
       Bind.bind, SolanaM.bind, loadU64, rawLoadU64, h8C40,
       show ¬ ((0 + 1 : UInt64) < 1) from by decide, ↓reduceIte, pure, SolanaM.pure]
-  have hDist0 : checkDistinctMarketIdLoop mktArr mid 0 0 s16 = .ok () s16 := by
-    rw [checkDistinctMarketIdLoop]
+  have hDist0 : checkDistinctMarketIdDsl mktArr mid 0 0 s16 = .ok () s16 := by
+    rw [checkDistinctMarketIdDsl]
     simp
-  have hEval : prepMatcherOffersLoop p6 (STACK_MEM_HI - 536) 0 s16 = .ok next s8 := by
+  have hEval : prepOffersLoopDsl p6 (STACK_MEM_HI - 536) 0 s16 = .ok next s8 := by
     have hWrOk : (requireWritable p6) s16 = .ok () s16 := (requireWritable_ok_iff ..).mpr ⟨hWr, rfl⟩
     have hDexOk : Market.require_dex d6 d0Key PErr.dexMismatch s16 = .ok () s16 :=
       (Market.require_dex_ok_iff ..).mpr ⟨hDex, rfl⟩
@@ -174,7 +174,7 @@ private theorem twm_prep_core {sPre s16 : SvmState} {d0Key pidPtr ixPtr d6 p6 ne
     have hMm : Market.get_mmBps d6 s7 = .ok mm s7 := rfl
     have hM1 : s17.readU8 (ixPtr + 2) = 1 := hIxMode
     have hQ1 : s17.readU64 (ixPtr + (2 + 2)) = 1 := hIxMaxQ
-    rw [prepMatcherOffersLoop]
+    rw [prepOffersLoopDsl]
     simp only [show (0 : UInt64) < MAX_LEGS from by decide, ↓reduceDIte, Bind.bind]
     rw [solanaM_bind_ok (loadU64_ok (STACK_MEM_HI - 536) 40 s16), h16C40]
     rw [ite_eq_left (by decide : (0 : UInt64) < 1)]
@@ -349,7 +349,7 @@ private theorem twm_prep_step {s16 : SvmState}
     (h16C32 : s16.readU64 (STACK_MEM_HI - 536 + 32) = STACK_MEM_HI - 480)
     (h16C40 : s16.readU64 (STACK_MEM_HI - 536 + 40) = 1) :
     ∃ sP,
-      prepMatcherOffersLoop (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0 s16 =
+      prepOffersLoopDsl (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0 s16 =
         .ok (accPtr ACC_MEM_LO twmSetup.slots.specs 7) sP ∧
       sP.stackSp = STACK_MEM_HI - 576 ∧ sP.cpiHandler = twmStub ∧ sP.cpiBaselineMem = none ∧
       sP.linkedCalleeProgs = [] ∧ sP.txDataAllocated = 0 ∧
@@ -550,30 +550,6 @@ private theorem twm_prep_step {s16 : SvmState}
     hOrig8.trans h16Rt.2.2.2.2.2.2.1, hPid8.trans h16Rt.2.2.2.2.2.2.2.1,
     hSlot8.trans h16Rt.2.2.2.2.2.2.2.2, hP0Mso, hP0Arr⟩
 
-private theorem twmTailDsl_eq (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt64) :
-    ((Impl.validateMatcherHeaderDsl mc seq).bind fun _ =>
-      (stackAlloc 40).bind fun freshCtx =>
-        (storeU64 freshCtx 0 pidPtr).bind fun _ =>
-          (storeU64 freshCtx 8 mktArr).bind fun _ =>
-            (storeU64 freshCtx 16 k).bind fun _ =>
-              (storeU64 freshCtx 24 after).bind fun _ =>
-                (storeU64 freshCtx 32 trail).bind fun _ =>
-                  (stackAlloc 40).bind fun argsBuf =>
-                    (storeU64 argsBuf 32 freshCtx).bind fun _ =>
-                      (storeU64 ctxBuf 0 ixPtr).bind fun _ =>
-                        (storeU64 ctxBuf 8 mktArr).bind fun _ =>
-                          (storeU64 ctxBuf 16 mc).bind fun _ =>
-                            (storeU64 ctxBuf 24 k).bind fun _ =>
-                              (storeU64 ctxBuf 32 argsBuf).bind fun _ =>
-                                Impl.settleOffersLoopDsl d tk lp ctxBuf 0) =
-    Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
-      d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k := by
-  rw [twmTail_eq_bind]
-  have hS : Impl.settleOffersLoopDsl d tk lp ctxBuf 0 = settleMatcherOffersLoop d tk lp ctxBuf 0 :=
-    Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.settleOffersLoopDsl_eq d tk lp ctxBuf 0
-  have hH : Impl.validateMatcherHeaderDsl mc seq = validateMatcherHeader mc seq := rfl
-  rw [hH, hS]
-
 private theorem twm_prefix_core {s0 sA3 sK sClk : SvmState} {p0 p1 p2 p3 p4 p5 p6 after : Ptr}
     (hSp0 : s0.stackSp = STACK_MEM_HI)
     (hsA3 : { s0 with stackSp := STACK_MEM_HI - 536 } = sA3)
@@ -634,7 +610,7 @@ private theorem twm_prefix_core {s0 sA3 sK sClk : SvmState} {p0 p1 p2 p3 p4 p5 p
                           (storeU64 (STACK_MEM_HI - 536) 32 (STACK_MEM_HI - 480)).bind fun _ =>
                             (storeU64 (STACK_MEM_HI - 536) 40 1).bind fun _ =>
                               (storeU64 (STACK_MEM_HI - 536) 48 1).bind fun _ =>
-                                (prepMatcherOffersLoop p6 (STACK_MEM_HI - 536) 0).bind fun afterMkts =>
+                                (prepOffersLoopDsl p6 (STACK_MEM_HI - 536) 0).bind fun afterMkts =>
                                   (Impl.invokeMatcher1Dsl p4 p5 (STACK_MEM_HI - 480) (32 + 1 * 48)).bind fun _ =>
                                     Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
                                       (AccountView.dataPtr p0) (AccountView.dataPtr p1)
@@ -706,12 +682,11 @@ private theorem twm_prefix_core {s0 sA3 sK sClk : SvmState} {p0 p1 p2 p3 p4 p5 p
   have hTrail0 : (if UInt64.ofNat 7 > 6 + 1 then UInt64.ofNat 7 - (6 + 1) else 0) = 0 := by decide
   refine congrFun ?_ sClk
   iterate 13 refine congrArg (SolanaM.bind _) (funext fun _ => ?_)
-  rw [Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.prepOffersLoopDsl_eq]
   refine congrArg (SolanaM.bind _) (funext fun afterMkts => ?_)
   rw [ite_eq_right hNoExtra]
   refine congrArg (SolanaM.bind _) (funext fun _ => ?_)
   rw [hTrail0]
-  exact twmTailDsl_eq ..
+  exact (twmTail_eq_bind ..).symm
 
 private theorem getClockSlot_meta {sK sClk : SvmState} {v : UInt64}
     (hSpK : sK.stackSp = STACK_MEM_HI - 536)
@@ -808,7 +783,7 @@ private theorem twm_prefix_step :
                             (storeU64 (STACK_MEM_HI - 536) 32 (STACK_MEM_HI - 480)).bind fun _ =>
                               (storeU64 (STACK_MEM_HI - 536) 40 1).bind fun _ =>
                                 (storeU64 (STACK_MEM_HI - 536) 48 1).bind fun _ =>
-                                  (prepMatcherOffersLoop (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0).bind
+                                  (prepOffersLoopDsl (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0).bind
                                     fun afterMkts =>
                                     (Impl.invokeMatcher1Dsl (twmSetup.slots.slotPtr 4) (twmSetup.slots.slotPtr 5)
                                       (STACK_MEM_HI - 480) (32 + 1 * 48)).bind fun _ =>
@@ -1215,7 +1190,7 @@ theorem twm_witness :
       hAlloc16.trans hAllocC, hPriv16.trans hPrivC, hOrig16.trans hOrigC,
       hPid16.trans hPidC, hSlot16.trans hSlotC⟩
   have hStep := hBuildOk
-    ((prepMatcherOffersLoop (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0).bind fun afterMkts =>
+    ((prepOffersLoopDsl (twmSetup.slots.slotPtr 6) (STACK_MEM_HI - 536) 0).bind fun afterMkts =>
       (Impl.invokeMatcher1Dsl (twmSetup.slots.slotPtr 4) (twmSetup.slots.slotPtr 5)
         (STACK_MEM_HI - 480) (32 + 1 * 48)).bind fun _ =>
         Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail

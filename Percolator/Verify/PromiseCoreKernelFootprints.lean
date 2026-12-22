@@ -10,7 +10,7 @@
     (`StackStep s t n`). The market part of a wall is `SolventW` or `BankruptW` (also `buffer` and
     `cumBadDebtPaid`). Both stay inside `AcctB` (the `status` byte and offsets 176 and up) and outside the four
     oracle fields. The `Dex` record (136 bytes) and a portfolio record (976 bytes) are bounded as whole records.
-  * Prep loop. `prep_mkt`: `prepMatcherOffersLoop` writes only between `req + 32` and `arr + 64`, keeps the CPI
+  * Prep loop. `prep_mkt`: `prepOffersLoopDsl` writes only between `req + 32` and `arr + 64`, keeps the CPI
     handler and every `arr[j]`, `j < i`, returns the cursor of account `6 + k`, and leaves every `arr[j]`,
     `i ≤ j < k`, holding the cursor of account `6 + j`, a non-duplicate, writable account owned by the key at
     `pidPtr`, of `Market` size and with the market magic (`EntM`).
@@ -35,6 +35,7 @@ open LeanSVM hiding getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Verify.MathSpecs LeanSVM.Verify.SvmPeel
 open LeanSVM.Verify.TxCpiFrameAuto (ActFrame)
 open Percolator.Core.Kernels Percolator.Core.TradeAndLiqOps
+open Percolator.Core.Impl (checkDistinctMarketIdDsl prepOffersLoopDsl)
 
 /-! ### Walls -/
 
@@ -390,8 +391,8 @@ theorem tradeW_swap {M : Ptr → Ptr → Prop} {d m tk lp x : Ptr} {c : Prop} [D
   · exact h.elim (fun h => .inr (.inl h)) fun h => h.imp_right fun h => .inr h.symm
 
 theorem distinct_pure (arr mid j n : UInt64) (s t : SvmState)
-    (h : checkDistinctMarketIdLoop arr mid j n s = .ok () t) : t = s := by
-  rw [checkDistinctMarketIdLoop] at h
+    (h : checkDistinctMarketIdDsl arr mid j n s = .ok () t) : t = s := by
+  rw [checkDistinctMarketIdDsl] at h
   svm_symexec +split h
   · exact distinct_pure arr mid (j + 1) n _ t h
   · exact hpost
@@ -402,7 +403,7 @@ decreasing_by
   have : (j + 1).toNat = j.toNat + 1 := by
     rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   omega
-instance (arr mid j n : UInt64) : PureOp (checkDistinctMarketIdLoop arr mid j n) :=
+instance (arr mid j n : UInt64) : PureOp (checkDistinctMarketIdDsl arr mid j n) :=
   ⟨fun s _ t h => distinct_pure arr mid j n s t h⟩
 
 /-- The cells at offsets 8, 24, 32 and 40 of a 56-byte stack buffer do not wrap (shared by both loops). -/
@@ -424,7 +425,7 @@ def EntM (s0 s : SvmState) (input : Ptr) (specs : List SerializedAccSpec) (pidPt
       u.readU64 (accPtr input specs (6 + j.toNat) + ABI.accDataLenOffset) = Percolator.MktOff.size ∧
       u.readU32 (accPtr input specs (6 + j.toNat) + ABI.accDataOffset) = Percolator.MAGIC_MARKET
 
-/-- **Prep loop with market facts.** Starting at the cursor of account `6 + i`, `prepMatcherOffersLoop` only
+/-- **Prep loop with market facts.** Starting at the cursor of account `6 + i`, `prepOffersLoopDsl` only
     writes inside the interval from `req + 32` to `arr + 64` and below its entry stack pointer, returns the cursor of
     account `6 + k`, keeps the earlier entries `arr[j]`, `j < i`, and leaves every `arr[j]`, `i ≤ j < k`, holding
     the cursor of account `6 + j` with the ownership, size, magic and writability facts the loop checked (`EntM`).
@@ -436,13 +437,13 @@ theorem prep_mkt {input : Ptr} {specs : List SerializedAccSpec} {ixLen arr req k
     (sp : s.stackSp.toNat ≤ ctx.toNat) (c8 : s.readU64 (ctx + 8) = pidPtr) (c24 : s.readU64 (ctx + 24) = arr)
     (c32 : s.readU64 (ctx + 32) = req)
     (c40 : s.readU64 (ctx + 40) = k) (hk : k ≤ MAX_LEGS) (hn : 6 + k.toNat ≤ specs.length)
-    (hcur : cur = accPtr input specs (6 + i.toNat)) (hi : i ≤ k) (h : prepMatcherOffersLoop cur ctx i s = .ok r t) :
+    (hcur : cur = accPtr input specs (6 + i.toNat)) (hi : i ≤ k) (h : prepOffersLoopDsl cur ctx i s = .ok r t) :
     SymFrame (fun x => req.toNat + 32 ≤ x.toNat ∧ x.toNat < arr.toNat + 64) s t ∧ t.stackSp = s.stackSp ∧
       r = accPtr input specs (6 + k.toNat) ∧ (∀ j, j < i → t.readU64 (arr + j * 8) = s.readU64 (arr + j * 8)) ∧
       (∀ j, i ≤ j → j < k → EntM s0 t input specs pidPtr arr j) ∧ t.cpiHandler = s.cpiHandler := by
   have k8 : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hk
   have ik := UInt64.le_iff_toNat_le.mp hi
-  rw [prepMatcherOffersLoop] at h
+  rw [prepOffersLoopDsl] at h
   svm_symexec +split h using [isNonDupAcc]
   · have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hc
     have e := Specs.succ_toNat i8

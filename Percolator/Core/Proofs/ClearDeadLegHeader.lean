@@ -1,4 +1,4 @@
-import Percolator.Core.TradeAndLiqOps
+import Percolator.Core.Proofs.LegacyTrade
 
 /-!
 # Percolator.Core.Proofs.ClearDeadLegHeader
@@ -7,7 +7,7 @@ import Percolator.Core.TradeAndLiqOps
 proves it equal to the imperative guard sequence, so the handler proofs step over the guards one by one.
 -/
 open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 
 namespace Percolator.Core.TradeAndLiqOps

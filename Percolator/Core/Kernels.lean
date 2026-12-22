@@ -58,33 +58,11 @@ def pubkeyIsZero (p : Ptr) : SolanaM Bool := do
 def checkTokenProg (tokProg : AccountView) : SolanaM Unit :=
   LeanSVM.Token2022.checkTokenOr2022ProgWithErr tokProg PErr.invalidTokenProg
 
-/-- Pin SystemProgram CPIs strictly to canonical `11111111111111111111111111111111` (all zeros). -/
-def checkSysProg (sysProg : AccountView) : SolanaM Unit := do
-  SolanaM.require (← pubkeyIsZero (AccountView.keyPtr sysProg)) PErr.invalidSysProg
-
-@[inline] def checkDexVaultAndMint (dexData : Ptr)
-    (mint vaultPda tokProg : AccountView) : SolanaM Unit := do
-  AccountView.requireNonDup tokProg PErr.aliasedAccounts
-  AccountView.requireNonDup mint PErr.aliasedAccounts
-  AccountView.requireNonDup vaultPda PErr.aliasedAccounts
-  checkTokenProg tokProg
-  requireKeyEq (AccountView.keyPtr mint) (Dex.ptr_quoteMint dexData) PErr.mintMismatch
-  requireKeyEq (AccountView.keyPtr vaultPda) (Dex.ptr_vaultPda dexData) PErr.vaultMismatch
-  requireKeyEq (AccountView.ownerPtr mint) (AccountView.keyPtr tokProg) PErr.invalidTokenProg
-  requireKeyEq (AccountView.ownerPtr vaultPda) (AccountView.keyPtr tokProg) PErr.invalidTokenProg
-
 def loadOptU8 (ixPtr ixLen off : UInt64) : SolanaM UInt8 := do
   if ixLen > off then loadU8 ixPtr off else return 0
 
 def loadOptU64 (ixPtr ixLen off : UInt64) : SolanaM UInt64 := do
   if ixLen >= off + 8 then loadU64 ixPtr off else return 0
-
-/-- Validate immutable packed `fundingCfg` (`0` = disabled, non-zero = external-oracle funding
-    strictly capped at `maxFund8hBps = (fundingCfg >>> 32) &&& 0xFFFF` in `[1, MAX_FUND_8H_BPS]`). -/
-@[inline] def checkFundingCfg (fundingCfg : UInt64) : SolanaM Unit := do
-  if fundingCfg != 0 then
-    let maxFundBps := (fundingCfg >>> 32) &&& 0xFFFF
-    SolanaM.require (maxFundBps >= 1 && maxFundBps <= MAX_FUND_8H_BPS) PErr.invalidParams
 
 def getClockSlot : SolanaM UInt64 := do
   let buf ← stackAlloc 40
@@ -255,13 +233,6 @@ def mulDiv64CeilSat (a b denom : UInt64) : SolanaM UInt64 := do
   else if oi >= raw then return rawB
   else mulDiv64 rawB oi raw
 
-/-- `legCloseCap` for a leg of `side` with `rawB` against the live `Market` data `mData`. -/
-@[inline] def sideCloseCap (mData : Ptr) (side : UInt8) (rawB : UInt64) : SolanaM UInt64 := do
-  let isLong := side == SIDE_LONG
-  let oi  ← loadU64 mData (if isLong then Market.oiLongOff else Market.oiShortOff)
-  let raw ← loadU64 mData (if isLong then Market.rawBasisLongOff else Market.rawBasisShortOff)
-  legCloseCap rawB oi raw
-
 /-- `effQtyCeil` for a leg of `side` with `rawB` against the live `Market` data `mData`. -/
 @[inline] def sideEffQty (mData : Ptr) (side : UInt8) (rawB : UInt64) : SolanaM UInt64 := do
   let isLong := side == SIDE_LONG
@@ -281,11 +252,6 @@ def computeMarginReq (effQty markPrice bps : UInt64) : SolanaM UInt64 := do
   if effQty == 0 then return 0
   mulDiv64Ceil (← mulDiv64Ceil effQty markPrice POS_SCALE) bps BPS_DEN
 
-def computeMarginWithFloor (effQty markPrice bps floor : UInt64) : SolanaM UInt64 := do
-  if effQty == 0 then return 0
-  let r ← computeMarginReq effQty markPrice bps
-  return if r < floor then floor else r
-
 def computeMarginWithAdlFloor (effQty oi raw markPrice bps floor : UInt64) : SolanaM UInt64 := do
   if effQty == 0 then return 0
   let r0 ← computeMarginReq effQty markPrice bps
@@ -296,7 +262,7 @@ def computeMarginWithAdlFloor (effQty oi raw markPrice bps floor : UInt64) : Sol
     - Normal leg (`bankruptMark == 0` or `requireLocked == true`): enforces `bankruptMark == 0`,
       exact `leg.entryK == mkt.kSide` (price & funding), `(mkt.lastOracleSlot != curSlot || leg.postOracle == 1)`
       (same-slot pre-oracle staleness & zero-`dK` cancellation), AND live ADL/margin coherence
-      (`leg.cachedMm == computeMarginWithFloor(effQtyCeil rawB oiSide rawSide, markP, mmBps, minMm)`),
+      (`leg.cachedMm == computeMarginWithAdlFloor(effQtyCeil rawB oi raw, oi, raw, markP, mmBps, minMm)`),
       plus, when `requireLocked`, the same exact live coherence for `leg.cachedIm` at `imBps` (`#56 #9`).
     - Bankrupt-probed leg (`bankruptMark == 1`, allowed ONLY in `Liquidate` when `requireLocked == false`):
       re-verifies LIVE against `mkt` that `leg.entryK > mkt.kSide` and `loss > posPnl + freeCap + lockedMm`,
@@ -690,29 +656,6 @@ def freeLegIfEmpty (pflData slotIdx : UInt64) : SolanaM Unit := do
     if side == SIDE_FLAT && rawB == 0 && pnl == 0 && lock == 0 then
       zeroWordsLoop lp 0 (Leg.size >>> 3)
 
-def checkAllLegsFlatLoop (pflData idx : UInt64) : SolanaM Unit := do
-  if h : idx >= MAX_LEGS then
-    return ()
-  else
-    let lp := legPtrAt pflData idx
-    SolanaM.require ((← Leg.get_active lp) == 0 &&
-                     (← Leg.get_side lp) == SIDE_FLAT) PErr.nonzeroState
-    checkAllLegsFlatLoop pflData (idx + 1)
-termination_by (MAX_LEGS - idx).toNat
-decreasing_by
-  have hlt : idx.toNat < MAX_LEGS.toNat := by
-    have : ¬ (idx >= MAX_LEGS) := h
-    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
-  have h1 : (1 : UInt64).toNat = 1 := rfl
-  have hmax : MAX_LEGS.toNat = 8 := rfl
-  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]
-    exact Nat.mod_eq_of_lt (by omega)
-  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
-      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
-  omega
-
 /-! ### Exact Verified Economic Kernels (Matching `Percolator.Spec` & `Percolator.Proofs`) -/
 
 def deriveAdlU64 (oi rawBasis : UInt64) : SolanaM UInt64 := do
@@ -778,12 +721,6 @@ def proportionalOiForRawU64 (rawClose oiSide rawSide : UInt64) : SolanaM UInt64 
 
 @[inline] def activeEffQty (isActivePos : Bool) (rawB oi raw : UInt64) : SolanaM UInt64 :=
   if isActivePos then effQtyCeil rawB oi raw else pure 0
-
-def legEffectiveQty (mktData lp : Ptr) : SolanaM UInt64 := do
-  let side ← Leg.get_side lp
-  let rawB ← Leg.get_rawBasis lp
-  if side == SIDE_FLAT || rawB == 0 then return 0
-  sideEffQty mktData side rawB
 
 /-- Refresh `cachedMm` / `cachedIm` on `slotIdx`, maintain exact `pfl.totalMm` / `pfl.totalIm`,
     and rebalance this leg's isolated `lockedMm` firewall against `pfl.capital` (`freeCapital`)

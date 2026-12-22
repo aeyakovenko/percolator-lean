@@ -14,6 +14,7 @@ attribute [-simp] LeanSVM.Verify.MemBytes.readU8_mem_byte
 namespace Percolator.Verify.AbstractTradeAndLiqSpecs
 open LeanSVM LeanSVM.Input LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SymExec
 open WireAuto.CpiBufAuto Percolator.Core.TradeAndLiqOps
+open Percolator.Core.Impl (validateMatcherHeaderDsl validateMatcherLegDsl validateMatcherQuoteRun settleOffersLoopDsl)
 open Percolator.Core.Kernels hiding getClockSlot
 scoped macro "peel " h:ident " with " v:rcasesPat st:ident run:ident : tactic =>
   `(tactic| obtain ⟨$v, $st, $run, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
@@ -27,18 +28,18 @@ abbrev legAt (s : SvmState) (portfolio i : Ptr) : Leg := portfolioLayout.readSlo
 theorem nextIndex {i : UInt64} (hi : i.toNat < 8) : (i + 1).toNat = i.toNat + 1 :=
   Percolator.Core.Kernels.Specs.succ_toNat hi
 /-- The quote header in any successful validation has the requested sequence. -/
-theorem matcherHeader_valid {p seq : UInt64} {s t : SvmState} (h : validateMatcherHeader p seq s = .ok () t) :
+theorem matcherHeader_valid {p seq : UInt64} {s t : SvmState} (h : validateMatcherHeaderDsl p seq s = .ok () t) :
     let hdr := MatcherRetHeader.read s p
     hdr.magic = MAGIC_MRET ∧ hdr.status = 0 ∧ hdr.seq = seq ∧ t = s := by
-  svm_symexec h using [validateMatcherHeader]
+  svm_symexec h using [validateMatcherHeaderDsl]
   exact ⟨hreq.1.1, hreq.1.2, hreq.2, hpost⟩
 /-- Exact bounds, including the economic buy/sell limit, on a returned quote. -/
 theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty : UInt64} {s t : SvmState}
-    (h : validateMatcherLeg p maxQty limitPrice buy s = .ok (price, qty) t) :
+    (h : validateMatcherLegDsl p maxQty limitPrice buy s = .ok (price, qty) t) :
     price = s.readU64 (p + 0) ∧ qty = s.readU64 (p + 8) ∧ 0 < price ∧ price ≤ MAX_PRICE ∧ 0 < qty ∧
     qty ≤ maxQty ∧ (limitPrice ≠ 0 → buy ≠ 0 → price ≤ limitPrice) ∧
     (limitPrice ≠ 0 → buy = 0 → limitPrice ≤ price) ∧ t = s := by
-  svm_symexec +split h using [validateMatcherLeg]
+  svm_symexec +split h using [validateMatcherLegDsl, validateMatcherQuoteRun]
   all_goals
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hret
     refine ⟨rfl, rfl, hreq.1.1.1, hreq.1.1.2, hreq.1.2, hreq.2, ?_, ?_, hpost⟩
@@ -449,9 +450,6 @@ theorem realizeWinnerPnl_stack {d m p pos ret : UInt64} {s t : SvmState} (room :
     | exact hpost ▸ StackStep.refl _ _
 /-! Liquidation, resolved-claim, refresh and dead-leg handler specs, the bankruptcy-probe readback and the
 matcher CPI frames. -/
-open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
-    (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 theorem conditionalRead {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {f : α → SolanaM β}
     {s t : SvmState} {x y : α} {r : β} (run : (if c then a >>= f else b >>= f) s = .ok r t)
     (ha : a s = .ok x s) (hb : b s = .ok y s) : f (if c then x else y) s = .ok r t := by
@@ -957,52 +955,6 @@ theorem bankruptProbe_readback {d f i slot : Ptr} {pre marked post : SvmState}
     svm_field_eq
   · exact Leg.read_eq_of_memStackOr (portfolioLayout.slot_spanValid hArray hj) writes
       (fun _ => not_inSpan_of_spansDisjoint (portfolioLayout.slot_disj_other hArray hi hj hne.symm))
-private theorem packedMask (size tag : UInt64) (ht : tag &&& 3 = tag) : (((size <<< 8) ||| tag) &&& 3) = tag := by
-  have h3 (x : UInt64) : (x &&& 3).toNat = x.toNat % 2 ^ 2 := by
-    rw [UInt64.toNat_and, show (3 : UInt64).toNat = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  apply UInt64.toNat_inj.mp
-  rw [h3, UInt64.toNat_or, Nat.or_mod_two_pow, ← h3 tag, ht, UInt64.toNat_shiftLeft, Nat.shiftLeft_eq,
-    show (8 : UInt64).toNat % 64 = 8 from rfl, show size.toNat * 2 ^ 8 % 2 ^ 64 % 2 ^ 2 = 0 by omega, Nat.zero_or]
-/-- The two account counts used by this handler have the same executable CPI body as the TypedCpiExt wrapper. The
-wrapper's additional count guard reduces to true in both cases. -/
-theorem matcherCpi_single {prog ctx req : Ptr} {size : UInt64} : cpiCallMatcher prog ctx 0 0 req ((size <<< 8) ||| 1) =
-    callExternalSigned1 prog ⟨req, ((size <<< 8) ||| 1) >>> 8⟩ ctx 1 := by
-  unfold cpiCallMatcher callExternalSigned1 callExternalSigned
-  simp (config := { decide := true }) only [packedMask size 1 (by decide), ↓reduceIte, beq_self_eq_true, Bool.true_or,
-    show SolanaM.require true Err.invalidInstructionData = pure () by rfl, pure_bind]
-theorem matcherCpi_three {prog ctx extra lp req : Ptr} {size : UInt64} :
-    cpiCallMatcher prog ctx extra lp req ((size <<< 8) ||| 3) =
-    callExternalSigned3 prog ⟨req, ((size <<< 8) ||| 3) >>> 8⟩ ctx 1 extra 0 lp 0 := by
-  unfold cpiCallMatcher callExternalSigned3 callExternalSigned
-  simp (config := { decide := true }) only [packedMask size 3 (by decide), ↓reduceIte, beq_self_eq_true, Bool.or_true,
-    show SolanaM.require true Err.invalidInstructionData = pure () by rfl, pure_bind, bind_assoc]
-section MatcherCpiFrame
-variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey} {n : Nat}
-  (b : TxSlotBundle c metas signers ix progId n)
-/-- Every canonical account other than the context keeps its account data across the one-account matcher call. The frame
-applies to any CPI handler, including one governed by `CpiPolicyAgave`. -/
-theorem matcherCpi_single_preserves {ctx : Fin n} {callee request size : Ptr} {pre post : SvmState} {dirty : List Nat}
-    (hCtx : b.nonDup ctx = true) (hPre : MemStackOr b.sPre pre (b.inDirtySlots dirty))
-    (hHeader : AccMemUnchanged b.sPre pre (b.slotPtr ctx.val) 88) (room : StackRoom pre 257)
-    (h : cpiCallMatcher callee (b.slotPtr ctx.val) 0 0 request ((size <<< 8) ||| 1) pre = .ok () post) :
-    ∀ j : Fin n, b.nonDup j = true → j ≠ ctx →
-    AccMemUnchanged pre post (b.dataPtr j.val) (UInt64.ofNat (b.acct j).data.size) := fun j hNd hNe =>
-  ((b.callExternalSigned1_bundle_preserves_other_slots hCtx hPre hHeader room.1 room.2
-    (matcherCpi_single ▸ h)).2.2.2.2.2.2 j hNd (by simpa using fun he => hNe (Fin.ext he))).2
-/-- The same isolation holds with the extra account and the LP portfolio passed
-read-only. The quantified slots include the DEX, both portfolios and the markets. -/
-theorem matcherCpi_three_preserves {ctx extra lp : Fin n} {callee request size : Ptr}
-    {pre post : SvmState} {dirty : List Nat}
-    (hCtx : b.nonDup ctx = true) (hExtra : b.nonDup extra = true) (hLp : b.nonDup lp = true)
-    (hPre : MemStackOr b.sPre pre (b.inDirtySlots dirty)) (hHeader : AccMemUnchanged b.sPre pre (b.slotPtr ctx.val) 88)
-    (hExtraHeader : AccMemUnchanged b.sPre pre (b.slotPtr extra.val) 88)
-    (hLpHeader : AccMemUnchanged b.sPre pre (b.slotPtr lp.val) 88) (room : StackRoom pre 257)
-    (h : cpiCallMatcher callee (b.slotPtr ctx.val) (b.slotPtr extra.val) (b.slotPtr lp.val)
-    request ((size <<< 8) ||| 3) pre = .ok () post) : ∀ j : Fin n, b.nonDup j = true → j ≠ ctx →
-    AccMemUnchanged pre post (b.dataPtr j.val) (UInt64.ofNat (b.acct j).data.size) := fun j hNd hNe =>
-  ((b.callExternalSigned3_bundle_preserves_other_slots hCtx hExtra hLp hPre hHeader hExtraHeader hLpHeader room.1
-    room.2 (matcherCpi_three ▸ h)).2.2.2.2.2.2 j hNd (by simpa using fun he => hNe (Fin.ext he))).2
-end MatcherCpiFrame
 /-- Successful clearing runs the declarative close handler, resyncs leg margins, and frees the slot if empty. -/
 theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleClearDeadLeg input s = .ok () post) :
     ∃ (dex mkt pfl : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
@@ -1235,17 +1187,18 @@ inductive MatcherSettlement (dex taker lp ctx : Ptr) : UInt64 → SvmState → S
       {market args quotePtr maxQty limitPrice price qty : UInt64} {mode buy : UInt8}
       {long short : Ptr} :
       i.toNat < 8 → i < s.readU64 (ctx + 24) →
-      validateMatcherLeg quotePtr maxQty limitPrice buy s = .ok (price, qty) quotePost →
+      validateMatcherLegDsl quotePtr maxQty limitPrice buy s = .ok (price, qty) quotePost →
       0 < price → price ≤ MAX_PRICE → 0 < qty → qty ≤ maxQty → (limitPrice ≠ 0 → buy ≠ 0 → price ≤ limitPrice) →
       (limitPrice ≠ 0 → buy = 0 → limitPrice ≤ price) →
       ((mode = 4 ∧ tradeNettedCore dex market long short args corePre = .ok () corePost) ∨
         (mode ≠ 4 ∧ tradeCore dex market long short args corePre = .ok () corePost)) →
       MatcherSettlement dex taker lp ctx (i + 1) corePost post → MatcherSettlement dex taker lp ctx i s post
-theorem settleMatcherOffersLoop_spec {dex taker lp ctx : Ptr} {i : UInt64} {s post : SvmState}
-    (h : settleMatcherOffersLoop dex taker lp ctx i s = .ok () post) : MatcherSettlement dex taker lp ctx i s post := by
-  induction i using settleMatcherOffersLoop.induct generalizing s with
-  | case1 i hi ih =>
-    rw [settleMatcherOffersLoop, dite_eq_left hi] at h
+/-- The deployed Op 23 settlement loop runs a `MatcherSettlement` trace. -/
+theorem settleOffersLoopDsl_spec {dex taker lp ctx : Ptr} {i : UInt64} {s post : SvmState}
+    (h : settleOffersLoopDsl dex taker lp ctx i s = .ok () post) : MatcherSettlement dex taker lp ctx i s post := by
+  rw [settleOffersLoopDsl] at h
+  by_cases hi : i < MAX_LEGS
+  · rw [dite_eq_left hi] at h
     svm_symexec +split h
     · peel h with quote quotePost hQuote
       rcases quote with ⟨price, qty⟩
@@ -1254,43 +1207,18 @@ theorem settleMatcherOffersLoop_spec {dex taker lp ctx : Ptr} {i : UInt64} {s po
       all_goals
         peel h with ⟨⟩ corePost hTrade
         exact MatcherSettlement.leg (UInt64.lt_iff_toNat_lt.mp hi) hc hQuote v1 v2 v3 v4 v5 v6
-          (by first | exact Or.inl ⟨hc_1, hTrade⟩ | exact Or.inr ⟨hc_1, hTrade⟩) (ih h)
+          (by first | exact Or.inl ⟨hc_1, hTrade⟩ | exact Or.inr ⟨hc_1, hTrade⟩) (settleOffersLoopDsl_spec h)
     · subst hpost
       exact MatcherSettlement.done (Or.inr (UInt64.not_lt.mp hc))
-  | case2 i hi =>
-    rw [settleMatcherOffersLoop, dite_eq_right hi] at h
+  · rw [dite_eq_right hi] at h
     obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp h
     exact MatcherSettlement.done (Or.inl (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hi)))
-/-- Successful matching gives a CPI result at which the returned header is
-valid and from which the actual settlement loop is reached. -/
-theorem handleTradeWithMatcher_spec {input : Ptr} {s post : SvmState}
-    (h : handleTradeWithMatcher input s = .ok () post) : ∃ (dex taker lp prog ctx : AccountView) (k seq : UInt64)
-    (request args : Ptr) (beforeCpi afterCpi settlePre : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
-    ((∃ extra : AccountView, cpiCallMatcher prog ctx extra lp request
-    (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨ cpiCallMatcher prog ctx 0 0 request
-    (((32 + k * 48) <<< 8) ||| 1) beforeCpi = .ok () afterCpi) ∧
-    (MatcherRetHeader.read afterCpi (AccountView.dataPtr ctx)).magic = MAGIC_MRET ∧
-    (MatcherRetHeader.read afterCpi (AccountView.dataPtr ctx)).status = 0 ∧
-    (MatcherRetHeader.read afterCpi (AccountView.dataPtr ctx)).seq = seq ∧
-    MatcherSettlement (AccountView.dataPtr dex) (AccountView.dataPtr taker)
-    (AccountView.dataPtr lp) args 0 settlePre post := by
-  unfold handleTradeWithMatcher at h
-  peel h with ⟨n, first, slice, pid⟩ parsePre hParse
-  iterate 2 skipStep h
-  obtain ⟨hK, h⟩ := bind_require_ok h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hK
-  iterate 2 skipStep h
-  peel h with ⟨dex, taker, owner, lp, prog, ctx, otherIx, otherProg⟩ parsed hAccounts
-  repeat skipStep h
-  rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-  case' inl => iterate 2 skipStep h
+termination_by 8 - i.toNat
+decreasing_by
   all_goals
-    peel h with called afterCpi hCpi
-    peel h with validated headerState hHeader
-    have hHeaderFields := matcherHeader_valid hHeader
-    iterate 13 skipStep h
-    exact ⟨_, _, _, _, _, _, _, _, _, _, afterCpi, _, hK.1, hK.2, by first | exact Or.inl ⟨_, hCpi⟩ | exact Or.inr hCpi,
-      hHeaderFields.1, hHeaderFields.2.1, hHeaderFields.2.2.1, settleMatcherOffersLoop_spec h⟩
+    have h8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hi
+    have := succ_toNat h8
+    omega
 private theorem tradePkzRule {β : Type} {p : Ptr} {f : Bool → SolanaM β} {s s' : SvmState} {r : β}
     (h : (Percolator.Core.Kernels.pubkeyIsZero p >>= f) s = .ok r s') :
     f (decide (readPubkey s p = Pubkey.zero)) s = .ok r s' :=
@@ -1300,80 +1228,6 @@ private theorem tb_some {c : Chain} {key : Pubkey} {P : ChainAcct → Prop} (h :
   match hc : c.accts key with
   | none => absurd h (h0 hc)
   | some a => ⟨a, rfl, by rwa [Chain.acctOrEmpty, hc] at h⟩
-/- The serialized signer, ownership and CPI-target facts shared by both entry points. -/
-set_option quotPrecheck false in
-set_option hygiene false in
-local notation "MatcherAuthorization(" c "," metas "," signers "," txIx "," txProg "," hCpi ")" =>
-    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
-      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat (txIx).size) ∧
-      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
-      (∃ a, (c).accts (b.key 1) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
-      (∃ a, (c).accts (b.key 3) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
-        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
-      (∃ a, (c).accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
-      (∃ a, (c).accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
-      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
-        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
-          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
-        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
-          .ok () afterCpi)
-/-- **Op 23 (`TradeWithMatcher`) serialized-transaction authorization.** A successful compiled
-`handleTradeWithMatcher` on the serialized transaction (`ValidSerializedInput`) forces five facts.
-The taker authority slot is a transaction signer. The taker portfolio is program-owned with `owner` equal to
-that slot's key. The LP portfolio is program-owned with a non-zero `matcherCtx` equal to the context slot's key.
-The matcher program slot is an executable account distinct from this program, and the context account is owned
-by it. The CPI targets exactly those serialized slots. -/
-theorem handleTradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
-    {txIx : ByteArray} {txProg : Pubkey}
-    (hB : AgaveTxBounds c metas signers txIx) (hCpi : VerifyCpiHandler) {post : SvmState}
-    (h : handleTradeWithMatcher ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
-    MatcherAuthorization(c, metas, signers, txIx, txProg, hCpi) := by
-  have hv := serializeTxWithCpi_valid_input_of_bounds c metas signers txIx txProg hCpi hB
-  unfold handleTradeWithMatcher at h
-  svm_symexec h using [TradeWithMatcherPrefixAccs.unpack, @LeanSVM.Verify.unpack6, tradePkzRule]
-  rcases a with ⟨a0, a1, a2, a3, a4, a5, ixP, pidP⟩
-  obtain ⟨⟨⟩, -⟩ := (pure_ok_iff ..).mp hmatch_1
-  obtain ⟨-, hL, rfl, rfl, rfl, rfl, rfl, rfl, -, -, m0, m1, m2, m3, m4, m5⟩ := hv.parseStrict6_ok hparse_1
-  let b : TxSlotBundle c metas signers txIx txProg 6 := mkStrictBundle hB (txAccSpecs_length .. ▸ hL) fun i => by
-    rcases i with ⟨_ | _ | _ | _ | _ | _ | n, hn⟩
-    all_goals first | assumption | omega
-  have nd : ∀ i, b.nonDup i = true := fun _ => rfl
-  cases hv.parseIxOnly_valid.symm.trans hparse
-  have hOwnP : readPubkey (b.sPreCpi hCpi) b.progIdPtr = txProg := (b.sPreCpi_readPubkey hCpi _).trans b.lift_progId
-  have hKey (i : Fin 6) : readPubkey (b.sPreCpi hCpi) (AccountView.keyPtr (b.slotPtr i.val)) = b.key i :=
-    (b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr (nd i))
-  have hPfl (i : Fin 6) (hO : accOwner (b.sPreCpi hCpi) (b.slotPtr i.val) = readPubkey (b.sPreCpi hCpi) b.progIdPtr)
-      (hLn : (b.sPreCpi hCpi).readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = PflOff.size)
-      (hMg : (b.sPreCpi hCpi).readU32 (b.dataPtr i.val) = MAGIC_PORTFOLIO) : ∃ a, c.accts (b.key i) = some a ∧
-      a.owner = txProg ∧ PortfolioHeader.readBytes a.data = PortfolioHeader.read b.sPre (b.dataPtr i.val) := by
-    obtain ⟨a, ha, hao, has, -, -⟩ := b.unpack_owned_magic_slot_of_agree (s := b.sPreCpi hCpi) (nd i)
-      (by decide) (fun _ _ => rfl) (hO.trans hOwnP) hLn hMg
-    have hAc : b.acct i = a := by rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
-    have hPre := PortfolioHeader.readBytes_eq_read_pre b (nd i) (hAc ▸ Nat.le_trans (by decide) (Nat.le_of_eq has.symm))
-    rw [hAc] at hPre
-    exact ⟨a, ha, hao, hPre⟩
-  obtain ⟨tA, htA, htO, htR⟩ := hPfl 1 howned_3 howned_1_1 howned_2_1
-  obtain ⟨lA, hlA, hlO, hlR⟩ := hPfl 3 howned_4 howned_1_2 howned_2_2
-  have hSz : 0 < (b.acct 5).data.size := Nat.pos_of_ne_zero fun h0 => by
-    have h6 : _ ≤ UInt64.ofNat (b.acct 5).data.size :=
-      ((b.sPreCpi_readU64 hCpi _).trans (b.slot_info (nd 5)).2.2.2.2.2.2.1) ▸ hreq_6
-    rw [h0] at h6
-    have : _ ≤ (8 : UInt64) := hreq_1.2
-    u64_arith
-  iterate 18 skipStep h
-  rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-  case' inl => iterate 2 skipStep h
-  all_goals
-    peel h with called afterCpi hCall
-    exact
-      ⟨b, nd, hv, hrequireSigner, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hrequireSigner, ⟨tA, htA, htO, htR ▸
-      (b.sPreCpi_readPubkey hCpi _).symm.trans (hkey_2.trans (hKey 2))⟩, ⟨lA, hlA, hlO, hlR ▸ (b.sPreCpi_readPubkey hCpi
-      _).symm.trans (hkey_3.trans (hKey 5)), hlR ▸ fun hz => hreq_4 ((b.sPreCpi_readPubkey hCpi _).trans hz)⟩, tb_some
-      (b.lift_checkExecutable (nd 4) (err := 0) (require_succeeds _ 0 _ (bne_iff_ne.mpr hreq_5))).1 (fun hc => by simp
-      [Chain.acctOrEmpty, hc]), fun hEq => hkeyNe_1 ((hKey 4).trans (hEq.trans hOwnP.symm)), (tb_some (P := fun a => 0 <
-      a.data.size ∧ a.owner = b.key 4) ⟨hSz, (b.slot_info (nd 5)).2.2.2.2.1.symm.trans (((b.sPreCpi_readPubkey hCpi
-      _).symm.trans hkey_4).trans (hKey 4))⟩ fun hc => by simp [Chain.acctOrEmpty, hc]).imp fun _ h => ⟨h.1, h.2.2⟩, _,
-      _, _, afterCpi, hreq_1.1, hreq_1.2, by first | exact Or.inl ⟨_, hCall⟩ | exact Or.inr hCall⟩
 private theorem checkMatcher_auth_step (matcherProg matcherCtx : AccountView) (pid err : Ptr)
     (s s' : SvmState) (h : DslTrailAndMatcher.checkMatcher matcherProg matcherCtx pid err s = .ok () s') :
     SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 ∧ s' = s ∧

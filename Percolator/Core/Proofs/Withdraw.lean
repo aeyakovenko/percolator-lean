@@ -780,6 +780,13 @@ private theorem foldl_ite_congr (l : List Nat) (p : Nat → Bool) (f g : Nat →
     · rw [ite_eq_right hp, ite_eq_right hp]
       exact ih _ fun b hb => h b (List.mem_cons_of_mem _ hb)
 
+/-- Sum of `cachedIm` across all active non-flat legs in raw portfolio bytes `d`. -/
+def sumOpenCachedIm (d : ByteArray) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl
+    (fun acc j =>
+      let l := legAt d j
+      if isOpenLeg l then acc + l.cachedIm.toNat else acc) 0
+
 private theorem sumOpenExpIm_eq_sumOpenCachedIm (c : Chain) (d : ByteArray)
     (h : ∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt d j) = true →
       (legAt d j).cachedIm.toNat =

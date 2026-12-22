@@ -5,7 +5,8 @@ import Percolator.Core.Impl.TradeMatcherDsl
 
 `tradeWithMatcherBody` (Op 23) validates its 6-account prefix through `Impl.tradeMatcherHeaderQuery`.
 This file proves it equal to the imperative guard sequence so downstream Op 23 proofs step over
-the guards unchanged.
+the guards unchanged. It also states the 6-account prefix through the generic `withPrefixWithDup`
+(`tradeWithMatcherSpec`) and proves the deployed `tradeWithMatcherEntry` equal to that form.
 -/
 namespace Percolator.Core.Impl
 
@@ -130,5 +131,38 @@ theorem tradeWithMatcherBody_legacy
   unfold tradeWithMatcherBody
   repeat (refine congrArg (Bind.bind _) (funext fun _ => ?_))
   exact header_query_eq dex takerPfl takerOwner lpPfl matcherProg matcherCtx ix progId _
+
+/-- Prefix aliasing roles for Op 23 (`[dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx]`):
+    all 6 fixed prefix slots are strictly non-duplicate (`DupRole.distinct`). -/
+@[inline] def tradeMatcherRoles : Fin 6 → DupRole := fun _ => .distinct
+
+/-- Declarative Op 23 (`IxOp.tradeWithMatcher`) specification over `#128` `withPrefixWithDup`
+    + `checkMatcher` + 0-signer `invokeMatcher` CPI-then-read + bounded `MAX_LEGS` loops. -/
+@[inline] def tradeWithMatcherSpec (input : Ptr) : SolanaM Unit :=
+  withPrefixWithDup 6 tradeMatcherRoles input PErr.aliasedAccounts
+    fun accs trailStart trailCnt ix progId =>
+      tradeWithMatcherBody (accs 0) (accs 1) (accs 2) (accs 3) (accs 4) (accs 5)
+        trailStart (trailCnt + 6) ix progId
+
+theorem tradeWithMatcherEntry_eq (input : Ptr) :
+    tradeWithMatcherEntry input = tradeWithMatcherSpec input := by
+  funext s
+  unfold tradeWithMatcherEntry tradeWithMatcherSpec withPrefixWithDup skipTrailAccountsDsl
+  simp only [Bind.bind, SolanaM.bind]
+  cases Input.numAccounts input s with
+  | err _ _ => rfl
+  | ok n s' =>
+    by_cases hge : n ≥ UInt64.ofNat 6
+    · have hsub : n - UInt64.ofNat 6 + 6 = n := UInt64.toNat_inj.mp (by
+        rw [UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ hge]
+        have hn := n.toNat_lt
+        have hle := UInt64.le_iff_toNat_le.mp hge
+        have h6 : (UInt64.ofNat 6).toNat = 6 := rfl
+        have h6' : (6 : UInt64).toNat = 6 := rfl
+        rw [h6] at hle ⊢
+        rw [h6', Nat.sub_add_cancel hle, Nat.mod_eq_of_lt hn])
+      simp only [SolanaM.require, hge, decide_true, ↓reduceIte, SolanaM.pure, hsub]
+      rfl
+    · simp only [SolanaM.require, hge, decide_false, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
 
 end Percolator.Core.Impl

@@ -28,7 +28,7 @@ open Percolator.Verify.PromiseCoreKernelFootprints
   (getClockSlot_foot tradeCore_foot tradeNettedCore_foot mulDiv64CeilSat_foot TradeW SolventW
    prep_mkt ctx_cells cell_toNat wspan_range)
 open Percolator.Verify.PromiseCoreMatcherFootprints
-  (prep_slots matcherCpi_three_stack matcherCpi_single_stack)
+  (prep_slots)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
   (quad CallW LoopW callW_spans tail_rel fullB offered)
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (wk witPolicy)
@@ -42,7 +42,7 @@ theorem twm_acct_size6 : (twmSetup.slots.acct ⟨6, by decide⟩).data.size = 46
 theorem twmTail_eq_bind (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k : UInt64) :
     Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
       d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k =
-    ((validateMatcherHeader mc seq).bind fun _ =>
+    ((validateMatcherHeaderDsl mc seq).bind fun _ =>
       (stackAlloc 40).bind fun freshCtx =>
         (storeU64 freshCtx 0 pidPtr).bind fun _ =>
           (storeU64 freshCtx 8 mktArr).bind fun _ =>
@@ -56,7 +56,7 @@ theorem twmTail_eq_bind (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k
                           (storeU64 ctxBuf 16 mc).bind fun _ =>
                             (storeU64 ctxBuf 24 k).bind fun _ =>
                               (storeU64 ctxBuf 32 argsBuf).bind fun _ =>
-                                settleMatcherOffersLoop d tk lp ctxBuf 0) := by
+                                settleOffersLoopDsl d tk lp ctxBuf 0) := by
   unfold Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
   funext s
   simp only [Bind.bind]
@@ -211,20 +211,20 @@ theorem solanaM_bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
 private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr trailCur p6 : Ptr}
     (hD6 : AccountView.dataPtr p6 = d6)
     (hSpC : sC.stackSp = STACK_MEM_HI - 688)
-    (hValHdr : validateMatcherHeader d5 1 sC = .ok () sC)
+    (hValHdr : validateMatcherHeaderDsl d5 1 sC = .ok () sC)
     (hArr0C : sC.readU64 (STACK_MEM_HI - 64) = p6)
     (hIxRead : ∀ sL : SvmState, MemStackOr sC sL (fun _ => False) →
       sL.readU8 (ixPtr + 2) = 1 ∧ sL.readU8 (ixPtr + (2 + 1)) = 1 ∧
       sL.readU64 (ixPtr + (2 + 2)) = 1 ∧ sL.readU64 (ixPtr + (2 + 10)) = 200)
     (hLegRead : ∀ sL : SvmState, MemStackOr sC sL (fun _ => False) →
-      validateMatcherLeg (d5 + 16) 1 200
+      validateMatcherLegDsl (d5 + 16) 1 200
         (if ((1 : UInt8) != 1 && (1 : UInt8) != 0) || ((1 : UInt8) == 1 && (1 : UInt8) == 0) then 1 else 0)
         sL = .ok (200, 1) sL) :
     ∃ sTrade,
       Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
         d0 d1 d3 d5 1 pidPtr ixPtr trailCur 0 (STACK_MEM_HI - 536) (STACK_MEM_HI - 64) 1 sC =
         ((tradeCore d0 d6 d1 d3 (STACK_MEM_HI - 768)).bind
-          fun _ => settleMatcherOffersLoop d0 d1 d3 (STACK_MEM_HI - 536) (0 + 1)) sTrade ∧
+          fun _ => settleOffersLoopDsl d0 d1 d3 (STACK_MEM_HI - 536) (0 + 1)) sTrade ∧
       Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 768)
         (AccountView.keyPtr p6) 1 200 ∧
       sTrade.stackSp = STACK_MEM_HI - 768 ∧
@@ -294,7 +294,7 @@ private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr 
       decide)
   have hTailEq : Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
       d0 d1 d3 d5 1 pidPtr ixPtr trailCur 0 ctxBuf mktArr 1 sC =
-      settleMatcherOffersLoop d0 d1 d3 ctxBuf 0 sL := by
+      settleOffersLoopDsl d0 d1 d3 ctxBuf 0 sL := by
     rw [twmTail_eq_bind, solanaM_bind_ok hValHdr, solanaM_bind_ok hA1,
       solanaM_bind_ok (storeU64_zero_ok ..), solanaM_bind_ok (storeU64_ok ..),
       solanaM_bind_ok (storeU64_ok ..), solanaM_bind_ok (storeU64_ok ..),
@@ -302,10 +302,10 @@ private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr 
       solanaM_bind_ok (storeU64_ok ..), solanaM_bind_ok (storeU64_zero_ok ..),
       solanaM_bind_ok (storeU64_ok ..), solanaM_bind_ok (storeU64_ok ..),
       solanaM_bind_ok (storeU64_ok ..), solanaM_bind_ok (storeU64_ok ..)]
-  have hSettleEq : settleMatcherOffersLoop d0 d1 d3 ctxBuf 0 sL =
+  have hSettleEq : settleOffersLoopDsl d0 d1 d3 ctxBuf 0 sL =
       ((tradeCore d0 d6 d1 d3 argsBuf).bind
-        fun _ => settleMatcherOffersLoop d0 d1 d3 ctxBuf (0 + 1)) sTrade := by
-    rw [settleMatcherOffersLoop]
+        fun _ => settleOffersLoopDsl d0 d1 d3 ctxBuf (0 + 1)) sTrade := by
+    rw [settleOffersLoopDsl]
     simp only [show (0 : UInt64) < MAX_LEGS from by decide, ↓reduceDIte, Bind.bind]
     rw [solanaM_bind_ok (loadU64_ok ctxBuf 24 sL), hLC24]
     rw [ite_eq_left (by decide : (0 : UInt64) < 1)]
@@ -354,7 +354,7 @@ private theorem twm_tail_stage {sP sC : SvmState}
         (accPtr ACC_MEM_LO twmSetup.slots.specs 7) 0 (STACK_MEM_HI - 536) (STACK_MEM_HI - 64) 1 sC =
         ((tradeCore (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 6)
             (twmSetup.slots.dataPtr 1) (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 768)).bind
-          fun _ => settleMatcherOffersLoop (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 1)
+          fun _ => settleOffersLoopDsl (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 1)
             (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 536) (0 + 1)) sTrade ∧
       Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 768)
         (AccountView.keyPtr (twmSetup.slots.slotPtr 6)) 1 200 ∧
@@ -415,8 +415,8 @@ private theorem twm_tail_stage {sP sC : SvmState}
       rw [hP]
       exact hRetU32 (off + 4) (by omega)
     rw [hLo, hHi]
-  have hValHdr : validateMatcherHeader d5 1 sC = .ok () sC := by
-    unfold validateMatcherHeader MatcherRetHeader.get_magic MatcherRetHeader.get_status
+  have hValHdr : validateMatcherHeaderDsl d5 1 sC = .ok () sC := by
+    unfold validateMatcherHeaderDsl MatcherRetHeader.get_magic MatcherRetHeader.get_status
       MatcherRetHeader.get_seq
     simp only [Bind.bind, SolanaM.bind, loadU32, loadU64, rawLoadU32, rawLoadU64, u64_add_0]
     have hM := hRetU32 0 (by decide)
@@ -502,10 +502,10 @@ private theorem twm_tail_stage {sP sC : SvmState}
       (hIxU64 (2 + 2) (by decide)).trans (by decide +kernel),
       (hIxU64 (2 + 10) (by decide)).trans (by decide +kernel)⟩
   have hLegRead (sL : SvmState) (hMsoL : MemStackOr sC sL (fun _ => False)) :
-      validateMatcherLeg (d5 + 16) 1 200
+      validateMatcherLegDsl (d5 + 16) 1 200
         (if ((1 : UInt8) != 1 && (1 : UInt8) != 0) || ((1 : UInt8) == 1 && (1 : UInt8) == 0) then 1 else 0)
         sL = .ok (200, 1) sL := by
-    unfold validateMatcherLeg
+    unfold validateMatcherLegDsl validateMatcherQuoteRun
     simp only [Bind.bind, SolanaM.bind, loadU64, rawLoadU64, u64_add_0]
     have hE1 : sL.readU64 (d5 + 16) = 200 := by
       have h16N : (16 : UInt64).toNat = 16 := rfl
@@ -787,8 +787,8 @@ theorem twm_tail_step {sP sC : SvmState}
             have : PflOff.size.toNat = 976 := rfl
             omega)
     exact hEq.trans hPreK
-  have hExitLoop : settleMatcherOffersLoop d0 d1 d3 ctxBuf (0 + 1) t = .ok () t := by
-    rw [settleMatcherOffersLoop]
+  have hExitLoop : settleOffersLoopDsl d0 d1 d3 ctxBuf (0 + 1) t = .ok () t := by
+    rw [settleOffersLoopDsl]
     simp only [show (0 + 1 : UInt64) < MAX_LEGS from by decide, ↓reduceDIte,
       Bind.bind, SolanaM.bind, loadU64, rawLoadU64, hT_k,
       show ¬ ((0 + 1 : UInt64) < 1) from by decide, ↓reduceIte]

@@ -99,30 +99,8 @@ private theorem sub {p o y : UInt64} (h : y ≤ s.readU64 (p + o)) :
   (subU64At_ok_iff ..).mpr ⟨UInt64.le_iff_toNat_le.mp h, rfl,
     u64_sub_toNat_noWrap (UInt64.le_iff_toNat_le.mp h), rfl⟩
 
-private theorem custody_ok
-    (hMk : ∀ j, j < 7 → s.mem (slot j) = ABI.nonDupMarker)
-    (hTok : accKey s (slot 6) = splTokenProgId)
-    (hMint : accKey s (slot 4) = readPubkey s (Dex.ptr_quoteMint dexData))
-    (hVault : accKey s (slot 5) = readPubkey s (Dex.ptr_vaultPda dexData))
-    (hMintOwn : accOwner s (slot 4) = splTokenProgId)
-    (hVaultOwn : accOwner s (slot 5) = splTokenProgId) :
-    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s := by
-  unfold checkDexVaultAndMint
-  iterate 3 refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨hMk _ (by decide), rfl⟩)).trans ?_
-  have tk : checkTokenProg (slot 6) s = .ok () s :=
-    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl hTok⟩
-  refine (bind_ok tk).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hMint).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hVault).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (hMintOwn.trans hTok.symm)).run).trans ?_
-  exact (fwd_requireKeyEq _ _ _ _ (hVaultOwn.trans hTok.symm)).run
-
 private theorem Checks.marker (h : Checks s specs b) (j : Nat) (hj : j < 7) :
     s.mem (slot j) = ABI.nonDupMarker := valid_marker h.valid h.len h.nd j hj
-
-private theorem Checks.custody (h : Checks s specs b) :
-    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s :=
-  custody_ok h.marker h.token h.mint h.vault h.mintOwner h.vaultOwner
 
 local notation "decimals" => s.readU8 (dexData + Dex.decimalsOff)
 local notation "vaultBump" => s.readU8 (dexData + Dex.vaultBumpOff)
@@ -1682,10 +1660,6 @@ structure CollatChecks : Prop where
 
 private theorem CollatChecks.marker (h : CollatChecks s specs) (j : Nat) (hj : j < 7) :
     s.mem (slot j) = ABI.nonDupMarker := valid_marker h.valid h.len h.nd j hj
-
-private theorem CollatChecks.custody (h : CollatChecks s specs) :
-    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s :=
-  custody_ok h.marker h.token h.mint h.vault h.mintOwner h.vaultOwner
 
 private theorem CollatChecks.dexRegion (h : CollatChecks s specs) : Region ACC_MEM_LO specs 0 dexData Dex.size :=
   record h.valid _ (h.nd 0 (by decide)) (UInt64.le_of_eq h.dexSize.symm)

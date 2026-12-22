@@ -234,13 +234,6 @@ def legAt (d : ByteArray) (j : Nat) : Leg :=
 def isOpenLeg (l : Leg) : Bool :=
   l.active != 0 && l.side != SIDE_FLAT
 
-/-- Sum of `cachedIm` across all active non-flat legs in raw portfolio bytes `d`. -/
-def sumOpenCachedIm (d : ByteArray) : Nat :=
-  (List.range MAX_LEGS.toNat).foldl
-    (fun acc j =>
-      let l := legAt d j
-      if isOpenLeg l then acc + l.cachedIm.toNat else acc) 0
-
 /-- Sum of live expected initial margins (`legExpIm`) across all active non-flat legs against `c`. -/
 def sumOpenExpIm (c : Chain) (d : ByteArray) : Nat :=
   (List.range MAX_LEGS.toNat).foldl

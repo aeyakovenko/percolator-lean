@@ -23,9 +23,6 @@ open Percolator.Verify.AbstractSimpleSpecs (acctFit slotDirty)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeCore
 open Percolator.Verify.PromiseCoreWaveHandlersLiqFee
 open Percolator.Verify.AbstractToken2022VaultCpi (VaultSigner)
-open Lean in
-local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
-    (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 /-- **`debitLegRaw`** is a `DM` step that keeps header identity and leg activity and moves the leg's margins together
     with the header's aggregate totals (and zeroes margins when flat). -/
 theorem debit_dm {d m p i sub cur : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s0 s s' : SvmState} {D : Dex}

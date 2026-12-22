@@ -12,7 +12,7 @@ programs (`Percolator.Matcher`, `Percolator.LimitMatcher`, `Percolator.OracleAmm
    and `{ctx}` account frame.
 2. `MatcherCpiReturnOk`: Caller-memory CPI-level return contract for
    `calleeLinkedProgramCpiHandler calleeProgId prog fallback mem inv = (0, proposedMem)`,
-   directly consumable by Core Op 23 (`handleTradeWithMatcher`).
+   directly consumable by Core Op 23 (`tradeWithMatcherEntry`).
 3. `MatcherDispatchSpec`: Single-slot SVM dispatch specification consumed by the generic
    `cpi_of_dispatch` bridge theorem (`Percolator.Matchers.Proofs.cpi_of_dispatch`).
 
@@ -71,7 +71,7 @@ def MatcherCpiReturnOk (mem proposedMem : UInt64 → UInt8) (inv : CpiInvocation
     ¬ inSpan ctxInfo.lamportsPtr 8 x →
     proposedMem x = mem x)
 
-/-- Caller-side CPI invocation preconditions matching Core Op 23 (`handleTradeWithMatcher`):
+/-- Caller-side CPI invocation preconditions matching Core Op 23 (`tradeWithMatcherEntry`):
     - `inv` resolves to `ctxInfo :: rest` with `ctxInfo` non-dup, writable, callee-owned,
       and sole writable account in `inv` (no other account in `inv` is writable),
     - `ctxInfo.dataPtr` is disjoint from `ctxInfo.lamportsPtr[0..8)`,

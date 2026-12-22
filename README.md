@@ -45,7 +45,7 @@ For the complete invariant matrix, theorem-by-theorem catalog, and gap index, re
 and **[`PROOFS.md`](PROOFS.md)**. High-level summary:
 
 - **Compiled Core (`Percolator/Core/` & `Percolator/Verify/`):** All 21 live Core opcodes satisfy `WaveHandlers`
-  ([`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1423)), `MktInsStepLaw`, and
+  ([`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1420)), `MktInsStepLaw`, and
   `MktBufStepLaw`, discharging whole-trace classic-SPL vault backing, unauthorized-outflow prevention, oracle-field
   frames, and insurance/buffer LP share conservation. Single-step and Genesis C13/C14 ledger proofs live in
   [`Percolator/Core/Audit/Ledger.lean`](Percolator/Core/Audit/Ledger.lean) and

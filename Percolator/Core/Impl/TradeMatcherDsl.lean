@@ -6,8 +6,7 @@ import LeanSVM.Svm.Decl
 # Percolator.Core.Impl.TradeMatcherDsl
 
 Declarative `#128` DSL implementation for Op 23 (`IxOp.tradeWithMatcher`):
-- Single-pass 6-account prefix parsing with explicit `DupRole` aliasing roles
-  (`DslTrailAndMatcher.withPrefixWithDup`), eliminating the legacy double account walk
+- Single-pass parsing of the 6-account prefix, every slot strictly non-duplicate
 - Executable external matcher pinning (`DslTrailAndMatcher.checkMatcher`) and 0-signer
   `svm_invoke_signed` CPI-then-read (`invokeMatcher1Dsl` / `invokeMatcher3Dsl`), definitionally
   equal to `DslTrailAndMatcher.invokeMatcher`
@@ -15,18 +14,13 @@ Declarative `#128` DSL implementation for Op 23 (`IxOp.tradeWithMatcher`):
   `CounterpartySpec` (`externalMatcherSpec`) for untrusted external PropAMM / matcher programs
 - Bounded `MAX_LEGS = 8` market offer prep and atomic settlement loops over `Kernels.tradeCore`
   and `Kernels.tradeNettedCore` (enforcing post-trade IM and open-leg freshness)
-- Zero-allocation sBPF entrypoint (`tradeWithMatcherEntry`) anchored to `tradeWithMatcherSpec`
-  by kernel `rfl`.
+- Zero-allocation sBPF entrypoint (`tradeWithMatcherEntry`), the handler that `Dispatch` calls.
 -/
 namespace Percolator.Core.Impl
 
 open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query
 open LeanSVM.Verify.DslArith LeanSVM.Verify.DslTrailAndMatcher
 open Percolator Percolator.Core.Kernels
-
-/-- Prefix aliasing roles for Op 23 (`[dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx]`):
-    all 6 fixed prefix slots are strictly non-duplicate (`DupRole.distinct`). -/
-@[inline] def tradeMatcherRoles : Fin 6 → DupRole := fun _ => .distinct
 
 /-- Pure return-header validity predicate for an external matcher CPI response. -/
 def matcherHeaderValid (hdr : MatcherRetHeader) (reqSeq : UInt64) : Prop :=
@@ -85,11 +79,6 @@ def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx 
   [⟨dex, true⟩, ⟨takerPfl, true⟩, ⟨takerOwner, false⟩,
    ⟨lpPfl, true⟩, ⟨matcherProg, false⟩, ⟨matcherCtx, true⟩] ++
     mkts.map fun m => ⟨m, true⟩
-
-/-- Canonical 20-byte single-market (`k = 1`) instruction data for Op 23 (`TradeWithMatcher`). -/
-def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UInt64) : ByteArray :=
-  ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
-    u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
 
 /-- Canonical Op 23 DEX 5-bucket ledger view (`DslLedger.LedgerSpec`) over `[dexKey]`. -/
 def dexBucketLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
@@ -356,14 +345,6 @@ decreasing_by exact leg_step_lt _h
   storeU64 ctxBuf 32 argsBuf
   settleOffersLoopDsl dData takerData lpData ctxBuf 0
 
-/-- Declarative Op 23 (`IxOp.tradeWithMatcher`) specification over `#128` `withPrefixWithDup`
-    + `checkMatcher` + 0-signer `invokeMatcher` CPI-then-read + bounded `MAX_LEGS` loops. -/
-@[inline] def tradeWithMatcherSpec (input : Ptr) : SolanaM Unit :=
-  withPrefixWithDup 6 tradeMatcherRoles input PErr.aliasedAccounts
-    fun accs trailStart trailCnt ix progId =>
-      tradeWithMatcherBody (accs 0) (accs 1) (accs 2) (accs 3) (accs 4) (accs 5)
-        trailStart (trailCnt + 6) ix progId
-
 /-- Outlined wrapper over `Input.skipAccounts` keeping its loop out of `tradeWithMatcherEntry`
     so `SpillSafe` and `--certify` complete in seconds without join-point fan-in blowup. -/
 @[noinline] def skipTrailAccountsDsl (cursor rem : UInt64) : SolanaM Ptr :=
@@ -391,26 +372,5 @@ def tradeWithMatcherEntry (input : Ptr) : SolanaM Unit := do
   let ixLen ← rawLoadU64 after
   tradeWithMatcherBody dex takerPfl takerOwner lpPfl matcherProg matcherCtx
     trailStart n { ptr := after + 8, len := ixLen } (after + 8 + ixLen)
-
-theorem tradeWithMatcherEntry_eq (input : Ptr) :
-    tradeWithMatcherEntry input = tradeWithMatcherSpec input := by
-  funext s
-  unfold tradeWithMatcherEntry tradeWithMatcherSpec withPrefixWithDup skipTrailAccountsDsl
-  simp only [Bind.bind, SolanaM.bind]
-  cases Input.numAccounts input s with
-  | err _ _ => rfl
-  | ok n s' =>
-    by_cases hge : n ≥ UInt64.ofNat 6
-    · have hsub : n - UInt64.ofNat 6 + 6 = n := UInt64.toNat_inj.mp (by
-        rw [UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ hge]
-        have hn := n.toNat_lt
-        have hle := UInt64.le_iff_toNat_le.mp hge
-        have h6 : (UInt64.ofNat 6).toNat = 6 := rfl
-        have h6' : (6 : UInt64).toNat = 6 := rfl
-        rw [h6] at hle ⊢
-        rw [h6', Nat.sub_add_cancel hle, Nat.mod_eq_of_lt hn])
-      simp only [SolanaM.require, hge, decide_true, ↓reduceIte, SolanaM.pure, hsub]
-      rfl
-    · simp only [SolanaM.require, hge, decide_false, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
 
 end Percolator.Core.Impl

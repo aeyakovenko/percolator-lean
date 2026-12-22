@@ -58,11 +58,11 @@ open Percolator.Verify.TypedChainComposition (route)
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route witPolicy wk wb)
 
 /-! ## 1. Shared crank kit -/
-/-- The private `checkDexMarketPortfolio` of `Percolator.Core.TradeAndLiqOps`, as a term and as an unfold step. -/
-local elab "ta_priv% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+/-- The private `checkDexMarketPortfolio` of `Percolator.Core.Proofs.LegacyTrade`, as a term and as an unfold step. -/
+local elab "ta_priv% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
   (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
 local elab "unfold_check" : tactic => Lean.Elab.Tactic.liftMetaTactic1 fun g => do
-  return some (← Lean.Meta.unfoldTarget g (Lean.mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
+  return some (← Lean.Meta.unfoldTarget g (Lean.mkPrivateNameCore `Percolator.Core.Proofs.LegacyTrade
     `Percolator.Core.TradeAndLiqOps.checkDexMarketPortfolio))
 
 /-- The accounts of a leg crank: DEX, market, portfolio, all writable. No signer is listed. -/
