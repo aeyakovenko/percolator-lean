@@ -12,7 +12,6 @@
 import Percolator.Verify.PromiseCoreLiqAndAdl
 import Percolator.Verify.AbstractTradeAndLiqSpecs
 import Percolator.Verify.PromiseCoreKernelFootprints
-import Percolator.Verify.AbstractKernelSpecsMode0Settle
 
 namespace Percolator.Verify.PromiseCoreBackwardSafety
 
@@ -362,6 +361,57 @@ private theorem mmLoop_ge_add_target {p idx acc totMm i : UInt64} {s : SvmState}
 termination_by (MAX_LEGS - idx).toNat
 decreasing_by all_goals svm_u64_arith
 
+/-- The equity loop writes only below the stack pointer. -/
+private theorem eqLoop_mso_bs {p fc slot idx acc res : UInt64} {s t : SvmState}
+    (hSp : StackRoom s (8 * (8 - idx.toNat)))
+    (h : sumPortfolioEqLoop p fc slot idx acc s = .ok res t) :
+    MemStackOr s t (fun _ => False) := by
+  rw [sumPortfolioEqLoop] at h
+  by_cases hGe : idx ≥ MAX_LEGS
+  · rw [dite_eq_left hGe] at h
+    obtain ⟨_, hSt⟩ := (pure_ok_iff ..).mp h
+    rw [hSt]
+    exact MemStackOr.refl _ _
+  · rw [dite_eq_right hGe] at h
+    have hLt : idx.toNat < 8 := by
+      have h8 : MAX_LEGS.toNat = 8 := rfl
+      have : ¬ (MAX_LEGS.toNat ≤ idx.toNat) := fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
+      omega
+    have hNext : (idx + 1).toNat = idx.toNat + 1 := nextIndex hLt
+    have hSp8 : StackRoom s 8 := hSp.mono (by omega)
+    svm_symexec +split h
+    · obtain ⟨mF, s2e, h2e, h⟩ := (bind_ok_iff ..).mp h
+      have hS2e := resolveLegMkt_state_eq_bs h2e
+      subst s2e
+      obtain ⟨cPnl, s2f, h2f, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨acc', s2g, h2g, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨_, hS2g⟩ := (pure_ok_iff ..).mp h2g
+      subst s2g
+      obtain ⟨hM1, hS1⟩ := creditedLegPnl_frame_bs hSp8 h2f
+      have hSpNext : StackRoom s2f (8 * (8 - (idx + 1).toNat)) :=
+        ⟨by have := hS1.1
+            have := hSp.1
+            omega, Nat.le_trans hS1.2 hSp.2⟩
+      exact hM1.trans_same (eqLoop_mso_bs hSpNext h)
+    · exact eqLoop_mso_bs (hSp.mono (by omega)) h
+    · exact eqLoop_mso_bs (hSp.mono (by omega)) h
+    · obtain ⟨mF, s2e, h2e, h⟩ := (bind_ok_iff ..).mp h
+      have hS2e := resolveLegMkt_state_eq_bs h2e
+      subst s2e
+      obtain ⟨cPnl, s2f, h2f, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨acc', s2g, h2g, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨_, hS2g⟩ := (pure_ok_iff ..).mp h2g
+      subst s2g
+      obtain ⟨hM1, hS1⟩ := creditedLegPnl_frame_bs hSp8 h2f
+      have hSpNext : StackRoom s2f (8 * (8 - (idx + 1).toNat)) :=
+        ⟨by have := hS1.1
+            have := hSp.1
+            omega, Nat.le_trans hS1.2 hSp.2⟩
+      exact hM1.trans_same (eqLoop_mso_bs hSpNext h)
+    all_goals exact eqLoop_mso_bs (hSp.mono (by omega)) h
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by all_goals svm_u64_arith
+
 private theorem sumPortfolioEqLoop_ge_mm {p fc slot idx accMm accEq totMm portEq i : UInt64}
     {s sEq : SvmState}
     (hLegSp : ∀ j : UInt64, j.toNat < 8 → SpanValid (legPtrAt p j) Leg.size) (hi : i.toNat < 8)
@@ -652,19 +702,7 @@ theorem handleLiquidate_partial_second_errors_of_post {input : Ptr} {post : SvmS
       parsed pre settled afterFresh i slot shortfall trailCnt hParse hClock hSel hSettle _ hFresh => by
     have q := summary dex mkt victim liqTok mint vault tokProg slice pid parsed pre i slot hParse hClock hSel
     have hi : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hSel.2
-    obtain ⟨ab, hStd⟩ : ∃ ab, settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot ab pre =
-        .ok shortfall settled := by
-      unfold settleAndRefreshLegLiq at hSettle
-      generalize ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) = isM at hSettle
-      cases isM
-      · exact ⟨false, hSettle⟩
-      · refine ⟨true, ?_⟩
-        rw [← Percolator.Verify.AbstractKernelSpecsMode0Settle.mode0_eq_std (fun h => by
-          obtain ⟨_, _, hl⟩ := h
-          rw [← q.settled] at hl
-          exact UInt64.lt_irrefl _ hl)]
-        exact hSettle
-    obtain ⟨rfl, hBkI, hLeI, hSib, hSetRoom⟩ := settle_noop hi q hStd
+    obtain ⟨rfl, hBkI, hLeI, hSib, hSetRoom⟩ := settle_noop hi q hSettle
     have hFreshSp : (liqFreshState settled mkt pid trail trailCnt).stackSp.toNat =
         settled.stackSp.toNat - 48 := by
       unfold liqFreshState liqArrState
@@ -762,7 +800,29 @@ theorem handleLiquidate_partial_second_errors_of_post {input : Ptr} {post : SvmS
     have hLegAfter (j : UInt64) (hj : j.toNat < 8) :
         Leg.read afterFresh (legPtrAt victim.dataPtr j) = Leg.read settled (legPtrAt victim.dataPtr j) :=
       Leg.read_eq_of_memStackOr (hLegSp j hj) hAfterMso fun _ _ h => h
-    refine ⟨rfl, fun totMm portEq sEq hMm hEq => ?_⟩
+    refine ⟨rfl, fun totMm portEq sEq hMm hEq => ⟨?_, fun hNoWrap hNear => ?_⟩⟩
+    rotate_left
+    · obtain ⟨_, tgtMm, hT, hLtNear⟩ := hNear
+      have hMso := eqLoop_mso_bs (idx := 0) (hAfterRoom.mono (Nat.le_refl _)) hEq
+      have hLeg : Leg.read sEq (legPtrAt victim.dataPtr i) = Leg.read settled (legPtrAt victim.dataPtr i) :=
+        (Leg.read_eq_of_memStackOr (hLegSp i hi) hMso fun _ _ h => h).trans (hLegAfter i hi)
+      have hTgt : tgtMm = (Leg.read settled (legPtrAt victim.dataPtr i)).cachedMm := by
+        rw [← hLeg]
+        exact ((loadU64_ok_iff ..).mp hT).1
+      have hNat := UInt64.lt_iff_toNat_lt.mp hLtNear
+      rw [satAdd64_toNat_eq, hTgt, UInt64.toNat_div] at hNat
+      change min (((PortfolioHeader.read settled victim.dataPtr).capital +
+            (Leg.read settled (legPtrAt victim.dataPtr i)).lockedMm).toNat +
+          (Leg.read settled (legPtrAt victim.dataPtr i)).posPnl.toNat) (2 ^ 64 - 1) <
+        (Leg.read settled (legPtrAt victim.dataPtr i)).cachedMm.toNat / 2 at hNat
+      change (PortfolioHeader.read settled victim.dataPtr).capital.toNat +
+        (Leg.read settled (legPtrAt victim.dataPtr i)).lockedMm.toNat < 2 ^ 64 at hNoWrap
+      change (Leg.read settled (legPtrAt victim.dataPtr i)).cachedMm.toNat ≤
+        (PortfolioHeader.read settled victim.dataPtr).capital.toNat +
+        (Leg.read settled (legPtrAt victim.dataPtr i)).lockedMm.toNat at hLeI
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt hNoWrap] at hNat
+      have := (Leg.read settled (legPtrAt victim.dataPtr i)).cachedMm.toNat_lt
+      omega
     exact sumPortfolioEqLoop_ge_mm hLegSp hi
       (by have : (0 : UInt64).toNat = 0 := rfl
           exact hAfterRoom.mono (by omega))

@@ -6,7 +6,7 @@
   `LeanSVM.Verify.TypedArray` / `TypedArrayExt`).
 
   Function names, parameter / return types, error codes and arithmetic are IDENTICAL to
-  `Percolator.Program`; only raw `loadU64 p XxxOff.f` / `storeU64` / `addU64At` / `subU64At`
+  `Percolator.Program`, only raw `loadU64 p XxxOff.f` / `storeU64` / `addU64At` / `subU64At`
   are replaced by the inline `Struct.get_f` / `set_f` / `add_f` / `sub_f` accessors and
   `slotAddr`-based leg addressing. Runtime code stays zero-allocation: only `SolanaM`,
   `UInt8..64`, `Ptr`, `AccountView` and inline accessors (the lone closure is the inline
@@ -25,7 +25,7 @@ open LeanSVM.CPI
 open LeanSVM.Verify
 open Percolator
 
-/-! ### Typed Scratch Layouts (stack-allocated; no heap) -/
+/-! ### Typed Scratch Layouts (stack-allocated, no heap) -/
 
 /-- `freshCtx = [progId, mktArr, nArr, trailStart, trailCnt]` (40 bytes). -/
 svm_struct FreshCtx where
@@ -79,7 +79,7 @@ def loadOptU8 (ixPtr ixLen off : UInt64) : SolanaM UInt8 := do
 def loadOptU64 (ixPtr ixLen off : UInt64) : SolanaM UInt64 := do
   if ixLen >= off + 8 then loadU64 ixPtr off else return 0
 
-/-- Validate immutable packed `fundingCfg` (`0` = disabled; non-zero = external-oracle funding
+/-- Validate immutable packed `fundingCfg` (`0` = disabled, non-zero = external-oracle funding
     strictly capped at `maxFund8hBps = (fundingCfg >>> 32) &&& 0xFFFF` in `[1, MAX_FUND_8H_BPS]`). -/
 @[inline] def checkFundingCfg (fundingCfg : UInt64) : SolanaM Unit := do
   if fundingCfg != 0 then
@@ -103,8 +103,8 @@ termination_by nWords.toNat
 decreasing_by
   have hne : nWords.toNat ≠ 0 := by
     intro hz
-    have h0 : nWords = 0 := UInt64.toNat_inj.mp (by rw [hz]; rfl)
-    exact h (by rw [h0]; rfl)
+    have h0 : nWords = 0 := UInt64.toNat_inj.mp (by simp [hz])
+    exact h (by simp [h0])
   have h1 : (1 : UInt64).toNat = 1 := rfl
   change (nWords - 1).toNat < nWords.toNat
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h1]
@@ -185,7 +185,8 @@ decreasing_by
   have h1 : (1 : UInt64).toNat = 1 := rfl
   have hmax : MAX_LEGS.toNat = 8 := rfl
   have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]; exact Nat.mod_eq_of_lt (by omega)
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
   change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
@@ -206,7 +207,8 @@ decreasing_by
   have h1 : (1 : UInt64).toNat = 1 := rfl
   have hmax : MAX_LEGS.toNat = 8 := rfl
   have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]; exact Nat.mod_eq_of_lt (by omega)
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
   change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
@@ -215,9 +217,14 @@ decreasing_by
 /-- Pure high 64 bits of unsigned 64×64 multiplication (`⌊a * b / 2^64⌋`, zero stack/mem). -/
 @[inline] def mulHi64 (a b : UInt64) : UInt64 :=
   let m : UInt64 := 0xFFFFFFFF
-  let aLo := a &&& m; let aHi := a >>> 32
-  let bLo := b &&& m; let bHi := b >>> 32
-  let p0 := aLo * bLo; let p1 := aLo * bHi; let p2 := aHi * bLo; let p3 := aHi * bHi
+  let aLo := a &&& m
+  let aHi := a >>> 32
+  let bLo := b &&& m
+  let bHi := b >>> 32
+  let p0 := aLo * bLo
+  let p1 := aLo * bHi
+  let p2 := aHi * bLo
+  let p3 := aHi * bHi
   let mid := (p0 >>> 32) + (p1 &&& m) + (p2 &&& m)
   p3 + (p1 >>> 32) + (p2 >>> 32) + (mid >>> 32)
 
@@ -233,7 +240,7 @@ def mulDiv64CeilSat (a b denom : UInt64) : SolanaM UInt64 := do
     if q * denom == a * b then return q else return q + 1
 
 /-- Exact effective quantity `⌈rawB · oi / raw⌉` of a leg with raw basis `rawB` on a side with
-    `(oi, raw)` (`oi ≥ raw` ⇒ `rawB`). Never under-states the true notional (no floored-`adl` truncation);
+    `(oi, raw)` (`oi ≥ raw` ⇒ `rawB`). Never under-states the true notional (no floored-`adl` truncation),
     result `≤ rawB` whenever `oi ≤ raw`, so `mulDiv64Ceil` cannot overflow. -/
 @[inline] def effQtyCeil (rawB oi raw : UInt64) : SolanaM UInt64 := do
   if raw == 0 then return 0
@@ -345,8 +352,9 @@ termination_by (count.toNat - i.toNat)
 decreasing_by
   have hlt : i.toNat < count.toNat := UInt64.lt_iff_toNat_lt.mp h
   have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hc : count.toNat < 2 ^ 64 := count.toNat_lt
   have hadd : (i + 1).toNat = i.toNat + 1 := by
-    rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := count.toNat_lt; omega)]
+    rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
   omega
 
 def findMktInTrailLoop (cur lpKey rem : UInt64) : SolanaM UInt64 := do
@@ -409,7 +417,8 @@ decreasing_by
   have h1 : (1 : UInt64).toNat = 1 := rfl
   have hmax : MAX_LEGS.toNat = 8 := rfl
   have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]; exact Nat.mod_eq_of_lt (by omega)
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
   change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
@@ -444,7 +453,7 @@ decreasing_by
       insolvent market can be flipped to `STATUS_WINDDOWN` via permissionless Mode 0 liquidation).
     - Otherwise (`STATUS_WINDDOWN`, `STATUS_RESOLVED`, or stale oracle):
       `0` (conservative: no stale-oracle credit, no wind-down credit, and no resolved-market
-      haircut divergence; resolved winners can claim into free `capital`). -/
+      haircut divergence, resolved winners can claim into free `capital`). -/
 @[noinline] def creditedLegPnl (mData : Ptr) (posPnl curSlot : UInt64) : SolanaM UInt64 := do
   if posPnl == 0 then return 0
   let st ← Market.get_status mData
@@ -640,7 +649,8 @@ decreasing_by
   have h1 : (1 : UInt64).toNat = 1 := rfl
   have hmax : MAX_LEGS.toNat = 8 := rfl
   have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]; exact Nat.mod_eq_of_lt (by omega)
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
   change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
@@ -687,7 +697,7 @@ def proportionalRawRedU64 (qty rawLeg rawSide oiSide : UInt64) : SolanaM UInt64 
   return if r1 < rawLeg then r1 else rawLeg
 
 /-- Raw-basis minted when opening `qty` effective OI on a side with `(oiSide, rawSide)`.
-    Rejects 100%-wiped-out sides (`oiSide == 0 && rawSide > 0`); on healthy sides returns `qty`;
+    Rejects 100%-wiped-out sides (`oiSide == 0 && rawSide > 0`), on healthy sides returns `qty`,
     on partially-ADL'd sides (`0 < oiSide < rawSide`) returns `floor(qty * rawSide / oiSide)` so
     `rawAdd >= qty` (preserving `oi' <= raw'`) AND `rawAdd * oiSide <= qty * rawSide`
     (`(oi + qty) / (raw + rawAdd) >= oi / raw` -> ZERO post-ADL dilution on opens!). -/
@@ -839,7 +849,7 @@ def realizeWinnerPnl (dData mData fData : Ptr) (posPnl : UInt64) :
       let ins     ← Market.get_insurance mData
       let fronted ← Market.get_insFronted mData
       -- #56 #15: saturate (`insFronted` lies outside the 5-bucket `vaultBalance` sum, so `ins + fronted` may
-      -- exceed `u64::MAX` on high-supply quote mints; a checked add would DoS every fronted realization).
+      -- exceed `u64::MAX` on high-supply quote mints, a checked add would DoS every fronted realization).
       let nav := if ins > 0xFFFFFFFFFFFFFFFF - fronted then 0xFFFFFFFFFFFFFFFF else ins + fronted
       let capIns  ←
         if maxFrontBps.toUInt64 == BPS_DEN then pure nav
@@ -919,43 +929,6 @@ def creditSatGain (mktData : Ptr) (posPnl rawGain : UInt64) : SolanaM UInt64 := 
   let stored ← Market.get_premiumEwma mData
   Market.set_premiumEwma mData (fillPremium (execPrice >= markP) stored cap raw (qty * POS_SCALE / oiRef))
 
-/-- Drain `lockedMm` from active sibling legs `idx ≠ skipIdx` up to `rem`, decrementing
-    each sibling's `Leg.lockedMm` and `PortfolioHeader.totalLockedMm` in lockstep (preserving
-    C14 `pflTotalsExact`). Returns remaining uncovered shortfall `rem' ≤ rem`. -/
-def drainSiblingLocksLoop (pflData skipIdx idx rem : UInt64) : SolanaM UInt64 := do
-  if h : idx >= MAX_LEGS then
-    return rem
-  else
-    let rem' ←
-      if rem > 0 && idx != skipIdx then
-        let lp := legPtrAt pflData idx
-        let act ← Leg.get_active lp
-        if act != 0 then
-          let lk ← Leg.get_lockedMm lp
-          let take := if rem < lk then rem else lk
-          if take > 0 then
-            Leg.set_lockedMm lp (lk - take)
-            let _ ← PortfolioHeader.sub_totalLockedMm pflData take
-            pure (rem - take)
-          else pure rem
-        else pure rem
-      else pure rem
-    drainSiblingLocksLoop pflData skipIdx (idx + 1) rem'
-termination_by (MAX_LEGS - idx).toNat
-decreasing_by
-  have hlt : idx.toNat < MAX_LEGS.toNat := by
-    have : ¬ (idx >= MAX_LEGS) := h
-    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
-  have h1 : (1 : UInt64).toNat = 1 := rfl
-  have hmax : MAX_LEGS.toNat = 8 := rfl
-  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
-    rw [UInt64.toNat_add, h1]
-    exact Nat.mod_eq_of_lt (by omega)
-  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
-      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
-  omega
-
 /-- Per-leg `lockedMm` firewall loss settlement + `writeOffShortfall`:
     1. Burns `lp.posPnl` first,
     2. Debits shared `freeCapital` (`PflOff.capital`) second,
@@ -984,56 +957,14 @@ def settleFirewallLoss (dexData mktData pflData lp : Ptr) (posPnl loss : UInt64)
     creditMarketFromLoser dexData mktData capDeb
   return (posPnl1, sf)
 
-/-- Mode 0 cross-portfolio waterfall (`#336`):
-    1. Burns `lp.posPnl`, debits `freeCapital`, debits target `lp.lockedMm`,
-    2. If `rem3 > 0`, drains active sibling legs' `lockedMm` (`drainSiblingLocksLoop`) BEFORE
-       calling `writeOffShortfall` so buffer/ADL is charged ONLY after all portfolio capital
-       and locks are exhausted,
-    3. Flips `STATUS_ACTIVE → STATUS_WINDDOWN` if `writeOff > 0` leaves `buffer == 0`,
-    4. Credits `freeDeb + lockDeb + sibDeb` from `dex.totalCapital` to `mktData`.
-    Returns `(posPnl', perLegShortfall)`. -/
-def settleFirewallLossMode0 (dexData mktData pflData : Ptr) (slotIdx posPnl loss : UInt64) :
-    SolanaM (UInt64 × UInt64) := do
-  let lp := legPtrAt pflData slotIdx
-  let pnlBurned := if loss < posPnl then loss else posPnl
-  let posPnl1 := posPnl - pnlBurned
-  if pnlBurned > 0 then do let _ ← Market.sub_totalPosPnl mktData pnlBurned
-  let rem1 := loss - pnlBurned
-  let freeCap ← PortfolioHeader.get_capital pflData
-  let freeDeb := if rem1 < freeCap then rem1 else freeCap
-  if freeDeb > 0 then
-    PortfolioHeader.set_capital pflData (freeCap - freeDeb)
-  let rem2 := rem1 - freeDeb
-  let legLock ← Leg.get_lockedMm lp
-  let lockDeb := if rem2 < legLock then rem2 else legLock
-  if lockDeb > 0 then
-    Leg.set_lockedMm lp (legLock - lockDeb)
-    let _ ← PortfolioHeader.sub_totalLockedMm pflData lockDeb
-  let rem3 := rem2 - lockDeb
-  let sfAfterSib ←
-    if rem3 > 0 then
-      drainSiblingLocksLoop pflData slotIdx 0 rem3
-    else pure 0
-  let sibDeb := rem3 - sfAfterSib
-  let writeOff ← writeOffShortfall dexData mktData sfAfterSib true
-  if writeOff > 0 then
-    if (← Market.get_status mktData) == STATUS_ACTIVE &&
-       (← Market.get_buffer mktData) == 0 then
-      Market.set_status mktData STATUS_WINDDOWN
-  let capDeb := freeDeb + lockDeb + sibDeb
-  if capDeb > 0 then
-    let _ ← Dex.sub_totalCapital dexData capDeb
-    creditMarketFromLoser dexData mktData capDeb
-  return (posPnl1, rem3)
-
 /-- Settle `entryK → kSide` with the per-leg `lockedMm` firewall:
     1. Burns `lp.posPnl` first,
     2. Debits shared `freeCapital` (`PflOff.capital`) second,
-    3. Debits ONLY this leg's `lp.lockedMm` third, never a sibling leg's on this path.
+    3. Debits ONLY this leg's isolated `lp.lockedMm` third — **NEVER** any other leg's `lockedMm`!
     Guarantees BOTH:
-    - **Shared-portfolio cross-margin**: only Op 12 Mode 0 (`#336`) drains siblings, separate portfolios isolated, AND
+    - **Zero Cross-Market Contagion**: no market `M_atk` can EVER reduce `M_real.lockedMm` (`#366`), AND
     - **Zero Bug 1B Shielding**: `shortfall > 0 ⇒ freeCapital' == 0 ∧ lp.lockedMm' == 0` ALWAYS!
-    Charges market `m`'s own bad-debt `buffer` on shortfall; if that charge leaves `buffer == 0`
+    Charges market `m`'s own bad-debt `buffer` on shortfall, if that charge leaves `buffer == 0`
     while `STATUS_ACTIVE`, flips the market to `STATUS_WINDDOWN` immediately in this instruction.
     Realizes backed `posPnl` from `R_m` (+ bounded `I_m` fronting) into `freeCapital`, and syncs margins. -/
 def settleAndRefreshLeg (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64)
@@ -1067,42 +998,6 @@ def settleAndRefreshLeg (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt6
   syncLegMargins mktData pflData slotIdx curSlot
   return shortfall
 
-/-- Op 12 Mode 0 variant of `settleAndRefreshLeg` (`#336`): uses `settleFirewallLossMode0`
-    so active sibling legs' `lockedMm` are drained before any buffer/ADL write-off. -/
-def settleAndRefreshLegMode0 (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64) :
-    SolanaM UInt64 := do
-  let lp := legPtrAt pflData slotIdx
-  let side ← Leg.get_side lp
-  let rawB ← Leg.get_rawBasis lp
-  let mut posPnl ← Leg.get_posPnl lp
-  let mut shortfall : UInt64 := 0
-
-  if side != SIDE_FLAT && rawB > 0 then
-    let kSide ← loadU64 mktData (if side == SIDE_LONG then Market.kLongOff else Market.kShortOff)
-    let entryK ← Leg.get_entryK lp
-    if kSide > entryK then
-      let rawGain ← mulDiv64Sat rawB (kSide - entryK) (POS_SCALE * K_SCALE)
-      posPnl ← creditSatGain mktData posPnl rawGain
-    else if entryK > kSide then
-      let loss ← mulDiv64CeilSat rawB (entryK - kSide) (POS_SCALE * K_SCALE)
-      let (pp', sfLeg) ← settleFirewallLossMode0 dexData mktData pflData slotIdx posPnl loss
-      posPnl := pp'
-      shortfall := sfLeg
-    Leg.set_entryK lp kSide
-
-  posPnl ← realizeWinnerPnl dexData mktData pflData posPnl
-
-  Leg.set_posPnl lp posPnl
-  syncLegMargins mktData pflData slotIdx curSlot
-  return shortfall
-
-/-- Op 12 dispatch wrapper: Mode 0 uses `settleAndRefreshLegMode0` (draining sibling locks
-    before buffer write-off), and Mode 1 uses standard `settleAndRefreshLeg ... false`. -/
-@[inline] def settleAndRefreshLegLiq (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64)
-    (isMode0 : Bool) : SolanaM UInt64 :=
-  if isMode0 then settleAndRefreshLegMode0 dexData mktData pflData slotIdx curSlot
-  else settleAndRefreshLeg dexData mktData pflData slotIdx curSlot false
-
 /-- Apply optional `execPrice` spread transfer directly between Long & Short `capital`.
     Preserves `C_tot` identically and allows external CLOB/AMM/matcher CPIs with real spreads!
     - `clampSpread = true` (`mode = 0`, `mode = 2/3`, or `limitPrice == 0` matcher closes):
@@ -1135,7 +1030,7 @@ def applyExecSpread (mData fLData fSData : Ptr) (qty execPrice : UInt64)
 
 /-- Route 100% of `totalFee` (already debited from `totalCapital`) directly to `m.rewardAccrued`
     (`DexOff.totalRewards`) — shared identically by `mode = 0` and `mode = 2/3`!
-    Zero trade fees ever route to `Market.insurance` or the DEX; 100% 4-bucket conserved (`C + I + R + F = V`)! -/
+    Zero trade fees ever route to `Market.insurance` or the DEX, 100% 4-bucket conserved (`C + I + R + F = V`)! -/
 def creditTradeFee (dData mData : Ptr) (totalFee : UInt64) : SolanaM Unit := do
   let _ ← Dex.sub_totalCapital dData totalFee
   let _ ← Market.add_rewardAccrued mData totalFee
@@ -1171,7 +1066,9 @@ def sideCapAndRedU64 (oiSide rMktSide rLeg qty : UInt64) : SolanaM UInt64 := do
   SolanaM.require (qty <= oiSide && rLeg > 0 && rMktSide > 0) PErr.invalidParams
   let cap ←
     if oiSide == rMktSide then pure (if rLeg < oiSide then rLeg else oiSide)
-    else do let q ← mulDiv64 rLeg oiSide rMktSide; pure (if q < oiSide then q else oiSide)
+    else do
+      let q ← mulDiv64 rLeg oiSide rMktSide
+      pure (if q < oiSide then q else oiSide)
   SolanaM.require (qty <= cap) PErr.invalidParams
   let red0 ← proportionalRawRedU64 qty rLeg rMktSide oiSide
   let red := if qty == cap then rLeg else red0

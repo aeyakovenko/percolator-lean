@@ -132,7 +132,7 @@ def anyoneButVaultStep (vaultKey ext : Pubkey) (c raw : Chain) : Prop :=
 
 /-- **Assumption about the deployed SPL Token program, not a Solana runtime rule** (lean-svm's
     token rule does not give it): (a) an initialized token account owned by the vault PDA, with no
-    delegate or close authority, so that no authority of it can sign, keeps nonzero lamports;
+    delegate or close authority, so that no authority of it can sign, keeps nonzero lamports,
     (b) `auditLedgerFunds` is preserved. -/
 def splTokenLamportRule (vaultKey : Pubkey) (c raw : Chain) : Prop :=
   (∀ k a a', c.accts k = some a → a.isInitSplTokenV1 → a.splOwner = vaultKey →
@@ -173,7 +173,7 @@ def matcherCtxZeroAtExit (pid : Pubkey) (h : VerifyCpiHandler) : Prop :=
 
     **NOT covered:**
     - `FreezeAccount`: lean-svm's token rule keeps every initialized token account in state 1.
-      `InitDex` with `allowFreeze = 0` rejects a classic SPL mint that has a freeze authority;
+      `InitDex` with `allowFreeze = 0` rejects a classic SPL mint that has a freeze authority,
       with the `allowFreeze = 1` opt-in such a mint is accepted, and its authority freezing the
       vault is outside this model.
     - Core entered by CPI from the Vault or Insurance program.

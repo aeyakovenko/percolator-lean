@@ -626,7 +626,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
        nv16, nv16r, nv13, nv13r, nv17, nv17r⟩ := windDown_complete
   let ⟨p10, p10r, p11, p11r, p23, p23r,
        nv10, nv10r, nv11, nv11r, nv23, nv23r⟩ := tradeAndLiq_complete
-  let ⟨p12_0, p12_1, p12r, p12rh, nv12_0, nv12_1, nv12r, nv12rh⟩ := liquidateDsl_complete
+  let ⟨p12_0, p12_1, p12r, p12rh, p12k, nv12k, nv12_0, nv12_1, nv12r, nv12rh⟩ := liquidateDsl_complete
   exact ⟨startWindDownPermissionless_proved,
    startWindDownRejectsFresh_proved,
    setMatcherOwnerOnly_proved,
@@ -642,7 +642,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    p0, p0r, p5, p5r, p4, p4r, p2, p2r, p19, p19r,
    p16, p16r, p13, p13r, p17, p17r,
    p10, p10r, p11, p11r, p23, p23r,
-   p12_0, p12_1, p12r, p12rh,
+   p12_0, p12_1, p12r, p12rh, p12k,
    coreBucketVaultLedger_proved, pflMarginHeaderLedger_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
@@ -659,7 +659,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    nv0, nv0r, nv5, nv5r, nv4, nv4r, nv2, nv2r, nv19, nv19r,
    nv16, nv16r, nv13, nv13r, nv17, nv17r,
    nv10, nv10r, nv11, nv11r, nv23, nv23r,
-   nv12_0, nv12_1, nv12r, nv12rh,
+   nv12k, nv12_0, nv12_1, nv12r, nv12rh,
    coreBucketVaultLedgerNV_proved, pflMarginHeaderLedgerNV_proved⟩
 
 end Percolator.Core.Proofs

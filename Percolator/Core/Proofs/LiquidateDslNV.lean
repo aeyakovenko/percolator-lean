@@ -155,8 +155,8 @@ private theorem handleLiquidateDsl_mode1_full_fwd
   apply if_true_ok (by decide)
   apply step_ok hTotMm
   apply step_ok hPortEq
-  apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gTgt
+  apply step_ok (require_succeeds _ _ sFc (by decide))
   apply if_neg_ok (by decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
@@ -364,8 +364,8 @@ private theorem handleLiquidateDsl_mode1_part_fwd
   apply if_true_ok (by decide)
   apply step_ok hTotMm
   apply step_ok hPortEq
-  apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gTgt
+  apply step_ok (require_succeeds _ _ sFc (by decide))
   apply if_neg_ok (by decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
@@ -985,13 +985,47 @@ theorem liquidateMode1TakeoverAndPartialNV_proved : LiquidateMode1TakeoverAndPar
     hOkCap, hDCap', hPCap', hVCap', hLTCap', hFeeCapPos, hCapFeeLt, hCapZero, hVCap'Amt, hLTCap'Amt,
     liq1Eq_setup, liq1Eq_vaultLive, hOkEq, hLPEq', hEqIm⟩
 
-/-! ### 6. Complete Op 12 Promise + Non-Vacuity Bundle -/
+/-! ### 6. No Other Leg Is Touched (`#366`) -/
+
+theorem liquidateKeepsOtherLegs_proved : LiquidateKeepsOtherLegs := by
+  intro c pid ms sg ix S hLive hNe hPos hOp hOk
+  obtain ⟨sPost, hRun⟩ := coreOk_true_iff_op12.mp hOk
+  obtain ⟨P, -⟩ := peel_liq_prefix S.bounds (dispatch_op12 S.bounds hOp hRun)
+  have hMode : (ix.size < 2 ∨ byteArrayRead ix 1 = 0) ∨ (2 ≤ ix.size ∧ byteArrayRead ix 1 = 1) := by
+    by_cases hSz : ix.size < 2
+    · exact .inl (.inl hSz)
+    have hLe := UInt8.le_iff_toNat_le.mp P.hModeLe
+    have h1 : (1 : UInt8).toNat = 1 := rfl
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (h1 ▸ hLe) with h | h
+    · exact .inl (.inr (UInt8.toNat_inj.mp h))
+    · exact .inr ⟨by omega, UInt8.toNat_inj.mp h⟩
+  rcases hMode with hM0 | ⟨hSz, hM1⟩
+  · obtain ⟨dex, mkt, pfl, liqTok, mint, vault, tok, rest, d', m', p', hMs, -, -, -, -, -, -, -, -, -, -, -,
+      hPfl, -, ⟨j, hj, hAct, hMid, -, -, -, -, -, -, -, -, -, -, -, -, hFr⟩, -⟩ :=
+      liquidateMode0BankruptcySafety_proved c pid ms sg ix S hLive hNe hPos hOp hM0 hOk
+    exact ⟨dex, mkt, pfl, _, p', hMs, hPfl, j, hj, hAct, hMid, hFr⟩
+  · obtain ⟨dex, mkt, pfl, liqTok, mint, vault, tok, liqPfl, liqOwner, tail, d', m', p', lp', hMs, -, -, -, -, -,
+      -, -, -, -, -, -, -, -, -, -, -, -, -, -, hPfl, -, -, -,
+      ⟨j, hj, tSlot, -, closeQty, hAct, hMid, -, -, -, -, -, hFr, -⟩, -⟩ :=
+      liquidateMode1TakeoverAndPartial_proved c pid ms sg ix S hLive hNe hSz hOp hM1 hOk
+    exact ⟨dex, mkt, pfl, _, p', hMs, hPfl, j, hj, hAct, hMid, hFr⟩
+
+/-! ### 7. Complete Op 12 Promise + Non-Vacuity Bundle -/
+
+theorem liquidateKeepsOtherLegsNV_proved : LiquidateKeepsOtherLegsNV := by
+  obtain ⟨cA, _, pid, dex, mkt, mkt2, pfl, liqTok, mint, vault, _, _, p0A, _, _, _, _, pA', _, _,
+    _, _, _, _, hS, hV, hPid, _, _, hP, _, _, _, hAct, hLk, hOk, _, _, hP', _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, hKeep, _⟩ := liquidateMode0BankruptcySafetyNV_proved
+  exact ⟨cA, pid, dex, mkt, mkt2, pfl, liqTok, mint, vault, p0A, pA', hS, hV, hPid,
+    by decide, by decide, hOk, hP, hP', hAct, hLk, hKeep⟩
 
 theorem liquidateDsl_complete : LiquidateDslPromises :=
   ⟨liquidateMode0BankruptcySafety_proved,
    liquidateMode1TakeoverAndPartial_proved,
    liquidateRejectsInvalid_proved,
    liquidateRejectsHealthyOrStale_proved,
+   liquidateKeepsOtherLegs_proved,
+   liquidateKeepsOtherLegsNV_proved,
    liquidateMode0BankruptcySafetyNV_proved,
    liquidateMode1TakeoverAndPartialNV_proved,
    liquidateRejectsInvalidNV_proved,

@@ -78,16 +78,9 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
           intro hEq
           rw [hEq] at hMidNe
           exact hMidNe (M.hLegPre.2.1.trans (congrArg Market.marketId hM0Read))
-        -- framing: a sibling is unchanged except possibly for a drained `lockedMm`
-        have hRel := M.hOtherLegsM (UInt64.ofNat k) hkU hNeIdx
-        dsimp only at hRel
-        obtain ⟨_, _, hRest, _⟩ := hRel
-        have hA := congrArg Leg.active hRest
-        have hS := congrArg Leg.side hRest
-        have hR := congrArg Leg.lastRefreshSlot hRest
-        dsimp only at hA hS hR
-        have hFr := M.hFreshM (UInt64.ofNat k) hkU hNeIdx (hA.symm ▸ hActK) (hS.symm ▸ hSideK)
-        rw [hR, M.hCurSlot] at hFr
+        have hOth := M.hOtherLegsM (UInt64.ofNat k) hkU hNeIdx
+        have hFr := M.hFreshM (UInt64.ofNat k) hkU hNeIdx (hOth.symm ▸ hActK) (hOth.symm ▸ hSideK)
+        rw [hOth, M.hCurSlot] at hFr
         exact hSlotNe hFr
       · have hj8 : M.slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp M.hi
         have hSlotEq : UInt64.ofNat M.slotIdx.toNat = M.slotIdx := UInt64.ofNat_toNat
@@ -100,11 +93,13 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
         obtain ⟨hLossLe, hCases⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
           (M.hLegPre.2.2.2 ▸ M.hSideNe) (M.hLegPre.2.2.1 ▸ M.hRawBPos)
         by_cases hSf0 : M.shortfall = 0
-        · obtain ⟨_, hLt, hNoSick⟩ := M.hHealth.2.2 hSf0
-          rw [hPflKey] at hLt hNoSick
+        · obtain ⟨hGate, hNoSick⟩ := M.hHealth.2.2 hSf0
+          rw [hPflKey] at hGate hNoSick
           rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hCases
-          rcases hCases with hPortGe | ⟨hMmLe, hSick⟩
-          · exact absurd hLt (Nat.not_lt_of_ge hPortGe)
+          rcases hCases with ⟨hPortGe, hNotNear⟩ | ⟨hMmLe, hSick⟩
+          · rcases hGate with ⟨_, _, hNear⟩ | ⟨_, hLt⟩
+            · exact hNotNear hNear
+            · exact absurd hLt (Nat.not_lt_of_ge hPortGe)
           · rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hNoSick
             exact hNoSick hMmLe hSick
         · have hSfPos : 0 < M.shortfall := UInt64.lt_iff_toNat_lt.mpr (by

@@ -9,8 +9,7 @@
 
 `percolator-lean` is a cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 via
 [`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `2db81bbf025d35e0640716f55885bee1deaff9a3`).
-Each user portfolio supports up to eight positions sharing free collateral across markets (a bankrupt leg can draw the other legs' locked margin, see
-[`INVARIANTS.md`](INVARIANTS.md)) with independent
+Each user portfolio supports up to eight positions sharing free collateral across isolated markets with independent
 mark/funding clamps, insurance pools, bankruptcy buffers, and fee auctions.
 
 ---
@@ -24,7 +23,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `134,232` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`47/47` promises, `Audit/Impl = 0.64x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `131,504` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`48/48` promises, `Audit/Impl = 0.66x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `72,904` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `29,184` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 2–5 on `Query` / DSL, 0/1 guard prefix + `Query` commit | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `39,152` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 guards on `Query`; Op 2, 3 final stage on `VerifiedPostStage` | Auction epochs, bid receipts, quote pot, target escrow |
@@ -46,7 +45,7 @@ For the complete invariant matrix, theorem-by-theorem catalog, and gap index, re
 and **[`PROOFS.md`](PROOFS.md)**. High-level summary:
 
 - **Compiled Core (`Percolator/Core/` & `Percolator/Verify/`):** All 21 live Core opcodes satisfy `WaveHandlers`
-  ([`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1466)), `MktInsStepLaw`, and
+  ([`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1421)), `MktInsStepLaw`, and
   `MktBufStepLaw`, discharging whole-trace classic-SPL vault backing, unauthorized-outflow prevention, oracle-field
   frames, and insurance/buffer LP share conservation. Single-step and Genesis C13/C14 ledger proofs live in
   [`Percolator/Core/Audit/Ledger.lean`](Percolator/Core/Audit/Ledger.lean) and

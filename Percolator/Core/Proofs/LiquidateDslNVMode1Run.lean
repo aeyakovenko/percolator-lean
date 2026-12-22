@@ -143,7 +143,7 @@ theorem liq1F_run_fwd
   have hF1Mid : (legAt liq1Pfl2LegAcct.data 1).marketId = 1 := by decide +kernel
   have hM0Mid : (Market.readBytes mkLiq1MktAcct.data).marketId = 0 := by decide +kernel
   have hLeg1F : legAt p'.data 1 = legAt liq1Pfl2LegAcct.data 1 := by
-    rcases hLegF with ⟨j, hjLt, _, _, _, hAct, hMid, _, _, _, _, _, _, hOther, _⟩
+    rcases hLegF with ⟨j, hjLt, _, _, _, hAct, hMid, _, _, _, _, _, hOther, _⟩
     rw [hP0F] at hAct hMid hOther
     rw [hM0F] at hMid
     have hj0 : j = 0 := by
@@ -267,7 +267,7 @@ theorem liq1Cap_run_fwd
   rw [hV0C] at hVCap'Amt
   rw [hLT0C] at hLTCap'Amt
   have hCapZero : (PortfolioHeader.readBytes p'.data).capital = 0 := by
-    rcases hLegC with ⟨j, hjLt, _, _, closeQty, hAct, _, _, hLe, _, _, _, hRawRem, _, _, _, _, _, hFeeMin, _⟩
+    rcases hLegC with ⟨j, hjLt, _, _, closeQty, hAct, _, _, hLe, _, _, hRawRem, _, _, _, _, _, hFeeMin, _⟩
     rw [hP0C] at hAct hLe hRawRem hFeeMin
     rw [hM0C, hD0C] at hFeeMin
     have hj0 : j = 0 := by

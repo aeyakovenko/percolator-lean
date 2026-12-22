@@ -4010,7 +4010,7 @@ pub fn test_25_network_outage_reprice_exit_snap_and_zero_ins_drain(
 ///   Positive user-experience verification across ALL 7 weird real-world scenarios:
 ///     Cell 1: Cross-Margin Hedged Spread (`Long BTC + Short ETH`, 10x gross) survives 12h halt + -20% correlated crash -> EXACT $100 equity, 0 liq!
 ///     Cell 2: Partial Outage (BTC live -15%, ETH oracle paused 30m -> then >1h dead):
-///             BTC liquidates cleanly, ETH leg stays open and its lockedMm drains before the buffer (#336). Dead ETH blocks new opens (Custom 105)
+///             BTC liquidates cleanly with ETH.lockedMm bit-for-bit untouched; dead ETH blocks new opens (Custom 105)
 ///             YET still allows voluntary `mode=1`/`mode=4` real-price exit ($92) without killing the market, and never blocks BTC!
 ///     Cell 3: Voluntary De-Risking (`mode=4` partial close 8/10 BTC at real spot $82 on slot 1 of restart) saves cross-margin account
 ///             holding `BTC + ETH` through the full `$99 -> $82` ramp with 0 liquidation & 0 keeper fee!
@@ -4160,7 +4160,7 @@ pub fn test_26_percolator_product_ux_outage_matrix(
 
     // =========================================================================
     // CELL 2: Partial Outage (BTC live -15%, ETH oracle paused 30m -> then >1h dead!)
-    //   - BTC liquidates cleanly; ETH leg stays open, its lockedMm drains before the buffer (#336).
+    //   - BTC liquidates cleanly while ETH.lockedMm stays bit-for-bit untouched!
     //   - Once ETH stalls > maxStaleness (9,000 slots): new opens REJECTED (Custom 105),
     //     YET voluntary `mode=4` / `mode=1` close at real price $92 SUCCEEDS without killing ETH!
     // =========================================================================
@@ -4178,19 +4178,14 @@ pub fn test_26_percolator_product_ux_outage_matrix(
         clk.slot += 2; clk.unix_timestamp += 1; e.svm.set_sysvar(&clk); e.slot = clk.slot;
         crank_pyth(&mut e, btc, btc_adp, btc_feed, btc_pda, fid_btc, 8_500_000_000, clk.unix_timestamp, clk.slot);
     }
-    let (buf0, cum0) = (read_u64(&e.svm, &btc, MKT_BUFFER), read_u64(&e.svm, &btc, MKT_CUM_BAD_DEBT_PAID));
-    // Keeper atomically runs [RefreshLeg(ETH), Liquidate(BTC)]: BTC liquidates cleanly; ETH stays open and
-    // its $30 lock covers the shortfall before the buffer (#336).
+    // Keeper atomically runs [RefreshLeg(ETH), Liquidate(BTC)]: BTC liquidates cleanly, ETH 100% untouched!
     send_ixs_ok(&mut e.svm, &[
         ix_refresh_leg(e.prog_id, e.dex, eth, p_user.pfl, false),
         with_trailing_markets(ix_liquidate(e.prog_id, e.dex, btc, p_user.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID), &[eth]),
     ], &e.payer, &[&e.payer]);
     assert_eq!(find_leg(&e, p_user.pfl, btc), (0, 0), "Cell 2: Underwater BTC liquidated cleanly during ETH outage!");
     assert_eq!(find_leg(&e, p_user.pfl, eth), (2, 5 * POS_SCALE), "Cell 2: ETH Short stayed 100% open & intact!");
-    assert_eq!(leg_locked_mm_for_mkt(&e.svm, &p_user.pfl, eth_mid), 0, "Cell 2 (#336): sibling ETH.lockedMm drained before the buffer");
-    assert_eq!(e.capital(&p_user), 0, "Cell 2 (#336): portfolio capital exhausted");
-    assert_eq!(read_u64(&e.svm, &btc, MKT_BUFFER), buf0, "Cell 2 (#336): sibling lock covers the shortfall, buffer untouched");
-    assert_eq!(read_u64(&e.svm, &btc, MKT_CUM_BAD_DEBT_PAID), cum0);
+    assert_eq!(leg_locked_mm_for_mkt(&e.svm, &p_user.pfl, eth_mid), 30 * POS_SCALE, "Cell 2: ETH.lockedMm == $30 bit-for-bit untouched!");
 
     // Now ETH stalls past maxStaleness (+5,000 more slots -> total age 9,500 > 9,000, NO WindDown called!):
     clk.slot += 5_000; clk.unix_timestamp += 2_000; e.svm.set_sysvar(&clk); e.slot = clk.slot;
@@ -4198,7 +4193,7 @@ pub fn test_26_percolator_product_ux_outage_matrix(
     send_err_custom(&mut e.svm, ix_trade(e.prog_id, e.dex, eth, mm.pfl, mm.kp.pubkey(), p_user.pfl, p_user.kp.pubkey(), 0, POS_SCALE),
         &e.payer, &[&e.payer, &mm.kp, &p_user.kp], 106, "Cell 2: mode=0 open on stale ETH rejected (106)");
     // Clean up MM's dead BTC leg first so MM has no stale second leg when paying spread on ETH!
-    // (p_user's own ETH lock covered the shortfall 100%, so ClearDeadLeg pays MM in full and frees the BTC leg!)
+    // (Buffer covered p_user's shortfall 100%, so ClearDeadLeg pays MM in full and frees the BTC leg!)
     send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, btc, mm.pfl), &e.payer, &[&e.payer]);
     // YET voluntary `mode=4` (auto-routed to `mode=1`) close at real spot $92 SUCCEEDS (users NEVER trapped!)
     send_ok(&mut e.svm, ix_trade_ext(e.prog_id, e.dex, eth, p_user.pfl, p_user.kp.pubkey(), mm.pfl, mm.kp.pubkey(), 4, 5 * POS_SCALE, 92 * POS_SCALE),
@@ -9898,8 +9893,8 @@ pub fn test_49_change2_buffer_charge_repays_front_and_orphan_sweep(elf: &[u8]) {
 ///     Trader holds spare free collateral + losing short in honest market `M` + self-matched long in
 ///     hostile market `N` where the trader runs the oracle. When `M` moves 12% against the short:
 ///     - Without any `RefreshLeg` on `M`, settling the loss in `N` strips free collateral and allows
-///       bankrupt mode-0 liquidation on `M`. The $46 shortfall comes out of sibling `N`'s `lockedMm`
-///       (#336), so `M`'s buffer charge is `0` and the trader's three accounts net `0`.
+///       bankrupt mode-0 liquidation on `M`, charging `M`'s buffer (`> 0`, exactly $46) and netting the
+///       trader's three accounts that exact charge.
 ///     - With ONE permissionless `RefreshLeg` on `M` before the `N` strip, the accrued loss on `M` is
 ///       settled against free collateral first; the subsequent `N` strip + mode-0 default attempt is
 ///       rejected, `M`'s buffer charge is `0`, `cumBadDebtPaid == 0`, and trader net gain is `0`.
@@ -9982,11 +9977,7 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
             ix_liquidate(e.prog_id, e.dex, m, a1.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
             &[n],
         );
-        let n_mid = read_u64(&e.svm, &n, 8);
-        let (n_lock0, n_leg0) = (leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid), find_leg(&e, a1.pfl, n));
         let r = try_send(&mut e, ix2, &[&payer]);
-        let n_lock1 = leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid);
-        assert_eq!(find_leg(&e, a1.pfl, n), n_leg0, "#336: sibling N leg stays open with same side and basis");
         let buf1 = read_u64(&e.svm, &m, MKT_BUFFER);
         let charged = buf0 - buf1;
         let cum_bd = read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID);
@@ -10000,8 +9991,8 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
 
         if !keeper_refreshes {
             assert!(r.is_ok(), "without keeper refresh, cross-market strip enables bankrupt liquidation in M");
-            assert_eq!(n_lock0 - n_lock1, 46 * POS_SCALE, "#336: the $46 shortfall comes out of N's sibling lock");
-            assert_eq!(charged, 0, "#336: sibling lock covers the shortfall, M's buffer untouched");
+            assert!(charged > 0, "without keeper refresh, M's buffer must be charged (> 0)");
+            assert_eq!(charged, 46 * POS_SCALE, "expected exact $46 buffer charge with no refresh");
             assert_eq!(cum_bd, charged, "MKT_CUM_BAD_DEBT_PAID must equal exact buffer charge");
             assert_eq!(gain, charged as i128, "trader's three accounts must gain the exact buffer charge");
             charged_no_refresh = charged;
@@ -10016,7 +10007,7 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
     }
 
     println!(
-        "       [t50] Change 4 Cross-Market Default Blocked by Keeper Refresh PASSED: no-refresh sibling lock absorbs, buffer charged={} (gain={}), 1-refresh charged=0 (gain=0)!",
+        "       [t50] Change 4 Cross-Market Default Blocked by Keeper Refresh PASSED: no-refresh charged={} (gain={}), 1-refresh charged=0 (gain=0)!",
         charged_no_refresh, gain_no_refresh
     );
 }
@@ -10027,8 +10018,7 @@ pub fn test_50_change4_cross_market_default_blocked_by_keeper_refresh(elf: &[u8]
 ///     then the trader strips free collateral via market `N` and attempts bankrupt liquidation on `M`:
 ///     - After 4 or 5 unrefreshed max moves: bankrupt default attempt FAILS (`buffer` charged = `0`,
 ///       `cumBadDebtPaid = 0`), and a keeper immediately takes the position over (`mode = 1` succeeds).
-///     - After 6 or 7 unrefreshed max moves: bankrupt default attempt SUCCEEDS, drawing sibling `N`'s
-///       `lockedMm` (#336) and leaving `M`'s buffer untouched.
+///     - After 6 or 7 unrefreshed max moves: bankrupt default attempt SUCCEEDS and charges `M`'s buffer (`> 0`).
 pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
     fn try_send(e: &mut BoringEnv, ix: Instruction, signers: &[&Keypair]) -> Result<(), String> {
         e.svm.expire_blockhash();
@@ -10087,11 +10077,7 @@ pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
             ix_liquidate(e.prog_id, e.dex, m, a1.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
             &[n],
         );
-        let n_mid = read_u64(&e.svm, &n, 8);
-        let (n_lock0, n_leg0) = (leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid), find_leg(&e, a1.pfl, n));
         let r0 = try_send(&mut e, ix0, &[&payer]);
-        let n_drawn = n_lock0 - leg_locked_mm_for_mkt(&e.svm, &a1.pfl, n_mid);
-        assert_eq!(find_leg(&e, a1.pfl, n), n_leg0, "#336: sibling N leg stays open with same side and basis");
         let buf1 = read_u64(&e.svm, &m, MKT_BUFFER);
         let charged = buf0 - buf1;
 
@@ -10109,24 +10095,22 @@ pub fn test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(elf: &[u8]) {
         if steps <= 5 {
             assert!(r0.is_err(), "after {steps} unrefreshed max moves, bankrupt default MUST fail");
             assert_eq!(charged, 0, "after {steps} unrefreshed max moves, buffer charged MUST be 0");
-            assert_eq!(n_drawn, 0, "rejected liquidation leaves the sibling lock alone");
             assert!(r1.is_ok(), "after {steps} unrefreshed max moves, keeper mode=1 takeover MUST succeed");
             assert_eq!(buf2, buf0, "keeper takeover MUST leave buffer untouched");
             assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), 0);
             assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0);
         } else {
             assert!(r0.is_ok(), "after {steps} unrefreshed max moves, bankrupt default MUST succeed");
-            assert!(n_drawn > 0, "#336: after {steps} unrefreshed max moves, the sibling lock absorbs the shortfall");
-            assert_eq!(charged, 0, "#336: M's buffer untouched while the portfolio covers the loss");
+            assert!(charged > 0, "after {steps} unrefreshed max moves, M's buffer MUST be charged (> 0)");
             assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), charged);
             assert!(r1.is_err(), "after {steps} unrefreshed max moves, position already liquidated as bankrupt");
         }
-        charges.push((steps, n_drawn));
+        charges.push((steps, charged));
         e.check(&format!("t51-keeper-window-steps-{steps}"));
     }
 
     println!(
-        "       [t51] Change 4 Keeper Refresh Window (4–5 vs 6–7 Moves) PASSED: sibling_lock_drawn={:?} (4,5 => blocked + mode=1 takeover; 6,7 => sibling lock absorbs, buffer untouched)!",
+        "       [t51] Change 4 Keeper Refresh Window (4–5 vs 6–7 Moves) PASSED: charges={:?} (4,5 => blocked + mode=1 takeover; 6,7 => buffer charged)!",
         charges
     );
 }
@@ -21568,8 +21552,10 @@ mod tests {
     }
 
     #[test]
-    fn boring_102_issue336_mode0_drains_sibling_locks_before_buffer() {
+    fn boring_102_issue336_near_bankrupt_leg_is_taken_over_in_time() {
         let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        // `#366` / `#336` option 2. A leg whose own equity is below half its maintenance margin may be
+        // taken over (mode=1) even while the portfolio is healthy, so it never reaches bankruptcy.
         // Exact #336 devnet vector: $25 portfolio, Long 2 MB + Short 2 ME at $100,
         // IM 500 bps / MM 250 bps / liqFee 50 bps / tradeFee 0.
         let mb = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
@@ -21577,6 +21563,7 @@ mod tests {
 
         let lp = e.create_trader(20_100 * POS_SCALE, 20_000 * POS_SCALE);
         let victim = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
+        let late = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
         let liq = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
 
         // Seed MB buffer so any bad-debt write-off is immediately observable.
@@ -21593,46 +21580,60 @@ mod tests {
         // Open Long 2 MB + Short 2 ME at $100.
         e.trade(mb, &victim, &lp, 0, 2 * POS_SCALE);
         e.trade(me, &lp, &victim, 0, 2 * POS_SCALE);
-
-        // Mark moves to $89.5 on both MB and ME (exact #336 devnet state).
-        let mark_89_5 = 89_500_000u64;
-        e.update_oracle(mb, mark_89_5, 0, 0);
-        e.update_oracle(me, mark_89_5, 0, 0);
-        e.touch_oracle(mb);
-        e.touch_oracle(me);
-        // Refresh victim's ME leg first so ME's lockedMm syncs to 4.475 and freeCap becomes 15.525.
-        e.refresh(me, &victim);
+        // `late` holds the same book and nobody takes it over in time.
+        e.trade(mb, &late, &lp, 0, 2 * POS_SCALE);
+        e.trade(me, &lp, &late, 0, 2 * POS_SCALE);
 
         let me_mid = read_u64(&e.svm, &me, 8);
-        let read_me_lock = |svm: &litesvm::LiteSVM| -> u64 {
-            for slot in 0..8usize {
-                let base = 144 + slot * 104;
-                if read_u8(svm, &victim.pfl, base) != 0 && read_u64(svm, &victim.pfl, base + 8) == me_mid {
-                    return read_u64(svm, &victim.pfl, base + 96);
-                }
-            }
-            0
+        let move_to = |e: &mut BoringEnv, mark: u64| {
+            e.update_oracle(mb, mark, 0, 0);
+            e.update_oracle(me, mark, 0, 0);
+            e.touch_oracle(mb);
+            e.touch_oracle(me);
+            e.refresh(me, &victim);
+            e.refresh(me, &late);
         };
-        let me_lock_before = read_me_lock(&e.svm);
-        assert_eq!(me_lock_before, 4_475_000, "ME lockedMm before Mode 0 must be 4.475");
+        let takeover = |e: &BoringEnv| {
+            with_trailing_markets(
+                ix_liquidate_ext(
+                    e.prog_id, e.dex, mb, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                    1, 0, Some((liq.pfl, liq.kp.pubkey())),
+                ),
+                &[me],
+            )
+        };
 
-        // Run Mode 0 bankruptcy liquidation on MB:
-        // MB loss = 21.00, freeCap = 15.525, MB lockedMm = 5.00 -> per-leg shortfall = 0.475.
-        // Mode 0 MUST drain 0.475 from ME's lockedMm (4.475 -> 4.000) and charge 0 to MB buffer!
-        let liq_ix = with_trailing_markets(
+        // $91: MB equity 2.45 is above half of MB MM 4.55 and the portfolio is healthy -> 116 (#265).
+        move_to(&mut e, 91 * POS_SCALE);
+        let ix = takeover(&e);
+        send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &liq.kp], 116, "#366: $91 takeover rejected");
+
+        // $90: MB equity 0.50 is below half of MB MM 4.50 -> mode=1 takes the leg, buffer untouched.
+        move_to(&mut e, 90 * POS_SCALE);
+        let me_lock = leg_locked_mm_for_mkt(&e.svm, &victim.pfl, me_mid);
+        let ix = takeover(&e);
+        send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &liq.kp]);
+        assert_eq!(find_leg(&e, victim.pfl, mb).1, 0, "#366: MB leg taken over before bankruptcy");
+        assert_eq!(leg_locked_mm_for_mkt(&e.svm, &victim.pfl, me_mid), me_lock, "#366: sibling ME lock untouched");
+        assert_eq!(read_u64(&e.svm, &mb, MKT_BUFFER), buf_before, "#336: in-time takeover charges 0 to the buffer");
+
+        // $89.5 (the #336 mark): `victim` has no MB leg left. `late` is 0.475 short on its own, so
+        // mode=0 charges exactly that to the MB buffer and leaves the sibling lock alone.
+        move_to(&mut e, 89_500_000);
+        assert_eq!(read_u64(&e.svm, &mb, MKT_BUFFER), buf_before);
+        let late_me_lock = leg_locked_mm_for_mkt(&e.svm, &late.pfl, me_mid);
+        assert_eq!(late_me_lock, 4_475_000);
+        let ix = with_trailing_markets(
             ix_liquidate_ext(
-                e.prog_id, e.dex, mb, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                e.prog_id, e.dex, mb, late.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
                 0, 0, None,
             ),
             &[me],
         );
-        send_ok(&mut e.svm, liq_ix, &e.payer, &[&e.payer]);
-
-        let buf_after = read_u64(&e.svm, &mb, MKT_BUFFER);
-        assert_eq!(buf_after, buf_before, "Issue #336: MB buffer charge MUST be 0 when sibling locks cover shortfall");
-        let me_lock_after = read_me_lock(&e.svm);
-        assert_eq!(me_lock_after, 4_000_000, "Issue #336: ME lockedMm must absorb the exact 0.475 shortfall");
-        assert_eq!(find_leg(&e, victim.pfl, mb).1, 0, "MB leg must be closed by Mode 0");
+        send_ok(&mut e.svm, ix, &e.payer, &[&e.payer]);
+        assert_eq!(buf_before - read_u64(&e.svm, &mb, MKT_BUFFER), 475_000, "#366: the late leg's own shortfall hits the buffer");
+        assert_eq!(leg_locked_mm_for_mkt(&e.svm, &late.pfl, me_mid), late_me_lock, "#366: sibling ME lock untouched");
+        assert_eq!(find_leg(&e, late.pfl, mb).1, 0);
         e.check("boring-102-issue336-post");
     }
 

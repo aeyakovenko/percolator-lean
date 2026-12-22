@@ -131,7 +131,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   TradeAuthSolvencyAndFrame ∧ TradeRejectsUnsignedOrAliased ∧
   TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
-  LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧
+  LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧ LiquidateKeepsOtherLegs ∧
   CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
@@ -152,7 +152,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   RefreshLegSafetyAndFrameNV ∧ RefreshLegRejectsResolvedNV ∧
   TradeAuthSolvencyAndFrameNV ∧ TradeRejectsUnsignedOrAliasedNV ∧
   TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV ∧
-  LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
+  LiquidateKeepsOtherLegsNV ∧ LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
   LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV ∧
   CoreBucketVaultLedgerNV ∧ PflMarginHeaderLedgerNV
 

@@ -164,8 +164,8 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
   apply if_true_ok (by decide)
   apply step_ok hTotMm
   apply step_ok hPortEq
-  apply step_ok (require_succeeds _ _ sFc (by simp [hPortLt]))
   apply step_ok gTgt
+  apply step_ok (require_succeeds _ _ sFc (by simp [hPortLt]))
   apply if_neg_ok (by rcases hFeeCase with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF

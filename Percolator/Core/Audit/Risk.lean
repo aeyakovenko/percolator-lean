@@ -87,7 +87,8 @@ def portfolioMmAtMarksNat (c : Chain) (pData : ByteArray) : Nat :=
     - `.portfolio`: PROPOSED (no compiled correspondence proof yet) target-leg-independent check
       `portfolioMmAtMarksNat + portfolioFundingLossNat ≤ portfolioSettledEquityNat`
     - `.perLeg`: every active open leg targeting `mkt` meets its settled-equity vs MM threshold
-      (matching `LiquidateRejectsHealthyOrStale`). -/
+      (matching `LiquidateRejectsHealthyOrStale`), and no such leg is near bankrupt on its own
+      (`liqNearBankrupt`, `#366`). -/
 def PortfolioHealthy (h : HealthNotion) (c : Chain) (pData : ByteArray) (mkt : Pubkey) : Prop :=
   match h with
   | .portfolio =>
@@ -101,7 +102,8 @@ def PortfolioHealthy (h : HealthNotion) (c : Chain) (pData : ByteArray) (mkt : P
       l0.active ≠ 0 → l0.marketId = m0.marketId → l0.side ≠ SIDE_FLAT → 0 < l0.rawBasis →
       loss ≤ p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ∧
       liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat pData j ≤
-        liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat pData j + liqOtherCredPnlSumNat c pData j
+        liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat pData j + liqOtherCredPnlSumNat c pData j ∧
+      ¬ liqNearBankrupt (liqSettledEquityMinNat m0 p0 l0) (liqLegMmNat m0 l0.side l0.rawBasis)
 
 /-! ### 2. Initial-Margin Gate (`PortfolioImOk`, Unrealized Gains Excluded) -/
 

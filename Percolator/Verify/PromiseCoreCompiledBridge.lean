@@ -265,7 +265,8 @@ end Vault
     The freshness loop succeeds on `fresh`, which is `settled` plus two stack frames, so (given the portfolio
     frame and stack room) every active non-flat leg of the victim was refreshed at `slot` before any fee or
     takeover. Liquidatable: a shortfall, or portfolio equity (`sumPortfolioEqLoop`) is below portfolio
-    maintenance margin (`sumPortfolioMmLoop`).
+    maintenance margin (`sumPortfolioMmLoop`), or (Mode 1, `#366`) the leg is near bankrupt on its own
+    (`LiqNearBankruptAt`).
     NOT claimed: `post` is not described, and the fee cap of `handleLiquidate_spec` is left out because that
     spec pins neither `maxFee` nor the transfer states. -/
 theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquidate input s = .ok () post) :
@@ -276,7 +277,7 @@ theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquida
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
       Core.Kernels.findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost =
         .ok i clockPost ∧
-      Core.Kernels.settleAndRefreshLegLiq dex.dataPtr mkt.dataPtr victim.dataPtr i slot
+      Core.Kernels.settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
         ((if ix.len > 1 then parsed.readU8 (ix.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
       liqTrail (parsed.readU64 input) (if ix.len > 1 then parsed.readU8 (ix.ptr + 1) else 0) tokProg
         (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) ∧
@@ -290,7 +291,11 @@ theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquida
           Core.Kernels.sumPortfolioMmLoop victim.dataPtr 0 0 afterFresh = .ok totMm afterFresh ∧
           Core.Kernels.sumPortfolioEqLoop victim.dataPtr (settled.stackSp - 8 - 40) slot 0
             (PortfolioHeader.read settled victim.dataPtr).capital afterFresh = .ok portEq sEq ∧
-          portEq < totMm) := by
+          (portEq < totMm ∨
+            LiqNearBankruptAt (if ix.len > 1 then parsed.readU8 (ix.ptr + 1) else 0)
+              (Percolator.Core.Kernels.legPtrAt victim.dataPtr i)
+              ((PortfolioHeader.read settled victim.dataPtr).capital + (legAt settled victim.dataPtr i).lockedMm)
+              (legAt settled victim.dataPtr i).posPnl sEq)) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hFind, -, hSettle, hTrail, hFresh,
     -, hGuard, -⟩ := handleLiquidate_spec run
   exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hFind, hSettle, hTrail, rfl, hFresh,

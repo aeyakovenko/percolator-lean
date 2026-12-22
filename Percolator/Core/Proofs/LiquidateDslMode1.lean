@@ -1596,11 +1596,9 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
             PortfolioHeader.read b9.sPre fData := by
           rw [← hKey2]
           exact hP0Read.symm
-        obtain ⟨hHealthM1, hHealthPre, hNoSick⟩ := M.hHealth.2.2 hSf0
+        obtain ⟨hGate, hNoSick⟩ := M.hHealth.2.2 hSf0
         refine ⟨M.hLegPre.1, M.hLegPre.2.1, M.hRawCloseBounds.1, hRawPreEq ▸ M.hRawCloseBounds.2,
-          ?_, ?_, ?_, hRawPreEq ▸ hRawPost, ?_, ?_, hTl1Act, hSidePreEq ▸ hTl1Side, hTl1Raw, ?_, ?_, ?_⟩
-        · rw [hP0Key, hSidePreEq, hRawPreEq]
-          exact hHealthPre
+          ?_, ?_, hRawPreEq ▸ hRawPost, ?_, ?_, hTl1Act, hSidePreEq ▸ hTl1Side, hTl1Raw, ?_, ?_, ?_⟩
         · rw [hP0Key, hSidePreEq, hRawPreEq]
           change liqLegMmNat (Market.read b9.sPre mData) M.side M.rawB ≤
               liqSettledEquityMinNat (Market.read b9.sPre mData) (PortfolioHeader.read b9.sPre fData)
@@ -1612,18 +1610,23 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
                   (Leg.read b9.sPre (legPtrAt fData M.slotIdx)).rawBasis) at hNoSick
           rw [hSidePreEq, hRawPreEq] at hNoSick
           exact (Nat.lt_or_ge _ _).imp id hNoSick
-        · rw [hFeeEq, hPostAvailEq, hSidePreEq, hRawPreEq]
+        · rw [hFeeEq, hPostAvailEq, hP0Key, hSidePreEq, hRawPreEq]
           have hSum : M.availCap.toNat - M.liqFee.toNat + M.liqFee.toNat = M.availCap.toNat := by omega
           rw [hSum]
-          by_cases hPosL1 : 0 < (Leg.read sPost (legPtrAt fData M.slotIdx)).rawBasis
-          · simp only [hPosL1, ↓reduceIte]
-            have hPnlEq : (Leg.read sPost (legPtrAt fData M.slotIdx)).posPnl = M.posPnl :=
-              (hRemPost hPosL1).2.1.trans hFee5
-            rw [hPnlEq]
-            exact hHealthM1
-          · simp only [hPosL1, ↓reduceIte, Nat.add_zero]
-            exact Nat.lt_of_le_of_lt
-              (Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_add_right _ _) _) _) hHealthM1
+          have hPnlLe : (if 0 < (Leg.read sPost (legPtrAt fData M.slotIdx)).rawBasis then
+              (Leg.read sPost (legPtrAt fData M.slotIdx)).posPnl.toNat else 0) ≤ M.posPnl.toNat := by
+            split
+            · rename_i hPosL1
+              exact Nat.le_of_eq (congrArg UInt64.toNat ((hRemPost hPosL1).2.1.trans hFee5))
+            · exact Nat.zero_le _
+          rcases hGate with ⟨-, hNear, hNearPre⟩ | ⟨hPost, hPre⟩
+          · refine .inl ⟨hNearPre, ?_⟩
+            unfold liqNearBankrupt at hNear ⊢
+            have hMm : liqLegMmNat (Market.read b9.sPre mData) M.side M.rawB =
+                liqLegMmNat (Market.read M.P.b.sPre (M.P.b.dataPtr 1)) M.side M.rawB := rfl
+            omega
+          · exact .inr ⟨hPre, Nat.lt_of_le_of_lt
+              (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left hPnlLe _) _) _) hPost⟩
         · intro k hk hNeK
           have hMl : MAX_LEGS.toNat = 8 := by decide
           rw [hLegPostRead k (by omega), hLegPreRead k (by omega)]
@@ -1635,8 +1638,7 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
             have := congrArg UInt64.toNat e
             rwa [UInt64.toNat_ofNat_of_lt' (by change k < 2 ^ 64
                                                omega)] at this)
-          exact (hPostOthM (UInt64.ofNat k) hkU hNeU).trans
-            ((M.hOtherLegsM (UInt64.ofNat k) hkU hNeU).2.2.2 (.inr hSf0))
+          exact (hPostOthM (UInt64.ofNat k) hkU hNeU).trans (M.hOtherLegsM (UInt64.ofNat k) hkU hNeU)
         · intro k hk hNeK
           have hMl : MAX_LEGS.toNat = 8 := by decide
           have hk8 : k < 8 := by omega

@@ -317,7 +317,7 @@ theorem peel_liq_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
          SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
          let oiSide0 ← loadU64 mData (if side == SIDE_LONG then Market.oiLongOff else Market.oiShortOff)
          SolanaM.require (oiSide0 > 0) PErr.adlHaircutActive
-         let shortfall ← settleAndRefreshLegLiq dData mData fData slotIdx curSlot (mode == 0)
+         let shortfall ← settleAndRefreshLeg dData mData fData slotIdx curSlot (mode == 0)
          let freeCap ← PortfolioHeader.get_capital fData
          let legLock ← Leg.get_lockedMm lp
          let posPnl ← Leg.get_posPnl lp
@@ -349,9 +349,9 @@ theorem peel_liq_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
          if shortfall == 0 then
            let totMm ← sumPortfolioMmLoop fData 0 0
            let portEq ← sumPortfolioEqLoop fData freshCtx curSlot 0 freeCap
-           SolanaM.require (portEq < totMm) PErr.positionHealthy
            let tgtMm ← Leg.get_cachedMm lp
            let tgtEq := Kernels.satAdd64 availCap posPnl
+           SolanaM.require (portEq < totMm || (mode == 1 && tgtEq < tgtMm / 2)) PErr.positionHealthy
            if tgtEq >= tgtMm then
              let hasSick ← hasUnderMmLegLoop fData freshCtx curSlot 0 0
              SolanaM.require (hasSick == 0) PErr.positionHealthy
@@ -892,109 +892,6 @@ theorem settleAndRefreshLeg_noOiSR {d m p i cur r : UInt64} {ab : Bool} {s t : S
       open Percolator.Verify.PromiseCoreKernelFootprints in
       foot_sub [NoOiM, NoLegSRP]),
       Percolator.Verify.KernelSpecs.stackStep_mono (by assumption) (by decide)⟩
-
-private theorem drainSiblingLocksLoop_noLegSRP {p skip idx rem r : UInt64} {s t : SvmState} (hiS : skip < MAX_LEGS)
-    (h : drainSiblingLocksLoop p skip idx rem s = .ok r t) :
-    SymFrame (NoLegSRP p skip) s t ∧ StackStep s t 0 := by
-  rw [drainSiblingLocksLoop] at h
-  by_cases hGe : idx ≥ MAX_LEGS
-  · rw [dite_eq_left hGe] at h
-    exact (pure_ok_iff ..).mp h |>.2 ▸ ⟨SymFrame.refl _ _, StackStep.refl _ _⟩
-  · rw [dite_eq_right hGe] at h
-    have i8 := Percolator.Core.Kernels.Specs.lt8_of_not_ge hGe
-    have hi : idx < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr i8
-    have hRec : ∀ (rem' : UInt64) (sa : SvmState), StackStep s sa 0 → SymFrame (NoLegSRP p skip) s sa →
-        drainSiblingLocksLoop p skip (idx + 1) rem' sa = .ok r t →
-        SymFrame (NoLegSRP p skip) s t ∧ StackStep s t 0 := fun rem' sa hst hfr hh => by
-      obtain ⟨f2, st2⟩ := drainSiblingLocksLoop_noLegSRP hiS hh
-      exact ⟨(hfr.trans f2).weaken (fun _ hx => hx.elim id id),
-        Percolator.Verify.KernelSpecs.stackStep_mono (hst.trans st2) (by decide)⟩
-    split at h
-    · obtain ⟨act, sa, ha, h1⟩ := (bind_ok_iff ..).mp h
-      obtain ⟨_, hSa⟩ := (loadU8_ok_iff ..).mp ha
-      rw [hSa] at h1
-      split at h1
-      · obtain ⟨lk, sl, hl, h2⟩ := (bind_ok_iff ..).mp h1
-        obtain ⟨_, hSl⟩ := (loadU64_ok_iff ..).mp hl
-        rw [hSl] at h2
-        let take : UInt64 := if rem < lk then rem else lk
-        by_cases hTk : take > 0
-        · simp only [show (if rem < lk then rem else lk) = take from rfl, hTk, ↓reduceIte] at h2
-          obtain ⟨_, sb, hb, h3⟩ := (bind_ok_iff ..).mp h2
-          obtain ⟨_, sc, hc, h4⟩ := (bind_ok_iff ..).mp h3
-          have hFr1 : SymFrame (NoLegSRP p skip) s sb ∧ StackStep s sb 0 := by
-            unfold Leg.set_lockedMm at hb
-            svm_symexec +split hb
-            all_goals
-              exact ⟨SymFrame.weaken (by assumption) (by
-                open Percolator.Verify.PromiseCoreKernelFootprints in
-                foot_sub [NoLegSRP]), by assumption⟩
-          have hFr2 : SymFrame (NoLegSRP p skip) sb sc ∧ StackStep sb sc 0 := by
-            unfold PortfolioHeader.sub_totalLockedMm subU64At at hc
-            svm_symexec +split hc
-            all_goals
-              exact ⟨SymFrame.weaken (by assumption) (by
-                open Percolator.Verify.PromiseCoreKernelFootprints in
-                foot_sub [NoLegSRP]), by assumption⟩
-          obtain ⟨rem', sr, hr, hTail⟩ := (bind_ok_iff ..).mp h4
-          obtain ⟨_, hSr⟩ := (pure_ok_iff ..).mp hr
-          rw [hSr] at hTail
-          exact hRec _ sc (Percolator.Verify.KernelSpecs.stackStep_mono (hFr1.2.trans hFr2.2) (by decide))
-            ((hFr1.1.trans hFr2.1).weaken (fun _ hx => hx.elim id id)) hTail
-        · simp only [show (if rem < lk then rem else lk) = take from rfl, hTk, ↓reduceIte] at h2
-          obtain ⟨rem', _, hr, hTail⟩ := (bind_ok_iff ..).mp h2
-          obtain ⟨_, hSr⟩ := (pure_ok_iff ..).mp hr
-          rw [hSr] at hTail
-          exact hRec _ s (StackStep.refl _ _) (SymFrame.refl _ _) hTail
-      · obtain ⟨rem', _, hr, hTail⟩ := (bind_ok_iff ..).mp h1
-        obtain ⟨_, hSr⟩ := (pure_ok_iff ..).mp hr
-        rw [hSr] at hTail
-        exact hRec _ s (StackStep.refl _ _) (SymFrame.refl _ _) hTail
-    · obtain ⟨rem', _, hr, hTail⟩ := (bind_ok_iff ..).mp h
-      obtain ⟨_, hSr⟩ := (pure_ok_iff ..).mp hr
-      rw [hSr] at hTail
-      exact hRec _ s (StackStep.refl _ _) (SymFrame.refl _ _) hTail
-termination_by (MAX_LEGS - idx).toNat
-decreasing_by
-  all_goals
-    have i8 := Percolator.Core.Kernels.Specs.lt8_of_not_ge hGe
-    have e := Percolator.Core.Kernels.Specs.succ_toNat i8
-    have hmax : MAX_LEGS.toNat = 8 := rfl
-    change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
-        UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), e]
-    omega
-
-set_option maxHeartbeats 2000000 in
-private theorem settleFirewallLossMode0_noOiSR {d m p i pos loss : UInt64} {r : UInt64 × UInt64}
-    {s t : SvmState} (hi : i < MAX_LEGS)
-    (h : settleFirewallLossMode0 d m p i pos loss s = .ok r t) :
-    SymFrame (fun x => Rec d 136 x ∨ NoOiM m x ∨ NoLegSRP p i x) s t ∧ StackStep s t 0 := by
-  unfold settleFirewallLossMode0 at h
-  svm_symexec +split h using [@writeOffShortfall_noOi, creditMarketFromLoser_noOi,
-    drainSiblingLocksLoop_noLegSRP]
-  all_goals noOi_close
-
-theorem settleAndRefreshLegMode0_noOiSR {d m p i cur r : UInt64} {s t : SvmState}
-    (hi : i < MAX_LEGS) (hr : 96 ≤ s.stackSp.toNat)
-    (h : settleAndRefreshLegMode0 d m p i cur s = .ok r t) :
-    SymFrame (fun x => Rec d 136 x ∨ NoOiM m x ∨ NoLegSRP p i x) s t ∧ StackStep s t 96 := by
-  unfold settleAndRefreshLegMode0 at h
-  svm_symexec +split h using [mulDiv64Sat_foot, mulDiv64CeilSat_foot, creditSatGain_noOi,
-    settleFirewallLossMode0_noOiSR, realizeWinnerPnl_noOi, syncLegMargins_noSR]
-  all_goals
-    exact ⟨SymFrame.weaken (by assumption) (by
-      open Percolator.Verify.PromiseCoreKernelFootprints in
-      foot_sub [NoOiM, NoLegSRP]),
-      Percolator.Verify.KernelSpecs.stackStep_mono (by assumption) (by decide)⟩
-
-theorem settleAndRefreshLegLiq_noOiSR {d m p i cur r : UInt64} {ab : Bool} {s t : SvmState}
-    (hi : i < MAX_LEGS) (hr : 96 ≤ s.stackSp.toNat)
-    (h : settleAndRefreshLegLiq d m p i cur ab s = .ok r t) :
-    SymFrame (fun x => Rec d 136 x ∨ NoOiM m x ∨ NoLegSRP p i x) s t ∧ StackStep s t 96 := by
-  cases ab
-  · exact settleAndRefreshLeg_noOiSR hi hr h
-  · exact settleAndRefreshLegMode0_noOiSR hi hr h
 
 theorem creditLegRaw_noOi {m p i add cur : UInt64} {sd : UInt8} {s t : SvmState}
     (hi : i < MAX_LEGS) (hr : 64 ≤ s.stackSp.toNat) (h : creditLegRaw m p i sd add cur s = .ok () t) :

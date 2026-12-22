@@ -560,6 +560,11 @@ theorem liqCross_err :
   rw [ite_eq_left (by decide)]
   apply nStepErr hTotMm
   apply nStepErr hPortEq
+  have gTgt : Leg.get_cachedMm (legPtrAt fData 0) sFc = .ok 1_000_000 sFc := by
+    change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).cachedMm sFc = _
+    rw [hCtxFc.rl, hPflEq]
+    exact congrArg (SvmStep.ok · sFc) hMm1
+  apply nStepErr gTgt
   exact nBindErrLeft (by rfl)
 
 end Percolator.Core.Proofs

@@ -609,41 +609,6 @@ theorem dmpEntry {hCpi : VerifyCpiHandler}
         (b.sPreCpi hCpi) = .ok () sPost :=
   let ⟨b, I, h⟩ := dmpEntry_full ⟨hB, hInv, live⟩ run
   ⟨b, I.entry, h⟩
-/-- `DmpEntry.finish'` for exits whose settlement moves several legs: the caller supplies the dirty-slot frame
-    from the serialized state and the whole-portfolio `PflExact` transport in place of one leg's `LegMove`. -/
-theorem DmpEntry.finish' {R : Market → Market → Prop} (hR : ∀ M, R M M) {hCpi : VerifyCpiHandler}
-    {b : TxSlotBundle c metas signers ix w.progId 3}
-    (E : DmpEntry w b hCpi) {i : UInt64} (hi : i.toNat < 8) {s0 sK sF : SvmState} {D1 D2 : Dex} {M1 M2 : Market}
-    {H1 : PortfolioHeader} {L1 : Leg}
-    (ctx : Ctx s0 sK (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (legPtrAt (b.dataPtr 2) i) D1 M1 H1 L1)
-    (pre : MemStackOr b.sPre sK (b.inDirtyDataSlots [0, 1, 2]))
-    (dm : DM ok bad buf (Dex.read b.sPre (b.dataPtr 0)) D1 (Market.read b.sPre (b.dataPtr 1)) M1)
-    (hp : (H1.magic, H1.dex) =
-      ((PortfolioHeader.read b.sPre (b.dataPtr 2)).magic, (PortfolioHeader.read b.sPre (b.dataPtr 2)).dex))
-    (lockT : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
-        (fun j => Leg.read b.sPre (legPtrAt (b.dataPtr 2) (.ofNat j))) →
-      PflExact (PortfolioHeader.read sK (b.dataPtr 2)) (fun j => Leg.read sK (legPtrAt (b.dataPtr 2) (.ofNat j))))
-    (hFree : freeLegIfEmpty (b.dataPtr 2) i sK = .ok () sF)
-    (cS : Ctx sF sPost (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (legPtrAt (b.dataPtr 2) i) D2 M2
-      (PortfolioHeader.read sF (b.dataPtr 2)) (Leg.read sF (legPtrAt (b.dataPtr 2) i)))
-    (dmS : DM ok bad buf (Dex.read sF (b.dataPtr 0)) D2 (Market.read sF (b.dataPtr 1)) M2)
-    (hMkR : InsRel (Market.read b.sPre (b.dataPtr 1)) M2 → R (Market.read b.sPre (b.dataPtr 1)) M2)
-    (hLiveOrBuf : (Market.read b.sPre (b.dataPtr 1)).status ≠ STATUS_RESOLVED ∨
-      BufRel (Market.read b.sPre (b.dataPtr 1)) M2) :
-    StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
-  have pf := E.frame
-  obtain ⟨fw, fd, fm, fh, fl⟩ := free_tail pf hi hFree
-  rw [fd.trans ctx.rd, fm.trans ctx.rm] at dmS
-  have dmTot := dm.trans dmS
-  refine E.step hR (pre.trans_same ((fw.weaken fun _ hx =>
-    E.dirty hi (.inr hx)).trans_same (cS.w.weaken fun _ hx => E.dirty hi (.inl hx)))) ?_
-    (cS.rm ▸ hMkR dmTot.ins) (cS.rm ▸ hLiveOrBuf.elim (dmTot.bufRel ·) id)
-  rw [cS.rd, cS.rm, cS.rh]
-  refine ⟨dmTot, fh.trans ctx.rh ▸ hp, fun h0 => ?_⟩
-  refine pflExact_congr (fun j hj => ?_) (fl (lockT h0))
-  by_cases e : UInt64.ofNat j = i
-  · exact e ▸ cS.rl
-  · exact Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Ne.symm e) cS
 /-- **Shared exit** of opcodes 10, 13 and 17: from the typed context before the final `freeLegIfEmpty`, a `DM`
     step, unchanged header identity and the selected leg's lock balance, through `freeLegIfEmpty` and an optional
     dex/market-only suffix `cS`, to `StepFacts`. -/
@@ -666,13 +631,25 @@ theorem DmpEntry.finish {R : Market → Market → Prop} (hR : ∀ M, R M M) {hC
       BufRel (Market.read b.sPre (b.dataPtr 1)) M2) :
     StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
   have pf := E.frame
-  refine E.finish' hR hi ctx (ctx.w.weaken fun _ hx => E.dirty hi (.inl hx)) dm hp (fun h0 => ?_) hFree cS dmS
-    hMkR hLiveOrBuf
-  rw [ctx.rh]
-  refine pflExact_move hi (fun j hj hne => Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm ctx)
-    ?_ h0
-  rw [UInt64.ofNat_toNat]
-  exact ctx.rl ▸ lock
+  obtain ⟨fw, fd, fm, fh, fl⟩ := free_tail pf hi hFree
+  rw [fd.trans ctx.rd, fm.trans ctx.rm] at dmS
+  have dmTot := dm.trans dmS
+  refine E.step hR ((ctx.w.weaken fun _ hx => E.dirty hi (.inl hx)).trans_same ((fw.weaken fun _ hx =>
+    E.dirty hi (.inr hx)).trans_same (cS.w.weaken fun _ hx => E.dirty hi (.inl hx)))) ?_
+    (cS.rm ▸ hMkR dmTot.ins) (cS.rm ▸ hLiveOrBuf.elim (dmTot.bufRel ·) id)
+  rw [cS.rd, cS.rm, cS.rh]
+  refine ⟨dmTot, fh.trans ctx.rh ▸ hp, fun h0 => ?_⟩
+  have hK : PflExact (PortfolioHeader.read sK (b.dataPtr 2))
+      (fun j => Leg.read sK (legPtrAt (b.dataPtr 2) (.ofNat j))) := by
+    rw [ctx.rh]
+    refine pflExact_move hi (fun j hj hne => Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm ctx)
+      ?_ h0
+    rw [UInt64.ofNat_toNat]
+    exact ctx.rl ▸ lock
+  refine pflExact_congr (fun j hj => ?_) (fl hK)
+  by_cases e : UInt64.ofNat j = i
+  · exact e ▸ cS.rl
+  · exact Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Ne.symm e) cS
 /-! ## Opcodes 10 and 17 -/
 
 open LeanSVM.Verify.MathSpecs Percolator.Core.TradeAndLiqOps

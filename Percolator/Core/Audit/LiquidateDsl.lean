@@ -90,15 +90,6 @@ def liqOtherLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
       let l := legAt pData k
       if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.bankruptMark = 0 then acc + l.lockedMm.toNat else acc) 0
 
-/-- Sum of `lockedMm` over ALL active sibling legs `k ≠ j` (flat and bankrupt-marked included):
-    the collateral the Mode 0 waterfall drains before any buffer write-off (`#336`). -/
-def liqAllOtherActiveLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
-  (List.range MAX_LEGS.toNat).foldl (fun acc k =>
-    if k = j then acc
-    else
-      let l := legAt pData k
-      if l.active ≠ 0 then acc + l.lockedMm.toNat else acc) 0
-
 /-- Credited portion of `posPnl` against market `m` at `slot`, matching `Kernels.creditedLegPnl`:
     full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`mktOracleFresh`), else `0`.
 
@@ -142,6 +133,10 @@ def liqHasUnderMmSibling (c : Chain) (pData : ByteArray) (j freeCapUB : Nat) : P
          let mk := Market.readBytes (c.acctOrEmpty l.market).data
          freeCapUB + l.lockedMm.toNat + liqCreditedPnlNat mk l.posPnl c.slot < l.cachedMm.toNat)
 
+/-- `#366`: a leg is near bankrupt on its own when its equity is below half its own maintenance
+    margin. Mode 1 may take such a leg over even while the whole portfolio is healthy. -/
+def liqNearBankrupt (eq mm : Nat) : Prop := eq < mm / 2
+
 /-- Every active non-flat leg in portfolio bytes `pData` was refreshed at `slot`. -/
 def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
   ∀ k < MAX_LEGS.toNat,
@@ -151,14 +146,6 @@ def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
 /-- Every portfolio leg slot other than `idx` is bit-for-bit preserved from `d0` to `d1`. -/
 abbrev legsFramedExcept (d0 d1 : ByteArray) (idx : Nat) : Prop :=
   ∀ k < MAX_LEGS.toNat, k ≠ idx → legAt d1 k = legAt d0 k
-
-/-- Every portfolio leg slot other than `idx` is preserved from `d0` to `d1` except that an
-    ACTIVE slot's `lockedMm` may have decreased (the Mode 0 cross-portfolio waterfall, `#336`). -/
-abbrev legsFramedExceptLockedMm (d0 d1 : ByteArray) (idx : Nat) : Prop :=
-  ∀ k < MAX_LEGS.toNat, k ≠ idx →
-    ((legAt d0 k).active = 0 → legAt d1 k = legAt d0 k) ∧
-    (legAt d1 k).lockedMm ≤ (legAt d0 k).lockedMm ∧
-    { legAt d1 k with lockedMm := (legAt d0 k).lockedMm } = legAt d0 k
 
 /-- Exact SPL token custody flow (`vault → liqTok`) for Op 12 liquidation fee payout. -/
 def liqSplFlow (c c' : Chain) (vault liqTok : Pubkey) (fee : UInt64) : Prop :=
@@ -206,23 +193,16 @@ def LiquidateMode0BankruptcySafety : Prop :=
         let l1 := legAt p'.data j
         let sfNat := Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) -
           (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
-        let writeOffNat := sfNat - liqAllOtherActiveLockSumNat (c.acctOrEmpty pfl.key).data j
         let fee := d0.vaultBalance - d1.vaultBalance
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧ l0.side ≠ SIDE_FLAT ∧ 0 < l0.rawBasis ∧
         liqKSide m0 l0 < l0.entryK ∧
         0 < sfNat ∧
-        m1.buffer.toNat = m0.buffer.toNat - Nat.min writeOffNat m0.buffer.toNat ∧
-        (0 < writeOffNat →
-          p1.capital = 0 ∧
-          (∀ k < MAX_LEGS.toNat, (legAt p'.data k).active ≠ 0 → (legAt p'.data k).lockedMm = 0) ∧
-          (pflTotalsExact (c.acctOrEmpty pfl.key).data → p1.totalLockedMm = 0)) ∧
+        m1.buffer.toNat = m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
         m0.insurance ≤ m1.insurance ∧
         (m0.insFronted = 0 → m1.insurance = m0.insurance) ∧
         fee.toNat ≤ liqMaxFeeNat m0 l0.side l0.rawBasis ∧
         p1.capital = 0 ∧ l1.rawBasis = 0 ∧ l1.active = 0 ∧ l1.side = SIDE_FLAT ∧
-        legsFramedExceptLockedMm (c.acctOrEmpty pfl.key).data p'.data j ∧
-        liqAllOtherActiveLockSumNat p'.data j =
-          liqAllOtherActiveLockSumNat (c.acctOrEmpty pfl.key).data j - sfNat) ∧
+        legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j) ∧
       (∀ k a, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key → k ≠ liqTok.key → k ≠ vault.key →
         c.accts k = some a →
         ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
@@ -272,16 +252,22 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         let totMm := liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧
         0 < closeQty ∧ closeQty ≤ l0.rawBasis ∧
-        liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat p0Data j +
-          liqOtherCredPnlSumNat c p0Data j < totMm ∧
         -- `#338`: the runtime tests sibling health against settled free capital. This spec uses
         -- the upper bound `liqSettledEquityMaxNat` (exact on loss and flat, slack on gain), so a
         -- success promises only "no sibling is sick even with that larger free capital".
         (liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 l0.side l0.rawBasis ∨
           ¬ liqHasUnderMmSibling c p0Data j
             (liqSettledEquityMaxNat m0 p0 l0 - liqLegMmNat m0 l0.side l0.rawBasis)) ∧
-        postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) +
-          liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j < totMm ∧
+        -- Either the target leg is near bankrupt on its own (`#366`), or the whole portfolio is
+        -- under maintenance, before and after the call.
+        ((liqNearBankrupt (liqSettledEquityMinNat m0 p0 l0) (liqLegMmNat m0 l0.side l0.rawBasis) ∧
+            liqNearBankrupt
+              (postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0))
+              (liqLegMmNat m0 l0.side l0.rawBasis)) ∨
+          (liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat p0Data j +
+              liqOtherCredPnlSumNat c p0Data j < totMm ∧
+            postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) +
+              liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j < totMm)) ∧
         l1.rawBasis = l0.rawBasis - closeQty ∧
         legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j ∧
         legsFramedExcept (c.acctOrEmpty liqPfl.key).data lp'.data tSlot ∧
@@ -300,6 +286,24 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         k ≠ liqTok.key → k ≠ vault.key → k ≠ liqPfl.key →
         c.accts k = some a →
         ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
+
+/-! ### Op 12 (`Liquidate`), Both Modes: No Other Leg Is Touched (`#366`) -/
+
+/-- After a successful Op 12 call, in either mode, every leg of the liquidated portfolio other than
+    the targeted one is bit-for-bit unchanged, so it keeps its `lockedMm`. -/
+def LiquidateKeepsOtherLegs : Prop :=
+  ∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
+    coreOk c pid ms sg ix = true →
+    ∃ dex mkt pfl rest p',
+      ms = dex :: mkt :: pfl :: rest ∧
+      (runCore c pid ms sg ix).accts pfl.key = some p' ∧
+      ∃ j < MAX_LEGS.toNat,
+        (legAt (c.acctOrEmpty pfl.key).data j).active ≠ 0 ∧
+        (legAt (c.acctOrEmpty pfl.key).data j).marketId =
+          (Market.readBytes (c.acctOrEmpty mkt.key).data).marketId ∧
+        legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j
 
 /-! ### Op 12 (`Liquidate`): Guard Coverage (Bad Mode / Non-Active / Alias / Unsigned Mode 1) -/
 
@@ -340,9 +344,10 @@ def LiquidateRejectsHealthyOrStale : Prop :=
         let loss := if liqKSide m0 l0 < l0.entryK then Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) else 0
         l0.active ≠ 0 → l0.marketId = m0.marketId → l0.side ≠ SIDE_FLAT → 0 < l0.rawBasis →
         loss ≤ p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ∧
-        (liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
-            liqSettledEquityMinNat m0 p0 l0 +
-              liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j ∨
+        ((liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
+              liqSettledEquityMinNat m0 p0 l0 +
+                liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j ∧
+            ¬ liqNearBankrupt (liqSettledEquityMinNat m0 p0 l0) (liqLegMmNat m0 l0.side l0.rawBasis)) ∨
           -- `#338`: sufficient, not necessary. A sibling must be sick even with the upper bound
           -- `liqSettledEquityMaxNat`. The runtime uses settled free capital, which can be lower
           -- on a gaining leg, so it may reject cases this premise does not cover.
@@ -365,7 +370,7 @@ def LiquidateMode0BankruptcySafetyNV : Prop :=
     cA.accts dex = some d0 ∧ cA.accts mkt = some m0A ∧ cA.accts pfl = some p0A ∧
     cA.accts vault = some v0 ∧ cA.accts liqTok = some lt0 ∧
     dexSolvent (Dex.readBytes d0.data) ∧
-    (legAt p0A.data 1).active ≠ 0 ∧
+    (legAt p0A.data 1).active ≠ 0 ∧ 0 < (legAt p0A.data 1).lockedMm.toNat ∧
     coreOk cA pid msA [] ix = true ∧
     cA'.accts dex = some dA' ∧ cA'.accts mkt = some mA' ∧ cA'.accts pfl = some pA' ∧
     cA'.accts vault = some vA' ∧ cA'.accts liqTok = some ltA' ∧
@@ -373,22 +378,33 @@ def LiquidateMode0BankruptcySafetyNV : Prop :=
     vA'.splAmount = v0.splAmount ∧ ltA'.splAmount = lt0.splAmount ∧
     (Market.readBytes mA'.data).status = STATUS_ACTIVE ∧
     (Market.readBytes mA'.data).oiLong < (Market.readBytes m0A.data).oiLong ∧
-    (Market.readBytes mA'.data).buffer = (Market.readBytes m0A.data).buffer ∧
+    (Market.readBytes mA'.data).buffer < (Market.readBytes m0A.data).buffer ∧
     (Market.readBytes mA'.data).insurance = (Market.readBytes m0A.data).insurance ∧
     ADL_MIN ≤ (Market.readBytes mA'.data).adlLong ∧ ADL_MIN ≤ (Market.readBytes mA'.data).adlShort ∧
     (PortfolioHeader.readBytes pA'.data).capital = 0 ∧
     (legAt pA'.data 0).rawBasis = 0 ∧ (legAt pA'.data 0).active = 0 ∧
-    (legAt pA'.data 1).lockedMm < (legAt p0A.data 1).lockedMm ∧
-    { legAt pA'.data 1 with lockedMm := (legAt p0A.data 1).lockedMm } = legAt p0A.data 1 ∧
+    legAt pA'.data 1 = legAt p0A.data 1 ∧
     LocalTxSetup cF4 msF4 [] ix pid ∧ VaultLive cF4 msF4 ∧
     cF4.accts mkt = some m0F4 ∧ (Market.readBytes m0F4.data).status = STATUS_ACTIVE ∧
     coreOk cF4 pid msF4 [] ix = true ∧
     cF4'.accts dex = some dF4' ∧ cF4'.accts mkt = some mF4' ∧ cF4'.accts pfl = some pF4' ∧
     (Market.readBytes mF4'.data).status = STATUS_WINDDOWN ∧
     0 < (Market.readBytes mF4'.data).buffer ∧
-    (Market.readBytes mF4'.data).buffer < (Market.readBytes m0F4.data).buffer ∧
     (Market.readBytes mF4'.data).oiLong < (Market.readBytes m0F4.data).oiLong ∧
     (legAt pF4'.data 0).rawBasis = 0
+
+/-- `#366` witness: a successful Op 12 call on a two-leg portfolio whose other leg holds a positive
+    `lockedMm`, which the call leaves unchanged. -/
+def LiquidateKeepsOtherLegsNV : Prop :=
+  ∃ c pid dex mkt mkt2 pfl liqTok mint vault p p',
+    let ms := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId none [mkt2]
+    let ix := liquidateIx 0 0
+    LocalTxSetup c ms [] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.liquidate ∧
+    coreOk c pid ms [] ix = true ∧
+    c.accts pfl = some p ∧ (runCore c pid ms [] ix).accts pfl = some p' ∧
+    (legAt p.data 1).active ≠ 0 ∧ 0 < (legAt p.data 1).lockedMm.toNat ∧
+    legAt p'.data 1 = legAt p.data 1
 
 def LiquidateMode1TakeoverAndPartialNV : Prop :=
   ∃ cF cP cCap cEq pid dex mkt mkt2 pfl liqTok mint vault liqPfl liqOwner
@@ -504,7 +520,8 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
 def LiquidateDslPromises : Prop :=
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
   LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧
-  LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
+  LiquidateKeepsOtherLegs ∧
+  LiquidateKeepsOtherLegsNV ∧ LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
   LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV
 
 end Percolator.Core.Audit

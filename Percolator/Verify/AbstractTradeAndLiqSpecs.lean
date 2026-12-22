@@ -352,7 +352,7 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
       findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost = .ok i clockPost ∧
       i < MAX_LEGS ∧
-      settleAndRefreshLegLiq dex.dataPtr mkt.dataPtr victim.dataPtr i slot
+      settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
         ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
       let mode := if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0
       let reqQty := if slice.len >= 2 + 8 then parsed.readU64 (slice.ptr + 2) else 0
@@ -392,9 +392,9 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
         if shortfall == 0 then
           let totMm ← sumPortfolioMmLoop victim.dataPtr 0 0
           let portEq ← sumPortfolioEqLoop victim.dataPtr freshCtx slot 0 freeCap
-          SolanaM.require (portEq < totMm) PErr.positionHealthy
           let tgtMm ← Leg.get_cachedMm lp
           let tgtEq := Percolator.Core.Kernels.satAdd64 availCap posPnl
+          SolanaM.require (portEq < totMm || (mode == 1 && tgtEq < tgtMm / 2)) PErr.positionHealthy
           if tgtEq >= tgtMm then
             let hasSick ← hasUnderMmLegLoop victim.dataPtr freshCtx slot 0 0
             SolanaM.require (hasSick == 0) PErr.positionHealthy
@@ -539,6 +539,12 @@ private theorem skip_sick_guard {β : Type} {fData freshCtx curSlot : Ptr} {tgtE
     exact ⟨_, h⟩
   · exact ⟨_, h⟩
 
+/-- `#366`: the near-bankrupt arm of the Op 12 gate. In Mode 1 the target leg, read at `s`, has equity
+    `avail + posPnl` below half its own cached maintenance margin. -/
+def LiqNearBankruptAt (mode : UInt8) (lp : Ptr) (avail posPnl : UInt64) (s : SvmState) : Prop :=
+  mode = 1 ∧ ∃ tgtMm, Leg.get_cachedMm lp s = .ok tgtMm s ∧
+    Percolator.Core.Kernels.satAdd64 avail posPnl < tgtMm / 2
+
 theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquidate input s = .ok () post) :
     ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid trail : Ptr)
     (parsed clockPost settled afterFresh : SvmState) (slot i shortfall trailCnt maxFee fee : UInt64),
@@ -546,7 +552,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
     findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost = .ok i clockPost ∧
     i < MAX_LEGS ∧
-    settleAndRefreshLegLiq dex.dataPtr mkt.dataPtr victim.dataPtr i slot
+    settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
       ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
     liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
       (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) ∧
@@ -559,7 +565,11 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
         sumPortfolioMmLoop victim.dataPtr 0 0 afterFresh = .ok totMm afterFresh ∧
         sumPortfolioEqLoop victim.dataPtr (settled.stackSp - 8 - 40) slot 0
           (PortfolioHeader.read settled victim.dataPtr).capital afterFresh = .ok portEq sEq ∧
-        portEq < totMm) ∧
+        (portEq < totMm ∨
+          LiqNearBankruptAt (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0)
+            (legPtrAt victim.dataPtr i)
+            ((PortfolioHeader.read settled victim.dataPtr).capital + (legAt settled victim.dataPtr i).lockedMm)
+            (legAt settled victim.dataPtr i).posPnl sEq)) ∧
     fee.toNat = liquidationFee maxFee.toNat (PortfolioHeader.read settled victim.dataPtr).capital.toNat
       (legAt settled victim.dataPtr i).lockedMm.toNat ∧ LiquidationFeeTransfer dex liqTok mint vault tokProg fee := by
   obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, clockPost, settled, slot, slotIdx,
@@ -576,16 +586,22 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
       have hSmm := sumPortfolioMmLoop_pure _ _ _ _ _ _ hMm
       subst sMm
       peel h with portEq sEq hEq
-      obtain ⟨hLt, h⟩ := bind_require_ok h
-      skipStep h
+      peel h with tgtMm sT hT
+      obtain ⟨hTgt, hTEq⟩ := (loadU64_ok_iff ..).mp hT
+      subst sT
+      obtain ⟨hGate, h⟩ := bind_require_ok h
       obtain ⟨_, h⟩ := skip_sick_guard h
       svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
       iterate 3 skipStep h
       peel h with maxFee s3 hM
       refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, clockPost, settled, afterFresh,
         slot, slotIdx, shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, ?_, hFresh, hadd,
-        Or.inr ⟨totMm, portEq, sEq, hMm, hEq, of_decide_eq_true hLt⟩, ta_fee hadd, ?_⟩
+        Or.inr ⟨totMm, portEq, sEq, hMm, hEq, ?_⟩, ta_fee hadd, ?_⟩
       · simp [liqTrail, liqArrState, Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, Pure.pure, *]
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hGate
+        refine hGate.imp id fun ⟨hM1, hNear⟩ => ⟨hM1, tgtMm, ?_, ?_⟩
+        · exact hT
+        · exact hNear
       rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       all_goals
         first

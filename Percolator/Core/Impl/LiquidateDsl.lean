@@ -117,7 +117,7 @@ def handleLiquidateDsl (input : Ptr) : SolanaM Unit := do
   SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
   let oiSide0 ← loadU64 mData (if side == SIDE_LONG then Market.oiLongOff else Market.oiShortOff)
   SolanaM.require (oiSide0 > 0) PErr.adlHaircutActive
-  let shortfall ← settleAndRefreshLegLiq dData mData fData slotIdx curSlot (mode == 0)
+  let shortfall ← settleAndRefreshLeg dData mData fData slotIdx curSlot (mode == 0)
   let freeCap ← PortfolioHeader.get_capital fData
   let legLock ← Leg.get_lockedMm lp
   let posPnl ← Leg.get_posPnl lp
@@ -149,9 +149,10 @@ def handleLiquidateDsl (input : Ptr) : SolanaM Unit := do
   if shortfall == 0 then
     let totMm ← sumPortfolioMmLoop fData 0 0
     let portEq ← sumPortfolioEqLoop fData freshCtx curSlot 0 freeCap
-    SolanaM.require (portEq < totMm) PErr.positionHealthy
     let tgtMm ← Leg.get_cachedMm lp
     let tgtEq := Kernels.satAdd64 availCap posPnl
+    -- `#366`: Mode 1 may also take a leg whose own equity is below half its own maintenance margin.
+    SolanaM.require (portEq < totMm || (mode == 1 && tgtEq < tgtMm / 2)) PErr.positionHealthy
     if tgtEq >= tgtMm then
       let hasSick ← hasUnderMmLegLoop fData freshCtx curSlot 0 0
       SolanaM.require (hasSick == 0) PErr.positionHealthy

@@ -247,7 +247,9 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
         ∃ totMm portEq,
           sumPortfolioMmLoop (S.slots.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
           sumPortfolioEqLoop (S.slots.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
-          SolanaM.require (portEq < totMm) PErr.positionHealthy sFc = .err e sFc)) :
+          SolanaM.require (portEq < totMm || ((1 : UInt8) == 1 &&
+              Kernels.satAdd64 lk 0 < (1_000_000 : UInt64) / 2)) PErr.positionHealthy sFc =
+            .err e sFc)) :
     ∃ s', Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx c liq1Metas [liqTakOwnK] (liquidateIx 1 0) liqPid) = .err e s' := by
   let b := S.slots
@@ -340,6 +342,11 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
     rw [ite_eq_left (by decide)]
     apply nStepErr hMmOk
     apply nStepErr hEqOk
+    have gTgt : Leg.get_cachedMm (legPtrAt (b.dataPtr 2) 0) sFc = .ok 1_000_000 sFc := by
+      change SvmStep.ok (Leg.read sFc (legPtrAt (b.dataPtr 2) 0)).cachedMm sFc = _
+      rw [hCtxFc.rl]
+      exact congrArg (SvmStep.ok · sFc) hMm1
+    apply nStepErr gTgt
     exact nBindErrLeft hReqErr
 
 private theorem liqStaleLeg_err :
