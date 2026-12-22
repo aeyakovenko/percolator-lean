@@ -306,7 +306,8 @@ theorem call_recorded (hIxAl : ((ixReserve + 7) &&& 0xfffffffffffffff8) = ixRese
     omega
   · have hLen : (UInt64.ofNat entries.list.length).toNat = entries.list.length := by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    have hAt : (s.stackSp - ixReserve - reserve + 40).toNat = s.stackSp.toNat - ixReserve.toNat - reserve.toNat + 40 := by
+    have hAt : (s.stackSp - ixReserve - reserve + 40).toNat =
+        s.stackSp.toNat - ixReserve.toNat - reserve.toNat + 40 := by
       rw [u64_add_toNat_noWrap (by omega), hBuf, n40]
     rw [← S.wire.metas, S.metasAt, S.metasLen, hLen]
     refine decodeCpiMetas_congr _ _ (by omega) fun x hx => ?_

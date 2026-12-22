@@ -67,6 +67,49 @@ theorem receipt_words_fit (a : DepositRead) (slot : UInt64) (b : DepositPlan) :
     dsimp only
     decide
 
+/-- Both writes, one after the other, give the state in which Core is called. -/
+theorem mid_written {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : DepositRead} {b : DepositPlan}
+    {w : SvmState} (hSat : ∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) (hSp : w.stackSp = STACK_MEM_HI - 40)
+    (hTr : w.cpiTrace = []) (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) :
+    Mid N a b (Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
+      (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [(writeWords_only ..).1, (writeWords_only ..).1, hSp]
+  · rw [(writeWords_only ..).2, (writeWords_only ..).2, hTr]
+  · intro x hx hPool hRec
+    have hP := ((slots hB pid).slot_info (N.full pool)).2.1
+    have hR := ((slots hB pid).slot_info (N.full receipt)).2.1
+    have hSizeR : InsRecOff.size.toNat ≤ ((slots hB pid).acct (prefixIndex 10 N.len receipt)).data.size :=
+      AccountSpec.Sat.minSize_le (hSat _ (.tail _ (.head _)))
+    have hSizeP : InsPoolOff.size.toNat ≤ ((slots hB pid).acct (prefixIndex 10 N.len pool)).data.size :=
+      AccountSpec.Sat.minSize_le (hSat _ (.head _))
+    have hAtP : ((slots hB pid).dataPtr 0).toNat = ((slots hB pid).slotPtr 0).toNat + 88 :=
+      dataPtr_toNat_of_lt (by
+        change ((slots hB pid).slotPtr 0).toNat + _ + _ + _ < _ at hP
+        omega)
+    have hAtR : ((slots hB pid).dataPtr 1).toNat = ((slots hB pid).slotPtr 1).toNat + 88 :=
+      dataPtr_toNat_of_lt (by
+        change ((slots hB pid).slotPtr 1).toNat + _ + _ + _ < _ at hR
+        omega)
+    change ((slots hB pid).slotPtr 0).toNat + _ + _ + _ < _ at hP
+    change ((slots hB pid).slotPtr 1).toNat + _ + _ + _ < _ at hR
+    have hTot : ((slots hB pid).dataPtr 0 + InsPoolOff.totalShares).toNat = ((slots hB pid).dataPtr 0).toNat + 16 :=
+      u64_add_toNat_noWrap (by
+        change _ + 16 < _
+        have : InsPoolOff.size.toNat = 168 := rfl
+        omega)
+    refine (writeWords_off (size := InsRecOff.size.toNat) (by omega) (receipt_words_fit a c.slot b) hRec).trans ?_
+    refine (writeWords_mem_outside _ w _ x ?_ ?_).trans (hMem x ?_)
+    · intro f hf
+      obtain rfl := List.mem_singleton.mp hf
+      change ((slots hB pid).dataPtr 0 + InsPoolOff.totalShares).toNat + 8 ≤ _
+      have : InsPoolOff.size.toNat = 168 := rfl
+      omega
+    · intro f hf
+      obtain rfl := List.mem_singleton.mp hf
+      exact hPool
+    · exact fun h => h.elim (fun h => absurd h (Nat.not_lt.mpr hx)) id
+
 /-- A successful deposit: the checks and the price, the state in which Core was called, and Core's return. -/
 theorem ran (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1)
     (hOk : dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () post) :
@@ -93,41 +136,6 @@ theorem ran (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArra
       simp only [hPrice] at hPost
       obtain ⟨_, t, hCall, hLog⟩ := (bind_ok_iff ..).mp hPost
       cases hLog
-      refine ⟨a, b, w, _, t, hIx, hSat, hRead, hPrice, hMem, rfl, ⟨?_, ?_, ?_⟩, hCall, rfl, rfl⟩
-      · rw [(writeWords_only ..).1, (writeWords_only ..).1, hSp]
-      · rw [(writeWords_only ..).2, (writeWords_only ..).2, hTr]
-      · intro x hx hPool hRec
-        have hP := ((slots hB pid).slot_info (N.full pool)).2.1
-        have hR := ((slots hB pid).slot_info (N.full receipt)).2.1
-        have hSizeR : InsRecOff.size.toNat ≤ ((slots hB pid).acct (prefixIndex 10 N.len receipt)).data.size :=
-          AccountSpec.Sat.minSize_le (hSat _ (.tail _ (.head _)))
-        have hSizeP : InsPoolOff.size.toNat ≤ ((slots hB pid).acct (prefixIndex 10 N.len pool)).data.size :=
-          AccountSpec.Sat.minSize_le (hSat _ (.head _))
-        have hAtP : ((slots hB pid).dataPtr 0).toNat = ((slots hB pid).slotPtr 0).toNat + 88 :=
-          dataPtr_toNat_of_lt (by
-            change ((slots hB pid).slotPtr 0).toNat + _ + _ + _ < _ at hP
-            omega)
-        have hAtR : ((slots hB pid).dataPtr 1).toNat = ((slots hB pid).slotPtr 1).toNat + 88 :=
-          dataPtr_toNat_of_lt (by
-            change ((slots hB pid).slotPtr 1).toNat + _ + _ + _ < _ at hR
-            omega)
-        change ((slots hB pid).slotPtr 0).toNat + _ + _ + _ < _ at hP
-        change ((slots hB pid).slotPtr 1).toNat + _ + _ + _ < _ at hR
-        have hTot : ((slots hB pid).dataPtr 0 + InsPoolOff.totalShares).toNat = ((slots hB pid).dataPtr 0).toNat + 16 :=
-          u64_add_toNat_noWrap (by
-            change _ + 16 < _
-            have : InsPoolOff.size.toNat = 168 := rfl
-            omega)
-        refine (writeWords_off (size := InsRecOff.size.toNat) (by omega) (receipt_words_fit a c.slot b) hRec).trans ?_
-        refine (writeWords_mem_outside _ w _ x ?_ ?_).trans (hMem x ?_)
-        · intro f hf
-          obtain rfl := List.mem_singleton.mp hf
-          change ((slots hB pid).dataPtr 0 + InsPoolOff.totalShares).toNat + 8 ≤ _
-          have : InsPoolOff.size.toNat = 168 := rfl
-          omega
-        · intro f hf
-          obtain rfl := List.mem_singleton.mp hf
-          exact hPool
-        · exact fun h => h.elim (fun h => absurd h (Nat.not_lt.mpr hx)) id
+      exact ⟨a, b, w, _, t, hIx, hSat, hRead, hPrice, hMem, rfl, mid_written hSat hSp hTr hMem, hCall, rfl, rfl⟩
 
 end Percolator.Insurance.Proofs.DepositStages

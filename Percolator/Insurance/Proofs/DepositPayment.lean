@@ -205,7 +205,8 @@ theorem core_called (M : Mid N a b mid) (hSize : InsPoolOff.size.toNat ≤ ((nam
   have hCoreFit := addr_fits N core
   have hSp := M.sp
   obtain ⟨inv, hTrace, hProg, hPtr, hData, hMetas, hKeep⟩ := call_recorded (s := mid) (t := t)
-    (ix := depositCpi.data a slot b) (entries := depositCpi.entries a slot b) (ixReserve := 72) (reserve := 544) (by decide)
+    (ix := depositCpi.data a slot b) (entries := depositCpi.entries a slot b) (ixReserve := 72) (reserve := 544)
+    (by decide)
     (show 9 ≤ 72 by decide) (by decide) (show 40 + 72 * 7 ≤ 544 by decide) (by
       rw [hSp]
       decide) (by
