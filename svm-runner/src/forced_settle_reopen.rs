@@ -54,29 +54,7 @@ fn y2(lever: bool) {
     w.claim_all();
     w.request();
     if lever {
-        let (kp, _, _) = portfolio(&mut w, 1);
-        let ttok = create_tok_acc(&mut w.svm, &w.mint, &kp.pubkey(), 9_500 * U);
-        let rec = create_prog_acc_kp(&mut w.svm, &w.pv_prog, PV_REC_SIZE);
-        w.tick(1, 100 * U);
-        w.claim_all();
-        let ix = with_fresh_pv_receipt(ix_deposit_pv_open(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), ttok, w.dex,
-            w.pfl, w.mint, w.dex_vault, TOKEN_PROGRAM_ID, w.prog, 9_500 * U, &[w.m], w.amm, &[w.feed]));
-        send_ok(&mut w.svm, ix, &w.payer, &[&w.payer, &kp, &rec]);
-        let (t, tp) = (w.taker.insecure_clone(), w.taker_pfl);
-        let e0 = w.cap();
-        trade(&mut w, &t, tp, 0, false, 113);
-        println!("RESULT y2 vault equity before / after the 113-unit fill: {e0} / {}", w.cap());
-        w.mv(100 * U);
-        w.claim_all();
-        let sh = read_u64(&w.svm, &rec.pubkey(), PVR_SHARES);
-        let req = ix_request_withdraw_pv(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), w.pfl, w.prog, sh, &[w.m]);
-        send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &kp]);
-        let u = w.slot + DELAY;
-        while w.slot < u { w.tick(2, 100 * U); }
-        let ixs = [w.refresh_ix(w.pfl), ix_withdraw_pv_open(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), ttok,
-            w.dex, w.pfl, w.pda, w.mint, w.dex_vault, TOKEN_PROGRAM_ID, w.prog, sh, &[w.m], w.amm, &[w.feed])];
-        send_ixs_ok(&mut w.svm, &ixs, &w.payer, &[&w.payer, &kp]);
-        println!("RESULT y2 newcomer deposited {}, got back {}", 9_500 * U, token_amount(&w.svm, &ttok));
+        newcomer_lever(&mut w);
     }
     w.mature();
     println!("RESULT y2 lever {lever}: vault equity {} totalIm {}", w.cap(), read_u64(&w.svm, &w.pfl, 104));
@@ -91,4 +69,73 @@ fn y2(lever: bool) {
         let res = code(&mut w, &[arm], &payer);
         println!("RESULT y2 lever {lever}: Op 7 with only the victim's request queued: {res}");
     }
+}
+
+/// Another depositor adds 9500, the taker's short (the vault's long) grows by 113 units, the depositor leaves again.
+fn newcomer_lever(w: &mut W) {
+    let (kp, _, _) = portfolio(w, 1);
+    let ttok = create_tok_acc(&mut w.svm, &w.mint, &kp.pubkey(), 9_500 * U);
+    let rec = create_prog_acc_kp(&mut w.svm, &w.pv_prog, PV_REC_SIZE);
+    w.tick(1, 100 * U);
+    w.claim_all();
+    let ix = with_fresh_pv_receipt(ix_deposit_pv_open(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), ttok, w.dex,
+        w.pfl, w.mint, w.dex_vault, TOKEN_PROGRAM_ID, w.prog, 9_500 * U, &[w.m], w.amm, &[w.feed]));
+    send_ok(&mut w.svm, ix, &w.payer, &[&w.payer, &kp, &rec]);
+    let (t, tp) = (w.taker.insecure_clone(), w.taker_pfl);
+    let e0 = w.cap();
+    trade(w, &t, tp, 0, false, 113);
+    println!("RESULT y2 vault equity before / after the 113-unit fill: {e0} / {}", w.cap());
+    w.mv(100 * U);
+    w.claim_all();
+    let sh = read_u64(&w.svm, &rec.pubkey(), PVR_SHARES);
+    let req = ix_request_withdraw_pv(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), w.pfl, w.prog, sh, &[w.m]);
+    send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &kp]);
+    let u = w.slot + DELAY;
+    while w.slot < u { w.tick(2, 100 * U); }
+    let ixs = [w.refresh_ix(w.pfl), ix_withdraw_pv_open(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), ttok,
+        w.dex, w.pfl, w.pda, w.mint, w.dex_vault, TOKEN_PROGRAM_ID, w.prog, sh, &[w.m], w.amm, &[w.feed])];
+    send_ixs_ok(&mut w.svm, &ixs, &w.payer, &[&w.payer, &kp]);
+    println!("RESULT y2 newcomer deposited {}, got back {}", 9_500 * U, token_amount(&w.svm, &ttok));
+}
+
+/// What the queued owner is paid after a later price move, with and without the new position. The taker
+/// closes everything at the new price, then the owner either keeps the old request or cancels and re-requests.
+#[test]
+fn forced_settle_y3_value_of_queued_shares_after_new_fills() {
+    for price in [95 * U, 105 * U] {
+        for lever in [false, true] {
+            for requeue in [false, true] {
+                y3(price, lever, requeue);
+            }
+        }
+    }
+}
+
+fn y3(price: u64, lever: bool, requeue: bool) {
+    let mut w = W::cfg(Cfg { units: 80, ..Cfg::default() });
+    w.mv(100 * U);
+    w.claim_all();
+    w.request();
+    if lever {
+        newcomer_lever(&mut w);
+    }
+    w.mv(price);
+    w.claim_all();
+    let (t, tp) = (w.taker.insecure_clone(), w.taker_pfl);
+    trade(&mut w, &t, tp, 1, false, if lever { 193 } else { 80 });
+    let v = w.vic.insecure_clone();
+    if requeue {
+        let cancel = ix_cancel_withdraw_pv(w.pv_prog, w.vault, w.vic_rec, v.pubkey());
+        send_ok(&mut w.svm, cancel, &w.payer, &[&w.payer, &v]);
+        w.request();
+    }
+    w.mature();
+    w.tick(1, price);
+    let before = token_amount(&w.svm, &w.vic_tok);
+    let all = read_u64(&w.svm, &w.vic_rec, PVR_SHARES);
+    // The vault is flat after the close, so there is no leg to refresh.
+    let ixs = [w.exit_ix(false, all)];
+    let res = code(&mut w, &ixs, &v);
+    println!("RESULT y3 price {} lever {lever} requeue {requeue}: Op 3 {res}, paid {}, vault equity left {}, unclaimed {}",
+        price / U, token_amount(&w.svm, &w.vic_tok) - before, w.cap(), w.pos_pnl());
 }

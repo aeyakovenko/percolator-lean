@@ -118,4 +118,20 @@ RESULT y2 newcomer deposited 9500000000, got back 9508800845
 RESULT y2 lever true: vault equity 10018870140 totalIm 1930000000
 RESULT y2 lever true: victim's full Op 3: 1, Custom(510)
 RESULT y2 lever true: Op 7 with only the victim's request queued: ok
-test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.41s
+RESULT y3 price 95 lever false requeue false: Op 3 ok, paid 961359720, vault equity left 8652237480, unclaimed 0
+RESULT y3 price 95 lever false requeue true: Op 3 ok, paid 961359720, vault equity left 8652237480, unclaimed 0
+RESULT y2 vault equity before / after the 113-unit fill: 19509597200 / 19527670985
+RESULT y2 newcomer deposited 9500000000, got back 9508800845
+RESULT y3 price 95 lever true requeue false: Op 3 ok, paid 905618228, vault equity left 8150564052, unclaimed 0
+RESULT y2 vault equity before / after the 113-unit fill: 19509597200 / 19527670985
+RESULT y2 newcomer deposited 9500000000, got back 9508800845
+RESULT y3 price 95 lever true requeue true: Op 3 ok, paid 905618228, vault equity left 8150564052, unclaimed 0
+RESULT y3 price 105 lever false requeue false: Op 3 ok, paid 1000959720, vault equity left 9412637480, unclaimed 0
+RESULT y3 price 105 lever false requeue true: Op 3 ok, paid 1041359720, vault equity left 9372237480, unclaimed 0
+RESULT y2 vault equity before / after the 113-unit fill: 19509597200 / 19527670985
+RESULT y2 newcomer deposited 9500000000, got back 9508800845
+RESULT y3 price 105 lever true requeue false: Op 3 ok, paid 1000959720, vault equity left 9984450560, unclaimed 0
+RESULT y2 vault equity before / after the 113-unit fill: 19509597200 / 19527670985
+RESULT y2 newcomer deposited 9500000000, got back 9508800845
+RESULT y3 price 105 lever true requeue true: Op 3 ok, paid 1098541028, vault equity left 9886869252, unclaimed 0
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.72s
