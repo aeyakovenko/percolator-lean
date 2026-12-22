@@ -25,15 +25,15 @@ theorem handleCancelAmmExit_eq : handleCancelAmmExit = handleCancelAmmExitRef :=
   funext input s
   unfold handleCancelAmmExit handleCancelAmmExitRef checkAmmExitAuth
   refine congrFun ?_ s
-  simp only [LeanSVM.Verify.DslEvent.verifiedBody, gt_iff_lt, UInt64.lt_irrefl, ↓reduceIte,
-    bind_assoc, pure_bind, ge_iff_le, UInt64.zero_le, decide_true, require_true]
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, bind_assoc, pure_bind, ge_iff_le, UInt64.zero_le,
+    decide_true, require_true]
   rfl
 
 theorem handleRequestAmmExit_eq : handleRequestAmmExit = handleRequestAmmExitRef := by
   funext input s
   unfold handleRequestAmmExit handleRequestAmmExitRef checkAmmExitAuth
   refine congrFun ?_ s
-  simp only [LeanSVM.Verify.DslEvent.verifiedBody, gt_iff_lt, UInt64.lt_irrefl, ↓reduceIte, bind_assoc,
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody, gt_iff_lt, bind_assoc,
     pure_bind, ge_iff_le, UInt64.zero_le, decide_true, require_true, checkedAdd64Err, checkedAdd64]
   rfl
 
