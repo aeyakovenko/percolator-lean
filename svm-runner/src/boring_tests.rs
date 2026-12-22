@@ -14570,9 +14570,9 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     println!("       [t69] OracleAmm: cooldown/startSlot/minEquity/spoof-proof counters (decay>0 AND decay==0)/exit freeze/auto-pause/cancel PASSED");
 }
 
-/// Issue #194: a departed LP's matured dust request can no longer pin `totalPendingShares > 0` forever.
+/// Issue #194: a departed LP's matured dust request can no longer pin `armedPendingShares > 0` forever.
 /// Op 9 (`SettleMaturedWithdrawVault`) lets any keeper settle it (paid to the owner), after which Op 8 reopens
-/// the AMM. The #189 guard is unchanged: Op 8 still fails `515` while any request is queued.
+/// the AMM. Op 8 fails `515` while any pre-arm share is unpaid (#189, #367).
 pub fn test_96_vault_dust_pending_permissionless_settle_reopens_amm(
     elf: &[u8],
     adapter_elf: &[u8],
@@ -14920,8 +14920,9 @@ pub fn test_97_vault_top_up_and_requeue_cannot_pin_amm_exit(
     let dep2 = with_fresh_pv_receipt(ix_deposit_pv_open(pv_prog, pv_vault, bob2_rec, bob.pubkey(), bob_tok, e.dex,
         pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE, &[m], pv_amm, &[feed]));
     send_ok(&mut e.svm, dep2, &e.payer, &[&e.payer, &bob, &bob2_rec_kp]);
+    let core_prog = e.prog_id;
     let req = |owner: Address, rec: Address, shares: u64| -> Instruction {
-        ix_request_withdraw_pv(pv_prog, pv_vault, rec, owner, pv_pfl, e.prog_id, shares, &[m])
+        ix_request_withdraw_pv(pv_prog, pv_vault, rec, owner, pv_pfl, core_prog, shares, &[m])
     };
     let cancel = |rec: Address| ix_cancel_withdraw_pv(pv_prog, pv_vault, rec, bob.pubkey());
     let armed = |e: &BoringEnv| read_u64(&e.svm, &pv_vault, PV_ARMED_PENDING_SHARES);
@@ -14932,6 +14933,15 @@ pub fn test_97_vault_top_up_and_requeue_cannot_pin_amm_exit(
     let alice_unlock = read_u64(&e.svm, &alice_rec, PVR_WITHDRAW_UNLOCK_SLOT);
     let op7 = || ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm);
     let op8 = || ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm);
+    assert_eq!((armed(&e), read_u64(&e.svm, &pv_vault, PV_AMM_EXIT_EPOCH)), (0, 0));
+    // A second AMM context owned by the allowed matcher, over the same vault portfolio and market. Only its key
+    // differs from `vaultPfl.matcherCtx`, so arming on it would leave the configured AMM quoting.
+    let alt_amm_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
+    let alt_amm = alt_amm_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_oracle_amm(amm_prog, alt_amm, pv_pfl, e.prog_id, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5,
+        10_000, 200 * POS_SCALE, 200 * POS_SCALE, 20_000, 60, 100, Some(fid)), &e.payer, &[&e.payer, &alt_amm_kp]);
+    let alt_op7 = ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, alt_amm);
+    send_err_custom(&mut e.svm, alt_op7, &e.payer, &[&e.payer], 507, "#367: Op 7 rejects a foreign AMM context");
     assert_eq!((armed(&e), read_u64(&e.svm, &pv_vault, PV_AMM_EXIT_EPOCH)), (0, 0));
     send_ok(&mut e.svm, op7(), &e.payer, &[&e.payer]);
     assert_eq!((armed(&e), read_u64(&e.svm, &pv_vault, PV_AMM_EXIT_EPOCH)), (alice_req + 1, 1),
@@ -14961,24 +14971,43 @@ pub fn test_97_vault_top_up_and_requeue_cannot_pin_amm_exit(
     e.svm.expire_blockhash();
     send_err_custom(&mut e.svm, op7(), &e.payer, &[&e.payer], 515, "#367: no re-arm while armed shares remain");
 
-    // ---- Unwind, let Alice's request mature, and let a keeper settle it (Op 9) ----
+    // ---- Unwind and let every queued request mature. Alice stays unpaid while Bob exits post-arm ----
     crank(&mut e, 1);
     refresh(&mut e, pv_pfl);
     let ix_close = trade(&e, 1, 100);
     send_ok(&mut e.svm, ix_close, &e.payer, &[&e.payer, &taker.kp]);
-    while e.slot < alice_unlock { crank(&mut e, 2); }
+    let unlock = [bob_rec, bob2_rec].iter()
+        .fold(alice_unlock, |u, r| u.max(read_u64(&e.svm, r, PVR_WITHDRAW_UNLOCK_SLOT)));
+    while e.slot < unlock { crank(&mut e, 2); }
     crank(&mut e, 1);
     assert_eq!(read_u64(&e.svm, &pv_pfl, 104), 0, "vault portfolio is flat after the unwind");
     e.svm.expire_blockhash();
     send_err_custom(&mut e.svm, op8(), &e.payer, &[&e.payer], 515, "#367: matured but unpaid still blocks Op 8");
+    // Bob's post-arm Op 3 (signed) releases nothing from the snapshot.
+    let bob_op3 = ix_withdraw_pv_mkts(pv_prog, pv_vault, bob_rec, bob.pubkey(), bob_tok, e.dex, pv_pfl, pv_pda,
+        e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1, &[]);
+    send_ok(&mut e.svm, bob_op3, &e.payer, &[&e.payer, &bob]);
+    assert_eq!((armed(&e), pending(&e)), (alice_req, alice_req + 1_000), "post-arm Op 3 leaves Alice armed");
+    // Neither does a keeper's Op 9 on Bob's second post-arm receipt.
+    let mut settle_bob = ix_withdraw_pv_mkts(pv_prog, pv_vault, bob2_rec, bob.pubkey(), bob_tok, e.dex, pv_pfl,
+        pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 0, &[]);
+    settle_bob.accounts[2].is_signer = false;
+    settle_bob.data = vec![9];
+    send_ok(&mut e.svm, settle_bob, &keeper, &[&keeper]);
+    assert_eq!((armed(&e), pending(&e)), (alice_req, alice_req), "post-arm Op 9 leaves Alice armed");
+    e.svm.expire_blockhash();
+    send_err_custom(&mut e.svm, op8(), &e.payer, &[&e.payer], 515, "#367: Bob's post-arm exits do not open Op 8");
+    // Bob queues once more, so a post-arm request is still outstanding when Op 8 reopens the AMM.
+    e.svm.expire_blockhash();
+    send_ok(&mut e.svm, req(bob.pubkey(), bob2_rec, 1_000), &e.payer, &[&e.payer, &bob]);
     let mut settle = ix_withdraw_pv_mkts(pv_prog, pv_vault, alice_rec, alice.pubkey(), alice_tok, e.dex, pv_pfl,
         pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 0, &[]);
     settle.accounts[2].is_signer = false;
     settle.data = vec![9];
     send_ok(&mut e.svm, settle, &keeper, &[&keeper]);
-    assert_eq!((armed(&e), pending(&e)), (0, 1_001), "Bob's two post-arm requests are still queued");
+    assert_eq!((armed(&e), pending(&e)), (0, 1_000), "Bob's post-arm request is still queued");
 
-    // Op 8 reopens the AMM although Bob still has requests queued.
+    // Op 8 reopens the AMM although Bob still has a request queued.
     e.svm.expire_blockhash();
     send_ok(&mut e.svm, op8(), &e.payer, &[&e.payer]);
     assert_eq!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT), 0, "Op 8 cleared the AMM exit");

@@ -435,6 +435,7 @@ open AmmExitPos LeanSVM.Verify.Query in
   check ((← size vaultPfl) == PflOff.size) Err.invalidAccountData
   check ((← tag vaultPfl PflOff.magic) == MAGIC_PORTFOLIO) PErr.invalidMagic
   check (← same (.field vaultPfl PflOff.owner) (.account vaultAuthPda)) VErr.pflMismatch
+  check (← same (.account ammCtx) (.field vaultPfl PflOff.matcherCtx)) VErr.matcherNotAllowed
   check (← same (.owner ammCtx) (.field vault PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
   check (← writable ammCtx) Err.invalidAccountData
 

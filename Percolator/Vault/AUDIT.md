@@ -6,14 +6,14 @@ This audit guide documents the formally verified promises for **`Percolator.Perc
 
 To keep the standalone vault audit surface small and completely decoupled from `Percolator.Core` (`0` direct or transitive `Percolator.Core` imports, eliminating `+2,199` Core-only lines from `Vault/Audit/`), audit statements are cleanly split into two layers:
 
-- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,249 LOC`, `0.56×` of `PercolatorVault.lean`'s `2,247 LOC`, ZERO `Percolator.Core` / `Percolator.Verify` / `Proofs/` imports):**
-  - [`Percolator/Vault/Audit/Vault.lean`](Audit/Vault.lean) (`528 LOC`) — Half 1 (`Ops 5, 6, 7, 8`)
-  - [`Percolator/Vault/Audit/VaultCpi.lean`](Audit/VaultCpi.lean) (`491 LOC`) — Half 2a (`Ops 2, 3, 9` universal pre-CPI safety, rejection, queue/cap postconditions, and zero-pay witnesses W4–W5)
+- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,320 LOC`, `0.78×` of `PercolatorVault.lean`'s `1,699 LOC`, ZERO `Percolator.Core` / `Percolator.Verify` / `Proofs/` imports):**
+  - [`Percolator/Vault/Audit/Vault.lean`](Audit/Vault.lean) (`595 LOC`) — Half 1 (`Ops 5, 6, 7, 8`)
+  - [`Percolator/Vault/Audit/VaultCpi.lean`](Audit/VaultCpi.lean) (`495 LOC`) — Half 2a (`Ops 2, 3, 9` universal pre-CPI safety, rejection, queue/cap postconditions, and zero-pay witnesses W4–W5)
   - [`Percolator/Vault/Audit/VaultSpotEquity.lean`](Audit/VaultSpotEquity.lean) (`201 LOC`) — `#200` Story S03 (`WithdrawVaultSpotEquityCap` (`S03.b`), `VaultSpotNoDilution` (`S03.a`), concrete positive-payout / positive-deposit witnesses `WithdrawVaultSpotEquityCapNV` & `VaultSpotNoDilutionNV`, and `VaultSpotEquityPromises`)
   - [`Percolator/Vault/Audit/VaultAll.lean`](Audit/VaultAll.lean) (`29 LOC`) — Standalone master bundle (`VaultAllPromises := VaultPromises ∧ VaultCpi2aPromises ∧ VaultSpotEquityPromises`)
 - **Cross-Program Vault + Core + SPL Audit Statements (outside `Percolator/Vault/Audit/`):**
   - [`Percolator/Vault/CrossAudit.lean`](CrossAudit.lean) (`582 LOC`) — Universal forward exit liveness (`WithdrawVaultSettles` Op 3, `SettleMaturedWithdrawSettles` Op 9) over real `PercolatorVault.dispatch` linked to real `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`), plus concrete real-CPI witnesses W1–W3, W6, W7 and `VaultCrossAuditPromises`.
-- **Executable ABI Tests (34 real entrypoint `#guard`s):** [`Percolator/Vault/Abi/Vault.lean`](Abi/Vault.lean) (`729 LOC`)
+- **Executable ABI Tests (40 real entrypoint `#guard`s):** [`Percolator/Vault/Abi/Vault.lean`](Abi/Vault.lean) (`786 LOC`)
 - **Kernel-Checked Proofs (machine-verified, no human read needed):**
   - [`Percolator/Vault/Proofs/Vault.lean`](Proofs/Vault.lean) — Half 1 proofs (`vault_complete`)
   - [`Percolator/Vault/Proofs/VaultCpiWithdraw.lean`](Proofs/VaultCpiWithdraw.lean) — Half 2a universal Op 3 pre-CPI safety & rejection proofs
@@ -78,10 +78,18 @@ Master theorems:
 | 2 | Op 5 `RequestWithdrawVault` | `RequestWithdrawRejectsUnauthorizedOrInvalid` | `RequestWithdrawRejectsUnauthorizedOrInvalidNV` | Rejects (`vaultOk = false`, `accts' = c.accts`) whenever `owner ∉ signers`, a request is already pending (`pendingWithdrawShares ≠ 0`), `reqShares == 0`, `reqShares > shares`, `shares > totalShares`, or `totalShares - reqShares < DEAD_PV_SHARES`. Witness proves pass/fail flip on the exact same fixture. |
 | 3 | Op 6 `CancelWithdrawVault` | `CancelWithdrawBooksAndAuth` | `CancelWithdrawBooksAndAuthNV` | **Forward + Backward (unconditional on portfolio state):** Owner-signed cancel ALWAYS succeeds when `receipt.pendingWithdrawShares ≤ vault.totalPendingShares`, subtracts `pendingWithdrawShares` from `vault.totalPendingShares` (and from `armedPendingShares` only if the request predates the current arm, #367), zeroes all 4 queued fields, restarts `startSlot := c.slot`, accrues active `cumShareSlots`, and leaves all other accounts untouched. |
 | 4 | Op 6 `CancelWithdrawVault` | `CancelWithdrawRejectsUnauthorized` | `CancelWithdrawRejectsUnauthorizedNV` | Rejects (`vaultOk = false`, `accts' = c.accts`) whenever `owner ∉ signers` or `receipt.owner ≠ owner`. Witness proves pass/fail flip on the exact same fixture. |
-| 5 | Op 7 `RequestVaultAmmExit` | `RequestVaultAmmExitGuardAndIsolation` | `RequestVaultAmmExitGuardAndIsolationNV` | For **any** CPI handler `cpiH`, any passing Op 7 passed full 5-account isolation (`vault`, `matcherProg`, `vaultPfl`, `vaultAuthPda`, `ammCtx`) AND verified a genuine liquidity shortfall (`0 < totalShares`, `0 < totalPendingShares ≤ totalShares`, `freeCap + lockedMm < 2^64`, and `pendVal > freeCap ∨ (totalIm > 0 ∧ totalIm > remEq / 5)`), on a writable vault with `armedPendingShares == 0` (no re-arm while armed, #367). |
+| 5 | Op 7 `RequestVaultAmmExit` | `RequestVaultAmmExitGuardAndIsolation` | `RequestVaultAmmExitGuardAndIsolationNV` | For **any** CPI handler `cpiH`, any passing Op 7 passed full 5-account isolation (`vault`, `matcherProg`, `vaultPfl`, `vaultAuthPda`, `ammCtx`, with `ammCtx.key == vaultPfl.matcherCtx`) AND verified a genuine liquidity shortfall (`0 < totalShares`, `0 < totalPendingShares ≤ totalShares`, `freeCap + lockedMm < 2^64`, and `pendVal > freeCap ∨ (totalIm > 0 ∧ totalIm > remEq / 5)`), on a writable vault with `armedPendingShares == 0` (no re-arm while armed, #367). |
 | 6 | Op 7 `RequestVaultAmmExit` | `RequestVaultAmmExitRejectsNoShortfall` | `RequestVaultAmmExitRejectsNoShortfallNV` | For **any** CPI handler `cpiH`, Op 7 aborts **before CPI** whenever `AmmExitLiquidityShortfall` fails, leaving SVM state and chain accounts unchanged. |
 | 7 | Op 8 `CancelVaultAmmExit` | `CancelVaultAmmExitRequiresZeroArmed` | `CancelVaultAmmExitRequiresZeroArmedNV` | For **any** CPI handler `cpiH`, any passing Op 8 (#189, #367) passed full 5-account isolation AND verified `vault.armedPendingShares == 0`. The witness passes with `totalPendingShares > 0`: requests queued after the arm do not hold the gate. |
 | 8 | Op 8 `CancelVaultAmmExit` | `CancelVaultAmmExitRejectsArmedPending` | `CancelVaultAmmExitRejectsArmedPendingNV` | For **any** CPI handler `cpiH`, Op 8 aborts **before CPI** whenever `vault.armedPendingShares ≠ 0`, leaving SVM state and chain accounts unchanged. |
+| 8b | Op 8 `CancelVaultAmmExit` | `CancelVaultAmmExitWaitsForPreArm` | `CancelVaultAmmExitWaitsForPreArmNV` | **Pre-arm requests hold the gate (#189, #367).** Let `releases` be any list of `(epoch stamp, shares)` applied to the Op 7 snapshot by `pvArmedAfter`. If the snapshot covers one pre-arm receipt's queued shares `own > 0` plus everything the other pre-arm releases take, Op 8 on well-formed accounts aborts **before CPI** with `VErr.withdrawAlreadyPending` under **any** `cpiH`. Releases stamped at or after the arm are unrestricted. Two things are hypotheses, not conclusions: that the snapshot covers those shares, and that the vault's `armedPendingShares` equals the fold of `releases`. See the per-op links below. |
+
+**What feeds row 8b** (all in `Percolator/Verify/PromiseVaultDelayedExitFwd.lean` unless noted; the composition across transactions is this list, not a single chain-trace theorem):
+
+- Op 7 sets the snapshot: `vault_request_amm_exit_arms` shows the matcher CPI receives `ammExitEpoch + 1` and `armedPendingShares = totalPendingShares`. It does not constrain what an arbitrary CPI handler leaves behind. It does not show that `totalPendingShares` is the sum of the receipts' queued shares.
+- Op 5 stamps the receipt with the current epoch and leaves `armedPendingShares` unchanged (row 1).
+- Releases go through `pvArmedAfter`: Op 6 (`cancelledVault`, row 3), Op 3's computed `newArmed` (`withdrawCompute_newArmed`) and Op 9's release kernel (`pvReleaseArmed_arms`). `pvArmedAfter_postArm` shows a stamp at or after the epoch releases nothing.
+- `armed_covers_after_releases` keeps `own` covered through any list of releases.
 
 ### Half 2a: Core + SPL Pre-CPI Safety & Rejection (`Audit/VaultCpi.lean`, `Ops 2, 3, 9`)
 
@@ -129,7 +137,7 @@ In addition, `Percolator/Verify/PromiseVaultPayFwd.lean`'s `delayed_settlement_o
 
 ## Implementation Security Checklist (`Percolator/PercolatorVault.lean`)
 
-Every audited opcode in `Percolator/PercolatorVault.lean` (`2,247 LOC`) enforces the following on-chain checks (all verified by the theorems above):
+Every audited opcode in `Percolator/PercolatorVault.lean` (`1,699 LOC`) enforces the following on-chain checks (verified per the theorem and scope table above):
 
 - [x] **Magic, version & account size:** Vault (`MAGIC_PVAULT`, `PvOff.size = 320`), Receipt (`MAGIC_PVREC`, `PvRecOff.size = 152`), DEX (`DexOff.size`), Portfolio (`PflOff.size`), and SPL Token accounts (`>= 165`, `state = 1`).
 - [x] **Owner & writable checks:** Vault and receipt owned by `pid`; writable flags checked on mutated accounts before state mutation or CPI; distinct-key checks on `vault`, `receipt`, `owner`.
@@ -138,8 +146,8 @@ Every audited opcode in `Percolator/PercolatorVault.lean` (`2,247 LOC`) enforces
 - [x] **Cross-account pinning:** `receipt.vault == vault.key`, `receipt.owner == owner.key`, `vault.dex == dex.key`, `vault.percProg == percProg.key`, `vault.vaultPortfolio == vaultPfl.key`, `vault.allowedMatcherProg == matcherProg.key`.
 - [x] **Dead-shares floor (`DEAD_PV_SHARES`):** Ops 3, 5, 9 preserve `totalShares - burn >= DEAD_PV_SHARES`, preventing zero-supply share inflation.
 - [x] **Delayed-exit queue & `#59` exit gate:** Op 5 snapshots `exitCapPayout` and enforces `pendingWithdrawShares == 0`; delayed Op 3 (`withdrawDelaySlots > 0`) and Op 9 enforce lockup elapsed, matured `withdrawUnlockSlot <= c.slot`, and `pay <= exitCap` / `#59` cap gate (while instant Op 3 with `withdrawDelaySlots == 0` pays `livePayout` directly, bypassing the delayed cap). Both Ops 3 & 9 decrement `vault.totalPendingShares` and clear or proportionally reduce residual receipt queue/cap fields on partial burn.
-- [x] **AMM exit control & `#189` cancel guard:** Op 7 requires `AmmExitLiquidityShortfall` before CPI; Op 8 rejects whenever `vault.armedPendingShares != 0`.
-- [x] **Issue `#367` queue pinning:** Op 2 rejects a deposit onto a queued receipt (`515`); Op 7 requires `armedPendingShares == 0`, bumps `ammExitEpoch` and snapshots `totalPendingShares`; Ops 3, 6 and 9 release armed shares only for receipts stamped before the current epoch. A *later* Op 7 snapshots whatever is queued then, so under a persisting shortfall a request queued after one arm is counted by the next one (each re-arm restarts the matcher's exit cooldown).
+- [x] **AMM exit control & `#189` cancel guard:** Ops 7 & 8 require `ammCtx.key == vaultPfl.matcherCtx` (`507`), so neither can act on a different context of the same matcher program. Op 7 requires `AmmExitLiquidityShortfall` before CPI; Op 8 rejects whenever `vault.armedPendingShares != 0`.
+- [x] **Issue `#367` queue pinning:** Op 2 rejects a deposit onto a queued receipt (`515`); Op 7 requires `armedPendingShares == 0`, bumps `ammExitEpoch` and snapshots `totalPendingShares`; Ops 3, 6 and 9 release armed shares only for receipts stamped before the current epoch (per the per-op proof scope in row 8b above). A *later* Op 7 snapshots whatever is queued then, so under a persisting shortfall a request queued after one arm is counted by the next one (each re-arm restarts the matcher's exit cooldown).
 - [x] **Issue `#194` permissionless recipient pinning (Op 9):** `destTok` must be an initialized SPL/Token-2022 account with `destTok.splOwner == receipt.owner` and `destTok.splMint == dex.quoteMint`.
 - [x] **Full-burn receipt reaping:** On `burn == receipt.shares`, Ops 3 & 9 zero receipt bytes, transfer full rent lamports to `owner`, and reap the receipt (`accts' receipt = none`).
 - [x] **Token program allowlist:** Accepts only `splTokenProgId` or `token2022ProgId`.
@@ -148,9 +156,9 @@ Every audited opcode in `Percolator/PercolatorVault.lean` (`2,247 LOC`) enforces
 
 ## Executable Real-Entrypoint ABI Suite (`Percolator/Vault/Abi/Vault.lean`)
 
-34 `#guard` tests execute the real compiled `Percolator.PercolatorVault.entrypoint` (and real `Percolator.Core.entrypoint` for Step 3 of W1) on serialized Solana transactions. **Scope note:** for fast `#guard` execution, `Abi/Vault.lean` uses an ABI CPI stub (`acceptMatcherCpi`, returning `0` without mutating caller memory) for CPI-invoking opcodes (`Ops 2, 3, 7, 8, 9`), whereas the formal cross-program promises (`WithdrawVaultSettles`, `SettleMaturedWithdrawSettles`, W1–W3, W6, W7) execute the full real linked `Percolator.Core.dispatch` + classic SPL Token (`defaultCpiHandler`) CPI handler (`coreSplCpiHandler`):
-- **Half 1 (17 guards):** Op 5 (6), Op 6 (4), Op 7 (4), Op 8 (3).
-- **Half 2a & `#248` (17 guards):** 4-step open-leg delayed exit (4), matured flat queued exit (1 combined `#guard` covering both Op 5 + Op 3 txs), full-burn `pay > 0` (1), full-burn `pay = 0` (1), partial `pay = 0` (1), Op 3 rejections (2), Op 9 (3), Op 2 (4).
+40 `#guard` tests execute the real compiled `Percolator.PercolatorVault.entrypoint` (and real `Percolator.Core.entrypoint` for Step 3 of W1) on serialized Solana transactions. **Scope note:** for fast `#guard` execution, `Abi/Vault.lean` uses an ABI CPI stub (`acceptMatcherCpi`, returning `0` without mutating caller memory) for CPI-invoking opcodes (`Ops 2, 3, 7, 8, 9`), whereas the formal cross-program promises (`WithdrawVaultSettles`, `SettleMaturedWithdrawSettles`, W1–W3, W6, W7) execute the full real linked `Percolator.Core.dispatch` + classic SPL Token (`defaultCpiHandler`) CPI handler (`coreSplCpiHandler`):
+- **Half 1 (21 guards):** Op 5 (6), Op 6 (4), Op 7 (5), Op 8 (5), Ops 7 & 8 AMM-context binding (1).
+- **Half 2a & `#248` (19 guards):** Op 7 committed snapshot (1), 4-step open-leg delayed exit (4), matured flat queued exit (1 combined `#guard` covering both Op 5 + Op 3 txs), full-burn `pay > 0` (1), full-burn `pay = 0` (1), partial `pay = 0` (1), Op 3 rejections (2), Op 9 (3), Op 2 (5).
 
 ---
 
@@ -160,7 +168,7 @@ Every audited opcode in `Percolator/PercolatorVault.lean` (`2,247 LOC`) enforces
 2. **`LeanSVM` Execution & Agave Serialization Model:** `PercolatorVault.dispatch` and `Percolator.Core.dispatch` run inside `LeanSVM`'s monadic SVM semantics (`SolanaM`, Agave input serialization/deserialization, account writeback/reaping, SHA-256/Ed25519 PDA derivation).
 3. **`ClockSysvar`:** The Solana runtime Clock sysvar faithfully supplies `c.slot` and `unixTimestamp`.
 4. **Classic SPL Token (`defaultCpiHandler`) & System Program Model:** `coreSplCpiHandler` links REAL `Percolator.Core.dispatch` with `LeanSVM`'s `defaultCpiHandler` model of classic SPL Token v1 transfers.
-5. **External Matcher Program (`Ops 7 & 8`):** Vault-side isolation, shortfall, and zero-pending guards hold universally over all `cpiH : VerifyCpiHandler`; behavior inside `vault.allowedMatcherProg` is audited separately under `OracleAmmMatcher`.
+5. **External Matcher Program (`Ops 7 & 8`):** Vault-side isolation, shortfall, and zero-armed-shares guards (including `ammCtx.key == vaultPfl.matcherCtx` and the armed-shares gate) hold universally over all `cpiH : VerifyCpiHandler`; behavior inside `vault.allowedMatcherProg` is audited separately under `OracleAmmMatcher`.
 6. **Lean-to-sBPF Lowering & Runtime:** Lowering from Lean `SolanaM` to sBPF ELF, certified lowering checker obligations (`CheckedCursorRuntimeObligations`), Agave syscall runtime, and Solana validator consensus.
 
 ---
@@ -171,19 +179,19 @@ Every Vault proof module runs `#eval LeanSVM.Verify.Hygiene.auditNamespace` at b
 
 | Proof Module | Audited Namespace | Theorems Audited | Result |
 |---|---|---|---|
-| `Percolator/Vault/Proofs/Vault.lean` | `Percolator.Vault.Proofs.` | 393 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/Vault.lean` | `Percolator.Vault.Proofs.` | 471 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotCpiBase.lean` | `Percolator.Vault.Proofs.SpotCpiBase.` | 96 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotCpi7.lean` | `Percolator.Vault.Proofs.SpotCpi7.` | 370 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotFrames.lean` | `Percolator.Vault.Proofs.SpotFrames.` | 60 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSpotEquity.lean` | `Percolator.Vault.Proofs.SpotEquity.` | 265 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSpotSettle.lean` | `Percolator.Vault.Proofs.SpotSettle.` | 176 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSpotEquity.lean` | `Percolator.Vault.Proofs.SpotEquity.` | 271 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSpotSettle.lean` | `Percolator.Vault.Proofs.SpotSettle.` | 186 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotNoDilution.lean` | `Percolator.Vault.Proofs.SpotNoDilution.` | 144 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotEquityNV.lean` | `Percolator.Vault.Proofs.SpotEquityNV.` | 27 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultExitFwd.lean` | `Percolator.Vault.Proofs.ExitFwd.` | 240 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSettleClock.lean` | `Percolator.Vault.Proofs.SettleClock.` | 175 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSettlePre.lean` | `Percolator.Vault.Proofs.SettlePre.` | 158 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSettleFwd.lean` | `Percolator.Vault.Proofs.SettleFwd.` | 163 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultWitnessOp29.lean` | `Percolator.Vault.Proofs.` (incl. `Vault`, `VaultCpi*`, `VaultSpot*`, `VaultExitFwd`, `VaultWitness*`) | 2338 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSettlePre.lean` | `Percolator.Vault.Proofs.SettlePre.` | 173 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSettleFwd.lean` | `Percolator.Vault.Proofs.SettleFwd.` | 165 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultWitnessOp29.lean` | `Percolator.Vault.Proofs.` (incl. `Vault`, `VaultCpi*`, `VaultSpot*`, `VaultExitFwd`, `VaultWitness*`) | 2439 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultExitFwdNV.lean` | `Percolator.Vault.Proofs.ExitFwdNV.` | 86 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 
 ---

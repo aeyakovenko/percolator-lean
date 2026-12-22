@@ -11,8 +11,9 @@ AMM-exit-control opcodes, paired 1-to-1 with concrete outer-existential (`∃`)
 non-vacuity witnesses:
 - Op 5 (`RequestWithdrawVault`): queue withdrawal shares, snapshot exit cap, accrue share-slots.
 - Op 6 (`CancelWithdrawVault`): cancel queued withdrawal, decrement `totalPendingShares`, reset `startSlot`.
-- Op 7 (`RequestVaultAmmExit`): 5-account isolation + genuine liquidity-shortfall gate + writable,
-  not-already-armed vault before AMM exit CPI. Arming snapshots `totalPendingShares` (#367).
+- Op 7 (`RequestVaultAmmExit`): 5-account isolation (the context must be `vaultPfl.matcherCtx`) +
+  genuine liquidity-shortfall gate + writable, not-already-armed vault before AMM exit CPI. Arming snapshots
+  `totalPendingShares` (#367).
 - Op 8 (`CancelVaultAmmExit`): 5-account isolation + zero-armed-pending-shares gate (#189, #367) before
   AMM cancel CPI. Requests queued after the arm (stamped with the current `ammExitEpoch`) never block it.
 
@@ -140,7 +141,7 @@ def cancelledReceipt (r : ReceiptView) (slot : UInt64) : ReceiptView :=
     exitCapPayout         := 0
     startSlot             := slot }
 
-/-- Vault view after cancelling `r`: pending drops by `r`'s queued shares; `armedPendingShares` drops
+/-- Vault view after cancelling `r`: pending drops by `r`'s queued shares, and `armedPendingShares` drops
     by them only when `r`'s epoch stamp (high half of receipt word 0) predates the current arm. -/
 def cancelledVault (v : VaultView) (r : ReceiptView) (word0 : UInt64) : VaultView :=
   { v with
@@ -190,6 +191,7 @@ def AmmExitIsolation (c : Chain) (pid : Pubkey)
   UInt64.ofNat pA.data.size = PflOff.size ∧
   p.magic = MAGIC_PORTFOLIO ∧
   p.owner = vaultAuthPda.key ∧
+  ammCtx.key = p.matcherCtx ∧
   (c.acctOrEmpty ammCtx.key).owner = v.allowedMatcherProg ∧
   ammCtx.isWritable = true
 
@@ -403,8 +405,8 @@ def RequestVaultAmmExitRejectsNoShortfall : Prop :=
 
 /-- Any passing Op 8 (`CancelVaultAmmExit`, Issue #189) on REAL `Percolator.PercolatorVault.dispatch`
     under ANY CPI handler `cpiH` passed full 5-account isolation (`AmmExitIsolation`) and verified
-    `vault.armedPendingShares = 0`: every share queued when the exit was armed has been paid or
-    cancelled. It does not require `totalPendingShares = 0`. -/
+    `vault.armedPendingShares = 0` (the receipt-history link is proved under the hypotheses of
+    `CancelVaultAmmExitWaitsForPreArm`). It does not require `totalPendingShares = 0`. -/
 def CancelVaultAmmExitRequiresZeroArmed : Prop :=
   ∀ c pid ms sg ix cpiH post,
     LocalTxSetup c ms sg ix pid →
@@ -427,6 +429,28 @@ def CancelVaultAmmExitRejectsArmedPending : Prop :=
     (readVault (c.acctOrEmpty vault.key).data).armedPendingShares ≠ 0 →
     (∃ e, vaultDispatchWith c pid ms sg ix cpiH =
       .err e { serializeTx c ms sg ix pid with cpiHandler := cpiH }) ∧
+    vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
+
+/-! ### Promise 9: `CancelVaultAmmExit` Waits for Every Pre-Arm Request (Op 8, #367) -/
+
+/-- `snapshot` is `armedPendingShares` as Op 7 set it, `releases` lists `(epoch stamp, shares)` for every later
+    Op 3 / 6 / 9 release, and `own` is what one pre-arm receipt still has queued. If the snapshot covers `own`
+    plus the pre-arm releases, and the vault's `armedPendingShares` is the result of those releases, Op 8 on
+    well-formed accounts rejects with `VErr.withdrawAlreadyPending` under ANY CPI handler. Releases stamped at
+    or after the arm are unrestricted. -/
+def CancelVaultAmmExitWaitsForPreArm : Prop :=
+  ∀ c pid vault vaultPfl vaultAuthPda matcherProg ammCtx rest sg ix cpiH
+    (epoch snapshot : UInt64) (own : Nat) (releases : List (UInt64 × UInt64)),
+    let ms := vault :: vaultPfl :: vaultAuthPda :: matcherProg :: ammCtx :: rest
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 8 →
+    AmmExitIsolation c pid vault vaultPfl vaultAuthPda matcherProg ammCtx →
+    0 < own →
+    own + ((releases.filter fun e => decide (e.1 < epoch)).map fun e => e.2.toNat).sum ≤ snapshot.toNat →
+    (readVault (c.acctOrEmpty vault.key).data).armedPendingShares =
+      releases.foldl (fun a e => pvArmedAfter epoch e.1 a e.2) snapshot →
+    vaultDispatchWith c pid ms sg ix cpiH =
+      .err VErr.withdrawAlreadyPending { serializeTx c ms sg ix pid with cpiHandler := cpiH } ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
 
 /-! ### Concrete Outer-Existential (`∃`) Non-Vacuity Witnesses (1-to-1 Paired) -/
@@ -541,6 +565,19 @@ def CancelVaultAmmExitRejectsArmedPendingNV : Prop :=
     vaultOk cBad pid ms [] ix = false ∧ (runVault cBad pid ms [] ix).accts = cBad.accts ∧
     vaultDispatchWith cGood pid ms [] ix cpiH = .ok () post
 
+def CancelVaultAmmExitWaitsForPreArmNV : Prop :=
+  ∃ c pid vaultKey pflKey authKey matcherKey ammCtxKey,
+    let ms := ammExitMetas vaultKey pflKey authKey matcherKey ammCtxKey
+    ∃ (epoch snapshot : UInt64) (own : Nat) (releases : List (UInt64 × UInt64)),
+      LocalTxSetup c ms [] cancelAmmExitIx pid ∧
+      AmmExitIsolation c pid ⟨vaultKey, true⟩ ⟨pflKey, false⟩ ⟨authKey, false⟩ ⟨matcherKey, false⟩
+        ⟨ammCtxKey, true⟩ ∧
+      0 < own ∧
+      own + ((releases.filter fun e => decide (e.1 < epoch)).map fun e => e.2.toNat).sum ≤ snapshot.toNat ∧
+      (readVault (c.acctOrEmpty vaultKey).data).armedPendingShares =
+        releases.foldl (fun a e => pvArmedAfter epoch e.1 a e.2) snapshot ∧
+      releases ≠ []
+
 /-! ### Master Audit Bundle -/
 
 def VaultPromises : Prop :=
@@ -548,9 +585,11 @@ def VaultPromises : Prop :=
   CancelWithdrawBooksAndAuth ∧ CancelWithdrawRejectsUnauthorized ∧
   RequestVaultAmmExitGuardAndIsolation ∧ RequestVaultAmmExitRejectsNoShortfall ∧
   CancelVaultAmmExitRequiresZeroArmed ∧ CancelVaultAmmExitRejectsArmedPending ∧
+  CancelVaultAmmExitWaitsForPreArm ∧
   RequestWithdrawBooksAndAuthNV ∧ RequestWithdrawRejectsUnauthorizedOrInvalidNV ∧
   CancelWithdrawBooksAndAuthNV ∧ CancelWithdrawRejectsUnauthorizedNV ∧
   RequestVaultAmmExitGuardAndIsolationNV ∧ RequestVaultAmmExitRejectsNoShortfallNV ∧
-  CancelVaultAmmExitRequiresZeroArmedNV ∧ CancelVaultAmmExitRejectsArmedPendingNV
+  CancelVaultAmmExitRequiresZeroArmedNV ∧ CancelVaultAmmExitRejectsArmedPendingNV ∧
+  CancelVaultAmmExitWaitsForPreArmNV
 
 end Percolator.Vault.Audit

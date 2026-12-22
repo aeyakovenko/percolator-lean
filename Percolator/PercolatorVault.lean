@@ -1547,8 +1547,8 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
 /-- Op 7 (`RequestVaultAmmExit`): permissionless trigger for the vault-owned LP AMM exit
     cooldown, gated on a genuine liquidity shortfall (pending withdrawal value exceeds free
     cash, or post-exit IM exceeds 20% of remaining equity). Validates all five accounts and
-    requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.owner == matcherProg`,
-    `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
+    requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.key == vaultPfl.matcherCtx`,
+    `ammCtx.owner == matcherProg`, `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
     Issue #367: requires `armedPendingShares == 0`, then bumps `ammExitEpoch` and snapshots
     `armedPendingShares := totalPendingShares`, the requests Op 8 will wait for.
     Vault PDA signed CPI to `matcherProg` Op 3 (`RequestAmmExit`).
@@ -1572,8 +1572,8 @@ def handleCancelVaultAmmExit (input : Ptr) : SolanaM Unit :=
   runVaultAmmExit cancelAmmExitQuery 4 (fun _ => pure ()) input
 
 /-- Op 9 (`SettleMaturedWithdrawVault`, Issue #194): PERMISSIONLESS settlement of a MATURED queued
-    withdrawal. A departed LP whose dust request stays queued forever would otherwise pin
-    `totalPendingShares > 0`, so Op 8 (`CancelVaultAmmExit`, Issue #189) could never reopen the AMM.
+    withdrawal. A departed LP whose pre-arm dust request stays queued forever would otherwise pin
+    `armedPendingShares > 0`, so Op 8 (`CancelVaultAmmExit`, Issue #189) could never reopen the AMM.
     Any keeper may burn exactly the receipt's `pendingWithdrawShares` once `curSlot >= withdrawUnlockSlot`.
     - No signature is needed, and nothing is paid to the caller: `destTok` must be an initialized SPL token
       account whose `owner` field equals `receipt.owner` and whose `mint` equals the pinned `dex.quoteMint`.

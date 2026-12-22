@@ -367,7 +367,7 @@ def SettleMaturedWithdrawRejectsPrematureOrSpoofed : Prop :=
     - `depositor ∈ sg`, `vault` & `receipt` writable, pinned `vault`/`dex`/`percProg`,
     - valid SPL/Token-2022 program,
     - `receipt` owned by `pid` with exact `PvRecOff.size`,
-    - fresh receipt requires `receipt ∈ sg`; an existing receipt is pinned to `(vault, depositor)` and
+    - fresh receipt requires `receipt ∈ sg`, and an existing receipt is pinned to `(vault, depositor)` and
       has no queued withdrawal (`pendingWithdrawShares = 0`, #367: no top-up of a queued request). -/
 def DepositVaultSafetyAndAuth : Prop :=
   ∀ c pid ms sg ix cpiH post,

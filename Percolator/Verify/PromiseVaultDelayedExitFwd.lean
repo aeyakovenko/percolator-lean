@@ -61,6 +61,7 @@ svm_struct PvRec where
   | lastAccrual : u64 @ 144
 view_write wr_total PvVault.read PvVault.size PvOff.totalPendingShares totalPending PvVault.set_totalPending_succeeds
 view_write wr_armed PvVault.read PvVault.size PvOff.armedPendingShares armed PvVault.set_armed_succeeds
+view_write wr_epoch PvVault.read PvVault.size PvOff.ammExitEpoch exitEpoch PvVault.set_exitEpoch_succeeds
 view_write wr_pending PvRec.read PvRec.size PvRecOff.pendingWithdrawShares pending PvRec.set_pending_succeeds
 view_write wr_unlock PvRec.read PvRec.size PvRecOff.withdrawUnlockSlot unlock PvRec.set_unlock_succeeds
 view_write wr_start PvRec.read PvRec.size PvRecOff.startSlot startSlot PvRec.set_startSlot_succeeds
@@ -1259,15 +1260,17 @@ def AmmExitAccountsOk (x : Query.Inputs AmmExitPos) : Prop :=
   UInt64.ofNat (x.acct .vaultPfl).data.size = PflOff.size ∧
   byteArrayReadU32 (x.acct .vaultPfl).data PflOff.magic.toNat = MAGIC_PORTFOLIO ∧
   byteArrayReadPubkey (x.acct .vaultPfl).data PflOff.owner.toNat = x.key .vaultAuthPda ∧
+  x.key .ammCtx = byteArrayReadPubkey (x.acct .vaultPfl).data PflOff.matcherCtx.toNat ∧
   (x.acct .ammCtx).owner = byteArrayReadPubkey (x.acct .vault).data PvOff.allowedMatcherProg.toNat ∧
   x.writable .ammCtx = true
 
 private theorem ammExitBaseQuery_ok_sound {x : Query.Inputs AmmExitPos}
     (h : PercolatorVault.ammExitBaseQuery.eval x = .ok ()) : AmmExitAccountsOk x := by
   svm_query_ok [PercolatorVault.ammExitBaseQuery] at h
-  obtain ⟨⟨hOwnV, hSzV, hMagV⟩, hMatch, hPflK, hPflO, hPflSz, hPflM, hAuth, hCtxO, hCtxW⟩ := h
+  obtain ⟨⟨hOwnV, hSzV, hMagV⟩, hMatch, hPflK, hPflO, hPflSz, hPflM, hAuth, hCtxK, hCtxO, hCtxW⟩ := h
   exact ⟨of_decide_eq_true hOwnV, hSzV, hMagV, of_decide_eq_true hMatch, of_decide_eq_true hPflK,
-    of_decide_eq_true hPflO, hPflSz, hPflM, of_decide_eq_true hAuth, of_decide_eq_true hCtxO, hCtxW⟩
+    of_decide_eq_true hPflO, hPflSz, hPflM, of_decide_eq_true hAuth, of_decide_eq_true hCtxK,
+    of_decide_eq_true hCtxO, hCtxW⟩
 
 /-- Op 7 (`RequestVaultAmmExit`) liquidity-shortfall and account-isolation guard. -/
 def RequestAmmExitOk (x : Query.Inputs AmmExitPos) : Prop :=
@@ -1341,13 +1344,15 @@ private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 :
     | .vault => v | .vaultPfl => p | .vaultAuthPda => a | .matcherProg => m | .ammCtx => x
   have hEq : runVaultAmmExit q op commit ACC_MEM_LO (sPreCpi S cpiH) =
       (parseVault5 mkSlot ACC_MEM_LO >>= fun cur => q.run cur >>= fun bump =>
-        commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
-          (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
+        commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ =>
+          cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+            (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
     simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, bind_assoc, pure_bind]
     rfl
   rw [hEq, VerifiedHandler.cursor_query_bind_eq (s := sPreCpi S cpiH) S.slots (ammExitIndex h5) q
-    (fun cur bump => commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
-      (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op)
+    (fun cur bump => commit (AccountView.dataPtr (cur.slot .vault)) >>= fun _ =>
+      cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+        (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op)
     (parseVault5_ok mkSlot S h5 (s := sPreCpi S cpiH) rfl (ammExitIndex h5) fun i => by
       cases i
       all_goals rfl)
@@ -1415,6 +1420,119 @@ theorem vault_cancel_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5
     exact ⟨hS.1, hS.2.1⟩
 
 end AmmExitQuery
+
+/-! ### Pre-arm snapshot invariant (`#367`)
+
+Op 7 sets `armed` to the queued total. Every later release goes through `pvArmedAfter`: `CancelWithdrawVault`
+(`vault_cancel_withdraw_exists`), `WithdrawVault` (`withdrawCompute_newArmed`) and `SettleMaturedWithdrawVault`
+(`pvReleaseArmed_arms`). `RequestWithdrawVault` leaves `armed` alone. -/
+
+section ArmedSnapshot
+
+/-- Op 7 hands the matcher CPI a vault whose epoch is bumped and whose `armed` is the queued total. The
+    conclusion is about the state the CPI receives, not about what an arbitrary CPI handler leaves behind. -/
+theorem vault_request_amm_exit_arms (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = .ok () post) :
+    let v := vaultOf c (ms[0]'(Nat.lt_of_lt_of_le (by decide) h5)).key
+    ∃ bump s, cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2) (AccountView.keyPtr (sp S 0)) bump 3 s =
+        .ok () post ∧
+      PvVault.read s (vd S) = { v with exitEpoch := v.exitEpoch + 1, armed := v.totalPending } := by
+  intro v
+  have h0 : 0 < ms.length := Nat.lt_of_lt_of_le (by decide) h5
+  have hSize := (vault_request_amm_exit_ok_sound S h5 cpiH tag packet hOk).1.2.1
+  have size : PvVault.size.toNat ≤ (c.acctOrEmpty (ms[0]'h0).key).data.size := by
+    have h := congrArg UInt64.toNat hSize
+    rw [UInt64.toNat_ofNat'] at h
+    change (c.acctOrEmpty (ms[0]'h0).key).data.size % 2 ^ 64 = 320 at h
+    change 320 ≤ (c.acctOrEmpty (ms[0]'h0).key).data.size
+    omega
+  have vfit : PvVault.size.toNat ≤ (S.slots.acct ⟨0, h0⟩).data.size := size
+  have vSpan := (S.facts 0 h0).spanValid vfit
+  have eσ : PvVault.read (σ S) (vd S) = v := pre_view S ⟨0, h0⟩ (ms[0]'h0).key (svm_codec PvVault) size
+  have swap : ∀ (s : SvmState) (p : Ptr), PvVault.read { s with cpiHandler := cpiH } p = PvVault.read s p :=
+    fun _ _ => rfl
+  have eV : PvVault.read (sPreCpi S cpiH) (vd S) = v := (swap (σ S) (vd S)).trans eσ
+  have eE : (sPreCpi S cpiH).readU64 (vd S + PvOff.ammExitEpoch) = v.exitEpoch := congrArg PvVault.exitEpoch eV
+  have eP : (sPreCpi S cpiH).readU64 (vd S + PvOff.totalPendingShares) = v.totalPending :=
+    congrArg PvVault.totalPending eV
+  rw [vault_request_amm_exit_dispatch S h5 cpiH tag packet] at hOk
+  cases hEv : PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+  | error e => simp [hEv] at hOk
+  | ok bump =>
+    simp only [hEv] at hOk
+    have run : pvArmAmmExit (vd S) (sPreCpi S cpiH) = .ok ()
+        (((sPreCpi S cpiH).writeU64 (vd S + PvOff.ammExitEpoch)
+          ((sPreCpi S cpiH).readU64 (vd S + PvOff.ammExitEpoch) + 1)).writeU64 (vd S + PvOff.armedPendingShares)
+          ((sPreCpi S cpiH).readU64 (vd S + PvOff.totalPendingShares))) := by
+      unfold pvArmAmmExit
+      rfl
+    rw [CheckedDispatch.bind_ok run] at hOk
+    refine ⟨bump, _, hOk, ?_⟩
+    rw [wr_armed vSpan, wr_epoch vSpan, eV, eE, eP]
+
+/-- Op 3 writes `newArmed` through `pvArmedAfter`, releasing at most the receipt's queued shares. -/
+theorem withdrawCompute_newArmed {a : WithdrawRead} {slot : UInt64} {b : WithdrawPlan}
+    (h : (withdrawCompute a slot).eval = .ok b) :
+    b.newArmed = pvArmedAfter a.epoch a.stamp a.armed
+      (if a.burnSh >= a.pendingSh then a.pendingSh else a.burnSh) := by
+  dsimp only [withdrawCompute, withdrawComputeSpec] at h
+  simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure, Query.exists_unit] at h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
+  rfl
+
+/-- Op 9's release kernel stores `pvArmedAfter` of the vault epoch and the receipt's stamp. -/
+theorem pvReleaseArmed_arms (vData rData : Ptr) (amount : UInt64) (s : SvmState) :
+    pvReleaseArmed vData rData amount s = .ok () (s.writeU64 (vData + PvOff.armedPendingShares)
+      (pvArmedAfter (s.readU64 (vData + PvOff.ammExitEpoch)) (pvStampOf (s.readU64 (rData + PvRecOff.magic)))
+        (s.readU64 (vData + PvOff.armedPendingShares)) amount)) := rfl
+
+/-- A receipt stamped at or after the arm releases nothing, whichever op releases it. -/
+theorem pvArmedAfter_postArm {epoch stamp : UInt64} (h : ¬ stamp < epoch) (armed amount : UInt64) :
+    pvArmedAfter epoch stamp armed amount = armed := by
+  unfold pvArmedAfter
+  exact ite_eq_right h
+
+/-- **Snapshot invariant**: `releases` lists `(stamp, shares)` for releases made after the arm. If the snapshot
+    covers `own` plus everything the pre-arm releases take, `armed` still covers `own` afterwards. -/
+theorem armed_covers_after_releases (epoch : UInt64) (own : Nat) (releases : List (UInt64 × UInt64))
+    (armed : UInt64)
+    (h : own + ((releases.filter fun e => decide (e.1 < epoch)).map fun e => e.2.toNat).sum ≤ armed.toNat) :
+    own ≤ (releases.foldl (fun a e => pvArmedAfter epoch e.1 a e.2) armed).toNat := by
+  induction releases generalizing armed with
+  | nil => simpa using h
+  | cons e rest ih =>
+    rw [List.foldl_cons]
+    refine ih _ ?_
+    by_cases hp : e.1 < epoch
+    · simp only [List.filter_cons, hp, decide_true, ↓reduceIte, List.map_cons, List.sum_cons] at h
+      have le : e.2 ≤ armed := UInt64.le_iff_toNat_le.mpr (by omega)
+      have step : pvArmedAfter epoch e.1 armed e.2 = armed - e.2 := by
+        unfold pvArmedAfter
+        rw [ite_eq_left hp, ite_eq_left le]
+      rw [step, UInt64.toNat_sub_of_le _ _ le]
+      omega
+    · simp only [List.filter_cons, hp, decide_false, Bool.false_eq_true, ↓reduceIte] at h
+      rw [pvArmedAfter_postArm hp]
+      exact h
+
+/-- Op 8 on well-formed accounts rejects a nonzero `armed` with `VErr.withdrawAlreadyPending`. -/
+theorem cancelVaultAmmExit_armed_error {x : Query.Inputs AmmExitPos} (h : AmmExitAccountsOk x)
+    (ne : byteArrayReadU64 (x.acct .vault).data PvOff.armedPendingShares.toNat ≠ 0) :
+    PercolatorVault.cancelAmmExitQuery.eval x = .error VErr.withdrawAlreadyPending := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := h
+  have base : PercolatorVault.ammExitBaseQuery.eval x = .ok () := by
+    svm_query_ok [PercolatorVault.ammExitBaseQuery]
+    exact ⟨⟨decide_eq_true h1, h2, h3⟩, decide_eq_true h4, decide_eq_true h5, decide_eq_true h6, h7, h8,
+      decide_eq_true h9, decide_eq_true h10, decide_eq_true h11, h12⟩
+  change Except.bind (PercolatorVault.ammExitBaseQuery.eval x) _ = _
+  rw [base]
+  change Except.bind (if (byteArrayReadU64 (x.acct .vault).data PvOff.armedPendingShares.toNat == 0)
+    then Except.ok () else Except.error VErr.withdrawAlreadyPending) _ = _
+  rw [ite_eq_right (by simpa using ne)]
+  rfl
+
+end ArmedSnapshot
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

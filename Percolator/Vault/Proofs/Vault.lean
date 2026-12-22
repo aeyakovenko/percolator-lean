@@ -1379,9 +1379,9 @@ private theorem ammExitAccountsOk_to_isolation {c : Chain} {pid : Pubkey}
     (h : AmmExitAccountsOk (Query.inputs c (vault :: vaultPfl :: vaultAuthPda :: matcherProg :: ammCtx :: rest)
       sg ix pid (ammExitIndex (by simp)))) :
     AmmExitIsolation c pid vault vaultPfl vaultAuthPda matcherProg ammCtx := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, ?_⟩
-  exact isWritable_of_metaIsWritable hNodup (i := ⟨4, by simp⟩) h11
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ?_⟩
+  exact isWritable_of_metaIsWritable hNodup (i := ⟨4, by simp⟩) h12
 
 private theorem requestAmmExitOk_to_audit {c : Chain} {pid : Pubkey}
     {vault vaultPfl vaultAuthPda matcherProg ammCtx : TxAccMeta} {rest : List TxAccMeta}
@@ -1497,6 +1497,28 @@ theorem cancelVaultAmmExitRejectsArmedPending_proved : CancelVaultAmmExitRejects
   rw [hEqDef] at hDef
   exact ⟨⟨e, hDisp⟩, exec_err_accts hDef⟩
 
+theorem cancelVaultAmmExitWaitsForPreArm_proved : CancelVaultAmmExitWaitsForPreArm := by
+  intro c pid vault vaultPfl vaultAuthPda matcherProg ammCtx rest sg ix cpiH epoch snapshot own releases
+    ms S hIx hTag hIso hOwn hCover hArmed
+  have h5 : 5 ≤ ms.length := by simp [ms]
+  have hNe : (readVault (c.acctOrEmpty vault.key).data).armedPendingShares ≠ 0 := by
+    intro h0
+    have hLe := armed_covers_after_releases epoch own releases snapshot hCover
+    rw [← hArmed, h0] at hLe
+    exact Nat.not_le_of_gt hOwn hLe
+  have hAcc : AmmExitAccountsOk (Query.inputs c ms sg ix pid (ammExitIndex h5)) := by
+    obtain ⟨h1, h2, h3, h4, h5', h6, h7, h8, h9, h10, h11, h12⟩ := hIso
+    refine ⟨h1, h2, h3, h4, h5', h6, h7, h8, h9, h10, h11, ?_⟩
+    exact List.any_eq_true.mpr ⟨ammCtx, by simp [ms], by simp [ammExitIndex, ms, h12]⟩
+  have hErrQ := cancelVaultAmmExit_armed_error hAcc hNe
+  have hDisp := vault_cancel_amm_exit_dispatch S h5 cpiH hTag hIx
+  rw [hErrQ] at hDisp
+  have hDef := vault_cancel_amm_exit_dispatch S h5 defaultCpiHandler hTag hIx
+  rw [hErrQ] at hDef
+  have hEqDef : sPreCpi S defaultCpiHandler = serializeTx c ms sg ix pid := rfl
+  rw [hEqDef] at hDef
+  exact ⟨hDisp, exec_err_accts hDef⟩
+
 /-! ### 8. Concrete Outer-Existential (`∃`) Non-Vacuity Witnesses (1-to-1 Paired) -/
 
 private def witReqChain : Chain := WitnessAuto.mkChain 20 reqHappyAccts
@@ -1546,6 +1568,16 @@ private theorem witAmmReqSetupBad :
 private theorem witAmmCanSetupGood :
     LocalTxSetup witAmmShortfallChain ammExitTestMetas [] cancelAmmExitIx pvPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
+
+private theorem witAmmArmedSetup :
+    LocalTxSetup witAmmArmedChain ammExitTestMetas [] cancelAmmExitIx pvPid :=
+  ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
+
+private theorem witAmmArmed_isolation :
+    AmmExitIsolation witAmmArmedChain pvPid ⟨pvVaultKey, true⟩ ⟨pvPflKey, false⟩ ⟨pvAuthKey, false⟩
+      ⟨pvMatcherKey, false⟩ ⟨pvAmmCtxKey, true⟩ := by
+  unfold AmmExitIsolation
+  decide +kernel
 
 private theorem witAmmCanSetupBad :
     LocalTxSetup witAmmArmedChain ammExitTestMetas [] cancelAmmExitIx pvPid :=
@@ -1839,6 +1871,12 @@ theorem cancelVaultAmmExitRejectsArmedPendingNV_proved : CancelVaultAmmExitRejec
 
 /-! ### 9. Master Bundle Proof & Namespace Axiom/Hygiene Audit -/
 
+theorem cancelVaultAmmExitWaitsForPreArmNV_proved : CancelVaultAmmExitWaitsForPreArmNV := by
+  have hOk := witAmmArmed_isolation
+  exact ⟨witAmmArmedChain, pvPid, pvVaultKey, pvPflKey, pvAuthKey, pvMatcherKey, pvAmmCtxKey,
+    1, 600_001, 600_000, [(0, 1), (1, 1_000)], witAmmArmedSetup, hOk, by decide, by decide, by decide +kernel,
+    by decide⟩
+
 theorem vault_complete : VaultPromises :=
   ⟨requestWithdrawBooksAndAuth_proved,
    requestWithdrawRejectsUnauthorizedOrInvalid_proved,
@@ -1848,6 +1886,7 @@ theorem vault_complete : VaultPromises :=
    requestVaultAmmExitRejectsNoShortfall_proved,
    cancelVaultAmmExitRequiresZeroArmed_proved,
    cancelVaultAmmExitRejectsArmedPending_proved,
+   cancelVaultAmmExitWaitsForPreArm_proved,
    requestWithdrawBooksAndAuthNV_proved,
    requestWithdrawRejectsUnauthorizedOrInvalidNV_proved,
    cancelWithdrawBooksAndAuthNV_proved,
@@ -1855,7 +1894,8 @@ theorem vault_complete : VaultPromises :=
    requestVaultAmmExitGuardAndIsolationNV_proved,
    requestVaultAmmExitRejectsNoShortfallNV_proved,
    cancelVaultAmmExitRequiresZeroArmedNV_proved,
-   cancelVaultAmmExitRejectsArmedPendingNV_proved⟩
+   cancelVaultAmmExitRejectsArmedPendingNV_proved,
+   cancelVaultAmmExitWaitsForPreArmNV_proved⟩
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

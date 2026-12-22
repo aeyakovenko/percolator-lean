@@ -17,7 +17,9 @@ transactions for Half 1 opcodes:
   zero pending → `VErr.withdrawNotRequested`, sufficient liquidity → `VErr.insufficientLiquidity`,
   wrong matcher program → `VErr.matcherNotAllowed`.
 - Op 8 (`CancelVaultAmmExit`): zero armed shares with accepting matcher CPI → `0` (even with
-  post-arm shares queued), nonzero armed → `VErr.withdrawAlreadyPending`, wrong matcher program → `VErr.matcherNotAllowed`.
+  post-arm shares queued), nonzero armed → `VErr.withdrawAlreadyPending`, wrong matcher program →
+  `VErr.matcherNotAllowed`. Ops 7 & 8 both reject a context other than `vaultPfl.matcherCtx`.
+- Op 2 (`DepositVault`): happy path → `0`, top-up onto a queued receipt → `VErr.withdrawAlreadyPending`.
 -/
 namespace Percolator.Vault.Abi
 
@@ -70,12 +72,12 @@ def mkVaultPflAcct (cap lockedMm totalIm : UInt64) : ChainAcct :=
       u64ToLeBytes lockedMm ++ List.replicate 32 0 ++
       pubkeyToBytes pvAuthKey ++
       u64ToLeBytes cap ++ u64ToLeBytes lockedMm ++ u64ToLeBytes totalIm ++
-      List.replicate 864 0⟩⟩,
+      pubkeyToBytes pvAmmCtxKey ++ List.replicate 832 0⟩⟩,
     false⟩
 
 /-- Minimal writable AMM context owned by `pvMatcherKey` (for Ops 7 & 8). -/
-def mkAmmCtxAcct (owner : Pubkey := pvMatcherKey) : ChainAcct :=
-  ⟨pvAmmCtxKey, owner, 1, ⟨⟨List.replicate 8 0⟩⟩, false⟩
+def mkAmmCtxAcct (owner : Pubkey := pvMatcherKey) (key : Pubkey := pvAmmCtxKey) : ChainAcct :=
+  ⟨key, owner, 1, ⟨⟨List.replicate 8 0⟩⟩, false⟩
 
 /-- Minimal accepting matcher CPI handler for Ops 7 & 8 (models a live `OracleAmmMatcher` CPI
     returning `0` without mutating vault memory). -/
@@ -270,6 +272,23 @@ def ammZeroPendingAccts : List ChainAcct :=
   let c := WitnessAuto.mkChain 50 ammZeroPendingAccts
   let badMs := ammExitMetas pvVaultKey pvPflKey pvAuthKey pvOtherKey pvAmmCtxKey
   (runVaultEntry c badMs [] cancelAmmExitIx).1 == VErr.matcherNotAllowed
+
+-- A second writable context owned by the allowed matcher, but not `vaultPfl.matcherCtx`, is rejected by
+-- Op 7 and Op 8 with `VErr.matcherNotAllowed`.
+#guard
+  let c := WitnessAuto.mkChain 50
+    [mkVaultAcct 1_000_000 100 600_000, mkVaultPflAcct 400_000 600_000 100_000,
+     mkAmmCtxAcct pvMatcherKey pvOtherKey]
+  let badMs := ammExitMetas pvVaultKey pvPflKey pvAuthKey pvMatcherKey pvOtherKey
+  runVaultEntryWith c badMs [] requestAmmExitIx acceptMatcherCpi == VErr.matcherNotAllowed &&
+    runVaultEntryWith c badMs [] cancelAmmExitIx acceptMatcherCpi == VErr.matcherNotAllowed
+
+-- Reachable post-arm state: the snapshot is fully released (`armed = 0`, `epoch = 1`) while requests made
+-- after the arm are still queued. Op 8 passes.
+#guard
+  let c := WitnessAuto.mkChain 50
+    [mkVaultAcct 1_000_000 100 600_000 255 1 0, mkVaultPflAcct 400_000 600_000 100_000, mkAmmCtxAcct]
+  runVaultEntryWith c ammExitTestMetas [] cancelAmmExitIx acceptMatcherCpi == 0
 
 /-! ### Half 2a Canonical Fixtures (Ops 2, 3, 9 & `#248` Full/Pay0/Matured/Open-Leg) -/
 
@@ -470,6 +489,14 @@ def openRefMetas : List TxAccMeta :=
 def depTestMetas : List TxAccMeta :=
   depositVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
     pvMintKey pvDexVaultKey splTokenProgId pvPercKey
+
+-- Op 7 commits the snapshot: epoch 0 -> 1 and `armedPendingShares = totalPendingShares`.
+#guard
+  let c := WitnessAuto.mkChain 50 ammShortfallAccts
+  let (rc, post) := runVaultEntryWithState c ammExitTestMetas [] requestAmmExitIx acceptMatcherCpi
+  match (commitTx c ammExitTestMetas [] post).accts pvVaultKey with
+  | some v => rc == 0 && (readVault v.data).ammExitEpoch == 1 && (readVault v.data).armedPendingShares == 600_000
+  | none => false
 
 /-! ### `#248` Real-Entrypoint `#guard`s: Open-Leg Delayed Exit, Full-Burn, Pay=0, Matured -/
 
@@ -742,5 +769,18 @@ def depositHappyChain : Chain :=
      mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
   (runVaultEntry c depTestMetas [pvOwnerKey] (depositVaultIx 200_000)).1 ==
     Err.missingRequiredSignature
+
+-- Op 2 top-up onto a queued receipt rejected BEFORE CPI with `VErr.withdrawAlreadyPending` (#367).
+#guard
+  let c := mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 100_000 10_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 100 32 100_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 500_000,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+  (runVaultEntry c depTestMetas [pvOwnerKey] (depositVaultIx 200_000)).1 == VErr.withdrawAlreadyPending
 
 end Percolator.Vault.Abi
