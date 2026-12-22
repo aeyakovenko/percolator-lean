@@ -2,7 +2,7 @@
   Percolator.Insurance.Proofs.InsuranceLedgerKit — Shared list-sum algebra, `isInsReceipt`
   helpers, and `op3_lamports_no_wrap` for `InsuranceShareLedger` and `InsuranceOwnerFrame`.
 -/
-import Percolator.Insurance.Proofs.InsuranceCpiFrames
+import Percolator.Insurance.Proofs.DepositFrame
 import Percolator.Insurance.Proofs.InsuranceOp2Frame
 import Percolator.Insurance.Proofs.InsuranceOp0Frame
 

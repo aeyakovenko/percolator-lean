@@ -303,10 +303,8 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
     by
       rw [wdFixture_payout]
       decide,
-    (insCpiOk_congr hCpi).trans hRej.1,
-    (runInsCpi_accts_congr hCpi).trans hRej.2,
-    (insCpiOk_congr hCpi).trans hRejPad.1,
-    (runInsCpi_accts_congr hCpi).trans hRejPad.2,
+    (insCpiOk_congr hCpi).trans hRej,
+    (insCpiOk_congr hCpi).trans hRejPad,
     (insCpiOk_congr hCpi).trans hOk⟩
 
 theorem withdraw_live_nv : WithdrawLiveNV := by

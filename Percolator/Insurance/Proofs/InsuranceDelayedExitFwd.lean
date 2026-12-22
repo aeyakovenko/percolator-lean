@@ -39,9 +39,6 @@ private theorem wd_patch4_recView {bs : ByteArray} {nPend nReq nUnl nCap : UInt6
   have h4_0 : byteArrayReadU32 b4 0 = byteArrayReadU32 bs 0 := by
     rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
       patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
-  have h4_4 : byteArrayReadU32 b4 4 = byteArrayReadU32 bs 4 := by
-    rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
-      patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
   have h4_8 : byteArrayReadU64 b4 8 = byteArrayReadU64 bs 8 := by
     rw [byteArrayReadU64_patch_disjoint (by omega) (by decide),
       byteArrayReadU64_patch_disjoint (by omega) (by decide),
@@ -83,12 +80,12 @@ private theorem wd_patch4_recView {bs : ByteArray} {nPend nReq nUnl nCap : UInt6
       byteArrayReadU64_patch_disjoint (by omega) (by decide),
       byteArrayReadU64_patch_disjoint (by omega) (by decide)]
   unfold InsReceiptView.readBytes
-  simp only [InsReceiptView.magicOff, InsReceiptView.bucketOff, InsReceiptView.sharesOff,
+  simp only [InsReceiptView.magicOff, InsReceiptView.sharesOff,
     InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff,
     InsReceiptView.pendingOff, InsReceiptView.unlockOff, InsReceiptView.startSlotOff,
     InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff, InsReceiptView.minSharesOff,
     UInt64.reduceToNat]
-  rw [h4_0, h4_4, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
+  rw [h4_0, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
 
 /-- Abstract step-2 helper: parameterized over an arbitrary post-request chain `c1` so the
     kernel never unfolds `runIns` while checking `withdraw_live` on `{ c1 with slot := slot2 }`. -/
