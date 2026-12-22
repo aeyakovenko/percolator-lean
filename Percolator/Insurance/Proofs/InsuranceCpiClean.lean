@@ -1,7 +1,7 @@
 /-
   Percolator.Insurance.Proofs.InsuranceCpiClean
   Shared Agave `CpiInfosClean` & `writeAccountInfo` 7-slot decoder lemmas reused across
-  `InsuranceOp1Rec`, `InsuranceOp2Frame`, and `InsuranceExitFwd`.
+  `InsuranceOp2Frame` and `InsuranceExitFwd`.
 -/
 import Percolator.Insurance.Proofs.InsuranceFrameKit
 

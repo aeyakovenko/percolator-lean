@@ -25,7 +25,7 @@ deployed bytes. Section 5 covers the ELF boundary.
 
 ## 2. Measured scale
 
-Measured on this working tree with `wc -l` over the listed files.
+Measured with `wc -l` over the listed files around commit `accb07b0`. Later changes are not counted in this table.
 
 | Quantity | Value | How measured |
 |---|---:|---|
@@ -114,7 +114,7 @@ inhabited at once).
 | `AbstractToken2022VaultCpi*` | `2` | `1,184` | Token-2022 `TransferChecked` commit and frames |
 | [`AbstractCompanionSuite`](Percolator/Verify/AbstractCompanionSuite.lean) | `1` | `853` | Vault, LimitMatcher, OracleAmm handler checks |
 | `AbstractGovernanceSpecs*` | `2` | `1,003` | GovernanceModule |
-| `AbstractInsuranceSpecs*` | `3` | `1,922` | InsuranceModule |
+| `AbstractInsuranceSpecs*` | `3` | `1,848` | InsuranceModule |
 | [`AbstractIncentivesSpecs`](Percolator/Verify/AbstractIncentivesSpecs.lean) | `1` | `1,465` | IncentivesModule |
 | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean) | `1` | `843` | `TypedWorld`, `WaveHandlers`, chain theorems over `WaveHandlers` |
 | [`TypedRewardModuleSpecs`](Percolator/Verify/TypedRewardModuleSpecs.lean) | `1` | `899` | RewardModule |
@@ -343,8 +343,8 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | Program | Representative backward specs |
 |---|---|
 | PercolatorVault | [`percolatorVault_init_pins_authorities`](Percolator/Verify/AbstractCompanionSuite.lean#L450), [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L795), [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L558) |
-| InsuranceModule | [`compiled_deposit_pricing_and_cpi`](Percolator/Verify/AbstractInsuranceSpecs.lean#L401), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1355), [`compiled_withdraw_timer_gate`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1350), [`compiled_requestWithdraw_locks_timer`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1385) |
-| InsuranceModule ledger | [`compiled_insDeposit_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L404), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1371), [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94) |
+| InsuranceModule | [`FairPrice`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L69), [`AsksCoreForPayment`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L101), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L888), [`compiled_withdraw_timer_gate`](Percolator/Verify/AbstractInsuranceSpecs.lean#L883), [`compiled_requestWithdraw_locks_timer`](Percolator/Verify/AbstractInsuranceSpecs.lean#L918) |
+| InsuranceModule ledger | [`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L103), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L904), [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94) |
 | RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L156), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L765), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L296) |
 | GovernanceModule | [`gov_lock_credits_exact_amount`](Percolator/Verify/AbstractGovernanceSpecs.lean#L875), [`gov_castVote_no_double_vote_and_locks_past_end`](Percolator/Verify/AbstractGovernanceSpecs.lean#L735), [`gov_unlock_owner_only_and_disjoint_from_voting`](Percolator/Verify/AbstractGovernanceSpecs.lean#L777), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L1124) |
 | IncentivesModule | [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L157), [`incentives_only_cpi_is_capped_mint`](Percolator/Verify/AbstractIncentivesSpecs.lean#L790), [`incentives_target_indexed_global_issuance`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1384), [`incentives_applyGov_rejects_vetoed`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1092) |
@@ -448,11 +448,6 @@ restricted as stated, are listed at the end of this section. The local ones incl
   start-epoch tail, and handler-level zero-CPI mismatched-market drain for both `< minBatchQuote` and
   `≥ minBatchQuote`.
 
-The deposit-side CPI lemmas [`cpiDepositBuffer_ok`](Percolator/Verify/AbstractInsuranceSpecs.lean#L601) and
-[`Kit.cpiDepositCore_ok`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L452) are **not** forward results. They are
-success-conditioned CPI specs: each takes a successful `cpiDepositInsurance` run as a hypothesis and concludes
-the market cash effects. Neither shows that the deposit CPI succeeds.
-
 Thirteen whole-transaction forward results on compiled `dispatch` sit above Layer 0: Core `StartWindDown`,
 `ResolveMarket` (only with `totalPosPnl ≠ 0`) and `CloseAccount` (§6.3), the Core mode-1 reduce-only `Trade`,
 partial or full on each side (§6.5), Core `RefreshLeg` (one-byte form), `ClearDeadLeg` (zero open interest),
@@ -486,9 +481,8 @@ and are listed after the table.
 | Statement | Change | Reason |
 |---|---|---|
 | [`TypedChainGlobalInvAt`](Percolator/Verify/TypedChainComposition.lean#L220), [`TypedChainGlobalInvAtFor`](Percolator/Verify/TypedChainComposition.lean#L846) | New clause `vA.splCloseAuthOpt = 0`: the vault token account has no close authority. | Upstream `AgaveExternalEffects` keeps an SPL account's mint, owner, delegate and close-authority fields across an external transaction, and keeps its balance **non-decreasing** (`a.splAmount ≤ a'.splAmount`; the balance is not preserved, so an unsolicited SPL transfer into the account is allowed), only if that transaction can sign for neither its owner, its delegate nor its close authority. [`stepFacts_of_external`](Percolator/Verify/TypedChainComposition.lean#L486) uses the clause and re-establishes it. The clause is part of `w.Inv`: the initial state must satisfy it and every `HandlerPres` obligation of `WaveHandlers` (gap **G1**) must preserve it. |
-| [`InsDepositLayoutOk`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L219) | New field `mktCallerWritable : accCallerWritable s mkt = true`. | A deposit always runs the Core insurance CPI. The CPI passes the market as writable, and the runtime rejects a writable meta the caller holds no write privilege on. The bare-`SvmState` Layer 0 deposit specs have no serialized transaction, so the privilege cannot be derived there and is a layout premise. On a serialized transaction [`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L113) (`#201`, §7.1) derives the privilege from the run and takes `LiquidityLayout` alone, and [`CombinedInsStep`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L47) uses serialized transactions so neither trace step takes a caller-writable premise. |
-| [`compiled_insWithdraw_refines_gen`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1348), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1355), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1371), [`compiled_buffer_pool_withdraw_cpi_op25`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1377) | New hypothesis `0 < Kit.withdrawPayoutNat s pool receipt mkt ix cashOff → accCallerWritable s mkt = true`. | `handleWithdraw` skips the Core CPI when the payout is zero, so write privilege on the market is needed only when the payout is positive. [`Kit.withdrawPayoutNat`](Percolator/Verify/AbstractInsuranceSpecs.lean#L524) is the payout as a function of the entry state, and `compiled_withdraw_exact_payout` concludes that the paid amount equals it. A zero-payout withdrawal on a read-only market is covered with no privilege premise. [`compiled_withdraw_consumes_pending`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1352) takes no privilege premise for any payout. `InsWithdrawLayoutOk` and [`LiquidityLayout`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L203) carry no privilege field. On serialized transactions [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L224) (`#201`, §7.1) derives it from the run, discharging it for `CombinedInsStep.modWithdraw`, [`ins_lp_share_conservation_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L101), and [`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L180). |
-| [`systemAllocateInsPoolSigned_pda`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L484) | New hypothesis `CallerSlotConsistent s pool`. | Same reason: the statement has no serialized transaction to derive the slot match from. |
+| [`compiled_insWithdraw_refines_gen`](Percolator/Verify/AbstractInsuranceSpecs.lean#L881), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L888), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L904), [`compiled_buffer_pool_withdraw_cpi_op25`](Percolator/Verify/AbstractInsuranceSpecs.lean#L910) | New hypothesis `0 < Kit.withdrawPayoutNat s pool receipt mkt ix cashOff → accCallerWritable s mkt = true`. | `handleWithdraw` skips the Core CPI when the payout is zero, so write privilege on the market is needed only when the payout is positive. [`Kit.withdrawPayoutNat`](Percolator/Verify/AbstractInsuranceSpecs.lean#L123) is the payout as a function of the entry state, and `compiled_withdraw_exact_payout` concludes that the paid amount equals it. A zero-payout withdrawal on a read-only market is covered with no privilege premise. [`compiled_withdraw_consumes_pending`](Percolator/Verify/AbstractInsuranceSpecs.lean#L885) takes no privilege premise for any payout. `InsWithdrawLayoutOk` and [`LiquidityLayout`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L191) carry no privilege field. On serialized transactions [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L248) (`#201`, §7.1) derives it from the run, discharging it for `CombinedInsStep.modWithdraw`, [`ins_lp_share_conservation_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L101), and [`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L149). |
+| [`systemAllocateInsPoolSigned_pda`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L443) | New hypothesis `CallerSlotConsistent s pool`. | Same reason: the statement has no serialized transaction to derive the slot match from. |
 | [`cpiWithdrawInsurance_exists`](Percolator/Verify/TypedInsCpiForward.lean#L160) | New hypothesis `slotsOk` (`CallerSlotConsistent` for the seven staged accounts). The callee contract ranges over `cpiActiveInfos`. | Same reason, for the forward CPI stage. |
 | [`Token2022SyscallGuards`](Percolator/Verify/TypedToken2022Guard.lean#L84) | `pinned` reads memory (`cpiAccountInfosValid s.mem inv`); `lengths`, `noWrap` and `budget` range over `cpiActiveInfos s.mem inv`. | These fields are the hypotheses of the forward syscall lemmas of §4.6 and restate the runtime's own checks, which now run on the deduplicated infos. |
 
@@ -517,7 +511,7 @@ Internal signatures that changed for the threading, none of them a headline:
   `accCallerWritable s mkt = true` and the receipt frame without it. `Kit.signedWithdrawal` has the same shape.
 - `Kit.poolSeedGroup` and the SDK [`CfgEq`](https://github.com/aeyakovenko/lean-svm/blob/82b05a6123e7655fecdeae77a544747364f3cfad/LeanSVM/Verify/TxCpiFrameAuto.lean#L42)
   track `callerSlotPrivileges`. `Kit.withdrawLayoutAfterWrites` and
-  [`LiquidityLayout.transport`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L587) also return
+  [`LiquidityLayout.transport`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L546) also return
   `accCallerWritable t mkt = accCallerWritable s mkt`.
 - Premises that were never used are gone, with no premise added: the slot-distinctness hypotheses of
   `mirrorExecTransferChecked_ext_frame`, `tokenTransferChecked_tok22_frame`,
@@ -606,7 +600,7 @@ machine outcome with the literal type of one Layer 0 theorem, so it is exactly a
 |---|---|---:|---|---|
 | `Core` | `percolator.so` | `133,512` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | [`certified_core_refines_dispatch_ok`](Percolator/Verify/TypedCertifiedCore.lean#L154), [`certified_core_chain_step_preserves_globalInv`](Percolator/Verify/TypedCertifiedCore.lean#L71) (no `WaveHandlers` premise: `core_wave_handlers` is supplied internally, as in `certified_core_trace_*` in `PromiseCertifiedForward`) |
 | `PercolatorVault` | `percolator_vault.so` | `74,192` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | [`certified_percolatorVault_deposit_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L27), [`certified_percolatorVault_withdraw_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L35) |
-| `InsuranceModule` | `insurance_module.so` | `28,528` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | [`certified_insuranceModule_withdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L29), [`certified_insuranceModule_requestWithdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L41) |
+| `InsuranceModule` | `insurance_module.so` | `29,248` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | [`certified_insuranceModule_withdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L29), [`certified_insuranceModule_requestWithdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L41) |
 | `RewardModule` | `reward_module.so` | `37,968` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | [`certified_rewardModule_init_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L29), [`certified_rewardModule_startEpoch_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L37), [`rewardModule_entrypoint_startEpoch_requires_vault_owner`](Percolator/Verify/TypedCertifiedRewardModule.lean#L45), [`certified_rewardModule_submitBid_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L54), [`certified_rewardModule_claimQuote_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L62) |
 | `GovernanceModule` | `governance_module.so` | `28,272` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | [`certified_governanceModule_lock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L30), [`certified_governanceModule_unlock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L38), [`certified_governanceModule_castVote_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L47) |
 | `IncentivesModule` | `incentives_module.so` | `39,680` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | [`certified_incentivesModule_claimEpoch_sound`](Percolator/Verify/TypedCertifiedIncentivesModule.lean#L28) |
@@ -1219,37 +1213,38 @@ vault share ledger is **not** shown to refine `VaultStep` (**G4**).
 |---|---|---|
 | Share conservation, no dilution | [`ins_lp_share_conservation`](Percolator/Verify/PromiseInsuranceLp.lean#L79) | Model over `InsPoolStep`, live traces only |
 | The same on compiled traces | [`ins_lp_share_conservation_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L101) | Compiled via `CombinedInsTrace` (serialized transactions, no `accCallerWritable` premise), assuming how Core's deposit and withdraw calls change the market's cash (not proved for the real Core for every memory layout, §6.8); Core steps enter as `MktInsStepLaw` hypotheses (**G5** — discharged on compiled `Core.dispatch` steps by [`ins_lp_share_conservation_unconditional_core`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L292) and [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), alongside [`buf_lp_share_conservation_noBadDebt_core`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L421) and [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), §6.8) |
-| Over-fronted / wind-down deposit block | [`ins_blocks_overfronted_or_winddown_deposit`](Percolator/Verify/PromiseInsuranceLp.lean#L133) | Compiled: `handleDeposit` cannot succeed |
-| Request locks the cap | [`ins_request_locks_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L145) | Compiled (backward) |
-| Delayed withdraw pays at most the cap | [`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L180) | Compiled (backward) on a serialized transaction (no `accCallerWritable` premise), under layout premises and assuming how Core's withdraw call changes the market's cash (not proved for the real Core for every memory layout, §6.8) |
-| Delayed exit game | [`ins_delayed_exit_request_cap_fair`](Percolator/Verify/PromiseInsuranceLp.lean#L230) | Model, under the `Env` rely |
-| Fronting only moves value between `I` and `F` | [`ins_fronting_and_buffer_conserved`](Percolator/Verify/PromiseInsuranceLp.lean#L243) | Model |
+| Over-fronted / wind-down deposit block | [`RightMarket`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L92) | One serialized call and its commit, within `AgaveTxBounds`: a deposit that succeeds had an active market and, for an insurance pool, no fronted cash |
+| Request locks the cap | [`ins_request_locks_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L114) | Compiled (backward) |
+| Delayed withdraw pays at most the cap | [`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L149) | Compiled (backward) on a serialized transaction (no `accCallerWritable` premise), under layout premises and assuming how Core's withdraw call changes the market's cash (not proved for the real Core for every memory layout, §6.8) |
+| Delayed exit game | [`ins_delayed_exit_request_cap_fair`](Percolator/Verify/PromiseInsuranceLp.lean#L199) | Model, under the `Env` rely |
+| Fronting only moves value between `I` and `F` | [`ins_fronting_and_buffer_conserved`](Percolator/Verify/PromiseInsuranceLp.lean#L212) | Model |
 
 A resolve-sweep writes the fronted receivable `F` off, which is why conservation is stated for live traces. A fronting
 draw is not an admissible environment move of the exit game
-([`ins_step_admissible`](Percolator/Verify/PromiseInsuranceLp.lean#L211) requires `F` not to grow).
+([`ins_step_admissible`](Percolator/Verify/PromiseInsuranceLp.lean#L180) requires `F` not to grow).
 
 **[`PromiseInsuranceTxSpecs`](Percolator/Verify/PromiseInsuranceTxSpecs.lean) (`#201`).** Compiled (backward). The insurance
-and buffer pool `Deposit` and `Withdraw` specs of Layer 0 are restated on the entry state of a serialized transaction
-(`serializeTxWithCpi`, under `AgaveTxBounds`) with no `accCallerWritable` premise. `Deposit` requires `isWritable mkt`
-on entry ([source line](Percolator/Insurance/Impl/DepositDsl.lean#L70)), and `Withdraw` requires it before its Core CPI, which
+and buffer pool `Deposit` and `Withdraw` specs hold on the entry state of a serialized transaction
+(`serializeTxWithCpi`, under `AgaveTxBounds`) with no `accCallerWritable` premise. The `Withdraw` specs restate those of
+Layer 0; the `Deposit` spec is proved there directly. `Deposit` declares the market writable
+([source line](Percolator/Insurance/Impl/DepositDsl.lean#L119)), and `Withdraw` requires it before its Core CPI, which
 runs exactly when the payout is positive ([source line](Percolator/Insurance/Impl/InsuranceDsl.lean#L113)). On a serialized
 transaction that byte is the market meta's writable flag, which is the pinned caller privilege, so
 `accCallerWritable txS mkt = true` follows from the successful run.
 
 | Statement | Theorem | What is still a hypothesis |
 |---|---|---|
-| `Deposit` of either pool kind: the market is caller-writable, and the deposit refinement holds | [`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L113) | `LiquidityLayout` (the layout without the `mktCallerWritable` field) and the Core deposit CPI contract |
-| `Withdraw`: the market is caller-writable whenever the payout is positive | [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L224) | The market link facts (owner, data length, magic, market id) and `InsWithdrawLayoutOk` |
-| `Withdraw` refinement, exact payout, the insurance pool step and the buffer pool's Core opcode 25 | [`tx_insWithdraw_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L231), [`tx_withdraw_exact_payout`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L237), [`tx_insWithdraw_refines_insPoolStep`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L240), [`tx_buffer_pool_withdraw_cpi_op25`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L245) | The same market link facts, `InsWithdrawLayoutOk` and the Core withdraw CPI contract |
-| `Withdraw` timer gate and pending-request consumption | [`tx_withdraw_timer_gate`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L227), [`tx_withdraw_consumes_pending`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L234) | As in the Layer 0 originals. Serialization fixes the stack bounds, the empty linked-callee list and the CPI handler |
+| `Deposit` of either pool kind: the market is caller-writable, and the deposit refinement holds | [`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L103) | `LiquidityLayout` and the Core deposit CPI contract |
+| `Withdraw`: the market is caller-writable whenever the payout is positive | [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L248) | The market link facts (owner, data length, magic, market id) and `InsWithdrawLayoutOk` |
+| `Withdraw` refinement, exact payout, the insurance pool step and the buffer pool's Core opcode 25 | [`tx_insWithdraw_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L255), [`tx_withdraw_exact_payout`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L261), [`tx_insWithdraw_refines_insPoolStep`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L264), [`tx_buffer_pool_withdraw_cpi_op25`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L269) | The same market link facts, `InsWithdrawLayoutOk` and the Core withdraw CPI contract |
+| `Withdraw` timer gate and pending-request consumption | [`tx_withdraw_timer_gate`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L251), [`tx_withdraw_consumes_pending`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L258) | As in the Layer 0 originals. Serialization fixes the stack bounds, the empty linked-callee list and the CPI handler |
 
 The bare-`SvmState` specs of Layer 0 still carry the premise because of caller-slot aliasing: without the serialized
 transaction, the slot's writable byte is not tied to the pinned caller privilege. Both the serialized-transaction
 trace layer ([`CombinedInsStep`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L47),
 [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94)) and the compiled
 LP promises ([`ins_lp_share_conservation_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L101),
-[`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L180)) discharge the
+[`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L149)) discharge the
 caller-writable premise per step from `serializeTxWithCpi` under `AgaveTxBounds`, while retaining their
 account-binding, layout, market-link, and Core CPI-contract premises.
 
@@ -1642,11 +1637,10 @@ with 41 bytes of room. The binary evidence must still be supplied.
 
 [`RequestReady`](Percolator/Verify/InsuranceContract.lean#L119) collects the layout,
 balance and arithmetic assumptions with no `I + F < 2^64` overflow premise (`#238`):
-`navQuote`, `requestNav`, and `depositNav` saturate `mkt.insurance + mkt.insFronted` at `u64::MAX`
+`navQuote` and `requestNav` saturate `mkt.insurance + mkt.insFronted` at `u64::MAX`
 ([`satAdd64_ge_left`](Percolator/Verify/InsuranceContract.lean#L95),
-[`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L198)), while subsequent
-deposits with `I + F >= 2^64` price shares on `ceil((I + F) / 2)` (`depositMintShares`), keeping
-live `(I + F) / S` conservation intact with zero `ArithmeticOverflow` DoS.
+[`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L198)). This applies to withdrawal requests only.
+`Deposit` refuses an insurance pool while `F > 0`, so it never adds the two and prices shares on the liquid cash alone.
 [`request_enabled`](Percolator/Verify/InsuranceContract.lean#L266) reduces success
 to a writable receipt, owner authorization and no pending request, and [`price`](Percolator/Verify/InsuranceContract.lean#L213) gives
 the exact pending shares, slots and cap. [`stale_cap`](Percolator/Verify/InsuranceContract.lean#L144) gives a zero

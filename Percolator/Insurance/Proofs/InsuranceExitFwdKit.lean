@@ -295,12 +295,12 @@ theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap : UInt6
       byteArrayReadU64_patch_disjoint (by omega) (by decide),
       byteArrayReadU64_patch_disjoint (by omega) (by decide)]
     exact Contract.byteArrayReadU64_patch_u64 (ba := b1) (off := 128) (v := nMin) (by omega)
-  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff, InsReceiptView.bucketOff,
+  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff,
     InsReceiptView.sharesOff, InsReceiptView.poolOff, InsReceiptView.ownerOff,
     InsReceiptView.depositSlotOff, InsReceiptView.pendingOff, InsReceiptView.unlockOff,
     InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff,
     InsReceiptView.minSharesOff, UInt64.reduceToNat]
-  rw [hU32 0 (.inl rfl), hU32 4 (.inr rfl), f8, hPk 16 (.inl rfl), hPk 48 (.inr rfl),
+  rw [hU32 0 (.inl rfl), f8, hPk 16 (.inl rfl), hPk 48 (.inr rfl),
     hU64Disj 80 (.inl rfl), f88, f96, hU64Disj 104 (.inr rfl), f112, f120, f128]
 
 /-- Lift `Contract.Encodes` at `mid` plus `post.mem = mid.mem` on slots `0` and `1` into

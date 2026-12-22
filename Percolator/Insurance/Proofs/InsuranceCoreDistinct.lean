@@ -76,14 +76,14 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
     by_cases hOk : insCpiOk c pid ms sg ix cpi = true
     · have hIxPos : 0 < ix.size := Classical.byContradiction fun h0 => by
         have hEq0 : ix.size = 0 := Nat.eq_zero_of_not_pos h0
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)
         rw [hRej] at hOk
         cases hOk
       have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
         have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
           have : (6 : UInt8).toNat = 6 := rfl
           omega)
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
         rw [hRej] at hOk
         cases hOk
       let op := byteArrayRead ix 0
@@ -148,20 +148,15 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
             exact hTyped k a' hLk' hOwn'
       · -- Op 1 (`Deposit`)
         obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, _, _,
-          p', r', hMsEq, _, _, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _⟩,
-          _, _, _, _, _, _, _, _, _, _, _, _, _, hP'Lk, hR'Lk, _, _⟩ :=
-          deposit_zero_dilution_and_books c pid ms sg ix cpi S hLive hIxPos hOp1 hOk
+          hMsEq, _, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _⟩, _⟩ :=
+          depositMintsProRata c pid ms sg ix cpi S.bounds hIxPos hOp1 hOk
         obtain ⟨pool2, receipt2, owner2, dex2, mkt2, srcTok2, mint2, vault2, tok2, core2, rest2,
-          p'2, r'2, hMs2, hP'Lk2, hR'Lk2, _, hP'Sz, hP'Mag, hP'Core, _, hR'Sz, hR'Mag, _, _,
+          p', r', hMs2, hP'Lk, hR'Lk, _, hP'Sz, hP'Mag, hP'Core, _, hR'Sz, hR'Mag, _, _,
           hOtherFr⟩ :=
           op1_slot_frame S hLive hPidNz hIxPos hOp1 hOk
         have hMsEq2 := hMsEq.symm.trans hMs2
         simp only [List.cons.injEq] at hMsEq2
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMsEq2
-        rw [hP'Lk] at hP'Lk2
-        obtain rfl := Option.some.inj hP'Lk2
-        rw [hR'Lk] at hR'Lk2
-        obtain rfl := Option.some.inj hR'Lk2
         have hCoreNePid : core.key ≠ pid := by
           obtain ⟨p0a, hP0Lk, hP0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hPoolOwn
           rw [hP0Eq] at hPoolOwn hPoolSz hPoolMag hPoolCore

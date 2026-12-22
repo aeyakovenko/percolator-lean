@@ -2,7 +2,7 @@
   Percolator.Insurance.Proofs.InsuranceLedgerKit — Shared list-sum algebra, `isInsReceipt`
   helpers, and `op3_lamports_no_wrap` for `InsuranceShareLedger` and `InsuranceOwnerFrame`.
 -/
-import Percolator.Insurance.Proofs.InsuranceCpiFrames
+import Percolator.Insurance.Proofs.DepositFrame
 import Percolator.Insurance.Proofs.InsuranceOp2Frame
 import Percolator.Insurance.Proofs.InsuranceOp0Frame
 
@@ -138,16 +138,6 @@ theorem isInsReceipt_false_of_owner_ne {c : Chain} {pid pk k : Pubkey}
     exact absurd hOwn (h a hLk)
 
 theorem magic_pool_ne_recpt : MAGIC_INS_POOL ≠ MAGIC_INS_RECPT := by decide
-
-theorem acct_some_of_owner_ne_zero {c : Chain} {pid k : Pubkey}
-    (hPidNz : pid ≠ Pubkey.zero) (hOwn : (c.acctOrEmpty k).owner = pid) :
-    ∃ a, c.accts k = some a ∧ c.acctOrEmpty k = a := by
-  unfold Chain.acctOrEmpty at hOwn ⊢
-  cases h : c.accts k with
-  | none =>
-    rw [h] at hOwn
-    exact absurd hOwn.symm hPidNz
-  | some a => exact ⟨a, rfl, rfl⟩
 
 /-! ### Op 3 (`CloseReceipt`) Lamports No-Wrap Helper -/
 

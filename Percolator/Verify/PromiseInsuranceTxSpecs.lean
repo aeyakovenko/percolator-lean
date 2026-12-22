@@ -1,5 +1,4 @@
-import Percolator.Insurance.Proofs.InsuranceDepositRefine
-import Percolator.Verify.AbstractInsuranceSpecs
+import Percolator.Verify.DepositTx
 /-!
 # Insurance and buffer pool deposit/withdraw specs on a serialized transaction (issue #201)
 `Deposit` checks `isWritable mkt` on entry, and `Withdraw` checks it before its Core CPI, which runs exactly when the
@@ -11,20 +10,11 @@ open LeanSVM.Verify LeanSVM.Input
 open Percolator.InsuranceModule Percolator.Verify.TypedModuleMathAndIns
 open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem_sub stackOnly_preserves_hdr stackOnly_of_memEqOutside)
 open Percolator.Verify.AbstractInsuranceSpecs Percolator.Verify.AbstractInsuranceSpecs.Kit
+open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open Percolator.Insurance.Audit Percolator.InsuranceModule.Deposit Percolator.Insurance.Proofs
+open Percolator.Verify.DepositTx DepositRun DepositStages DepositPayment DepositBooks DepositFrame
 set_option autoImplicit false
 namespace Percolator.Verify.PromiseInsuranceTxSpecs
-/-- `Deposit` rejects a duplicate or read-only market slot before anything else. -/
-private theorem depositChecks {k : UInt8} {input : Ptr} {s s' : SvmState}
-    (h : InsuranceModule.handleDepositK k input s = .ok () s') :
-    ∃ a : InsLiquidityAccounts, a.Parsed input s ∧ s.mem a.market = ABI.nonDupMarker ∧
-      s.readU8 (a.market + ABI.accIsWritableOffset) ≠ 0 := by
-  rw [InsuranceModule.handleDepositK_eq] at h
-  svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
-  exact ⟨⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId⟩,
-    ⟨hparse, UInt64.le_iff_toNat_le.mp hreq.1, hreq.2.elim (fun e => Nat.le_of_eq (congrArg UInt64.toNat e).symm)
-      fun g => Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp g), hcursor, hcursor_1, hcursor_2, hcursor_3,
-      hcursor_4, hcursor_5, hcursor_6, hcursor_7, hcursor_8⟩,
-    ((AccountView.requireNonDup_ok_iff ..).mp hrequireNonDup_4).1, hreq_5⟩
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {txIx : ByteArray} {txPid : Pubkey}
   {cpi : VerifyCpiHandler}
 local notation "txS" => serializeTxWithCpi c metas signers txIx txPid cpi
@@ -135,16 +125,50 @@ theorem tx_insDeposit_refines_gen {k : UInt8} {s' : SvmState} (hB : AgaveTxBound
           DepositPricing amount.toNat ((txS).readU64 (a.pool.dataPtr + InsPoolOff.totalShares)).toNat nav
             minted.toNat newTotSh.toNat ∧
           ((txS).readU64 (a.pool.dataPtr + InsPoolOff.totalShares)).toNat ≤ newTotSh.toNat) := by
-  have run := runOfPoolKind (g := handleDepositK) hK h
-  obtain ⟨a, parse, mark, wr⟩ := depositChecks run
-  obtain ⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId, hp, hn, hl,
-    c0, c1, c2, c3, c4, c5, c6, c7, c8, -, -, -, -, -, -, -, -, -, -, -, -, -, tail⟩ :=
-    depositK_run ⟨Nat.le_trans (by decide : 16 ≤ 889) (txFacts rfl).1, (txFacts rfl).2.1⟩ run
-  cases parse.unique (b := ⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId⟩)
-    ⟨hp, hn, hl, c0, c1, c2, c3, c4, c5, c6, c7, c8⟩
-  have writable := marketWritable hB rfl parse mark wr
-  exact ⟨_, parse, writable, fun layout core =>
-    tail (Nat.lt_trans (by decide : 672 < 888) (txFacts rfl).1) ⟨layout, writable⟩ rfl core⟩
+  obtain ⟨w, hClock, W⟩ := clocked hB txPid cpi
+  obtain ⟨N, a, b, mid, t, hIx, hSat, hRead, hPrice, hMid, M, hCall, hMem, _⟩ :=
+    ran_handler (st := txS) hB rfl hClock W.sp W.trace W.mem h
+  have sPool := hSat _ (.head _)
+  have sRec := hSat _ (.tail _ (.head _))
+  have sMkt := hSat _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
+  have hP : InsPoolOff.size.toNat ≤ ((named N).acct pool).data.size := AccountSpec.Sat.minSize_le sPool
+  have hR : InsRecOff.size.toNat ≤ ((named N).acct receipt).data.size := AccountSpec.Sat.minSize_le sRec
+  have hM : MktOff.size.toNat ≤ ((named N).acct mkt).data.size := AccountSpec.Sat.minSize_le sMkt
+  have parse := parsed (cpi := cpi) N hIx
+  have writable : SplTokenSpecs.accCallerWritable txS (addr hB txPid mkt) = true :=
+    (SplTokenSpecs.accCallerWritable_iff_metaIsWritable c metas signers txIx txPid hB rfl
+      (Nat.lt_of_lt_of_le (by decide : 4 < 10) N.len) (Bool.not_eq_true' _ ▸ N.full mkt)).mpr (sMkt.writable rfl)
+  have hKind : k = (DepositMeaning.poolOf (named N)).kind := kind_read N hP hK
+  refine ⟨_, parse, writable, fun layout core => ?_⟩
+  obtain ⟨hMinted, hMin, hSupply, hShares⟩ := DepositMeaning.price_ok hPrice
+  obtain ⟨hOpK, hAmtTx, hTotTx, hOldTx, hPrior, hNavTx⟩ := read_at (cpi := cpi) hIx hRead hKind hP hR hM
+  obtain ⟨hAllowed, hCash, hFronted, hStat⟩ := core_effects M W hMid hCall hM sMkt.owner hOpK writable layout core
+  obtain ⟨_, _, _, _, _, _, hKeep⟩ := core_called M hP hCall
+  have hTotal := pool_total hMid (fun x => ours_same (N := N) (x := x) hMem hKeep (Or.inl rfl)) hP
+  have word {off : UInt64} (h1 : off.toNat + 8 ≤ 136) (h2 : off.toNat % 8 = 0) :=
+    receipt_word (off := off) W.mem hMid (fun x => ours_same (N := N) (x := x) hMem hKeep (Or.inr rfl)) hP hR h1 h2
+  have hAfter (p : Ptr) := (readsOfMemEq (s := t) (t := s') hMem p).1
+  have hTotEnd : s'.readU64 (AccountView.dataPtr (addr hB txPid pool) + InsPoolOff.totalShares) = b.newTotal := hTotal
+  have hShareEnd : s'.readU64 (AccountView.dataPtr (addr hB txPid receipt) + InsRecOff.shares) = b.newShares :=
+    word (off := InsRecOff.shares) (by decide) (by decide)
+  have hStartEnd : s'.readU64 (AccountView.dataPtr (addr hB txPid receipt) + InsRecOff.startSlot) = c.slot :=
+    word (off := InsRecOff.startSlot) (by decide) (by decide)
+  have hMinEnd : s'.readU64 (AccountView.dataPtr (addr hB txPid receipt) + InsRecOff.minShares) =
+      if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin :=
+    word (off := InsRecOff.minShares) (by decide) (by decide)
+  have hPriced : DepositPricing a.amount.toNat a.total.toNat a.nav.toNat b.minted.toNat b.newTotal.toNat ∧
+      a.total.toNat ≤ b.newTotal.toNat := priced hMinted hSupply
+  refine ⟨b.minted, b.newTotal, ?_⟩
+  dsimp only
+  rw [hAmtTx, hPrior, hTotTx, hNavTx, hOldTx, hTotEnd, hShareEnd, hStartEnd, hMinEnd, min_shares]
+  refine ⟨hAllowed, (hAfter _).trans hCash, (hAfter _).trans hFronted, (readsOfMemEq hMem _).2.trans hStat, rfl,
+    hShares, rfl, ?_, hPriced⟩
+  rw [← hShares]
+  by_cases h : a.shares = 0
+  · rw [ite_eq_left h, ite_eq_left (by rw [h, UInt64.toNat_zero])]
+  · have hSome : ¬a.shares.toNat = 0 := fun e => h (UInt64.toNat_inj.mp e)
+    rw [ite_eq_right h, ite_eq_right hSome, UInt64.min_def, Nat.min_def]
+    simp only [UInt64.le_iff_toNat_le, apply_ite UInt64.toNat]
 set_option hygiene false in
 local macro "txWithdrawGate% " rest:term : term =>
   `(insAccounts% destTok, parseIxOnly ACC_MEM_LO s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧

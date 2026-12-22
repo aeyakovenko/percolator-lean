@@ -203,7 +203,7 @@ def cpiDepositFrontedMaxBpsChain : Chain :=
 
 -- 1. Issue `#252`: `Op 1 Deposit` with `F = 2_000 > 0` REJECTS (`PErr.nonzeroState` = 119) & rolls back!
 #guard
-  let (rc, c') := runEntry cpiDepositFrontedChain cpiDepMs [insOwnerKey] (depositIx 5_000)
+  let (rc, c') := runEntry cpiDepositFrontedChain cpiDepMs [insOwnerKey] (depositIxMin 5_000 0)
   match c'.accts insInstantPoolKey, c'.accts insMktKey, c'.accts insUserTokKey with
   | some p, some m, some u =>
     rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&
@@ -213,21 +213,21 @@ def cpiDepositFrontedMaxBpsChain : Chain :=
 -- 1b. Issue `#252`: even with `maxFrontBps = 5000` (where `2000 / 12000 = 16.7% <= 50%` would pass
 --     the old cash-floor cap), `Op 1 Deposit` STILL rejects `PErr.nonzeroState` (119) & rolls back!
 #guard
-  let (rc, c') := runEntry cpiDepositFrontedMaxBpsChain cpiDepMs [insOwnerKey] (depositIx 5_000)
+  let (rc, c') := runEntry cpiDepositFrontedMaxBpsChain cpiDepMs [insOwnerKey] (depositIxMin 5_000 0)
   match c'.accts insInstantPoolKey, c'.accts insMktKey, c'.accts insUserTokKey with
   | some p, some m, some u =>
     rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&
     (Market.readBytes m.data).insurance == 10_000 && u.splAmount == 20_000
   | _, _, _ => false
 
--- 2. Exact same fixture with `F = 0` clears `depositNav` and enforces `minShares` (`IErr.minSharesNotMet` = 510)!
+-- 2. Exact same fixture with `F = 0` passes that check and enforces `minShares` (`IErr.minSharesNotMet` = 510)!
 #guard
   (runEntry cpiDepositZeroChain cpiDepMs [insOwnerKey] (depositIxMin 5_000 1_001)).1 ==
     IErr.minSharesNotMet
 
 -- 3. Unsigned `Op 1 Deposit` rejects `Err.missingRequiredSignature`
 #guard
-  (runEntry cpiDepositZeroChain cpiDepMs [] (depositIx 5_000)).1 == Err.missingRequiredSignature
+  (runEntry cpiDepositZeroChain cpiDepMs [] (depositIxMin 5_000 0)).1 == Err.missingRequiredSignature
 
 -- 4. Reincarnated-market `Op 2 Withdraw` (`payout = 0`, even while `F = 2_000 > 0`!) burns 500 shares cleanly!
 #guard
