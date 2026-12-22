@@ -8,7 +8,7 @@ This audit guide documents the formally verified promises for **`Percolator.Gove
   - [`Percolator/GovernanceModule.lean`](../GovernanceModule.lean) — Deployed program dispatcher wiring Op 5 (`FinalizeProposal`) and Op 10 (`VetoProposal`) directly via `dsl_entry` (true `handler = model`, zero dead shadow handlers) alongside the remaining 9 handlers.
 - **Audit Statements (`Audit/`, human-audited — `Audit/ < Impl/`):**
   - [`Percolator/Governance/Audit/Governance.lean`](Audit/Governance.lean) — 8 universal protocol promises + 8 paired 1-to-1 concrete outer-existential (`∃`) `*NV` witnesses bundled in `@[irreducible] def AllPromises`, stated over `AgaveTxBounds`, `DslLedger.LedgerSpec`, and real `GovernanceModule.dispatch`.
-- **Executable Real-Entrypoint ABI Suite (`Abi/`, 26 `#guard`s):**
+- **Executable Real-Entrypoint ABI Suite (`Abi/`, 30 `#guard`s):**
   - [`Percolator/Governance/Abi/Governance.lean`](Abi/Governance.lean) — Fast `WitnessKit` fixtures (including real off-curve SHA-256/Ed25519 escrow authority PDA `abiEscAuthKey`, bump `255`) executing real `Percolator.GovernanceModule.entrypoint` across Op 0, Op 1, Op 2, Op 5, Op 8, Op 10, and unknown/empty opcodes.
 - **Kernel-Checked Proofs (`Proofs/`, machine-verified, no human read needed — all 15 leaves `<= 1,100L`):**
   - [`Percolator/Governance/Proofs/Helpers.lean`](Proofs/Helpers.lean) & [`GovernanceHelpers.lean`](Proofs/GovernanceHelpers.lean) — Exact `dsl_entry` identities, byte-level `patchPassedWord0`/`splAmount` bridge, `derivePda_ok`, `commit_slot_frame`, and `commit_spl_slot_facts`.
