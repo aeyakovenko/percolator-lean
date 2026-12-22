@@ -1,4 +1,5 @@
 import Percolator.Verify.PromiseMasterIndex
+import Percolator.Verify.ClaimHaircut
 import LeanSVM.Verify.Hygiene
 
 /-!
