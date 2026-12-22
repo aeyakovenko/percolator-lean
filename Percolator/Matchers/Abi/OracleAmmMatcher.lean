@@ -121,10 +121,11 @@ def mkAmmMktAcct : ChainAcct :=
   let b9 := patchBytes b8 MktOff.tradeFeeBps.toNat (u64ToLeBytes 5)
   ⟨aMktKey, aPercKey, 1, ⟨⟨b9⟩⟩, false⟩
 
-def mkAmmAdpAcct (alphaBps : UInt64 := 0) : ChainAcct :=
-  let b0 := List.replicate AdpOff.size.toNat 0
+def mkAmmAdpAcct (alphaBps : UInt64 := 0) (flags : UInt8 := 0) : ChainAcct :=
+  let size := if flags == FLAG_HYBRID_AH then AdpOff.hybridSize else AdpOff.size
+  let b0 := List.replicate size.toNat 0
   let b1 := patchBytes b0 AdpOff.magic.toNat (u32ToLeBytes MAGIC_ADAPTER)
-  let b2 := patchBytes b1 AdpOff.pdaBump.toNat [255, FEED_CUSTOM, 0, 0]
+  let b2 := patchBytes b1 AdpOff.pdaBump.toNat [255, FEED_CUSTOM, 0, flags]
   let b3 := patchBytes b2 AdpOff.percProg.toNat (pubkeyToBytes aPercKey)
   let b4 := patchBytes b3 AdpOff.market.toNat (pubkeyToBytes aMktKey)
   let b5 := patchBytes b4 AdpOff.feedAccount.toNat (pubkeyToBytes aFeedKey)
@@ -178,15 +179,15 @@ private def runAEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       v.cooldownSlots == 50 && v.startSlot == 10 && v.exitRequestSlot == 0
   | none => false
 
--- Op 0 adapter smoothing (#372): the same transaction passes with `ewmaAlphaBps == 0` and fails
--- `OErr.feedMismatch` with `ewmaAlphaBps == 2000`.
+-- Op 0 adapter smoothing (#372, #375): the same transaction passes with `ewmaAlphaBps == 0` and no
+-- flags, and fails `OErr.feedMismatch` with `ewmaAlphaBps == 2000` or with `FLAG_HYBRID_AH`.
 #guard
-  let run (alphaBps : UInt64) : UInt64 :=
+  let run (alphaBps : UInt64) (flags : UInt8 := 0) : UInt64 :=
     let c := WitnessAuto.mkChain 10
       [mkFreshAmmCtx, mkAmmPflAcct, mkAmmPercProgAcct, mkAmmFeedAcct 1_000_000 0 10,
-       mkAmmMktAcct, mkAmmAdpAcct alphaBps]
+       mkAmmMktAcct, mkAmmAdpAcct alphaBps flags]
     (runAEntry c aInitMetas [aCtxKey] (initAmmIx 50)).1
-  run 0 == 0 && run 2000 == OErr.feedMismatch
+  run 0 == 0 && run 2000 == OErr.feedMismatch && run 0 FLAG_HYBRID_AH == OErr.feedMismatch
 
 -- Op 0 rejects missing ctx signer.
 #guard

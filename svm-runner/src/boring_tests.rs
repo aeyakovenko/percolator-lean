@@ -10374,28 +10374,36 @@ pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
     write_feed(&mut e.svm, 100 * POS_SCALE, 50_000, e.slot);
 
     // Exercise AMM initialization against the extended single-leg hybrid layout.
-    let adp_kp = create_prog_acc_kp(&mut e.svm, &adp_prog, ADP_HYBRID_SIZE);
-    let adp_acc = adp_kp.pubkey();
-    let (orac_pda, orac_bump) = Address::find_program_address(&[b"orac", adp_acc.as_ref()], &adp_prog);
-    let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
-    // K=200 regime: `im = 1000`, `mm = 500`, `liqFee = 50`, `tradeFee = 5`, `maxMove = 4` -> `openCapBps = 32 bps`!
-    send_ok(
-        &mut e.svm,
-        ix_create_market(e.prog_id, e.dex, mkt, e.mint, orac_pda, e.admin.pubkey(), 100 * POS_SCALE, 20, 500, 1000, 500, 50, 5, 4, 1_000_000 * POS_SCALE),
-        &e.payer, &[&e.payer, &e.admin],
-    );
+    // Returns a fresh K=200 market and its bound adapter, with or without the hybrid after-hours flag.
+    let bind_adapter = |e: &mut BoringEnv, hybrid: bool| -> (Address, Address) {
+        let adp_kp = create_prog_acc_kp(&mut e.svm, &adp_prog, ADP_HYBRID_SIZE);
+        let adp_acc = adp_kp.pubkey();
+        let (orac_pda, orac_bump) = Address::find_program_address(&[b"orac", adp_acc.as_ref()], &adp_prog);
+        let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        // K=200 regime: `im = 1000`, `mm = 500`, `liqFee = 50`, `tradeFee = 5`, `maxMove = 4` -> `openCapBps = 32 bps`!
+        send_ok(
+            &mut e.svm,
+            ix_create_market(e.prog_id, e.dex, mkt, e.mint, orac_pda, e.admin.pubkey(), 100 * POS_SCALE, 20, 500, 1000, 500, 50, 5, 4, 1_000_000 * POS_SCALE),
+            &e.payer, &[&e.payer, &e.admin],
+        );
+        let mut adp_ix = vec![0u8; if hybrid { 117 } else { 28 }];
+        adp_ix[0] = 0; adp_ix[1] = orac_bump; adp_ix[2] = 0;
+        adp_ix[4..12].copy_from_slice(&20u64.to_le_bytes());
+        adp_ix[12..20].copy_from_slice(&500u64.to_le_bytes());
+        if hybrid {
+            adp_ix[92] = 1;
+        }
+        send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
+            AccountMeta::new(adp_acc, true), AccountMeta::new_readonly(e.admin.pubkey(), false),
+            AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(mkt, false),
+            AccountMeta::new_readonly(feed_acc, false),
+        ], data: adp_ix }, &e.payer, &[&e.payer, &adp_kp]);
+        (mkt, adp_acc)
+    };
+    let (hybrid_mkt, hybrid_adp) = bind_adapter(&mut e, true);
+    let (mkt, adp_acc) = bind_adapter(&mut e, false);
     e.markets.push(mkt);
     let mid = read_u64(&e.svm, &mkt, 8);
-    let mut adp_ix = vec![0u8; 117];
-    adp_ix[0] = 0; adp_ix[1] = orac_bump; adp_ix[2] = 0;
-    adp_ix[4..12].copy_from_slice(&20u64.to_le_bytes());
-    adp_ix[12..20].copy_from_slice(&500u64.to_le_bytes());
-    adp_ix[92] = 1;
-    send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
-        AccountMeta::new(adp_acc, true), AccountMeta::new_readonly(e.admin.pubkey(), false),
-        AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(mkt, false),
-        AccountMeta::new_readonly(feed_acc, false),
-    ], data: adp_ix }, &e.payer, &[&e.payer, &adp_kp]);
 
     let lp = e.create_trader(20_000 * POS_SCALE, 10_000 * POS_SCALE);
     let taker = e.create_trader(20_000 * POS_SCALE, 10_000 * POS_SCALE);
@@ -10404,6 +10412,17 @@ pub fn test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(
     let amm_ctx = amm_ctx_kp.pubkey();
     // Tight AMM profile: baseSpread=10, reduceSpread=5, maxSkew=10, impact=5, confMult=10_000 (1.0x conf = 5 bps)
     // -> zero-lag open edge = 10 + 5 + 5(conf) = ~20 bps <= 32 bps (previously rejected 604 when band was 4 bps!)
+    // #375: the hybrid after-hours adapter cannot be bound by `InitOracleAmm` (302).
+    let hybrid_mid = read_u64(&e.svm, &hybrid_mkt, 8);
+    send_err_custom(
+        &mut e.svm,
+        ix_init_oracle_amm(
+            amm_prog, amm_ctx, lp.pfl, e.prog_id, feed_acc, hybrid_mkt, hybrid_adp,
+            0, 0, hybrid_mid, 10, 5, 10, 5, 10_000, 100 * POS_SCALE, 50 * POS_SCALE, 15_000, 20, 500, Some([0; 32]),
+        ),
+        &e.payer, &[&e.payer, &amm_ctx_kp], 302,
+        "#375: InitOracleAmm MUST reject a hybrid after-hours OracleAdapter (302)!",
+    );
     send_ok(
         &mut e.svm,
         ix_init_oracle_amm(

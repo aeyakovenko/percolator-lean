@@ -207,7 +207,8 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
         (∃ (s1 s2 : SvmState), pubkeyCopy (d + AmmOff.percolatorProg) (keyPtr percProg) s1 = .ok () s2) ∧
         ∃ (adp : AccountView) (mData : Ptr) (sA sB : SvmState), verifyOracleAdapterPda adp mData sA = .ok () sB ∧
           sA.readU32 (dataPtr adp + AdpOff.magic) = MAGIC_ADAPTER ∧
-          sA.readU64 (dataPtr adp + AdpOff.ewmaAlphaBps) = 0 := by
+          sA.readU64 (dataPtr adp + AdpOff.ewmaAlphaBps) = 0 ∧
+          sA.readU8 (dataPtr adp + AdpOff.flags) &&& FLAG_HYBRID_AH = 0 := by
   unfold handleInitOracleAmm at h
   svm_symexec h
   obtain ⟨nz, hNz, h⟩ := (do_bind_pure_ok_iff (by simp only [ammPubkeyIsZero, SvmPeel.PureOp.pureM]) ..).mp h
@@ -230,11 +231,13 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
   unfold initAmmMarketsLoop at h
   svm_symexec h
   obtain ⟨_, _, hadp, _⟩ := (bind_ok_iff ..).mp h
-  refine ⟨_, _, _, _, hadp, ?_, ?_⟩
+  refine ⟨_, _, _, _, hadp, ?_, ?_, ?_⟩
   all_goals
     unfold verifyOracleAdapterPda at hadp
     svm_peel_fast hadp
-    assumption
+  iterate 2 assumption
+  rw [show FLAG_HYBRID_AH = (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH) &&& FLAG_HYBRID_AH by decide,
+    ← UInt8.and_assoc, ‹_ &&& (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH) = 0›, UInt8.zero_and]
 theorem oracleAmm_match_bounds_and_return_header {input : Ptr} {s s' : SvmState}
     (h : handleOracleAmmQuote input s = .ok () s') :
     ∃ (ctx feedAcc lpPfl : AccountView) (ix : LeanSVM.ByteSlice) (progId d : Ptr) (reqSeq maxQty : UInt64),

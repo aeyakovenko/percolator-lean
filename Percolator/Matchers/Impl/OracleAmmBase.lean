@@ -114,13 +114,14 @@ end AmmSlotOff
     whose exact Solana PDA `SHA-256("orac" || adpAcc.key || pdaBump || adpAcc.owner || "ProgramDerivedAddress")`
     matches `mkt.oracleAuth` (via `LeanSVM.sysSha256`)!
     Closes fake-owner `DISC_PYTH_V2` spoofing & wrong-asset Pyth feed binding on `InitOracleAmm`!
-    Rejects adapters whose mark differs from the raw feed: `FLAG_HAS_QUOTE` and EWMA
-    (`ewmaAlphaBps != 0`), since open-vault exits require `markPrice == feedP` (#372). -/
+    Rejects adapters whose mark differs from the raw feed: `FLAG_HAS_QUOTE`, hybrid after-hours
+    (`FLAG_HYBRID_AH`, #375) and EWMA (`ewmaAlphaBps != 0`), since open-vault exits require
+    `markPrice == feedP` (#372). -/
 @[noinline] def verifyOracleAdapterPda (adpAcc : AccountView) (mData : Ptr) : SolanaM Unit := do
   SolanaM.require (validAdapterSize (← AccountView.dataLen adpAcc)) Err.invalidAccountData
   let aData := AccountView.dataPtr adpAcc
   SolanaM.require ((← loadU32 aData AdpOff.magic) == MAGIC_ADAPTER) PErr.invalidMagic
-  SolanaM.require (((← loadU8 aData AdpOff.flags) &&& FLAG_HAS_QUOTE) == 0) OErr.feedMismatch
+  SolanaM.require (((← loadU8 aData AdpOff.flags) &&& (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH)) == 0) OErr.feedMismatch
   SolanaM.require ((← loadU64 aData AdpOff.ewmaAlphaBps) == 0) OErr.feedMismatch
   let pdaBump ← loadU8 aData AdpOff.pdaBump
   -- Compute exact 32-byte Solana PDA via `sol_sha256` over 5 slices:

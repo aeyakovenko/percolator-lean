@@ -64,13 +64,16 @@ def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
       (∀ k, k ≠ ctx.key → (runOracleAmm c pid ms sg ix).accts k = c.accts k)
 
 /-- `verifyOracleAdapterPda`, the helper through which `InitOracleAmm` binds each `OracleAdapter`,
-    succeeds only if the adapter has `ewmaAlphaBps = 0`: an EWMA adapter (`ewmaAlphaBps != 0`) is
-    rejected, because its smoothed mark differs from the raw feed (#372). This is a statement about
-    the helper. The `InitOracleAmm` call path is exercised by the ABI `#guard`s. -/
+    succeeds only if the adapter has `ewmaAlphaBps = 0` and the hybrid flag is not set: an EWMA
+    adapter (`ewmaAlphaBps != 0`, #372) or a hybrid after-hours adapter (`FLAG_HYBRID_AH`, #375) is
+    rejected, because its mark can differ from the raw feed. This is a statement about the helper.
+    The `InitOracleAmm` call path is exercised by the ABI `#guard`s. -/
 def OracleAmmAdapterRejectsEwma : Prop :=
   ∀ (adp : LeanSVM.AccountView) (mData : LeanSVM.Ptr) (s t : LeanSVM.SvmState),
     verifyOracleAdapterPda adp mData s = .ok () t →
-    s.readU64 (LeanSVM.AccountView.dataPtr adp + Percolator.OracleAdapter.AdpOff.ewmaAlphaBps) = 0
+    s.readU64 (LeanSVM.AccountView.dataPtr adp + Percolator.OracleAdapter.AdpOff.ewmaAlphaBps) = 0 ∧
+      s.readU8 (LeanSVM.AccountView.dataPtr adp + Percolator.OracleAdapter.AdpOff.flags) &&&
+        Percolator.OracleAdapter.FLAG_HYBRID_AH = 0
 
 /-! ### Promise A2: `OracleAmmQuote` (Op 2) Pinning, Allowlist, Risk, Pricing, Return & Frame -/
 
