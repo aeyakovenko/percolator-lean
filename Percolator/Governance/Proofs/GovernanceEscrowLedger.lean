@@ -895,6 +895,235 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
               exact Nat.zero_le _
           · exact escrowContrib_le_of_frame (hFr.2.2 k hk0 hk1)
 
+private theorem closeKept {o : Option ChainAcct} {v vA : ChainAcct} (h : o = some v)
+    (he : v.splCloseAuthOpt = vA.splCloseAuthOpt) :
+    ∀ v', o = some v' → v'.splCloseAuthOpt = vA.splCloseAuthOpt := by
+  intro v' h'
+  rw [h] at h'
+  cases h'
+  exact he
+
+/-- No Governance transaction changes the close-authority option of a live, non-native,
+    delegate-free token account owned by an authority that did not sign (the escrow vault). -/
+theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) (hB : GovTxBounds c ms sg ix) (hNotSig : escAuth ∉ sg)
+    (vA : ChainAcct) (hV : c.accts vaultKey = some vA) (hVSz : vA.data.size = 165)
+    (hVSplO : vA.splOwner = escAuth) (hVDel : vA.splDelegateOpt = 0) (hVNat : vA.splIsNative = 0)
+    (hVLam : vA.lamports ≠ 0) :
+    ∀ v', (runGov c pid ms sg ix).accts vaultKey = some v' → v'.splCloseAuthOpt = vA.splCloseAuthOpt := by
+  cases hOk : govOk c pid ms sg ix with
+  | false =>
+    rw [govOk_false_accts_eq hOk]
+    exact closeKept hV rfl
+  | true =>
+  have hPos : 0 < ix.size := by
+    refine Nat.pos_of_ne_zero fun hZero => ?_
+    have hRej := (governanceRejectsUnknownOpcode_proved c pid ms sg ix hB (.inl hZero)).1
+    rw [hOk] at hRej
+    exact Bool.noConfusion hRej
+  have hMin := dispatch_min_accts_core hB hPos hOk
+  have hTagLt : (byteArrayRead ix 0).toNat < 11 := by
+    refine Nat.lt_of_not_le fun hGe => ?_
+    have hRej := (governanceRejectsUnknownOpcode_proved c pid ms sg ix hB (.inr hGe)).1
+    rw [hOk] at hRej
+    exact Bool.noConfusion hRej
+  rcases tag_cases_lt11 hTagLt with hOp | hOp | hOp | hOp | hOp | hOp | hOp | hOp | hOp | hOp | hOp
+  · -- Op 0: InitGovRealm
+    have hLen := hMin.1 hOp
+    rcases ms with _ | ⟨realm, _ | ⟨mint, _ | ⟨vault, _ | ⟨tok, rest⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := initRealm_step_facts hB hPos hOp hOk
+    have hNeR : vaultKey ≠ realm.key := by
+      intro hEq
+      subst hEq
+      have hS := F.realmSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeR) hV hVLam) rfl
+  · -- Op 1: LockVoteCoins
+    have hLen := hMin.2.1 hOp
+    rcases ms with _ | ⟨realm, _ | ⟨escrow, _ | ⟨voter,
+      _ | ⟨voterTok, _ | ⟨mint, _ | ⟨vault, _ | ⟨tok, rest⟩⟩⟩⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := lock_step_facts hB hPos hOp hOk
+    by_cases hSameV : vaultKey = vault.key
+    · subst hSameV
+      have hVLam' : (c.acctOrEmpty vault.key).lamports ≠ 0 := by simpa [Chain.acctOrEmpty, hV] using hVLam
+      intro v' hAt
+      rw [F.vCloseLive hVLam' v' hAt]
+      simp [Chain.acctOrEmpty, hV]
+    · have hNeEV : vaultKey ≠ escrow.key := by
+        intro hEq
+        subst hEq
+        have hS := F.escSz
+        simp [Chain.acctOrEmpty, hV, hVSz] at hS
+        exact absurd hS (by decide)
+      have hNeVTV : vaultKey ≠ voterTok.key := by
+        intro hEq
+        subst hEq
+        rcases F.vtAuth with hOwnE | hDel1
+        · have hSO : vA.splOwner = voter.key := by simpa [Chain.acctOrEmpty, hV] using hOwnE
+          rw [hVSplO] at hSO
+          exact hNotSig (hSO ▸ F.voterSig)
+        · have hD : vA.splDelegateOpt = 1 := by simpa [Chain.acctOrEmpty, hV] using hDel1
+          rw [hVDel] at hD
+          exact absurd hD (by decide)
+      exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeEV hNeVTV hSameV) hV hVLam) rfl
+  · -- Op 2: UnlockVoteCoins
+    have hLen := hMin.2.2.1 hOp
+    rcases ms with _ | ⟨realm, _ | ⟨escrow, _ | ⟨owner,
+      _ | ⟨ownerTok, _ | ⟨mint, _ | ⟨vault, _ | ⟨escAuthM, _ | ⟨tok, rest⟩⟩⟩⟩⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := unlock_step_facts hB hPos hOp hOk
+    by_cases hSameV : vaultKey = vault.key
+    · subst hSameV
+      have hVLam' : (c.acctOrEmpty vault.key).lamports ≠ 0 := by simpa [Chain.acctOrEmpty, hV] using hVLam
+      have hNat' : (c.acctOrEmpty vault.key).splIsNative = 0 := by simpa [Chain.acctOrEmpty, hV] using hVNat
+      intro v' hAt
+      rw [F.vCloseLive hNat' hVLam' v' hAt]
+      simp [Chain.acctOrEmpty, hV]
+    by_cases hOT : vaultKey = ownerTok.key
+    · subst hOT
+      have hVLam' : (c.acctOrEmpty ownerTok.key).lamports ≠ 0 := by simpa [Chain.acctOrEmpty, hV] using hVLam
+      intro v' hAt
+      rw [F.otCloseLive hVLam' v' hAt]
+      simp [Chain.acctOrEmpty, hV]
+    have hNeEV : vaultKey ≠ escrow.key := by
+      intro hEq
+      subst hEq
+      have hS := F.escSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeEV hSameV hOT) hV hVLam) rfl
+  · -- Op 3: CreateProposal
+    have hLen := hMin.2.2.2.1 hOp
+    rcases ms with _ | ⟨realm, _ | ⟨prop, _ | ⟨mint, rest⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := createProposal_step_facts hB hPos hOp hOk
+    have hNeRV : vaultKey ≠ realm.key := by
+      intro hEq
+      subst hEq
+      have hS := F.realmSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    have hNePV : vaultKey ≠ prop.key := by
+      intro hEq
+      subst hEq
+      have hS := F.propSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeRV hNePV) hV hVLam) rfl
+  · -- Op 4: CastVote
+    have hLen := hMin.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨prop, _ | ⟨escrow, _ | ⟨voteRec, _ | ⟨voter, rest⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := castVote_step_facts hB hPos hOp hOk
+    have hNePV : vaultKey ≠ prop.key := by
+      intro hEq
+      subst hEq
+      have hS := F.propSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    have hNeEV : vaultKey ≠ escrow.key := by
+      intro hEq
+      subst hEq
+      have hS := F.escSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    have hNeVV : vaultKey ≠ voteRec.key := by
+      intro hEq
+      subst hEq
+      have hS := F.vrSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (F.frame vaultKey hNePV hNeEV hNeVV) hV hVLam) rfl
+  · -- Op 5: FinalizeProposal
+    have hLen := hMin.2.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨prop, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩
+    all_goals try (simp at hLen)
+    have hG := (finalizeProposalIff_proved c pid prop realm mint rest sg ix hB hPos hOp).1.mp hOk
+    have hFr := finalize_step_frame hB hPos hOp hOk
+    have hNePV : vaultKey ≠ prop.key := by
+      intro hEq
+      subst hEq
+      have hS := hG.2.2.1
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (hFr.2 vaultKey hNePV) hV hVLam) rfl
+  · -- Op 6: AllocVoteRecord
+    have hLen := hMin.2.2.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨payer, _ | ⟨voteRec, _ | ⟨sysProg, rest⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := allocVoteRecord_step_facts hB hPos hOp hOk
+    exact closeKept (F.preservesNonZeroData vaultKey vA hV (by rw [hVSz]; decide) hVLam) rfl
+  · -- Op 7: CloseVoteEscrow
+    have hLen := hMin.2.2.2.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨escrow, _ | ⟨owner, _ | ⟨dest, rest⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := closeEscrow_step_facts hB hPos hOp hOk
+    have hNeEV : vaultKey ≠ escrow.key := by
+      intro hEq
+      subst hEq
+      have hS := F.escSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    by_cases hD : vaultKey = dest.key
+    · subst hD
+      obtain ⟨v', hLk, _, hDat', _⟩ := F.destPostLive vA hV hVLam
+      exact closeKept hLk (by simp [ChainAcct.splCloseAuthOpt, hDat'])
+    · exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeEV hD) hV hVLam) rfl
+  · -- Op 8: CloseVoteRecord
+    have hLen := hMin.2.2.2.2.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨voteRec, _ | ⟨prop, _ | ⟨voter, _ | ⟨dest, rest⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := closeVoteRec_step_facts hB hPos hOp hOk
+    have hNeVV : vaultKey ≠ voteRec.key := by
+      intro hEq
+      subst hEq
+      have hS := F.vrSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    by_cases hD : vaultKey = dest.key
+    · subst hD
+      obtain ⟨v', hLk, _, hDat', _⟩ := F.destPostLive vA hV hVLam
+      exact closeKept hLk (by simp [ChainAcct.splCloseAuthOpt, hDat'])
+    · exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeVV hD) hV hVLam) rfl
+  · -- Op 9: CloseProposal
+    have hLen := hMin.2.2.2.2.2.2.2.2.2.1 hOp
+    rcases ms with _ | ⟨prop, _ | ⟨realm, _ | ⟨dest, rest⟩⟩⟩
+    all_goals try (simp at hLen)
+    have F := closeProp_step_facts hB hPos hOp hOk
+    have hNePV : vaultKey ≠ prop.key := by
+      intro hEq
+      subst hEq
+      have hS := F.propSz
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    by_cases hD : vaultKey = dest.key
+    · subst hD
+      obtain ⟨v', hLk, _, hDat', _⟩ := F.destPostLive vA hV hVLam
+      exact closeKept hLk (by simp [ChainAcct.splCloseAuthOpt, hDat'])
+    · exact closeKept (acct_eq_of_frame (F.frame vaultKey hNePV hD) hV hVLam) rfl
+  · -- Op 10: VetoProposal
+    have hLen := hMin.2.2.2.2.2.2.2.2.2.2 hOp
+    rcases ms with _ | ⟨vetoProp, _ | ⟨origProp, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩⟩
+    all_goals try (simp at hLen)
+    have hG := (vetoProposalIff_proved c pid vetoProp origProp realm mint rest sg ix hB hPos hOp).1.mp hOk
+    have hFr := veto_step_frame hB hPos hOp hOk
+    have hNe0V : vaultKey ≠ vetoProp.key := by
+      intro hEq
+      subst hEq
+      have hS := hG.2.2.2.1
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    have hNe1V : vaultKey ≠ origProp.key := by
+      intro hEq
+      subst hEq
+      have hS := hG.2.2.2.2.2.2.1
+      simp [Chain.acctOrEmpty, hV, hVSz] at hS
+      exact absurd hS (by decide)
+    exact closeKept (acct_eq_of_frame (hFr.2.2 vaultKey hNe0V hNe1V) hV hVLam) rfl
+
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 
 end Percolator.Governance.Proofs

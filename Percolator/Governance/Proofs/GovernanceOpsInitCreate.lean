@@ -32,6 +32,7 @@ structure InitRealmStepFacts (c : Chain) (pid : Pubkey)
   vaultSz : (c.acctOrEmpty vault.key).data.size = 165
   vaultState : (c.acctOrEmpty vault.key).splState = 1
   vaultDel0 : (c.acctOrEmpty vault.key).splDelegateOpt = 0
+  vaultClose0 : (c.acctOrEmpty vault.key).splCloseAuthOpt = 0
   realmPostLive : (c.acctOrEmpty realm.key).lamports ≠ 0 →
     let ms := realm :: mint :: vault :: tok :: rest
     ∃ r', (runGov c pid ms sg ix).accts realm.key = some r' ∧ r'.owner = pid ∧
@@ -65,7 +66,8 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         readPubkey s (AccountView.ownerPtr vault) = splTokenProgId ∧
         s.readU64 (vault + ABI.accDataLenOffset) = 165 ∧
         s.readU8 (AccountView.dataPtr vault + 108) = 1 ∧
-        s.readU32 (AccountView.dataPtr vault + 72) = 0) ∧
+        s.readU32 (AccountView.dataPtr vault + 72) = 0 ∧
+        s.readU32 (AccountView.dataPtr vault + 129) = 0) ∧
       ((AccountView.dataPtr realm).toNat + GovRealm.size.toNat < 2 ^ 64 →
         ∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat →
           ¬ inSpan (AccountView.dataPtr realm) GovRealm.size x → sPost.mem x = s.mem x) ∧
@@ -116,8 +118,16 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         rfl
       rw [hA]
       exact slot_u32_eq (sz := 165) (off := 160) hVFit (by decide) hVMem
+    have hClsEq : sPda.readU32 (AccountView.dataPtr vault + 129) = s.readU32 (AccountView.dataPtr vault + 129) := by
+      have hA : AccountView.dataPtr vault + 129 = vault + 217 := by
+        unfold AccountView.dataPtr ABI.accDataOffset
+        rw [UInt64.add_assoc]
+        rfl
+      rw [hA]
+      exact slot_u32_eq (sz := 165) (off := 217) hVFit (by decide) hVMem
     exact ⟨hVOwnEq.symm.trans (hreq_11.trans (hTokKeyEq.trans htokProg)),
-      hVLenEq.symm.trans hreq_12, hStEq.symm.trans hreq_14, hDelEq.symm.trans hreq_16⟩
+      hVLenEq.symm.trans hreq_12, hStEq.symm.trans hreq_14, hDelEq.symm.trans hreq_16,
+      hClsEq.symm.trans hreq_17⟩
   · intro hFit x hxLo hNotIn
     have h1 : sPost.mem x = sPda.mem x := hframe.mem x (by
       intro hW
@@ -341,7 +351,7 @@ theorem initRealm_step_facts {c : Chain} {pid : Pubkey}
       have := hF3.fits
       rw [UInt64.toNat_add, hAccKeyOff, Nat.mod_eq_of_lt (by omega)]
       omega
-    obtain ⟨hVOwnRaw, hVSzRaw, hVStRaw, hVDelRaw⟩ := hVaultPre hVLo (by
+    obtain ⟨hVOwnRaw, hVSzRaw, hVStRaw, hVDelRaw, hVClsRaw⟩ := hVaultPre hVLo (by
       have := hF2.fits
       omega) hTKeyLo hTKeyNW
     have hVSzNat : (c.acctOrEmpty vault.key).data.size = 165 := by
@@ -360,6 +370,11 @@ theorem initRealm_step_facts {c : Chain} {pid : Pubkey}
         change 76 ≤ (c.acctOrEmpty vault.key).data.size
         rw [hVSzNat]
         decide)).symm.trans hVDelRaw
+    have hVClsEq : (c.acctOrEmpty vault.key).splCloseAuthOpt = 0 :=
+      (hF2.readU32 129 (by
+        change 133 ≤ (c.acctOrEmpty vault.key).data.size
+        rw [hVSzNat]
+        decide)).symm.trans hVClsRaw
     have hSv0 := hF0.spanValid (w := 88) (Nat.le_of_eq hRSzNat.symm)
     have hDp0 : (AccountView.dataPtr (b.slotPtr 0)).toNat = (b.slotPtr 0).toNat + 88 := by
       unfold AccountView.dataPtr
@@ -410,7 +425,7 @@ theorem initRealm_step_facts {c : Chain} {pid : Pubkey}
       have := hSlotLo 0 (by simp [ms])
       omega
     obtain ⟨hPostMag, hPostVault⟩ := hPostFields hRDataLo hRPostFit hDjV hVKeyLo hVKeyNW
-    refine ⟨hROwnEq, hRSzNat, ?_, hVOwnEq, hVSzNat, hVStEq, hVDelEq, ?_, ?_, ?_⟩
+    refine ⟨hROwnEq, hRSzNat, ?_, hVOwnEq, hVSzNat, hVStEq, hVDelEq, hVClsEq, ?_, ?_, ?_⟩
     · have hR0 := hF0.readU32 0 (by
         change 4 ≤ (c.acctOrEmpty realm.key).data.size
         rw [hRSzNat]

@@ -1,16 +1,19 @@
 import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Governance.Proofs.GovernanceNV
 import LeanSVM.Verify.Hygiene
+import LeanSVM.Verify.ProgramTrace
 
 /-!
 # Percolator.Audit.ProgramInstances
 
 `ProgramContract` over the real `Percolator.GovernanceModule.dispatch`, for one realm (`realm`,
 `vault`, escrow authority `auth`). The EWMA oracle instance is in `ProgramInstancesOracle`.
-- `Inv`: `RealmEscrowSolvent` (vault SPL balance covers the sum of live vote escrows).
+- `Inv`: `RealmEscrowSolvent` (vault SPL balance covers the sum of live vote escrows) and
+  `VaultNoCloseAuth`.
 - `Post`: a live escrow whose owner did not sign keeps its owner and bytes (owner-only frame).
 - `Adm`: `GovTxBounds` (distinct keys), `auth` not a signer, no escrow PDA collision.
-- `Env`: no external account writes. External-program steps are not covered.
+- `Env`: `govOutsideStep`, one instruction of any other program under the runtime rules, with one
+  SPL Token assumption (`splTokenVaultRule`).
 - `footprint`: claimed for ops 5 (`FinalizeProposal`) and 10 (`VetoProposal`) only.
 Ops 5 and 10 also get `ExitStepIff` instances, and Op 5 a liveness stage through it.
 Op 2 gets a forward wait-then-unlock liveness.
@@ -22,7 +25,7 @@ namespace Percolator.Audit
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslEvent LeanSVM.Verify.DslLiveness
-open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslTrailAndMatcher
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslTrailAndMatcher LeanSVM.Verify.DslLedger
 open Percolator Percolator.GovernanceModule Percolator.Governance.Impl Percolator.Governance.Audit
 open Percolator.Governance.Proofs
 
@@ -127,6 +130,167 @@ def GovOwnerFrame (pid : Pubkey) (c : Chain) (sg : List Pubkey)
 
 private def govOps : List UInt8 := (List.range 11).map UInt8.ofNat
 
+/-! #### Transactions of other programs -/
+
+/-- **Assumption about the deployed SPL Token program; neither a Solana runtime rule nor part of
+    lean-svm's token rule.** Take the escrow vault as an initialized, non-native token account owned
+    by `auth`, with no delegate, no close authority and nonzero lamports. A Token-program
+    instruction that `auth` did not sign, and that leaves the account in place, keeps it non-native
+    and keeps its lamports nonzero. -/
+def splTokenVaultRule (vault auth : Pubkey) (c c' : Chain) : Prop :=
+  ∀ a a', c.accts vault = some a → a.isInitSplTokenV1 → a.splOwner = auth → a.splDelegateOpt = 0 →
+    a.splCloseAuthOpt = 0 → a.splIsNative = 0 → a.lamports ≠ 0 → c'.accts vault = some a' →
+    a'.splIsNative = 0 ∧ a'.lamports ≠ 0
+
+/-- One instruction of some program other than Governance (`pid`), under the Solana runtime rules
+    (`AgaveExternalIxStep`). Every key except the escrow authority `auth` may sign. When that
+    program is SPL Token, `splTokenVaultRule` is also assumed.
+
+    **NOT covered:** `FreezeAccount` on the vault (lean-svm's token rule keeps every initialized
+    token account in state 1); Governance entered by CPI from another program; a transaction of
+    another program whose CPIs write accounts that the outer program does not own (for example a
+    token transfer by CPI, or a System transfer that debits a wallet); transactions in which `auth`
+    signs. -/
+def govOutsideStep (pid vault auth : Pubkey) (c c' : Chain) : Prop :=
+  ∃ ext, ext ≠ pid ∧
+    AgaveExternalIxStep ext (fun _ => False) (fun _ => False) (· ≠ auth) c c' ∧
+    (ext = splTokenProgId → splTokenVaultRule vault auth c c')
+
+/-- The escrow vault has no close authority. `InitGovRealm` requires this and no later step of a
+    trace changes it. -/
+def VaultNoCloseAuth (vault : Pubkey) (accts : Pubkey → Option ChainAcct) : Prop :=
+  ∀ a, accts vault = some a → a.splCloseAuthOpt = 0
+
+/-- An outside step is an external step of the underlying `DslChainStep` relation, when that
+    relation lets every key except `auth` sign and marks no key as a program address. -/
+theorem govOutsideStep_benign {pid vault auth : Pubkey} {c c' : Chain}
+    (h : govOutsideStep pid vault auth c c') :
+    DslChainStep pid govProgram.entrypoint govProgram.cpiHandler (fun _ => False) (fun _ => False)
+      (· ≠ auth) c .externalBenign c' := by
+  obtain ⟨ext, hNe, hExt, _⟩ := h
+  have E := agaveExternalIxStep_to_agaveExternalEffects hNe hExt
+  exact .externalBenign E.1 E.2.1 E.2.2.1 E.2.2.2
+
+private theorem escrowContrib_zeroData {pid realm k : Pubkey} {a : ChainAcct}
+    (hz : ∀ i, i < a.data.size → byteArrayRead a.data i = 0) :
+    escrowContrib pid realm k (some a) = 0 := by
+  unfold escrowContrib
+  dsimp only
+  split
+  · rename_i h
+    have hSz : a.data.size = VoteEscrow.size.toNat := by
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact h.2
+    have h88 : VoteEscrow.size.toNat = 88 := rfl
+    have hMag : (VoteEscrow.readBytes a.data).magic = 0 := by
+      change byteArrayReadU32 a.data 0 = 0
+      unfold byteArrayReadU32
+      rw [hz 0 (by omega), hz (0 + 1) (by omega), hz (0 + 2) (by omega), hz (0 + 3) (by omega)]
+      rfl
+    rw [hMag]
+    have hne : ((0 : UInt32) == GOV_ESCROW_MAGIC) = false := by decide
+    simp [hne]
+  · rfl
+
+private theorem escrowContrib_of_owner_ne {pid realm k : Pubkey} {a : ChainAcct} (h : a.owner ≠ pid) :
+    escrowContrib pid realm k (some a) = 0 := by
+  simp [escrowContrib, h]
+
+private theorem govOutsideStep_inv {pid realm vault auth : Pubkey} {c c' : Chain}
+    (inv : RealmEscrowSolvent pid realm vault auth c.accts ∧ VaultNoCloseAuth vault c.accts)
+    (env : govOutsideStep pid vault auth c c') :
+    RealmEscrowSolvent pid realm vault auth c'.accts ∧ VaultNoCloseAuth vault c'.accts := by
+  obtain ⟨ext, hNe, hExt, hRule⟩ := env
+  obtain ⟨hInv, hNoClose⟩ := inv
+  have hAll := hInv
+  obtain ⟨⟨rA, hR, hRO, hRSz, hRMag, hRV, hRLam⟩,
+    ⟨vA, hV, hVO, hVSz, hVSplO, hVDel, hVNat, hVSt, hVLam⟩, _⟩ := hInv
+  have hCls := hNoClose vA hV
+  have keeps : ∀ k a, c.accts k = some a → a.owner ≠ ext → a.lamports ≠ 0 →
+      ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data ∧ a'.lamports ≠ 0 := by
+    intro k a hk hOwn hLam
+    obtain ⟨lam', hLe, hPost⟩ := hExt.ownerRule k a hk hOwn
+    refine ⟨_, hPost, rfl, rfl, fun h0 => hLam (UInt64.toNat_inj.mp ?_)⟩
+    change lam' = 0 at h0
+    subst h0
+    exact Nat.le_zero.mp hLe
+  have hRealm : ∃ r', c'.accts realm = some r' ∧ r'.owner = pid ∧ r'.data.size = GovRealm.size.toNat ∧
+      (GovRealm.readBytes r'.data).magic = GOV_REALM_MAGIC ∧
+      (GovRealm.readBytes r'.data).escrowVault = vault ∧ r'.lamports ≠ 0 := by
+    obtain ⟨r', hk, hO, hD, hL⟩ := keeps realm rA hR (by rw [hRO]; exact hNe.symm) hRLam
+    exact ⟨r', hk, hO.trans hRO, hD ▸ hRSz, hD ▸ hRMag, hD ▸ hRV, hL⟩
+  have hVault : ∃ v', c'.accts vault = some v' ∧ v'.owner = splTokenProgId ∧ v'.data.size = 165 ∧
+      v'.splOwner = auth ∧ v'.splDelegateOpt = 0 ∧ v'.splIsNative = 0 ∧ v'.splState = 1 ∧
+      v'.lamports ≠ 0 ∧ vaultSplBalance c.accts vault ≤ v'.splAmount.toNat ∧ v'.splCloseAuthOpt = 0 := by
+    have hBal : vaultSplBalance c.accts vault = vA.splAmount.toNat := by simp [vaultSplBalance, hV]
+    by_cases hSpl : ext = splTokenProgId
+    · obtain ⟨signers, hValid, hTok⟩ := hExt.splTokenRule hSpl
+      have noAuth : auth ∉ signers := fun h => hValid auth h (.inr ⟨not_false, fun hne => hne rfl⟩)
+      have hInit : vA.isInitSplTokenV1 := ⟨hVO, hVSz, hVSt⟩
+      rcases hTok vault vA hV hInit with ⟨v', hPost, hInit', _, hOwn, hDel, _, hCls', _, hAmt⟩ |
+        hOwnIn | ⟨hDelNz, _⟩ | ⟨hClsNz, _⟩
+      · obtain ⟨hNat, hLam⟩ := hRule hSpl vA v' hV hInit hVSplO hVDel hCls hVNat hVLam hPost
+        exact ⟨v', hPost, hInit'.1, hInit'.2.1, hOwn.trans hVSplO, hDel.trans hVDel, hNat, hInit'.2.2,
+          hLam, hBal ▸ hAmt, hCls'.trans hCls⟩
+      · exact absurd (hVSplO ▸ hOwnIn) noAuth
+      · exact absurd hVDel hDelNz
+      · exact absurd hCls hClsNz
+    · obtain ⟨v', hk, hO, hD, hL⟩ := keeps vault vA hV (by rw [hVO]; exact Ne.symm hSpl) hVLam
+      refine ⟨v', hk, hO.trans hVO, hD ▸ hVSz, ?_, ?_, ?_, ?_, hL, ?_, ?_⟩
+      · simpa [ChainAcct.splOwner, hD] using hVSplO
+      · simpa [ChainAcct.splDelegateOpt, hD] using hVDel
+      · simpa [ChainAcct.splIsNative, hD] using hVNat
+      · simpa [ChainAcct.splState, hD] using hVSt
+      · simp [hBal, ChainAcct.splAmount, hD]
+      · simpa [ChainAcct.splCloseAuthOpt, hD] using hCls
+  obtain ⟨v', hV', h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hVault
+  refine ⟨realmEscrowSolvent_of_nonIncreasing hAll hRealm ⟨v', hV', h1, h2, h3, h4, h5, h6, h7, h8⟩
+    (fun k => ?_), fun a ha => ?_⟩
+  · cases hPost : c'.accts k with
+    | none => exact Nat.zero_le _
+    | some a' =>
+      by_cases hOwn : a'.owner = pid
+      · by_cases hOld : ∃ a, c.accts k = some a ∧ a.owner = pid
+        · obtain ⟨a, hk, hO⟩ := hOld
+          obtain ⟨lam', _, hSame⟩ := hExt.ownerRule k a hk (by rw [hO]; exact hNe.symm)
+          rw [hPost] at hSame
+          cases hSame
+          rw [hk]
+          exact Nat.le_refl _
+        · have hNew : c.accts k = none ∨ ∃ a, c.accts k = some a ∧ a.owner ≠ pid := by
+            cases hk : c.accts k with
+            | none => exact .inl rfl
+            | some a => exact .inr ⟨a, rfl, fun hO => hOld ⟨a, hk, hO⟩⟩
+          rw [escrowContrib_zeroData (hExt.assignZeroInit pid k a' hNe.symm hNew hPost hOwn)]
+          exact Nat.zero_le _
+      · rw [escrowContrib_of_owner_ne hOwn]
+        exact Nat.zero_le _
+  · rw [hV'] at ha
+    cases ha
+    exact h9
+
+private theorem initRealm_vaultNoCloseAuth {c0 : Chain} {pid realm vault : Pubkey}
+    {mint tok : TxAccMeta} {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hB : GovTxBounds c0 (⟨realm, true⟩ :: mint :: ⟨vault, false⟩ :: tok :: rest) sg ix)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 0)
+    (ok : govOk c0 pid (⟨realm, true⟩ :: mint :: ⟨vault, false⟩ :: tok :: rest) sg ix = true)
+    (hLam : (c0.acctOrEmpty vault).lamports ≠ 0) :
+    VaultNoCloseAuth vault
+      (runGov c0 pid (⟨realm, true⟩ :: mint :: ⟨vault, false⟩ :: tok :: rest) sg ix).accts := by
+  intro a ha
+  have F := initRealm_step_facts hB hPos hOp ok
+  have hNe : vault ≠ realm := by
+    have hNd := hB.2
+    simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
+    exact fun h => hNd.1.2.1 h.symm
+  cases hOld : c0.accts vault with
+  | none => exact absurd (by simp [Chain.acctOrEmpty, hOld]) hLam
+  | some v0 =>
+    have hEq : c0.acctOrEmpty vault = v0 := by simp [Chain.acctOrEmpty, hOld]
+    rw [acct_eq_of_frame (F.frame vault hNe) hOld (hEq ▸ hLam)] at ha
+    cases ha
+    exact hEq ▸ F.vaultClose0
+
 /-- `ProgramContract` of the Governance module for one realm. -/
 def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid where
   ops := govOps
@@ -150,10 +314,14 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
       hSame | hSigned
     · exact hSame
     · exact absurd hSigned.1 hSign
-  Inv := fun c => RealmEscrowSolvent pid realm vault auth c.accts
+  Inv := fun c => RealmEscrowSolvent pid realm vault auth c.accts ∧ VaultNoCloseAuth vault c.accts
   ledgerVC := fun _ _ c ms sg ix inv adm _ _ _ _ => by
     rw [govProgram_run]
-    exact escrowGenesisAndPreservation_proved.2 c pid realm vault auth ms sg ix adm.1 adm.2.1 adm.2.2 inv
+    refine ⟨escrowGenesisAndPreservation_proved.2 c pid realm vault auth ms sg ix adm.1 adm.2.1 adm.2.2
+      inv.1, fun a ha => ?_⟩
+    obtain ⟨_, ⟨vA, hV, _, hVSz, hVSplO, hVDel, hVNat, _, hVLam⟩, _⟩ := inv.1
+    exact (vaultCloseAuth_preserved c pid vault auth ms sg ix adm.1 adm.2.1 vA hV hVSz hVSplO hVDel
+      hVNat hVLam a ha).trans (inv.2 vA hV)
   Genesis := fun c => ∃ c0 mint tok rest sg ix,
     let ms : List TxAccMeta := ⟨realm, true⟩ :: mint :: ⟨vault, false⟩ :: tok :: rest
     GovTxBounds c0 ms sg ix ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ govOk c0 pid ms sg ix = true ∧
@@ -162,13 +330,10 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
     (c0.acctOrEmpty vault).splOwner = auth ∧ c = runGov c0 pid ms sg ix
   genesis_inv := fun c ⟨c0, mint, tok, rest, sg, ix, hB, hPos, hOp, ok, hr, hv, hn, hz, hAuth, hc⟩ => by
     subst hc hAuth
-    exact escrowGenesisAndPreservation_proved.1 c0 pid ⟨realm, true⟩ mint ⟨vault, false⟩ tok rest sg ix
-      hB hPos hOp ok hr hv hn hz
-  Env := fun c c' => c'.accts = c.accts
-  env_inv := fun c c' inv env => by
-    change RealmEscrowSolvent pid realm vault auth c'.accts
-    rw [env]
-    exact inv
+    exact ⟨escrowGenesisAndPreservation_proved.1 c0 pid ⟨realm, true⟩ mint ⟨vault, false⟩ tok rest sg ix
+      hB hPos hOp ok hr hv hn hz, initRealm_vaultNoCloseAuth hB hPos hOp ok hv⟩
+  Env := govOutsideStep pid vault auth
+  env_inv := fun _ _ inv env => govOutsideStep_inv inv env
   tick_inv := fun _ _ inv _ => inv
   footprint := fun op ms =>
     if op = 5 then some ((ms.take 1).map TxAccMeta.key)
@@ -198,13 +363,28 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
         exact keep _ ((veto_step_frame adm.1 hPos hOp ok).2.2 k hk'.1 hk'.2)
       · simp [h5, h10] at hFp
 
-/-- Escrow solvency across every Governance trace from a successful `InitGovRealm`. -/
+/-- Every `govOutsideStep` is a step of the contract's traces, at the signer parameters under which
+    every key except `auth` may sign. -/
+theorem gov_outside_step {pid realm vault auth : Pubkey} {c c' : Chain}
+    (h : govOutsideStep pid vault auth c c') :
+    (govContract pid realm vault auth).Step (fun _ => False) (fun _ => False) (· ≠ auth)
+      c .externalBenign c' :=
+  .env (govOutsideStep_benign h) h
+
+/-- **Escrow solvency across every Governance trace** from a successful `InitGovRealm`: the vault
+    covers the sum of all live vote escrows, including escrows of voters whose token accounts were
+    created or funded after `InitGovRealm`. A trace consists of Governance transactions that `auth`
+    does not sign (`Adm`), clock advances, and instructions of other programs (`govOutsideStep`,
+    which carries the one SPL Token assumption `splTokenVaultRule`).
+
+    See `govOutsideStep` for what a trace does not cover. `gov_new_voter_lock_trace`
+    (ProgramInstancesGovWitness) is a worked example. -/
 theorem gov_solvency_trace {pid realm vault auth : Pubkey} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (govContract pid realm vault auth).Genesis c0)
     (h : ReachChain ((govContract pid realm vault auth).Step isOffCurve isProgPda allowed) c0 cN tr) :
     RealmEscrowSolvent pid realm vault auth cN.accts :=
-  (govContract pid realm vault auth).trace hGen h
+  ((govContract pid realm vault auth).trace hGen h).1
 
 /-- The Governance genesis predicate is inhabited by the state after a concrete successful
     `InitGovRealm`. -/
@@ -279,7 +459,8 @@ def Unlocked (vault ownerTok : Pubkey) (amount : UInt64) (c c' : Chain) : Prop :
   (c'.acctOrEmpty ownerTok).splAmount = (c.acctOrEmpty ownerTok).splAmount + amount
 
 /-- From a locked escrow: advance the clock to `unlockSlot`, then `UnlockVoteCoins` succeeds with the
-    exact token movement and the realm stays solvent. -/
+    exact token movement and the realm stays solvent. `K.Inv`, assumed and kept, is solvency together
+    with "the vault has no close authority"; every trace state from `InitGovRealm` satisfies it. -/
 theorem gov_wait_unlock_liveness (pid realm vault auth escrow owner ownerTok mint : Pubkey)
     (sg : List Pubkey) (amount unlockSlot : UInt64) (dec : UInt8) {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k) :
