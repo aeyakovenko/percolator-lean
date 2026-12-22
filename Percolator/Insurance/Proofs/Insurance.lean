@@ -7,6 +7,7 @@ import LeanSVM.Verify.TypedCpiExt
 import LeanSVM.Verify.CryptoPda
 import LeanSVM.Verify.ConstructiveCpiFwd
 import LeanSVM.Verify.Hygiene
+import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
 
 /-!
 # Percolator.Insurance.Proofs.Insurance
@@ -1372,7 +1373,8 @@ private theorem initPool_peel_prefix {c : Chain} {pid : Pubkey} {ms : List TxAcc
   let s0 := serializeTx c ms sg ix pid
   have hv := S.bounds.valid_input pid
   have hLenSpecs : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
-  unfold handleInitPool at hRun
+  rw [handleInitPool_eq_steps _ _ (initPool_sep_of_setup S _ hv)] at hRun
+  unfold initPoolSteps at hRun
   obtain ⟨⟨a0, a1, a2, a3, a4, a5, a6, ixSl, pidPtr⟩, sP, hParse, hRest⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨rfl, h7s, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, nd0, nd1, nd2, nd3, nd4, nd5, nd6⟩ :=
     hv.parseStrict7_ok hParse

@@ -2,6 +2,7 @@
   Percolator.Insurance.Proofs.RealCoreOp1 — Linked (`runInsCpiL`) `InsOwnedTyped` preservation
   for `Op 1 Deposit` under real `Percolator.Core.dispatch`.
 -/
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import Percolator.Insurance.Proofs.RealCoreStage
 import LeanSVM.Verify.Hygiene
 
@@ -328,7 +329,7 @@ theorem op1_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAccMeta}
   subst hOpEq
   unfold handleDeposit at hDispL
   obtain ⟨kind, hKindD, hDepL⟩ := sw_ro_peel (ro_peekPoolKind _) (sw_peekPoolKind _) hDispL
-  unfold handleDepositK at hDepL
+  rw [handleDepositK_eq] at hDepL
   obtain ⟨ixRes2, hIx2D, hDepL⟩ := sw_ro_peel (ro_parseIxOnly _) (SwapCpiFree.parseIxOnly _) hDepL
   have hIx2Eq := (SvmStep.ok.inj (hIx2D.symm.trans hParseIx)).1
   subst hIx2Eq
@@ -674,7 +675,7 @@ theorem op1_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAccMeta}
     · rw [ite_eq_right hp] at h1 ⊢
       exact (bind_ok_iff ..).mpr ⟨v, sD0, h1, h2⟩
   have hDepD : handleDepositK kind ACC_MEM_LO sD0 = .ok () sPostD := by
-    unfold handleDepositK
+    rw [handleDepositK_eq]
     refine (bind_ok_iff ..).mpr ⟨_, sD0, hIx2D, (bind_ok_iff ..).mpr ⟨(), sD0, hReq10,
       (bind_ok_iff ..).mpr ⟨_, sD0, hN1, (bind_ok_iff ..).mpr ⟨_, sD0, hN2,
       (bind_ok_iff ..).mpr ⟨_, sD0, hN3, (bind_ok_iff ..).mpr ⟨_, sD0, hN4,

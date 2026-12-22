@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceDepositCommit
 import Percolator.Verify.AbstractInsuranceSpecs
@@ -602,7 +603,7 @@ private theorem deposit_zero_dilution_core {c : Chain} {pid : Pubkey} {ms : List
       · simp [Pure.pure, SolanaM.pure] at hPeek
         exact hPeek.2.symm
     subst hPeekEq
-    unfold handleDepositK at hDepK
+    rw [handleDepositK_eq] at hDepK
     svm_symexec hDepK using [InsuranceModule.requireNonDup, checkInsPool]
     cases hv.parseIxOnly_valid.symm.trans hparse
     have h10 : 10 ≤ ms.length := by

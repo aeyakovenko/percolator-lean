@@ -8,6 +8,7 @@
 import Percolator.Insurance.Proofs.InsuranceOp0Frame
 import Percolator.Insurance.Proofs.RealCoreLinkedBridge
 import LeanSVM.Verify.Hygiene
+import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
 
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs
@@ -668,7 +669,10 @@ theorem op0_linked_eq_direct {c : Chain} {pid core : Pubkey} {ms : List TxAccMet
     subst hOpEq
     exact hDispL
   -- Peel `parseStrict7` on `s0`
-  unfold handleInitPool at hInitL
+  have hvL : ValidSerializedInput sL ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
+    { S.bounds.valid_input_withCpi pid (realCoreCpi pid core) with }
+  rw [handleInitPool_eq_steps _ _ (initPool_sep_of_setup S _ hvL)] at hInitL
+  unfold initPoolSteps at hInitL
   obtain ⟨⟨pool, payer, mkt, dex, quoteMint, percProg, sysProg, ixV, progId⟩, hP7, hBodyL⟩ :=
     sw_ro_peel (ro_parseStrict7 _ _) (sw_parseStrict7 _ _) hInitL
   have h7 : 7 ≤ ms.length := by
@@ -1024,7 +1028,8 @@ theorem op0_linked_eq_direct {c : Chain} {pid core : Pubkey} {ms : List TxAccMet
     · rw [ite_eq_right hp] at h1 ⊢
       exact (bind_ok_iff ..).mpr ⟨v, s0, h1, h2⟩
   have hInitD : handleInitPool ACC_MEM_LO s0 = .ok () sPostD := by
-    unfold handleInitPool
+    rw [handleInitPool_eq_steps _ _ (initPool_sep_of_setup S _ hv)]
+    unfold initPoolSteps
     exact (bind_ok_iff ..).mpr ⟨_, s0, hP7,
       (bind_ok_iff ..).mpr ⟨(), s0, hR1,
       (bind_ok_iff ..).mpr ⟨b2, s0, hR2,

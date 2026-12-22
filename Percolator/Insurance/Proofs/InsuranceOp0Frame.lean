@@ -6,6 +6,7 @@
   2. If `payer` is not `pid`-owned, it stays non-`pid`-owned.
 -/
 import Percolator.Insurance.Proofs.InsuranceOp0Cpi
+import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
 
 namespace Percolator.Insurance.Proofs
 
@@ -269,7 +270,8 @@ theorem op0_payer_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     rw [CheckedDispatch.bind_ok hLd]
     rfl
   rw [hOp0] at hDisp
-  unfold handleInitPool at hDisp
+  rw [handleInitPool_eq_steps _ _ (initPool_sep_of_setup S _ hv)] at hDisp
+  unfold initPoolSteps at hDisp
   obtain ⟨⟨a0, a1, a2, a3, a4, a5, a6, ixSl, pidPtr⟩, hP7, hBody⟩ :=
     ro_peel (ro_parseStrict7 _ _) hDisp
   have hSlots7 : a0 = S.slots.slotPtr 0 ∧ a1 = S.slots.slotPtr 1 ∧ a6 = S.slots.slotPtr 6 := by

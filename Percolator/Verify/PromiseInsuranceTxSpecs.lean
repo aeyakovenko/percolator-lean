@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import Percolator.Verify.AbstractInsuranceSpecs
 /-!
 # Insurance and buffer pool deposit/withdraw specs on a serialized transaction (issue #201)
@@ -17,7 +18,7 @@ private theorem depositChecks {k : UInt8} {input : Ptr} {s s' : SvmState}
     (h : InsuranceModule.handleDepositK k input s = .ok () s') :
     ∃ a : InsLiquidityAccounts, a.Parsed input s ∧ s.mem a.market = ABI.nonDupMarker ∧
       s.readU8 (a.market + ABI.accIsWritableOffset) ≠ 0 := by
-  unfold InsuranceModule.handleDepositK at h
+  rw [InsuranceModule.handleDepositK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
   exact ⟨⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId⟩,
     ⟨hparse, UInt64.le_iff_toNat_le.mp hreq.1, hreq.2.elim (fun e => Nat.le_of_eq (congrArg UInt64.toNat e).symm)

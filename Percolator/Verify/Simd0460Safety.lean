@@ -544,7 +544,7 @@ theorem reward_op2_submitBid_targetEscrow_strictDataReadSafe {c : Chain} {ms : L
         .err (.programError Percolator.RewardModule.RErr.vaultMismatch) st) :=
   strictSizeGeWord_safe b k hkNd 165 64 Percolator.RewardModule.RErr.vaultMismatch (by decide) delta
 
-/-- Insurance `checkInsPool` guard-pattern model (`InsuranceModule.lean:234, 773`): `pool`
+/-- Insurance `checkInsPool` guard-pattern model (`Insurance/Impl/Helpers.lean:36`, `InsuranceDsl.lean:175`): `pool`
     (`dataLen >= InsPoolOff.size`) before `InsPoolOff.totalShares` load. -/
 theorem insurance_pool_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

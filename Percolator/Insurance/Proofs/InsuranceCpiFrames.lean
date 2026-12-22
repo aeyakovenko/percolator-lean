@@ -3,6 +3,7 @@
   Op 1 (`Deposit`) direct-mode CPI slot-preservation & account-metadata frame (`op1_slot_frame`),
   using `InsuranceFrameKit` + `InsuranceOp1Rec` + `InsuranceDeposit`.
 -/
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import Percolator.Insurance.Proofs.InsuranceOp1Rec
 
 set_option autoImplicit false
@@ -118,7 +119,7 @@ theorem op1_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       exact hK9
     rw [hK9'] at hF
     exact hF
-  unfold handleDepositK at hDepK
+  rw [handleDepositK_eq] at hDepK
   rw [CheckedDispatch.bind_ok hvC.parseIxOnly_valid] at hDepK
   dsimp only at hDepK
   obtain ⟨_, _, hDepK⟩ := ro_peel (ro_require _ _) hDepK

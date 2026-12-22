@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Abi.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceDeposit
@@ -272,7 +273,7 @@ private theorem depIns_dispatch_ok_gen (c : Chain) (hSlot80 : c.slot = 80)
           decide)
       rw [hK]
     rw [bind_ok hPeek]
-    unfold handleDepositK
+    rw [handleDepositK_eq]
     rw [bind_ok hParse]
     dsimp only
     rw [bind_ok (by

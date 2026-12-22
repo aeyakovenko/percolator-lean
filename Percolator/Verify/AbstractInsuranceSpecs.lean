@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.InsuranceDepositRefine
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.AbstractInsuranceSpecsModel
 import Percolator.Verify.AbstractKernelSpecsCtx
@@ -230,7 +231,7 @@ theorem Kit.depositK_run {k : UInt8} {input : Ptr} {s s' : SvmState} (hSp : Math
           DepositPricing amount.toNat (s.readU64 (pool.dataPtr + InsPoolOff.totalShares)).toNat
             nav minted.toNat newTotSh.toNat ∧
           (s.readU64 (pool.dataPtr + InsPoolOff.totalShares)).toNat ≤ newTotSh.toNat) := by
-  unfold InsuranceModule.handleDepositK at h
+  rw [InsuranceModule.handleDepositK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
   replace h := peel_optLoad h
   svm_symexec h using [requireMarketId]
@@ -519,7 +520,7 @@ theorem Kit.signedWithdrawal {s t u : SvmState} {k : UInt8}
 /-- The payout `handleWithdraw` asks Core for: the live pro-rata share of the pool cash, capped by the locked exit
     quote when a withdraw delay is configured. The Core CPI runs exactly when it is positive. This is the payout on
     a live market: `mkt` owned by Percolator, full size, market magic, and `marketId` equal to the pool's. For an
-    invalid or reused market the handler forces the cash to zero (`InsuranceModule.lean:708-715`), so it pays `0`. -/
+    invalid or reused market the handler forces the cash to zero (`InsuranceDsl.lean:110-116`), so it pays `0`. -/
 abbrev Kit.withdrawPayoutNat (s : SvmState) (pool receipt mkt : AccountView) (ix : LeanSVM.ByteSlice)
     (cashOff : UInt64) : Nat :=
   let burn := (s.readU64 (ix.ptr + 1)).toNat
@@ -549,7 +550,7 @@ theorem compiled_deposit_binds_marketId {input : Ptr} {k : UInt8} {s s' : SvmSta
       s.readU32 (mkt.dataPtr + MktOff.magic) = MAGIC_MARKET ∧
       s.readU64 (pool.dataPtr + InsPoolOff.marketId) = s.readU64 (mkt.dataPtr + MktOff.marketId) := by
   replace h := runOfPoolKind (g := handleDepositK) hK h
-  unfold InsuranceModule.handleDepositK at h
+  rw [InsuranceModule.handleDepositK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
   replace h := peel_optLoad h
   svm_symexec h using [requireMarketId]
@@ -562,7 +563,7 @@ theorem insuranceModule_deposit_enforces_ix_len {input : Ptr} {k : UInt8} {s s' 
     ∃ (n : UInt64) (pool : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ (ix.len = 9 ∨ 17 ≤ ix.len.toNat) := by
   replace h := runOfPoolKind (g := handleDepositK) hK h
-  unfold InsuranceModule.handleDepositK at h
+  rw [InsuranceModule.handleDepositK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
   exact ⟨n, pool, ix, progId, hparse, hreq.2.elim Or.inl (fun h17 => Or.inr (UInt64.le_iff_toNat_le.mp h17))⟩
 /-- Issue #98 Item 5b (rejection): `handleDepositK` rejects truncated `10 ≤ ix.len < 17` payloads. -/
@@ -574,7 +575,7 @@ theorem insuranceModule_depositK_rejects_truncated_minShares {kind : UInt8} {inp
   have hCond : (n >= 10 && (ix.len == 9 || ix.len >= 17)) = false := by
     simp [UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
     omega
-  unfold InsuranceModule.handleDepositK
+  rw [InsuranceModule.handleDepositK_eq]
   simp only [Bind.bind, SolanaM.bind, hp, SolanaM.require, hCond, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
 /-- Issue #98 Item 6: `InitPool` enforces `2_060_160 ≤ rentLamports` (`(128 + InsPoolOff.size) * 6_960`). -/
 theorem insuranceModule_initPool_enforces_rent_floor_168 {input : Ptr} {s s' : SvmState}
@@ -584,6 +585,10 @@ theorem insuranceModule_initPool_enforces_rent_floor_168 {input : Ptr} {s s' : S
       2_060_160 ≤ (s.readU64 (ix.ptr + 10)).toNat ∧
       (128 + InsPoolOff.size.toNat) * 6_960 ≤ (s.readU64 (ix.ptr + 10)).toNat := by
   unfold InsuranceModule.handleInitPool at h
+  svm_symexec h
+  obtain ⟨g, sG, h, _⟩ := (bind_ok_iff ..).mp h
+  unfold InsuranceModule.initPoolPrefix at h
+  dsimp only at h
   svm_symexec h
   replace h := peel_optLoadU8 (peel_optLoad h)
   svm_symexec h
