@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.RewardLiveness
+import Percolator.Reward.Proofs.RewardDslEq
 import LeanSVM.Verify.ConstructivePdaTransferAuto
 import Percolator.Reward.Proofs.RewardHelpers
 import Percolator.Reward.Proofs.RewardBurnFwd
@@ -204,7 +205,7 @@ theorem settle_prefix_fwd {c : Chain} {pid cfg ep auth tEscrow tMint : Pubkey}
       decide), hA0]
   refine ⟨s1, hPlain1, hMem1, hSp1, ?_⟩
   rw [hDisp]
-  unfold handleSettleEpoch
+  rw [handleSettleEpoch_eq]
   rw [bind_ok hParse]
   dsimp only
   rw [bind_ok (require_succeeds _ _ _ (decide_eq_true hGe6)),

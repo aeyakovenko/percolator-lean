@@ -1,4 +1,5 @@
 import LeanSVM.Verify.ExitViewAuto
+import Percolator.Reward.Proofs.RewardDslEq
 import LeanSVM.Verify.ConstructiveAuto
 import LeanSVM.Verify.Token2022Specs
 import Percolator.Verify.TypedCertifiedRewardModule
@@ -347,7 +348,7 @@ theorem claim_reaches_transfer (h : Ready s i specs width) : ∃ v, AtTransfer s
     ⟨rfl, h.token⟩
   have positive := UInt64.lt_of_lt_of_le h.budget.positive
     (UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_add_left _ _) h.budget.bidCap))
-  unfold handleClaimQuote
+  rw [handleClaimQuote_eq]
   refine (bind_ok h.valid.parseIxOnly_valid).trans ?_
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true count))).trans ?_
   iterate 8 refine (bind_ok (nc _ (by decide))).trans ?_

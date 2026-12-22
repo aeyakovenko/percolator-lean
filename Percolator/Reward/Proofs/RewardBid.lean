@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardBidCore
+import Percolator.Reward.Proofs.RewardDslEq
 
 /-!
 # Percolator.Reward.Proofs.RewardBid
@@ -741,7 +742,7 @@ theorem submitBid_peel_prefix {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   have hOp1 : ¬ ((2 : UInt8) == 1) = true := by decide
   have hOp2 : ((2 : UInt8) == 2) = true := by decide
   rw [ite_eq_right hOp0, ite_eq_right hOp1, ite_eq_left hOp2] at hRun
-  unfold handleSubmitBid at hRun
+  rw [handleSubmitBid_eq] at hRun
   have hParse' : LeanSVM.Input.parseIxOnly ACC_MEM_LO S.slots.sPre =
       .ok (UInt64.ofNat (txAccSpecs c ms sg).length, S.slots.slotPtr 0,
         { ptr := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, len := UInt64.ofNat ix.size },
@@ -1360,7 +1361,7 @@ theorem submitBidRejectsBadAuthClosedOrAliased_proved :
           rw [hLenS]
           simp
           omega) hMk, hf⟩
-    unfold handleSubmitBid at hRun
+    rw [handleSubmitBid_eq] at hRun
     rw [bid_bind_ok_rw hv.parseIxOnly_valid] at hRun
     dsimp only at hRun
     rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hReq, hRun⟩

@@ -9,8 +9,8 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verif
 open Percolator Percolator.RewardModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.TypedRewardModuleSpecs (rewardModule_init_pins_authorities
   rewardModule_deposit_claim_conserved rewardModule_startEpoch_requires_vault_owner)
-def expectedElfSize : Nat := 38768
-def expectedSha256Hex : String := "166d9b2db200f8ef9ab1cc552feaf97ea31ce876d6bcaed409d220701684a08e"
+def expectedElfSize : Nat := 39152
+def expectedSha256Hex : String := "fc30e969443b4281641047bfbb01c0d9b2459a2b4a6130ba078828a9339f3ed1"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     RewardModule.entrypoint input s = (0, post) ↔ RewardModule.dispatch input s = .ok () post :=
   runEntry_ok_iff

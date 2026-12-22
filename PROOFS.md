@@ -340,7 +340,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | PercolatorVault | [`percolatorVault_init_pins_authorities`](Percolator/Verify/AbstractCompanionSuite.lean#L442), [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L783), [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L550) |
 | InsuranceModule | [`compiled_deposit_pricing_and_cpi`](Percolator/Verify/AbstractInsuranceSpecs.lean#L400), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1350), [`compiled_withdraw_timer_gate`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1345), [`compiled_requestWithdraw_locks_timer`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1380) |
 | InsuranceModule ledger | [`compiled_insDeposit_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L403), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1366), [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94) |
-| RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L153), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L760), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L49), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L290) |
+| RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L156), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L765), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L290) |
 | GovernanceModule | [`gov_lock_credits_exact_amount`](Percolator/Verify/AbstractGovernanceSpecs.lean#L869), [`gov_castVote_no_double_vote_and_locks_past_end`](Percolator/Verify/AbstractGovernanceSpecs.lean#L734), [`gov_unlock_owner_only_and_disjoint_from_voting`](Percolator/Verify/AbstractGovernanceSpecs.lean#L775), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L1114) |
 | IncentivesModule | [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L157), [`incentives_only_cpi_is_capped_mint`](Percolator/Verify/AbstractIncentivesSpecs.lean#L789), [`incentives_target_indexed_global_issuance`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1363), [`incentives_applyGov_rejects_vetoed`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1072) |
 | OracleAdapter | [`oracleAdapter_crank_respects_pin_and_auth`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L361), [`oracleAdapter_init_pins_feed_and_market`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L441) |
@@ -390,7 +390,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
   whose clock-and-feed chain starts from an **existentially quantified** state (the former projection
   `oracleAmm_blackout_fail_closed` was removed as redundant); the entry-anchored form is the feed part of
   `oracleAmm_reducing_clamp_exact_from`.
-- **RewardModule claim.** [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L49) states the bid and claim
+- **RewardModule claim.** [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50) states the bid and claim
   checks on the parsed accounts. A claim requires the settled epoch and a receipt bound to the signing
   bidder, configuration, epoch key and epoch ID. The quote vault key must match the configuration.
   Conservation applies to the payout formulas. Committed balances require a separate proof.
@@ -430,10 +430,10 @@ restricted as stated, are listed at the end of this section. The local ones incl
   the stated arithmetic premises. These are about the gate kernel, not the whole `WithdrawVault` handler.
 - [`checkAllLegsFlatLoop_succeeds`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L819): the flat-leg loop kernel.
 - [`rewardModule_maxEpochPot_at_maxRate`](Percolator/Verify/TypedCompanionFixes.lean#L159),
-  [`startEpochTail_terminal_succeeds`](Percolator/Verify/TypedRewardModuleSpecs.lean#L444),
-  [`startEpochTail_terminal_dust_succeeds`](Percolator/Verify/TypedRewardModuleSpecs.lean#L547),
-  [`rewardModule_startEpoch_recreated_clears`](Percolator/Verify/TypedRewardModuleSpecs.lean#L822), and
-  [`rewardModule_startEpoch_recreated_submin_clears`](Percolator/Verify/TypedRewardModuleSpecs.lean#L875): RewardModule pot-cap,
+  [`startEpochTail_terminal_succeeds`](Percolator/Verify/TypedRewardModuleSpecs.lean#L447),
+  [`startEpochTail_terminal_dust_succeeds`](Percolator/Verify/TypedRewardModuleSpecs.lean#L550),
+  [`rewardModule_startEpoch_recreated_clears`](Percolator/Verify/TypedRewardModuleSpecs.lean#L828), and
+  [`rewardModule_startEpoch_recreated_submin_clears`](Percolator/Verify/TypedRewardModuleSpecs.lean#L881): RewardModule pot-cap,
   start-epoch tail, and handler-level zero-CPI mismatched-market drain for both `< minBatchQuote` and
   `≥ minBatchQuote`.
 
@@ -590,7 +590,7 @@ machine outcome with the literal type of one Layer 0 theorem, so it is exactly a
 | `Core` | `percolator.so` | `130,528` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | [`certified_core_refines_dispatch_ok`](Percolator/Verify/TypedCertifiedCore.lean#L154), [`certified_core_chain_step_preserves_globalInv`](Percolator/Verify/TypedCertifiedCore.lean#L71) (no `WaveHandlers` premise: `core_wave_handlers` is supplied internally, as in `certified_core_trace_*` in `PromiseCertifiedForward`) |
 | `PercolatorVault` | `percolator_vault.so` | `72,992` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | [`certified_percolatorVault_deposit_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L27), [`certified_percolatorVault_withdraw_sound`](Percolator/Verify/TypedCertifiedPercolatorVault.lean#L35) |
 | `InsuranceModule` | `insurance_module.so` | `27,944` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | [`certified_insuranceModule_withdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L29), [`certified_insuranceModule_requestWithdraw_sound`](Percolator/Verify/TypedCertifiedInsuranceModule.lean#L41) |
-| `RewardModule` | `reward_module.so` | `38,672` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | [`certified_rewardModule_init_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L29), [`certified_rewardModule_startEpoch_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L37), [`rewardModule_entrypoint_startEpoch_requires_vault_owner`](Percolator/Verify/TypedCertifiedRewardModule.lean#L45), [`certified_rewardModule_submitBid_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L54), [`certified_rewardModule_claimQuote_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L62) |
+| `RewardModule` | `reward_module.so` | `39,152` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | [`certified_rewardModule_init_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L29), [`certified_rewardModule_startEpoch_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L37), [`rewardModule_entrypoint_startEpoch_requires_vault_owner`](Percolator/Verify/TypedCertifiedRewardModule.lean#L45), [`certified_rewardModule_submitBid_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L54), [`certified_rewardModule_claimQuote_sound`](Percolator/Verify/TypedCertifiedRewardModule.lean#L62) |
 | `GovernanceModule` | `governance_module.so` | `26,704` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | [`certified_governanceModule_lock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L30), [`certified_governanceModule_unlock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L38), [`certified_governanceModule_castVote_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L47) |
 | `IncentivesModule` | `incentives_module.so` | `38,680` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | [`certified_incentivesModule_claimEpoch_sound`](Percolator/Verify/TypedCertifiedIncentivesModule.lean#L28) |
 | `OracleAdapter` | `oracle_adapter.so` | `25,072` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | [`certified_oracleAdapter_init_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L34), [`certified_oracleAdapter_crank_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L24) |
@@ -1347,9 +1347,9 @@ Deriving all those checks from the original accounts and proving ledger commit r
   no CPI baseline, checked privileges, account resolution, disjoint spans, initialized accounts, authority,
   mint linkage, budget and overflow checks, [`MintReady.paid`](https://github.com/aeyakovenko/lean-svm/blob/2db81bbf025d35e0640716f55885bee1deaff9a3/LeanSVM/Verify/SignedMint.lean#L217) proves the call succeeds.
   Supply and destination balance increase by that many units relative to the staged state.
-- RewardModule Op 4. [`claim_reaches_transfer`](Percolator/Verify/PromiseRewardClaimFwd.lean#L314) reaches the transfer for a positive quote,
+- RewardModule Op 4. [`claim_reaches_transfer`](Percolator/Verify/PromiseRewardClaimFwd.lean#L315) reaches the transfer for a positive quote,
   updates the counters including final-claim dust, closes the receipt and refunds its rent.
-  [`paying_claim`](Percolator/Verify/PromiseRewardClaimFwd.lean#L441) uses the SDK's transfer inputs and PDA derivation at that state to prove dispatch,
+  [`paying_claim`](Percolator/Verify/PromiseRewardClaimFwd.lean#L442) uses the SDK's transfer inputs and PDA derivation at that state to prove dispatch,
   preservation of those writes, the log and both token balance changes relative to the original input.
 
 **Forward certified-ELF headlines (`#200` item 15, `#206` G6 lift):

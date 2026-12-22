@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardCrossUtil
+import Percolator.Reward.Proofs.RewardDslEq
 
 /-!
 # Percolator.Reward.Proofs.RewardCrossExec
@@ -138,7 +139,7 @@ theorem startEpoch_linked_prefix {c : Chain} {rewPid corePid cfgKey epKey dex mk
       exact ho)
     rw [hA0] at h1
     exact (hRdPkEq _).trans h1
-  unfold handleStartEpoch
+  rw [handleStartEpoch_eq]
   rw [bind_ok hParse0]
   dsimp only
   rw [bind_ok (require_succeeds _ _ _ (by decide)),

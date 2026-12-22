@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardStartCpiFrame
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardFwdUtil
 
 /-!
@@ -69,7 +70,8 @@ private theorem startEpoch_peel_prefix {c : Chain} {pid cfgKey : Pubkey} {ms : L
   have f0 := S.facts 0 (by omega)
   have f1 := S.facts 1 (by omega)
   have f7 := S.facts 7 (by omega)
-  unfold handleStartEpoch checkRewardCfg at hRun
+  rw [handleStartEpoch_eq] at hRun
+  unfold checkRewardCfg at hRun
   simp only [bind_assoc] at hRun
   svm_symexec hRun
   obtain ⟨n', cfg', ix', prog'⟩ := v

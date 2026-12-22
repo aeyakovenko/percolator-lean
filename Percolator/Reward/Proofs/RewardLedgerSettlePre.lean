@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.RewardLiveness
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardSettle
 import Percolator.Reward.Proofs.RewardBurnPrep
 
@@ -460,7 +461,8 @@ theorem settleEpoch_tight_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
       show ((3 : UInt8) == 3) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hD
     rw [← hD]
     exact hDisp
-  unfold handleSettleEpoch checkRewardCfg checkEpochAcc RewardModule.requireNonDup at hRun
+  rw [handleSettleEpoch_eq] at hRun
+  unfold checkRewardCfg checkEpochAcc RewardModule.requireNonDup at hRun
   simp only [bind_assoc] at hRun
   rw [bind_ok_rw (TxForward.fwd_parseIxOnly S.slots).run] at hRun
   dsimp only at hRun

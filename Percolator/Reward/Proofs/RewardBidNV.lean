@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardBid
+import Percolator.Reward.Proofs.RewardDslEq
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.ConstructivePdaTransferAuto
 import LeanSVM.Verify.SplExitAuto
@@ -730,7 +731,7 @@ private theorem bid60_ok_good :
     ⟨_, hMain.trans (fwd_log64 EVT_SUBMIT_BID 1 300 500 500 s2).run⟩
   have hN8Ix9 : (decide (UInt64.ofNat submitBidMetasAbi.length ≥ 8) &&
       decide (UInt64.ofNat (submitBidIx 300).size ≥ 9)) = true := by decide
-  unfold handleSubmitBid
+  rw [handleSubmitBid_eq]
   rw [hPreStep hP]
   dsimp only [TxBuilderAuto.ixSlice, TxSlotBundle.progIdPtr, TxSlotBundle.specs]
   rw [hPreStep (hReqT hN8Ix9),

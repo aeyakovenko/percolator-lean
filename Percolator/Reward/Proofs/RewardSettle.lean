@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.TypedCpi
@@ -825,7 +826,7 @@ private theorem settleEmpty150_ok :
   have hDL1E : S.slots.sPre.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) = EpochOff.size := by
     rw [f1.dataLen, hSz1]
     rfl
-  unfold handleSettleEpoch
+  rw [handleSettleEpoch_eq]
   rw [bind_ok hP]
   dsimp only
   have hGe6 : decide (UInt64.ofNat settleEpochMetasAbi.length >= 6) = true := by decide

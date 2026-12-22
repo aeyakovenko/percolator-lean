@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.RewardLiveness
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardBid
 
 /-!
@@ -81,7 +82,8 @@ private theorem submitBid_rec_owner {c : Chain} {pid : Pubkey} {ms : List TxAccM
       show ((2 : UInt8) == 2) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hD
     rw [← hD]
     exact hDisp
-  unfold handleSubmitBid RewardModule.requireNonDup at hRun
+  rw [RewardModule.handleSubmitBid_eq] at hRun
+  unfold RewardModule.requireNonDup at hRun
   rw [bind_ok_rw (TxForward.fwd_parseIxOnly S.slots).run] at hRun
   dsimp only at hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hR, hRun⟩

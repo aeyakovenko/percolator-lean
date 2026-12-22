@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.TypedCpi
@@ -806,7 +807,7 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
     unfold requireKeyEq at h
     simp only [bind_assoc] at h
     exact peelPkEq h
-  unfold handleClaimQuote at hRun
+  rw [handleClaimQuote_eq] at hRun
   rcases (bind_ok_iff _ _ _ _ _).mp hRun with ⟨⟨n, cfg0, _, prog0⟩, s0, hp, hr⟩
   have hEq0 := hp.symm.trans hParseS
   cases hEq0
@@ -1352,7 +1353,8 @@ theorem claimQuoteRejectsUnauthorizedOrUnsettled_proved : ClaimQuoteRejectsUnaut
         rw [hOpMem]
       rw [bind_ok hLd] at hDisp
       exact hDisp
-    unfold handleClaimQuote RewardModule.requireNonDup at hRun
+    rw [handleClaimQuote_eq] at hRun
+    unfold RewardModule.requireNonDup at hRun
     rw [bind_ok hv.parseIxOnly_valid] at hRun
     dsimp only at hRun
     rcases (bind_ok_iff _ _ _ _ _).mp hRun with ⟨_, sR, hReqN, hRun⟩

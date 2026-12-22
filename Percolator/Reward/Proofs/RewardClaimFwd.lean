@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.TypedCpi
@@ -778,7 +779,7 @@ theorem fwd_handleClaimQuote_step {s0 s1 s2 s3 s4 s5 s6 sEff sCpi sPost : SvmSta
     exact congrArg (fun v => SvmStep.ok v sEff) hBump_Eff
   have hLdFin : loadU64 (dataPtr p1) EpochOff.claimedQuote sCpi =
       .ok (sCpi.readU64 (dataPtr p1 + EpochOff.claimedQuote)) sCpi := rfl
-  unfold handleClaimQuote
+  rw [handleClaimQuote_eq]
   rw [bind_ok hP]
   dsimp only
   rw [bind_ok (hReqB _ _), bind_ok hN1, bind_ok hN2, bind_ok hN3, bind_ok hN4,

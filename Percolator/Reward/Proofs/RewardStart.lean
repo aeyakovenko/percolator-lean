@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 import Percolator.Verify.TypedRewardModuleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -461,7 +462,8 @@ private theorem startEpoch_availMkt_zero {c : Chain} {pid : Pubkey} {ms : List T
         decide (readPubkey S.slots.sPre (dataPtr mkt + MktOff.rewardRecipient) = readPubkey S.slots.sPre (keyPtr auth)))
     (if mktIsLive then S.slots.sPre.readU64 (dataPtr mkt + MktOff.rewardAccrued) else 0) = 0 := by
   have hPull : startEpochPullAndTail cfg ep dex mkt auth qMint dVault qVault qTok perc S.slots.sPre = .ok () sPost := by
-    unfold handleStartEpoch checkRewardCfg at hRun
+    rw [handleStartEpoch_eq] at hRun
+    unfold checkRewardCfg at hRun
     simp only [bind_assoc] at hRun
     svm_symexec hRun
     obtain ⟨n', cfg', ix', progId'⟩ := v

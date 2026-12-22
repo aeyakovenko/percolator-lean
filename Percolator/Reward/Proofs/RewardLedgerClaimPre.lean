@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.RewardLiveness
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardClaim
 
 /-!
@@ -211,7 +212,8 @@ theorem claimQuote_effects_keep_fields {c : Chain} {pid : Pubkey} {ms : List TxA
             TAG_REW_AUTH (keyPtr (S.slots.slotPtr 0)) bump
         log64 EVT_CLAIM_QUOTE epId bidAmt pay
           (← loadU64 (dataPtr (S.slots.slotPtr 1)) EpochOff.claimedQuote)) sEff = .ok () sPost := by
-  unfold handleClaimQuote checkRewardCfg checkEpochAcc RewardModule.requireNonDup at hRun
+  rw [handleClaimQuote_eq] at hRun
+  unfold checkRewardCfg checkEpochAcc RewardModule.requireNonDup at hRun
   simp only [bind_assoc] at hRun
   rw [bind_ok_rw (TxForward.fwd_parseIxOnly S.slots).run] at hRun
   dsimp only at hRun

@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardFwdUtil
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardClaimFwd
 import LeanSVM.Verify.SplTransport
 import LeanSVM.Verify.CpiCallerTransport
@@ -346,7 +347,7 @@ theorem claim_prefix_fwd {c : Chain} {pid cfg ep rec bidder auth qVault dstTok q
       rw [hA2, hMeta.2.2.2.2.2.2.2.1]
       decide), hA2]
   rw [hDisp]
-  unfold handleClaimQuote
+  rw [handleClaimQuote_eq]
   rw [bind_ok hParse]
   dsimp only
   rw [bind_ok (require_succeeds _ _ _ (decide_eq_true hGe9)),

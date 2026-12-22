@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardInitCore
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 
 /-!
@@ -989,7 +990,8 @@ theorem initReward_peel_prePda {s0 sPost : SvmState} {nAccs ixLen : Nat}
       rw [hOp]
     rw [bind_ok_rw hLd] at hDisp
     exact hDisp
-  unfold handleInitReward RewardModule.requireNonDup at hRun
+  rw [handleInitReward_eq] at hRun
+  unfold RewardModule.requireNonDup at hRun
   rw [bind_ok_rw hParse] at hRun
   dsimp only at hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hReq12, hRun⟩

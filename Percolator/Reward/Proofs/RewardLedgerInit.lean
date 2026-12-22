@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.RewardLiveness
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardInit
 
 /-!
@@ -317,7 +318,8 @@ theorem initReward_genesis_ledger {c : Chain} {pid cfgKey : Pubkey} {ms : List T
         rw [hOpMem]
       rw [bind_ok_rw hLd] at hDisp
       exact hDisp
-    unfold handleInitReward RewardModule.requireNonDup at hRun
+    rw [handleInitReward_eq] at hRun
+    unfold RewardModule.requireNonDup at hRun
     rw [bind_ok_rw hv.parseIxOnly_valid] at hRun
     dsimp only at hRun
     rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hReq12, hRun⟩

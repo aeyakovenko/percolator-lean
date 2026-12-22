@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardSubmitBidPrep
+import Percolator.Reward.Proofs.RewardDslEq
 
 /-!
 # Percolator.Reward.Proofs.RewardSubmitBidFwd
@@ -548,7 +549,7 @@ theorem submitBid_fresh_ok {c : Chain} {pid cfgKey epKey recKey bidderKey srcKey
       have hV := congrArg Fin.val hF
       dsimp only at hV
       omega)
-  unfold handleSubmitBid
+  rw [handleSubmitBid_eq]
   rw [bind_ok (TxForward.fwd_parseIxOnly S.slots).run]
   dsimp only
   have hIxLenEq : (TxBuilderAuto.ixSlice S.slots).len = 9 := by

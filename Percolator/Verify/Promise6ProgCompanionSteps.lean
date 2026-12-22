@@ -3,6 +3,7 @@
   direct `CoreRely` discharge (ZERO `CoreRely` premise!) for non-Core-CPI companion ops (#220 Stage 2 / #176 M10).
 -/
 import Percolator.Verify.Promise6ProgCompanionKit
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
@@ -313,7 +314,8 @@ theorem vault_op6_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Lis
   coreRely_of_foot vault_op6_foot (by decide) hNe hSys hSpl hB live
 theorem reward_op0_foot : HandlerFoot 256 Percolator.RewardModule.handleInitReward := by
   intro input accs ixLen s t hv hr h
-  unfold Percolator.RewardModule.handleInitReward Percolator.RewardModule.requireNonDup
+  rw [Percolator.RewardModule.handleInitReward_eq] at h
+  unfold Percolator.RewardModule.requireNonDup
     AccountView.requireNonDup at h
   svm_symexec h
   obtain ⟨hk, e0, ep, nd⟩ := slotIx_ge hv hparse (by

@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Abi.Reward
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.TypedCpi
@@ -538,7 +539,8 @@ theorem settleEpoch_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMe
           exact ⟨rfl, Iff.intro (fun h3 => by rw [hEq0, hEq1, hEq2, beq_iff_eq.mp h3]) (fun he => by
             rw [(Pubkey.mk.inj he).2.2.2]
             simp)⟩
-  unfold handleSettleEpoch checkRewardCfg checkEpochAcc at hRun
+  rw [handleSettleEpoch_eq] at hRun
+  unfold checkRewardCfg checkEpochAcc at hRun
   simp only [bind_assoc] at hRun
   rcases (bind_ok_iff _ _ _ _ _).mp hRun with ⟨⟨n, cfg, ixS, progId⟩, s0, hParse, hRun⟩
   have hParseS := (TxForward.fwd_parseIxOnly S.slots).run

@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardStartFundedFwd
+import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Reward.Proofs.RewardClaimLivenessPrep
 import Percolator.Verify.TypedRewardModuleSpecs
 
@@ -386,7 +387,7 @@ theorem startEpoch_funded_credit_run {c : Chain} {rewPid percProg cfgKey epKey d
         (S.slots.slotPtr 3) (S.slots.slotPtr 4) (S.slots.slotPtr 5) (S.slots.slotPtr 6)
         (S.slots.slotPtr 7) (S.slots.slotPtr 8) (S.slots.slotPtr 9) s0 := by
     rw [dispatch_eq_start_funded S (by decide) (by decide)]
-    unfold handleStartEpoch
+    rw [handleStartEpoch_eq]
     rw [bind_ok hParse0]
     dsimp only
     rw [bind_ok (require_succeeds _ _ _ (by

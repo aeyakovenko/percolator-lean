@@ -35,6 +35,7 @@
 import LeanSVM.Math
 import LeanSVM.Token2022
 import Percolator.Layout
+import Percolator.Reward.Impl.RewardDsl
 
 namespace Percolator.RewardModule
 
@@ -43,93 +44,6 @@ open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
 open Percolator
-
-def MAGIC_REWARD    : UInt32 := 0x4D574552 -- "REWM"
-def MAGIC_EPOCH     : UInt32 := 0x48435045 -- "EPCH"
-def MAGIC_BID       : UInt32 := 0x52444942 -- "BIDR"
-def TAG_REW_AUTH    : UInt32 := 0x6D776572 -- "rewm"
-def MIN_RATE_E6     : UInt64 := 1_000             -- min 0.001 target-atoms per 1 quote-atom (blocks floor-1 collapse!)
-def MAX_RATE_E6     : UInt64 := 1_000_000_000_000 -- 10^6 target-atoms per 1 quote-atom (at E6 scale)
-def MAX_VIRT_BIDS   : UInt64 := 0x3FFFFFFFFFFFFFFF -- 2^62 - 1 (caps virtBids so virtBids + totalBids never bricks StartEpoch!)
-def MIN_EPOCH_SLOTS : UInt64 := 32                -- >= 8x Solana K=4 leader window
-def MAX_EPOCH_SLOTS : UInt64 := 216_000           -- ~24h at 400ms/slot
-def EVT_EPOCH_START  : UInt64 := 41
-def EVT_SUBMIT_BID   : UInt64 := 42
-def EVT_SETTLE_EPOCH : UInt64 := 43
-def EVT_CLAIM_QUOTE  : UInt64 := 44
-
-namespace RErr
-  def progMismatch   : UInt64 := 400
-  def dexMismatch    : UInt64 := 401
-  def mktMismatch    : UInt64 := 402
-  def mintMismatch   : UInt64 := 403
-  def sinkMismatch   : UInt64 := 404
-  def epochActive    : UInt64 := 405
-  def badBurnMode    : UInt64 := 406
-  def recipientBad   : UInt64 := 407
-  def belowMinBatch  : UInt64 := 408
-  def epochClosed    : UInt64 := 409
-  def epochNotEnded  : UInt64 := 410
-  def epochMismatch  : UInt64 := 411
-  def vaultMismatch  : UInt64 := 413
-end RErr
-
-/-! ### Exact Byte Offsets: `RewardCfg` (408B), `EpochState` (112B), `BidReceipt` (120B) -/
-
-namespace RewOff
-  def size              : UInt64 := 408
-  def magic             : UInt64 := 0   -- u32 ("REWM")
-  def pdaBump           : UInt64 := 4   -- u8
-  def burnMode          : UInt64 := 5   -- u8 (0 = SPL/Token-2022 Burn, 1 = Permanent wSOL Dead-Sink)
-  def quoteDecimals     : UInt64 := 6   -- u8
-  def targetDecimals    : UInt64 := 7   -- u8
-  def percProg          : UInt64 := 8   -- Pubkey (32)
-  def dex               : UInt64 := 40  -- Pubkey (32)
-  def market            : UInt64 := 72  -- Pubkey (32)
-  def quoteMint         : UInt64 := 104 -- Pubkey (32)
-  def quoteVault        : UInt64 := 136 -- Pubkey (32)
-  def targetMint        : UInt64 := 168 -- Pubkey (32)
-  def targetEscrow      : UInt64 := 200 -- Pubkey (32)
-  def targetTokProg     : UInt64 := 232 -- Pubkey (32)
-  def burnSinkTok       : UInt64 := 264 -- Pubkey (32)
-  def activeEpochAcc    : UInt64 := 296 -- Pubkey (32)
-  def epochSlots        : UInt64 := 328 -- u64
-  def minBatchQuote     : UInt64 := 336 -- u64
-  def reserveRateE6     : UInt64 := 344 -- u64
-  def activeEpochId     : UInt64 := 352 -- u64
-  def activeQuote       : UInt64 := 360 -- u64
-  def rolloverQuote     : UInt64 := 368 -- u64
-  def pendingClaims     : UInt64 := 376 -- u64
-  def totalQuoteSpent   : UInt64 := 384 -- u64
-  def totalTargetBurned : UInt64 := 392 -- u64
-  def marketId          : UInt64 := 400 -- u64 (Core Market.marketId bound at InitReward; reincarnation guard)
-end RewOff
-
-namespace EpochOff
-  def size         : UInt64 := 112
-  def magic        : UInt64 := 0   -- u32 ("EPCH")
-  def settled      : UInt64 := 4   -- u8 (0 = open, 1 = settled)
-  def cfg          : UInt64 := 8   -- Pubkey (32)
-  def epochId      : UInt64 := 40  -- u64
-  def quotePot     : UInt64 := 48  -- u64 (Q_e)
-  def virtBids     : UInt64 := 56  -- u64 (B_virt)
-  def totalBids    : UInt64 := 64  -- u64 (B_e)
-  def quotePaid    : UInt64 := 72  -- u64 (floor(Q_e * B_e / (B_e + B_virt)))
-  def startSlot    : UInt64 := 80  -- u64
-  def endSlot      : UInt64 := 88  -- u64
-  def claimedQuote : UInt64 := 96  -- u64
-  def claimedBids  : UInt64 := 104 -- u64 (sum of closed receipt amounts b_i)
-end EpochOff
-
-namespace BidOff
-  def size     : UInt64 := 120
-  def magic    : UInt64 := 0   -- u32 ("BIDR"; permanently stamped "DEAD" on auto-closing ClaimQuote!)
-  def cfg      : UInt64 := 8   -- Pubkey (32)
-  def epochAcc : UInt64 := 40  -- Pubkey (32)
-  def bidder   : UInt64 := 72  -- Pubkey (32)
-  def epochId  : UInt64 := 104 -- u64
-  def amount   : UInt64 := 112 -- u64 (b_i)
-end BidOff
 
 theorem reward_layout_sizes_valid :
     RewOff.totalTargetBurned + 8 ≤ RewOff.marketId ∧ RewOff.marketId + 8 ≤ RewOff.size ∧ RewOff.size % 8 == 0 ∧
@@ -415,12 +329,6 @@ def writeRewPdaSeeds (sbuf : Ptr) (cfgKeyPtr : Ptr) (bump : UInt8) : SolanaM Ptr
   storeU64 signersArr 8 3
   return signersArr
 
-def getSlot : SolanaM UInt64 := do
-  let buf ← stackAlloc 40
-  let rc ← sysGetClock buf
-  SolanaM.require (rc == 0) Err.invalidAccountData
-  loadU64 buf 0
-
 def checkRewardCfg (cfg : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen cfg) == RewOff.size) Err.invalidAccountData
@@ -459,11 +367,6 @@ def checkToken2022MintTlv (tmData mintLen : UInt64) : SolanaM Unit := do
   rejectMintExt tmData mintLen ScaledUiAmount
   rejectMintExt tmData mintLen Pausable
   rejectMintExt tmData mintLen PermissionedBurn
-
-/-- Saturating `u64` add (analytics counters only). -/
-@[inline] def satAdd64 (a b : UInt64) : UInt64 :=
-  let r := a + b
-  if r < a then 0xFFFFFFFFFFFFFFFF else r
 
 def NATIVE_MINT_W0 : UInt64 := 0x8481ABFE57889B06
 def NATIVE_MINT_W1 : UInt64 := 0x35C01846637F68FB
@@ -662,11 +565,8 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   requireNonDup cfg; requireNonDup mktAdmin; requireNonDup percProg; requireNonDup dex
   requireNonDup mkt; requireNonDup rewAuthPda; requireNonDup quoteVault
   requireNonDup targetEscrow
-  SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen cfg) == RewOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr cfg) 0) == 0) Err.accountAlreadyInitialized
+  let cur := Dsl.initCursor cfg percProg dex mkt quoteMint ix progId
+  Dsl.initCfgQ.run cur
 
   -- Resolve possible Solana ABI duplicate accounts when `targetTokProg == quoteTokProg` (idx 8)
   -- or `targetMint == quoteMint` (idx 6) — Solana deduplicates identical pubkeys to 8-byte markers!
@@ -701,16 +601,9 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
 
   -- Validate genuine `percolator` Dex & Market owned by `percProg`,
   -- and pinned `mkt.rewardRecipient == rewAuthPda` (markets are adminless: `marketAdmin == 0`)!
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr dex) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen dex) == DexOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr dex) DexOff.magic) == MAGIC_DEX) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  Dsl.initMarketQ.run cur
   let dData := AccountView.dataPtr dex
   let mData := AccountView.dataPtr mkt
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr dex) (mData + MktOff.dex)) RErr.dexMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteMint) (dData + DexOff.quoteMint)) RErr.mintMismatch
   let allowFreeze ← loadU8 dData DexOff.allowFreeze
   LeanSVM.Token2022.requireCollateralMint quoteMint quoteTokProg quoteDec (allowFreeze == 1)
     RErr.mintMismatch Err.invalidAccountData Err.uninitializedAccount RErr.mintMismatch
@@ -880,7 +773,7 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
       9. `percProg`
     Ix data (1 byte): `[1]`. -/
 def handleStartEpoch (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, _, progId) ← parseIxOnly input
+  let (n, cfg, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10) Err.notEnoughAccountKeys
   let epochAcc     ← AccountView.nextCursor cfg
   let dex          ← AccountView.nextCursor epochAcc
@@ -895,26 +788,47 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   requireNonDup cfg; requireNonDup epochAcc; requireNonDup dex; requireNonDup mkt; requireNonDup rewAuthPda
   requireNonDup quoteMint; requireNonDup dexVault; requireNonDup quoteVault
   requireNonDup quoteTokProg; requireNonDup percProg
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
-  checkRewardCfg cfg progId
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr epochAcc) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen epochAcc) == EpochOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr epochAcc) 0) == 0) Err.accountAlreadyInitialized
-
-  let cData := AccountView.dataPtr cfg
-  SolanaM.require ((← loadU64 cData RewOff.activeQuote) == 0) RErr.epochActive
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg)   (cData + RewOff.percProg))   RErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)        (cData + RewOff.dex))        RErr.dexMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt)        (cData + RewOff.market))     RErr.mktMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteMint)  (cData + RewOff.quoteMint))  RErr.mintMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteVault) (cData + RewOff.quoteVault)) RErr.vaultMismatch
+  let cur := Dsl.startCursor cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg
+    percProg ix progId
+  Dsl.startGuardQ.run cur
   LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
-  requireKeyEq (AccountView.ownerPtr quoteMint) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
-  requireKeyEq (AccountView.ownerPtr quoteVault) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
-  SolanaM.require ((← AccountView.dataLen quoteVault) >= 165) RErr.vaultMismatch
-  SolanaM.require (← pubkeyEq (AccountView.dataPtr quoteVault + 32) (AccountView.keyPtr rewAuthPda)) RErr.recipientBad
+  Dsl.startVaultQ.run cur
   startEpochPullAndTail cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg percProg
+
+/-- Op 2 before its post-CPI stage: guards, `BidReceipt` set-up and the token transfer. Returns
+    `(epochId, escrow balance before the transfer)`. -/
+@[inline] def submitBidPrefix
+    (cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.BidSlot) : SolanaM (UInt64 × UInt64) := do
+  Dsl.bidOpenQ.run cur
+  let curSlot ← getSlot
+  let args ← (Dsl.bidArgsQ curSlot).run cur
+  -- Validate or fresh-initialize `BidReceipt` (zero-init on first use!)
+  let rData := AccountView.dataPtr bidReceipt
+  if args.rMagic == 0 then
+    SolanaM.require (← AccountView.isSigner bidReceipt) Err.missingRequiredSignature
+    zeroWords rData 0 (BidOff.size >>> 3)
+    storeU32 rData BidOff.magic MAGIC_BID
+    pubkeyCopy (rData + BidOff.cfg) (AccountView.keyPtr cfg)
+    pubkeyCopy (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)
+    pubkeyCopy (rData + BidOff.bidder) (AccountView.keyPtr bidder)
+    storeU64 rData BidOff.epochId args.epId
+  else
+    (Dsl.bidReceiptQ args.rMagic args.epId).run cur
+  -- Transfer irrevocable target tokens into `targetEscrow` and credit EXACT received delta (Gap R6!)
+  let preBal ← loadU64 (AccountView.dataPtr targetEscrow) 64
+  let tDec ← loadU8 (AccountView.dataPtr cfg) RewOff.targetDecimals
+  tokenTransferChecked targetTokProg bidderTargetTok targetMint targetEscrow bidder args.amount tDec
+  return (args.epId, preBal)
+
+/-- Op 2 guards, transfer and `Dsl.submitBidCommit`, unrolled to straight-line code
+    (kernel `rfl` against the declarative stage). -/
+@[inline] def submitBidRun
+    (cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.BidSlot) : SolanaM Unit :=
+  unroll_post_stage [Dsl.submitBidCommit, Dsl.bidTotalsQ]
+    ((Dsl.submitBidCommit (submitBidPrefix cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow
+      targetMint targetTokProg)).run LeanSVM.Verify.VerifiedHandler.noClock cur)
 
 /-- Op 2 (`SubmitBid`): Permissionless, IRREVOCABLE, UNLIMITED AMM-style bid into the active epoch!
     O(1) per bid. Measures exact `targetEscrow` balance delta (immune to Token-2022 TransferFee!).
@@ -942,117 +856,19 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
   requireNonDup cfg; requireNonDup epochAcc; requireNonDup bidReceipt; requireNonDup bidder
   requireNonDup bidderTargetTok; requireNonDup targetEscrow
   requireNonDup targetMint; requireNonDup targetTokProg
-  SolanaM.require (← AccountView.isSigner bidder) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable bidReceipt) Err.invalidAccountData
-  checkRewardCfg cfg progId
-  checkEpochAcc epochAcc cfg progId
+  submitBidRun cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg
+    (Dsl.bidCursor cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg
+      ix progId)
 
+/-- Op 3 before its final stage: guards, the burn or sink CPI and the epoch commit. -/
+@[inline] def settlePrefix
+    (n : UInt64) (cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.SettleSlot) : SolanaM Dsl.SettleDone := do
+  Dsl.settleOpenQ.run cur
+  let curSlot ← getSlot
+  let ⟨qPot, virtBids, totBids, epId, bump, burnMode⟩ ← (Dsl.settleArgsQ curSlot).run cur
   let cData := AccountView.dataPtr cfg
   let eData := AccountView.dataPtr epochAcc
-  SolanaM.require ((← loadU64 cData RewOff.activeQuote) > 0) RErr.epochClosed
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr epochAcc) (cData + RewOff.activeEpochAcc)) RErr.epochMismatch
-  SolanaM.require ((← loadU8 eData EpochOff.settled) == 0) RErr.epochClosed
-  let curSlot ← getSlot
-  let endSlot ← loadU64 eData EpochOff.endSlot
-  SolanaM.require (curSlot < endSlot) RErr.epochClosed
-
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetEscrow) (cData + RewOff.targetEscrow)) RErr.vaultMismatch
-  SolanaM.require ((← AccountView.dataLen targetEscrow) >= 165) RErr.vaultMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetMint) (cData + RewOff.targetMint)) RErr.mintMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetTokProg) (cData + RewOff.targetTokProg)) Err.incorrectProgramId
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr bidderTargetTok) (AccountView.keyPtr targetEscrow))) PErr.aliasedAccounts
-
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-
-  -- Validate or fresh-initialize `BidReceipt` (zero-init on first use!)
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr bidReceipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen bidReceipt) == BidOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr bidReceipt
-  let epId ← loadU64 eData EpochOff.epochId
-  let rMagic ← loadU32 rData BidOff.magic
-  if rMagic == 0 then
-    SolanaM.require (← AccountView.isSigner bidReceipt) Err.missingRequiredSignature
-    zeroWords rData 0 (BidOff.size >>> 3)
-    storeU32 rData BidOff.magic MAGIC_BID
-    pubkeyCopy (rData + BidOff.cfg) (AccountView.keyPtr cfg)
-    pubkeyCopy (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)
-    pubkeyCopy (rData + BidOff.bidder) (AccountView.keyPtr bidder)
-    storeU64 rData BidOff.epochId epId
-  else
-    SolanaM.require (rMagic == MAGIC_BID) PErr.invalidMagic
-    SolanaM.require (← pubkeyEq (rData + BidOff.cfg) (AccountView.keyPtr cfg)) RErr.epochMismatch
-    SolanaM.require (← pubkeyEq (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)) RErr.epochMismatch
-    SolanaM.require (← pubkeyEq (rData + BidOff.bidder) (AccountView.keyPtr bidder)) PErr.unauthorized
-    SolanaM.require ((← loadU64 rData BidOff.epochId) == epId) RErr.epochMismatch
-
-  -- Transfer irrevocable target tokens into `targetEscrow` and credit EXACT received delta (Gap R6!)
-  let preBal ← loadU64 (AccountView.dataPtr targetEscrow) 64
-  let tDec ← loadU8 cData RewOff.targetDecimals
-  tokenTransferChecked targetTokProg bidderTargetTok targetMint targetEscrow bidder amount tDec
-  let postBal ← loadU64 (AccountView.dataPtr targetEscrow) 64
-  let received ← checkedSub64 postBal preBal Err.arithmeticOverflow
-  SolanaM.require (received > 0) PErr.invalidParams
-
-  -- Check `totalBids + received + virtBids` never overflows `UInt64`!
-  let newTotBids ← checkedAdd64 (← loadU64 eData EpochOff.totalBids) received
-  let virtBids ← loadU64 eData EpochOff.virtBids
-  let _ ← checkedAdd64 newTotBids virtBids
-  let newRecAmt ← checkedAdd64 (← loadU64 rData BidOff.amount) received
-
-  storeU64 eData EpochOff.totalBids newTotBids
-  storeU64 rData BidOff.amount newRecAmt
-  log64 EVT_SUBMIT_BID epId received newRecAmt newTotBids
-
-/-- Op 3 (`SettleEpoch`): 100% permissionless, strictly O(1) settlement at `curSlot >= endSlot`!
-    Burns ALL committed `B_e` in ONE single CPI (real SPL/Token-2022 `Burn` OR permanent wSOL
-    dead-sink transfer), locks the uniform `xy = k` clearing price, rolls unspent quote into
-    `cfg.rolloverQuote`, and self-calibrates `reserveRateE6` once per epoch!
-    Accounts (6, or 7 when `burnMode == 1`):
-      0. `cfg` (W)
-      1. `epochAcc` (W) — MUST equal `cfg.activeEpochAcc`
-      2. `rewAuthPda`
-      3. `targetEscrow` (W)
-      4. `targetMint` (W)
-      5. `targetTokProg`
-      6. *(when `burnMode == 1`)* `burnSinkTok` (W)
-    Ix data (1 byte): `[3]`. -/
-def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 6) Err.notEnoughAccountKeys
-  let epochAcc      ← AccountView.nextCursor cfg
-  let rewAuthPda    ← AccountView.nextCursor epochAcc
-  let targetEscrow  ← AccountView.nextCursor rewAuthPda
-  let targetMint    ← AccountView.nextCursor targetEscrow
-  let targetTokProg ← AccountView.nextCursor targetMint
-
-  requireNonDup cfg; requireNonDup epochAcc; requireNonDup rewAuthPda; requireNonDup targetEscrow
-  requireNonDup targetMint; requireNonDup targetTokProg
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
-  checkRewardCfg cfg progId
-  checkEpochAcc epochAcc cfg progId
-
-  let cData := AccountView.dataPtr cfg
-  let eData := AccountView.dataPtr epochAcc
-  SolanaM.require ((← loadU64 cData RewOff.activeQuote) > 0) RErr.epochClosed
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr epochAcc) (cData + RewOff.activeEpochAcc)) RErr.epochMismatch
-  SolanaM.require ((← loadU8 eData EpochOff.settled) == 0) RErr.epochClosed
-  let curSlot ← getSlot
-  let endSlot ← loadU64 eData EpochOff.endSlot
-  SolanaM.require (curSlot >= endSlot) RErr.epochNotEnded
-
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetEscrow) (cData + RewOff.targetEscrow)) RErr.vaultMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetMint) (cData + RewOff.targetMint)) RErr.mintMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr targetTokProg) (cData + RewOff.targetTokProg)) Err.incorrectProgramId
-
-  let qPot     ← loadU64 eData EpochOff.quotePot
-  let virtBids ← loadU64 eData EpochOff.virtBids
-  let totBids  ← loadU64 eData EpochOff.totalBids
-  let epId     ← loadU64 eData EpochOff.epochId
-  let bump     ← loadU8  cData RewOff.pdaBump
-  let burnMode ← loadU8  cData RewOff.burnMode
 
   -- Compute exact `xy = k` uniform batch clearing (`quotePaid + rollover == qPot`)
   let mut quotePaid : UInt64 := 0
@@ -1080,17 +896,44 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
   storeU8  eData EpochOff.settled 1
   storeU64 eData EpochOff.quotePaid quotePaid
   storeU64 cData RewOff.activeQuote 0
-  let newRoll ← checkedAdd64 (← loadU64 cData RewOff.rolloverQuote) rollover
-  let newPend ← checkedAdd64 (← loadU64 cData RewOff.pendingClaims) quotePaid
-  -- Lifetime analytics counters saturate: they must never brick `SettleEpoch`.
-  let newTotQ := satAdd64 (← loadU64 cData RewOff.totalQuoteSpent) quotePaid
-  let newTotB := satAdd64 (← loadU64 cData RewOff.totalTargetBurned) totBids
-  storeU64 cData RewOff.rolloverQuote newRoll
-  storeU64 cData RewOff.pendingClaims newPend
-  storeU64 cData RewOff.totalQuoteSpent newTotQ
-  storeU64 cData RewOff.totalTargetBurned newTotB
-  storeU64 cData RewOff.reserveRateE6 nextRate
-  log64 EVT_SETTLE_EPOCH epId quotePaid totBids nextRate
+  return ⟨epId, quotePaid, totBids, rollover, nextRate⟩
+
+/-- Op 3 guards, CPI and `Dsl.settleCommit`, unrolled to straight-line code
+    (kernel `rfl` against the declarative stage). -/
+@[inline] def settleRun
+    (n : UInt64) (cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg : AccountView)
+    (cur : LeanSVM.Verify.Query.Cursor Dsl.SettleSlot) : SolanaM Unit :=
+  unroll_post_stage [Dsl.settleCommit, Dsl.settleTotalsQ]
+    ((Dsl.settleCommit
+      (settlePrefix n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg)).run
+      LeanSVM.Verify.VerifiedHandler.noClock cur)
+
+/-- Op 3 (`SettleEpoch`): 100% permissionless, strictly O(1) settlement at `curSlot >= endSlot`!
+    Burns ALL committed `B_e` in ONE single CPI (real SPL/Token-2022 `Burn` OR permanent wSOL
+    dead-sink transfer), locks the uniform `xy = k` clearing price, rolls unspent quote into
+    `cfg.rolloverQuote`, and self-calibrates `reserveRateE6` once per epoch!
+    Accounts (6, or 7 when `burnMode == 1`):
+      0. `cfg` (W)
+      1. `epochAcc` (W) — MUST equal `cfg.activeEpochAcc`
+      2. `rewAuthPda`
+      3. `targetEscrow` (W)
+      4. `targetMint` (W)
+      5. `targetTokProg`
+      6. *(when `burnMode == 1`)* `burnSinkTok` (W)
+    Ix data (1 byte): `[3]`. -/
+def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
+  let (n, cfg, ix, progId) ← parseIxOnly input
+  SolanaM.require (n >= 6) Err.notEnoughAccountKeys
+  let epochAcc      ← AccountView.nextCursor cfg
+  let rewAuthPda    ← AccountView.nextCursor epochAcc
+  let targetEscrow  ← AccountView.nextCursor rewAuthPda
+  let targetMint    ← AccountView.nextCursor targetEscrow
+  let targetTokProg ← AccountView.nextCursor targetMint
+
+  requireNonDup cfg; requireNonDup epochAcc; requireNonDup rewAuthPda; requireNonDup targetEscrow
+  requireNonDup targetMint; requireNonDup targetTokProg
+  let cur := Dsl.settleCursor cfg epochAcc targetEscrow targetMint targetTokProg ix progId
+  settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur
 
 /-- Op 4 (`ClaimQuote`): O(1) claim of exact uniform-price quote payout from ANY settled epoch,
     automatically closing `bidReceipt` (`zeroWords` + `MAGIC_CLOSED`) and refunding 100%
@@ -1107,7 +950,7 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
       8. `quoteTokProg`
     Ix data (1 byte): `[4]`. -/
 def handleClaimQuote (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, _, progId) ← parseIxOnly input
+  let (n, cfg, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 9) Err.notEnoughAccountKeys
   let epochAcc       ← AccountView.nextCursor cfg
   let bidReceipt     ← AccountView.nextCursor epochAcc
@@ -1121,40 +964,14 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
   requireNonDup cfg; requireNonDup epochAcc; requireNonDup bidReceipt; requireNonDup bidder
   requireNonDup rewAuthPda; requireNonDup quoteVault; requireNonDup bidderQuoteTok
   requireNonDup quoteMint; requireNonDup quoteTokProg
-  SolanaM.require (← AccountView.isSigner bidder) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable bidReceipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable bidder) Err.invalidAccountData
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr bidReceipt) (AccountView.keyPtr bidder))) PErr.aliasedAccounts
-  checkRewardCfg cfg progId
-  checkEpochAcc epochAcc cfg progId
-
+  let cur := Dsl.claimCursor cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
+    quoteTokProg ix progId
+  let epId ← Dsl.claimGuardQ.run cur
+  LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
+  let ⟨qPot, virtBids, totBids, bidAmt⟩ ← Dsl.claimArgsQ.run cur
   let cData := AccountView.dataPtr cfg
   let eData := AccountView.dataPtr epochAcc
   let rData := AccountView.dataPtr bidReceipt
-  SolanaM.require ((← loadU8 eData EpochOff.settled) == 1) RErr.epochNotEnded
-
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr bidReceipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen bidReceipt) == BidOff.size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 rData BidOff.magic) == MAGIC_BID) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + BidOff.cfg) (AccountView.keyPtr cfg)) RErr.epochMismatch
-  SolanaM.require (← pubkeyEq (rData + BidOff.epochAcc) (AccountView.keyPtr epochAcc)) RErr.epochMismatch
-  SolanaM.require (← pubkeyEq (rData + BidOff.bidder) (AccountView.keyPtr bidder)) PErr.unauthorized
-  let epId ← loadU64 eData EpochOff.epochId
-  SolanaM.require ((← loadU64 rData BidOff.epochId) == epId) RErr.epochMismatch
-
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteVault) (cData + RewOff.quoteVault)) RErr.vaultMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr quoteMint) (cData + RewOff.quoteMint)) RErr.mintMismatch
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr quoteVault) (AccountView.keyPtr bidderQuoteTok))) PErr.aliasedAccounts
-  LeanSVM.Token2022.checkTokenOr2022ProgWithErr quoteTokProg PErr.invalidTokenProg
-  requireKeyEq (AccountView.ownerPtr quoteMint) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
-  requireKeyEq (AccountView.ownerPtr quoteVault) (AccountView.keyPtr quoteTokProg) PErr.invalidTokenProg
-
-  let qPot     ← loadU64 eData EpochOff.quotePot
-  let virtBids ← loadU64 eData EpochOff.virtBids
-  let totBids  ← loadU64 eData EpochOff.totalBids
-  let bidAmt   ← loadU64 rData BidOff.amount
 
   -- Compute exact uniform `xy = k` payout: `floor(Q_e * b_i / (B_e + B_virt))`
   let mut payout : UInt64 := 0

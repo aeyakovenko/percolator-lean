@@ -1,4 +1,5 @@
 import LeanSVM.Verify.CheckedDispatch
+import Percolator.Reward.Proofs.RewardDslEq
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SlotFrameAuto
 import LeanSVM.Verify.ExecAuto
@@ -83,8 +84,10 @@ theorem rewardModule_deposit_claim_conserved (input : Ptr) (s sBid sClaim sDisp 
     all_goals exact ⟨_, _, ix, _, hparse, by simp_all only [beq_iff_eq, UInt64.add_zero, true_or, or_true]⟩
   all_goals
     first
-    | unfold handleSubmitBid checkRewardCfg checkEpochAcc at h
-    | unfold handleClaimQuote checkRewardCfg checkEpochAcc at h
+    | rw [handleSubmitBid_eq] at h
+      unfold checkRewardCfg checkEpochAcc at h
+    | rw [handleClaimQuote_eq] at h
+      unfold checkRewardCfg checkEpochAcc at h
     simp only [bind_assoc] at h
     svm_symexec h
     first | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, v.2.2.2, rewAuthPda, quoteVault, ?_, ?_⟩
@@ -156,7 +159,7 @@ theorem rewardModule_init_pins_authorities (input : Ptr) (s s' : SvmState) (hSp 
     .ok (n, cfg, ix, progId) s ∧ s.readU8 (cfg + ABI.accIsSignerOffset) ≠ 0 ∧ readPubkey s (ownerPtr cfg) =
     readPubkey s progId ∧ s.readU64 (cfg + ABI.accDataLenOffset) = RewOff.size ∧ s.readU32 (dataPtr cfg + 0) = 0 ∧
     InitStamp s s' cfg dex mkt percProg rewAuthPda quoteMint ix := by
-  unfold handleInitReward at h
+  rw [handleInitReward_eq] at h
   svm_symexec h
   repeat first | svm_peel_fast_step h | replace h := skipChecks h | svm_peel_step h
   obtain ⟨_, sV, verified, h⟩ := SymExec.step_bind h
@@ -613,7 +616,8 @@ theorem rewardModule_startEpoch_resolved_submin_clears (input : Ptr) (s s' : Svm
           s'.readU64 (dataPtr epochAcc + EpochOff.virtBids) = 0 ∧
           ∀ B : Nat, 0 < B → epochQuotePaidNat totalPot.toNat B 0 = totalPot.toNat ∧
             epochRolloverNat totalPot.toNat B 0 = 0)) := by
-  unfold handleStartEpoch checkRewardCfg startEpochPullAndTail at h
+  rw [handleStartEpoch_eq] at h
+  unfold checkRewardCfg startEpochPullAndTail at h
   simp only [bind_assoc] at h
   svm_symexec h
   obtain ⟨n, cfg, ix, progId⟩ := v
@@ -723,7 +727,8 @@ private theorem startEpoch_prefix_of_accounts {input : Ptr} {s : SvmState} {n : 
       (h : accKey s a = splTokenProgId ∨ accKey s a = splToken2022ProgId) (f : Unit → SolanaM Unit) :
       (Token2022.checkTokenOr2022ProgWithErr a e >>= f) s = f () s :=
     bind_ok ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, h⟩)
-  unfold handleStartEpoch checkRewardCfg
+  rw [handleStartEpoch_eq]
+  unfold checkRewardCfg
   rw [bind_ok hParse]
   dsimp only
   simp only [bind_assoc]
@@ -765,7 +770,8 @@ theorem rewardModule_startEpoch_requires_vault_owner (input : Ptr) (s s' : SvmSt
         percProg ix progId ∧ StartEpochBinds cfg percProg dex mkt quoteMint quoteVault s ∧
       165 ≤ s.readU64 (quoteVault + ABI.accDataLenOffset) ∧
       readPubkey s (dataPtr quoteVault + 32) = readPubkey s (keyPtr rewAuthPda) := by
-  unfold handleStartEpoch checkRewardCfg at h
+  rw [handleStartEpoch_eq] at h
+  unfold checkRewardCfg at h
   simp only [bind_assoc] at h
   svm_symexec h
   obtain ⟨n, cfg, ix, progId⟩ := v
