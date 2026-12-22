@@ -2016,17 +2016,21 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   (`splIsNative = 0`). Raw SPL `Transfer`, wrapped-SOL native SPL transfers, and arbitrary non-`TransferChecked`
   external SPL transactions remain explicitly on raw `LedgerTrace.external` with its `token` premise.
 * **Unified multi-step C13 Genesis-to-trace & Audit C13/C14/P6 lift:**
-  In `Percolator/Core/Audit/`, [`CoreAuditReachable`](Percolator/Core/Audit/Ledger.lean#L149) defines the multi-step
+  In `Percolator/Core/Audit/`, [`CoreAuditReachable`](Percolator/Core/Audit/Ledger.lean#L184) defines the multi-step
   Audit reachability inductive from Genesis `InitDex` carrying `auditLedgerFunds` with zero per-step `VaultLive`,
-  [`CoreBucketVaultLedger`](Percolator/Core/Audit/Ledger.lean#L204) and
-  [`PflMarginHeaderLedger`](Percolator/Core/Audit/Ledger.lean#L297) cover both single steps and all
+  [`CoreBucketVaultLedger`](Percolator/Core/Audit/Ledger.lean#L248) and
+  [`PflMarginHeaderLedger`](Percolator/Core/Audit/Ledger.lean#L341) cover both single steps and all
   `CoreAuditReachable` chains (proved by [`core_step_preserves_ledger_withCpi`](Percolator/Core/Proofs/LedgerC13.lean#L176)
-  and [`coreAuditReachable_inv`](Percolator/Core/Proofs/LedgerC13.lean#L362)),
+  and [`coreAuditReachable_inv`](Percolator/Core/Proofs/LedgerC13.lean#L462)),
   [`WithdrawCollateralIMAtCurrentMarks`](Percolator/Core/Audit/Withdraw.lean#L205) exports `pAcct` owner/size/magic/dex
   facts alongside C14 [`pflTotalsExact`](Percolator/Core/Audit/Withdraw.lean#L178), and
-  [`WithdrawCollateralIMReachable`](Percolator/Core/Audit/Ledger.lean#L367) (proved by
+  [`WithdrawCollateralIMReachable`](Percolator/Core/Audit/Ledger.lean#L411) (proved by
   [`withdrawCollateralIMReachable_proved`](Percolator/Core/Proofs/LedgerC14.lean#L152)) composes C14 directly into
   Op 7 unconditionally on `CoreAuditReachable` states.
+  Besides Core transactions, `CoreAuditReachable` follows any other program's instruction under the runtime
+  rules (`otherProgram`) and any SPL Token instruction under `splTokenLamportRule`, an assumption about the deployed
+  token program (`splToken`). Not covered: freeze of the vault (`allowFreeze = 1`), Core entered by CPI, CPIs that
+  write accounts the outer program does not own, and a Token-2022 `InitDex` of another DEX.
   In `Percolator/Verify/`, [`CorePostGenesisTrace`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L142) merges
   non-native and post-Genesis traces with zero per-step `VaultLive`, `NativeAccounting`, `NonNativeSplLedger`, or
   post-commit owner premises:
