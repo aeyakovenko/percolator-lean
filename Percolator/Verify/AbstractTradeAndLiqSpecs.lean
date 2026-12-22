@@ -1,4 +1,6 @@
+import Percolator.Core.Proofs.LiquidateDslEq
 import Percolator.Core.Proofs.ClearDeadLegHeader
+import Percolator.Core.Proofs.TradeMatcherHeader
 import LeanSVM.Verify.SymExec
 import LeanSVM.Verify.StructFrameAuto
 import Percolator.Core.TradeAndLiqOps
@@ -679,7 +681,8 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
               Market.set_adlShort mkt.dataPtr (← deriveAdlU64 oiS' rS')
         debitLegRaw mkt.dataPtr victim.dataPtr i rawClose slot
         freeLegIfEmpty victim.dataPtr i) settled = .ok () post := by
-  unfold handleLiquidate Percolator.Core.Impl.handleLiquidateDsl at h
+  unfold handleLiquidate at h
+  rw [Percolator.Core.Impl.handleLiquidateDsl_eq] at h
   peel h with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩ parsed hParse0
   have hParse := unpackLiq7Flat_to_unpack hParse0
   iterate 2
@@ -1416,7 +1419,7 @@ theorem tradeWithMatcherEntry_auth_spec {c : Chain} {metas : List TxAccMeta} {si
     rcases i with ⟨_ | _ | _ | _ | _ | _ | n, hn⟩
     all_goals first | assumption | omega
   have nd : ∀ i, b.nonDup i = true := fun _ => rfl
-  unfold Percolator.Core.Impl.tradeWithMatcherBody at h
+  rw [Percolator.Core.Impl.tradeWithMatcherBody_legacy] at h
   simp only [a0, a1, a2, a3, a4, a5] at h
   svm_symexec h using [tradePkzRule, checkMatcher_auth_step]
   obtain ⟨_, _, hEq5, hMExec, hMNePid, hMCtxOwn⟩ := checkMatcher_auth_step _ _ _ _ _ _ hcheckMatcher

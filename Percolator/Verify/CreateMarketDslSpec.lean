@@ -97,10 +97,83 @@ theorem handleCreateMarket_eq (input : Ptr) :
           ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
         createMarketInitHandler.run Kernels.getClockSlot
           ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
-        let mData := AccountView.dataPtr mkt
-        if ix.len >= 113 then Market.copy_rewardRecipient mData (ix.ptr + 81)
-        if ix.len >= 155 then Market.copy_insuranceAuth mData (ix.ptr + 123)
-        if ix.len >= 187 then Market.copy_bufferAuth mData (ix.ptr + 155)) := rfl
+        if ix.len >= 113 then
+          (createMarketCopyAuthHandler 81 Market.rewardRecipientOff).run (SolanaM.pure 0)
+            ⟨fun _ => mkt, ix, progId⟩
+        if ix.len >= 155 then
+          (createMarketCopyAuthHandler 123 Market.insuranceAuthOff).run (SolanaM.pure 0)
+            ⟨fun _ => mkt, ix, progId⟩
+        if ix.len >= 187 then
+          (createMarketCopyAuthHandler 155 Market.bufferAuthOff).run (SolanaM.pure 0)
+            ⟨fun _ => mkt, ix, progId⟩) := rfl
+
+theorem createMarketCopyAuth_memStackOr {ixOff mktOff : UInt64} {mkt : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr} {s t : SvmState}
+    (hNw : mkt.dataPtr.toNat + mktOff.toNat + 32 < 2 ^ 64)
+    (h : (createMarketCopyAuthHandler ixOff mktOff).run (SolanaM.pure 0)
+      ⟨fun _ => mkt, ix, progId⟩ s = .ok () t) :
+    MemStackOr s t (inSpan (mkt.dataPtr + mktOff) 32) := by
+  change (createMarketCopyAuthHandler ixOff mktOff).toUpdateEv.run (SolanaM.pure 0)
+    ⟨fun _ => mkt, ix, progId⟩ s = .ok () t at h
+  unfold DslEvent.UpdateEv.run at h
+  dsimp only [VerifiedHandlerEv.toUpdateEv, createMarketCopyAuthHandler,
+    VerifiedHandler.guardedRead, VerifiedHandler.checkSpecs, VerifiedHandler.checkDistinct,
+    Query.argAt, Query.bind, Query.pure, SolanaM.require, loadU64, rawLoadU64,
+    Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure] at h
+  simp only [show decide (ix.len ≥ 0) = true from
+    decide_eq_true (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)), ↓reduceIte,
+    SolanaM.pure, Scalar.pure, Pure.pure] at h
+  rw [LeanSVM.Writes.valid] at h
+  erw [wordStores_silent_eq] at h
+  obtain ⟨_, hEq⟩ := SvmStep.ok.inj h
+  rw [← hEq]
+  have h1 : ∀ (k : UInt64), k.toNat + 8 ≤ 32 →
+      ∀ x, inSpan (mkt.dataPtr + (mktOff + k)) 8 x → inSpan (mkt.dataPtr + mktOff) 32 x := by
+    intro k hk x hx
+    have hmo : (mkt.dataPtr + mktOff).toNat = mkt.dataPtr.toNat + mktOff.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    have hmk : (mkt.dataPtr + (mktOff + k)).toNat = mkt.dataPtr.toNat + mktOff.toNat + k.toNat := by
+      rw [UInt64.toNat_add, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    rcases hx with ⟨hlo, hhi⟩
+    rw [hmk] at hlo hhi
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    exact ⟨by rw [hmo]; omega, by rw [hmo, h32]; rw [h8] at hhi; omega⟩
+  have hW : ∀ (st : SvmState) (k : UInt64) (v : UInt64), k.toNat + 8 ≤ 32 →
+      MemStackOr st (st.writeU64 (mkt.dataPtr + (mktOff + k)) v) (inSpan (mkt.dataPtr + mktOff) 32) := by
+    intro st k v hk x hx
+    have hmk : (mkt.dataPtr + (mktOff + k)).toNat = mkt.dataPtr.toNat + mktOff.toNat + k.toNat := by
+      rw [UInt64.toNat_add, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    have hDisj : x.toNat < (mkt.dataPtr + (mktOff + k)).toNat ∨
+        (mkt.dataPtr + (mktOff + k)).toNat + 8 ≤ x.toNat := by
+      rcases Nat.lt_or_ge x.toNat (mkt.dataPtr + (mktOff + k)).toNat with hlt | hge
+      · exact Or.inl hlt
+      · rcases Nat.lt_or_ge x.toNat ((mkt.dataPtr + (mktOff + k)).toNat + 8) with hlt2 | hge2
+        · have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact False.elim (hx (Or.inr (h1 k hk x ⟨hge, by rw [h8]; exact hlt2⟩)))
+        · exact Or.inr hge2
+    exact MemBytes.writeU64_mem_outside st (mkt.dataPtr + (mktOff + k)) x v (by omega) hDisj
+  have hW0 : ∀ (st : SvmState) (v : UInt64),
+      MemStackOr st (st.writeU64 (mkt.dataPtr + mktOff) v) (inSpan (mkt.dataPtr + mktOff) 32) := by
+    intro st v x hx
+    have hmo : (mkt.dataPtr + mktOff).toNat = mkt.dataPtr.toNat + mktOff.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    have hDisj : x.toNat < (mkt.dataPtr + mktOff).toNat ∨
+        (mkt.dataPtr + mktOff).toNat + 8 ≤ x.toNat := by
+      rcases Nat.lt_or_ge x.toNat (mkt.dataPtr + mktOff).toNat with hlt | hge
+      · exact Or.inl hlt
+      · rcases Nat.lt_or_ge x.toNat ((mkt.dataPtr + mktOff).toNat + 8) with hlt2 | hge2
+        · have h32 : (32 : UInt64).toNat = 32 := rfl
+          exact False.elim (hx (Or.inr ⟨hge, by rw [h32]; omega⟩))
+        · exact Or.inr hge2
+    exact MemBytes.writeU64_mem_outside st (mkt.dataPtr + mktOff) x v (by omega) hDisj
+  dsimp only [LeanSVM.Writes.words, LeanSVM.Writes.put, LeanSVM.Writes.nil, Contract.writeWords]
+  exact (((hW0 s _).trans_same (hW _ 8 _ (by decide))).trans_same
+    (hW _ 16 _ (by decide))).trans_same (hW _ 24 _ (by decide))
 
 /-! ### 3. Pure query / spec helpers -/
 

@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeMatcher
+import Percolator.Core.Proofs.TradeMatcherHeader
 import Percolator.Core.Proofs.TradeMatcherTailNV
 
 /-!
@@ -671,7 +672,8 @@ private theorem twm_prefix_core {s0 sA3 sK sClk : SvmState} {p0 p1 p2 p3 p4 p5 p
   have hAccBind {p : Ptr} (h : AccountView.requireNonDup p PErr.aliasedAccounts s0 = .ok () s0) :
       ((AccountView.requireNonDup p PErr.aliasedAccounts).bind fun _ => pure p) s0 = .ok p s0 :=
     solanaM_bind_ok h
-  unfold Impl.tradeWithMatcherEntry Impl.tradeWithMatcherBody
+  unfold Impl.tradeWithMatcherEntry
+  simp only [Impl.tradeWithMatcherBody_legacy]
   simp only [Bind.bind, hp0]
   rw [solanaM_bind_ok hNum,
     solanaM_bind_ok (require_succeeds _ _ s0 (by decide : decide (UInt64.ofNat 7 ≥ UInt64.ofNat 6) = true)),

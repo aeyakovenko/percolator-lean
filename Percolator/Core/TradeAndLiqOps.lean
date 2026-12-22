@@ -200,12 +200,9 @@ def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
   let mid ← Market.get_marketId mData
   let slotIdx ← findLegLoop fData mid 0
   SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
-  let lp := legPtrAt fData slotIdx
-  Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
-
-  let side ← Leg.get_side lp
-  let rawB ← Leg.get_rawBasis lp
-  SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
+  unroll_entry_flat [Impl.clearDeadLegOpenQuery, LeanSVM.Verify.DslEvent.slot2]
+    ((Impl.clearDeadLegOpenQuery slotIdx).run ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩ :
+      SolanaM Unit)
   let sf ← settleAndRefreshLeg dData mData fData slotIdx curSlot
   if sf > 0 then
     let n ← numAccounts input

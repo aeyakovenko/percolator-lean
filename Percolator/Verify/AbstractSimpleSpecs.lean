@@ -2973,18 +2973,32 @@ theorem handleInitDex_spec {c metas signers ix p t} (bounds : AgaveTxBounds c me
     (defaultCpiHandler_satisfies_cpiPolicyAgave p) (Or.inl rfl) (fun {_} h => h) run
   ⟨b, sig, rent, ⟨b.tx.sPre, rfl⟩, bump, dec, freeze, record, (congrArg Conserved record).mpr (rfl : (0 : Nat) = 0)⟩
 def mktFields (m : Market) := (m.magic, m.status, m.adlLong, m.kLong)
-private theorem mktOptCopy {mData off src : Ptr} {c : Prop} [Decidable c] {s₀ s t : SvmState}
-    (vm : SpanValid mData Market.size) (fit : off.toNat + 32 ≤ Market.size.toNat)
+private theorem mktOptCopy {mkt : AccountView} {ixOff off : UInt64} {ix : LeanSVM.ByteSlice}
+    {progId : Ptr} {c : Prop} [Decidable c] {s₀ s t : SvmState}
+    (vm : SpanValid mkt.dataPtr Market.size) (fit : off.toNat + 32 ≤ Market.size.toNat)
     (hb : off = Market.rewardRecipientOff ∨ off = Market.insuranceAuthOff ∨ off = Market.bufferAuthOff)
-    (prev : MemStackOr s₀ s (inSpan mData Market.size) ∧ mktFields (Market.read s mData) = (MAGIC_MARKET,
-      STATUS_ACTIVE, ADL_ONE, K_ZERO)) (h : (if c then pubkeyCopy (mData + off) src else pure ()) s = .ok () t) :
-    MemStackOr s₀ t (inSpan mData Market.size) ∧ mktFields (Market.read t mData) =
+    (prev : MemStackOr s₀ s (inSpan mkt.dataPtr Market.size) ∧
+      mktFields (Market.read s mkt.dataPtr) = (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO))
+    (h : (if c then (Percolator.Core.Impl.createMarketCopyAuthHandler ixOff off).run (SolanaM.pure 0)
+      ⟨fun _ => mkt, ix, progId⟩ else pure ()) s = .ok () t) :
+    MemStackOr s₀ t (inSpan mkt.dataPtr Market.size) ∧ mktFields (Market.read t mkt.dataPtr) =
       (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO) := by
   split at h
-  · refine ⟨prev.1.trans_same ((PeelFrameAuto.pubkeyCopy_memStackOr (vm.field_noWrap fit).2.1 h).weaken
-      fun _ => vm.inSpan_sub fit), Eq.trans ?_ prev.2⟩
+  · have hFrame := CreateMarketDslSpec.createMarketCopyAuth_memStackOr (by have := vm.2; omega) h
+    refine ⟨prev.1.trans_same (hFrame.weaken fun _ => vm.inSpan_sub fit), Eq.trans ?_ prev.2⟩
+    have hTail : StructMemWrites mkt.dataPtr [⟨off, 32⟩] s t :=
+      hFrame.weaken fun x hx => ⟨⟨off, 32⟩, List.Mem.head _, hx⟩
     rcases hb with rfl | rfl | rfl
-    all_goals svm_pres_close
+    all_goals
+      simp only [mktFields,
+        show (Market.read t mkt.dataPtr).magic = (Market.read s mkt.dataPtr).magic from
+          StructMemWrites.readU32_of_disj hTail vm (by decide) (by decide) (by decide),
+        show (Market.read t mkt.dataPtr).status = (Market.read s mkt.dataPtr).status from
+          StructMemWrites.readU8_of_disj hTail vm (by decide) (by decide) (by decide),
+        show (Market.read t mkt.dataPtr).adlLong = (Market.read s mkt.dataPtr).adlLong from
+          StructMemWrites.readU64_of_disj hTail vm (by decide) (by decide) (by decide),
+        show (Market.read t mkt.dataPtr).kLong = (Market.read s mkt.dataPtr).kLong from
+          StructMemWrites.readU64_of_disj hTail vm (by decide) (by decide) (by decide)]
   · exact ((pure_ok_iff ..).mp h).2 ▸ prev
 theorem createMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleCreateMarket ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
@@ -3034,7 +3048,6 @@ theorem createMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
     CreateMarketDslSpec.createMarketInit_spec (b.tx.slotPtr 0) (b.tx.slotPtr 1)
       (b.tx.slotPtr 2) (b.tx.slotPtr 3) b.tx.ixSlice b.tx.progIdPtr u sInit vm1
       (Nat.le_trans (by decide : 41 ≤ STACK_MEM_HI.toNat - 8) hSpLoVal) hSpHiVal hInit
-  dsimp only [Market.copy_rewardRecipient, Market.copy_insuranceAuth, Market.copy_bufferAuth] at run
   obtain ⟨u1, h1, run⟩ := KernelSpecs.do_if_jp_ok run
   have p1 := mktOptCopy vm1 (by decide) (Or.inl rfl) ⟨hInitFrame, by
     simp only [mktFields, hMagM, hStM, hAdlL, hKL]⟩ h1

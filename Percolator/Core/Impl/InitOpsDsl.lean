@@ -200,7 +200,7 @@ abbrev CreateMktInitRead :=
   (Pubkey × Pubkey)
 
 /-- Op 2 (`IxOp.createMarket`) stage 2: declarative 58-word genesis initialization of `Market`
-    (0..464 B) with clock slot from `Kernels.getClockSlot`. Optional pubkeys are copied after. -/
+    (0..464 B) with clock slot from `Kernels.getClockSlot`. -/
 @[inline] def createMarketInitHandler :
     VerifiedHandlerEv (Fin 4) 81 CreateMktInitRead Unit where
   target := 1
@@ -241,5 +241,23 @@ abbrev CreateMktInitRead :=
       |>.put 72 oracleKey.w3 |>.put 64 oracleKey.w2 |>.put 56 oracleKey.w1 |>.put 48 oracleKey.w0
       |>.put 40 dexKey.w3 |>.put 32 dexKey.w2 |>.put 24 dexKey.w1 |>.put 16 dexKey.w0
       |>.put Market.marketIdOff mid |>.put Market.magicOff w0
+
+/-- Op 2 (`IxOp.createMarket`) optional authority pubkey write stage: declaratively writes
+    4 `u64` words from `ix[ixOff..ixOff+32]` into `Market[mktOff..mktOff+32]`. -/
+@[inline] def createMarketCopyAuthHandler (ixOff mktOff : UInt64) :
+    VerifiedHandlerEv (Fin 1) 0 (UInt64 × UInt64 × UInt64 × UInt64) Unit where
+  target := 0
+  specs  := []
+  read   := do
+    let w0 ← Query.argAt ixOff
+    let w1 ← Query.argAt (ixOff + 8)
+    let w2 ← Query.argAt (ixOff + 16)
+    let w3 ← Query.argAt (ixOff + 24)
+    Query.pure (w0, w1, w2, w3)
+  compute := fun _ _ => Pure.pure ()
+  fields  := fun (w0, w1, w2, w3) _ _ =>
+    LeanSVM.Writes.nil
+      |>.put (mktOff + 24) w3 |>.put (mktOff + 16) w2
+      |>.put (mktOff + 8) w1 |>.put mktOff w0
 
 end Percolator.Core.Impl

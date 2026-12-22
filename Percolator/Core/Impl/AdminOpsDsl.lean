@@ -201,6 +201,16 @@ def claimCompute : ClaimRead → UInt64 → Scalar (UInt64 × UInt64 × UInt64 �
   Query.check (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
   return st
 
+/-- Op 13 (`IxOp.clearDeadLeg`) open-leg guard over `(mkt, pfl)` at matched `slotIdx`: checks
+    `leg.market == mkt` and `side != SIDE_FLAT && rawBasis > 0`. -/
+@[inline] def clearDeadLegOpenQuery (slotIdx : UInt64) : Query (Fin 2) 0 Unit := do
+  let lb := slotIdx * Leg.size
+  Query.check (← Query.same (.field 1 (lb + (PflOff.headerSize + Leg.marketOff))) (.account 0))
+    PErr.marketMismatch
+  let side ← Query.byte 1 (lb + (PflOff.headerSize + Leg.sideOff))
+  let rawB ← Query.word 1 (lb + (PflOff.headerSize + Leg.rawBasisOff))
+  Query.check (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
+
 /-- Decoded inputs for Op 13 (`IxOp.clearDeadLeg`) close step:
     `(isLong, lb, w0, rawB)` and `(oi, raw, actLegs)`. -/
 abbrev ClearCloseRead := (Bool × UInt64 × UInt64 × UInt64) × (UInt64 × UInt64 × UInt64)

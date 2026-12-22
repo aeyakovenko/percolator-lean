@@ -7,6 +7,7 @@
   `core_dispatch_market_fields_kept`, `core_dispatch_oracle_field_frame_21`,
   `core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21`, `core_dispatch_nonbankrupt_preserves_buffer_21`.
 -/
+import Percolator.Core.Proofs.LiquidateDslEq
 import Percolator.Verify.PromiseCoreWaveHandlersLiqFee
 import Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
 import Percolator.Verify.PromiseCoreWaveHandlersSimple
@@ -608,7 +609,8 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
     (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     ∃ (b : TxSlotBundle c metas signers ix w.progId 7) (nd : ∀ i, b.nonDup i = true),
       LiqEntry w hB b nd hCpi ∧ LiqOut b (byteArrayRead ix 1 == 1) hCpi sPost := by
-  unfold handleLiquidate Percolator.Core.Impl.handleLiquidateDsl at run
+  unfold handleLiquidate at run
+  rw [Percolator.Core.Impl.handleLiquidateDsl_eq] at run
   replace run := bind_swap_head (m2 := LiquidateBaseAccs.unpack ACC_MEM_LO)
     (fun _ _ h => unpackLiq7Flat_to_unpack_wl h) run
   unfold LiquidateBaseAccs.unpack unpack7 at run

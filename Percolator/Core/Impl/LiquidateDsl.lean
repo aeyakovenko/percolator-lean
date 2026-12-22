@@ -62,6 +62,21 @@ abbrev LIQ_TOKPROG : LiqSlot := ⟨6, by decide⟩
   Query.check (← Query.same (.owner ⟨3, by decide⟩) (.account ⟨4, by decide⟩)) PErr.invalidTokenProg
   Query.check (!(← Query.same (.account ⟨1, by decide⟩) (.account ⟨3, by decide⟩))) PErr.aliasedAccounts
 
+/-- Declarative `(dex, pfl, liqPfl, liqOwner)` Mode 1 counterparty validation `Query` for Op 12. -/
+@[inline] def liqMode1CheckQuery : Query (Fin 4) 0 Unit := do
+  Query.check (← Query.signer ⟨3, by decide⟩) Err.missingRequiredSignature
+  Query.check (← Query.writable ⟨2, by decide⟩) Err.invalidAccountData
+  Query.check (!(← Query.same (.account ⟨1, by decide⟩) (.account ⟨2, by decide⟩)))
+    PErr.aliasedAccounts
+  Query.check (← Query.same (.owner ⟨2, by decide⟩) .program) Err.illegalOwner
+  Query.check ((← Query.size ⟨2, by decide⟩) == PflOff.size) Err.invalidAccountData
+  Query.check ((← Query.tag ⟨2, by decide⟩ PortfolioHeader.magicOff) == MAGIC_PORTFOLIO)
+    PErr.invalidMagic
+  Query.check (← Query.same (.field ⟨2, by decide⟩ PortfolioHeader.dexOff) (.account ⟨0, by decide⟩))
+    PErr.dexMismatch
+  Query.check (← Query.same (.field ⟨2, by decide⟩ PortfolioHeader.ownerOff)
+    (.account ⟨3, by decide⟩)) PErr.ownerMismatch
+
 /-! ### 2. Strictly-Certifiable Zero-Allocation Lowering (`DslGenericEntry` + SPL Fee CPI) -/
 
 /-- 4-arg (`<= 5` sBPF regs) unrolled state & linkage validator (`verifiedBody_eq`). -/
@@ -73,6 +88,12 @@ abbrev LIQ_TOKPROG : LiqSlot := ⟨6, by decide⟩
 @[noinline] def checkLiqCustodyDsl (dex liqTok mint vault tokProg : AccountView) : SolanaM Unit :=
   unroll_entry_flat [liqCustodyQuery, checkTokenProgQuery, slot5]
     (liqCustodyQuery.run ⟨slot5 dex liqTok mint vault tokProg, ⟨0, 0⟩, 0⟩ : SolanaM Unit)
+
+/-- 5-arg (`<= 5` sBPF regs) unrolled Mode 1 counterparty validator (`verifiedBody_eq`). -/
+@[noinline] def checkLiqMode1Dsl (dex pfl liqPfl liqOwner : AccountView) (pid : Ptr) :
+    SolanaM Unit :=
+  unroll_entry_flat [liqMode1CheckQuery, slot4]
+    (liqMode1CheckQuery.run ⟨slot4 dex pfl liqPfl liqOwner, ⟨0, 0⟩, pid⟩ : SolanaM Unit)
 
 /-- Zero-allocation SPL `TransferChecked` payout (`vaultPda` → `liqTok`). -/
 @[inline] def runLiqFeeCpi (dex liqTok mint vault tokProg : AccountView)
@@ -194,13 +215,8 @@ def handleLiquidateDsl (input : Ptr) : SolanaM Unit := do
     let liqOwner ← AccountView.nextCursor liqPfl
     AccountView.requireNonDup liqPfl PErr.aliasedAccounts
     AccountView.requireNonDup liqOwner PErr.aliasedAccounts
-    AccountView.requireSigner liqOwner
-    AccountView.requireWritable liqPfl
-    requireKeyNe (AccountView.keyPtr pfl) (AccountView.keyPtr liqPfl) PErr.aliasedAccounts
-    checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
+    checkLiqMode1Dsl dex pfl liqPfl liqOwner pid
     let lData := AccountView.dataPtr liqPfl
-    PortfolioHeader.require_dex lData (AccountView.keyPtr dex) PErr.dexMismatch
-    PortfolioHeader.require_owner lData (AccountView.keyPtr liqOwner) PErr.ownerMismatch
     let oiSide ← if side == SIDE_LONG then Market.get_oiLong mData else Market.get_oiShort mData
     SolanaM.require (oiSide > 0) PErr.adlHaircutActive
     let liqSlot ← findOrAllocLegSlot lData (AccountView.keyPtr mkt) mid

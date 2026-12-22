@@ -973,19 +973,20 @@ theorem createMarket_birth (input : Ptr) (s s' : SvmState)
   obtain ⟨⟨⟩, s2, hInit, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨_, _, _, hFrontBnd, _, hAdlS, _, hFronted, _⟩ :=
     CreateMarketDslSpec.createMarketInit_spec _ _ _ _ _ _ _ _ hv (by omega) (Nat.le_trans hSpHi hHi) hInit
-  have optPres : ∀ {off src : Ptr} {c : Prop} [Decidable c] {st1 st2 : SvmState},
+  have optPres : ∀ {ixOff off : UInt64} {c : Prop} [Decidable c] {st1 st2 : SvmState},
       off.toNat + 32 ≤ Market.size.toNat →
       (off = Market.rewardRecipientOff ∨ off = Market.insuranceAuthOff ∨ off = Market.bufferAuthOff) →
       ((Market.read st1 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st1 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st1 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) →
-      (if c then pubkeyCopy (mkt.dataPtr + off) src else pure ()) st1 = .ok () st2 →
+      (if c then (Percolator.Core.Impl.createMarketCopyAuthHandler ixOff off).run (SolanaM.pure 0)
+        ⟨fun _ => mkt, ix, progId⟩ else pure ()) st1 = .ok () st2 →
       ((Market.read st2 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st2 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st2 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) := by
-    intro off src c _ st1 st2 fit hb prev hOp
+    intro ixOff off c _ st1 st2 fit hb prev hOp
     split at hOp
     · have hTail : StructMemWrites mkt.dataPtr [⟨off, 32⟩] st1 st2 :=
-        (PeelFrameAuto.pubkeyCopy_memStackOr (hv.field_noWrap fit).2.1 hOp).weaken fun x hx =>
-          ⟨⟨off, 32⟩, List.Mem.head _, hx⟩
+        (CreateMarketDslSpec.createMarketCopyAuth_memStackOr (by have := hv.2; omega) hOp).weaken
+          fun x hx => ⟨⟨off, 32⟩, List.Mem.head _, hx⟩
       rcases hb with rfl | rfl | rfl
       all_goals
         refine ⟨(StructMemWrites.readU64_of_disj hTail hv (by decide) (by decide) (by decide)).trans prev.1,
@@ -994,7 +995,6 @@ theorem createMarket_birth (input : Ptr) (s s' : SvmState)
           StructMemWrites.readU16_of_disj hTail hv (by decide) (by decide) (by decide)]
         exact prev.2.2
     · exact ((pure_ok_iff ..).mp hOp).2 ▸ prev
-  dsimp only [Market.copy_rewardRecipient, Market.copy_insuranceAuth, Market.copy_bufferAuth] at h
   obtain ⟨u1, h1, h⟩ := KernelSpecs.do_if_jp_ok h
   have p1 := optPres (by decide) (Or.inl rfl) ⟨hAdlS, hFronted, hFrontBnd⟩ h1
   obtain ⟨u2, h2, h⟩ := KernelSpecs.do_if_jp_ok h

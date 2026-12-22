@@ -44,6 +44,34 @@ private theorem header_eq (dex mkt pfl : AccountView) (ix : LeanSVM.ByteSlice) (
     PortfolioHeader.require_dex, Market.get_status, requireKeyEq, bind_assoc, pure_bind, Fin.val_zero,
     Fin.val_one, Fin.val_two, h0, magic_eq]
 
+private theorem leg_off_comm (fData slotIdx off : UInt64) :
+    fData + (slotIdx * Leg.size + (PflOff.headerSize + off)) =
+      legPtrAt fData slotIdx + off := by
+  unfold legPtrAt slotAddr
+  change fData + (slotIdx * Leg.size + (PflOff.headerSize + off)) =
+    fData + PflOff.headerSize + slotIdx * Leg.size + off
+  rw [UInt64.add_comm (slotIdx * Leg.size) (PflOff.headerSize + off)]
+  rw [← UInt64.add_assoc, ← UInt64.add_assoc]
+  rw [UInt64.add_assoc (fData + PflOff.headerSize) off (slotIdx * Leg.size)]
+  rw [UInt64.add_comm off (slotIdx * Leg.size)]
+  rw [← UInt64.add_assoc]
+
+private theorem open_query_eq (mkt pfl : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
+    (slotIdx : UInt64) (k : Unit → SolanaM Unit) :
+    ((unroll_entry_flat [Impl.clearDeadLegOpenQuery, LeanSVM.Verify.DslEvent.slot2]
+        ((Impl.clearDeadLegOpenQuery slotIdx).run
+          ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩ : SolanaM Unit)) >>= k) =
+      (do
+        let lp := legPtrAt pfl.dataPtr slotIdx
+        Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
+        let side ← Leg.get_side lp
+        let rawB ← Leg.get_rawBasis lp
+        SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
+        k ()) := by
+  simp only [LeanSVM.Verify.DslEvent.verifiedBody,
+    Leg.require_market, Leg.get_side, Leg.get_rawBasis,
+    requireKeyEq, loadU8, loadU64, bind_assoc, Fin.val_zero, Fin.val_one, leg_off_comm]
+
 /-- Op 13 with its header written as imperative guards. -/
 theorem handleClearDeadLeg_legacy (input : Ptr) : handleClearDeadLeg input =
     (do
@@ -87,6 +115,16 @@ theorem handleClearDeadLeg_legacy (input : Ptr) : handleClearDeadLeg input =
   refine congrArg (Bind.bind _) (funext fun x => ?_)
   obtain ⟨dex, mkt, pfl, ix, progId⟩ := x
   dsimp only
-  exact header_eq dex mkt pfl ix progId _
+  rw [header_eq dex mkt pfl ix progId _]
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  refine congrArg (Bind.bind _) (funext fun _ => ?_)
+  exact open_query_eq mkt pfl ix progId _ _
 
 end Percolator.Core.TradeAndLiqOps

@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeAndLiqHelpers
+import Percolator.Core.Proofs.TradeMatcherHeader
 import Percolator.Core.Proofs.TradeMatcherQuotes
 import Percolator.Verify.PromiseCoreWaveHandlersTradeCore
 import Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
@@ -335,7 +336,7 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     rw [UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_ofNat',
       show (6 : UInt64).toNat = 6 from rfl, Nat.mod_eq_of_lt (by omega : (txAccSpecs c ms sg).length - 6 < 2 ^ 64),
       Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hL, Nat.mod_eq_of_lt hlt])
-  unfold Impl.tradeWithMatcherBody at hH
+  rw [Impl.tradeWithMatcherBody_legacy] at hH
   simp only [a0, a1, a2, a3, a4, a5, hLenAdd, prepOffersLoopDsl_eq, validateMatcherHeaderDsl_eq,
     settleOffersLoopDsl_eq, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at hH
   svm_symexec hH using [checkMatcher_ok_core, getClockSlot_foot]

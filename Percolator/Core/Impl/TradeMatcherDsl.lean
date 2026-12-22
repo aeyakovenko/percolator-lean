@@ -102,6 +102,46 @@ def dexBucketLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
       d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
         d.totalRewards.toNat + d.totalBuffer.toNat
 
+/-- 6-slot account tuple adapter for Op 23 `Fin 6` header `Query`. -/
+@[inline] def slot6Tm (a0 a1 a2 a3 a4 a5 : AccountView) : Fin 6 → AccountView
+  | ⟨0, _⟩ => a0 | ⟨1, _⟩ => a1 | ⟨2, _⟩ => a2 | ⟨3, _⟩ => a3 | ⟨4, _⟩ => a4 | ⟨5, _⟩ => a5
+
+/-- Declarative `Query` validating Op 23's 6-account prefix: `takerOwner` signer, writables,
+    distinct portfolios, `Dex`/`Portfolio` ownership/sizes/magics, DEX & owner linkage, and
+    non-zero LP `matcherCtx` binding. -/
+@[inline] def tradeMatcherHeaderQuery : Query (Fin 6) 0 Unit := do
+  Query.check (← Query.signer ⟨2, by decide⟩) Err.missingRequiredSignature
+  Query.check (← Query.writable ⟨0, by decide⟩) Err.invalidAccountData
+  Query.check (← Query.writable ⟨1, by decide⟩) Err.invalidAccountData
+  Query.check (← Query.writable ⟨3, by decide⟩) Err.invalidAccountData
+  Query.check (← Query.writable ⟨5, by decide⟩) Err.invalidAccountData
+  Query.check (!(← Query.same (.account ⟨1, by decide⟩) (.account ⟨3, by decide⟩)))
+    PErr.aliasedAccounts
+  Query.check (← Query.same (.owner ⟨0, by decide⟩) .program) Err.illegalOwner
+  Query.check ((← Query.size ⟨0, by decide⟩) == Dex.size) Err.invalidAccountData
+  Query.check ((← Query.tag ⟨0, by decide⟩ Dex.magicOff) == MAGIC_DEX) PErr.invalidMagic
+  Query.check (← Query.same (.owner ⟨1, by decide⟩) .program) Err.illegalOwner
+  Query.check ((← Query.size ⟨1, by decide⟩) == PflOff.size) Err.invalidAccountData
+  Query.check ((← Query.tag ⟨1, by decide⟩ PortfolioHeader.magicOff) == MAGIC_PORTFOLIO)
+    PErr.invalidMagic
+  Query.check (← Query.same (.owner ⟨3, by decide⟩) .program) Err.illegalOwner
+  Query.check ((← Query.size ⟨3, by decide⟩) == PflOff.size) Err.invalidAccountData
+  Query.check ((← Query.tag ⟨3, by decide⟩ PortfolioHeader.magicOff) == MAGIC_PORTFOLIO)
+    PErr.invalidMagic
+  Query.check (← Query.same (.field ⟨1, by decide⟩ PortfolioHeader.dexOff) (.account ⟨0, by decide⟩))
+    PErr.dexMismatch
+  Query.check (← Query.same (.field ⟨3, by decide⟩ PortfolioHeader.dexOff) (.account ⟨0, by decide⟩))
+    PErr.dexMismatch
+  Query.check (← Query.same (.field ⟨1, by decide⟩ PortfolioHeader.ownerOff) (.account ⟨2, by decide⟩))
+    PErr.ownerMismatch
+  let w0 ← Query.word ⟨3, by decide⟩ PortfolioHeader.matcherCtxOff
+  let w1 ← Query.word ⟨3, by decide⟩ (PortfolioHeader.matcherCtxOff + 8)
+  let w2 ← Query.word ⟨3, by decide⟩ (PortfolioHeader.matcherCtxOff + 16)
+  let w3 ← Query.word ⟨3, by decide⟩ (PortfolioHeader.matcherCtxOff + 24)
+  Query.check (!((w0 ||| w1 ||| w2 ||| w3) == 0)) PErr.invalidMatcher
+  Query.check (← Query.same (.field ⟨3, by decide⟩ PortfolioHeader.matcherCtxOff)
+    (.account ⟨5, by decide⟩)) PErr.invalidMatcher
+
 /-- Validate external matcher return header (`magic`, `status == 0`, `seq == reqSeq`). -/
 def validateMatcherHeaderDsl (mcData reqSeq : UInt64) : SolanaM Unit := do
   let retMagic ← MatcherRetHeader.get_magic mcData
@@ -268,23 +308,12 @@ decreasing_by exact leg_step_lt _h
   SolanaM.require (k >= 1 && k <= MAX_LEGS) PErr.invalidParams
   SolanaM.require (n >= 6 + k) Err.notEnoughAccountKeys
   SolanaM.require (ix.len >= 2 + k * 18) Err.invalidInstructionData
-  requireSigner takerOwner
-  requireWritable dex
-  requireWritable takerPfl
-  requireWritable lpPfl
-  requireWritable matcherCtx
-  requireKeyNe (AccountView.keyPtr takerPfl) (AccountView.keyPtr lpPfl) PErr.aliasedAccounts
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic takerPfl progId PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
-  checkOwnedMagic lpPfl progId PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
+  unroll_entry_flat [tradeMatcherHeaderQuery, slot6Tm]
+    (tradeMatcherHeaderQuery.run ⟨slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx, ix,
+      progId⟩ : SolanaM Unit)
   let dData := AccountView.dataPtr dex
   let takerData := AccountView.dataPtr takerPfl
   let lpData := AccountView.dataPtr lpPfl
-  PortfolioHeader.require_dex takerData (AccountView.keyPtr dex) PErr.dexMismatch
-  PortfolioHeader.require_dex lpData (AccountView.keyPtr dex) PErr.dexMismatch
-  PortfolioHeader.require_owner takerData (AccountView.keyPtr takerOwner) PErr.ownerMismatch
-  SolanaM.require (!(← pubkeyIsZero (PortfolioHeader.ptr_matcherCtx lpData))) PErr.invalidMatcher
-  PortfolioHeader.require_matcherCtx lpData (AccountView.keyPtr matcherCtx) PErr.invalidMatcher
   checkMatcher matcherProg matcherCtx progId PErr.invalidMatcher
   SolanaM.require ((← AccountView.dataLen matcherCtx) >= 16 + k * 16) PErr.invalidMatcher
   let mcData := AccountView.dataPtr matcherCtx

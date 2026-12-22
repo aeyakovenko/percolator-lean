@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.LiquidateDslEq
 import Percolator.Core.Proofs.LiquidateDslNVMode1TakerGen
 import Percolator.Core.Proofs.LiquidateDslNVMode0Helpers
 
@@ -126,7 +127,7 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
       rfl
     · rw [ite_eq_left (by decide), bind_ok (hNext8 (by decide))]
       rfl
-  unfold handleLiquidateDsl
+  rw [handleLiquidateDsl_eq]
   apply step_ok hUnp
   dsimp (config := { zeta := false }) only
   apply step_ok hNum

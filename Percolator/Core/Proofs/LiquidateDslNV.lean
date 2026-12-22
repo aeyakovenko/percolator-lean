@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.LiquidateDslEq
 import Percolator.Core.Proofs.LiquidateDslNVMode1Pre
 import Percolator.Core.Proofs.LiquidateDslNVHealthyReject
 import Percolator.Core.Proofs.LiquidateDslNVMode0Arms
@@ -114,7 +115,7 @@ private theorem handleLiquidateDsl_mode1_full_fwd
     (hDeb : debitLegRaw (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) 0 2_000_000 2 sCr = .ok () sDeb)
     (hFree : freeLegIfEmpty (AccountView.dataPtr pfl) 0 sDeb = .ok () sPost) :
     handleLiquidateDsl input sPre = .ok () sPost := by
-  unfold handleLiquidateDsl
+  rw [handleLiquidateDsl_eq]
   apply step_ok hUnp
   dsimp (config := { zeta := false }) only
   apply step_ok hNum
@@ -323,7 +324,7 @@ private theorem handleLiquidateDsl_mode1_part_fwd
     (hDeb : debitLegRaw (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) 0 500_000 2 sCr = .ok () sDeb)
     (hFree : freeLegIfEmpty (AccountView.dataPtr pfl) 0 sDeb = .ok () sPost) :
     handleLiquidateDsl input sPre = .ok () sPost := by
-  unfold handleLiquidateDsl
+  rw [handleLiquidateDsl_eq]
   apply step_ok hUnp
   dsimp (config := { zeta := false }) only
   apply step_ok hNum

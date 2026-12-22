@@ -53,10 +53,18 @@ def handleCreateMarket (input : Ptr) : SolanaM Unit := do
   unroll_branch
     [Impl.createMarketInitHandler, Impl.readKey, Impl.optArgU64]
     (Impl.createMarketInitHandler.run Kernels.getClockSlot ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩)
-  let mData := AccountView.dataPtr mkt
-  if ix.len >= 113 then Market.copy_rewardRecipient mData (ix.ptr + 81)
-  if ix.len >= 155 then Market.copy_insuranceAuth mData (ix.ptr + 123)
-  if ix.len >= 187 then Market.copy_bufferAuth mData (ix.ptr + 155)
+  if ix.len >= 113 then
+    unroll_handler [Impl.createMarketCopyAuthHandler]
+      ((Impl.createMarketCopyAuthHandler 81 Market.rewardRecipientOff).run (pure 0)
+        ⟨fun _ => mkt, ix, progId⟩)
+  if ix.len >= 155 then
+    unroll_handler [Impl.createMarketCopyAuthHandler]
+      ((Impl.createMarketCopyAuthHandler 123 Market.insuranceAuthOff).run (pure 0)
+        ⟨fun _ => mkt, ix, progId⟩)
+  if ix.len >= 187 then
+    unroll_handler [Impl.createMarketCopyAuthHandler]
+      ((Impl.createMarketCopyAuthHandler 155 Market.bufferAuthOff).run (pure 0)
+        ⟨fun _ => mkt, ix, progId⟩)
 
 /-- Apply a price and funding update from the market oracle (op 4). -/
 def handleUpdateOracle (input : Ptr) : SolanaM Unit := do

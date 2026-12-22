@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.LiquidateDslEq
 import Percolator.Core.Audit.LiquidateDsl
 import Percolator.Verify.PromiseCoreWaveHandlersLiqFee
 import Percolator.Verify.PromiseCoreKernelFootprints
@@ -455,7 +456,7 @@ theorem peel_liq_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
          debitLegRaw mData fData slotIdx rawClose curSlot
          freeLegIfEmpty fData slotIdx) b.sPre = .ok () sPost) := by
   have hv := serializeTx_valid_input_of_bounds c ms sg ix pid hB
-  unfold handleLiquidateDsl at hH
+  rw [handleLiquidateDsl_eq] at hH
   obtain ⟨⟨a0, a1, a2, a3, a4, a5, a6, slice, prog⟩, s1, hUnp, hH⟩ := (bind_ok_iff ..).mp hH
   have hP7 := unpackLiq7Flat_to_unpack7 hUnp
   obtain ⟨rfl, h7, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, m0, m1, m2, m3, m4, m5, m6⟩ :=

@@ -4,6 +4,7 @@
   Proves `call_rel`, `settle_rel`, `matcherStep`, `tail_rel`, `cpi_not_spl`, `twm_mid`,
   `tradeWithMatcher_both`, `tradeWithMatcher_auth_spec`.
 -/
+import Percolator.Core.Proofs.TradeMatcherHeader
 import Percolator.Verify.PromiseCoreWaveHandlersTradeCore
 import Percolator.Verify.PromiseCoreMatcherFootprints
 
@@ -1069,7 +1070,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
     rw [UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_ofNat',
       show (6 : UInt64).toNat = 6 from rfl, Nat.mod_eq_of_lt (by omega : (txAccSpecs c metas sg).length - 6 < 2 ^ 64),
       Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hL, Nat.mod_eq_of_lt hlt])
-  unfold tradeWithMatcherBody at run
+  rw [tradeWithMatcherBody_legacy] at run
   simp only [a0, a1, a2, a3, a4, a5, hLenAdd, prepOffersLoopDsl_eq, validateMatcherHeaderDsl_eq,
     settleOffersLoopDsl_eq, invokeMatcher1Dsl_eq_dsl, invokeMatcher3Dsl_eq_dsl] at run
   svm_symexec run using [checkMatcher_ok_step, getClockSlot_foot]
