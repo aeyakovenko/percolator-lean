@@ -310,9 +310,10 @@ end ProgramContract
     (`AgaveExternalIxStep`), signed by any keys. The runtime keeps the owner and data of every account
     that program does not own, and gives it only all-zero accounts.
 
-    **NOT covered:** the program at `pid` being entered by CPI from another program; a transaction of
-    another program that reaches a second program by CPI, which then writes accounts the outer
-    program does not own (for example a DEX whose CPI to System debits a wallet). -/
+    **NOT covered:** the program at `pid` being entered by CPI from another program (the matcher
+    audits add that step as `ProgramContract.CalleeStep.cpi`). Also a transaction of another program
+    that reaches a second program by CPI, which then writes accounts the outer program does not own
+    (for example a DEX whose CPI to System debits a wallet). -/
 def outsideStep (pid : Pubkey) (c c' : Chain) : Prop :=
   ∃ ext, ext ≠ pid ∧
     AgaveExternalIxStep ext (fun _ => False) (fun _ => False) (fun _ => True) c c'
@@ -339,7 +340,9 @@ theorem outsideStep.keeps {pid k : Pubkey} {c c' : Chain} {a : ChainAcct}
     (h : outsideStep pid c c') (hk : c.accts k = some a) (hOwn : a.owner = pid) :
     ∃ a', c'.accts k = some a' ∧ a'.owner = pid ∧ a'.data = a.data := by
   obtain ⟨ext, hNe, hExt⟩ := h
-  obtain ⟨_, _, hPost⟩ := hExt.ownerRule k a hk (by rw [hOwn]; exact hNe.symm)
+  obtain ⟨_, _, hPost⟩ := hExt.ownerRule k a hk (by
+    rw [hOwn]
+    exact hNe.symm)
   exact ⟨_, hPost, hOwn, rfl⟩
 
 /-- After an outside step, an account owned by `pid` either was owned by `pid` with the same data,

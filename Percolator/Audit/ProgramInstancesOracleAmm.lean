@@ -15,7 +15,8 @@ import LeanSVM.Verify.Hygiene
 - `Adm`: serialization bounds and funded writable accounts. Aliased accounts are not excluded.
 - `Env`: `outsideStep`, one instruction of any other program under the runtime rules. No SPL Token
   assumption is needed: the invariant reads only the program-owned context account.
-  **NOT covered:** entry by CPI from Core (the normal way a matcher is called); see `outsideStep`.
+- CPI entry: `outsideStep` does not include it. The `*_cpi_binding_trace` theorems add it as
+  `ProgramContract.CalleeStep.cpi` (Core Op 23 is how a matcher is normally called).
 The quote witness comes from the audit non-vacuity theorem and is a step of this contract.
 -/
 
@@ -134,7 +135,9 @@ def oracleAmmContract (pid key : Pubkey) (v : AmmPin) :
     exact amm_post hMem adm.1 adm.2 hPos hOp ok
   Inv := AmmBound pid key v
   ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post =>
-    post.bound (fun _ _ h => by rw [h.1]; decide) inv
+    post.bound (fun _ _ h => by
+      rw [h.1]
+      decide) inv
   Genesis := fun c => ∃ c0 ctx rest sg ix,
     AgaveTxBounds c0 (ctx :: rest) sg ix ∧ Live c0 (ctx :: rest) ∧ 0 < ix.size ∧
     byteArrayRead ix 0 = 0 ∧ oracleAmmOk c0 pid (ctx :: rest) sg ix = true ∧ ctx.key = key ∧
@@ -162,13 +165,23 @@ def oracleAmmContract (pid key : Pubkey) (v : AmmPin) :
 /-- Across every contract trace from a successful `InitOracleAmm`, the context stays owned by the
     program and keeps its portfolio, dex, program, allowlist, cooldown and pause flag. A trace
     consists of top-level OracleAmmMatcher transactions (`Adm`), clock advances, and instructions of
-    other programs (`outsideStep`). **NOT covered:** entry by CPI from Core; see `outsideStep`. -/
+    other programs (`outsideStep`). With CPI entry: `oracleAmm_cpi_binding_trace`. -/
 theorem oracleAmm_binding_trace {pid key : Pubkey} {v : AmmPin} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (oracleAmmContract pid key v).Genesis c0)
     (h : ReachChain ((oracleAmmContract pid key v).Step isOffCurve isProgPda allowed) c0 cN tr) :
     AmmBound pid key v cN :=
   (oracleAmmContract pid key v).trace hGen h
+
+/-- `oracleAmm_binding_trace` with the matcher also entered by CPI (`CalleeStep.cpi`, the Core Op 23
+    path): the context stays owned by the
+    program and keeps its identity and allowlist. See `CalleeStep` for what the step models. -/
+theorem oracleAmm_cpi_binding_trace {pid key : Pubkey} {v : AmmPin} {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
+    (hGen : (oracleAmmContract pid key v).Genesis c0)
+    (h : ReachChain ((oracleAmmContract pid key v).CalleeStep isOffCurve isProgPda allowed) c0 cN tr) :
+    AmmBound pid key v cN :=
+  (oracleAmmContract pid key v).callee_trace hGen h
 
 /-- Frame corollary: no op of the contract changes a funded account other than the context. -/
 theorem oracleAmm_frame {pid key k : Pubkey} {v : AmmPin} {op : UInt8} (hMem : op ∈ [0, 2, 3, 4])

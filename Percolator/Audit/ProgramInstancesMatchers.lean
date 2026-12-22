@@ -16,7 +16,8 @@ import LeanSVM.Verify.Hygiene
 - `Adm`: serialization bounds and funded writable accounts. Aliased accounts are not excluded.
 - `Env`: `outsideStep`, one instruction of any other program under the runtime rules. No SPL Token
   assumption is needed: the invariant reads only the program-owned context account.
-  **NOT covered:** entry by CPI from Core (the normal way a matcher is called); see `outsideStep`.
+- CPI entry: `outsideStep` does not include it. The `*_cpi_binding_trace` theorems add it as
+  `ProgramContract.CalleeStep.cpi` (Core Op 23 is how a matcher is normally called).
 The quote / place-order witnesses are taken from the audit non-vacuity theorems and run on the
 same contract. OracleAmmMatcher is in `ProgramInstancesOracleAmm`.
 -/
@@ -96,7 +97,51 @@ theorem CtxPost.bound {V : Type} {magic : ByteArray → UInt32} {Held : V → By
       exact ⟨a', hk ▸ ha', hOwn'.trans (hA ▸ hOwn), keep v held⟩
   · exact ⟨a, (hFrame key hk).trans ha, hOwn, held⟩
 
-/-! ### 2. PropAMM -/
+/-! ### 2. Entry by CPI -/
+
+namespace ProgramContract
+
+variable {P : ProgramDispatch} {pid : Pubkey} (K : ProgramContract P pid)
+  {isOffCurve : IsOffCurvePda} {isProgPda allowedSigners : Pubkey → Prop}
+
+/-- A contract step, or a successful run of the program entered by CPI from a caller such as Core
+    Op 23 `TradeWithMatcher`.
+
+    `cpi` runs the entrypoint on any account metas, signer set and data that satisfy `K.Adm`. It does
+    not require the signers to be allowed or on curve, because a caller can sign for its own program
+    addresses. This includes more runs than a real caller can make, so an invariant proved over these
+    steps also holds for the real ones. The caller's own writes before and after the call are
+    separate `top` steps (`outsideStep`).
+
+    **NOT covered:** the callee input here is the chain-level serialization of `c`, not the memory
+    that `calleeLinkedProgramCpiHandler` marshals from the caller. The `*_cpi_returns_ok` theorems
+    speak about that memory and are not composed with these steps. -/
+inductive CalleeStep (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
+    Chain → LivenessEvent → Chain → Prop where
+  | top {c c' : Chain} {ev : LivenessEvent}
+      (h : K.Step isOffCurve isProgPda allowedSigners c ev c') :
+      CalleeStep isOffCurve isProgPda allowedSigners c ev c'
+  | cpi (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+      (adm : K.Adm c ms sg ix) (ok : P.ok c pid ms sg ix = true) :
+      CalleeStep isOffCurve isProgPda allowedSigners c (.tx ms sg ix) (P.run c pid ms sg ix)
+
+/-- The ledger invariant is preserved by contract steps and by runs entered by CPI. -/
+theorem calleeStep_inv {c c' : Chain} {ev : LivenessEvent} (hInv : K.Inv c)
+    (h : K.CalleeStep isOffCurve isProgPda allowedSigners c ev c') : K.Inv c' := by
+  cases h with
+  | top h => exact K.step_inv hInv h
+  | cpi ms sg ix adm ok =>
+    obtain ⟨hPos, hMem⟩ := K.assigned_of_ok adm ok
+    exact K.ledgerVC _ hMem c ms sg ix hInv adm hPos rfl ok (K.step _ hMem c ms sg ix adm hPos rfl ok)
+
+/-- **Trace with CPI entry**: from any genesis state, the ledger invariant holds at the end. -/
+theorem callee_trace {c0 cN : Chain} {tr : List LivenessEvent} (hGen : K.Genesis c0)
+    (h : ReachChain (K.CalleeStep isOffCurve isProgPda allowedSigners) c0 cN tr) : K.Inv cN :=
+  h.preserves (fun _ _ _ hInv hs => K.calleeStep_inv hInv hs) (K.genesis_inv _ hGen)
+
+end ProgramContract
+
+/-! ### 3. PropAMM -/
 
 /-- Identity fields that Op 1 and Op 2 preserve and a second Op 0 cannot overwrite. -/
 structure PropPin where
@@ -172,7 +217,9 @@ def propContract (pid key : Pubkey) (v : PropPin) :
     exact prop_post hMem adm.1 adm.2 hPos hOp ok
   Inv := PropBound pid key v
   ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post =>
-    post.bound (fun _ _ h => by rw [h.1]; decide) inv
+    post.bound (fun _ _ h => by
+      rw [h.1]
+      decide) inv
   Genesis := fun c => ∃ c0 ctx rest sg ix,
     AgaveTxBounds c0 (ctx :: rest) sg ix ∧ Live c0 (ctx :: rest) ∧ 0 < ix.size ∧
     byteArrayRead ix 0 = 0 ∧ matcherOk c0 pid (ctx :: rest) sg ix = true ∧ ctx.key = key ∧
@@ -200,13 +247,23 @@ def propContract (pid key : Pubkey) (v : PropPin) :
 /-- Across every contract trace from a successful `InitPropAmm`, the context stays owned by the
     program and keeps its owner and allowlist. A trace consists of top-level PropAMM transactions
     (`Adm`), clock advances, and instructions of other programs (`outsideStep`).
-    **NOT covered:** entry by CPI from Core; see `outsideStep`. -/
+    With CPI entry: `prop_cpi_binding_trace`. -/
 theorem prop_binding_trace {pid key : Pubkey} {v : PropPin} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (propContract pid key v).Genesis c0)
     (h : ReachChain ((propContract pid key v).Step isOffCurve isProgPda allowed) c0 cN tr) :
     PropBound pid key v cN :=
   (propContract pid key v).trace hGen h
+
+/-- `prop_binding_trace` with the matcher also entered by CPI (`CalleeStep.cpi`, the Core Op 23
+    path): the context stays owned by the
+    program and keeps its owner and allowlist. See `CalleeStep` for what the step models. -/
+theorem prop_cpi_binding_trace {pid key : Pubkey} {v : PropPin} {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
+    (hGen : (propContract pid key v).Genesis c0)
+    (h : ReachChain ((propContract pid key v).CalleeStep isOffCurve isProgPda allowed) c0 cN tr) :
+    PropBound pid key v cN :=
+  (propContract pid key v).callee_trace hGen h
 
 /-- The identity stored in a context's bytes. -/
 def propPinOf (data : ByteArray) : PropPin :=
@@ -267,7 +324,7 @@ theorem prop_genesis_nonempty : ∃ c0 pid ctx rest sg ix,
   rw [acctOrEmpty_of_accts ha]
   exact ⟨hMagic, rfl, rfl, fun _ _ => rfl⟩
 
-/-! ### 3. LimitMatcher -/
+/-! ### 4. LimitMatcher -/
 
 /-- Identity fields every LimitMatcher op preserves. -/
 structure BookPin where
@@ -372,7 +429,9 @@ def limitContract (pid key : Pubkey) (v : BookPin) :
     exact book_post hMem adm.1 adm.2 hPos hOp ok
   Inv := BookBound pid key v
   ledgerVC := fun _ _ _ _ _ _ inv _ _ _ _ post =>
-    post.bound (fun _ _ h => by rw [h.1]; decide) inv
+    post.bound (fun _ _ h => by
+      rw [h.1]
+      decide) inv
   Genesis := fun c => ∃ c0 ctx rest sg ix,
     AgaveTxBounds c0 (ctx :: rest) sg ix ∧ Live c0 (ctx :: rest) ∧ 0 < ix.size ∧
     byteArrayRead ix 0 = 0 ∧ limitMatcherOk c0 pid (ctx :: rest) sg ix = true ∧ ctx.key = key ∧
@@ -400,13 +459,23 @@ def limitContract (pid key : Pubkey) (v : BookPin) :
 /-- Across every contract trace from a successful `InitBook`, the book stays owned by the program
     and keeps its owner, program and dex. A trace consists of top-level LimitMatcher transactions
     (`Adm`), clock advances, and instructions of other programs (`outsideStep`).
-    **NOT covered:** entry by CPI from Core; see `outsideStep`. -/
+    With CPI entry: `limit_cpi_binding_trace`. -/
 theorem limit_binding_trace {pid key : Pubkey} {v : BookPin} {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
     (hGen : (limitContract pid key v).Genesis c0)
     (h : ReachChain ((limitContract pid key v).Step isOffCurve isProgPda allowed) c0 cN tr) :
     BookBound pid key v cN :=
   (limitContract pid key v).trace hGen h
+
+/-- `limit_binding_trace` with the matcher also entered by CPI (`CalleeStep.cpi`, the Core Op 23
+    path): the book stays owned by the
+    program and keeps its owner, program and dex. See `CalleeStep` for what the step models. -/
+theorem limit_cpi_binding_trace {pid key : Pubkey} {v : BookPin} {isOffCurve : IsOffCurvePda}
+    {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
+    (hGen : (limitContract pid key v).Genesis c0)
+    (h : ReachChain ((limitContract pid key v).CalleeStep isOffCurve isProgPda allowed) c0 cN tr) :
+    BookBound pid key v cN :=
+  (limitContract pid key v).callee_trace hGen h
 
 /-- The identity stored in a book's bytes. -/
 def bookPinOf (data : ByteArray) : BookPin :=
