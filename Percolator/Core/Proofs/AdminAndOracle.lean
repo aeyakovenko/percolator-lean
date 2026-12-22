@@ -52,14 +52,6 @@ private theorem mulDiv64Ceil_small (a b d q : UInt64) (s : SvmState)
   rw [bind_ok hMd, ite_eq_left hSmall, ite_eq_left (beq_iff_eq.mpr hRem)]
   rfl
 
-private theorem dispatch_op_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    (hPos : 0 < ix.size) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      Percolator.Verify.TypedChainComposition.route (byteArrayRead ix 0)
-        ACC_MEM_LO (serializeTx c ms sg ix pid) :=
-  Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route S hPos
-
 private theorem coreOk_true_iff {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} :
     coreOk c pid ms sg ix = true ↔
@@ -354,7 +346,7 @@ theorem initDexGenesisAndVault_proved : InitDexGenesisAndVault := by
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleInitDex ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨b, old, hOld, hOldOwn, hOldSz, hOldMag, hWrtDex, hWrtV, _, ⟨bump, dec, frz, hDexRead⟩,
     hVOwn, hVLen, hVLam, hVMint, hVSplOwn, _, hVSt, hVDel, hVClose, hFrame, hHdr0⟩ :=
@@ -506,7 +498,7 @@ theorem initDexRejectsAlreadyInitOrUnsigned_proved : InitDexRejectsAlreadyInitOr
   intro t hDisp
   have hRun : handleInitDex ACC_MEM_LO
       (serializeTx c (dex :: admin :: mint :: vault :: tokProg :: sysProg :: rest) sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   rcases hBad with hMagNz | hNotSg
   · obtain ⟨b, old, hOld, _, _, hMag0, _⟩ := initDex_genesis_effect S.bounds hRun
@@ -550,7 +542,7 @@ private theorem dispatch_initDex_eq {c : Chain} {ms : List TxAccMeta} {sg : List
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.initDex) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleInitDex ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_op_eq S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 private theorem initDex_handle_ok :
@@ -604,7 +596,7 @@ theorem initPortfolioFreshAndZeroLegs_proved : InitPortfolioFreshAndZeroLegs := 
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleInitPortfolio ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨⟨b, hSig, ⟨p', hp', hOwn, hSz, hHdr, hSlots⟩, hFrame⟩, hPre⟩ :=
     initPortfolio_effect S.bounds hLive hRun
@@ -793,7 +785,7 @@ private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : Li
   have hDisp : Core.dispatch ACC_MEM_LO S.slots.sPre = handleUpdateOracle ACC_MEM_LO S.slots.sPre := by
     change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleUpdateOracle ACC_MEM_LO (serializeTx c ms sg ix pid)
-    rw [dispatch_op_eq S hTag.1, hTag.2]
+    erw [dispatch_route S hTag.1, hTag.2]
     rfl
   have hDef : handleUpdateOracle ACC_MEM_LO S.slots.sPre =
       (do
@@ -986,7 +978,7 @@ theorem updateOracleAuthAndBudget_proved : UpdateOracleAuthAndBudget := by
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleUpdateOracle ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨⟨b, m0, hm0, hAuth, hSig, hAct, hSlotLt, clkS, _, hPPos, hPMax, hPEq, hBudget⟩, hExtra⟩ :=
     oracle_effect S.bounds hRun
@@ -1071,7 +1063,7 @@ theorem updateOracleRejectsUnauthorizedOrSameSlot_proved : UpdateOracleRejectsUn
   intro t hDisp
   have hRun : handleUpdateOracle ACC_MEM_LO
       (serializeTx c (mkt :: oracleAuth :: rest) sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨⟨b, m0, hm0, hAuth, hSig, hAct, hSlotLt, _⟩, _⟩ := oracle_effect S.bounds hRun
   have hAcc : c.acctOrEmpty mkt.key = m0 := AgaveAuto.acctOrEmpty_eq_of_lookup hm0
@@ -1275,7 +1267,7 @@ theorem createMarketInitAndDexId_proved : CreateMarketInitAndDexId := by
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleCreateMarket ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨b, d0, m0, hd0, hm0, isDex, szM, uninit, wd, wm, frame, dexR, nextInc, vm, mktF⟩ :=
     createMarket_effect S.bounds hRun
@@ -1338,7 +1330,7 @@ theorem createMarketRejectsBadParams_proved : CreateMarketRejectsBadParams := by
   intro t hDisp
   have hRun : handleCreateMarket ACC_MEM_LO
       (serializeTx c (dex :: mkt :: mint :: oracleAuth :: rest) sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   rcases hBad with hShort | hInit
   · rw [Percolator.Verify.CreateMarketDslSpec.handleCreateMarket_eq] at hRun
@@ -1390,7 +1382,7 @@ private theorem dispatch_createMarket_eq {c : Chain} {ms : List TxAccMeta} {sg :
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.createMarket) :
     Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
       handleCreateMarket ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  rw [dispatch_op_eq S hPos, hOp]
+  erw [dispatch_route S hPos, hOp]
   rfl
 
 private theorem cm_handle_ok :
@@ -1454,7 +1446,7 @@ private theorem closeAccount_full_guards {c : Chain} {metas : List TxAccMeta} {s
         m0.insurance = 0 ∧ m0.insFronted = 0 ∧ m0.buffer = 0 ∧ m0.realizedPool = 0 ∧
         m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) := by
   have hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp]
+    erw [dispatch_route S hPos, hOp]
     exact run
   exact closeAccount_dispatch_guards S b.tx.hLen hPos hOp hDisp
 
@@ -1463,7 +1455,7 @@ theorem closeAccountAuthAndRentReturn_proved : CloseAccountAuthAndRentReturn := 
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleCloseAccount ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    rw [dispatch_op_eq S hPos, hOp] at hDisp
+    erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
   obtain ⟨b, hSig, hNe, _, wi, wj, _, sz, kind, len, fits, tail⟩ := closeAccount_effect S.bounds hRun
   have hGuards := closeAccount_full_guards S hPos hOp hRun b
@@ -1506,7 +1498,7 @@ theorem closeAccountRejectsUnauthorizedOrNonEmpty_proved : CloseAccountRejectsUn
     intro t hDisp
     have hRun : handleCloseAccount ACC_MEM_LO
         (serializeTx c (acc :: authority :: dest :: rest) sg ix pid) = .ok () t := by
-      rw [dispatch_op_eq S hPos, hOp] at hDisp
+      erw [dispatch_route S hPos, hOp] at hDisp
       exact hDisp
     obtain ⟨b, hSig, _, _⟩ := closeAccount_effect S.bounds hRun
     have hGuards := closeAccount_full_guards S hPos hOp hRun b
