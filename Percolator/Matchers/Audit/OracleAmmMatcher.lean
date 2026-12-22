@@ -24,7 +24,8 @@ open Percolator Percolator.OracleAmmMatcher Percolator.Matchers.Impl
     (`maxSkewBps + crossBetaBps ≤ baseSpreadBps + reduceSpreadBps ∧ crossBetaBps ≤ baseSpreadBps`),
     bounded leverage (`1 ≤ maxUtilBps ≤ 20_000`) and cooldown (`≤ MAX_AMM_COOLDOWN`), writes
     `MAGIC_MRET`, pins `(lpPfl, percolatorProg, allowedCount, startSlot = c.slot, exit = 0)`,
-    and preserves every account outside `{ctx}` bit-for-bit. -/
+    and preserves every account outside `{ctx}` bit-for-bit.
+    The adapter guard of `InitOracleAmm` is stated separately (`OracleAmmAdapterRejectsEwma`). -/
 def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
   ∀ c pid ms sg ix,
     AgaveTxBounds c ms sg ix → Live c ms →
@@ -58,6 +59,15 @@ def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
       c'.cooldownSlots ≤ MAX_AMM_COOLDOWN ∧
       c'.startSlot = c.slot ∧ c'.exitRequestSlot = 0 ∧ c'.exitUnlockSlot = 0 ∧
       (∀ k, k ≠ ctx.key → (runOracleAmm c pid ms sg ix).accts k = c.accts k)
+
+/-- `verifyOracleAdapterPda`, the helper through which `InitOracleAmm` binds each `OracleAdapter`,
+    succeeds only if the adapter has `ewmaAlphaBps = 0`: an EWMA adapter (`ewmaAlphaBps != 0`) is
+    rejected, because its smoothed mark differs from the raw feed (#372). This is a statement about
+    the helper; the `InitOracleAmm` call path is exercised by the ABI `#guard`s. -/
+def OracleAmmAdapterRejectsEwma : Prop :=
+  ∀ (adp : LeanSVM.AccountView) (mData : LeanSVM.Ptr) (s t : LeanSVM.SvmState),
+    verifyOracleAdapterPda adp mData s = .ok () t →
+    s.readU64 (LeanSVM.AccountView.dataPtr adp + Percolator.OracleAdapter.AdpOff.ewmaAlphaBps) = 0
 
 /-! ### Promise A2: `OracleAmmQuote` (Op 2) Pinning, Allowlist, Risk, Pricing, Return & Frame -/
 

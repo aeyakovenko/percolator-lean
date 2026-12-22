@@ -121,7 +121,7 @@ def mkAmmMktAcct : ChainAcct :=
   let b9 := patchBytes b8 MktOff.tradeFeeBps.toNat (u64ToLeBytes 5)
   ⟨aMktKey, aPercKey, 1, ⟨⟨b9⟩⟩, false⟩
 
-def mkAmmAdpAcct : ChainAcct :=
+def mkAmmAdpAcct (alphaBps : UInt64 := 0) : ChainAcct :=
   let b0 := List.replicate AdpOff.size.toNat 0
   let b1 := patchBytes b0 AdpOff.magic.toNat (u32ToLeBytes MAGIC_ADAPTER)
   let b2 := patchBytes b1 AdpOff.pdaBump.toNat [255, FEED_CUSTOM, 0, 0]
@@ -129,7 +129,8 @@ def mkAmmAdpAcct : ChainAcct :=
   let b4 := patchBytes b3 AdpOff.market.toNat (pubkeyToBytes aMktKey)
   let b5 := patchBytes b4 AdpOff.feedAccount.toNat (pubkeyToBytes aFeedKey)
   let b6 := patchBytes b5 AdpOff.feedOwner.toNat (pubkeyToBytes aFeedOwn)
-  ⟨aAdpKey, aAdpOwn, 1, ⟨⟨b6⟩⟩, false⟩
+  let b7 := patchBytes b6 AdpOff.ewmaAlphaBps.toNat (u64ToLeBytes alphaBps)
+  ⟨aAdpKey, aAdpOwn, 1, ⟨⟨b7⟩⟩, false⟩
 
 def initAmmIx (cooldown : UInt64 := 50) : ByteArray :=
   let hdr := [0, 0, 1, 0] ++
@@ -176,6 +177,16 @@ private def runAEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       v.percolatorProg == aPercKey && v.dex == aDexKey && v.allowedCount == 1 &&
       v.cooldownSlots == 50 && v.startSlot == 10 && v.exitRequestSlot == 0
   | none => false
+
+-- Op 0 adapter smoothing (#372): the same transaction passes with `ewmaAlphaBps == 0` and fails
+-- `OErr.feedMismatch` with `ewmaAlphaBps == 2000`.
+#guard
+  let run (alphaBps : UInt64) : UInt64 :=
+    let c := WitnessAuto.mkChain 10
+      [mkFreshAmmCtx, mkAmmPflAcct, mkAmmPercProgAcct, mkAmmFeedAcct 1_000_000 0 10,
+       mkAmmMktAcct, mkAmmAdpAcct alphaBps]
+    (runAEntry c aInitMetas [aCtxKey] (initAmmIx 50)).1
+  run 0 == 0 && run 2000 == OErr.feedMismatch
 
 -- Op 0 rejects missing ctx signer.
 #guard

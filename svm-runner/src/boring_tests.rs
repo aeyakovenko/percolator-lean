@@ -7369,7 +7369,43 @@ pub fn test_40_issue13_and_full_audit_regressions(
     let amm4 = amm4_kp.pubkey();
     let lp4 = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
     let tk4 = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
-    let mut init_a4 = ix_init_oracle_amm(amm_prog, amm4, lp4.pfl, e.prog_id, pyth_feed, m_ewma, adp, 0, 1, m_ewma_mid, 20, 5, 25, 10, 10_000, 50 * POS_SCALE, 20 * POS_SCALE, 10_000, 60, 100, Some(fid));
+    // #372: the EWMA adapter of `m_ewma` (alpha != 0) cannot be bound by `InitOracleAmm` (302).
+    send_err_custom(
+        &mut e.svm,
+        ix_init_oracle_amm(amm_prog, amm4, lp4.pfl, e.prog_id, pyth_feed, m_ewma, adp, 0, 1, m_ewma_mid, 20, 5, 25, 10, 10_000, 50 * POS_SCALE, 20 * POS_SCALE, 10_000, 60, 100, Some(fid)),
+        &e.payer, &[&e.payer, &amm4_kp], 302,
+        "#372: InitOracleAmm MUST reject an EWMA OracleAdapter (302)!",
+    );
+    // The Hawkes checks below run on a pass-through adapter (alpha == 0) seeded at the same $102 mark.
+    let adp_kp = create_prog_acc_kp(&mut e.svm, &adp_prog, ADP_SIZE);
+    let adp = adp_kp.pubkey();
+    let (orac_pda, orac_bump) = Address::find_program_address(&[b"orac", adp.as_ref()], &adp_prog);
+    let m_pt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    send_ok(&mut e.svm, ix_create_market(e.prog_id, e.dex, m_pt, e.mint, orac_pda, e.payer.pubkey(), 100 * POS_SCALE, 10, 100, 2500, 2000, 50, 5, 300, 10_000 * POS_SCALE), &e.payer, &[&e.payer]);
+    e.markets.push(m_pt);
+    let m_pt_mid = read_u64(&e.svm, &m_pt, 8);
+    e.advance_slot(2); clk = e.svm.get_sysvar(); clk.unix_timestamp += 1; e.svm.set_sysvar(&clk);
+    e.svm.set_account(pyth_feed, Account { lamports: 10_000_000, data: make_pyth(fid, 102 * POS_SCALE, 50_000, clk.unix_timestamp, clk.slot), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
+    let mut pt_ix = vec![0u8; 60];
+    pt_ix[0] = 0; pt_ix[1] = orac_bump; pt_ix[2] = 1; pt_ix[3] = 2;
+    pt_ix[4..12].copy_from_slice(&60u64.to_le_bytes());
+    pt_ix[12..20].copy_from_slice(&500u64.to_le_bytes());
+    pt_ix[28..60].copy_from_slice(&fid);
+    send_ok(&mut e.svm, Instruction {
+        program_id: adp_prog,
+        accounts: vec![
+            AccountMeta::new(adp, true), AccountMeta::new_readonly(e.payer.pubkey(), false),
+            AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(m_pt, false),
+            AccountMeta::new_readonly(pyth_feed, false),
+        ], data: pt_ix,
+    }, &e.payer, &[&e.payer, &adp_kp]);
+    send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
+        AccountMeta::new(adp, false), AccountMeta::new(m_pt, false),
+        AccountMeta::new_readonly(pyth_feed, false), AccountMeta::new_readonly(orac_pda, false),
+        AccountMeta::new_readonly(e.prog_id, false),
+    ], data: vec![1] }, &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &m_pt, MKT_MARK_PRICE), 102 * POS_SCALE);
+    let mut init_a4 = ix_init_oracle_amm(amm_prog, amm4, lp4.pfl, e.prog_id, pyth_feed, m_pt, adp, 0, 1, m_pt_mid, 20, 5, 25, 10, 10_000, 50 * POS_SCALE, 20 * POS_SCALE, 10_000, 60, 100, Some(fid));
     // Set volMultBps (u16 @ 60) = 10_000 and ewmaDecaySlots (u16 @ 62) = 500 so `prevVol < decaySlots` triggers floor-vs-ceil!
     init_a4.data[60..62].copy_from_slice(&10_000u16.to_le_bytes());
     init_a4.data[62..64].copy_from_slice(&500u16.to_le_bytes());
@@ -7380,7 +7416,7 @@ pub fn test_40_issue13_and_full_audit_regressions(
         qd[0] = 2; qd[1] = 1;
         qd[24..32].copy_from_slice(&seq.to_le_bytes());
         qd[32] = 0; qd[33] = 1; qd[34] = 0;
-        qd[40..48].copy_from_slice(&m_ewma_mid.to_le_bytes());
+        qd[40..48].copy_from_slice(&m_pt_mid.to_le_bytes());
         qd[48..56].copy_from_slice(&POS_SCALE.to_le_bytes());
         qd[64..72].copy_from_slice(&(110 * POS_SCALE).to_le_bytes());
         qd[72..80].copy_from_slice(&1000u64.to_le_bytes());
@@ -7402,32 +7438,32 @@ pub fn test_40_issue13_and_full_audit_regressions(
     assert_eq!(read_u32(&e.svm, &amm4, AMM_SLOTS_BASE + 152), 0, "Direct Op 2 (authMag==0) MUST NOT mutate volEwmaBps!");
     assert_eq!(read_u64(&e.svm, &amm4, AMM_SLOTS_BASE + 144), 0, "Direct Op 2 (authMag==0) MUST NOT mutate lastQuoteSlot!");
     // Now perform 2 real `TradeWithMatcher` fills at current mark -> mark + 1.4% (< 1.5% ramp threshold!) so authenticated inventory changes seed & update Hawkes vol:
-    let base_mark = read_u64(&e.svm, &m_ewma, MKT_MARK_PRICE);
+    let base_mark = read_u64(&e.svm, &m_pt, MKT_MARK_PRICE);
     let jump_mark = base_mark + (base_mark * 140 / 10_000); // +140 bps (< 150 bps ramp thresh, < 500 decaySlots!)
     e.advance_slot(2); clk = e.svm.get_sysvar();
     e.svm.set_account(pyth_feed, Account { lamports: 10_000_000, data: make_pyth(fid, base_mark, 50_000, clk.unix_timestamp, clk.slot), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
-    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_ewma, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, base_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
-    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_ewma, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, base_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
+    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_pt, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, base_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
+    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_pt, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, base_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
     e.advance_slot(2); clk = e.svm.get_sysvar();
     e.svm.set_account(pyth_feed, Account { lamports: 10_000_000, data: make_pyth(fid, jump_mark, 50_000, clk.unix_timestamp, clk.slot), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
     send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
-        AccountMeta::new(adp, false), AccountMeta::new(m_ewma, false),
+        AccountMeta::new(adp, false), AccountMeta::new(m_pt, false),
         AccountMeta::new_readonly(pyth_feed, false), AccountMeta::new_readonly(orac_pda, false),
         AccountMeta::new_readonly(e.prog_id, false),
     ], data: vec![1] }, &e.payer, &[&e.payer]);
-    e.refresh(m_ewma, &lp4); e.refresh(m_ewma, &tk4);
-    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_ewma, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, jump_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
+    e.refresh(m_pt, &lp4); e.refresh(m_pt, &tk4);
+    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_pt, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 0, true, POS_SCALE, jump_mark + 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
     let vol0 = read_u32(&e.svm, &amm4, AMM_SLOTS_BASE + 152);
     let slot0 = read_u64(&e.svm, &amm4, AMM_SLOTS_BASE + 144);
     assert!(vol0 >= 100 * 100_000 && vol0 < 500 * 100_000, "Authenticated real fill records vol0={} in [100, 500)", vol0);
     // Close all 3 BTC back to flat on `lp4`, observe the real fill once, then spam 10 direct `Op 2` calls with changing Pyth!
-    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_ewma, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 1, true, 3 * POS_SCALE, base_mark - 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
+    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_pt, tk4.pfl, tk4.kp.pubkey(), lp4.pfl, amm_prog, amm4, Some(pyth_feed), 1, true, 3 * POS_SCALE, base_mark - 5 * POS_SCALE), &e.payer, &[&e.payer, &tk4.kp]);
     let quote_req_m = |seq: u64, mp: u64| -> Instruction {
         let mut qd = vec![0u8; 80];
         qd[0] = 2; qd[1] = 1;
         qd[24..32].copy_from_slice(&seq.to_le_bytes());
         qd[32] = 0; qd[33] = 1; qd[34] = 0;
-        qd[40..48].copy_from_slice(&m_ewma_mid.to_le_bytes());
+        qd[40..48].copy_from_slice(&m_pt_mid.to_le_bytes());
         qd[48..56].copy_from_slice(&POS_SCALE.to_le_bytes());
         qd[64..72].copy_from_slice(&mp.to_le_bytes());
         qd[72..80].copy_from_slice(&1000u64.to_le_bytes());

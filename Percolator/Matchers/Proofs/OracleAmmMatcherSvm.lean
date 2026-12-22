@@ -217,6 +217,13 @@ private theorem sha_frame {v n o rc : UInt64} {s t : SvmState} (nw : o.toNat + 3
     simp only [WSpan, not_or, hLen] at hx ⊢
     omega
 
+/-- Proof of `OracleAmmAdapterRejectsEwma` (#372). -/
+theorem oracleAmmAdapterRejectsEwma_proved : OracleAmmAdapterRejectsEwma := by
+  intro adp mData s t h
+  unfold verifyOracleAdapterPda at h
+  svm_peel_fast h
+  assumption
+
 private theorem verifyAdapter_Act {W : Ptr → Prop} {a : AccountView} {m : Ptr} :
     ActFrame W 144 (verifyOracleAdapterPda a m) := by
   intro s r t hr h
