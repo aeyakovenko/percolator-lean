@@ -741,11 +741,11 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
       VoteCast s s' prop escrow voteRec voter progId := by
   refine ⟨by cpi_free, ?_⟩
   rw [handleCastVote_eq] at h
-  unfold checkRec checkSized checkPdaKey at h
+  unfold checkRec checkSized checkPdaKey requireOutlivesTx at h
   svm_symexec h
   refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_7, hkey,
-    hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_17, UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_15,
-    by simpa [VoteRecord.read, GovProposal.read] using hreq_16,
+    hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_18, UInt64.lt_iff_toNat_lt.mp hreq_19, hreq_16,
+    by simpa [VoteRecord.read, GovProposal.read] using hreq_17,
     atCanonicalPda hF₁ hHi hderivePda hreq_14, fun validProp validEscrow validRec _ _ _ => ?_⟩
   exact ⟨by svm_struct_update, (congrArg UInt64.toNat (by svm_struct_update)).trans (maxU64_toNat ..),
     by svm_struct_update, by svm_struct_update,
@@ -813,14 +813,14 @@ theorem gov_init_pins_unfreezable_single_vault (input : Ptr) (s s' : SvmState) (
     ∃ n realm ix progId mint vault, parseIxOnly input s = .ok (n, realm, ix, progId) s ∧
       nextCursor realm s = .ok mint s ∧ nextCursor mint s = .ok vault s ∧ RealmPinned s s' realm mint vault := by
   rw [handleInitGovRealm_eq] at h
-  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at h
+  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount requireOutlivesTx at h
   svm_symexec h
-  refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_9, fun aboveVault aboveMint => ?_,
+  refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_10, fun aboveVault aboveMint => ?_,
     fun valid => ⟨by close_writes_only hframe, fun apart aboveKey => ?_⟩⟩
   · rw [← input_pubkey_kept hF₁ hHi ⟨aboveVault.1, by omega⟩,
       ← input_pubkey_kept hF₁ hHi aboveMint, ← input_u32_kept hF₁ hHi aboveVault (off := 72) (by decide),
       ← input_u32_kept hF₁ hHi aboveVault (off := 129) (by decide)]
-    exact ⟨hreq_13, hreq_16, hreq_17⟩
+    exact ⟨hreq_14, hreq_17, hreq_18⟩
   · exact copied_key_at_entry valid (by decide) apart aboveKey hHi hframe (fun x w => by
       rcases w with (((((w | w) | w) | w) | w) | w) | w
       all_goals exact inSpan_of_field valid (by decide) w) hcopy_1

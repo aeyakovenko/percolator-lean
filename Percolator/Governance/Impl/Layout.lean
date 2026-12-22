@@ -39,6 +39,7 @@ namespace GErr
   def stillLocked   : UInt64 := 712
   def insufficient  : UInt64 := 713
   def alreadyVoted  : UInt64 := 714
+  def wouldVanish   : UInt64 := 715
 end GErr
 
 /-- Realm root (`88` bytes). Every field except `nextProposalId` is frozen at `InitGovRealm`. -/

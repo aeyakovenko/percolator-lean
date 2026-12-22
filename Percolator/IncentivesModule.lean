@@ -67,7 +67,7 @@ open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify
 open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
+  checkSplMint allocPrefix allocTail requireOutlivesTx)
 
 @[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
     SolanaM AccountView := do
@@ -104,6 +104,7 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   unroll_handler [Percolator.Incentives.Impl.initCfgPermQ]
     (Percolator.Incentives.Impl.initCfgPermQ.run
       ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
+  requireOutlivesTx cfg
   AccountView.requireNonDup tokProg IErr.badParams
   checkTokenProg tokProg
   checkSplMint mint tokProg
@@ -228,6 +229,7 @@ def handleInitEpochPool (input : Ptr) : SolanaM Unit := do
   checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
   checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
   checkSized pool progId EpochPool.size
+  requireOutlivesTx pool
   let tData := AccountView.dataPtr target
   IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
   let poolClock : SolanaM UInt64 := do
@@ -273,6 +275,7 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) (rData + (if isVault then 40 else 48))) IErr.notOwner
   checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (tData + IncentiveTarget.targetKeyOff) 32
   checkPdaKey chk progId TAG_INC_CHK (AccountView.keyPtr cfg) (AccountView.keyPtr receipt) 32
+  requireOutlivesTx chk
   let nowSlot ← getClockSlot
   Percolator.Incentives.Impl.submitCommitStage r isVault nowSlot cfg target pool chk receipt ix progId
 
@@ -313,6 +316,7 @@ def handleClaimEpoch (input : Ptr) : SolanaM Unit := do
 def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
     (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : SolanaM Unit := do
   checkSized target progId IncentiveTarget.size
+  requireOutlivesTx target
   Percolator.Incentives.Impl.addTargetStage count maxTargets newValue activateEpoch proposalId
     targetKind cfg target pData progId
 
@@ -348,6 +352,7 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   checkSized applied progId AppliedProposal.size
   let r ← Percolator.Incentives.Impl.applyReadStage cfg prop applied ix progId
   checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+  requireOutlivesTx applied
   let pData := AccountView.dataPtr prop
   if r.actionKind == 0 then
     checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32

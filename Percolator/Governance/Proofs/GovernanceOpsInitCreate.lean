@@ -81,7 +81,7 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         readPubkey sPost (AccountView.dataPtr realm + GovRealm.escrowVaultOff) =
           readPubkey s (AccountView.keyPtr vault)) := by
   rw [handleInitGovRealm_eq] at hOk
-  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at hOk
+  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount requireOutlivesTx at hOk
   svm_symexec hOk
   obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hOk
   obtain ⟨_, _, _, hPdaSpHi, hPdaMem⟩ := derivePda_ok hLo hHi hPda
@@ -127,9 +127,9 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         rfl
       rw [hA]
       exact slot_u32_eq (sz := 165) (off := 217) hVFit (by decide) hVMem
-    exact ⟨hVOwnEq.symm.trans (hreq_11.trans (hTokKeyEq.trans htokProg)),
-      hVLenEq.symm.trans hreq_12, hStEq.symm.trans hreq_14, hDelEq.symm.trans hreq_16,
-      hClsEq.symm.trans hreq_17⟩
+    exact ⟨hVOwnEq.symm.trans (hreq_12.trans (hTokKeyEq.trans htokProg)),
+      hVLenEq.symm.trans hreq_13, hStEq.symm.trans hreq_15, hDelEq.symm.trans hreq_17,
+      hClsEq.symm.trans hreq_18⟩
   · intro hFit x hxLo hNotIn
     have h1 : sPost.mem x = sPda.mem x := hframe.mem x (by
       intro hW

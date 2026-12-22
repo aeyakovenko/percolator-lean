@@ -35,7 +35,7 @@ private theorem op1_totalScore_meta {input : Ptr} {s s' : SvmState}
       (SpanValid (AccountView.dataPtr pool) EpochPool.size →
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size)] ∧
         (EpochPool.read s' (AccountView.dataPtr pool)).totalScore = 0) := by
-  unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
+  unfold handleInitEpochPool checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   have h3 : (3 : UInt64).toNat = 3 := rfl
@@ -102,7 +102,7 @@ private theorem op2_chk_owner_meta {input : Ptr} {s s' : SvmState}
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size),
           (AccountView.dataPtr chk, ReceiptCheckpoint.size)]) := by
   simp only [handleSubmitReceipt_eq] at h
-  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,

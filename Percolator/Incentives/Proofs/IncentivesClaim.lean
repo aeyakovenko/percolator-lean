@@ -91,12 +91,12 @@ private theorem submit_extra {input : Ptr} {s s' : SvmState}
         (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).magic = INC_CHK_MAGIC ∧
         (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).hasClaimed = 0) := by
   simp only [handleSubmitReceipt_eq] at h
-  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
     hreq_2, hreq_5, hreq_8, hreq_12, hreq_13, hreq_10, hreq_15, ?_, fun validChk validPool hDisj => ?_⟩
-  · rcases hreq_27 with hM0 | ⟨_, hLe⟩
+  · rcases hreq_28 with hM0 | ⟨_, hLe⟩
     · exact Or.inl hM0
     · exact Or.inr (UInt64.le_iff_toNat_le.mp hLe)
   · have hMag : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).magic = INC_CHK_MAGIC := by
@@ -124,7 +124,7 @@ private theorem submit_score_eq {input : Ptr} {s s' : SvmState}
           ((EpochPool.read s' (AccountView.dataPtr pool)).totalScore.toNat -
             (EpochPool.read s (AccountView.dataPtr pool)).totalScore.toNat)) := by
   simp only [handleSubmitReceipt_eq] at h
-  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,

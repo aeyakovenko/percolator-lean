@@ -99,12 +99,12 @@ private theorem op1_meta {input : Ptr} {s s' : SvmState}
       (EpochPool.read s (AccountView.dataPtr pool)).magic = 0 ∧
       (SpanValid (AccountView.dataPtr pool) EpochPool.size →
         WritesOnly s s' [(AccountView.dataPtr pool, EpochPool.size)]) := by
-  unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
+  unfold handleInitEpochPool checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
     UInt64.le_iff_toNat_le.mp hreq.1, UInt64.le_iff_toNat_le.mp hreq.2,
-    hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_8, hreq_9, hreq_7, hreq_12,
+    hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_8, hreq_9, hreq_7, hreq_13,
     fun valid => by close_writes_only hframe⟩
 
 theorem op1_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
@@ -248,7 +248,7 @@ private theorem op2_meta {input : Ptr} {s s' : SvmState}
         p'.magic = p0.magic ∧ p'.cfg = p0.cfg ∧ p'.epoch = p0.epoch ∧ p'.target = p0.target ∧
         p'.epochMintCap = p0.epochMintCap ∧ p'.totalMinted = p0.totalMinted) := by
   simp only [handleSubmitReceipt_eq] at h
-  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   have h6 : (6 : UInt64).toNat = 6 := rfl

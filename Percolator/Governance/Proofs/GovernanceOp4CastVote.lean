@@ -86,7 +86,7 @@ private theorem castVote_sym (input : Ptr) (s sPost : SvmState)
         (s.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff)).toNat ≤
           (sPost.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff)).toNat) := by
   rw [handleCastVote_eq] at hOk
-  unfold checkRec checkSized checkPdaKey at hOk
+  unfold checkRec checkSized checkPdaKey requireOutlivesTx at hOk
   svm_symexec hOk
   obtain ⟨buf, sPda, hPda, hTail⟩ := (bind_ok_iff ..).mp hOk
   obtain ⟨_, _, hPdaSpLo, hPdaSpHi, hPdaMem⟩ := derivePda_ok (by omega) hHi hPda

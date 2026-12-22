@@ -130,7 +130,7 @@ theorem initPool_cfg_epoch {input : Ptr} {s s' : SvmState}
         (AboveStack (AccountView.keyPtr cfg) 32 →
           spansDisjoint (AccountView.dataPtr pool) EpochPool.size (AccountView.keyPtr cfg) 32 →
           (EpochPool.read s' (AccountView.dataPtr pool)).cfg = readPubkey s (AccountView.keyPtr cfg))) := by
-  unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
+  unfold handleInitEpochPool checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1, hkey,
@@ -172,7 +172,7 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
           (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
             readPubkey s (AccountView.keyPtr owner))) := by
   simp only [handleSubmitReceipt_eq] at h
-  unfold claimOpenSlot checkRec checkSized checkPdaKey at h
+  unfold claimOpenSlot checkRec checkSized checkPdaKey requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, owner,
@@ -233,7 +233,7 @@ theorem applyGov_kind0_cfg_targetKey {input : Ptr} {s s' : SvmState}
           (IncentiveTarget.read s' (AccountView.dataPtr target)).targetKey =
             (GovProposal.read s (AccountView.dataPtr prop)).targetKey)) := by
   simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
-  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey, requireOutlivesTx]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -296,7 +296,7 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
           readPubkey s (AccountView.keyPtr target) =
             (GovProposal.read s (AccountView.dataPtr prop)).targetKey)) := by
   simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
-  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey, requireOutlivesTx]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
@@ -308,7 +308,7 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
       svm_struct_update
     have hP : readPubkey s₈ v.2.2.2 = readPubkey s v.2.2.2 := by svm_struct_update
     rw [← hO, ← hP]
-    exact hreq_20
+    exact hreq_21
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       hreq_1, fun ⟨_, validApplied, validTarget, _, djAT, _⟩ =>
         ⟨fun h0 => absurd (hc_1.symm.trans h0) (by decide), ?_⟩⟩
@@ -330,11 +330,11 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
         GovProposal.read s (AccountView.dataPtr prop) := by svm_struct_update
     refine ⟨?_, ?_, ?_⟩
     · rw [← hO, ← hP]
-      exact hreq_18
+      exact hreq_19
     · rw [← hT, ← hCK]
       exact hkey
     · rw [← hTK, ← hPr]
-      exact hreq_22
+      exact hreq_23
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       hreq_1, fun _ => ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1⟩⟩
 

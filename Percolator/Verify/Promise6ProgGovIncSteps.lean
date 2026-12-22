@@ -368,7 +368,8 @@ theorem gov_op0_foot : HandlerFoot 128 Percolator.GovernanceModule.handleInitGov
   obtain ⟨hlen, e0, ep, nd0⟩ := slot0_of_ge hv hp hGe4 hNd0
   subst e0 ep
   refine own_of_act_c (k := 128) (by omega) (nd0 (by omega)) hOwn0 hSz0 (by omega) h6 ?_
-  unfold Percolator.GovernanceModule.GovRealm.set_magic Percolator.GovernanceModule.GovRealm.set_version
+  unfold Percolator.GovernanceModule.requireOutlivesTx Percolator.GovernanceModule.GovRealm.set_magic
+    Percolator.GovernanceModule.GovRealm.set_version
     Percolator.GovernanceModule.GovRealm.set_escAuthBump Percolator.GovernanceModule.GovRealm.copy_mint
     Percolator.GovernanceModule.GovRealm.set_votingPeriodSlots
     Percolator.GovernanceModule.GovRealm.set_nextProposalId
@@ -497,8 +498,9 @@ theorem gov_op4_foot : HandlerFoot 200 Percolator.GovernanceModule.handleCastVot
   have nd2 : (accs[2]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) hNd2
   refine own3_of_act_c (k := 200) (by omega) (nd0 (by omega)) hOwn0 hSz0 (by omega) nd1 hOwn1 hSz1 (by omega)
     nd2 hOwn2 hSz2 (by omega) h12 ?_
-  unfold Percolator.GovernanceModule.VoteEscrow.require_owner Percolator.GovernanceModule.VoteEscrow.get_amount
-    Percolator.GovernanceModule.VoteEscrow.get_unlockSlot Percolator.GovernanceModule.VoteEscrow.set_unlockSlot
+  unfold Percolator.GovernanceModule.requireOutlivesTx Percolator.GovernanceModule.VoteEscrow.require_owner
+    Percolator.GovernanceModule.VoteEscrow.get_amount Percolator.GovernanceModule.VoteEscrow.get_unlockSlot
+    Percolator.GovernanceModule.VoteEscrow.set_unlockSlot
     Percolator.GovernanceModule.GovProposal.get_votingEndSlot
     Percolator.GovernanceModule.GovProposal.get_proposalId Percolator.GovernanceModule.GovProposal.get_yesVotes
     Percolator.GovernanceModule.GovProposal.set_yesVotes
@@ -558,7 +560,7 @@ theorem inc_op1_foot : HandlerFoot 200 Percolator.IncentivesModule.handleInitEpo
   subst e2
   have nd2 : (accs[2]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) hNd2
   refine own_of_act_c (k := 200) (by omega) nd2 hOwn2 hSz2 (by omega) h7 ?_
-  unfold Percolator.IncentivesModule.IncentiveTarget.require_cfg
+  unfold Percolator.IncentivesModule.IncentiveTarget.require_cfg Percolator.GovernanceModule.requireOutlivesTx
   simp only [Percolator.Incentives.Impl.initEpochPoolStage_run, loadPubkeyAt, bind_assoc]
   apply ActFrame.start
   case h => foot_go [govClock_act, checkPdaKey_act]

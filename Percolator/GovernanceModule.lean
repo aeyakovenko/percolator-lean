@@ -62,6 +62,12 @@ def checkSized (acc : AccountView) (progId : Ptr) (size : UInt64) : SolanaM Unit
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
 
+/-- `acc`, an account of this program, still exists after this transaction. The runtime deletes every account
+    that ends a transaction without lamports, together with whatever it records. Only its owner program can
+    debit an account, so a record that has lamports now keeps them until this program closes it. -/
+@[inline] def requireOutlivesTx (acc : AccountView) : SolanaM Unit := do
+  SolanaM.require ((← AccountView.lamports acc) != 0) GErr.wouldVanish
+
 @[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
     SolanaM AccountView := do
   let tag ← loadU8 dest 0
@@ -166,6 +172,7 @@ def handleInitGovRealm (input : Ptr) : SolanaM Unit := do
   let cur := Dsl.initCursor realm mint vault tokProg ix progId
   AccountView.requireNonDup realm GErr.aliased
   Dsl.initRealmQ.run cur
+  requireOutlivesTx realm
   AccountView.requireNonDup tokProg GErr.aliased
   checkTokenProg tokProg
   AccountView.requireNonDup mint GErr.aliased
@@ -319,6 +326,7 @@ def handleCastVote (input : Ptr) : SolanaM Unit := do
   (Dsl.sizedQ .voteRec VoteRecord.size : Query Dsl.VoteSlot 0 Unit).run cur
   let args ← Dsl.voteArgsQ.run cur
   checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
+  requireOutlivesTx voteRec
   let nowSlot ← getClockSlot
   let newYes ← (Dsl.voteTallyS args nowSlot).run
   let pData := AccountView.dataPtr prop

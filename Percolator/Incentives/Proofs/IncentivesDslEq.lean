@@ -604,7 +604,7 @@ open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify
 open Percolator.GovernanceModule (GovProposal GOV_PROP_MAGIC checkRec checkSized checkPdaKey derivePda
-  checkSplMint allocPrefix allocTail)
+  checkSplMint allocPrefix allocTail requireOutlivesTx)
 set_option autoImplicit false
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
@@ -619,6 +619,7 @@ theorem handleInitIncentives_eq (input : Ptr) : handleInitIncentives input = (do
     checkRec cfg progId IncentiveConfig.size 0
     SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
     SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+    requireOutlivesTx cfg
     AccountView.requireNonDup tokProg IErr.badParams
     checkTokenProg tokProg
     checkSplMint mint tokProg
@@ -714,6 +715,7 @@ theorem handleInitIncentives_eq (input : Ptr) : handleInitIncentives input = (do
         refine PortEq.to_right PortEq.run_check ?_
         refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
         ·
+          with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
           refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
           refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
           refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
@@ -1077,6 +1079,7 @@ theorem handleSubmitReceipt_eq (input : Ptr) : handleSubmitReceipt input = (do
     SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) (rData + (if isVault then 40 else 48))) IErr.notOwner
     checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (tData + IncentiveTarget.targetKeyOff) 32
     checkPdaKey chk progId TAG_INC_CHK (AccountView.keyPtr cfg) (AccountView.keyPtr receipt) 32
+    requireOutlivesTx chk
     let nowSlot ← getClockSlot
     let (epochStart, epochEnd, claimOpen) ← claimOpenSlot genesis epochLen epoch
     SolanaM.require (epochLen > 0) IErr.badParams
@@ -1322,6 +1325,7 @@ theorem handleSubmitReceipt_eq (input : Ptr) : handleSubmitReceipt input = (do
                                   refine PortEq.to_right PortEq.run_check ?_
                                   refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
                                   ·
+                                    with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                     with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                     with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                     with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
@@ -1872,6 +1876,7 @@ theorem handleClaimEpoch_eq (input : Ptr) : handleClaimEpoch input = (do
 theorem applyAddTarget_eq (cfg target : AccountView) (progId pData : Ptr) (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind = (do
     let tData := AccountView.dataPtr target
     checkSized target progId IncentiveTarget.size
+    requireOutlivesTx target
     SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
     SolanaM.require (targetKind <= 4) IErr.badParams
     SolanaM.require (count < maxTargets && maxTargets <= MAX_TARGETS) IErr.targetsFull
@@ -1894,6 +1899,7 @@ theorem applyAddTarget_eq (cfg target : AccountView) (progId pData : Ptr) (count
   funext s
   change PortEq.At _ s = PortEq.At _ s
   refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.IncentivesModule.applyAddTarget, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
+  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
   with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
   refine PortEq.to_left (PortEq.last_is (by simp -zeta only [Percolator.Incentives.Impl.addTargetStage, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.Scalar.run_bind, LeanSVM.Verify.Query.Scalar.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslSpecN.slot6_0, LeanSVM.Verify.DslSpecN.slot6_1, LeanSVM.Verify.DslSpecN.slot6_2, LeanSVM.Verify.DslSpecN.slot6_3, LeanSVM.Verify.DslSpecN.slot6_4, LeanSVM.Verify.DslSpecN.slot6_5, LeanSVM.Verify.DslSpecN.slot7_0, LeanSVM.Verify.DslSpecN.slot7_1, LeanSVM.Verify.DslSpecN.slot7_2, LeanSVM.Verify.DslSpecN.slot7_3, LeanSVM.Verify.DslSpecN.slot7_4, LeanSVM.Verify.DslSpecN.slot7_5, LeanSVM.Verify.DslSpecN.slot7_6, LeanSVM.Verify.DslSpecN.slot8_0, LeanSVM.Verify.DslSpecN.slot8_1, LeanSVM.Verify.DslSpecN.slot8_2, LeanSVM.Verify.DslSpecN.slot8_3, LeanSVM.Verify.DslSpecN.slot8_4, LeanSVM.Verify.DslSpecN.slot8_5, LeanSVM.Verify.DslSpecN.slot8_6, LeanSVM.Verify.DslSpecN.slot8_7, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3, LeanSVM.Verify.DslBranch.vec1_0, LeanSVM.Verify.DslBranch.vec2_0, LeanSVM.Verify.DslBranch.vec2_1]; rfl)) ?_
   extract_lets +onlyGivenNames -merge j0
@@ -2145,6 +2151,7 @@ theorem handleApplyGovProposal_eq (input : Ptr) : handleApplyGovProposal input =
     let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
     let appliedFlag ← AppliedProposal.get_applied aData
     checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+    requireOutlivesTx applied
     if actionKind == 0 then
       checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32
     let nowSlot ← getClockSlot
@@ -2421,6 +2428,7 @@ theorem handleApplyGovProposal_eq (input : Ptr) : handleApplyGovProposal input =
                     ·
                       rfl
                   clear_value j8 j9
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                   refine PortEq.to_left PortEq.run_ite ?_
                   refine PortEq.to_right PortEq.run_ite ?_
                   refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)

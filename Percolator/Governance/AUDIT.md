@@ -64,9 +64,9 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 ## Certified Binary, LiteSVM & Axiom Verification Summary
 
 - **Certified sBPF v3 Binary (`build/governance_module.so`):**
-  - Size: `28,272` bytes (`.text`: `27,936` B, `.rodata`: `0` B, `3,492` instructions, `0` heap bytes)
+  - Size: `28,352` bytes (`.text`: `28,016` B, `.rodata`: `0` B, `3,502` instructions, `0` heap bytes)
   - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`135` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
-  - SHA-256: `666f0f3a7b95d48034c6303576a57e19d50ef95e697970eb8e0432b2acf98d84` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
+  - SHA-256: `986ef16f913d839863aab2a6919e45c72374b6d0abcf71059dadfbbcbb2a9fa4` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
   - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`666f0f3a...`) + `incentives_module.so` (`0ae0e804...`) pair.
   - `boring_79` also covers Op 8 `CloseVoteRecord` after Op 9 purges the proposal and its address is re-funded with `890,880` lamports: the record's rent reaches `dest`.

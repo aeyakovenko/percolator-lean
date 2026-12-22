@@ -235,6 +235,7 @@ theorem handleInitGovRealm_eq (input : Ptr) : handleInitGovRealm input = (do
     checkRec realm progId GovRealm.size 0
     SolanaM.require (← AccountView.isSigner realm) Err.missingRequiredSignature
     SolanaM.require (← AccountView.isWritable realm) Err.invalidAccountData
+    requireOutlivesTx realm
     AccountView.requireNonDup tokProg GErr.aliased
     checkTokenProg tokProg
     checkSplMint mint tokProg
@@ -341,6 +342,7 @@ theorem handleInitGovRealm_eq (input : Ptr) : handleInitGovRealm input = (do
                 refine PortEq.to_right PortEq.run_check ?_
                 refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
                 ·
+                  with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                   refine PortEq.to_left (PortEq.run_nondup (by rfl)) ?_
                   refine PortEq.to_right (PortEq.run_nondup (by rfl)) ?_
                   refine PortEq.step_if (fun _ => ?_) (fun _ => ?_)
@@ -838,6 +840,7 @@ theorem handleCastVote_eq (input : Ptr) : handleCastVote input = (do
     let voted ← VoteRecord.get_voted vData
     let sameRealm ← pubkeyEq (vData + VoteRecord.realmOff) (pData + GovProposal.realmOff)
     checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
+    requireOutlivesTx voteRec
     let nowSlot ← getClockSlot
     SolanaM.require (vMagic == 0 || vMagic == GOV_VOTE_MAGIC) GErr.badMagic
     let sameProp := vMagic == GOV_VOTE_MAGIC && sameRealm && vId == proposalId
@@ -1026,6 +1029,7 @@ theorem handleCastVote_eq (input : Ptr) : handleCastVote input = (do
                                         refine PortEq.to_left PortEq.run_u64 ?_
                                         refine PortEq.to_left PortEq.run_u8 ?_
                                         refine PortEq.both_call_of (fun _ _ _ => ?_)
+                                        with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                         with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                         with_reducible refine PortEq.both_call_of (fun _ _ _ => ?_)
                                         refine PortEq.to_right PortEq.run_check ?_

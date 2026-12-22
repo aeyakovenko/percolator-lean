@@ -96,7 +96,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
             (AccountView.dataPtr applied, AppliedProposal.size)])) := by
   have h4 : (4 : UInt64).toNat = 4 := rfl
   simp only [handleApplyGovProposal_eq, applyAddTarget_eq, applySetWeight_eq] at h
-  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey]
+  run_unfolded +split h [applyDeadlineSlot, promotable, checkRec, checkSized, checkPdaKey, requireOutlivesTx]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
@@ -112,7 +112,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
         svm_struct_update
       have hMg : s₈.readU32 (AccountView.dataPtr target + 0) = s.readU32 (AccountView.dataPtr target + 0) := by
         svm_struct_update
-      exact ⟨hDL.symm.trans hreq_21, hWr ▸ hreq_19, hMg.symm.trans hreq_22,
+      exact ⟨hDL.symm.trans hreq_22, hWr ▸ hreq_20, hMg.symm.trans hreq_24,
         by close_writes_only hframe, by svm_struct_update⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
       hcursor_2, ?_, hreq_2, hreq_3, hreq_4, hreq_9, hreq_7, hreq_5,
@@ -195,7 +195,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
               have hOff : IncentiveTarget.magicOff.toNat = 0 := rfl
               unfold inSpan at hx
               omega)
-        exact hEq.trans (hMg.symm.trans hreq_20)
+        exact hEq.trans (hMg.symm.trans hreq_21)
       have hCfgKept : (IncentiveTarget.read s' (AccountView.dataPtr target)).cfg =
           (IncentiveTarget.read s (AccountView.dataPtr target)).cfg := by
         have hP := validTarget.field_noWrap (off := IncentiveTarget.cfgOff) (w := 32) (by decide)
@@ -210,7 +210,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
             have hOff : IncentiveTarget.cfgOff.toNat = 8 := rfl
             unfold inSpan at hx
             omega)
-      exact ⟨hDL.symm.trans hreq_19, hWr ▸ hreq_21, hMg.symm.trans hreq_20, hWO,
+      exact ⟨hDL.symm.trans hreq_20, hWr ▸ hreq_22, hMg.symm.trans hreq_21, hWO,
         hMagKept, hCfgKept⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
       hcursor_2, ?_, hreq_2, hreq_3, hreq_4, hreq_9, hreq_7, hreq_5,

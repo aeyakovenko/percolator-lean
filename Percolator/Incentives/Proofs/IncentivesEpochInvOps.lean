@@ -227,7 +227,7 @@ private theorem init_extra_full {input : Ptr} {s s' : SvmState}
         c'.initEpochMint.toNat ≤ c'.terminalEpochMint.toNat ∧
         c'.genesisSlot = s.slot ∧ c'.weightReserve = 0) := by
   simp only [handleInitIncentives_eq] at h
-  unfold checkRec checkSplMint at h
+  unfold checkRec checkSplMint requireOutlivesTx at h
   simp only [bind_assoc] at h
   svm_symexec h
   have hN3 : 3 ≤ v.1.toNat := UInt64.le_iff_toNat_le.mp hreq.1
@@ -242,14 +242,14 @@ private theorem init_extra_full {input : Ptr} {s s' : SvmState}
   · have hEp : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).epochLenSlots =
         s.readU64 (v.2.2.1.ptr + 25) := by svm_struct_update
     rw [hEp]
-    have h2 := UInt64.le_iff_toNat_le.mp hreq_11.1
+    have h2 := UInt64.le_iff_toNat_le.mp hreq_12.1
     exact Nat.lt_of_lt_of_le (by decide) h2
   · have hI : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).initEpochMint =
         s.readU64 (v.2.2.1.ptr + 1) := by svm_struct_update
     have hT : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).terminalEpochMint =
         s.readU64 (v.2.2.1.ptr + 17) := by svm_struct_update
     rw [hI, hT]
-    exact UInt64.le_iff_toNat_le.mp hreq_10.2
+    exact UInt64.le_iff_toNat_le.mp hreq_11.2
   · have hG : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).genesisSlot = s₁.slot := by
       svm_struct_update
     exact hG.trans hF₁.slotEq
