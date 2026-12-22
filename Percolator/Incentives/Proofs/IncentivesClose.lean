@@ -4,8 +4,8 @@ import LeanSVM.Verify.InputCpiSpecs
 /-!
 # Percolator.Incentives.Proofs.IncentivesClose
 
-Kernel-pure proofs of Half 1 close promises (`Op6CloseReceiptCheckpoint`, `Op7CloseAppliedProposal`
-including non-vacuous `AgaveTxBounds` self-drain alias rejections).
+Kernel-pure proofs of `Op7CloseAppliedProposal`, including the non-vacuous `AgaveTxBounds` self-drain
+alias rejection, and `Op8VetoPendingActivation`. Op 6 is proved in `IncentivesCloseCheckpoint`.
 -/
 namespace Percolator.Incentives.Proofs
 

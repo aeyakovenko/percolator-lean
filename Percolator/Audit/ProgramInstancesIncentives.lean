@@ -14,8 +14,8 @@ one configuration account `cfgKey` and one `epoch`.
   `terminalEpochMint`. This bounds the module's ledger field, not the SPL mint supply.
 - `Post` / `footprint`: a successful op changes only the accounts in named slots. Op 0 may also
   initialize target accounts that had no magic, so it has no key footprint.
-- `Adm`: `LocalTxSetup` (distinct instruction keys) and funded writable accounts. The aliased
-  Op 6 layout `dest = owner` is therefore not covered.
+- `Adm`: `LocalTxSetup` (distinct instruction keys) and funded writable accounts. Transactions
+  that repeat an account are therefore not covered.
 - `Env`: `outsideStep`, one instruction of any other program under the runtime rules. No SPL Token
   assumption is needed: the invariant reads only accounts owned by `pid`, and the clock.
 Liveness: wait until the claim window opens, then `ClaimEpoch`. No forward theorem was found for

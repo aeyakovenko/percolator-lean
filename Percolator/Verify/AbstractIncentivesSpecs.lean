@@ -957,7 +957,7 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input :
       getClockSlot s = .ok s.slot clk ∧
       let cfg := IncentiveConfig.read s (dataPtr (cur.slot config))
       let chk := ReceiptCheckpoint.read s (dataPtr (cur.slot checkpoint))
-      s.readU8 (cur.slot owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      2 ≤ cur.ix.len.toNat ∧ s.readU8 (cur.slot owner + ABI.accIsSignerOffset) ≠ 0 ∧
       chk.cfg = readPubkey s (keyPtr (cur.slot config)) ∧ chk.owner = readPubkey s (keyPtr (cur.slot owner)) ∧
       claimOpenSlotNat cfg.genesisSlot.toNat cfg.epochLenSlots.toNat chk.lastEpoch.toNat ≤ s.slot.toNat ∧
       (chk.hasClaimed = 1 ∨ chk.epochScore = 0 ∨ s.readU8 (cur.ix.ptr + 1) = 1) ∧
@@ -973,8 +973,8 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input :
   simp only [bind_assoc, pure_bind] at h
   svm_symexec h
   refine ⟨_, _, parsePrefix3_ok hreq hrequireNonDup hcursor hrequireNonDup_1 hcursor_1 hrequireNonDup_2 hcursor_2
-    hskipAccounts, hgetClockSlot, hreq_10, hreq_12, hreq_13, claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸
-    UInt64.le_iff_toNat_le.mp hreq_15, or_assoc.mp hreq_14, hadd_3, ?_⟩
+    hskipAccounts, hgetClockSlot, UInt64.le_iff_toNat_le.mp hreq_1, hreq_10, hreq_12, hreq_13,
+    claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸ UInt64.le_iff_toNat_le.mp hreq_15, or_assoc.mp hreq_14, hadd_3, ?_⟩
   subst hs₂ hs₃
   exact hs₄
 theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
@@ -996,7 +996,7 @@ theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
         cfgClose.genesisSlot = (IncentiveConfig.read sSub (dataPtr cfgSub)).genesisSlot →
         cfgClose.epochLenSlots = (IncentiveConfig.read sSub (dataPtr cfgSub)).epochLenSlots →
         chkClose.lastEpoch = (EpochPool.read sSub (dataPtr poolSub)).epoch → False) := by
-  obtain ⟨_, _, hpClose, -, -, -, -, hCloseLate, -⟩ :=
+  obtain ⟨_, _, hpClose, -, -, -, -, -, hCloseLate, -⟩ :=
     incentives_closeReceiptCheckpoint_owner_signed_once_claims_open inputClose sClose sClose' hLoClose hHiClose close
   obtain ⟨_, _, _, _, _, _, _, _, hpSub, hs1, hs2, hs3, hs4, -, -, -, -, hSubEarly, -⟩ :=
     incentives_submitReceipt_readonly_and_anti_double_count inputSub sSub sSub' hLoSub hHiSub sub
