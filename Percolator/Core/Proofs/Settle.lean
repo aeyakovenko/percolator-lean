@@ -161,9 +161,10 @@ theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64
     (h : (settle k p x).eval = .ok (p', x', unpayable)) :
     Moves lendBps p p' x x' (booked k p x + unpayable.toNat) ∧ x'.entryK = k ∧
     (0 < unpayable.toNat → x'.cash.toNat = 0 ∧ x'.unpaid.toNat = 0) := by
-  simp only [settle, Scalar.eval_ok_bind] at h
-  obtain ⟨won, h1, lost, h2, owed, h3, ins, h4, wait, h5, h⟩ := h
-  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  simp only [settle, collect, Scalar.eval_ok_bind] at h
+  obtain ⟨won, h1, lost, h2, owed, h3, p1, ⟨ins, h4, wait, h5, hp⟩, h⟩ := h
+  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h hp
+  subst hp
   obtain ⟨rfl, rfl, rfl⟩ := h
   have hd : 0 < (POS_SCALE * K_SCALE).toNat := by decide
   obtain ⟨hAcc, hOne⟩ := accrued_eq k x
@@ -222,9 +223,10 @@ theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64
 theorem cash_le {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64}
     (h : (settle k p x).eval = .ok (p', x', unpayable)) :
     x'.cash.toNat ≤ x.cash.toNat ∧ p'.lent.toNat ≤ p.lent.toNat := by
-  simp only [settle, Scalar.eval_ok_bind] at h
-  obtain ⟨won, h1, lost, h2, owed, h3, ins, h4, wait, h5, h⟩ := h
-  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  simp only [settle, collect, Scalar.eval_ok_bind] at h
+  obtain ⟨won, h1, lost, h2, owed, h3, p1, ⟨ins, h4, wait, h5, hp⟩, h⟩ := h
+  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h hp
+  subst hp
   obtain ⟨rfl, rfl, rfl⟩ := h
   dsimp only
   generalize lost - _ = a
