@@ -58,9 +58,15 @@ structure Trader where
   let q ← shareDown a b d
   return if q = most || q * d = a * b then q else q + 1
 
-/-- Book the position's gain or loss up to counter `k`. A loss uses up unpaid gains, then cash. What it takes from
-    cash first repays the insurance and then waits in the pool for winners. The third result is the part of the loss
-    that the trader cannot pay. -/
+/-- Money paid by a loser first repays the insurance and then waits in the pool for winners. -/
+@[inline] def collect (p : Pool) (money : UInt64) : Scalar Pool := do
+  let repaid := least money p.lent
+  let insurance ← checkedAdd p.insurance repaid
+  let cash ← checkedAdd p.cash (money - repaid)
+  return { p with cash, insurance, lent := p.lent - repaid, repaidEver := p.repaidEver + repaid }
+
+/-- Book the position's gain or loss up to counter `k`. A loss uses up unpaid gains, then cash. The third result is
+    the part of the loss that the trader cannot pay. -/
 @[inline] def settle (k : UInt64) (p : Pool) (x : Trader) : Scalar (Pool × Trader × UInt64) := do
   let won ← shareDown x.units (excess k x.entryK) (POS_SCALE * K_SCALE)
   let lost ← shareUp x.units (excess x.entryK k) (POS_SCALE * K_SCALE)
@@ -68,12 +74,9 @@ structure Trader where
   let gains := x.unpaid + won
   let fromGains := least lost gains
   let fromCash := least (lost - fromGains) x.cash
-  let repaid := least fromCash p.lent
   let owed ← checkedSub (p.owed + won) fromGains
-  let insurance ← checkedAdd p.insurance repaid
-  let waiting ← checkedAdd p.cash (fromCash - repaid)
-  return ({ p with owed, cash := waiting, insurance, lent := p.lent - repaid, repaidEver := p.repaidEver + repaid },
-          { x with cash := x.cash - fromCash, entryK := k, unpaid := gains - fromGains },
+  let p ← collect { p with owed } fromCash
+  return (p, { x with cash := x.cash - fromCash, entryK := k, unpaid := gains - fromGains },
           lost - fromGains - fromCash)
 
 /-- Pay the trader's gains if the pool can pay everything it owes. Insurance may be lent for this, up to the
