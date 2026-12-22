@@ -8,6 +8,9 @@ Concise user-facing security promises directly over REAL compiled
 Oracle AMM matcher, Ops 0, 2, 3, 4 + unknown/retired opcode rejection), paired 1-to-1 with
 concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`).
 
+The one exception is `OracleAmmAdapterRejectsEwma`: a helper-level statement, without an `*NV`
+witness and outside the `OracleAmmPromises` bundle.
+
 Zero transitive imports of `Percolator.Core.*`.
 -/
 namespace Percolator.Matchers.Audit
