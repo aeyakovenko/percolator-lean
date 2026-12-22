@@ -802,8 +802,10 @@ macro "flatten_guards " "at " h:ident : tactic =>
       Percolator.Oracle.Impl.run_check, Percolator.Oracle.Impl.run_same, Percolator.Oracle.Impl.run_signer,
       Percolator.Oracle.Impl.run_writable, Percolator.Oracle.Impl.run_size, Percolator.Oracle.Impl.run_tag,
       Percolator.Oracle.Impl.run_byte, Percolator.Oracle.Impl.run_word, Percolator.Oracle.Impl.run_argByteAt,
-      Percolator.Oracle.Impl.run_argAt, LeanSVM.Verify.Query.Key.ptr, (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).1,
-      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.1, (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.1,
+      Percolator.Oracle.Impl.run_argAt, LeanSVM.Verify.Query.Key.ptr,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.1,
+      (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.1,
       (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.2.1,
       (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).2.2.2.2,
       LeanSVM.Verify.DslGenericEntry.solanaM_bind_assoc, pure_bind] at $h:ident))
