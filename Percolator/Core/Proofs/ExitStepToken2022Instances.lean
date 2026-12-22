@@ -42,7 +42,8 @@ theorem withdrawInsurance_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.insuranceAuthOff Market.insuranceOff
         Dex.totalInsuranceOff false false pda))
       (fun x s c => (h.model (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
-  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (withdrawInsurance_exitStep_dyn2022 false pda)
+  .of_dyn (view := vaultInputs false) (spl := payoutSplCall) (fun _ => rfl)
+    (fun _ h => Option.some.inj h ▸ rfl) (withdrawInsurance_exitStep_dyn2022 false pda)
 
 /-- Core Op 21 (`ClaimReward`) under Token-2022 with the non-KYC mint policy. -/
 theorem claimReward_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
@@ -58,7 +59,8 @@ theorem claimReward_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.rewardRecipientOff Market.rewardAccruedOff
         Dex.totalRewardsOff true true pda))
       (fun x s c => (h.model (vaultInputs true x) 0 c.acctOrEmpty).commit s c) :=
-  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (claimReward_exitStep_dyn2022 false pda)
+  .of_dyn (view := vaultInputs true) (spl := payoutSplCall) (fun _ => rfl)
+    (fun _ h => Option.some.inj h ▸ rfl) (claimReward_exitStep_dyn2022 false pda)
 
 /-- Core Op 25 (`WithdrawBuffer`) under Token-2022 with the non-KYC mint policy. -/
 theorem withdrawBuffer_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
@@ -73,7 +75,8 @@ theorem withdrawBuffer_exitStep_t22 (pda : Pubkey → Pubkey → Prop) :
       (some (payoutEffSpec .token2022 Market.bufferAuthOff Market.bufferOff
         Dex.totalBufferOff false false pda))
       (fun x s c => (h.model (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
-  .intro _ (fun _ h => Option.some.inj h ▸ rfl) (withdrawBuffer_exitStep_dyn2022 false pda)
+  .of_dyn (view := vaultInputs false) (spl := payoutSplCall) (fun _ => rfl)
+    (fun _ h => Option.some.inj h ▸ rfl) (withdrawBuffer_exitStep_dyn2022 false pda)
 
 /-! ### 2. Mint fixtures -/
 

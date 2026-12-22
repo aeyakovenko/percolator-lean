@@ -11,7 +11,8 @@ import LeanSVM.Verify.Hygiene
 `TokFlavor` refines `TokenFlavor` from `Percolator.Audit.ExitStep`, which is left unchanged.
 `classic` pairs the entrypoint with `defaultCpiHandler` and `.splTransfer`, and `t22 allowKyc`
 pairs it with `token2022CpiHandler` and `.splTransfer2022`. `ExitStepIffTok` also requires the
-declared effect to carry the same flavor, and restricts `Pre` to the mint domain of `allowKyc`.
+declared effect to carry the same flavor, and requires every enabled `Pre` state to have its mint
+inside the domain of `allowKyc`. A `t22 false` statement is the stronger one.
 
 The mint-extension rejection lemmas below are about the declarative `CpiEffect` model. A compiled
 program that runs the transfer without those checks does not inherit them.
@@ -63,47 +64,64 @@ def TokFlavor.MintOk : TokFlavor → ChainAcct → Prop
   | .classic, _ => True
   | .t22 allowKyc, m => mint2022BytesOk m m.owner (byteArrayRead m.data 44) allowKyc = true
 
-/-- `Pre` restricted to the mint domain of `tok` at slot `mint`. It is `Pre` itself for `classic`.
-    This is a domain assumption, not a check made by the program. -/
-def TokFlavor.restrict {n : Nat} (tok : TokFlavor) (mint : Fin n)
-    (Pre : Query.Inputs (Fin n) → Scope → Chain → Prop) :
-    Query.Inputs (Fin n) → Scope → Chain → Prop :=
-  match tok with
-  | .classic => Pre
-  | .t22 allowKyc => fun x s c => Pre x s c ∧ (TokFlavor.t22 allowKyc).MintOk (x.acct mint)
-
-/-- `ExitStepIff` for `entrypoint` run under the CPI handler of `tok`, with `eff` declaring the
-    matching flavor and `Pre` restricted to the mint domain of `tok`. -/
+/-- `ExitStepIff` for `entrypoint` run under the CPI handler of `tok`, where `eff` declares the
+    matching flavor and every enabled `Pre` state has its `mint` slot inside `tok.MintOk`. -/
 def ExitStepIffTok {n : Nat} (tok : TokFlavor) (entrypoint : Ptr → SolanaM Unit) (op : UInt8)
     (roles : Fin n → DupRole) (mint : Fin n)
     (Pre : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (eff : Option (SplEffectSpec n))
     (Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)) : Prop :=
-  tok.Admits eff ∧
-    ExitStepIff ⟨entrypoint, tok.handler⟩ op roles (tok.restrict mint Pre) Enabled eff Eff
+  tok.Admits eff ∧ (∀ x s c, Pre x s c → Enabled x s c → tok.MintOk (x.acct mint)) ∧
+    ExitStepIff ⟨entrypoint, tok.handler⟩ op roles Pre Enabled eff Eff
 
-/-- `ExitStepIff` may be restricted to a smaller `Pre`. -/
-theorem ExitStepIff.mono_pre {n : Nat} {P : ProgramDispatch} {op : UInt8} {roles : Fin n → DupRole}
-    {Pre Pre' Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop}
+/-- lean-svm's dynamic self-authority precondition places its mint inside the matching domain. -/
+theorem TokFlavor.mintOk_of_dynSelfAuth {ι α β : Type} {spl : SplTransferCall ι α β}
+    {allowKyc : Bool} {x : Query.Inputs ι} {v : α} {pid : Pubkey}
+    (pre : SplChainPreDynSelfAuth spl allowKyc x v pid) :
+    (TokFlavor.t22 allowKyc).MintOk (x.acct spl.mint) := by
+  unfold TokFlavor.MintOk mint2022BytesOk
+  rcases pre with ⟨v1, hKyc | h0⟩ | t22
+  · simp [v1.mintInit, v1.mintSz, hKyc, BASE_MINT_SIZE]
+  · simp [v1.mintInit, v1.mintSz, h0, BASE_MINT_SIZE]
+  · rcases t22.mintFrzOpt with h0 | ⟨hKyc, _⟩
+    · simp [t22.mintInit, t22.mintSz, h0, BASE_MINT_SIZE]
+    · simp [t22.mintInit, t22.mintSz, hKyc, BASE_MINT_SIZE]
+
+/-- An enabled handler under the dynamic self-authority pre has its mint inside the domain. -/
+theorem TokFlavor.mintOk_of_enabled {ι α β : Type} {len : UInt64}
+    {h : VerifiedCpiEffectHandler ι len α β} {spl : SplTransferCall ι α β} {allowKyc : Bool}
+    {x : Query.Inputs ι} {slot : UInt64} {pid : Pubkey}
+    (pre : ∀ v res fs₁ fs₂, h.eval x slot = .ok (v, res, fs₁, fs₂) →
+      SplChainPreDynSelfAuth spl allowKyc x v pid)
+    (hOk : (h.eval x slot).isOk = true) :
+    (TokFlavor.t22 allowKyc).MintOk (x.acct spl.mint) := by
+  generalize hEval : h.eval x slot = r at hOk
+  cases r with
+  | error e => cases hOk
+  | ok r =>
+    obtain ⟨v, res, fs₁, fs₂⟩ := r
+    exact TokFlavor.mintOk_of_dynSelfAuth (pre v res fs₁ fs₂ hEval)
+
+/-- Introduce `ExitStepIffTok` from an `ExitStepIff` whose `Pre` carries the dynamic
+    self-authority clause over the handler view `view` and whose `Enabled` is `h.eval` success. -/
+theorem ExitStepIffTok.of_dyn {n : Nat} {ι α β : Type} {len : UInt64}
+    {h : VerifiedCpiEffectHandler ι len α β} {spl : SplTransferCall ι α β} {allowKyc : Bool}
+    {view : Query.Inputs (Fin n) → Query.Inputs ι} {Q : Query.Inputs (Fin n) → Prop}
+    {entrypoint : Ptr → SolanaM Unit} {op : UInt8} {roles : Fin n → DupRole} {mint : Fin n}
     {eff : Option (SplEffectSpec n)}
     {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hPre : ∀ x s c, Pre' x s c → Pre x s c) (h : ExitStepIff P op roles Pre Enabled eff Eff) :
-    ExitStepIff P op roles Pre' Enabled eff Eff :=
-  ⟨fun c pid ms sg ix S hPos hOp hP => h.1 c pid ms sg ix S hPos hOp (hPre _ _ _ hP), h.2⟩
-
-/-- Introduce `ExitStepIffTok` from an `ExitStepIff` proved without the mint restriction. -/
-theorem ExitStepIffTok.intro {n : Nat} {tok : TokFlavor} {entrypoint : Ptr → SolanaM Unit}
-    {op : UInt8} {roles : Fin n → DupRole} (mint : Fin n)
-    {Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop} {eff : Option (SplEffectSpec n)}
-    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hEff : tok.Admits eff)
-    (h : ExitStepIff ⟨entrypoint, tok.handler⟩ op roles Pre Enabled eff Eff) :
-    ExitStepIffTok tok entrypoint op roles mint Pre Enabled eff Eff := by
-  refine ⟨hEff, ExitStepIff.mono_pre (fun x s c hP => ?_) h⟩
-  cases tok with
-  | classic => exact hP
-  | t22 allowKyc => exact hP.1
+    (hMint : ∀ x, (view x).acct spl.mint = x.acct mint)
+    (hEff : (TokFlavor.t22 allowKyc).Admits eff)
+    (hStep : ExitStepIff ⟨entrypoint, token2022CpiHandler⟩ op roles
+      (fun x _ _ => Q x ∧ ∀ v res fs₁ fs₂, h.eval (view x) 0 = .ok (v, res, fs₁, fs₂) →
+        SplChainPreDynSelfAuth spl allowKyc (view x) v x.pid)
+      (fun x _ _ => (h.eval (view x) 0).isOk = true) eff Eff) :
+    ExitStepIffTok (.t22 allowKyc) entrypoint op roles mint
+      (fun x _ _ => Q x ∧ ∀ v res fs₁ fs₂, h.eval (view x) 0 = .ok (v, res, fs₁, fs₂) →
+        SplChainPreDynSelfAuth spl allowKyc (view x) v x.pid)
+      (fun x _ _ => (h.eval (view x) 0).isOk = true) eff Eff :=
+  ⟨hEff, fun x _ _ hPre hEn => hMint x ▸ TokFlavor.mintOk_of_enabled hPre.2 hEn, hStep⟩
 
 /-- An 82-byte Token-2022 mint with 6 decimals and a freeze authority. -/
 def freezeAuthMint : ChainAcct :=
@@ -126,7 +144,7 @@ theorem exitStepIffTok_classic {n : Nat} (entrypoint : Ptr → SolanaM Unit) (op
     ExitStepIffTok .classic entrypoint op roles mint Pre Enabled eff Eff ↔
       TokFlavor.classic.Admits eff ∧
         ExitStepIff ⟨entrypoint, defaultCpiHandler⟩ op roles Pre Enabled eff Eff :=
-  Iff.rfl
+  ⟨fun h => ⟨h.1, h.2.2⟩, fun h => ⟨h.1, fun _ _ _ _ _ => trivial, h.2⟩⟩
 
 /-- Liveness of a Token-2022 instance: an enabled transaction succeeds and commits `Eff`. -/
 theorem ExitStepIffTok.t22_live {n : Nat} {allowKyc : Bool} {entrypoint : Ptr → SolanaM Unit}
@@ -140,10 +158,10 @@ theorem ExitStepIffTok.t22_live {n : Nat} {allowKyc : Bool} {entrypoint : Ptr �
     let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
     let s : Scope := ⟨pid, ms, sg⟩
     let P : ProgramDispatch := ⟨entrypoint, token2022CpiHandler⟩
-    Pre x s c → (TokFlavor.t22 allowKyc).MintOk (x.acct mint) → Enabled x s c → SplPre eff x c →
+    Pre x s c → Enabled x s c → SplPre eff x c →
       P.ok c pid ms sg ix = true ∧ (P.run c pid ms sg ix).accts = Eff x s c := by
-  intro x s P hPre hMint hEn hSpl
-  have hStep := h.2.1 c pid ms sg ix S hPos hOp ⟨hPre, hMint⟩
+  intro x s P hPre hEn hSpl
+  have hStep := h.2.2.1 c pid ms sg ix S hPos hOp hPre
   exact ⟨hStep.1.mpr ⟨hEn, hSpl⟩, hStep.2.2.2 ⟨hEn, hSpl⟩⟩
 
 /-- Vault solvency is preserved by any declarative handler whose effect is the `t22` effect.
