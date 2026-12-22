@@ -162,6 +162,10 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
     receipt bindings),
   - strict 4-account frame: every account outside `{epochAcc, bidReceipt, bidderTargetTok,
     targetEscrow}` is strictly unchanged.
+- **What it does not cover:** The promise covers only the classic token program. `InitReward` also
+  accepts Token-2022 target mints, with transfer fees too when `burnMode = 0`. With a fee, less than
+  the bid arrives in `targetEscrow`, and the handler credits only what arrived. No promise covers
+  that case.
 
 ### 6. `SubmitBidRejectsBadAuthClosedOrAliased` (Op 2 — `SubmitBid`)
 - **Theorem:** `Percolator.Reward.Proofs.submitBidRejectsBadAuthClosedOrAliased_proved`
