@@ -15,6 +15,7 @@ struct P {
     mkt: Address,
     pool: Address,
     payer: Keypair,
+    admin: Keypair,
     slot: u64,
 }
 
@@ -26,6 +27,10 @@ struct Lp {
 
 impl P {
     fn new() -> P {
+        P::with(D, 0)
+    }
+    /// `kind` 0 = insurance pool, 1 = buffer pool.
+    fn with(delay: u64, kind: u8) -> P {
         let mut svm = mainnet_svm();
         let (prog, ins) = (Address::new_unique(), Address::new_unique());
         let load = |n: &str| std::fs::read(repo_root().join("build").join(n)).unwrap();
@@ -44,13 +49,14 @@ impl P {
         send_ok(&mut svm, ix_init_dex(prog, dex, admin.pubkey(), mint, vault, TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
             bump, 6, 0, SPL_TOKEN_RENT_MIN), &payer, &[&payer, &admin]);
         let mkt = create_prog_acc(&mut svm, &prog, MKT_SIZE);
-        let (pool, pbump) = derive_ins_pool_with_delay(&ins, &mkt, 0, D);
-        send_ok(&mut svm, ix_create_market_full_ins(prog, dex, mkt, mint, admin.pubkey(), admin.pubkey(), 100 * U,
-            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, None, Some(pool)),
+        let (pool, pbump) = derive_pool_kind(&ins, &mkt, 0, delay, kind);
+        let (ia, ba) = if kind == 0 { (Some(pool), None) } else { (None, Some(pool)) };
+        send_ok(&mut svm, ix_create_market_full_buf(prog, dex, mkt, mint, admin.pubkey(), admin.pubkey(), 100 * U,
+            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, None, ia, ba),
             &payer, &[&payer, &admin]);
-        send_ok(&mut svm, ix_ins_init_pool_with_delay(ins, pool, payer.pubkey(), mkt, dex, mint, prog, pbump, 0,
-            2_500_000, D), &payer, &[&payer]);
-        P { svm, prog, ins, dex, mint, vault, mkt, pool, payer, slot: 100 }
+        send_ok(&mut svm, ix_ins_init_pool_kind(ins, pool, payer.pubkey(), mkt, dex, mint, prog, pbump, 0,
+            2_500_000, delay, kind), &payer, &[&payer]);
+        P { svm, prog, ins, dex, mint, vault, mkt, pool, payer, admin, slot: 100 }
     }
     fn at(&mut self, slot: u64) {
         self.slot = slot;
@@ -145,4 +151,36 @@ fn pool_queue_p2_cancel_restarts_and_a_request_never_lapses() {
     println!("RESULT p2 withdraw right after: {}", p.withdraw(&a, U));
     p.at(100 + 100 * D);
     println!("RESULT p2 request made 100 delays ago: {}", p.withdraw(&b, p.shares(&b)));
+}
+
+/// A buffer pool behaves the same, also after the market is resolved.
+#[test]
+fn pool_queue_p3_buffer_pool_and_resolved_market() {
+    for kind in [0u8, 1] {
+        let mut p = P::with(D, kind);
+        let a = p.lp(60 * U);
+        let b = p.lp(40 * U);
+        assert_eq!(p.request(&a, 30 * U), "ok");
+        p.at(100 + D);
+        p.at(100 + D + 600); // the market price is stale by now
+        let admin = p.admin.insecure_clone();
+        send_ok(&mut p.svm, ix_start_wind_down(p.prog, p.mkt, admin.pubkey()), &p.payer, &[&p.payer, &admin]);
+        p.at(100 + D + 700);
+        send_ok(&mut p.svm, ix_resolve_market(p.prog, p.dex, p.mkt), &p.payer, &[&p.payer]);
+        println!("RESULT p3 kind {kind}: market status {}", read_u8(&p.svm, &p.mkt, MKT_STATUS));
+        println!("RESULT p3 kind {kind}: holder without a request withdraws: {}", p.withdraw(&b, U));
+        println!("RESULT p3 kind {kind}: more than pending: {}", p.withdraw(&a, 30 * U + 1));
+        println!("RESULT p3 kind {kind}: the pending amount: {}", p.withdraw(&a, 30 * U));
+        println!("RESULT p3 kind {kind}: asks after resolution: {}, withdraws at once: {}",
+            p.request(&b, U), p.withdraw(&b, U));
+    }
+}
+
+/// Waiting time 0: there is no request and everything can leave at once.
+#[test]
+fn pool_queue_p4_waiting_time_zero() {
+    let mut p = P::with(0, 0);
+    let a = p.lp(60 * U);
+    println!("RESULT p4 request on a D = 0 pool: {}", p.request(&a, U));
+    println!("RESULT p4 withdraw everything in the deposit slot: {}", p.withdraw(&a, p.shares(&a)));
 }
