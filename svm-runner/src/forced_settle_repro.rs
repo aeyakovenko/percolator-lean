@@ -25,11 +25,12 @@ struct W {
 }
 
 #[derive(Clone, Copy)]
-struct Cfg { units: u64, taker_dep: u64, front_bps: Option<u16>, fee_bps: u64, taker_long: bool, alice: u64 }
+struct Cfg { units: u64, taker_dep: u64, front_bps: Option<u16>, fee_bps: u64, taker_long: bool, alice: u64, cooldown: u64 }
 
 impl Default for Cfg {
     fn default() -> Cfg {
-        Cfg { units: 80, taker_dep: 10_000 * U, front_bps: None, fee_bps: 0, taker_long: false, alice: 9_000 * U }
+        Cfg { units: 80, taker_dep: 10_000 * U, front_bps: None, fee_bps: 0, taker_long: false, alice: 9_000 * U,
+            cooldown: 0 }
     }
 }
 
@@ -44,7 +45,7 @@ impl W {
     }
 
     fn cfg(c: Cfg) -> W {
-        let Cfg { units, taker_dep, front_bps, fee_bps, taker_long, alice: alice_amount } = c;
+        let Cfg { units, taker_dep, front_bps, fee_bps, taker_long, alice: alice_amount, cooldown } = c;
         let mut svm = mainnet_svm();
         let ids: Vec<Address> = (0..4).map(|_| Address::new_unique()).collect();
         let (prog, adp_prog, pv_prog, amm_prog) = (ids[0], ids[1], ids[2], ids[3]);
@@ -121,8 +122,10 @@ impl W {
 
         let amm_kp = create_prog_acc_kp(&mut w.svm, &amm_prog, ORACLE_AMM_SIZE);
         w.amm = amm_kp.pubkey();
-        send_ok(&mut w.svm, ix_init_oracle_amm(amm_prog, w.amm, w.pfl, prog, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5,
-            10_000, 200 * U, 200 * U, 20_000, 60, 100, Some(FID)), &w.payer, &[&w.payer, &amm_kp]);
+        let mut init_amm = ix_init_oracle_amm(amm_prog, w.amm, w.pfl, prog, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5,
+            10_000, 200 * U, 200 * U, 20_000, 60, 100, Some(FID));
+        init_amm.data.extend_from_slice(&cooldown.to_le_bytes());
+        send_ok(&mut w.svm, init_amm, &w.payer, &[&w.payer, &amm_kp]);
         send_ok(&mut w.svm, ix_set_pv_matcher(pv_prog, w.vault, w.payer.pubkey(), w.pfl, pda, prog, Some(w.amm), None),
             &w.payer, &[&w.payer, &vault_kp]);
 
@@ -548,3 +551,5 @@ mod more;
 mod design;
 #[path = "forced_settle_exit.rs"]
 mod exit_gate;
+#[path = "forced_settle_reopen.rs"]
+mod reopen;
