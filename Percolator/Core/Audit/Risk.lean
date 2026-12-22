@@ -143,8 +143,10 @@ def LegStrictlyReduces (lPre lPost : Leg) : Prop :=
 
 /-- Generic risk-gated leg operation specification (`percolator-lean#332` B4) over a compiled
     `ProgramDispatch`:
-    1. On every `PrefixWithDup n roles` tx with opcode `op`, mode matching `modeOk`, and static
-       precondition `Pre`: `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff`. Success implies the
+    1. On every `PrefixWithDup n roles` tx with opcode `op` and mode matching `modeOk`, inside
+       `Pre`: `P.ok ↔ Auth ∧ Fresh ∧ Gate health ∧ SplPre eff`. `Pre` is an instance-supplied
+       domain restriction that may include assumptions the program never checks, so the
+       equivalence says nothing about rejections outside `Pre`. Success implies the
        relation `Post` on `(P.run ...).accts` (not necessarily a unique account map), and failure
        rolls back to exactly `c.accts`.
     2. On every `AgaveTxBounds` tx with `DupViolates roles ms`: reject with `c.accts` unchanged.

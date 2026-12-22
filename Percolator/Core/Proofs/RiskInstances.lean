@@ -197,10 +197,13 @@ def op7Post (x : Query.Inputs (Fin 7)) (_s : Scope) (c : Chain)
 
     Static setup: `VaultLive`, `Funded`, a program other than Token-2022, size bounds, exactly the
     `withdrawMetas` account list (so no trailing markets) and the single owner signer.
+    `withdrawMetas` pins slot 6 to classic SPL Token, so the Token-2022 arm of `op7Auth` is
+    outside this domain.
 
     Domain restrictions that are NOT characterized as runtime rejections: every leg is inactive,
     the margin sum `(capital - amt) + totalLockedMm` does not overflow `u64`, `SplTransferFacts`
-    holds (token account layout, mint, authority, `amt ≤` vault balance, no destination overflow),
+    holds (token account layout, mint, authority, `amt ≤` the vault token account's `splAmount`, no
+    destination overflow),
     and the vault is the off-curve dex vault PDA. The instance says nothing about transactions
     outside this domain. -/
 def op7FlatPre (x : Query.Inputs (Fin 7)) (s : Scope) (c : Chain) : Prop :=
