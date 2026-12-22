@@ -1087,10 +1087,10 @@ private theorem liqHasUnderMmSibling_mono {c : Chain} {pData : ByteArray} {j a b
   refine ⟨k, hk, hne, hAct, hSide, ?_⟩
   split at hS
   · rename_i hBk
-    rw [if_pos hBk]
+    rw [ite_eq_left hBk]
     exact hS
   · rename_i hBk
-    rw [if_neg hBk]
+    rw [ite_eq_right hBk]
     dsimp only at hS ⊢
     omega
 

@@ -365,18 +365,20 @@ def LiquidateMode0BankruptcySafetyNV : Prop :=
     vA'.splAmount = v0.splAmount ∧ ltA'.splAmount = lt0.splAmount ∧
     (Market.readBytes mA'.data).status = STATUS_ACTIVE ∧
     (Market.readBytes mA'.data).oiLong < (Market.readBytes m0A.data).oiLong ∧
-    (Market.readBytes mA'.data).buffer < (Market.readBytes m0A.data).buffer ∧
+    (Market.readBytes mA'.data).buffer = (Market.readBytes m0A.data).buffer ∧
     (Market.readBytes mA'.data).insurance = (Market.readBytes m0A.data).insurance ∧
     ADL_MIN ≤ (Market.readBytes mA'.data).adlLong ∧ ADL_MIN ≤ (Market.readBytes mA'.data).adlShort ∧
     (PortfolioHeader.readBytes pA'.data).capital = 0 ∧
     (legAt pA'.data 0).rawBasis = 0 ∧ (legAt pA'.data 0).active = 0 ∧
-    legAt pA'.data 1 = legAt p0A.data 1 ∧
+    (legAt pA'.data 1).lockedMm < (legAt p0A.data 1).lockedMm ∧
+    { legAt pA'.data 1 with lockedMm := (legAt p0A.data 1).lockedMm } = legAt p0A.data 1 ∧
     LocalTxSetup cF4 msF4 [] ix pid ∧ VaultLive cF4 msF4 ∧
     cF4.accts mkt = some m0F4 ∧ (Market.readBytes m0F4.data).status = STATUS_ACTIVE ∧
     coreOk cF4 pid msF4 [] ix = true ∧
     cF4'.accts dex = some dF4' ∧ cF4'.accts mkt = some mF4' ∧ cF4'.accts pfl = some pF4' ∧
     (Market.readBytes mF4'.data).status = STATUS_WINDDOWN ∧
     0 < (Market.readBytes mF4'.data).buffer ∧
+    (Market.readBytes mF4'.data).buffer < (Market.readBytes m0F4.data).buffer ∧
     (Market.readBytes mF4'.data).oiLong < (Market.readBytes m0F4.data).oiLong ∧
     (legAt pF4'.data 0).rawBasis = 0
 
@@ -442,6 +444,20 @@ def LiquidateRejectsInvalidNV : Prop :=
     coreOk c pid msAlias [liqOwner] ix = false ∧
     (runCore c pid msAlias [liqOwner] ix).accts = c.accts
 
+/-- `#337` 0-credit policy witness: a sibling gain on a `STATUS_WINDDOWN` market, and one on a
+    stale-oracle market, both credit exactly `0` toward victim health, while the same gain on a
+    fresh `STATUS_ACTIVE` market credits in full. Predicate-level: it instantiates the health terms
+    on concrete chain bytes and does not run a transaction. -/
+def LiquidateZeroCreditSiblingPolicyNV : Prop :=
+  ∃ (cFresh cStale cWind : Chain) (pData : ByteArray),
+    liqOtherCredPnlSumNat cFresh pData 0 = (legAt pData 1).posPnl.toNat ∧
+    0 < (legAt pData 1).posPnl.toNat ∧
+    (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data).status = STATUS_ACTIVE ∧
+    ¬ mktOracleFresh (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data) cStale.slot ∧
+    liqOtherCredPnlSumNat cStale pData 0 = 0 ∧
+    (Market.readBytes (cWind.acctOrEmpty (legAt pData 1).market).data).status = STATUS_WINDDOWN ∧
+    liqOtherCredPnlSumNat cWind pData 0 = 0
+
 def LiquidateRejectsHealthyOrStaleNV : Prop :=
   ∃ cOrac cLeg cHlth cCross pid dex mkt mkt2 pfl liqTok mint vault liqPfl liqOwner,
     let ms := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner))
@@ -473,27 +489,14 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
       liqSettledEquityMinNat m0C p0C l0C +
         liqOtherLockSumNat p0CData 0 + liqOtherCredPnlSumNat cCross p0CData 0 ∧
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cCross msCross [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
-    coreOk cCross pid msCross [liqOwner] ix = false ∧ (runCore cCross pid msCross [liqOwner] ix).accts = cCross.accts
-
-/-- `#337` 0-credit policy witness: a sibling gain on a `STATUS_WINDDOWN` market, and one on a
-    stale-oracle market, both credit exactly `0` toward victim health, while the same gain on a
-    fresh `STATUS_ACTIVE` market credits in full. Predicate-level: it instantiates the health terms
-    on concrete chain bytes and does not run a transaction. -/
-def LiquidateZeroCreditSiblingPolicyNV : Prop :=
-  ∃ (cFresh cStale cWind : Chain) (pData : ByteArray),
-    liqOtherCredPnlSumNat cFresh pData 0 = (legAt pData 1).posPnl.toNat ∧
-    0 < (legAt pData 1).posPnl.toNat ∧
-    (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data).status = STATUS_ACTIVE ∧
-    ¬ mktOracleFresh (Market.readBytes (cStale.acctOrEmpty (legAt pData 1).market).data) cStale.slot ∧
-    liqOtherCredPnlSumNat cStale pData 0 = 0 ∧
-    (Market.readBytes (cWind.acctOrEmpty (legAt pData 1).market).data).status = STATUS_WINDDOWN ∧
-    liqOtherCredPnlSumNat cWind pData 0 = 0
+    coreOk cCross pid msCross [liqOwner] ix = false ∧ (runCore cCross pid msCross [liqOwner] ix).accts = cCross.accts ∧
+    LiquidateZeroCreditSiblingPolicyNV
 
 /-- Bundled Op 12 (`LiquidateDsl`) audit promises and 1-to-1 non-vacuity witnesses. -/
 def LiquidateDslPromises : Prop :=
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
   LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧
   LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧
-  LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV ∧ LiquidateZeroCreditSiblingPolicyNV
+  LiquidateRejectsInvalidNV ∧ LiquidateRejectsHealthyOrStaleNV
 
 end Percolator.Core.Audit

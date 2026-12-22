@@ -71,6 +71,7 @@ private theorem handleLiquidateDsl_mode1_full_fwd
     (hAdd1 : checkedAdd64 0 900_000 sFc = .ok 900_000 sFc)
     (hTotMm : sumPortfolioMmLoop (AccountView.dataPtr pfl) 0 0 sFc = .ok 1_000_000 sFc)
     (hPortEq : sumPortfolioEqLoop (AccountView.dataPtr pfl) fc 2 0 0 sFc = .ok 900_000 sFc)
+    (gTgt : Leg.get_cachedMm (legPtrAt (AccountView.dataPtr pfl) 0) sFc = .ok 1_000_000 sFc)
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 2_000_000 sFc = .ok 2_000_000 sFc)
     (gNotF : Math.mulDiv64Ceil 2_000_000 10_000_000 POS_SCALE sFc = .ok 20_000_000 sFc)
@@ -155,6 +156,8 @@ private theorem handleLiquidateDsl_mode1_full_fwd
   apply step_ok hTotMm
   apply step_ok hPortEq
   apply step_ok (require_succeeds _ _ sFc (by decide))
+  apply step_ok gTgt
+  apply if_neg_ok (by decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
   have hRc : (if (decide ((0 : UInt64) > 0) || ((0 : UInt64) == 0 && (900000 : UInt64) == 0) ||
@@ -265,6 +268,7 @@ private theorem handleLiquidateDsl_mode1_part_fwd
     (hTotMm : sumPortfolioMmLoop (AccountView.dataPtr pfl) 0 0 sFc = .ok 1_000_000 sFc)
     (hPortEq : sumPortfolioEqLoop (AccountView.dataPtr pfl) fc 2 0 0 sFc = .ok 900_000 sFc)
     (hAddPost : checkedAdd64 850_000 0 sFc = .ok 850_000 sFc)
+    (gTgt : Leg.get_cachedMm (legPtrAt (AccountView.dataPtr pfl) 0) sFc = .ok 1_000_000 sFc)
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 500_000 sFc = .ok 500_000 sFc)
     (gNotF : Math.mulDiv64Ceil 500_000 10_000_000 POS_SCALE sFc = .ok 5_000_000 sFc)
@@ -361,6 +365,8 @@ private theorem handleLiquidateDsl_mode1_part_fwd
   apply step_ok hTotMm
   apply step_ok hPortEq
   apply step_ok (require_succeeds _ _ sFc (by decide))
+  apply step_ok gTgt
+  apply if_neg_ok (by decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
   have hRc : (if (decide ((0 : UInt64) > 0) || ((0 : UInt64) == 0 && (900000 : UInt64) == 0) ||
@@ -808,15 +814,19 @@ private theorem liq1_exec (reqQty q : UInt64)
       exact hMgn
     rw [bind_ok hReqMgn, ite_eq_left (by decide), bind_ok hAddR, ite_eq_right (by decide)]
     rfl
+  have gTgt : Leg.get_cachedMm (legPtrAt fData 0) sFc = .ok 1_000_000 sFc := by
+    change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).cachedMm sFc = _
+    rw [hCtxFc.rl]
+    exact congrArg (SvmStep.ok · sFc) hL1Mm
   rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · exact handleLiquidateDsl_mode1_full_fwd hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0
       hReqMkt gSide0 gRaw0 gOi0 hSet' gCapS gLkS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hAlloc40
-      hStore5 hFreshVic hAdd1 hTotMmV hPortEqV gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4
+      hStore5 hFreshVic hAdd1 hTotMmV hPortEqV gTgt gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4
       hDecF4 hBumpF4 hCpiRun hNext6Fee hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn
       gOiFee hAlloc gTSide hTSet hCr hImTak hDeb hFree
   · exact handleLiquidateDsl_mode1_part_fwd hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0
       hReqMkt gSide0 gRaw0 gOi0 hSet' gCapS gLkS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hAlloc40
-      hStore5 hFreshVic hAdd1 hTotMmV hPortEqV hAddPost gMarkF gEffF gNotF gFeeF gMaxF gMinF gMmBF
+      hStore5 hFreshVic hAdd1 hTotMmV hPortEqV hAddPost gTgt gMarkF gEffF gNotF gFeeF gMaxF gMinF gMmBF
       gOiLoadF gRawLoadF gRemEff gRemCap gRemMm hF1 hF2 hF3 hF4 hDecF4 hBumpF4 hCpiRun hNext6Fee
       hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee hAlloc gTSide hTSet hCr
       hImTak hDeb hFree

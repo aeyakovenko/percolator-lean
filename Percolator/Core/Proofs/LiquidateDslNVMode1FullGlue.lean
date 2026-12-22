@@ -67,6 +67,7 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
     (hTotMm : sumPortfolioMmLoop (AccountView.dataPtr pfl) 0 0 sFc = .ok totMm sFc)
     (hPortEq : sumPortfolioEqLoop (AccountView.dataPtr pfl) fc 2 0 0 sFc = .ok portEq sFc)
     (hPortLt : portEq < totMm)
+    (gTgt : Leg.get_cachedMm (legPtrAt (AccountView.dataPtr pfl) 0) sFc = .ok 1_000_000 sFc)
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 2_000_000 sFc = .ok 2_000_000 sFc)
     (gNotF : Math.mulDiv64Ceil 2_000_000 10_000_000 POS_SCALE sFc = .ok 20_000_000 sFc)
@@ -164,6 +165,8 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
   apply step_ok hTotMm
   apply step_ok hPortEq
   apply step_ok (require_succeeds _ _ sFc (by simp [hPortLt]))
+  apply step_ok gTgt
+  apply if_neg_ok (by rcases hFeeCase with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide)
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
   have hRc : (if (decide ((0 : UInt64) > 0) || ((0 : UInt64) == 0 && (lk0 == 0)) ||

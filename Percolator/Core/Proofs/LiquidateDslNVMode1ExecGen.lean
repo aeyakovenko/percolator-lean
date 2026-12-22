@@ -494,10 +494,14 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
   have hAdd1 : checkedAdd64 0 lk0 sFc = .ok lk0 sFc := by
     rcases hFeeCase with ⟨rfl, _⟩ | ⟨rfl, _⟩
     all_goals exact checkedAdd64_succeeds _ _ sFc (by decide)
+  have gTgt : Leg.get_cachedMm (legPtrAt fData 0) sFc = .ok 1_000_000 sFc := by
+    change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).cachedMm sFc = _
+    rw [hCtxFc.rl]
+    exact congrArg (SvmStep.ok · sFc) _hL1Mm
   exact handleLiquidateDsl_mode1_full_gen_fwd (hNAccts.imp (fun h => h) (fun h => ⟨h.1, h.2.2⟩))
     hFeeCase hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0 hReqMkt gSide0 gRaw0 gOi0
     hSet gCapS gLkS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hNext8 hAlloc40 hStore5 hFreshVic
-    hAdd1 hTotMm hPortEq hPortLt gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4 hDecF4 hBumpF4
+    hAdd1 hTotMm hPortEq hPortLt gTgt gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4 hDecF4 hBumpF4
     hCpiRun hNext6Fee hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee hAlloc
     gTSide hTSet hCr hImTak hDeb hFree
 
