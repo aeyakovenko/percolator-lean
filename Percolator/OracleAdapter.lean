@@ -25,6 +25,7 @@
 -/
 import LeanSVM.Math
 import Percolator.Layout
+import Percolator.Oracle.Impl.AdapterDsl
 
 namespace Percolator.OracleAdapter
 
@@ -66,32 +67,6 @@ namespace OErr
   def badFeedFormat   : UInt64 := 304
   def badFeedId       : UInt64 := 305
 end OErr
-
-namespace AdpOff
-  def size              : UInt64 := 312 -- original layout, still supported for non-hybrid adapters
-  def hybridSize        : UInt64 := 328
-  def magic             : UInt64 := 0   -- u32 ("OADP")
-  def pdaBump           : UInt64 := 4   -- u8
-  def feedType          : UInt64 := 5   -- u8 (0=Custom, 1=PythV2, 2=Chainlink, 3=Switchboard)
-  def quoteFeedType     : UInt64 := 6   -- u8 (same enum when FLAG_HAS_QUOTE set)
-  def flags             : UInt64 := 7   -- u8 (bit0=hasQuote, bit1=pinFeedId, bit2=pinQuoteFeedId, bit3=hybridAH)
-  def percProg          : UInt64 := 8   -- Pubkey (32)
-  def market            : UInt64 := 40  -- Pubkey (32)
-  def feedAccount       : UInt64 := 72  -- Pubkey (32)
-  def maxFeedAge        : UInt64 := 104 -- u64 (slots for Custom/Chainlink/Switchboard; secs for Pyth)
-  def maxConfBps        : UInt64 := 112 -- u64
-  def fundingBpsPerStep : UInt64 := 120 -- u64
-  def feedOwner         : UInt64 := 128 -- Pubkey (32) — pinned owner of `feedAccount`
-  def feedId            : UInt64 := 160 -- [u8; 32]    — pinned Pyth `feed_id` (if FLAG_PIN_FID)
-  def quoteFeed         : UInt64 := 192 -- Pubkey (32) — optional denominator feed (`base / quote`)
-  def quoteFeedOwner    : UInt64 := 224 -- Pubkey (32) — pinned owner of `quoteFeed`
-  def quoteFeedId       : UInt64 := 256 -- [u8; 32]    — pinned Pyth `feed_id` for `quoteFeed`
-  def ewmaAlphaBps      : UInt64 := 288 -- u64 (0=pass-through; 1..=10000 = EWMA weight on latest spot)
-  def ewmaPrice         : UInt64 := 296 -- u64 (E6 current EWMA base price; 0 until seeded)
-  def ewmaMaxDevBps     : UInt64 := 304 -- u64 (max per-slot outlier-spike deviation clamp in bps)
-  def lastValidBaseSlot : UInt64 := 312 -- Clock slot of the last accepted new base publication
-  def lastBaseId       : UInt64 := 320 -- publication identifier plus one, zero until first acceptance
-end AdpOff
 
 namespace FeedOff
   def size        : UInt64 := 32
@@ -539,11 +514,14 @@ def getClockSlotAndTs : SolanaM (UInt64 × UInt64) := do
 
 /-! ### 5 Minimal Instructions -/
 
-/-- Op 0: Initialize `OracleAdapter` binding `(percolatorProg, market, feedAccount[, quoteFeed])`.
+/-- Op 0 body in continuation form: validate, zero and populate the adapter up to the trailing config
+    words, then pass `(maxFeedAge, maxConfBps, fundingBpsPerStep)` to `done`.
+
+    Initialize `OracleAdapter` binding `(percolatorProg, market, feedAccount[, quoteFeed])`.
     Supports all 4 feed formats (`0=Custom`, `1=PythV2`, `2=Chainlink`, `3=Switchboard`),
     optional Pyth `feed_id` pinning (`ix.len >= 60` / `92`), and optional 2-leg ratio mode (`n >= 6`)! -/
-def handleInitAdapter (input : Ptr) : SolanaM Unit := do
-  let (n, adp, ix, progId) ← parseIxOnly input
+@[inline] def initBody {β : Type} (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
+    (done : UInt64 × UInt64 × UInt64 → SolanaM β) : SolanaM β := do
   SolanaM.require (n >= 5) Err.notEnoughAccountKeys
   SolanaM.require (ix.len >= 28) Err.invalidInstructionData
   let admin    ← AccountView.nextCursor adp
@@ -639,9 +617,18 @@ def handleInitAdapter (input : Ptr) : SolanaM Unit := do
   pubkeyCopy (aData + AdpOff.market)      (AccountView.keyPtr mkt)
   pubkeyCopy (aData + AdpOff.feedAccount) (AccountView.keyPtr feed)
   pubkeyCopy (aData + AdpOff.feedOwner)   (AccountView.ownerPtr feed)
-  storeU64 aData AdpOff.maxFeedAge        maxFeedAge
-  storeU64 aData AdpOff.maxConfBps        maxConfBps
-  storeU64 aData AdpOff.fundingBpsPerStep fundBpsStep
+  done (maxFeedAge, maxConfBps, fundBpsStep)
+
+/-- The `Oracle.Impl.initStage` prefix for Op 0. -/
+@[inline] def initPrefix (n : UInt64) (p : LeanSVM.Verify.Query.Cursor (Fin 1)) :
+    SolanaM (UInt64 × UInt64 × UInt64) :=
+  initBody n (p.slot 0) p.ix p.pid (fun g => Pure.pure g)
+
+/-- Op 0 (`InitAdapter`): `initPrefix` followed by the declarative `Oracle.Impl.initStage` commit. -/
+def handleInitAdapter (input : Ptr) : SolanaM Unit := do
+  let (n, adp, ix, progId) ← parseIxOnly input
+  unroll_post_stage [Percolator.Oracle.Impl.initStage]
+    ((Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩)
 
 /-- Exact runtime oracle crank step computation (shared by `handleCrank` and directly verified
     on `SvmState` against `Program.handleUpdateOracle` in `Refinement.lean` — zero copy-paste drift!):
@@ -746,11 +733,13 @@ def invokeOracleUpdate (adp mkt oracAuthPda percProg : AccountView)
   let rc ← sysInvokeSignedC buf infos 2 signersArr 1
   SolanaM.require (rc == 0) rc
 
-/-- Op 1: 100% Permissionless `Crank` — parses Custom / Pyth V2 / Chainlink OCR2 / Switchboard
+/-- Op 1 body in continuation form: everything through the CPI, then `(newBaseId, curSlot)` goes to `done`.
+
+    100% Permissionless `Crank` — parses Custom / Pyth V2 / Chainlink OCR2 / Switchboard
     (single-leg or 2-leg composite ratio `base / quote`), validates staleness & confidence,
     auto-clamps the price step, computes bounded funding, and CPIs `percolator::UpdateOracle`! -/
-def handleCrank (input : Ptr) : SolanaM Unit := do
-  let (n, adp, _, progId) ← parseIxOnly input
+@[inline] def crankBody {β : Type} (n : UInt64) (adp : AccountView) (progId : Ptr)
+    (done : UInt64 × UInt64 → SolanaM β) : SolanaM β := do
   SolanaM.require (n >= 5) Err.notEnoughAccountKeys
   let mkt         ← AccountView.nextCursor adp
   let feed        ← AccountView.nextCursor mkt
@@ -856,7 +845,53 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
   let (newP, fundSign, fundE6) ← computeCrankStep oldP feedPrice rawMaxMove rawFundBps mktFundCfg curSlot lastSlot isEmpty
 
   invokeOracleUpdate adp mkt oracAuthPda percProg newP fundSign fundE6
-  commitBasePublication aData newBaseId curSlot
+  done (newBaseId, curSlot)
+
+/-- The `Oracle.Impl.crankStage` prefix for Op 1. -/
+@[inline] def crankPrefix (n : UInt64) (p : LeanSVM.Verify.Query.Cursor (Fin 1)) : SolanaM (UInt64 × UInt64) :=
+  crankBody n (p.slot 0) p.pid (fun g => Pure.pure g)
+
+/-- Op 1 (`Crank`): `crankPrefix` followed by the declarative `Oracle.Impl.crankStage` commit. -/
+def handleCrank (input : Ptr) : SolanaM Unit := do
+  let (n, adp, ix, progId) ← parseIxOnly input
+  unroll_post_stage [Percolator.Oracle.Impl.crankStage, Percolator.Oracle.Impl.publicationWrites,
+      LeanSVM.Verify.DslBranch.condWrites]
+    ((Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩)
+
+/-! ### DSL stage equations (the continuation form the proofs reason about) -/
+
+theorem initPrefix_bind {β : Type} (n : UInt64) (p : LeanSVM.Verify.Query.Cursor (Fin 1))
+    (done : UInt64 × UInt64 × UInt64 → SolanaM β) :
+    initPrefix n p >>= done = initBody n (p.slot 0) p.ix p.pid done := by
+  unfold initPrefix initBody
+  simp (maxSteps := 2000000) only [LeanSVM.Verify.DslGenericEntry.solanaM_bind_assoc, pure_bind,
+    Percolator.Oracle.Impl.solanaM_ite_bind]
+
+theorem crankPrefix_bind {β : Type} (n : UInt64) (p : LeanSVM.Verify.Query.Cursor (Fin 1))
+    (done : UInt64 × UInt64 → SolanaM β) :
+    crankPrefix n p >>= done = crankBody n (p.slot 0) p.pid done := by
+  unfold crankPrefix crankBody
+  simp (maxSteps := 2000000) only [LeanSVM.Verify.DslGenericEntry.solanaM_bind_assoc, pure_bind,
+    Percolator.Oracle.Impl.solanaM_ite_bind]
+
+theorem handleInitAdapter_eq_stages (input : Ptr) : handleInitAdapter input = (do
+    let (n, adp, ix, progId) ← parseIxOnly input
+    initBody n adp ix progId fun g => do
+      storeU64 (AccountView.dataPtr adp) AdpOff.maxFeedAge g.1
+      storeU64 (AccountView.dataPtr adp) AdpOff.maxConfBps g.2.1
+      storeU64 (AccountView.dataPtr adp) AdpOff.fundingBpsPerStep g.2.2) := by
+  refine congrArg (parseIxOnly input >>= ·) (funext fun ⟨n, adp, ix, progId⟩ => ?_)
+  show (Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩ = _
+  rw [Percolator.Oracle.Impl.initStage_run, initPrefix_bind]
+  exact congrArg _ (funext fun _ => rfl)
+
+theorem handleCrank_eq_stages (input : Ptr) : handleCrank input = (do
+    let (n, adp, _, progId) ← parseIxOnly input
+    crankBody n adp progId fun g => commitBasePublication (AccountView.dataPtr adp) g.1 g.2) := by
+  refine congrArg (parseIxOnly input >>= ·) (funext fun ⟨n, adp, ix, progId⟩ => ?_)
+  show (Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩ = _
+  rw [Percolator.Oracle.Impl.crankStage_run, crankPrefix_bind]
+  rfl
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input

@@ -368,7 +368,9 @@ theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState
     s1.readU8 (aData + AdpOff.feedType) ∧ flags = s1.readU8 (aData + AdpOff.flags) ∧ (feedType = FEED_PYTH_V2 →
     (flags &&& FLAG_PIN_FID) ≠ 0 → readPubkey s1 (dataPtr feed + PythOff.feedId) =
     readPubkey s1 (aData + AdpOff.feedId)) := by
+  rw [handleCrank_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
+  unfold crankBody at h
   svm_symexec h
   obtain ⟨⟨curSlot, curTs⟩, s1, hClk, h⟩ := step_bind h
   svm_symexec h
@@ -451,7 +453,9 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
     readPubkey s' (aData + AdpOff.percProg) = readPubkey s (keyPtr perc) ∧ readPubkey s' (aData + AdpOff.market) =
     readPubkey s (keyPtr mkt) ∧ ((s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) ≠ 0 →
     readPubkey s' (aData + AdpOff.feedId) = readPubkey s (ix.ptr + 28))) := by
+  rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hp, h⟩ := step_parseIxOnly h
+  unfold initBody at h
   svm_symexec h
   refine ⟨n, adp, ix, progId, admin, percProg, mkt, _, _, hp, hcursor, hcursor_1, hcursor_2,
     rfl, rfl, fun hv dp dm df np nm nf => ?_⟩
@@ -479,7 +483,9 @@ theorem oracleAdapter_init_pythV2_rejects_zero_feedId (input : Ptr) (s s' : SvmS
     ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
     .ok (n, adp, ix, progId) s ∧ (ix.len ≥ 60 → s.readU8 (ix.ptr + 2) = FEED_PYTH_V2 → (s.readU64 (ix.ptr + 28) |||
     s.readU64 (ix.ptr + 36) ||| s.readU64 (ix.ptr + 44) ||| s.readU64 (ix.ptr + 52)) ≠ 0) := by
+  rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
+  unfold initBody at h
   svm_symexec h
   refine ⟨n, adp, ix, progId, hParse, fun hLen hPyth => ?_⟩
   rw [ite_eq_left (by simp [hLen, hPyth])] at h
@@ -489,7 +495,9 @@ theorem oracleAdapter_init_maxFeedAge_capped (input : Ptr) (s s' : SvmState)
     (h : handleInitAdapter input s =
     .ok () s') : ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
     .ok (n, adp, ix, progId) s ∧ 1 ≤ s.readU64 (ix.ptr + 4) ∧ s.readU64 (ix.ptr + 4) ≤ MAX_ORACLE_STALENESS := by
+  rw [handleInitAdapter_eq_stages] at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
+  unfold initBody at h
   svm_symexec h
   exact ⟨n, adp, ix, progId, hParse, (show (_ ∧ _) ∧ _ from ‹_›).1.1⟩
 end Percolator.Verify.TypedOracleAdapterSpecs

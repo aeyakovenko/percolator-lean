@@ -262,7 +262,8 @@ private theorem solanaM_ite_bind {α β : Type} (p : Prop) [Decidable p]
 theorem handleCrank_eq_pre_bind_post (input : Ptr) (s : SvmState) :
     handleCrank input s = (crankCorePre input >>= crankCorePost) s := by
   have hFn : handleCrank input = (crankCorePre input >>= crankCorePost) := by
-    unfold handleCrank crankCorePre crankCorePost
+    rw [funext handleCrank_eq_stages]
+    unfold crankBody crankCorePre crankCorePost
     dsimp only
     simp only [solanaM_bind_assoc, solanaM_pure_bind, solanaM_ite_bind]
   exact congrFun hFn s

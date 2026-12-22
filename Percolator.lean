@@ -6,6 +6,7 @@ import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.LimitMatcher
 import Percolator.OracleAdapter
+import Percolator.Oracle.Impl.AdapterDsl
 import Percolator.RewardModule
 import Percolator.Reward.Impl.RewardDsl
 import Percolator.InsuranceModule
