@@ -81,4 +81,6 @@ import Percolator.Audit.ProgramInstancesGovWitness
 import Percolator.Core.Audit.Risk
 import Percolator.Verify.RiskArith
 import Percolator.Core.Proofs.RiskInstances
+import Percolator.Verify.RiskTradeArith
+import Percolator.Core.Proofs.RiskTradeInstances
 import Percolator.Verify.HygieneCheck

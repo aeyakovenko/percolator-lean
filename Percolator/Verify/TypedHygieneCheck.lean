@@ -11,6 +11,7 @@ import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Verify.RiskArith
+import Percolator.Verify.RiskTradeArith
 import LeanSVM.Verify.Hygiene
 
 /-!
