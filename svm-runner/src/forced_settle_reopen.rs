@@ -185,3 +185,72 @@ fn forced_settle_y4_reopen_and_rearm_in_one_transaction() {
         }
     }
 }
+
+/// Alice (1500 of 2500, 60%) has a due request that cannot be paid. A newcomer's deposit makes it payable, a
+/// small fill takes that away again; Alice can then arm. The AMM is not armed (the state after a reopening).
+#[test]
+fn forced_settle_y5_deposit_and_fill_after_a_reopening_blocks_a_majority_owner() {
+    let mut w = W::cfg(Cfg { units: 24, alice: 1_500 * U, ..Cfg::default() });
+    w.mv(100 * U);
+    w.claim_all();
+    let a = w.alice.insecure_clone();
+    let shares = read_u64(&w.svm, &w.alice_rec, PVR_SHARES);
+    let req = ix_request_withdraw_pv(w.pv_prog, w.vault, w.alice_rec, a.pubkey(), w.pfl, w.prog, shares, &[w.m]);
+    send_ok(&mut w.svm, req, &w.payer, &[&w.payer, &a]);
+    let unlock = w.slot + DELAY;
+    while w.slot < unlock { w.tick(2, 100 * U); }
+    let pay = |w: &mut W, label: &str| {
+        let a = w.alice.insecure_clone();
+        let ixs = [w.refresh_ix(w.pfl), w.exit_ix(true, shares)];
+        // Simulated only: nothing is paid.
+        let mut tx = Transaction::new_with_payer(&ixs, Some(&a.pubkey()));
+        w.svm.expire_blockhash();
+        tx.sign(&[&a], w.svm.latest_blockhash());
+        let res = w.svm.simulate_transaction(tx).map(|_| "ok".to_string())
+            .unwrap_or_else(|e| format!("{:?}", e.err));
+        println!("RESULT y5 {label}: equity {} IM {}; 60% owner's full Op 3: {res}", w.cap(),
+            read_u64(&w.svm, &w.pfl, 104));
+    };
+    pay(&mut w, "due, before anyone acts");
+
+    let (kp, _, _) = portfolio(&mut w, 1);
+    w.tick(1, 100 * U);
+    w.claim_all();
+    let ttok = create_tok_acc(&mut w.svm, &w.mint, &kp.pubkey(), 300 * U);
+    let rec = create_prog_acc_kp(&mut w.svm, &w.pv_prog, PV_REC_SIZE);
+    let ix = with_fresh_pv_receipt(ix_deposit_pv_open(w.pv_prog, w.vault, rec.pubkey(), kp.pubkey(), ttok, w.dex,
+        w.pfl, w.mint, w.dex_vault, TOKEN_PROGRAM_ID, w.prog, 300 * U, &[w.m], w.amm, &[w.feed]));
+    send_ok(&mut w.svm, ix, &w.payer, &[&w.payer, &kp, &rec]);
+    pay(&mut w, "after a 300 deposit (all queued could be paid)");
+    let (t, tp) = (w.taker.insecure_clone(), w.taker_pfl);
+    trade(&mut w, &t, tp, 0, false, 3);
+    pay(&mut w, "after a 3-unit fill");
+    let arm = ix_request_vault_amm_exit(w.pv_prog, w.vault, w.pfl, w.pda, w.amm_prog, w.amm);
+    let ixs = [w.refresh_ix(w.pfl), arm];
+    let res = code(&mut w, &ixs, &a);
+    println!("RESULT y5 then refresh + Op 7: {res}");
+}
+
+/// Size of a reopen transaction on a vault with 8 markets and 8 feeds (dummy keys; nothing is executed).
+#[test]
+fn forced_settle_y6_reopen_transaction_size_with_eight_markets() {
+    let k = Address::new_unique;
+    let (perc, vault_prog, dex, pfl, payer) = (k(), k(), k(), k(), Keypair::new());
+    let mkts: Vec<Address> = (0..8).map(|_| k()).collect();
+    let mut metas = vec![AccountMeta::new(k(), false), AccountMeta::new_readonly(pfl, false),
+        AccountMeta::new_readonly(k(), false), AccountMeta::new_readonly(k(), false), AccountMeta::new(k(), false),
+        AccountMeta::new_readonly(perc, false)];
+    metas.extend(mkts.iter().map(|m| AccountMeta::new_readonly(*m, false)));
+    metas.extend((0..8).map(|_| AccountMeta::new_readonly(k(), false)));
+    let reopen = Instruction { program_id: vault_prog, accounts: metas, data: vec![8] };
+    let mut with_refresh: Vec<Instruction> = mkts.iter().map(|m| ix_refresh_leg(perc, dex, *m, pfl, false)).collect();
+    with_refresh.push(reopen.clone());
+    for (name, ixs) in [("reopen alone", vec![reopen]), ("8 refreshes + reopen", with_refresh)] {
+        let tx = Transaction::new_with_payer(&ixs, Some(&payer.pubkey()));
+        let m = &tx.message;
+        // One signature, header, keys, blockhash, then the instructions.
+        let size = 1 + 64 + 3 + 1 + 32 * m.account_keys.len() + 32 + 1
+            + m.instructions.iter().map(|i| 1 + 1 + i.accounts.len() + 1 + i.data.len()).sum::<usize>();
+        println!("RESULT y6 {name}: {} keys, {size} bytes of 1232", m.account_keys.len());
+    }
+}

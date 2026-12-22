@@ -139,4 +139,10 @@ RESULT y4 one tx [reopen, increasing fill]: ok
 RESULT y4 one tx [reopen, re-arm, increasing fill]: 2, Custom(600)
 RESULT y4 one tx [reopen, re-arm]: ok
 RESULT y4 increasing fill after it, same slot: 0, Custom(600)
-test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 2.25s
+RESULT y5 due, before anyone acts: equity 2502399400 IM 240000000; 60% owner's full Op 3: InstructionError(1, Custom(510))
+RESULT y5 after a 300 deposit (all queued could be paid): equity 2802399400 IM 240000000; 60% owner's full Op 3: ok
+RESULT y5 after a 3-unit fill: equity 2802699325 IM 270000000; 60% owner's full Op 3: InstructionError(1, Custom(510))
+RESULT y5 then refresh + Op 7: ok
+RESULT y6 reopen alone: 24 keys, 896 bytes of 1232
+RESULT y6 8 refreshes + reopen: 25 keys, 992 bytes of 1232
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 2.64s
