@@ -134,7 +134,7 @@ theorem mul_quot {a b n d m q : Nat} (h : a * b = m) (k : n / d = q) : b = d →
   exact ⟨fun l => Nat.le_trans (Nat.mul_le_mul_right b l) (Nat.div_mul_le_self n b), fun ⟨p, l⟩ => (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero p)).mpr l⟩
 theorem mul_quot' {a b n d m q : Nat} (h : a * b = m) (k : n / d = q) : a = d → (b ≤ q → m ≤ n) ∧ (d ≠ 0 ∧ m ≤ n → b ≤ q) := mul_quot (Nat.mul_comm b a ▸ h) k
 /-- Ends a step whose facts are linear arithmetic, choices and equalities. -/
-macro "closer" : tactic => `(tactic| first | grind | grind (splitImp := true) (splits := 24) | omega)
+macro "closer" : tactic => `(tactic| first | with_reducible assumption | grind | grind (splitImp := true) (splits := 24) | omega)
 
 /-- A closed 64-bit constant is its number. -/
 simproc_decl closed64 (UInt64.toNat _) := fun e => do

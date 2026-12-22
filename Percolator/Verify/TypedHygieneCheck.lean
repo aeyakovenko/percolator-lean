@@ -1,5 +1,8 @@
 import Percolator.Verify.PromiseMasterIndex
 import Percolator.Verify.ClaimHaircut
+import Percolator.Verify.InsFirstDeposit
+import Percolator.Verify.RewardResolvedDrain
+import Percolator.Verify.VaultAmmExitTrigger
 import LeanSVM.Verify.Hygiene
 
 /-!

@@ -65,4 +65,7 @@ import Percolator.Audit.ProgramInstances
 import Percolator.Audit.ProgramInstancesIncentives
 import Percolator.Audit.ProgramInstancesMatchers
 import Percolator.Verify.ClaimHaircut
+import Percolator.Verify.InsFirstDeposit
+import Percolator.Verify.RewardResolvedDrain
+import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Verify.HygieneCheck
