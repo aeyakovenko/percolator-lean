@@ -31,6 +31,7 @@ import LeanSVM.Verify.TxCpiWallAuto
 import Percolator.LimitMatcher
 import Percolator.Verify.TypedOracleAmmSpecs
 import LeanSVM.Verify.CpiLoopSpecs
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 namespace Percolator.Verify.PromiseCompanionFootprints
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Verify.MathSpecs LeanSVM.Input
@@ -608,12 +609,14 @@ end Kernels
 
 theorem reqExit_foot : HandlerFoot 40 handleRequestAmmExit := by
   intro input accs ixLen s t hv hr h
-  unfold handleRequestAmmExit checkAmmExitAuth at h
+  rw [handleRequestAmmExit_eq] at h
+  unfold handleRequestAmmExitRef checkAmmExitAuth at h
   svm_symexec +split h using [clockSlot_foot]
   all_goals own_done 1856 slot3 hv hparse
 theorem cancelExit_foot : HandlerFoot 40 handleCancelAmmExit := by
   intro input accs ixLen s t hv hr h
-  unfold handleCancelAmmExit checkAmmExitAuth at h
+  rw [handleCancelAmmExit_eq] at h
+  unfold handleCancelAmmExitRef checkAmmExitAuth at h
   svm_symexec +split h using [clockSlot_foot]
   all_goals own_done 1856 slot3 hv hparse
 theorem findMkt_foot {d m i c r : UInt64} {s t : SvmState} (h : findAmmMarketSlotLoop d m i c s = .ok r t) :
@@ -630,7 +633,8 @@ theorem body_foot {d f : Ptr} {fa : AccountView} {rs mid mq mp mm ms na : UInt64
     omega)) hr h
 theorem quote_foot : HandlerFoot 512 handleOracleAmmQuote := by
   intro input accs ixLen s t hv hr h
-  unfold handleOracleAmmQuote at h
+  rw [handleOracleAmmQuote_eq] at h
+  unfold handleOracleAmmQuoteRef at h
   svm_symexec +split h using [findMkt_foot, body_foot]
   all_goals own_done 1856 slot3 hv hparse
 theorem seed_foot {d : Ptr} {a p : AccountView} {s t : SvmState} (h : seedAmmMinEquity d a p s = .ok () t) :

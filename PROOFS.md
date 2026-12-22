@@ -338,7 +338,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 
 | Program | Representative backward specs |
 |---|---|
-| PercolatorVault | [`percolatorVault_init_pins_authorities`](Percolator/Verify/AbstractCompanionSuite.lean#L442), [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L783), [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L550) |
+| PercolatorVault | [`percolatorVault_init_pins_authorities`](Percolator/Verify/AbstractCompanionSuite.lean#L443), [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L784), [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L551) |
 | InsuranceModule | [`compiled_deposit_pricing_and_cpi`](Percolator/Verify/AbstractInsuranceSpecs.lean#L400), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1350), [`compiled_withdraw_timer_gate`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1345), [`compiled_requestWithdraw_locks_timer`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1380) |
 | InsuranceModule ledger | [`compiled_insDeposit_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L403), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L1366), [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94) |
 | RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L156), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L765), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L293) |
@@ -347,8 +347,8 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | OracleAdapter | [`oracleAdapter_crank_respects_pin_and_auth`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L361), [`oracleAdapter_init_pins_feed_and_market`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L443) |
 | EwmaOracle | [`ewmaOracle_crank_price_clamp_and_horizon`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L215), [`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L300) |
 | Matcher | [`matcher_init_pins_authorities`](Percolator/Verify/TypedMatcherSpecs.lean#L63), [`matcher_match_return_header_and_bounds`](Percolator/Verify/TypedMatcherSpecs.lean#L262) |
-| LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L39), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L101), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L32) |
-| OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L96), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L84), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L398) |
+| LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L40), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L102), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L32) |
+| OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L97), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L85), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L399) |
 | Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L782), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1338) |
 | Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3063), [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3088), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3108), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1205), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1219) |
 
@@ -366,7 +366,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
   `LimitMatcher` write footprint of §7.4 covers all six of its opcodes, `InitBook` included, and says nothing else about
   them.
 - **Vault NAV bounds.**
-  [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L783) states the
+  [`percolatorVault_deposit_withdraw_nav_bounds`](Percolator/Verify/AbstractCompanionSuite.lean#L784) states the
   checks over existentially quantified intermediate states. The NAV-load input state is not tied to the entry
   state, and it is not mechanized that the handler's earlier writes leave the vault portfolio untouched.
 - **EwmaOracle init and terminal state.** [`ewmaOracle_init_pins_authorities`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L276) lists checks a successful
@@ -379,15 +379,15 @@ under their own explicit premises. Those premises include the per-handler hypoth
   premise `d.toNat + 376 ≤ 2 ^ 64` of its [last conjunct](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L306). Whole-lifecycle monotonicity is not proved.
 - **OracleAmmMatcher has no config opcode.** Its dispatch has opcodes `0, 2, 3, 4` (init, quote, exit request,
   exit cancel), so there is no "only the authority can reconfigure" promise for it. The promise bundle uses
-  the allowed-market lookup lemma [`ammMarketSlot`](Percolator/Verify/TypedOracleAmmSpecs.lean#L55) instead: the lookup is read-only and a
+  the allowed-market lookup lemma [`ammMarketSlot`](Percolator/Verify/TypedOracleAmmSpecs.lean#L56) instead: the lookup is read-only and a
   returned in-range index holds the requested market id. No theorem ties a quote's market slot to that lookup.
 - **OracleAmmMatcher init and feed.**
-  [`oracleAmm_init_pins_lpPfl_and_authorities`](Percolator/Verify/TypedOracleAmmSpecs.lean#L174) states its copy fields
+  [`oracleAmm_init_pins_lpPfl_and_authorities`](Percolator/Verify/TypedOracleAmmSpecs.lean#L175) states its copy fields
   (magic, LP key, program key, adapter PDA check) on intermediate states that are not tied to the final context, and its
   accounts and parameter values come from the parsed transaction. The quote theorem
   `oracleAmm_match_bounds_and_return_header` concludes its return header, fill bound and feed parse only under
   `SpanValid d AmmOff.size`, with the feed parse on existential states `s0 s1`.
-  [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L398) concludes `AmmFeedAccepted`,
+  [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L399) concludes `AmmFeedAccepted`,
   whose clock-and-feed chain starts from an **existentially quantified** state (the former projection
   `oracleAmm_blackout_fail_closed` was removed as redundant); the entry-anchored form is the feed part of
   `oracleAmm_reducing_clamp_exact_from`.
@@ -426,7 +426,7 @@ restricted as stated, are listed at the end of this section. The local ones incl
 - [`transferChecked_token2022_syscall_exists`](Percolator/Verify/TypedToken2022Guard.lean#L126) and
   [`initializeAccount3_token2022_syscall_exists`](Percolator/Verify/TypedToken2022Guard.lean#L116): the guarded
   Token-2022 syscalls exist.
-- [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L550) and
+- [`pv_dust_burn_exit_gate_passes`](Percolator/Verify/AbstractCompanionSuite.lean#L551) and
   [`vault_hysteresis_headroom`](Percolator/Verify/PromiseVaultLp.lean#L121): the vault exit-gate kernel `pvRequireExitGate` succeeds under
   the stated arithmetic premises. These are about the gate kernel, not the whole `WithdrawVault` handler.
 - [`checkAllLegsFlatLoop_succeeds`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L819): the flat-leg loop kernel.
@@ -595,7 +595,7 @@ machine outcome with the literal type of one Layer 0 theorem, so it is exactly a
 | `GovernanceModule` | `governance_module.so` | `26,704` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | [`certified_governanceModule_lock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L30), [`certified_governanceModule_unlock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L38), [`certified_governanceModule_castVote_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L47) |
 | `IncentivesModule` | `incentives_module.so` | `38,976` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | [`certified_incentivesModule_claimEpoch_sound`](Percolator/Verify/TypedCertifiedIncentivesModule.lean#L28) |
 | `OracleAdapter` | `oracle_adapter.so` | `25,032` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | [`certified_oracleAdapter_init_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L34), [`certified_oracleAdapter_crank_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L24) |
-| `OracleAmmMatcher` | `oracle_amm_matcher.so` | `35,392` | [`TypedCertifiedOracleAmmMatcher`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean) | [`certified_oracleAmm_quote_sound`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean#L26) (the program has no config opcode, so there is no reconfiguration theorem) |
+| `OracleAmmMatcher` | `oracle_amm_matcher.so` | `35,648` | [`TypedCertifiedOracleAmmMatcher`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean) | [`certified_oracleAmm_quote_sound`](Percolator/Verify/TypedCertifiedOracleAmmMatcher.lean#L26) (the program has no config opcode, so there is no reconfiguration theorem) |
 | `EwmaOracle` | `ewma_oracle.so` | `27,360` | [`TypedCertifiedEwmaOracle`](Percolator/Verify/TypedCertifiedEwmaOracle.lean) | [`certified_ewmaOracle_init_pins_authorities`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L26), [`certified_ewmaOracle_crank_sound`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L46) |
 | `Matcher` | `matcher.so` | `12,096` | [`TypedCertifiedMatcher`](Percolator/Verify/TypedCertifiedMatcher.lean) | [`certified_matcher_config_requires_authority`](Percolator/Verify/TypedCertifiedMatcher.lean#L36), [`certified_matcher_quote_bounds`](Percolator/Verify/TypedCertifiedMatcher.lean#L77) |
 | `LimitMatcher` | `limit_matcher.so` | `20,088` | [`TypedCertifiedLimitMatcher`](Percolator/Verify/TypedCertifiedLimitMatcher.lean) | [`certified_limitMatcher_cancel_clears_slot`](Percolator/Verify/TypedCertifiedLimitMatcher.lean#L28) |
@@ -1460,20 +1460,20 @@ theorem assumes the registry runs `Core.dispatch` for the invoked program id (`r
 **Companion write footprints (`#176`):
 [`PromiseCompanionFootprints`](Percolator/Verify/PromiseCompanionFootprints.lean).** The first part builds the
 `OwnData` / `HandlerFoot` kit on top of `LeanSVM.Verify.TxCpiFrameAuto.ActFrame` (`rec_close` and `foot_go`):
-[`OwnData`](Percolator/Verify/PromiseCompanionFootprints.lean#L42),
-[`HandlerFoot`](Percolator/Verify/PromiseCompanionFootprints.lean#L200), and the lift through `commitTx`
-([`HandlerFoot.kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L255),
-[`HandlerFoot.txPreserves`](Percolator/Verify/PromiseCompanionFootprints.lean#L271),
-[`HandlerFoot.exec`](Percolator/Verify/PromiseCompanionFootprints.lean#L275)). It is applied to all six opcodes of
-compiled `LimitMatcher.dispatch`: [`limitMatcher_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L427)
+[`OwnData`](Percolator/Verify/PromiseCompanionFootprints.lean#L43),
+[`HandlerFoot`](Percolator/Verify/PromiseCompanionFootprints.lean#L201), and the lift through `commitTx`
+([`HandlerFoot.kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L256),
+[`HandlerFoot.txPreserves`](Percolator/Verify/PromiseCompanionFootprints.lean#L272),
+[`HandlerFoot.exec`](Percolator/Verify/PromiseCompanionFootprints.lean#L276)). It is applied to all six opcodes of
+compiled `LimitMatcher.dispatch`: [`limitMatcher_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L428)
 (a successful dispatch with `2048 ≤ stackSp` writes only data bytes of real non-duplicate slots owned by the matcher,
-and its own stack), and [`limitMatcher_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L440),
-[`limitMatcher_exec_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L444) (every pre-existing account
+and its own stack), and [`limitMatcher_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L441),
+[`limitMatcher_exec_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L445) (every pre-existing account
 owned by another program is equal before and after a top-level transaction), and to all four opcodes of compiled
 `OracleAmmMatcher.dispatch` (0, 2, 3 and 4):
-[`oracleAmm_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L666),
-[`oracleAmm_dispatch_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L678) and
-[`oracleAmm_exec_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L683). Both account-database
+[`oracleAmm_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L670),
+[`oracleAmm_dispatch_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L682) and
+[`oracleAmm_exec_foreign_kept`](Percolator/Verify/PromiseCompanionFootprints.lean#L687). Both account-database
 statements assume `AgaveTxBounds` and `CpiPolicyAgave`. The generic CPI write wall at the
 `sysInvokeSignedC` level, for an **arbitrary** CPI handler, lives in `LeanSVM.Verify.TxCpiWallAuto`:
 `LeanSVM.Verify.TxCpiWallAuto.cpi_wall` (every byte a successful CPI changes lies in the
@@ -1493,7 +1493,7 @@ in a writable info's lamports cell or in the window of a writable info owned by 
 - `cpi_wall_direct` is a statement per changed byte. That an info owned by anyone else gets at most its lamports
   cell changed also needs its cells to be disjoint from every other active info's window, which is not proved.
 - Accounts absent before the transaction are not covered
-  ([`ForeignKept`](Percolator/Verify/PromiseCompanionFootprints.lean#L218)).
+  ([`ForeignKept`](Percolator/Verify/PromiseCompanionFootprints.lean#L219)).
 - A footprint is a frame fact. It is not a refinement of the `Percolator6World` matcher step.
 
 **Compiled rely-guarantee assembly (`#176`): [`Promise6ProgRg`](Percolator/Verify/Promise6ProgRg.lean).**

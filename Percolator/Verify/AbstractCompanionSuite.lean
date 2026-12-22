@@ -10,6 +10,7 @@ import LeanSVM.Verify.MathAuto
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.Hygiene
 import Percolator.Vault.Proofs.VaultDslEq
+import Percolator.Matchers.Proofs.OracleAmmMatcherRef
 /-!
 # Compiled companion handler specifications
 -/

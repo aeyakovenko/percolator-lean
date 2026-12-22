@@ -1,5 +1,6 @@
 import Percolator.Matchers.Audit.OracleAmmMatcher
 import Percolator.Matchers.Proofs.SvmKit
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcherSvm
@@ -552,7 +553,8 @@ theorem requestExit_svm
       omega), h88]
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  unfold handleRequestAmmExit at hOk
+  rw [handleRequestAmmExit_eq] at hOk
+  unfold handleRequestAmmExitRef at hOk
   obtain ⟨⟨ctx', lpPfl', lpOwner', ix', progId'⟩, s0, hP, hOk⟩ := step_bind hOk
   cases hParse.symm.trans hP
   obtain ⟨d', sA, hAuth, hOk⟩ := step_bind hOk
@@ -581,6 +583,12 @@ theorem requestExit_svm
     · rename_i hEq
       exact beq_iff_eq.mp hEq
     · cases hReqE
+  obtain ⟨cd, sC1, hLdCd, hOk⟩ := step_bind hOk
+  cases hLdCd
+  obtain ⟨lastRew, sL1, hLdL, hOk⟩ := step_bind hOk
+  cases hLdL
+  obtain ⟨oldSlots, sO1, hLdO, hOk⟩ := step_bind hOk
+  cases hLdO
   obtain ⟨curSlot, s₁, hClk, hOk⟩ := step_bind hOk
   have hClkRes := getClockSlot_ok_spec _ s s₁ (by omega) hSpNe hClk
   have hCurSlot : curSlot = s.slot := hClkRes.1
@@ -605,42 +613,34 @@ theorem requestExit_svm
     have hA : (d + off).toNat = d.toNat + off.toNat := u64_add_toNat_noWrap (by omega)
     rw [u64_add_ofNat_toNat_noWrap (by omega), hA]
     omega
-  have hCdEq := hD64Eq AmmOff.cooldownSlots (by decide)
-  have hCumEq := hD64Eq AmmOff.cumActiveSlots (by decide)
-  obtain ⟨cd, sC1, hLdCd, hOk⟩ := step_bind hOk
-  cases hLdCd
   obtain ⟨unl, sU1, hAdd, hOk⟩ := step_bind hOk
   have ⟨hSU1, hUnlEq0, hAddNW0⟩ :
-      sU1 = s₁ ∧ unl = s.slot + s₁.readU64 (d + AmmOff.cooldownSlots) ∧
-      s.slot.toNat + (s₁.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 := by
+      sU1 = s₁ ∧ unl = s.slot + s.readU64 (d + AmmOff.cooldownSlots) ∧
+      s.slot.toNat + (s.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 := by
     unfold checkedAdd64 at hAdd
     obtain ⟨_, sA, hReqA, hPurA⟩ := step_bind hAdd
     have hSA := ReadOnly.require _ _ hReqA
     rw [hSA] at hReqA hPurA
     obtain ⟨hUnl', hSU1'⟩ := (pure_ok_iff ..).mp hPurA
-    have hGe : s.slot + s₁.readU64 (d + AmmOff.cooldownSlots) ≥ s.slot := by
+    have hGe : s.slot + s.readU64 (d + AmmOff.cooldownSlots) ≥ s.slot := by
       unfold SolanaM.require at hReqA
       split at hReqA
       · rename_i hD
         exact decide_eq_true_iff.mp hD
       · cases hReqA
-    have hAddN : s.slot.toNat + (s₁.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 :=
+    have hAddN : s.slot.toNat + (s.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 :=
       Classical.byContradiction fun hWrap => by
         have hSlt := s.slot.toNat_lt
-        have hClt := (s₁.readU64 (d + AmmOff.cooldownSlots)).toNat_lt
-        have hSum : (s.slot + s₁.readU64 (d + AmmOff.cooldownSlots)).toNat =
-            s.slot.toNat + (s₁.readU64 (d + AmmOff.cooldownSlots)).toNat - 2 ^ 64 := by
+        have hClt := (s.readU64 (d + AmmOff.cooldownSlots)).toNat_lt
+        have hSum : (s.slot + s.readU64 (d + AmmOff.cooldownSlots)).toNat =
+            s.slot.toNat + (s.readU64 (d + AmmOff.cooldownSlots)).toNat - 2 ^ 64 := by
           rw [UInt64.toNat_add]
           omega
-        have hGeN : s.slot.toNat ≤ (s.slot + s₁.readU64 (d + AmmOff.cooldownSlots)).toNat :=
+        have hGeN : s.slot.toNat ≤ (s.slot + s.readU64 (d + AmmOff.cooldownSlots)).toNat :=
           UInt64.le_iff_toNat_le.mp hGe
         omega
     exact ⟨hSU1', hUnl', hAddN⟩
   rw [hSU1] at hOk
-  obtain ⟨lastRew, sL1, hLdL, hOk⟩ := step_bind hOk
-  cases hLdL
-  obtain ⟨oldSlots, sO1, hLdO, hOk⟩ := step_bind hOk
-  cases hLdO
   obtain ⟨_, s₂, hSt1, hOk⟩ := step_bind hOk
   cases hSt1
   obtain ⟨_, s₃, hSt2, hOk⟩ := step_bind hOk
@@ -668,15 +668,10 @@ theorem requestExit_svm
     rw [u64_add_toNat_noWrap (by
       rw [this]
       omega), this]
-  have hAddNW : s.slot.toNat + (s.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 := by
-    rw [← hCdEq]
-    exact hAddNW0
-  have hUnlEq : unl = s.slot + s.readU64 (d + AmmOff.cooldownSlots) := by
-    rw [hUnlEq0, hCdEq]
-  let dtRew := if s.slot > s₁.readU64 (d + AmmOff.lastRewardSlot)
-               then s.slot - s₁.readU64 (d + AmmOff.lastRewardSlot) else 0
+  let dtRew := if s.slot > s.readU64 (d + AmmOff.lastRewardSlot)
+               then s.slot - s.readU64 (d + AmmOff.lastRewardSlot) else 0
   let t1 := s₁.writeU64 (d + AmmOff.cumActiveSlots)
-              (ammSatAdd64 (s₁.readU64 (d + AmmOff.cumActiveSlots)) dtRew)
+              (ammSatAdd64 (s.readU64 (d + AmmOff.cumActiveSlots)) dtRew)
   let t2 := t1.writeU64 (d + AmmOff.exitRequestSlot) s.slot
   let t3 := t2.writeU64 (d + AmmOff.exitUnlockSlot) unl
   let t4 := t3.writeU64 (d + AmmOff.lastRewardSlot) s.slot
@@ -692,7 +687,7 @@ theorem requestExit_svm
         writeU64_mem_outside (by omega) (by omega),
         writeU64_mem_outside (by omega) (by omega)]
   refine ⟨hWr, hOwn, hLen, hMag, hLpKey, hLpOwn, hLpLen, hLpMag, hSig, hOwner,
-    hPaused, hExit0, hAddNW, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    hPaused, hExit0, hAddNW0, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have hEq : t4.readU64 (d + AmmOff.exitRequestSlot) = t2.readU64 (d + AmmOff.exitRequestSlot) := by
       apply readU64_eq_of_mem_eq
       intro m hm
@@ -708,7 +703,7 @@ theorem requestExit_svm
       have hX := u64_add_ofNat_toNat_noWrap (a := d + AmmOff.exitUnlockSlot) (k := m) (by omega)
       change (t3.writeU64 (d + AmmOff.lastRewardSlot) _).mem _ = t3.mem _
       rw [writeU64_mem_outside (by omega) (by omega)]
-    rw [hEq, SvmState.readU64_writeU64_same, hUnlEq]
+    rw [hEq, SvmState.readU64_writeU64_same, hUnlEq0]
   · exact SvmState.readU64_writeU64_same t3 (d + AmmOff.lastRewardSlot) s.slot
   · have hEq : t4.readU64 (d + AmmOff.cumActiveSlots) = t1.readU64 (d + AmmOff.cumActiveSlots) := by
       apply readU64_eq_of_mem_eq
@@ -719,7 +714,7 @@ theorem requestExit_svm
       rw [writeU64_mem_outside (by omega) (by omega),
           writeU64_mem_outside (by omega) (by omega),
           writeU64_mem_outside (by omega) (by omega)]
-    rw [hEq, SvmState.readU64_writeU64_same, hCumEq]
+    rw [hEq, SvmState.readU64_writeU64_same]
     exact ammSatAdd64_le_left _ _
   · intro x hxLo hxHi
     exact (hPostMem x (Or.inl (by omega)) (Or.inl (by omega))).trans (hClkAbove x (by omega))
@@ -769,7 +764,8 @@ theorem cancelExit_svm
       omega), h88]
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  unfold handleCancelAmmExit at hOk
+  rw [handleCancelAmmExit_eq] at hOk
+  unfold handleCancelAmmExitRef at hOk
   obtain ⟨⟨ctx', lpPfl', lpOwner', ix', progId'⟩, s0, hP, hOk⟩ := step_bind hOk
   cases hParse.symm.trans hP
   obtain ⟨d', sA, hAuth, hOk⟩ := step_bind hOk

@@ -1,6 +1,7 @@
 import Percolator.OracleAmmMatcher
 import Percolator.Verify.AbstractCompanionSuite
 import LeanSVM.Verify.Hygiene
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Math LeanSVM.Verify.DoStep
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher
@@ -253,7 +254,8 @@ theorem oracleAmm_match_bounds_and_return_header {input : Ptr} {s s' : SvmState}
             readPubkey s0 (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedAccount) ∧
           readPubkey s0 (ownerPtr feedAcc) =
             readPubkey s0 (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedOwner)) := by
-  unfold handleOracleAmmQuote at h
+  rw [handleOracleAmmQuote_eq] at h
+  unfold handleOracleAmmQuoteRef at h
   svm_symexec h
   obtain ⟨mSlot, sL, hLoop, h⟩ := (bind_ok_iff ..).mp h
   obtain rfl := ((pure_findAmmMarketSlotLoop _ _ _ _) _ _ _ hLoop).symm

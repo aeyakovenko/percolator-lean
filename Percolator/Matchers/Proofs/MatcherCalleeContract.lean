@@ -2,6 +2,7 @@ import Percolator.Matchers.Audit.Common
 import Percolator.Matchers.Proofs.Matcher
 import Percolator.Matchers.Proofs.LimitMatcherSvm
 import Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.MatcherCalleeContract
@@ -804,7 +805,8 @@ theorem oracleAmm_dispatch_svm_spec :
     simpa using hRun
   have hParse3 : ∃ ctx feed lp ix progId,
       Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts cs = .ok (ctx, feed, lp, ix, progId) cs := by
-    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuote at hDisp
+    rw [Percolator.OracleAmmMatcher.handleOracleAmmQuote_eq] at hDisp
+    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuoteRef at hDisp
     obtain ⟨⟨ctx, feed, lp, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctx, feed, lp, ix, progId, by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
   obtain ⟨ctxV, feedV, lpV, ixS, progV, hParse3⟩ := hParse3
@@ -822,7 +824,8 @@ theorem oracleAmm_dispatch_svm_spec :
   have h8 : (8 : UInt64).toNat = 8 := rfl
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have hCtxSz : ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen = OracleAmmMatcher.AmmOff.size := by
-    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuote at hDisp
+    rw [Percolator.OracleAmmMatcher.handleOracleAmmQuote_eq] at hDisp
+    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuoteRef at hDisp
     svm_symexec hDisp
     cases hParse3.symm.trans hparse
     rw [hA0] at hreq_3

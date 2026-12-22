@@ -1,6 +1,7 @@
 import Percolator.Matchers.Proofs.OracleAmmMatcherInitQuote
 import Percolator.Matchers.Proofs.OracleAmmMatcherNV
 import Percolator.Matchers.Proofs.OracleAmmQuoteNV
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcher
@@ -31,13 +32,15 @@ theorem oracleAmmExitControlAuthCooldownAndFrame_proved :
     rcases hOp with h3 | h4
     · rw [h3] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleRequestAmmExit at hDisp
+      rw [handleRequestAmmExit_eq] at hDisp
+      unfold handleRequestAmmExitRef at hDisp
       obtain ⟨⟨ctxV, lpV, ownV, ixS, pidV⟩, _, hp, _⟩ := step_bind hDisp
       exact ⟨ctxV, lpV, ownV, ixS, pidV,
         by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
     · rw [h4] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
-      unfold handleCancelAmmExit at hDisp
+      rw [handleCancelAmmExit_eq] at hDisp
+      unfold handleCancelAmmExitRef at hDisp
       obtain ⟨⟨ctxV, lpV, ownV, ixS, pidV⟩, _, hp, _⟩ := step_bind hDisp
       exact ⟨ctxV, lpV, ownV, ixS, pidV,
         by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
@@ -455,7 +458,8 @@ theorem oracleAmmRejectsBadAuthOrInvalidOp_proved :
         have hParse : ∃ ctxV feedV lpV ixS pidV,
             Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
               .ok (ctxV, feedV, lpV, ixS, pidV) (serializeTx c ms sg ixData pid) := by
-          unfold handleOracleAmmQuote at hDisp
+          rw [handleOracleAmmQuote_eq] at hDisp
+          unfold handleOracleAmmQuoteRef at hDisp
           obtain ⟨⟨ctxV, feedV, lpV, ixS, pidV⟩, _, hp, _⟩ := step_bind hDisp
           exact ⟨ctxV, feedV, lpV, ixS, pidV,
             by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
@@ -536,7 +540,8 @@ theorem oracleAmmRejectsBadAuthOrInvalidOp_proved :
         have hParse : ∃ ctxV lpV ownV ixS pidV,
             Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
               .ok (ctxV, lpV, ownV, ixS, pidV) (serializeTx c ms sg ixData pid) := by
-          unfold handleRequestAmmExit at hDisp
+          rw [handleRequestAmmExit_eq] at hDisp
+          unfold handleRequestAmmExitRef at hDisp
           obtain ⟨⟨ctxV, lpV, ownV, ixS, pidV⟩, _, hp, _⟩ := step_bind hDisp
           exact ⟨ctxV, lpV, ownV, ixS, pidV,
             by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
@@ -609,7 +614,8 @@ theorem oracleAmmRejectsBadAuthOrInvalidOp_proved :
         have hParse : ∃ ctxV lpV ownV ixS pidV,
             Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
               .ok (ctxV, lpV, ownV, ixS, pidV) (serializeTx c ms sg ixData pid) := by
-          unfold handleCancelAmmExit at hDisp
+          rw [handleCancelAmmExit_eq] at hDisp
+          unfold handleCancelAmmExitRef at hDisp
           obtain ⟨⟨ctxV, lpV, ownV, ixS, pidV⟩, _, hp, _⟩ := step_bind hDisp
           exact ⟨ctxV, lpV, ownV, ixS, pidV,
             by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩

@@ -1,6 +1,7 @@
 import Percolator.Matchers.Proofs.OracleAmmMatcherInitSvm
 import Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
 import Percolator.Matchers.Proofs.OracleAmmQuoteTx
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcherInitQuote
@@ -599,7 +600,8 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
   have hParse : ∃ ctxV feedV lpV ixS pidV,
       Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c ms sg ixData pid) =
         .ok (ctxV, feedV, lpV, ixS, pidV) (serializeTx c ms sg ixData pid) := by
-    unfold handleOracleAmmQuote at hDisp
+    rw [handleOracleAmmQuote_eq] at hDisp
+    unfold handleOracleAmmQuoteRef at hDisp
     obtain ⟨⟨ctxV, feedV, lpV, ixS, pidV⟩, s1, hp, _⟩ := step_bind hDisp
     exact ⟨ctxV, feedV, lpV, ixS, pidV,
       by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩

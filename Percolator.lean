@@ -4,6 +4,7 @@ import Percolator.Matcher
 import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
+import Percolator.Matchers.Impl.OracleAmmDsl
 import Percolator.LimitMatcher
 import Percolator.OracleAdapter
 import Percolator.Oracle.Impl.AdapterDsl

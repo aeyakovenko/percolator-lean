@@ -1,4 +1,5 @@
 import Percolator.Matchers.Proofs.OracleAmmMatcherSvm
+import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
@@ -778,7 +779,8 @@ theorem quoteOracleAmm_svm
       rw [h88]
       omega), h88]
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
-  unfold handleOracleAmmQuote at hOk
+  rw [handleOracleAmmQuote_eq] at hOk
+  unfold handleOracleAmmQuoteRef at hOk
   obtain ⟨⟨ctx', feed', lp', ix', progId'⟩, s0, hP, hOk⟩ := step_bind hOk
   cases hParse.symm.trans hP
   obtain ⟨_, sR1, hR1, hOk⟩ := step_bind hOk
