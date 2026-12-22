@@ -1,0 +1,82 @@
+RESULT 100->95 (claimed)->100: exitCap 1000959720 forced 960959720 fair 1000959720 victim loss 40000000 (3.996% of fair); Alice gets 9052636474 vs 9012636478 (+39999996)
+RESULT 100->95 (claimed)->100: totals forced 10013596194 control 10013596198
+RESULT owner self-withdraw: 1000959720
+RESULT 100->95 (unclaimed)->100: exitCap 1000959720 forced 1000959720 fair 1000959720 victim loss 0 (0.000% of fair); Alice gets 9012636478 vs 9012636478 (+0)
+RESULT 100->95 (unclaimed)->100: totals forced 10013596198 control 10013596198
+RESULT pure gain 100->105: exitCap 1000959720 forced 1000959720 fair 1000959720 victim loss 0 (0.000% of fair); Alice gets 9412636434 vs 9412636434 (+0)
+RESULT pure gain 100->105: totals forced 10413596154 control 10413596154
+RESULT 100->90 (claimed)->94->97->100: exitCap 1000959720 forced 920959720 fair 1000959720 victim loss 80000000 (7.992% of fair); Alice gets 9092636469 vs 9012636478 (+79999991)
+RESULT 100->90 (claimed)->94->97->100: totals forced 10013596189 control 10013596198
+RESULT 100->90 (claimed)->105: exitCap 1000959720 forced 920959720 fair 1000959720 victim loss 80000000 (7.992% of fair); Alice gets 9492636425 vs 9412636434 (+79999991)
+RESULT 100->90 (claimed)->105: totals forced 10413596145 control 10413596154
+RESULT 100->95 (claimed)->100 (unclaimed)->90->100: exitCap 1000959720 forced 920959720 fair 1000959720 victim loss 80000000 (7.992% of fair); Alice gets 9092636469 vs 9012636478 (+79999991)
+RESULT 100->95 (claimed)->100 (unclaimed)->90->100: totals forced 10013596189 control 10013596198
+RESULT 100->95 (claimed)->100 (unclaimed)->90 (claimed)->100: exitCap 1000959720 forced 920959720 fair 1000959720 victim loss 80000000 (7.992% of fair); Alice gets 9092636469 vs 9012636478 (+79999991)
+RESULT 100->95 (claimed)->100 (unclaimed)->90 (claimed)->100: totals forced 10013596189 control 10013596198
+test forced_settle_repro::forced_settle_c1_at_unlock_slot ... RESULT c1 slot == unlock: stranger first pays 960959720; owner first (claiming) pays 1000959720
+RESULT c2 loser and vault claimed at 99.7, bundle moves to 100: paid 998559720
+RESULT c2 loser only refreshed at 100 (vault not): paid 1000959720
+RESULT c2 loser only refreshed at 99.7, bundle moves to 100: paid 960959720
+RESULT d2 request: exitCap/posPnl without poke (1040959720, 0), with stranger's poke (1000959720, 400000000)
+RESULT d2 owner exit: refreshing own counterparty only 960959720; also the stranger's loser 1000959720
+RESULT d: request with gains unclaimed pays 1000959720, claimed first 1040959720; victim loss 40000000, Alice 9412636434 vs 9372636438
+test forced_settle_repro::forced_settle_f_settle_at_the_bottom ... RESULT f: settled at 95 with no gains pending: paid 960959720
+RESULT e dip=true: stranger settles after wind-down; paid 1000959720, exitCap 1000959720
+test forced_settle_repro::more::forced_settle_e3_states_for_a_zero_pospnl_rule ... RESULT e3 a2 state, one tx [loser, vault, Op 9]: paid 1000959720, posPnl 0
+RESULT e3 bankrupt loser, [loser, vault, Op 9]: 0, Custom(107)
+RESULT e3 after liquidation: market status 1, posPnl 1840000000
+RESULT e3 ClearDeadLeg and ResolveMarket in the same slot: status 2, posPnl 1840000000
+RESULT e3 refresh of the vault on the resolved market: refused
+RESULT e3 after ClaimResolved: posPnl 0
+RESULT e dip=false: stranger settles after wind-down; paid 1000959720, exitCap 1000959720
+RESULT p1 fronting 10000, insurance 1000: paid 1000959720; stranger's winner refreshed first: paid 960959720
+test forced_settle_repro::more::forced_settle_p1_insurance_and_fronting ... RESULT p1 maxFrontBps None insurance 1000: paid 960959720, posPnl left 400000000
+RESULT p1 maxFrontBps Some(10000) insurance 0: paid 960959720, posPnl left 400000000
+RESULT p1 maxFrontBps Some(10000) insurance 399: paid 960959720, posPnl left 400000000
+RESULT p1 maxFrontBps Some(10000) insurance 400: paid 1000959720, posPnl left 0
+RESULT p1 maxFrontBps Some(10000) insurance 1000: paid 1000959720, posPnl left 0
+RESULT p1 maxFrontBps Some(5000) insurance 1000: paid 1000959720, posPnl left 0
+RESULT p1 maxFrontBps Some(1000) insurance 1000: paid 960959720, posPnl left 400000000
+test forced_settle_repro::more::forced_settle_p1_two_counterparties ... RESULT p1 two counterparties: 0 claimed at the bottom, 0 refreshed before settle: paid 1000959720
+RESULT p1 two counterparties: 0 claimed at the bottom, 1 refreshed before settle: paid 1000959720
+RESULT p1 two counterparties: 0 claimed at the bottom, 2 refreshed before settle: paid 1000959720
+RESULT p1 two counterparties: 1 claimed at the bottom, 0 refreshed before settle: paid 960959720
+RESULT p1 two counterparties: 1 claimed at the bottom, 1 refreshed before settle: paid 1000959720
+RESULT p1 two counterparties: 1 claimed at the bottom, 2 refreshed before settle: paid 1000959720
+RESULT p1 two counterparties: 2 claimed at the bottom, 0 refreshed before settle: paid 960959720
+RESULT p1 two counterparties: 2 claimed at the bottom, 1 refreshed before settle: paid 960959720
+RESULT p1 two counterparties: 2 claimed at the bottom, 2 refreshed before settle: paid 1000959720
+test forced_settle_repro::more::forced_settle_p2_attacker_is_counterparty_and_shareholder ... RESULT p2 10%: forced: victim 961270788 attacker trade -29433280 + shares 5558000 = -23875280; others 46603485
+RESULT p2 10%: claimed first: victim 1001284419 attacker trade -29433280 + shares 1555126 = -27878154; others 10592733
+RESULT p2 10%: forcing changes: victim -40013631 attacker 4002874 others 36010752
+RESULT p2 50%: forced: victim 961006173 attacker trade -29433280 + shares 26541456 = -2891824; others 25884645
+RESULT p2 50%: claimed first: victim 1001008789 attacker trade -29433280 + shares 6538699 = -22894581; others 5884790
+RESULT p2 50%: forcing changes: victim -40002616 attacker 20002757 others 19999855
+RESULT p2 90%: forced: victim 960950924 attacker trade -29433280 + shares 47304679 = 17871399; others 5176671
+RESULT p2 90%: claimed first: victim 1000951241 attacker trade -29433280 + shares 11304082 = -18129198; others 1176955
+RESULT p2 90%: forcing changes: victim -40000317 attacker 36000597 others 3999716
+test forced_settle_repro::more::forced_settle_p3_size_bound ... RESULT p3 vault long 99 100->93.5->100 (38 slots): paid 936837653 of 1001187653, loss 6.43%
+RESULT p3 vault long 99 100->90->100 (60 slots): paid 902187653 of 1001187653, loss 9.89%
+RESULT p3 vault long 99 100->80->100 (122 slots): paid 803187653 of 1001187653, loss 19.78%
+RESULT p3 vault long 99 100->60->100 (276 slots): paid 605187653 of 1001187653, loss 39.55%
+RESULT p3 vault long 99 100->56->100 (314 slots): paid 565587653 of 1001187653, loss 43.51%
+RESULT p3 vault long 99 100->54->100: forced settle refused, error 510
+RESULT p3 vault short 99 100->110->100 (54 slots): paid 902188346 of 1001188346, loss 9.89%
+RESULT p3 vault short 99 100->120->100 (102 slots): paid 803188346 of 1001188346, loss 19.78%
+RESULT p3 vault short 99 100->140->100 (184 slots): paid 605188346 of 1001188346, loss 39.55%
+RESULT p3 vault short 99 100->144->100 (198 slots): paid 565588346 of 1001188346, loss 43.51%
+RESULT p3 vault short 99 100->148->100: forced settle refused, error 510
+RESULT p3 vault short 99, geared 110->121->110 (54 slots): paid 793288346 of 902188346, loss 12.07%
+RESULT p3 vault short 99, geared 110->132->110 (102 slots): paid 684388346 of 902188346, loss 24.14%
+RESULT p3 vault short 99, geared 110->135->110 (114 slots): paid 654688346 of 902188346, loss 27.43%
+RESULT p3 vault short 99, geared 110->138->110 (126 slots): paid 624988346 of 902188346, loss 30.73%
+RESULT p3 vault short 99, geared 110->141->110: forced settle refused, error 510
+RESULT p3 vault short 99, geared 120->128->120 (38 slots): paid 723988346 of 803188346, loss 9.86%
+RESULT p3 vault short 99, geared 120->134->120 (62 slots): paid 664588346 of 803188346, loss 17.26%
+RESULT p3 vault short 99, geared 120->137->120: forced settle refused, error 510
+test forced_settle_repro::more::forced_settle_q4_owner_cannot_leave_a_loss_behind ... RESULT q4 feed moved, no crank, no refresh: Op 3 refused 0, Custom(122); Op 9 refused 0, Custom(122)
+RESULT q4 feed moved, no crank, refresh vault: Op 3 refused 1, Custom(509); Op 9 refused 1, Custom(509)
+RESULT q4 crank, no refresh: Op 3 refused 1, Custom(122); Op 9 refused 1, Custom(122)
+RESULT q4 refresh, then crank: Op 3 refused 2, Custom(122); Op 9 refused 2, Custom(122)
+RESULT q4 crank, then refresh: Op 3 paid 998559720; Op 9 paid 998559720
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.15s
