@@ -546,3 +546,5 @@ fn forced_settle_d2_stranger_pins_the_pool() {
 mod more;
 #[path = "forced_settle_design.rs"]
 mod design;
+#[path = "forced_settle_exit.rs"]
+mod exit_gate;

@@ -7,6 +7,20 @@ RESULT n2 [close, Op 9] at 90: 149414063 shares, recorded cap 149554104, paid 11
 test forced_settle_repro::design::forced_settle_n3_pin_is_cleared_in_an_earlier_transaction ... RESULT n3 two pairs pinned; their losers refreshed one per earlier slot; owner then gets 1000959720
 test forced_settle_repro::design::forced_settle_n4_no_cancel_no_full_exit ... RESULT n4 100 slots after the arm: owner's Op 6: 0, Custom(515); Op 3 for all: 1, Custom(510)
 test forced_settle_repro::design::forced_settle_n5_pin_returns_with_each_price_change ... RESULT n5 pin cleared at 99.5, price steps to 99.8, winner refreshed: owner without the loser 996959720, with it 999359720
+test forced_settle_repro::exit_gate::forced_settle_x1_update_after_the_crank ... RESULT x1 update by 0.000001 after the slot's crank: owner without crank refused 1, Custom(509), with crank refused 0, Custom(126)
+RESULT x1 next slot: without crank refused 1, Custom(509), with own crank ok
+test forced_settle_repro::exit_gate::forced_settle_x2_block_slot_after_slot ... RESULT x2 feed updates only: owner blocked in 0 of 20 slots
+RESULT x2 crank then update: owner blocked in 20 of 20 slots
+test forced_settle_repro::exit_gate::forced_settle_x3_jump ... RESULT x3 jump -1%, keeper crank every 1 slot(s): exit closed for 2 slots
+RESULT x3 jump -5%, keeper crank every 1 slot(s): exit closed for 13 slots
+RESULT x3 jump -10%, keeper crank every 1 slot(s): exit closed for 28 slots
+RESULT x3 jump -20%, keeper crank every 1 slot(s): exit closed for 60 slots
+RESULT x3 jump 10%, keeper crank every 1 slot(s): exit closed for 25 slots
+RESULT x3 jump -1%, keeper crank every 2 slot(s): exit closed for 2 slots
+RESULT x3 jump -10%, keeper crank every 2 slot(s): exit closed for 28 slots
+test forced_settle_repro::exit_gate::forced_settle_x4_other_ops_during_a_ramp ... RESULT x4 mid-ramp Op 9: refused 2, Custom(509)
+RESULT x4 mid-ramp Op 6: ok
+RESULT x4 mid-ramp Op 5: ok (mark 99250000, feed 90000000)
 RESULT 100->95 (claimed)->100: exitCap 1000959720 forced 960959720 fair 1000959720 victim loss 40000000 (3.996% of fair); Alice gets 9052636474 vs 9012636478 (+39999996)
 RESULT 100->95 (claimed)->100: totals forced 10013596194 control 10013596198
 RESULT owner self-withdraw: 1000959720
@@ -88,4 +102,4 @@ RESULT q4 feed moved, no crank, refresh vault: Op 3 refused 1, Custom(509); Op 9
 RESULT q4 crank, no refresh: Op 3 refused 1, Custom(122); Op 9 refused 1, Custom(122)
 RESULT q4 refresh, then crank: Op 3 refused 2, Custom(122); Op 9 refused 2, Custom(122)
 RESULT q4 crank, then refresh: Op 3 paid 998559720; Op 9 paid 998559720
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.34s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 115 filtered out; finished in 1.47s
