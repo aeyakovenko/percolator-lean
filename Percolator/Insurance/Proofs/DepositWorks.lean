@@ -58,6 +58,39 @@ theorem layout_same (M : Mid N a b mid) (hP : InsPoolOff.size.toNat ≤ ((named 
     have h2 := h.2
     exact ⟨by omega, by omega⟩
 
+/-- A deposit that passes the checks and has a price succeeds if the call to Core does. -/
+theorem dispatch_of_call {cpi : VerifyCpiHandler} {w t : SvmState} (hPos : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = 1) (N : Named hB pid) (hIx : 17 ≤ ix.size)
+    (hSat : ∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) (hRead : depositRead.eval (named N) = .ok a)
+    (hPrice : (depositPrice a c.slot).eval = .ok b)
+    (hClock : InsuranceModule.getClockSlot (serializeTxWithCpi c ms sg ix pid cpi) = .ok c.slot w)
+    (hCall : depositCpi.toAfter a c.slot b (cursor N) (Contract.writeWords ((slots hB pid).dataPtr 1)
+      (Contract.writeWords ((slots hB pid).dataPtr 0) w (deposit.fields₁ a c.slot b).words)
+      (deposit.fields₂ a c.slot b).words) = .ok () t) :
+    ∃ post, dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () post ∧ post.mem = t.mem := by
+  have hDistinct {i j : Fin 10} (h : i ≠ j) : (named N).key i ≠ (named N).key j :=
+    (slots hB pid).key_ne (i := prefixIndex 10 N.len i) (j := prefixIndex 10 N.len j)
+      (fun hEq => h (Fin.ext (Fin.mk.inj hEq))) (N.full i) (N.full j)
+  have hEval : deposit.toCpiUpdate2.eval (named N) c.slot =
+      .ok (a, b, (deposit.fields₁ a c.slot b).words, (deposit.fields₂ a c.slot b).words) :=
+    (deposit.toCpiUpdate2.eval_ok ..).mpr ⟨hIx, (guardedRead_eval_ok_iff ..).mpr ⟨hSat, fun q hq => by
+      obtain rfl := List.mem_singleton.mp hq
+      exact hDistinct (by decide), hRead⟩, hPrice, rfl, rfl⟩
+  have hRun := deposit.toCpiUpdate2.performs deposit_bounded (x := named N) (p := cursor N)
+    (s := serializeTxWithCpi c ms sg ix pid cpi)
+    (slots hB pid).ixSlice_len_toNat (fun h => Query.decodeSlots (slots hB pid) (prefixIndex 10 N.len) N.full
+      (Query.Update.memStackOr_of_mem_eq rfl) h) hClock
+  rw [hEval] at hRun
+  have hBody := hRun.trans ((DslPostStage.wordStores_eq ..).trans (DslPostStage.wordStores_eq ..))
+  rw [dispatch_eq hB hPos hOp]
+  unfold VerifiedCpiHandler2.entry
+  have hMem : (serializeTxWithCpi c ms sg ix pid cpi).mem = (slots hB pid).sPre.mem := rfl
+  rw [CheckedDispatch.bind_ok (parsePrefixStrict_valid_mem 10 PErr.aliasedAccounts (slots hB pid) N.len N.full hMem)]
+  have hAfter : ∃ post, deposit.after a c.slot b (cursor N) _ = .ok () post ∧ post.mem = t.mem :=
+    ⟨_, (bind_ok_iff ..).mpr ⟨(), t, hCall, rfl⟩, rfl⟩
+  obtain ⟨post, hPost, hSame⟩ := hAfter
+  exact ⟨post, hBody.trans hPost, hSame⟩
+
 /-- A deposit that passes the checks and has a price succeeds when Core accepts the call. -/
 theorem deposit_works (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (N : Named hB pid) (hIx : 17 ≤ ix.size)
     (hSat : ∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) (hRead : depositRead.eval (named N) = .ok a)
@@ -99,24 +132,7 @@ theorem deposit_works (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) (N : N
       change List.Pairwise (fun (e e' : Fin 10 × Bool × Bool) => e.1 ≠ e'.1) [(dex, true, false), (mkt, true, false),
         (owner, false, true), (src, true, false), (mint, false, false), (vault, true, false), (token, false, false)]
       decide) hGrant
-  have hEval : deposit.toCpiUpdate2.eval (named N) c.slot =
-      .ok (a, b, (deposit.fields₁ a c.slot b).words, (deposit.fields₂ a c.slot b).words) :=
-    (deposit.toCpiUpdate2.eval_ok ..).mpr ⟨hIx, (guardedRead_eval_ok_iff ..).mpr ⟨hSat, fun q hq => by
-      obtain rfl := List.mem_singleton.mp hq
-      exact hDistinct (by decide), hRead⟩, hPrice, rfl, rfl⟩
-  have hRun := deposit.toCpiUpdate2.performs deposit_bounded (x := named N) (p := cursor N)
-    (s := serializeTxWithCpi c ms sg ix pid acceptAll)
-    (slots hB pid).ixSlice_len_toNat (fun h => Query.decodeSlots (slots hB pid) (prefixIndex 10 N.len) N.full
-      (Query.Update.memStackOr_of_mem_eq rfl) h) hw.run
-  rw [hEval] at hRun
-  have hBody := hRun.trans ((DslPostStage.wordStores_eq ..).trans (DslPostStage.wordStores_eq ..))
-  rw [dispatch_eq hB hPos hOp]
-  unfold VerifiedCpiHandler2.entry
-  have hMem : (serializeTxWithCpi c ms sg ix pid acceptAll).mem = (slots hB pid).sPre.mem := rfl
-  rw [CheckedDispatch.bind_ok (parsePrefixStrict_valid_mem 10 PErr.aliasedAccounts (slots hB pid) N.len N.full hMem)]
-  have hAfter : ∃ post, deposit.after a c.slot b (cursor N) _ = .ok () post :=
-    ⟨_, (bind_ok_iff ..).mpr ⟨(), t, ht, rfl⟩⟩
-  obtain ⟨post, hPost⟩ := hAfter
-  exact ⟨post, hBody.trans hPost⟩
+  obtain ⟨post, hPost, _⟩ := dispatch_of_call hPos hOp N hIx hSat hRead hPrice hw.run ht
+  exact ⟨post, hPost⟩
 
 end Percolator.Insurance.Proofs.DepositWorks
