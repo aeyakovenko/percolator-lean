@@ -80,12 +80,10 @@ def SameAccounts (c c' : Chain) : Prop := ∀ k, c.acctOrEmpty k = c'.acctOrEmpt
 
 /-! ### Both calls: what may a stranger do to me? -/
 
-/-- 0. Which calls there are. The refresh is the single byte 10. Behind byte 12 (Liquidate) stands the mode: 0 closes
-    broke positions, 1 is a takeover (described with Liquidate), and any other mode is refused. Mode 0 has no more
-    data. -/
+/-- 0. Which calls there are. The refresh is the single byte 10. Closing broke positions is the bytes 12 and 0. -/
 def OnlyTheseCalls : Prop := ∀ {op : UInt8} (r : Call op), r.ok →
   (r.isRefresh → r.ix = ⟨#[IxOp.refreshLeg]⟩) ∧
-  (byteArrayRead r.ix 0 = IxOp.liquidate → r.ix = ⟨#[IxOp.liquidate, 0]⟩ ∨ byteArrayRead r.ix 1 = 1)
+  (byteArrayRead r.ix 0 = IxOp.liquidate → r.ix = ⟨#[IxOp.liquidate, 0]⟩)
 
 /-- 1. Only the state decides, not who calls or how. Two successful calls of the same kind on the same portfolio in the
     same state have the same result.
@@ -286,18 +284,5 @@ def Examples : Prop :=
   close (fun r => ∃ l ∈ r.mine, r.Broke l ∧ (r.m l).status = STATUS_WINDDOWN) ∧
   -- the older market is paid, the newer one gets the bad debt
   close (fun r => ∃ a ∈ r.mine, ∃ b ∈ r.mine, a.marketId < b.marketId ∧ 0 < r.debt a ∧ ¬ r.Broke a ∧ r.Broke b)
-
-/-! ### Price-age checks of today that must stay, each in its own handler
-
-* Trade: opening (mode 0), and hand-off (modes 2 and 3) in an active market: the traded market's price is young.
-  Reducing (mode 1) needs none.
-* Trade and Liquidate: an unpaid gain counts for margin only if its market is active and its price is young.
-* TradeWithMatcher: Core tells the matcher that the price is old, and the standard matcher refuses to quote. The limit
-  matcher checks the market itself.
-* Liquidate, both modes: young price in the liquidated market. Mode 0 now also works while a market winds down.
-* StartWindDown: the opposite, the price is too old.
-* Withdraw: NONE today. Decided: a young price in every active market where the trader has a position.
-* Vault: a deposit needs a price of this slot in every market, a request to withdraw needs it in active markets, a
-  takeover in the taken market. The withdrawal itself needs none. -/
 
 end Percolator.Core.Audit.PortfolioText

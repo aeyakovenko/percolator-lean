@@ -25,7 +25,7 @@ byte is refused. For each row read the promises, then the code.
 | 6, 8, 24 pay in: collateral, insurance, buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 150 | [Deposit](Percolator/Core/Impl/Deposit.lean) 99 |
 | 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 138 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 70 |
 | 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 132 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91, [PotPayoutProgram](Percolator/Core/Impl/PotPayoutProgram.lean) 18 |
-| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 303 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 184, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 12 |
+| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 288 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 184, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 12 |
 | 11, 23 trade: two signers, or a matcher | lands with the switch | lands with the switch |
 | 12: take a position over | lands with the switch | lands with the switch |
 | 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 97 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
@@ -42,7 +42,7 @@ Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolat
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 112, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 139, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,536 lines, code 2,466 lines, each file counted once.**
+**In all: promises 2,521 lines, code 2,466 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).

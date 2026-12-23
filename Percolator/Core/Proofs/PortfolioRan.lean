@@ -87,7 +87,7 @@ theorem is_close {r : Call IxOp.liquidate} (ok : r.ok) : r.isClose :=
 
 theorem onlyTheseCalls : OnlyTheseCalls := by
   intro op r ok
-  refine ⟨fun h => ?_, fun h => .inl ?_⟩
+  refine ⟨fun h => ?_, fun h => ?_⟩
   · cases h
     obtain ⟨-, data⟩ := facts refresh.wellFormed r (refresh_ran ok)
     have size : UInt64.ofNat r.ix.size = 1 := by
