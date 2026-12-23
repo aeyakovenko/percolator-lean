@@ -72,7 +72,7 @@ Deployment note: this changes the certified bytes, so it ships under new program
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@139aed2e`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@f674a46e`:
 
 | Metric | Before (`461d829e`) | After (21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -99,7 +99,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 ### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,128 B`)
 
 The rows for ops 6/8/24, 7, 9/25/21, 14 and 22 were measured before lean-svm 1023dc3, which added the token
-program check to declared transfers. The row for op 19 is from lean-svm 139aed2. The other rows with numbers are from
+program check to declared transfers. The row for op 19 is from lean-svm f674a46. The other rows with numbers are from
 1023dc3.
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
