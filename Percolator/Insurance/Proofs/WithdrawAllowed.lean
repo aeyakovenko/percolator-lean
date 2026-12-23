@@ -267,7 +267,8 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
   simp only [withdraw]
   query_ok [Pool.eval_q.poolKind, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.q.percolatorProg,
     Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Receipt.q.pool, Receipt.q.owner,
-    Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots, Pool.eval_q.withdrawDelaySlots, Receipt.eval_q.lastDepositSlot,
+    Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots,
+    Pool.eval_q.withdrawDelaySlots, Receipt.eval_q.lastDepositSlot,
     Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.withdrawUnlockSlot,
     Receipt.eval_q.exitCapPayout, Receipt.eval_q.minShares, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not]
   exact Iff.rfl
