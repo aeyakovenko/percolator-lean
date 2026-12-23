@@ -1,0 +1,168 @@
+import Percolator.Core.Impl.TradeBook
+import Percolator.Core.Proofs.Settle
+
+/-! # A trade books both traders by the rule of the refresh -/
+namespace Percolator.Core.Proofs.TradeBook
+
+open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
+open Percolator.Core.Impl.Settle Percolator.Core.Impl.TradeBook Percolator.Core.Proofs.Settle
+
+/-- What the market may use for the limit of lent insurance. -/
+def backing (p : Pool) : UInt64 := p.insurance + least p.lent (most - p.insurance)
+
+theorem backing_toNat (p : Pool) : (backing p).toNat = min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) := by
+  have b1 := p.insurance.toNat_lt
+  have b2 := p.lent.toNat_lt
+  have r1 := sub_toNat (a := most) (b := p.insurance) (by rw [most_toNat]; omega)
+  rw [most_toNat] at r1
+  have r2 := least_toNat p.lent (most - p.insurance)
+  unfold backing
+  rw [add_toNat (by omega)]
+  omega
+
+/-- The pool after paying `paid`. -/
+def pays (p : Pool) (paid : UInt64) : Pool :=
+  let lend := paid - least paid p.cash
+  { p with
+    owed := p.owed - paid, cash := p.cash - least paid p.cash, insurance := p.insurance - lend
+    lent := p.lent + lend, lentEver := p.lentEver + lend }
+
+/-- `payGains` pays `paid` exactly under these conditions. -/
+theorem payGains_iff (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
+    (payGains t p x).eval = .ok r ↔ ∃ limit funds paid : UInt64,
+      (bpsFloor (backing p) t.lendBps).eval = .ok limit ∧
+      funds.toNat = p.cash.toNat + min p.insurance.toNat (limit.toNat - p.lent.toNat) ∧
+      paid = (if t.active && p.owed ≤ funds then x.unpaid else 0) ∧
+      paid.toNat - p.cash.toNat ≤ p.insurance.toNat ∧ paid.toNat ≤ p.owed.toNat ∧
+      x.cash.toNat + paid.toNat < 2 ^ 64 ∧
+      r = (pays p paid, { x with cash := x.cash + paid, unpaid := x.unpaid - paid }) := by
+  have rest (paid : UInt64) : (paid - least paid p.cash).toNat = paid.toNat - p.cash.toNat := by
+    have := least_toNat paid p.cash
+    rw [sub_toNat (by omega)]
+    omega
+  have usable (limit : UInt64) : (least p.insurance (excess limit p.lent)).toNat =
+      min p.insurance.toNat (limit.toNat - p.lent.toNat) := by rw [least_toNat, excess_toNat]
+  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  constructor
+  · rintro ⟨limit, h2, funds, h3, ins, h4, owed, h5, cash, h6, h⟩
+    have e3 := (checkedAdd_exact h3).2.2
+    obtain ⟨l4, e4, -⟩ := checkedSub_exact h4
+    obtain ⟨l5, e5, -⟩ := checkedSub_exact h5
+    obtain ⟨l6, e6, -⟩ := checkedAdd_exact h6
+    rw [usable] at e3
+    rw [rest] at l4
+    subst e4 e5 e6
+    exact ⟨limit, funds, _, h2, e3, rfl, l4, l5, l6, h.symm⟩
+  · rintro ⟨limit, funds, paid, h2, e3, rfl, l4, l5, l6, rfl⟩
+    have u := usable limit
+    have f := funds.toNat_lt
+    refine ⟨limit, h2, funds, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, ?_, by omega⟩, _,
+      (checkedSub_eval_ok_iff ..).mpr ⟨by rw [rest]; exact l4, rfl, sub_toNat (by rw [rest]; exact l4)⟩, _,
+      (checkedSub_eval_ok_iff ..).mpr ⟨l5, rfl, sub_toNat l5⟩, _,
+      (checkedAdd_eval_ok_iff ..).mpr ⟨l6, rfl, add_toNat l6⟩, rfl⟩
+    exact UInt64.toNat_inj.mp (by rw [add_toNat (by omega)]; omega)
+
+/-- One payment after another is one payment of the sum. -/
+theorem pays_pays {p : Pool} {a b : UInt64} (fits : a.toNat + b.toNat < 2 ^ 64)
+    (enough : a.toNat + b.toNat - p.cash.toNat ≤ p.insurance.toNat) : pays (pays p a) b = pays p (a + b) := by
+  have cash (x : UInt64) : (p.cash - least x p.cash).toNat = p.cash.toNat - x.toNat := by
+    have := least_toNat x p.cash
+    rw [sub_toNat (by omega)]
+    omega
+  have rest (x c : UInt64) : (x - least x c).toNat = x.toNat - c.toNat := by
+    have := least_toNat x c
+    rw [sub_toNat (by omega)]
+    omega
+  have sum := add_toNat fits
+  have lent : a + b - least (a + b) p.cash = (a - least a p.cash) + (b - least b (p.cash - least a p.cash)) := by
+    have := (a + b).toNat_lt
+    refine UInt64.toNat_inj.mp ?_
+    rw [add_toNat (by rw [rest, rest, cash]; omega), rest, rest, rest, cash]
+    omega
+  have left : p.cash - least a p.cash - least b (p.cash - least a p.cash) = p.cash - least (a + b) p.cash := by
+    have := least_toNat b (p.cash - least a p.cash)
+    refine UInt64.toNat_inj.mp ?_
+    rw [sub_toNat (by omega), cash]
+    rw [cash] at this ⊢
+    omega
+  unfold pays
+  dsimp only
+  have minus (x y z : UInt64) : x - y - z = x - (y + z) := by
+    rw [UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.neg_add, UInt64.sub_eq_add_neg,
+      UInt64.add_assoc]
+  rw [lent, left, minus, minus, UInt64.add_assoc, UInt64.add_assoc]
+
+/-- Paying both as one gain is paying the one and then the other, exactly as a refresh pays. -/
+theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth t p a b).eval = .ok (p', a', b')) :
+    ∃ p1, (payGains t p a).eval = .ok (p1, a') ∧ (payGains t p1 b).eval = .ok (p', b') := by
+  simp only [payBoth, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  obtain ⟨gains, h1, ⟨q, x⟩, h2, cashA, h3, cashB, h4, h⟩ := h
+  obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, l6, l7⟩ := (payGains_iff ..).mp h2
+  simp only [Prod.mk.injEq] at h l7
+  obtain ⟨rfl, rfl⟩ := l7
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  obtain ⟨-, eg, g⟩ := checkedAdd_exact h1
+  obtain ⟨c3, e3, -⟩ := checkedAdd_exact h3
+  obtain ⟨c4, e4, -⟩ := checkedAdd_exact h4
+  dsimp only at l3 c3 e3 c4 e4 ⊢
+  rw [UInt64.zero_add] at *
+  subst e3 e4
+  by_cases can : (t.active && decide (p.owed ≤ funds)) = true
+  · rw [ite_eq_left can] at l3
+    subst l3
+    have toA : least a.unpaid paid = a.unpaid := UInt64.toNat_inj.mp (by rw [least_toNat]; omega)
+    have toB : paid - a.unpaid = b.unpaid := UInt64.toNat_inj.mp (by rw [sub_toNat (by omega)]; omega)
+    rw [toA] at c3 c4 ⊢
+    rw [toB] at c4 ⊢
+    have can' := can
+    rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at can
+    have m1 := least_toNat a.unpaid p.cash
+    have s1 := sub_toNat (a := a.unpaid) (b := least a.unpaid p.cash) (by omega)
+    have s2 := sub_toNat (a := p.cash) (b := least a.unpaid p.cash) (by omega)
+    have s3 := sub_toNat (a := p.insurance) (b := a.unpaid - least a.unpaid p.cash) (by omega)
+    have b0 := limit.toNat_lt
+    have b1 := p.lent.toNat_lt
+    have s4 := add_toNat (a := p.lent) (b := a.unpaid - least a.unpaid p.cash) (by omega)
+    have s5 := sub_toNat (a := p.owed) (b := a.unpaid) (by omega)
+    have s6 := sub_toNat (a := funds) (b := a.unpaid) (by omega)
+    have same : backing (pays p a.unpaid) = backing p := UInt64.toNat_inj.mp (by
+      rw [backing_toNat, backing_toNat]
+      dsimp only [pays]
+      omega)
+    refine ⟨pays p a.unpaid, (payGains_iff ..).mpr ⟨limit, funds, a.unpaid, l1, l2, by rw [ite_eq_left can'], by omega,
+      by omega, c3, rfl⟩, (payGains_iff ..).mpr ⟨limit, funds - a.unpaid, b.unpaid, same ▸ l1, ?_, ?_, ?_, ?_, c4, ?_⟩⟩
+    · dsimp only [pays]
+      omega
+    · rw [ite_eq_left]
+      rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
+      exact ⟨can.1, by dsimp only [pays]; omega⟩
+    · dsimp only [pays]
+      omega
+    · dsimp only [pays]
+      omega
+    · rw [eg, pays_pays (by omega) (by rw [← g]; omega)]
+  · rw [ite_eq_right can] at l3
+    subst l3
+    have zero (u : UInt64) : least u 0 = 0 := UInt64.toNat_inj.mp (by rw [least_toNat]; exact Nat.min_zero _)
+    have none_ : pays p 0 = p := by unfold pays; simp [least_zero]
+    simp only [none_, zero, UInt64.sub_zero, UInt64.add_zero]
+    have off (n : UInt64) : (0 : UInt64) = if (t.active && decide (p.owed ≤ funds)) = true then n else 0 :=
+      (ite_eq_right can).symm
+    have keeps (x : Trader) : (p, x) = (pays p 0, { x with cash := x.cash + 0, unpaid := x.unpaid - 0 }) := by
+      rw [none_, UInt64.add_zero, UInt64.sub_zero]
+    exact ⟨p, (payGains_iff ..).mpr ⟨limit, funds, 0, l1, l2, off _, l4, l5, a.cash.toNat_lt, keeps a⟩,
+      (payGains_iff ..).mpr ⟨limit, funds, 0, l1, l2, off _, l4, l5, b.cash.toNat_lt, keeps b⟩⟩
+
+/-- The whole booking: each trader is settled and paid by the two steps of a refresh, and neither is broke. -/
+theorem bookBoth_ok {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader}
+    (h : (bookBoth t kA kB p a b).eval = .ok (p', a', b')) : ∃ p1 p2 p3 a1 b1,
+    (settle kA p a).eval = .ok (p1, a1, 0) ∧ (settle kB p1 b).eval = .ok (p2, b1, 0) ∧
+    (payGains t p2 a1).eval = .ok (p3, a') ∧ (payGains t p3 b1).eval = .ok (p', b') := by
+  simp only [bookBoth, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
+  obtain ⟨⟨p1, a1, ua⟩, h1, ⟨p2, b1, ub⟩, h2, _, h3, h⟩ := h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
+  obtain ⟨rfl, rfl⟩ := h3
+  obtain ⟨p3, h4, h5⟩ := payBoth_eq h
+  exact ⟨p1, p2, p3, a1, b1, h1, h2, h4, h5⟩
+
+end Percolator.Core.Proofs.TradeBook
