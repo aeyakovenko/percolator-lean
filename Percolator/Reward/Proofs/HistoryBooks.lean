@@ -31,7 +31,8 @@ structure Calm (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
 
 /-- An open receipt of a settled epoch of the reward `g`. -/
 def Payable (c : Chain) (pid g r : Pubkey) : Prop :=
-  IsBid c pid r ∧ (bidAt c r).cfg = g ∧ IsEpoch c pid (bidAt c r).epochAcc ∧ (epochAt c (bidAt c r).epochAcc).settled = 1
+  IsBid c pid r ∧ (bidAt c r).cfg = g ∧ IsEpoch c pid (bidAt c r).epochAcc ∧
+    (epochAt c (bidAt c r).epochAcc).settled = 1
 
 /-- The receipts `rs`, each once, are payable for `g`. -/
 def Payables (c : Chain) (pid g : Pubkey) (rs : List Pubkey) : Prop := rs.Nodup ∧ ∀ r ∈ rs, Payable c pid g r
