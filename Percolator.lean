@@ -214,6 +214,11 @@ import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Impl.PotPayoutProgram
+import Percolator.Core.Proofs.PotPayoutExample
+import Percolator.Core.Proofs.ClaimRewardExample
+import Percolator.Core.Impl.DepositProgram
+import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Proofs.CrankSane
