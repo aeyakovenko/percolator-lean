@@ -391,6 +391,7 @@ import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
 import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TakeoverAttempts
 import Percolator.Core.Proofs.TakeoverCallWorks
 import Percolator.Core.Proofs.TakeoverFilled
 import Percolator.Core.Proofs.TakeoverFine
