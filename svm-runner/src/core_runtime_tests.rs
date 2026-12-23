@@ -1,5 +1,6 @@
 //! Core and the real runtime: cases that lie outside of one instruction, or outside of what a promise speaks of.
 use super::*;
+use crate::new_market::{ix_new_market, Terms};
 use crate::world::*;
 
 fn sol_ix(from: Address, to: Address, lamports: u64) -> Instruction {
@@ -30,6 +31,72 @@ fn closed_and_used_again_in_one_transaction() {
     assert_eq!((left.lamports, left.data.len(), left.owner), (10_000_000, 0, SYSTEM_PROGRAM_ID));
     w.portfolios.clear();
     w.check();
+}
+
+/// The same with a market: close it, send SOL back, and create a market there, all in one transaction.
+#[test]
+fn a_closed_market_is_not_used_again() {
+    let mut w = World::new();
+    let key = create_prog_acc_kp(&mut w.svm, &w.core, size("Market"));
+    let create = ix_new_market(w.core, w.dex, key.pubkey(), w.mint, w.admin.pubkey(), &w.terms());
+    w.send(create.clone(), &[&key]).unwrap();
+    w.wait(MAX_STALENESS + 1);
+    for op in [START_WIND_DOWN, RESOLVE] {
+        w.send(w.market_ix(op, key.pubkey()), &[]).unwrap();
+    }
+    let close = w.close_market_ix(key.pubkey(), w.admin.pubkey());
+    let refill = sol_ix(w.payer.pubkey(), key.pubkey(), 10_000_000);
+    let error = w.send_all(&[close.clone(), refill.clone(), create], &[&key]).expect_err("it is closed");
+    assert!(error.contains("InstructionError(2, "), "only the last one is refused: {error}");
+    w.send_all(&[close, refill], &[]).unwrap();
+    let left = w.svm.get_account(&key.pubkey()).unwrap();
+    assert_eq!((left.lamports, left.data.len(), left.owner), (10_000_000, 0, SYSTEM_PROGRAM_ID));
+}
+
+/// A DEX, a market and a portfolio each start in an account that was made for them. Without SOL it would be gone after
+/// the transaction, so it is refused. What it held before does not matter.
+#[test]
+fn a_new_record_starts_clean() {
+    let mut w = World::new();
+    let key = Keypair::new();
+    let at = key.pubkey();
+    let (admin, old_dex) = (w.admin.insecure_clone(), (w.dex, w.vault));
+    let market = ix_new_market(w.core, w.dex, at, w.mint, admin.pubkey(), &w.terms());
+    let portfolio = w.new_portfolio_ix(at, admin.pubkey());
+    (w.dex, w.vault) = (at, derive_dex_vault(&w.core, &at).0);
+    let dex = w.new_dex_ix();
+    (w.dex, w.vault) = old_dex;
+    let sizes = [size("Dex"), size("Market"), size("Portfolio") + MAX_LEGS * size("Leg")];
+    let before = w.svm.clone();
+    for (ix, length) in [dex, market, portfolio].into_iter().zip(sizes) {
+        let signers = if ix.accounts.iter().any(|a| a.pubkey == admin.pubkey() && a.is_signer) {
+            vec![&key, &admin]
+        } else {
+            vec![&key]
+        };
+        let system = |data: &[u8]| {
+            Instruction::new_with_bytes(SYSTEM_PROGRAM_ID, data, vec![AccountMeta::new(at, true)])
+        };
+        let allocate = system(&[&8u32.to_le_bytes()[..], &(length as u64).to_le_bytes()].concat());
+        let assign = system(&[&1u32.to_le_bytes()[..], w.core.as_ref()].concat());
+        let error = w.send_all(&[allocate, assign, ix.clone()], &signers).expect_err("it has no SOL");
+        assert!(error.contains("InstructionError(2, "), "Op {}: {error}", ix.data[0]);
+
+        let [clean, dirty] = [0, 0xFF].map(|byte| {
+            w.svm = before.clone();
+            let mut data = vec![byte; length];
+            data[..4].fill(0); // these four bytes say that the account was never used
+            let owner = w.core;
+            w.svm.set_account(at, Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 })
+                .unwrap();
+            w.send(ix.clone(), &signers).unwrap();
+            w.data(at)
+        });
+        assert!(clean == dirty, "Op {}", ix.data[0]);
+        let error = w.send(ix, &signers).expect_err("it is in use now");
+        assert!(error.contains("AccountAlreadyInitialized"), "{error}");
+        w.svm = before.clone();
+    }
 }
 
 /// Anybody can send SOL to the address of a vault before its DEX exists. It must not stop the DEX.
@@ -80,17 +147,31 @@ fn a_token_program_that_does_nothing() {
 #[test]
 fn accounts_of_a_wrong_length() {
     let mut w = World::new();
-    let btc = w.market();
+    let admin = w.admin.insecure_clone();
+    let btc = w.market_with(&Terms { insurance_auth: admin.pubkey(), buffer_auth: admin.pubkey(), ..w.terms() });
     let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
     w.trade(btc, &ann, &bob, U).unwrap();
-    let admin = w.admin.insecure_clone();
+    let [new_dex, new_market, new_portfolio] =
+        [size("Dex"), size("Market"), size("Portfolio") + MAX_LEGS * size("Leg")]
+            .map(|length| create_prog_acc_kp(&mut w.svm, &w.core, length));
+    let ours = (w.dex, w.vault);
+    (w.dex, w.vault) = (new_dex.pubkey(), derive_dex_vault(&w.core, &new_dex.pubkey()).0);
+    let make_dex = w.new_dex_ix();
+    (w.dex, w.vault) = ours;
     let owner = ann.kp.pubkey();
     let tok = create_tok_acc(&mut w.svm, &w.mint, &owner, 10 * U);
     let all = [
+        make_dex,
+        ix_new_market(w.core, w.dex, new_market.pubkey(), w.mint, admin.pubkey(), &w.terms()),
+        w.new_portfolio_ix(new_portfolio.pubkey(), owner),
         w.pay_ix(DEPOSIT, ann.pfl, owner, tok, U),
         w.pay_ix(WITHDRAW, ann.pfl, owner, tok, U),
         w.pay_ix(DEPOSIT_INSURANCE, btc, owner, tok, U),
         w.pay_ix(DEPOSIT_BUFFER, btc, owner, tok, U),
+        w.pay_ix(WITHDRAW_INSURANCE, btc, admin.pubkey(), tok, U),
+        w.pay_ix(WITHDRAW_BUFFER, btc, admin.pubkey(), tok, U),
+        ix_claim_reward(w.core, w.dex, btc, admin.pubkey(), w.mint, w.vault, tok, TOKEN_PROGRAM_ID, 0),
+        ix_set_portfolio_matcher(w.core, ann.pfl, owner, Some(SYSTEM_PROGRAM_ID)),
         w.whole_portfolio_ix(vec![10], ann.pfl),
         w.whole_portfolio_ix(vec![12, 0], ann.pfl),
         w.clear_ix(btc, ann.pfl),
@@ -102,15 +183,12 @@ fn accounts_of_a_wrong_length() {
         ix_update_oracle(w.core, btc, admin.pubkey(), PRICE, 0, 0),
         w.trade_ix(btc, &ann, &bob, U, 0),
     ];
-    let keys = [&ann.kp, &bob.kp, &admin];
+    let keys = [&ann.kp, &bob.kp, &admin, &new_dex, &new_market, &new_portfolio];
     for ix in all {
         let signers: Vec<&Keypair> = keys.iter().copied()
             .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
         for meta in &ix.accounts {
-            let right = w.svm.get_account(&meta.pubkey).unwrap();
-            if right.owner != w.core {
-                continue;
-            }
+            let Some(right) = w.svm.get_account(&meta.pubkey).filter(|a| a.owner == w.core) else { continue };
             for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
                 let mut wrong = right.clone();
                 wrong.data.resize(length, 0);
