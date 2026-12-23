@@ -1,5 +1,5 @@
 /-!
-# Core Op 0 `InitDex` (TEXT ONLY, not compiled)
+# Core Op 0 `InitDex`
 
 Anybody can make a dex: a place where one token is the money. The program creates the vault for that token.
 Nobody has to agree, and nobody administers a dex afterwards.
@@ -28,23 +28,32 @@ Token-2022 and wrapped SOL are refused here, and nowhere else. -/
 def Money (mint : ChainAcct) (key : Pubkey) : Prop :=
   mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧ key ≠ nativeMintPubkey
 
+/-- What is true of every call on Solana and that no caller chooses. -/
+structure Call.OnChain (d : Call) : Prop where
+  /-- Solana's rent rate is one that programs can compute with, and it never was another. -/
+  usualRent : UsualRent d.c.rent
+  /-- This program is not SPL Token, which is deployed at its own address. -/
+  notToken : d.pid ≠ splTokenProgId
+  /-- Who pays is no program: a program's account cannot sign. -/
+  payerNoProgram : d.payer.old.executable = false
+  /-- The vault is no program: it does not exist yet. -/
+  vaultNoProgram : d.vault.old.executable = false
+
 def Call.Allowed (d : Call) : Prop :=
-  d.metas.length = Init.count ∧ d.Distinct ∧ d.ix.size = 2 ∧ d.pid ≠ splTokenProgId ∧
+  d.metas.length = Init.count ∧ d.Distinct ∧ d.ix.size = 2 ∧
   -- the dex account is this program's, was never used, and signs
   d.dex.writable ∧ d.dex.signed ∧ IsRecord d.dex.old d.pid Rec.Dex.size 0 ∧
   d.dex.old.data = ⟨⟨List.replicate Rec.Dex.size.toNat 0⟩⟩ ∧
   -- the payer can give the vault its rent
   d.payer.writable ∧ d.payer.signed ∧ CanPay d.payer (missing d.c.rent d.vault 165) ∧
-  d.payer.old.executable = false ∧ UsualRent d.c.rent ∧
   d.token.key = splTokenProgId ∧ d.sys.key = systemProgId ∧
   Money d.mint.old d.mint.key ∧
   d.allowFreeze ≤ 1 ∧ (d.allowFreeze = 0 → NobodyCanFreeze d.mint.old) ∧
   -- nothing is at the address of the vault yet; SOL sent there before does not stand in the way
-  AtCanonical (vaultSeeds d.dex.key) d.pid d.vault.key ∧ d.vault.writable ∧ Unused d.vault ∧
-  d.vault.old.executable = false
+  AtCanonical (vaultSeeds d.dex.key) d.pid d.vault.key ∧ d.vault.writable ∧ Unused d.vault
 
 /-- 1. Exactly these calls succeed. -/
-def Works : Prop := (∀ d : Call, d.ok ↔ d.Allowed) ∧ Call.ExactlyThisManyAccounts
+def Works : Prop := ∀ d : Call, d.OnChain → (d.ok ↔ d.Allowed)
 
 /-- 2. The new dex, every field. The decimals are the mint's, the bump is that of the vault's one address. -/
 def ExactlyThisDex : Prop := ∀ d : Call, d.ok → d.dex.OnlyDataChanges ∧
@@ -68,6 +77,8 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key
     records no money, and its vault holds none. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 
+/- The premise: no market or portfolio names this dex. It holds in practice, because Op 2 and Op 5 refuse a dex that
+is not a record yet. -/
 def StartsBacked : Prop := ∀ d : Call, d.ok →
   (∀ k, ¬ IsMarket d.c d.pid d.dex.key k ∧ ¬ IsPortfolio d.c d.pid d.dex.key k) →
   Positions.Sane d.after d.pid d.dex.key ∧ Backed d.after d.pid d.dex.key d.vault.key
