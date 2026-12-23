@@ -4,7 +4,7 @@ import Percolator.Oracles.Proofs.EwmaOracleInit
 import Percolator.Oracles.Proofs.EwmaOracleCrank
 import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaCrankPlan
-import Percolator.Oracles.Proofs.EwmaSettle
+import Percolator.Oracles.Proofs.EwmaSettleWorks
 import Percolator.Oracles.Proofs.EwmaLatch
 import Percolator.Oracles.Proofs.EwmaPythNV
 import Percolator.Oracles.Abi.EwmaOracle

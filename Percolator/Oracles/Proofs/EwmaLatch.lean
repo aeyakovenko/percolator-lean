@@ -137,8 +137,8 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
   · have settle : ∀ (kind : UInt8) (quoted), Audit.EwmaSettle.SettleOfKind kind quoted →
         byteArrayRead ix 1 = kind → Latched pid key price c' := by
       intro kind quoted sentence is
-      obtain ⟨x, saw, rest⟩ := sentence c c' ms sg ix pid calls bounds ran two is
-      obtain ⟨_, _, _, _, state, _, _, _, _, _, _, _, q, _, _, _, _, _, _, wrote⟩ := rest
+      obtain ⟨x, q, saw, allowed, _, wrote⟩ := sentence c c' ms sg ix pid calls bounds ran two is
+      have state := allowed.live
       have target : x.key 0 ≠ key := by
         intro m
         have acct : x.acct 0 = a := by rw [saw.acct 0, m, found]

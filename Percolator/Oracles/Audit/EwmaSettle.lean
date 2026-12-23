@@ -1,5 +1,6 @@
 import LeanSVM.Verify.TransactionKept
 import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.TransactionHandlerWorks
 import Percolator.EwmaOracle
 
 /-!
@@ -73,10 +74,37 @@ def PythQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
   expiry ≤ posted ∧
   (now.unixTime < published ∨ now.unixTime - published ≤ (now.slot - expiry) / 3)
 
-/-- **One settlement.** The oracle was a terminal one, still live, past its expiry, and the accounts
-were the market and program that it names. The quote of its settle feed was fresh, its confidence
-within `settleMaxConfBps` of the price, and the price between the lowest and highest settle price.
-That price is stored, and the state becomes terminated if the market is already at it and settling
+/-- **When a settlement is accepted,** in the accounts it is given: the writable config is this
+program's, funded, a terminal oracle still live and past its expiry; account 1 and account 3 are the
+market and program that it names, the market funded and active. The quote of the settle feed is fresh (`quoted`),
+its confidence within `settleMaxConfBps` of the price (with the product in range), and the price
+between the lowest and highest settle price. `Settled` says an accepted settlement had all of this,
+and `SettleWorks` that with all of this it is accepted. -/
+structure Allowed (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop)
+    (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow) (q : Percolator.Oracle.Quote) : Prop where
+  writable : x.writable 0 = true
+  owned    : (x.acct 0).owner = x.pid
+  funded   : (x.acct 0).lamports ≠ 0
+  size     : UInt64.ofNat (x.acct 0).data.size = EwoOff.size
+  magic    : byteArrayReadU32 (x.acct 0).data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE
+  terminal : byteArrayRead (x.acct 0).data EwoOff.mode.toNat = MODE_TERMINAL
+  live     : byteArrayRead (x.acct 0).data EwoOff.state.toNat = STATE_LIVE
+  program  : x.key 3 = (Key.field 0 EwoOff.percProg).get x
+  market   : x.key 1 = (Key.field 0 EwoOff.market).get x
+  marketOwner  : (x.acct 1).owner = x.key 3
+  marketFunded : (x.acct 1).lamports ≠ 0
+  marketSize   : UInt64.ofNat (x.acct 1).data.size = MktOff.size
+  marketMagic  : byteArrayReadU32 (x.acct 1).data MktOff.magic.toNat = MAGIC_MARKET
+  marketActive : byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE
+  expired  : cfgWord x EwoOff.expirySlot ≤ now.slot
+  feed     : quoted x now q
+  fresh    : q.fresh = true
+  inRange  : q.price.toNat * (cfgWord x EwoOff.settleMaxConfBps).toNat / 10000 < 2 ^ 64
+  narrow   : q.conf.toNat ≤ q.price.toNat * (cfgWord x EwoOff.settleMaxConfBps).toNat / 10000
+  low      : cfgWord x EwoOff.minSettlePrice ≤ q.price
+  high     : q.price ≤ cfgWord x EwoOff.maxSettlePrice
+
+/-- **One settlement.** The accounts were `Allowed`. The price is stored, and the state becomes terminated if the market is already at it and settling
 otherwise. No other account changed and no call was made.
 
 Anybody can send this at any time after expiry, first come first served, with any quote that is from
@@ -85,30 +113,30 @@ config, which the market's creator sets. Nothing is promised about how soon some
 def Settled (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop)
     (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall) : Prop :=
-  ∃ x : Query.Inputs (Fin 4), Saw x c ms sg ix pid ∧
-    let cfg := (x.acct 0).data
-    let mkt := (x.acct 1).data
-    (x.acct 0).owner = pid ∧ UInt64.ofNat cfg.size = EwoOff.size ∧
-    byteArrayReadU32 cfg EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
-    byteArrayRead cfg EwoOff.mode.toNat = MODE_TERMINAL ∧
-    byteArrayRead cfg EwoOff.state.toNat = STATE_LIVE ∧
-    x.key 3 = (Key.field 0 EwoOff.percProg).get x ∧
-    x.key 1 = (Key.field 0 EwoOff.market).get x ∧
-    (x.acct 1).owner = x.key 3 ∧ UInt64.ofNat mkt.size = MktOff.size ∧
-    byteArrayReadU32 mkt MktOff.magic.toNat = MAGIC_MARKET ∧
-    byteArrayRead mkt MktOff.status.toNat = STATUS_ACTIVE ∧
-    cfgWord x EwoOff.expirySlot ≤ c.slot ∧
-    ∃ q : Percolator.Oracle.Quote,
-      quoted x ⟨c.slot, c.unixTimestamp⟩ q ∧ q.fresh = true ∧
-      q.conf.toNat ≤ q.price.toNat * (cfgWord x EwoOff.settleMaxConfBps).toNat / 10000 ∧
-      cfgWord x EwoOff.minSettlePrice ≤ q.price ∧ q.price ≤ cfgWord x EwoOff.maxSettlePrice ∧
-      calls = [] ∧
-      Wrote c c' pid
-        [(x.key 0, (Writes.nil
-          |>.put EwoOff.settledPrice q.price
-          |>.put 0 (patchStateWord0 (byteArrayReadU64 cfg 0)
-            (if q.price == byteArrayReadU64 mkt MktOff.markPrice.toNat then STATE_TERMINATED
-             else STATE_SETTLING))).words)]
+  ∃ (x : Query.Inputs (Fin 4)) (q : Percolator.Oracle.Quote), Saw x c ms sg ix pid ∧
+    Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q ∧ calls = [] ∧
+    Wrote c c' pid
+      [(x.key 0, (Writes.nil
+        |>.put EwoOff.settledPrice q.price
+        |>.put 0 (patchStateWord0 (byteArrayReadU64 (x.acct 0).data 0)
+          (if q.price == byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat then STATE_TERMINATED
+           else STATE_SETTLING))).words)]
+
+/-- **A settlement that is allowed succeeds.** The instruction `[2, kind]` of the program, with four
+different accounts that are `Allowed`, is a step of the chain, and makes no call. So no content of a
+feed and no state of the market outside `Allowed` can stop it. -/
+def SettleWorks (kind : UInt8)
+    (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop) : Prop :=
+  ∀ (d : Deployment), d.entrypoint = dispatch →
+  ∀ (cpi : VerifyCpiHandler) (linked : List (List UInt8)) (_returns : Handler.ReturnData),
+    CpiPolicyNested d.progId cpi → PinnedUnlinked linked →
+  ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    ExtendedSignerOk d.isOffCurve d.userSigns d.pdaSigns sg → AgaveTxBounds c ms sg ix →
+    byteArrayRead ix 0 = 2 → byteArrayRead ix 1 = kind → 2 ≤ ix.size → 4 ≤ ms.length →
+    ((ms.take 4).map TxAccMeta.key).Nodup →
+    (∀ x : Query.Inputs (Fin 4), Saw x c ms sg ix d.progId →
+      ∃ q, Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q) →
+    ∃ c', EntryStep d c (.ours ms sg ix []) c'
 
 /-- Every successful `[2, kind]` of this `kind` is one settlement. -/
 def SettleOfKind (kind : UInt8)
@@ -136,5 +164,9 @@ structure SettlePromises : Prop where
   chainlink   : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted
   switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted
   onlyKinds   : OnlyKinds
+  customWorks      : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted
+  pythWorks        : SettleWorks Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted
+  chainlinkWorks   : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted
+  switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted
 
 end Percolator.Oracles.Audit.EwmaSettle

@@ -399,8 +399,8 @@ theorem ewmaPost_of_ran {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : L
           (∀ k, k ≠ cfg.key → (byteArrayRead ix 0 = 1 → ∀ m, ms[1]? = some m → k ≠ m.key) →
             (commitTx c ms sg post).accts k = c.accts k) := by
       intro kind quoted sentence is
-      obtain ⟨x, saw, rest⟩ := sentence c _ ms sg ix pid calls bounds ran two is
-      obtain ⟨_, size, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wrote⟩ := rest
+      obtain ⟨x, q, saw, allowed, _, wrote⟩ := sentence c _ ms sg ix pid calls bounds ran two is
+      have size := allowed.size
       have keys := saw.keys
       rcases ms with _ | ⟨cfg, more⟩
       · simp at keys

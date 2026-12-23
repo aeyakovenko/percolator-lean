@@ -146,6 +146,7 @@ theorem settle_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix :
       slot := slot }
 
 theorem plan_ok {v : SettleView} {done : Bool} (h : (settlePlan v).eval = .ok done) :
+    v.quote.price.toNat * v.maxConf.toNat / 10000 < 2 ^ 64 ∧
     v.quote.conf.toNat ≤ v.quote.price.toNat * v.maxConf.toNat / 10000 ∧
     v.minP ≤ v.quote.price ∧ v.quote.price ≤ v.maxP ∧ done = (v.quote.price == v.mark) := by
   unfold settlePlan at h
@@ -159,7 +160,8 @@ theorem plan_ok {v : SettleView} {done : Bool} (h : (settlePlan v).eval = .ok do
   have bps : BPS_DEN.toNat = 10000 := by decide
   rw [bps] at ew
   simp only [decide_eq_true_eq, Bool.and_eq_true, ge_iff_le] at hc hp
-  refine ⟨?_, hp.1, hp.2, h.symm⟩
+  have small := widest.toNat_lt
+  refine ⟨by omega, ?_, hp.1, hp.2, h.symm⟩
   have := UInt64.le_iff_toNat_le.mp hc
   omega
 
@@ -294,12 +296,13 @@ theorem settled {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
   obtain ⟨expiry, hs, hq, ht⟩ := means _ _ inner
   obtain ⟨s1, s2, s3, s4, s5, s6, s7⟩ := state_ok hs
   obtain ⟨fresh, w0, _, mc, mn, mx, mark⟩ := tail_ok ht
-  obtain ⟨p1, p2, p3, p4⟩ := plan_ok computed
+  obtain ⟨p5, p1, p2, p3, p4⟩ := plan_ok computed
   have cfg := sat _ (List.Mem.head _)
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
-  have owner : (_ : ChainAcct).owner = pid := cfg.owner.trans saw.program
-  refine ⟨_, saw, owner, cfg.exactSize _ rfl, cfg.tag _ _ rfl, s1, s2, s3, s4, mkt.owner,
-    mkt.exactSize _ rfl, mkt.tag _ _ rfl, s5, s6 ▸ s7, v.quote, hq, fresh, ?_, ?_, ?_, none, ?_⟩
+  refine ⟨_, v.quote, saw, ⟨cfg.writable rfl, cfg.owner, cfg.lamports rfl, cfg.exactSize _ rfl,
+    cfg.tag _ _ rfl, s1, s2, s3, s4, mkt.owner, mkt.lamports rfl, mkt.exactSize _ rfl, mkt.tag _ _ rfl, s5, s6 ▸ s7, hq,
+    fresh, ?_, ?_, ?_, ?_⟩, none, ?_⟩
+  · rw [← mc]; exact p5
   · rw [mc] at p1; exact p1
   · rw [mn] at p2; exact p2
   · rw [mx] at p3; exact p3
@@ -383,7 +386,5 @@ theorem onlyKinds : OnlyKinds := by
   · exact .inr (.inl e)
   · exact .inr (.inr (.inl e))
   · exact .inr (.inr (.inr e))
-
-theorem settlePromises : SettlePromises := { custom, pyth, chainlink, switchboard, onlyKinds }
 
 end Percolator.Oracles.Proofs.EwmaSettle
