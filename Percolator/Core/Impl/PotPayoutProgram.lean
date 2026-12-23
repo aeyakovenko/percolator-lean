@@ -6,8 +6,8 @@ namespace Percolator.Core.Impl.PotPayoutProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch Percolator
 
-def rows : OpcodeRows := [(IxOp.withdrawInsurance, PotPayout.handleWithdrawInsurance),
-  (IxOp.withdrawBuffer, PotPayout.handleWithdrawBuffer)]
+def rows : OpcodeRows := [(IxOp.withdrawInsurance, PotPayout.insuranceEntry),
+  (IxOp.withdrawBuffer, PotPayout.bufferEntry)]
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_entry (dispatchRows rows Err.invalidInstructionData input)
