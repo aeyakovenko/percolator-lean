@@ -175,13 +175,14 @@ theorem marketCap {m : CrankMarket} {slot delta : UInt64}
 theorem steps : Steps := by
   intro m target fundBps slot u h
   unfold step at h
-  cases e : m.empty
-  rotate_left
-  · rw [e] at h
-    rw [ite_eq_left rfl]
+  by_cases z : m.empty = true ∨ m.mark = 0
+  · have c : (m.empty || m.mark == 0) = true := by simpa using z
+    rw [c] at h
+    rw [ite_eq_left z]
     exact (Except.ok.inj h).symm
-  rw [e] at h
-  rw [ite_eq_right (by simp)]
+  have c : (m.empty || m.mark == 0) = false := by simpa [not_or] using z
+  rw [c] at h
+  rw [ite_eq_right z]
   change (Scalar.bind _ _).eval = .ok u at h
   obtain ⟨al, ha, h⟩ := Scalar.eval_ok_bind.mp h
   have al_nat : al.toNat = allowed m slot := by
@@ -467,7 +468,7 @@ theorem step_fits (m : CrankMarket) (target fundBps slot : UInt64) (mark : m.mar
   have mk := UInt64.le_iff_toNat_le.mp mark
   rw [maxp] at mk
   unfold step
-  cases m.empty
+  cases (m.empty || m.mark == 0)
   rotate_left
   · exact ⟨_, rfl⟩
   have eff : (if slot == m.lastSlot + 1 && m.maxMove > 1 then m.maxMove >>> 1 else m.maxMove).toNat ≤ 10000 := by
@@ -596,7 +597,20 @@ theorem possible : Possible := by
       simp only [Bool.and_eq_true, decide_eq_true_eq, e]
       exact ⟨UInt64.lt_iff_toNat_lt.mpr t0, tm⟩
 
+theorem firstPrice : FirstPrice := by
+  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u zero h
+  obtain ⟨b, target, hb, hs, t0, _, hq⟩ := source _ _ _ _ _ _ _ _ _ _ _ h
+  have e := steps _ _ _ _ _ hs
+  rw [ite_eq_left (Or.inr zero)] at e
+  subst e
+  refine ⟨b, hb, t0, rfl, rfl, ?_⟩
+  cases hasQuote
+  · rw [ite_eq_right (by simp)] at hq ⊢
+    exact hq
+  · rw [ite_eq_left rfl] at hq ⊢
+    exact hq.2
+
 theorem crankPromises : CrankPromises :=
-  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible }
+  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible, firstPrice }
 
 end Percolator.Oracles.Proofs.AdapterCrank

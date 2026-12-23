@@ -85,10 +85,11 @@ structure Update where
   fundSign : UInt8
   fund     : UInt64
 
-/-- From the mark towards `target`: straight there in an empty market. Otherwise at most `maxMove`
+/-- From the mark towards `target`: straight there in an empty market, and for the first price of a market
+(`mark = 0`). Otherwise at most `maxMove`
 of the mark (half of it in the next slot), and funding inside what the step leaves of that. -/
 @[inline] def step (m : CrankMarket) (target fundBps slot : UInt64) : Query.Scalar Update :=
-  Query.Scalar.ite m.empty (Query.Scalar.pure ⟨target, 0, 0⟩) do
+  Query.Scalar.ite (m.empty || m.mark == 0) (Query.Scalar.pure ⟨target, 0, 0⟩) do
     let eff := if slot == m.lastSlot + 1 && m.maxMove > 1 then m.maxMove >>> 1 else m.maxMove
     let allowed ← Query.Scalar.mulDiv m.mark eff BPS_DEN
     let gap := if target >= m.mark then target - m.mark else m.mark - target

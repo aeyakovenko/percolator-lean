@@ -1,7 +1,7 @@
 import Percolator.Oracle.Impl.AdapterCrankPlan
 
-/-! The new adapter step is the old `computeCrankStep`, for a price above 0. Goes with the old text
-when the adapter lands. -/
+/-! The new adapter step is the old `computeCrankStep`, for a price above 0 and a market that has a
+price. Goes with the old text when the adapter lands. -/
 
 set_option autoImplicit false
 
@@ -12,10 +12,11 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Pe
 def out (u : Update) : UInt64 × UInt8 × UInt64 := (u.mark, u.fundSign, u.fund)
 
 theorem step_eq (m : CrankMarket) (target fundBps slot : UInt64) (s : SvmState)
-    (tpos : 0 < target.toNat) :
+    (tpos : 0 < target.toNat) (priced : m.mark ≠ 0) :
     computeCrankStep m.mark target m.maxMove fundBps m.fundCfg slot m.lastSlot m.empty s =
       (out <$> (step m target fundBps slot).run) s := by
   unfold computeCrankStep step
+  rw [show (m.mark == 0) = false by simpa using priced, Bool.or_false]
   cases m.empty
   · simp only [Scalar.ite, Bool.false_eq_true, ↓reduceIte]
     have hr : ∀ (b : Bool) (x y : Scalar UInt64), (Scalar.ite b x y).run = if b then x.run else y.run := fun _ _ _ => rfl

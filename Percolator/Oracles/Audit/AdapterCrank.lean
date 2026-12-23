@@ -74,18 +74,27 @@ def funding (m : CrankMarket) (target fundBps slot : UInt64) : Nat :=
         (m.mark.toNat * (rateCap m * min (slot.toNat - m.lastSlot.toNat) 720000) / 72000000000))
       (allowed m slot - moved m target slot)
 
-/-- **What the market gets for a price.** An empty market takes it at once, without funding.
-Otherwise the mark goes `moved` towards it and `funding` is charged: with the mark above the price
+/-- **What the market gets for a price.** An empty market, and a market without a price yet
+(`mark = 0`), takes it at once, without funding. Otherwise the mark goes `moved` towards it and `funding` is charged: with the mark above the price
 longs pay shorts (sign 0), below it shorts pay longs (sign 1), and without funding the sign is 0. -/
 def Steps : Prop :=
   ∀ m target fundBps slot u, (step m target fundBps slot).eval = .ok u →
-    if m.empty then u = ⟨target, 0, 0⟩
+    if m.empty = true ∨ m.mark = 0 then u = ⟨target, 0, 0⟩
     else
       u.mark.toNat = (if m.mark ≤ target then m.mark.toNat + moved m target slot
         else m.mark.toNat - moved m target slot) ∧
       u.fund.toNat = funding m target fundBps slot ∧
       u.fundSign = if funding m target fundBps slot = 0 then 0
         else if target < m.mark then 0 else 1
+
+/-- **The first price of a market is exactly the feed's price:** the base price (for a smoothed or
+after-hours adapter the average, which starts at the value given at Init), over the quote price in a
+ratio market. No move limit, no funding, and never 0. -/
+def FirstPrice : Prop :=
+  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u, m.mark = 0 →
+    (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u →
+    ∃ b : UInt64, Base base basePyth a lim now b ∧ 0 < u.mark.toNat ∧ u.fundSign = 0 ∧ u.fund = 0 ∧
+      if hasQuote then u.mark.toNat = b.toNat * 1000000 / quote.price.toNat else u.mark = b
 
 /-- The publication's price, at most `dev` basis points (rounded up) from the average `a`. No limit
 with `dev = 0` or before the first average. -/
@@ -144,5 +153,6 @@ structure CrankPromises : Prop where
   averageRule   : AverageRule
   seenGrows     : SeenGrows
   possible : Possible
+  firstPrice    : FirstPrice
 
 end Percolator.Oracles.Audit.AdapterCrank
