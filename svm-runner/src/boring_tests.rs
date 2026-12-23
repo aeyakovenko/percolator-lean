@@ -22350,3 +22350,7 @@ mod insurance_exit_tests;
 #[cfg(test)]
 #[path = "ewma_crank_tests.rs"]
 mod ewma_crank_tests;
+
+#[cfg(test)]
+#[path = "price_age_tests.rs"]
+mod price_age_tests;

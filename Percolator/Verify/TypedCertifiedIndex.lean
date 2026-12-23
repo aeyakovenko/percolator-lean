@@ -79,7 +79,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "f0b7160b98aea0e598254f374ea9b62375172c23a7319c5be549d8c50f800451"
+  | .core => "4f7106a10a1d28146d48ff9d9bc40a0b43720619cdd43ddfba6e377e35ad8135"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
   | .insuranceModule => "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
   | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"

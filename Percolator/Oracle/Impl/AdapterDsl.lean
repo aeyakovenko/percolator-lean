@@ -26,7 +26,7 @@ def MAGIC_ADAPTER : UInt32 := 0x5044414F -- "OADP"
 def MAGIC_FEED    : UInt32 := 0x44454546 -- "FEED"
 def TAG_ORAC_AUTH : UInt32 := 0x6361726F -- "orac"
 
-/-- F3: upper bound on adapter `maxFeedAge` (slots/seconds), matching `Market.maxStaleness <= MAX_STALENESS`. -/
+/-- F3: upper bound on adapter `maxFeedAge` (slots/seconds). `Market.maxStaleness` has its own, larger bound. -/
 def MAX_ORACLE_STALENESS : UInt64 := 9_000
 
 /-- Supported on-chain oracle account formats. -/
