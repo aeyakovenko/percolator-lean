@@ -453,9 +453,7 @@ theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r => by
   obtain ⟨i, l, n', k, f⟩ := facts r
-  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, fun dx vault out => balanced f dx vault out, (market_same f _ _).mpr f.isMarket,
-    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others,
-    fun ps once all q hq => sums_after f ps once all q hq, fun p hp => portfolios_after f p hp,
-    fun q hq => limits_after f q hq⟩
+  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
+    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition
