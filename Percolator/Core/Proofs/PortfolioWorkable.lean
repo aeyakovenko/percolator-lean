@@ -353,7 +353,7 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     refine close_fits ?_ ?_ ?_ ?_ ?_
     · rw [show q2.rest = (at_ r l).rest from rst]
       change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
-        young r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true
+        young (r.m l).markPrice r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true
       rcases may l m broke with w | ⟨a, isYoung⟩
       · rw [w]
         rfl

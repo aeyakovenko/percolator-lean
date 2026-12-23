@@ -325,7 +325,7 @@ theorem closedAtAYoungPrice : ClosedAtAYoungPrice := by
     have may := require_ok may
     rw [b.same.2.2.1] at may
     change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
-      young r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true at may
+      young (r.m l).markPrice r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true at may
     rw [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, young_iff] at may
     exact may
 

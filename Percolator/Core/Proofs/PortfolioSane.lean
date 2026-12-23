@@ -376,7 +376,9 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
   have old := h.2.2.2.1 k isM
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · exact absurd (isM.2.1.symm.trans (is_portfolio which h).2.1) (by decide)
-  · by_cases broke : r.Broke l
+  · have hasPrice : (marketRec r.c l.market).markPrice ≠ 0 :=
+      Percolator.Core.Proofs.SaneStep.priced h.2 (is_portfolio which h) m
+    by_cases broke : r.Broke l
     · have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
       have age := closedAtAYoungPrice r isC h l m broke
       obtain ⟨only, -, status, -, rawL, rawS, -, -, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l m broke
@@ -392,7 +394,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       unfold Call.m at age status rawL rawS downL downS keepS keepL only
       generalize marketRec r.after l.market = m' at *
       generalize marketRec r.c l.market = m0 at *
-      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, rest⟩ := old
+      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
       have ends : m'.status = STATUS_ACTIVE ∨ m'.status = STATUS_WINDDOWN := by
         rcases status with s | s
         · rw [s]
@@ -455,9 +457,10 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         rw [mark]
         exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) value
       · rw [only]
-        exact rest
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
     · rw [onlyMoneyMoves which h m broke]
-      exact old
+      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
+      exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
   · unfold marketRec at old ⊢
     rw [same]
     exact old

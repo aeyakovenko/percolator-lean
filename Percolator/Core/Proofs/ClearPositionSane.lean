@@ -379,7 +379,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, rest⟩ := r.sane.2.2.1 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := r.sane.2.2.1 r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -423,6 +423,12 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
     have fewer : n'.units ≤ legRaw l r.m := by
       rw [UInt64.le_iff_toNat_le]
       exact h2 ▸ Nat.le_add_right _ _
+    have hasPrice : r.m.markPrice ≠ 0 := by
+      have mine : l ∈ positions r.c r.pfl.key :=
+        List.mem_filter.mpr ⟨List.mem_map.mpr ⟨i, List.mem_range.mpr f.small, f.here⟩, by simpa using f.used⟩
+      have := SaneStep.priced r.sane r.ours mine
+      rw [f.market] at this
+      exact this
     have m := market_eq f
     unfold Limits
     rw [show marketRec r.after r.mkt.key = r.m' from rfl, m]
@@ -430,10 +436,12 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
     by_cases s : l.side = SIDE_LONG
     · simp only [legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
-        Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
+        Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
     · simp only [legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
-        UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
+        UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
   · rw [other_market f hq e]
     exact r.sane.2.2.1 q hq
 

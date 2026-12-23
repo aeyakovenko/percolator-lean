@@ -812,7 +812,7 @@ theorem oracle_sane (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List 
     · rw [r]
       rw [was] at lim
       unfold Limits at lim ⊢
-      obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18⟩ := lim
+      obtain ⟨l1, l2, l3, l4, l5, l6, l7, -, l9, l10, l11, l12, l13, l14, -, l17, l18, -⟩ := lim
       unfold Market.readBytes at l1 l2 l3 l4 l5 l6 l7 l9 l10 l11 l12 l13 l14 l17 l18 ⊢
       dsimp only at l1 l2 l3 l4 l5 l6 l7 l9 l10 l11 l12 l13 l14 l17 l18 ⊢
       have q : ∀ x : UInt64, x.toNat = 208 ∨ x.toNat = 216 ∨ x.toNat = 224 ∨ x.toNat = 232 ∨ x.toNat = 136 ∨
@@ -835,7 +835,8 @@ theorem oracle_sane (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List 
         q Market.rawBasisLongOff (by decide), q Market.rawBasisShortOff (by decide), q Market.mmBpsOff (by decide),
         q Market.imBpsOff (by decide), q Market.tradeFeeBpsOff (by decide), q Market.minMmOff (by decide),
         q Market.maxMoveBpsOff (by decide)]
-      exact ⟨l1, l2, l3, l4, l5, l6, l7, notional, l9, l10, l11, l12, l13, l14, pos, cap, range.1, range.2⟩
+      exact ⟨l1, l2, l3, l4, l5, l6, l7, notional, l9, l10, l11, l12, l13, l14, cap, range.1, range.2,
+        fun z => absurd (z ▸ pos) (by decide)⟩
 
 /-! ## Op 5 -/
 

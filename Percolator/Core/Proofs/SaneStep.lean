@@ -107,6 +107,44 @@ theorem sum_change {a b : Nat → Nat} {i n : Nat} (hi : i < n) (rest : ∀ j, j
       have := rest n (Ne.symm e)
       omega
 
+theorem le_sum {α : Type} (f : α → Nat) {x : α} {xs : List α} (h : x ∈ xs) : f x ≤ (xs.map f).sum := by
+  induction xs with
+  | nil => cases h
+  | cons y ys ih =>
+    rw [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih h) (Nat.le_add_left _ _)
+
+/-- **A market where somebody has a position has a price.** -/
+theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : IsPortfolio c pid dex p) {l : Leg}
+    (mine : l ∈ positions c p) : (marketRec c l.market).markPrice ≠ 0 := fun none_ => by
+  obtain ⟨isM, -, some, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l mine
+  obtain ⟨long, short, gains, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
+  obtain ⟨-, -, rawL, rawS, -, owed⟩ := (sane.2.2.1 l.market isM).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 none_
+  have least (f : Leg → Nat) : f l ≤ heldIn c [p] l.market f := by
+    rw [heldIn_eq, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact le_sum f (List.mem_filter.mpr ⟨mine, by simp⟩)
+  rw [rawL] at long
+  rw [rawS] at short
+  rw [owed] at gains
+  have a := least (units SIDE_LONG)
+  have b := least (units SIDE_SHORT)
+  have g := least (·.posPnl.toNat)
+  have zero : (0 : UInt64).toNat = 0 := rfl
+  have empty : l.rawBasis = 0 := by
+    apply UInt64.toNat_inj.mp
+    rcases sides with s | s | s
+    · rw [flat.mp s]
+    · rw [units, ite_eq_left s] at a
+      omega
+    · rw [units, ite_eq_left s] at b
+      omega
+  rcases some with open_ | gain
+  · exact open_ (flat.mpr empty)
+  · have := UInt64.lt_iff_toNat_lt.mp gain
+    omega
+
 /-- An account that is as before is the same market, portfolio, and holds the same. -/
 theorem same_account {c c' : Chain} {pid dex q : Pubkey} (h : c'.accts q = c.accts q) :
     c'.acctOrEmpty q = c.acctOrEmpty q ∧ positions c' q = positions c q ∧ marketRec c' q = marketRec c q ∧

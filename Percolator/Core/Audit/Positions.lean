@@ -66,9 +66,9 @@ def OnlySums (h h' : PortfolioHeader) : Prop :=
     contracts are gone while the own side still has units, or a side keeps too small a share of its contracts. -/
 def CutTooFar (n own other : Nat) : Prop :=
   (n = 0 ∧ 0 < own) ∨ (0 < n ∧ (n * ADL_ONE.toNat < ADL_MIN.toNat * own ∨ n * ADL_ONE.toNat < ADL_MIN.toNat * other))
-/-- The price is young enough for this market. A new market has no price yet, and `lastOracleSlot` is 0. -/
+/-- The market has a price, and it is young enough. A new market has none yet: its `markPrice` is 0. -/
 def Young (c : Chain) (m : Market) : Prop :=
-  m.lastOracleSlot ≠ 0 ∧ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
+  m.markPrice ≠ 0 ∧ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
 /-- **Priced**: every active market where the portfolio has a position has a young price. A market that winds down needs
     none: its last price stays. -/
 def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side ≠ SIDE_FLAT →
@@ -92,8 +92,11 @@ def Limits (m : Market) : Prop :=
   m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
   max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
   m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
-  m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ 0 < m.markPrice ∧ m.markPrice ≤ MAX_PRICE ∧
-  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6
+  m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
+  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧
+  -- while a market has no price, nobody has a position there, and it owes no gains
+  (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
+    m.totalPosPnl = 0)
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it

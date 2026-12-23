@@ -52,7 +52,8 @@ theorem placeAt_leg (t : ByteArray) (j : Nat) :
     extract_u64 (by omega)]
   rfl
 
-theorem young_iff {c : Chain} {m : Market} : young c.slot m.lastOracleSlot m.maxStaleness = true ↔ Young c m := by
+theorem young_iff {c : Chain} {m : Market} : young m.markPrice c.slot m.lastOracleSlot m.maxStaleness = true ↔
+    Young c m := by
   unfold young Young
   rw [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le,
     Percolator.Core.Proofs.Settle.excess_toNat]
@@ -65,7 +66,8 @@ def positionOf (l : Leg) (m : Market) (slot : UInt64) : Position where
   pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
   rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
       else m.rawBasisLong, m.buffer, m.cumBadDebtPaid, m.activeLegs,
-    m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && young slot m.lastOracleSlot m.maxStaleness)⟩
+    m.status == STATUS_WINDDOWN ||
+      (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
   trader := ⟨l.lockedMm, l.rawBasis, l.entryK, l.posPnl, 0, 0⟩
   debt := 0
 
@@ -82,7 +84,8 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
         pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
         rest := ⟨pairAt d (!short) Market.oiLongOff.toNat, pairAt d (!short) Market.rawBasisLongOff.toNat, m.buffer,
           m.cumBadDebtPaid, m.activeLegs,
-          m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && young slot m.lastOracleSlot m.maxStaleness)⟩
+          m.status == STATUS_WINDDOWN ||
+      (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
         trader := ⟨l.lock, l.units, l.entryK, l.unpaid, 0, 0⟩
         debt := 0 } := rfl
 

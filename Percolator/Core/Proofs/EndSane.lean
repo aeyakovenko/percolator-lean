@@ -469,11 +469,20 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
         decide
       unfold settled Percolator.Core.Audit.Resolve.handOn
       unfold ClaimCall.paid
-      obtain ⟨_, rest⟩ := old
+      obtain ⟨_, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_⟩ := old
+      -- without a price the market owes nothing, and nothing was paid
+      have none_ : d.mkt.before.markPrice = 0 → d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
+          d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0 ∧
+          d.mkt.before.totalPosPnl - d.leg.posPnl = 0 := fun z => by
+        obtain ⟨n1, n2, n3, n4, n5, n6⟩ := none_ z
+        change d.mkt.before.totalPosPnl = 0 at n6
+        have gain : d.leg.posPnl = 0 := UInt64.le_zero_iff.mp (n6 ▸ gains)
+        exact ⟨n1, n2, n3, n4, n5, by rw [n6, gain]; rfl⟩
       split
       · split
-        all_goals exact ⟨fun h => absurd h active, rest⟩
-      · exact ⟨fun h => absurd h active, rest⟩
+        all_goals exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9,
+          none_⟩
+      · exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_⟩
     · have e' : k ≠ d.pfl.key := fun h => not_market pSize (h ▸ hk')
       have r : marketRec d.after k = marketRec d.c k := by simp only [marketRec, same k e e']
       rw [r]
