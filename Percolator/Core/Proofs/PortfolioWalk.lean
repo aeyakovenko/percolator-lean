@@ -11,27 +11,51 @@ namespace Percolator.Core.Proofs.Portfolio
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Percolator.Core.Proofs.Settle
 
-/-- The second walk over the markets. -/
-def walk : UInt64 → UInt64 → List Position → Scalar (UInt64 × UInt64 × List Position)
+/-- The second walk over the markets. `last` is what is done with a position after its debt was paid. -/
+def walk (last : Position → Scalar Position) :
+    UInt64 → UInt64 → List Position → Scalar (UInt64 × UInt64 × List Position)
   | free, spare, [] => Scalar.pure (free, spare, [])
   | free, spare, q :: rest => do
     let (free, spare, q) ← settleAndPayOne free spare q
-    let q ← Scalar.ite (q.debt = 0) (Scalar.pure q) (close q)
-    let (free, spare, rest) ← walk free spare rest
+    let q ← last q
+    let (free, spare, rest) ← walk last free spare rest
     return (free, spare, q :: rest)
+
+/-- `last`, for one position after the other. -/
+def each (last : Position → Scalar Position) : List Position → Scalar (List Position)
+  | [] => Scalar.pure []
+  | q :: rest => do
+    let q ← last q
+    let rest ← each last rest
+    return q :: rest
+
+/-- What the closing call does with a position after its debt was paid. The refresh does nothing (`Scalar.pure`). -/
+def closeIfBroke (q : Position) : Scalar Position := Scalar.ite (q.debt = 0) (Scalar.pure q) (close q)
+
+theorem closeBroke_each (l : List Position) : closeBroke l = each closeIfBroke l := by
+  induction l with
+  | nil => rfl
+  | cons q l ih => rw [closeBroke, ih]; rfl
+
+theorem each_pure (l : List Position) : (each Scalar.pure l).eval = .ok l := by
+  induction l with
+  | nil => rfl
+  | cons q l ih =>
+    simp only [each, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    exact ⟨q, rfl, l, ih, rfl⟩
 
 /-- The refresh as the handler does it. The first walk keeps only the two sums. -/
 def refreshWalk (free : UInt64) (l : List Position) : Scalar (UInt64 × List Position) := do
   let (w, _) ← settleAll ⟨free, 0⟩ l
   Scalar.require (w.debt ≤ w.free ∧ w.debt ≠ most) PErr.insufficientMargin
-  let (_, spare, l) ← walk w.free (excess w.free w.debt) l
+  let (_, spare, l) ← walk Scalar.pure w.free (excess w.free w.debt) l
   return (spare, l)
 
 /-- Closing the broke positions as the handler does it. -/
 def closeWalk (free : UInt64) (l : List Position) : Scalar (UInt64 × List Position) := do
   let (w, _) ← settleAll ⟨free, 0⟩ l
   Scalar.require (w.free < w.debt) PErr.positionHealthy
-  let (_, spare, l) ← walk w.free (excess w.free w.debt) l
+  let (_, spare, l) ← walk closeIfBroke w.free (excess w.free w.debt) l
   return (spare, l)
 
 /-- What a position becomes does not depend on the sums before it. -/
@@ -48,10 +72,10 @@ theorem settleOne_zero {w w' : Purse} {q q' : Position} (h : (settleOne w q).eva
   exact ⟨_, (p1, x1, d1), h1, x, h2, b, h3, _, n4, _, add_ok (by omega), rfl, rfl⟩
 
 /-- The heart of the matter: walking, against one step for all positions after the other. -/
-theorem walk_iff {l : List Position} : ∀ {w w' : Purse} {s u : List Position} {free free' spare spare' : UInt64},
+theorem walk_iff {last : Position → Scalar Position} {l : List Position} : ∀ {w w' : Purse} {s u : List Position} {free free' spare spare' : UInt64},
     (settleAll w l).eval = .ok (w', s) →
-    ((walk free spare l).eval = .ok (free', spare', u) ↔ ∃ t, (payAll free s).eval = .ok (free', t) ∧
-      (fillLocks spare t).1 = spare' ∧ (closeBroke (fillLocks spare t).2).eval = .ok u) := by
+    ((walk last free spare l).eval = .ok (free', spare', u) ↔ ∃ t, (payAll free s).eval = .ok (free', t) ∧
+      (fillLocks spare t).1 = spare' ∧ (each last (fillLocks spare t).2).eval = .ok u) := by
   induction l with
   | nil =>
     intro w w' s u free free' spare spare' h
@@ -65,7 +89,7 @@ theorem walk_iff {l : List Position} : ∀ {w w' : Purse} {s u : List Position} 
     · rintro ⟨t, h1, h2, h3⟩
       simp only [payAll] at h1
       obtain ⟨rfl, rfl⟩ := h1
-      simp only [fillLocks, closeBroke] at h2 h3
+      simp only [fillLocks, each] at h2 h3
       obtain rfl := Except.ok.inj h3
       subst h2
       rfl
@@ -81,52 +105,12 @@ theorem walk_iff {l : List Position} : ∀ {w w' : Purse} {s u : List Position} 
       obtain rfl := Except.ok.inj (h0.symm.trans hb)
       obtain ⟨t, t1, t2, t3⟩ := (ih h2).mp hr
       refine ⟨p :: t, ⟨_, hp, _, t1, rfl, rfl⟩, t2, ?_⟩
-      simp only [fillLocks, closeBroke, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+      simp only [fillLocks, each, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, hc, _, t3, rfl⟩
     · rintro ⟨t, ⟨⟨f, p⟩, hp, ⟨g, r⟩, hr, rfl, rfl⟩, t2, t3⟩
-      simp only [fillLocks, closeBroke, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at t2 t3
+      simp only [fillLocks, each, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at t2 t3
       obtain ⟨c, hc, r', hr', rfl⟩ := t3
       exact ⟨_, ⟨_, h0, _, hp, rfl⟩, c, hc, (g, spare', r'), (ih h2).mpr ⟨r, hr, t2, hr'⟩, rfl, rfl, rfl⟩
-
-/-- Nothing is closed if no debt is left. -/
-theorem closeBroke_none {l : List Position} (h : ∀ q ∈ l, q.debt = 0) : (closeBroke l).eval = .ok l := by
-  induction l with
-  | nil => rfl
-  | cons q l ih =>
-    simp only [closeBroke, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ite, h q List.mem_cons_self,
-      decide_true, ↓reduceIte]
-    exact ⟨q, rfl, l, ih fun q hq => h q (List.mem_cons_of_mem _ hq), rfl⟩
-
-theorem fillLocks_debt {l : List Position} : ∀ {free : UInt64}, (∀ q ∈ l, q.debt = 0) →
-    ∀ q ∈ (fillLocks free l).2, q.debt = 0 := by
-  induction l with
-  | nil => exact fun _ q hq => absurd hq List.not_mem_nil
-  | cons p l ih =>
-    intro free h q hq
-    simp only [fillLocks] at hq
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact h p List.mem_cons_self
-    · exact ih (fun q hq => h q (List.mem_cons_of_mem _ hq)) q hq
-
-/-- If the free money covers all debts, none stays unpaid. -/
-theorem payAll_paid {l : List Position} : ∀ {free free' : UInt64} {r : List Position},
-    (payAll free l).eval = .ok (free', r) → debts l ≤ free.toNat → ∀ q ∈ r, q.debt = 0 := by
-  induction l with
-  | nil =>
-    intro free free' r h _
-    simp only [payAll] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact fun q hq => absurd hq List.not_mem_nil
-  | cons q l ih =>
-    intro free free' r h hd x hx
-    simp only [payAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-    obtain ⟨⟨f1, q1⟩, h1, ⟨f2, r1⟩, h2, -, rfl⟩ := h
-    obtain ⟨a, b, -, -⟩ := payOne_ok h1
-    simp only [debts, List.map_cons, List.sum_cons] at hd
-    dsimp only at *
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact eq_zero (by omega)
-    · exact ih h2 (by unfold debts; omega) x hx
 
 theorem fillLocks_zero (l : List Position) : fillLocks 0 l = (0, l) := fillLocks_same (.inl rfl)
 
@@ -139,27 +123,25 @@ theorem refreshWalk_iff {free free' : UInt64} {l r : List Position} :
   have hw := covered h2
   have z := zero_toNat
   dsimp only at *
-  have same : ∀ {f t}, (payAll w.free s).eval = .ok (f, t) → excess w.free w.debt = f ∧ ∀ q ∈ t, q.debt = 0 :=
-    fun h => ⟨UInt64.toNat_inj.mp (by rw [(payAll_ok h).1, excess_toNat]; omega), payAll_paid h (by omega)⟩
+  have same : ∀ {f t}, (payAll w.free s).eval = .ok (f, t) → excess w.free w.debt = f :=
+    fun h => UInt64.toNat_inj.mp (by rw [(payAll_ok h).1, excess_toNat]; omega)
   constructor
   · rintro ⟨⟨f, m, r'⟩, hr, rfl, rfl⟩
     obtain ⟨t, t1, t2, t3⟩ := (walk_iff h1).mp hr
-    obtain ⟨e, d⟩ := same t1
-    rw [closeBroke_none (fillLocks_debt d)] at t3
+    rw [each_pure] at t3
     refine ⟨(f, t), t1, ?_⟩
     dsimp only at *
-    rw [← e, ← t2, ← Except.ok.inj t3]
+    rw [← same t1, ← t2, ← Except.ok.inj t3]
   · rintro ⟨⟨f, t⟩, t1, t2⟩
-    obtain ⟨e, d⟩ := same t1
     dsimp only at t2
     refine ⟨(f, free', r), (walk_iff h1).mpr ⟨t, t1, ?_, ?_⟩, rfl, rfl⟩
-    · rw [e, t2]
-    · rw [closeBroke_none (fillLocks_debt d), e, t2]
+    · rw [same t1, t2]
+    · rw [each_pure, same t1, t2]
 
 /-- **The handler's closing call is `closeAll`.** -/
 theorem closeWalk_iff {free free' : UInt64} {l r : List Position} :
     (closeWalk free l).eval = .ok (free', r) ↔ (closeAll free l).eval = .ok (free', r) := by
-  simp only [closeWalk, closeAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
+  simp only [closeWalk, closeAll, closeBroke_each, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
   refine exists_congr fun ⟨w, s⟩ => and_congr_right fun h1 => exists_congr fun u => and_congr_right fun h2 => ?_
   have hd := settleAll_debts h1
   have hw := UInt64.lt_iff_toNat_lt.mp (require_ok h2)

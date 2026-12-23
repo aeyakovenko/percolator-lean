@@ -185,6 +185,8 @@ import Percolator.Core.Proofs.PortfolioWalk
 import Percolator.Core.Impl.PortfolioWalk
 import Percolator.Core.Proofs.PortfolioWritten
 import Percolator.Core.Proofs.PortfolioAttempt
+import Percolator.Core.Proofs.PortfolioBooked
+import Percolator.Core.Proofs.PortfolioMarkets
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.ClearPosition

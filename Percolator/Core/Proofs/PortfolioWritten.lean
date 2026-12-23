@@ -56,9 +56,10 @@ theorem add_ok {s s' : State} {m : Seen} {l : Place} (h : (Impl.PortfolioWalk.ad
 /-- **Second pass of the closing call**: one turn of `Portfolio.walk`. -/
 theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (payOrClose s m l).eval = .ok w) :
     ∃ free spare q q', (settleAndPayOne s.a s.c (whole m s.d)).eval = .ok (free, spare, q) ∧
-      (Scalar.ite (q.debt = 0) (Scalar.pure q) (close q)).eval = .ok q' ∧
+      (Portfolio.closeIfBroke q).eval = .ok q' ∧
       Writes s m l free spare (q.debt ≠ 0) q' w := by
   simp only [payOrClose, Scalar.eval_ok_bind] at h
+  unfold Portfolio.closeIfBroke
   obtain ⟨⟨free, spare, q⟩, h1, h⟩ := h
   obtain ⟨h2, -⟩ := settle_whole (slot := s.d) h1
   dsimp only at h

@@ -1,0 +1,244 @@
+import Percolator.Core.Proofs.PortfolioWritten
+import Percolator.Core.Proofs.PortfolioAttempt
+
+/-!
+# A successful refresh or mode 0 books what the pure steps compute
+
+`PortfolioAttempt` says which accounts a successful call has. Here the numbers come in: the call reads one `Position`
+for each passed market, and what it writes is the result of `refreshAll` or `closeAll` for the list of them.
+-/
+set_option autoImplicit false
+namespace Percolator.Core.Proofs.PortfolioBooked
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
+open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Percolator.Core.Proofs.PortfolioAttempt
+open Percolator.Core.Proofs.PortfolioWritten
+open Percolator.Core.Impl.PortfolioWalk (walk Seen Place Written place seen placeWords add pay payOrClose refresh
+  closeBroken)
+
+variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Scalar State}
+  {comp : State → Seen → Place → Scalar Written} {words : Written → LeanSVM.Writes}
+  {entry : Ptr → SolanaM Unit} {op : UInt8}
+
+/-- No call writes into the used byte, the number or the address of a position's market. -/
+theorem recordsKept : (walk len chk dec comp words).RecordsKept := by
+  intro v f member
+  have here : ∃ o ∈ [Leg.entryKOff, Leg.posPnlOff, Leg.cachedMmOff, Leg.cachedImOff, Leg.lockedMmOff], f.1 = o := by
+    change f ∈ [(Leg.entryKOff, v.entryK), (Leg.posPnlOff, v.unpaid), (Leg.cachedMmOff, v.mm), (Leg.cachedImOff, v.im),
+      (Leg.lockedMmOff, v.lock)] at member
+    exact ⟨f.1, List.mem_map.mpr ⟨f, member, rfl⟩, rfl⟩
+  obtain ⟨o, listed, eq⟩ := here
+  rw [eq]
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with rfl | rfl | rfl | rfl | rfl
+  · exact (by decide : (56 + 8 ≤ 0 ∨ 0 + 1 ≤ 56) ∧ (56 + 8 ≤ 8 ∨ 8 + 8 ≤ 56) ∧ (56 + 8 ≤ 16 ∨ 16 + 32 ≤ 56))
+  · exact (by decide : (64 + 8 ≤ 0 ∨ 0 + 1 ≤ 64) ∧ (64 + 8 ≤ 8 ∨ 8 + 8 ≤ 64) ∧ (64 + 8 ≤ 16 ∨ 16 + 32 ≤ 64))
+  · exact (by decide : (72 + 8 ≤ 0 ∨ 0 + 1 ≤ 72) ∧ (72 + 8 ≤ 8 ∨ 8 + 8 ≤ 72) ∧ (72 + 8 ≤ 16 ∨ 16 + 32 ≤ 72))
+  · exact (by decide : (80 + 8 ≤ 0 ∨ 0 + 1 ≤ 80) ∧ (80 + 8 ≤ 8 ∨ 8 + 8 ≤ 80) ∧ (80 + 8 ≤ 16 ∨ 16 + 32 ≤ 80))
+  · exact (by decide : (96 + 8 ≤ 0 ∨ 0 + 1 ≤ 96) ∧ (96 + 8 ≤ 8 ∨ 8 + 8 ≤ 96) ∧ (96 + 8 ≤ 16 ∨ 16 + 32 ≤ 96))
+
+/-! ### One position for each passed market -/
+
+/-- The position in the record `j` of the portfolio data `t`. -/
+def placeAt (t : ByteArray) (j : Nat) : Place :=
+  place.eval (t.extract (PortfolioHeader.size.toNat + j * Leg.size.toNat)
+    (PortfolioHeader.size.toNat + j * Leg.size.toNat + Leg.size.toNat))
+
+/-- The record that holds the address `k`. -/
+def recordOf (t : ByteArray) (k : Pubkey) : Nat :=
+  ((List.range MAX_LEGS.toNat).find? fun j =>
+    (Impl.legAt t j).active != 0 && (Impl.legAt t j).market == k).getD 0
+
+/-- What the call reads for one market. -/
+def seenAt (t : ByteArray) (k : Pubkey) (a : ChainAcct) : Seen := (seen (placeAt t (recordOf t k))).eval a.data
+
+/-- The position that the market `k` belongs to, as the call reads it in this slot. -/
+def positionAt (t : ByteArray) (slot : UInt64) (k : Pubkey) (a : ChainAcct) : Position :=
+  whole (seenAt t k a) slot
+
+theorem same_of_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup → ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
+  | [], _, _, h, _, _, _ => nomatch h
+  | x :: l, once, a, ha, b, hb, eq => by
+    rw [List.map_cons, List.nodup_cons] at once
+    rcases List.mem_cons.mp ha with rfl | ia <;> rcases List.mem_cons.mp hb with rfl | ib
+    · rfl
+    · exact absurd (List.mem_map.mpr ⟨b, ib, eq.symm⟩) once.1
+    · exact absurd (List.mem_map.mpr ⟨a, ia, eq⟩) once.1
+    · exact same_of_map once.2 a ia b ib eq
+
+/-- If no market is held twice, the record is the only one that holds the address. -/
+theorem recordOf_eq {t : ByteArray}
+    (once : ((((List.range MAX_LEGS.toNat).filter fun j => (Impl.legAt t j).active != 0).map
+      fun j => (Impl.legAt t j).market)).Nodup) {j : Nat} (inside : j < MAX_LEGS.toNat)
+    (used : ((Impl.legAt t j).active != 0) = true) {k : Pubkey} (key : (Impl.legAt t j).market = k) :
+    recordOf t k = j := by
+  unfold recordOf
+  cases found : (List.range MAX_LEGS.toNat).find? fun j =>
+      (Impl.legAt t j).active != 0 && (Impl.legAt t j).market == k with
+  | none =>
+    have := List.find?_eq_none.mp found j (List.mem_range.mpr inside)
+    simp [used, key] at this
+  | some i =>
+    have holds := List.find?_some found
+    rw [Bool.and_eq_true] at holds
+    exact same_of_map once i (List.mem_filter.mpr ⟨List.mem_of_find?_eq_some found, holds.1⟩) j
+      (List.mem_filter.mpr ⟨List.mem_range.mpr inside, used⟩) ((beq_iff_eq.mp holds.2).trans key.symm)
+
+/-! ### The first pass is `settleAll`, the second is `Portfolio.walk` -/
+
+theorem looks {t : ByteArray} : ∀ {es : List TrailEntry} {s s' : State},
+    (∀ e ∈ es, ∀ j, (walk len chk dec comp words).place t e = .ok j → recordOf t e.key = j) →
+    es.foldlM ((walk len chk dec comp words).lookOne t) s = .ok s' →
+    s'.c = s.c ∧ s'.d = s.d ∧ ∃ r, (settleAll ⟨s.a, s.b⟩ (es.map fun e => positionAt t s.d e.key e.acct)).eval =
+      .ok (⟨s'.a, s'.b⟩, r)
+  | [], _, _, _, h => by
+    cases h
+    exact ⟨rfl, rfl, [], rfl⟩
+  | e :: es, s, s', named, h => by
+    rw [List.foldlM_cons] at h
+    obtain ⟨next, first, rest⟩ := ok_bind h
+    unfold Walk.lookOne at first
+    obtain ⟨j, placed, first⟩ := ok_bind first
+    obtain rfl := named e (List.mem_cons_self ..) j placed
+    obtain ⟨c1, d1, q, one⟩ := add_ok (m := seenAt t e.key e.acct) (l := placeAt t (recordOf t e.key)) first
+    obtain ⟨c2, d2, r, all⟩ := looks (fun a m => named a (List.mem_cons_of_mem _ m)) rest
+    refine ⟨c2.trans c1, d2.trans d1, q :: r, ?_⟩
+    rw [d1] at all
+    simp only [List.map_cons, settleAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    exact ⟨_, one, _, all, rfl⟩
+
+/-- One turn of the second pass is one turn of `Portfolio.walk last`; `closed` says which positions are closed. -/
+def Turn (comp : State → Seen → Place → Scalar Written) (last : Position → Scalar Position)
+    (closed : Position → Bool) : Prop :=
+  ∀ {s : State} {m : Seen} {l : Place} {v : Written}, (comp s m l).eval = .ok v →
+    ∃ free spare q q', (settleAndPayOne s.a s.c (whole m s.d)).eval = .ok (free, spare, q) ∧ (last q).eval = .ok q' ∧
+      PortfolioWritten.Writes s m l free spare (closed q) q' v
+
+theorem pay_turn : Turn pay Scalar.pure fun _ => false := fun h => by
+  obtain ⟨free, spare, q, one, written⟩ := pay_ok h
+  exact ⟨free, spare, q, q, one, rfl, written⟩
+
+theorem payOrClose_turn : Turn payOrClose Portfolio.closeIfBroke fun q => decide (q.debt ≠ 0) := payOrClose_ok
+
+/-- What is written for the market `k` and its position: the numbers of the position `q'`. -/
+structure Booked (comp : State → Seen → Place → Scalar Written) (last : Position → Scalar Position)
+    (closed : Position → Bool) (t : ByteArray) (k : Pubkey) (a : ChainAcct) (s : State) (q' : Position) (v : Written) :
+    Prop where
+  computed : (comp s (seenAt t k a) (placeAt t (recordOf t k))).eval = .ok v
+  written : ∃ free spare q, (last q).eval = .ok q' ∧
+    PortfolioWritten.Writes s (seenAt t k a) (placeAt t (recordOf t k)) free spare (closed q) q' v
+
+theorem turns {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
+    {t : ByteArray} : ∀ (es : List (Pubkey × ChainAcct)) (state : Nat → State),
+    (∀ (p : Nat) (lt : p < es.length), ∃ v,
+      (comp (state p) (seenAt t es[p].1 es[p].2) (placeAt t (recordOf t es[p].1))).eval = .ok v ∧
+      state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩) →
+    ∃ r, (Portfolio.walk last (state 0).a (state 0).c (es.map fun e => positionAt t (state 0).d e.1 e.2)).eval =
+        .ok ((state es.length).a, (state es.length).c, r) ∧ r.length = es.length ∧
+      ∀ (p : Nat) (lt : p < es.length) (lt' : p < r.length), ∃ v,
+        Booked comp last closed t es[p].1 es[p].2 (state p) r[p] v ∧
+        state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩
+  | [], state, _ => ⟨[], rfl, rfl, fun _ lt => absurd lt (Nat.not_lt_zero _)⟩
+  | e :: es, state, h => by
+    obtain ⟨v, computed, next⟩ := h 0 (Nat.zero_lt_succ _)
+    obtain ⟨free, spare, q, q', settled, done, written⟩ := one computed
+    obtain ⟨r, all, length, each⟩ := turns one es (fun p => state (p + 1)) fun p lt => h (p + 1) (Nat.succ_lt_succ lt)
+    obtain ⟨isFree, isSpare, isSlot, -⟩ := written.state
+    refine ⟨q' :: r, ?_, congrArg (· + 1) length, fun p lt lt' => ?_⟩
+    · simp only [Nat.zero_add, next, isFree, isSpare, isSlot] at all
+      simp only [List.map_cons, Portfolio.walk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+      exact ⟨_, settled, _, done, _, all, rfl⟩
+    · cases p with
+      | zero => exact ⟨v, ⟨computed, _, _, _, done, written⟩, next⟩
+      | succ p => exact each p (Nat.lt_of_succ_lt_succ lt) (Nat.lt_of_succ_lt_succ lt')
+
+/-! ### The whole call -/
+
+/-- The data of the portfolio before the call. -/
+abbrev tableOf (d : Attempt entry op 2) : ByteArray := (d.c.acctOrEmpty (d.key 1)).data
+
+/-- One position for each passed market, as the call reads them. -/
+def mine (d : Attempt entry op 2) : List Position :=
+  (d.passed Market.readBytes).map fun a => positionAt (tableOf d) d.c.slot a.key a.old
+
+theorem used_markets (t : ByteArray) :
+    (((List.range (walk len chk dec comp words).table.count.toNat).filter ((walk len chk dec comp words).inUse t)).map
+      fun j => byteArrayReadPubkey t ((walk len chk dec comp words).recAt j +
+        (walk len chk dec comp words).table.key.toNat)) =
+    ((List.range MAX_LEGS.toNat).filter fun j => (Impl.legAt t j).active != 0).map
+      fun j => (Impl.legAt t j).market :=
+  (List.map_congr_left fun j _ => legAt_market t j).trans
+    (congrArg (fun p => ((List.range MAX_LEGS.toNat).filter p).map fun j => (Impl.legAt t j).market)
+      (funext fun j => legAt_used t j))
+
+/-- Both passes of a successful call. The `p`-th passed market gets the numbers of `r[p]`. -/
+theorem booked {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
+    (slot : ∀ {s s'}, (dec s).eval = .ok s' → s'.d = s.d)
+    (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
+      d.calls) (ok : d.ok) :
+    ∃ s1 s2 : State, ∃ settled free spare r,
+      (settleAll ⟨byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat, 0⟩ (mine d)).eval =
+        .ok (⟨s1.a, s1.b⟩, settled) ∧ (dec s1).eval = .ok s2 ∧
+      (Portfolio.walk last s2.a s2.c (mine d)).eval = .ok (free, spare, r) ∧
+      r.length = (d.passed Market.readBytes).length ∧
+      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lt' : p < r.length), ∃ s v,
+        let a := (d.passed Market.readBytes)[p]
+        Booked comp last closed (tableOf d) a.key a.old s r[p] v ∧
+        a.new = { a.old with data := afterWrites a.old (words v).words } := by
+  have named := (walk len chk dec comp words).attempt_named wf d ran Market.readBytes
+  obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Market.readBytes
+  obtain ⟨a, s1, state, read, looked, decided, each⟩ :=
+    (walk len chk dec comp words).attempt_settles wf recordsKept d ran ok Market.readBytes
+  obtain ⟨_, saw, -⟩ := (walk len chk dec comp words).attempt wf d ran
+  obtain ⟨-, rfl⟩ := read_ok read
+  have distinct := used_markets (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (tableOf d) ▸
+    named.nodup_iff.mpr once
+  have record {j : Nat} {k : Pubkey} (inside : j < MAX_LEGS.toNat)
+      (used : (walk len chk dec comp words).inUse (tableOf d) j = true)
+      (key : byteArrayReadPubkey (tableOf d) ((walk len chk dec comp words).recAt j +
+        (walk len chk dec comp words).table.key.toNat) = k) : recordOf (tableOf d) k = j :=
+    recordOf_eq distinct inside ((legAt_used _ j).symm.trans used) ((legAt_market _ j).symm.trans key)
+  obtain ⟨-, now, settled, all⟩ := looks (fun e _ j placed => by
+    obtain ⟨inside, used, -, key, -⟩ := Walk.place_ok placed
+    exact record inside used key) looked
+  have rows := congrArg (List.map fun p : Pubkey × ChainAcct => positionAt (tableOf d) d.c.slot p.1 p.2)
+    (d.trailing_passed Market.readBytes)
+  rw [List.map_map, List.map_map] at rows
+  have numbers : (seenBy d).rest.map (fun e => positionAt (tableOf d) d.c.slot e.key e.acct) = mine d := rows
+  have capital : byteArrayReadU64 ((seenBy d).acct 1).data PortfolioHeader.capitalOff.toNat =
+      byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat := by
+    rw [saw.acct, ← d.key_eq saw]
+  let es := (d.passed Market.readBytes).map fun a => (a.key, a.old)
+  have length : es.length = (d.passed Market.readBytes).length := List.length_map ..
+  have at_ (p : Nat) (lt : p < es.length) : es[p] =
+      ((d.passed Market.readBytes)[p]'(length ▸ lt) |>.key, ((d.passed Market.readBytes)[p]'(length ▸ lt)).old) :=
+    List.getElem_map ..
+  obtain ⟨r, walked, size, turned⟩ := turns one (t := tableOf d) es state fun p lt => by
+    obtain ⟨j, v, inside, used, -, key, computed, next, -⟩ := each p (length ▸ lt)
+    refine ⟨v, ?_, next⟩
+    rw [at_ p lt]
+    dsimp only
+    rw [record inside used key]
+    unfold seenAt
+    rw [record inside used key]
+    exact computed
+  have here : (state 0).d = d.c.slot := (slot decided).trans now
+  have listed : (es.map fun e => positionAt (tableOf d) (state 0).d e.1 e.2) = mine d := by
+    rw [here, List.map_map]
+    rfl
+  refine ⟨s1, state 0, settled, _, _, r, ?_, decided, listed ▸ walked, size.trans length, fun p lt lt' => ?_⟩
+  · rw [← numbers, ← capital]
+    exact all
+  · obtain ⟨v, booked, -⟩ := turned p (length ▸ lt) lt'
+    obtain ⟨j, w, inside, used, -, key, computed, -, new⟩ := each p lt
+    rw [at_ p (length ▸ lt)] at booked
+    have same : v = w := by
+      have := booked.computed
+      unfold seenAt at this
+      dsimp only at this
+      rw [record inside used key] at this
+      exact Except.ok.inj (this.symm.trans computed)
+    exact ⟨state p, v, booked, same ▸ new⟩
+
+end Percolator.Core.Proofs.PortfolioBooked
