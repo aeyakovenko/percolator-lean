@@ -1,0 +1,71 @@
+DRAFT 3, Op 3 Withdraw, plain words (accepted form of draft 2 plus team-lead additions)
+
+Who and when
+1. Only the owner of a receipt withdraws its shares, with their signature.
+2. Never more shares than the receipt holds; the vault keeps its dead shares.
+3. Never before the deposit lockup has passed, and not in the slot of the last deposit while the vault has positions.
+4. On a vault with a withdraw delay: only shares asked for earlier, and only once that request is due. Nothing that
+   is not due is paid, paused or not. On a vault without a delay there is no "due": any share past the lockup is paid
+   at once, also while the vault is paused, ahead of those who queued.
+5. A pause changes none of this: a due withdrawal is paid while the vault is paused.
+6. There is no queue order. Being due is enough: nobody stands before you in line, but the free cash may be gone
+   first. A pause stops new positions, so cash comes free as positions shrink; it does not set cash aside for those
+   waiting. Requests made during the pause become due too and are served the same way.
+
+How much
+7. The shares' part of cash plus locked margin, rounded down. Gains not yet paid to the portfolio are not in it.
+8. On a delayed vault no more than the part of the request's cap that those shares are.
+9. No more than the free cash, and margin in use stays at most a fifth of what remains. Checked before the call, on
+   the stored numbers.
+9b. The owner names the least they accept, at least 1 unless the receipt closes; less is refused. The value can fall
+    between signing and running.
+10. A burn worth 0 is refused, unless it burns all the shares the receipt has (to close it). Then there is no call.
+11. What leaves the vault leaves through one call: Core's withdraw, signed by the vault's authority, to the account
+    the owner names. Core's own checks apply (every open position refreshed, not bankrupt, margin locked).
+12. Vault's own price rule: every open position is booked at its market's index now, and every ACTIVE market has a
+    price of this slot.
+12b. In every ACTIVE market with an open position, the mark has reached what the feed says now. So nobody walks away
+    from a loss that the feed already shows. The cost: while a mark is still catching up, or while a feed cannot be
+    used, withdrawals wait.
+
+What is booked
+13. The receipt loses exactly the burnt shares, the vault the same number; queued shares and the queue total go down
+    by the burnt queued shares. The unpaid rest of a request stays due.
+14. Shares minus queued shares of a receipt does not grow, and the receipt's start and its vault do not change.
+15. A receipt left with no shares is closed and its rent goes to the owner.
+16. Nothing else changes (vault portfolio's cash, the token accounts and Core's totals move by the call).
+
+Fairness between owners
+17. A withdrawal never lowers the value per remaining share (dead shares included): it takes at most its part,
+    rounded down. By 12, losses the market has booked are in that value.
+
+Nobody is held for ever (statements over Core Ops 14 and 10 plus Vault's; proof waits for wdead's refresh)
+19. A dead feed holds withdrawals for at most its market's maxStaleness (1 to 9000 slots) plus the delay: after that
+    anyone calls startWindDown and refresh, and no price is asked any more.
+20. A bankrupt leg holds the vault's withdrawals until it is liquidated, which anybody can do.
+WARNING: nobody can force the vault's positions smaller. After a pause the AMM only reduces; if the other side does
+not trade, what rule 9 refuses stays refused.
+
+Liveness (needs w185's signed works)
+18. A withdrawal that passes 1-12b succeeds, paused or not.
+18b. If the whole due amount fails only rule 9, any smaller number of shares that passes 9 can be taken at once; the rest
+     stays due.
+
+Team-lead decisions: live price of this slot stays; close = wreward `Handler.closing` (`Closed`, lean-svm #199); market
+accounts through the call = lean-svm #216 (wmain). Write text and pure part now, handler when both exist.
+To add when Vault Create is ported: the sentence "every vault it creates is Addressed" (Audit/Reopen.Addressed: context
+owned by the matcher program, size AmmOff.size = 1856, magic MRET; no OracleAmm op may change these).
+
+Accepted by team-lead. Mark check: simple form (market's adapter only). Needs from OracleAmm create: a citable promise
+that every adapter it lists is plain (no quote, no after-hours, no smoothing, no custom feed), and the sentence
+"a vault cannot hold a position in an EWMA market" in the text.
+Size bound: "Core refuses a close above the contracts held" is read, not proved, until wdead's trade promises.
+
+From wdead: "non-flat leg has rawBasis != 0" and "a held leg implies market activeLegs >= 1" are parts of Core's Sane
+(branch settle-step, worktree perc-iss-342, Percolator/Core/Audit/Positions.lean); not on main, and Sane is proved
+preserved only for Op 13 so far. A promise using them takes Sane as a premise until then.
+
+Pause size bound, what to cite once landed (wdead, PLANNED trade text, scratchpad/wdead/trade_promises.lean):
+7 ModeIsKept: a mode-1 fill never exceeds either side's CONTRACTS (after a cut). Enough for us: a shut AMM quotes only
+mode 1 on a cut market; on an uncut one contracts = units and the quote is already bounded by units.
+Mode 4 can turn a position. Until landed the text keeps "read in Core's code, not proved".

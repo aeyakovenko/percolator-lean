@@ -1,0 +1,103 @@
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Records
+
+/-! # What never happens (nothing here is proved yet)
+
+Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1 and 4:
+a vault is an address that only the program signs for (`OnlyItSigns`). Core creates each vault as such an address,
+but which addresses are such is part of `dep`, which the reader chooses, so this is a condition on `dep`. -/
+set_option autoImplicit false
+
+namespace Percolator.Core.Audit.Never
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
+
+def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
+  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
+def dexNow (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
+def marketNow (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data
+def portfolioNow (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readBytes (c.acctOrEmpty k).data
+def vaultOf (c : Chain) (dex : Pubkey) : Pubkey := (dexNow c dex).vaultPda
+/-- Core is in `c` with a DEX at `dex`, and takes the step `e` to `c'`. -/
+def Next (dep : Deployment) (dex : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  Reached Percolator.Core.dispatch dep c ∧ IsDex c dep.progId dex ∧ EntryStep dep c e c'
+
+/-- What the signers may take out, from the accounts of the call: an owner what their portfolio gives up; the insurance,
+    buffer and reward key what their own pot of a market gives up. -/
+def signedAway (c c' : Chain) (pid dex : Pubkey) (sg : List Pubkey) (k : Pubkey) : Nat :=
+  if IsPortfolio c pid dex k then
+    if (portfolioNow c k).owner ∈ sg then recorded c pid dex k - recorded c' pid dex k else 0
+  else if IsMarket c pid dex k then
+    let m := marketNow c k
+    let m' := marketNow c' k
+    (if m.insuranceAuth ∈ sg then m.insurance.toNat - m'.insurance.toNat else 0) +
+    (if m.bufferAuth ∈ sg then m.buffer.toNat - m'.buffer.toNat else 0) +
+    (if m.rewardRecipient ∈ sg then m.rewardAccrued.toNat - m'.rewardAccrued.toNat else 0)
+  else 0
+
+/-- **1. Tokens leave the vault only to those who sign for them**, and no more than their records give up. No other
+    way out: a claim after a wind-down and a takeover's fee move money between records, not tokens. -/
+def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → OnlyItSigns dep (vaultOf c dex) → tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) →
+  ∃ metas sg data calls, e = .ours metas sg data calls ∧
+    tokens c (vaultOf c dex) - tokens c' (vaultOf c dex) ≤
+      ((metas.map (·.key)).eraseDups.map (signedAway c c' dep.progId dex sg)).sum
+
+/-- `b` is `a`, except for what a market counts. So everything that its creator chose, and its number, is the same. -/
+def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
+  status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
+  insurance := b.insurance, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
+  rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort, adlLong := b.adlLong, adlShort := b.adlShort,
+  kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
+  activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
+  insFronted := b.insFronted, buffer := b.buffer, cumFronted := b.cumFronted, cumRepaid := b.cumRepaid,
+  cumBadDebtPaid := b.cumBadDebtPaid }
+
+/-- **2a. A market's rules never change**, from its creation until it is closed. -/
+def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),
+  Reached Percolator.Core.dispatch dep c → IsMarket c dep.progId dex k →
+  (∃ between, HistoryPath (EntryStep dep) c between c') → IsMarket c' dep.progId dex k →
+  (marketNow c' k).marketId = (marketNow c k).marketId → OnlyMarketCounters (marketNow c k) (marketNow c' k)
+
+/-- **2b. A DEX stays what it is.** Its vault and its mint never change. Only the number for the next market does, and
+    it never goes down. -/
+def ADexStays : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry), Next dep dex c e c' →
+  IsDex c' dep.progId dex ∧
+  dexNow c' dex = { dexNow c dex with nextMarketId := (dexNow c' dex).nextMarketId } ∧
+  (dexNow c dex).nextMarketId ≤ (dexNow c' dex).nextMarketId
+
+/-- **2c. A new market has a new number.** So a later market at the same address is not the earlier one. -/
+def NumbersAreNew : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → ¬ IsMarket c dep.progId dex k → IsMarket c' dep.progId dex k →
+  (dexNow c dex).nextMarketId ≤ (marketNow c' k).marketId ∧
+  (marketNow c' k).marketId < (dexNow c' dex).nextMarketId
+
+/-- `b` is `a`, except for the money and the margins. So the owner, the matcher, the DEX and the number are the same. -/
+def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
+  capital := b.capital, totalLockedMm := b.totalLockedMm, totalMm := b.totalMm, totalIm := b.totalIm }
+
+/-- **3. Only I take my money out, and only I name who may trade for me.** Without my signature my portfolio stays,
+    with its owner and its matcher, and no token leaves the vault for what it records. A matcher that I named trades
+    for me without my signature. That is no withdrawal.
+    Not said here: money can move from my record to another's without a token. See `Headline.Untouched` and
+    `Headline.NobodyTakesWhatIsCovered`. -/
+def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → IsPortfolio c dep.progId dex p →
+  (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioNow c p).owner ∉ sg) →
+  IsPortfolio c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) ∧
+  (tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) → recorded c dep.progId dex p ≤ recorded c' dep.progId dex p)
+
+/-- A record of this DEX: the DEX account, a market or a portfolio. -/
+def OfDex (c : Chain) (pid dex k : Pubkey) : Prop := (k = dex ∧ IsDex c pid dex) ∨ IsMarket c pid dex k ∨
+  IsPortfolio c pid dex k
+
+/-- **4. One DEX cannot touch another.** A step that changes a record of one changes no record of the other, and takes
+    nothing from the other's vault. (SOL can still arrive: rent may be sent anywhere, and so may tokens.) -/
+def DexesAreApart : Prop := ∀ (dep : Deployment) (a b k j : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep a c e c' → IsDex c dep.progId b → a ≠ b → OnlyItSigns dep (vaultOf c b) →
+  (OfDex c dep.progId a k ∨ OfDex c' dep.progId a k) → (c'.acctOrEmpty k).data ≠ (c.acctOrEmpty k).data →
+  OfDex c dep.progId b j →
+  (c'.acctOrEmpty j).data = (c.acctOrEmpty j).data ∧ tokens c (vaultOf c b) ≤ tokens c' (vaultOf c b)
+
+end Percolator.Core.Audit.Never
