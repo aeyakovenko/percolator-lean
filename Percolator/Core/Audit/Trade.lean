@@ -22,8 +22,9 @@ and the statements about a `Call` on the two other pages, are not proved yet.
 
 Accounts and data: both operations are passed the markets in ascending order of their numbers, up to 16, among them
 every market in which either portfolio holds a position. The data is the operation's number, then 18 bytes for each
-passed market (`orders`); it may be longer. Quantity 0: the market is only looked at. A call that trades nothing is
-allowed.
+passed market (`orders`); it may be longer. Quantity 0: the market is only looked at. At most 8 markets are traded: a
+call that trades a ninth is refused. A call that trades nothing is allowed and changes no position and no money
+(`TradesNothing`).
 
 A spread (buy one market, sell another) is two calls in one transaction, the second with the portfolios swapped; if one
 fails, both fail. Margins are checked after each call, so a spread that only works as a whole does not go through.

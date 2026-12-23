@@ -183,8 +183,12 @@ def AnsweredTradesWork : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → 
 def Promises : Prop :=
   OnlyIf ∧ WhatItDoes ∧ AskedOnce ∧ OnlyGoodAnswers ∧ AnsweredTradesWork ∧ CreditIsThere
 
-/-- The sentences are about something: a call that closes in one market and opens in another. -/
-def PromisesNV : Prop := ∃ t : Call, t.Happened ∧
-  (∃ f ∈ t.fills, 0 < f.bothClose t.c) ∧ ∃ f ∈ t.fills, 0 < f.bothOpen t.c
+/-- The sentences are about something: a call that closes in one market and opens in another; one with "only reduce";
+one that needs the credit. -/
+def PromisesNV : Prop :=
+  (∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.bothClose t.c) ∧ ∃ f ∈ t.fills, 0 < f.bothOpen t.c) ∧
+  (∃ t : Call, t.Happened ∧ ∃ o ∈ t.orders, o.flag1) ∧
+  ∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.adds t.c t.taker.key) ∧
+    cash t.after t.taker.key < initialMargins t.after t.taker.key
 
 end Percolator.Core.Audit.TradeOp23
