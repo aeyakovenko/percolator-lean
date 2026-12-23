@@ -65,7 +65,6 @@ Also MODEL only, with no new history sentence, and nothing about the deployed co
 | V4 | After a cancel I can ask again, later, at the price of that moment | `vault_cancel_request_exists`, `vault_cancel_requeue_cap_growth` | none | No sentence of its own; should follow from V2 and V3 | parts on main, to be derived |
 | V5 | The shares that wait in a vault are never more than its shares; the vault's money is covered by Core's user money | `vaultLpSolvent` in `GlobalSafe`, MODEL only | row 24 | None: the Vault has no history page (`CancelWorks` says so and names lean-svm#390) | **NOTHING YET**, but nothing about the deployed code is lost |
 | V6 | The Oracle AMM's margin is at most a tenth of its equity | `ammIm` in `GlobalSafe`, MODEL only | row 24 | None | **NOTHING YET**, same remark; goes with the OracleAmm decision |
-
 | V7 | An Oracle AMM context stays the program's, with the same portfolio, DEX, program, list, waiting time and pause flag | `ProgramInstancesOracleAmm.oracleAmm_binding_trace`, `oracleAmm_cpi_binding_trace` | no document names it | None | **NOTHING YET**; goes with the OracleAmm decision |
 
 If the Vault leaves main at the switch, D goes with it.
