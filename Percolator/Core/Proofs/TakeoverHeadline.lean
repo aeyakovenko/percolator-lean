@@ -46,8 +46,8 @@ theorem fee_moves {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
       (portfolioAt h.before h.loser).capital.toNat + (portfolioAt h.before h.loser).totalLockedMm.toNat ∧
     (portfolioAt h.after h.taker).capital.toNat + (portfolioAt h.after h.taker).totalLockedMm.toNat =
       (portfolioAt h.before h.taker).capital.toNat + (portfolioAt h.before h.taker).totalLockedMm.toNat + fee := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
-  have all := facts done sane f
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
+  have all := f.facts
   have l := all.loser.cash
   have t := all.taker.cash
   have p : (inputOf h gains other).p = purseOf h.before h.loser := by simp only [inputOf]
@@ -55,9 +55,9 @@ theorem fee_moves {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
   rw [p] at l
   rw [q] at t
   refine ⟨b.fee.toNat, ?_, ?_⟩
-  · rw [f.first.header]
+  · rw [f.loser.header]
     exact l
-  · rw [f.second.header]
+  · rw [f.taker.header]
     exact t
 
 /-- For every DEX, the records of the three accounts keep their sum, and no other record changes. -/
@@ -153,14 +153,14 @@ theorem untouched {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.befo
   have loser : p ≠ h.loser := fun e => by
     have here : dex = h.dex := Never.one_dex (.inr is) (.inr (e ▸ done.records.1))
     rw [here] at sane
-    obtain ⟨gains, other, o, b, f⟩ := filled done
+    obtain ⟨gains, other, o, b, f⟩ := filled done sane
     refine out (e ▸ ?_)
     have some : legsIn h.before h.loser h.market ≠ [] := fun none_ => by
       have zero : h.pos.long + h.pos.short = 0 := by
         unfold Hit.pos TradeDone.read
         rw [none_]
         rfl
-      have all := facts done sane f
+      have all := f.facts
       have held := all.held
       have pos := UInt64.lt_iff_toNat_lt.mp f.steps.held.2
       have z : (0 : UInt64).toNat = 0 := rfl
@@ -287,9 +287,9 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
       rw [legs] at this
       exact (List.mem_filter.mp this).1
     exact keep held
-  obtain ⟨gains, other, o, b, f⟩ := filled done
-  have fine_ := fine done sane f
-  have all := facts done sane f
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
+  have fine_ := f.fine
+  have all := f.facts
   have both := locks fine_ f.steps all
   have legOne : legsIn h.before p h.market = [l] := by
     rcases one_record (k := h.market) sane was with none_ | ⟨q, one_, q_mem, q_market⟩
@@ -317,12 +317,12 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
   rotate_left
   · have taker : p = h.taker := party_.resolve_left loser
     subst taker
-    obtain ⟨-, cmm, locked⟩ := record o.y f.second.here
+    obtain ⟨-, cmm, locked⟩ := record o.y f.taker.here
     refine Nat.le_trans (Nat.min_le_right _ _) ?_
     rw [cmm, locked, both.2]
     exact Nat.le_refl _
   subst loser
-  obtain ⟨raw, cmm, locked⟩ := record o.x f.first.here
+  obtain ⟨raw, cmm, locked⟩ := record o.x f.loser.here
   have ix : (inputOf h gains other).x = positionOf l := by
     rw [← readIs]
     simp only [inputOf]

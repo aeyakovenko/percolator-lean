@@ -49,40 +49,22 @@ open Percolator.Core.Impl.Takeover
 open Percolator.Core.Proofs.TakeoverSteps (Input Output Between Steps steps_iff)
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf Stored SameAccount otherCredit)
 
-/-- **The takeover, taken apart.** -/
-structure Filled (h : Hit) (gains other : UInt64) (o : Output) (b : Between) : Prop where
-  gain : gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1)
-  otherIs : other.toNat = min (otherCredit h.before h.taker [h.market]) (2 ^ 64 - 1)
-  steps : Steps (inputOf h gains other) o b
-  young : Young h.before h.m ∧ Priced h.before h.taker
-  /-- The hand-over as a fill between the buyer and the seller. -/
+/-- **`Opened`, and the hand-over as a fill** between the buyer and the seller. -/
+structure Filled (h : Hit) (gains other : UInt64) (o : Output) (b : Between) : Prop
+    extends Opened h gains other o b where
   run : (fill h.fillTerms ⟨b.qty, 0⟩ (bookOf h.m) (h.start b.fee h.buyer) (h.start b.fee h.seller)).eval =
     .ok (o.m, (if h.pos.long = 0 then b.x else b.y, if h.pos.long = 0 then b.tx else b.ty),
       (if h.pos.long = 0 then b.y else b.x, if h.pos.long = 0 then b.ty else b.tx))
-  market : SameAccount h.before h.after h.market ∧ marketAt h.after h.market = marketWith h.m o.m
-  first : Side h h.loser o.p o.x
-  second : Side h h.taker o.q o.y
-  only : ∀ k, k ∉ [h.market, h.loser, h.taker] → h.after.acctOrEmpty k = h.before.acctOrEmpty k
-
-theorem steps_of {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool} {m : Book}
-    {x y : Position} {p q : Purse} {o : Output}
-    (run : (takeOver t feeBps asks gains young other m x y p q).eval = .ok (o.m, (o.x, o.p), (o.y, o.q))) :
-    ∃ b, Steps ⟨t, feeBps, asks, gains, young, other, m, x, y, p, q⟩ o b :=
-  steps_iff.mp run
 
 -- Otherwise Lean compares two records by reading their bytes.
 attribute [local irreducible] TradeDone.read TradeDone.purseOf TradeDone.termsOf TradeDone.bookOf
 
-open Classical in
-theorem filled {h : Hit} (done : Done h) : ∃ gains other o b, Filled h gains other o b := by
-  obtain ⟨gains, other, m', x', y', p', q', gain, oth, run, account, market, first, second, only⟩ :=
-    done.calculation
-  obtain ⟨b, s⟩ := steps_of (o := ⟨m', x', p', y', q'⟩) run
-  have young := of_decide_eq_true s.young
-  have s' : Steps (inputOf h gains other) ⟨m', x', p', y', q'⟩ b := by
-    unfold inputOf
-    exact s
-  refine ⟨gains, other, ⟨m', x', p', y', q'⟩, b, gain, oth, s', young, ?_, ⟨account, market⟩, first, second, only⟩
+theorem filled {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
+    ∃ gains other o b, Filled h gains other o b := by
+  obtain ⟨gains, other, o, b, opened_⟩ := opened done sane
+  refine ⟨gains, other, o, b, opened_, ?_⟩
+  obtain ⟨m', x', p', y', q'⟩ := o
+  have s := opened_.steps
   have fill_ := s.fill
   have ne : h.taker ≠ h.loser := done.two.symm
   have pos : TradeDone.read h.before h.loser h.market = h.pos := by simp only [Hit.pos]

@@ -53,7 +53,7 @@ theorem stranger {h : Hit} (done : Done h) {k : Pubkey} (a : k ≠ h.loser) (b :
 theorem market_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     SameAccount h.before h.after h.market ∧ ∃ rawLong rawShort legs : UInt64, marketAt h.after h.market =
       { h.m with rawBasisLong := rawLong, rawBasisShort := rawShort, activeLegs := legs } := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
   refine ⟨f.market.1, o.m.long.units, o.m.short.units, o.m.openLegs, ?_⟩
   rw [f.market.2]
   exact marketWith_kept (market_kept done sane f)
@@ -127,13 +127,13 @@ theorem stored {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gai
   by_cases c : p = h.loser
   · subst c
     rw [ite_eq_left rfl]
-    refine ⟨o.x, ?_, f.first.here, ?_, ?_, ?_⟩
+    refine ⟨o.x, ?_, f.loser.here, ?_, ?_, ?_⟩
     all_goals rw [lx]
     exact both.1
   · have t : p = h.taker := is.resolve_left c
     subst t
     rw [ite_eq_right c]
-    refine ⟨o.y, ?_, f.second.here, ?_, ?_, ?_⟩
+    refine ⟨o.y, ?_, f.taker.here, ?_, ?_, ?_⟩
     all_goals rw [ly]
     exact both.2
 
@@ -171,7 +171,7 @@ theorem counted {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     Follows h (units SIDE_SHORT) h.m.rawBasisShort.toNat (marketAt h.after h.market).rawBasisShort.toNat ∧
     Follows h (·.posPnl.toNat) h.m.totalPosPnl.toNat (marketAt h.after h.market).totalPosPnl.toNat ∧
     Follows h open1 h.m.activeLegs.toNat (marketAt h.after h.market).activeLegs.toNat := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
   have so := sound done sane b.fee
   have n := Proofs.TradeEffects.fill_counts f.run so
   have owed := (Proofs.TradeEffects.fill_gains f.run).choose_spec.choose_spec.choose_spec.2.2
@@ -271,7 +271,7 @@ theorem sum_stays {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {
 /-- The market's limits still hold: its contracts stay, and each side keeps at least as many units. -/
 theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     Limits (marketAt h.after h.market) := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
   have so := sound done sane b.fee
   have kept := market_kept done sane f
   have limits := sane.2.2.1 h.market done.records.2.2
@@ -303,7 +303,7 @@ theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   rw [kept.long, kept.short] at shares
   refine ⟨balanced, oiL, oiS, l1, s1, kept.small.1, kept.small.2, notional, mmim, imb, fee, front, minm, move_, price_,
     prem1, prem2, fun zero => ?_, fun resolved => ?_, fun _ => shares, auth, lend⟩
-  · exact (priced done sane f zero).elim
+  · exact (f.young.1.1 zero).elim
   · change h.m.status = STATUS_RESOLVED at resolved
     rw [active] at resolved
     exact absurd resolved (by decide)

@@ -22,9 +22,9 @@ attribute [local irreducible] TradeDone.read TradeDone.purseOf TradeDone.termsOf
 theorem side_units_fall {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     (marketAt h.after h.market).rawBasisLong ≤ h.m.rawBasisLong ∧
       (marketAt h.after h.market).rawBasisShort ≤ h.m.rawBasisShort := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
-  have all := facts done sane f
-  have fine_ := fine done sane f
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
+  have all := f.facts
+  have fine_ := f.fine
   obtain ⟨s', took, added, hand, moved, -, fewer, -⟩ := all.hand
   have units := moved.units
   have sides := hand.sides
@@ -88,7 +88,7 @@ theorem othersKeepTheirs {h : Hit} (done : Done h) (sane : Sane h.before h.pid h
     old ≤ new ∧ new ≤ old + 2 ∧
       new ≤ onSide h.before SIDE_LONG h.market p + onSide h.before SIDE_SHORT h.market p := by
   intro old new
-  obtain ⟨gains, other, o, b, f⟩ := filled done
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
   have so := sound done sane b.fee
   obtain ⟨⟨r1, a1, t1, d1, long⟩, r2, a2, t2, d2, short⟩ := Proofs.TradeEffects.sides_moved f.run so
   have isM := done.records.2.2

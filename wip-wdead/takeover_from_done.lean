@@ -1,4 +1,5 @@
-/- Append this to takeover_text.lean, with `import Percolator.Core.Proofs.TakeoverAlways` in front: sentences 3 to 8
+/- Append this to takeover_text.lean, with `import Percolator.Core.Proofs.TakeoverAlways` and
+   `import Percolator.Core.Proofs.TakeoverKept` in front: sentences 3 to 8
    and 11 follow, as they are written in the text, once an accepted call gives `Done`. -/
 namespace Percolator.Core.Audit.TakeoverText
 open LeanSVM.Verify Percolator.Core.Audit.Positions Percolator.Core.Proofs
@@ -76,4 +77,16 @@ theorem s11 : TakerCanCarryIt := by
 #print axioms s7
 #print axioms s8
 #print axioms s11
+end Percolator.Core.Audit.TakeoverText
+
+/- 9 and 10, as written in the text (wrip): -/
+namespace Percolator.Core.Audit.TakeoverText
+open LeanSVM.Verify Percolator.Core.Audit.Positions Percolator.Core.Proofs
+attribute [local irreducible] portfolioAt marketAt positionAt
+variable (does : ∀ r : Call, r.Happened → TakeoverDone.Done r.hit)
+include does
+theorem s9 : MarketStays := fun r h => TakeoverDone.marketStays (does r h) h.2
+theorem s10 : OthersKeepTheirs := fun r h _ is nl nt => TakeoverDone.othersKeepTheirs (does r h) h.2 is nl nt
+#print axioms s9
+#print axioms s10
 end Percolator.Core.Audit.TakeoverText

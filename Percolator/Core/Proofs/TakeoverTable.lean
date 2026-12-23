@@ -115,7 +115,7 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         unfold legsIn at inLegs
         exact old l (List.mem_filter.mp inLegs).1
       case pos =>
-        obtain ⟨gains, other, o, b, f⟩ := filled done
+        obtain ⟨gains, other, o, b, f⟩ := filled done sane
         obtain ⟨y, oneSide, stored, -⟩ := stored done sane f two
         rw [traded] at inLegs ⊢
         have isM := done.records.2.2
@@ -374,7 +374,7 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
     rw [others _ traded] at inLegs
     unfold legsIn at inLegs
     exact none_ ⟨l', (List.mem_filter.mp inLegs).1, rfl, rfl, rfl, Nat.le_refl _⟩
-  obtain ⟨gains, other, o, b, f⟩ := filled done
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
   obtain ⟨y, oneSide, stored_, long, short, -⟩ := stored done sane f (.inl rfl)
   rw [ite_eq_left rfl] at long short
   have less : b.x.long.toNat ≤ h.pos.long.toNat ∧ b.x.short.toNat ≤ h.pos.short.toNat := by
@@ -382,8 +382,8 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
         (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (one : i.x.long = 0 ∨ i.x.short = 0)
         (all : TakeoverMoney.Facts i o b) (x : Position) (is : i.x = x) :
         b.x.long.toNat ≤ x.long.toNat ∧ b.x.short.toNat ≤ x.short.toNat := is ▸ units_fall limits part one all
-    have all := fine done sane f
-    exact key (inputOf h gains other) all.limits all.loser.part all.loser.oneSide (facts done sane f) h.pos
+    have all := f.fine
+    exact key (inputOf h gains other) all.limits all.loser.part all.loser.oneSide (f.facts) h.pos
       (by simp only [inputOf, Hit.pos])
   rw [traded] at inLegs
   unfold Stored at stored_

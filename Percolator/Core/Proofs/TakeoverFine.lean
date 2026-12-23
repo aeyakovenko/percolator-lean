@@ -116,39 +116,4 @@ theorem sound {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (fee 
   generalize marketAt h.before h.market = m at l r longCut shortCut ⊢
   exact ⟨⟨longCut, shortCut⟩, ⟨ob, os⟩, l, r⟩
 
-/-- A market in which a position can be taken over has a price: without one nobody has a position there. -/
-theorem priced {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64} {o : Output}
-    {b : Between} (f : Filled h gains other o b) (zero : h.m.markPrice = 0) : False := by
-  have limits := sane.2.2.1 h.market done.records.2.2
-  change Limits h.m at limits
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, none_, -⟩ := limits
-  obtain ⟨-, -, long, short, -⟩ := none_ zero
-  have part := UInt64.le_iff_toNat_le.mp (numbers_of done sane (.inl rfl)).part
-  have held := f.steps.held
-  have some := held.2
-  have worth_ := TradeFill.worth_ok held.1
-  have side : (TakeoverPiece.sideAt (bookOf h.m) h.pos).units = 0 := by
-    unfold TakeoverPiece.sideAt
-    split
-    · exact long
-    · exact short
-  have empty : (h.pos.long + h.pos.short).toNat = 0 := by
-    unfold Hit.pos at side ⊢
-    rw [side] at part
-    exact Nat.le_zero.mp part
-  have z : (0 : UInt64).toNat = 0 := rfl
-  change b.held.toNat = TradeSides.worth _ _ (h.pos.long + h.pos.short).toNat at worth_
-  rw [empty, TakeoverPiece.worth_zero] at worth_
-  rw [UInt64.lt_iff_toNat_lt, z, worth_] at some
-  exact Nat.lt_irrefl 0 some
-
-theorem fine {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64} {o : Output}
-    {b : Between} (f : Filled h gains other o b) : TakeoverMoney.Fine (inputOf h gains other) :=
-  fine_of done sane (priced done sane f) gains other
-
-/-- **The facts of the calculation, of an accepted takeover.** -/
-theorem facts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64} {o : Output}
-    {b : Between} (f : Filled h gains other o b) : TakeoverMoney.Facts (inputOf h gains other) o b :=
-  TakeoverMoney.facts (fine done sane f) f.steps
-
 end Percolator.Core.Proofs.TakeoverDone
