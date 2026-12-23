@@ -8,8 +8,9 @@ import LeanSVM.Verify.DslBoundCpiExt
 /-!
 # Percolator.Vault.Impl.VaultPause
 
-Op 7 Pause. Accounts: vault, portfolio, authority, matcher program, matcher context, then the markets of the open
-positions. Writes the slot into the vault and tells the vault's AMM to stop. Nothing dispatches to it yet.
+Op 7 Pause and Op 8 Reopen. Accounts: vault, portfolio, authority, matcher program, matcher context, then the markets
+of the open positions. A pause writes the slot into the vault and tells the vault's AMM to stop; a reopen clears the
+slot and tells the AMM to go on. Nothing dispatches to them yet.
 -/
 namespace Percolator.PercolatorVault.Queue
 
@@ -53,11 +54,12 @@ def positionMarketSpec : AccountSpec (Option (Fin 5)) :=
   { minSize := Market.size, tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic }
 
 /-- Position `i` of the portfolio holds nothing unbooked of one sign: with `gains`, no gain of a market that is not
-    resolved; otherwise no loss. A market books by moving its index K; a position is booked at the K it records. -/
-@[inline] def booked {l : Nat} (gains : Bool) (i : Fin 8) : Query (Fin 5) l Unit := do
+    resolved; otherwise no loss. A market books by moving its index K; a position is booked at the K it records.
+    With `on` false nothing is asked. -/
+@[inline] def booked {l : Nat} (on gains : Bool) (i : Fin 8) : Query (Fin 5) l Unit := do
   let active ← (legs (1 : Fin 5)).byte i LegOff.active.toNat
   let side ← (legs (1 : Fin 5)).byte i LegOff.side.toNat
-  if active != 0 && side != SIDE_FLAT then
+  if on && active != 0 && side != SIDE_FLAT then
     findTrailing ((legs 1).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
       positionMarketSpec do
       check (← same (.owner none) (.field (some 0) PvOff.percProg)) VErr.progMismatch
@@ -75,7 +77,7 @@ def pauseRead : Query (Fin 5) 1 Pause := do
   let pending ← word 0 PvOff.totalPendingShares
   check (pending != 0) PErr.insufficientFunds
   check ((← word 0 PvOff.ammExitEpoch) == 0) VErr.capExceeded
-  (legs (1 : Fin 5)).allSlots (booked true)
+  (legs (1 : Fin 5)).allSlots (booked true true)
   let total ← word 0 PvOff.totalShares
   let free ← word 1 PflOff.capital
   let locked ← word 1 PflOff.totalLockedMm
@@ -113,5 +115,75 @@ def pause (_now : UInt64) : Handler 1 (Fin 5) 1 Pause Unit where
 
 def pauseEntry (input : Ptr) : SolanaM Unit := do
   dsl_entry pause getClockSlot PErr.aliasedAccounts input
+
+/-! ### Op 8 Reopen -/
+
+structure Reopen where
+  /-- Neither is nobody waiting nor the day over, so the vault must be able to pay. -/
+  mustPay : Bool
+  pending : UInt64
+  total : UInt64
+  free : UInt64
+  locked : UInt64
+  margin : UInt64
+  /-- The AMM has an exit pending, so it is told to cancel it. -/
+  stopping : Bool
+  bump : UInt8
+
+/-- Slots after every earlier request is due at which a vault that can pay reopens, and at which any vault does. -/
+def REOPEN_AFTER : UInt64 := 750
+def PAUSE_MAX : UInt64 := 216000
+
+def reopenRead (now : UInt64) : Query (Fin 5) 1 Reopen := do
+  ownAmm
+  let since ← word 0 PvOff.ammExitEpoch
+  check (since != 0 && since <= now) VErr.capExceeded
+  let delay ← word 0 PvOff.withdrawDelaySlots
+  let lockup ← word 0 PvOff.lockupSlots
+  let wait := if delay < lockup then lockup else delay
+  let pending ← word 0 PvOff.totalPendingShares
+  let past := now - since
+  let over := wait <= past && PAUSE_MAX <= past - wait
+  let mustPay := pending != 0 && !over
+  check (!mustPay || (wait <= past && REOPEN_AFTER <= past - wait)) PErr.insufficientFunds
+  (legs (1 : Fin 5)).allSlots (booked mustPay false)
+  let total ← word 0 PvOff.totalShares
+  let free ← word 1 PflOff.capital
+  let locked ← word 1 PflOff.totalLockedMm
+  let margin ← word 1 PflOff.totalIm
+  let exit ← word 4 AmmOff.exitRequestSlot
+  let bump ← byte 0 PvOff.pdaBump
+  return ⟨mustPay, pending, total, free, locked, margin, exit != 0, bump⟩
+
+/-- When the vault must be able to pay: the opposite of the test of a pause. -/
+def reopenCompute (a : Reopen) (_slot : UInt64) : Scalar Unit := do
+  if a.mustPay then do
+    let value ← Scalar.add a.free a.locked
+    let queued ← Scalar.mulDiv a.pending value a.total
+    let rest ← Scalar.sub value queued
+    Scalar.require (queued <= a.free && a.margin <= rest / 5) PErr.insufficientFunds
+  else
+    Pure.pure ()
+
+/-- Quote again: the AMM's Op 4, signed by the vault's authority. -/
+def resumeCall : BoundCpiSpecExt (Fin 5) Reopen Unit :=
+  .signed (.field 0 PvOff.allowedMatcherProg) 3 256 16
+    (fun _ _ _ => IxBytes.u8 4 IxBytes.nil)
+    (fun _ _ _ => BoundEntries.cons 4 true false
+      (BoundEntries.cons 1 false false (BoundEntries.cons 2 false true BoundEntries.nil)))
+    (fun a _ _ => { tag := TAG_PV_AUTH, seed1 := some (.account 0), bump := a.bump })
+
+def reopen (now : UInt64) : Handler 1 (Fin 5) 1 Reopen Unit where
+  targets := fun _ => 0
+  specs := pauseSpecs
+  errAlias := PErr.aliasedAccounts
+  read := reopenRead now
+  compute := reopenCompute
+  fields := fun _ _ _ _ => Writes.put PvOff.ammExitEpoch 0 Writes.nil
+  event := fun a slot _ => ⟨8, a.pending, slot, 0, 0⟩
+  after := fun a slot b p => if a.stopping then resumeCall.toAfter a slot b p else Pure.pure ()
+
+def reopenEntry (input : Ptr) : SolanaM Unit := do
+  dsl_entry reopen getClockSlot PErr.aliasedAccounts input
 
 end Percolator.PercolatorVault.Queue

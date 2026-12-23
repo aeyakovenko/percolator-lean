@@ -32,7 +32,7 @@ attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem pause_bounded (now : UInt64) : (Queue.pause now).toUpdateN.Bounded := by
   refine (Queue.pause now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [Queue.pause, pauseRead, ownAmm, Queue.exactSize]
-  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded true i x (by assumption) (by assumption))
+  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded true true i x (by assumption) (by assumption))
 
 theorem stopCall_sized : Handler.WellSized stopCall := by
   refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
@@ -59,7 +59,7 @@ private def stops (p : Pause) : Bool := byteArrayRead (p.c.acctOrEmpty p.ammCont
 
 /-- An open position that passed the pause's check holds no unbooked gain, as the promise says it. -/
 private theorem noGain (p : Pause) (count : 5 ≤ p.metas.length)
-    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true)).eval
+    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true true)).eval
       (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5) = .ok ())
     (at0 : (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5).acct 0 =
       p.c.acctOrEmpty p.vault)

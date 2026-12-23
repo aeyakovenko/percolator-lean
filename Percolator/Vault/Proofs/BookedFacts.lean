@@ -32,7 +32,7 @@ private theorem inOrder_of {gains : Bool} {status : UInt8} {k entry : UInt64} (b
 /-- An open position that passed `booked` has its market among the trailing accounts, of the vault's Core, and the two
     indexes are in the order asked for. -/
 theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
-    (ok : (booked (l := 1) gains i).eval x = .ok ())
+    (ok : (booked (l := 1) true gains i).eval x = .ok ())
     (live : (byteArrayRead (x.acct 1).data (legOff i LegOff.active) != 0 &&
       byteArrayRead (x.acct 1).data (legOff i LegOff.side) != SIDE_FLAT) = true) :
     ∃ e ∈ x.rest, e.key = byteArrayReadPubkey (x.acct 1).data (legOff i LegOff.market) ∧
@@ -49,6 +49,7 @@ theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
   obtain ⟨a, active, side, isSide, ok⟩ := ok
   obtain rfl : byteArrayRead (x.acct 1).data (legOff i LegOff.active) = a := Except.ok.inj active
   obtain rfl : byteArrayRead (x.acct 1).data (legOff i LegOff.side) = side := Except.ok.inj isSide
+  simp only [Bool.true_and] at ok
   rw [ite_eq_left live] at ok
   dsl_unpack findTrailing at ok
   dsl_unpack withTrailing at ok
@@ -101,9 +102,9 @@ theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
     · rfl
 
 /-- A position's check reads only the vault, the eight positions and the market it looks up. -/
-theorem booked_bounded (gains : Bool) (i : Fin 8) (x : Inputs (Fin 5))
+theorem booked_bounded (on gains : Bool) (i : Fin 8) (x : Inputs (Fin 5))
     (vault : UInt64.ofNat (x.acct 0).data.size = PvOff.size)
-    (size : UInt64.ofNat (x.acct 1).data.size = PflOff.size) : (booked (l := 1) gains i).bounded x := by
+    (size : UInt64.ofNat (x.acct 1).data.size = PflOff.size) : (booked (l := 1) on gains i).bounded x := by
   unfold booked
   refine ⟨legFits size i _ 1 (by decide), fun active _ => ⟨legFits size i _ 1 (by decide), fun side _ => ?_⟩⟩
   dsimp only
