@@ -177,3 +177,12 @@ import Percolator.Core.Proofs.ExitStepToken2022Instances
 import Percolator.Core.Proofs.OpOutcome
 import Percolator.Core.Proofs.OpOutcomeInstances
 import Percolator.Verify.HygieneCheck
+import Percolator.Matchers.Proofs.OracleAmmAdd
+import Percolator.Matchers.Proofs.OracleAmmParams
+import Percolator.Oracles.Proofs.AdapterCrank
+import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterReadU128
+import Percolator.Oracles.Proofs.AdapterRecord
+import Percolator.Oracles.Proofs.AdapterRecordProgram
+import Percolator.Oracles.Proofs.AdapterStepOld
+import Percolator.Oracles.Proofs.EwmaInit
