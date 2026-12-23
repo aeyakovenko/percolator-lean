@@ -1,30 +1,73 @@
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.TransactionBetween
-import LeanSVM.Verify.TransactionTrailing
+import LeanSVM.Verify.TransactionStepCpi
 import LeanSVM.Verify.ExactAccounts
 
 /-!
 # Percolator.Vault.Proofs.VaultQueueRecord
 
-What one successful Op 6 did to the chain: the checks it passed and the words of the two records it wrote.
+What one successful Op 5 or Op 6 did to the chain: the checks it passed and the words of the two records it wrote.
+Neither made a call.
 -/
 namespace Percolator.PercolatorVault.Queue
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.PercolatorVault
 
-theorem cancel_safe : cancel.toUpdate2.Safe := by dsl_safe cancel
+/-- Both operations write the vault (position 0) and the receipt (position 1), which are different accounts. -/
+private theorem twoSafe {len : UInt64} {α β : Type} {n : Nat} {v r : Fin n}
+    (h : Handler 2 (Fin n) len α β) (targets : ∀ i : Fin 2, h.targets i = if i = 0 then v else r)
+    (distinct : (v, r) ∈ h.distinct) (vault : (v, vaultSpec) ∈ h.specs) (receipt : (r, receiptSpec) ∈ h.specs)
+    (fits : ∀ a slot b, (∀ i : Fin 2, Contract.Fits (if i = 0 then PvOff.size else PvRecOff.size).toNat
+      (h.fields i a slot b).words)) : h.toUpdateN.Safe := by
+  refine h.toVerifiedHandlerN.safe (tSpecs := fun i => if i = 0 then vaultSpec else receiptSpec) ?_ ?_ ?_ ?_ ?_
+  · intro i j ne
+    rw [targets i, targets j]
+    match i, j, ne with
+    | 0, 0, ne => exact absurd rfl ne
+    | 0, 1, _ => exact .inl distinct
+    | 1, 0, _ => exact .inr distinct
+    | 1, 1, ne => exact absurd rfl ne
+  · intro i
+    rw [targets i]
+    match i with
+    | 0 => exact vault
+    | 1 => exact receipt
+  · intro i
+    match i with
+    | 0 => rfl
+    | 1 => rfl
+  · intro i
+    match i with
+    | 0 => rfl
+    | 1 => rfl
+  · intro x a slot b _ _ _ _ _ i
+    have inside := fits a slot b i
+    match i with
+    | 0 => exact inside
+    | 1 => exact inside
 
-theorem cancel_bounded : cancel.toUpdate2.Bounded := by dsl_bounded cancel
+theorem cancel_safe (now : UInt64) : (cancel now).toUpdateN.Safe := by
+  refine twoSafe (v := 0) (r := 1) (cancel now) (fun _ => rfl) (List.Mem.head _) (List.Mem.head _)
+    (List.Mem.tail _ (List.Mem.head _)) fun a slot b i => ?_
+  match i with
+  | 0 | 1 =>
+    simp only [cancel, Writes.put, Writes.nil, Contract.Fits]
+    repeat (refine List.forall_mem_cons.2 ⟨by dsimp only; decide, ?_⟩)
+    exact fun _ none => nomatch none
 
-theorem request_safe (now : UInt64) : (request now).toUpdate2.Safe := by
-  refine (request now).safe (spec₁ := vaultSpec) (spec₂ := receiptSpec)
-    (Or.inl (List.Mem.head _)) (List.Mem.head _) rfl rfl (List.Mem.tail _ (List.Mem.head _)) rfl rfl ?_
-  intro x a slot b _ _ _ _ _
-  simp only [request, vaultSpec, receiptSpec, Writes.put, Writes.nil, Contract.Fits]
-  refine ⟨?_, ?_⟩
-  all_goals
+theorem cancel_bounded (now : UInt64) : (cancel now).toUpdateN.Bounded := by
+  refine (cancel now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
+  svm_query_bounds [cancel, ownReceipt, exactSize]
+
+theorem request_safe (now : UInt64) : (request now).toUpdateN.Safe := by
+  refine twoSafe (v := 0) (r := 1) (request now) (fun _ => rfl) (List.Mem.head _) (List.Mem.head _)
+    (List.Mem.tail _ (List.Mem.head _)) fun a slot b i => ?_
+  match i with
+  | 0 | 1 =>
+    simp only [request, Writes.put, Writes.nil, Contract.Fits]
     repeat (refine List.forall_mem_cons.2 ⟨by dsimp only; decide, ?_⟩)
     exact fun _ none => nomatch none
 
@@ -75,58 +118,81 @@ theorem freshLeg_bounded (now : UInt64) (i : Fin 8) (x : Inputs (Fin 5))
       ⟨trivial, fun _ _ => ⟨legFits leg i _ 1 (by decide), fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩
 
 attribute [local irreducible] DslLoop.SlotTable.allSlots in
-theorem request_bounded (now : UInt64) : (request now).toUpdate2.Bounded := by
-  refine (request now).bounded (by dsl_each decide) (fun x long sat _ => ?_)
+theorem request_bounded (now : UInt64) : (request now).toUpdateN.Bounded := by
+  refine (request now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [request, ownReceipt, exactSize]
   exact (legs 3).allSlots_bounded _ x (fun i => freshLeg_bounded now i x (by assumption))
 
 theorem cancelEntry_eq :
-    cancelEntry = CheckedDispatch.exactly 3 (cancel.entry getClockSlot PErr.aliasedAccounts) :=
+    cancelEntry = CheckedDispatch.exactly 3 (Handler.entry cancel getClockSlot PErr.aliasedAccounts) :=
   funext fun input =>
     congrFun (congrArg (CheckedDispatch.exactly 3) (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
+theorem requestEntry_eq : requestEntry = Handler.entry request getClockSlot PErr.aliasedAccounts :=
+  funext fun _ => DslEvent.verifiedBody_eq ..
+
+/-- A run of a handler that makes no call wrote its declared words and nothing else. -/
+private theorem ran_quiet {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler k (Fin n) len α β)
+    {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} {calls : List CpiCall}
+    (safe : (h c.slot).toUpdateN.Safe) (bound : (h c.slot).toUpdateN.Bounded) {dupErr : UInt64}
+    (quiet : ∀ a slot new p, (h c.slot).after a slot new p = Pure.pure ())
+    (bounds : AgaveTxBounds c ms sg ix)
+    (success : RanCalling (Handler.entry h getClockSlot dupErr) c ms sg ix pid c' calls)
+    (fits : n < 2 ^ 64 := by decide) :
+    calls = [] ∧ ∃ count : n ≤ ms.length,
+      let x := trailingInputs c ms sg ix pid (prefixIndex n count) n
+      ∃ (v : α) (new : β), Saw x c ms sg ix pid ∧ (∀ p ∈ (h c.slot).specs, p.2.Sat x p.1) ∧
+        (h c.slot).read.eval x = .ok v ∧ ((h c.slot).compute v c.slot).eval = .ok new ∧
+        (∀ i j, i ≠ j → x.key ((h c.slot).targets i) ≠ x.key ((h c.slot).targets j)) ∧
+        Wrote c c' pid
+          (List.ofFn fun i => (x.key ((h c.slot).targets i), ((h c.slot).fields i v c.slot new).words)) := by
+  obtain ⟨count, v, new, _, before, done, saw, sat, read, compute, distinct, _, _, _, _, noCall, _, _, _, _, _,
+    wrote, after, agree, slot, made⟩ := Handler.ran h safe bound bounds success fits
+  rw [quiet] at after
+  obtain rfl : before = done := by injection after
+  refine ⟨made.trans noCall, count, v, new, saw, sat, read, compute, distinct, ?_⟩
+  have same (k : Pubkey) : c'.acctOrEmpty k = (commitIx c ms sg before).acctOrEmpty k := by
+    simp only [Chain.acctOrEmpty, agree]
+  exact ⟨wrote.owned, fun p hp a get => (agree _).trans (wrote.written p hp a get),
+    fun k a get out => (agree k).trans (wrote.kept k a get out),
+    fun k out => (same k).trans (wrote.others k out), slot⟩
+
 /-- A successful cancel passed exactly three accounts, had the owner's signature on their own receipt of this
     vault, and left exactly these words. Nothing else of the two records, and no other account, was written. -/
-theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (bounds : AgaveTxBounds c ms sg ix) {st post : SvmState}
-    (same : st.mem = (serializeTx c ms sg ix pid).mem) (stack : st.stackSp = STACK_MEM_HI) (now : st.slot = c.slot)
-    (run : cancelEntry ACC_MEM_LO st = .ok () post) :
-    ms.length = 3 ∧ ∃ count : 3 ≤ ms.length,
-      let x := Query.inputs c ms sg ix pid (prefixIndex 3 count)
+theorem cancel_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
+    (run : RanCalling cancelEntry c ms sg ix pid c' calls) :
+    calls = [] ∧ ms.length = 3 ∧ ∃ count : 3 ≤ ms.length,
+      let x := trailingInputs c ms sg ix pid (prefixIndex 3 count) 3
       let pending := byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat
       let queued := byteArrayReadU64 (x.acct 0).data PvOff.totalPendingShares.toNat
       let cum := accrued (byteArrayReadU64 (x.acct 1).data PvRecOff.cumShareSlots.toNat)
         (byteArrayReadU64 (x.acct 1).data PvRecOff.shares.toNat) pending c.slot
         (byteArrayReadU64 (x.acct 1).data PvRecOff.lastAccrualSlot.toNat)
-      (∀ p ∈ cancel.specs, p.2.Sat x p.1) ∧ x.signer 2 = true ∧
+      Saw x c ms sg ix pid ∧ (∀ p ∈ (cancel c.slot).specs, p.2.Sat x p.1) ∧ x.signer 2 = true ∧
       UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.vault.toNat = x.key 0 ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.owner.toNat = x.key 2 ∧
       pending ≤ queued ∧ x.key 0 ≠ x.key 1 ∧
-      ∀ k, (commitIx c ms sg post).accts k =
-        if metaIsWritable ms k then
-          some (((Contract.words (x.key 1) [(PvRecOff.cumShareSlots, cum),
-              (PvRecOff.lastAccrualSlot, c.slot), (PvRecOff.pendingWithdrawShares, 0),
-              (PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0),
-              (PvRecOff.exitCapPayout, 0), (PvRecOff.startSlot, c.slot)]).apply
-            ((Contract.words (x.key 0) [(PvOff.totalPendingShares, queued - pending)]).apply c.acctOrEmpty)) k)
-        else c.accts k := by
-  rw [cancelEntry_eq] at run
-  obtain ⟨three, run⟩ := CheckedDispatch.exactly_ok bounds same run
-  obtain ⟨count, v, new, sat, read, compute, distinct, accts⟩ :=
-    cancel.ran cancel_safe cancel_bounded _ bounds same stack now run
-  refine ⟨three, count, ?_⟩
+      Wrote c c' pid [(x.key 0, [(PvOff.totalPendingShares, queued - pending)]),
+        (x.key 1, [(PvRecOff.cumShareSlots, cum), (PvRecOff.lastAccrualSlot, c.slot),
+          (PvRecOff.pendingWithdrawShares, 0), (PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0),
+          (PvRecOff.exitCapPayout, 0), (PvRecOff.startSlot, c.slot)])] := by
+  obtain ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, exact_, result, made⟩ := run
+  rw [cancelEntry_eq] at exact_
+  obtain ⟨three, inner⟩ := CheckedDispatch.exactly_ok bounds same exact_
+  obtain ⟨quiet, count, v, new, saw, sat, read, compute, distinct, wrote⟩ := ran_quiet cancel (calls := calls)
+    (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) bounds
+    ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, inner, result, made⟩
+  refine ⟨quiet, three, count, ?_⟩
   dsimp only
   have signed := (sat (2, { signer := true }) (by simp [cancel])).signer rfl
   dsl_unpack cancel at read compute
   obtain ⟨owned, rfl⟩ := read
   obtain ⟨_, ⟨enough, rfl⟩, rfl⟩ := compute
   dsl_unpack ownReceipt at owned
-  exact ⟨sat, signed, exactSize_ok owned.1, exactSize_ok owned.2.1, owned.2.2.1, owned.2.2.2, enough, distinct,
-    fun k => accts k⟩
-
-theorem requestEntry_eq : requestEntry = VerifiedHandler2.entryTrailingAt request getClockSlot
-    PErr.aliasedAccounts := funext fun _ => DslEvent.verifiedBody_eq ..
+  exact ⟨saw, sat, signed, exactSize_ok owned.1, exactSize_ok owned.2.1, owned.2.2.1, owned.2.2.2, enough,
+    distinct 0 1 (by decide), wrote⟩
 
 theorem add_ok {a b r : UInt64} (ok : (Scalar.add a b).eval = .ok r) :
     a.toNat + b.toNat < 2 ^ 64 ∧ r = a + b := by
@@ -144,12 +210,11 @@ theorem mulDiv_ok {a b d r : UInt64} (ok : (Scalar.mulDiv a b d).eval = .ok r) :
 
 /-- A successful request had the owner's signature on their own receipt, named the vault's Core and portfolio,
     found nothing queued and every open position refreshed. It left exactly these words. -/
-theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (bounds : AgaveTxBounds c ms sg ix) {st post : SvmState}
-    (same : st.mem = (serializeTx c ms sg ix pid).mem) (stack : st.stackSp = STACK_MEM_HI) (now : st.slot = c.slot)
-    (run : requestEntry ACC_MEM_LO st = .ok () post) :
-    ∃ count : 5 ≤ ms.length,
-      let x := Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5
+theorem request_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
+    (run : RanCalling requestEntry c ms sg ix pid c' calls) :
+    calls = [] ∧ ∃ count : 5 ≤ ms.length,
+      let x := trailingInputs c ms sg ix pid (prefixIndex 5 count) 5
       let asked := byteArrayReadU64 x.ix 1
       let minCap := byteArrayReadU64 x.ix 9
       let shares := byteArrayReadU64 (x.acct 1).data PvRecOff.shares.toNat
@@ -161,7 +226,7 @@ theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
       let cap := asked.toNat * value.toNat / total.toNat
       let cum := accrued (byteArrayReadU64 (x.acct 1).data PvRecOff.cumShareSlots.toNat) shares 0 c.slot
         (byteArrayReadU64 (x.acct 1).data PvRecOff.lastAccrualSlot.toNat)
-      (∀ p ∈ (request c.slot).specs, p.2.Sat x p.1) ∧ x.key 2 ∈ sg ∧
+      Saw x c ms sg ix pid ∧ (∀ p ∈ (request c.slot).specs, p.2.Sat x p.1) ∧ x.key 2 ∈ sg ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.vault.toNat = x.key 0 ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.owner.toNat = x.key 2 ∧
       x.key 4 = byteArrayReadPubkey (x.acct 0).data PvOff.percProg.toNat ∧
@@ -176,20 +241,17 @@ theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
       cap < 2 ^ 64 ∧ minCap.toNat ≤ cap ∧ c.slot.toNat + delay.toNat < 2 ^ 64 ∧
       queued.toNat + asked.toNat < 2 ^ 64 ∧
       x.key 0 ≠ x.key 1 ∧
-      ∀ k, (commitIx c ms sg post).accts k =
-        if metaIsWritable ms k then
-          some (((Contract.words (x.key 1) [(PvRecOff.cumShareSlots, cum),
-              (PvRecOff.lastAccrualSlot, c.slot), (PvRecOff.pendingWithdrawShares, asked),
-              (PvRecOff.withdrawRequestSlot, c.slot), (PvRecOff.withdrawUnlockSlot, c.slot + delay),
-              (PvRecOff.exitCapPayout, UInt64.ofNat cap)]).apply
-            ((Contract.words (x.key 0) [(PvOff.totalPendingShares, queued + asked)]).apply c.acctOrEmpty)) k)
-        else c.accts k := by
+      Wrote c c' pid [(x.key 0, [(PvOff.totalPendingShares, queued + asked)]),
+        (x.key 1, [(PvRecOff.cumShareSlots, cum), (PvRecOff.lastAccrualSlot, c.slot),
+          (PvRecOff.pendingWithdrawShares, asked), (PvRecOff.withdrawRequestSlot, c.slot),
+          (PvRecOff.withdrawUnlockSlot, c.slot + delay), (PvRecOff.exitCapPayout, UInt64.ofNat cap)])] := by
   rw [requestEntry_eq] at run
-  obtain ⟨count, _, signers, _, _, v, new, sat, read, compute, distinct, accts, _⟩ :=
-    VerifiedHandler2.ran_trailing_at request (request_safe _) (request_bounded _) _ bounds same stack now run
-  refine ⟨count, ?_⟩
+  obtain ⟨quiet, count, v, new, saw, sat, read, compute, distinct, wrote⟩ := ran_quiet request
+    (request_safe _) (request_bounded _) (fun _ _ _ _ => rfl) bounds run
+  refine ⟨quiet, count, ?_⟩
   dsimp only
-  have signed := signers (2, { signer := true }) (by simp [request]) rfl
+  have signed := (sat (2, { signer := true }) (by simp [request])).signer rfl
+  rw [saw.signer, decide_eq_true_eq] at signed
   dsl_unpack request at read compute
   obtain ⟨owned, core, portfolio, sized, amount, pending, fresh, rfl⟩ := read
   obtain ⟨unlock, unlocks, value, values, cap, caps, enough, queued, queues, rfl⟩ := compute
@@ -202,10 +264,10 @@ theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
   have minimum := UInt64.le_iff_toNat_le.mp enough
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt capFits] at minimum
   have each := (DslLoop.SlotTable.allSlots_eval_ok_iff (legs 3) _ _).mp fresh
-  have words := fun k => accts k
+  have words : Wrote c c' pid _ := wrote
   simp only [request, pending] at words
-  exact ⟨sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized,
+  exact ⟨saw, sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized,
     exactSize_ok owned.1, exactSize_ok owned.2.1, amount.1.1.1, amount.1.1.2,
-    pending, each, valueFits, capFits, minimum, unlockFits, queuedFits, distinct, words⟩
+    pending, each, valueFits, capFits, minimum, unlockFits, queuedFits, distinct 0 1 (by decide), words⟩
 
 end Percolator.PercolatorVault.Queue

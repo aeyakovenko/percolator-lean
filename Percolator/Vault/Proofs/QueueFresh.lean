@@ -19,10 +19,10 @@ private theorem except_bind {α β : Type} {m : Except UInt64 α} {f : α → Ex
   | ok a => exact ⟨a, rfl, ok⟩
 
 /-- A field of position `i` of the portfolio, account 3. -/
-private def legOff (i : Fin 8) (off : UInt64) : Nat := ((legs (3 : Fin 5)).fieldOff i.val off.toNat).toNat
+def legOff (i : Fin 8) (off : UInt64) : Nat := ((legs (3 : Fin 5)).fieldOff i.val off.toNat).toNat
 
 /-- The offsets of the promise are those of the program. -/
-private theorem legOff_eq (i : Fin 8) (off : UInt64) (small : off.toNat < 104) :
+theorem legOff_eq (i : Fin 8) (off : UInt64) (small : off.toNat < 104) :
     legOff i off = (positionAt i.val off).toNat := by
   have stride : PflOff.legStride.toNat = 104 := by decide +kernel
   have header : PflOff.headerSize.toNat = 144 := by decide +kernel
@@ -80,9 +80,9 @@ private theorem freshLeg_open {x : Inputs (Fin 5)} {now : UInt64} {i : Fin 8}
 
 theorem requestOnlyUpToDate : RequestOnlyUpToDate := fun q i below => by
   intro field live open_ market
-  obtain ⟨c, pid, ms, sg, ix, after, bounds, st, post, same, stack, now, run, rfl⟩ := q
-  obtain ⟨count, facts⟩ := request_ran bounds same stack now run
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, fresh, -⟩ := facts
+  obtain ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩ := q
+  obtain ⟨-, count, facts⟩ := request_ran bounds ran
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, fresh, -⟩ := facts
   have key (j : Fin 5) : (ms.getD j.val ⟨default, false⟩).key =
       (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key j := by
     have le : j.val < ms.length := Nat.lt_of_lt_of_le j.isLt count

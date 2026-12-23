@@ -1,6 +1,5 @@
 import Percolator.Vault.Impl.VaultSpecs
-import LeanSVM.Verify.VerifiedHandler
-import LeanSVM.Verify.TransactionTrailing
+import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.DslLoop
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
@@ -13,8 +12,9 @@ Op 5 queues a withdrawal and Op 6 cancels it. They move no money and call no pro
 namespace Percolator.PercolatorVault.Queue
 
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslLoop
-open LeanSVM.Verify.VerifiedHandler (VerifiedHandler2 AccountSpec guardedRead checkSpecs checkDistinct)
+open LeanSVM.Verify.VerifiedHandler (AccountSpec)
 open LeanSVM.Verify.DslPubkeyQuery (readKey)
+open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslGenericEntry
 open Percolator Percolator.PercolatorVault
 
 /-- A vault and a receipt of it that belongs to the signer. Accounts 0, 1, 2 of both operations. -/
@@ -79,9 +79,8 @@ structure Queued where
   cum : UInt64
 
 /-- `now` is the clock slot, read before the accounts. Accounts: vault, receipt, owner, portfolio, core. -/
-def request (now : UInt64) : VerifiedHandler2 (Fin 5) 17 Request Queued where
-  first := 0
-  second := 1
+def request (now : UInt64) : Handler 2 (Fin 5) 17 Request Queued where
+  targets := fun i => if i = 0 then 0 else 1
   specs := [(0, vaultSpec), (1, receiptSpec), (2, { signer := true }),
     (3, { owner := .account 4, minSize := PflOff.size, tag := some (PflOff.magic, MAGIC_PORTFOLIO),
           errTag := PErr.invalidMagic })]
@@ -115,14 +114,14 @@ def request (now : UInt64) : VerifiedHandler2 (Fin 5) 17 Request Queued where
     Scalar.require (cap >= a.minCap) VErr.minSharesNotMet
     let queued ← Scalar.add a.queued a.asked
     return ⟨unlock, cap, queued, accrued a.cum a.shares a.pending slot a.last⟩
-  fields₁ := fun _ _ b => .put PvOff.totalPendingShares b.queued .nil
-  fields₂ := fun a slot b =>
-    .put PvRecOff.cumShareSlots b.cum <|
-    .put PvRecOff.lastAccrualSlot slot <|
-    .put PvRecOff.pendingWithdrawShares a.asked <|
-    .put PvRecOff.withdrawRequestSlot slot <|
-    .put PvRecOff.withdrawUnlockSlot b.unlock <|
-    .put PvRecOff.exitCapPayout b.cap .nil
+  fields := fun i a slot b =>
+    if i = 0 then .put PvOff.totalPendingShares b.queued .nil else
+      .put PvRecOff.cumShareSlots b.cum <|
+      .put PvRecOff.lastAccrualSlot slot <|
+      .put PvRecOff.pendingWithdrawShares a.asked <|
+      .put PvRecOff.withdrawRequestSlot slot <|
+      .put PvRecOff.withdrawUnlockSlot b.unlock <|
+      .put PvRecOff.exitCapPayout b.cap .nil
   event := fun a slot b => ⟨EVT_PV_REQ_WITHDRAW, a.asked, b.unlock, b.cap, slot⟩
 
 /-! ## Op 6 CancelWithdraw -/
@@ -135,9 +134,8 @@ structure Cancel where
   cum : UInt64
 
 /-- Accounts: vault, receipt, owner. -/
-def cancel : VerifiedHandler2 (Fin 3) 1 Cancel (UInt64 × UInt64) where
-  first := 0
-  second := 1
+def cancel (_now : UInt64) : Handler 2 (Fin 3) 1 Cancel (UInt64 × UInt64) where
+  targets := fun i => if i = 0 then 0 else 1
   specs := [(0, vaultSpec), (1, receiptSpec), (2, { signer := true })]
   distinct := [(0, 1)]
   errAlias := PErr.aliasedAccounts
@@ -152,27 +150,22 @@ def cancel : VerifiedHandler2 (Fin 3) 1 Cancel (UInt64 × UInt64) where
   compute := fun a slot => do
     let queued ← Scalar.sub a.queued a.pending
     return (queued, accrued a.cum a.shares a.pending slot a.last)
-  fields₁ := fun _ _ b => .put PvOff.totalPendingShares b.1 .nil
-  fields₂ := fun _ slot b =>
-    .put PvRecOff.cumShareSlots b.2 <|
-    .put PvRecOff.lastAccrualSlot slot <|
-    .put PvRecOff.pendingWithdrawShares 0 <|
-    .put PvRecOff.withdrawRequestSlot 0 <|
-    .put PvRecOff.withdrawUnlockSlot 0 <|
-    .put PvRecOff.exitCapPayout 0 <|
-    .put PvRecOff.startSlot slot .nil
+  fields := fun i _ slot b =>
+    if i = 0 then .put PvOff.totalPendingShares b.1 .nil else
+      .put PvRecOff.cumShareSlots b.2 <|
+      .put PvRecOff.lastAccrualSlot slot <|
+      .put PvRecOff.pendingWithdrawShares 0 <|
+      .put PvRecOff.withdrawRequestSlot 0 <|
+      .put PvRecOff.withdrawUnlockSlot 0 <|
+      .put PvRecOff.exitCapPayout 0 <|
+      .put PvRecOff.startSlot slot .nil
   event := fun a slot b => ⟨EVT_PV_CANCEL_WITHDRAW, a.pending, b.1, slot, 0⟩
 
 /-! ## Entries -/
 
 /-- Markets of the open positions follow the five declared accounts. -/
 def requestEntry (input : Ptr) : SolanaM Unit := do
-  unroll_entry_flat [request, freshLeg, legs, marketSpec, vaultSpec, receiptSpec, ownReceipt, exactSize, accrued,
-    VerifiedHandler2.entryTrailingAt, withPrefixTrailing, findTrailing, withTrailing, Cursor.extend,
-    VerifiedHandler2.run, VerifiedHandler2.toUpdate2,
-    guardedRead, checkSpecs, checkDistinct, Query.Update2.run, AccountSpec.check, Writes.put, Writes.nil,
-    SlotTable.allSlots, SlotTable.foldSlots, foldList]
-    (VerifiedHandler2.entryTrailingAt request getClockSlot PErr.aliasedAccounts input)
+  dsl_entry request getClockSlot PErr.aliasedAccounts input
 
 def cancelEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly cancel getClockSlot PErr.aliasedAccounts input

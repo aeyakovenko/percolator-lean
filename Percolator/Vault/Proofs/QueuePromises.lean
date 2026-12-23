@@ -20,6 +20,7 @@ private structure Effect {entry : Ptr → SolanaM Unit} (a : Done entry) where
   queued : UInt64
   pending : UInt64
   tail : Contract.Words
+  quiet : a.calls = []
   isVault : IsVault a.c a.pid (a.key 0)
   isReceipt : IsReceipt a.c a.pid (a.key 1)
   live : (a.c.acctOrEmpty (a.key 0)).lamports ≠ 0 ∧ (a.c.acctOrEmpty (a.key 1)).lamports ≠ 0
@@ -63,39 +64,34 @@ private theorem record_of {ι : Type} {c : Chain} {pid k : Pubkey} {x : Inputs �
 private theorem cancel_effect (a : Cancel) : ∃ e : Effect a, e.pending = 0 ∧
     e.tail = [(PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0), (PvRecOff.exitCapPayout, 0),
       (PvRecOff.startSlot, a.c.slot)] := by
-  obtain ⟨c, pid, ms, sg, ix, after, bounds, ran⟩ := a
-  obtain ⟨st, post, same, stack, now, run, rfl⟩ := ran
-  have h := cancel_ran bounds same stack now run
-  obtain ⟨three, count, sat, signed, size0, size1, ofVault, ownedBy, enough, distinct, accts⟩ := h
-  let a : Cancel := ⟨c, pid, ms, sg, ix, commitIx c ms sg post, bounds, ⟨st, post, same, stack, now, run, rfl⟩⟩
-  have key : ∀ i : Fin 3, (Query.inputs c ms sg ix pid (prefixIndex 3 count)).key i = a.key i.val := fun i =>
+  obtain ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩ := a
+  obtain ⟨quiet, three, count, _, sat, signed, size0, size1, ofVault, ownedBy, enough, distinct, wrote⟩ :=
+    cancel_ran bounds ran
+  let a : Cancel := ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩
+  have key : ∀ i : Fin 3, (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).key i = a.key i.val := fun i =>
     (key_eq a (Nat.lt_of_lt_of_le i.isLt count)).symm
-  have key0 : (Query.inputs c ms sg ix pid (prefixIndex 3 count)).key 0 = a.key 0 := key 0
-  have key1 : (Query.inputs c ms sg ix pid (prefixIndex 3 count)).key 1 = a.key 1 := key 1
-  have key2 : (Query.inputs c ms sg ix pid (prefixIndex 3 count)).key 2 = a.key 2 := key 2
+  have key0 : (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).key 0 = a.key 0 := key 0
+  have key1 : (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).key 1 = a.key 1 := key 1
+  have key2 : (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).key 2 = a.key 2 := key 2
   have vaultSat := sat (0, vaultSpec) (by simp [cancel])
   have receiptSat := sat (1, receiptSpec) (by simp [cancel])
   obtain ⟨isVault, live0⟩ := record_of (c := c) (k := a.key 0) vaultSat (by rw [← key0]; rfl) rfl rfl size0
     (size_small a (by show 0 < ms.length; omega)) rfl
   obtain ⟨isReceipt, live1⟩ := record_of (c := c) (k := a.key 1) receiptSat (by rw [← key1]; rfl) rfl rfl size1
     (size_small a (by show 1 < ms.length; omega)) rfl
-  have writable0 : metaIsWritable ms (a.key 0) = true := by
-    rw [← key0]
-    exact vaultSat.writable rfl
-  have writable1 : metaIsWritable ms (a.key 1) = true := by
-    rw [← key1]
-    exact receiptSat.writable rfl
-  have at0 : (Query.inputs c ms sg ix pid (prefixIndex 3 count)).acct 0 = c.acctOrEmpty (a.key 0) := by
+  have at0 : (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).acct 0 = c.acctOrEmpty (a.key 0) := by
     rw [← key0]; rfl
-  have at1 : (Query.inputs c ms sg ix pid (prefixIndex 3 count)).acct 1 = c.acctOrEmpty (a.key 1) := by
+  have at1 : (Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).acct 1 = c.acctOrEmpty (a.key 1) := by
     rw [← key1]; rfl
   change _ ≤ _ at enough
   rw [at0, at1] at enough
-  change byteArrayReadPubkey ((Query.inputs c ms sg ix pid (prefixIndex 3 count)).acct 1).data _ = _ at ofVault
-  change byteArrayReadPubkey ((Query.inputs c ms sg ix pid (prefixIndex 3 count)).acct 1).data _ = _ at ownedBy
+  change byteArrayReadPubkey ((Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).acct 1).data _ = _
+    at ofVault
+  change byteArrayReadPubkey ((Query.trailingInputs c ms sg ix pid (prefixIndex 3 count) 3).acct 1).data _ = _
+    at ownedBy
   rw [at1, key0] at ofVault
   rw [at1, key2] at ownedBy
-  simp only [at0, at1, key0, key1] at accts distinct
+  simp only [at0, at1, key0, key1] at wrote distinct
   have signed' : a.key 2 ∈ sg := by
     have := sat (2, { signer := true }) (by simp [cancel])
     exact key2 ▸ of_decide_eq_true (this.signer rfl)
@@ -104,6 +100,7 @@ private theorem cancel_effect (a : Cancel) : ∃ e : Effect a, e.pending = 0 ∧
     pending := 0
     tail := [(PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0), (PvRecOff.exitCapPayout, 0),
       (PvRecOff.startSlot, c.slot)]
+    quiet := quiet
     isVault := isVault
     isReceipt := isReceipt
     live := ⟨live0, live1⟩
@@ -121,7 +118,7 @@ private theorem cancel_effect (a : Cancel) : ∃ e : Effect a, e.pending = 0 ∧
     change (word c (a.key 1) PvRecOff.pendingWithdrawShares).toNat ≤
       (word c (a.key 0) PvOff.totalPendingShares).toNat at le
     omega
-  · exact Wrote.of_two distinct writable0 writable1 isVault.1 isReceipt.1 accts rfl
+  · exact wrote
 
 private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.asked ∧
     e.tail = [(PvRecOff.withdrawRequestSlot, a.c.slot),
@@ -131,11 +128,10 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
     word a.c (a.key 1) PvRecOff.pendingWithdrawShares = 0 ∧
     0 < a.asked ∧ a.asked ≤ word a.c (a.key 1) PvRecOff.shares ∧ a.cap < 2 ^ 64 ∧ a.minCap.toNat ≤ a.cap ∧
     a.c.slot.toNat + (word a.c (a.key 0) PvOff.withdrawDelaySlots).toNat < 2 ^ 64 := by
-  obtain ⟨c, pid, ms, sg, ix, after, bounds, ran⟩ := a
-  obtain ⟨st, post, same, stack, now, run, rfl⟩ := ran
-  let a : Request := ⟨c, pid, ms, sg, ix, commitIx c ms sg post, bounds, ⟨st, post, same, stack, now, run, rfl⟩⟩
-  obtain ⟨count, sat, signed, ofVault, ownedBy, core, portfolio, size3, size0, size1, positive, atMost, pending, _,
-    valueFits, capFits, minimum, unlockFits, queuedFits, distinct, accts⟩ := request_ran bounds same stack now run
+  obtain ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩ := a
+  let a : Request := ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩
+  obtain ⟨quiet, count, _, sat, signed, ofVault, ownedBy, core, portfolio, size3, size0, size1, positive, atMost,
+    pending, _, valueFits, capFits, minimum, unlockFits, queuedFits, distinct, wrote⟩ := request_ran bounds ran
   have key : ∀ i : Fin 5, (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key i = a.key i.val :=
     fun i => (key_eq a (Nat.lt_of_lt_of_le i.isLt count)).symm
   have at_ : ∀ i : Fin 5, (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).acct i =
@@ -144,7 +140,7 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
   have data : (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).ix = ix := rfl
   simp only [at_, key] at signed ofVault ownedBy core portfolio size3 size0 size1
   simp only [data, at_] at positive atMost pending valueFits
-  simp only [data, at_, key] at capFits minimum unlockFits queuedFits distinct accts
+  simp only [data, at_, key] at capFits minimum unlockFits queuedFits distinct wrote
   have vaultSat := sat (0, vaultSpec) (by simp [request])
   have receiptSat := sat (1, receiptSpec) (by simp [request])
   let spec : AccountSpec (Fin 5) :=
@@ -168,14 +164,6 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
       rw [← size3, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
     · have tag := portfolioSat.tag PflOff.magic MAGIC_PORTFOLIO rfl
       rwa [at_ 3] at tag
-  have key0 : (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key 0 = a.key 0 := key 0
-  have key1 : (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key 1 = a.key 1 := key 1
-  have writable0 : metaIsWritable ms (a.key 0) = true := by
-    rw [← key0]
-    exact vaultSat.writable rfl
-  have writable1 : metaIsWritable ms (a.key 1) = true := by
-    rw [← key1]
-    exact receiptSat.writable rfl
   change word c (a.key 1) PvRecOff.pendingWithdrawShares = 0 at pending
   change (word c (a.key 3) PflOff.capital).toNat + (word c (a.key 3) PflOff.totalLockedMm).toNat < 2 ^ 64 at valueFits
   have valueSum : (byteArrayReadU64 (c.acctOrEmpty (a.key (3 : Fin 5).val)).data PflOff.capital.toNat +
@@ -200,6 +188,7 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
     tail := [(PvRecOff.withdrawRequestSlot, c.slot),
       (PvRecOff.withdrawUnlockSlot, c.slot + word c (a.key 0) PvOff.withdrawDelaySlots),
       (PvRecOff.exitCapPayout, UInt64.ofNat a.cap)]
+    quiet := quiet
     isVault := isVault
     isReceipt := isReceipt
     live := ⟨live0, live1⟩
@@ -210,11 +199,10 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
     moves := ?_
     wrote := ?_ }, rfl, rfl, isPortfolio, pending, positive, atMost, capFits, minimum, unlockFits⟩
   · exact moved
-  · refine Wrote.of_two distinct writable0 writable1 isVault.1 isReceipt.1 (fun k => ?_) rfl
-    have none : byteArrayReadU64 (c.acctOrEmpty (a.key 1)).data PvRecOff.pendingWithdrawShares.toNat = 0 := pending
-    have h := accts k
-    rw [← none, valueSum] at h
-    exact h
+  · have none : byteArrayReadU64 (c.acctOrEmpty (a.key 1)).data PvRecOff.pendingWithdrawShares.toNat = 0 := pending
+    change Wrote c after pid [(a.key 0, [(PvOff.totalPendingShares, _)]), (a.key 1, _ :: _)]
+    rw [← none, valueSum] at wrote
+    exact wrote
 
 /-! ## Reading the two records afterwards -/
 
@@ -435,7 +423,7 @@ theorem nothingElseChanges : NothingElseChanges := fun entry which a => by
     · exact ⟨(request_effect a).choose, trivial⟩
     · exact ⟨(cancel_effect a).choose, trivial⟩
   obtain ⟨e, _⟩ := some
-  refine ⟨fun k not0 not1 => ?_, fun off fit apart => ?_, kept e, ?_⟩
+  refine ⟨e.quiet, fun k not0 not1 => ?_, fun off fit apart => ?_, kept e, ?_⟩
   · refine e.wrote.others k fun h => ?_
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at h
     exact h.elim not0 not1

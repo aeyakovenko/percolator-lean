@@ -1,5 +1,5 @@
 import Percolator.Vault.Impl.VaultQueue
-import LeanSVM.Verify.TransactionStepFacts
+import LeanSVM.Verify.TransactionStepCpi
 
 /-!
 # Percolator.Vault.Audit.Queue
@@ -7,8 +7,9 @@ import LeanSVM.Verify.TransactionStepFacts
 What queueing shares for withdrawal (Op 5) and cancelling the request (Op 6) promise the owner and everyone else.
 
 A withdraw request records what the shares are worth now as a cap, and a date. Until then the shares stay in the
-vault and earn no rewards. Cancelling removes the request. Only the owner can do either, no money moves, and no
-record other than the vault's queued total and the owner's receipt changes.
+vault and earn no rewards. Cancelling removes the request. Only the owner can do either, no money moves, no other
+program is called, and no record other than the vault's queued total and the owner's receipt changes. Both succeed
+whenever their conditions are met (`RequestWorks`, `CancelWorks`).
 -/
 namespace Percolator.Vault.Audit.Queue
 
@@ -17,11 +18,12 @@ open Percolator Percolator.PercolatorVault
 open Percolator.PercolatorVault.Queue (requestEntry cancelEntry)
 
 /-- One successful run of the operation `entry`: any chain, program id, accounts, signers and data. `after` is the
-    chain the run left. Accounts may be passed twice. -/
+    chain the run left and `calls` the calls it made. Accounts may be passed twice. -/
 structure Done (entry : Ptr → SolanaM Unit) where
   (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (after : Chain)
+  (calls : List CpiCall)
   bounds : AgaveTxBounds c metas sg ix
-  ran : Ran entry c metas sg ix pid after
+  ran : RanCalling entry c metas sg ix pid after calls
 
 /-- The key of the account at position `i`. -/
 def Done.key {entry : Ptr → SolanaM Unit} (a : Done entry) (i : Nat) : Pubkey := (a.metas.getD i ⟨default, false⟩).key
@@ -89,6 +91,44 @@ def RequestOnlyUpToDate : Prop := ∀ q : Request, ∀ i < 8,
   Record q.c (q.key 4) market Market.size MktOff.magic MAGIC_MARKET ∧
   (byteAt q.c market MktOff.status = STATUS_ACTIVE → word q.c market MktOff.lastOracleSlot = q.c.slot)
 
+/-- What `freshLeg` asks of position `i` of the portfolio, the market accounts passed being `passed`: if it is open, it
+    was refreshed in this slot against the market's current funding and price move, it is not marked bankrupt, and its
+    market is one of those passed, and has this slot's price if it is active. -/
+def PositionReady (c : Chain) (core portfolio : Pubkey) (passed : List Pubkey) (i : Nat) : Prop :=
+  let field := fun off => positionAt i off
+  let market := keyAt c portfolio (field LegOff.market)
+  let side := byteAt c portfolio (field LegOff.side)
+  byteAt c portfolio (field LegOff.active) ≠ 0 → side ≠ SIDE_FLAT →
+    word c portfolio (field LegOff.lastRefreshSlot) = c.slot ∧ byteAt c portfolio (field LegOff.bankruptMark) = 0 ∧
+    market ∈ passed ∧ Record c core market Market.size MktOff.magic MAGIC_MARKET ∧
+    (c.acctOrEmpty market).lamports ≠ 0 ∧
+    word c portfolio (field LegOff.entryK) = word c market (if side = SIDE_LONG then MktOff.kLong else MktOff.kShort) ∧
+    (byteAt c market MktOff.status = STATUS_ACTIVE → word c market MktOff.lastOracleSlot = c.slot) ∧
+    (word c market MktOff.lastOracleSlot ≠ c.slot ∨ byteAt c portfolio (field LegOff.postOracle) = 1)
+
+/-- 3b. You can always queue shares you have, on an up-to-date portfolio, as long as the vault keeps its dead shares
+    (`DEAD_PV_SHARES`, which nobody can withdraw) and no sum overflows. Pass each market of an open position once,
+    after the five accounts. -/
+def RequestWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray), LocalTxSetup c metas sg ix pid →
+  let key := fun i => (metas.getD i ⟨default, false⟩).key
+  let asked := byteArrayReadU64 ix 1
+  let shares := word c (key 1) PvRecOff.shares
+  let total := word c (key 0) PvOff.totalShares
+  5 ≤ metas.length → (∀ m ∈ metas.take 2, m.isWritable = true) → 17 ≤ ix.size → key 2 ∈ sg →
+  IsVault c pid (key 0) → IsReceipt c pid (key 1) → IsVaultPortfolio c (key 0) (key 4) (key 3) →
+  (c.acctOrEmpty (key 0)).lamports ≠ 0 → (c.acctOrEmpty (key 1)).lamports ≠ 0 →
+  (c.acctOrEmpty (key 3)).lamports ≠ 0 →
+  keyAt c (key 1) PvRecOff.owner = key 2 → keyAt c (key 1) PvRecOff.vault = key 0 →
+  word c (key 1) PvRecOff.pendingWithdrawShares = 0 →
+  0 < asked → asked ≤ shares → shares ≤ total → DEAD_PV_SHARES.toNat ≤ total.toNat - asked.toNat →
+  (word c (key 3) PflOff.capital).toNat + (word c (key 3) PflOff.totalLockedMm).toNat < 2 ^ 64 →
+  capNow c (key 0) (key 3) asked < 2 ^ 64 → (byteArrayReadU64 ix 9).toNat ≤ capNow c (key 0) (key 3) asked →
+  c.slot.toNat + (word c (key 0) PvOff.withdrawDelaySlots).toNat < 2 ^ 64 →
+  (word c (key 0) PvOff.totalPendingShares).toNat + asked.toNat < 2 ^ 64 →
+  (∀ i < 8, PositionReady c (key 4) (key 3) ((metas.drop 5).map (·.key)) i) →
+  ∃ after, RanCalling requestEntry c metas sg ix pid after []
+
 /-! ## Op 6, cancel. Accounts: vault, receipt, owner. -/
 abbrev Cancel := Done cancelEntry
 
@@ -124,7 +164,7 @@ def CancelWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta
   (c.acctOrEmpty (key 0)).lamports ≠ 0 → (c.acctOrEmpty (key 1)).lamports ≠ 0 →
   keyAt c (key 1) PvRecOff.owner = key 2 → keyAt c (key 1) PvRecOff.vault = key 0 →
   word c (key 1) PvRecOff.pendingWithdrawShares ≤ word c (key 0) PvOff.totalPendingShares →
-  ∃ after, Ran cancelEntry c metas sg ix pid after
+  ∃ after, RanCalling cancelEntry c metas sg ix pid after []
 
 /-! ## Both -/
 
@@ -155,10 +195,11 @@ def RequestWritesOnly : Prop := ∀ q : Request, ∀ off : UInt64, off.toNat + 8
 def CancelWritesOnly : Prop := ∀ x : Cancel, ∀ off : UInt64, off.toNat + 8 ≤ PvRecOff.size.toNat →
   Apart off (PvRecOff.startSlot :: requestWords) → word x.after (x.key 1) off = word x.c (x.key 1) off
 
-/-- AB. Nothing else changes. Of the vault only the queued total is written, no money moves and no account other than
-    the vault and your receipt changes. The queued total moves by exactly what your queue moves. -/
+/-- AB. Nothing else changes. No other program is called, of the vault only the queued total is written, no money
+    moves and no account other than the vault and your receipt changes. The queued total moves by exactly what your
+    queue moves. -/
 def NothingElseChanges : Prop := ∀ (entry : Ptr → SolanaM Unit), entry = requestEntry ∨ entry = cancelEntry →
-  ∀ a : Done entry,
+  ∀ a : Done entry, a.calls = [] ∧
   (∀ k, k ≠ a.key 0 → k ≠ a.key 1 → a.after.acctOrEmpty k = a.c.acctOrEmpty k) ∧
   (∀ off : UInt64, off.toNat + 8 ≤ PvOff.size.toNat → off.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
       PvOff.totalPendingShares.toNat + 8 ≤ off.toNat →
