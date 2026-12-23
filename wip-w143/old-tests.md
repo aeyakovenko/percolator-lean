@@ -3,8 +3,7 @@
 109 tests in boring_tests.rs on core-landing. Nothing is deleted before the push of the switch.
 
 How this list was made: from the description at the top of each test, the names of its checks and the names of the promises.
-The 38 tests of the first table have since been read against their lines, and eight stories came out of it
-(core_market_tests.rs). The other tables have not been read line by line: before a test there is deleted, compare it.
+The 38 tests of the first table have since been read against their lines, and the nine tests of core_market_tests.rs came out of it. The other tables have not been read line by line: before a test there is deleted, compare it.
 
 Found by that reading: item 10 of #56 is back in the new Core (test 72). See the story a_broke_side_without_the_other.
 

@@ -157,8 +157,8 @@ fn a_broke_side_without_the_other() {
     w.check();
 }
 
-/// After a crash the mark lags. Who only closes agrees on any price; nobody opens there. The empty market then takes the
-/// real price at once.
+/// After a crash the mark lags. Who only closes agrees on any price; nobody opens there. Then the empty market takes
+/// the real price at once.
 #[test]
 fn out_at_the_real_price() {
     let mut w = World::new();
