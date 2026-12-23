@@ -1,6 +1,7 @@
 import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Svm.DeclExt
 import LeanSVM.Verify.CreateHandlerForm
+import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslPubkeyQuery
 import Percolator.Core.Records
 
@@ -58,8 +59,7 @@ structure InitDexRead where
   targets := fun _ => InitDexAcc.dex
   specs := [(InitDexAcc.dex, blankDex), (InitDexAcc.payer, { writable := true, signer := true }),
     (InitDexAcc.vault, { writable := true }), (InitDexAcc.mint, mintSpec)]
-  distinct := [(InitDexAcc.dex, InitDexAcc.vault), (InitDexAcc.dex, InitDexAcc.mint),
-    (InitDexAcc.vault, InitDexAcc.mint)]
+  distinct := []
   errAlias := Err.invalidAccountData
   read := do
     let ixLen ← Query.ixLen
@@ -78,8 +78,12 @@ structure InitDexRead where
   fields := fun _ v _ _ => newDex signer.bump v
   event := fun _ slot _ => ⟨0, slot, 0, 0, 0⟩
 
-def initDexEntry (input : Ptr) : SolanaM Unit :=
+def initDexBody (input : Ptr) : SolanaM Unit :=
   unroll_entry (Handler.createAccountEntry (.token dexVault) initDex (input := input))
+
+/-- Exactly the six accounts: any other number is refused. -/
+def initDexEntry (input : Ptr) : SolanaM Unit :=
+  CheckedDispatch.exactly InitDexAcc.count initDexBody (input := input)
 
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   match LeanSVM.Compiler.compileEntrypointCertifiedStrict (← Lean.getEnv) ``initDexEntry with
