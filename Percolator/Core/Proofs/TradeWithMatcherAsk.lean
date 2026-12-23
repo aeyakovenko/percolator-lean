@@ -14,6 +14,15 @@ open LeanSVM.Verify.OfferCall.Ask LeanSVM.Verify.HandlerContract Percolator
 open LeanSVM.Verify.OfferCall.OfferCall (zeros put)
 open Percolator.Core.Impl.TradeFill (Position)
 
+theorem stExt {a b : St} (hdT : a.dT = b.dT) (hfT : a.fT = b.fT) (hgT : a.gT = b.gT) (hpT : a.pT = b.pT)
+    (hcounts : a.counts = b.counts) (hdM : a.dM = b.dM) (hfM : a.fM = b.fM) (hgM : a.gM = b.gM) (hpM : a.pM = b.pM)
+    (hslot : a.slot = b.slot) (hcredT : a.credT = b.credT) (hcredM : a.credM = b.credM) : a = b := by
+  cases a
+  cases b
+  dsimp only at *
+  subst_vars
+  rfl
+
 theorem askF_is : askF = askCalc := by
   funext i o
   exact DslEvent.verifiedBody_eq ..
@@ -43,7 +52,7 @@ def outWords (r : (UInt64 × UInt64 × UInt64) × Option Row) : Contract.Words :
   ([(0, r.1.1), (8, r.1.2.1), (16, r.1.2.2)] : Contract.Words) ++
     match r.2 with
     | some v =>
-      ([(24, v.flags), (32, v.id), (40, v.qty), (48, v.mark), (56, v.band), (64, v.contracts)] : Contract.Words)
+      ([(24, v.flags), (32, v.marketId), (40, v.qty), (48, v.mark), (56, v.bandBps), (64, v.makerContracts)] : Contract.Words)
     | none => []
 
 theorem scalarRun {β : Type} (v : Scalar β) (s : SvmState) :
@@ -342,9 +351,9 @@ theorem backCopied (s : SvmState) (out : Ptr) (l : UInt64 × UInt64 × UInt64)
   simp only [copied, List.map_cons, List.map_nil, h0, h8, h16]
 
 theorem giveCopied (s : SvmState) (out : Ptr) (v : Row)
-    (h0 : s.readU64 (out + 24) = v.flags) (h1 : s.readU64 (out + 32) = v.id) (h2 : s.readU64 (out + 40) = v.qty)
-    (h3 : s.readU64 (out + 48) = v.mark) (h4 : s.readU64 (out + 56) = v.band)
-    (h5 : s.readU64 (out + 64) = v.contracts) :
+    (h0 : s.readU64 (out + 24) = v.flags) (h1 : s.readU64 (out + 32) = v.marketId) (h2 : s.readU64 (out + 40) = v.qty)
+    (h3 : s.readU64 (out + 48) = v.mark) (h4 : s.readU64 (out + 56) = v.bandBps)
+    (h5 : s.readU64 (out + 64) = v.makerContracts) :
     copied s out [(24, 0), (32, 8), (40, 16), (48, 24), (56, 32), (64, 40)] = (call.asks.offerWords v).words := by
   simp only [copied, List.map_cons, List.map_nil, h0, h1, h2, h3, h4, h5]
   rfl
@@ -611,8 +620,8 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       have stRead := stIs.symm
       simp only [InMemory.read, InMemory.size, UInt64.add_assoc, UInt64.reduceAdd] at stRead ⊢
       rw [stRead]
-      simp only [St.mk.injEq]
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine stExt ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      all_goals dsimp only
       all_goals exact word _ (by decide) (by decide) (by decide)
     · obtain ⟨v, vIs, rfl⟩ := Option.map_eq_some_iff.mp is
       exact offer v vIs empty

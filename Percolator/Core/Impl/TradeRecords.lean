@@ -25,6 +25,10 @@ open Percolator.Core.Impl.TradeFill (Position Book Tally pick)
 /-- Where a market's first word starts: the marker, the status and the share of insurance that may be lent. -/
 def MARKET_HEAD : UInt64 := 0
 
+/-- How many markets one trade may be passed: taker and maker hold up to `MAX_LEGS` positions each, and the market of
+every position of both must be passed. With less, two full portfolios could not trade at all. -/
+abbrev MAX_PASSED_MARKETS : Nat := 2 * MAX_LEGS.toNat
+
 /-! ### What is carried from market to market -/
 
 /-- From the accounts: the free money of taker and maker, and the number of the last request to the matcher. -/

@@ -1,4 +1,6 @@
 import Percolator.Core.Impl.TradeRecords
+import Percolator.Core.Impl.Keys
+import Percolator.MatcherRequest
 import LeanSVM.Verify.OfferCall
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.PassedWalkCommand
@@ -6,8 +8,10 @@ import LeanSVM.Verify.PassedWalkCommand
 /-!
 # Op 23: trade with a matcher
 
-A taker trades in up to 16 markets at once against a maker who is priced by the maker's own program, the matcher.
-What the taker asks for is in the instruction data, one `Order` per market passed.
+A taker trades in up to 8 markets at once against a maker who is priced by the maker's own program, the matcher.
+What the taker asks for is in the instruction data, one `Order` per market passed; an order of quantity 0 only looks
+at its market. Up to 16 markets are passed (`MAX_PASSED_MARKETS`). The matcher's account has room for 8 answers: a
+call that trades a ninth market is refused with `InvalidArgument`, before the matcher is asked.
 
 Accounts: the dex, the taker's portfolio, the taker (signs), the maker's portfolio, the matcher program,
   the matcher's
@@ -38,6 +42,7 @@ open LeanSVM.Verify.PassedWalk (View Table)
 open Percolator.Core.Impl.TradeFill (Position Book Tally pick)
 
 export Percolator.Core.Impl.TradeRecords (Read St Held Sums Top holdings MarketAsk marketAsk Market market
+  MAX_PASSED_MARKETS
   positionOf position sideOf isActive upToDate creditOf staleOf Filled Stepped tally positionWords bookWords
   settled topUp check atEnd termsOf bookOf portfolioSpec dexSpec marketSpec)
 
@@ -50,24 +55,21 @@ structure Order where
 structure Quote where
   (price size : UInt64)
 
+/-! One market's 18 bytes of the instruction data. -/
+abbrev OrderAt.onlyReduce : UInt64 := 0
+abbrev OrderAt.buys : UInt64 := 1
+abbrev OrderAt.qty : UInt64 := 2
+abbrev OrderAt.limit : UInt64 := 10
+
 def order : View 18 Order := do
-  return ⟨← View.u8 0, ← View.u8 1, ← View.u64 2, ← View.u64 10⟩
+  return ⟨← View.u8 OrderAt.onlyReduce, ← View.u8 OrderAt.buys, ← View.u64 OrderAt.qty, ← View.u64 OrderAt.limit⟩
 
 /-! ### The checks on the accounts -/
 
-/-- What a matcher's account holds at least: `[MRET, the request's number]` and 16 bytes for each of 8 markets. -/
-def MATCHER_ACCOUNT_SIZE : UInt64 := 144
-
-/-- The key of the instructions sysvar, by which a matcher can see who calls it. -/
-structure Words4 where
-  (w0 w1 w2 w3 : UInt64)
-
-def INSTRUCTIONS_SYSVAR : Words4 :=
-  ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57556218fc624c1, 0x000000085fcbbadb⟩
-
 def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
+  max := MAX_PASSED_MARKETS
   specs := [(0, dexSpec), (1, portfolioSpec), (3, portfolioSpec),
-            (5, { writable := true, minSize := MATCHER_ACCOUNT_SIZE })]
+            (5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   distinct := [(1, 3)]
   read := do
     -- the taker signs; both portfolios belong to this dex; the taker owns one and not the other
@@ -85,19 +87,11 @@ def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
     Query.check (← Query.same (.field 3 Rec.Portfolio.matcherCtxOff) (.account 5)) Err.invalidArgument
     Query.check (← Query.same (.owner 5) (.account 4)) Err.illegalOwner
     Query.requireLamports 5
-    let prog ← LeanSVM.Verify.DslPubkeyQuery.readKey 4
     -- no token program as matcher: otherwise a token account could be passed as its account
-    Query.check (((prog.w0 ^^^ LeanSVM.CPI.TOKEN_PROG_W0) ||| (prog.w1 ^^^ LeanSVM.CPI.TOKEN_PROG_W1) |||
-      (prog.w2 ^^^ LeanSVM.CPI.TOKEN_PROG_W2) ||| (prog.w3 ^^^ LeanSVM.CPI.TOKEN_PROG_W3)) != 0) Err.invalidArgument
-    Query.check (((prog.w0 ^^^ LeanSVM.CPI.TOKEN_2022_W0) ||| (prog.w1 ^^^ LeanSVM.CPI.TOKEN_2022_W1) |||
-      (prog.w2 ^^^ LeanSVM.CPI.TOKEN_2022_W2) ||| (prog.w3 ^^^ LeanSVM.CPI.TOKEN_2022_W3)) != 0) Err.invalidArgument
-    -- the instructions sysvar
-    let sys ← LeanSVM.Verify.DslPubkeyQuery.readKey 6
-    Query.check (sys.w0 == INSTRUCTIONS_SYSVAR.w0) Err.invalidArgument
-    Query.check (sys.w1 == INSTRUCTIONS_SYSVAR.w1) Err.invalidArgument
-    Query.check (sys.w2 == INSTRUCTIONS_SYSVAR.w2) Err.invalidArgument
-    Query.check (sys.w3 == INSTRUCTIONS_SYSVAR.w3) Err.invalidArgument
-    return ⟨← Query.word 1 Rec.Portfolio.capitalOff, ← Query.word 3 Rec.Portfolio.capitalOff, ← Query.word 5 8⟩
+    requireNotTokenProgram 4
+    requireInstructionsSysvar 6
+    return ⟨← Query.word 1 Rec.Portfolio.capitalOff, ← Query.word 3 Rec.Portfolio.capitalOff,
+      ← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)⟩
   market := marketSpec
   backRefs := [(Rec.Market.dexOff, 0)]
   taker := holdings 1
@@ -126,44 +120,50 @@ def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
     return (counts, ← checkedAdd credT t, ← checkedAdd credM k)
   else return (counts, credT, credM)
 
-/-- What the matcher is told about one traded market. -/
+/-- One traded market of the request: the six words of a `MatcherAsk` (`Percolator.MatcherRequest`), which is what
+matchers read. `flags` holds its `takerBuys`, `oldPrice`, `cut` and `makerSide`, a byte each. -/
 structure Row where
-  (flags id qty mark band contracts : UInt64)
+  (flags marketId qty mark bandBps makerContracts : UInt64)
 
+/-- The row for a market in which the taker asks for `qty`, `q` the maker's position: `takerBuys`, `oldPrice` (the
+market is not active or its price not young), `cut` (a liquidation has cut a side), the maker's side and contracts, the
+market's number and mark, and the band around it. The limit is not told. -/
 @[inline] def offerCalc (buys : UInt8) (qty limit slot : UInt64) (m : MarketAsk) (q : Position) : Scalar Row := do
   Scalar.require (limit != 0) Err.invalidInstructionData
   let side := sideOf m q
   let had ← checkedAdd q.long q.short
   let contracts ← Settle.contractsOf side had
-  -- flags: the taker buys; the price is old; a side of the market was cut; the side of the maker
-  let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 256
-  let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 65536
-  let makerSide := pick q.long 16777216 (pick q.short 33554432 0)
+  let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
+  let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 1
+  let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)
   let band ← checkedSub m.imBps m.mmBps
-  return ⟨pick buys.toUInt64 1 0 + old + cut + makerSide, m.id, qty, m.mark, band, contracts⟩
+  return ⟨MatcherRequest.flagsWord (pick buys.toUInt64 1 0) old cut makerSide, m.id, qty, m.mark, band, contracts⟩
 
-/-- The request to the matcher: a head of 16 bytes and 48 bytes per traded market. The answers are read from the
-matcher's account, 16 bytes per traded market from offset 16 on, after the word "MRET" and the request's number. -/
+/-- The request to the matcher is a `MatcherRequest` (`Percolator.MatcherRequest`): the head, with the number of rows
+and the request's number, then one `Row` per traded market. The matcher answers in its own account: `MRET`, status 0,
+the request's number, then price and quantity for each row (`MatcherAnswerAt`). -/
 def asks : Asks 7 2 16 Read MarketAsk Position Order Quote Unit St Row where
   start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
   look s a o m p q := do
     let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
     return { s with counts, credT, credM }
   offer s _ o m _ q := offerCalc o.buys o.qty o.limit s.slot m q
-  offerWords o := .put 0 o.flags <| .put 8 o.id <| .put 16 o.qty <| .put 24 o.mark <| .put 32 o.band <|
-    .put 40 o.contracts .nil
-  headSize := 16
-  offerSize := 48
-  head a _ count := .put 0 (count <<< (8 : UInt64) + (2 : UInt64)) <| .put 8 (a.seq + 1) .nil
+  offerWords o := .put MatcherAt.takerBuys o.flags <| .put MatcherAt.marketId o.marketId <|
+    .put MatcherAt.qty o.qty <| .put MatcherAt.mark o.mark <| .put MatcherAt.bandBps o.bandBps <|
+    .put MatcherAt.makerContracts o.makerContracts .nil
+  headSize := MatcherHead.size.toNat
+  offerSize := MatcherAt.size.toNat
+  head a _ count := .put 0 (MatcherRequest.headWord count) <| .put MatcherHead.number (a.seq + 1) .nil
   program := 4
   accounts := [(5, true), (3, false), (6, false)]
-  answerSpecs := [(5, { writable := true, minSize := MATCHER_ACCOUNT_SIZE })]
+  answerSpecs := [(5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   answer a := do
+    -- one word: the marker `MRET` and status 0
     Query.check ((← Query.word 5 0) == MAGIC_MRET.toUInt64) Err.invalidAccountData
-    Query.check ((← Query.word 5 8) == a.seq + 1) Err.invalidAccountData
+    Query.check ((← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)) == a.seq + 1) Err.invalidAccountData
   answers := 5
-  answerFirst := 16
-  record := do return ⟨← View.u64 0, ← View.u64 8⟩
+  answerFirst := MatcherAnswerAt.price 0
+  record := do return ⟨← View.u64 0, ← View.u64 8⟩  -- price, quantity
 
 /-! ### The second pass: one traded market -/
 
@@ -204,6 +204,7 @@ def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped whe
   marketWords v := bookWords v.filled.book
   takerWords v := positionWords v.filled.a
   makerWords v := positionWords v.filled.b
+
 
 /-- The whole operation. -/
 def call : OfferCall 7 2 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped Top Sums Held Market
