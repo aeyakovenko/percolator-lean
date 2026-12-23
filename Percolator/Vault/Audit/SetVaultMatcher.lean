@@ -64,6 +64,8 @@ def FeedsOk (context : ByteArray) (count : Nat) : Prop := ∀ j < count,
 def MarketsListed : Prop := ∀ j < d.context.before.allowedCount.toNat, ∃ i < d.vault.before.allowedCount.toNat,
   byteArrayReadU64 d.context.old.data (176 + 8 * j) = byteArrayReadU64 d.vault.old.data (200 + 8 * i)
 
+/-- The cooldown must be 0, which protects depositors: a vault whose matcher can only be stopped after a delay would
+keep trading while they want it stopped. -/
 def Allowed : Prop :=
   let v := d.vault.before
   let a := d.context.before
