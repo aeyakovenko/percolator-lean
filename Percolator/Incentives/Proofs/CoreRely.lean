@@ -7,11 +7,13 @@ import Percolator.Incentives.Proofs.CloseCheckpointWorks
 import Percolator.Incentives.Proofs.VetoRateWorks
 import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoAddEffect
+import Percolator.Incentives.Proofs.Claim
 
 /-!
 # Percolator.Incentives.Proofs.CoreRely
 
-The new Incentives ops leave Core's accounts and the vault alone. So far for the ops that call no other program.
+The new Incentives ops leave Core's accounts and the vault alone. So far for the ops that create no record: eight of
+the fourteen, one of which calls the token program.
 -/
 set_option autoImplicit false
 
@@ -20,12 +22,19 @@ namespace Percolator.Incentives.CoreRelyProof
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.ExitViewAuto
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.TypedChainComposition
 
-/-- What one changed account may do: it was the program's and ends the program's or closed, or it only gained
-lamports. -/
+/-- A token account keeps its mint, owner, delegate and close authority, and does not lose tokens. -/
+def VaultKeeps (a b : ChainAcct) : Prop :=
+  a.isInitSplTokenV1 → b.isInitSplTokenV1 ∧ b.splMint = a.splMint ∧ b.splOwner = a.splOwner ∧
+    b.splDelegateOpt = a.splDelegateOpt ∧ b.splCloseAuthOpt = a.splCloseAuthOpt ∧ a.splAmount.toNat ≤ b.splAmount.toNat
+
+/-- What one changed account may do: it was the program's and ends the program's or closed, it only gained lamports,
+or it is the token program's and no token account in it lost tokens or changed hands. -/
 def Kept (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop :=
   ((c.acctOrEmpty k).owner = pid ∧ ((c'.acctOrEmpty k).owner = pid ∨ (c'.acctOrEmpty k).owner = systemProgId)) ∨
   (c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := (c'.acctOrEmpty k).lamports } ∧
-    (c.acctOrEmpty k).lamports.toNat ≤ (c'.acctOrEmpty k).lamports.toNat)
+    (c.acctOrEmpty k).lamports.toNat ≤ (c'.acctOrEmpty k).lamports.toNat) ∨
+  ((c.acctOrEmpty k).owner = splTokenProgId ∧ (c'.acctOrEmpty k).owner = splTokenProgId ∧
+    (c'.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports ∧ VaultKeeps (c.acctOrEmpty k) (c'.acctOrEmpty k))
 
 /-- Only the listed accounts change, each as `Kept` allows. -/
 def Changed (pid : Pubkey) (c c' : Chain) : Prop :=
@@ -43,7 +52,7 @@ private theorem commit_writable (post : SvmState) {k : Pubkey} (writable : metaI
   exact ⟨_, step, tx⟩
 
 theorem coreRely_of_changed {w : TypedWorld} {post : SvmState} (notCore : pid ≠ w.progId)
-    (coreSys : w.progId ≠ systemProgId) (notSpl : pid ≠ splTokenProgId)
+    (coreSys : w.progId ≠ systemProgId) (coreSpl : w.progId ≠ splTokenProgId) (notSpl : pid ≠ splTokenProgId)
     (live : ExistingFunded c ms) (changed : Changed pid c (commitIx c ms sg post)) :
     CoreRely w c (commitTx c ms sg post) := by
   obtain ⟨keys, only, kept⟩ := changed
@@ -51,36 +60,44 @@ theorem coreRely_of_changed {w : TypedWorld} {post : SvmState} (notCore : pid �
     intro k none
     simp only [Chain.acctOrEmpty, none]
     rfl
-  -- an account that the program did not own keeps everything but lamports, which do not go down
+  -- an account that the program did not own gains lamports at most, or is a token or mint account
   have other : ∀ k a, c.accts k = some a → metaIsWritable ms k = true → a.owner ≠ pid →
-      ∃ lam, (commitTx c ms sg post).accts k = some { a with lamports := lam } := by
+      ∃ b, (commitTx c ms sg post).accts k = some b ∧ (b = { a with lamports := b.lamports } ∨
+        (a.owner = splTokenProgId ∧ b.owner = splTokenProgId ∧ VaultKeeps a b)) := by
     intro k a get writable notOurs
     obtain ⟨b, step, tx⟩ := commit_writable (c := c) (sg := sg) post writable
     have was : c.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, get]
     have now : (commitIx c ms sg post).acctOrEmpty k = b := by simp [Chain.acctOrEmpty, step]
-    have gained : b = { a with lamports := b.lamports } ∧ a.lamports.toNat ≤ b.lamports.toNat := by
+    have gained : a.lamports.toNat ≤ b.lamports.toNat ∧ (b = { a with lamports := b.lamports } ∨
+        (a.owner = splTokenProgId ∧ b.owner = splTokenProgId ∧ VaultKeeps a b)) := by
       by_cases listed : k ∈ keys
-      · rcases kept k listed with ⟨ours, -⟩ | ⟨same, more⟩
+      · rcases kept k listed with ⟨ours, -⟩ | ⟨same, more⟩ | ⟨spl, spl', same, frame⟩
         · exact absurd (was ▸ ours) notOurs
         · rw [now, was] at same more
-          exact ⟨same, more⟩
+          exact ⟨more, .inl same⟩
+        · rw [now] at spl'
+          rw [now, was] at same frame
+          rw [was] at spl
+          exact ⟨Nat.le_of_eq (congrArg UInt64.toNat same).symm, .inr ⟨spl, spl', frame⟩⟩
       · have same := only k listed
         rw [now, was] at same
         subst same
-        exact ⟨rfl, Nat.le_refl _⟩
+        exact ⟨Nat.le_refl _, .inl rfl⟩
     have funded : b.lamports ≠ 0 := fun zero => by
-      have was0 := live k writable a get
-      refine was0 (UInt64.toNat_inj.mp ?_)
-      have more := gained.2
+      refine live k writable a get (UInt64.toNat_inj.mp ?_)
+      have more := gained.1
       rw [zero] at more
       exact Nat.le_zero.mp more
-    refine ⟨b.lamports, ?_⟩
+    refine ⟨b, ?_, gained.2⟩
     rw [tx, beq_false_of_ne funded]
-    exact congrArg some gained.1
+    rfl
   refine ⟨fun k a get own => ?_, fun k a' after own initialised => ?_, fun vA get token splOwner _ _ => ?_⟩
   · cases writable : metaIsWritable ms k with
     | false => exact ⟨a.lamports, (commitTx_readOnly_eq c ms sg post writable).trans get⟩
-    | true => exact other k a get writable (fun ours => notCore (ours.symm.trans own))
+    | true =>
+      obtain ⟨b, stays, same | ⟨spl, -⟩⟩ := other k a get writable (fun ours => notCore (ours.symm.trans own))
+      · exact ⟨b.lamports, stays.trans (congrArg some same)⟩
+      · exact absurd (own.symm.trans spl) coreSpl
   · cases writable : metaIsWritable ms k with
     | false =>
       rw [commitTx_readOnly_eq c ms sg post writable] at after
@@ -105,13 +122,15 @@ theorem coreRely_of_changed {w : TypedWorld} {post : SvmState} (notCore : pid �
           have was : c.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, get]
           exact ⟨a, a'.lamports, rfl, was ▸ same⟩
       by_cases listed : k ∈ keys
-      · rcases kept k listed with ⟨ours, ends⟩ | ⟨same, -⟩
+      · rcases kept k listed with ⟨ours, ends⟩ | ⟨same, -⟩ | ⟨-, spl, -, -⟩
         · rw [now, own] at ends
           exact absurd ends (fun h => h.elim (fun h => notCore h.symm) coreSys)
         · rw [now] at same
           refine old (fun ours => ?_) same
           rw [same] at own
           exact notCore (ours.symm.trans own)
+        · rw [now] at spl
+          exact absurd (own.symm.trans spl) coreSpl
       · have same := only k listed
         rw [now] at same
         refine old (fun ours => ?_) (by rw [← same])
@@ -122,8 +141,11 @@ theorem coreRely_of_changed {w : TypedWorld} {post : SvmState} (notCore : pid �
     | false =>
       exact ⟨vA, (commitTx_readOnly_eq c ms sg post writable).trans get, token, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
     | true =>
-      obtain ⟨lam, stays⟩ := other _ vA get writable (tokenOwner ▸ fun h => notSpl h.symm)
-      exact ⟨_, stays, token, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+      obtain ⟨b, stays, same | ⟨-, -, frame⟩⟩ :=
+        other _ vA get writable (tokenOwner ▸ fun h => notSpl h.symm)
+      · rw [same] at stays
+        exact ⟨_, stays, token, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+      · exact ⟨b, stays, frame token⟩
 
 /-! ### The accounts of one call -/
 
@@ -159,10 +181,24 @@ private theorem kept_gain (h : d.ok) (i : Fin n) (read : ByteArray → R) {more 
     have z : (d.account i read).new.lamports.toNat = 0 := congrArg UInt64.toNat zero
     omega
   have at_ : (d.account i read).new = d.committed.acctOrEmpty (d.account i read).key := d.after_survivor h live
-  refine .inr ⟨at_ ▸ same, ?_⟩
+  refine .inr (.inl ⟨at_ ▸ same, ?_⟩)
   change (d.account i read).old.lamports.toNat ≤ (d.committed.acctOrEmpty (d.account i read).key).lamports.toNat
   rw [← at_, sum]
   exact Nat.le_add_right _ _
+
+/-- A token or mint account of which only some data bytes changed. -/
+private theorem kept_token (h : d.ok) (i : Fin n) (read : ByteArray → R)
+    (owner : (d.account i read).old.owner = splTokenProgId)
+    (live : (d.account i read).old.lamports ≠ 0)
+    (now : (d.account i read).new.owner = splTokenProgId)
+    (lamports : (d.account i read).new.lamports = (d.account i read).old.lamports)
+    (frame : VaultKeeps (d.account i read).old (d.account i read).new) :
+    Kept d.pid d.c d.committed (d.account i read).key := by
+  have alive : (d.after.acctOrEmpty (d.account i read).key).lamports ≠ 0 := fun zero =>
+    live (lamports.symm.trans zero)
+  have at_ : (d.account i read).new = d.committed.acctOrEmpty (d.account i read).key := d.after_survivor h alive
+  rw [at_] at now lamports frame
+  exact .inr (.inr ⟨owner, now, lamports, frame⟩)
 
 private theorem lamports_pos {a : ChainAcct} {pid : Pubkey} {size : UInt64} {tag : UInt32}
     (record : IsRecord a pid size tag) : 0 < a.lamports.toNat :=
@@ -170,7 +206,7 @@ private theorem lamports_pos {a : ChainAcct} {pid : Pubkey} {size : UInt64} {tag
 
 end
 
-/-! ### The ops that call no other program -/
+/-! ### The ops that create no record -/
 
 theorem init_changed (d : Init) (h : d.ok) : Changed d.pid d.c d.committed := by
   obtain ⟨-, -, -, -, -, cfg, -⟩ := init_onlyIf d h
@@ -232,21 +268,69 @@ theorem vetoAdd_changed (d : VetoAdd) (h : d.ok) : Changed d.pid d.c d.committed
   · exact kept_closed _ _ pending.2.1.2.1 closed
   · exact kept_gain h _ _ sum (lamports_pos pending.2.1) same
 
-/-- The ops that call another program: the claim and the six that create a record. -/
-def Calling (op : UInt8) : Prop := op = 1 ∨ op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 9 ∨ op = 12 ∨ op = 13
+theorem claim_changed (d : Claim) (live : ExistingFunded d.c d.metas) (h : d.ok) :
+    Changed d.pid d.c d.committed := by
+  obtain ⟨-, -, -, -, -, -, -, pool, chk, -, -, -, -, -, -, -, -, unclaimed, -, -, -, -, -, -, mintWritable,
+    destWritable, -⟩ := claim_onlyIf d h
+  obtain ⟨chkAfter, chkData, -, -, poolData, -, only⟩ := claim_effect d h
+  -- the mint and the destination are there, so they hold lamports
+  have funded : ∀ k, metaIsWritable d.metas k = true → (d.c.acctOrEmpty k).owner = splTokenProgId →
+      (d.c.acctOrEmpty k).lamports ≠ 0 := by
+    intro k writable owner
+    cases get : d.c.accts k with
+    | none =>
+      simp only [Chain.acctOrEmpty, get] at owner
+      exact absurd owner (by decide)
+    | some a =>
+      simpa only [Chain.acctOrEmpty, get, Option.getD_some] using live k writable a get
+  -- a refused `MintTo` leaves everything as it was, the checkpoint unclaimed
+  have ready : d.TokensReady := by
+    refine Classical.byContradiction fun not => ?_
+    have same : d.chk.after = d.chk.before :=
+      congrArg (fun db : Chain => d.chk.read (db.acctOrEmpty d.chk.key).data) (claim_tokenRefusal d not)
+    have marked := congrArg (·.hasClaimed) (chkAfter.symm.trans same)
+    exact absurd (marked.trans unclaimed) (by decide : (1 : UInt8) ≠ 0)
+  have minted : Minted d.c d.after d.mint.key d.dest.key d.auth.key (UInt64.ofNat d.payout) := by
+    have mintThere := funded d.mint.key mintWritable ready.1
+    have destThere := funded d.dest.key destWritable ready.2.2.2.2.2.1
+    exact claim_tokens_holds d mintThere destThere h
+  have mintLive := funded d.mint.key mintWritable ready.1
+  have destLive := funded d.dest.key destWritable ready.2.2.2.2.2.1
+  refine ⟨[d.pool.key, d.chk.key, d.mint.key, d.dest.key], only, fun k member => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl
+  · exact kept_data h _ _ pool.2.1 poolData
+  · exact kept_data h _ _ chk.2.1 chkData
+  · obtain ⟨owner, size, -, -⟩ := minted.mintBytes
+    refine kept_token h _ _ ready.1 mintLive (owner.trans ready.1) minted.lamports.2 fun token => ?_
+    exact absurd (token.2.1.symm.trans minted.mintAccount.2) (by decide)
+  · obtain ⟨owner, size, -, bytes⟩ := minted.destinationBytes
+    have spl := ready.2.2.2.2.2.1
+    refine kept_token h _ _ spl destLive (owner.trans spl) minted.lamports.1 fun token => ?_
+    have key : ∀ off, off + 32 ≤ 64 →
+        byteArrayReadPubkey d.dest.new.data off = byteArrayReadPubkey d.dest.old.data off := fun off le =>
+      LeanSVM.Verify.MemBytes.byteArrayReadPubkey_congr fun i small => bytes _ (.inl (by omega))
+    have word : ∀ off, 72 ≤ off → byteArrayReadU32 d.dest.new.data off = byteArrayReadU32 d.dest.old.data off :=
+      fun off le => LeanSVM.Verify.MemBytes.byteArrayReadU32_congr fun i _ => bytes _ (.inr (by omega))
+    refine ⟨⟨owner.trans token.1, size.trans token.2.1, (bytes 108 (.inr (by decide))).trans token.2.2⟩,
+      key 0 (by decide), key 32 (by decide), word 72 (by decide), word 129 (by decide), ?_⟩
+    exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_of_eq minted.arrived.symm)
+
+/-- The ops that create a record. Each calls the System program. -/
+def Calling (op : UInt8) : Prop := op = 1 ∨ op = 4 ∨ op = 5 ∨ op = 9 ∨ op = 12 ∨ op = 13
 
 instance (op : UInt8) : Decidable (Calling op) := by
   unfold Calling
   infer_instance
 
-/-- **An instruction of the new module whose op calls no other program keeps what Core relies on.** -/
-theorem coreRely_no_call {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHandler} (notCore : pid ≠ w.progId)
-    (coreSys : w.progId ≠ systemProgId) (notSpl : pid ≠ splTokenProgId)
+/-- **An instruction of the new module whose op creates no record keeps what Core relies on.** -/
+theorem coreRely_no_create {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHandler} (notCore : pid ≠ w.progId)
+    (coreSys : w.progId ≠ systemProgId) (coreSpl : w.progId ≠ splTokenProgId) (notSpl : pid ≠ splTokenProgId)
     (policy : CpiPolicyNested pid hCpi) (bounds : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
     (quiet : ¬ Calling (byteArrayRead ix 0)) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.Incentives.entry ms sg ix hCpi) := by
   refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun post run => ?_
-  refine coreRely_of_changed notCore coreSys notSpl live ?_
+  refine coreRely_of_changed notCore coreSys coreSpl notSpl live ?_
   rw [entry_rows] at run
   have ran : RanCalling (CheckedDispatch.dispatchRows rows Err.invalidInstructionData) c ms sg ix pid
       (commitIx c ms sg post) post.cpiCalls :=
@@ -255,7 +339,7 @@ theorem coreRely_no_call {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHand
   obtain ⟨long, handler, member, done⟩ := RanCalling.row bounds ran (by decide)
   have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit), byteArrayRead ix 0 = op →
       RanCalling (CheckedDispatch.exactly n one refused) c ms sg ix pid (commitIx c ms sg post) post.cpiCalls →
-      n < 2 ^ 64 → (∀ d : Attempt entry op n, d.ok → Changed d.pid d.c d.committed) →
+      n < 2 ^ 64 → (∀ d : Attempt entry op n, d.c = c → d.metas = ms → d.ok → Changed d.pid d.c d.committed) →
       Changed pid c (commitIx c ms sg post) := by
     intro op n one byte exact small holds
     obtain ⟨count, -⟩ := RanCalling.exactly bounds exact small
@@ -272,25 +356,25 @@ theorem coreRely_no_call {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHand
         | .ok _ post => commitIx d.c d.metas d.sg post
         | .err _ _ => d.c) = _
       rw [run']
-    have := holds d ⟨post, run'⟩
+    have := holds d rfl rfl ⟨post, run'⟩
     rwa [after] at this
   simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
   have calling : ∀ op : UInt8, byteArrayRead ix 0 = op → Calling op → Changed pid c (commitIx c ms sg post) :=
     fun _ byte is => absurd (byte ▸ is) quiet
   rcases member with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ |
     ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
-  · exact go 0 _ _ h done (by decide) init_changed
+  · exact go 0 _ _ h done (by decide) fun d _ _ => init_changed d
   · exact calling 1 h (by decide)
-  · exact go 2 _ _ h done (by decide) submit_changed
-  · exact calling 3 h (by decide)
+  · exact go 2 _ _ h done (by decide) fun d _ _ => submit_changed d
+  · exact go 3 _ _ h done (by decide) fun d same metas => claim_changed d (by rw [same, metas]; exact live)
   · exact calling 4 h (by decide)
   · exact calling 5 h (by decide)
-  · exact go 6 _ _ h done (by decide) closeCheckpoint_changed
-  · exact go 7 _ _ h done (by decide) closeApplied_changed
-  · exact go 8 _ _ h done (by decide) vetoRate_changed
+  · exact go 6 _ _ h done (by decide) fun d _ _ => closeCheckpoint_changed d
+  · exact go 7 _ _ h done (by decide) fun d _ _ => closeApplied_changed d
+  · exact go 8 _ _ h done (by decide) fun d _ _ => vetoRate_changed d
   · exact calling 9 h (by decide)
-  · exact go 10 _ _ h done (by decide) vetoWeight_changed
-  · exact go 11 _ _ h done (by decide) vetoAdd_changed
+  · exact go 10 _ _ h done (by decide) fun d _ _ => vetoWeight_changed d
+  · exact go 11 _ _ h done (by decide) fun d _ _ => vetoAdd_changed d
   · exact calling 12 h (by decide)
   · exact calling 13 h (by decide)
 
