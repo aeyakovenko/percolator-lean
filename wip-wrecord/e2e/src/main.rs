@@ -18,15 +18,30 @@ fn key(n: u8) -> Address { Address::new_from_array([n; 32]) }
 #[derive(Clone, Copy)]
 enum Matcher { PropAmm { spread: u64, max: u64 }, Limit { price: u64, remaining: u64 }, Stub { price: u64, size: u64, bump: u64 } }
 
+/// Sets the clock to `$SLOT` if it is given, and returns the slot.
+fn clock(svm: &mut LiteSVM) -> u64 {
+    let mut c = svm.get_sysvar::<solana_clock::Clock>();
+    if let Ok(s) = std::env::var("SLOT") {
+        c.slot = s.parse().unwrap();
+        svm.set_sysvar(&c);
+    }
+    c.slot
+}
+
 fn run(dir: &str, name: &str, m: Matcher, buys: bool, limit: u64, want: Option<u64>) -> bool {
+    run_aged(dir, name, m, buys, limit, want, 0, buys as u8)
+}
+
+/// `age`: how many slots ago the market got its price. `side`: the taker's side byte in the instruction.
+#[allow(clippy::too_many_arguments)]
+fn run_aged(dir: &str, name: &str, m: Matcher, buys: bool, limit: u64, want: Option<u64>, age: u64, side: u8) -> bool {
     let core = key(7);
     let quoter = key(8);
     let mut svm = LiteSVM::new();
     let file = match m { Matcher::PropAmm { .. } => "propamm.so", Matcher::Limit { .. } => "limit.so", _ => "stub.so" };
     svm.add_program(core, &std::fs::read(format!("{dir}/core.so")).unwrap()).unwrap();
     svm.add_program(quoter, &std::fs::read(format!("{dir}/{file}")).unwrap()).unwrap();
-    let slot = svm.get_sysvar::<solana_clock::Clock>().slot;
-    println!("clock slot {slot}");
+    let slot = clock(&mut svm);
     let payer = Keypair::new();
     let user = Keypair::new();
     let maker_owner = key(9);
@@ -48,7 +63,7 @@ fn run(dir: &str, name: &str, m: Matcher, buys: bool, limit: u64, want: Option<u
     put(&mut mk, 8, 100);
     mk[16..48].copy_from_slice(dex.as_ref());
     // margins 10% and 5%, mark, staleness, most contracts, most move
-    for (at, v) in [(208, 1000), (216, 500), (280, MARK), (264, 1000), (288, slot), (248, 10_000_000_000), (240, 1000)] {
+    for (at, v) in [(208, 1000), (216, 500), (280, MARK), (264, 1000), (288, slot.wrapping_sub(age)), (248, 10_000_000_000), (240, 1000)] {
         put(&mut mk, at, v)
     }
     let mut c = vec![0u8; if let Matcher::Limit { .. } = m { 896 } else { 272 }];
@@ -88,7 +103,7 @@ fn run(dir: &str, name: &str, m: Matcher, buys: bool, limit: u64, want: Option<u
         AccountMeta::new_readonly(quoter, false), AccountMeta::new(ctx, false),
         AccountMeta::new_readonly(sysvar, false), AccountMeta::new(market, false)];
     // TradeWithMatcher, one market: only-reduce, buys, quantity, limit
-    let mut data = vec![23u8, 1, 0, buys as u8];
+    let mut data = vec![23u8, 1, 0, side];
     data.extend_from_slice(&QTY.to_le_bytes());
     data.extend_from_slice(&limit.to_le_bytes());
     let ix = Instruction { program_id: core, accounts: metas, data };
@@ -141,5 +156,18 @@ fn main() {
     all &= run(dir, "stub price 0", Stub { price: 0, size: QTY, bump: 1 }, true, 2_010_000, None);
     all &= run(dir, "stub old number", Stub { price: 2_001_000, size: QTY, bump: 0 }, true, 2_010_000, None);
     all &= run(dir, "stub price outside the band", Stub { price: 2_100_002, size: QTY, bump: 1 }, true, 3_000_000, None);
+    let honest = Stub { price: 2_001_000, size: QTY, bump: 1 };
+    // a wrong side byte in the instruction
+    all &= run_aged(dir, "side byte 2 refused", honest, true, 2_001_000, None, 0, 2);
+    all &= run_aged(dir, "side byte 255 refused", honest, true, 2_001_000, None, 0, 255);
+    // the age of the price, also across the 32 bit boundary (with SLOT above 2^32); staleness is 1000
+    let now = clock(&mut LiteSVM::new());
+    all &= run_aged(dir, "price of age 1000 is young", honest, true, 2_001_000, Some(QTY), now.min(1000), 1);
+    if now > 1000 {
+        all &= run_aged(dir, "price of age 1001 is old: refused", honest, true, 2_001_000, None, 1001, 1);
+    }
+    if now > 1 << 32 {
+        all &= run_aged(dir, "price 2^32 slots old: refused", honest, true, 2_001_000, None, 1 << 32, 1);
+    }
     if !all { std::process::exit(1) }
 }

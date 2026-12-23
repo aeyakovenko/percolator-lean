@@ -37,7 +37,12 @@ fn run(dir: &str, w: &World, legs: &[(u8, u8, u64)]) -> Out {
     let mut svm = LiteSVM::new();
     svm.add_program(core, &std::fs::read(format!("{dir}/core.so")).unwrap()).unwrap();
     svm.add_program(quoter, &std::fs::read(format!("{dir}/propamm.so")).unwrap()).unwrap();
-    let slot = svm.get_sysvar::<solana_clock::Clock>().slot;
+    let mut clock = svm.get_sysvar::<solana_clock::Clock>();
+    if let Ok(s) = std::env::var("SLOT") {
+        clock.slot = s.parse().unwrap();
+        svm.set_sysvar(&clock);
+    }
+    let slot = clock.slot;
     let (payer, user) = (Keypair::new(), Keypair::new());
     svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
     let (dex, taker, maker, ctx) = (key(1), key(2), key(3), key(4));
@@ -178,6 +183,16 @@ fn main() {
         && get(&o.taker, 104) == big + 100_000 && get(&o.taker, 112) == 0 && get(&o.markets[0], 336) == 0
         && get(&o.markets[0], 344) == 0 && get(&o.markets[0], 352) == 0;
     all &= show("close clears both records", pass, &o);
+
+    // a stored side byte that is neither 1 nor 2, and no state the program ever makes: the call must not succeed
+    for bad in [0u8, 3, 255] {
+        let taker = Pos { units: 1_000_000, side: bad, k: K, unpaid: 0 };
+        for buys in [0u8, 1] {
+            let w = one(big, taker, short(1_000_000, K, 0), (0, 0));
+            let o = run(dir, &w, &[(0, buys, 1_000_000)]);
+            all &= show(&format!("stored side {bad}, buys {buys}"), !o.ok, &o);
+        }
+    }
 
     // compute units with 1 and 8 markets, opening and closing
     for n in [1usize, 2, 8] {
