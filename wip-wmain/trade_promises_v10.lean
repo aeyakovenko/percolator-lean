@@ -13,8 +13,10 @@ other side is a portfolio whose owner chose a matcher: a program that answers ho
 The trade itself is the same: sentences 1 to 11 are about both. 12 and 13 are about who may ask, 14 and 15 are what
 Op 23 adds, 16 to 18 are what works.
 
-Op 11: accounts dex, market, buyer, seller, their two owners (sign), then every other market in which either holds a
-position. Data: `[11, buyer only reduces, seller only reduces, quantity : u64, price : u64]`.
+Op 11: accounts dex, buyer, seller, their two owners (sign), then every market that is traded or in which either holds
+a position, in ascending market number. Data: `[11, markets]`, then for each passed market `[buyer only reduces, seller
+only reduces, quantity : u64, price : u64]`; quantity 0: the market is not traded. The first portfolio buys and the
+second sells, in every traded market.
 Op 23: accounts dex, taker, taker's owner (signs), maker, matcher program, matcher account, the instructions sysvar
 (with it a matcher can see which instruction it runs in, so an order book can refuse everybody but Core), then every
 market that is traded or in which either holds a position, in ascending market number. Data: `[23, markets]`, then
@@ -140,18 +142,26 @@ def Ready (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 
 /-! ### The two calls -/
 
-accounts PairAccounts := dex, market, buyer, seller, buyerOwner, sellerOwner
+accounts PairAccounts := dex, buyer, seller, buyerOwner, sellerOwner
 svm_call Pair accounts PairAccounts entry PortfolioProgram.Program.entry opcode IxOp.trade
-  records dex : Rec.Dex, market : Rec.Market, buyer : Rec.Portfolio, seller : Rec.Portfolio passed markets : Rec.Market
+  records dex : Rec.Dex, buyer : Rec.Portfolio, seller : Rec.Portfolio passed markets : Rec.Market
 
 accounts OfferAccounts := dex, taker, takerOwner, maker, matcher, ctx, instructions
 svm_call Offer accounts OfferAccounts entry PortfolioProgram.Program.entry opcode IxOp.tradeWithMatcher
   records dex : Rec.Dex, taker : Rec.Portfolio, maker : Rec.Portfolio passed markets : Rec.Market
 
-def Pair.fill (d : Pair) : Fill :=
-  { market := d.market.key, buyer := d.buyer.key, seller := d.seller.key,
-    qty := (byteArrayReadU64 d.ix 3).toNat, price := (byteArrayReadU64 d.ix 11).toNat,
-    buyerOnlyReduces := byteArrayRead d.ix 1 ≠ 0, sellerOnlyReduces := byteArrayRead d.ix 2 ≠ 0 }
+/-- What an Op 11 call says of one market. -/
+structure Leg where
+  (market : Pubkey) (buyerOnlyReduces sellerOnlyReduces : Bool) (qty price : UInt64)
+def Pair.legs (d : Pair) : List Leg := d.markets.zipIdx.map fun (m, i) =>
+  let at_ := 2 + 18 * i
+  ⟨m.key, byteArrayRead d.ix at_ ≠ 0, byteArrayRead d.ix (at_ + 1) ≠ 0, byteArrayReadU64 d.ix (at_ + 2),
+    byteArrayReadU64 d.ix (at_ + 10)⟩
+def Pair.traded (d : Pair) : List Leg := d.legs.filter (·.qty ≠ 0)
+/-- One fill for each traded market. -/
+def Pair.fills (d : Pair) : List Fill := d.traded.map fun l =>
+  { market := l.market, buyer := d.buyer.key, seller := d.seller.key, qty := l.qty.toNat, price := l.price.toNat,
+    buyerOnlyReduces := l.buyerOnlyReduces, sellerOnlyReduces := l.sellerOnlyReduces }
 
 /-- What the taker asks of one market. -/
 structure Ask where
@@ -188,7 +198,7 @@ structure Deal where
   (before after : Chain) (pid dex a b : Pubkey) (fills : List Fill)
 
 def Happened (d : Deal) : Prop := Sane d.before d.pid d.dex ∧
-  ((∃ t : Pair, t.ok ∧ d = ⟨t.c, t.after, t.pid, t.dex.key, t.buyer.key, t.seller.key, [t.fill]⟩) ∨
+  ((∃ t : Pair, t.ok ∧ d = ⟨t.c, t.after, t.pid, t.dex.key, t.buyer.key, t.seller.key, t.fills⟩) ∨
    (∃ t : Offer, t.ok ∧ d = ⟨t.c, t.after, t.pid, t.dex.key, t.taker.key, t.maker.key, t.fills⟩))
 
 /-! ### The trade -/
@@ -225,10 +235,8 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
     - if you open or take over anything, or pay a price outside the band around the mark: your cash and `credit`
       together also cover all initial margins (both as they are after the call, the traded markets included).
 
-    So who only reduces at a price inside the band needs no initial margin: the price costs at most the initial margin
-    that it frees (`close_in_band`). Not quite so in three cases: a position whose rest stays at the minimum margin
-    frees less, at most once; a fill worth less than a few millionths of a unit of money can cost two millionths more
-    than it frees; and cut sides are not covered. Credit never counts for a loss, a maintenance margin that has to be
+    So who only reduces at a price inside the band needs no initial margin: that frees at least the initial margin that
+    it costs, apart from rounding (`close_in_band`). Credit never counts for a loss, a maintenance margin that has to be
     locked, or a withdrawal. A portfolio has eight places: a ninth market is refused.
     WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
 def MoreNeedsAll : Prop := ∀ d, Happened d → ∀ p ∈ [d.a, d.b],
@@ -300,7 +308,7 @@ def OthersKeepTheirs : Prop := ∀ d, Happened d → ∀ ps : List Pubkey, ps.No
     of both sides change by exactly what the two traders' positions change (otherwise a market could never be resolved).
     What these sentences assume (`Sane`) is true again. -/
 def NothingElseChanges : Prop :=
-  (∀ t : Pair, t.ok → t.OnlyChanges [t.market.key, t.buyer.key, t.seller.key]) ∧
+  (∀ t : Pair, t.ok → t.OnlyChanges ([t.buyer.key, t.seller.key] ++ t.fills.map (·.market))) ∧
   (∀ t : Offer, t.ok → t.OnlyChanges ([t.taker.key, t.maker.key, t.ctx.key] ++ t.fills.map (·.market))) ∧
   ∀ d, Happened d → Sane d.after d.pid d.dex ∧
     (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
@@ -330,21 +338,26 @@ def Passed (c : Chain) (pid dex a b : Pubkey) (ms traded skip : List Pubkey) : P
   ∀ k, k ∈ ms ↔ k ∉ skip ∧ (k ∈ traded ∨ ∃ p ∈ [a, b], ∃ l ∈ positions c p, l.market = k)
 
 /-- What an Op 11 call must be: real accounts of one dex, two different portfolios, both owners signing with two
-    different keys, and every other market of the two. -/
+    different keys, every market that is traded or held, and at most 8 traded.
+    Every passed market has to be writable only because the framework asks it: traded ones are written, looked-at ones
+    are not. This costs parallelism. -/
 def Pair.Allowed (t : Pair) : Prop :=
-  t.ix.size = 19 ∧ t.Distinct ∧ t.market.writable ∧ t.buyer.writable ∧ t.seller.writable ∧
-  DexOf t.c t.pid t.dex.key ∧ MarketOf t.c t.pid t.dex.key t.market.key ∧
+  2 + 18 * t.markets.length ≤ t.ix.size ∧ t.Distinct ∧ t.buyer.writable ∧ t.seller.writable ∧
+  (∀ m ∈ t.markets, m.writable) ∧
+  DexOf t.c t.pid t.dex.key ∧
   PortfolioOf t.c t.pid t.dex.key t.buyer.key ∧ PortfolioOf t.c t.pid t.dex.key t.seller.key ∧
   t.buyer.before.owner = t.buyerOwner.key ∧ t.buyerOwner.signed ∧
   t.seller.before.owner = t.sellerOwner.key ∧ t.sellerOwner.signed ∧
-  Passed t.c t.pid t.dex.key t.buyer.key t.seller.key (t.markets.map (·.key)) [] [t.market.key]
+  t.traded.length ≤ 8 ∧
+  Passed t.c t.pid t.dex.key t.buyer.key t.seller.key (t.markets.map (·.key)) (t.traded.map (·.market)) []
 
 /-- The same for Op 23. The maker signs nothing: its portfolio names the matcher account, and the program that is asked
     is the one that owns that account. It is not a token program: Core never calls one for a matcher, so no vault can be
     named as a matcher account. The two owners are different. 1 to 8 markets are traded. -/
 def Offer.Allowed (t : Offer) : Prop :=
   t.ix.size = 2 + 18 * t.markets.length ∧ (byteArrayRead t.ix 1).toNat = t.markets.length ∧ t.Distinct ∧
-  t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ t.instructions.key = DslIxSysvar.sysvarInstructionsId ∧
+  t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
+  t.instructions.key = DslIxSysvar.sysvarInstructionsId ∧
   DexOf t.c t.pid t.dex.key ∧ PortfolioOf t.c t.pid t.dex.key t.taker.key ∧
   PortfolioOf t.c t.pid t.dex.key t.maker.key ∧
   t.taker.before.owner = t.takerOwner.key ∧ t.takerOwner.signed ∧
@@ -439,10 +452,10 @@ def OnlyGoodAnswers : Prop := ∀ t : Offer, t.ok → GoodAnswer t t.ctx.new
     It covers markets that a liquidation has cut. -/
 def ReducingAtTheMarkWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
-  let f := t.fill; let status := t.market.before.status
-  f.price = 0 → 0 < f.qty → 0 < t.market.before.markPrice → (status = STATUS_ACTIVE ∨ status = STATUS_WINDDOWN) →
-  (f.qty : Int) ≤ -position t.c f.buyer f.market → (f.qty : Int) ≤ position t.c f.seller f.market →
-  Ready t.c f.buyer [f] → Ready t.c f.seller [f] → t.ok
+  (∀ f ∈ t.fills, f.price = 0 ∧ 0 < (f.m t.c).markPrice ∧
+    ((f.m t.c).status = STATUS_ACTIVE ∨ (f.m t.c).status = STATUS_WINDDOWN) ∧
+    (f.qty : Int) ≤ -position t.c f.buyer f.market ∧ (f.qty : Int) ≤ position t.c f.seller f.market) →
+  Ready t.c t.buyer.key t.fills → Ready t.c t.seller.key t.fills → t.ok
 
 /-- The margin at the rate `bps` of `size` contracts in a market that no liquidation has cut: of the value at the mark,
     rounded up, and at least the market's `minMm`. -/
@@ -491,7 +504,7 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
 /-- 17. **Every other Op 11 trade works too**, with the same credit (`CanTrade`). -/
 def TradingWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
-  CanTrade t.c t.buyer.key t.seller.key [t.fill] → t.ok
+  t.fills ≠ [] → CanTrade t.c t.buyer.key t.seller.key t.fills → t.ok
 
 /-- The matcher accepts the call, and whatever it leaves, its account then holds a good answer that both can trade. -/
 def MatcherAnswers (t : Offer) : Prop :=
@@ -517,13 +530,14 @@ def Promises : Prop := OnlyWhatFits ∧ PositionsMove ∧ ExactCost ∧ MoreNeed
   AnsweredTradesWork ∧ CreditIsThere
 
 /-- Trades happen, at a price off the mark with a fee: both open, both close, and a position is handed over; one call
-    with "only reduce"; one trade that needs the credit; and one Op 23 call that closes in one market and opens in
-    another. -/
+    with "only reduce"; one that trades two markets; one trade that needs the credit; and one Op 23 call that closes in
+    one market and opens in another. -/
 def PromisesNV : Prop :=
   (∀ part ∈ [Fill.bothOpen, Fill.bothClose, Fill.handedOver], ∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧
-    0 < part t.fill t.c ∧ t.fill.price ≠ 0 ∧ t.fill.price ≠ t.fill.mark t.c ∧ 0 < t.market.before.tradeFeeBps) ∧
-  (∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧ t.fill.buyerOnlyReduces) ∧
-  (∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧ 0 < t.fill.adds t.c t.buyer.key ∧
+    ∃ f ∈ t.fills, 0 < part f t.c ∧ f.price ≠ 0 ∧ f.price ≠ f.mark t.c ∧ 0 < (f.m t.c).tradeFeeBps) ∧
+  (∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧ ∃ f ∈ t.fills, f.buyerOnlyReduces) ∧
+  (∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧ 2 ≤ t.fills.length) ∧
+  (∃ t : Pair, t.ok ∧ Sane t.c t.pid t.dex.key ∧ (∃ f ∈ t.fills, 0 < f.adds t.c t.buyer.key) ∧
     cash t.after t.buyer.key < initialMargins t.after t.buyer.key) ∧
   ∃ t : Offer, t.ok ∧ Sane t.c t.pid t.dex.key ∧
     (∃ f ∈ t.fills, 0 < f.bothClose t.c) ∧ ∃ f ∈ t.fills, 0 < f.bothOpen t.c
