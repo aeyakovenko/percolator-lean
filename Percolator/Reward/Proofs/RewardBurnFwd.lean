@@ -309,8 +309,8 @@ private theorem burn_propMem_lens {c : Chain} {pid : Pubkey} {ms : List TxAccMet
     unfold cpiDataLensValid
     rw [hInvInfos]
     simp only [List.all_cons, List.all_nil, Bool.and_true, hEscWrAllows, hEscOwnEq,
-      hMintWrAllows, hMintOwnEq, hAuthNotWr, Bool.not_true, Bool.not_false, Bool.or_self,
-      Bool.true_or, ↓reduceIte, Bool.false_eq_true]
+      hMintWrAllows, hMintOwnEq, hAuthNotWr, Bool.not_true, Bool.not_false,
+      ↓reduceIte, Bool.false_eq_true]
     have hLE := hInfoLenEq infoEsc (.inl rfl)
     have hLM := hInfoLenEq infoMint (.inr (.inl rfl))
     have hOE := hOrigSlot iEsc infoEsc hIE.2.1 (by
