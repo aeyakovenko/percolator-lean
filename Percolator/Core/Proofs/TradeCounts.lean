@@ -6,8 +6,8 @@ import Percolator.Core.Proofs.TradeSentences
 /-!
 # What a trade owes the histories, from `TradeDone.Done`
 
-Both trades keep `ExactCounts` (`exactCounts`) and keep each market a market (`marketsLast`); no call makes a market
-(`was_market`), and grow positions only of the two traders (`growth`).
+Both trades keep `ExactCounts` (`exactCounts`), make no market (`was_market`), and grow positions only of the two
+traders (`growth`). That a market stays one is in `MarketTrade.lean`.
 -/
 set_option autoImplicit false
 
@@ -19,7 +19,6 @@ open Percolator.Core.Audit.Exact Percolator.Core.Audit.Never
 open Percolator.Core.Audit.Resolve (Covered)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeBatch (Offer Result whole)
-open Percolator.Core.Proofs.Never (MarketsLast)
 
 /-! ### What changes: the two portfolios and the traded markets -/
 
@@ -105,29 +104,6 @@ theorem was_market {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {d
     exact dexSame ▸ was
   · unfold MarketOf marketAt at is ⊢
     rwa [same] at is
-
-theorem marketsLast {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
-    (statuses : Proofs.Never.Statuses d.before d.pid) : MarketsLast d.pid d.before d.after := by
-  refine ⟨fun dex k is => .inl ?_, fun dex k is => .inl (was_market done is)⟩
-  rcases traded_or_kept done (.inl is.2.1) (.inl is.1) with traded | same
-  · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
-    obtain ⟨account, m, now⟩ := market_after done mem
-    have now' : marketNow d.after f.market = marketWith (marketNow d.before f.market) m := now
-    refine ⟨⟨account.1.trans is.1, account.2.2.1.trans is.2.1, account.2.2.2.trans is.2.2.1, ?_⟩, ?_, ?_, ?_⟩
-    · rw [now]
-      exact is.2.2.2
-    · rw [now']
-      rfl
-    · rw [now']
-      exact UInt8.le_refl _
-    · rw [now']
-      exact statuses dex _ is
-  · have view : marketNow d.after k = marketNow d.before k := by
-      unfold marketNow
-      rw [same]
-    refine ⟨?_, view ▸ rfl, view ▸ UInt8.le_refl _, view ▸ statuses dex k is⟩
-    unfold MarketOf marketAt at is ⊢
-    rwa [same]
 
 /-! ### Only the two traders' positions grow -/
 
