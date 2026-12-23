@@ -133,7 +133,7 @@ theorem meets_iff (d : Audit.OpenRealm) (signer : PdaSigner (Fin 4)) :
     d.Meets (handler signer d.c.slot) ↔
       (d.metas.length = 4 ∧ d.Distinct) ∧ 0 < d.period ∧
       (d.realm.signed ∧ d.realm.writable ∧ IsRecord d.realm.old d.pid GovRealm.size 0) ∧
-      NobodyCanFreeze d.mint.old ∧ OnlyFor d.vault.old d.mint.key d.authority.key := by
+      Audit.NobodyCanFreeze d.mint.old ∧ OnlyFor d.vault.old d.mint.key d.authority.key := by
   constructor
   · rintro ⟨count, distinct, sat, v, new, read, -⟩
     obtain ⟨mintOk, vaultOk, positive, -⟩ := (read_iff d signer v).mp read

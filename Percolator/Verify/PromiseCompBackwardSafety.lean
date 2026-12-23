@@ -1,8 +1,8 @@
+import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractInsuranceSpecs
 import Percolator.Verify.PromiseVaultLp
 import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.Vault.Proofs.VaultDslEq
-import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 
 /-!
 # Companion backward safety (`#200` items 1, 2, 14)
@@ -418,19 +418,14 @@ theorem pvCancel_requires_owner_signer {input : Ptr} {s t : SvmState}
   svm_peel_ext_all run
   exact ⟨vault, receipt, owner, ix, prog, hp, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›⟩
 
-/-- **LimitMatcher `CancelAll` (Op 4)**: `owner` signed, and `book` is this program's `MAGIC_MRET` recording `owner`. -/
-theorem limitMatcher_cancelAll_requires_owner_signer {input : Ptr} {s t : SvmState}
-    (run : LimitMatcher.handleCancelAll input s = .ok () t) :
-    ∃ (book owner : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
-      parseStrict2 input PErr.aliasedAccounts s = .ok (book, owner, ix, prog) s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ accOwner s book = readPubkey s prog ∧
-      s.readU32 (book.dataPtr + LimitMatcher.BookOff.magic) = MAGIC_MRET ∧
-      accKey s owner = readPubkey s (book.dataPtr + LimitMatcher.BookOff.owner) := by
-  rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at run
-  unfold Percolator.LimitMatcher.Ref.handleCancelAll at run
-  obtain ⟨⟨book, owner, ix, prog⟩, hp, run⟩ := bind_pureM_ok run
-  dsimp only at run
-  svm_peel_ext_all run
-  exact ⟨book, owner, ix, prog, hp, ‹_›, ‹_›, ‹_›, ‹_›⟩
 
+section Limit
+open Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.LimitBook.Proofs (onlyIf)
+
+/-- Only the book's owner, who signs, cancels all orders. -/
+theorem limitMatcher_cancelAll_requires_owner_signer (d : CancelAll) (ok : d.ok) : ByOwner d.pid d.book d.owner :=
+  (onlyIf.2.2.2.2.1 d ok).2.2
+
+end Limit
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCompBackwardSafety."

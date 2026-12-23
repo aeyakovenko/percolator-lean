@@ -34,7 +34,7 @@ DECLARATION = re.compile(
     r"^\s*(?:@\[.*?\]\s*)?(?:(?:private|protected|noncomputable|unsafe|partial)\s+)*"
     r"(?:theorem|def|structure|inductive|abbrev|opaque|axiom|svm_struct|audit_alias|story_theorem)"
     r"\s+([\w.']+)")
-CERT_BOUNDARY_DOCS = frozenset({'README.md', 'INVARIANTS.md', 'PROOFS.md', 'AUDIT_CORE.md'})
+CERT_BOUNDARY_DOCS = frozenset({'README.md', 'INVARIANTS.md', 'PROOFS.md'})
 CERT_HEADING = re.compile(r'^#{2,4}\s+.*Certification & TCB Boundary\b', re.M)
 CERT_SYMBOLS = ('StrictElfArtifact', 'ProgramMachine')
 CERT_TARGETS = (

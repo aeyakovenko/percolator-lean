@@ -3,9 +3,9 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 86 operations are done.**
+**13 of 86 operations are done.**
 5 more are declared from the input on, but in an older handler form.
-17 more run a declared handler that still gets its accounts from code by hand.
+13 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -24,7 +24,7 @@ holds old and new code side by side, so it gets no number.
 | Vault | 0 of 10 | in transition | in transition |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
-| PropAmm, OracleAmm, LimitMatcher | 1 of 13 | in transition | in transition |
+| PropAmm, OracleAmm, LimitMatcher | 3 of 13 | in transition | in transition |
 
 No program is finished yet, so there is no number yet.
 <!-- end lines -->
@@ -132,15 +132,15 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
-| PropAmm 1 | Update | accounts by hand | - | before | no Works |
-| PropAmm 2 | Quote | no | - | before | no Works |
+| PropAmm 1 | Update | yes | propamm | before | no Works |
+| PropAmm 2 | Quote | yes | propamm | before | no Works |
 | OracleAmm 0 | Init | no | - | before | no Works |
 | OracleAmm 2 | Quote | no | - | before | no Works |
 | OracleAmm 3 | RequestExit | accounts by hand | - | before | no Works |
 | OracleAmm 4 | CancelExit | accounts by hand | - | before | no Works |
-| LimitMatcher 0 | InitBook | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 1 | PlaceOrder | no | limit-277 | before | no Works |
-| LimitMatcher 2 | FillOrders | no | limit-277 | before | no Works |
-| LimitMatcher 3 | CancelOrder | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 4 | CancelAll | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 5 | CrankTrailing | no | limit-277 | before | no Works |
+| LimitMatcher 0 | InitBook | yes | - | not yet | all |
+| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
+| LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |
+| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
+| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
+| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |

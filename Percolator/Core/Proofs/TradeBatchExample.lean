@@ -20,7 +20,7 @@ def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, true⟩, 0, 
 def held (long short : UInt64) : Position :=
   ⟨dollars long, dollars short, 1000000000000, 0, dollars 50, dollars 100, dollars 50⟩
 /-- The trader sells 1000 contracts at the mark. The LP is short and buys them. -/
-def close (n : UInt64) : Offer := ⟨terms, ⟨4, dollars 1000, 0⟩, fell n, false, held 1000 0, held 0 1000⟩
+def close (n : UInt64) : Offer := ⟨terms, ⟨dollars 1000, 0⟩, fell n, false, held 1000 0, held 0 1000⟩
 def purse (free : UInt64) : Purse := ⟨dollars free, dollars 100, dollars 100, dollars 200, ⟨0, 0, 0, 0, false⟩⟩
 
 /-- A loss of 55 is paid: 50 come from the lock and 5 from the free money. All that `trade_works` asks for holds. -/
@@ -32,14 +32,14 @@ theorem small_loss : ∃ r, (whole false false 0 0 (purse 10) (purse 1000) [clos
     all_goals
       refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
         ⟨by decide, by decide, by decide, by decide⟩⟩
-      exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+      exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
         .inl (by decide)⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
 
 /-- A market without positions, and an order that opens 100 contracts there, 1% above the mark. -/
 def opening : Offer :=
-  ⟨terms, ⟨4, dollars 100, 1010000⟩, ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0⟩, true, ⟨0, 0, 0, 0, 0, 0, 0⟩,
+  ⟨terms, ⟨dollars 100, 1010000⟩, ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0⟩, true, ⟨0, 0, 0, 0, 0, 0, 0⟩,
     ⟨0, 0, 0, 0, 0, 0, 0⟩⟩
 
 /-- Two newcomers with 100 dollars each open positions in two markets with one call. -/
@@ -50,7 +50,7 @@ theorem both_open : ∃ r, (whole true true 0 0 ⟨dollars 100, 0, 0, 0, ⟨0, 0
     obtain rfl : f = opening := by simpa using hf
     refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
       ⟨by decide, by decide, by decide, by decide⟩⟩
-    refine ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inr fun oi h => ?_⟩
     simp only [opening, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl
@@ -62,7 +62,7 @@ theorem both_open : ∃ r, (whole true true 0 0 ⟨dollars 100, 0, 0, 0, ⟨0, 0
 def owes (cash : UInt64) : Book := { fell 0 with pool := ⟨dollars cash, 0, dollars 100, 0⟩ }
 /-- With 10 dollars free and 50 locked he buys 100 contracts more. All 1100 then need 110 dollars of initial margin. -/
 def more (cash : UInt64) : Offer :=
-  ⟨terms, ⟨4, dollars 100, 0⟩, owes cash, true, { held 1000 0 with unpaid := dollars 100 }, held 0 1000⟩
+  ⟨terms, ⟨dollars 100, 0⟩, owes cash, true, { held 1000 0 with unpaid := dollars 100 }, held 0 1000⟩
 def holder : Purse := ⟨dollars 10, dollars 50, dollars 50, dollars 100, ⟨0, 0, 0, 0, false⟩⟩
 
 /-- If the market has 50 of the 100 dollars, half of his gain counts: 60 dollars and 50 of credit are enough. -/
@@ -72,7 +72,7 @@ theorem gain_counts : ∃ r, (whole true true 0 0 holder (purse 1000) [more 50])
     obtain rfl : f = more 50 := by simpa using hf
     refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
       ⟨by decide, by decide, by decide, by decide⟩⟩
-    refine ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inr fun oi h => ?_⟩
     simp only [more, owes, fell, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl
