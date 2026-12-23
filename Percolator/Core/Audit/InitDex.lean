@@ -99,7 +99,9 @@ def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid
 /-- A dex that no market or portfolio names yet is sane and backed: it records no money, and its vault holds none.
     That over every history nothing names a dex before it exists is to be proved in History. -/
 def StartsBacked : Prop := ∀ d : Call, d.ok →
-  (∀ k, ¬ IsMarket d.c d.pid d.dex.key k ∧ ¬ IsPortfolio d.c d.pid d.dex.key k) →
+  -- `MarketOf` and `IsMarket` name the same accounts by two layouts; `Sane` reads one and `Backed` the other
+  (∀ k, ¬ MarketOf d.c d.pid d.dex.key k ∧ ¬ PortfolioOf d.c d.pid d.dex.key k ∧
+    ¬ IsMarket d.c d.pid d.dex.key k ∧ ¬ IsPortfolio d.c d.pid d.dex.key k) →
   Positions.Sane d.after d.pid d.dex.key ∧ Backed d.after d.pid d.dex.key d.vault.key
 
 /-- 6. The vault is locked from the start. -/
