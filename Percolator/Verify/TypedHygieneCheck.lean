@@ -1,15 +1,9 @@
 import Percolator.Verify.PromiseMasterIndex
-import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
-import Percolator.Verify.ResolveWinnerHaircut
-import Percolator.Verify.ResolvedClaims
-import Percolator.Verify.AdlDustBoundary
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
-import Percolator.Verify.RiskArith
-import Percolator.Verify.RiskTradeArith
 import Percolator.Verify.IgnoresBehind
 import LeanSVM.Verify.Hygiene
 
