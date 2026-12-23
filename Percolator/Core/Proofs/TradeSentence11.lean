@@ -744,9 +744,9 @@ theorem sum_stays {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k 
   rw [held]
   omega
 
-/-- `Sane` is true again. `once`: no portfolio of the two holds a market number twice afterwards. -/
-theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    (once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup) : Sane d.after d.pid d.dex := by
+/-- `Sane` is true again. -/
+theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    Sane d.after d.pid d.dex := by
   refine ⟨fun ps nodup all k isM => ?_, fun p isP => ?_, fun k isM => ?_, fun k is => ?_⟩
   · have isM0 := (kinds_after done k).1.mp isM
     have before (ps : List Pubkey) (nodup : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p) :=
@@ -803,7 +803,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
         fun h => by rw [(stays _ m).2]; exact rest.2.2.2 h⟩
     case pos =>
       obtain ⟨-, -, others, free, sums, -⟩ := trader_of done two
-      refine ⟨sums, free, once p (by simpa using two), fun l hl => ?_⟩
+      refine ⟨sums, free, done.once p (by simpa using two), fun l hl => ?_⟩
       have inLegs : l ∈ legsIn d.after p l.market := by
         unfold legsIn
         exact List.mem_filter.mpr ⟨hl, decide_eq_true rfl⟩
@@ -913,8 +913,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
 
 /-- 11, the part about one deal. The part about the changed accounts is `Written.only`. -/
 theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
-    (sane : Sane d.before d.pid d.dex)
-    (once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup) :
+    (sane : Sane d.before d.pid d.dex) :
     Sane d.after d.pid d.dex ∧
     (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
       ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
@@ -933,7 +932,7 @@ theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d mat
       m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧
       m'.insFronted.toNat ≤ max m.insFronted.toNat
         ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat) := by
-  refine ⟨sane_after done sane once, fun p hp => ?_, fun f mem => ?_⟩
+  refine ⟨sane_after done sane, fun p hp => ?_, fun f mem => ?_⟩
   · have two : p = d.a ∨ p = d.b := by simpa using hp
     obtain ⟨-, sums, others, -⟩ := trader_of done two
     refine ⟨sums, fun l no => ?_⟩
