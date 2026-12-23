@@ -16,13 +16,14 @@ Any NEW loss goes to the user before the landing.
 
 NOT accepted. Before incentives-swap lands: c (a veto checks the target again) is repaired, and d (a new target is applied at most once) is answered. AFTER the landing, as a small push (#409): e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum, in any history).
 
-Asked, open (both with the user since 2026-12-23 16:37, through the team lead):
+Asked, open (with the user since 2026-12-23 16:37, through the team lead):
 - Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). If accepted, wreward removes `claimedQuote` and `claimedBids`, they have no use then.
 - Reward, burn mode 1 (bids go to a sink account instead of being burned): the new SettleEpoch accepts only mode 0.
-- Core, what an unpaid gain counts for when opening (#342 against sentence 4 of the trade text): asked 2026-12-23, numbers in `wfull-sim/`. Core test 6 stays until the answer.
 The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is closed on main (f8233e19).
 
 **Accepted 2026-12-23 (passed on by the team lead):** a new DEX may refuse wrapped SOL as its money. To be lifted later in one definition (`Money` in `InitDexNew.lean`).
+
+**Decided by the user 2026-12-23 (passed on by the team lead): an unpaid gain counts for opening, up to what its market can pay now.** For every active market `gain * min(funds, owed) / owed`, funds = the losers' payments in the pool + insurance that may still be lent. Sentence 4 of `trade_promises_v7` ("Unpaid gains do not count") would have been a loss against main (#342); Core test 6 found it, this decision repairs it. The trade text changes, the test stays. Numbers: `wfull-sim/`.
 
 **Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f are there. A lost promise about money or votes, or a real bug, still holds a landing.
 
@@ -74,7 +75,7 @@ Lines are from the inventory (909de490). A file with several promises has the st
 | TypedOracleAmmSpecs | 307 | The Oracle AMM fixes its settings at the start and quotes within bounds | OracleAmm, Adapter | Core, Vault, Oracles, Matchers | `OracleAmmAdd.*`, `OracleAmmParams` for the setup | setup rules: main. Quote **MISSING** | no. Does not follow: the quote |
 | AbstractCompanionSuite | 1,289 | Limit orders need their owner; Oracle AMM caps; vault deposit and withdrawal limits; Core's payments need their key | Core, Vault, Limit, OracleAmm, Adapter | Core, Vault, Oracles, Matchers | Limit: `NeverGrows`, `LimitAndSize`. Core: OnlyIf of the payments. Vault: `Payout.*`, draft Deposit | Limit: branch limit-277. Core: branch. Vault: sums main, deposit written. Oracle AMM **MISSING** | Limit: yes, restated from the new promises in Lean on limit-277, lost: a book can no longer be paused. Core 6, 8, 9, 21, 24, 25: the old Audit sentences are derived (`OldFromNew.lean`, four differences in `HANDOVER-six-payments.md`). Rest: no. Does not follow: the Oracle AMM quote |
 | TypedCompanionFixes | 314 | After-hours limits, a new vault receipt signs, a cap on reward bids, settling only from a fresh Pyth price, trailing orders only in an active market | Adapter, Vault, Reward, PropAmm, Limit | Core, Vault, Reward, Oracles, Matchers | `EwmaSettle`, `AdapterCrank.Age`, draft `Deposit.Fresh`, `Reward SettleEpoch.SetsTheNextRate` | Ewma, reward, adapter crank: main. Vault: written. PropAMM quote **MISSING** | Limit: yes, nothing lost. Rest: no. Does not follow: the PropAMM quote |
-| AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v5` (18 sentences), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | no |
+| AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v7` (18 sentences; 4 changes: a gain counts up to what its market can pay), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | no |
 | PromiseCoreTradeFwd | 537 | Two traders who reduce can always do it | Core | Core | `ReducingAtTheMarkWorks` (trade_promises_v5, 16) | written | no |
 | PromiseCoreBackwardSafety | 877 | Turning a position around needs both initial margins; a covered trader is not taken over again; a claim pays exactly | Core | Core, Oracles | `MoreNeedsAll`, `NeverMoreThanNeeded`, `ClaimCall.Effect` | claim: branch. Rest: written | no |
 | PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | no |
