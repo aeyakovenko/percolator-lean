@@ -70,9 +70,9 @@ def UpdateLeavesQuotable : Prop := ∀ d : Update, d.ok →
 /-- There is an update that works. -/
 def UpdateWorks : Prop := ∃ d : Update, d.ok
 
-/-! ## The quote (op 2): anybody may ask; the context is the only account -/
+/-! ## The quote (op 2): anybody may ask; the context and the maker's portfolio, which is not read -/
 
-accounts QuoteAcc := context
+accounts QuoteAcc := context, maker
 
 svm_call Quote accounts QuoteAcc entry entry opcode 2
 

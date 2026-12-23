@@ -16,7 +16,7 @@ open Percolator.PropAmm.Steps
 theorem quoteEntry_eq : quoteEntry = Handler.entry quoteSteps getClockSlot PErr.aliasedAccounts :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem quote_row : ((2 : UInt8), CheckedDispatch.exactly 1
+theorem quote_row : ((2 : UInt8), CheckedDispatch.exactly 2
     (Handler.entry quoteSteps getClockSlot PErr.aliasedAccounts)) ∈ rows := by
   rw [← quoteEntry_eq]
   exact List.Mem.tail _ (List.Mem.head _)
@@ -180,12 +180,19 @@ theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64)
 theorem quote_specs (d : Audit.Quote) :
     (∀ p ∈ quoteHandler.specs, p.2.Sat d.inputs p.1) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsContext (d.c.acctOrEmpty (d.key 0)) d.pid := by
-  have one : (Context.accountOf contextSize { writable := true }).Sat d.inputs (0 : Fin 1) ↔
+  have one : (Context.accountOf contextSize { writable := true }).Sat d.inputs (0 : Fin 2) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsContext (d.c.acctOrEmpty (d.key 0)) d.pid := by
     refine (d.sat_record 0 (Context.accountOf contextSize { writable := true }) rfl rfl rfl rfl
       (UInt64.le_refl _)).trans ⟨fun h => ⟨h.1 rfl, h.2.2⟩, fun h => ⟨fun _ => h.1, fun s => ?_, h.2⟩⟩
     cases s
-  simp only [quoteHandler, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, one]
+  -- nothing is asked of the maker's portfolio
+  have none_ : ({} : AccountSpec (Fin 2)).Sat d.inputs 1 := by
+    exact ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, trivial, fun h => absurd h (by decide),
+      fun _ _ h => (nomatch h), fun _ _ h => (nomatch h), fun h => Bool.noConfusion h, fun _ h => (nomatch h)⟩
+  change _ ↔ _
+  simp only [quoteHandler, contextSpec, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true,
+    and_true, one, none_]
+
 
 /-- The context with the request's number in its header. -/
 def started (d : Audit.Quote) : ByteArray :=
@@ -222,8 +229,8 @@ theorem quoteE_started (d : Audit.Quote) (record : IsContext d.context.old d.pid
 
 /-- What the loop does from the chain before the call. -/
 def Loops (d : Audit.Quote) (last : ByteArray) : Prop :=
-  (quoteLoop (0 : Fin 1) Quoting.count).result (quotingOf d.ix) d.ix
-    (StepHandler.startTable (fun _ => quoteHandler) (quoteLoop (0 : Fin 1) Quoting.count) d.inputs (quotingOf d.ix)
+  (quoteLoop (0 : Fin 2) Quoting.count).result (quotingOf d.ix) d.ix
+    (StepHandler.startTable (fun _ => quoteHandler) (quoteLoop (0 : Fin 2) Quoting.count) d.inputs (quotingOf d.ix)
       d.c.slot (quotingOf d.ix)) = .ok last
 
 theorem loops_iff (d : Audit.Quote) (record : IsContext d.context.old d.pid) (few : d.count ≤ 8) (last : ByteArray) :
@@ -306,7 +313,7 @@ theorem quote_works (d : Audit.Quote) (al : d.Allowed) : d.ok := by
     each⟩ := al
   have ixSmall : d.ix.size < 2 ^ 64 := by have := d.fits.2.2; omega
   have ready : Ready d := ⟨allowed, spread, fun i hi => (each i hi).2.2.2.2.1⟩
-  have unique_ : ((d.metas.take 1).map TxAccMeta.key).Nodup := by
+  have unique_ : ((d.metas.take 2).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (Nat.le_of_eq count)]
     exact distinct
   have specs := (quote_specs d).mpr ⟨writes, record⟩
@@ -318,16 +325,16 @@ theorem quote_works (d : Audit.Quote) (al : d.Allowed) : d.ok := by
       (fun j => (UInt64.ofNat (d.price (d.ask j)), d.filled (d.ask j))) d.count) :=
     (loops_iff d record most _).mpr
       ⟨_, fun j hj => (quoteE_ok d j _ fit).mpr ⟨ready, each j hj, rfl⟩, rfl⟩
-  obtain ⟨post, run, -⟩ := StepHandler.works_run (fun _ => quoteHandler) (quoteLoop (0 : Fin 1) Quoting.count)
-    (fun _ => quote_safe) (fun _ => quote_bounded) (refines (0 : Fin 1) Quoting.count) quote_checked d.c d.metas d.sg
+  obtain ⟨post, run, -⟩ := StepHandler.works_run (fun _ => quoteHandler) (quoteLoop (0 : Fin 2) Quoting.count)
+    (fun _ => quote_safe) (fun _ => quote_bounded) (refines (0 : Fin 2) Quoting.count) quote_checked d.c d.metas d.sg
     d.ix d.pid PErr.aliasedAccounts d.cpi d.linked d.returns d.fits d.enough unique_ long (quotingOf d.ix)
     (quotingOf d.ix) _ specs (fun p listed => nomatch listed) read rfl result
   refine ⟨post, ?_⟩
-  have routed : entry ACC_MEM_LO d.start = CheckedDispatch.exactly 1
+  have routed : entry ACC_MEM_LO d.start = CheckedDispatch.exactly 2
       (Handler.entry quoteSteps getClockSlot PErr.aliasedAccounts) Err.invalidArgument ACC_MEM_LO d.start :=
     (congrFun (congrFun table ACC_MEM_LO) d.start).trans
       (Handler.dispatchRows_run d.fits d.opcode.1 (by rw [d.opcode.2]; exact quote_row) unique)
-  have one : d.metas.length = 1 := count
+  have one : d.metas.length = 2 := count
   rw [routed, CheckedDispatch.exactly_run (st := d.start) d.fits rfl (by decide), ite_eq_right (by omega),
     ite_eq_right (by omega)]
   exact run
@@ -398,19 +405,19 @@ def quoteIx : ByteArray :=
     (u64ToLeBytes 0).toArray⟩
 
 def quoting : Audit.Quote where
-  c := WitnessAuto.mkChain 10 [quoteContext]
+  c := WitnessAuto.mkChain 10 [quoteContext, ownerAcct]
   pid := progKey
   sg := []
   ix := quoteIx
-  metas := [⟨contextKey, true⟩]
+  metas := [⟨contextKey, true⟩, ⟨ownerKey, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
-  enough := Nat.le_refl 1
-  fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 1 ≤ _ by decide) (by decide) fun m member =>
+  enough := Nat.le_refl 2
+  fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 2 ≤ _ by decide) (by decide) fun m member =>
     Nat.le_trans (by
       revert m
-      decide +kernel : ((WitnessAuto.mkChain 10 [quoteContext]).acctOrEmpty m.key).data.size ≤ 10_000)
+      decide +kernel : ((WitnessAuto.mkChain 10 [quoteContext, ownerAcct]).acctOrEmpty m.key).data.size ≤ 10_000)
       (by decide)
   opcode := by decide +kernel
   policy := defaultCpiHandler_satisfies_cpiPolicyNested progKey
