@@ -25,7 +25,7 @@ private theorem positions_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n :
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_lock : LockOpStep IxOp.setPortfolioMatcher :=
-  of_handler (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -49,7 +49,7 @@ theorem matcher_lock : LockOpStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral :=
-  of_handler (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -81,7 +81,7 @@ theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_lock : LockOpStep IxOp.closeAccount :=
-  of_handler (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -116,7 +116,7 @@ theorem closePortfolio_lock : LockOpStep IxOp.closeAccount :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_lock : LockOpStep IxOp.claimResolved :=
-  of_handler (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -274,10 +274,10 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact of_same Untouch.createMarket_same
     | exact of_same Untouch.price_same
     | exact of_same Untouch.newPfl_same
-    | exact of_same (Untouch.deposit_same .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry))
+    | exact of_same (Untouch.deposit_same .portfolio Percolator.Core.itself)
     | exact withdraw_lock
-    | exact of_same (Untouch.deposit_same .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry))
-    | exact of_same (Untouch.potPayout_same .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry))
+    | exact of_same (Untouch.deposit_same .insurance Percolator.Core.itself)
+    | exact of_same (Untouch.potPayout_same .insurance Percolator.Core.itself)
     | exact refresh_lock
     | exact liquidate_lock
     | exact clear_lock
@@ -287,8 +287,8 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact closePortfolio_lock
     | exact of_same Untouch.claimReward_same
     | exact matcher_lock
-    | exact of_same (Untouch.deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry))
-    | exact of_same (Untouch.potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry))
+    | exact of_same (Untouch.deposit_same .buffer Percolator.Core.itself)
+    | exact of_same (Untouch.potPayout_same .buffer Percolator.Core.itself)
     | exact of_same Untouch.closeMarket_same
 
 /-- 4c of the headline page, for the table as it is. -/

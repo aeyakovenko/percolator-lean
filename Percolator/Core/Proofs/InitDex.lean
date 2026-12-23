@@ -10,6 +10,7 @@ import Percolator.Core.Proofs.WithdrawSane
 import LeanSVM.Verify.TypedRecordLemmas
 import LeanSVM.Verify.HandlerCpiWriteback
 import LeanSVM.Verify.MemBytesCore
+import Percolator.Core.Proofs.Program
 
 /-!
 # Proofs of the sentences of `Percolator.Core.Audit.InitDex`
@@ -26,6 +27,9 @@ open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl SaneOp
 theorem body_eq : initDexBody =
     fun input => Handler.createAccountEntry (.token dexVault) initDex (input := input) :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
+
+/-- A call of this operation runs its handler. -/
+theorem routed : Attempt.Routes Percolator.Core.program IxOp.initDex initDexEntry := routes (by simp [rows])
 
 theorem safe (signer : PdaSigner (Fin InitDexAcc.count)) (now : UInt64) : (initDex signer now).toUpdateN.Safe := by
   refine (initDex signer now).safe (tSpecs := fun _ => blankDex)
@@ -70,7 +74,7 @@ theorem did (d : Call) (ok : d.ok) :
       WroteBut d.c d.committed d.pid [(x.key InitDexAcc.dex, (g.fields 0 v d.c.slot new).words)]
         [x.key InitDexAcc.payer, x.key InitDexAcc.vault] := by
   intro x g
-  obtain ⟨length, ran⟩ := RanCalling.exactly d.fits (d.ran ok)
+  obtain ⟨length, ran⟩ := RanCalling.exactly d.fits (d.ran_routed routed ok)
   rw [body_eq] at ran
   obtain ⟨count, v, new, long, saw, apart, pda, signs, sys, token, plain, specs, read, computed, -, created, called,
     wrote⟩ := Handler.ran_create_token initDex (create := dexVault) (safe · _) (bounded · _) d.fits ran
@@ -522,6 +526,8 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     freeze, atCanonical, vaultW, unused⟩ := allowed
   obtain ⟨mintLamports, mintOwner, mintSize, ready, mintKey⟩ := money
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
+  change ∃ post, Percolator.Core.program ACC_MEM_LO d.start = .ok () post
+  rw [d.at_start routed]
   change ∃ post, CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO d.start =
     .ok () post
   rw [CheckedDispatch.exactly_run d.fits same, length, ite_eq_right (Nat.lt_irrefl _),
@@ -891,9 +897,10 @@ theorem exampleExists : Example := fun vault atSeeds apart =>
 /-! ### The step of a history -/
 
 /-- A call that succeeds passed exactly the six accounts. -/
-theorem exact_count (run : Attempt initDexEntry IxOp.initDex 0) (ok : run.ok) :
+theorem exact_count (run : Attempt Percolator.Core.program IxOp.initDex 0) (ok : run.ok) :
     run.metas.length = InitDexAcc.count := by
   obtain ⟨post, done⟩ := ok
+  rw [run.at_start routed] at done
   have same : run.start.mem = (serializeTx run.c run.metas run.sg run.ix run.pid).mem := rfl
   change CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO run.start =
     .ok () post at done
@@ -907,7 +914,7 @@ theorem exact_count (run : Attempt initDexEntry IxOp.initDex 0) (ok : run.ok) :
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Proofs.Never in
 /-- Over histories, InitDex takes no dex, market or portfolio away and names none. -/
 theorem opStep_initDex : OpStep IxOp.initDex :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows)) fun _ run ran _ _ _ => by
+  opStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ => by
     let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
     have ok : d.ok := ran
     change Step d.pid d.c d.committed
@@ -985,7 +992,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
 /-- Op 0 over a history: it keeps every DEX sane, for it only makes accounts too small to be a record. -/
 theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
   saneOpStep_of opStep_initDex fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows))
+    of_handler Percolator.Core.itself
       (Q := fun _ b => ∀ dex, Percolator.Core.Audit.Positions.Sane b dep.progId dex) reached byte step fun run ran pid same dex => by
         let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
         refine sane_of_same (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_

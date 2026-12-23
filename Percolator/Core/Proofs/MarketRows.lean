@@ -52,7 +52,7 @@ private theorem counters {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuse
   .market statuses was owner size marker (by rw [now]; rfl) (.inl (by rw [now]))
 
 theorem initDex_market : MarketOpStep IxOp.initDex :=
-  of_each (row IxOp.initDex Impl.initDexEntry) fun d ok _ statuses k => by
+  of_each Percolator.Core.itself fun d ok _ statuses k => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done k with same | ⟨before, now⟩
@@ -61,7 +61,7 @@ theorem initDex_market : MarketOpStep IxOp.initDex :=
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket_market : MarketOpStep IxOp.createMarket :=
-  of_each (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     have allowed := (Proofs.CreateMarket.works call).mp done
@@ -83,7 +83,7 @@ theorem createMarket_market : MarketOpStep IxOp.createMarket :=
 
 open Percolator.Core.Audit.Cranks in
 theorem price_market : MarketOpStep IxOp.updateOracle :=
-  of_each (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -104,7 +104,7 @@ theorem price_market : MarketOpStep IxOp.updateOracle :=
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_market : MarketOpStep IxOp.initPortfolio :=
-  of_each (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -117,9 +117,9 @@ theorem newPfl_market : MarketOpStep IxOp.initPortfolio :=
     have zero : (0 : UInt32) = Rec.Market.marker := unused.symm.trans is.2.2.1
     exact absurd zero (by decide)
 
-theorem deposit_market (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) :
+theorem deposit_market (kind : Audit.PayIn.Goal) :
     MarketOpStep kind.op :=
-  of_each routed fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
@@ -147,7 +147,7 @@ theorem deposit_market (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percol
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_market : MarketOpStep IxOp.withdrawCollateral :=
-  of_each (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have p := Proofs.Withdraw.did done
@@ -165,9 +165,8 @@ theorem withdraw_market : MarketOpStep IxOp.withdrawCollateral :=
     · exact token_none done p.paid.source.2.1 (p.paid.sourceBytes.2.1.trans p.paid.source.2.1)
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_market (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : MarketOpStep pot.op :=
-  of_each routed fun d ok _ statuses => by
+theorem potPayout_market (pot : Audit.PotPayout.Pot) : MarketOpStep pot.op :=
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -316,7 +315,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_market : MarketOpStep IxOp.startWindDown :=
-  of_each (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -342,7 +341,7 @@ theorem windDown_market : MarketOpStep IxOp.startWindDown :=
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
-  of_each (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -367,7 +366,7 @@ theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_market : MarketOpStep IxOp.claimResolved :=
-  of_each (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -396,7 +395,7 @@ theorem claim_market : MarketOpStep IxOp.claimResolved :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_market : MarketOpStep IxOp.setPortfolioMatcher :=
-  of_each (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -409,7 +408,7 @@ theorem matcher_market : MarketOpStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_market : MarketOpStep IxOp.closeAccount :=
-  of_each (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -427,7 +426,7 @@ theorem closePortfolio_market : MarketOpStep IxOp.closeAccount :=
 
 /-- The one that takes a market away, and only one that has ended. -/
 theorem closeMarket_market : MarketOpStep IxOp.closeMarket :=
-  of_attempts (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok sane statuses _ => by
+  of_attempts Percolator.Core.itself fun d ok sane statuses _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ :=
       d.ran_routed Audit.OwnerOps.routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
@@ -491,10 +490,10 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact createMarket_market
       | exact price_market
       | exact newPfl_market
-      | exact deposit_market .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+      | exact deposit_market .portfolio
       | exact withdraw_market
-      | exact deposit_market .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-      | exact potPayout_market .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+      | exact deposit_market .insurance
+      | exact potPayout_market .insurance
       | exact refresh_market
       | exact liquidate_market
       | exact clear_market
@@ -504,8 +503,8 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact closePortfolio_market
       | exact claimReward_market
       | exact matcher_market
-      | exact deposit_market .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-      | exact potPayout_market .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+      | exact deposit_market .buffer
+      | exact potPayout_market .buffer
       | exact closeMarket_market
   -- no call with another first byte succeeds
   · intro dep c c' metas sg data calls reached _ _ _ byte one

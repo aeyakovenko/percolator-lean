@@ -24,7 +24,7 @@ private theorem no_market {c : Chain} {pid dex k : Pubkey} {P : Prop} (is : Mark
 
 open Percolator.Core.Audit.Cranks in
 theorem price : InsurersOpStep IxOp.updateOracle :=
-  of_handler (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -32,7 +32,7 @@ theorem price : InsurersOpStep IxOp.updateOracle :=
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown : InsurersOpStep IxOp.startWindDown :=
-  of_handler (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -40,7 +40,7 @@ theorem windDown : InsurersOpStep IxOp.startWindDown :=
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl : InsurersOpStep IxOp.initPortfolio :=
-  of_handler (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -48,7 +48,7 @@ theorem newPfl : InsurersOpStep IxOp.initPortfolio :=
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve : InsurersOpStep IxOp.resolveMarket :=
-  of_handler (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -56,7 +56,7 @@ theorem resolve : InsurersOpStep IxOp.resolveMarket :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim : InsurersOpStep IxOp.claimResolved :=
-  of_handler (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -64,7 +64,7 @@ theorem claim : InsurersOpStep IxOp.claimResolved :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher : InsurersOpStep IxOp.setPortfolioMatcher :=
-  of_handler (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -72,21 +72,21 @@ theorem matcher : InsurersOpStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio : InsurersOpStep IxOp.closeAccount :=
-  of_handler (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
     exact .committed ok (.of_kept (closePortfolio_kept call ok) sane is)
 
-theorem deposit (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) :
+theorem deposit (kind : Audit.PayIn.Goal) :
     InsurersOpStep kind.op :=
-  of_handler routed fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     exact .of_kept (payIn_kept call ok) sane is
 
-theorem potPayout (pot : Audit.PotPayout.Pot) (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) :
+theorem potPayout (pot : Audit.PotPayout.Pot) :
     InsurersOpStep pot.op :=
-  of_handler routed fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     exact .of_kept (potPayout_kept call ok) sane is
@@ -99,7 +99,7 @@ theorem claimReward : InsurersOpStep IxOp.claimReward :=
 /-! ### Rows that touch no market -/
 
 theorem initDex : InsurersOpStep IxOp.initDex :=
-  of_handler (row IxOp.initDex Impl.initDexEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     rcases Proofs.InitDex.untouched call ok k with same | ⟨before, -⟩
     · exact .committed ok (.data (congrArg (·.data) same))
@@ -107,7 +107,7 @@ theorem initDex : InsurersOpStep IxOp.initDex :=
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket : InsurersOpStep IxOp.createMarket :=
-  of_handler (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.CreateMarket.Call :=
       { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     obtain ⟨-, -, -, -, -, -, isDex, -, unused, -⟩ := (Proofs.CreateMarket.works call).mp ok
@@ -119,7 +119,7 @@ theorem createMarket : InsurersOpStep IxOp.createMarket :=
     · exact absurd (unused.2.2.2.symm.trans is.2.2.1) (by decide)
 
 theorem withdraw : InsurersOpStep IxOp.withdrawCollateral :=
-  of_handler (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have p := Proofs.Withdraw.did (d := call) ok
     refine .of_keys [call.pfl.key, call.dest.key, call.vault.key] p.only fun m => ?_
@@ -134,7 +134,7 @@ theorem withdraw : InsurersOpStep IxOp.withdrawCollateral :=
 open Percolator.Core.Audit.OwnerOps in
 /-- A resolved market has lent nothing, and it closes only with an empty insurance. -/
 theorem closeMarket : InsurersOpStep IxOp.closeMarket :=
-  of_handler (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -217,10 +217,10 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
     | exact createMarket
     | exact price
     | exact newPfl
-    | exact deposit .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+    | exact deposit .portfolio
     | exact withdraw
-    | exact deposit .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+    | exact deposit .insurance
+    | exact potPayout .insurance
     | exact refresh
     | exact liquidate
     | exact clear
@@ -230,8 +230,8 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
     | exact closePortfolio
     | exact claimReward
     | exact matcher
-    | exact deposit .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+    | exact deposit .buffer
+    | exact potPayout .buffer
     | exact closeMarket
 
 /-- **4e of the headline page**, for the table as it is. -/

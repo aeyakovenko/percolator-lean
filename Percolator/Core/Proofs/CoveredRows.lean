@@ -24,7 +24,7 @@ local macro "row " op:ident e:term : term =>
 /-! ### Rows that change no portfolio -/
 
 theorem initDex_covered : CoveredStep IxOp.initDex :=
-  ⟨_, row IxOp.initDex Impl.initDexEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done p with same | ⟨before, -⟩
@@ -33,7 +33,7 @@ theorem initDex_covered : CoveredStep IxOp.initDex :=
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket_covered : CoveredStep IxOp.createMarket :=
-  ⟨_, row IxOp.createMarket Impl.CreateMarket.createEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     have allowed := (Proofs.CreateMarket.works call).mp done
@@ -48,7 +48,7 @@ theorem createMarket_covered : CoveredStep IxOp.createMarket :=
 
 open Percolator.Core.Audit.Cranks in
 theorem price_covered : CoveredStep IxOp.updateOracle :=
-  ⟨_, row IxOp.updateOracle Impl.NewPrice.priceEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -60,7 +60,7 @@ theorem price_covered : CoveredStep IxOp.updateOracle :=
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_covered : CoveredStep IxOp.startWindDown :=
-  ⟨_, row IxOp.startWindDown Impl.StartWindDown.windDownEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -72,7 +72,7 @@ theorem windDown_covered : CoveredStep IxOp.startWindDown :=
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve_covered : CoveredStep IxOp.resolveMarket :=
-  ⟨_, row IxOp.resolveMarket Impl.Resolve.resolveEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -84,9 +84,8 @@ theorem resolve_covered : CoveredStep IxOp.resolveMarket :=
 
 /-! ### Payments -/
 
-theorem deposit_covered (kind : Audit.PayIn.Goal)
-    (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) : CoveredStep kind.op :=
-  ⟨_, routed, fun d ok dex p _ is _ _ _ => by
+theorem deposit_covered (kind : Audit.PayIn.Goal) : CoveredStep kind.op :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
@@ -108,7 +107,7 @@ theorem deposit_covered (kind : Audit.PayIn.Goal)
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_covered : CoveredStep IxOp.withdrawCollateral :=
-  ⟨_, row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -123,9 +122,8 @@ theorem withdraw_covered : CoveredStep IxOp.withdrawCollateral :=
     · exact absurd here (not_size is q.paid.source.2.1 sizes.1)⟩
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_covered (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : CoveredStep pot.op :=
-  ⟨_, routed, fun d ok dex p _ is _ _ _ => by
+theorem potPayout_covered (pot : Audit.PotPayout.Pot) : CoveredStep pot.op :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -160,7 +158,7 @@ theorem claimReward_covered : CoveredStep IxOp.claimReward :=
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_covered : CoveredStep IxOp.initPortfolio :=
-  ⟨_, row IxOp.initPortfolio Impl.NewPortfolio.initEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -174,7 +172,7 @@ theorem newPfl_covered : CoveredStep IxOp.initPortfolio :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
-  ⟨_, row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -186,7 +184,7 @@ theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
-  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok dex p _ is ⟨unsigned, _⟩ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is ⟨unsigned, _⟩ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -207,7 +205,7 @@ theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
-  ⟨_, row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -260,7 +258,7 @@ theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_covered : CoveredStep IxOp.claimResolved :=
-  ⟨_, row IxOp.claimResolved Impl.Claim.claimEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -299,10 +297,10 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact createMarket_covered
     | exact price_covered
     | exact newPfl_covered
-    | exact deposit_covered .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+    | exact deposit_covered .portfolio
     | exact withdraw_covered
-    | exact deposit_covered .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_covered .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+    | exact deposit_covered .insurance
+    | exact potPayout_covered .insurance
     | exact refresh_covered
     | exact liquidate_covered
     | exact clear_covered
@@ -312,8 +310,8 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact closePortfolio_covered
     | exact claimReward_covered
     | exact matcher_covered
-    | exact deposit_covered .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_covered .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+    | exact deposit_covered .buffer
+    | exact potPayout_covered .buffer
     | exact closeMarket_covered
 
 /-- **Headline 1a**, for the table as it is. -/

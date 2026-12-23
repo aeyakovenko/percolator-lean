@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
-import Percolator.Core.Impl.CreateMarket
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Program
 
 /-!
 # Core Op 2 `CreateMarket`
@@ -28,7 +28,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 open Percolator.Core.Impl.CreateMarket
 
-svm_call Call accounts Create entry createEntry opcode IxOp.createMarket
+svm_call Call accounts Create entry Core.program opcode IxOp.createMarket
   records dex : Rec.Dex, market : Rec.Market
 /-- What the creator asks for, one field after the other. A key of 32 zero bytes means "nobody". -/
 def Call.terms (d : Call) : Terms where
