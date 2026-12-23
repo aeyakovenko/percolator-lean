@@ -1,7 +1,6 @@
 import Percolator.Core.Audit.TradeOp11
 import LeanSVM.Verify.WitnessAuto
-import Percolator.Core.Proofs.TradeRunOk
-import Percolator.Core.Proofs.TradeSigned
+import Percolator.Core.Proofs.TradeRunsOk
 import Percolator.Core.Proofs.KernelPut
 
 /-!
@@ -152,10 +151,7 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
 
 theorem ok : trade.ok := by
   obtain ⟨o, b, before, after, -⟩ := checked
-  change ∃ post, Percolator.Core.Impl.Trade.entry ACC_MEM_LO
-    (Handler.start chain metas signers data (key 1) defaultCpiHandler [] (fun _ _ => none)) = .ok () post
-  rw [Percolator.Core.Impl.Trade.entry_is]
-  exact OfferCall.Join.runDirect call Percolator.Core.Impl.Trade.direct () (fun _ => rfl) _ _ _ trade.fits
-    (by decide) (by decide +kernel) (by decide +kernel) b before ⟨_, after⟩
+  exact Percolator.Core.Proofs.TradeRuns.attempt_ok trade (by decide) (by decide +kernel) (by decide +kernel)
+    (b := b) before (out := o) after
 
 end Percolator.Core.Audit.TradeOp11.Example

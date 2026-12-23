@@ -91,7 +91,8 @@ theorem real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
     (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
-    (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) := by decide +kernel
+    (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
+    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by decide +kernel
 
 theorem limits : ∀ k ∈ [key 11, key 12, key 13], Limits (marketAt chain k) := by
   unfold Limits
