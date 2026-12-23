@@ -45,7 +45,8 @@ theorem records_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep 
     noRemains_of d ok only fun k member => .inl (records k member).2.2
   have news := news_of d only fun k member is =>
     (records k member).2.1.elim (fun no => absurd ((same k member) ▸ is.2.1) no) id
-  refine moneyStep_booked d ok step numbered pid clean news fun x was _ old => money x _ was fun member => ?_
+  refine moneyStep_booked d ok step numbered pid (fun k z => (clean k z).imp id .inl) news
+    fun x was _ old => money x _ was fun member => ?_
   exact (records _ member).1 old.1.1.2.1
 
 /-- A vault that is no record of the call keeps all of it, so the sentence of the operation says the rest. -/
@@ -273,7 +274,7 @@ theorem close_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : 
       exact (removed d.c d.committed k).resolve_right fun gone => zero gone.2.2.1
     rw [← now, paid] at is
     exact is
-  refine moneyStep_booked d ok step numbered pid clean news fun x _ _ old => ?_
+  refine moneyStep_booked d ok step numbered pid (fun k z => (clean k z).imp id .inl) news fun x _ _ old => ?_
   have out : vaultOf d.c x ≠ t := fun same => record (same ▸ old.1.1.2.1)
   refine booked_of (one t) (money x _ out) ?_
   by_cases isDest : vaultOf d.c x = dest

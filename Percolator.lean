@@ -373,4 +373,6 @@ import Percolator.Core.Proofs.NeverWitness
 import Percolator.Core.Proofs.HistoryMoney
 import Percolator.Core.Proofs.HistoryMoneyOps
 import Percolator.Core.Proofs.HistoryMoneyPortfolio
+import Percolator.Core.Proofs.HistoryMoneyPayments
+import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Verify.HygieneCheck

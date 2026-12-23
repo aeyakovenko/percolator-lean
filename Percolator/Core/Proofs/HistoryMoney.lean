@@ -269,7 +269,10 @@ theorem news_of {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attem
 
 theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : Deployment}
     (d : Attempt entry op n) (ok : d.ok) (step : Step d.pid d.c d.committed) (numbered : Numbered d.c d.pid)
-    (pid : d.pid = dep.progId) (clean : NoRemains d.c d.committed)
+    (pid : d.pid = dep.progId)
+    (clean : ∀ k, (d.committed.acctOrEmpty k).lamports = 0 →
+      SameAcct (d.committed.acctOrEmpty k) (d.c.acctOrEmpty k) ∨
+      (d.committed.acctOrEmpty k).data.size = 0 ∨ (d.committed.acctOrEmpty k).data.size = 165)
     (news : ∀ x, DexOf d.committed d.pid x → DexOf d.c d.pid x)
     (booked : ∀ x, DexOf d.c d.pid x → OnlyItSigns dep (vaultOf d.c x) → Safe d.c d.pid x →
       Booked d.pid x (vaultOf d.c x) d.c d.after) : MoneyStep dep d.c d.committed := by
@@ -282,7 +285,7 @@ theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
     exact same
   have either : ∀ k, d.after.acctOrEmpty k = d.committed.acctOrEmpty k ∨
       (d.after.acctOrEmpty k).lamports = 0 ∧ (d.committed.acctOrEmpty k).lamports = 0 ∧
-        (d.committed.acctOrEmpty k).data.size = 0 := by
+        ((d.committed.acctOrEmpty k).data.size = 0 ∨ (d.committed.acctOrEmpty k).data.size = 165) := by
     intro k
     rw [d.after_eq ok]
     refine (removed d.c d.committed k).imp id fun gone => ⟨gone.1, gone.2.2.1, ?_⟩
@@ -297,7 +300,8 @@ theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
   · rcases either k with eq | ⟨-, -, empty⟩
     · rw [owedBy_same eq.symm]
       exact Nat.le_refl _
-    · rw [owedBy_size (by rw [empty]; decide) (by rw [empty]; decide)]
+    · rw [owedBy_size (by rcases empty with e | e <;> rw [e] <;> decide)
+        (by rcases empty with e | e <;> rw [e] <;> decide)]
       exact Nat.zero_le _
   · unfold tokens
     rw [vault]
