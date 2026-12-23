@@ -1,5 +1,5 @@
 import Percolator.Reward.Proofs.ScalarFacts
-import Percolator.Reward.Audit.ClaimQuote
+import Percolator.Reward.Proofs.ClaimQuoteCall
 
 /-!
 # Percolator.Reward.Proofs.ClaimQuoteChecks
@@ -25,27 +25,27 @@ structure Checked (x : Query.Inputs (Fin 9)) (a : ClaimRead) : Prop where
   number : bidEpochId (x.acct Claim.receipt).data = epEpochId (x.acct Claim.epoch).data
   vault : x.key Claim.vault = rewQuoteVault (x.acct Claim.config).data
   mint : x.key Claim.quoteMint = rewQuoteMint (x.acct Claim.config).data
-  apart : x.key Claim.bidderTok ≠ x.key Claim.vault
+  token : x.key Claim.token = splTokenProgId
   read : a = { pot := epQuotePot (x.acct Claim.epoch).data,
                virtBids := epVirtBids (x.acct Claim.epoch).data,
                total := epTotalBids (x.acct Claim.epoch).data,
                bid := bidAmount (x.acct Claim.receipt).data,
                pending := rewPending (x.acct Claim.config).data,
                epochId := epEpochId (x.acct Claim.epoch).data,
-               decimals := byteArrayRead (x.acct Claim.config).data RewOff.quoteDecimals.toNat,
-               bump := byteArrayRead (x.acct Claim.config).data RewOff.pdaBump.toNat }
+               decimals := byteArrayRead (x.acct Claim.config).data Rec.Reward.quoteDecimalsOff.toNat,
+               bump := byteArrayRead (x.acct Claim.config).data Rec.Reward.pdaBumpOff.toNat }
 
 theorem checked {x : Query.Inputs (Fin 9)} {a : ClaimRead} (h : claimRead.eval x = .ok a) : Checked x a := by
   dsl_unpack claimRead at h
-  obtain ⟨parent, settled, reward, epoch, bidder, number, vault, mint, apart, rfl⟩ := h
-  refine ⟨parent, settled, reward, epoch, bidder, number, vault, mint, fun same => ?_, rfl⟩
-  rw [same, decide_eq_true rfl] at apart
-  exact Bool.false_ne_true apart
+  obtain ⟨parent, settled, reward, epoch, bidder, number, vault, mint, token, rfl⟩ := h
+  exact ⟨parent, settled, reward, epoch, bidder, number, vault, mint,
+    (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mp token, rfl⟩
 
 /-- The plan of a successful run. -/
 structure Priced (a : ClaimRead) (b : ClaimPlan) : Prop where
   pay : b.pay.toNat = if a.total = 0 then 0 else a.pot.toNat * a.bid.toNat / (a.total.toNat + a.virtBids.toNat)
   owed : b.pending.toNat + b.pay.toNat = a.pending.toNat
+  virt : a.total.toNat + a.virtBids.toNat < 2 ^ 64
 
 theorem priced {a : ClaimRead} {slot : UInt64} {b : ClaimPlan} (h : (claimPlan a slot).eval = .ok b) :
     Priced a b := by
@@ -53,7 +53,7 @@ theorem priced {a : ClaimRead} {slot : UInt64} {b : ClaimPlan} (h : (claimPlan a
   obtain ⟨bids, hBids, pay, hPay, pending, ⟨least, rfl⟩, rfl⟩ := h
   have hB := add_ok hBids
   have zero : (0 : UInt64).toNat = 0 := rfl
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, hB.2⟩
   · dsimp only
     split at hPay
     · next none =>

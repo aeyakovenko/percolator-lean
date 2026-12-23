@@ -189,6 +189,7 @@ import Percolator.Reward.Impl.SettleEpochDsl
 import Percolator.Reward.Impl.SubmitBidDsl
 import Percolator.Reward.Proofs.ClaimQuoteChecks
 import Percolator.Reward.Proofs.ClaimQuotePromises
+import Percolator.Reward.Proofs.ClaimQuoteWorks
 import Percolator.Reward.Proofs.ClaimQuoteRun
 import Percolator.Reward.Proofs.ClaimQuoteWitness
 import Percolator.Reward.Proofs.ScalarFacts

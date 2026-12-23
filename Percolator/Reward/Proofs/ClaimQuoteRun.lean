@@ -5,12 +5,13 @@ import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.HandlerCloses
+import LeanSVM.Verify.PromiseHandler
 import Percolator.Reward.Proofs.ClaimQuoteChecks
 
 /-!
 # Percolator.Reward.Proofs.ClaimQuoteRun
 
-Op 3 `ClaimQuote`: what a successful run of the dispatcher checked, called and wrote.
+Op 4 `ClaimQuote`: what a successful run of the dispatcher checked, called and wrote.
 -/
 set_option autoImplicit false
 
@@ -25,11 +26,11 @@ open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Re
 theorem claim_safe (now : UInt64) : (claimQuote now).toUpdateN.Safe := by
   refine (claimQuote now).toVerifiedHandlerN.safe
     (tSpecs := fun i => if i = 0 then
-      { writable := true, owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
-        tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }
+      { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
+        tag := some (0, Rec.Reward.marker), errTag := PErr.invalidMagic }
     else
-      { writable := true, owner := .program, minSize := BidOff.size, exactSize := some BidOff.size,
-        tag := some (BidOff.magic, MAGIC_BID), errTag := PErr.invalidMagic })
+      { writable := true, owner := .program, minSize := Rec.Bid.size, exactSize := some Rec.Bid.size,
+        tag := some (0, Rec.Bid.marker), errTag := PErr.invalidMagic })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j, ne with
     | 0, 0, ne => exact absurd rfl ne
@@ -77,7 +78,7 @@ theorem handle_eq (input : Ptr) :
 
 theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.mem = (serializeTx c ms sg ix pid).mem)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 4) :
-    dispatch ACC_MEM_LO st = handleClaimQuote ACC_MEM_LO st := by
+    dispatch ACC_MEM_LO st = claimQuoteEntry ACC_MEM_LO st := by
   let b := CommitCoverage.fullBundle (progId := pid) hB
   have hv : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
     LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := serializeTx c ms sg ix pid) hSt (hB.valid_input pid)
@@ -98,21 +99,6 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.me
   rw [hTag]
   rfl
 
-/-- A successful `ClaimQuote`, as a run of the dispatcher from the serialized transaction. -/
-theorem run_of_ok (d : Call) (ok : d.ok) :
-    ∃ post, d.run = .ok () post ∧ d.after = commitIx d.c d.metas d.sg post ∧ d.calls = post.cpiCalls := by
-  change Contract.succeeded d.run = true at ok
-  cases h : d.run with
-  | err e s =>
-    rw [h] at ok
-    cases ok
-  | ok u post =>
-    refine ⟨post, rfl, ?_, by simp only [Call.calls, h]⟩
-    unfold Call.after executeChainIxWithCpi
-    unfold Call.run at h
-    dsimp only
-    rw [h]
-
 /-- The accounts the handler names are those of the call. -/
 structure Keys (d : Call) (x : Query.Inputs (Fin 9)) : Prop where
   config : x.key Claim.config = d.config.key
@@ -129,6 +115,7 @@ structure Keys (d : Call) (x : Query.Inputs (Fin 9)) : Prop where
 structure Ran (d : Call) (x : Query.Inputs (Fin 9)) (a : ClaimRead) (b : ClaimPlan) (c₁ : Chain) : Prop where
   saw : Saw x d.c d.metas d.sg d.ix d.pid
   named : Keys d x
+  nine : d.metas.length = Claim.count
   distinct : (List.ofFn x.key).Nodup
   sat : ∀ q ∈ (claimQuote d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
@@ -144,24 +131,27 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 9)) (a : ClaimRead) (b : ClaimPl
   wrote : WroteBut d.c c₁ d.pid [(x.key Claim.config, (claimConfigWrites b).words), (x.key Claim.receipt, [])]
     (if b.pay != 0 then [x.key Claim.vault, x.key Claim.bidderTok] else [])
   /-- The last step: the receipt is closed and its lamports go to the bidder. -/
-  closed : Handler.ClosedInto d.c c₁ d.after (x.key Claim.receipt) (x.key Claim.bidder)
+  closed : Handler.ClosedInto d.c c₁ d.committed (x.key Claim.receipt) (x.key Claim.bidder)
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
-  obtain ⟨post, run, after, calls⟩ := run_of_ok d ok
-  have hSt : (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).mem =
-    (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  unfold Call.run at run
-  rw [dispatch_eq d.fits hSt d.isClaim.1 d.isClaim.2, handle_eq] at run
-  have prefixed := VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits hSt (by decide : 9 < 2 ^ 64)
-    (by
-      unfold Handler.entry at run
-      exact run)
-  obtain ⟨_, apart⟩ := prefixed
+  have routed : RanCalling claimQuoteEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩ := d.ran ok
+    rw [dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
+    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩
+  obtain ⟨nine, inner⟩ := RanCalling.exactly d.fits routed (by decide)
   have called : RanCalling (Handler.entry claimAndClose LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg
-      d.ix d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
-      unlinked_nil,
-      run, after, rfl⟩
+      d.ix d.pid d.committed d.calls := by
+    rw [← show handleClaimQuote = Handler.entry claimAndClose LeanSVM.getClockSlot PErr.aliasedAccounts from
+      funext handle_eq]
+    exact inner
+  have apart : StrictInput.Prefix 9 d.c d.metas d.sg d.ix d.pid := by
+    obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
+    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 9 < 2 ^ 64)
+      (by
+        unfold Handler.entry at run
+        exact run)).2
   obtain ⟨c₁, _, first, shut⟩ := Handler.ran_closes claimQuote 1 Claim.bidder (claim_safe _) (claim_bounded _)
     ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl⟩
     ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
@@ -174,15 +164,13 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
         change ∀ i : Fin 2, (claimQuote 0).targets i ≠ Claim.vault ∧ (claimQuote 0).targets i ≠ Claim.bidderTok
         decide)
   have keys := saw.keys
-  have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 9 count) 9) := by
-    have each := keys
-    simp only [List.take_succ_cons, List.take_zero, List.map_cons, List.map_nil, List.ofFn_succ,
-      List.ofFn_zero, List.cons.injEq, and_true] at each
-    obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8⟩ := each
-    exact ⟨h0.symm, h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm, h8.symm⟩
+  have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 9 count) 9) :=
+    ⟨(d.key_eq saw Claim.config).symm, (d.key_eq saw Claim.epoch).symm, (d.key_eq saw Claim.receipt).symm,
+      (d.key_eq saw Claim.bidder).symm, (d.key_eq saw Claim.authority).symm, (d.key_eq saw Claim.vault).symm,
+      (d.key_eq saw Claim.bidderTok).symm, (d.key_eq saw Claim.quoteMint).symm, (d.key_eq saw Claim.token).symm⟩
   dsimp only at done
-  rw [← calls] at done
-  refine ⟨_, a, b, c₁, ⟨saw, named, keys ▸ apart.unique, sat, checked read, priced (slot := d.c.slot) computed, ?_,
+  refine ⟨_, a, b, c₁, ⟨saw, named, nine, keys ▸ apart.unique, sat, checked read, priced (slot := d.c.slot) computed,
+    ?_,
     ?_, ?_,
     ?_⟩⟩
   · intro some_

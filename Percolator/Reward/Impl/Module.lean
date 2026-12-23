@@ -22,7 +22,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 1 then startEpochEntry input
   else if op == 2 then handleSubmitBid input
   else if op == 3 then handleSettleEpoch input
-  else if op == 4 then handleClaimQuote input
+  else if op == 4 then claimQuoteEntry input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
