@@ -4,7 +4,8 @@ import Percolator.Core.Proofs.HistoryRun
 # Insurance and portfolios over a history
 
 Each sentence follows from `OpsStep` and one more fact about each call of this program. These facts are the lists
-`OpsInsurance` (proved in `InsurersRows.lean`) and `OpsPortfolio` (not proved yet).
+`OpsInsurance` and `OpsPortfolio`. `Insurers.insuranceStays_ever` and `Never.portfolioStays_ever` are the same two
+sentences with these facts proved.
 -/
 set_option autoImplicit false
 
