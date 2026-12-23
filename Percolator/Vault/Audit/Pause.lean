@@ -131,8 +131,8 @@ def Units (portfolio : ByteArray) (market : UInt64) : UInt64 :=
 
 /-- After a pause the AMM takes no new positions, whether it was told to stop or never quotes: every quote such an AMM
     accepts, on any chain, reduces the vault's position, by at most its units. On a cut market (bit 2 of byte 34 of the
-    request, which Core sets) it quotes only a plain close (mode 1), and Core closes no more than the contracts held.
-    The AMM never changes the byte of `NeverQuotes` after it created the context. -/
+    request, which Core sets) it quotes only a plain close (mode 1). That Core closes no more than the contracts held is
+    read in Core's code, not proved. The AMM never changes the byte of `NeverQuotes` after it created the context. -/
 def ShutOnlyReduces : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
   AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 2 → oracleAmmOk c pid ms sg ix = true →
