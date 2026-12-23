@@ -56,8 +56,8 @@ def share (m : Market) (gain owed : Nat) : Nat :=
     open one after the other (in a model up to 1.8 times). Credit may fill the whole room down to maintenance margin,
     so the same paid money carries up to `imBps / mmBps` times the position (twice at 10% and 5%). It shrinks when
     others are paid first or the price turns; then nothing is closed, `p` only cannot open more, and the market may
-    never pay it. What can be missing then is at most the room between initial and maintenance margin:
-    maintenance margin is always locked from paid money, no other market has to pay for it. -/
+    never pay it. At opening, maintenance margin is always locked from paid money. Later the same gain also holds off a
+    takeover, down to three fifths of a position's margin, and the traders of that position's market carry this. -/
 def credit (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
   share (marketRec c l.market) l.posPnl.toNat (marketRec c l.market).totalPosPnl.toNat).sum
 
@@ -213,8 +213,8 @@ def ExactCost : Prop := ∀ d, Happened d →
     if you open or take over anything, or the call costs you money, then every active market where you have a position,
     before or after, has a young price, every position has its maintenance margin locked, and your cash and `credit`
     together cover all initial margins (both as they are after the call, the traded markets included). Credit never
-    counts for a loss, a maintenance margin or a withdrawal. A portfolio has eight places: a ninth market is
-    refused.
+    counts for a loss, a maintenance margin that has to be locked, or a withdrawal. A portfolio has eight places: a
+    ninth market is refused.
     WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
 def MoreNeedsAll : Prop := ∀ d, Happened d → ∀ p ∈ [d.a, d.b],
   (∃ f ∈ d.fills, 0 < f.adds d.before p) ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
