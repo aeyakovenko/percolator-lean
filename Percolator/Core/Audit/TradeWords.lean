@@ -118,6 +118,54 @@ def Ready (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
   Fresh c p (fills.map (·.market)) ∧
   (fills.map (·.debt c p)).sum ≤ (portfolioAt c p).capital.toNat
 
+/-- `p` needs initial margin for these trades: they open or take over something, or pay a price outside the band. -/
+def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
+  ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
+
+/-- The margin of a position of `size` contracts, at the mark and at the rate `bps`, on a side that no liquidation has
+    cut: also of a position that is the first one on its side. -/
+def marginOf (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat := if size = 0 then 0 else
+  max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat
+
+/-- The contracts that `p` holds after this trade, on either side. -/
+def Fill.sizeAfter (f : Fill) (c : Chain) (p : Pubkey) : Nat :=
+  (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
+
+/-- What `p` needs to pay for these trades and to carry the positions that they leave: the losses, the costs, and the
+    margins of all positions, the traded ones at their new size. Unpaid gains help with initial margins only, as
+    `credit` does, and are asked only if `p` needs them (`NeedsInitial`). `a` and `b` are the two traders. Nothing, if
+    `p` adds nothing and pays nothing. -/
+def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
+  let cost := (fills.map (·.cost c p)).sum
+  NeedsInitial c p fills ∨ 0 < cost →
+    let others := (positions c p).filter (·.market ∉ fills.map (·.market))
+    let here := (positions c p).filter (·.market ∈ fills.map (·.market))
+    let new (bps : Rec.Market → UInt64) : Int :=
+      (fills.map fun f => marginOf (f.m c) (f.sizeAfter c p) (bps (f.m c))).sum
+    let lost : Int := (fills.map (·.loss c p)).sum + cost
+    Priced c p ∧ (∀ l ∈ others, l.lockedMm = l.cachedMm) ∧
+    -- credit: of the other positions as they are; in a traded market of the gain that the booking leaves unpaid
+    let otherCredit : Nat := (others.map fun l =>
+      share (marketAt c l.market) l.posPnl.toNat (marketAt c l.market).totalPosPnl.toNat).sum
+    let tradedCredit : Nat := (fills.map fun f => share (f.m c) (f.gain c p)
+      ((f.m c).totalPosPnl.toNat - unpaid c a f.market - unpaid c b f.market + f.gain c a + f.gain c b).toNat).sum
+    (NeedsInitial c p fills → lost + (others.map fun l => im l (marketAt c l.market)).sum + new (·.imBps) ≤
+      cash c p + otherCredit + tradedCredit) ∧
+    lost + new (·.mmBps) ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
+
+/-- **Both traders can do these trades.** More may be possible than this says. Markets that a
+    liquidation has cut are left out (`Uncut`): there the new size is not exactly known beforehand. -/
+def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
+  (∀ f ∈ fills, f.Uncut c ∧ f.Fits c) ∧
+  -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
+  cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
+    (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
+  -- no count or margin sum is near 64 bits (never the case in practice)
+  (∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62) ∧
+  (∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62) ∧
+  ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
+    ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
+
 /-- One successful call: two portfolios `a` and `b` and what they traded, each fill in another market. -/
 structure Deal where
   (before after : Chain) (pid dex a b : Pubkey) (fills : List Fill)
