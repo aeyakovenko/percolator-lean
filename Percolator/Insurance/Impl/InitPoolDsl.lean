@@ -70,13 +70,18 @@ open InitPool in
             exactSize := some Percolator.Rec.Market.size, tag := some (0, Percolator.Rec.Market.marker),
             errTag := PErr.invalidMagic }),
     (dex, { owner := .account core, minSize := Percolator.Rec.Dex.size, exactSize := some Percolator.Rec.Dex.size,
-            tag := some (0, Percolator.Rec.Dex.marker), errTag := PErr.invalidMagic })]
+            tag := some (0, Percolator.Rec.Dex.marker), errTag := PErr.invalidMagic }),
+    (mint, { minSize := 82, exactSize := some 82 })]
   errAlias := PErr.aliasedAccounts
   read := do
     check (← same (Percolator.Rec.Market.q.dex mkt) (.account dex)) IErr.dexMismatch
     check (← same (.field mkt kind.authOff) (.account pool)) IErr.authMismatch
     check (← same (.field dex Percolator.Rec.Dex.quoteMintOff) (.account mint)) IErr.mintMismatch
+    -- the mint is money, as in `InitDex`: in particular not the mint of wrapped SOL
     check (← keyEqConst (.owner mint) poolTokenProg) PErr.invalidTokenProg
+    requireLamports mint PErr.invalidTokenProg
+    check ((← byte mint 45) == 1) PErr.invalidTokenProg
+    check (!(← keyEqConst (.account mint) nativeMintPubkey)) PErr.invalidTokenProg
     let cooldown ← arg 1
     check (cooldown <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
     let delay ← arg 9

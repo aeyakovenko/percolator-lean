@@ -102,7 +102,7 @@ def mkCoreProgAcct : ChainAcct :=
   ⟨insCoreProgKey, Pubkey.zero, 1, ByteArray.empty, true⟩
 
 def mkMintAcct : ChainAcct :=
-  ⟨insMintKey, splTokenProgId, 1_000_000, ByteArray.empty, false⟩
+  ⟨insMintKey, splTokenProgId, 1_000_000, ⟨⟨List.replicate 45 0 ++ 1 :: List.replicate 36 0⟩⟩, false⟩
 
 def mkSysProgAcct : ChainAcct :=
   ⟨Pubkey.zero, Pubkey.zero, 1, ByteArray.empty, true⟩

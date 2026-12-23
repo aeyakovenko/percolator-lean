@@ -44,15 +44,18 @@ theorem safe (kind : PoolKind) (now : UInt64) : (initPool kind now).toUpdateN.Sa
 theorem bounded (kind : PoolKind) (now : UInt64) : (initPool kind now).toUpdateN.Bounded := by
   refine (initPool kind now).bounded (fun p hp => ?_) (fun x long sat _ => ?_)
   · simp only [initPool, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl
+    rcases hp with rfl | rfl | rfl | rfl | rfl
     · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
     · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
+    · exact ⟨trivial, trivial⟩
   · have mktSize : UInt64.ofNat (x.acct InitPool.mkt).data.size = Percolator.Rec.Market.size :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))).exactSize _ rfl
     have dexSize : UInt64.ofNat (x.acct InitPool.dex).data.size = Percolator.Rec.Dex.size :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))).exactSize _ rfl
+    have mintSize : UInt64.ofNat (x.acct InitPool.mint).data.size = 82 :=
+      (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))).exactSize _ rfl
     change 17 ≤ x.ix.size at long
     simp only [initPool]
     repeat' first
@@ -64,6 +67,9 @@ theorem bounded (kind : PoolKind) (now : UInt64) : (initPool kind now).toUpdateN
          rw [mktSize]
          cases kind
          all_goals decide)
+      | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct InitPool.mint).data.size).toNat
+         rw [mintSize]
+         decide)
       | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct InitPool.dex).data.size).toNat
          rw [dexSize]
          decide)
@@ -110,7 +116,8 @@ theorem core_record_iff (x : Query.Inputs (Fin InitPool.count)) (i : Fin InitPoo
 theorem specs_iff (d : InitPoolCall kind) : (∀ p ∈ (initPool kind d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
     d.pool.writable ∧ (d.payer.writable ∧ d.payer.signed) ∧
     IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
-    IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker := by
+    IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
+    d.mint.old.data.size = 82 := by
   have small (i : Fin InitPool.count) : (d.inputs.acct i).data.size < 2 ^ 64 := by
     have room := d.fits.2.1 _ (List.getElem_mem (Nat.lt_of_lt_of_le i.isLt d.enough))
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room
@@ -118,18 +125,46 @@ theorem specs_iff (d : InitPoolCall kind) : (∀ p ∈ (initPool kind d.c.slot).
     PErr.invalidMagic (small _)
   have dex := core_record_iff d.inputs InitPool.dex Percolator.Rec.Dex.size Percolator.Rec.Dex.marker
     PErr.invalidMagic (small _)
+  have mint : ({ minSize := 82, exactSize := some 82 } : AccountSpec (Fin InitPool.count)).Sat d.inputs InitPool.mint ↔
+      d.mint.old.data.size = 82 := by
+    have exact_ : UInt64.ofNat (d.inputs.acct InitPool.mint).data.size = 82 ↔
+        (d.inputs.acct InitPool.mint).data.size = 82 := by
+      rw [← UInt64.toNat_inj, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (small _)]
+      rfl
+    constructor
+    · intro sat
+      exact exact_.mp (sat.exactSize _ rfl)
+    · intro length
+      exact { writable := nofun, signer := nofun, owner := trivial, minSize := fun _ => by
+                rw [exact_.mpr length]
+                exact UInt64.le_refl _
+              magic := nofun, tag := nofun, lamports := nofun
+              exactSize := fun n same => by
+                obtain rfl := Option.some.inj same
+                exact exact_.mpr length }
   spec_facts [initPool]
-  rw [mkt, dex]
+  rw [mkt, dex, mint]
   exact Iff.rfl
 
 theorem reads_iff (d : InitPoolCall kind) (v : InitView) : (initPool kind d.c.slot).read.eval d.inputs = .ok v ↔
     d.mkt.before.dex = d.dex.key ∧ d.authority = d.pool.key ∧ d.dex.before.quoteMint = d.mint.key ∧
-    d.mint.old.owner = splTokenProgId ∧ d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000 ∧
-    v = seen d := by
+    d.mint.old.owner = splTokenProgId ∧ d.mint.old.lamports ≠ 0 ∧ byteArrayRead d.mint.old.data 45 = 1 ∧
+    d.mint.key ≠ nativeMintPubkey ∧ d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000 ∧ v = seen d := by
   have wait_ (i : UInt64) (h) : (arg (ι := Fin InitPool.count) (l := 17) i h).eval d.inputs =
       .ok (byteArrayReadU64 d.ix i.toNat) := rfl
   have owner : (keyEqConst (ι := Fin InitPool.count) (l := 17) (Key.owner InitPool.mint) splTokenProgId).eval d.inputs =
       .ok (decide (d.mint.old.owner = splTokenProgId)) := rfl
+  have there : (requireLamports (ι := Fin InitPool.count) (l := 17) InitPool.mint PErr.invalidTokenProg).eval
+      d.inputs = .ok () ↔ d.mint.old.lamports ≠ 0 := by
+    have read : (Query.lamports (ι := Fin InitPool.count) (l := 17) InitPool.mint).eval d.inputs =
+        .ok d.mint.old.lamports := rfl
+    simp only [requireLamports]
+    query_ok [read]
+    exact Iff.rfl
+  have ready : (Query.byte (ι := Fin InitPool.count) (l := 17) InitPool.mint 45).eval d.inputs =
+      .ok (byteArrayRead d.mint.old.data 45) := rfl
+  have native : (keyEqConst (ι := Fin InitPool.count) (l := 17) (Key.account InitPool.mint) nativeMintPubkey).eval
+      d.inputs = .ok (decide (d.mint.key = nativeMintPubkey)) := rfl
   have number : (Percolator.Rec.Market.q.marketId (l := 17) InitPool.mkt).eval d.inputs =
       .ok d.mkt.before.marketId := rfl
   have limit : ∀ n : UInt64, n ≤ MAX_COOLDOWN_SLOTS ↔ n.toNat ≤ 1_512_000 := fun _ => UInt64.le_iff_toNat_le
@@ -138,9 +173,10 @@ theorem reads_iff (d : InitPoolCall kind) (v : InitView) : (initPool kind d.c.sl
   all_goals
     simp only [initPool]
     query_ok [Percolator.Rec.Market.q.dex, PoolKind.authOff, readKey, poolTokenProg, wait_, owner,
-      number, limit, limit', Except.ok.injEq, exists_eq_left']
-    exact ⟨fun ⟨a, b, c, e, f, g, h⟩ => ⟨a, b, c, e, f, g, h.symm⟩,
-      fun ⟨a, b, c, e, f, g, h⟩ => ⟨a, b, c, e, f, g, h.symm⟩⟩
+      number, limit, limit', there, ready, native, Except.ok.injEq, exists_eq_left', Bool.not_eq_true',
+      decide_eq_false_iff_not]
+    exact ⟨fun ⟨a, b, c, e, l, r, m, f, g, h⟩ => ⟨a, b, c, e, l, r, m, f, g, h.symm⟩,
+      fun ⟨a, b, c, e, l, r, m, f, g, h⟩ => ⟨a, b, c, e, l, r, m, f, g, h.symm⟩⟩
 
 theorem computes_iff (d : InitPoolCall kind) (u : Unit) :
     ((initPool kind d.c.slot).compute (seen d) d.c.slot).eval = .ok u ↔ d.ix.size = 17 := by
@@ -153,16 +189,18 @@ theorem meets_iff (d : InitPoolCall kind) :
     d.metas.length = 7 ∧ d.Distinct ∧
     (d.pool.writable ∧ (d.payer.writable ∧ d.payer.signed) ∧
       IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
-      IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker) ∧
+      IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
+      d.mint.old.data.size = 82) ∧
     (d.mkt.before.dex = d.dex.key ∧ d.authority = d.pool.key ∧ d.dex.before.quoteMint = d.mint.key ∧
-      d.mint.old.owner = splTokenProgId ∧ d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000) ∧
+      d.mint.old.owner = splTokenProgId ∧ d.mint.old.lamports ≠ 0 ∧ byteArrayRead d.mint.old.data 45 = 1 ∧
+      d.mint.key ≠ nativeMintPubkey ∧ d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000) ∧
     d.ix.size = 17 := by
   constructor
   · rintro ⟨count, distinct, sat, v, u, read, computed⟩
-    obtain ⟨a, b, c, e, f, g, rfl⟩ := (reads_iff d v).mp read
-    exact ⟨count, distinct, (specs_iff d).mp sat, ⟨a, b, c, e, f, g⟩, (computes_iff d u).mp computed⟩
-  · rintro ⟨count, distinct, sat, ⟨a, b, c, e, f, g⟩, size⟩
-    exact ⟨count, distinct, (specs_iff d).mpr sat, seen d, (), (reads_iff d _).mpr ⟨a, b, c, e, f, g, rfl⟩,
+    obtain ⟨a, b, c, e, l, r, m, f, g, rfl⟩ := (reads_iff d v).mp read
+    exact ⟨count, distinct, (specs_iff d).mp sat, ⟨a, b, c, e, l, r, m, f, g⟩, (computes_iff d u).mp computed⟩
+  · rintro ⟨count, distinct, sat, ⟨a, b, c, e, l, r, m, f, g⟩, size⟩
+    exact ⟨count, distinct, (specs_iff d).mpr sat, seen d, (), (reads_iff d _).mpr ⟨a, b, c, e, l, r, m, f, g, rfl⟩,
       (computes_iff d ()).mpr size⟩
 
 /-! ### What a success did -/
@@ -173,8 +211,8 @@ theorem success (d : InitPoolCall kind) (ok : d.ok) :
   obtain ⟨meets, made⟩ := d.met_create_routed (initPool kind) (create := newPool kind) (routes kind) (safe _ _)
     (bounded _ _) (fun i => i.elim0) ok (show 7 < 2 ^ 64 by decide)
   obtain ⟨_, _, _, read, size⟩ := (meets_iff d).mp meets
-  obtain ⟨a, b, c, e, f, g⟩ := read
-  exact ⟨meets, made _ _ ((reads_iff d _).mpr ⟨a, b, c, e, f, g, rfl⟩) ((computes_iff d ()).mpr size)⟩
+  obtain ⟨a, b, c, e, l, r, m, f, g⟩ := read
+  exact ⟨meets, made _ _ ((reads_iff d _).mpr ⟨a, b, c, e, l, r, m, f, g, rfl⟩) ((computes_iff d ()).mpr size)⟩
 
 /-- The pool that the call writes. -/
 def newRecord (d : InitPoolCall kind) (bump : UInt8) : Pool :=
@@ -192,19 +230,21 @@ theorem onlyAndAlways : InitPoolCall.OnlyAndAlwaysIfAllowed := by
   refine ⟨fun kind => Attempt.exactlyOf fun d ok => d.ran_routed (routes kind) ok,
     fun kind d ⟨usual, plainPayer, plain⟩ => ⟨fun ok => ?_, fun allowed => ?_⟩⟩
   · obtain ⟨meets, account⟩ := success d ok
-    obtain ⟨count, distinct, ⟨poolW, ⟨payerW, payerS⟩, mkt, dex⟩, ⟨a, b, c, e, f, g⟩, size⟩ := (meets_iff d).mp meets
+    obtain ⟨count, distinct, ⟨poolW, ⟨payerW, payerS⟩, mkt, dex, sized⟩, ⟨a, b, c, e, l, r, m, f, g⟩, size⟩ :=
+      (meets_iff d).mp meets
     have address := (d.address_iff (newPool kind).owned).mp account.address
     rw [seeds_of] at address
     obtain ⟨_, paid, _, _⟩ := made d ok
     have created := account.created
-    refine ⟨count, distinct, size, mkt, dex, a, b, c, e, f, g, address, poolW, created.unused,
+    refine ⟨count, distinct, size, mkt, dex, a, b, c, ⟨l, e, sized, r, m⟩, f, g, address, poolW, created.unused,
       ⟨payerS, payerW, fun need => ?_⟩, account.system⟩
     have less : (d.c.acctOrEmpty (d.key InitPool.pool)).lamports.toNat <
         rentExemptMinBalance d.c.rent Pool.size.toNat := Nat.lt_of_sub_pos need
     refine ⟨⟨created.payerSystem less, created.payerEmpty less⟩, ?_⟩
     have total := paid.1
     exact Nat.le_trans (Nat.le_add_left _ _) (Nat.le_of_eq total)
-  · obtain ⟨count, distinct, size, mkt, dex, a, b, c, e, f, g, address, poolW, unused, pays, system⟩ := allowed
+  · obtain ⟨count, distinct, size, mkt, dex, a, b, c, ⟨l, e, sized, r, m⟩, f, g, address, poolW, unused, pays,
+      system⟩ := allowed
     have long : UInt64.toNat 17 ≤ d.ix.size := by
       rw [size]
       decide
@@ -213,7 +253,8 @@ theorem onlyAndAlways : InitPoolCall.OnlyAndAlwaysIfAllowed := by
       rfl
     refine d.meets_create_routed (initPool kind) (create := newPool kind) (routes kind) (safe _ _) (bounded _ _)
       (fun p listed => (List.not_mem_nil listed).elim) long
-      ((meets_iff d).mpr ⟨count, distinct, ⟨poolW, ⟨pays.2.1, pays.1⟩, mkt, dex⟩, ⟨a, b, c, e, f, g⟩, size⟩)
+      ((meets_iff d).mpr ⟨count, distinct, ⟨poolW, ⟨pays.2.1, pays.1⟩, mkt, dex, sized⟩,
+        ⟨a, b, c, e, l, r, m, f, g⟩, size⟩)
       ?_ (fun i => i.elim0) (show 7 < 2 ^ 64 by decide)
     have different : d.payer.key ≠ d.pool.key := by
       have few : (d.metas.map (·.key)).length = 7 := (List.length_map _).trans count
@@ -337,7 +378,7 @@ theorem example_allowed (kind : PoolKind) (funded : Bool) :
     cases kind
     all_goals cases funded
     all_goals decide +kernel⟩
-  unfold InitPoolCall.Allowed Attempt.Distinct IsRecord Unused CanPay
+  unfold InitPoolCall.Allowed Attempt.Distinct IsRecord Core.Audit.InitDex.Money Unused CanPay
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   case refine_10 => exact address
   case refine_11 =>

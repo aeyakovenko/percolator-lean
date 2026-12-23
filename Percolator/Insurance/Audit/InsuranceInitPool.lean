@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseCreate
+import Percolator.Core.Audit.InitDex
 import Percolator.Insurance.Audit.InsuranceRequest
 
 /-!
@@ -54,7 +55,9 @@ def Allowed : Prop :=
   IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
   -- the market names this pool
   d.mkt.before.dex = d.dex.key ∧ d.authority = d.pool.key ∧
-  d.dex.before.quoteMint = d.mint.key ∧ d.mint.old.owner = splTokenProgId ∧
+  d.dex.before.quoteMint = d.mint.key ∧
+  -- the mint is money, as in `InitDex`: a classic SPL Token mint, initialised, and not the mint of wrapped SOL
+  Percolator.Core.Audit.InitDex.Money d.mint.old d.mint.key ∧
   d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000 ∧
   -- there is no pool yet at this address, and SOL sent there before does not stand in the way
   AtCanonical d.seeds d.pid d.pool.key ∧ d.pool.writable ∧ Unused d.pool ∧
