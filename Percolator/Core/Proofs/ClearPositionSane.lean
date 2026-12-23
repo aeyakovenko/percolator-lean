@@ -1,9 +1,11 @@
+import Percolator.Core.Proofs.Share
 import Percolator.Core.Proofs.ClearPositionPromises
 import Percolator.Core.Proofs.Money
 import Percolator.Core.Proofs.SaneStep
 
 /-! # ClearDeadLeg: the money stays backed, and what the promises assume is true again (sentence 4) -/
 namespace Percolator.Core.Proofs.ClearPosition
+open Percolator.Core.Proofs.Share Percolator.Core.Audit.Positions
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Impl.ClearPosition Percolator.Core.Proofs.Words
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
@@ -379,7 +381,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10⟩ := r.sane.2.2.1 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11⟩ := r.sane.2.2.1 r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -435,13 +437,19 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
     have big := UInt64.le_iff_toNat_le.mp smaller
     by_cases s : l.side = SIDE_LONG
     · simp only [legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
+      have kept (a : r.m.status = STATUS_ACTIVE) :
+          ShareKept n'.contracts.toNat n'.units.toNat ∧ ShareKept r.m.oiShort.toNat r.m.rawBasisShort.toNat :=
+        ⟨active a ▸ (b11 a).1.fewer (UInt64.le_iff_toNat_le.mp fewer), (b11 a).2⟩
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
         Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept⟩
     · simp only [legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
+      have kept (a : r.m.status = STATUS_ACTIVE) :
+          ShareKept r.m.oiLong.toNat r.m.rawBasisLong.toNat ∧ ShareKept n'.contracts.toNat n'.units.toNat :=
+        ⟨(b11 a).1, active a ▸ (b11 a).2.fewer (UInt64.le_iff_toNat_le.mp fewer)⟩
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept⟩
   · rw [other_market f hq e]
     exact r.sane.2.2.1 q hq
 
