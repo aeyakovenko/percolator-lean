@@ -237,7 +237,7 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     | .vault => vaultPda
     | .token => tokProg
     | .core => percProg
-  (withdrawAction kind).run getClockSlot ⟨slot, ix, progId⟩
+  (withdrawAction kind).run getClockSlot (.fixed slot ix progId)
 
 inductive ClosePos where
   | receipt | owner
@@ -278,7 +278,7 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
   let slot (i : ClosePos) := match i with
     | .receipt => receipt
     | .owner => owner
-  closeAction.runNoClock ⟨slot, ix, progId⟩
+  closeAction.runNoClock (.fixed slot ix progId)
 
 inductive Pos where
   | pool | receipt | owner | mkt
@@ -357,7 +357,7 @@ def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     | .receipt => receipt
     | .owner => owner
     | .mkt => mkt
-  (requestAction kind).run getClockSlot ⟨slot, ix, progId⟩
+  (requestAction kind).run getClockSlot (.fixed slot ix progId)
 
 /-- Op 5 (`CancelWithdraw`): clear a queued withdrawal and restart the risk-reward clock
     (`startSlot := curSlot`). Accounts (2): `0. receipt (W)`, `1. owner (S)`.
@@ -493,7 +493,7 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
     | .mint => quoteMint
     | .core => percProg
     | .sys => sysProg
-  let cur : LeanSVM.Verify.Query.Cursor InitPos := ⟨slot, ix, progId⟩
+  let cur : LeanSVM.Verify.Query.Cursor InitPos := .fixed slot ix progId
   let g ← initPoolPrefix cur
   (initPoolUpdate g).run (Pure.pure 0) cur
 

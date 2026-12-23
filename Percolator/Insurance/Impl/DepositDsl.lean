@@ -40,6 +40,7 @@ structure DepositPlan where
 
 open Deposit LeanSVM.Verify.Query in
 @[inline] def depositRead : Query (Fin 10) 17 DepositRead := do
+  check (!(← same (.account core) .program)) IErr.progMismatch
   check (← same (.account dex) (.field pool InsPoolOff.dex)) IErr.dexMismatch
   check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
   check (← same (.account mint) (.field pool InsPoolOff.quoteMint)) IErr.mintMismatch
@@ -106,7 +107,7 @@ open Deposit in
 open Deposit in
 /-- Op 1 (`Deposit`): deposit `amount` quote tokens for at least `minShares` pool shares.
     Accounts: `pool (W), receipt (W), owner (S), dex (W), mkt (W), src (W), mint, vault (W), token, core`.
-    Ix data: `[1, amount:u64, minShares:u64]`. An unused receipt also signs. -/
+    Ix data: `[1, amount:u64, minShares:u64]`. An unused receipt also signs. More than ten accounts are refused. -/
 @[inline] def deposit : VerifiedCpiHandler2 (Fin 10) 17 DepositRead DepositPlan where
   first := pool
   second := receipt
@@ -134,8 +135,9 @@ open Deposit in
     log64 EVT_INS_DEPOSIT a.amount b.minted b.newTotal a.nav
 
 def handleDeposit (input : Ptr) : SolanaM Unit :=
-  unroll_entry [depositCpi, BoundCpiSpecExt.toAfter, BoundCpiSpecExt.unsigned, invokeBoundExt, requireProgTarget,
-    keyPtrExt, IxBytes.u8, IxBytes.u64, IxBytes.nil, BoundEntries.cons, BoundEntries.nil, PdaSpecN.withOpt]
-    (deposit.entry getClockSlot PErr.aliasedAccounts input)
+  LeanSVM.Verify.CheckedDispatch.exactly Deposit.count (fun input =>
+    unroll_entry [depositCpi, BoundCpiSpecExt.toAfter, BoundCpiSpecExt.unsigned, invokeBoundExt, requireProgTarget,
+      keyPtrExt, IxBytes.u8, IxBytes.u64, IxBytes.nil, BoundEntries.cons, BoundEntries.nil, PdaSpecN.withOpt]
+      (deposit.entry getClockSlot PErr.aliasedAccounts input)) (input := input)
 
 end Percolator.InsuranceModule
