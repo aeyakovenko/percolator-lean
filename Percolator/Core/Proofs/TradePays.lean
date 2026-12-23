@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.PaysRows
+import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.TradeEffects
 
@@ -95,5 +96,15 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
   change _ ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat + m'.fees.toNat +
     (marketAt d.before f.market).buffer.toNat
   exact Nat.add_le_add_right more _
+
+/-- **2a for a trade:** whoever is neither of the two traders is left as before. -/
+theorem untouched {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex p : Pubkey}
+    (is : PortfolioOf d.before d.pid dex p) (a : p ≠ d.a) (b : p ≠ d.b) : Untouch.Left d.before d.after p := by
+  have out : p ∉ d.fills.map (·.market) := fun traded => by
+    obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+    have long := (done.markets f mem).1.2.1
+    rw [is.2.1] at long
+    exact absurd long (by decide)
+  exact Untouch.same_data (by rw [kept done (.inl is.1) a b out])
 
 end Percolator.Core.Proofs.TradeDone
