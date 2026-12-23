@@ -1,175 +1,138 @@
-import Percolator.Insurance.Audit.InsuranceCancel
-import Percolator.Insurance.Audit.InsuranceForfeit
-import Percolator.Insurance.Audit.InsuranceStart
-import LeanSVM.Verify.Transaction
+import LeanSVM.Verify.HandlerMeets
+import Percolator.Insurance.Audit.InsuranceRequest
 
-/-! Promises of Op 1 `Deposit`, and of a failed call to any opcode. -/
+/-! Promises of Op 1 `Deposit`.
+
+WARNING: while the market has lent out insurance money, an insurance pool takes no deposit. It takes them again once the
+money is repaid, which happens when losing portfolios are refreshed; anybody can do that.
+
+Data after the first 17 bytes is ignored. -/
 
 namespace Percolator.Insurance.Audit
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.InsuranceModule
+open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
+open Percolator.InsuranceModule.Rec (Pool Receipt)
 
-/-- One attempted Deposit: any chain, program id, signers, data and called program. Accounts may repeat.
-    ASSUMED (`rules`): the rules that Solana enforces on every program, not trust in the called one. Not covered: a
-    deposit that another program makes for you, and what the rest of the transaction does. -/
-structure Deposit where
-  (c : Chain) (pid : Pubkey) (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) (linked : List (List UInt8))
-  (pool receipt owner dex mkt src mint vault token core : TxAccMeta)
-  bounds : AgaveTxBounds c [pool, receipt, owner, dex, mkt, src, mint, vault, token, core] sg ix
-  rules : CpiPolicyNested pid cpi ∧ PinnedUnlinked linked
-  isDeposit : 0 < ix.size ∧ byteArrayRead ix 0 = 1
+svm_call Deposit accounts InsuranceModule.Deposit entry InsuranceModule.dispatch opcode 1
+  records pool : Pool, receipt : Receipt, mkt : Core.Rec.Market
 
 namespace Deposit
 variable (d : Deposit)
-def metas := [d.pool, d.receipt, d.owner, d.dex, d.mkt, d.src, d.mint, d.vault, d.token, d.core]
-def ok : Prop := insCpiOkL d.c d.pid d.metas d.sg d.ix d.cpi d.linked = true
-def after : Chain := runInsCpiL d.c d.pid d.metas d.sg d.ix d.cpi d.linked
+/-- What you pay, and the least number of shares that you accept for it. -/
 def amount : Nat := (byteArrayReadU64 d.ix 1).toNat
-def minShares : Nat := (byteArrayReadU64 d.ix 9).toNat
-def poolAt (c : Chain) := InsPoolView.readBytes (c.acctOrEmpty d.pool.key).data
-def receiptAt (c : Chain) := InsReceiptView.readBytes (c.acctOrEmpty d.receipt.key).data
-def market := Market.readBytes (d.c.acctOrEmpty d.mkt.key).data
-/-- The market's cash behind this pool before the call: its insurance (kind 0) or its buffer (kind 1). -/
-def cash : Nat := (if (d.poolAt d.c).kind = 0 then d.market.insurance else d.market.buffer).toNat
-def total (c : Chain) : Nat := (d.poolAt c).totalShares.toNat
-def shares (c : Chain) : Nat := (d.receiptAt c).shares.toNat
-/-- The new shares: pro rata, rounded down. The first depositor gets one per unit, less 1000. -/
-def minted : Nat := if d.total d.c = 0 then d.amount - 1000 else d.amount * d.total d.c / d.cash
+def least : Nat := (byteArrayReadU64 d.ix 9).toNat
+def total : Nat := d.pool.before.totalShares.toNat
+/-- The cash of this pool that is in the market: its insurance (kind 0) or its buffer. -/
+def cash : Nat := (if d.pool.before.poolKind = 0 then d.mkt.before.insurance else d.mkt.before.buffer).toNat
+/-- The new shares: pro rata, rounded down. The first depositor gets one for each unit, less 1000. -/
+def minted : Nat := if d.total = 0 then d.amount - 1000 else d.amount * d.total / d.cash
 /-- The pool's new total. The first deposit locks 1000 shares, and one for each unit of cash that was there before. -/
-def newTotal : Nat := if d.total d.c = 0 then d.cash + d.amount else d.total d.c + d.minted
+def newTotal : Nat := if d.total = 0 then d.cash + d.amount else d.total + d.minted
 /-- The new shares' part of the cash, once `amount` has arrived there. -/
 def worth : Nat := d.minted * (d.cash + d.amount) / d.newTotal
-/-- The receipt is marked as unused. -/
-def unused : Prop := (d.receiptAt d.c).magic = 0
-/-- The calls to other programs that a successful run made, in order, each as it was when it was made. -/
-def calls (calls : List CpiCall) : Prop :=
-  ∃ post, dispatch ACC_MEM_LO { serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi with
-    linkedCalleeProgs := d.linked } = .ok () post ∧ post.cpiCalls = calls
 
-/-- 1. A deposit that succeeds has exactly ten accounts and at least 17 bytes of data, so `Deposit` covers every one
-    that a transaction makes directly. -/
-def NothingLeftOut : Prop := ∀ c pid ms sg ix cpi linked, AgaveTxBounds c ms sg ix →
-  0 < ix.size → byteArrayRead ix 0 = 1 → insCpiOkL c pid ms sg ix cpi linked = true → ms.length = 10 ∧ 17 ≤ ix.size
+/-- The receipt is not in use yet: an account of this program with no mark, no shares and no request. It signs, so
+    nobody can take an account that somebody else made. -/
+def FirstUse : Prop :=
+  let r := d.receipt.before
+  byteArrayReadU32 d.receipt.old.data 0 = 0 ∧ d.receipt.signed ∧ r.shares = 0 ∧ r.pendingWithdrawShares = 0 ∧
+  r.withdrawUnlockSlot = 0 ∧ r.withdrawRequestSlot = 0 ∧ r.exitCapPayout = 0
 
-/-- 2. The new shares are at least one and at least the minimum asked for, and the pool's total grows to match. Nothing
-    else in the pool changes. With a minimum of 0, rounding can cost up to the price of a share plus one unit. -/
-def FairPrice : Prop := ∀ d : Deposit, d.ok →
-  0 < d.minted ∧ d.minShares ≤ d.minted ∧ (d.total d.c ≠ 0 → 0 < d.cash) ∧ d.total d.after = d.newTotal ∧
-  d.poolAt d.after = { d.poolAt d.c with totalShares := (d.poolAt d.after).totalShares }
+/-- The receipt is in use, for this pool and this owner. -/
+def InUse : Prop :=
+  byteArrayReadU32 d.receipt.old.data 0 = Receipt.marker ∧ d.receipt.before.pool = d.pool.key ∧
+  d.receipt.before.owner = d.owner.key
 
-/-- 3. Valued pro rata at once, the new shares are never worth more than was paid, and the price of an old share does
-    not fall. The first depositor gives up 1000. A later one loses only rounding: less than one unit plus the cash per
-    share. This assumes that `amount` arrives in the market (see 6). Whether and when you can withdraw is Withdraw's
-    promise. -/
-def OnlyRoundingIsLost : Prop := ∀ d : Deposit, d.ok →
-  d.worth ≤ d.amount ∧ (d.total d.c = 0 → d.worth + 1000 = d.amount) ∧
-  (d.total d.c ≠ 0 → d.cash * d.newTotal ≤ (d.cash + d.amount) * d.total d.c ∧
-    (d.amount - d.worth) * d.newTotal < d.newTotal + d.cash)
+/-- The call is well formed: ten different accounts, writable where needed, and the owner signed. They belong
+    together, and Core is another program. The token program is `poolTokenProg`: SPL Token only, no Token-2022. -/
+def WellFormed : Prop :=
+  d.metas.length = 10 ∧ 17 ≤ d.ix.size ∧ d.Distinct ∧ d.owner.signed ∧
+  (d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.owner = d.pid ∧ d.receipt.old.data.size = Receipt.size.toNat) ∧
+  (d.FirstUse ∨ d.InUse) ∧
+  (IsRecord d.pool.old d.pid Pool.size Pool.marker ∧ d.pool.before.dex = d.dex.key ∧
+    d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧
+    d.pool.before.percolatorProg = d.core.key ∧ d.core.key ≠ d.pid) ∧
+  (d.pool.writable ∧ d.receipt.writable ∧ d.dex.writable ∧ d.mkt.writable ∧ d.src.writable ∧ d.vault.writable) ∧
+  d.token.key = poolTokenProg
 
-/-- 4. The owner signed, and afterwards the receipt belongs to that owner and this pool and holds the new shares on top
-    of its old ones. A receipt that was in use already belonged to them. One marked as unused also signed, and held no
-    shares or request. -/
-def ReceiptIsTheOwners : Prop := ∀ d : Deposit, d.ok → d.owner.key ∈ d.sg ∧
-  RecBound d.after d.pid d.receipt.key d.pool.key d.owner.key ∧ d.shares d.after = d.shares d.c + d.minted ∧
-  (¬ d.unused → RecBound d.c d.pid d.receipt.key d.pool.key d.owner.key) ∧
-  (d.unused → d.receipt.key ∈ d.sg ∧ let r := d.receiptAt d.c
-    r.shares = 0 ∧ r.pending = 0 ∧ r.unlock = 0 ∧ r.requestSlot = 0 ∧ r.exitCap = 0)
+/-- The pool's market is there and active: not closed, and not replaced by a new one at the same address. For an
+    insurance pool, no insurance cash is lent out. -/
+def MarketTakesMoney : Prop :=
+  d.mkt.old.lamports ≠ 0 ∧ IsMarketOf d.pool.before d.mkt ∧ d.mkt.before.status = STATUS_ACTIVE ∧
+  (d.pool.before.poolKind = 0 → d.mkt.before.insFronted = 0)
 
-/-- 5. The market has the address and the id that the pool recorded, and it is active. For an insurance pool, no
-    insurance cash is lent out. Core is not this program itself.
-    READ IN THE CODE, NOT PROVED: InitPool checked that the market names this pool as the one that may take the cash
-    out, and Core does not change that while the market exists. This needs the real Core: InitPool accepts any program
-    as Core, so look at which one the pool names. -/
-def RightMarket : Prop := ∀ d : Deposit, d.ok →
-  PoolBound d.c d.pid d.pool.key d.core.key d.dex.key d.mkt.key d.mint.key ∧
-  insMktMatchesPool d.c d.pool.key d.mkt.key = true ∧
-  d.market.status = STATUS_ACTIVE ∧ ((d.poolAt d.c).kind = 0 → d.market.insFronted = 0) ∧
-  d.core.key ≠ d.pid
+/-- Who may deposit, and when. You get at least one share, and at least the least that you named. The new totals fit in
+    64 bits. (A pool whose cash is all gone, but not its shares, takes no deposit: `minted` is 0 then.) -/
+def Allowed : Prop :=
+  d.WellFormed ∧ d.MarketTakesMoney ∧ 0 < d.minted ∧ d.least ≤ d.minted ∧ d.newTotal < 2 ^ 64 ∧
+  d.receipt.before.shares.toNat + d.minted < 2 ^ 64
 
-/-- 6. The only call is one to Core, which accepted it: move exactly `amount` from the source to a different vault
-    account, for this market. Opcode 8 pays into the insurance and 24 into the buffer. Every account marked
-    signer in the call also signed the transaction: only the owner is marked, and the owner signed (4). That the money
-    then arrives is Core's promise, not this one: this holds for any program in Core's place, also one that moves
-    nothing. -/
-def AsksCoreForPayment : Prop := ∀ d : Deposit, d.ok →
-  d.src.key ≠ d.vault.key ∧ (d.token.key = splTokenProgId ∨ d.token.key = splToken2022ProgId) ∧
-  ∃ call, d.calls [call] ∧ call.Is d.core.key
-    [(d.dex.key, true, false), (d.mkt.key, true, false), (d.owner.key, false, true), (d.src.key, true, false),
-      (d.mint.key, false, false), (d.vault.key, true, false), (d.token.key, false, false)]
-    ((if (d.poolAt d.c).kind = 0 then 8 else 24) :: u64ToLeBytes (byteArrayReadU64 d.ix 1))
+/-- What Core is asked: the accounts (writable, signer) and the data. Only the owner signs. -/
+def asked : List (Pubkey × Bool × Bool) :=
+  [(d.dex.key, true, false), (d.mkt.key, true, false), (d.owner.key, false, true), (d.src.key, true, false),
+   (d.mint.key, false, false), (d.vault.key, true, false), (d.token.key, false, false)]
+def request : List UInt8 :=
+  (if d.pool.before.poolKind = 0 then 8 else 24) :: u64ToLeBytes (byteArrayReadU64 d.ix 1)
 
-/-- 7. The waiting time restarts, also for shares the receipt already held. A queued withdrawal stays as it was: the
-    fields not named here keep their value. `minShares` can only go down here, unless the receipt was empty. -/
-def WaitingTimeRestarts : Prop := ∀ d : Deposit, d.ok →
-  let old := d.receiptAt d.c
-  let new := d.receiptAt d.after
-  new = { old with
-    magic := new.magic, pool := new.pool, owner := new.owner, shares := new.shares
-    depositSlot := d.c.slot, startSlot := d.c.slot
-    minShares := if old.shares = 0 then new.shares else min old.minShares new.shares }
-
-/-- 8. Of the pool and the receipt only the data may change, not its length. They keep their lamports, and they have
-    some, so this instruction does not make them vanish. Padding and trailing bytes are not compared. -/
-def AccountsStay : Prop := ∀ d : Deposit, d.ok → ∀ a ∈ [d.pool, d.receipt],
-  let old := d.c.acctOrEmpty a.key
-  let new := d.after.acctOrEmpty a.key
-  new = { old with data := new.data } ∧ new.data.size = old.data.size ∧ old.lamports ≠ 0
-
-/-- 9. Every other account of this program that has lamports, so every other pool and receipt, keeps its owner and data
-    and loses no lamports, whatever is called. -/
-def NothingElseChanges : Prop := ∀ (d : Deposit) k a, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
-  d.c.accts k = some a → a.owner = d.pid → a.lamports ≠ 0 →
-  let new := d.after.acctOrEmpty k
-  new.owner = d.pid ∧ new.data = a.data ∧ a.lamports ≤ new.lamports
-
-/-- For the examples only: in Core's place, a program that accepts every call and moves nothing. The classic SPL Token
-    program and System stay as the model has them. -/
-def acceptsAll : VerifyCpiHandler := fun mem inv =>
-  if isSplTokenV1Inv mem inv ∨ isSystemProgInv mem inv then defaultCpiHandler mem inv else (0, mem)
-
-/-- An example that works, with `acceptsAll` as Core, cash in the market, and somebody else's receipt on the chain. -/
-def Example : Prop := d.ok ∧ d.cpi = acceptsAll ∧ d.linked = [] ∧ 0 < d.cash ∧
-  ∃ k a owner, k ≠ d.receipt.key ∧ owner ≠ d.owner.key ∧ d.c.accts k = some a ∧ a.lamports ≠ 0 ∧
-    RecBound d.c d.pid k d.pool.key owner
-
-/-- An ordinary deposit: an insurance pool that has shares, and a receipt that is in use. -/
-def Ordinary : Prop := d.Example ∧ (d.poolAt d.c).kind = 0 ∧ d.market.insuranceAuth = d.pool.key ∧
-  d.total d.c ≠ 0 ∧ ¬ d.unused
-
-/-- 10. There is an example of an ordinary deposit that works, and one of a first deposit into a buffer pool, with an
-    unused receipt. -/
-def Works : Prop := (∃ d : Deposit, d.Ordinary) ∧
-  ∃ d : Deposit, d.Example ∧ (d.poolAt d.c).kind = 1 ∧ d.market.bufferAuth = d.pool.key ∧ d.total d.c = 0 ∧ d.unused
-
-/-- 11. An example: an ordinary deposit that works is refused if the only difference is that part of the insurance cash
-    is lent out. It is also refused if the vault is its own source, which would look like a payment without one. -/
-def Refused : Prop := ∃ d : Deposit, d.Ordinary ∧
-  (∃ (c : Chain) (fronted : UInt64) (bounds : AgaveTxBounds c d.metas d.sg d.ix),
-    let mkt := d.c.acctOrEmpty d.mkt.key
-    let data := HandlerContract.patch mkt.data Market.insFrontedOff.toNat (u64ToLeBytes fronted)
-    let lent : Deposit := { d with c, bounds }
-    fronted ≠ 0 ∧ c = { d.c with accts := c.accts, keysConsistent := c.keysConsistent } ∧
-    c.accts = (fun k => if k = d.mkt.key then some { mkt with data } else d.c.accts k) ∧ ¬ lent.ok) ∧
-  ∃ bounds, let self : Deposit := { d with src := { d.src with key := d.vault.key }, bounds }
-    ¬ self.ok
-
-def Promises : Prop :=
-  NothingLeftOut ∧ FairPrice ∧ OnlyRoundingIsLost ∧ ReceiptIsTheOwners ∧ RightMarket ∧ AsksCoreForPayment ∧
-  WaitingTimeRestarts ∧ AccountsStay ∧ NothingElseChanges ∧ Works ∧ Refused
+/-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
+    everything else is as it was. The accounts that Core may write to are not programs. -/
+def CoreAccepts : Prop :=
+  (∀ a ∈ [d.dex.old, d.mkt.old, d.src.old, d.vault.old], a.executable = false) ∧
+  ∀ c₁ : Chain, (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+    (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
+      (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
+    Accepts d.cpi d.core.key d.request d.asked c₁
 end Deposit
 
-/-- A failed call, to any opcode, changes no account. -/
-def FailedCallChangesNothing : Prop :=
-  ∀ c pid ms sg ix cpi, insCpiOk c pid ms sg ix cpi = false → (runInsCpi c pid ms sg ix cpi).accts = c.accts
+/-- 1. A deposit succeeds only when it is allowed. When it is allowed and Core accepts, it succeeds. -/
+def Deposit.OnlyAndAlwaysIfAllowed : Prop := Deposit.ExactlyThisManyAccounts ∧
+  ∀ d : Deposit, (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
 
-/-- Every proved promise about the opcodes that call Core, and about a failed call to any opcode. -/
-@[irreducible] def InsuranceCpiPromises : Prop :=
-  Deposit.Promises ∧ Request.Promises ∧ Cancel.Promises ∧ Forfeit.Promises ∧ FailedCallChangesNothing ∧
-  WithdrawCashOnlyAndBounds ∧ WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧
-  DispatchRejectsUnknownOpcode ∧ InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧
-  EarningStartsNow ∧
-  WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧ DelayedExitLiveNV ∧
-  DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV ∧
-  EarningStartsNowNV
+/-- 2. The only call is one to Core, which accepted it: move exactly `amount` from the source to a different vault
+    account, for this market. Opcode 8 pays into the insurance and 24 into the buffer. Only the owner signs. That the
+    money then arrives is Core's promise, not this one: this holds for any program in Core's place, also one that moves
+    nothing. -/
+def Deposit.AsksCoreForPayment : Prop := ∀ d : Deposit, d.ok → d.src.key ≠ d.vault.key ∧
+  ∃ made, d.calls = [made] ∧ made.Is d.core.key d.asked d.request
 
+/-- 3. The pool's total grows to match the new shares. Nothing else of the pool changes, and it is still a pool. -/
+def Deposit.PoolHasMore : Prop := ∀ d : Deposit, d.ok →
+  d.pool.after = { d.pool.before with totalShares := d.pool.after.totalShares } ∧
+  d.pool.after.totalShares.toNat = d.newTotal ∧
+  d.pool.OnlyDataChanges ∧ IsRecord d.pool.new d.pid Pool.size Pool.marker
+
+/-- 4. The receipt belongs to the owner and this pool, and holds the new shares on top of its old ones. The waiting time
+    restarts, also for the shares it already held. A queued withdrawal stays as it was. `minShares` can only go down
+    here, unless the receipt was empty. -/
+def Deposit.ReceiptHasMore : Prop := ∀ d : Deposit, d.ok →
+  let old := d.receipt.before
+  let new := d.receipt.after
+  new = { old with
+    pool := d.pool.key, owner := d.owner.key, shares := new.shares, lastDepositSlot := d.c.slot, startSlot := d.c.slot
+    minShares := if old.shares = 0 then new.shares else min old.minShares new.shares } ∧
+  new.shares.toNat = old.shares.toNat + d.minted ∧
+  d.receipt.OnlyDataChanges ∧ IsRecord d.receipt.new d.pid Receipt.size Receipt.marker
+
+/-- 5. Valued pro rata at once, the new shares are never worth more than was paid, and the price of an old share does
+    not fall. The first depositor gives up 1000. A later one loses only rounding: less than one unit plus the cash for
+    one share. This assumes that `amount` arrives in the market (see 2). -/
+def Deposit.OnlyRoundingIsLost : Prop := ∀ d : Deposit, d.ok →
+  d.worth ≤ d.amount ∧ (d.total = 0 → d.worth + 1000 = d.amount) ∧
+  (d.total ≠ 0 → d.cash * d.newTotal ≤ (d.cash + d.amount) * d.total ∧
+    (d.amount - d.worth) * d.newTotal < d.newTotal + d.cash)
+
+/-- 6. No other account of this program loses anything: its data and owner stay, and it has no fewer lamports. (A called
+    program may give lamports to an account that you pass to it.) -/
+def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
+  let old := d.c.acctOrEmpty k
+  let new := d.committed.acctOrEmpty k
+  old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
+
+/-- 7. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
+    into a buffer pool with an unused receipt. -/
+def Deposit.Works : Prop :=
+  (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
+  ∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse
+def Deposit.Promises : Prop :=
+  OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
+  NothingElseOfOurs ∧ Works
 end Percolator.Insurance.Audit
