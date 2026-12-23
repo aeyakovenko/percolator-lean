@@ -3,9 +3,10 @@ import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Never
 import Percolator.Core.Audit.Program
 
-/-! Old promises over whole histories (`TypedChainComposition`, `PromiseCoreCompiledBridge`, `PromiseCoreWaveHandlersLiq`,
-`PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Checked on `core-landing` 592cc254. Every new
-sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are named at each theorem. -/
+/-! Old promises over whole histories (`TypedChainComposition`, `PromiseCoreCompiledBridge`,
+`PromiseCoreWaveHandlersLiq`, `PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Checked on `core-landing` 592cc254. Every new
+sentence is a hypothesis; nothing of `Core/Proofs` is used. `VaultFallsOnlyForSigners` and `InsuranceFallsOnlyByItsKey`
+have no theorem there yet, so `no_unauthorized_outflow` and `insurance_law` rest on unproved sentences. New premises are named at each theorem. -/
 set_option autoImplicit false
 
 namespace OldFromNewHistories
@@ -74,7 +75,8 @@ theorem reap_either (c : Chain) (k : Pubkey) : (reapZeroLamportAccounts c).acctO
     · exact .inl (by simp [get, empty])
 
 theorem time_same {a b : Chain} (accts : b.accts = a.accts) (k : Pubkey) : b.acctOrEmpty k = a.acctOrEmpty k := by
-  unfold Chain.acctOrEmpty; rw [accts]
+  unfold Chain.acctOrEmpty
+  rw [accts]
 
 /-! ### A DEX stays: its vault, its mint and its account (`AuthFrozen` for the DEX, `reaped_trace_safety`) -/
 
@@ -108,7 +110,8 @@ theorem dex_keys_frozen (stays : ADexStays) {dep : Deployment} {dex : Pubkey} {c
     DexOf c' dep.progId dex ∧ (dexNow c' dex).quoteMint = (dexNow c dex).quoteMint ∧
     (dexNow c' dex).vaultPda = (dexNow c dex).vaultPda := by
   obtain ⟨isB, -, same⟩ := dex_stays stays reached is alive path
-  refine ⟨isB, ?_, ?_⟩ <;> rw [same]
+  refine ⟨isB, ?_, ?_⟩
+  all_goals rw [same]
 
 /-! ### The vault and the money (`typedChainTrace_vault_never_insolvent`, `vault_owned_by_pda_no_delegate`) -/
 
@@ -146,10 +149,18 @@ theorem market_books (stays : StaysSane) {dep : Deployment} {c : Chain} {dex k :
 
 theorem owedBy_same {c c' : Chain} {k : Pubkey} (same : c'.acctOrEmpty k = c.acctOrEmpty k) (pid dex : Pubkey) :
     owedBy c' pid dex k = owedBy c pid dex k := by
-  have market : MarketOf c' pid dex k ↔ MarketOf c pid dex k := by unfold MarketOf marketAt; rw [same]
-  have portfolio : PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := by unfold PortfolioOf portfolioAt; rw [same]
-  have m : marketAt c' k = marketAt c k := by unfold marketAt; rw [same]
-  have p : portfolioAt c' k = portfolioAt c k := by unfold portfolioAt; rw [same]
+  have market : MarketOf c' pid dex k ↔ MarketOf c pid dex k := by
+    unfold MarketOf marketAt
+    rw [same]
+  have portfolio : PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := by
+    unfold PortfolioOf portfolioAt
+    rw [same]
+  have m : marketAt c' k = marketAt c k := by
+    unfold marketAt
+    rw [same]
+  have p : portfolioAt c' k = portfolioAt c k := by
+    unfold portfolioAt
+    rw [same]
   unfold owedBy
   simp only [market, portfolio, m, p]
 
@@ -201,8 +212,7 @@ theorem surplus_step (follow : RecordsFollowTheVault) {dep : Deployment} {dex : 
   omega
 
 /-- Over any history: tokens in the vault that no record claims (a donation, dust) never leave it and never become
-somebody's claim. Said of every list that contains the accounts the history was about; accounts outside it gained
-nothing. New premise: `OnlyItSigns`. -/
+somebody's claim. Said of every list of accounts that contains those the history was about. New premise: `OnlyItSigns`. -/
 theorem surplus_stays (dexStays : ADexStays) (sane : StaysSane) (follow : RecordsFollowTheVault) {dep : Deployment}
     {dex : Pubkey} {c c' : Chain} (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
     (alive : (c.acctOrEmpty dex).lamports ≠ 0) (own : OnlyItSigns dep (vaultOf c dex)) (path : Between dep c c') :
@@ -407,9 +417,9 @@ theorem resolved_stays (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} 
   · exact UInt8.le_antisymm MISSING (resolved ▸ up)
   · exact absurd (gone.symm.trans is.2.1) (by decide)
 
-/-- `typedKDrift_noSatLoss`: as before, at most `MAX_OI` units and an index that fell by at most the largest price since
-the last settling lose no more than one booking takes. The two conditions were assumed of every operation in the old
-text too (`HandlerKRate`), so no new sentence has to give them. -/
+/-- Only the arithmetic of `typedKDrift_noSatLoss`, NOT its derivation: with at most `MAX_OI` units and an index that fell
+by at most the largest price since the last settling, a loss fits into one booking. The old text carried both conditions
+along a history, from an assumption about each operation (`HandlerKRate`); no new sentence says that they hold. -/
 theorem loss_fits (l : Rec.Leg) (now : UInt64) (units : l.rawBasis.toNat ≤ MAX_OI.toNat)
     (fell : l.entryK.toNat - now.toNat ≤ MAX_PRICE.toNat * K_SCALE.toNat) :
     l.rawBasis.toNat * (l.entryK.toNat - now.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) ≤ Impl.Settle.most.toNat := by

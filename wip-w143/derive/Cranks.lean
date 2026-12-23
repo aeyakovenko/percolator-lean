@@ -1,6 +1,4 @@
-import Percolator.Core.Proofs.Price
-import Percolator.Core.Proofs.PriceExamples
-import Percolator.Core.Proofs.Cranks
+import Percolator.Core.Audit.Cranks
 import Percolator.Core.Audit.AdminAndOracle
 
 /-! Scratch, not part of the build: the old sentences of Ops 4, 5 and 14, restated for the new calls, follow from the
@@ -16,7 +14,6 @@ set_option autoImplicit false
 
 namespace Percolator.Core.OldFromNew
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Cranks
-open Percolator.Core.Proofs
 
 /-- The size limits of Solana depend on the accounts' data only: not on who signs, nor on the slot. -/
 theorem offsets_signers (c c' : Chain) (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k) (all : List TxAccMeta)

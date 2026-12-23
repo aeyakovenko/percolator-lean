@@ -204,6 +204,16 @@ theorem pot_noTraderPays (ok : d.ok) (k : Pubkey) (size : (d.c.acctOrEmpty k).da
     rw [← e, size] at h
     exact absurd h (by decide)
 
+/-- `MktInsStepLaw` and `MktBufStepLaw`, the case that the key signed: a withdrawal of the insurance key changes neither
+what is lent nor the buffer, one of the buffer key changes neither the insurance nor what is lent. The status stays. -/
+theorem pot_keeps_the_rest (ok : d.ok) :
+    d.mkt.after.insFronted = d.mkt.before.insFronted ∧ d.mkt.after.status = d.mkt.before.status ∧
+    (pot = .insurance → d.mkt.after.buffer = d.mkt.before.buffer) ∧
+    (pot = .buffer → d.mkt.after.insurance = d.mkt.before.insurance) := by
+  rw [(P.2.2.1 pot d ok).1]
+  cases pot
+  all_goals exact ⟨rfl, rfl, by simp [Pot.take], by simp [Pot.take]⟩
+
 end Pots
 
 section Claim
@@ -257,4 +267,5 @@ end Claim
 #print axioms pot_nothingElse
 #print axioms pot_works
 #print axioms claim_flow
+#print axioms pot_keeps_the_rest
 end OldFromNew
