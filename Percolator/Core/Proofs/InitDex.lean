@@ -919,7 +919,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         (d.committed.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat →
         d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k long => record k fun small =>
       long.elim small.not_record.1 small.not_record.2
-    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_⟩
+    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_⟩
     · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
       have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
         refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
@@ -940,6 +940,39 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
       refine .inl ?_
       unfold PortfolioOf portfolioAt at is ⊢
       rwa [same] at is
+    · by_cases dex : x = d.dex.key
+      · subst dex
+        have made := dexAsAsked d ok
+        obtain ⟨-, isNew, _, -, asked⟩ := made
+        have funded : (d.after.acctOrEmpty d.dex.key).lamports ≠ 0 := isNew.1
+        have same : d.committed.acctOrEmpty d.dex.key = d.after.acctOrEmpty d.dex.key :=
+          (d.after_survivor ok funded).symm
+        refine .inr ⟨same ▸ funded, ?_⟩
+        have next : (dexAt d.after d.dex.key).nextMarketId = 1 := by
+          change d.dex.after.nextMarketId = 1
+          rw [asked]
+        unfold dexNow
+        rw [same]
+        change (dexAt d.after d.dex.key).nextMarketId ≠ 0
+        rw [next]
+        decide
+      · refine .inl ?_
+        have made := (vaultIsNew d ok).1
+        unfold DexOf at is ⊢
+        by_cases vault : x = d.vault.key
+        · have size : (d.committed.acctOrEmpty d.vault.key).data.size = 165 := by
+            unfold Chain.acctOrEmpty
+            rw [made.there]
+            rfl
+          exact absurd (size.symm.trans (vault ▸ is.2.1)) (by decide)
+        by_cases payer : x = d.payer.key
+        · subst payer
+          rw [made.payerKept] at is
+          exact is
+        rw [(nothingElse d ok).1 x (by
+          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+          exact ⟨dex, payer, vault⟩)] at is
+        exact is
 
 theorem promises : Promises :=
   ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩

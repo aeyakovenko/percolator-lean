@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.HistoryRun
 
 /-!
 # Insurance and portfolios over a history
@@ -36,7 +36,7 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
     (unresolved : (marketAt c' k).status = STATUS_RESOLVED → (marketAt c k).status = STATUS_RESOLVED) :
     insurers (marketAt c k) ≤ insurers (marketAt c' k) := by
   have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered.markets dex k is
+  obtain ⟨live, below, -⟩ := numbered.markets dex k is
   have auth : ∀ x : Chain, (marketAt x k).insuranceAuth = (marketNow x k).insuranceAuth := fun _ => rfl
   have held := along ops (Inv := fun x => LiveDex x dep.progId dex ∧
       (marketNow c k).marketId < (dexNow x dex).nextMarketId ∧
