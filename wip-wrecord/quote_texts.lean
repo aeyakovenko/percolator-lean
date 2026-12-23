@@ -65,7 +65,8 @@ def FillWorks : Prop := ∀ d : Fill, d.Allowed → d.ok ∧ GoodAnswer d d.book
 
 Q1. The call succeeds exactly when: the context is writable, this program's, set up and not paused; the request is
     well formed with 1 to 8 asks; every ask has quantity > 0, 0 < mark <= MAX_PRICE, a market on the list and a price
-    that is not old; no price of the answer would be above MAX_PRICE (the other sums then fit in u64).
+    that is not old; for every ask, half-spread plus quantity times impact fits in u64 (else it fails, although the
+    band would cut it); no price of the answer would be above MAX_PRICE.
     WARNING: a market that winds down or has no young price gets no quote, so this maker cannot get out through this
     matcher there.
 Q2. Each quantity is the asked one, cut to your fill limit. Never 0.
