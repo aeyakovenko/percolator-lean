@@ -314,6 +314,7 @@ import Percolator.Core.Proofs.ResolveStep
 import Percolator.Core.Proofs.ExactCounts
 import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.ExactPayments
+import Percolator.Core.Audit.Exit
 import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
