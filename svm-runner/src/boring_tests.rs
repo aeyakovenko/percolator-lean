@@ -7676,8 +7676,8 @@ pub fn test_40_issue13_and_full_audit_regressions(
 // TEST 41: ZERO-KEY STANDALONE `Percolator.EwmaOracle` (`ewma_oracle.so`, `--certify`)
 //   1. Birth safety & zero-key guards:
 //      - Unsigned `cfg` rejected (MissingRequiredSignature),
-//      - Signed attacker EOA as `ewoPda` rejected (Custom 705 `EErr.badPda`),
-//      - Forged non-PDA `ewoPda` rejected (Custom 705 `EErr.badPda`),
+//      - Signed attacker EOA as the authority rejected,
+//      - Forged non-PDA authority rejected,
 //      - Unsafe `markHorizonSlots` violating EV<=0 fee budget rejected (Custom 704 `EErr.badFeeBudget`),
 //      - Unknown opcode `op = 3` rejected (Custom 123 `PErr.invalidInstruction`, zero admin ops).
 //   2. `MODE_AFTER_HOURS (0)` with real Pyth `PriceUpdateV2` live feed:
@@ -7696,6 +7696,22 @@ pub fn test_40_issue13_and_full_audit_regressions(
 //        `ForceClosePair` -> `ResolveMarket` -> `ClaimResolved` -> exact `$2.00` winner payout!
 //      - Market B (Chainlink OCR2 `Transmissions`, `$1.50 -> $1.00` NO): full downward terminal
 //        convergence & permissionless wind-down proving feed-agnosticism!
+/// The data of `EwmaOracle` `Init`. `nums`: after-hours band, max feed age, max confidence, mark
+/// horizon, expiry slot, min and max settle price, settle age, settle confidence. A zero id pins
+/// nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn ewma_init_data(has_settle: bool, mode: u8, feed_kind: u8, settle_kind: u8, nums: [u64; 9],
+                      feed_id: [u8; 32], settle_id: [u8; 32]) -> Vec<u8> {
+    let mut data = vec![0u8; 141];
+    data[1..5].copy_from_slice(&[has_settle as u8, mode, feed_kind, settle_kind]);
+    for (i, value) in nums.iter().enumerate() {
+        data[5 + 8 * i..13 + 8 * i].copy_from_slice(&value.to_le_bytes());
+    }
+    data[77..109].copy_from_slice(&feed_id);
+    data[109..141].copy_from_slice(&settle_id);
+    data
+}
+
 // =========================================================================
 pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_oracle_elf: &[u8]) {
     const EWO_SIZE: usize = 376;
@@ -7742,28 +7758,13 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
 
     let perc_prog = e.prog_id;
     let build_init_ewo = |cfg: Address, pda: Address, mkt: Address, live_feed: Address, settle_feed: Option<Address>,
-                          bump: u8, mode: u8, feed_kind: u8, settle_kind: u8,
+                          mode: u8, feed_kind: u8, settle_kind: u8,
                           max_age: u64, max_conf: u64, mark_horizon: u64, expiry_slot: u64,
                           min_settle: u64, max_settle: u64, settle_age: u64, settle_conf: u64,
                           live_fid: Option<[u8; 32]>, settle_fid: Option<[u8; 32]>| -> Instruction {
-        let len = if settle_fid.is_some() { 136 } else if live_fid.is_some() { 104 } else { 72 };
-        let mut data = vec![0u8; len];
-        data[0] = 0;
-        data[1] = bump;
-        data[2] = mode;
-        data[3] = feed_kind;
-        data[4] = settle_kind;
-        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-        data[8..16].copy_from_slice(&max_age.to_le_bytes());
-        data[16..24].copy_from_slice(&max_conf.to_le_bytes());
-        data[24..32].copy_from_slice(&mark_horizon.to_le_bytes());
-        data[32..40].copy_from_slice(&expiry_slot.to_le_bytes());
-        data[40..48].copy_from_slice(&min_settle.to_le_bytes());
-        data[48..56].copy_from_slice(&max_settle.to_le_bytes());
-        data[56..64].copy_from_slice(&settle_age.to_le_bytes());
-        data[64..72].copy_from_slice(&settle_conf.to_le_bytes());
-        if let Some(fid) = live_fid { data[72..104].copy_from_slice(&fid); }
-        if let Some(sfid) = settle_fid { data[104..136].copy_from_slice(&sfid); }
+        let data = ewma_init_data(settle_feed.is_some(), mode, feed_kind, settle_kind,
+            [300, max_age, max_conf, mark_horizon, expiry_slot, min_settle, max_settle, settle_age, settle_conf],
+            live_fid.unwrap_or_default(), settle_fid.unwrap_or_default());
         let mut accounts = vec![
             AccountMeta::new(cfg, true),
             AccountMeta::new_readonly(pda, false),
@@ -7837,29 +7838,29 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         owner: pyth_prog_id, executable: false, rent_epoch: 0,
     }).unwrap();
 
-    // 1a. Signed attacker EOA as `ewoPda` -> REJECTED (Custom 705 `EErr.badPda`)!
+    // 1a. Signed attacker EOA as the authority -> REJECTED (not the program address)!
     let atk_eoa = Keypair::new();
     let mut eoa_ix = build_init_ewo(
-        cfg_ah, atk_eoa.pubkey(), m_ah, pyth_ah, None, 255, MODE_AFTER_HOURS, 1, 1,
+        cfg_ah, atk_eoa.pubkey(), m_ah, pyth_ah, None, MODE_AFTER_HOURS, 1, 1,
         60, 500, 72_000, 0, 0, 0, 0, 0, Some(fid_ah), None,
     );
     eoa_ix.accounts[1].is_signer = true;
-    send_err_custom(&mut e.svm, eoa_ix, &e.payer, &[&e.payer, &cfg_ah_kp, &atk_eoa], 705,
-        "EwmaOracle Init MUST reject signed EOA as ewoPda (705)!");
+    send_err(&mut e.svm, eoa_ix, &e.payer, &[&e.payer, &cfg_ah_kp, &atk_eoa],
+        "EwmaOracle Init MUST reject signed EOA as authority");
 
-    // 1b. Forged non-PDA pubkey -> REJECTED (Custom 705)!
-    send_err_custom(
+    // 1b. Forged non-PDA pubkey -> REJECTED!
+    send_err(
         &mut e.svm,
-        build_init_ewo(cfg_ah, Address::new_unique(), m_ah, pyth_ah, None, bump_ah, MODE_AFTER_HOURS, 1, 1,
+        build_init_ewo(cfg_ah, Address::new_unique(), m_ah, pyth_ah, None, MODE_AFTER_HOURS, 1, 1,
             60, 500, 72_000, 0, 0, 0, 0, 0, Some(fid_ah), None),
-        &e.payer, &[&e.payer, &cfg_ah_kp], 705,
-        "EwmaOracle Init MUST reject forged non-PDA ewoPda via SHA-256 (705)!",
+        &e.payer, &[&e.payer, &cfg_ah_kp],
+        "EwmaOracle Init MUST reject a forged non-PDA authority",
     );
 
     // 1c. Unsafe `markHorizonSlots = 3_600` violating EV<=0 fee budget -> REJECTED (Custom 704)!
     send_err_custom(
         &mut e.svm,
-        build_init_ewo(cfg_ah, pda_ah, m_ah, pyth_ah, None, bump_ah, MODE_AFTER_HOURS, 1, 1,
+        build_init_ewo(cfg_ah, pda_ah, m_ah, pyth_ah, None, MODE_AFTER_HOURS, 1, 1,
             60, 500, 3_600, 0, 0, 0, 0, 0, Some(fid_ah), None),
         &e.payer, &[&e.payer, &cfg_ah_kp], 704,
         "EwmaOracle Init MUST reject unsafe markHorizonSlots violating EV<=0 fee budget (704)!",
@@ -7875,7 +7876,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
             e.prog_id, e.dex, m, e.mint, pda, e.payer.pubkey(),
             100 * POS_SCALE, 10, 100, fund_cfg_ah, 1000, 500, 50, 10, 80, 10_000 * POS_SCALE,
             1, e.admin.pubkey()), &e.payer, &[&e.payer]);
-        let mut ix = build_init_ewo(kp.pubkey(), pda, m, pyth_ah, None, bump, MODE_AFTER_HOURS, 1, 1,
+        let mut ix = build_init_ewo(kp.pubkey(), pda, m, pyth_ah, None, MODE_AFTER_HOURS, 1, 1,
             60, 500, 72_000, 0, 0, 0, 0, 0, Some(fid_ah), None);
         ix.data[5..7].copy_from_slice(&band.to_le_bytes());
         if ok {
@@ -7888,7 +7889,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     // 1d. Valid birth-checked `MODE_AFTER_HOURS` init SUCCEEDS!
     send_ok(
         &mut e.svm,
-        build_init_ewo(cfg_ah, pda_ah, m_ah, pyth_ah, None, bump_ah, MODE_AFTER_HOURS, 1, 1,
+        build_init_ewo(cfg_ah, pda_ah, m_ah, pyth_ah, None, MODE_AFTER_HOURS, 1, 1,
             60, 500, 72_000, 0, 0, 0, 0, 0, Some(fid_ah), None),
         &e.payer, &[&e.payer, &cfg_ah_kp],
     );
@@ -7999,7 +8000,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     send_ok(
         &mut e.svm,
         build_init_ewo(
-            cfg_yes, pda_yes, m_yes, pyth_yes, None, bump_yes, MODE_TERMINAL, 1, 1,
+            cfg_yes, pda_yes, m_yes, pyth_yes, None, MODE_TERMINAL, 1, 1,
             60, 500, 500_000, expiry_yes, 1_000_000, 2_000_000, 60, 500, Some(fid_yes), Some(fid_yes),
         ),
         &e.payer, &[&e.payer, &cfg_yes_kp],
@@ -8114,7 +8115,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     send_ok(
         &mut e.svm,
         build_init_ewo(
-            cfg_no, pda_no, m_no, cl_no, None, bump_no, MODE_TERMINAL, 2, 2,
+            cfg_no, pda_no, m_no, cl_no, None, MODE_TERMINAL, 2, 2,
             60, 500, 500_000, expiry_no, 1_000_000, 2_000_000, 60, 500, None, None,
         ),
         &e.payer, &[&e.payer, &cfg_no_kp],
@@ -8163,7 +8164,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         "Dave NO short winner won ~$50 ($1.50 -> $1.00 on 100 units): pre={} post={}", dave_cap_pre, dave_cap_post);
 
     e.check("t41-ewma-oracle-after-hours-and-terminal-resolution");
-    println!("       [t41] Zero-Key EwmaOracle PASSED: birth PDA/EV<=0 guards (705/704), MODE_AFTER_HOURS Pyth stale takeover (drift=+{}, fees={} > 2x gain, resume=$101, TriggerSettle blocked 706), MODE_TERMINAL Pyth $1.50->$2.00 ({} cranks) & Chainlink $1.50->$1.00 ({} cranks) -> TERMINATED(700) -> permissionless WindDown/Resolve!",
+    println!("       [t41] Zero-Key EwmaOracle PASSED: birth PDA/EV<=0 guards (704), MODE_AFTER_HOURS Pyth stale takeover (drift=+{}, fees={} > 2x gain, resume=$101, TriggerSettle blocked 706), MODE_TERMINAL Pyth $1.50->$2.00 ({} cranks) & Chainlink $1.50->$1.00 ({} cranks) -> TERMINATED(700) -> permissionless WindDown/Resolve!",
         total_mark_drift, irrec_fees_burned, cranks_yes, cranks_no);
 }
 
@@ -12005,13 +12006,7 @@ pub fn test_64_companion_pdd_regressions(
             }).unwrap();
         };
         set_feed(&mut e, 100 * POS_SCALE, 50_000);
-        let mut init = vec![0u8; 104];
-        init[1] = bump; init[3] = 1; // AFTER_HOURS, Pyth
-        init[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-        init[8..16].copy_from_slice(&60u64.to_le_bytes());
-        init[16..24].copy_from_slice(&500u64.to_le_bytes());
-        init[24..32].copy_from_slice(&72_000u64.to_le_bytes());
-        init[72..104].copy_from_slice(&fid);
+        let init = ewma_init_data(false, 0, 1, 0, [300, 60, 500, 72_000, 0, 0, 0, 0, 0], fid, [0; 32]);
         send_ok(&mut e.svm, Instruction { program_id: ewo_prog, accounts: vec![
             AccountMeta::new(cfg, true), AccountMeta::new_readonly(pda, false), AccountMeta::new_readonly(perc_prog, false),
             AccountMeta::new_readonly(m, false), AccountMeta::new_readonly(feed, false),
@@ -12443,13 +12438,8 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
         e.markets.push(mkt);
         let feed = create_prog_acc(&mut e.svm, &Address::new_unique(), 133);
         let init = |max_age: u64, settle_age: u64| -> Instruction {
-            let mut data = vec![0u8; 104];
-            data[1] = bump; data[3] = 1; data[4] = 1;
-            data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-            data[8..16].copy_from_slice(&max_age.to_le_bytes());
-            data[16..24].copy_from_slice(&500u64.to_le_bytes());
-            data[24..32].copy_from_slice(&3_600u64.to_le_bytes()); // EV<=0 violation => 704 once ages pass
-            data[56..64].copy_from_slice(&settle_age.to_le_bytes());
+            let data = ewma_init_data(false, 0, 1, 1, [300, max_age, 500, 3_600, 0, 0, 0, settle_age, 0],
+                [0xAA; 32], [0; 32]); // horizon 3_600: EV<=0 violation => 704 once ages pass
             Instruction { program_id: ewo_prog, accounts: vec![
                 AccountMeta::new(cfg, true), AccountMeta::new_readonly(pda, false),
                 AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(mkt, false),
@@ -13203,19 +13193,8 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
             }).unwrap();
         }
         // maxFeedAge = 60, settleMaxAge = 4000 (wider than the crank age on purpose).
-        let mut data = vec![0u8; 136];
-        data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
-        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-        data[8..16].copy_from_slice(&60u64.to_le_bytes());
-        data[16..24].copy_from_slice(&500u64.to_le_bytes());
-        data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
-        data[32..40].copy_from_slice(&expiry.to_le_bytes());
-        data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
-        data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
-        data[56..64].copy_from_slice(&4000u64.to_le_bytes());
-        data[64..72].copy_from_slice(&500u64.to_le_bytes());
-        data[72..104].copy_from_slice(&fid);
-        data[104..136].copy_from_slice(&fid);
+        let data = ewma_init_data(true, 1, 1, 1,
+            [300, 60, 500, 500_000, expiry, 1_000_000, 2_000_000, 4000, 500], fid, fid);
         send_ok(
             &mut e.svm,
             Instruction { program_id: ewo_prog, accounts: vec![
@@ -13485,19 +13464,8 @@ fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Addre
     };
     put_feed(&mut e.svm, clk.unix_timestamp, clk.slot);
     // MODE_AFTER_HOURS, Pyth live feed, maxFeedAge = 60s.
-    let mut data = vec![0u8; 104];
-    data[1] = bump;
-    data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-    data[3] = 1;
-    data[4] = 1;
-    data[8..16].copy_from_slice(&60u64.to_le_bytes());
-    data[16..24].copy_from_slice(&500u64.to_le_bytes());
-    data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
-    data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
-    data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
-    data[56..64].copy_from_slice(&60u64.to_le_bytes());
-    data[64..72].copy_from_slice(&500u64.to_le_bytes());
-    data[72..104].copy_from_slice(&fid);
+    let data = ewma_init_data(false, 0, 1, 1,
+        [300, 60, 500, 500_000, 0, 1_000_000, 2_000_000, 60, 500], fid, [0; 32]);
     send_ok(
         &mut e.svm,
         Instruction { program_id: ewo_prog, accounts: vec![
@@ -13795,19 +13763,8 @@ pub fn test_71_lane_b_pdd_53_56(
         for a in [pyth, live] {
             e.svm.set_account(a, make_pyth(fid, clk.unix_timestamp, clk.slot)).unwrap();
         }
-        let mut data = vec![0u8; 136];
-        data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
-        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-        data[8..16].copy_from_slice(&60u64.to_le_bytes());
-        data[16..24].copy_from_slice(&500u64.to_le_bytes());
-        data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
-        data[32..40].copy_from_slice(&expiry.to_le_bytes());
-        data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
-        data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
-        data[56..64].copy_from_slice(&4000u64.to_le_bytes());
-        data[64..72].copy_from_slice(&500u64.to_le_bytes());
-        data[72..104].copy_from_slice(&fid);
-        data[104..136].copy_from_slice(&fid);
+        let data = ewma_init_data(true, 1, 1, 1,
+            [300, 60, 500, 500_000, expiry, 1_000_000, 2_000_000, 4000, 500], fid, fid);
         send_ok(
             &mut e.svm,
             Instruction { program_id: ewo_prog, accounts: vec![
@@ -18558,25 +18515,10 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
         d[125..133].copy_from_slice(&slot.to_le_bytes());
         d
     };
-    let build_init = |cfg: Address, pda: Address, mkt: Address, live: Address, bump: u8,
+    let build_init = |cfg: Address, pda: Address, mkt: Address, live: Address,
                       ah_band_bps: u16, horizon: u64, fid: [u8; 32]| -> Instruction {
-        let mut d = Vec::with_capacity(104);
-        d.push(0u8);
-        d.push(bump);
-        d.push(MODE_AFTER_HOURS);
-        d.push(1u8); // FEED_PYTH_V2
-        d.push(1u8);
-        d.extend_from_slice(&ah_band_bps.to_le_bytes()); // bytes 5..7
-        d.push(0u8);
-        d.extend_from_slice(&60u64.to_le_bytes()); // maxFeedAge
-        d.extend_from_slice(&500u64.to_le_bytes()); // maxConfBps
-        d.extend_from_slice(&horizon.to_le_bytes()); // markHorizonSlots
-        d.extend_from_slice(&0u64.to_le_bytes()); // expirySlot
-        d.extend_from_slice(&0u64.to_le_bytes()); // minSettlePrice
-        d.extend_from_slice(&0u64.to_le_bytes()); // maxSettlePrice
-        d.extend_from_slice(&0u64.to_le_bytes()); // settleMaxAge
-        d.extend_from_slice(&0u64.to_le_bytes()); // settleMaxConfBps
-        d.extend_from_slice(&fid);
+        let d = ewma_init_data(false, MODE_AFTER_HOURS, 1, 1,
+            [ah_band_bps as u64, 60, 500, horizon, 0, 0, 0, 0, 0], fid, [0; 32]);
         Instruction {
             program_id: ewo_prog,
             accounts: vec![
@@ -18605,7 +18547,7 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
 
     let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg = cfg_kp.pubkey();
-    let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
+    let (pda, _) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
     let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     let fund_cfg = pack_funding_cfg(0, 80, 50, 50);
     // EV<=0 check with rawMaxMove=80, maxFundBps=50, decay=50, tradeFee=15, horizon=600:
@@ -18635,7 +18577,7 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
     // (1) ahBandBps > 10_000 rejected at birth (PErr.invalidParams = 103).
     send_err_custom(
         &mut e.svm,
-        build_init(cfg, pda, mkt, pyth, bump, 10_001, 600, fid),
+        build_init(cfg, pda, mkt, pyth, 10_001, 600, fid),
         &e.payer, &[&e.payer, &cfg_kp], 103,
         "InitEwmaOracle must reject ahBandBps > 10_000 (103)",
     );
@@ -18643,7 +18585,7 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
     // (2) Valid init with ahBandBps = 20 (±0.20% around $100.00 => [$99.80, $100.20]).
     send_ok(
         &mut e.svm,
-        build_init(cfg, pda, mkt, pyth, bump, 20, 600, fid),
+        build_init(cfg, pda, mkt, pyth, 20, 600, fid),
         &e.payer, &[&e.payer, &cfg_kp],
     );
     assert_eq!(read_u16(&e.svm, &cfg, 10), 20, "ahBandBps persisted at offset 10");

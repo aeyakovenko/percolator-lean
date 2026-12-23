@@ -265,23 +265,14 @@ fn ewma_config_needs_lamports() {
     let admin = e.admin.insecure_clone();
     let feed = pyth_feed(&mut e);
     let cfg = Keypair::new();
-    let (oracle, bump) = Address::find_program_address(&[b"ewma", cfg.pubkey().as_ref()], &ewma);
+    let (oracle, _) = Address::find_program_address(&[b"ewma", cfg.pubkey().as_ref()], &ewma);
     let market = create_prog_acc(&mut e.svm, &core, MKT_SIZE);
     let create = ix_create_market_with_reward(core, dex, market, mint, oracle, admin.pubkey(),
         100 * POS_SCALE, 10, 50, pack_funding_cfg(0, 500, 50, 1000), 5000, 4500, 50, 25, 500,
         10_000 * POS_SCALE, 1, admin.pubkey());
     send_ok(&mut e.svm, create, &e.payer, &[&e.payer, &admin]);
-    let mut data = vec![0u8; 104];
-    data[1] = bump;
-    data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
-    data[3] = 1;
-    data[4] = 1;
-    for (off, value) in [
-        (8, 60u64), (16, 500), (24, 500_000), (40, 50 * POS_SCALE), (48, 200 * POS_SCALE), (56, 60), (64, 500),
-    ] {
-        data[off..off + 8].copy_from_slice(&value.to_le_bytes());
-    }
-    data[72..104].copy_from_slice(&FEED_ID);
+    let data = boring_tests::ewma_init_data(false, 0, 1, 1,
+        [300, 60, 500, 500_000, 0, 50 * POS_SCALE, 200 * POS_SCALE, 60, 500], FEED_ID, [0; 32]);
     let init = Instruction::new_with_bytes(ewma, &data, vec![
         AccountMeta::new(cfg.pubkey(), true),
         AccountMeta::new_readonly(oracle, false),

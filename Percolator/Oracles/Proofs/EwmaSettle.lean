@@ -165,7 +165,7 @@ theorem plan_ok {v : SettleView} {done : Bool} (h : (settlePlan v).eval = .ok do
   have := UInt64.le_iff_toNat_le.mp hc
   omega
 
-def rows : OpcodeRows := [(0, handleInitEwmaOracle), (1, handleCrank), (2, handleTriggerSettle)]
+def rows : OpcodeRows := [(0, Percolator.EwmaOracle.init), (1, handleCrank), (2, handleTriggerSettle)]
 
 theorem dispatch_eq : dispatch = dispatchRows rows PErr.invalidInstruction :=
   funext fun _ => DslEvent.verifiedBody_eq _ _

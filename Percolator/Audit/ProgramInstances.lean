@@ -2,6 +2,8 @@ import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Governance.Proofs.GovernanceNV
 import LeanSVM.Verify.Hygiene
 import LeanSVM.Verify.ProgramTrace
+import Percolator.Audit.Program
+import LeanSVM.Verify.LinkedCpiAuto
 
 /-!
 # Percolator.Audit.ProgramInstances
