@@ -85,6 +85,28 @@ theorem gain_too_small :
     (whole true true 0 0 holder (purse 1000) [more 49]).eval = .error PErr.insufficientMargin := by
   rfl
 
+/-- A trader who only reduces: they sell 100 of 1000 contracts at `price`, which is below the mark. -/
+def reduce (price : UInt64) : Offer := ⟨terms, ⟨4, dollars 100, price⟩, fell 0, false, held 1000 0, held 0 1000⟩
+/-- All locks are full, but 6 dollars free are far less than the initial margins need. -/
+def short : Purse := ⟨dollars 6, dollars 100, dollars 100, dollars 200, ⟨0, 0, 0, 0, false⟩⟩
+
+/-- 5% below the mark is inside the band. The sale costs 5 dollars, and maintenance margins are enough. -/
+theorem out_inside_the_band : ∃ r, (whole true false 0 0 short (purse 1000) [reduce 950000]).eval = .ok r := by
+  refine trade_works (by decide) ?_ ?_ ?_ (by decide)
+  · intro f hf
+    obtain rfl : f = reduce 950000 := by simpa using hf
+    refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
+      ⟨by decide, by decide, by decide, by decide⟩⟩
+    exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+      .inl (by decide)⟩
+  · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
+  · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
+
+/-- One step outside the band the same sale asks for the initial margins, and is refused. -/
+theorem out_outside_the_band :
+    (whole true false 0 0 short (purse 1000) [reduce 949999]).eval = .error PErr.insufficientMargin := by
+  rfl
+
 /-- A loss of 80 is refused, although closing A frees 50: the lock of one market does not help in another. -/
 theorem large_loss :
     (whole false false 0 0 (purse 10) (purse 1000) [close 0, close 80]).eval = .error PErr.insufficientMargin := by
