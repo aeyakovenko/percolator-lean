@@ -11,8 +11,10 @@ set_option autoImplicit false
 
 namespace Percolator.Vault.Audit.Requests
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.PercolatorVault Percolator.PercolatorVault.Queue
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.ConstructiveChainAuto
+open Percolator Percolator.PercolatorVault Percolator.PercolatorVault.Queue
+open Percolator.Vault Percolator.Core
 open Percolator.PercolatorVault.V3 (entry rows)
 
 /-! ## From the program's entry to the handler -/
@@ -68,5 +70,221 @@ theorem byte_outside (ws : Contract.Words) (a : ChainAcct) (j : Nat)
       · rw [ite_eq_left (by omega), List.getElem?_eq_none (by omega)]
         simp [byteArrayRead, small]
     · simp [byteArrayRead, patch_size, small]
+
+/-! ## Words that no write overlaps -/
+
+section Outside
+
+variable (ws : Contract.Words) (a : ChainAcct) (p : Nat)
+
+theorem u16_outside (apart : ∀ w ∈ ws, p + 2 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ p) :
+    byteArrayReadU16 (afterWrites a ws) p = byteArrayReadU16 a.data p := by
+  have b : ∀ j, j < 2 → byteArrayRead (afterWrites a ws) (p + j) = byteArrayRead a.data (p + j) := fun j h =>
+    byte_outside ws a _ fun w hw => by
+      have := apart w hw
+      omega
+  unfold byteArrayReadU16
+  rw [show byteArrayRead (afterWrites a ws) p = _ from b 0 (by omega), b 1 (by omega)]
+  rfl
+
+theorem u32_outside (apart : ∀ w ∈ ws, p + 4 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ p) :
+    byteArrayReadU32 (afterWrites a ws) p = byteArrayReadU32 a.data p := by
+  have b : ∀ j, j < 4 → byteArrayRead (afterWrites a ws) (p + j) = byteArrayRead a.data (p + j) := fun j h =>
+    byte_outside ws a _ fun w hw => by
+      have := apart w hw
+      omega
+  unfold byteArrayReadU32
+  rw [show byteArrayRead (afterWrites a ws) p = _ from b 0 (by omega), b 1 (by omega), b 2 (by omega),
+    b 3 (by omega)]
+  rfl
+
+theorem u64_outside (apart : ∀ w ∈ ws, p + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ p) :
+    byteArrayReadU64 (afterWrites a ws) p = byteArrayReadU64 a.data p := by
+  unfold byteArrayReadU64
+  rw [u32_outside ws a p fun w hw => by have := apart w hw; omega,
+    u32_outside ws a (p + 4) fun w hw => by have := apart w hw; omega]
+
+theorem key_outside (apart : ∀ w ∈ ws, p + 32 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ p) :
+    byteArrayReadPubkey (afterWrites a ws) p = byteArrayReadPubkey a.data p := by
+  unfold byteArrayReadPubkey
+  rw [u64_outside ws a p fun w hw => by have := apart w hw; omega,
+    u64_outside ws a (p + 8) fun w hw => by have := apart w hw; omega,
+    u64_outside ws a (p + 16) fun w hw => by have := apart w hw; omega,
+    u64_outside ws a (p + 24) fun w hw => by have := apart w hw; omega]
+
+end Outside
+
+/-- Goals `read after off = read before off`, for offsets no write overlaps. -/
+macro "untouched" : tactic => `(tactic| (
+  first
+  | refine key_outside _ _ _ ?_
+  | refine u64_outside _ _ _ ?_
+  | refine u32_outside _ _ _ ?_
+  | refine u16_outside _ _ _ ?_
+  | refine byte_outside _ _ _ ?_
+  intro w hw
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+  rcases hw with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only <;> decide))
+
+theorem vault_record (a : ChainAcct) (v : UInt64) :
+    Rec.Vault.readBytes (afterWrites a [(PvOff.totalPendingShares, v)]) =
+      { Rec.Vault.readBytes a.data with totalPendingShares :=
+          (Rec.Vault.readBytes (afterWrites a [(PvOff.totalPendingShares, v)])).totalPendingShares } := by
+  unfold Rec.Vault.readBytes
+  dsimp only
+  rw [Rec.Vault.mk.injEq]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩ <;> untouched
+
+/-! ## Only if -/
+
+private theorem size_is {op : UInt8} {n : Nat} (d : Attempt entry op n) {i : Nat} (h : i < d.metas.length)
+    {size : UInt64} (sized : UInt64.ofNat (d.c.acctOrEmpty (d.metas[i]).key).data.size = size) :
+    (d.c.acctOrEmpty (d.metas[i]).key).data.size = size.toNat := by
+  have := d.fits.2.1 _ (List.getElem_mem h)
+  rw [← sized, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+
+private theorem isRecord {ι : Type} {x : Inputs ι} {i : ι} {spec : AccountSpec ι} (sat : spec.Sat x i)
+    {a : ChainAcct} (acct : x.acct i = a) {owner : Pubkey} (own : a.owner = owner) (live : a.lamports ≠ 0)
+    {size : UInt64} (sized : a.data.size = size.toNat) {off : UInt64} {magic : UInt32}
+    (tagged : spec.tag = some (off, magic)) (zero : off.toNat = 0) : IsRecord a owner size magic := by
+  have tag := sat.tag off magic tagged
+  rw [acct, zero] at tag
+  exact ⟨live, own, sized, tag⟩
+
+theorem leg_at (i : Nat) (off : UInt64) :
+    (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat i + off).toNat = (Audit.Queue.positionAt i off).toNat := by
+  have a : Rec.Portfolio.size = PflOff.headerSize := by decide
+  have b : Rec.Leg.size = PflOff.legStride := by decide
+  rw [a, b]
+  rfl
+
+/-- What `freshLeg` established of a position, in the records' words. -/
+theorem ready_of_position (d : Request) (core portfolio : Pubkey) (i : Nat)
+    (own : d.portfolio.old = d.c.acctOrEmpty portfolio)
+    (ready : Audit.Queue.PositionReady d.c core portfolio ((d.metas.drop 5).map (·.key)) i)
+    (opened : Open d.portfolio.old.data i) :
+    Ready d.portfolio.old.data i d.c.slot core (d.passed id) := by
+  have at_ (off : UInt64) (_ : off.toNat < 104) := leg_at i off
+  have active : (leg d.portfolio.old.data i).active =
+      Audit.Queue.byteAt d.c portfolio (Audit.Queue.positionAt i LegOff.active) := by
+    unfold leg Rec.Leg.readBytesAt Audit.Queue.byteAt
+    rw [← at_ LegOff.active (by decide), own, show LegOff.active = 0 from rfl, UInt64.add_zero]
+  have side : (leg d.portfolio.old.data i).side =
+      Audit.Queue.byteAt d.c portfolio (Audit.Queue.positionAt i LegOff.side) := by
+    unfold leg Rec.Leg.readBytesAt Audit.Queue.byteAt
+    rw [← at_ LegOff.side (by decide), own]
+  have market : (leg d.portfolio.old.data i).market =
+      Audit.Queue.keyAt d.c portfolio (Audit.Queue.positionAt i LegOff.market) := by
+    unfold leg Rec.Leg.readBytesAt Audit.Queue.keyAt
+    rw [← at_ LegOff.market (by decide), own]
+  obtain ⟨fresh, mark, among, record, lam, index_, oracle, post⟩ :=
+    ready (by rw [← active]; exact opened.1) (by rw [← side]; exact opened.2)
+  rw [← market] at among record lam index_ oracle post
+  obtain ⟨m, inDrop, keyIs⟩ := List.mem_map.mp among
+  refine ⟨?_, ?_, d.accountAt m id, List.mem_map_of_mem inDrop, keyIs, ?_, ?_, ?_, ?_⟩
+  · refine Eq.trans ?_ fresh
+    unfold leg Rec.Leg.readBytesAt Audit.Queue.word
+    rw [← at_ LegOff.lastRefreshSlot (by decide), own]
+  · refine Eq.trans ?_ mark
+    unfold leg Rec.Leg.readBytesAt Audit.Queue.byteAt
+    rw [← at_ LegOff.bankruptMark (by decide), own]
+  · change IsRecord (d.c.acctOrEmpty m.key) core Rec.Market.size marketMagic
+    rw [keyIs]
+    exact ⟨lam, record.1, record.2.1, record.2.2⟩
+  · change (leg d.portfolio.old.data i).entryK = index (leg d.portfolio.old.data i)
+      (Rec.Market.readBytes (d.c.acctOrEmpty m.key).data)
+    rw [keyIs]
+    have entry_ : (leg d.portfolio.old.data i).entryK =
+        Audit.Queue.word d.c portfolio (Audit.Queue.positionAt i LegOff.entryK) := by
+      unfold leg Rec.Leg.readBytesAt Audit.Queue.word
+      rw [← at_ LegOff.entryK (by decide), own]
+    rw [entry_, index_]
+    unfold index
+    rw [side]
+    change Audit.Queue.word d.c _ (if Audit.Queue.byteAt d.c portfolio (Audit.Queue.positionAt i LegOff.side) =
+      SIDE_LONG then MktOff.kLong else MktOff.kShort) = _
+    split
+    next long => rw [ite_eq_left (show _ = sideLong from long)]; rfl
+    next short => rw [ite_eq_right (show ¬ _ = sideLong from short)]; rfl
+  · change byteArrayReadU64 (d.c.acctOrEmpty m.key).data 88 = d.c.slot → (leg d.portfolio.old.data i).postOracle = 1
+    rw [keyIs]
+    intro now
+    have post_ : (leg d.portfolio.old.data i).postOracle =
+        Audit.Queue.byteAt d.c portfolio (Audit.Queue.positionAt i LegOff.postOracle) := by
+      unfold leg Rec.Leg.readBytesAt Audit.Queue.byteAt
+      rw [← at_ LegOff.postOracle (by decide), own]
+    exact post_.trans (post.resolve_left fun no => no now)
+  · change byteArrayRead (d.c.acctOrEmpty m.key).data 4 = Audit.Requests.active →
+      byteArrayReadU64 (d.c.acctOrEmpty m.key).data 88 = d.c.slot
+    rw [keyIs]
+    exact oracle
+
+theorem request_onlyIf : Request.OnlyIf := by
+  intro d ok
+  have run := ran d requestEntry (by simp [rows]) ok
+  obtain ⟨-, count, facts⟩ := request_ran d.fits run
+  obtain ⟨saw, sat, signed, vault, owner, core, portfolio, size3, size0, size1, positive, atMost, inTotal, dead,
+    pending, fresh, valueFits, capFits, minimum, unlockFits, queuedFits, -, -⟩ := facts
+  have len : 5 ≤ d.metas.length := d.enough
+  have long : 17 ≤ d.ix.size := by
+    rw [requestEntry_eq] at run
+    obtain ⟨_, _, same, stack, now, _, none, _, _, _, _, entry_, _, _⟩ := run
+    obtain ⟨_, _, _, _, _, _, long, _⟩ :=
+      Handler.ran_from request (request_safe _) (request_bounded _) d.fits same stack now none entry_
+    exact long
+  have writable0 := (sat (0, vaultSpec) (by simp [request])).writable rfl
+  have writable1 := (sat (1, receiptSpec) (by simp [request])).writable rfl
+  have live0 := (sat (0, vaultSpec) (by simp [request])).lamports rfl
+  have live1 := (sat (1, receiptSpec) (by simp [request])).lamports rfl
+  have own0 := (sat (0, vaultSpec) (by simp [request])).owner
+  have own1 := (sat (1, receiptSpec) (by simp [request])).owner
+  let spec : AccountSpec (Fin 5) :=
+    { owner := .account 4, minSize := PflOff.size, tag := some (PflOff.magic, MAGIC_PORTFOLIO),
+      errTag := PErr.invalidMagic }
+  have pflSat := sat (3, spec) (by simp [request, spec])
+  have value : d.value = (byteArrayReadU64 d.portfolio.old.data PflOff.capital.toNat +
+      byteArrayReadU64 d.portfolio.old.data PflOff.totalLockedMm.toNat).toNat := by
+    rw [UInt64.toNat_add]
+    exact (Nat.mod_eq_of_lt valueFits).symm
+  have leTotal : d.receipt.before.shares ≤ d.vault.before.totalShares := inTotal
+  refine ⟨long, signed, ?_, ?_, isRecord (sat (0, vaultSpec) (by simp [request])) rfl own0 live0 (size_is d (i := 0) (by omega) size0) rfl rfl,
+    isRecord (sat (1, receiptSpec) (by simp [request])) rfl own1 live1 (size_is d (i := 1) (by omega) size1) rfl rfl,
+    isRecord pflSat rfl pflSat.owner (pflSat.lamports rfl) (size_is d (i := 3) (by omega) size3) rfl rfl, vault, owner,
+    core.symm,
+    portfolio.symm, positive, atMost, ?_, pending, ?_, ?_, leTotal, ?_, ?_, ?_⟩
+  · exact (saw.writable 0).symm.trans writable0
+  · exact (saw.writable 1).symm.trans writable1
+  · have a := UInt64.le_iff_toNat_le.mp dead
+    have b := UInt64.le_iff_toNat_le.mp (UInt64.le_trans atMost inTotal)
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_trans atMost inTotal)] at a
+    exact a
+  · change d.minCap.toNat ≤ d.asked.toNat * d.value / d.vault.before.totalShares.toNat
+    rw [value]
+    exact minimum
+  · intro i below opened
+    refine ready_of_position d _ d.portfolio.key i rfl ?_ opened
+    have at3 : (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 count) 5).acct 3 =
+        d.c.acctOrEmpty d.portfolio.key := rfl
+    refine Audit.Queue.ready_of_passes d.fits below (fresh ⟨i, below⟩) at3 fun e s _ => ?_
+    exact ⟨s.owner, s.tag _ _ rfl, s.lamports rfl⟩
+  · exact queuedFits
+  · rw [value]
+    exact UInt64.toNat_lt _
+  · exact unlockFits
+
+theorem cancel_onlyIf : Cancel.OnlyIf := by
+  intro d ok
+  have run := ran d cancelEntry (by simp [rows]) ok
+  obtain ⟨-, three, count, facts⟩ := cancel_ran d.fits run
+  obtain ⟨saw, sat, signed, size0, size1, vault, owner, enough, -, -⟩ := facts
+  have len : 3 ≤ d.metas.length := d.enough
+  have v := sat (0, vaultSpec) (by simp [cancel])
+  have r := sat (1, receiptSpec) (by simp [cancel])
+  refine ⟨three, ?_, (saw.writable 0).symm.trans (v.writable rfl), (saw.writable 1).symm.trans (r.writable rfl),
+    isRecord v rfl v.owner (v.lamports rfl) (size_is d (i := 0) (by omega) size0) rfl rfl,
+    isRecord r rfl r.owner (r.lamports rfl) (size_is d (i := 1) (by omega) size1) rfl rfl, vault, owner, enough⟩
+  have := saw.signer 2
+  rw [signed] at this
+  exact (of_decide_eq_true this.symm :)
 
 end Percolator.Vault.Audit.Requests
