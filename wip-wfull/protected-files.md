@@ -74,6 +74,20 @@ Lines are from the inventory (909de490). A file with several promises has the st
 
 ## 3. The files, those with something MISSING first
 
+**Core rows: this wins over "no" in the last column (2026-12-23, 21:30).** Derived in Lean, by operation, each on the branch its author used, NOT yet run together on core-landing, and not run by wfull:
+
+| Operations | By | Where |
+|---|---|---|
+| 0 InitDex | w185 | backup folder `w185-derive/Derive.lean` |
+| 2, 7 flat, 10, 13, 16, 17, 19, 22; the vault pays only in the paying operations | wwords | branch wwords-core-derive, `wip-wwords/OldFromNew*.lean`; verdict per old theorem in `TABLE.md` there |
+| 2, 7 also with open positions | wpin | backup folder `wpin-cert/Op2OldNow.lean`, `Op7OldNow.lean` |
+| 4, 5, 14 | wrip | branch wrip-cranks, `wip-wrip/OldFromNew.lean` |
+| 6, 8, 9, 21, 24, 25 | wmain's branch | `OldFromNew.lean`, four differences in `HANDOVER-six-payments.md` |
+| 11, 23 | wwords | `OldFromNewTrade.lean`: against the trade text, which is not fully proved |
+
+Open in the Core rows: the histories (CompiledBridge, ChainComposition, the two WaveHandlers files) follow only when `Headline` and `Never` are proved (w271); takeover (12); the cut side in TypedAdlSafety and AbstractCensorshipBounds (w271); `_tight`.
+
+
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
 | AbstractSimpleSpecs | 3,515 | Create a DEX or a market, price key, start and end of a wind-down, close an account, name a matcher | Core | Core | DEX: `InitDexNew.lean`. Market: `CreateMarket.*`. Price: `Cranks.Price.*`. Wind-down: `Cranks.WindDown.*`, `Resolve.*`. Close and matcher: `OwnerOps.*` | DEX: written. Market: written, first part proved (core-op2). Price: written. Rest: branch | no |
