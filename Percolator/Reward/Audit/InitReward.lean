@@ -1,3 +1,4 @@
+import Percolator.Records
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Impl.Module
 import LeanSVM.Verify.PromiseWords
@@ -43,8 +44,8 @@ namespace Call
 variable (d : Call)
 def config := d.account 0 id
 def core := d.account 1 id
-def dex := d.account 2 Dex.readBytes
-def market := d.account 3 Market.readBytes
+def dex := d.account 2 Percolator.Rec.Dex.readBytes
+def market := d.account 3 Percolator.Rec.Market.readBytes
 def authority := d.account 4 id
 def quoteMint := d.account 5 id
 def quoteVault := d.account 6 id
@@ -103,8 +104,10 @@ def SetUpOnce : Prop := ∀ d : Call, d.ok →
     The market's admin does not sign, and does not need to: the market already names this config's authority as the one
     it pays, so a stranger's config never gets this reward. -/
 def MarketPaysThisReward : Prop := ∀ d : Call, d.ok →
-  d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Dex.size.toNat ∧ d.dex.before.magic = MAGIC_DEX ∧
-  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Market.size.toNat ∧ d.market.before.magic = MAGIC_MARKET ∧
+  d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
+    byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
+  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
+    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧
   d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
   d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key
 
@@ -163,10 +166,11 @@ structure Ready (d : Call) : Prop where
     d.targetEscrow.old], a.lamports ≠ 0
   config : d.config.signed ∧ d.config.writable ∧ d.config.old.owner = d.pid ∧ d.config.old.lamports ≠ 0 ∧
     d.config.before.size = RewOff.size.toNat ∧ rewMagic d.config.before = 0
-  dex : d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Dex.size.toNat ∧ d.dex.before.magic = MAGIC_DEX ∧
+  dex : d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
+    byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
     d.dex.before.quoteMint = d.quoteMint.key
-  market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Market.size.toNat ∧
-    d.market.before.magic = MAGIC_MARKET ∧ d.market.before.dex = d.dex.key ∧
+  market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
+    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key ∧
     d.market.before.rewardRecipient = d.authority.key
   authority : AtCanonical d.seeds d.pid d.authority.key
   vaults : TokenProgramAllowed d.token.key ∧ EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧

@@ -1,5 +1,8 @@
 import LeanSVM.Verify.TransactionBetween
+import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.PromiseHandler
+import LeanSVM.Verify.HandlerMeets
+import Percolator.Core.Proofs.Program
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Kept
@@ -39,17 +42,41 @@ structure Numbered (c : Chain) (pid : Pubkey) : Prop where
 
 /-- What remains to be proved, operation by operation. -/
 def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
-  Reached Percolator.Core.dispatch dep c → Numbered c dep.progId →
+  Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
 
 /-- The same for the calls whose first data byte is `op`: one gap to fill for each `IxOp`, and one for all bytes that
     name no operation. `step_of_kept` fills it from a lemma that says `Kept`. -/
 def OpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
-  Reached Percolator.Core.dispatch dep c → Numbered c dep.progId → byteArrayRead data 0 = op →
+  Reached Percolator.Core.program dep c → Numbered c dep.progId → byteArrayRead data 0 = op →
   EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
 
 theorem opsStep_of (each : ∀ op, OpStep op) : OpsStep := fun dep c c' metas sg data calls reached numbered one =>
   each _ dep c c' metas sg data calls reached numbered rfl one
+
+/-- How the owner of a handler proves `OpStep`: about its own attempts, with any number of accounts. `routed` is
+    `Percolator.Core.routes` of the handler's row. `step_of_call` turns a `Kept` of `d.after` into the goal. -/
+theorem opStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (dep : Deployment) (d : Attempt run op 0), d.ok → d.pid = dep.progId →
+      Reached Percolator.Core.program dep d.c → Numbered d.c d.pid → Step d.pid d.c d.committed) : OpStep op := by
+  intro dep c c' metas sg data calls reached numbered byte step
+  have entry : dep.entrypoint = Percolator.Core.program := reached.1
+  obtain ⟨bounds, ran⟩ := step.ran
+  rw [entry] at ran
+  have long := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).1
+  cases step with
+  | ours policy signed _ unlinked done recorded =>
+    rename_i cpi linked returns post _
+    let d : Attempt run op 0 :=
+      ⟨c, dep.progId, sg, data, metas, cpi, linked, returns, Nat.zero_le _, bounds, ⟨long, byte⟩, policy, unlinked⟩
+    have ok : d.ok := ⟨post, (routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)⟩
+    have after : d.committed = commitIx c metas sg post := by
+      unfold Attempt.committed
+      rw [(routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)]
+    have result := each dep d ok rfl reached numbered
+    rw [after] at result
+    exact result
 
 theorem counters_refl (m : Rec.Market) : OnlyMarketCounters m m := rfl
 
@@ -411,9 +438,9 @@ private theorem append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain
 /-- What every step keeps holds at the end of a path that starts on a reached chain with numbered markets. A step is
     a call of this program, or `Quiet`. -/
 theorem along (ops : OpsStep) {dep : Deployment} {Inv : Chain → Prop} {c c' : Chain} {es : List TxEntry}
-    (path : HistoryPath (EntryStep dep) c es c') (reached : Reached Percolator.Core.dispatch dep c)
+    (path : HistoryPath (EntryStep dep) c es c') (reached : Reached Percolator.Core.program dep c)
     (numbered : Numbered c dep.progId) (start : Inv c)
-    (keeps : ∀ a b, Reached Percolator.Core.dispatch dep a → Numbered a dep.progId → Step dep.progId a b →
+    (keeps : ∀ a b, Reached Percolator.Core.program dep a → Numbered a dep.progId → Step dep.progId a b →
       (Quiet dep.progId a b ∨ ∃ metas sg data calls, TxEntry.ours metas sg data calls ∈ es ∧
         EntryStep dep a (.ours metas sg data calls) b) → Inv a → Inv b) :
     Numbered c' dep.progId ∧ Inv c' := by
@@ -458,9 +485,9 @@ theorem along (ops : OpsStep) {dep : Deployment} {Inv : Chain → Prop} {c c' : 
 
 /-- Every market of a reached chain is numbered. -/
 theorem reached_numbered (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.dispatch dep c) : Numbered c dep.progId := by
+    (reached : Reached Percolator.Core.program dep c) : Numbered c dep.progId := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
-  have start : Reached Percolator.Core.dispatch dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
+  have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have none : Numbered c₀ dep.progId :=
     ⟨fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
   exact (along ops (Inv := fun _ => True) path start none trivial fun _ _ _ _ _ _ _ => trivial).1
@@ -502,7 +529,7 @@ theorem numbersAreNew (ops : OpsStep) : NumbersAreNew := by
 
 /-- **Whoever names a DEX names a real one**, from the list of operations. -/
 theorem namedDexIsReal (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.dispatch dep c) {dex k : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) {dex k : Pubkey}
     (names : MarketOf c dep.progId dex k ∨ PortfolioOf c dep.progId dex k) :
     IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker := by
   have numbered := reached_numbered ops reached
@@ -514,7 +541,7 @@ theorem namedDexIsReal (ops : OpsStep) {dep : Deployment} {c : Chain}
 /-- So an address that is no DEX yet is named by nobody: the premise of `InitDex.StartsBacked`. `Rec.Dex.size` is the
     size that `DexOf` has today; it becomes `Rec.Dex.size` together with `DexOf`. -/
 theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.dispatch dep c) {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) {dex : Pubkey}
     (new : ¬ IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker) (k : Pubkey) :
     ¬ MarketOf c dep.progId dex k ∧ ¬ PortfolioOf c dep.progId dex k :=
   ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩

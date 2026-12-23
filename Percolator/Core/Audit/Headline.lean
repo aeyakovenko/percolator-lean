@@ -1,5 +1,5 @@
 import LeanSVM.Verify.PromiseHistory
-import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
 
@@ -90,7 +90,7 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ Backed c dep.progId dex vault ∧
+  Sane c dep.progId dex ∧ VaultCovers c dep.progId dex vault ∧
   (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
 
 /-! ## 1. Capital -/
@@ -140,7 +140,7 @@ def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) m
     the request of its insurance, buffer or reward key. -/
 def PaysOnlyItsOwn : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k →
-  recorded c' dep.progId dex k < recorded c dep.progId dex k →
+  owedBy c' dep.progId dex k < owedBy c dep.progId dex k →
   (∃ m ∈ metas, PortfolioOf c dep.progId dex m.key ∧ k ∈ marketKeys c m.key) ∨
   (marketAt c k).insuranceAuth ∈ sg ∨ (marketAt c k).bufferAuth ∈ sg ∨ (marketAt c k).rewardRecipient ∈ sg
 
@@ -195,10 +195,6 @@ def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units f
     and then any updates come, each `gap` slots after the one before. -/
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
   Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
-/-- What Op 2 asks of a market's margin. -/
-def MarginRule (m : Rec.Market) : Prop :=
-  let swing := 5 * m.maxMoveBps.toNat + (m.maxMoveBps.toNat * m.maxMoveBps.toNat * 12 + 9999) / 10000
-  m.maxMoveBps.toNat ≤ 1500 ∧ swing + (m.liqFeeBps.toNat + (m.liqFeeBps.toNat * swing + 9999) / 10000) ≤ m.mmBps.toNat
 
 /-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an

@@ -4,6 +4,7 @@ import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
 import LeanSVM.Verify.TransactionHandler
 import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Records
 
 /-!
 # Percolator.Oracle.Impl.AdapterInitDsl
@@ -15,7 +16,7 @@ oracle authority.
 
 Data, 109 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
 fundingBps@20, feedId@28, quoteFeedId@60, hybrid@92, alphaBps@93, maxDevBps@101]`.
-An id of zeros pins nothing; `alphaBps = 0` without `hybrid` means no average.
+An id of zeros pins nothing, which a Pyth feed does not allow; `alphaBps = 0` without `hybrid` means no average.
 -/
 
 set_option autoImplicit false
@@ -70,7 +71,7 @@ structure QuotePins where
   Query.check ((← Query.ixLen) == 109) Err.invalidInstructionData
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
   -- the market takes its prices from this adapter; a market never changes its oracle authority
-  Query.check (← Query.same (.field mkt MktOff.oracleAuth) (.account auth)) PErr.unauthorized
+  Query.check (← Query.same (.field mkt Percolator.Rec.Market.oracleAuthOff) (.account auth)) PErr.unauthorized
   let feedType ← Query.argByteAt 2
   let quoteFeedType ← Query.argByteAt 3
   let maxFeedAge ← Query.arg 4
@@ -82,12 +83,15 @@ structure QuotePins where
   Query.check (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN &&
     fundingBps <= BPS_DEN) PErr.invalidParams
   let feedId ← argPubkey 28
+  -- a Pyth price account can be rewritten to hold another feed: the id is what names the price
+  Query.check (feedType != FEED_PYTH_V2 || nonZero feedId) OErr.badFeedId
   let hybrid ← Query.argByteAt 92
   let alpha ← Query.arg 93
   let maxDev ← Query.arg 101
   Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN &&
     (alpha > 0 || hybrid != 0 || maxDev == 0)) PErr.invalidParams
   let q ← quote
+  Query.check (quoteFeedType != FEED_PYTH_V2 || nonZero q.id) OErr.badFeedId
   let flags := (if hasQuote then FLAG_HAS_QUOTE else 0) |||
     (if nonZero feedId then FLAG_PIN_FID else 0) |||
     (if nonZero q.id then FLAG_PIN_QFID else 0) |||
@@ -125,8 +129,8 @@ structure QuotePins where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),
-     (mkt, { owner := .account percProg, minSize := MktOff.size, exactSize := some MktOff.size,
-             tag := some (MktOff.magic, MAGIC_MARKET) })]
+     (mkt, { owner := .account percProg, minSize := Percolator.Rec.Market.size, exactSize := some Percolator.Rec.Market.size,
+             tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := read
   compute := fun _ _ => Query.Scalar.pure ()

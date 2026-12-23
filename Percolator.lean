@@ -307,6 +307,7 @@ import Percolator.Core.Proofs.ClaimRewardExample
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
+import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Impl.ClearPositionDsl
