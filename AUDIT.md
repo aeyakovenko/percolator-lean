@@ -57,7 +57,7 @@ Matchers are separate programs that a portfolio's owner may name: [their promise
   no private key, only this program derives it, and no other program passes it on as a signer.
 * A vault holds fewer than 2^64 - 1 tokens.
 * The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
-  theorem that carries a promise over to the bytes still has premises (`PROOFS.md`, "Certification & TCB Boundary").
+  theorem that carries a promise over to the bytes still has premises ([what exactly](README.md#certification--tcb-boundary)).
 * Nobody can upgrade the deployed programs.
 * Transactions reach a block. The code does not control their order or whether they are included.
 

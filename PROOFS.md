@@ -3,7 +3,7 @@
 This is the canonical map of the proof stack in this checkout: what each file proves, about which object
 (compiled Lean handler, abstract model, or certified ELF), under which hypotheses, and what is **not** proved.
 The user-facing summary is [`README.md`](README.md), the threat model is [`INVARIANTS.md`](INVARIANTS.md), the
-Core audit guide is [`AUDIT_CORE.md`](AUDIT_CORE.md) and the wire reference is
+Core audit guide is [`AUDIT.md`](AUDIT.md) and the wire reference is
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 **Research software. No independent production audit is claimed.**
