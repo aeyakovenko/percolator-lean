@@ -47,8 +47,8 @@ def Short (c : Chain) (vault portfolio : Pubkey) : Prop :=
   cash < waiting ∨ (value - waiting) / 5 < (word c portfolio PflOff.totalIm).toNat
 
 /-- For every open position of the portfolio: its market is passed and is Core's, and `ok` holds of the market's
-    status, of the market's index for the position's side now, and of the index the position was last booked at. A market
-    books gains and losses by moving its index; a refresh books them into the position's portfolio. -/
+    status, of the market's index for the position's side now, and of the index the position was last booked at.
+    A market books gains and losses by moving its index; a refresh books them into the position's portfolio. -/
 def EveryPosition (c : Chain) (core portfolio : Pubkey) (passed : List Pubkey)
     (ok : UInt8 → UInt64 → UInt64 → Prop) : Prop := ∀ i < 8,
   byteAt c portfolio (positionAt i LegOff.active) ≠ 0 → byteAt c portfolio (positionAt i LegOff.side) ≠ SIDE_FLAT →
