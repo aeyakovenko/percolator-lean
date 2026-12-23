@@ -20,6 +20,7 @@ namespace Percolator.Core.Audit.PotPayout
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslArith
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl.PotPayout
+open Percolator.Core.Audit.Positions
 
 /-- The handler of a pot. -/
 def Pot.handler : Pot → UInt64 → Handler 1 (Fin PotPayout.count) 9 Seen UInt64
@@ -331,5 +332,235 @@ theorem tokensArrive : TokensArrive := by
   rw [← p.same] at mintIs
   rw [← p.same, ← p.same, ← p.same, ← mintIs] at paid
   exact d.transferredFunded ok paid funded
+
+/-! ### The money, and what stays true -/
+
+/-- Every account that the call did not write or pay holds what it held. -/
+private theorem unchanged {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok) {k : Pubkey}
+    (out : k ∉ [d.mkt.key, d.dest.key, d.vault.key]) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
+  d.after_of_onlyChanges ok (nothingElseChanges pot d real ok).1 out
+
+/-- The token accounts keep their size. -/
+private theorem tokenSizesAfter {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok)
+    (funded : FundedTransfer d.vault.old d.dest.old d.amount) :
+    (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.after.acctOrEmpty d.dest.key).data.size = 165 ∧
+    (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.c.acctOrEmpty d.dest.key).data.size = 165 := by
+  have moved := tokensArrive pot d real ok funded
+  exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
+    moved.source.2.1, moved.destination.2.1⟩
+
+/-- The market after the call is the same market of the same dex. -/
+private theorem marketAfter {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok) :
+    d.after.acctOrEmpty d.mkt.key = d.mkt.new ∧ marketRec d.after d.mkt.key =
+      Rec.Market.toLayout Rec.Market.marker (pot.take d.mkt.before d.amount) ∧
+    marketRec d.c d.mkt.key = Rec.Market.toLayout Rec.Market.marker d.mkt.before ∧
+    (∀ dex, IsMarket d.after d.pid dex d.mkt.key ↔ IsMarket d.c d.pid dex d.mkt.key) ∧
+    IsMarket d.c d.pid d.dex.key d.mkt.key := by
+  obtain ⟨after, only, record⟩ := onlyThisPotPays pot d real ok
+  have old := (onlyIf pot d real ok)
+  obtain ⟨_, _, _, _, _, _, _, market, dexIs, -⟩ := old
+  have now : marketRec d.after d.mkt.key =
+      Rec.Market.toLayout Rec.Market.marker (pot.take d.mkt.before d.amount) := by
+    change Percolator.Market.readBytes d.mkt.new.data = _
+    rw [Rec.Market.layout_readBytes, record.2.2.2]
+    exact congrArg (Rec.Market.toLayout Rec.Market.marker) after
+  have before : marketRec d.c d.mkt.key = Rec.Market.toLayout Rec.Market.marker d.mkt.before := by
+    change Percolator.Market.readBytes d.mkt.old.data = _
+    rw [Rec.Market.layout_readBytes, market.2.2.2]
+    rfl
+  have sameDex : (pot.take d.mkt.before d.amount).dex = d.mkt.before.dex := by cases pot <;> rfl
+  refine ⟨rfl, now, before, fun dex => ?_, ?_⟩
+  · unfold IsMarket
+    rw [now, before]
+    change d.mkt.new.owner = d.pid ∧ d.mkt.new.data.size = _ ∧ _ ∧ (pot.take d.mkt.before d.amount).dex = dex ↔
+      d.mkt.old.owner = d.pid ∧ d.mkt.old.data.size = _ ∧ _ ∧ d.mkt.before.dex = dex
+    rw [sameDex, record.2.1, record.2.2.1, market.2.1, market.2.2.1]
+    exact Iff.rfl
+  · unfold IsMarket
+    rw [before]
+    exact ⟨market.2.1, market.2.2.1, rfl, dexIs⟩
+
+theorem theMoneyIsThere : TheMoneyIsThere := by
+  intro pot d real ok funded
+  have moved := tokensArrive pot d real ok funded
+  obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter real ok funded
+  obtain ⟨_, now, before, same, market⟩ := marketAfter real ok
+  have enough : d.amount ≤ pot.held d.mkt.before := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enough⟩ := onlyIf pot d real ok
+    exact enough
+  have others (dx k : Pubkey) (ne : k ≠ d.mkt.key) : recorded d.after d.pid dx k = recorded d.c d.pid dx k := by
+    have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : recorded c d.pid dx k = 0 :=
+      Proofs.Money.recorded_size (by rw [size]; decide) (by rw [size]; decide)
+    by_cases v : k = d.vault.key
+    · subst v
+      rw [sized vaultNow, sized vaultOld]
+    by_cases t : k = d.dest.key
+    · subst t
+      rw [sized destNow, sized destOld]
+    exact Proofs.Money.recorded_same (unchanged real ok (by simp [ne, v, t]))
+  have paid : d.amount.toNat ≤ (pot.held d.mkt.before).toNat := UInt64.le_iff_toNat_le.mp enough
+  have mine : recorded d.after d.pid d.dex.key d.mkt.key + d.amount.toNat =
+      recorded d.c d.pid d.dex.key d.mkt.key := by
+    rw [Proofs.Money.recorded_market ((same _).mpr market), Proofs.Money.recorded_market market,
+      ite_eq_left rfl, ite_eq_left rfl, now, before]
+    cases pot
+    all_goals
+      have less := UInt64.toNat_sub_of_le _ _ enough
+      simp only [Pot.take, Pot.held, Rec.Market.toLayout] at less paid ⊢
+      omega
+  have vaultToken : tokens d.after d.vault.key + d.amount.toNat = tokens d.c d.vault.key := by
+    rw [Proofs.Money.tokens_eq (.inl (moved.sourceBytes.1.trans moved.source.1)),
+      Proofs.Money.tokens_eq (.inl moved.source.1)]
+    exact moved.left
+  refine ⟨⟨?_, fun k out => others _ k (by simpa using out)⟩, fun dex vault otherDex otherVault locked notDest => ?_⟩
+  · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    omega
+  · have notMarket : vault ≠ d.mkt.key := fun e => locked.1 (e ▸ market.1)
+    have kept := unchanged real ok (k := vault) (by simp [notMarket, notDest, otherVault])
+    refine ⟨by
+      simp only [recordedIn, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
+    by_cases here : k = d.mkt.key
+    · subst here
+      rw [Proofs.Money.recorded_market ((same _).mpr market), Proofs.Money.recorded_market market,
+        ite_eq_right (Ne.symm otherDex), ite_eq_right (Ne.symm otherDex)]
+    · exact others dex k here
+
+theorem staysSane : StaysSane := by
+  intro pot d dex real ok sane
+  obtain ⟨sums, legs, limits, live⟩ := sane
+  obtain ⟨_, now, before, same, market⟩ := marketAfter real ok
+  have record := (onlyThisPotPays pot d real ok)
+  have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = 464 := market.2.1
+  have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = 464 := record.2.2.2.2.1
+  -- The token accounts are no market and no portfolio, before or after.
+  have tokenSize : ∀ k ∈ [d.dest.key, d.vault.key], (d.c.acctOrEmpty k).data.size = 165 ∧
+      ((d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0) := by
+    have p := did d real ok
+    have v := p.paid.source.2.1
+    have t := p.paid.destination.2.1
+    have v' := p.paid.sourceBytes.2.1.trans p.paid.source.2.1
+    have t' := p.paid.destinationBytes.2.1.trans p.paid.destination.2.1
+    rw [← p.same] at v t v' t'
+    have either (k : Pubkey) (size : (d.committed.acctOrEmpty k).data.size = 165) :
+        (d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0 := by
+      rw [d.after_eq ok]
+      cases get : d.committed.accts k with
+      | none => exact .inr (by simp [Chain.acctOrEmpty, removeEmptied, get])
+      | some a =>
+        have here : d.committed.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, get]
+        have : (removeEmptied d.c d.committed).accts k = none ∨
+            (removeEmptied d.c d.committed).accts k = some a := by
+          simp only [removeEmptied, get]
+          split
+          · exact .inl rfl
+          · exact .inr rfl
+        rcases this with gone | kept
+        · exact .inr (by simp [Chain.acctOrEmpty, gone])
+        · exact .inl (by simp only [Chain.acctOrEmpty, kept]; rw [← here]; exact size)
+    intro k hk
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl
+    · exact ⟨t, either _ t'⟩
+    · exact ⟨v, either _ v'⟩
+  have noRecord (c : Chain) (k : Pubkey) (size : (c.acctOrEmpty k).data.size = 165 ∨
+      (c.acctOrEmpty k).data.size = 0) : ¬ IsMarket c d.pid dex k ∧ ¬ IsPortfolio c d.pid dex k := by
+    constructor
+    · intro m
+      rcases size with z | z <;> exact absurd (z.symm.trans m.2.1) (by decide)
+    · intro m
+      rcases size with z | z <;> exact absurd (z.symm.trans m.2.1) (by decide)
+  have apart (k : Pubkey) (ne : k ≠ d.mkt.key) (out : k ∉ [d.dest.key, d.vault.key]) :
+      d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
+    exact unchanged real ok (by simp [ne, out.1, out.2])
+  have isMarket (k : Pubkey) : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by
+    by_cases here : k = d.mkt.key
+    · subst here
+      exact same dex
+    by_cases token : k ∈ [d.dest.key, d.vault.key]
+    · obtain ⟨old, new⟩ := tokenSize k token
+      exact ⟨fun m => absurd m (noRecord _ _ new).1, fun m => absurd m (noRecord _ _ (.inl old)).1⟩
+    unfold IsMarket marketRec
+    rw [apart k here token]
+  have portfolio (k : Pubkey) (is : IsPortfolio d.after d.pid dex k ∨ IsPortfolio d.c d.pid dex k) :
+      d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+    have ne : k ≠ d.mkt.key := by
+      rintro rfl
+      rcases is with p | p
+      · exact absurd (mktSizeNow.symm.trans p.2.1) (by decide)
+      · exact absurd (mktSize.symm.trans p.2.1) (by decide)
+    have out : k ∉ [d.dest.key, d.vault.key] := by
+      intro token
+      obtain ⟨old, new⟩ := tokenSize k token
+      rcases is with p | p
+      · exact (noRecord _ _ new).2 p
+      · exact (noRecord _ _ (.inl old)).2 p
+    exact apart k ne out
+  have isPortfolio (k : Pubkey) : IsPortfolio d.after d.pid dex k ↔ IsPortfolio d.c d.pid dex k := by
+    constructor <;> intro h
+    · have e := portfolio k (.inl h)
+      unfold IsPortfolio portfolioRec at h ⊢
+      rwa [e] at h
+    · have e := portfolio k (.inr h)
+      unfold IsPortfolio portfolioRec at h ⊢
+      rwa [e]
+  -- Of a market only the pot changes, and no condition speaks of it.
+  have recs (k : Pubkey) (is : IsMarket d.c d.pid dex k) : ∃ insurance buffer,
+      marketRec d.after k = { marketRec d.c k with insurance := insurance, buffer := buffer } := by
+    by_cases here : k = d.mkt.key
+    · subst here
+      rw [now, before]
+      cases pot
+      all_goals exact ⟨_, _, rfl⟩
+    have out : k ∉ [d.dest.key, d.vault.key] := fun token =>
+      (noRecord _ _ (.inl (tokenSize k token).1)).1 is
+    refine ⟨(marketRec d.c k).insurance, (marketRec d.c k).buffer, ?_⟩
+    unfold marketRec
+    rw [apart k here out]
+  have positionsSame (p : Pubkey) (is : IsPortfolio d.c d.pid dex p) : positions d.after p = positions d.c p := by
+    unfold positions
+    rw [portfolio p (.inr is)]
+  refine ⟨fun ps once all k isK => ?_, fun p isP => ?_, fun k isK => ?_, fun k is => ?_⟩
+  · have allOld : ∀ p ∈ ps, IsPortfolio d.c d.pid dex p := fun p hp => (isPortfolio p).mp (all p hp)
+    have old := (isMarket k).mp isK
+    obtain ⟨i, b, eq⟩ := recs k old
+    have held (f : Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
+      unfold heldIn
+      exact congrArg List.sum (List.map_congr_left fun p hp => by rw [positionsSame p (allOld p hp)])
+    simp only [eq, held]
+    exact sums ps once allOld k old
+  · have old := (isPortfolio p).mp isP
+    obtain ⟨exact_, zero, nodup, each⟩ := legs p old
+    rw [positionsSame p old, portfolio p (.inr old)]
+    refine ⟨exact_, zero, nodup, fun l hl => ?_⟩
+    obtain ⟨isL, id, held, side, flat, open_⟩ := each l hl
+    obtain ⟨i, b, eq⟩ := recs l.market isL
+    refine ⟨(isMarket l.market).mpr isL, ?_, held, side, flat, ?_⟩
+    · rw [eq]
+      exact id
+    · rw [eq]
+      exact open_
+  · have old := (isMarket k).mp isK
+    obtain ⟨i, b, eq⟩ := recs k old
+    rw [eq]
+    exact limits k old
+  · rcases is with m | p
+    · have old := (isMarket k).mp m
+      by_cases here : k = d.mkt.key
+      · subst here
+        have kept : (d.after.acctOrEmpty d.mkt.key).lamports = (d.c.acctOrEmpty d.mkt.key).lamports :=
+          congrArg (·.lamports) record.2.1.2.1
+        rw [kept]
+        exact live _ (.inl old)
+      have out : k ∉ [d.dest.key, d.vault.key] := fun token =>
+        (noRecord _ _ (.inl (tokenSize k token).1)).1 old
+      rw [apart k here out]
+      exact live k (.inl old)
+    · have old := (isPortfolio k).mp p
+      rw [portfolio k (.inr old)]
+      exact live k (.inr old)
+
+theorem promisesButWorks : OnlyIf ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧
+    StaysSane := ⟨onlyIf, onlyThisPotPays, nothingElseChanges, tokensArrive, theMoneyIsThere, staysSane⟩
 
 end Percolator.Core.Audit.PotPayout
