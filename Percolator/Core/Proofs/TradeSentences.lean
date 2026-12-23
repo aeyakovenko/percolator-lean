@@ -3134,4 +3134,176 @@ theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       omega
     rw [z _ fun k hk => (zero k hk).1, z _ fun k hk => (zero k hk).2]
 
+/-! ### Sentence 11: nothing else changes -/
+
+/-- The market's counts of one position: whether it has units, and its units on each side. -/
+theorem counts_before {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) :
+    openIn c p k = Proofs.TradeEffects.hasUnits (read c p k) ∧
+    onSide c SIDE_LONG k p = (read c p k).long.toNat ∧ onSide c SIDE_SHORT k p = (read c p k).short.toNat := by
+  have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
+    decide
+  unfold openIn onSide Positions.units read
+  rcases one_record (k := k) sane is with e | ⟨l, e, mem, -⟩
+  · simp only [e, List.filter_nil, List.length_nil, List.map_nil, List.sum_nil]
+    exact ⟨rfl, rfl, rfl⟩
+  have rec_ := ((sane.2.1 p is).2.2.2 l mem)
+  have flat := rec_.2.2.2.1
+  have zero := rec_.2.2.2.2.1
+  simp only [e, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  unfold Proofs.TradeEffects.hasUnits positionOf
+  rcases flat with h | h | h
+  · have z : l.rawBasis = 0 := zero.mp h
+    simp only [h, z, d.1, d.2.1, ite_false, List.filter_cons, List.filter_nil, ne_eq, not_true_eq_false,
+      decide_false, Bool.false_eq_true, List.length_nil]
+    exact ⟨rfl, rfl, rfl⟩
+  · have nz : l.rawBasis ≠ 0 := fun z => d.1 (((zero.mpr z).symm).trans h)
+    simp only [h, d.1.symm, d.2.2.2, ite_true, ite_false, List.filter_cons, List.filter_nil, ne_eq,
+      not_false_eq_true, decide_true, List.length_cons, List.length_nil]
+    refine ⟨by rw [UInt64.add_zero, ite_eq_right nz], ?_, ?_⟩ <;> first | rfl | trivial
+  · have nz : l.rawBasis ≠ 0 := fun z => d.2.1 (((zero.mpr z).symm).trans h)
+    simp only [h, d.2.1.symm, d.2.2.1, ite_true, ite_false, List.filter_cons, List.filter_nil, ne_eq,
+      not_false_eq_true, decide_true, List.length_cons, List.length_nil]
+    refine ⟨by rw [UInt64.zero_add, ite_eq_right nz], ?_, ?_⟩ <;> first | rfl | trivial
+
+theorem counts_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)
+    (oneSide : y.long = 0 ∨ y.short = 0) :
+    openIn c p k = Proofs.TradeEffects.hasUnits y ∧
+    onSide c SIDE_LONG k p = y.long.toNat ∧ onSide c SIDE_SHORT k p = y.short.toNat := by
+  have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
+    decide
+  unfold openIn onSide Positions.units Proofs.TradeEffects.hasUnits
+  unfold Stored at stored
+  split at stored
+  · rename_i gone
+    obtain ⟨gl, gs, -⟩ := gone
+    simp only [stored, gl, gs, List.filter_nil, List.length_nil, List.map_nil, List.sum_nil]
+    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨l, e, holds⟩ := stored
+  have side := holds.side
+  have units := holds.numbers.1
+  simp only [e, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  by_cases long : y.long = 0
+  · by_cases short : y.short = 0
+    · simp only [long, short, ne_eq, not_true_eq_false, ite_false] at side units
+      simp only [side, long, short, d.1, d.2.1, ite_false, List.filter_cons, List.filter_nil, ne_eq,
+        not_true_eq_false, decide_false, Bool.false_eq_true, List.length_nil]
+      exact ⟨rfl, rfl, rfl⟩
+    · simp only [long, short, ne_eq, not_true_eq_false, not_false_eq_true, ite_true, ite_false] at side units
+      rw [UInt64.zero_add] at units
+      simp only [side, long, units, d.2.1.symm, d.2.2.1, ite_true, ite_false, List.filter_cons, List.filter_nil,
+        ne_eq, not_false_eq_true, decide_true, List.length_cons, List.length_nil]
+      refine ⟨by rw [UInt64.zero_add, ite_eq_right short], ?_, ?_⟩ <;> first | rfl | trivial
+  · have short : y.short = 0 := oneSide.resolve_left long
+    simp only [long, short, ne_eq, not_false_eq_true, ite_true] at side units
+    rw [UInt64.add_zero] at units
+    simp only [side, short, units, d.1.symm, d.2.2.2, ite_true, ite_false, List.filter_cons, List.filter_nil,
+      ne_eq, not_false_eq_true, decide_true, List.length_cons, List.length_nil]
+    refine ⟨by rw [UInt64.add_zero, ite_eq_right long], ?_, ?_⟩ <;> first | rfl | trivial
+
+theorem onlySums {d : Deal} {p : Pubkey} {w : Purse} {ys : List Position} (trader : Trader d p w ys) :
+    OnlySums (portfolioAt d.before p) (portfolioAt d.after p) := by
+  unfold OnlySums
+  rw [trader.header]
+
+theorem untraded_positions {d : Deal} {p : Pubkey} {w : Purse} {ys : List Position} (trader : Trader d p w ys) :
+    ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p) := by
+  intro l out
+  have both (c : Chain) : l ∈ positions c p ↔ l ∈ legsIn c p l.market := by
+    unfold legsIn
+    rw [List.mem_filter]
+    exact ⟨fun h => ⟨h, decide_eq_true rfl⟩, fun h => h.1⟩
+  rw [both, both, trader.others l.market out]
+
+/-- What one trade does to a traded market and to the two traders' counts in it. -/
+theorem market_changes {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after; let k := f.market
+      m'.activeLegs.toNat + openIn d.before d.a k + openIn d.before d.b k =
+        m.activeLegs.toNat + openIn d.after d.a k + openIn d.after d.b k ∧
+      m'.rawBasisLong.toNat + onSide d.before SIDE_LONG k d.a + onSide d.before SIDE_LONG k d.b =
+        m.rawBasisLong.toNat + onSide d.after SIDE_LONG k d.a + onSide d.after SIDE_LONG k d.b ∧
+      m'.rawBasisShort.toNat + onSide d.before SIDE_SHORT k d.a + onSide d.before SIDE_SHORT k d.b =
+        m.rawBasisShort.toNat + onSide d.after SIDE_SHORT k d.a + onSide d.after SIDE_SHORT k d.b ∧
+      m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
+                    rawBasisShort := m'.rawBasisShort,
+                    activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
+                    realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
+                    insFronted := m'.insFronted } ∧
+      m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧
+      m'.insFronted.toNat ≤ max m.insFronted.toNat
+        ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat) ∧
+      ((m.realizedPool = 0 ∨ m.insFronted = 0) → (m'.realizedPool = 0 ∨ m'.insFronted = 0)) := by
+  intro f mem m m' k
+  obtain ⟨book, a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have so := sound done sane mem
+  have now : f.m d.after = marketWith (f.m d.before) book := fd.market
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have counts := Proofs.TradeEffects.fill_counts fd.run so
+  have after := Proofs.TradeEffects.one_side_after fd.run so
+  have lent := Proofs.TradeEffects.fill_lent fd.run
+  have bb := counts_before (k := f.market) sane isB.1
+  have bs := counts_before (k := f.market) sane isB.2
+  have ab := counts_after fd.buyer after.1
+  have as_ := counts_after fd.seller after.2
+  have un (y : Position) (lock : UInt64) :
+      Proofs.TradeEffects.hasUnits { y with lock } = Proofs.TradeEffects.hasUnits y := rfl
+  rw [un] at ab as_
+  dsimp only at ab as_
+  have eA : m'.activeLegs = book.openLegs := by change (f.m d.after).activeLegs = _; rw [now]; rfl
+  have eL : m'.rawBasisLong = book.long.units := by change (f.m d.after).rawBasisLong = _; rw [now]; rfl
+  have eS : m'.rawBasisShort = book.short.units := by change (f.m d.after).rawBasisShort = _; rw [now]; rfl
+  have eI : m'.insurance = book.pool.insurance := by change (f.m d.after).insurance = _; rw [now]; rfl
+  have eF : m'.insFronted = book.pool.lent := by change (f.m d.after).insFronted = _; rw [now]; rfl
+  have eP : m'.realizedPool = book.pool.cash := by change (f.m d.after).realizedPool = _; rw [now]; rfl
+  obtain ⟨c1, c2, c3⟩ := counts
+  have o1 : (bookOf (f.m d.before)).openLegs = m.activeLegs := rfl
+  have o2 : (bookOf (f.m d.before)).long.units = m.rawBasisLong := rfl
+  have o3 : (bookOf (f.m d.before)).short.units = m.rawBasisShort := rfl
+  rw [o1] at c1
+  rw [o2] at c2
+  rw [o3] at c3
+  have pair : (f.buyer = d.a ∧ f.seller = d.b) ∨ (f.buyer = d.b ∧ f.seller = d.a) := (done.markets f mem).2
+  have swap (g : Pubkey → Nat) : g d.a + g d.b = g f.buyer + g f.seller := by
+    rcases pair with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    exact Nat.add_comm _ _
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have x := swap (openIn d.before · k)
+    have y := swap (openIn d.after · k)
+    dsimp only [k] at x y ⊢
+    rw [eA]
+    omega
+  · have x := swap (onSide d.before SIDE_LONG k)
+    have y := swap (onSide d.after SIDE_LONG k)
+    dsimp only [k] at x y ⊢
+    rw [eL]
+    omega
+  · have x := swap (onSide d.before SIDE_SHORT k)
+    have y := swap (onSide d.after SIDE_SHORT k)
+    dsimp only [k] at x y ⊢
+    rw [eS]
+    omega
+  · change f.m d.after = _
+    rw [eA, eL, eS, eI, eF, eP]
+    change _ = { m with oiLong := (f.m d.after).oiLong, oiShort := (f.m d.after).oiShort,
+                        rawBasisLong := book.long.units, rawBasisShort := book.short.units,
+                        activeLegs := book.openLegs, rewardAccrued := (f.m d.after).rewardAccrued,
+                        premiumEwma := (f.m d.after).premiumEwma, realizedPool := book.pool.cash,
+                        totalPosPnl := (f.m d.after).totalPosPnl, insurance := book.pool.insurance,
+                        insFronted := book.pool.lent }
+    rw [now]
+    rfl
+  · rw [eI, eF]
+    exact lent.total
+  · rw [eF]
+    have := lent.most
+    have e : (termsOf (f.m d.before)).lendBps.toNat = m.maxFrontBps.toNat := by
+      change m.maxFrontBps.toUInt64.toNat = _
+      exact UInt16.toNat_toUInt64 _
+    rw [e] at this
+    exact this
+  · rw [eP, eF]
+    exact lent.one
+
 end Percolator.Core.Proofs.TradeDone
