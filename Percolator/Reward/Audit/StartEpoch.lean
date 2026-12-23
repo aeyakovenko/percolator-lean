@@ -180,7 +180,8 @@ structure Allowed (d : Call) : Prop where
 def Grants (d : Call) : Prop := d.claim ≠ 0 → ∀ k ∈ [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key],
   metaIsWritable d.metas k = true ∧ (d.c.acctOrEmpty k).executable = false
 
-/-- The core program accepts the claim, whatever the config and the epoch hold by then. -/
+/-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
+    about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. -/
 def CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
   (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
   Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
