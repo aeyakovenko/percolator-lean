@@ -3707,7 +3707,7 @@ fn main() {
     // 10a. Unbounded parameter & fundingCfg cap rejections
     let bad_mkt2 = create_prog_acc(&mut svm, &prog_id, MKT_SIZE);
     send_err(&mut svm, ix_create_market(prog_id, dex, bad_mkt2, mint, btc_oracle.pubkey(), alice.pubkey(),
-        100 * POS_SCALE, 20, 50_000, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE),
+        100 * POS_SCALE, 20, 1_512_001, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE),
         &payer, &[&payer, &alice], "maxStaleness > MAX_STALENESS rejected");
     send_err_custom(&mut svm, ix_create_market_full(prog_id, dex, bad_mkt2, mint, btc_oracle.pubkey(), alice.pubkey(),
         100 * POS_SCALE, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE, 20, 50, 1, None, 1),

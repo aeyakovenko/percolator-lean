@@ -106,7 +106,7 @@ All four on-chain account structures are zero-copy fixed-size byte buffers decla
 | `88` | `8` | `lastOracleSlot` | Last oracle update slot |
 | `96` | `8` | `windDownSlot` | Legacy reserved zero (`Layout.lean` field retained in ABI; unused by `Core`) |
 | `104` | `8` | `exitWindow` | Legacy reserved zero (`Layout.lean` field retained in ABI; unused by `Core`, wind-down `ClearDeadLeg` has no wait) |
-| `112` | `8` | `maxStaleness` | Max oracle age (`≤ 9_000` slots) *(bytes 120..127 reserved 0)* |
+| `112` | `8` | `maxStaleness` | Max oracle age (`≤ 1_512_000` slots) *(bytes 120..127 reserved 0)* |
 | `128` | `8` | `imBps` | Initial margin (bps) |
 | `136` | `8` | `mmBps` | Maintenance margin (bps) |
 | `144` | `8` | `liqFeeBps` | Liquidation fee cap (bps) |
