@@ -98,6 +98,9 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,392 B`)
 
+The rows for ops 6/8/24, 7, 9/25/21, 14 and 22 were measured before lean-svm 1023dc3, which added the token
+program check to declared transfers. The other rows with numbers are from that version.
+
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
 | **0** | `InitDex` (Suite 1 real PDA vault CPI) | `Impl/InitOpsDsl.lean`: `initDexCheckHandler` + 4 CPIs + `initDexWriteHandler` | `5,329 CU` |
