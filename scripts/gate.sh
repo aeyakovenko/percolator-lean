@@ -81,6 +81,10 @@ while :; do
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
   [ ${#build[@]} = 0 ] || nice -n 10 lake build --wfail "${build[@]}"
   audit
+  if [[ " ${build[*]} " = *" Percolator.Verify.TypedCertifiedIndex "* ]] && [ -f scripts/DispatchStatements.lean ]; then
+    nice -n 10 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean >/dev/null ||
+      { echo "scripts/DispatchStatements.lean refuses: does its number of programs still fit?"; exit 1; }
+  fi
   git fetch -q origin
   [ "$(git rev-parse origin/main)" != "$main" ] || break
   echo "origin/main has moved: once more"
