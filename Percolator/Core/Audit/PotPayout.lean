@@ -50,6 +50,9 @@ svm_call Call (pot : Pot) accounts PotPayout entry pot.entry opcode pot.op recor
 
 def Call.amount {pot : Pot} (d : Call pot) : UInt64 := byteArrayReadU64 d.ix 1
 
+/-- The called program is the real SPL Token. Every sentence assumes it: on Solana the program at that address is. -/
+def Call.RealToken {pot : Pot} (d : Call pot) : Prop := d.cpi = defaultCpiHandler
+
 /-! ### When it works -/
 
 def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
@@ -77,48 +80,46 @@ def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
     pubkeyToBytes d.vault.key
 
 /-- 1. Nothing else succeeds. -/
-def OnlyIf : Prop := ∀ (pot : Pot) (d : Call pot), d.ok → d.Allowed
+def OnlyIf : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok → d.Allowed
 
 /-- 2. The key holder is paid whenever the amount is in the pot. Nothing here speaks of open positions, of the price or
-    of the state of the market. -/
-def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.Allowed → d.TokensReady → d.ok
+    of the state of the market. `LocalTxSetup` is Solana's size limits (and no account twice). -/
+def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.Allowed → d.TokensReady →
+  LocalTxSetup d.c d.metas d.sg d.ix d.pid → d.ok
 
 /-! ### What it does -/
 
 /-- 3. This one pot of this one market pays all of it. Nothing else in the market changes: no other money, no price, no
     position count, not the status. -/
-def OnlyThisPotPays : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
+def OnlyThisPotPays : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok →
   d.mkt.after = pot.take d.mkt.before d.amount ∧ d.mkt.OnlyDataChanges ∧
   IsRecord d.mkt.new d.pid Rec.Market.size Rec.Market.marker
 
 /-- 4. No other account changes, so no portfolio and not the dex, and the program calls only the token program, once. -/
-def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
+def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok →
   d.OnlyChanges [d.mkt.key, d.dest.key, d.vault.key] ∧
   ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
     [(d.vault.key, true, false), (d.mint.key, false, false), (d.dest.key, true, false), (d.vault.key, false, true)]
     (CallRecord.transferCheckedData d.amount d.dex.before.decimals)
 
-/-- Of wrapped SOL the vault has more lamports than the amount, and it goes only to wrapped SOL. For any other token
-    this says nothing. -/
-def Call.WrappedSolFits {pot : Pot} (d : Call pot) : Prop :=
-  (d.vault.old.splIsNative ≠ 0 → d.amount.toNat < d.vault.old.lamports.toNat) ∧
-  (d.dest.old.splIsNative ≠ 0 → d.vault.old.splIsNative ≠ 0)
-
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
-    same in both token accounts. -/
-def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok → d.WrappedSolFits →
+    same in both token accounts. `FundedTransfer`: of wrapped SOL the vault has more lamports than the amount, and it
+    goes only to wrapped SOL. -/
+def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok →
+  FundedTransfer d.vault.old d.dest.old d.amount →
   Transferred d.c d.after d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
 /-- 6. The money stays complete. What the market records goes down by exactly the tokens that leave the vault, and
     nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and
     is not the receiving account (then it only gets more tokens). -/
-def TheMoneyIsThere : Prop := ∀ (pot : Pot) (d : Call pot), d.ok → d.WrappedSolFits → Live d.c d.metas →
+def TheMoneyIsThere : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok →
+  FundedTransfer d.vault.old d.dest.old d.amount → Live d.c d.metas →
   Balanced d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
   ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
     Balanced d.pid dex vault [] d.c d.after
 
 /-- 7. What is always true in a dex (`Sane`) stays true. -/
-def StaysSane : Prop := ∀ (pot : Pot) (d : Call pot) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
+def StaysSane : Prop := ∀ (pot : Pot) (d : Call pot) (dex : Pubkey), d.RealToken → d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
 /-- All seven sentences. -/
@@ -127,8 +128,8 @@ def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChang
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=
-  signed.Allowed ∧ signed.TokensReady ∧ signed.WrappedSolFits ∧ Live signed.c signed.metas ∧
-  signed.sg = [signed.auth.key] ∧ signed.ok ∧
+  signed.RealToken ∧ signed.Allowed ∧ signed.TokensReady ∧ FundedTransfer signed.vault.old signed.dest.old signed.amount ∧
+  Live signed.c signed.metas ∧ signed.sg = [signed.auth.key] ∧ signed.ok ∧ unsigned.RealToken ∧
   unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧ unsigned.ix = signed.ix ∧
   unsigned.sg = [] ∧ ¬ unsigned.ok
 
