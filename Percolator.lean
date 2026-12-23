@@ -177,6 +177,8 @@ import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.StartEpochPromises
 import Percolator.Reward.Proofs.StartEpochWitness
 import Percolator.Reward.Audit.ClaimQuote
+import Percolator.Reward.Audit.InitReward
+import Percolator.Reward.Proofs.InitRewardWitness
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Audit.SettleEpoch
 import Percolator.Reward.Audit.SubmitBid

@@ -90,7 +90,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Vault 7 | RequestVaultAmmExit | no | in main | before | no Works |
 | Vault 8 | CancelVaultAmmExit | no | in main | before | no Works |
 | Vault 9 | SettleMaturedWithdraw | no | - | before | no Works |
-| Reward 0 | InitReward | no | - | before | no Works |
+| Reward 0 | InitReward | no | in main | before | all |
 | Reward 1 | StartEpoch | no | - | before | no Works |
 | Reward 2 | SubmitBid | no | in main | before | no Works |
 | Reward 3 | SettleEpoch | no | in main | before | all |
