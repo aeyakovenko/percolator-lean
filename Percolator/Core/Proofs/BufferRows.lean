@@ -286,12 +286,12 @@ theorem closeMarket : BufferOpStep IxOp.closeMarket :=
 /-! ### The refresh and mode 0 -/
 
 theorem refresh : BufferOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is _ => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio r (.inl rfl) ok sane is
 
 theorem liquidate : BufferOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is _ => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
 
@@ -299,7 +299,7 @@ theorem liquidate : BufferOpStep IxOp.liquidate :=
 
 /-- It writes the sides of the market and the count of positions, not its money. -/
 theorem clear : BufferOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is _ => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isPfl := Proofs.ClearPosition.is_portfolio r ok

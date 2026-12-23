@@ -224,17 +224,17 @@ theorem portfolio_kinds {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     exact market was.2.1 now.2.1 was.2.2.2 now.2.2.2
 
 theorem refresh : ApartOpStep IxOp.refreshLeg :=
-  of_each Proofs.PortfolioRan.refresh_row fun d ok sane => by
+  of_each Percolator.Core.itself fun d ok sane => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact of_kinds (portfolio_kinds r (.inl rfl) ok sane)
 
 theorem liquidate : ApartOpStep IxOp.liquidate :=
-  of_each Proofs.PortfolioRan.close_row fun d ok sane => by
+  of_each Percolator.Core.itself fun d ok sane => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact of_kinds (portfolio_kinds r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane)
 
 theorem clear : ApartOpStep IxOp.clearDeadLeg :=
-  of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun dep d g => by
+  of_attempts Percolator.Core.itself fun dep d g => by
     have sane := g.sane
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d g.ok).symm }

@@ -101,16 +101,16 @@ theorem claim_lent : LentOpStep IxOp.claimResolved :=
     exact claim_owes { d with enough := Nat.le_of_eq count.symm } ok dex k owes
 
 theorem clear_lent : LentOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane _ _ owes =>
+  of_handler Percolator.Core.itself fun d ok dex k sane _ _ owes =>
     clear_owes { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm } ⟨ok, sane _⟩ dex k owes
 
 theorem refresh_lent : LentOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane _ fits owes => by
+  of_handler Percolator.Core.itself fun d ok dex k sane _ fits owes => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_owes r (.inl rfl) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 theorem liquidate_lent : LentOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane _ fits owes => by
+  of_handler Percolator.Core.itself fun d ok dex k sane _ fits owes => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_owes r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 

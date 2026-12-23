@@ -255,19 +255,19 @@ theorem portfolio_last {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       (.inl (congrArg (·.status) money))
 
 theorem refresh_market : MarketOpStep IxOp.refreshLeg :=
-  of_each Proofs.PortfolioRan.refresh_row fun d ok sane statuses => by
+  of_each Percolator.Core.itself fun d ok sane statuses => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_last r (.inl rfl) ok sane statuses
 
 theorem liquidate_market : MarketOpStep IxOp.liquidate :=
-  of_each Proofs.PortfolioRan.close_row fun d ok sane statuses => by
+  of_each Percolator.Core.itself fun d ok sane statuses => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_last r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane statuses
 
 /-! ### Clearing a dead position -/
 
 theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
-  of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane statuses _ => by
+  of_attempts Percolator.Core.itself fun d ok sane statuses _ => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩

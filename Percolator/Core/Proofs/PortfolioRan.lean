@@ -11,52 +11,38 @@ open Percolator.Core.Proofs.PortfolioAttempt
 /-! ### The sentences -/
 open Percolator.Core.Impl.PortfolioProgram
 
-theorem refresh_routed : Attempt.Routes Program.entry IxOp.refreshLeg refresh.entry :=
-  .of_rows (rows := Impl.PortfolioProgram.rows) (bad := Err.invalidInstructionData) (by rfl) (List.mem_cons_self ..)
+theorem refresh_routed : Attempt.Routes Percolator.Core.program IxOp.refreshLeg refresh.entry :=
+  Percolator.Core.routes (by simp [Percolator.Core.rows])
 
-theorem close_routed : Attempt.Routes Program.entry IxOp.liquidate closeBroken.entry :=
-  .of_rows (rows := Impl.PortfolioProgram.rows) (bad := Err.invalidInstructionData) (by rfl)
-    (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+theorem close_routed : Attempt.Routes Percolator.Core.program IxOp.liquidate closeBroken.entry :=
+  Percolator.Core.routes (by simp [Percolator.Core.rows])
 
-/-! Core's table has the same two entries. So what is shown of the small table holds of Core. -/
-
-private theorem of_both {op : UInt8} {run : Ptr → SolanaM Unit} (core : Attempt.Routes Percolator.Core.program op run)
-    (small : Attempt.Routes Program.entry op run) : Attempt.Routes Percolator.Core.program op Program.entry :=
-  fun _ _ _ _ _ _ bounds same long byte =>
-    (core _ _ _ _ _ _ bounds same long byte).trans (small _ _ _ _ _ _ bounds same long byte).symm
-
-theorem refresh_row : Attempt.Routes Percolator.Core.program IxOp.refreshLeg Program.entry :=
-  of_both (Percolator.Core.routes (by simp [Percolator.Core.rows])) refresh_routed
-
-theorem close_row : Attempt.Routes Percolator.Core.program IxOp.liquidate Program.entry :=
-  of_both (Percolator.Core.routes (by simp [Percolator.Core.rows])) close_routed
-
-theorem refresh_ran {n : Nat} {d : Attempt Program.entry IxOp.refreshLeg n} (h : d.ok) :
+theorem refresh_ran {n : Nat} {d : Attempt Percolator.Core.program IxOp.refreshLeg n} (h : d.ok) :
     RanCalling (Percolator.Core.Impl.PortfolioWalk.refresh.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls :=
   refresh.entry_eq ▸ d.ran_routed refresh_routed h
 
-theorem close_ran {n : Nat} {d : Attempt Program.entry IxOp.liquidate n} (h : d.ok) :
+theorem close_ran {n : Nat} {d : Attempt Percolator.Core.program IxOp.liquidate n} (h : d.ok) :
     RanCalling (Percolator.Core.Impl.PortfolioWalk.closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid
       d.committed d.calls :=
   closeBroken.entry_eq ▸ d.ran_routed close_routed h
 
 /-- A call that succeeded has the dex and the portfolio. -/
-theorem refresh_count {n : Nat} {d : Attempt Program.entry IxOp.refreshLeg n} (h : d.ok) :
+theorem refresh_count {n : Nat} {d : Attempt Percolator.Core.program IxOp.refreshLeg n} (h : d.ok) :
     Accounts.count ≤ d.metas.length := by
   obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := refresh_ran h
   exact (Impl.PortfolioWalk.refresh.ran refresh.wellFormed d.fits ⟨st, post, same, stack, now, run, done⟩).1
 
-theorem close_count {n : Nat} {d : Attempt Program.entry IxOp.liquidate n} (h : d.ok) :
+theorem close_count {n : Nat} {d : Attempt Percolator.Core.program IxOp.liquidate n} (h : d.ok) :
     Accounts.count ≤ d.metas.length := by
   obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := close_ran h
   exact (Impl.PortfolioWalk.closeBroken.ran closeBroken.wellFormed d.fits ⟨st, post, same, stack, now, run, done⟩).1
 
-theorem refresh_start {d : Call IxOp.refreshLeg} : Program.entry ACC_MEM_LO d.start =
+theorem refresh_start {d : Call IxOp.refreshLeg} : Percolator.Core.program ACC_MEM_LO d.start =
     Percolator.Core.Impl.PortfolioWalk.refresh.entry getClockSlot ACC_MEM_LO d.start :=
   (d.at_start refresh_routed).trans (by rw [refresh.entry_eq])
 
-theorem close_start {d : Call IxOp.liquidate} : Program.entry ACC_MEM_LO d.start =
+theorem close_start {d : Call IxOp.liquidate} : Percolator.Core.program ACC_MEM_LO d.start =
     Percolator.Core.Impl.PortfolioWalk.closeBroken.entry getClockSlot ACC_MEM_LO d.start :=
   (d.at_start close_routed).trans (by rw [closeBroken.entry_eq])
 

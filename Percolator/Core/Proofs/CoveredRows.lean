@@ -222,19 +222,19 @@ theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
       exact .data (congrArg (·.data) paid)⟩
 
 theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
-  ⟨_, Proofs.PortfolioRan.refresh_row, fun d ok dex p sane is _ free covered => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_stays r (.inl rfl) ok sane is free covered⟩
 
 theorem liquidate_covered : CoveredStep IxOp.liquidate :=
-  ⟨_, Proofs.PortfolioRan.close_row, fun d ok dex p sane is _ free covered => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_stays r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is free covered⟩
 
 /-! ### Clearing a dead position, and a claim -/
 
 theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
-  ⟨_, row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry, fun d ok dex p sane is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ _ _ => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1

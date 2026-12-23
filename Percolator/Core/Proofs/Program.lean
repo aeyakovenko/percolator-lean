@@ -14,6 +14,9 @@ theorem program_eq : program = dispatchRows rows Err.invalidInstructionData := r
 theorem routes {op : UInt8} {run : Ptr → SolanaM Unit} (member : (op, run) ∈ rows) : Attempt.Routes program op run :=
   Attempt.Routes.of_rows program_eq member (by decide)
 
+/-- For what is shown of calls of the whole program, whatever the row. -/
+theorem itself {op : UInt8} : Attempt.Routes program op program := fun _ _ _ _ _ _ _ _ _ _ => rfl
+
 theorem onlyListed : Percolator.Core.Audit.Program.OnlyListed := by
   intro c c' ms sg ix pid bounds ran
   rw [program_eq] at ran
