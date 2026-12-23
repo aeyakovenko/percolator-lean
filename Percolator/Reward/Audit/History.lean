@@ -35,6 +35,12 @@ def IsReceiptOf (c : Chain) (pid cfg e r : Pubkey) : Prop :=
 /-- The bids that the receipts `rs` say. -/
 def said (c : Chain) (rs : List Pubkey) : Nat := (rs.map fun r => (bidAt c r).amount.toNat).sum
 
+/-- What the receipt `r` is owed in its epoch: its part of the pot, by its bid against all bids and the reserve bid. -/
+def share (c : Chain) (r : Pubkey) : Nat :=
+  let bid := bidAt c r
+  let epoch := epochAt c bid.epochAcc
+  epoch.pot.toNat * bid.amount.toNat / (epoch.totalBids.toNat + epoch.virtBids.toNat)
+
 /-- An account that was not the program's and now is holds only zeros. -/
 def AssignsZeroed (pid : Pubkey) (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner ≠ pid →
   (c'.acctOrEmpty k).owner = pid → ∀ i, byteArrayRead (c'.acctOrEmpty k).data i = 0
@@ -76,6 +82,12 @@ def BidsCounted : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey), B
       said c rs = (epochAt c e).totalBids.toNat) ∧
     (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64)
 
-def Promises : Prop := RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted
+/-- 4. All the open receipts of settled epochs of a reward together are owed no more than the reward records. -/
+def SharesCovered : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Began dep c →
+  IsReward c dep.progId cfg → ∀ rs : List Pubkey, rs.Nodup →
+  (∀ r ∈ rs, ∃ e, IsReceiptOf c dep.progId cfg e r ∧ IsEpochOf c dep.progId cfg e ∧ (epochAt c e).settled = 1) →
+  (rs.map (share c)).sum ≤ (rewardAt c cfg).pendingClaims.toNat
+
+def Promises : Prop := RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered
 
 end Percolator.Reward.Audit.History

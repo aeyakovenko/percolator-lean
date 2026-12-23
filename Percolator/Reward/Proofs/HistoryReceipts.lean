@@ -113,7 +113,7 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
     refine ⟨h.2.2.1, ?_⟩
     unfold Audit.SubmitBid.Call.bidSoFar
     exact ite_eq_right fun zero => absurd (h.1.2.2.2.symm.trans zero) (by decide)
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
   · by_cases isEpoch : k = d.epoch.key
     · subst isEpoch
       exact epochNew.1
@@ -191,6 +191,32 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
     · intro h
       have bid := (bids r isReceipt).1.mp h.1
       exact .inr ((member_ r isReceipt).mpr ((exact_ r).mpr ⟨bid, ((bids r isReceipt).2 bid) ▸ h.2⟩))
+  · have was : IsReward d.c d.pid g := by
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      by_cases isReceipt : g = d.receipt.key
+      · exact absurd (isReceipt ▸ is) (other_kind receiptNew (by decide))
+      exact (out.reward (free g isEpoch isReceipt)).1.mp is
+    refine owed_same books was (by rw [(rewards g was).2]) fun r h => ?_
+    have running : (epochAt d.committed d.epoch.key).settled ≠ 1 := by
+      have open_ : d.epoch.before.settled = 0 := allowed.epoch.2.2.1
+      rw [epochIs, epochAfter]
+      change d.epoch.before.settled ≠ 1
+      rw [open_]
+      decide
+    have isReceipt : r ≠ d.receipt.key := fun same => running (by
+      have settled_ := h.2.2.2
+      rwa [same, here.1] at settled_)
+    have bidBefore := (bids r isReceipt).1.mp h.1
+    have sameBid := (bids r isReceipt).2 bidBefore
+    have home := (books.home r bidBefore).1
+    have isEpoch : (bidAt d.c r).epochAcc ≠ d.epoch.key := fun same => running (by
+      have settled_ := h.2.2.2
+      rwa [sameBid, same] at settled_)
+    have sameEpoch := (epochs _ isEpoch).2 home
+    refine ⟨⟨bidBefore, sameBid ▸ h.2.1, home, ?_⟩, share_same sameBid sameEpoch⟩
+    have settled_ := h.2.2.2
+    rwa [sameBid, sameEpoch] at settled_
   · by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
       have was : (epochAt d.c d.epoch.key).settled = 0 := allowed.epoch.2.2.1
@@ -266,7 +292,7 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
     have isReceipt : g ≠ d.receipt.key := fun h => other_kind receiptOld (by decide) (h ▸ is)
     have at_ := out.reward (free g isConfig isReceipt)
     refine ⟨at_.1.mpr is, ?_, ?_⟩ <;> rw [at_.2 is]
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
   · by_cases isReceipt : k = d.receipt.key
     · subst isReceipt
       exact absurd is gone
@@ -310,6 +336,68 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
         exact absurd open_ (by decide)
       rw [same, List.erase_of_not_mem out_]
       exact all open_
+  · have was : IsReward d.c d.pid g := by
+      by_cases isConfig : g = d.config.key
+      · exact isConfig ▸ configOld
+      by_cases isReceipt : g = d.receipt.key
+      · exact absurd is (isReceipt ▸ noKind _ _ (by decide))
+      exact (out.reward (free g isConfig isReceipt)).1.mp is
+    intro rs each
+    have older : ∀ r, Payable d.committed d.pid g r →
+        Payable d.c d.pid g r ∧ share d.committed r = share d.c r ∧ r ≠ d.receipt.key := fun r h => by
+      obtain ⟨bidBefore, ne⟩ := (bids r).1.mp h.1
+      have sameBid := (bids r).2 bidBefore ne
+      have home := (books.home r bidBefore).1
+      have sameEpoch := (epochs _).2 home
+      refine ⟨⟨bidBefore, sameBid ▸ h.2.1, home, ?_⟩, share_same sameBid sameEpoch, ne⟩
+      have settled_ := h.2.2.2
+      rwa [sameBid, sameEpoch] at settled_
+    have shares : owedTo d.committed rs = owedTo d.c rs := by
+      unfold owedTo
+      rw [List.map_congr_left fun r member => (older r (each.2 r member)).2.1]
+    rw [shares]
+    by_cases isConfig : g = d.config.key
+    case neg =>
+      have isReceipt : g ≠ d.receipt.key := fun h => other_kind receiptOld (by decide) (h ▸ was)
+      rw [(out.reward (free g isConfig isReceipt)).2 was]
+      exact books.owed g was rs ⟨each.1, fun r member => (older r (each.2 r member)).1⟩
+    subst isConfig
+    have mine : Payable d.c d.pid d.config.key d.receipt.key := by
+      have at_ : d.receipt.before.epochAcc = d.epoch.key := allowed.receipt.2.2.1
+      refine ⟨receiptOld, allowed.receipt.2.1, ?_, ?_⟩
+      · change IsEpoch d.c d.pid d.receipt.before.epochAcc
+        rw [at_]
+        exact allowed.epoch.1
+      · change (epochAt d.c d.receipt.before.epochAcc).settled = 1
+        rw [at_]
+        exact allowed.epoch.2.2
+    have with_ := books.owed _ was (d.receipt.key :: rs) ⟨List.nodup_cons.mpr
+      ⟨fun member => (older _ (each.2 _ member)).2.2 rfl, each.1⟩, fun r member => by
+        rcases List.mem_cons.mp member with rfl | listed
+        · exact mine
+        · exact (older r (each.2 r listed)).1⟩
+    have part : d.pay ≤ share d.c d.receipt.key := by
+      have is : share d.c d.receipt.key = d.share := by
+        unfold share Audit.ClaimQuote.Call.share
+        dsimp only
+        rw [show (bidAt d.c d.receipt.key).epochAcc = d.epoch.key from allowed.receipt.2.2.1]
+        rfl
+      unfold Audit.ClaimQuote.Call.pay
+      rw [is]
+      split
+      · exact Nat.zero_le _
+      · exact Nat.le_refl _
+    have enough : d.pay ≤ d.config.before.pendingClaims.toNat := allowed.owed.2
+    have small : (UInt64.ofNat d.pay).toNat = d.pay :=
+      UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt enough (UInt64.toNat_lt _))
+    have pending : (rewardAt d.committed d.config.key).pendingClaims.toNat =
+        d.config.before.pendingClaims.toNat - d.pay := by
+      rw [configIs, owes.1]
+      change (d.config.before.pendingClaims - UInt64.ofNat d.pay).toNat = _
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [small]; exact enough)), small]
+    change share d.c d.receipt.key + owedTo d.c rs ≤ d.config.before.pendingClaims.toNat at with_
+    rw [pending]
+    omega
   · have was := (epochs e).1.mp is
     rw [(epochs e).2 was] at open_ ⊢
     obtain ⟨current, quote, room⟩ := books.running e was open_

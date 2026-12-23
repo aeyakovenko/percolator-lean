@@ -27,6 +27,44 @@ theorem outside {c c' : Chain} {written : List Pubkey} (books : Books pid c) (ze
   · exact (rest k free own).calm (books.live k)
   · exact calm_foreign own zeroed
 
+theorem div_add_div (a b c : Nat) : a / c + b / c ≤ (a + b) / c := by
+  rcases Nat.eq_zero_or_pos c with rfl | positive
+  · simp only [Nat.div_zero, Nat.add_zero, Nat.le_refl]
+  refine (Nat.le_div_iff_mul_le positive).mpr ?_
+  rw [Nat.add_mul]
+  exact Nat.add_le_add (Nat.div_mul_le_self ..) (Nat.div_mul_le_self ..)
+
+/-- Parts of a pot, each rounded down, are together no more than the part of all the bids at once. -/
+theorem sum_parts (pot all : Nat) (bids : List Nat) :
+    (bids.map fun a => pot * a / all).sum ≤ pot * bids.sum / all := by
+  induction bids with
+  | nil => exact Nat.zero_le _
+  | cons a bids ih =>
+    rw [List.map_cons, List.sum_cons, List.sum_cons, Nat.mul_add]
+    exact Nat.le_trans (Nat.add_le_add_left ih _) (div_add_div ..)
+
+/-- The receipts of one epoch are owed no more than the part that its counted bids take of the pot. -/
+theorem owed_epoch {c : Chain} {e : Pubkey} {rs : List Pubkey} (same : ∀ r ∈ rs, (bidAt c r).epochAcc = e)
+    (most : said c rs ≤ (epochAt c e).totalBids.toNat) : owedTo c rs ≤
+      (epochAt c e).pot.toNat * (epochAt c e).totalBids.toNat /
+        ((epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat) := by
+  have parts : owedTo c rs = ((rs.map fun r => (bidAt c r).amount.toNat).map fun a => (epochAt c e).pot.toNat * a /
+      ((epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat)).sum := by
+    unfold owedTo
+    rw [List.map_map]
+    refine congrArg _ (List.map_congr_left fun r member => ?_)
+    unfold share
+    dsimp only [Function.comp]
+    rw [same r member]
+  rw [parts]
+  exact Nat.le_trans (sum_parts ..) (Nat.div_le_div_right (Nat.mul_le_mul_left _ most))
+
+theorem owedTo_split (c : Chain) (rs : List Pubkey) (p : Pubkey → Bool) :
+    owedTo c rs = owedTo c (rs.filter p) + owedTo c (rs.filter fun r => !p r) := by
+  unfold owedTo
+  rw [← List.sum_append_nat, ← List.map_append]
+  exact ((List.filter_append_perm p rs).map _).sum_nat.symm
+
 /-- `InitReward`: one blank account becomes a config. -/
 theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid d.c)
     (zeroed : AssignsZeroed d.pid d.c d.committed) : Books d.pid d.committed := by
@@ -59,7 +97,7 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
     fun g is => by
     have at_ := out.reward (free g fun h => noKind _ _ (by decide) (h ▸ is))
     exact ⟨at_.1.mpr is, at_.2 is⟩
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       exact new.1
@@ -85,6 +123,27 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
       exact most
     · rw [(epochs e).2 was, same]
       exact all
+  · by_cases isConfig : g = d.config.key
+    · subst isConfig
+      intro rs each
+      have none : rs = [] := List.eq_nil_iff_forall_not_mem.mpr fun r member => by
+        obtain ⟨bid, cfg, -, -⟩ := each.2 r member
+        have was := (bids r).1.mp bid
+        obtain ⟨home, same⟩ := books.home r was
+        have reward := books.reward _ home
+        rw [same, ← ((bids r).2 was).2, cfg] at reward
+        exact noKind _ _ (by decide) reward
+      rw [none]
+      exact Nat.zero_le _
+    have was := (out.reward (free g isConfig)).1.mp is
+    refine owed_same books was (by rw [(rewards g was).2]) fun r h => ?_
+    have bidBefore := (bids r).1.mp h.1
+    have sameBid := ((bids r).2 bidBefore).2
+    have home := (books.home r bidBefore).1
+    have sameEpoch := (epochs _).2 home
+    refine ⟨⟨bidBefore, sameBid ▸ h.2.1, home, ?_⟩, share_same sameBid sameEpoch⟩
+    have settled := h.2.2.2
+    rwa [sameBid, sameEpoch] at settled
   · have was := (epochs e).1.mp is
     rw [(epochs e).2 was] at open_ ⊢
     rw [(rewards _ (books.reward e was)).2]
@@ -157,7 +216,7 @@ theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
     exact ⟨at_.1.mpr is, fun _ => at_.2 is⟩
   have noBids : ∀ r, IsBid d.c d.pid r → (bidAt d.c r).epochAcc ≠ d.epoch.key := fun r is same =>
     noEpoch (same ▸ (books.home r is).1)
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       rw [configNow]
@@ -199,6 +258,26 @@ theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
       exact most
     · rw [(epochs e isEpoch).2 was, same]
       exact all
+  · have was : IsReward d.c d.pid g := by
+      by_cases isConfig : g = d.config.key
+      · exact isConfig ▸ configOld
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      exact (out.reward (free g isConfig isEpoch)).1.mp is
+    refine owed_same books was ?_ fun r h => ?_
+    · by_cases isConfig : g = d.config.key
+      · subst isConfig
+        rw [configIs, changes.1]
+        rfl
+      rw [(rewards g was).2 isConfig]
+    have bidBefore := (bids r).mp h.1
+    have sameBid := bidSame r bidBefore
+    have home := (books.home r bidBefore).1
+    have other : (bidAt d.c r).epochAcc ≠ d.epoch.key := noBids r bidBefore
+    have sameEpoch := (epochs _ other).2 home
+    refine ⟨⟨bidBefore, sameBid ▸ h.2.1, home, ?_⟩, share_same sameBid sameEpoch⟩
+    have settled := h.2.2.2
+    rwa [sameBid, sameEpoch] at settled
   · by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
       have cfg : (epochAt d.committed d.epoch.key).cfg = d.config.key := by rw [epochIs, opened.1]
@@ -242,6 +321,10 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
   have epochIs : epochAt d.committed d.epoch.key = d.epoch.after := by
     unfold epochAt
     rw [epochNow]
+    rfl
+  have configIs : rewardAt d.committed d.config.key = d.config.after := by
+    unfold rewardAt
+    rw [configNow]
     rfl
   have configOld : IsReward d.c d.pid d.config.key := allowed.config.1
   have epochOld : IsEpoch d.c d.pid d.epoch.key := allowed.epoch.1
@@ -295,7 +378,7 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       exact ⟨cfg, counted⟩
     rw [(epochs e isEpoch).2 is]
     exact ⟨rfl, rfl⟩
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       exact configNew.1
@@ -329,6 +412,68 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       rw [(epochs e isEpoch).2 was] at open_
       rw [(homeSame e was).2, same]
       exact all open_
+  · have was : IsReward d.c d.pid g := by
+      by_cases isConfig : g = d.config.key
+      · exact isConfig ▸ configOld
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      exact (out.reward (free g isConfig isEpoch)).1.mp is
+    intro rs each
+    have back : ∀ r, Payable d.committed d.pid g r → IsBid d.c d.pid r ∧ bidAt d.committed r = bidAt d.c r ∧
+        (bidAt d.c r).cfg = g ∧ IsEpoch d.c d.pid (bidAt d.c r).epochAcc := fun r h => by
+      have bidBefore := (bids r).1.mp h.1
+      have sameBid := (bids r).2 bidBefore
+      exact ⟨bidBefore, sameBid, sameBid ▸ h.2.1, (books.home r bidBefore).1⟩
+    have older : ∀ r, Payable d.committed d.pid g r → (bidAt d.c r).epochAcc ≠ d.epoch.key →
+        Payable d.c d.pid g r ∧ share d.committed r = share d.c r := fun r h ne => by
+      obtain ⟨bidBefore, sameBid, cfg_, home⟩ := back r h
+      have sameEpoch := (epochs _ ne).2 home
+      refine ⟨⟨bidBefore, cfg_, home, ?_⟩, share_same sameBid sameEpoch⟩
+      have settled_ := h.2.2.2
+      rwa [sameBid, sameEpoch] at settled_
+    by_cases isConfig : g = d.config.key
+    case neg =>
+      refine owed_same books was (by rw [(rewards g was).2 isConfig]) (fun r h => older r h fun same => ?_) rs each
+      obtain ⟨bidBefore, -, cfg_, -⟩ := back r h
+      have home := (books.home r bidBefore).2
+      rw [same, before, allowed.epoch.2.1, cfg_] at home
+      exact isConfig home.symm
+    subst isConfig
+    let p : Pubkey → Bool := fun r => decide ((bidAt d.c r).epochAcc = d.epoch.key)
+    have old : owedTo d.committed (rs.filter fun r => !p r) ≤ d.config.before.pendingClaims.toNat := by
+      have each_ : ∀ r ∈ rs.filter fun r => !p r, Payable d.c d.pid d.config.key r ∧
+          share d.committed r = share d.c r := fun r member => by
+        obtain ⟨listed, ne⟩ := List.mem_filter.mp member
+        exact older r (each.2 r listed) fun same => by
+          simp only [p, same, decide_true, Bool.not_true, Bool.false_eq_true] at ne
+      have shares : owedTo d.committed (rs.filter fun r => !p r) = owedTo d.c (rs.filter fun r => !p r) := by
+        unfold owedTo
+        rw [List.map_congr_left fun r member => (each_ r member).2]
+      rw [shares]
+      exact books.owed _ was _ ⟨each.1.filter _, fun r member => (each_ r member).1⟩
+    have new : owedTo d.committed (rs.filter p) ≤ d.paid := by
+      have listed : ∀ r ∈ rs.filter p, IsBid d.c d.pid r ∧ bidAt d.committed r = bidAt d.c r ∧
+          (bidAt d.c r).epochAcc = d.epoch.key := fun r member => by
+        obtain ⟨member_, here⟩ := List.mem_filter.mp member
+        obtain ⟨bidBefore, sameBid, -, -⟩ := back r (each.2 r member_)
+        exact ⟨bidBefore, sameBid, of_decide_eq_true here⟩
+      obtain ⟨all, -, exact_, most, -⟩ := books.counted _ epochOld
+      have within : said d.c (rs.filter p) ≤ d.epoch.before.totalBids.toNat :=
+        Nat.le_trans (said_le (each.1.filter _) fun r member =>
+          (exact_ r).mpr ⟨(listed r member).1, (listed r member).2.2⟩) most
+      have same : said d.committed (rs.filter p) = said d.c (rs.filter p) :=
+        said_congr fun r member => (listed r member).2.1
+      have bound := owed_epoch (c := d.committed) (e := d.epoch.key) (rs := rs.filter p)
+        (fun r member => by rw [(listed r member).2.1]; exact (listed r member).2.2)
+        (by rw [same, counted]; exact within)
+      rw [epochIs, settles.1] at bound
+      exact bound
+    have pending : (rewardAt d.committed d.config.key).pendingClaims.toNat =
+        d.config.before.pendingClaims.toNat + d.paid := by
+      rw [configIs]
+      exact (SettleEpoch.potIsShared d ok).2.1
+    rw [owedTo_split d.committed rs p, pending]
+    omega
   · by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
       rw [settled] at open_

@@ -188,7 +188,7 @@ theorem kept_of_began {dep : Deployment} {c : Chain} (began : Began dep c) :
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
   have books : Books dep.progId c₀ :=
     ⟨fun k is => absurd is (none k), fun r is => absurd is.2.1 (fresh r), fun e is => absurd is.2.1 (fresh e),
-      fun e is => absurd is.2.1 (fresh e), fun e is => absurd is.2.1 (fresh e)⟩
+      fun e is => absurd is.2.1 (fresh e), fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e)⟩
   have kept := kept_of_history same notSystem program path (a := c₀) ⟨inv, books, fun k is => absurd is.2.1 (fresh k)⟩
   exact ⟨kept.inv, kept.books⟩
 
@@ -200,20 +200,6 @@ theorem rewardFixed : RewardFixed := by
   obtain ⟨inv, books⟩ := kept_of_began began
   obtain ⟨same, notSystem, program, -⟩ := began
   exact (kept_of_history same notSystem program path (a := c) ⟨inv, books, fun _ is => ⟨is, .refl _⟩⟩).rewards cfg is
-
-/-- Receipts that are among others, each once, say no more. -/
-theorem said_le {c : Chain} {rs : List Pubkey} (nodup : rs.Nodup) :
-    ∀ {all : List Pubkey}, (∀ r ∈ rs, r ∈ all) → said c rs ≤ said c all := by
-  induction rs with
-  | nil => exact fun _ => Nat.zero_le _
-  | cons r rs ih =>
-    intro all within
-    have first := within r (List.mem_cons_self ..)
-    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp nodup
-    rw [said_erase first]
-    refine Nat.add_le_add_left (ih rest fun x member => ?_) _
-    have other : x ≠ r := fun h => fresh (by rw [← h]; exact member)
-    exact (List.mem_erase_of_ne other).mpr (within x (List.mem_cons_of_mem _ member))
 
 theorem bidsCounted : BidsCounted := by
   intro dep c cfg e began _ epoch
@@ -264,7 +250,19 @@ theorem escrowNeverHanded : EscrowNeverHanded := by
   · exact sound.quoteVault (key.symm.trans quoteVault)
   · exact sound.token (key.symm.trans token)
 
-theorem all : Promises := ⟨rewardFixed, escrowNeverHanded, bidsCounted⟩
+theorem sharesCovered : SharesCovered := by
+  intro dep c cfg began reward rs nodup each
+  have books := (kept_of_began began).2
+  refine books.owed cfg reward rs ⟨nodup, fun r member => ?_⟩
+  obtain ⟨e, receipt, epoch, settled⟩ := each r member
+  have at_ : (bidAt c r).epochAcc = e := receipt.2.2
+  refine ⟨receipt.1, receipt.2.1, ?_, ?_⟩
+  · rw [at_]
+    exact epoch.1
+  · rw [at_]
+    exact settled
+
+theorem all : Promises := ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

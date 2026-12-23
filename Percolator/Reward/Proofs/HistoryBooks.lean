@@ -29,6 +29,15 @@ structure Calm (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
     (c'.acctOrEmpty k).lamports ≠ 0
   back : Tagged c' pid k → Tagged c pid k
 
+/-- An open receipt of a settled epoch of the reward `g`. -/
+def Payable (c : Chain) (pid g r : Pubkey) : Prop :=
+  IsBid c pid r ∧ (bidAt c r).cfg = g ∧ IsEpoch c pid (bidAt c r).epochAcc ∧ (epochAt c (bidAt c r).epochAcc).settled = 1
+
+/-- The receipts `rs`, each once, are payable for `g`. -/
+def Payables (c : Chain) (pid g : Pubkey) (rs : List Pubkey) : Prop := rs.Nodup ∧ ∀ r ∈ rs, Payable c pid g r
+
+def owedTo (c : Chain) (rs : List Pubkey) : Nat := (rs.map (share c)).sum
+
 structure Books (pid : Pubkey) (c : Chain) : Prop where
   live : ∀ k, Tagged c pid k → (c.acctOrEmpty k).lamports ≠ 0
   home : ∀ r, IsBid c pid r → IsEpoch c pid (bidAt c r).epochAcc ∧
@@ -37,6 +46,7 @@ structure Books (pid : Pubkey) (c : Chain) : Prop where
   counted : ∀ e, IsEpoch c pid e → ∃ rs : List Pubkey, rs.Nodup ∧
     (∀ r, r ∈ rs ↔ IsBid c pid r ∧ (bidAt c r).epochAcc = e) ∧ said c rs ≤ (epochAt c e).totalBids.toNat ∧
     ((epochAt c e).settled = 0 → said c rs = (epochAt c e).totalBids.toNat)
+  owed : ∀ g, IsReward c pid g → ∀ rs, Payables c pid g rs → owedTo c rs ≤ (rewardAt c g).pendingClaims.toNat
   running : ∀ e, IsEpoch c pid e → (epochAt c e).settled = 0 →
     (rewardAt c (epochAt c e).cfg).activeEpochAcc = e ∧ (rewardAt c (epochAt c e).cfg).activeQuote ≠ 0 ∧
     (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64
@@ -132,6 +142,37 @@ theorem said_congr {rs : List Pubkey} (same : ∀ r ∈ rs, bidAt c' r = bidAt c
   unfold said
   rw [List.map_congr_left fun r member => by rw [same r member]]
 
+/-- Receipts that are among others, each once, say no more. -/
+theorem said_le {c : Chain} {rs : List Pubkey} (nodup : rs.Nodup) :
+    ∀ {all : List Pubkey}, (∀ r ∈ rs, r ∈ all) → said c rs ≤ said c all := by
+  induction rs with
+  | nil => exact fun _ => Nat.zero_le _
+  | cons r rs ih =>
+    intro all within
+    have first := within r (List.mem_cons_self ..)
+    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp nodup
+    rw [said_erase first]
+    refine Nat.add_le_add_left (ih rest fun x member => ?_) _
+    have other : x ≠ r := fun h => fresh (by rw [← h]; exact member)
+    exact (List.mem_erase_of_ne other).mpr (within x (List.mem_cons_of_mem _ member))
+
+/-- Where a reward records as much as before, and every payable receipt was payable with the same share. -/
+theorem owed_same {pid g : Pubkey} {c c' : Chain} (books : Books pid c) (reward : IsReward c pid g)
+    (pending : (rewardAt c' g).pendingClaims = (rewardAt c g).pendingClaims)
+    (same : ∀ r, Payable c' pid g r → Payable c pid g r ∧ share c' r = share c r) (rs : List Pubkey)
+    (each : Payables c' pid g rs) : owedTo c' rs ≤ (rewardAt c' g).pendingClaims.toNat := by
+  have shares : owedTo c' rs = owedTo c rs := by
+    unfold owedTo
+    rw [List.map_congr_left fun r member => (same r (each.2 r member)).2]
+  rw [shares, pending]
+  exact books.owed g reward rs ⟨each.1, fun r member => (same r (each.2 r member)).1⟩
+
+theorem share_same {c c' : Chain} {r : Pubkey} (bid : bidAt c' r = bidAt c r)
+    (epoch : epochAt c' (bidAt c r).epochAcc = epochAt c (bidAt c r).epochAcc) : share c' r = share c r := by
+  unfold share
+  dsimp only
+  rw [bid, epoch]
+
 theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books pid c' := by
   have out : Outside pid c c' [] := ⟨fun k _ => calm k, books.live⟩
   have bid : ∀ r, IsBid c' pid r → IsBid c pid r ∧ bidAt c' r = bidAt c r := fun r is => by
@@ -154,7 +195,7 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
       unfold rewardAt
       rw [at_.2 is]⟩
   refine ⟨fun k is => ((calm k).stays ((calm k).back is)).2.2, fun r is => ?_, fun e is => ?_, fun e is => ?_,
-    fun e is open_ => ?_⟩
+    fun g is => ?_, fun e is open_ => ?_⟩
   · obtain ⟨before, same⟩ := bid r is
     obtain ⟨home, cfg⟩ := books.home r before
     rw [same, (epoch _ home).2]
@@ -182,6 +223,14 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
       exact most
     · rw [(epoch e before).2, same]
       exact all
+  · have was := (out.record (k := g) (List.not_mem_nil) (by decide)).1.mp is
+    refine owed_same books was (by rw [(reward g was).2]) fun r h => ?_
+    obtain ⟨bidBefore, sameBid⟩ := bid r h.1
+    have home := (books.home r bidBefore).1
+    have sameEpoch := (epoch _ home).2
+    refine ⟨⟨bidBefore, sameBid ▸ h.2.1, home, ?_⟩, share_same sameBid sameEpoch⟩
+    have settled := h.2.2.2
+    rwa [sameBid, sameEpoch] at settled
   · have before := epochBack e is
     rw [(epoch e before).2] at open_ ⊢
     rw [(reward _ (books.reward e before)).2]
