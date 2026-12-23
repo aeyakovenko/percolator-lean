@@ -36,7 +36,7 @@ inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
     is larger than Solana allows. -/
 def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders : List Pubkey),
   Sane c pid dex → ExactCounts c pid dex → VaultCovers c pid dex vault → vault = (Rec.Dex.readBytes
-    (c.acctOrEmpty dex).data).vaultPda → tokens c vault < most →
+    (c.acctOrEmpty dex).data).vaultPda → (c.acctOrEmpty vault).data.size = 165 → tokens c vault < most →
   DexOf c pid dex → (c.acctOrEmpty dex).lamports ≠ 0 →
   (∀ k, MarketOf c pid dex k → (marketAt c k).marketId ≠ 0) →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
