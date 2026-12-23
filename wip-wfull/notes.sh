@@ -1,0 +1,10 @@
+#!/bin/bash
+# Copies wfull's scripts and tables to the branch wfull-notes (folder wip-wfull) and commits. push-branches.sh pushes it.
+B=/home/ubuntu/percolator-wip-backup-20261223; T=/home/ubuntu/perc-wfull-notes
+cp "$B"/wfull-scripts/* "$T/wip-wfull/" &&
+cp "$B"/{protected-files.md,legacy-inventory.md,legacy-inventory-lean-svm.md,legacy-verdicts.json,count_legacy.py} "$T/wip-wfull/" || exit 1
+git -C "$T" add --sparse wip-wfull
+git -C "$T" diff --cached --quiet && { echo "notes: nothing new"; exit 0; }
+git -C "$T" commit -q --no-verify -m "wip: scripts and inventories of the full builds
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" && echo "notes committed"

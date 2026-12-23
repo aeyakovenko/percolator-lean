@@ -1,0 +1,440 @@
+
+########## AbstractCensorshipBounds
+
+ - window_survival : 
+ - censorship_schedule_m25_exact : 
+ - censorship_schedule_m25_tight : 
+ - compiled_handleUpdateOracle_effMaxMove_matches : 
+ - compiled_handleUpdateOracle_is_reach_step : 
+ - postAdl_open_preserves_adl_min : 
+ - sideCapAndRedU64_spec : 
+ - postAdl_close_preserves_adl_min : 
+
+########## AbstractCompanionSuite
+ # Compiled companion handler specifications 
+ - limitMatcher_place_requires_owner_signer : 
+ - limitMatcher_trigger_price_sound : 
+ - oracleAmm_nonReducing_clamp_exact : 
+ - oracleAmm_reducing_clamp_exact_from : Reducing-fill sizing of `oracleAmm_nonReducing_clamp_exact`, with the feed chain anchored at `s`.  
+ - percolatorVault_init_pins_authorities : 
+ - pv_dust_burn_exit_gate_passes : **`pv_dust_burn_exit_gate_passes`** (Issue #59): with a zero payout the exit gate succeeds and leaves the state unchanged for EVERY `totalIm`. Only the `capital + totalLockedMm` sum must fit in a `u64`.  
+ - percolatorVault_deposit_withdraw_nav_bounds : 
+ - limitMatcher_stop_trigger_direction : 
+ - core_outflow_ops_exhaustive : 
+
+########## AbstractGovernanceSpecs
+ ## 4. Record allocation: System-program calls only 
+ - gov_castVote_no_double_vote_and_locks_past_end : 
+ - gov_no_mint_authority_or_treasury : The governance program has no mint authority and no treasury: realm setup, proposal creation, voting and finalization are CPI-free. A lock and an unlock change only the escrow record and the two token accounts, so not the mint (`LockCoins.Effect`, `UnlockCoins.Effect`). `AllocVoteRecord` invokes
+ - story_gov_voter_cannot_lose_tokens : User story: a voter cannot lose tokens. No instruction reduces or redirects another voter's escrow (`gov_participation_risk_free`), the single unfreezable vault covers every escrow at once (`gov_escrow_solvency_trace`), the owner can always take the coins out when the lock is over (`unlock_works
+ - story_gov_no_vote_counts_twice : User story: no vote counts twice. A vote needs the unused record at the one canonical address of `(proposal, voter)` and marks it, one key tuple has one canonical address, and allocating that record only calls the System program, which cannot reset a program-owned record.  
+ - story_gov_majority_and_no_time_attack : User story: a proposal passes only with a strict coin majority, and time cannot be gamed. Finalization needs `2 * yes > max(snapshot, live)` inside the voting window, a vote locks its coins past the window end, and an escrow can exit only once every proposal it voted on is closed for voting.  
+
+########## AbstractGovernanceSpecsCore
+ ## 5. Governance theorems 
+
+########## AbstractIncentivesSpecs
+ ## 1. Pure schedule 
+ - incentives_cumulative_issuance_bounded : 
+ - incentives_claimEpoch_strictly_bounded : 
+ - incentives_only_cpi_is_capped_mint : The only token-program CPI of the incentives program is the capped `MintTo` of `ClaimEpoch`, reached after a CPI-free prefix. Initialization, pool creation, receipt submission and governance application are CPI-free. `AllocRecord` invokes only the System program (`incentives_allocRecord_system_o
+ - story_gov_future_emissions_only : User story: governance reaches future emissions only. It cannot mint, move funds, change the frozen curve or lift any epoch above it, a new value is not in force before `currentEpoch + delay` (`gov_at_best_future_tail_emissions_only`), and no epoch that still accepts receipts has its weight or r
+ - story_incentives_issuance_strictly_capped : User story: issuance is strictly capped. A pool opens only during its own epoch with a cap inside the birth-frozen schedule, a claim keeps the pool within that cap, any sequence of claims mints at most the summed schedule, the mint's only authority is this program's address and it has no freeze 
+ - story_incentives_no_close_and_fair_split : User story: earning needs no close or move of a position, and the split is fair. `SubmitReceipt` reads the live receipt and writes only the checkpoint and the pool, every submission of an epoch precedes every claim of it so all claimants of a target's pool share that target's score denominator (
+ - story_incentives_no_fake_or_double_spend_receipt : User story: no fake receipt and no receipt spent twice, over the compiled handlers and the live receipt layouts.  
+ - incentives_applyGov_rejects_vetoed : A vetoed proposal (`passed = 2`) can never pass `ApplyGovProposal`.  
+ - incentives_target_indexed_global_issuance : Any number and order of claims across registered target pools pays out exactly the per-key sum, which stays below their summed caps and the epoch budget.  
+
+########## AbstractInsuranceSpecs
+ ### Issue #98 companion fixes (Item 6) 
+ - Kit.withdrawLayoutAfterWrites : 
+ - Kit.signedWithdrawal : 
+ - compiled_insWithdraw_refines_gen : 
+ - compiled_withdraw_timer_gate : 
+ - compiled_withdraw_consumes_pending : 
+ - compiled_withdraw_exact_payout : 
+ - compiled_insWithdraw_refines_insPoolStep : 
+ - compiled_buffer_pool_withdraw_cpi_op25 : 
+
+########## AbstractSimpleSpecs
+
+ - handleStartWindDown_spec : 
+ - handleInitPortfolio_spec : 
+ - handleSetPortfolioMatcher_spec : 
+ - handleResolveMarket_spec : Op 16 requires a wind-down market with no OI, raw basis or active legs.  
+ - handleUpdateOracle_spec : Op 4 accepts updates only from the market's stored oracle signer.  
+ - handleCloseAccount_spec : 
+ - handleInitDex_spec : A successful initialization installs the full genesis record after the vault CPIs.  
+ - handleCreateMarket_spec : Op 2 stages an overflow-checked DEX ID increment and initializes the market.  
+ - handleInitDex_rejects_accounting_extensions : `handleInitDex` rejects any extended mint (`dataLen ≠ 82`) carrying one of the 11 accounting- or ABI-breaking Token-2022 extensions under both `allowFreeze = 0` and `allowFreeze = 1`.  
+ - handleInitDex_rejects_permanentDelegate : `handleInitDex` unconditionally rejects any extended mint (`dataLen ≠ 82`) carrying `PermanentDelegate` (`ty = 12`) under BOTH `allowFreeze = 0` and `allowFreeze = 1` (`#250`).  
+ - handleInitDex_accepts_kyc_extension : With `allowFreeze = 1`, `requireCollateralMint` accepts a Token-2022 mint carrying one KYC/metadata extension (excluding `PermanentDelegate`, which is unconditionally rejected), and every succeeding `handleInitDex` under `Token2022NoOwnerEscalation` writes `quoteMint`, `vaultPda` and a 165-byte-
+ - initDex_genesis_effect : Genesis initialization effect under `defaultCpiHandler`: exports both the genesis `Dex` record and the initialized classic-SPL vault state (`owner = splTokenProgId`, `dataLen = 165`, `lamports ≥ 2_039_280`, `splMint = mintKey`, `splOwner = vaultPdaKey`, `mintKey ≠ nativeMintPubkey → splBalance =
+
+########## AbstractTradeAndLiqSpecs
+ Successful executions of the typed trading handlers, at the states where handlers read/write: quote validation, freshness walks, the IM check and the `handleTrade` signer prefix. 
+ - matcherHeader_valid : The quote header in any successful validation has the requested sequence.  
+ - matcherLeg_valid : Exact bounds, including the economic buy/sell limit, on a returned quote.  
+ - findMktInArrLoop_pure : 
+ - findMktInTrailLoop_readback : Trailing market lookup reads memory and identifies a matching canonical slot on a hit.  
+ - verifyLegMktFresh_spec : 
+ - requirePortfolioIm_header : Successful IM checking yields the exact capital inequality on the header read after the freshness walk.  
+ - fundedLegPnl_le : The funded share is read-only and never exceeds the leg's `posPnl`.  
+ - fundedLegPnl_le_pool : The funded share never exceeds the market's `realizedPool` (`R_m`): unfunded gains earn nothing.  
+ - creditedLegPnl_stale : A wind-down, resolved or stale-oracle market credits nothing.  
+ - requireTradeIm_header : Successful trade-margin checking keeps the strict freshness gates and implies `TradeImOk`.  
+ - tradeCore_openImChecks : An opening execution of the bilateral core runs both IM checks after crediting both legs. This applies to a mode-zero matcher settlement.  
+ - handleTrade_spec : The signer and alias checks are consequences of the handler's own successful prefix. The short owner is stated at the logical slot, including a slot-3 stub.  
+ - sweepResolvedDust_preserves_pfl : The resolved dust sweep writes only the DEX and market records, so the portfolio header and all 8 legs are kept.  
+ - handleLiquidate_spec : 
+ - handleClaimResolved_spec : A successful claim (Op 17), chained from `input` and `s`: the leg `i` its `findLegLoop` selects on the resolved market is flat. Under the account layout and 8 bytes of stack, `resolvedPayout` fits the market's realized pool, the portfolio's capital at `post` (after the dust sweep) is its entry c
+ - handleRefreshLeg_spec : The selected slot and the clock sample are shared by both successful refresh branches. A normal refresh may subsequently free the slot.  
+ - handleClearDeadLeg_spec : Successful clearing runs the declarative close handler, resyncs leg margins, and frees the slot if empty.  
+ - tradeCore_handOffImCheck : A hand-off execution (mode 2 or 3) runs the IM check of the receiving portfolio `short` after crediting its leg. From there it runs at most the IM check of `long` (if `long` paid a spread) and frees `long`'s slot `i`.  
+ - settleOffersLoopDsl_spec : The deployed Op 23 settlement loop runs a `MatcherSettlement` trace.  
+ - tradeWithMatcherEntry_auth_spec : **Op 23 (`TradeWithMatcher`) serialized-transaction authorization on `#128` DSL `tradeWithMatcherEntry`.**  
+ - dispatch_tradeWithMatcher_auth_spec : **`Core.dispatch` at `op = 23`.** The same authorization facts hold for the serialized-transaction run of `Core.dispatch` whose instruction-data opcode byte is `IxOp.tradeWithMatcher`.  
+
+########## PromiseCompBackwardSafety
+ # Companion backward safety (`#200` items 1, 2, 14) Each theorem reads a safety fact out of ONE successful run of a compiled companion handler. Accounts are the handler's own (its parse and `nextCursor` chain at the entry state `s`), and every later state is named by the handler step that produced it, from `s` to the final state `t`. No layout or CPI-contract premise is assumed. The vault payout bound takes one entry premise on `s.stackSp` (`PromiseVaultWithdrawStack.withdraw_room`). 
+ - handleWithdrawK_minPayout_enforced : **Insurance / Buffer `Withdraw` enforces `minPayout`.** A successful `handleWithdrawK` (either pool kind) is this chain of its own steps: the single clock read `s → s1`, the cooldown and queue cap checks, the pro-rata `live` payout on the market `cash` read at `s`, the pool and receipt word writ
+ - handleWithdrawVault_payout_le_spot_equity : **Vault `Withdraw` pays at most the pro-rata share of spot equity.** The conclusion is the handler's own chain of steps from `s` to `t`. `withdrawQuery` reads all 18 fixed-account fields `a` at `s`, `withdrawClock` runs the clock read `s → c`, the market-context frame `c → navIn`, `loadFreshPvNa
+ - pvWithdraw_requires_owner_signer : **Vault `Withdraw`**: `owner` signed, and `receipt` is this program's `MAGIC_PVREC` of `vault` recording `owner`.  
+ - pvDeposit_requires_owner_signer : **Vault `Deposit`**: `depositor` signed. An initialized receipt records its key. A fresh one must itself sign.  
+ - pvCancel_requires_owner_signer : **Vault `CancelWithdraw`**: `owner` signed, and `receipt` is this program's `MAGIC_PVREC` recording `owner`.  
+ - limitMatcher_cancelAll_requires_owner_signer : **LimitMatcher `CancelAll` (Op 4)**: `owner` signed, and `book` is this program's `MAGIC_MRET` recording `owner`.  
+
+########## PromiseCoreBackwardSafety
+ ## 1. Mode-4 flip: initial margin at `post` (compiled `handleTrade`) 
+ - tradeNettedCore_flip_bothIm : **Compiled (`tradeNettedCore`).** Every successful netted trade satisfies the flip rule.  
+ - handleTrade_bothIm : **Promise (compiled Op 11).** Take the accounts this input parses to, under the ASSUMED layout `Pair` of its two portfolios (`pflL` buys, `pflS` sells). If its mode byte (instruction byte 1) is `4`, the handler stages `args` by `tradeStage` on `parsed` with the instruction's own quantity (bytes 
+ - handleLiquidate_partial_second_errors_of_post : **Promise (compiled Op 12).** `post` is any state a second liquidation attempt runs on, for instance the first attempt's post-state. If the portfolio its own input parses to, at its own clock sample and selected leg `i`, carries the summary `SettledHealthy`, the attempt fails. The summary is ass
+ - handleClaimResolved_exact_payout : **Promise (compiled Op 17).** Take the accounts this input parses to and the leg `i` its `findLegLoop` selects on the resolved market. Under the ASSUMED layout and 8 bytes of stack, the portfolio's capital at `post` is its capital at entry plus exactly `resolvedPayout` (`posPnl * resolvedNum / r
+
+########## PromiseCoreCompiledBridge
+ ## 1. `AbsRel` totality and uniqueness 
+ - absRel_total_unique : Every concrete `AccountDb` is related to exactly one `AbstractWorld`, namely `abstractOf`.  
+ - absRel_refines_image : Forward simulation for ANY step relation over `AccountDb` (uses only `AbsRel` totality).  
+ - compiled_trace_abstract_solvency : **Compiled-to-abstract solvency.** Across any labelled trace of compiled Core transactions, external programs and clock ticks, the abstract world of the final `AccountDb` stays solvent.  
+ - close_reaped : Close deletes the source and pays its full balance, even when the recipient aliases the signer.  
+ - reaped_trace_safety : A market keeps its original terms until deletion or retirement. A later reuse of its key does not extend that guarantee to a different market.  
+ - LedgerTrace.typed : One induction supplies funding to every successful handler and to the final ledger.  
+ - LedgerTrace.handler : Append a direct Core transaction or a classic SPL vault transfer. The prefix supplies the funds and custody invariant. The handler determines the effect on each native token balance.  
+ - LedgerTrace.safety : Account lifetime, custody and the bounty bound for committed transactions. Initial funding suffices under the native accounting and external SPL survival rules in LedgerTrace.  
+ - initDex_summary : Op 0 `handleInitDex`: the admin signed, and the genesis DEX record is tagged and conserved.  
+ - updateOracle_summary : Op 4 `handleUpdateOracle`: only the market's stored oracle authority, as a signer, can move the mark of an ACTIVE market, and only at a strictly newer slot.  
+ - trade_summary : Op 11 `handleTrade` (direct trade): the accounts supplied in the two authority slots (`ownerL`, `ownerS`) both signed, and the two portfolio keys differ. `handleTrade_spec` does NOT export that these signers equal the owners stored in the portfolios, so that equality is not claimed here.  
+ - depositCollateral_summary : Op 6 `handleDepositCollateral`: the authority in slot 2 signed, the amount is positive and the credited portfolio is bound to the DEX in slot 0.  
+ - withdrawCollateral_summary : Op 7 `handleWithdrawCollateral`: the portfolio OWNER (slot 2) signed, the amount fits in free capital, and initial margin is still covered after the debit. Like the deposit summary this needs the section hypotheses: transaction bounds, the CPI policy and `pid ≠ splToken2022ProgId`.  
+ - liquidate_summary : Op 12 `handleLiquidate`, read off `handleLiquidate_spec` (the one symbolic execution of the handler). Every state below is the output of a handler step chained from `input` and `s`: the parsed accounts, the clock sample `slot`, the leg index `i` found for the market, and `settled`, the state aft
+ - collateral_mint_freeze_guard : Freeze guard: without the `allowFreeze` opt-in, the collateral-mint check run by `handleInitDex` accepts only a mint whose freeze-authority option tag (bytes 46..50) is `None`.  
+ - compiled_trace_vault_no_delegate : The delegate guard survives every compiled trace.  
+ - absRel_witness : `AbsRel` is inhabited on a concrete database, and its abstract world is not empty: the DEX map returns the typed record read from the account bytes.  
+ - globalInv_nonzero_cachedIm_witness : Non-vacuity witness for `TypedWorld.Inv` (`TypedChainGlobalInvAt`, including `PflMmExact`, `PflMarginExact`, and `PflFlatZero`) with a live open-leg portfolio carrying nonzero `cachedIm = totalIm = 500_000 > 0`.  
+ - initDex_establishes_globalInv : **Compiled `InitDex` from genesis establishes `w.Inv` (`#245` / `#249`).** Starting from a genesis `AccountDb` `c0` having no existing markets or portfolios belonging to `(w.progId, w.dexKey)` and a rent-funded uninitialized `w.dexKey`, any successful compiled `Percolator.Core.dispatch` Op 0 (`h
+ - genesis_initDex_trace_globalInv : **End-to-end genesis `InitDex` + arbitrary 21-opcode & foreign trace safety (`#245` / `#249`).** Starting from genesis `c0`, once compiled `Percolator.Core.dispatch` Op 0 (`handleInitDex`) commits `c1 = commitTx c0 metas signers t`, `w.vaultBal c1 = 0` (and `splAmount = 0` for any non-native SPL
+ - genesis_initDex_concrete_witness : **Concrete classic-SPL genesis witness for `initDex_establishes_globalInv` (`#245` / `#247`).** Starts from a concrete pre-genesis `AccountDb` containing only a rent-funded uninitialized DEX account (all-zero bytes), a system-owned admin payer, and a classic SPL Token v1 mint (no vault account, 
+
+########## PromiseCoreCranksFwd
+ ## 1. Shared crank kit 
+ - op13_clearDeadLeg_constructive : **Op 13, forward.** On any chain where slot `i` holds a settled open leg of the market and that leg's side has zero open interest, compiled `Core.dispatch` succeeds on a `ClearDeadLeg` transaction (no signer needed), the transaction is an `ExitStep`, and the committed chain has the market `clear
+ - op10_refreshLeg_constructive : **Op 10, forward.** On any chain where slot `i` holds a settled leg of an active or wind-down market, compiled `Core.dispatch` succeeds on a one-byte `RefreshLeg` transaction (no signer needed), the transaction is an `ExitStep`, and the committed chain has the header margins re-derived and the l
+ - op17_claimResolved_constructive : **Op 17, forward.** On any chain where slot `i` holds a flat winning leg of a resolved market, compiled `Core.dispatch` succeeds on a `ClaimResolved` transaction (no signer needed), the transaction is an `ExitStep`, and the committed chain has `capital` credited with exactly `resolvedPayout`, th
+ - refresh_witness : **Non-vacuity.** `RefreshLeg` and `ClearDeadLeg` both run on `wLive`. `ClaimResolved` runs on `wDone` and the committed portfolio capital is exactly the payout `4`.  
+ - clear_witness : 
+ - claim_witness : 
+
+########## PromiseCoreFlatWithdrawFwd
+ ## Non-vacuity: a concrete chain on which the withdrawal commits 
+ - op7_flat_withdraw_exists : **Op 7, forward.** Compiled `Core.dispatch` commits the flat withdrawal as an `ExitStep`.  
+ - op7_flat_withdraw_witness : **Non-vacuity.** On `wChain`, compiled `Core.dispatch` runs `[7, 40]` and the destination receives 40.  
+
+########## PromiseCoreLiqAndAdl
+ # Core promises: liquidation, ADL and the bad-debt waterfall Each theorem says whether it is a compiled fact (about the Core handlers or kernels) or generic arithmetic. 1. **A portfolio with zero target-leg shortfall and portfolio-wide maintenance coverage** (`capital + Σ_k (lockedMm_k + creditedLegPnl_k) ≥ totalMm`) **is immune to liquidation** (compiled `handleLiquidate`, over the leg `findLegLoop` picks and all active sibling legs). 2. **The waterfall conserves value** (generic arithmetic, plus compiled firewall and buffer kernels). 3. **ADL is monotone and bounded** (arithmetic over the `TypedAdlSafety` model), with the dust-leg boundary. 4. **Reduce-only never increases risk** (generic arithmetic, plus the compiled close kernel). 
+ - compiled_liquidate_passes_guard : **Compiled.** Every successful `handleLiquidate` settles the leg its own `findLegLoop` SELECTED (`Selected`) on its own victim account at its own clock sample, with the bankruptcy flag `mode == 0` read from its own instruction data, verifies freshness, and passes the portfolio-level guard (`LiqG
+ - healthy_position_immune_to_liquidation : **Promise (compiled).** Take the accounts this very input parses to, the clock it samples, the ONE leg slot `i` its `findLegLoop` selects and the bankruptcy flag its instruction data encodes. If settling that leg leaves no shortfall, portfolio equity (`sumPortfolioEqLoop`) covers total maintenan
+ - liquidation_waterfall_conserves_value : **Promise (generic arithmetic).** The tiers plus the haircut account for the whole loss, no tier pays more than it holds, total backing falls by exactly what was paid, a haircut only appears once every tier is exhausted, and winners' claims (never more than the losers' loss) stay fully backed by
+ - compiled_firewall_exhausts_equity_first : **Compiled (`settleFirewallLoss`).** The loss firewall keeps the DEX bucket sum, the vault identity and market PnL solvency, and lets a shortfall escape only in bankruptcy mode after the portfolio's free capital and the leg's own lock are both zero. Compiled equity tier: PnL burn, free capital, 
+ - compiled_buffer_absorbs_shortfall : **Compiled (`writeOffShortfall`).** The buffer tier pays `min shortfall buffer`, only in bankruptcy mode, with the DEX bucket sum unchanged. The compiled bankruptcy path draws nothing directly from the insurance pool (it only fronts winner PnL and is repaid by later loser credits), so that `wate
+ - adl_scale_monotone_and_bounded : **Promise (arithmetic over the `TypedAdlSafety` model).** When ADL shrinks a side's open interest from `oi` to `oi'` with raw basis fixed, the scale `ADL_ONE * oi / raw` only moves down and never exceeds `ADL_ONE`. A bystander leg `rawB` on that side sees its effective quantity and required marg
+ - dust_leg_keeps_exposure_and_deletion_inflates : **Dust-leg boundary (generic arithmetic).** After a partial ADL a small leg can have floor close cap zero (`rawB * oi < raw`) while its ceil effective quantity is still one unit. Dropping its raw basis without reducing open interest would raise `oi / raw` for every other leg, so on `STATUS_ACTIV
+ - dust_leg_witness : Concrete dust leg (one raw unit, side scaled to a third): cap zero, effective one, deletion strictly inflates.  
+ - reduce_only_never_increases_risk : **Promise (generic arithmetic).** Closing `red` raw units of a leg (`red ≤ rLeg`), while the side's open interest does not grow, never increases the leg's raw size, its ADL-scaled effective size, or the margin required for it at any price and margin rate.  
+ - compiled_close_strictly_reduces_position : **Compiled (`sideCapAndRedU64`).** The close kernel removes a positive raw amount within the leg and the side, so the leg's raw size strictly decreases, and the side's scale `oi / raw` is not lowered by the close.  
+
+########## PromiseCoreMktInsLaw
+ ### Record-level shapes of the law 
+ - law_of_insRel : `InsRel` on the typed records of two accounts is `MktInsStepLaw`.  
+ - law_of_resolveRel : `ResolveRel` (`InsRel`, or the market ends `RESOLVED` with `insFronted = 0`) is `MktInsStepLaw`.  
+ - market_post : Read both market laws from the same pair of committed accounts.  
+ - core_op_mktStepLaws : 
+ - core_op_mktInsStepLaw : 
+ - core_op_mktBufStepLaw : 
+ - core_dispatch_mktInsStepLaw : 
+ - core_dispatch_mktBufStepLaw : 
+ - core_dispatch_buf_drop_only_authed_or_badDebt : When `bufferAuth` is nonzero and does not sign, `Core.dispatch` (all 21 opcodes) lowers `buffer` only by the exact increase in `cumBadDebtPaid`.  
+ - ins_lp_share_conservation_unconditional_core : **Unconditional insurance LP share conservation on compiled traces (0 `MktInsStepLaw` premise).**  
+ - core_buf_trace_preserves : Along any multi-tx trace of `CompiledCoreBufStep` starting from `w.Inv c0`, every intermediate and final state satisfies `w.Inv` (derived via `TypedChainStep.facts (core_wave_handlers w)`) and `buffer` never drops.  
+ - buf_lp_share_conservation_noBadDebt_core : **Non-bad-debt buffer LP share conservation on compiled traces** (`MktBufStepLaw` discharged across 21/21 Core opcodes, `w.Inv` derived along Core traces from `w.Inv c0` via `core_wave_handlers`). Holds ONLY while `cumBadDebtPaid` does not rise along Core segments (`noBadDebt` guard in `Compiled
+
+########## PromiseCoreTradeFwd
+ ## 1. The `handleTrade` wire: account prefix and stack staging 
+ - handleTrade_wire : 
+ - tradeCore_close_fwd : **`tradeCore`, mode 1, bilateral reduce (partial or full, on or off the mark).** From the staged entry state the compiled `tradeCore` SUCCEEDS and ends `Reduced`.  
+ - core_dispatch_bilateral_reduce_close_exists : 
+ - partial_witness : **Non-vacuity.** Every premise of `core_dispatch_bilateral_reduce_close_exists` holds on `wChain` at an OFF-MARK price (`200` against mark `100`: the short side pays and passes its IM gate), a PARTIAL reduce (long basis `2`, `qty = 1`): the compiled dispatch runs, the long leg stays open, the pa
+
+########## PromiseCoreWaveHandlersLiq
+ ### Market-field frame of all 21 opcodes (#139, #178 / #182) 
+ - debit_dm : **`debitLegRaw`** is a `DM` step that keeps header identity and leg activity and moves the leg's margins together with the header's aggregate totals (and zeroes margins when flat).  
+ - ctx_locks : A typed run on one leg carries `PflExact` from the base state to the current state.  
+ - liq_body : **Opcode 12: the one symbolic execution, both modes.** A successful `handleLiquidate` gives the seven-slot bundle, `LiqEntry` and `LiqOut`: the typed state at the mode fork when the capped fee is zero, or at the fee transfer otherwise, each with what the mode fork does afterwards (`LiqTail`). 
+ - liq_takeover : **Mode-1 takeover from a mid-run state.** If account memory outside slots 0, 1, 2, 5 and 3 is still as serialized at `s`, the victim's leg `i` is active there and 608 bytes of stack are left, a successful `takeover` yields `Taken`: slot 7 follows slot 6 by the cursor, its marker byte makes it a 
+ - liquidate_both : **Opcode 12.** The compiled `handleLiquidate` preserves the invariant, the frozen fields and the vault ledger inequalities in both modes (0: bankruptcy close with zero fee, 1: takeover by a liquidator portfolio with zero or positive fee), for SPL Token v1 and for Token-2022, and keeps `opKept`, 
+ - nonVault_handlerBoth : **Shared `HandlerBoth` witness across all 14 non-vault Core opcodes (`o.code ∉ tokenOpCodes`).**  
+ - core_handler_kept : **Every compiled Core handler satisfies `HandlerKept`**: `StepFacts`, and each `Market` keeps the fields `opKept ix o` or (only on `.closeAccount`) is retired. All 21 opcodes, opcode 12 (`Liquidate`) in both modes.  
+ - core_wave_handlers : Every opcode already has the stronger field guarantee. Project its common custody proof.  
+ - core_dispatch_market_fields_kept : **Core dispatch market-field frame, all 21 opcodes.** A successful `Core.dispatch` from a state with `w.Inv` runs some opcode `o = ix[0]`, and every `w.progId`-owned `Market` of the pre-state (of any DEX) is afterwards still such a `Market` with the fields `opKept ix o` unchanged, or (only when 
+ - core_dispatch_oracle_field_frame_21 : **#139 oracle-field frame, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 4 (`UpdateOracle`), opcode 12 (`Liquidate`) in both modes included, the `Market` at `k` remains an initialised `Market` with `markPrice`, `lastOracleSlot`, `kLong` and `kShort` unchanged (or is re
+ - core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21 : **#178 / #182, part 1, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 13 (`ClearDeadLeg`) and other than a `Liquidate` whose mode byte `ix[1]` is not 1 (the mode-0 bankruptcy close), the `Market` at `k` remains an initialised `Market` with `cumBadDebtPaid` unchanged (or
+ - core_dispatch_nonbankrupt_preserves_buffer_21 : **#178 / #182, part 2, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 13, 16, 17, 24, 25 and other than a `Liquidate` whose mode byte `ix[1]` is not 1, the `Market` at `k` remains an initialised `Market` with `buffer` unchanged (or is retired or deleted, only for `ix[0]
+ - core_compiled_trace_preserves_globalInv : `typedChainTrace_preserves_globalInv` with its `WaveHandlers` premise discharged.  
+ - core_compiled_trace_pfl_margin_exact : **#245 Chain-level portfolio margin-sum and flat-zero invariant (all 21 Core opcodes + foreign programs).** On every state `cN` reachable via `TypedChainTrace` from an invariant state `c0`, every portfolio account `a` of `w.dexKey` satisfies `totalIm = Σ cachedIm`, `totalMm = Σ cachedMm`, `total
+ - core_compiled_trace_no_unauthorized_outflow : `typedChainTrace_no_unauthorized_outflow` with its `WaveHandlers` premise discharged.  
+
+########## PromiseCoreWaveHandlersTrade
+ ## Opcodes 10 and 17 
+ - legMove_of_sync : Lift a `syncLegMargins_spec` result on an active leg directly to `LegMove`.  
+ - free_tail : `freeLegIfEmpty` writes only its leg, keeps dex, market and header, and preserves `PflExact`.  
+ - commit_quad_tail : **Shared commit tail.** `stepFacts_core` with its vault-ledger clause discharged, plus `MktsRel R`, `BufRel`, and `DexBucketsRel ok`.  
+ - dmpStep : **Commit lift** for handlers that write only the data of slots 0 (dex), 1 (market) and 2 (portfolio).  
+ - refreshLeg_both : **Opcode 10.** The compiled `handleRefreshLeg` preserves the invariant, the frozen fields and the vault ledger inequalities, on the bankruptcy-probe path and on the settle path, and keeps `opKept` and `InsRel`.  
+ - claimResolved_both : **Opcode 17.** The compiled `handleClaimResolved` preserves the invariant, the frozen fields and the vault ledger inequalities: the payout moves `pay` from residual to capital, then `freeLegIfEmpty` and `sweepResolvedDust` run. Every market keeps `opKept` and steps by `ClaimRel`.  
+ - clearDeadLeg_both : **Opcode 13.** The compiled `handleClearDeadLeg` preserves the invariant, the frozen fields and the vault ledger inequalities: settle, the optional all-legs freshness check (stack only), the side close, the leg flattening, `syncLegMargins` and `freeLegIfEmpty`. Every market keeps `opKept` and st
+
+########## PromiseCoreWindDownFwd
+ ## Non-vacuity: one concrete chain on which both cranks run 
+ - op19_closeAccount_constructive : **Op 19, forward.** On any chain holding a flat, emptied portfolio whose owner signs, compiled `Core.dispatch` succeeds on a `CloseAccount` transaction, the transaction is a `ProgramAgaveStep`, and the commit deletes the portfolio and credits the exact sum to the recipient.  
+ - startWindDown_witness : `op14_startWindDown_constructive` applies to `witChain`: the crank is a real successful run.  
+ - closeAccount_witness : `op19_closeAccount_constructive` applies to `witChain` with the zero key signing.  
+ - op16_resolveMarket_constructive : **Op 16, forward.** On any chain holding a program-owned DEX and a wind-down market linked to it, with zero open interest, raw basis and active legs on both sides and `totalPosPnl ≠ 0`, compiled `Core.dispatch` succeeds on a `ResolveMarket` transaction with an empty signer list. The step commits
+ - resolveMarket_witness : `op16_resolveMarket_constructive` applies to `witChain`: the crank is a real successful run that commits `status = STATUS_RESOLVED` with the payout ratio `0 / 1` (the pool is empty).  
+
+########## PromiseGovIncRewardFwd
+ # A staked voter gets their coins back (`S13`) The promises are `UnlockCoins.Works` and `UnlockCoins.Effect` in `Governance/Audit/Lock.lean`. Both theorems here use the older words of `Governance/Proofs/OldWords.lean`. They speak of the whole stake: the owner alone signs, and nobody else has to act or agree. 
+ - gov_unlock_step : When the lock is over, the unlock succeeds. The escrow is empty afterwards, the token account that the owner chose received the whole stake from the vault, and no other account changed.  
+ - gov_staked_voter_exits_after_lock : The owner of a stake waits, for any time that is long enough, and then sends one transaction that only they sign. It pays the whole stake, and no account of anybody else changes. `c'` is the chain right after the instruction; at the end of the transaction Solana removes accounts without lamports
+
+########## PromiseInsBufDelayedExitFwd
+
+ - alias_error : A repeated key returns the alias error before checking a signature, reading the clock or writing a receipt.  
+ - extra_error : More accounts than Op 5 or Op 4 names are refused before anything else is read.  
+ - alias_rollback : 
+ - alias_checked : 
+ - cancel_record : All signer and writable patterns, with distinct required keys. Trailing accounts disable the contract.  
+ - cancel_verified : 
+ - cancel_refines : 
+ - cancel_checked : The pinned insurance binary commits the contract or returns a nonzero code and rolls back. Validation uses the runtime stack directly. No cross-stack agreement is assumed.  
+ - ins_buf_cancel_exists : **CancelWithdraw liveness**: for the receipt owner with an open request, compiled `dispatch` commits and clears the queued request (pending shares, request slot, unlock slot, exit cap) and restarts the risk clock at the current slot.  
+ - request_dispatch : The dispatcher runs the declared handler for Op 4.  
+ - request_refines : All outcomes with the four required accounts, including short instructions, overflow and stale markets.  
+ - request_checked : At the actual entry stack the pinned insurance binary realizes the same request contract.  
+ - request_forward : 
+ - ins_buf_request_withdraw_exists : **RequestWithdraw liveness** (insurance and buffer pools): for the receipt owner with no pending request and `0 < req ≤ shares`, compiled `dispatch` commits the request, its request slot, unlock slot and exit cap.  
+ - ins_buf_request_matures_after_delay : **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots` (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`Withdraw`'s timer gate).  
+ - ins_buf_cancel_and_rerequest_exists : **Cancel and re-request liveness** (`S99`): for an open request, the receipt owner's `CancelWithdraw` commits and clears it (`ExitStep` at `S₁`), after which a fresh `RequestWithdraw` commits from the cancelled chain in the same slot (`ExitStep` at the transported setup `S₂'`).  
+ - close_refines : All outcomes of `CloseReceipt` (Op 3) refine `closeContract`, including short instructions and overflow.  
+ - close_step_reaped : When `CloseReceipt` is enabled, outer transaction commit reaps the receipt account to `none`.  
+ - close_rent_reclaimed : When `CloseReceipt` succeeds and the destination remains funded, `owner` receives the exact rent lamports of `receipt` while its data and metadata stay unchanged.  
+ - close_alias : When `receipt` and `owner` are aliased (`receipt = owner`), `CloseReceipt` rejects with `PErr.aliasedAccounts` and leaves the chain unchanged.  
+ - close_step_ledger : `CloseReceipt` preserves `LedgerFunds` across receipt reaping for any non-SPL program ID.  
+ - close_checked : At the actual entry stack the pinned insurance binary realizes `closeContract`.  
+ - withdraw_reaped_zero : On any reaped market (`c.accts mkt = none`), `withdrawAction.eval` forces `payout = 0` for both queued (`delay > 0`) and instant (`delay = 0`) pools (#234).  
+ - withdraw_zero_verified : Validated zero-payout `Withdraw` (`CpiUpdate2.verify_local`): covers forward zero-payout burn on a reaped/mismatched market (#234) and instant (`delay = 0`) pools.  
+ - withdraw_zero_refines : All outcomes of a zero-payout `Withdraw` (including reaped markets and instant pools) refine `withdrawLocalContract`.  
+ - withdraw_zero_enabled_iff : Explicit unfolded transaction-level success iff for zero-payout `Withdraw`, composing `withdraw_zero_refines` with `withdraw_enabled` for both instant (`delay = 0`) and delayed (`delay > 0`) pools as well as reaped markets.  
+ - withdraw_zero_ledger : Zero-payout `Withdraw` preserves `LedgerFunds` via `CpiUpdate2.ledger_local`.  
+ - handleWithdrawK_rejects_below_minPayout : When `(withdrawCompute v c.slot).eval` rejects with `IErr.minPayoutNotMet`, Op 2 `InsuranceModule.dispatch` returns `IErr.minPayoutNotMet` and `executeChainTxn` leaves the chain unchanged.  
+ - withdraw_zero_checked : At the actual entry stack the pinned insurance binary realizes `withdrawLocalContract` whenever `withdrawAction.eval` forces `payout = 0` (including reaped markets and instant pools).  
+ - reaped_market_burn_and_close : Composed #234 reaped-market escape hatch: on a reaped market (`c.accts mkt = none`), an LP can burn all remaining receipt shares to `0` via zero-payout Op 2 (`Withdraw`), and then immediately execute Op 3 (`CloseReceipt`) on the resulting chain to reap the receipt account to `none` and reclaim i
+
+########## PromiseInsBufWithdrawCpi
+ Unified `Query.CpiUpdate2.verify_cpi` proof for positive-payout Op 2 (`Withdraw`) of `InsuranceModule`, covering BOTH instant (`withdrawDelaySlots = 0`) and delayed (`withdrawDelaySlots > 0`) pools. All `after_req` and `after_ok` obligations of `CpiUpdate2.verify_cpi` are discharged directly from pre-state ledger and transaction facts (`WithdrawEnabled`, `Distinct10`, `LedgerFunds`, `CoreLedger`, `Registered`) with zero assumed post-state or `CoreRely` premises. SPL writeback is linked through `Query.CpiUpdate2.CpiWriteback.of_splTokenTransferV1` / `Contract.splTokenTransferV1_ok_iff_splTransfer`. The unified settlement theorem (`withdraw_cpi_settled`) concludes pool share burn, receipt share burn, market insurance/buffer debit, DEX vault-balance debit, vault SPL debit, recipient SPL credit (both `UInt64` and exact `Nat`), `LedgerFunds` preservation, and third-party `Contract.Protects`.
+ - distinct10_of_prefix : 
+ - withdraw_cpi_writeback : Exact two-level CPI writeback proof for Op 2 (`Withdraw`), delegating committed-slot and forwarded-route memory transport to `HandlerCpiForwarded.CpiWriteback.of_forwarded_words2_spl` for both instant (`delay = 0`) and delayed (`delay > 0`) pools.  
+ - withdraw_cpi_validates : Full `Query.CpiUpdate2.verify_cpi` instantiation for positive-payout Op 2 (`Withdraw`), discharging both `after_req` and `after_ok` strictly from pre-state facts (`CoreLedger`, `Registered`, `pubkeyToBytes core ∈ linked`) with zero assumed post-state or `CoreRely` premises. Covers BOTH instant (
+ - withdraw_cpi_settled : Unified 4-effect settlement theorem for positive-payout Op 2 (`Withdraw`), covering BOTH delayed (`withdrawDelaySlots > 0`) and instant (`withdrawDelaySlots = 0`) pools from purely pre-state ledger facts (`WithdrawEnabled`, `LedgerFunds`, `CoreLedger`, `Registered`, `pubkeyToBytes core ∈ linked`
+ - instant_withdraw_cpi_settled : Explicit instant-pool (`withdrawDelaySlots = 0`) positive-payout settlement corollary (#228 Gap 1): takes `WithdrawEnabled` (whose `delayOk` obligation is vacuous when `delay = 0`, leaving `(recOf c receipt).pending` unconstrained), prices payout at full `withdrawLivePayout c pool mkt ix` (`with
+ - withdraw_cpi_checked : Certified-ELF lift for positive-payout Op 2 (`Withdraw`) via `HandlerCertified` (#228 Gap 4): at the actual entry stack `sp`, the pinned `InsuranceModule` binary realizes `withdrawFullContract` deterministically and without trapping, committing the exact two-level CPI database.  
+ - withdraw_checked_settled : Unified pinned-ELF checked settlement corollary for Op 2 (`Withdraw`) covering BOTH zero-payout (`pay = 0`, local share burn with no CPI / reaped market) and positive-payout (`0 < pay`, two-level linked Core + classic SPL CPI) runs, for BOTH instant (`delay = 0`) and delayed (`delay > 0`) pools,
+ - delayed_settlement_of_ledger : End-to-end delayed insurance/buffer withdrawal settlement (#200, #206, #228): commits Op 4 (`RequestWithdraw`) via `ins_buf_request_matures_after_delay`, advances the slot to the recorded `unlock` time (discharging the timer gate and pending-share checks directly from the committed request witho
+ - InsExitStep.preserves_ledgerFunds : Every `InsExitStep` preserves `LedgerFunds` with ZERO `CoreRely`.  
+ - InsExitTrace.preserves_ledgerFunds : Every `InsExitTrace` preserves `LedgerFunds` end-to-end with ZERO `CoreRely`.  
+ - InsExitStep.toLedgerTrace : Every local or reaping `InsExitStep` (`.cancel`, `.request`, `.tick`, `.withdrawZero`, AND Op 3 `.close`!) lifts directly into `PromiseCoreCompiledBridge.LedgerTrace`, wiring `close_step_ledger` and all local exit transitions natively into `LedgerTrace`.  
+ - InsExitTrace.toLedgerTrace : Any `InsExitTrace` whose steps are all local/reaping lifts directly into `PromiseCoreCompiledBridge.LedgerTrace` step-by-step.  
+ - cancel_request_withdraw_close_trace : **Composed `#232` Full 4-Op Exit Lifecycle on `InsExitTrace` (`cancel → request → tick → withdraw → close`):** Executes Op 5 (`CancelWithdraw`), Op 4 (`RequestWithdraw`), slot advance to `unlock`, full-burn positive-payout Op 2 (`Withdraw` via `withdraw_cpi_settled` with ZERO `CoreRely`), and Op
+ - reaped_market_withdraw_close_trace : **Reaped-market `withdraw(0) → close` trace on BOTH `InsExitTrace` and `LedgerTrace`:** On a reaped market (`c.accts mkt = none`), burns all remaining receipt shares to `0` via Op 2 zero-payout (`withdrawZero`) and immediately reaps the receipt via Op 3 (`close`), lifting directly into both `Ins
+
+########## PromiseInsuranceTxSpecs
+ # Insurance and buffer pool deposit/withdraw specs on a serialized transaction (issue #201) `Deposit` checks `isWritable mkt` on entry, and `Withdraw` checks it before its Core CPI, which runs exactly when the payout is positive. On `serializeTxWithCpi` that byte is the market meta's writable flag, i.e. the pinned caller privilege, so `accCallerWritable s mkt` is derived from the run and no spec below assumes it. 
+ - tx_insDeposit_refines_gen : Issue #201, `Deposit` of either pool kind: the market is caller-writable, so `LiquidityLayout` alone suffices.  
+ - tx_withdraw_mktCallerWritable : Issue #201, `Withdraw`: the run itself makes the market caller-writable whenever the payout is positive.  
+ - tx_withdraw_timer_gate : 
+ - tx_insWithdraw_refines_gen : 
+ - tx_withdraw_consumes_pending : 
+ - tx_withdraw_exact_payout : 
+ - tx_insWithdraw_refines_insPoolStep : 
+ - tx_buffer_pool_withdraw_cpi_op25 : 
+
+########## PromiseRewardClaimFwd
+ Reward auction opcode 4 (#200, #206). A positive claim refunds the receipt rent and books the exact floor payout before the signed transfer. A final claim also rolls the remaining rounding dust forward. The transfer theorem uses the classic SPL input and PDA contracts at the constructed transfer state. 
+ - claim_reaches_transfer : Starting with the serialized input, reduce the handler to the signed transfer and final log.  
+ - paying_claim : The claim reaches the signed transfer. Under the classic SPL conditions at that point the transfer succeeds, preserves the receipt close and counter effects, and emits the final log.  
+
+########## PromiseToken2022Trace
+ ## 1. Idle steps 
+ - tick_preserves : Steps that leave every account alone keep the invariant.  
+ - foreign_preserves : A foreign program (neither Core nor Token-2022) cannot touch Token-2022 custody: Agave owner rule.  
+ - issuer_preserves : A Token-2022 step obeying `IssuerRule` keeps custody: the vault PDA cannot sign externally, and the invariant says the vault account has no delegate and no close authority.  
+ - collateral_mint_custody_safe : Strict mode (`allowKyc = false`, i.e. `InitDex` with `allowFreeze ≠ 1`): an accepted collateral mint has no freeze authority (COption tag at byte 46), and is either a base 82-byte mint or carries none of the 13 denied extensions at any reachable TLV entry.  
+ - collateral_mint_kyc_rejects_permanentDelegate : Both modes (`allowKyc = false` AND `allowKyc = true`, i.e. BOTH `allowFreeze = 0` and `allowFreeze = 1` in `InitDex` and `RewardModule.handleInitReward`): an accepted collateral mint is either a base 82-byte mint or carries neither `PermanentDelegate` (`ty = 12`) nor any of the 11 accounting/ABI
+ - tokenTransferChecked_token2022_exact_delta_and_tlv : Compiled unsigned `TransferChecked` to Token-2022 (deposits, covering 165B base & 170B `ImmutableOwner` ATAs): exact committed balance delta and verbatim TLV byte `165..len-1` preservation.  
+ - tokenTransferChecked_token2022_exact_delta : Compiled unsigned `TransferChecked` to Token-2022 (deposits, 165B base & 170B ATAs): exact committed delta.  
+ - tokenTransferCheckedSigned_token2022_exact_delta_and_tlv : Compiled PDA-signed `TransferChecked` to Token-2022 (vault payouts, covering 165B base & 170B `ImmutableOwner` ATAs): exact committed balance delta and verbatim TLV byte `165..len-1` preservation.  
+ - tokenTransferCheckedSigned_token2022_exact_delta : Compiled PDA-signed `TransferChecked` to Token-2022 (vault payouts, 165B base & 170B ATAs): exact delta.  
+ - Token2022Trace.toAgave : Every such trace is a `ProgramAgaveTrace` of the compiled `Core.dispatch`.  
+ - token2022_trace_preserves_globalInv : `#180` headline: the Token-2022 invariant and the frozen authorities survive every interleaved trace.  
+ - token2022_trace_custody : Solvency and custody at the end of every interleaved trace (relative to `H`).  
+ - witness_trace : The trace theorem run on a one-tick trace with the empty scope `False`, where the interface is trivial.  
+ - ata170_deposit_cpi_witness : Deposit-direction witness (`170B ImmutableOwner user ATA → 165B base DexVault` on the admissible 171B KYC mint): `token2022CpiHandler` and `token2022_transferChecked_exact_delta` transfer `10` tokens (`src: 100 → 90`, `dst: 20 → 30`) while preserving user ATA TLV bytes `165..169` verbatim.  
+ - ata170_withdraw_cpi_witness : Withdraw-direction witness (`165B base DexVault → 170B ImmutableOwner user ATA` on the admissible 171B KYC mint): `token2022CpiHandler` and `token2022_transferChecked_exact_delta` transfer `10` tokens (`src: 100 → 90`, `dst: 20 → 30`) while preserving user ATA TLV bytes `165..169` verbatim.  
+ - ata170_cpiguard_and_memotransfer_reverts : Honest boundary witness (`CpiGuard` `ty = 11` and `MemoTransfer` `ty = 8`): both unsupported account-level extensions safely reject the Token-2022 CPI (`rc = 1`) rather than mutating balances: - `CpiGuard` (`lock_cpi = true`) blocks owner-signed in-CPI deposits unless a delegate is pre-approved.
+
+########## PromiseVaultDelayedExitFwd
+ ### Pre-arm snapshot invariant (`#367`) Op 7 sets `armed` to the queued total. Every later release goes through `pvArmedAfter`: `CancelWithdrawVault` (`vault_cancel_withdraw_exists`), `WithdrawVault` (`withdrawCompute_newArmed`) and `SettleMaturedWithdrawVault` (`pvReleaseArmed_arms`). `RequestWithdrawVault` leaves `armed` alone. 
+ - reqFresh_of_ready : Chain-data conditions discharge the request scan for arbitrary mixtures of open and flat legs.  
+ - PortfolioReady.after_cancel : Cancel writes only the vault and receipt. The portfolio and every supplied market remain fresh.  
+ - requestWithdrawVault_bounded : Every read executed by `RequestWithdrawVault`'s fixed-account query (`requestQuery`) stays inside the serialized account data, including on every rejection branch (SIMD-0460), while the dynamic trailing-market `loadFreshPvNav` scan inside `requestClock` is separately guarded by runtime `dataLen`
+ - requestWithdrawVault_safe : Every successful `RequestWithdrawVault` update writes distinct, writable, program-owned, in-bounds accounts.  
+ - cancelWithdrawVault_bounded : Every read executed by `CancelWithdrawVault`'s query stays inside the serialized account data, including on every rejection branch (SIMD-0460).  
+ - cancelWithdrawVault_safe : Every successful `CancelWithdrawVault` update writes distinct, writable, program-owned, in-bounds accounts.  
+ - vault_request_withdraw_exists : **`RequestWithdrawVault` exists on an open portfolio**: for the receipt owner with `0 < req ≤ shares ≤ totalShares`, no pending request and `PortfolioReady`, `dispatch` commits. The receipt queues `req` with its request slot, unlock slot `c.slot + withdrawDelaySlots` and the exit cap `floor(req 
+ - vault_request_matures_after_delay : **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots` (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`WithdrawVault`'s timer gate), priced at the exit cap `requested` snapshots.  
+ - vault_cancel_withdraw_exists : **`CancelWithdrawVault` exists** (`S99`): for the receipt owner, compiled `dispatch` commits on any chain whose vault pending total covers the receipt's request and whose request is not held in the armed snapshot (`free`, #378), whatever the portfolio holds. It clears the request, restarts the r
+ - vault_cancel_and_rerequest_exists : **Cancel, then re-request on an open portfolio** (`S99`): the owner's cancel commits (`ExitStep` at `S₁`), and a fresh `RequestWithdrawVault` commits from the cancelled chain in the same slot (`ExitStep` at the transported setup). The original portfolio and market data suffice for both steps. Th
+ - requestVaultAmmExit_bounded : Every read executed by Op 7 (`RequestVaultAmmExit`) stays inside account data, including on rejection.  
+ - cancelVaultAmmExit_bounded : Every read executed by Op 8 (`CancelVaultAmmExit`) stays inside account data, including on rejection.  
+ - requestVaultAmmExit_sound : Op 7 (`RequestVaultAmmExit`) query soundness: acceptance guarantees `RequestAmmExitOk` and the vault's PDA bump.  
+ - cancelVaultAmmExit_sound : Op 8 (`CancelVaultAmmExit`) query soundness (Issues #189, #367): acceptance guarantees full 5-account isolation, `vault.armedPendingShares == 0`, and the vault's PDA bump.  
+ - vault_request_amm_exit_dispatch : Compiled `PercolatorVault.dispatch` for Op 7 (`RequestVaultAmmExit`) under an arbitrary CPI handler `cpiH` reduces directly to `requestAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off to `cpiVaultAmmExit` (op 3) with `vault.pdaBump` on `.ok`.  
+ - vault_request_amm_exit_ok_sound : Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) under any CPI handler `cpiH` passed `RequestAmmExitOk` (5-account isolation, positive bounded pending shares, and liquidity shortfall).  
+ - vault_cancel_amm_exit_dispatch : Compiled `PercolatorVault.dispatch` for Op 8 (`CancelVaultAmmExit`) under an arbitrary CPI handler `cpiH` reduces directly to `cancelAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off to `cpiVaultAmmExit` (op 4) with `vault.pdaBump` on `.ok`.  
+ - vault_cancel_amm_exit_ok_sound : Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) under any CPI handler `cpiH` passed full 5-account isolation and requires `vault.armedPendingShares == 0`.  
+ - vault_request_amm_exit_arms : Op 7 hands the matcher CPI a vault whose epoch is bumped and whose `armed` is the queued total. The conclusion is about the state the CPI receives, not about what an arbitrary CPI handler leaves behind.  
+ - withdrawCompute_newArmed : Op 3 writes `newArmed` through `pvArmedAfter`, releasing at most the receipt's queued shares.  
+ - pvReleaseArmed_arms : Op 9's release kernel stores `pvArmedAfter` of the vault epoch and the receipt's stamp.  
+ - pvArmedAfter_postArm : A receipt stamped at or after the arm releases nothing, whichever op releases it.  
+ - armed_covers_after_releases : **Snapshot invariant**: `releases` lists `(stamp, shares)` for releases made after the arm. If the snapshot covers `own` plus everything the pre-arm releases take, `armed` still covers `own` afterwards.  
+ - cancelVaultAmmExit_armed_error : Op 8 on well-formed accounts rejects a nonzero `armed` with `VErr.withdrawAlreadyPending`.  
+
+########## PromiseVaultPayFwd
+ Unified `Query.CpiUpdate2` verification for `PercolatorVault` Op 3 (`WithdrawVault`, `#200`, `#203`, `#230`, `#232`): 1. `withdrawVault_bounded` & `withdrawVault_safe`: SIMD-0460 fixed-account read/write bounds and local target safety for `withdrawAction`. 2. `withdrawVault_zero_verified` / `withdrawVault_zero_checked`: partial zero-payout local refinement via `CpiUpdate2.verify_local`. 3. `withdrawVault_cpi_writeback` & `withdrawVault_cpi_validates`: positive-payout partial withdrawal verification via `CpiUpdate2.verify_cpi`, `CpiWriteback.of_forwarded_words2_spl`, `PromiseCoreDebitFwd.collat_invoke`, `PromiseCoreDebitFwd.collat_linked_paid_exact`, and `collat_post_pfl_exit_gate`, discharging every `after_req` and `after_ok` obligation strictly from pre-state `VaultCoreLedger` facts for both idle and open portfolios (with zero `Admitted`, `CalleeFunds`, post-call `ExitGate`, or `CoreRe
+ - withdrawVault_bounded : Every read executed by `WithdrawVault`'s fixed-account query (`withdrawQuery`) stays inside the serialized account data, including on every rejection branch (SIMD-0460), while dynamic trailing-market scans in `withdrawClock` are separately guarded by runtime `dataLen` checks.  
+ - withdrawVault_safe : Every successful `WithdrawVault` local update writes distinct, writable, program-owned, in-bounds vault and receipt accounts.  
+ - pvRequireExitGate_of_post_pfl : Post-CPI `pvRequireExitGate` discharge from exact post-call `vaultPfl` word readbacks (`capital = freeCap - pay`, `totalLockedMm = lockedMm`, `totalIm = preIm`) and pre-state bounds.  
+ - collat_post_pfl_exit_gate : Post-CPI `pvRequireExitGate` discharge directly from `coreCollatContract` post-state readbacks on `vaultPfl`, bridging `PromiseCoreDebitFwd.coreCollatContract_apply_effects` into `pvRequireExitGate_of_post_pfl`.  
+ - collatFresh_of_open : Every open portfolio (`0 ≤ m ≤ 8`) whose active nonflat legs satisfy `OpenCoreLegFresh` against the `m` trailing Core market accounts satisfies `CollatFreshFor`.  
+ - collatFresh_of_idle : Idle portfolios (all 8 leg `active` bytes equal to `0` on chain) satisfy `CollatFreshFor` unconditionally for any `m`, without any oracle or trailing-market premise.  
+ - VaultClockReady.of_idle_flat : Construct `VaultClockReady` directly from pre-state flat-portfolio (`totalIm = 0`) chain facts, covering active-flat legs with pending `posPnl ≥ 0` left by `realizeWinnerPnl` (`#246`).  
+ - VaultClockReady.of_idle : Construct `VaultClockReady` directly from pre-state all-inactive idle-portfolio chain facts (`#243`).  
+ - VaultClockReady.of_open : Construct `VaultClockReady` directly from pre-state open-portfolio chain facts (`#244`): `OpenCoreLegFresh` for every active non-flat leg, NAV overflow bounds, `ammCtx` binding, and `MarketSpotReady` for each trailing market/feed pair.  
+ - withdrawVault_cpi_writeback : Exact two-level CPI writeback proof for `PercolatorVault` Op 3 (`WithdrawVault`), delegating committed-slot and forwarded-route memory transport to `HandlerCpiForwarded.CpiWriteback.of_forwarded_words2_spl` + `collat_linked_paid_exact` + `coreCollatContract` for both idle (`m = 0`) and open (`m 
+ - withdrawVault_cpi_validates : Full `Query.CpiUpdate2.verify_cpi` instantiation for positive-payout partial `WithdrawVault`, discharging both `after_req` and `after_ok` strictly from pre-state `VaultCoreLedger` + `VaultClockReady` (both flat `totalIm = 0` and open `totalIm ≠ 0`, `1 ≤ m ≤ 8` portfolios with general Pyth V2 `ex
+ - withdrawVault_core_effects : Shared Core Op 7 -> SPL Token post-state accounting helper for both partial and full-burn positive-payout `WithdrawVault` settlement theorems.  
+ - withdrawVault_cpi_settled : Full 7-effect settlement theorem for positive-payout partial `WithdrawVault` (`#200`, `#230`, `#246`), strictly from pre-state `VaultCoreLedger` + `VaultClockReady` (covering both flat `totalIm = 0` portfolios with active-flat legs/`posPnl ≥ 0` and open `totalIm ≠ 0`, `1 ≤ m ≤ 8` portfolios with
+ - withdrawVault_cpi_checked : Certified-ELF lift for positive-payout partial `WithdrawVault` (`#230`) via `HandlerCertified`: at the actual entry stack `sp`, the pinned `percolator_vault.so` binary realizes `vaultWithdrawFull` deterministically and without trapping, committing the exact two-level CPI database.  
+ - vaultWithdrawLocal_enabled_of_base : Pre-state enablement of `vaultWithdrawLocal` from `VaultWithdrawBase` plus distinctness and delayed-queue checks.  
+ - delayed_settlement_of_ledger : End-to-end delayed vault settlement from pre-state ledger facts (`#230`, `#253`): composes Op 5 (`RequestWithdrawVault`, via `vault_request_matures_after_delay`), monotonic cooldown wait (`advanceSlot`), an explicit `CoreRefreshTrace` of zero (flat) or more (open-leg) real `Percolator.Core.dispa
+ - withdrawVault_zero_verified : Validated partial zero-payout `WithdrawVault` (`CpiUpdate2.verify_local`, `#242`, `#246`): covers any partial burn (`newRecSh ≠ 0`) whose capped payout is zero (`payout = 0`), discharging `withdrawClock` strictly from pre-state `VaultClockReady` with zero execution witnesses.  
+ - withdrawVault_zero_checked : Certified-ELF lift for partial zero-payout `WithdrawVault` (`burn < receipt.shares`, `payout = 0`), discharging `withdrawClock` strictly from pre-state `VaultClockReady`.  
+ - withdrawVault_full_zero_validates : Validated full-burn zero-payout `WithdrawVault` (`burn = receipt.shares`, `payout = 0`, Issues #242, #246): closes `receipt` (`MAGIC_CLOSED` + zeroed data + full lamport refund to `owner`), passes `pvRequireExitGate`, and realizes `vaultWithdrawFullZero` strictly from pre-state `VaultClockReady`
+ - withdrawVault_full_zero_settled : Full-burn zero-payout settlement theorem (`burn = receipt.shares`, `payout = 0`, Issues #242, #246): strictly from pre-state `VaultClockReady` (zero execution witnesses), `PercolatorVault.dispatch` succeeds, debits vault `totalShares`/`totalPending`, closes and reaps `receipt`, refunds all `rece
+ - withdrawVault_full_zero_checked : Certified-ELF lift for full-burn zero-payout `WithdrawVault` (`burn = receipt.shares`, `payout = 0`, Issues #242, #246), discharging `withdrawClock` strictly from pre-state `VaultClockReady` with zero execution witnesses.  
+ - withdrawVault_full_cpi_validates : Full `Validates` theorem for positive-payout full-burn `WithdrawVault` (`burn = receipt.shares`, `0 < payout`, Issues #242, #246), discharging receipt closure + full rent refund to `owner` AND Core Op 7 -> SPL Token payout strictly from pre-state `VaultCoreLedger` + `VaultClockReady` (covering b
+ - withdrawVault_full_cpi_settled : Full 7-effect + receipt-closure settlement theorem for positive-payout full-burn `WithdrawVault` (`burn = receipt.shares`, `0 < payout`, Issues #242, #246), strictly from pre-state `VaultCoreLedger` + `VaultClockReady` (covering both flat `totalIm = 0` portfolios with active-flat legs/`posPnl ≥ 
+ - withdrawVault_full_cpi_checked : Certified-ELF lift for positive-payout full-burn `WithdrawVault` (`burn = receipt.shares`, `0 < payout`, Issue #242).  
+ - delayed_full_settlement_of_ledger : End-to-end delayed full-burn vault settlement (`burn = receipt.shares`, Issues `#242`, `#253`): composes Op 5 (`RequestWithdrawVault`, via `vault_request_matures_after_delay`), monotonic cooldown wait (`advanceSlot`), an explicit `CoreRefreshTrace` of zero (flat) or more (open-leg) real `Percola
+ - collatFresh_open_witness : Explicit non-vacuity witness (`#243`): concrete open portfolio (`m = 1`, active nonflat long leg 0 with `rawBasis = 1_000_000`, `lastRefreshSlot = c.slot = 42`, fresh trailing Core market at slot 11) satisfying `CollatFreshFor c wm 1 hLenM`, derived directly from `open_ledger`.  
+ - withdrawVault_cpi_settled_open_witness : Concrete non-vacuity witness (`#244`, `#230`, `#246`): instantiates `withdrawVault_cpi_settled` directly on a concrete open-portfolio serialized state (`m = 1`, `wm.length = 14`, non-zero vault pubkey `witnessPk 30`, active non-flat fresh long leg 0 with `rawBasis = 1_000_000`, `lastRefreshSlot 
+ - withdrawVault_cpi_settled_flat_witness : Concrete non-vacuity witness (`#246`): instantiates `withdrawVault_cpi_settled` (`m = 0`) directly on a flat portfolio (`totalIm = 0`) with an active-flat leg (`active = 1`, `side = SIDE_FLAT`, `posPnl = 25_000 > 0` pending from `realizeWinnerPnl`) and positive payout `pay = 100_000`, dischargin
+
+########## RefineWindDown
+
+ - dispatch_route : 
+ - windDown_refines : 
+ - op14_startWindDown_constructive : **Op 14, forward.** On any chain where the market is active and its oracle is stale, compiled `Core.dispatch` succeeds on a `StartWindDown` transaction with an empty signer list, the transaction is a `ProgramAgaveStep`, and the committed market record differs only in `status = STATUS_WINDDOWN`. 
+
+########## TypedAdlSafety
+
+ - rawB_le_thousand_eff : 
+ - applySidePay_usd_roundtrip_bleed_bound : 
+ - five_step_cumulative_move_bound : 
+ - reduced_adl_five_move_keeper_firewall_unconditional : 
+
+########## TypedChainComposition
+ ## 1. Dispatch-level structure of `Percolator.Core.dispatch` 
+ - dispatch_eq_route : `Core.dispatch` is `route` applied to the first instruction-data byte.  
+ - dispatch_invalid_opcodes_err : 
+ - dispatch_empty_ix_err : 
+ - dispatch_cases : 
+ - LiveOp.isOutflow_iff : 
+ - stepFacts_of_external : 
+ - typed_of_exec : 
+ - typedChainTrace_preserves_globalInv : 
+ - programAgaveTrace_preserves_globalInv : 
+ - typedChainTrace_vault_never_insolvent : 
+ - typedChainTrace_no_unauthorized_outflow : 
+ - typedChainTrace_bounty_not_claimable : 
+ - typedChainTrace_late_depositor_ins_floor : 
+ - typedChainTrace_noSatLoss_discharge : 
+
+########## TypedCompanionFixes
+ ### Hybrid carry gate 
+ - oracleAdapter_hybrid_ah_horizon_bounded : 
+ - percolatorVault_fresh_receipt_requires_signer : 
+ - rewardModule_virtBids_rejects_overcap : 
+ - rewardModule_maxEpochPot_at_maxRate : 
+ - ewmaOracle_triggerSettle_requires_active_and_fresh_pyth : **A settlement from a Pyth feed** happens only on an active market past expiry, with a fresh quote from after expiry (`EwmaSettle.Settled`, `PythQuoted`).  
+ - rewardModule_token2022_rejects_unsafe_extensions : 
+
+########## TypedEwmaAndOcoSpecs
+
+ - limitMatcher_oco_cancel_clears_slot : 
+ - ewmaOracle_crank_price_clamp_and_horizon : **The crank of the oracle: what it did, and how far the price can move.**  
+ - ewmaOracle_init_pins_authorities : 
+ - ewmaOracle_terminal_monotonic : **A settle price is final**: no history of the program changes it or returns to live.  
+ - limitMatcher_oco_fill_cancels_sibling : 
+
+########## TypedOracleAdapterSpecs
+
+ - core_op4_oracle_auth_and_clamp : 
+ - oracleAdapter_crank_respects_pin_and_auth : 
+ - oracleAdapter_init_pins_feed_and_market : 
+
+########## TypedOracleAmmSpecs
+
+ - ammMarketSlot : 
+ - ammImEntryCap : 
+ - quoteBody_risk_and_header : 
+ - oracleAmm_init_pins_lpPfl_and_authorities : Init checks the authority, LP key, risk parameters, external program and first market adapter.  
+ - oracleAmm_match_bounds_and_return_header : 
+
+########## TypedRewardModuleSpecs
+
+ - rewardModule_deposit_claim_conserved : 
+ - rewardModule_init_pins_authorities : 
+ - startEpochTail_terminal_succeeds : Constructive terminal liveness for `startEpochTail` (`mktTerminal = true`, `0 < totalPot`): covers BOTH terminal dust (`totalPot < minBatch ∨ totalPot = 1`, with `virtBids = 0`, full clear) AND normal epochs (`minBatch ≤ totalPot ∧ totalPot ≠ 1`, with capped `epochPot > 0`, remaining rollover `<
+ - startEpochTail_terminal_dust_succeeds : Constructive terminal-dust liveness for `startEpochTail`: whenever `mktTerminal = true`, `0 < totalPot`, and `totalPot < minBatch ∨ totalPot = 1`, `startEpochTail` succeeds and clears 100%.  
+ - rewardModule_startEpoch_requires_vault_owner : Backward anti-spoof authorization theorem for `StartEpoch` (`#224`): every succeeding `handleStartEpoch` (and `RewardModule.entrypoint` at opcode `1`) verifies that `quoteVault` has SPL/Token-2022 size (`≥ 165`), its owner field `[quoteVault.data + 32..64)` equals `rewAuthPda.key`, and all 5 acc
+ - rewardModule_startEpoch_recreated_clears : Handler-level `StartEpoch` (`handleStartEpoch`, `RewardModule.dispatch`, `RewardModule.entrypoint`) re-created / mismatched-market drain (`#224`): for ANY `marketId`/`dex`/`rewardRecipient` mismatch with `rolloverQuote > 0`, `StartEpoch` succeeds with ZERO `ClaimReward` CPI (`s'.cpiTrace = s.cpi
+ - rewardModule_startEpoch_recreated_submin_clears : Re-created `Market` guard (`#223`): mismatched `marketId`/`dex`/`rewardRecipient` yields `mktIsLive = false` (zero `ClaimReward` CPI) and clears sub-minimum `rolloverQuote` (`virtBids = 0`, `rolloverQuote' = 0`).  

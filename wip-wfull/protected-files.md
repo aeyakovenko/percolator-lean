@@ -1,0 +1,109 @@
+# The protected files: what each promises, and what says it afterwards
+
+As of 2026-12-23, percolator-lean main de94c8cc. 35 files (39,025 lines) and 12 `TypedCertified` leaves. None was changed or deleted.
+
+How this was made: by reading the sentences, no build. I looked whether a theorem with the sentence's name stands in the proofs folder of the branch, and that there is no `sorry`. I did NOT derive the old sentences from the new ones. For earlier replacements, reading alone missed losses, so before a file is deleted its owner should do that derivation (it exists for the six Core payments: `OldFromNew.lean`, four small differences in `HANDOVER-six-payments.md`).
+
+States: **main** = proved on main. **branch** = proved on a branch, not landed. **written** = the sentence exists, no complete proof. **MISSING** = nobody has written the sentence.
+For Core, "branch" means: proved for the new operation alone. That `Core.dispatch` calls it is proved at the switch.
+"Stops compiling" comes from the import graph of main: the file stands, directly or not, on a file that goes with that switch. It is an upper bound; sometimes moving one definition is enough.
+Lines are from the inventory (909de490). A file with several promises has the state of each.
+
+## 1. Incentives (switches today): one small sentence to accept
+
+| File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
+|---|---:|---|---|---|---|---|---|
+| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | no. Known not to follow: "rate never above 10,000 in any history" (wwords) |
+
+- The branch keeps this file with 41 of its 113 names; the other 72 are helpers about the old program. By reading, no other promise is lost.
+- **To accept:** "a rate is never above 10,000, in any history" is no sentence of its own any more, so by the rule of this list it is MISSING. What remains: `ApplyRate.Allowed` refuses a higher rate, `OpenPool.Allowed` refuses to open a pool at one, and `ClaimsWithinSchedule` (proved over histories) bounds what is paid out. I recommend to accept this.
+- One rule changed: the grace window is replaced by "a pool stores its cap when it opens" (`PoolsKept`).
+
+## 2. What is MISSING (the part to decide)
+
+| # | Missing sentence | Protected files that say it today | Broken by | What exists instead | Owner |
+|---|---|---|---|---|---|
+| 1 | Creating a DEX: who may, which token is refused, the vault is new and empty, the DEX starts sane | AbstractSimpleSpecs, PromiseCoreCompiledBridge (start of every history) | Core | Nothing. The owner is wmain, who waits for w185's token-account entry in lean-svm | wmain |
+| 2 | Token-2022 collateral: dangerous extensions refused, exact amounts arrive (INVARIANTS row 25) | PromiseToken2022Trace, parts of AbstractSimpleSpecs and TypedCompanionFixes (reward) | Core | The user decided "Token-2022 later", so this promise ENDS for now. Its replacement "a DEX takes only classic SPL Token" is missing too and belongs into no. 1. For the reward it exists: `InitReward.MintsAreUsable` accepts only SPL Token (main) | ends (user); "only SPL Token" goes into 1 |
+| 3 | The LP's tokens really arrive in the wallet, through the real Core, when leaving a vault or a pool | PromiseVaultPayFwd, PromiseVaultDelayedExitFwd, PromiseInsBufWithdrawCpi, PromiseInsBufDelayedExitFwd | Vault, Insurance, and already Core | Both halves: the vault or pool asks Core for exactly the payout (written), Core pays exactly that (branch). Nobody has written the joined sentence | w272 (insurance), w271 (vault) |
+| 4 | Core's insurance and buffer fall only by their key or by bad debt, and so the LP share value never falls, in any history (row 18) | PromiseCoreMktInsLaw | Core, Insurance | `Headline.PaysOnlyItsOwn` speaks of all money of a market together, `BufferPaysOnlyPriceRisk` of the buffer (written). None speaks of the insurance alone or of the LP share over a history | w271 |
+| 5 | How many censored price updates a position survives at small move limits: 71 / 89 / 149 / 224 (row 8) | AbstractCensorshipBounds | Core | `Headline.MarginCoversMoves`: five updates at every allowed setting (branch). The long windows for small settings are not said | w271 |
+| 6 | The Oracle AMM and the PropAMM quote only within their bounds, only in listed markets (Oracle AMM: only for its portfolio) | TypedOracleAmmSpecs, parts of AbstractCompanionSuite and TypedCompanionFixes | OracleAmm, PropAmm | `OracleAmmQuoteAuthRiskReturnAndFrame` and `MatcherQuoteBoundsReturnAndFrame` (main) say it about today's handlers. For the new handlers only the setup and settings have a text, not the quote. These programs do not switch now, but TypedOracleAmmSpecs, AbstractCompanionSuite and the leaves OracleAmmMatcher and Matcher import old Core files, so they stop compiling at the Core switch: re-prove them on the new Core pieces or decide then | wrecord (PropAmm), wrepro (OracleAmm), with the Core push |
+
+**All six matter before the Core switch.** It stops 28 of the 35 files and 6 of the 12 leaves from compiling (see the table), also files about other programs, because they import old Core files. 1, 2, 4 and 5 need a sentence or a decision. 3 and 6 need a decision: either they wait, and their files go or are repaired with the Core switch, or the sentence comes first.
+
+## 3. The files, those with something MISSING first
+
+| File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
+|---|---:|---|---|---|---|---|---|
+| AbstractSimpleSpecs | 3,515 | Create a DEX or a market, price key, start and end of a wind-down, close an account, name a matcher | Core | Core | DEX: none. Market: `CreateMarket.*`. Price: `Cranks.Price.*`. Wind-down: `Cranks.WindDown.*`, `Resolve.*`. Close and matcher: `OwnerOps.*` | DEX **MISSING**. Market: written, first part proved (core-op2). Price: written. Rest: branch | no. Does not follow: creating a DEX |
+| PromiseToken2022Trace | 557 | Token-2022 collateral is kept and moved exactly | Core | Core | None, see no. 2 | **MISSING**, ends by decision | does not follow, ends by decision |
+| PromiseCoreCompiledBridge | 839 | From the first DEX on every history stays solvent; who has to sign for each operation | Core | Core, Vault, Insurance, Governance, Oracles, Matchers | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners`, `RulesNeverChange` | written; the start of a DEX **MISSING** | no. Does not follow: the start of a DEX |
+| PromiseCoreMktInsLaw | 435 | Insurance and buffer fall only by their key or bad debt; LP share value kept | Core, Insurance | Core, Insurance, Governance | Partly `Headline.PaysOnlyItsOwn`, `BufferPaysOnlyPriceRisk`, `LentInsuranceComesBack` | insurance alone and share value **MISSING**, rest written | no. Does not follow: insurance alone, share value |
+| AbstractCensorshipBounds | 299 | A margin survives K censored price updates; a cut side keeps its minimum | Core | Core, Oracles | `Headline.MarginCoversMoves`; `Positions.CutTooFar` | 5 updates: branch. Long windows **MISSING** | no. Does not follow: 71 / 89 / 149 / 224 |
+| PromiseVaultPayFwd | 10,247 | A vault LP gets exactly their part, also with open positions; the last burn returns the rent | Vault, Core, OracleAmm, Adapter | Core, Vault, Insurance, Oracles, Matchers | `Payout.PaysExactly`, `Works`; draft `Withdraw.PaysThroughCore`, `ReceiptCloses` | sums: main. New handler: written. Joined with Core **MISSING** | no. Does not follow: tokens arrive through the real Core |
+| PromiseVaultDelayedExitFwd | 1,550 | A vault LP can ask, wait, cancel and leave | Vault, Core | Core, Vault, Oracles, Matchers | `Queue.RequestWorks`, `CancelWorks`, `Reopen.ReopenAlwaysWorks` | ask, cancel, reopen: main. Tokens arrive **MISSING** | no. Does not follow: tokens arrive through the real Core |
+| PromiseInsBufWithdrawCpi | 2,855 | An insurance or buffer LP receives exactly the tokens, through Core | Insurance, Core | Core, Vault, Insurance, Governance, Oracles, Matchers | Draft `Withdraw.PaysThePayout`, `OthersDoNotLose` (w272) | written; joined with Core **MISSING** | no. Does not follow: tokens arrive through the real Core |
+| PromiseInsBufDelayedExitFwd | 980 | An insurance LP can ask, cancel, wait, leave and close, also when the market is gone | Insurance, Core | Core, Insurance | Request, Cancel, Forfeit, `CloseReceipt.*`; draft `Withdraw.NobodyIsStuck` | request, cancel, forfeit: main. Close: branch w272-close. Leave: written; joined with Core **MISSING** | no for this file. For close and cancel the old Audit sentences are derived (w272: `DeriveClose.lean`, `mod/DeriveCancelS.lean`). Does not follow: tokens arrive through the real Core |
+| TypedOracleAmmSpecs | 307 | The Oracle AMM fixes its settings at the start and quotes within bounds | OracleAmm, Adapter | Core, Vault, Oracles, Matchers | `OracleAmmAdd.*`, `OracleAmmParams` for the setup | setup rules: main. Quote **MISSING** | no. Does not follow: the quote |
+| AbstractCompanionSuite | 1,289 | Limit orders need their owner; Oracle AMM caps; vault deposit and withdrawal limits; Core's payments need their key | Core, Vault, Limit, OracleAmm, Adapter | Core, Vault, Oracles, Matchers | Limit: `NeverGrows`, `LimitAndSize`. Core: OnlyIf of the payments. Vault: `Payout.*`, draft Deposit | Limit: branch limit-277. Core: branch. Vault: sums main, deposit written. Oracle AMM **MISSING** | Limit: yes, restated from the new promises in Lean on limit-277, lost: a book can no longer be paused. Core 6, 8, 9, 21, 24, 25: the old Audit sentences are derived (`OldFromNew.lean`, four differences in `HANDOVER-six-payments.md`). Rest: no. Does not follow: the Oracle AMM quote |
+| TypedCompanionFixes | 314 | After-hours limits, a new vault receipt signs, a cap on reward bids, settling only from a fresh Pyth price, trailing orders only in an active market | Adapter, Vault, Reward, PropAmm, Limit | Core, Vault, Reward, Oracles, Matchers | `EwmaSettle`, `AdapterCrank.Age`, draft `Deposit.Fresh`, `Reward SettleEpoch.SetsTheNextRate` | Ewma, reward, adapter crank: main. Vault: written. PropAMM quote **MISSING** | Limit: yes, nothing lost. Rest: no. Does not follow: the PropAMM quote |
+| AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v5` (18 sentences), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | no |
+| PromiseCoreTradeFwd | 537 | Two traders who reduce can always do it | Core | Core | `ReducingAtTheMarkWorks` (trade_promises_v5, 16) | written | no |
+| PromiseCoreBackwardSafety | 877 | Turning a position around needs both initial margins; a covered trader is not taken over again; a claim pays exactly | Core | Core, Oracles | `MoreNeedsAll`, `NeverMoreThanNeeded`, `ClaimCall.Effect` | claim: branch. Rest: written | no |
+| PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | no |
+| TypedAdlSafety | 228 | A margin covers five moves, also on a cut side | Core | Core | `Headline.MarginCoversMoves`, `CreateMarket.MarginCoversFiveMoves`, `Positions.CutTooFar` | rates: branch. Cut side: only as part of `Portfolio`, to be derived | no |
+| PromiseCoreWaveHandlersLiq | 1,542 | Every Core operation keeps the DEX solvent and takes nothing without a signature (takeover part) | Core | Core, Governance | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners` | written; most operations already "keep Sane" on branches, trade and takeover not | no |
+| PromiseCoreWaveHandlersTrade | 1,519 | The same for trades | Core | Core | same, and `MoneyIsThere` of the trade text | written | no |
+| TypedChainComposition | 853 | The same over all histories | Core | Core | same | written | no |
+| PromiseCoreCranksFwd | 815 | Anybody can refresh, clear a dead position and trigger a claim | Core | Core | `Portfolio.OneOfThemWorks`, `ClearPosition.ItWorks`, `Resolve.ClaimCall.Works` | branch core-headline | no |
+| PromiseCoreWindDownFwd | 764 | Anybody can wind down a stale market and resolve it; an owner can close an empty account | Core | Core | `WindDown.Works`, `ResolveCall.Works`, `ClosePfl.Works` | branches wrip-cranks, core-headline, wrip-ops-on-core | no |
+| RefineWindDown | 140 | Anybody can start the wind-down of a stale market | Core | Core | `WindDown.Works` | branch wrip-cranks | no |
+| PromiseCoreFlatWithdrawFwd | 687 | Without positions I can always take out all my money | Core | Core | `WithdrawCollateral.WorksWithoutPositions`, `TokensArrive` | branch core-op7 | no |
+| TypedOracleAdapterSpecs | 505 | The adapter uses only its feed and market; Core limits each price move | Adapter, Core | Core, Oracles | `AdapterCrank.*`, `AdapterInitCall.*`; Core: `Cranks.Price.Allowed` | crank: main. Init (in work on port-oracles-ewma) and Core's limit: written | no |
+| TypedEwmaAndOcoSpecs | 210 | A settle price is final, the mark moves in steps; a cancelled or used order is never filled again | Adapter (Ewma), Limit | Oracles, Matchers | `EwmaLatch.SettlePriceIsFinal`, `EwmaCrank.*`; `LimitBook.OnlyIf`, `Effects` (a dead order answers nothing), `LinksAreMutual` | Ewma: main. Limit: branch limit-277 | Limit: yes, nothing lost. Ewma: no; the first price has no move limit on port-oracles-ewma, wrepro closes that |
+| PromiseCompBackwardSafety | 436 | An insurance LP gets at least the named minimum; a vault LP at most their part; the owner signs, also in the limit book | Insurance, Vault, Limit | Core, Vault, Insurance, Oracles, Matchers | Draft `Withdraw.OnlyAndAlwaysIfAllowed`; `Payout.AtLeastWhatYouNamed`, `StayersKeep`; `LimitBook.NeverGrows` | Vault: main. Limit: branch. Insurance: written | Limit: yes, nothing lost. Insurance, Vault: no |
+| AbstractInsuranceSpecs | 1,053 | The pool pays the exact part after the waiting time, share value never falls | Insurance | Core, Insurance | Drafts `Withdraw.*`, `InitPool.*`; Deposit, Request | deposit, request: main. Withdraw, init: written | no |
+| PromiseInsuranceTxSpecs | 277 | The same on whole transactions | Insurance | Core, Insurance | same | same | no |
+| TypedRewardModuleSpecs | 910 | Reward money is conserved; an epoch starts only for the vault's owner; a replaced market drains | Reward | Reward | `StartEpoch.PotIsConserved`, `Allowed`, `ClaimQuote.*`, `SettleEpoch.*` | main (new handlers, not deployed yet). That the vault can pay EVERY open receipt, in any history, is said nowhere in the new text; the protected files do not say it either (the unprotected `RewardLiveness` does) | no |
+| PromiseRewardClaimFwd | 448 | A bidder can always claim, and gets exactly their share | Reward | Reward | `ClaimQuote.PaysTheShare`; "succeeds exactly when allowed" | amount: main. Success: branch w-works | no |
+| AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins: branch w143-gov-vote. `TheVaultHoldsEveryStake`: written, its proof still has a `sorry` (`token_keeps`) | no |
+| AbstractGovernanceSpecsCore | 372 | Arithmetic of an escrow model | none | Governance | Not needed: it speaks of no program | - | not needed |
+| PromiseGovIncRewardFwd | 101 | A voter can take their coins out | Governance | Governance | Stands already on `UnlockCoins.Works` / `Effect` | main | not needed, it stands on the new sentences |
+
+## 4. The 12 `TypedCertified` leaves: they stay as names
+
+All except EvilMatcher contain the size and digest of the deployed program, so they need new pins whenever their program changes. "New content" means that their theorems speak of the old handlers.
+
+| Leaf | Lines | Stops compiling when these switch | New content after the switch? |
+|---|---:|---|---|
+| Core | 196 | Core, Governance | YES. Nine theorems on the old handlers and on PromiseCoreWaveHandlersLiq |
+| PercolatorVault | 42 | Core, Vault, Oracles, Matchers | YES. Deposit and withdrawal, from AbstractCompanionSuite |
+| InsuranceModule | 40 | Core, Insurance | YES. Withdrawal, from AbstractInsuranceSpecs (branch w272-close changes its rows) |
+| RewardModule | 69 | Reward | YES. Init, start, bid, claim, from TypedRewardModuleSpecs |
+| IncentivesModule | 37 | Vault, Insurance, Incentives, Governance, Oracles, Matchers | Done on incentives-swap |
+| GovernanceModule | 87 | Governance | Mostly done: six theorems already use the new sentences. Only the vote is left (branch w143-gov-vote) |
+| LimitMatcher | 39 | Oracles, Matchers | YES. Done on limit-277. WEAKER: `certified_limitMatcher_cancel_clears_slot` now speaks of cancel calls in real transactions, not of any memory state. In return it also says that nothing else changes |
+| OracleAdapter | 52 | Core, Oracles | YES. Init and crank, from TypedOracleAdapterSpecs |
+| EwmaOracle | 51 | Oracles, Matchers | YES. Init and crank, from TypedEwmaAndOcoSpecs. The branches port-oracles-ewma and ewma-scale change only the pins so far |
+| Matcher (PropAmm) | 150 | Core, Matchers | YES, later. Settings and quote |
+| OracleAmmMatcher | 108 | Core, Vault, Oracles, Matchers | YES, later. Settings and quote |
+| EvilMatcher | 132 | none | No. It is a test program and does not switch |
+
+Several leaves import a protected file. So the leaf has to change in the same commit as that file.
+
+How the Limit rows were checked: the old names are proved in Lean from the new promises, on limit-277 cbf52afa. That each new statement says what the old one said was compared by reading (wrecord; list in `wrecord/limit-277-protected.txt`), because the old ones speak of memory of deleted code. The gate on that commit is still running.
+
+## 5. Branches that already change protected files
+
+Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
+
+| Branch | Protected files that it changes | State |
+|---|---|---|
+| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | held for the user |
+| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | held for the user |
+| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | held for the user |
+| w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | held for the user |
+| port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
+| wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
+| ewma-scale | leaf EwmaOracle, size and digest | landed, 0c6c67f6 |
