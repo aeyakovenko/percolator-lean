@@ -206,6 +206,7 @@ import Percolator.Core.Proofs.PortfolioExamples
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
+import Percolator.Core.Proofs.OwnerSane
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.Claim
