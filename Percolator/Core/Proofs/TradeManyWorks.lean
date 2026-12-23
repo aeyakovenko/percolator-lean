@@ -16,16 +16,19 @@ open Percolator.Core.Proofs.TradeReduces (InLimits asTrader)
 open Percolator.Core.Proofs.TradeAffords (newMargin sizeA sizeB costA costB fill_works creditBefore buyerGain
   sellerGain)
 open Percolator.Core.Proofs.TradeCredit (fill_credit)
+open Percolator.Core.Proofs.TradeFill (Far)
 
 /-- What a fill means for the buyer `a`, and for the seller `b`. -/
 def buyerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
   ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), newMargin t (sizeA o a b) t.mmBps,
     newMargin t (sizeA o a b) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o a b,
-    creditBefore t m a b (buyerGain m a), (split o.qty a.short b.long).charged true != 0⟩
+    creditBefore t m a b (buyerGain m a), (split o.qty a.short b.long).charged true != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o a b))⟩
 def sellerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
   ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), newMargin t (sizeB o a b) t.mmBps,
     newMargin t (sizeB o a b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o a b,
-    creditBefore t m a b (sellerGain m a b), (split o.qty a.short b.long).charged false != 0⟩
+    creditBefore t m a b (sellerGain m a b), (split o.qty a.short b.long).charged false != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))⟩
 
 namespace Offer
 variable (f : Offer)

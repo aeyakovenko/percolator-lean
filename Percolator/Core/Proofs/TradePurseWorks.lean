@@ -9,13 +9,13 @@ namespace Percolator.Core.Proofs.TradePurse
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 
-/-- After losses of `lost` in the traded markets, the costs and the margins of all positions are there. The locks of the
-    positions that are not traded are full already. -/
+/-- After losses of `lost` in the traded markets, the costs and the maintenance margins of all positions are there, and
+    the initial margins too for who needs them. The locks of the positions that are not traded are full already. -/
 structure Affords (p : Purse) (l : List Fill) (lost bonus : Nat) : Prop where
   others : p.allMm.toNat + total l (·.old.lock) = p.locked.toNat + total l (·.old.mm)
   mm : lost + total l (·.tally.pays) + total l (·.new.mm) ≤
     p.free.toNat + total l (·.old.lock) + total l (·.tally.gets)
-  im : lost + total l (·.tally.pays) + total l (·.new.im) + p.allIm.toNat ≤
+  im : (∃ x ∈ l, x.tally.needsInitial = true) → lost + total l (·.tally.pays) + total l (·.new.im) + p.allIm.toNat ≤
     p.free.toNat + p.locked.toNat + total l (·.old.im) + total l (·.tally.gets) + bonus
 
 /-- What the new locks miss is the margin that they do not hold. -/
@@ -55,7 +55,7 @@ theorem addAll_works {p : Purse} {l : List Fill} (w : Within p l) (start : p.sum
     .ofNat (p.allMm.toNat - total l (·.old.mm) + total l (·.new.mm)),
     .ofNat (p.allIm.toNat - total l (·.old.im) + total l (·.new.im)),
     ⟨.ofNat (total l (·.tally.debt)), .ofNat (total l (·.tally.freed)), .ofNat (total l (·.tally.gets)),
-      .ofNat (total l (·.tally.pays)), l.any (·.tally.adds)⟩⟩, (addAll_iff w).mpr ?_⟩
+      .ofNat (total l (·.tally.pays)), l.any (·.tally.needsInitial)⟩⟩, (addAll_iff w).mpr ?_⟩
   have z : (0 : UInt64).toNat = 0 := rfl
   constructor
   all_goals simp only [start, z, Nat.zero_add, Bool.false_eq_true, false_or, List.any_eq_true]
@@ -63,8 +63,8 @@ theorem addAll_works {p : Purse} {l : List Fill} (w : Within p l) (start : p.sum
     rw [of (by omega)]
     try omega
 
-/-- **Who can afford all fills passes.** Whoever adds no contracts and pays nothing on balance needs only the money for
-    his losses. Loss by loss: what is left in the lock of one position does not pay the loss of another. -/
+/-- **Who can afford all fills passes.** Who needs no initial margin and pays nothing on balance needs only the money
+    for their losses. Loss by loss: what is left in the lock of one position does not pay the loss of another. -/
 theorem affords_works {p : Purse} {l : List Fill} {lost bonus : Nat} {young : Bool} {credit : UInt64}
     (w : Within p l)
     (start : p.sum = ⟨0, 0, 0, 0, false⟩) (short : ∀ x ∈ l, x.new.lock.toNat ≤ x.new.mm.toNat)
@@ -76,7 +76,7 @@ theorem affords_works {p : Purse} {l : List Fill} {lost bonus : Nat} {young : Bo
     (can : total l (·.tally.debt) ≤ p.free.toNat)
     (money : p.free.toNat + p.locked.toNat + total l (·.tally.freed) + total l (·.new.lock) + total l (·.tally.gets) <
       2 ^ 64 + total l (·.tally.debt) + total l (·.old.lock))
-    (afford : (∃ x ∈ l, x.tally.adds = true) ∨ total l (·.tally.gets) < total l (·.tally.pays) →
+    (afford : (∃ x ∈ l, x.tally.needsInitial = true) ∨ total l (·.tally.gets) < total l (·.tally.pays) →
       young = true ∧ Affords p l lost bonus) :
     ∃ p1 p2, (addAll p l).eval = .ok p1 ∧ p1.settled.eval = .ok p2 ∧
       ((topAll p2 (l.map (·.new))).1.check young credit).eval = .ok () := by
@@ -130,10 +130,14 @@ theorem affords_works {p : Purse} {l : List Fill} {lost bonus : Nat} {young : Bo
   have m2 : (topAll p2 (l.map (·.new))).1.allMm = p1.allMm := by rw [t1, ← q2]
   have m3 : (topAll p2 (l.map (·.new))).1.allIm = p1.allIm := by rw [t1, ← q3]
   rw [q1] at t3
-  refine ⟨yes, ?_, ?_⟩
+  refine ⟨yes, ?_, fun needs => ?_⟩
   · rw [m2]
     exact UInt64.toNat_inj.mp (by omega)
-  · rw [m3]
+  · rw [t1] at needs
+    dsimp only at needs
+    rw [q4] at needs
+    have a3 := a3 (k8.mp needs)
+    rw [m3]
     have := p1.allIm.toNat_lt
     have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl
     rcases worth with worth | worth

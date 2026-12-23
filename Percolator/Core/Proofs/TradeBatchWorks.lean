@@ -28,8 +28,9 @@ structure Share where
   (gets : Nat) (cost : Int)
   /-- What his unpaid gain counts towards the initial margins, told before the fill. -/
   credit : Nat
-  /-- He opens or takes over contracts. -/
-  adds : Bool
+  /-- The trader needs initial margin for this fill: they open or take over contracts, or pay a price outside the
+      band. -/
+  needs : Bool
 
 /-- One fill of the list, with what it means for both. -/
 structure Deal where
@@ -45,7 +46,7 @@ structure AsKnown (w : Share) (y : Position) (n : Tally) : Prop where
   im : y.im.toNat = w.im ∧ w.im ≤ 2 ^ 57
   gets : n.gets.toNat = w.gets
   cost : (n.pays.toNat : Int) - n.gets.toNat = w.cost
-  adds : n.adds = w.adds
+  needs : n.needsInitial = w.needs
 
 /-- What the unpaid gain of a position counts after its fill. -/
 def Result.credit (r : Result) (f : Offer) (x : Position) : Scalar UInt64 :=
@@ -85,14 +86,15 @@ structure CanPay (p : Purse) (l : List Share) (young : Bool) (other : UInt64) : 
   start : p.sum = ⟨0, 0, 0, 0, false⟩
   /-- The free money covers what the locks do not cover of each loss. A lock does not help in another market. -/
   losses : sumOf l (fun w => w.loss - w.old.lock.toNat) ≤ p.free.toNat
-  /-- Only who adds contracts, or pays on balance, needs young prices and the margins of all positions. -/
-  afford : (∃ w ∈ l, w.adds = true) ∨ 0 < (l.map (·.cost)).sum → young = true ∧
+  /-- Only who needs initial margin, or pays on balance, needs young prices and the maintenance margins of all
+      positions. Only who needs initial margin has to have it, for all positions. -/
+  afford : (∃ w ∈ l, w.needs = true) ∨ 0 < (l.map (·.cost)).sum → young = true ∧
     -- the locks of the positions that are not traded are full
     p.allMm.toNat + sumOf l (·.old.lock.toNat) = p.locked.toNat + sumOf l (·.old.mm.toNat) ∧
     (sumOf l (·.loss) : Int) + (l.map (·.cost)).sum + sumOf l (·.mm) ≤
       p.free.toNat + sumOf l (·.old.lock.toNat) ∧
-    (sumOf l (·.loss) : Int) + (l.map (·.cost)).sum + sumOf l (·.im) + p.allIm.toNat ≤
-      p.free.toNat + p.locked.toNat + sumOf l (·.old.im.toNat) + other.toNat + sumOf l (·.credit)
+    ((∃ w ∈ l, w.needs = true) → (sumOf l (·.loss) : Int) + (l.map (·.cost)).sum + sumOf l (·.im) + p.allIm.toNat ≤
+      p.free.toNat + p.locked.toNat + sumOf l (·.old.im.toNat) + other.toNat + sumOf l (·.credit))
 
 /-- One trader's side of one fill, before and after. -/
 structure Went (w : Share) (x : Fill) : Prop where
@@ -112,7 +114,7 @@ structure Sums (l : List Share) (rs : List Fill) : Prop where
   cost : (total rs (·.tally.pays) : Int) - total rs (·.tally.gets) = (l.map (·.cost)).sum
   kept : total rs (·.old.lock) + total rs (·.tally.debt) ≤
     total rs (·.tally.freed) + total rs (·.new.lock) + sumOf l (·.loss)
-  adds : (∃ x ∈ rs, x.tally.adds = true) → ∃ w ∈ l, w.adds = true
+  needs : (∃ x ∈ rs, x.tally.needsInitial = true) → ∃ w ∈ l, w.needs = true
   locks : ∀ x ∈ rs, x.new.lock.toNat ≤ x.old.lock.toNat ∧ x.new.lock.toNat ≤ x.new.mm.toNat
 
 theorem sums {α : Type} {f : α → Share} {g : α → Fill} {l : List α} (each : ∀ d ∈ l, Went (f d) (g d)) :
@@ -128,7 +130,7 @@ theorem sums {α : Type} {f : α → Share} {g : α → Fill} {l : List α} (eac
     obtain ⟨h1, h2, h3, ⟨h4, h5⟩, ⟨h6, h7⟩, h8, h9, h10, h11, h12, h13⟩ := s
     rw [old] at k1 k2 k3
     constructor
-    case adds =>
+    case needs =>
       rintro ⟨x, hx, yes⟩
       rcases List.mem_cons.mp hx with rfl | hx
       · exact ⟨f d, List.mem_cons_self, a1 ▸ yes⟩
@@ -159,7 +161,9 @@ theorem pays {p : Purse} {l : List Share} {rs : List Fill} {young : Bool} {other
     ⟨by omega, by omega, by omega, fun x hx => (h13 x hx).1, by omega, by omega⟩ start (fun x hx => (h13 x hx).2) h11
     worth (by omega) (by omega) fun more => ?_
   obtain ⟨yes, a1, a2, a3⟩ := afford (more.imp h12 fun h => by omega)
-  exact ⟨yes, by omega, by omega, by omega⟩
+  refine ⟨yes, by omega, by omega, fun needs => ?_⟩
+  have := a3 (h12 needs)
+  omega
 
 theorem plus_toNat (x y : UInt64) : (Impl.Settle.plus x y).toNat = min (x.toNat + y.toNat) (2 ^ 64 - 1) := by
   have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl
