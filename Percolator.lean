@@ -292,6 +292,10 @@ import Percolator.Core.Proofs.TradeBook
 import Percolator.Core.Impl.Takeover
 import Percolator.Core.Proofs.TradeFill
 import Percolator.Core.Proofs.TradeWorks
+import Percolator.Core.Proofs.BeforeWorks
+import Percolator.Core.Proofs.CheckedCall
+import Percolator.Core.Proofs.TradeLooks
+import Percolator.Core.Proofs.TradeSignedBefore
 import Percolator.Core.Proofs.Takeover
 import Percolator.Core.Proofs.TakeoverHelps
 import Percolator.Core.Proofs.TakeoverPiece

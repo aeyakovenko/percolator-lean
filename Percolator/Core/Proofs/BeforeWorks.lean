@@ -379,7 +379,8 @@ theorem before_works (is : IsLook h a b both) (all : h.reads.takerAll = true ∧
   unfold OfferCall.before
   rw [same]
   simp only [all.1, all.2, is.taker, is.maker, ite_eq_right (Nat.not_lt.mpr passed),
-    ite_eq_right (Nat.not_lt.mpr data), read, admits, checked, covered.1, covered.2, run, ite_eq_right count, Bind.bind, Except.bind,
+    ite_eq_right (Nat.not_lt.mpr data), read, admits, checked, covered.1, covered.2, run, ite_eq_right count,
+    Bind.bind, Except.bind,
     Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rfl
 
