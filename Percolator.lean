@@ -68,6 +68,7 @@ import Percolator.Insurance.Proofs.RealCoreExit
 import Percolator.Incentives.Audit.Incentives
 import Percolator.Incentives.Abi.Incentives
 import Percolator.Incentives.Proofs.Incentives
+import Percolator.Incentives.Proofs.IncentivesKeeps
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Abi.OracleAdapter
 import Percolator.Oracles.Abi.EwmaOracle
