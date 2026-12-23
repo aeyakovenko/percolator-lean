@@ -311,6 +311,10 @@ import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Proofs.ResolveStep
+import Percolator.Core.Proofs.ExactCounts
+import Percolator.Core.Proofs.ExactSteps
+import Percolator.Core.Proofs.ExactPayments
+import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.MarketWrites
