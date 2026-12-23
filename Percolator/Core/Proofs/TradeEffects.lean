@@ -704,6 +704,30 @@ theorem trade_conserves {l : List (Book × Book × (Position × Position × Tall
       (rb := rb + (f.2.2.2.2.2.pays.toNat + f.2.2.2.2.2.debt.toNat + f.2.2.2.1.lock.toNat))
       (by omega) (by omega) fun g hg => each g (List.mem_cons_of_mem _ hg)
     omega
+/-- Who needs initial margin: who pays a fee, and who pays for a price outside the band. -/
+theorem fill_needs {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    ∃ s : Split, s = split o.qty (heldOf m.short a.short).toUInt64 (heldOf m.long b.long).toUInt64 ∧
+      let price := pick o.price o.price t.mark
+      ta.needsInitial = (s.charged true != 0 ||
+        (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (ta.gets < ta.pays))) ∧
+      tb.needsInitial = (s.charged false != 0 ||
+        (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (tb.gets < tb.pays))) := by
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, -, -, -, -, -, -, ga, pa, na,
+    gb, pb, nb⟩ := (fill_ok h).parts
+  have es : (heldOf m.short a.short).toUInt64 = heldShort := by
+    unfold heldOf
+    rw [← hs]
+    exact UInt64.ofNat_toNat
+  have el : (heldOf m.long b.long).toUInt64 = heldLong := by
+    unfold heldOf
+    rw [← hl]
+    exact UInt64.ofNat_toNat
+  refine ⟨_, by rw [es, el], ?_⟩
+  intro price
+  rw [ga, pa, na, gb, pb, nb]
+  exact ⟨rfl, rfl⟩
+
 /-- Each position comes out with its side's value index and with margins at the mark. -/
 theorem fill_placed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : ∀ y ∈ [a', b'],
