@@ -109,15 +109,15 @@ theorem sent_bytes (M : Mid N a b mid)
 /-- The state just before the tables of the call are written, compared with the start of the transaction. -/
 theorem before_call (M : Mid N a b mid) (W : Clocked hB txPid cpi [] w)
     (hMid : mid = Contract.writeWords ((slots hB txPid).dataPtr 1) (Contract.writeWords ((slots hB txPid).dataPtr 0) w
-      (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words)
+      ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words)
     (T : Stages (.field pool InsPoolOff.percolatorProg) 544 72 (addr hB txPid core) (depositCpi.data a c.slot b)
       (depositCpi.entries a c.slot b) (cursor N) mid m u t call) :
     m.stackSp = STACK_MEM_HI - 40 - 72 ∧ m.callerSlotPrivileges = (txS).callerSlotPrivileges ∧
       m.cpiHandler = cpi ∧ m.linkedCalleeProgs = [] ∧
       MemStackOr txS m (moduleWrites (addr hB txPid pool) (addr hB txPid receipt)) := by
-  obtain ⟨m0, hm0⟩ := writeWords_mem ((slots hB txPid).dataPtr 0) w (deposit.fields₁ a c.slot b).words
+  obtain ⟨m0, hm0⟩ := writeWords_mem ((slots hB txPid).dataPtr 0) w ((deposit 0).fields 0 a c.slot b).words
   obtain ⟨m1, hm1⟩ := writeWords_mem ((slots hB txPid).dataPtr 1) { w with mem := m0 }
-    (deposit.fields₂ a c.slot b).words
+    ((deposit 0).fields 1 a c.slot b).words
   rw [hm0, hm1] at hMid
   have hSp : m.stackSp = STACK_MEM_HI - 40 - 72 := by rw [T.sp, M.sp]
   have hPriv : m.callerSlotPrivileges = (txS).callerSlotPrivileges :=
@@ -187,7 +187,7 @@ theorem read_at {k : UInt8} (hIx : 17 ≤ txIx.size) (hRead : depositRead.eval (
     recInitShares txS r = a.shares.toNat ∧
     (if k = 0 then ((txS).readU64 (m + MktOff.insurance)).toNat + ((txS).readU64 (m + MktOff.insFronted)).toNat
       else ((txS).readU64 (m + MktOff.buffer)).toNat) = a.nav.toNat := by
-  obtain ⟨_, _, _, _, _, _, _, hFront, _, hRec, _, hA⟩ := DepositMeaning.read_ok hRead
+  obtain ⟨_, _, _, _, _, _, _, _, hFront, _, hRec, _, hA⟩ := DepositMeaning.read_ok hRead
   dsimp only
   refine ⟨(congrArg DepositRead.op hA).trans (congrArg poolDepositOp hKind.symm), ?_, ?_, ?_, ?_, ?_⟩
   · exact ((slots hB txPid).sPreCpi_readU64 cpi _).trans ((TxBuilderAuto.readIxWord (slots hB txPid) 1
@@ -216,7 +216,7 @@ theorem read_at {k : UInt8} (hIx : 17 ≤ txIx.size) (hRead : depositRead.eval (
 /-- Core credits the pool's cash with the amount and leaves the rest of the market's books alone. -/
 theorem core_effects {k : UInt8} (M : Mid N a b mid) (W : Clocked hB txPid cpi [] w)
     (hMid : mid = Contract.writeWords ((slots hB txPid).dataPtr 1) (Contract.writeWords ((slots hB txPid).dataPtr 0) w
-      (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words)
+      ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words)
     (hCall : depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t)
     (hM : MktOff.size.toNat ≤ ((named N).acct mkt).data.size)
     (hOwner : ((named N).acct mkt).owner = (named N).key Deposit.core) (hOp : a.op = poolDepositOp k)

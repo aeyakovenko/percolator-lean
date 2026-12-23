@@ -26,8 +26,8 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
     let p := poolOf x
     let r := receiptOf x
     let m := marketOf x
-    x.key core ≠ x.pid ∧ p.dex = x.key dex ∧ p.market = x.key mkt ∧ p.quoteMint = x.key mint ∧ m.marketId = p.marketId ∧
-    m.status = STATUS_ACTIVE ∧ (x.key token = splTokenProgId ∨ x.key token = splToken2022ProgId) ∧
+    x.key core ≠ x.pid ∧ p.core = x.key core ∧ p.dex = x.key dex ∧ p.market = x.key mkt ∧
+    p.quoteMint = x.key mint ∧ m.marketId = p.marketId ∧ m.status = STATUS_ACTIVE ∧ x.key token = splTokenProgId ∧
     (p.kind = 0 → m.insFronted = 0) ∧ UInt64.ofNat (x.acct receipt).data.size = InsRecOff.size ∧
     (if r.magic = 0 then x.signer receipt = true ∧ r.shares = 0 ∧ r.pending = 0 ∧ r.unlock = 0 ∧
         r.requestSlot = 0 ∧ r.exitCap = 0
@@ -37,15 +37,16 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
           nav := if p.kind = 0 then m.insurance else m.buffer
           total := p.totalShares, shares := r.shares, oldMin := r.minShares, op := poolDepositOp p.kind
           poolKey := x.key pool, ownerKey := x.key owner } := by
-  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, readKey, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
+  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, DslPubkeyQuery.readKey, Query.branch, Rec.Pool.q.marketId,
+    Rec.Pool.q.poolKind,
     Rec.Pool.q.totalShares, Rec.Receipt.q.shares, Rec.Receipt.q.minShares, Rec.Receipt.q.pendingWithdrawShares,
     Rec.Receipt.q.withdrawUnlockSlot, Rec.Receipt.q.withdrawRequestSlot, Rec.Receipt.q.exitCapPayout,
     Core.Rec.Market.q.marketId, Core.Rec.Market.q.status, Core.Rec.Market.q.insFronted] at h
-  obtain ⟨hSelf, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, rfl⟩ := h
-  refine ⟨?_, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm, (of_decide_eq_true hMint).symm, hId.symm,
-    hStatus, ?_, ?_, hSize, ?_, hAmt, ?_⟩
+  obtain ⟨hSelf, hCore, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, rfl⟩ := h
+  refine ⟨?_, of_decide_eq_true hCore, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm,
+    (of_decide_eq_true hMint).symm,
+    hId.symm, hStatus, of_decide_eq_true hTok, ?_, hSize, ?_, hAmt, ?_⟩
   · exact of_decide_eq_false ((Bool.not_eq_true' _).mp hSelf)
-  · exact (Bool.or_eq_true_iff.mp hTok).imp of_decide_eq_true of_decide_eq_true
   · intro hKind
     simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hFront
     exact hFront.resolve_right (fun h => h hKind)

@@ -18,7 +18,7 @@ open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percol
 open Percolator.Insurance.Proofs.CloseRun
 
 def rows : CheckedDispatch.OpcodeRows :=
-  [(0, handleInitPool), (1, handleDeposit), (2, handleWithdraw), (3, closeReceiptEntry), (4, requestEntry),
+  [(0, handleInitPool), (1, depositEntry), (2, handleWithdraw), (3, closeReceiptEntry), (4, requestEntry),
    (5, cancelEntry), (6, forfeitEntry)]
 
 /-- The dispatcher is this table: it reads the first data byte once and takes the row of that opcode. -/

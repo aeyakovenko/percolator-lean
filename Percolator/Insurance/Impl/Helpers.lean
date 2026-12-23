@@ -34,12 +34,6 @@ def checkInsPool (pool : AccountView) (progId : Ptr) : SolanaM Unit := do
 
 /-- PDA seed tag by pool kind: `0` ⇒ `"ins_pool"`, otherwise `"buf_pool"`. -/
 def poolTag (kind : UInt8) : UInt64 := if kind == 0 then TAG_INS_POOL else TAG_BUF_POOL
-/-- Core opcode a pool kind deposits through (`0` ⇒ Op 8 `DepositInsurance`, else Op 24 `DepositBuffer`). -/
-def poolDepositOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.depositInsurance else IxOp.depositBuffer
-/-- Core opcode a pool kind withdraws through (`0` ⇒ Op 9, else Op 25 `WithdrawBuffer`). -/
-def poolWithdrawOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.withdrawInsurance else IxOp.withdrawBuffer
-/-- `Market` offset of the pool's cash bucket (`0` ⇒ `insurance`, else `buffer`). -/
-def poolCashOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insurance else MktOff.buffer
 /-- `Market` offset of the pool's pinned authority (`0` ⇒ `insuranceAuth`, else `bufferAuth`). -/
 def poolAuthOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insuranceAuth else MktOff.bufferAuth
 

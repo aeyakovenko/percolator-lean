@@ -14928,7 +14928,7 @@ pub fn test_93_token2022_kyc_stable_collateral(
         &[&payer, &admin],
     );
 
-    // 6. InsuranceModule end-to-end on KYC Token-2022 stablecoin!
+    // 6. InsuranceModule takes classic SPL Token only: it refuses a deposit in Token-2022, and nothing moves.
     send_ok(
         &mut svm,
         ix_ins_init_pool_kind(
@@ -14941,7 +14941,7 @@ pub fn test_93_token2022_kyc_stable_collateral(
     svm.airdrop(&ins_lp.pubkey(), 10_000_000_000).unwrap();
     let ins_lp_tok = create_kyc_tok(&mut svm, ins_lp.pubkey(), 200 * POS_SCALE, false);
     let ins_rec = create_prog_acc_kp(&mut svm, &ins_prog, INS_REC_SIZE);
-    send_ok(
+    send_err_custom(
         &mut svm,
         ix_ins_deposit_signed(
             ins_prog, ins_pool, ins_rec.pubkey(), ins_lp.pubkey(), dex, mkt, ins_lp_tok, kyc_mint,
@@ -14949,19 +14949,11 @@ pub fn test_93_token2022_kyc_stable_collateral(
         ),
         &payer,
         &[&payer, &ins_rec, &ins_lp],
+        120,
+        "InsuranceModule takes classic SPL Token only",
     );
-    let ins_pre = token_amount(&svm, &ins_lp_tok);
-    send_ok(
-        &mut svm,
-        ix_ins_withdraw(
-            ins_prog, ins_pool, ins_rec.pubkey(), ins_lp.pubkey(), dex, mkt, ins_lp_tok, kyc_mint,
-            dex_vault, TOKEN_2022_PROGRAM_ID, prog_id, 40 * POS_SCALE,
-        ),
-        &payer,
-        &[&payer, &ins_lp],
-    );
-    assert_eq!(token_amount(&svm, &ins_lp_tok) - ins_pre, 40 * POS_SCALE, "InsuranceModule T22 withdraw");
-    assert_eq!(read_u64(&svm, &mkt, MKT_INSURANCE), 60 * POS_SCALE);
+    assert_eq!(token_amount(&svm, &ins_lp_tok), 200 * POS_SCALE, "InsuranceModule refuses Token-2022");
+    assert_eq!(read_u64(&svm, &mkt, MKT_INSURANCE), 0);
 
     // 7. Core trade + liquidation + settlement/withdrawal on KYC Token-2022 stablecoin!
     // Bob (short 1 @ $100, $15 initial capital) vs Alice (long 1 @ $100) -> $0.10 fee each -> $0.20 rewardAccrued.
@@ -15084,7 +15076,7 @@ pub fn test_93_token2022_kyc_stable_collateral(
     let markets = vec![mkt];
     let portfolios = vec![unv_pfl, alice_pfl, bob_pfl, lp_pfl];
     assert_dex_invariants(&svm, &dex, &dex_vault, &markets, &portfolios, "t92-token2022-kyc");
-    println!("  [t92] Token-2022 KYC stablecoin end-to-end (Core + Insurance + Reward) PASSED!");
+    println!("  [t92] Token-2022 KYC stablecoin end-to-end (Core + Reward; Insurance refuses it) PASSED!");
 }
 
 /// 96. Issue #192 Regression: Post-ADL cap-0 dust leg on an ACTIVE market returned to `maxOi`.
