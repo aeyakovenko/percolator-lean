@@ -107,7 +107,7 @@ def GoalGetsIt : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   kind.Got d.goal.old.data d.goal.new.data d.amount ∧ d.goal.OnlyDataChanges ∧
   kind.Takes d.goal.new d.pid d.dex.key ∧
   (kind = .portfolio → ∀ j < MAX_LEGS.toNat,
-    Percolator.Core.Impl.legAt d.goal.new.data j = Percolator.Core.Impl.legAt d.goal.old.data j)
+    Percolator.Core.Audit.positionIn d.goal.new.data j = Percolator.Core.Audit.positionIn d.goal.old.data j)
 
 /-- 4. No other account changes, the dex included, and the program calls only the token program, once. -/
 def NothingElseChanges : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
@@ -128,9 +128,9 @@ def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
     else that this program records changes. For every other dex nothing changes, if its own vault is locked. -/
 def TheMoneyIsThere : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   FundedTransfer d.source.old d.vault.old d.amount →
-  Balanced d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
+  MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
   ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
-    Balanced d.pid dex vault [] d.c d.after
+    MoneyBooked d.pid dex vault [] d.c d.after
 
 /-- 7. What is always true in a dex (`Sane`) stays true. -/
 def StaysSane : Prop := ∀ (kind : Goal) (d : Call kind) (dex : Pubkey), d.ok → Sane d.c d.pid dex →

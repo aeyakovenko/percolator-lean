@@ -5,7 +5,7 @@ import LeanSVM.Verify.TransactionHandlerWorks
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Core.Proofs.Committed
-import Percolator.Core.Proofs.Money
+import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Audit.PayIn
 import Percolator.Core.Proofs.Records
@@ -376,13 +376,13 @@ private theorem got (kind : Goal) (data : ByteArray) (amount : UInt64) (size : k
 
 /-- Writing the free money of a portfolio moves no position. -/
 private theorem legs_same (data : ByteArray) (v : UInt64) :
-    Impl.legAt (Proofs.Words.put data (written .portfolio v).words) = Impl.legAt data := by
+    positionIn (Proofs.Words.put data (written .portfolio v).words) = positionIn data := by
   funext j
   have clear : Proofs.Words.Clear (written .portfolio v).words (144 + j * 104) 104 := fun w hw => by
     have : w = (88, v) := List.mem_singleton.mp hw
     subst this
     exact .inr (by change 88 + 8 ≤ _; omega)
-  rw [Proofs.Words.legAt_eq, Proofs.Words.legAt_eq]
+  rw [Proofs.Words.positionIn_eq, Proofs.Words.positionIn_eq]
   exact Proofs.Words.leg_other clear data
 
 theorem goalGetsIt : GoalGetsIt := by
@@ -450,84 +450,81 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
   obtain ⟨record, dexIs, isOpen⟩ := (takes_iff ..).mp takes
   obtain ⟨sum, -, taken, -⟩ := goalGetsIt kind d ok
   obtain ⟨now, -, -⟩ := (takes_iff ..).mp taken
-  have others (dx k : Pubkey) (ne : k ≠ d.goal.key) : recorded d.after d.pid dx k = recorded d.c d.pid dx k := by
-    have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : recorded c d.pid dx k = 0 :=
-      Proofs.Money.recorded_size (by rw [size]; decide) (by rw [size]; decide)
+  have others (dx k : Pubkey) (ne : k ≠ d.goal.key) : owedBy d.after d.pid dx k = owedBy d.c d.pid dx k := by
+    have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : owedBy c d.pid dx k = 0 :=
+      Proofs.Booked.owedBy_size (by rw [size]; decide) (by rw [size]; decide)
     by_cases v : k = d.vault.key
     · subst v
       rw [sized vaultNow, sized vaultOld]
     by_cases t : k = d.source.key
     · subst t
       rw [sized sourceNow, sized sourceOld]
-    exact Proofs.Money.recorded_same (unchanged ok (by simp [ne, v, t]))
+    exact Proofs.Booked.owedBy_same (unchanged ok (by simp [ne, v, t]))
   have goalNow : d.after.acctOrEmpty d.goal.key = d.goal.new := rfl
   have goalOld : d.c.acctOrEmpty d.goal.key = d.goal.old := rfl
-  have mine : recorded d.after d.pid d.dex.key d.goal.key =
-      recorded d.c d.pid d.dex.key d.goal.key + d.amount.toNat := by
+  have mine : owedBy d.after d.pid d.dex.key d.goal.key =
+      owedBy d.c d.pid d.dex.key d.goal.key + d.amount.toNat := by
     have added (a b : UInt64) (fits : a.toNat + b.toNat < 2 ^ 64) : (a + b).toNat = a.toNat + b.toNat := by
       rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
     cases kind
     · have pfl (c : Chain) (a : ChainAcct) (is : c.acctOrEmpty d.goal.key = a)
           (r : IsRecord a d.pid PflOff.size Rec.Portfolio.marker)
           (dx : (Rec.Portfolio.readBytes a.data).dex = d.dex.key) :
-          IsPortfolio c d.pid d.dex.key d.goal.key ∧
-            portfolioRec c d.goal.key =
-              Rec.Portfolio.toLayout Rec.Portfolio.marker (Rec.Portfolio.readBytes a.data) := by
-        have view : portfolioRec c d.goal.key =
-            Rec.Portfolio.toLayout Rec.Portfolio.marker (Rec.Portfolio.readBytes a.data) := by
-          unfold portfolioRec
-          rw [is, Rec.Portfolio.layout_readBytes, r.2.2.2]
+          PortfolioOf c d.pid d.dex.key d.goal.key ∧
+            portfolioAt c d.goal.key = Rec.Portfolio.readBytes a.data := by
+        have view : portfolioAt c d.goal.key = Rec.Portfolio.readBytes a.data := by
+          unfold portfolioAt
+          rw [is]
         refine ⟨?_, view⟩
-        unfold IsPortfolio
+        unfold PortfolioOf
         rw [view, is]
-        exact ⟨r.2.1, r.2.2.1, rfl, dx⟩
+        exact ⟨r.2.1, r.2.2.1, r.2.2.2, dx⟩
       have sameDex : (Rec.Portfolio.readBytes d.goal.new.data).dex = d.dex.key := by
         have := (takes_iff ..).mp taken
         exact this.2.1
       obtain ⟨isNew, viewNew⟩ := pfl d.after d.goal.new goalNow now sameDex
       obtain ⟨isOld, viewOld⟩ := pfl d.c d.goal.old goalOld record dexIs
-      rw [Proofs.Money.recorded_portfolio isNew, Proofs.Money.recorded_portfolio isOld, ite_eq_left rfl,
+      rw [Proofs.Booked.owedBy_portfolio isNew, Proofs.Booked.owedBy_portfolio isOld, ite_eq_left rfl,
         ite_eq_left rfl, viewNew, viewOld]
       change Rec.Portfolio.readBytes d.goal.new.data = _ at sum
       rw [sum]
       have more := added (Rec.Portfolio.readBytes d.goal.old.data).capital d.amount room
-      simp only [Rec.Portfolio.toLayout]
+      dsimp only
       omega
     all_goals
       have mkt (c : Chain) (a : ChainAcct) (is : c.acctOrEmpty d.goal.key = a)
           (r : IsRecord a d.pid Rec.Market.size Rec.Market.marker)
           (dx : (Rec.Market.readBytes a.data).dex = d.dex.key) :
-          IsMarket c d.pid d.dex.key d.goal.key ∧
-            marketRec c d.goal.key = Rec.Market.toLayout Rec.Market.marker (Rec.Market.readBytes a.data) := by
-        have view : marketRec c d.goal.key =
-            Rec.Market.toLayout Rec.Market.marker (Rec.Market.readBytes a.data) := by
-          unfold marketRec
-          rw [is, Rec.Market.layout_readBytes, r.2.2.2]
+          MarketOf c d.pid d.dex.key d.goal.key ∧
+            marketAt c d.goal.key = Rec.Market.readBytes a.data := by
+        have view : marketAt c d.goal.key = Rec.Market.readBytes a.data := by
+          unfold marketAt
+          rw [is]
         refine ⟨?_, view⟩
-        unfold IsMarket
+        unfold MarketOf
         rw [view, is]
-        exact ⟨r.2.1, r.2.2.1, rfl, dx⟩
+        exact ⟨r.2.1, r.2.2.1, r.2.2.2, dx⟩
       have sameDex : (Rec.Market.readBytes d.goal.new.data).dex = d.dex.key := by
         have := (takes_iff ..).mp taken
         exact this.2.1
       obtain ⟨isNew, viewNew⟩ := mkt d.after d.goal.new goalNow now sameDex
       obtain ⟨isOld, viewOld⟩ := mkt d.c d.goal.old goalOld record dexIs
-      rw [Proofs.Money.recorded_market isNew, Proofs.Money.recorded_market isOld, ite_eq_left rfl,
+      rw [Proofs.Booked.owedBy_market isNew, Proofs.Booked.owedBy_market isOld, ite_eq_left rfl,
         ite_eq_left rfl, viewNew, viewOld]
       change Rec.Market.readBytes d.goal.new.data = _ at sum
       rw [sum]
     · have more := added (Rec.Market.readBytes d.goal.old.data).insurance d.amount room
-      simp only [Rec.Market.toLayout]
+      simp only 
       omega
     · have more := added (Rec.Market.readBytes d.goal.old.data).buffer d.amount room
-      simp only [Rec.Market.toLayout]
+      simp only 
       omega
   have vaultToken : tokens d.after d.vault.key = tokens d.c d.vault.key + d.amount.toNat := by
-    rw [Proofs.Money.tokens_eq (.inl (moved.destinationBytes.1.trans moved.destination.1)),
-      Proofs.Money.tokens_eq (.inl moved.destination.1)]
+    rw [Proofs.Booked.tokens_eq (.inl (moved.destinationBytes.1.trans moved.destination.1)),
+      Proofs.Booked.tokens_eq (.inl moved.destination.1)]
     exact moved.arrived
   refine ⟨⟨?_, fun k out => others _ k (by simpa using out)⟩, fun dex vault otherDex otherVault locked => ?_⟩
-  · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  · simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     omega
   · have notSource : vault ≠ d.source.key := by
       rintro rfl
@@ -540,36 +537,33 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
       have owned : (d.c.acctOrEmpty d.goal.key).owner = d.pid := record.2.1
       exact locked.1 (e ▸ owned)
     have kept := unchanged ok (k := vault) (by simp [notGoal, notSource, otherVault])
-    refine ⟨by simp only [recordedIn, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
+    refine ⟨by simp only [owedByAll, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
     by_cases here : k = d.goal.key
     · subst here
       have zero (c : Chain) (a : ChainAcct) (is : c.acctOrEmpty d.goal.key = a)
           (r : IsRecord a d.pid kind.size kind.marker) (dx : kind.dexOf a.data = d.dex.key) :
-          recorded c d.pid dex d.goal.key = 0 := by
+          owedBy c d.pid dex d.goal.key = 0 := by
         have notDex : ¬ d.dex.key = dex := fun e => otherDex e.symm
         cases kind
         all_goals
           have r' := r
           first
-            | have view : portfolioRec c d.goal.key =
-                  Rec.Portfolio.toLayout Rec.Portfolio.marker (Rec.Portfolio.readBytes a.data) := by
-                unfold portfolioRec
-                rw [is, Rec.Portfolio.layout_readBytes, show byteArrayReadU32 a.data 0 = Rec.Portfolio.marker from
-                  r.2.2.2]
-              have isP : IsPortfolio c d.pid d.dex.key d.goal.key := by
-                unfold IsPortfolio
+            | have view : portfolioAt c d.goal.key = Rec.Portfolio.readBytes a.data := by
+                unfold portfolioAt
+                rw [is]
+              have isP : PortfolioOf c d.pid d.dex.key d.goal.key := by
+                unfold PortfolioOf
                 rw [view, is]
-                exact ⟨r.2.1, r.2.2.1, rfl, dx⟩
-              rw [Proofs.Money.recorded_portfolio isP, ite_eq_right notDex]
-            | have view : marketRec c d.goal.key =
-                  Rec.Market.toLayout Rec.Market.marker (Rec.Market.readBytes a.data) := by
-                unfold marketRec
-                rw [is, Rec.Market.layout_readBytes, show byteArrayReadU32 a.data 0 = Rec.Market.marker from r.2.2.2]
-              have isM : IsMarket c d.pid d.dex.key d.goal.key := by
-                unfold IsMarket
+                exact ⟨r.2.1, r.2.2.1, r.2.2.2, dx⟩
+              rw [Proofs.Booked.owedBy_portfolio isP, ite_eq_right notDex]
+            | have view : marketAt c d.goal.key = Rec.Market.readBytes a.data := by
+                unfold marketAt
+                rw [is]
+              have isM : MarketOf c d.pid d.dex.key d.goal.key := by
+                unfold MarketOf
                 rw [view, is]
-                exact ⟨r.2.1, r.2.2.1, rfl, dx⟩
-              rw [Proofs.Money.recorded_market isM, ite_eq_right notDex]
+                exact ⟨r.2.1, r.2.2.1, r.2.2.2, dx⟩
+              rw [Proofs.Booked.owedBy_market isM, ite_eq_right notDex]
       obtain ⟨-, newDex, -⟩ := (takes_iff ..).mp taken
       rw [zero d.after d.goal.new goalNow now newDex, zero d.c d.goal.old goalOld record dexIs]
     · exact others dex k here
@@ -617,7 +611,7 @@ theorem staysSane : StaysSane := by
     · exact ⟨s, either _ s'⟩
     · exact ⟨v, either _ v'⟩
   have noRecord (c : Chain) (k : Pubkey) (size : (c.acctOrEmpty k).data.size = 165 ∨
-      (c.acctOrEmpty k).data.size = 0) : ¬ IsMarket c d.pid dex k ∧ ¬ IsPortfolio c d.pid dex k := by
+      (c.acctOrEmpty k).data.size = 0) : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k := by
     constructor
     · intro m
       rcases size with z | z <;> exact absurd (z.symm.trans m.2.1) (by decide)
@@ -628,87 +622,81 @@ theorem staysSane : StaysSane := by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
     exact unchanged ok (by simp [ne, out.1, out.2])
   -- What the two kinds of record at the goal keep.
-  have keeps : (IsMarket d.after d.pid dex d.goal.key ↔ IsMarket d.c d.pid dex d.goal.key) ∧
-      (IsPortfolio d.after d.pid dex d.goal.key ↔ IsPortfolio d.c d.pid dex d.goal.key) ∧
-      (IsMarket d.c d.pid dex d.goal.key → ∃ insurance buffer, marketRec d.after d.goal.key =
-        { marketRec d.c d.goal.key with insurance := insurance, buffer := buffer }) ∧
-      (IsPortfolio d.c d.pid dex d.goal.key → positions d.after d.goal.key = positions d.c d.goal.key ∧
-        Impl.legAt (d.after.acctOrEmpty d.goal.key).data = Impl.legAt (d.c.acctOrEmpty d.goal.key).data ∧
-        (pflTotalsExact (d.c.acctOrEmpty d.goal.key).data →
-          pflTotalsExact (d.after.acctOrEmpty d.goal.key).data)) := by
+  have keeps : (MarketOf d.after d.pid dex d.goal.key ↔ MarketOf d.c d.pid dex d.goal.key) ∧
+      (PortfolioOf d.after d.pid dex d.goal.key ↔ PortfolioOf d.c d.pid dex d.goal.key) ∧
+      (MarketOf d.c d.pid dex d.goal.key → ∃ insurance buffer, marketAt d.after d.goal.key =
+        { marketAt d.c d.goal.key with insurance := insurance, buffer := buffer }) ∧
+      (PortfolioOf d.c d.pid dex d.goal.key → positions d.after d.goal.key = positions d.c d.goal.key ∧
+        positionIn (d.after.acctOrEmpty d.goal.key).data = positionIn (d.c.acctOrEmpty d.goal.key).data ∧
+        (SumsExact (d.c.acctOrEmpty d.goal.key).data →
+          SumsExact (d.after.acctOrEmpty d.goal.key).data)) := by
     have owner : d.goal.new.owner = d.goal.old.owner := congrArg (·.owner) data.2.1
     have size : d.goal.new.data.size = d.goal.old.data.size := data.2.2
     have magic : byteArrayReadU32 d.goal.new.data 0 = byteArrayReadU32 d.goal.old.data 0 :=
       now.2.2.2.trans record.2.2.2.symm
     cases kind
     · have notMarket (c : Chain) (s : (c.acctOrEmpty d.goal.key).data.size = PflOff.size.toNat) :
-          ¬ IsMarket c d.pid dex d.goal.key := fun m => absurd (s.symm.trans m.2.1) (by decide)
+          ¬ MarketOf c d.pid dex d.goal.key := fun m => absurd (s.symm.trans m.2.1) (by decide)
       change Rec.Portfolio.readBytes d.goal.new.data = _ at sum
       have words := (goalAfter ok).1
-      have legsNow : Impl.legAt d.goal.new.data = Impl.legAt d.goal.old.data := by
+      have legsNow : positionIn d.goal.new.data = positionIn d.goal.old.data := by
         rw [words]
         exact legs_same _ _
-      have header (a : ByteArray) : PortfolioHeader.readBytes a =
-          Rec.Portfolio.toLayout (byteArrayReadU32 a 0) (Rec.Portfolio.readBytes a) := Rec.Portfolio.layout_readBytes a
       refine ⟨⟨fun m => absurd m (notMarket _ goalSizeNow), fun m => absurd m (notMarket _ goalSize)⟩, ?_,
         fun m => absurd m (notMarket _ goalSize), fun _ => ?_⟩
-      · unfold IsPortfolio portfolioRec
-        rw [goalNow, goalOld, header, header, sum, owner, size, magic]
-        exact Iff.rfl
+      · unfold PortfolioOf portfolioAt
+        rw [goalNow, goalOld, sum, owner, size, magic]
       · refine ⟨?_, ?_, ?_⟩
         · unfold positions
           rw [goalNow, goalOld, legsNow]
         · rw [goalNow, goalOld, legsNow]
         · rw [goalNow, goalOld]
-          unfold pflTotalsExact sumActiveLegField
-          rw [header, header, sum, legsNow]
+          unfold SumsExact sumOf
+          rw [sum, legsNow]
           exact id
     all_goals
       have notPortfolio (c : Chain) (s : (c.acctOrEmpty d.goal.key).data.size = Rec.Market.size.toNat) :
-          ¬ IsPortfolio c d.pid dex d.goal.key := fun m => absurd (s.symm.trans m.2.1) (by decide)
-      have header (a : ByteArray) : Percolator.Market.readBytes a =
-          Rec.Market.toLayout (byteArrayReadU32 a 0) (Rec.Market.readBytes a) := Rec.Market.layout_readBytes a
+          ¬ PortfolioOf c d.pid dex d.goal.key := fun m => absurd (s.symm.trans m.2.1) (by decide)
       change Rec.Market.readBytes d.goal.new.data = _ at sum
       refine ⟨?_, ⟨fun m => absurd m (notPortfolio _ goalSizeNow), fun m => absurd m (notPortfolio _ goalSize)⟩,
         fun _ => ?_, fun m => absurd m (notPortfolio _ goalSize)⟩
-      · unfold IsMarket marketRec
-        rw [goalNow, goalOld, header, header, sum, owner, size, magic]
-        exact Iff.rfl
-      · unfold marketRec
-        rw [goalNow, goalOld, header, header, sum, magic]
+      · unfold MarketOf marketAt
+        rw [goalNow, goalOld, sum, owner, size, magic]
+      · unfold marketAt
+        rw [goalNow, goalOld, sum]
         first
           | exact ⟨_, _, rfl⟩
           | exact ⟨_, _, by rfl⟩
-  have isMarket (k : Pubkey) : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by
+  have isMarket (k : Pubkey) : MarketOf d.after d.pid dex k ↔ MarketOf d.c d.pid dex k := by
     by_cases here : k = d.goal.key
     · subst here
       exact keeps.1
     by_cases token : k ∈ [d.source.key, d.vault.key]
     · obtain ⟨old, new⟩ := tokenSize k token
       exact ⟨fun m => absurd m (noRecord _ _ new).1, fun m => absurd m (noRecord _ _ (.inl old)).1⟩
-    unfold IsMarket marketRec
+    unfold MarketOf marketAt
     rw [apart k here token]
-  have isPortfolio (k : Pubkey) : IsPortfolio d.after d.pid dex k ↔ IsPortfolio d.c d.pid dex k := by
+  have isPortfolio (k : Pubkey) : PortfolioOf d.after d.pid dex k ↔ PortfolioOf d.c d.pid dex k := by
     by_cases here : k = d.goal.key
     · subst here
       exact keeps.2.1
     by_cases token : k ∈ [d.source.key, d.vault.key]
     · obtain ⟨old, new⟩ := tokenSize k token
       exact ⟨fun m => absurd m (noRecord _ _ new).2, fun m => absurd m (noRecord _ _ (.inl old)).2⟩
-    unfold IsPortfolio portfolioRec
+    unfold PortfolioOf portfolioAt
     rw [apart k here token]
-  have recs (k : Pubkey) (is : IsMarket d.c d.pid dex k) : ∃ insurance buffer,
-      marketRec d.after k = { marketRec d.c k with insurance := insurance, buffer := buffer } := by
+  have recs (k : Pubkey) (is : MarketOf d.c d.pid dex k) : ∃ insurance buffer,
+      marketAt d.after k = { marketAt d.c k with insurance := insurance, buffer := buffer } := by
     by_cases here : k = d.goal.key
     · subst here
       exact keeps.2.2.1 is
     have out : k ∉ [d.source.key, d.vault.key] := fun token => (noRecord _ _ (.inl (tokenSize k token).1)).1 is
-    refine ⟨(marketRec d.c k).insurance, (marketRec d.c k).buffer, ?_⟩
-    unfold marketRec
+    refine ⟨(marketAt d.c k).insurance, (marketAt d.c k).buffer, ?_⟩
+    unfold marketAt
     rw [apart k here out]
-  have pfls (q : Pubkey) (is : IsPortfolio d.c d.pid dex q) : positions d.after q = positions d.c q ∧
-      Impl.legAt (d.after.acctOrEmpty q).data = Impl.legAt (d.c.acctOrEmpty q).data ∧
-      (pflTotalsExact (d.c.acctOrEmpty q).data → pflTotalsExact (d.after.acctOrEmpty q).data) := by
+  have pfls (q : Pubkey) (is : PortfolioOf d.c d.pid dex q) : positions d.after q = positions d.c q ∧
+      positionIn (d.after.acctOrEmpty q).data = positionIn (d.c.acctOrEmpty q).data ∧
+      (SumsExact (d.c.acctOrEmpty q).data → SumsExact (d.after.acctOrEmpty q).data) := by
     by_cases here : q = d.goal.key
     · subst here
       exact keeps.2.2.2 is
@@ -718,10 +706,10 @@ theorem staysSane : StaysSane := by
     rw [same]
     exact ⟨rfl, rfl, id⟩
   refine ⟨fun ps once all k isK => ?_, fun q isQ => ?_, fun k isK => ?_, fun k is => ?_⟩
-  · have allOld : ∀ q ∈ ps, IsPortfolio d.c d.pid dex q := fun q hq => (isPortfolio q).mp (all q hq)
+  · have allOld : ∀ q ∈ ps, PortfolioOf d.c d.pid dex q := fun q hq => (isPortfolio q).mp (all q hq)
     have old := (isMarket k).mp isK
     obtain ⟨i, b, eq⟩ := recs k old
-    have held (f : Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
+    have held (f : Rec.Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun q hq => by rw [(pfls q (allOld q hq)).1])
     simp only [eq, held]
@@ -742,7 +730,7 @@ theorem staysSane : StaysSane := by
     obtain ⟨i, b, eq⟩ := recs k old
     rw [eq]
     exact limits k old
-  · have old : IsMarket d.c d.pid dex k ∨ IsPortfolio d.c d.pid dex k :=
+  · have old : MarketOf d.c d.pid dex k ∨ PortfolioOf d.c d.pid dex k :=
       is.imp (isMarket k).mp (isPortfolio k).mp
     by_cases here : k = d.goal.key
     · subst here

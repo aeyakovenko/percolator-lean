@@ -88,9 +88,9 @@ def TokensArrive : Prop := ∀ d : Call, d.ok →
     is not the receiving account (then it only gets more tokens). -/
 def TheMoneyIsThere : Prop := ∀ d : Call, d.ok →
   FundedTransfer d.vault.old d.dest.old d.amount →
-  Balanced d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
+  MoneyBooked d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
   ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
-    Balanced d.pid dex vault [] d.c d.after
+    MoneyBooked d.pid dex vault [] d.c d.after
 
 /-- 7. What is always true in a dex (`Sane`) stays true. -/
 def StaysSane : Prop := ∀ (d : Call) (dex : Pubkey), d.ok → Sane d.c d.pid dex →

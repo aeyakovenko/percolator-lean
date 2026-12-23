@@ -5,7 +5,7 @@ import LeanSVM.Verify.TransactionHandlerWorks
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Core.Proofs.Committed
-import Percolator.Core.Proofs.Money
+import Percolator.Core.Proofs.Booked
 import Percolator.Core.Audit.ClaimReward
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.VaultPays
@@ -327,35 +327,33 @@ private abbrev spent (d : Call) : Rec.Market :=
 
 /-- The market after the call is the same market of the same dex. -/
 private theorem marketAfter {d : Call} (ok : d.ok) :
-    d.after.acctOrEmpty d.mkt.key = d.mkt.new ∧ marketRec d.after d.mkt.key =
-      Rec.Market.toLayout Rec.Market.marker (spent d) ∧
-    marketRec d.c d.mkt.key = Rec.Market.toLayout Rec.Market.marker d.mkt.before ∧
-    (∀ dex, IsMarket d.after d.pid dex d.mkt.key ↔ IsMarket d.c d.pid dex d.mkt.key) ∧
-    IsMarket d.c d.pid d.dex.key d.mkt.key := by
+    d.after.acctOrEmpty d.mkt.key = d.mkt.new ∧ marketAt d.after d.mkt.key =
+      (spent d) ∧
+    marketAt d.c d.mkt.key = d.mkt.before ∧
+    (∀ dex, MarketOf d.after d.pid dex d.mkt.key ↔ MarketOf d.c d.pid dex d.mkt.key) ∧
+    MarketOf d.c d.pid d.dex.key d.mkt.key := by
   obtain ⟨after, only, record⟩ := onlyTheRewardPays d ok
   have old := (allowedOfOk d ok)
   obtain ⟨_, _, _, _, _, _, _, market, dexIs, -⟩ := old
-  have now : marketRec d.after d.mkt.key =
-      Rec.Market.toLayout Rec.Market.marker (spent d) := by
-    change Percolator.Market.readBytes d.mkt.new.data = _
-    rw [Rec.Market.layout_readBytes, record.2.2.2]
-    exact congrArg (Rec.Market.toLayout Rec.Market.marker) after
-  have before : marketRec d.c d.mkt.key = Rec.Market.toLayout Rec.Market.marker d.mkt.before := by
-    change Percolator.Market.readBytes d.mkt.old.data = _
-    rw [Rec.Market.layout_readBytes, market.2.2.2]
+  have now : marketAt d.after d.mkt.key =
+      (spent d) := by
+    change Rec.Market.readBytes d.mkt.new.data = _
+    exact after
+  have before : marketAt d.c d.mkt.key = d.mkt.before := by
     rfl
   have sameDex : (spent d).dex =
       d.mkt.before.dex := rfl
   refine ⟨rfl, now, before, fun dex => ?_, ?_⟩
-  · unfold IsMarket
+  · unfold MarketOf
     rw [now, before]
-    change d.mkt.new.owner = d.pid ∧ d.mkt.new.data.size = _ ∧ _ ∧ (spent d).dex = dex ↔
-      d.mkt.old.owner = d.pid ∧ d.mkt.old.data.size = _ ∧ _ ∧ d.mkt.before.dex = dex
-    rw [sameDex, record.2.1, record.2.2.1, market.2.1, market.2.2.1]
-    exact Iff.rfl
-  · unfold IsMarket
+    change d.mkt.new.owner = d.pid ∧ d.mkt.new.data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 d.mkt.new.data 0 = Rec.Market.marker ∧ (spent d).dex = dex ↔
+      d.mkt.old.owner = d.pid ∧ d.mkt.old.data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 d.mkt.old.data 0 = Rec.Market.marker ∧ d.mkt.before.dex = dex
+    rw [sameDex, record.2.1, record.2.2.1, record.2.2.2, market.2.1, market.2.2.1, market.2.2.2]
+  · unfold MarketOf
     rw [before]
-    exact ⟨market.2.1, market.2.2.1, rfl, dexIs⟩
+    exact ⟨market.2.1, market.2.2.1, market.2.2.2, dexIs⟩
 
 theorem theMoneyIsThere : TheMoneyIsThere := by
   intro d ok funded
@@ -365,38 +363,38 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
   have enough : d.amount ≤ d.mkt.before.rewardAccrued := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enough⟩ := allowedOfOk d ok
     exact enough
-  have others (dx k : Pubkey) (ne : k ≠ d.mkt.key) : recorded d.after d.pid dx k = recorded d.c d.pid dx k := by
-    have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : recorded c d.pid dx k = 0 :=
-      Proofs.Money.recorded_size (by rw [size]; decide) (by rw [size]; decide)
+  have others (dx k : Pubkey) (ne : k ≠ d.mkt.key) : owedBy d.after d.pid dx k = owedBy d.c d.pid dx k := by
+    have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : owedBy c d.pid dx k = 0 :=
+      Proofs.Booked.owedBy_size (by rw [size]; decide) (by rw [size]; decide)
     by_cases v : k = d.vault.key
     · subst v
       rw [sized vaultNow, sized vaultOld]
     by_cases t : k = d.dest.key
     · subst t
       rw [sized destNow, sized destOld]
-    exact Proofs.Money.recorded_same (unchanged ok (by simp [ne, v, t]))
+    exact Proofs.Booked.owedBy_same (unchanged ok (by simp [ne, v, t]))
   have paid : d.amount.toNat ≤ d.mkt.before.rewardAccrued.toNat := UInt64.le_iff_toNat_le.mp enough
-  have mine : recorded d.after d.pid d.dex.key d.mkt.key + d.amount.toNat =
-      recorded d.c d.pid d.dex.key d.mkt.key := by
-    rw [Proofs.Money.recorded_market ((same _).mpr market), Proofs.Money.recorded_market market,
+  have mine : owedBy d.after d.pid d.dex.key d.mkt.key + d.amount.toNat =
+      owedBy d.c d.pid d.dex.key d.mkt.key := by
+    rw [Proofs.Booked.owedBy_market ((same _).mpr market), Proofs.Booked.owedBy_market market,
       ite_eq_left rfl, ite_eq_left rfl, now, before]
     have less := UInt64.toNat_sub_of_le _ _ enough
-    simp only [Rec.Market.toLayout] at less paid ⊢
+    simp only  at less paid ⊢
     omega
   have vaultToken : tokens d.after d.vault.key + d.amount.toNat = tokens d.c d.vault.key := by
-    rw [Proofs.Money.tokens_eq (.inl (moved.sourceBytes.1.trans moved.source.1)),
-      Proofs.Money.tokens_eq (.inl moved.source.1)]
+    rw [Proofs.Booked.tokens_eq (.inl (moved.sourceBytes.1.trans moved.source.1)),
+      Proofs.Booked.tokens_eq (.inl moved.source.1)]
     exact moved.left
   refine ⟨⟨?_, fun k out => others _ k (by simpa using out)⟩, fun dex vault otherDex otherVault locked notDest => ?_⟩
-  · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  · simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     omega
   · have notMarket : vault ≠ d.mkt.key := fun e => locked.1 (e ▸ market.1)
     have kept := unchanged ok (k := vault) (by simp [notMarket, notDest, otherVault])
     refine ⟨by
-      simp only [recordedIn, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
+      simp only [owedByAll, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
     by_cases here : k = d.mkt.key
     · subst here
-      rw [Proofs.Money.recorded_market ((same _).mpr market), Proofs.Money.recorded_market market,
+      rw [Proofs.Booked.owedBy_market ((same _).mpr market), Proofs.Booked.owedBy_market market,
         ite_eq_right (Ne.symm otherDex), ite_eq_right (Ne.symm otherDex)]
     · exact others dex k here
 
@@ -438,7 +436,7 @@ theorem staysSane : StaysSane := by
     · exact ⟨t, either _ t'⟩
     · exact ⟨v, either _ v'⟩
   have noRecord (c : Chain) (k : Pubkey) (size : (c.acctOrEmpty k).data.size = 165 ∨
-      (c.acctOrEmpty k).data.size = 0) : ¬ IsMarket c d.pid dex k ∧ ¬ IsPortfolio c d.pid dex k := by
+      (c.acctOrEmpty k).data.size = 0) : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k := by
     constructor
     · intro m
       rcases size with z | z <;> exact absurd (z.symm.trans m.2.1) (by decide)
@@ -448,16 +446,16 @@ theorem staysSane : StaysSane := by
       d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
     exact unchanged ok (by simp [ne, out.1, out.2])
-  have isMarket (k : Pubkey) : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by
+  have isMarket (k : Pubkey) : MarketOf d.after d.pid dex k ↔ MarketOf d.c d.pid dex k := by
     by_cases here : k = d.mkt.key
     · subst here
       exact same dex
     by_cases token : k ∈ [d.dest.key, d.vault.key]
     · obtain ⟨old, new⟩ := tokenSize k token
       exact ⟨fun m => absurd m (noRecord _ _ new).1, fun m => absurd m (noRecord _ _ (.inl old)).1⟩
-    unfold IsMarket marketRec
+    unfold MarketOf marketAt
     rw [apart k here token]
-  have portfolio (k : Pubkey) (is : IsPortfolio d.after d.pid dex k ∨ IsPortfolio d.c d.pid dex k) :
+  have portfolio (k : Pubkey) (is : PortfolioOf d.after d.pid dex k ∨ PortfolioOf d.c d.pid dex k) :
       d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
     have ne : k ≠ d.mkt.key := by
       rintro rfl
@@ -471,34 +469,34 @@ theorem staysSane : StaysSane := by
       · exact (noRecord _ _ new).2 p
       · exact (noRecord _ _ (.inl old)).2 p
     exact apart k ne out
-  have isPortfolio (k : Pubkey) : IsPortfolio d.after d.pid dex k ↔ IsPortfolio d.c d.pid dex k := by
+  have isPortfolio (k : Pubkey) : PortfolioOf d.after d.pid dex k ↔ PortfolioOf d.c d.pid dex k := by
     constructor <;> intro h
     · have e := portfolio k (.inl h)
-      unfold IsPortfolio portfolioRec at h ⊢
+      unfold PortfolioOf portfolioAt at h ⊢
       rwa [e] at h
     · have e := portfolio k (.inr h)
-      unfold IsPortfolio portfolioRec at h ⊢
+      unfold PortfolioOf portfolioAt at h ⊢
       rwa [e]
   -- Of a market only this sum changes, and no condition speaks of it.
-  have recs (k : Pubkey) (is : IsMarket d.c d.pid dex k) : ∃ accrued,
-      marketRec d.after k = { marketRec d.c k with rewardAccrued := accrued } := by
+  have recs (k : Pubkey) (is : MarketOf d.c d.pid dex k) : ∃ accrued,
+      marketAt d.after k = { marketAt d.c k with rewardAccrued := accrued } := by
     by_cases here : k = d.mkt.key
     · subst here
       rw [now, before]
       exact ⟨_, rfl⟩
     have out : k ∉ [d.dest.key, d.vault.key] := fun token =>
       (noRecord _ _ (.inl (tokenSize k token).1)).1 is
-    refine ⟨(marketRec d.c k).rewardAccrued, ?_⟩
-    unfold marketRec
+    refine ⟨(marketAt d.c k).rewardAccrued, ?_⟩
+    unfold marketAt
     rw [apart k here out]
-  have positionsSame (p : Pubkey) (is : IsPortfolio d.c d.pid dex p) : positions d.after p = positions d.c p := by
+  have positionsSame (p : Pubkey) (is : PortfolioOf d.c d.pid dex p) : positions d.after p = positions d.c p := by
     unfold positions
     rw [portfolio p (.inr is)]
   refine ⟨fun ps once all k isK => ?_, fun p isP => ?_, fun k isK => ?_, fun k is => ?_⟩
-  · have allOld : ∀ p ∈ ps, IsPortfolio d.c d.pid dex p := fun p hp => (isPortfolio p).mp (all p hp)
+  · have allOld : ∀ p ∈ ps, PortfolioOf d.c d.pid dex p := fun p hp => (isPortfolio p).mp (all p hp)
     have old := (isMarket k).mp isK
     obtain ⟨_, eq⟩ := recs k old
-    have held (f : Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
+    have held (f : Rec.Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun p hp => by rw [positionsSame p (allOld p hp)])
     simp only [eq, held]
