@@ -203,8 +203,11 @@ def dexRec (c : Chain) (k : Pubkey) : Dex := Dex.readBytes (c.acctOrEmpty k).dat
 def marketRec (c : Chain) (k : Pubkey) : Market := Market.readBytes (c.acctOrEmpty k).data
 def portfolioRec (c : Chain) (k : Pubkey) : PortfolioHeader := PortfolioHeader.readBytes (c.acctOrEmpty k).data
 
-/-- Tokens in a token account, as a natural number (so a sum excludes overflow). -/
-def tokens (c : Chain) (k : Pubkey) : Nat := (c.acctOrEmpty k).splAmount.toNat
+/-- Tokens in a token account, as a natural number (so a sum excludes overflow). An account that does not belong to a
+    token program holds none, whatever its bytes say. -/
+def tokens (c : Chain) (k : Pubkey) : Nat :=
+  let a := c.acctOrEmpty k
+  if a.owner = splTokenProgId ∨ a.owner = splToken2022ProgId then a.splAmount.toNat else 0
 
 /-- From `a` to `b` only the data bytes `lo` to `hi - 1` change. The lamports change only for wrapped SOL. -/
 def OnlyBytes (lo hi : Nat) (a b : ChainAcct) : Prop :=

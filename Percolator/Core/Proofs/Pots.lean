@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.PotsExact
 import Percolator.Core.Proofs.CashFrame
+import Percolator.Core.Proofs.Money
 import Percolator.Core.Proofs.VaultPayoutsNV
 
 /-! Proofs of the promises in `Audit/Pots.lean` and `Audit/PotsExact.lean`. -/
@@ -188,7 +189,10 @@ theorem Paid.live (p : Paid d t b s) (f : d.funded) :
   have amt : splBalance s (b.slotPtr (5 : Fin 7).val) = (b.acct 5).splAmount :=
     congrArg VaultTokenFields.amount p.paid.srcRead
   rw [amt, p.paid.srcLam]
-  exact f.2 fun z => native ((congrArg VaultTokenFields.nativeOpt p.paid.srcRead).trans z)
+  have few := f.2 fun z => native ((congrArg VaultTokenFields.nativeOpt p.paid.srcRead).trans z)
+  have held : tokens d.c d.vault.key = (d.c.acctOrEmpty d.vault.key).splAmount.toNat :=
+    Money.tokens_eq (.inl p.paid.srcOwner)
+  exact held ▸ few
 
 theorem Paid.dest (p : Paid d t b s) (f : d.funded) :
     OnlyBalance (d.c.acctOrEmpty d.destTok.key) (d.after.acctOrEmpty d.destTok.key) ∧
@@ -237,11 +241,15 @@ theorem tokensArrive : TokensArrive := by
   change (splBalance s (b.slotPtr 3)).toNat + _ < _ at room
   change splBalance t (b.slotPtr 5) = splBalance s (b.slotPtr 5) - _ at debit
   change splBalance t (b.slotPtr 3) = splBalance s (b.slotPtr 3) + _ at credit
+  have src0 : tokens d.c d.vault.key = (d.c.acctOrEmpty d.vault.key).splAmount.toNat :=
+    Money.tokens_eq (.inl p.paid.srcOwner)
+  have dst0 : tokens d.c d.destTok.key = (d.c.acctOrEmpty d.destTok.key).splAmount.toNat :=
+    Money.tokens_eq (.inl p.paid.dstOwner)
   constructor
-  · unfold tokens
-    rw [(p.dest f).2, credit, MathAuto.toNat_add_eq room, dst]
-  · unfold tokens
-    rw [(p.vault f (.inl rfl)).2, debit, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr enough), ← src]
+  · rw [Money.tokens_eq (.inl ((p.dest f).1.1.trans p.paid.dstOwner)), dst0,
+      (p.dest f).2, credit, MathAuto.toNat_add_eq room, dst]
+  · rw [Money.tokens_eq (.inl ((p.vault f (.inl rfl)).1.1.trans p.paid.srcOwner)), src0,
+      (p.vault f (.inl rfl)).2, debit, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr enough), ← src]
     omega
 
 theorem onlyThisPotPays : OnlyThisPotPays := by
