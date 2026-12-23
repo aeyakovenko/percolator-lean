@@ -123,4 +123,20 @@ structure Purse where
   let l ← closeBroke l
   return (free, l)
 
+/-! ### The same, one position after the other
+
+The program first adds up `free` and `debt` over all positions (`settleAll`), and then does everything for one position
+before it goes to the next. `free` pays the debts. `spare`, the free money that no debt needs, fills the locks. -/
+
+/-- Settle, pay the debt, fill the lock. The first two results are what is left of `free` and `spare`. -/
+@[inline] def settleAndPayOne (free spare : UInt64) (q : Position) : Scalar (UInt64 × UInt64 × Position) := do
+  let (_, q) ← settleOne ⟨0, 0⟩ q
+  let (free, q) ← payOne free q
+  let more := least spare (excess q.trader.mm q.trader.cash)
+  return (free, spare - more, { q with trader := { q.trader with cash := q.trader.cash + more } })
+
+/-- The share of the units of a side that still are contracts, in parts of 10^9. -/
+@[inline] def cutIndex (contracts units : UInt64) : Scalar UInt64 :=
+  Scalar.ite (units ≤ contracts) (Scalar.pure ADL_ONE) (mulDivFloor ADL_ONE contracts units)
+
 end Percolator.Core.Impl.Portfolio
