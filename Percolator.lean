@@ -199,6 +199,7 @@ import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.Headline
 import Percolator.Core.Proofs.Margin
 import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.Never
 import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PortfolioRan
