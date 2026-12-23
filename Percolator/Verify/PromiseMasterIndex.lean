@@ -8,8 +8,6 @@ import Percolator.Verify.LedgerTraceOpAccounting
 import Percolator.Verify.LedgerTraceSplTransferWitness
 import Percolator.Verify.Promise6ProgCompanionKit
 import Percolator.Verify.Promise6ProgCompanionSteps
-import Percolator.Verify.Promise6ProgGovIncSteps
-import Percolator.Verify.Promise6ProgGovIncExtra
 import Percolator.Verify.Promise6ProgCompanionCpi
 import Percolator.Verify.Promise6ProgLinkedCpi
 import Percolator.Verify.Promise6ProgCompiledRefinement

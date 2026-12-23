@@ -20,8 +20,6 @@ import Percolator.Vault.Proofs.SetVaultMatcher
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
-import Percolator.Governance.Impl.GovDsl
-import Percolator.Governance.Proofs.GovDslEq
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
@@ -196,7 +194,7 @@ import Percolator.Reward.Proofs.SubmitBidWorks
 import Percolator.Reward.Proofs.SubmitBidWrites
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Abi.Governance
-import Percolator.Governance.Proofs.GovernanceNV
+import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.Insurance
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Audit.InsuranceDeposit
@@ -247,7 +245,6 @@ import Percolator.Audit.ExitStepChain
 import Percolator.Audit.ExitStepQueueChains
 import Percolator.Audit.Program
 import Percolator.Audit.ProgramInstancesOracle
-import Percolator.Audit.ProgramInstances
 import Percolator.Audit.ProgramInstancesMatchers
 import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsFirstDeposit
@@ -256,7 +253,6 @@ import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Verify.OracleAmmExit
 import Percolator.Audit.ExitStepWitnesses
 import Percolator.Audit.ProgramInstancesOracleAmm
-import Percolator.Audit.ProgramInstancesGovWitness
 import Percolator.Core.Audit.Risk
 import Percolator.Verify.RiskArith
 import Percolator.Core.Proofs.RiskInstances

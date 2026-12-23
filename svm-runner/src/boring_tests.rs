@@ -16844,7 +16844,6 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     const GOV_REALM_SIZE: usize = 88;
     const GOV_PROP_SIZE: usize = 144;
     const VOTE_ESCROW_SIZE: usize = 88;
-    const VOTE_RECORD_SIZE: usize = 80;
 
     use crate::incentives_kit::*;
 
@@ -17384,7 +17383,6 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     const GOV_REALM_SIZE: usize = 88;
     const GOV_PROP_SIZE: usize = 144;
     const VOTE_ESCROW_SIZE: usize = 88;
-    const VOTE_RECORD_SIZE: usize = 80;
 
     const TAG_GOVV: [u8; 4] = 0x76766F67u32.to_le_bytes();
     const TAG_GOVR: [u8; 4] = 0x72766F67u32.to_le_bytes();
@@ -17465,6 +17463,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     let mut voters: Vec<(Keypair, Address, Address)> = Vec::new();
     for &w in &weights {
         let vkp = Keypair::new();
+        svm.airdrop(&vkp.pubkey(), 1_000_000_000).unwrap();
         let vtok = create_tok_acc(&mut svm, &mint_key, &vkp.pubkey(), w);
         let ekp = create_prog_acc_kp(&mut svm, &gov_id, VOTE_ESCROW_SIZE);
         let mut lock_data = vec![0u8; 9];
@@ -17531,7 +17530,6 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                 &[&TAG_GOVR, prop.as_ref(), vkp.pubkey().as_ref()],
                 &gov_id,
             );
-            create_prog_acc_at(svm, rec_pda, &gov_id, VOTE_RECORD_SIZE);
             send_ok(
                 svm,
                 Instruction::new_with_bytes(
@@ -17541,7 +17539,8 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                         AccountMeta::new(*prop, false),
                         AccountMeta::new(escrow, false),
                         AccountMeta::new(rec_pda, false),
-                        AccountMeta::new_readonly(vkp.pubkey(), true),
+                        AccountMeta::new(vkp.pubkey(), true),
+                        AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
                     ],
                 ),
                 &payer,
@@ -17570,7 +17569,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     let veto_ix = |veto_prop: &Address, orig_prop: &Address| -> Instruction {
         Instruction::new_with_bytes(
             gov_id,
-            &[10],
+            &[9],
             vec![
                 AccountMeta::new(*veto_prop, false),
                 AccountMeta::new(*orig_prop, false),
@@ -17640,7 +17639,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     let close_ix = |prop: &Address| -> Instruction {
         Instruction::new_with_bytes(
             gov_id,
-            &[9],
+            &[8],
             vec![
                 AccountMeta::new(*prop, false),
                 AccountMeta::new_readonly(realm_key, false),
@@ -17678,24 +17677,22 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     );
     let rec_rent = svm.get_account(&rec).unwrap().lamports;
     assert!(rec_rent > 0, "record holds rent");
-    let rent_dest = Keypair::new().pubkey();
-    svm.airdrop(&rent_dest, 1_000_000).unwrap();
+    let held = svm.get_account(&voter.pubkey()).unwrap().lamports;
     send_ok(
         &mut svm,
         Instruction::new_with_bytes(
             gov_id,
-            &[8],
+            &[7],
             vec![
                 AccountMeta::new(rec, false),
                 AccountMeta::new_readonly(v_pre, false),
-                AccountMeta::new_readonly(voter.pubkey(), true),
-                AccountMeta::new(rent_dest, false),
+                AccountMeta::new(voter.pubkey(), true),
             ],
         ),
         &payer,
         &[&payer, voter],
     );
-    assert_eq!(svm.get_account(&rent_dest).unwrap().lamports, 1_000_000 + rec_rent);
+    assert_eq!(svm.get_account(&voter.pubkey()).unwrap().lamports, held + rec_rent);
     assert_eq!(svm.get_account(&rec).map_or(0, |acc| acc.lamports), 0, "record drained");
     println!("  [t79] Case 1 (veto before ApplyGovProposal + CloseProposal) OK");
 

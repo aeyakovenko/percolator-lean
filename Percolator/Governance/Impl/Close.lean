@@ -2,7 +2,7 @@ import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Governance.Impl.Lock
 
 /-!
-# Close what is no longer needed (Ops 7 and 9)
+# Close what is no longer needed (Ops 6 and 8)
 
 The whole rent is paid out, and the address holds nothing afterwards.
 -/
@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.GovernanceModule
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 
-/-! ### Op 7 `CloseVoteEscrow` -/
+/-! ### Op 6 `CloseVoteEscrow` -/
 
 accounts CloseEscrow := escrow, owner
 
@@ -31,11 +31,11 @@ open CloseEscrow in
   fields := fun _ _ _ _ => Writes.nil
   event := fun _ _ _ => ⟨7, 0, 0, 0, 0⟩
 
-/-- Op 7. Data: `[7]`. The rent goes to the owner of the escrow. -/
+/-- Op 6. Data: `[6]`. The rent goes to the owner of the escrow. -/
 @[inline] def closeEscrowHandler (now : UInt64) : Handler 1 (Fin CloseEscrow.count) 1 UInt64 Unit :=
   (emptyEscrow now).closes 0 CloseEscrow.owner
 
-/-! ### Op 9 `CloseProposal` -/
+/-! ### Op 8 `CloseProposal` -/
 
 accounts CloseProposal := proposal, realm, receiver
 
@@ -69,7 +69,7 @@ open CloseProposal in
   fields := fun _ _ _ _ => Writes.nil
   event := fun v _ _ => ⟨9, v.endSlot, 0, 0, 0⟩
 
-/-- Op 9. Data: `[9]`. Nobody has to sign. The rent goes to the account that the instruction names. -/
+/-- Op 8. Data: `[8]`. Nobody has to sign. The rent goes to the account that the instruction names. -/
 @[inline] def closeProposalHandler (now : UInt64) : Handler 1 (Fin CloseProposal.count) 1 Failed Unit :=
   (failedProposal now).closes 0 CloseProposal.receiver
 

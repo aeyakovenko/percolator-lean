@@ -566,7 +566,7 @@ def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .cor
       → SPL v1 via `linkedCore`),
     - `.vault` / `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
       discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). For
-      `.incentives` these are all its ops, under a nested-policy conforming CPI handler. -/
+      `.governance` and `.incentives` these are all their ops, under a nested-policy conforming CPI handler. -/
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
   | .limitMatcher | .oracleAmm =>
@@ -581,7 +581,7 @@ def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := ma
       extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
       ExitViewAuto.ExistingFunded c ms ∧
       Promise6ProgCompanionCpi.CompanionNonCpiOp p ix ∧ linked = [] ∧
-      (p = .incentives →
+      (p = .governance ∨ p = .incentives →
         Percolator.Verify.HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi)
 private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
     OpContract (progIdOf w extId p) p.dispatch op where
@@ -629,7 +629,7 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     case insurance =>
       rcases hAdm with ⟨hNe, hSys, hSpl, live, hOp, hL⟩ | hLink
       · exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
-          (extId := extId) hp hNe hSys hSpl hB live hOp (fun h => nomatch h)))
+          (extId := extId) hp hNe hSys hSpl hB live hOp (fun h => h.elim nofun nofun)))
       · rw [hpId] at hRun
         exact Or.inr fun hInv => Promise6ProgLinkedCpi.linkedInsWithdraw_preserves_inv_and_buckets hLink hRun hInv
     all_goals
