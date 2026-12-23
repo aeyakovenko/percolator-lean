@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**12 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**11 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
