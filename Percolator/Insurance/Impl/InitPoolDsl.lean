@@ -38,6 +38,7 @@ accounts InitPool := pool, payer, mkt, dex, mint, core, sys
 
 /-- What a new pool stores. -/
 structure InitView where
+  ixLen : UInt64
   cooldown : UInt64
   delay : UInt64
   marketId : UInt64
@@ -60,14 +61,15 @@ structure InitView where
 
 open InitPool in
 /-- The checks of `InitPool`: Core's market and DEX, and the market names this pool.
-    Accounts: `pool (W), payer (W, S), mkt, dex, mint, core, sys`. Ix data: `[op, cooldown:u64, delay:u64]`. -/
+    Accounts: `pool (W), payer (W, S), mkt, dex, mint, core, sys`. Ix data: `[op, cooldown:u64, delay:u64]`, exactly 17 bytes. -/
 @[inline] def initPool (kind : PoolKind) (_ : UInt64) : VerifiedHandlerN 0 (Fin InitPool.count) 17 InitView Unit where
   targets := nofun
   specs := [(pool, { writable := true }), (payer, { signer := true, writable := true }),
-    (mkt, { owner := .account core, minSize := Percolator.Rec.Market.size, tag := some (0, Percolator.Rec.Market.marker),
+    (mkt, { owner := .account core, minSize := Percolator.Rec.Market.size,
+            exactSize := some Percolator.Rec.Market.size, tag := some (0, Percolator.Rec.Market.marker),
             errTag := PErr.invalidMagic }),
-    (dex, { owner := .account core, minSize := Percolator.Rec.Dex.size, tag := some (0, Percolator.Rec.Dex.marker),
-            errTag := PErr.invalidMagic })]
+    (dex, { owner := .account core, minSize := Percolator.Rec.Dex.size, exactSize := some Percolator.Rec.Dex.size,
+            tag := some (0, Percolator.Rec.Dex.marker), errTag := PErr.invalidMagic })]
   errAlias := PErr.aliasedAccounts
   read := do
     check (← same (Percolator.Rec.Market.q.dex mkt) (.account dex)) IErr.dexMismatch
@@ -78,9 +80,10 @@ open InitPool in
     check (cooldown <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
     let delay ← arg 9
     check (delay <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
-    return { cooldown, delay, marketId := ← Percolator.Rec.Market.q.marketId mkt, core := ← readKey core, dex := ← readKey dex
+    let ixLen ← Query.ixLen
+    return { ixLen, cooldown, delay, marketId := ← Percolator.Rec.Market.q.marketId mkt, core := ← readKey core, dex := ← readKey dex
              market := ← readKey mkt, mint := ← readKey mint }
-  compute := fun _ _ => return ()
+  compute := fun v _ => Scalar.require (v.ixLen == 17) Err.invalidInstructionData
   fields := nofun
   event := fun v _ _ => ⟨EVT_INS_INIT, v.cooldown, v.delay, kind.byte.toUInt64, 0⟩
 
