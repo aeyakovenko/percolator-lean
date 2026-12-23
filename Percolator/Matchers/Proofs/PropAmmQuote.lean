@@ -390,6 +390,21 @@ theorem quoteGood : Audit.QuoteGood := by
     fun h => UInt64.le_iff_toNat_le.mpr (by rw [price]; exact bounds.2.2 h), by rw [price]; exact inBand,
     filled.1, filled.2⟩
 
+theorem quoteGoodAnswer : Audit.QuoteGoodAnswer := by
+  intro d ok
+  obtain ⟨-, effect, data, -, -⟩ := quote_both d ok
+  obtain ⟨marker, status, seq, quotes, -⟩ := effect
+  have size : d.context.new.data.size = 272 := by
+    obtain ⟨-, -, same⟩ := data
+    change d.context.new.data.size = d.context.old.data.size at same
+    rw [same]
+    exact ((quote_both d ok).1.2.2.2.2.1).2.2.1
+  refine ⟨by rw [size]; decide, marker, status, seq, fun j hj => ?_⟩
+  have good := quoteGood d ok j hj
+  dsimp only at good
+  obtain ⟨positive, most, -, -, -, some_, asked⟩ := good
+  exact ⟨positive, most, some_, asked⟩
+
 /-! ### A quote that works -/
 
 /-- A context of `ownerKey`: spread 10 bps, no impact, fill limit 100, market 7 on the list. -/

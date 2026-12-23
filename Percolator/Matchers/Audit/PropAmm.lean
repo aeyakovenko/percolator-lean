@@ -165,6 +165,10 @@ def QuoteGood : Prop := ∀ d : Quote, d.ok → ∀ j < d.count,
     (price.toNat - a.mark.toNat) + (a.mark.toNat - price.toNat) ≤ a.mark.toNat * a.bandBps.toNat / BPS_DEN.toNat ∧
     0 < qty ∧ qty ≤ a.qty
 
+/-- A success leaves an answer that is good in the request's sense (`MatcherRequest.GoodAnswer`). -/
+def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
+  MatcherRequest.GoodAnswer d.context.new.data d.number d.count d.ask
+
 /-- There is a quote that works. -/
 def QuoteWorks : Prop := ∃ d : Quote, d.ok
 

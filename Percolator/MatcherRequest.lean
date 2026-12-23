@@ -13,7 +13,7 @@ five `u64`. There is no limit of the taker: the matcher names its own price, and
 set_option autoImplicit false
 
 namespace Percolator
-open LeanSVM.Verify (u64ToLeBytes byteArrayRead byteArrayReadU64)
+open LeanSVM.Verify (u64ToLeBytes byteArrayRead byteArrayReadU32 byteArrayReadU64)
 
 /-- One market of the request. -/
 structure MatcherAsk where
@@ -85,5 +85,28 @@ def MatcherRequest.row (ix : ByteArray) (i : Nat) : MatcherRow :=
 example : (MatcherRequest.row ⟨(MatcherRequest.bytes
     ⟨7, [⟨false, false, false, 0, 0, 0, 0, 0, 0⟩, ⟨true, false, true, 2, 11, 12, 13, 14, 15⟩]⟩).toArray⟩ 1) =
     ⟨1, 0, 1, 2, 12, 13, 14, 15, 11⟩ := by rfl
+
+/-! ### The answer
+
+The matcher writes it into its own account: a header (`MRET`, status 0, the request's number) and one quote of 16
+bytes (price, quantity) for row `j` at `16 + 16 * j`. -/
+
+abbrev MatcherAnswerAt.status : Nat := 4
+abbrev MatcherAnswerAt.number : Nat := 8
+abbrev MatcherAnswerAt.price (j : Nat) : Nat := 16 + 16 * j
+abbrev MatcherAnswerAt.qty (j : Nat) : Nat := 24 + 16 * j
+/-- Room for eight quotes. -/
+abbrev MatcherAnswerAt.size : Nat := 144
+
+/-- **A good answer**, as a matcher promises it: it carries the number asked for, and for each of the `count` rows a
+price that is not 0 and at most `MAX_PRICE` and a quantity from 1 to the one asked. Core also checks who owns the
+account. -/
+def MatcherRequest.GoodAnswer (answer : ByteArray) (number : UInt64) (count : Nat) (row : Nat → MatcherRow) : Prop :=
+  MatcherAnswerAt.size ≤ answer.size ∧ byteArrayReadU32 answer 0 = MAGIC_MRET ∧
+  byteArrayReadU32 answer MatcherAnswerAt.status = 0 ∧
+  byteArrayReadU64 answer MatcherAnswerAt.number = number ∧
+  ∀ j < count, let price := byteArrayReadU64 answer (MatcherAnswerAt.price j)
+    let qty := byteArrayReadU64 answer (MatcherAnswerAt.qty j)
+    0 < price ∧ price ≤ MAX_PRICE ∧ 0 < qty ∧ qty ≤ (row j).qty
 
 end Percolator
