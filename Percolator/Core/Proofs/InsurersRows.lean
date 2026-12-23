@@ -1,6 +1,7 @@
 import Percolator.Core.Proofs.InsurersStep
 import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Proofs.CreateMarketStep
+import Percolator.Core.Proofs.HistorySentences
 
 /-! # `InsurersOpStep` for every row of the table, and 4e of the headline page -/
 set_option autoImplicit false
@@ -8,7 +9,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Insurers
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
-open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.Never
 
 /-- The row of the table for `IxOp.op`. -/
@@ -223,7 +224,7 @@ theorem clear : InsurersOpStep IxOp.clearDeadLeg :=
           rfl
         unfold Stays
         rw [now]
-        exact stays_of (Nat.le_refl _) rfl
+        exact insurance_more (Nat.le_refl _) rfl
     · rw [List.mem_singleton.mp m] at is
       exact no_market is isPfl.2.1 (by decide)
 
@@ -260,6 +261,33 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
 /-- **4e of the headline page**, for the table as it is. -/
 theorem insuranceFallsOnlyByItsKey_holds : Audit.Headline.InsuranceFallsOnlyByItsKey :=
   insuranceFallsOnlyByItsKey insurersOpStep_all
+
+/-! ### Over a history -/
+
+theorem opsInsurance : OpsInsurance := by
+  intro dep c c' metas sg data calls reached numbered one d k was still _
+  have statuses := reached_statuses MarketEach.marketOpSteps reached
+  refine ⟨insuranceFallsOnlyByItsKey_holds dep d k c c' metas sg
+    ⟨reached.1, (reached_sane opsStep reached).2 d, data, calls, one⟩ was, fun resolved => ?_⟩
+  rcases (marketsLast_entry MarketEach.marketOpSteps reached statuses one).stays d k was with
+    ⟨-, -, up, most⟩ | ⟨-, gone⟩
+  · have before : (marketNow c k).status = STATUS_RESOLVED := resolved
+    rw [before] at up
+    exact UInt8.le_antisymm most up
+  · exact absurd (gone.symm.trans still.2.1) (by decide)
+
+/-- `insuranceStays_over_history`, for the table as it is. -/
+theorem insuranceStays_ever {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {es : List TxEntry}
+    (reached : Reached Percolator.Core.program dep c) (is : MarketOf c dep.progId dex k)
+    (path : HistoryPath (EntryStep dep) c es c')
+    (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero →
+      ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
+    (still : MarketOf c' dep.progId dex k) (same : (marketNow c' k).marketId = (marketNow c k).marketId) :
+    ((marketAt c' k).status ≠ STATUS_RESOLVED →
+      Headline.insurers (marketAt c k) ≤ Headline.insurers (marketAt c' k)) ∧
+    ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →
+      (marketAt c k).insurance.toNat ≤ (marketAt c' k).insurance.toNat) :=
+  insuranceStays_over_history opsStep opsInsurance reached is path unsigned still same
 
 end Percolator.Core.Proofs.Insurers
 

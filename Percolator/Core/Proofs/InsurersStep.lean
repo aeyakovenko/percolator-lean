@@ -15,7 +15,7 @@ namespace Percolator.Core.Proofs.Insurers
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
-open Percolator.Core.Proofs.Never (Kept removed)
+open Percolator.Core.Proofs.Never (Kept removed insurance_more insurance_open)
 
 /-- `InsuranceStays` for the market at `k`. -/
 def Stays (sg : List Pubkey) (c c' : Chain) (k : Pubkey) : Prop := InsuranceStays sg (marketAt c k) (marketAt c' k)
@@ -25,13 +25,8 @@ def InsurersOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
   EntryStep dep c (.ours metas sg data calls) c' → MarketOf c dep.progId dex k → Stays sg c c' k
 
-/-- Insurance and lent insurance keep their sum, and the market is not resolved in the call. -/
-theorem stays_of {sg : List Pubkey} {m m' : Rec.Market} (sum : insurers m ≤ insurers m')
-    (status : m'.status = m.status) : InsuranceStays sg m m' :=
-  fun _ _ => ⟨fun _ => sum, fun now notYet => absurd (status ▸ now) notYet⟩
-
 theorem Stays.refl {sg : List Pubkey} {c c' : Chain} {k : Pubkey} (same : marketAt c' k = marketAt c k) :
-    Stays sg c c' k := stays_of (Nat.le_of_eq (by rw [same])) (by rw [same])
+    Stays sg c c' k := insurance_more (Nat.le_of_eq (by rw [same])) (by rw [same])
 
 theorem Stays.data {sg : List Pubkey} {c c' : Chain} {k : Pubkey}
     (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : Stays sg c c' k :=
@@ -41,13 +36,13 @@ theorem Stays.data {sg : List Pubkey} {c c' : Chain} {k : Pubkey}
 theorem Stays.committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
     {k : Pubkey} (stays : Stays d.sg d.c d.after k) : Stays d.sg d.c d.committed k := by
   by_cases gone : (d.after.acctOrEmpty k).data.size = 0
-  · intro key unsigned
-    have old := (stays key unsigned).1
+  · intro unsigned
+    have old := (stays unsigned).1
     have none_ : marketAt d.after k = Rec.Market.readBytes ByteArray.empty := by
       unfold marketAt
       rw [ByteArray.size_eq_zero_iff.mp gone]
     rw [none_] at old
-    have nothing : insurers (marketAt d.c k) = 0 := Nat.le_zero.mp (old fun h => absurd h (by decide))
+    have nothing : insurers (marketAt d.c k) = 0 := Nat.le_zero.mp (old (by decide))
     refine ⟨fun _ => nothing ▸ Nat.zero_le _, fun _ _ => ?_⟩
     unfold insurers at nothing
     omega
@@ -98,7 +93,11 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
     obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
     unfold Stays
     rw [fd.market]
-    exact stays_of (Nat.le_of_eq (Proofs.TradeEffects.fill_lent fd.run).total.symm) rfl
+    refine insurance_open (Nat.le_of_eq (Proofs.TradeEffects.fill_lent fd.run).total.symm) fun resolved => ?_
+    have resolved : (f.m d.before).status = STATUS_RESOLVED := resolved
+    rcases (done.header f mem).market.2 with active | winding
+    · exact absurd (active.symm.trans resolved) (by decide)
+    · exact absurd (winding.symm.trans resolved) (by decide)
   · have notOne : ∀ p, PortfolioOf d.before d.pid d.dex p → k ≠ p := fun p was e =>
       absurd (was.2.1.symm.trans (e ▸ is.2.1)) (by decide)
     exact .data (by rw [kept done (.inl is.1) (notOne _ done.records.1) (notOne _ done.records.2) traded])
@@ -126,7 +125,8 @@ theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) {sg : List 
     have total := takeover_total run
     unfold Stays
     rw [market]
-    exact stays_of (Nat.le_of_eq total.symm) rfl
+    refine insurance_open (Nat.le_of_eq total.symm) fun resolved => ?_
+    exact absurd (done.active.1.symm.trans resolved) (by decide)
   · have notOne : ∀ p, PortfolioOf h.before h.pid h.dex p → k ≠ p := fun p was e =>
       absurd (was.2.1.symm.trans (e ▸ is.2.1)) (by decide)
     refine .data (congrArg (·.data) (rest k ?_))
