@@ -543,4 +543,186 @@ theorem steps_count (x : Query.Inputs (Fin 4)) (n : Nat) (s : Bool) (hn : n ≤ 
     rw [steps_count x n s hn l (k + 1) m d' (by omega) (fun b h => all b (List.mem_cons_of_mem _ h)) next rest,
       List.length_cons, Nat.add_assoc, Nat.add_comm 1]
 
+theorem step_skip (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (a : TrailEntry × Nat)
+    (no : call.traded x a.2 = false) : call.stepOne x x () d a = .ok d := by
+  obtain ⟨e, i⟩ := a
+  unfold OfferCall.stepOne
+  simp only [show call.traded x i = false from no, Bool.not_false, ↓reduceIte]
+  rfl
+
+theorem top_skip (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (a : TrailEntry × Nat)
+    (no : call.traded x a.2 = false) : call.topBoth topUp x d a = .ok d := by
+  obtain ⟨e, i⟩ := a
+  unfold OfferCall.topBoth
+  simp only [show call.traded x i = false from no, Bool.not_false, ↓reduceIte]
+  rfl
+
+/-- What the top-up leaves of the record in place `j`: its lock is written back, and an empty record is erased. -/
+def cleared (t : ByteArray) (j : Nat) : ByteArray :=
+  let h := topUp.view.eval (OfferCall.record (Impl.TradeRecords.holdings (2 : Fin 4)) t j)
+  let d := OfferCall.put t (136 + j * 96) (.put Rec.Leg.lockedMmOff h.lock .nil)
+  if h.lock == 0 && h.raw == 0 && h.unpaid == 0 then
+    (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0) d
+  else d
+
+theorem top_record {a : Fin 4} {m : Bool} {d d' : ByteArray} {s s' : St} {id : UInt64} {key : Pubkey}
+    (ran : call.topOne topUp m (Impl.TradeRecords.holdings a) d s id key = .ok (d', s')) :
+    s' = s ∧ ∃ r, call.find (Impl.TradeRecords.holdings a) d id key = .ok r ∧
+      (∀ j, r = some j → d' = cleared d j) := by
+  unfold OfferCall.topOne at ran
+  obtain ⟨r, found, ran⟩ := Join.bind_ok.mp ran
+  cases r with
+  | none =>
+    cases ran
+    exact ⟨rfl, none, found, nofun⟩
+  | some j =>
+    obtain ⟨v, computed, ran⟩ := Join.bind_ok.mp ran
+    change Except.ok _ = Except.ok v at computed
+    cases computed
+    simp only [Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ran
+    refine ⟨ran.2.symm, some j, found, fun i h => ?_⟩
+    cases h
+    rw [← ran.1]
+    rfl
+
+/-- What the top-up does to the two records of the asked market. -/
+structure Topped (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (e : TrailEntry) (d' : OfferCall.Done St) :
+    Prop where
+  ran : ∃ (T M : ByteArray) (s s' : St),
+    call.topOne topUp false (Impl.TradeRecords.holdings (2 : Fin 4)) d.taker d.state (call.idOf e) e.key = .ok (T, s) ∧
+    call.topOne topUp true (Impl.TradeRecords.holdings (1 : Fin 4)) d.maker s (call.idOf e) e.key = .ok (M, s') ∧
+    d' = { d with taker := T, maker := M, state := s' }
+
+theorem top_one {x : Query.Inputs (Fin 4)} {d d' : OfferCall.Done St} {e : TrailEntry} {i : Nat}
+    (asked : call.traded x i = true) (ran : call.topBoth topUp x d (e, i) = .ok d') : Topped x d e d' := by
+  unfold OfferCall.topBoth at ran
+  simp only [asked, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ran
+  obtain ⟨⟨T, s⟩, taker, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨⟨M, s'⟩, maker, ran⟩ := Join.bind_ok.mp ran
+  refine ⟨T, M, s, s', taker, maker, ?_⟩
+  simp only [Pure.pure, Except.pure, Except.ok.injEq] at ran
+  rw [← ran]
+
+/-- A call that was accepted asked for exactly one passed market. -/
+structure After (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) (out : List (Pubkey × ByteArray))
+    (e : TrailEntry) (i : Nat) : Prop where
+  at_ : (e, i) ∈ x.rest.zipIdx
+  asked : call.legOf x i ≠ 0
+  only : x.rest.zipIdx.filter (fun a => call.traded x a.2) = [(e, i)]
+  after : ∃ (d1 d3 : OfferCall.Done St) (lockT mmT imT lockL mmL imL : UInt64),
+    Took1 x ⟨(x.acct 2).data, (x.acct 1).data, [], 0, b.state⟩ e i d1 ∧ Topped x d1 e d3 ∧
+    d1.state.capT = d3.state.capT ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (2 : Fin 4)) d3.taker 88 = .ok lockT ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (2 : Fin 4)) d3.taker 72 = .ok mmT ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (2 : Fin 4)) d3.taker 80 = .ok imT ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker 88 = .ok lockL ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker 72 = .ok mmL ∧
+    OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker 80 = .ok imL ∧
+    out = d3.markets ++
+      [(x.key 2, OfferCall.put d3.taker 0 (atEnd.takerHead ⟨d3.state.capT, lockT, mmT, imT,
+          d3.state.capL, lockL, mmL, imL⟩)),
+        (x.key 1, OfferCall.put d3.maker 0 (atEnd.makerHead ⟨d3.state.capT, lockT, mmT, imT,
+          d3.state.capL, lockL, mmL, imL⟩))]
+
+theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out : List (Pubkey × ByteArray)}
+    {n : Nat} {stale : Bool} (short : x.rest.length ≤ 16) (hn : n ≤ 16) (flags : b.state.flags = flagsOf n 0 stale)
+    (ran : call.after x x b () = .ok out) : ∃ e i, After x b out e i := by
+  unfold OfferCall.after at ran
+  dsimp only at ran
+  obtain ⟨d1, stepped, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨s, settled, ran⟩ := Join.bind_ok.mp ran
+  simp only [call, atEnd, Scalar.eval_ok_pure] at settled
+  have kept : s = d1.state := (Except.ok.inj (show Except.ok d1.state = Except.ok s from settled)).symm
+  rw [kept] at ran
+  obtain ⟨d3, topped, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨takerSums, taker, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨makerSums, maker, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨v, checked, ran⟩ := Join.bind_ok.mp ran
+  change x.rest.zipIdx.foldlM (call.stepOne x x ()) ⟨_, _, [], 0, b.state⟩ = .ok d1 at stepped
+  change x.rest.zipIdx.foldlM (call.topBoth topUp x) d1 = .ok d3 at topped
+  have skipped := fold_filter (f := call.stepOne x x ()) (p := fun a : TrailEntry × Nat => call.traded x a.2)
+    (step_skip x)
+  have passed_by := fold_filter (f := call.topBoth topUp x) (p := fun a : TrailEntry × Nat => call.traded x a.2)
+    (top_skip x)
+  rw [skipped] at stepped
+  rw [passed_by] at topped
+  have few : (x.rest.zipIdx.filter fun a => call.traded x a.2).length ≤ 16 :=
+    Nat.le_trans (List.length_filter_le ..) (by rwa [List.length_zipIdx])
+  have count_ := steps_count x n stale hn (x.rest.zipIdx.filter fun a => call.traded x a.2) 0 _ _
+    (by rwa [Nat.zero_add]) (fun a h => (List.mem_filter.mp h).2) flags stepped
+  rw [Nat.zero_add] at count_
+  generalize found : x.rest.zipIdx.filter (fun a => call.traded x a.2) = F at *
+  have keeps : ∀ (l : List (TrailEntry × Nat)) (d d' : OfferCall.Done St), (∀ a ∈ l, call.traded x a.2 = true) →
+      l.foldlM (call.topBoth topUp x) d = .ok d' → d'.state = d.state := by
+    intro l
+    induction l with
+    | nil =>
+      intro d d' _ ran
+      cases ran
+      rfl
+    | cons a l ih =>
+      intro d d' all ran
+      rw [List.foldlM_cons] at ran
+      obtain ⟨m, one, rest⟩ := Join.bind_ok.mp ran
+      obtain ⟨T, M, s1, s2, taker_, maker_, rfl⟩ :=
+        (top_one (e := a.1) (i := a.2) (all a List.mem_cons_self) one).ran
+      rw [ih _ _ (fun b h => all b (List.mem_cons_of_mem _ h)) rest]
+      exact (top_record maker_).1.trans (top_record taker_).1
+  have traded_ : ∀ a ∈ F, call.traded x a.2 = true := by
+    intro a h
+    rw [← found] at h
+    exact (List.mem_filter.mp h).2
+  have same : d3.state = d1.state := keeps F _ _ traded_ topped
+  have three : ∀ (f : Nat → Except UInt64 UInt64) (l : List UInt64), List.mapM f [88, 72, 80] = .ok l →
+      ∃ u v w, f 88 = .ok u ∧ f 72 = .ok v ∧ f 80 = .ok w ∧ l = [u, v, w] := by
+    intro f l h
+    simp only [List.mapM_cons, List.mapM_nil] at h
+    cases h1 : f 88 with
+    | error e => rw [h1] at h; cases h
+    | ok u =>
+      cases h2 : f 72 with
+      | error e => rw [h1, h2] at h; cases h
+      | ok v =>
+        cases h3 : f 80 with
+        | error e => rw [h1, h2, h3] at h; cases h
+        | ok w =>
+          rw [h1, h2, h3] at h
+          exact ⟨u, v, w, rfl, rfl, rfl, (Except.ok.inj h).symm⟩
+  obtain ⟨lockT, mmT, imT, t1, t2, t3, rfl⟩ := three _ _
+    (show List.mapM (OfferCall.sumOf (Impl.TradeRecords.holdings (2 : Fin 4)) d3.taker) [88, 72, 80] =
+      .ok takerSums from taker)
+  obtain ⟨lockL, mmL, imL, m1, m2, m3, rfl⟩ := three _ _
+    (show List.mapM (OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker) [88, 72, 80] =
+      .ok makerSums from maker)
+  simp only [call, atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at checked
+  obtain ⟨_, one, _, -, value⟩ := checked
+  have low := (flags_read ⟨n, by omega⟩ ⟨F.length, by omega⟩ stale).1
+  dsimp only at low
+  rw [← count_, ← same, beq_iff_eq.mp one] at low
+  have single : F.length = 1 := by
+    have := congrArg UInt64.toNat low
+    rw [UInt64.toNat_ofNat_of_lt' (show F.length < 2 ^ 64 by omega)] at this
+    exact this.symm
+  obtain ⟨⟨e, i⟩, rfl⟩ := List.length_eq_one_iff.mp single
+  have asked : call.traded x i = true := traded_ (e, i) List.mem_cons_self
+  rw [List.foldlM_cons] at stepped topped
+  obtain ⟨m1', step_, rest⟩ := Join.bind_ok.mp stepped
+  cases rest
+  obtain ⟨m2', top_, rest⟩ := Join.bind_ok.mp topped
+  cases rest
+  refine ⟨e, i, ?_, ?_, found, d1, d3, lockT, mmT, imT, lockL, mmL, imL, step_one asked step_, top_one asked top_,
+    (congrArg St.capT same).symm, t1, t2, t3, m1, m2, m3, ?_⟩
+  · have : (e, i) ∈ x.rest.zipIdx.filter fun a => call.traded x a.2 := by
+      rw [found]
+      exact List.mem_cons_self
+    exact (List.mem_filter.mp this).1
+  · exact bne_iff_ne.mp asked
+  obtain ⟨u, check, ran⟩ := Join.bind_ok.mp ran
+  have is : u = ⟨d3.state.capT, lockT, mmT, imT, d3.state.capL, lockL, mmL, imL⟩ := by
+    simp only [call, atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at check
+    obtain ⟨_, -, _, -, value⟩ := check
+    exact value.symm
+  rw [← is]
+  exact (Except.ok.inj ran).symm
+
 end Percolator.Core.Proofs.TakeoverRan
