@@ -1,4 +1,5 @@
 import LeanSVM.Verify.PromiseHistory
+import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
 
@@ -194,10 +195,6 @@ def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units f
     and then any updates come, each `gap` slots after the one before. -/
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
   Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
-/-- What Op 2 asks of a market's margin. -/
-def MarginRule (m : Rec.Market) : Prop :=
-  let swing := 5 * m.maxMoveBps.toNat + (m.maxMoveBps.toNat * m.maxMoveBps.toNat * 12 + 9999) / 10000
-  m.maxMoveBps.toNat ≤ 1500 ∧ swing + (m.liqFeeBps.toNat + (m.liqFeeBps.toNat * swing + 9999) / 10000) ≤ m.mmBps.toNat
 
 /-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
