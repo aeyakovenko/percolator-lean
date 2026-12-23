@@ -55,8 +55,8 @@ def MyMoneyIsFree (r : Clear) (l : Rec.Leg) : Prop :=
     (x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∨ (x = flat ∧ 0 < l.posPnl)
 
 /-- 3. What the others in the market notice: my side has fewer units, by mine. In an active market it keeps all its
-    contracts. In a market that winds down it has fewer, by those that I held. The other side, all money, the price, the
-    rules and the status stay. -/
+    contracts, so the units of the others there become worth slightly more. In a market that winds down it has
+    fewer, by those that I held. The other side, all money, the price, the rules and the status stay. -/
 def OthersKeepTheirs (r : Clear) (l : Rec.Leg) : Prop :=
   let m := r.m
   let m' := r.m'

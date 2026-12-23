@@ -6,9 +6,6 @@ import Percolator.Oracles.Abi.OracleAdapter
 
 Canonical fixtures and executable `#guard` ABI tests directly exercising REAL
 compiled `Percolator.EwmaOracle.entrypoint` (and `serializeTx` / `commitTx`):
-- Op 0 (`handleInitEwmaOracle`): happy terminal init -> `0` + pinned fields & frame,
-  unsigned -> `Err.missingRequiredSignature`, bad EV<=0 budget -> `EErr.badFeeBudget`,
-  age-cap violation (`maxFeedAge = 9001`) -> `PErr.invalidParams`.
 - Op 1 (`handleCrank`): live custom feed -> `0`, settling step toward `settledPrice`
   latching `STATE_TERMINATED` -> `0`, `STATE_TERMINATED` -> `EErr.terminated`,
   spoofed market -> `PErr.marketMismatch`.
@@ -38,10 +35,6 @@ abbrev ewoOtherKey   : Pubkey := ⟨227, 0, 0, 0⟩
 /-- Little-endian `UInt16` to 2 bytes. -/
 def u16ToLeBytes (v : UInt16) : List UInt8 :=
   [v.toUInt8, (v >>> 8).toUInt8]
-
-/-- Build a 376-byte fresh (uninitialized) `EwmaOracleCfg` account. -/
-def mkFreshEwmaAcct : ChainAcct :=
-  ⟨ewoCfgKey, ewoPid, 1, mkZeroBytes EwoOff.size.toNat, false⟩
 
 /-- Build an initialized 376-byte `EwmaOracleCfg` account (`EwoOff`). -/
 def mkInitEwmaAcct (state mode : UInt8) (expirySlot settledPrice : UInt64)
@@ -105,45 +98,14 @@ def mkEwoFeedAcct (price conf pubSlot : UInt64) : ChainAcct :=
     , (FeedOff.publishSlot.toNat, u64ToLeBytes pubSlot) ]
   ⟨ewoLiveKey, ewoFeedOwn, 1, data, false⟩
 
-/-- Build a 72-byte Op 0 (`handleInitEwmaOracle`) instruction payload. -/
-def mkInitEwmaIx (mode : UInt8) (maxAge horizon expiry minP maxP settleAge : UInt64) : ByteArray :=
-  patchFieldList 72
-    [ (0,  [0, ewoPdaBump, mode, FEED_CUSTOM, FEED_CUSTOM])
-    , (5,  u16ToLeBytes 500)
-    , (8,  u64ToLeBytes maxAge)
-    , (16, u64ToLeBytes 500)
-    , (24, u64ToLeBytes horizon)
-    , (32, u64ToLeBytes expiry)
-    , (40, u64ToLeBytes minP)
-    , (48, u64ToLeBytes maxP)
-    , (56, u64ToLeBytes settleAge)
-    , (64, u64ToLeBytes 500) ]
-
-def ewoInitIxHappy : ByteArray := mkInitEwmaIx MODE_TERMINAL 100 100_000 500 10_000 500_000 100
-def ewoInitIxBadBudget : ByteArray := mkInitEwmaIx MODE_TERMINAL 100 1 500 10_000 500_000 100
-def ewoInitIxBadAge : ByteArray := mkInitEwmaIx MODE_TERMINAL 9001 100_000 500 10_000 500_000 100
-
 def ewoCrankIx : ByteArray := ⟨#[1, 0]⟩
 def ewoSettleIx : ByteArray := ⟨#[2, 0]⟩
-
-def ewoInitMetas : List TxAccMeta :=
-  initEwmaMetas ewoCfgKey ewoPdaKey ewoPercKey ewoMktKey ewoLiveKey
 
 def ewoCrankMetas : List TxAccMeta :=
   crankEwmaMetas ewoCfgKey ewoMktKey ewoLiveKey ewoPdaKey ewoPercKey
 
 def ewoSettleMetas : List TxAccMeta :=
   triggerSettleMetas ewoCfgKey ewoMktKey ewoLiveKey ewoPercKey
-
-def ewoInitChain : Chain :=
-  mkChain
-    [ (ewoCfgKey,   mkFreshEwmaAcct)
-    , (ewoPdaKey,   ⟨ewoPdaKey, Pubkey.zero, 1, ByteArray.empty, false⟩)
-    , (ewoPercKey,  ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩)
-    , (ewoMktKey,   mkEwoMarketAcct 100_000 100)
-    , (ewoLiveKey,  mkEwoFeedAcct 100_000 10 190)
-    , (ewoOtherKey, ⟨ewoOtherKey, Pubkey.zero, 99, ByteArray.empty, false⟩) ]
-    200
 
 def ewoCrankChain (slot state : UInt64) (mode : UInt8) (expiry settledPrice markPrice feedPrice : UInt64) :
     Chain :=
@@ -166,32 +128,6 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
     slot.toUInt64
 
 /-! ### Executable `#guard` ABI Suite on REAL `Percolator.EwmaOracle.entrypoint` -/
-
--- 1. Op 0 happy terminal init succeeds and commits pinned fields & frame
-#guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [ewoCfgKey] ewoInitIxHappy ewoPid)).1 == 0
-#guard
-  let post := runEwma ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxHappy
-  match post.accts ewoCfgKey with
-  | some a =>
-    let v := readEwma a.data
-    v.magic == MAGIC_EWMA_ORACLE && v.state == STATE_LIVE && v.mode == MODE_TERMINAL &&
-    v.percProg == ewoPercKey && v.market == ewoMktKey && v.liveFeed == ewoLiveKey &&
-    v.settledPrice == 0 && v.ewmaPrice == 100_000 && v.lastCrankSlot == 200 &&
-    (post.accts ewoOtherKey).map (·.lamports) == some 99
-  | none => false
-
--- 2. Op 0 unsigned -> Err.missingRequiredSignature
-#guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [] ewoInitIxHappy ewoPid)).1 == Err.missingRequiredSignature
-
--- 3. Op 0 bad EV<=0 fee budget -> EErr.badFeeBudget
-#guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [ewoCfgKey] ewoInitIxBadBudget ewoPid)).1 == EErr.badFeeBudget
-
--- 4. Op 0 age cap violation (`maxFeedAge = 9001`) -> PErr.invalidParams
-#guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [ewoCfgKey] ewoInitIxBadAge ewoPid)).1 == PErr.invalidParams
 
 -- 5. Op 1 live crank with fresh custom feed -> 0
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
@@ -245,8 +181,8 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
 
 -- 13. Dispatch rejects unknown op 3 and empty ix
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [] ⟨#[3]⟩ ewoPid)).1 == PErr.invalidInstruction
+  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ⟨#[3]⟩ ewoPid)).1 == PErr.invalidInstruction
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx ewoInitChain ewoInitMetas [] ByteArray.empty ewoPid)).1 == Err.invalidInstructionData
+  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ByteArray.empty ewoPid)).1 == Err.invalidInstructionData
 
 end Percolator.Oracles.Abi

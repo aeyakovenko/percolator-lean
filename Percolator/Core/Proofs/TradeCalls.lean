@@ -116,7 +116,7 @@ theorem listed_length {c : Chain} {a b : Pubkey} {fills : List Fill} {ms : List 
     exact up.imp fun {x y} (h : (marketAt c x).marketId.toNat < (marketAt c y).marketId.toNat) (e : x = y) =>
       Nat.lt_irrefl _ (e ▸ h)
   let of (p : Pubkey) := ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups
-  have eight (p : Pubkey) (hp : p ∈ [a, b]) : (of p).length ≤ 8 := (can.2.2.2.2 p hp).2.2
+  have eight (p : Pubkey) (hp : p ∈ [a, b]) : (of p).length ≤ 8 := (can.2.2.2 p hp).2.2
   have inside : ms ⊆ of a ++ of b := by
     intro k hk
     have in_ (p : Pubkey) (h : k ∈ fills.map (·.market) ∨ ∃ l ∈ positions c p, l.market = k) : k ∈ of p := by
@@ -290,7 +290,7 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
       intro z
       rw [z] at priced
       exact absurd priced (by decide)), status⟩, ⟨redA, redB⟩, young⟩
-  have ready (p : Pubkey) (hp : p ∈ [a, b]) := (can.2.2.2.2 p hp).1.1
+  have ready (p : Pubkey) (hp : p ∈ [a, b]) := (can.2.2.2 p hp).1.1
   have traders (f : Fill) (hf : f ∈ fills) : (a = f.buyer ∨ a = f.seller) ∧ (b = f.buyer ∨ b = f.seller) := by
     rcases (markets f hf).2 with ⟨x, y⟩ | ⟨x, y⟩
     · exact ⟨.inl x.symm, .inr y.symm⟩
@@ -391,13 +391,12 @@ attribute [local irreducible] Proofs.TradeRead.legAt positions portfolioAt marke
 
 open Classical in
 /-- **Sentence 16 as far as the program's checks**: two who only reduce at the mark, in any number of their markets,
-    also cut ones, pass everything that the program checks. `margins`: no margin sum is near 64 bits. -/
+    also cut ones, pass everything that the program checks. -/
 theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List Fill}
     (sane : Sane c pid dex) (backed : VaultCovers c pid dex vault)
     (first : PortfolioOf c pid dex a) (second : PortfolioOf c pid dex b) (two : a ≠ b)
     (markets : ∀ f ∈ fills, MarketOf c pid dex f.market ∧ (f.buyer = a ∧ f.seller = b ∨ f.buyer = b ∧ f.seller = a))
     (once : (fills.map (·.market)).Nodup) (listed : Listed c pid dex a b fills)
-    (margins : ∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62)
     (each : ∀ f ∈ fills, 0 < f.qty ∧ f.price = 0 ∧ 0 < (f.m c).markPrice ∧
       ((f.m c).status = STATUS_ACTIVE ∨ (f.m c).status = STATUS_WINDDOWN) ∧
       (f.qty : Int) ≤ -position c f.buyer f.market ∧ (f.qty : Int) ≤ position c f.seller f.market)
@@ -595,7 +594,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       rw [maps (·.y.lock.toNat) _ fun _ _ => rfl, maps (·.y.mm.toNat) _ fun _ _ => rfl,
         maps (·.y.im.toNat) _ fun _ _ => rfl]
       exact partsB)
-    (margins a List.mem_cons_self) (margins b (List.mem_cons_of_mem _ List.mem_cons_self)) rfl rfl
+    (MarginBound.header_small sane first) (MarginBound.header_small sane second) rfl rfl
     (by
       rw [maps (fun f => f.lossOf f.x - f.x.lock.toNat) _ lossA]
       exact debtA)

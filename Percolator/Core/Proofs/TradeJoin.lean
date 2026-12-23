@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeReadAllowed
+import Percolator.Core.Proofs.MarginBound
 
 /-! # Who can trade by the promises, trades: from `CanTrade` to the calculation
 
@@ -267,7 +268,7 @@ theorem Ground.real (g : Ground c pid dex a b fills) (can : CanTrade c a b fills
 
 /-- At most 8 markets, because each of them needs a place in both portfolios. -/
 theorem few (g : Ground c pid dex a b fills) (can : CanTrade c a b fills) : fills.length ≤ 8 := by
-  have eight := (can.2.2.2.2 a List.mem_cons_self).2.2
+  have eight := (can.2.2.2 a List.mem_cons_self).2.2
   have ones {α : Type} (l : List α) : (l.map fun _ => 1).sum = l.length := by
     induction l with
     | nil => rfl
@@ -313,7 +314,7 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
       (f.m c).rewardAccrued.toNat).sum + (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat +
       (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat < 2 ^ 64) :
     ∃ r, (whole youngA youngB otherA otherB (purseOf c a) (purseOf c b) (fills.map (offerOf c a b))).eval = .ok r := by
-  obtain ⟨-, room, count, margins, each⟩ := id can
+  obtain ⟨-, room, count, each⟩ := id can
   obtain ⟨readyA, affordsA, -⟩ := each a List.mem_cons_self
   obtain ⟨readyB, affordsB, -⟩ := each b (List.mem_cons_of_mem _ List.mem_cons_self)
   have offers : ∀ f ∈ fills, _ := fun f m => (g.real can m).offer (g.markets f m).2
@@ -363,9 +364,9 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
         (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + (f.fee c f.buyer + f.fee c f.seller)) m
       omega
   · rw [takers]
-    exact canPay g.sane g.first g.once readyA affordsA (margins a List.mem_cons_self) yA cA
+    exact canPay g.sane g.first g.once readyA affordsA (MarginBound.header_small g.sane g.first) yA cA
   · rw [lps]
-    have small := margins b (List.mem_cons_of_mem _ List.mem_cons_self)
+    have small := MarginBound.header_small g.sane g.second
     exact canPay g.sane g.second g.once readyB affordsB small yB cB
   · unfold allMoney TradeBatch.sumOf
     have eT : ((fills.map (offerOf c a b)).map (·.deal)).map (·.taker) = fills.map (shareOf c a b a) := by
