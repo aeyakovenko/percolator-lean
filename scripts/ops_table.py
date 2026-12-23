@@ -35,6 +35,30 @@ START = re.compile(r'^(?:@\[[^\]]*\]\s*)?(?:private |noncomputable )*(?:def|abbr
                    r'|instance|inductive|section|set_option|svm_\w+)\b[ \t]*(\S*)', re.M)
 AUTO = re.compile(r'(?s)<!-- totals -->.*?<!-- end -->')
 READ = re.compile(r'(?s)<!-- lines -->.*?<!-- end lines -->')
+GUIDE = ROOT / 'AUDIT.md'
+TABLE = re.compile(r'(?s)<!-- guide -->.*?<!-- end guide -->')
+# the rows of the reader's guide: opcodes, words, promises (Core.Audit), code (Core.Impl); None: not in the program yet
+ROWS = [
+    ((0,), 'set up a DEX and its vault', 'InitDex', 'InitDex'),
+    ((2,), 'create a market', 'CreateMarket', 'CreateMarket'),
+    ((4,), "give a market its price", 'Cranks', 'NewPrice'),
+    ((5,), 'open a portfolio', 'Cranks', 'NewPortfolio'),
+    ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
+    ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
+    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout PotPayoutProgram'),
+    ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
+    ((11, 23), 'trade: two signers, or a matcher', None, None),
+    ((), '12: take a position over', None, None),
+    ((13,), 'clear a dead position', 'ClearPosition', 'ClearPositionDsl'),
+    ((14,), "start a market's wind-down", 'Cranks', 'StartWindDown'),
+    ((16, 17), 'resolve a market, claim from it', 'Resolve', 'Resolve Claim'),
+    ((19,), 'close a portfolio', 'OwnerOps', 'ClosePortfolio'),
+    ((21,), 'claim a reward', 'ClaimReward', 'ClaimReward'),
+    ((22,), 'name a matcher', 'OwnerOps', 'SetMatcher'),
+    ((26,), 'close a market', 'OwnerOps', 'CloseMarket'),
+]
+# the promise files that the guide links beside the rows
+PAGES = ['Headline', 'Never', 'Exit', 'Vocabulary', 'Positions']
 
 
 def sources(module):
@@ -154,6 +178,39 @@ def lines_table(done, ops):
     return '<!-- lines -->\n' + '\n'.join(out) + '\n<!-- end lines -->'
 
 
+def linked(module):
+    path = 'Percolator/' + module.replace('.', '/') + '.lean'
+    return f'[{module.split(".")[-1]}]({path}) {size([module]):,}'
+
+
+def guide():
+    """The table of the reader's guide and its totals, and what is wrong with it."""
+    program = (ROOT / 'Percolator/Core/Program.lean').read_text(encoding='utf-8')
+    codes = dict(re.findall(r'def (\w+)\s*: UInt8 := (\d+)', (ROOT / 'Percolator/Layout.lean').read_text(encoding='utf-8')))
+    deployed = {int(codes[n]) for n in re.findall(r'^\s*\[?\(IxOp\.(\w+),', program, re.M)}
+    listed = {op for ops, _, a, _ in ROWS if a for op in ops}
+    errors = [f'AUDIT.md: no row for opcode {op}' for op in sorted(deployed - listed)]
+    errors += [f'AUDIT.md: the program has no opcode {op}' for op in sorted(listed - deployed)]
+    out = ['| Operation | Promises, lines | Code, lines |', '|---|---|---|']
+    for ops, words, audit, code in ROWS:
+        name = f'{", ".join(map(str, ops))} {words}'.strip()
+        cells = ['lands with the switch'] * 2
+        if audit:
+            cells = [linked('Core.Audit.' + audit), ', '.join(linked('Core.Impl.' + c) for c in code.split())]
+        out.append(f'| {name} | {cells[0]} | {cells[1]} |')
+    code = {m for m in sources('Core.Program') if not re.search(r'\b(Audit|Proofs|Verify)\b', m)}
+    roots = PAGES + [a for _, _, a, _ in ROWS if a]
+    promises = {m for a in roots for m in sources('Core.Audit.' + a) if '.Audit.' in m}
+    in_rows = {'Core.Audit.' + a for _, _, a, _ in ROWS if a} | {'Core.Impl.' + c for _, _, _, cs in ROWS if cs for c in cs.split()}
+    pages = {'Core.Audit.' + a for a in ('Headline', 'Never', 'Exit')}
+    out += ['', 'The three pages of part 1: ' + ', '.join(linked(m) for m in sorted(pages)) + '.']
+    in_rows |= pages
+    for label, files in [('Shared code', code), ('Shared words of the promises', promises)]:
+        out += ['', f'{label}: ' + ', '.join(linked(m) for m in sorted(files - in_rows)) + '.']
+    out += ['', f'**In all: promises {size(promises):,} lines, code {size(code):,} lines, each file counted once.**']
+    return '<!-- guide -->\n' + '\n'.join(out) + '\n<!-- end guide -->', errors
+
+
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
     lines, seen, done, old, half, errors = text.split('\n'), set(), Counter(), 0, 0, []
@@ -183,9 +240,16 @@ def main():
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
     read = lines_table(done, Counter(p for p, _ in code))
     new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
+    table, wrong = guide()
+    errors += wrong
+    old_guide = GUIDE.read_text(encoding='utf-8')
+    new_guide = TABLE.sub(lambda _: table, old_guide)
     if '--write' in sys.argv:
         DOC.write_text(new, encoding='utf-8')
-    elif new != '\n'.join(lines):
+        GUIDE.write_text(new_guide, encoding='utf-8')
+    elif new_guide != old_guide:
+        errors.append('the table in AUDIT.md is old')
+    if '--write' not in sys.argv and new != '\n'.join(lines):
         errors.append('the totals or the lines to read in OPS.md are old')
     print('\n'.join(errors) or f'OPS.md OK: {full} done, {old} in an older form, {half} accounts by hand, '
           f'{len(code)} ops')
