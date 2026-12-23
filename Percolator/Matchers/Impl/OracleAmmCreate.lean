@@ -1,6 +1,6 @@
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TransactionHandler
-import Percolator.Matchers.Impl.OracleAmmBase
+import Percolator.Matchers.Impl.OracleAmmStored
 
 /-!
 # Percolator.Matchers.Impl.OracleAmmCreate
@@ -123,8 +123,8 @@ structure CreateView where
 @[inline] def createHandler (_now : UInt64) : Handler 1 (Fin 3) 72 CreateView Unit where
   targets := fun _ => 0
   specs :=
-    [(0, { writable := true, signer := true, owner := .program, minSize := AmmOff.size,
-           exactSize := some AmmOff.size }),
+    [(0, { writable := true, signer := true, owner := .program, minSize := Stored.size,
+           exactSize := some Stored.size }),
      (1, { owner := .account 2, minSize := PflOff.size, exactSize := some PflOff.size,
            tag := some (PflOff.magic, MAGIC_PORTFOLIO) }),
      (2, {})]
