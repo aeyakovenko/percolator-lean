@@ -1,6 +1,6 @@
 # The promises over several programs: what they say, who reads them, what says it afterwards
 
-For w271's removal of the old Core code. Files: `Verify/Promise6Prog*` (9), `Verify/PromiseCrossProgramAudit`, `Verify/PromiseCrossProgram6`, `Audit/CrossProgramCustody`, `Audit/ExitStep*` (14). Read on percolator-lean main 3cc2e417; new texts on core-headline 0a92d4e0, w143-gov-vote 3c4b483c, w-works dfa5bc19 (Reward history), w272-close 3eabf32f and `w272/PoolDraft.lean`.
+For w271's removal of the old Core code. Files: `Verify/Promise6Prog*` (9), `Audit/Program*` (they stand on ExitStep), `Verify/PromiseCrossProgramAudit`, `Verify/PromiseCrossProgram6`, `Audit/CrossProgramCustody`, `Audit/ExitStep*` (14). Read on percolator-lean main 3cc2e417; new texts on core-headline 0a92d4e0, w143-gov-vote 3c4b483c, w-works dfa5bc19 (Reward history), w272-close 3eabf32f and `w272/PoolDraft.lean`.
 
 Made by reading the statements. Nothing was built and nothing derived in Lean, so a file still goes only after its derivation.
 
@@ -21,7 +21,9 @@ Two things do not come along by themselves:
 | A1 | Whoever withdraws from an insurance or buffer pool gets exactly the payout in their token account, through the REAL Core and the real token transfer; their shares fall by what they asked; Core's vault still covers all it owes | `CrossProgramCustody.InsuranceWithdrawLinkedCoreCpiPreservesC13AndClaim` (+ `NV`, + `_proved` in PromiseCrossProgramAudit), `Promise6ProgLinkedCpi.linkedInsWithdraw_preserves_inv_and_buckets`, `insurance_op2_linked_preserves_c13_and_claim`, `insurance_linked_multiProg_witness` | INVARIANTS row 24, G2; PROOFS 1586-1587, 2123; PromiseMasterIndex | Both halves, not joined. Insurance asks Core for exactly the payout: `Withdraw.PaysThePayout`, `ReceiptHasFewer` (written, w272). Core pays exactly that: `PotPayout.TokensArrive`, `TheMoneyIsThere` (branch core-headline). Same gap as no. 3 in `protected-files.md` |
 | A2 | The same for a reward: `StartEpoch` with fees gets them from the real Core into the reward's vault | `Reward/CrossAudit.FeeFundedStartEpochViaCore` (+2 `NV`). Not in the lead's list, but it stands on `CrossProgramCustody` | `Reward/AUDIT.md` 21-68, 329 | Reward's half: `StartEpoch.ClaimsWhatAccrued` (main). Core's half: `ClaimReward.TokensArrive` (branch). The Reward history ASSUMES the join as `CoreDelivers` |
 | A3 | Core's vault stays usable in every history: it is there, an initialised token account of the DEX's mint, it owns itself, nobody has an allowance on it and nobody else may close it | Part of C13 (`dexBucketVaultSolvent`), kept by `percolator6_multiProg_preserves_c13`, `compiled_6prog_trace_preserves_core_inv` | INVARIANTS row 24, G2; PROOFS 1538, 1586 | Only at the start: `InitDex.ExactlyAnEmptyVault` (written). `StaysSane` and `Backed` speak of the balance only. The payments ASSUME it: `TokensReady` (`VaultReady`) in every `Works`, `Locked` for other DEXes. So "I can always take my money out" lacks this. Governance has it for its vault (`OnlyFor` in `TheVaultHoldsEveryStake`); one more line in `Headline.StaysSane` would do |
-| A4 | All shares waiting for withdrawal in an insurance pool together are never more than the pool's shares, over any history of requests and cancels | `Promise6ProgCompiledRefinement.Insurance.history`, `cancel_safe`, `request_safe`, `replace` | INVARIANTS row 24 ("LP solvency"); PROOFS 1846-1859 | One call each: `Request.OneRequestAtATime`, `RequestIsQueued`, `Cancel.RequestIsGone`. Insurance has no history page at all. The useful sentence for it is stronger: the shares of all receipts of a pool together are at most `totalShares`, and without my signature my receipt stays. It belongs with the LP share value (no. 4 in `protected-files.md`) |
+| A4 | All shares waiting for withdrawal in an insurance pool together are never more than the pool's shares, over any history of requests and cancels | `Promise6ProgCompiledRefinement.Insurance.history`, `cancel_safe`, `request_safe`, `replace` | INVARIANTS row 24 ("LP solvency"); PROOFS 1846-1859 | The better sentence is on main and proved, but in the old form, for one instruction at a time: `ShareLedgerGenesis` (all receipts of a pool together hold at most `totalShares`) and `OwnerOnlyReceiptFrame` (without my signature my receipt stays), both in `Insurance/Audit/InsuranceCpi.lean`, read by `Insurance/AUDIT.md` 48-50. They speak of the old handlers and records and go with them. Over the new history: nothing, Insurance has no history page. One call each is there: `Request.*`, `Cancel.*` (main). It belongs with the LP share value (no. 4 in `protected-files.md`) |
+| A5 | The settings of an EWMA oracle (market, program, feeds, limits, expiry) never change after `InitEwmaOracle` | `ProgramInstancesOracle.ewma_binding_trace`. Stands on `ExitStepCorollaries` through `Audit/Program` | no document names it | One call each on main: `Cranked` and `Settled` list every word that is written. Over a history only the settled price: `SettlePriceIsFinal`, and that one leaves out `InitEwmaOracle` |
+| A6 | A PropAMM context stays the program's, with the same owner and the same list of markets, over any history, also when Core calls it | `ProgramInstancesMatchers.prop_binding_trace`, `prop_cpi_binding_trace` | no document names it | One call each on branch propamm: `UpdateEffect` (only the four settings change), `QuoteEffect`. No history sentence. Limit has one to copy: `OwnerStays` |
 
 A1 and A2 need the same tool: one lemma that turns a call recorded in `ours` of the caller into the callee's own `ok`. With it both joined sentences are short.
 
@@ -42,6 +44,8 @@ A1 and A2 need the same tool: one lemma that turns a call recorded in `ours` of 
 | After a cancel I can ask again, also later, at the price of that moment; if the pool gained, the limit is not lower | `ExitStepQueueChains`: `insCancelRequeue_compose`, `ins_cancel_requeue_cap_growth` | none | No sentence of its own; should follow from Cancel 3 and Request 4 and 7 (main). To be derived. The premise that my receipt is untouched in between is a premise in the old one too | parts on main |
 | A reward never pays more than its pot, and its authority never changes | `rewardConserved` in `GlobalSafe`, MODEL only | row 24 | Reward History `RewardFixed`, `VaultCovers`, `SharesCovered` | written (w-works dfa5bc19) |
 | The governance vault holds every stake | `escrowReserved` in `GlobalSafe`, MODEL only | row 24 | `TheVaultHoldsEveryStake` | branch w143-gov-vote, no `sorry` any more; I have not built it (needs lean-svm 4a90c3a) |
+| A governance vault covers all stakes locked in it, over any history of one realm | `ProgramInstances.gov_solvency_trace` (real program, but it leaves out transactions that the realm's own authority signs) | no document names it | `TheVaultHoldsEveryStake` | branch w143-gov-vote, as above |
+| A limit order book keeps its owner, its Percolator program and its DEX, over any history | `ProgramInstancesMatchers.limit_binding_trace`, `limit_cpi_binding_trace` | no document names it | `OwnerStays` | branch limit-277, proved |
 
 "MODEL only": `Percolator6ChainRel` ties only Core's totals, `vNav ≤ userCash` and `iReserved = 0` to the chain. The fields for the reward, the escrow, the oracle, the AMM and the Vault's shares are free numbers there. So row 24 never said anything about the real Reward, Governance, Vault or oracle records, and the new history sentences say more. Row 24 should say this openly until it is replaced.
 
@@ -62,6 +66,8 @@ Also MODEL only, with no new history sentence, and nothing about the deployed co
 | V5 | The shares that wait in a vault are never more than its shares; the vault's money is covered by Core's user money | `vaultLpSolvent` in `GlobalSafe`, MODEL only | row 24 | None: the Vault has no history page (`CancelWorks` says so and names lean-svm#390) | **NOTHING YET**, but nothing about the deployed code is lost |
 | V6 | The Oracle AMM's margin is at most a tenth of its equity | `ammIm` in `GlobalSafe`, MODEL only | row 24 | None | **NOTHING YET**, same remark; goes with the OracleAmm decision |
 
+| V7 | An Oracle AMM context stays the program's, with the same portfolio, DEX, program, list, waiting time and pause flag | `ProgramInstancesOracleAmm.oracleAmm_binding_trace`, `oracleAmm_cpi_binding_trace` | no document names it | None | **NOTHING YET**; goes with the OracleAmm decision |
+
 If the Vault leaves main at the switch, D goes with it.
 
 ## E. Tools, no promise of their own
@@ -70,10 +76,12 @@ They go with their last user: `ExitStep`, `ExitStepProofs`, `ExitStepShort`, `Ex
 
 Other files that import the chains, so removing them needs a change there:
 - `Core/Audit/Risk`, `Core/Proofs/OpOutcome`, `OpOutcomeBridge`, `RiskInstances`, `RiskTradeInstances`, `ExitStepToken2022Instances` (ExitStep files)
-- `Audit/Program` with its `ProgramInstances*` (ExitStepCorollaries)
+- `Audit/Program` with its `ProgramInstances*` (ExitStepCorollaries). They hold history promises of their own: A5, A6, V7 and two rows in B
 - `Verify/Ripsolve/Step` (ExitStep)
-- `Verify/HandlerExternal` (Promise6ProgRg, for `CoreRely`), and through it **new code**: `Incentives/Proofs/CoreRely`. Both serve only row 24, so they go with it
+- `Verify/HandlerExternal` (Promise6ProgRg, for `CoreRely`), and through it **new code**: `Incentives/Proofs/CoreRely`. `Incentives/AUDIT.md` 71 reads it too ("the whole transaction keeps what Core relies on", for all fourteen operations). So this one is not only row 24: it goes when `EntryStep.other` is accepted in its place, and that line of the document then changes
 - `Verify/PromiseCertifiedForward` (Promise6ProgRg), `Reward/CrossAudit` with `RewardCrossStep` and `RewardCrossNVSetup` (CrossProgramCustody)
 - `PromiseMasterIndex` (imports, text, and a witness that uses `percolator6_trace_witness`)
 
-INVARIANTS and PROOFS name no theorem of `Audit/ExitStep*`. Row 24, G2 and G4 are the readers of the rest.
+INVARIANTS and PROOFS name no theorem of `Audit/ExitStep*`. Row 24, G2 and G4 are the readers of the rest. Other documents that name something from these files (searched by name in every .md): AUDIT_CORE 17-22, 407 (`CoreOpSpec`, `CoreRely`, `Percolator6World`), README 65, SWAP.md 14, ZTS.md 53-55, `Reward/AUDIT.md` 356, 369, 425 (`coreLinkedCpiRuntime`), `Matchers/AUDIT.md` 180 (the shape `ExitStepIff`), `Incentives/AUDIT.md` 71.
+
+The Incentives history page (main) was checked too: it replaces nothing here. These files say of Incentives only that it leaves Core's money alone.
