@@ -216,7 +216,7 @@ theorem earningNeverGrows : EarningNeverGrows := fun a => by
   omega
 
 theorem works : Works := by
-  intro s now b0 held all dead lockup sameSlot due pendingHeld pendingQueued fits free margin least closing
+  intro s now b0 held all dead lockup sameSlot due pendingQueued fits free margin least closing
   have held' := UInt64.le_iff_toNat_le.mp held
   have all' := UInt64.le_iff_toNat_le.mp all
   have b0' : 0 < s.burn.toNat := UInt64.lt_iff_toNat_lt.mp b0
@@ -239,7 +239,6 @@ theorem works : Works := by
       have := mt UInt64.le_iff_toNat_le.mpr h
       omega
   have takenPending : taken s ≤ s.pending.toNat := Nat.min_le_right _ _
-  have pendingQueued' := UInt64.le_iff_toNat_le.mp pendingQueued
   have usedFit : taken s * s.cap.toNat / s.pending.toNat ≤ s.cap.toNat :=
     Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ takenPending)
   obtain ⟨used, usedEval, usedNat⟩ : ∃ used : UInt64,

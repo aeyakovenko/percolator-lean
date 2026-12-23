@@ -75,14 +75,14 @@ def QueuedRefusedOnlyWhenShort : Prop := ∀ s : Stored,
 def EarningNeverGrows : Prop := ∀ a : Accepted,
   a.p.shares.toNat - a.p.pending.toNat ≤ a.s.shares.toNat - a.s.pending.toNat
 
-/-- 7. A withdrawal that keeps all these rules is accepted, if the books are sound: the receipt's queue is part of its
-    shares and of the vault's queue, and the value fits. A vault that has lost value since the request is no
-    exception. -/
+/-- 7. A withdrawal that keeps all these rules is accepted. The last two say that the books are sound enough: the
+    vault's queue has the shares this burn takes out of it, and the value fits. A vault that has lost value since the
+    request is no exception. -/
 def Works : Prop := ∀ (s : Stored) (now : UInt64),
   0 < s.burn → s.burn ≤ s.shares → s.shares ≤ s.total → DEAD_PV_SHARES.toNat ≤ s.total.toNat - s.burn.toNat →
   s.deposited.toNat + s.lockup.toNat ≤ now.toNat → (s.positions = true → s.deposited < now) →
   (s.delay ≠ 0 → s.burn ≤ s.pending ∧ s.unlock ≤ now) →
-  s.pending ≤ s.shares → s.pending ≤ s.queued → value s < 2 ^ 64 →
+  taken s ≤ s.queued.toNat → value s < 2 ^ 64 →
   payout s ≤ s.free.toNat → s.margin.toNat * 5 ≤ value s - payout s → s.least.toNat ≤ payout s →
   (0 < s.least ∨ s.burn = s.shares) → ∃ p, (pay s now).eval = .ok p
 
