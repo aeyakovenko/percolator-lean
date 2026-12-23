@@ -14,6 +14,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.Headline
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill Percolator.Core.Impl.Settle
 open Percolator.Core.Proofs.Lent
 open Percolator.Core.Proofs.TradeReduces (asTrader)
@@ -58,14 +59,14 @@ private theorem settled {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   have record : ∃ y : Position, (y.long = 0 ∨ y.short = 0) ∧ Stored h.after p h.market h.m.marketId y ∧
       y.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k := by
     have both : (b.x.long = 0 ∨ b.x.short = 0) ∧ (b.y.long = 0 ∨ b.y.short = 0) := by
-      by_cases c : h.x.long = 0
+      by_cases c : h.pos.long = 0
       · simp only [c, ↓reduceIte] at sides
         exact sides
       · simp only [c, ↓reduceIte] at sides
         exact sides.symm
     have ks : b.x.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m b.x.long b.x.short).k ∧
         b.y.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m b.y.long b.y.short).k := by
-      by_cases c : h.x.long = 0
+      by_cases c : h.pos.long = 0
       · simp only [c, ↓reduceIte] at entryA entryB
         exact ⟨entryA, entryB⟩
       · simp only [c, ↓reduceIte] at entryA entryB
@@ -100,13 +101,13 @@ private theorem settled {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
       have at_ : (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k = o.m.short.k := by
         simp [Percolator.Core.Proofs.TradeFill.sideOf, pick, long_, short_]
       rw [at_, s, short.index]
-      simp only [index, pick, d.2, ite_false, marketWith]
+      simp only [index, d.2, ite_false, marketWith]
       rfl
     · have s : l.side = SIDE_LONG := by simp [side, long_]
       have at_ : (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k = o.m.long.k := by
         simp [Percolator.Core.Proofs.TradeFill.sideOf, pick, long_]
       rw [at_, s, long.index]
-      simp only [index, pick, ite_true, marketWith]
+      simp only [index, ite_true, marketWith]
       rfl
   unfold open_
   rw [now, Int.sub_self, Int.mul_zero]
@@ -194,8 +195,8 @@ theorem lentInsuranceComesBack {h : Hit} (done : Done h) (sane : Sane h.before h
         Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf h.m) (TradeDone.read h.before p h.market)) pool
           (asTrader (TradeDone.read h.before p h.market)) := by
     intro p one pool
-    have loser : TradeDone.read h.before h.loser h.market = h.x := by simp only [Hit.x]
-    have taker : TradeDone.read h.before h.taker h.market = h.y := by simp only [Hit.y]
+    have loser : TradeDone.read h.before h.loser h.market = h.pos := by simp only [Hit.pos]
+    have taker : TradeDone.read h.before h.taker h.market = h.tpos := by simp only [Hit.tpos]
     unfold Hit.start
     rcases one with rfl | rfl
     · rw [ite_eq_left rfl, loser]

@@ -12,6 +12,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf one_record)
 open Percolator.Core.Proofs.TradeReduces (asTrader)
@@ -33,7 +34,7 @@ structure MarketKept (m m' : Book) : Prop where
 theorem kept_of {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeReduces.InLimits i.t i.m)
     (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (facts : TakeoverMoney.Facts i o b) :
     MarketKept i.m o.m := by
-  obtain ⟨s', took, added, hand⟩ := facts.hand
+  obtain ⟨s', took, added, hand, -⟩ := facts.hand
   have sides : (TakeoverPiece.sideAt i.m i.x).contracts.toNat ≤ (TakeoverPiece.sideAt i.m i.x).units.toNat := by
     unfold TakeoverPiece.sideAt
     split
@@ -58,7 +59,8 @@ theorem kept_of {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeRed
     obtain ⟨es, el, -⟩ := sides
     rw [at_] at same
     refine ⟨by rw [el], by rw [es, same], hand.pool.1, hand.pool.2.2, hand.pool.2.1,
-      ⟨by rw [el]; exact long.1, by rw [es]; exact moved.less⟩, ⟨by rw [el]; exact long.2, by rw [es]; exact moved.small⟩⟩
+      ⟨by rw [el]; exact long.1, by rw [es]; exact moved.less⟩,
+      ⟨by rw [el]; exact long.2, by rw [es]; exact moved.small⟩⟩
   · have at_ : TakeoverPiece.sideAt i.m i.x = i.m.long := by
       unfold TakeoverPiece.sideAt
       simp [c]
@@ -66,7 +68,8 @@ theorem kept_of {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeRed
     obtain ⟨el, es, -⟩ := sides
     rw [at_] at same
     refine ⟨by rw [el, same], by rw [es], hand.pool.1, hand.pool.2.2, hand.pool.2.1,
-      ⟨by rw [el]; exact moved.less, by rw [es]; exact short.1⟩, ⟨by rw [el]; exact moved.small, by rw [es]; exact short.2⟩⟩
+      ⟨by rw [el]; exact moved.less, by rw [es]; exact short.1⟩,
+      ⟨by rw [el]; exact moved.small, by rw [es]; exact short.2⟩⟩
 
 /-- **The takeover leaves its market's contracts, money, premium average and fees.** -/
 theorem market_kept {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64}

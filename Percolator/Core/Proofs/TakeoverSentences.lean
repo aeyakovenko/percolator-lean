@@ -13,6 +13,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.Headline
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf read purseOf one_record positionOf Stored SameAccount)
 open Percolator.Core.Proofs.Settle (sub_toNat)
@@ -49,8 +50,8 @@ theorem fee_moves {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
   have all := facts done sane f
   have l := all.loser.cash
   have t := all.taker.cash
-  have p : (h.input gains other).p = purseOf h.before h.loser := by simp only [Hit.input]
-  have q : (h.input gains other).q = purseOf h.before h.taker := by simp only [Hit.input]
+  have p : (inputOf h gains other).p = purseOf h.before h.loser := by simp only [inputOf, Hit.tpos]
+  have q : (inputOf h gains other).q = purseOf h.before h.taker := by simp only [inputOf, Hit.pos, Hit.tpos]
   rw [p] at l
   rw [q] at t
   refine ⟨b.fee.toNat, ?_, ?_⟩
@@ -151,15 +152,15 @@ theorem untouched {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {
     obtain ⟨gains, other, o, b, f⟩ := filled done
     refine out (e ▸ ?_)
     have some : legsIn h.before h.loser h.market ≠ [] := fun none_ => by
-      have zero : h.x.long + h.x.short = 0 := by
-        unfold Hit.x TradeDone.read
+      have zero : h.pos.long + h.pos.short = 0 := by
+        unfold Hit.pos TradeDone.read
         rw [none_]
         rfl
       have all := facts done sane f
       have held := all.held
       have pos := UInt64.lt_iff_toNat_lt.mp f.steps.held.2
       have z : (0 : UInt64).toNat = 0 := rfl
-      have x : (h.input gains other).x = h.x := by simp only [Hit.input]
+      have x : (inputOf h gains other).x = h.pos := by simp only [inputOf, Hit.pos, Hit.tpos]
       rw [x, zero, z, TakeoverPiece.worth_zero] at held
       rw [held, z] at pos
       exact Nat.lt_irrefl 0 pos
@@ -186,45 +187,20 @@ theorem share_stays {lock had took fee new mm : Nat} (le : took ≤ had) (fee_ :
 
 /-- What is left of the loser's position, and what the fee may be. -/
 theorem taken_share {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine i)
-    (s : Steps i o b) (all : TakeoverMoney.Facts i o b) : ∃ took : UInt64,
+    (all : TakeoverMoney.Facts i o b) : ∃ took : UInt64,
     took.toNat ≤ (i.x.long + i.x.short).toNat ∧
     b.x.long.toNat + b.x.short.toNat = (i.x.long + i.x.short).toNat - took.toNat ∧
     b.fee.toNat ≤ i.x.lock.toNat * took.toNat / (i.x.long + i.x.short).toNat := by
-  obtain ⟨s', took, added, hand⟩ := all.hand
-  have sides : (TakeoverPiece.sideAt i.m i.x).contracts.toNat ≤ (TakeoverPiece.sideAt i.m i.x).units.toNat := by
-    unfold TakeoverPiece.sideAt
-    split
-    · exact fine.limits.long.1
-    · exact fine.limits.short.1
-  have moved := Proofs.TradeSides.move_ok (UInt64.le_iff_toNat_le.mpr sides) fine.loser.part all.held all.qty.2.1
-    hand.moved
+  obtain ⟨s', took, added, hand, moved, -, -, fee⟩ := all.hand
   have enough := moved.enough
   have z : (0 : UInt64).toNat = 0 := rfl
-  obtain ⟨units, u1, -, fee⟩ := Proofs.Takeover.feeFor_ok s.fee
-  have same : units = took := by
-    by_cases e : b.qty = b.held
-    · rw [ite_eq_left e] at u1
-      have h5 := hand.moved
-      simp only [Impl.TradeSides.move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-        Prod.mk.injEq] at h5
-      obtain ⟨_, -, _, c, -, -, -, -, -, -, -, rfl, -⟩ := h5
-      rw [Scalar.eval_ite, decide_eq_true e] at c
-      exact u1.trans (Except.ok.inj c)
-    · rw [ite_eq_right e] at u1
-      have h5 := hand.moved
-      simp only [Impl.TradeSides.move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-        Prod.mk.injEq] at h5
-      obtain ⟨_, -, _, c, -, -, -, -, -, -, -, rfl, -⟩ := h5
-      rw [Scalar.eval_ite, decide_eq_false e] at c
-      exact Except.ok.inj (u1.symm.trans c)
-  subst same
-  refine ⟨units, enough, ?_, by omega⟩
+  refine ⟨took, enough, ?_, by omega⟩
   have after := hand.sides
   by_cases c : i.x.long = 0
   · rw [ite_eq_right (show ¬ ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from fun ne => ne c)]
       at after
     obtain ⟨-, -, es, el, -⟩ := after
-    have le : units.toNat ≤ i.x.short.toNat := by
+    have le : took.toNat ≤ i.x.short.toNat := by
       rw [c, UInt64.zero_add] at enough
       exact enough
     rw [el, es, z, Nat.zero_add, c, UInt64.zero_add]
@@ -232,19 +208,20 @@ theorem taken_share {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney
   · rw [ite_eq_left (show ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from c)] at after
     obtain ⟨-, -, el, es, -⟩ := after
     have sh := fine.loser.oneSide.resolve_left c
-    have le : units.toNat ≤ i.x.long.toNat := by
+    have le : took.toNat ≤ i.x.long.toNat := by
       rw [sh, UInt64.add_zero] at enough
       exact enough
     rw [el, es, z, Nat.add_zero, sh, UInt64.add_zero]
     exact sub_toNat le
 
-/-- After a takeover the loser keeps the share of their lock that stays with their units, and the taker's lock is full. -/
+/-- After a takeover the loser keeps the share of their lock that stays with their units, and the taker's lock is
+    full. -/
 theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine i) (s : Steps i o b)
     (all : TakeoverMoney.Facts i o b) :
     min (i.x.lock.toNat * (o.x.long.toNat + o.x.short.toNat) / (i.x.long + i.x.short).toNat) o.x.mm.toNat ≤
       o.x.lock.toNat ∧ o.y.lock = o.y.mm := by
-  obtain ⟨took, le, units, fee⟩ := taken_share fine s all
-  obtain ⟨s', took', added, hand⟩ := all.hand
+  obtain ⟨took, le, units, fee⟩ := taken_share fine all
+  obtain ⟨s', took', added, hand, -⟩ := all.hand
   have lx := all.loser.same
   have l1 := all.loser.lock.1
   have calm := hand.loser.lock
@@ -332,9 +309,9 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) (sane : Sane h.before h.pid
     exact Nat.le_refl _
   subst loser
   obtain ⟨raw, cmm, locked⟩ := record o.x f.first.here
-  have ix : (h.input gains other).x = positionOf l := by
+  have ix : (inputOf h gains other).x = positionOf l := by
     rw [← readIs]
-    simp only [Hit.input, Hit.x]
+    simp only [inputOf, Hit.pos]
   have key := both.1
   rw [ix] at key
   have oneSide : o.x.long = 0 ∨ o.x.short = 0 := by
@@ -343,7 +320,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) (sane : Sane h.before h.pid
     have so := sound done sane b.fee
     have both_ := Proofs.TradeEffects.one_side_after f.run so
     have bx : b.x.long = 0 ∨ b.x.short = 0 := by
-      by_cases c : h.x.long = 0
+      by_cases c : h.pos.long = 0
       · simp only [c, ↓reduceIte] at both_
         exact both_.1
       · simp only [c, ↓reduceIte] at both_

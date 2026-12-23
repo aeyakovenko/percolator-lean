@@ -9,6 +9,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read Stored SameAccount own open1 Counts counts_of
   counts_before counts_after)
@@ -110,7 +111,7 @@ theorem stored {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gai
   have so := sound done sane b.fee
   have sides := Proofs.TradeEffects.one_side_after f.run so
   have both : (b.x.long = 0 ∨ b.x.short = 0) ∧ (b.y.long = 0 ∨ b.y.short = 0) := by
-    by_cases c : h.x.long = 0
+    by_cases c : h.pos.long = 0
     · simp only [c, ↓reduceIte] at sides
       exact sides
     · simp only [c, ↓reduceIte] at sides
@@ -144,11 +145,11 @@ structure Follows (h : Hit) (g : Rec.Leg → Nat) (old new : Nat) : Prop where
 /-- A number of the two positions that the fill starts from, added up, is that of the two records. -/
 theorem of_starts {h : Hit} (done : Done h) (fee : UInt64) (g : Position → Nat)
     (free : ∀ (p : Position) (l : UInt64), g { p with lock := l } = g p) :
-    g (h.start fee h.buyer) + g (h.start fee h.seller) = g h.x + g h.y := by
-  have l : g (h.start fee h.loser) = g h.x := by
+    g (h.start fee h.buyer) + g (h.start fee h.seller) = g h.pos + g h.tpos := by
+  have l : g (h.start fee h.loser) = g h.pos := by
     unfold Hit.start
     rw [ite_eq_left rfl, free]
-  have t : g (h.start fee h.taker) = g h.y := by
+  have t : g (h.start fee h.taker) = g h.tpos := by
     unfold Hit.start
     rw [ite_eq_right done.two.symm]
   rcases (buyer_seller done).2 with ⟨e1, e2⟩ | ⟨e1, e2⟩ <;> rw [e1, e2, l, t]
@@ -181,15 +182,15 @@ theorem counted {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
   rw [ite_eq_right done.two.symm] at vL vS vU
   have nu := counts_after uStored uSide
   have nv := counts_after vStored vSide
-  have pu : Counts h.before h.loser h.market h.x := counts_before sane (done.parties (.inl rfl)).1
-  have pv : Counts h.before h.taker h.market h.y := counts_before sane (done.parties (.inr rfl)).1
+  have pu : Counts h.before h.loser h.market h.pos := counts_before sane (done.parties (.inl rfl)).1
+  have pv : Counts h.before h.taker h.market h.tpos := counts_before sane (done.parties (.inr rfl)).1
   have long := add_eq n.2.1 (of_starts done b.fee (·.long.toNat) fun _ _ => rfl)
-    (of_ends (h.x.long = 0) b.x b.y (·.long.toNat))
+    (of_ends (h.pos.long = 0) b.x b.y (·.long.toNat))
   have short := add_eq n.2.2 (of_starts done b.fee (·.short.toNat) fun _ _ => rfl)
-    (of_ends (h.x.long = 0) b.x b.y (·.short.toNat))
-  have legs := add_eq n.1 (of_starts done b.fee hasUnits fun _ _ => rfl) (of_ends (h.x.long = 0) b.x b.y hasUnits)
+    (of_ends (h.pos.long = 0) b.x b.y (·.short.toNat))
+  have legs := add_eq n.1 (of_starts done b.fee hasUnits fun _ _ => rfl) (of_ends (h.pos.long = 0) b.x b.y hasUnits)
   have unpaid := add_eq owed (of_starts done b.fee (·.unpaid.toNat) fun _ _ => rfl)
-    (of_ends (h.x.long = 0) b.x b.y (·.unpaid.toNat))
+    (of_ends (h.pos.long = 0) b.x b.y (·.unpaid.toNat))
   have i1 : own h.after h.loser h.market (units SIDE_LONG) = b.x.long.toNat := nu.long.trans (by rw [uL])
   have i2 : own h.after h.loser h.market (units SIDE_SHORT) = b.x.short.toNat := nu.short.trans (by rw [uS])
   have i3 : own h.after h.loser h.market (·.posPnl.toNat) = b.x.unpaid.toNat := nu.unpaid.trans (by rw [uU])

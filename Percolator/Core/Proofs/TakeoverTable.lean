@@ -18,6 +18,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.Exact Percolator.Core.Audit.Never
 open Percolator.Core.Audit.Resolve (Covered)
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.Never (MarketsLast)
 open Percolator.Core.Proofs.TradeDone (read own open1 counts_of one_record positionOf Stored SameAccount)
@@ -328,7 +329,7 @@ private theorem sum_without (g : Pubkey → Nat) (p : Pubkey) : ∀ ps : List Pu
 theorem units_fall {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeReduces.InLimits i.t i.m)
     (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (one : i.x.long = 0 ∨ i.x.short = 0)
     (facts : TakeoverMoney.Facts i o b) : b.x.long.toNat ≤ i.x.long.toNat ∧ b.x.short.toNat ≤ i.x.short.toNat := by
-  obtain ⟨s', took, added, hand⟩ := facts.hand
+  obtain ⟨s', took, added, hand, -⟩ := facts.hand
   have sides : (TakeoverPiece.sideAt i.m i.x).contracts.toNat ≤ (TakeoverPiece.sideAt i.m i.x).units.toNat := by
     unfold TakeoverPiece.sideAt
     split
@@ -376,13 +377,14 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   obtain ⟨gains, other, o, b, f⟩ := filled done
   obtain ⟨y, oneSide, stored_, long, short, -⟩ := stored done sane f (.inl rfl)
   rw [ite_eq_left rfl] at long short
-  have less : b.x.long.toNat ≤ h.x.long.toNat ∧ b.x.short.toNat ≤ h.x.short.toNat := by
+  have less : b.x.long.toNat ≤ h.pos.long.toNat ∧ b.x.short.toNat ≤ h.pos.short.toNat := by
     have key (i : Input) (limits : Proofs.TradeReduces.InLimits i.t i.m)
         (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (one : i.x.long = 0 ∨ i.x.short = 0)
         (all : TakeoverMoney.Facts i o b) (x : Position) (is : i.x = x) :
         b.x.long.toNat ≤ x.long.toNat ∧ b.x.short.toNat ≤ x.short.toNat := is ▸ units_fall limits part one all
     have all := fine done sane f
-    exact key (h.input gains other) all.limits all.loser.part all.loser.oneSide (facts done sane f) h.x (by simp only [Hit.input])
+    exact key (inputOf h gains other) all.limits all.loser.part all.loser.oneSide (facts done sane f) h.pos
+      (by simp only [inputOf, Hit.pos])
   rw [traded] at inLegs
   unfold Stored at stored_
   split at stored_
@@ -400,7 +402,7 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   have now := (kinds_after done sane h.market).2.2.2 done.records.2.2
   have z : (0 : UInt64).toNat = 0 := rfl
   have pos (u : UInt64) (ne : u ≠ 0) : 0 < u.toNat := Nat.pos_of_ne_zero fun c => ne (UInt64.toNat_inj.mp c)
-  have xpos : h.x.long ≠ 0 ∨ h.x.short ≠ 0 := by
+  have xpos : h.pos.long ≠ 0 ∨ h.pos.short ≠ 0 := by
     rcases some with a | a
     · refine .inl fun c => ?_
       have := pos _ a
@@ -414,8 +416,8 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
       have le := less.2
       rw [c, z] at le
       omega
-  obtain ⟨l, el, lmem, lk⟩ : ∃ l, h.x = positionOf l ∧ l ∈ positions h.before h.loser ∧ l.market = h.market := by
-    unfold Hit.x TradeDone.read at xpos ⊢
+  obtain ⟨l, el, lmem, lk⟩ : ∃ l, h.pos = positionOf l ∧ l ∈ positions h.before h.loser ∧ l.market = h.market := by
+    unfold Hit.pos TradeDone.read at xpos ⊢
     rcases one_record (k := h.market) sane was with e0 | ⟨l, e0, lmem, lk⟩
     · rw [e0] at xpos
       exact (xpos.elim (fun a => a rfl) (fun a => a rfl)).elim
@@ -427,7 +429,7 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
     rfl
   have sides : l'.side = l.side ∧ l'.rawBasis.toNat ≤ l.rawBasis.toNat := by
     have raw := holds.numbers.1
-    have hx : h.x.long = 0 ∨ h.x.short = 0 := (numbers_of done sane (.inl rfl)).oneSide
+    have hx : h.pos.long = 0 ∨ h.pos.short = 0 := (numbers_of done sane (.inl rfl)).oneSide
     have lx : (positionOf l).long = if l.side = SIDE_LONG then l.rawBasis else 0 := rfl
     have sx : (positionOf l).short = if l.side = SIDE_SHORT then l.rawBasis else 0 := rfl
     rw [el, lx, sx] at less xpos hx
@@ -605,7 +607,8 @@ theorem exactCounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         obtain ⟨mem, a, b⟩ := rest_mem p has
         rw [(same p (others p a b (.inl (are p mem)))).2]
       constructor
-      · have first := sum_without (fun p => Proofs.Exact.share h.before p k f) h.loser ps once (empty h.loser done.records.1)
+      · have first := sum_without (fun p => Proofs.Exact.share h.before p k f) h.loser ps once
+          (empty h.loser done.records.1)
         have second := sum_without (fun p => Proofs.Exact.share h.before p k f) h.taker (ps.filter (· ≠ h.loser))
           (once.filter _)
           (fun out => empty h.taker done.records.2.1 fun mem =>
@@ -614,7 +617,8 @@ theorem exactCounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         have e' : heldIn h.before rest k f = (rest.map fun p => Proofs.Exact.share h.before p k f).sum := rfl
         rw [e, e', first, second, Nat.add_assoc]
       · rw [← unchanged]
-        change Proofs.Exact.share h.after h.loser k f + (Proofs.Exact.share h.after h.taker k f + heldIn h.after rest k f) = _
+        change Proofs.Exact.share h.after h.loser k f +
+          (Proofs.Exact.share h.after h.taker k f + heldIn h.after rest k f) = _
         rw [Nat.add_assoc]
     have old := counted_ k isBefore
     unfold Counted at old ⊢
@@ -627,7 +631,8 @@ theorem exactCounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
       have l := c1.eq
       have s := c2.eq
       have n := c4.eq
-      have e (p : Pubkey) (c : Chain) (g : Rec.Leg → Nat) : own c p h.market g = Proofs.Exact.share c p h.market g := rfl
+      have e (p : Pubkey) (c : Chain) (g : Rec.Leg → Nat) :
+          own c p h.market g = Proofs.Exact.share c p h.market g := rfl
       simp only [e] at l s n
       change _ = (marketAt h.before h.market).rawBasisLong.toNat + _ + _ at l
       change _ = (marketAt h.before h.market).rawBasisShort.toNat + _ + _ at s
