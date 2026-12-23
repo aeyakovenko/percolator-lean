@@ -18,7 +18,7 @@ inductive LiveOp where
   | depositCollateral | withdrawCollateral | depositInsurance | withdrawInsurance
   | refreshLeg | trade | liquidate | clearDeadLeg
   | startWindDown | resolveMarket | claimResolved | closeAccount
-  | claimReward | setPortfolioMatcher | tradeWithMatcher | depositBuffer | withdrawBuffer | closeMarket
+  | claimReward | setPortfolioMatcher | tradeWithMatcher | depositBuffer | withdrawBuffer
   deriving DecidableEq
 def LiveOp.code : LiveOp → UInt8
   | .initDex => IxOp.initDex | .createMarket => IxOp.createMarket
@@ -31,7 +31,7 @@ def LiveOp.code : LiveOp → UInt8
   | .claimResolved => IxOp.claimResolved | .closeAccount => IxOp.closeAccount
   | .claimReward => IxOp.claimReward | .setPortfolioMatcher => IxOp.setPortfolioMatcher
   | .tradeWithMatcher => IxOp.tradeWithMatcher | .depositBuffer => IxOp.depositBuffer
-  | .withdrawBuffer => IxOp.withdrawBuffer | .closeMarket => IxOp.closeMarket
+  | .withdrawBuffer => IxOp.withdrawBuffer
 
 section Handlers
 open Percolator.Core
@@ -43,17 +43,16 @@ def LiveOp.handler : LiveOp → Ptr → SolanaM Unit
   | .refreshLeg => Impl.handleRefreshLegDsl | .trade => Impl.handleTradeDsl
   | .liquidate => TradeAndLiqOps.handleLiquidate | .clearDeadLeg => TradeAndLiqOps.handleClearDeadLeg
   | .startWindDown => SimpleOps.handleStartWindDown | .resolveMarket => SimpleOps.handleResolveMarket
-  | .claimResolved => TradeAndLiqOps.handleClaimResolved | .closeAccount => Impl.ClosePortfolio.closePortfolioEntry
-  | .claimReward => VaultOps.handleClaimReward | .setPortfolioMatcher => Impl.SetMatcher.setMatcherEntry
+  | .claimResolved => TradeAndLiqOps.handleClaimResolved | .closeAccount => SimpleOps.handleCloseAccount
+  | .claimReward => VaultOps.handleClaimReward | .setPortfolioMatcher => SimpleOps.handleSetPortfolioMatcher
   | .tradeWithMatcher => Impl.tradeWithMatcherEntry
   | .depositBuffer => VaultOps.handleDepositBuffer | .withdrawBuffer => VaultOps.handleWithdrawBuffer
-  | .closeMarket => Impl.CloseMarket.closeMarketEntry
 /-- One ordered list drives the proof of routing and the check against Core's dispatcher. -/
 def liveOps : List LiveOp :=
   [.initDex, .createMarket, .updateOracle, .initPortfolio, .depositCollateral, .withdrawCollateral,
    .depositInsurance, .withdrawInsurance, .refreshLeg, .trade, .liquidate, .clearDeadLeg, .startWindDown,
-   .resolveMarket, .claimResolved, .closeAccount, .closeMarket, .claimReward, .setPortfolioMatcher,
-   .tradeWithMatcher, .depositBuffer, .withdrawBuffer]
+   .resolveMarket, .claimResolved, .closeAccount, .claimReward, .setPortfolioMatcher, .tradeWithMatcher,
+   .depositBuffer, .withdrawBuffer]
 
 def route (o : UInt8) (input : Ptr) : SolanaM Unit :=
   liveOps.foldr (fun op rest => if o == op.code then op.handler input else rest)
@@ -70,12 +69,12 @@ theorem route_cases {o : UInt8} {input : Ptr} {s s' : SvmState}
     split at h
     · exact ⟨op, beq_iff_eq.mp ‹_›, h⟩
     · exact ih h
-/-- Deleted / unassigned instruction opcodes: `1`, `3`, `15`, `18`, `20`, and `op ≥ 27`. -/
-def isDeadOp (op : UInt8) : Prop := op = 1 ∨ op = 3 ∨ op = 15 ∨ op = 18 ∨ op = 20 ∨ 27 ≤ op.toNat
+/-- Deleted / unassigned instruction opcodes: `1`, `3`, `15`, `18`, `20`, and `op ≥ 26`. -/
+def isDeadOp (op : UInt8) : Prop := op = 1 ∨ op = 3 ∨ op = 15 ∨ op = 18 ∨ op = 20 ∨ 26 ≤ op.toNat
 /-- Exact P&L fixed-point denominator `POS_SCALE * K_SCALE = 10^10`. -/
 def chainPnlDenom : Nat := POS_SCALE.toNat * K_SCALE.toNat
 private theorem dead_beq_false (op c : UInt8) (hDead : isDeadOp op)
-    (hc : c ≠ 1 ∧ c ≠ 3 ∧ c ≠ 15 ∧ c ≠ 18 ∧ c ≠ 20 ∧ c.toNat < 27) : (op == c) = false := by
+    (hc : c ≠ 1 ∧ c ≠ 3 ∧ c ≠ 15 ∧ c ≠ 18 ∧ c ≠ 20 ∧ c.toNat < 26) : (op == c) = false := by
   unfold isDeadOp at hDead
   grind
 variable {input : Ptr} {s s1 : SvmState} {n : UInt64} {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
