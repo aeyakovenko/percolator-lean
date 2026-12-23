@@ -1,5 +1,5 @@
 import Percolator.Incentives.Proofs.IncentivesAdmin
-import LeanSVM.Verify.MemBytes
+import LeanSVM.Verify.TransactionDsl
 
 /-!
 # Percolator.Incentives.Proofs.IncentivesCloseCheckpoint
@@ -64,10 +64,6 @@ theorem closeCheckpoint_bounded : closeCheckpoint.Bounded :=
 theorem closeCheckpoint_safe : closeCheckpoint.Safe :=
   closeCheckpoint.safe (specT := chkSpec) (specD := ownerSpec) (by simp [closeCheckpoint])
     (by simp [closeCheckpoint]) rfl rfl (by simp [closeCheckpoint]) rfl
-    (fun _ _ _ _ _ _ _ _ _ f hf => by
-      simp only [closeCheckpoint, LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_singleton] at hf
-      rw [hf]
-      decide)
 
 /-! ### 2. What a successful evaluation says -/
 
@@ -115,9 +111,8 @@ structure CloseFacts (x : Query.Inputs (Fin CloseCheckpoint.count)) (slot : UInt
     (x.acct CloseCheckpoint.checkpoint).lamports.toNat < 2 ^ 64
 
 theorem closeCheckpoint_facts {x : Query.Inputs (Fin CloseCheckpoint.count)} {slot : UInt64}
-    {fs : Contract.Words} (h : closeCheckpoint.eval x slot = .ok fs) :
-    CloseFacts x slot ∧ fs = [(0, DEAD_MAGIC.toUInt64)] := by
-  obtain ⟨_, hLam, a, hFull, b, hComp, hFs⟩ := (Query.Close.eval_ok ..).mp h
+    (h : closeCheckpoint.eval x slot = .ok ()) : CloseFacts x slot := by
+  obtain ⟨_, hLam, a, hFull, b, hComp⟩ := (Query.Close.eval_ok ..).mp h
   obtain ⟨hSat, _, hRead⟩ := (guardedRead_eval_ok_iff ..).mp hFull
   have hChk := hSat (CloseCheckpoint.checkpoint, chkSpec) (by simp [closeCheckpoint])
   have hOwn := hSat (CloseCheckpoint.owner, ownerSpec) (by simp [closeCheckpoint])
@@ -135,8 +130,7 @@ theorem closeCheckpoint_facts {x : Query.Inputs (Fin CloseCheckpoint.count)} {sl
   simp only [closeCheckpoint, VerifiedCloseHandlerSilent.toCloseModel, Query.Scalar.eval_ok_bind,
     Query.Scalar.eval_ok_require] at hComp
   obtain ⟨r, hr, hOpen⟩ := hComp
-  refine ⟨⟨hOwn.signer rfl, hChk.tag _ _ rfl, of_decide_eq_true h1T, of_decide_eq_true h2T, ?_, ?_, hLam⟩,
-    hFs.symm⟩
+  refine ⟨hOwn.signer rfl, hChk.tag _ _ rfl, of_decide_eq_true h1T, of_decide_eq_true h2T, ?_, ?_, hLam⟩
   · simp only [Bool.or_eq_true, beq_iff_eq] at hDone
     exact or_assoc.mp hDone
   · have := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hOpen)
@@ -180,86 +174,60 @@ private theorem dispatch_run (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckp
   rw [CheckedDispatch.bind_ok (parsePrefixStrict_valid_mem (s := S.slots.sPre) CloseCheckpoint.count
     IErr.badParams S.slots hN (fun _ => S.nonDup _) rfl)]
 
+/-- The declared handler as an instruction: its result, and the accounts right after it. -/
+private theorem closeCheckpoint_valid (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckpoint.count ≤ ms.length)
+    (hLen : 1 ≤ ix.size) (hTag : byteArrayRead ix 0 = 6) :
+    (closeCheckpoint.model (closeInputs c pid ms sg ix hN) c.slot).ValidatesTo
+      (closeCheckpoint.after (closeInputs c pid ms sg ix hN) c.slot c.acctOrEmpty) (fun _ _ => False) ⟨pid, ms, sg⟩ c
+      (IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid)) := by
+  obtain ⟨w, hClk⟩ := clock_run S
+  exact closeCheckpoint.verify_close_silent closeCheckpoint_safe closeCheckpoint_bounded S.slots
+    (prefixIndex CloseCheckpoint.count hN) (fun _ => S.nonDup _) STACK_MEM_HI c.slot
+    (prog := IncentivesModule.dispatch ACC_MEM_LO) hClk (dispatch_run S hN hLen hTag)
+
 /-- The transaction result of Op 6 is the result of the declared contract. -/
 theorem closeCheckpoint_outcome (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckpoint.count ≤ ms.length)
     (hLen : 1 ≤ ix.size) (hTag : byteArrayRead ix 0 = 6) :
     (closeCheckpoint.model (closeInputs c pid ms sg ix hN) c.slot).Outcome (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      (incOk c pid ms sg ix) (runInc c pid ms sg ix).accts := by
-  obtain ⟨w, hClk⟩ := clock_run S
-  exact Contract.refines (prog := IncentivesModule.dispatch) (ix := ix)
-    (closeCheckpoint.verify_close_silent closeCheckpoint_safe closeCheckpoint_bounded S.slots
-      (prefixIndex CloseCheckpoint.count hN) (fun _ => S.nonDup _) STACK_MEM_HI c.slot hClk
-      (dispatch_run S hN hLen hTag))
+      (incOk c pid ms sg ix) (runInc c pid ms sg ix).accts :=
+  Contract.ValidatesTo.refines (prog := IncentivesModule.dispatch) (ix := ix)
+    (fun enabled => closeCheckpoint.toCloseModel.after_sameLive _ c.slot
+      ((closeCheckpoint.toCloseModel.enabled closeCheckpoint_safe _ c.slot).mp enabled))
+    (closeCheckpoint_valid S hN hLen hTag)
 
 private theorem close_eval (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckpoint.count ≤ ms.length)
     (hLen : 1 ≤ ix.size) (hTag : byteArrayRead ix 0 = 6) (hOk : incOk c pid ms sg ix = true) :
     CloseFacts (closeInputs c pid ms sg ix hN) c.slot ∧
-      closeCheckpoint.eval (closeInputs c pid ms sg ix hN) c.slot = .ok [(0, DEAD_MAGIC.toUInt64)] := by
-  obtain ⟨fs, hEv⟩ := (closeCheckpoint.toCloseModel.enabled closeCheckpoint_safe _ c.slot).mp
+      closeCheckpoint.eval (closeInputs c pid ms sg ix hN) c.slot = .ok () := by
+  have hEv := (closeCheckpoint.toCloseModel.enabled closeCheckpoint_safe _ c.slot).mp
     ((closeCheckpoint_outcome S hN hLen hTag).1.mp hOk)
-  obtain ⟨facts, rfl⟩ := closeCheckpoint_facts hEv
-  exact ⟨facts, hEv⟩
+  exact ⟨closeCheckpoint_facts hEv, hEv⟩
 
-private theorem marker_readback (w : SvmState) (p : Ptr) :
-    (w.writeU64 p DEAD_MAGIC.toUInt64).readU32 p = DEAD_MAGIC := by
-  have byte (k : Nat) (hk : k < 8) := MemBytes.writeU64_mem_byte w p DEAD_MAGIC.toUInt64 hk
-  have b0 := byte 0 (by decide)
-  have b1 := byte 1 (by decide)
-  have b2 := byte 2 (by decide)
-  have b3 := byte 3 (by decide)
-  rw [show p + UInt64.ofNat 0 = p from u64_add_0 p] at b0
-  change (w.writeU64 p _).mem (p + 1) = _ at b1
-  change (w.writeU64 p _).mem (p + 2) = _ at b2
-  change (w.writeU64 p _).mem (p + 3) = _ at b3
-  simp only [SvmState.readU32, b0, b1, b2, b3]
-  decide
-
-/-- After a successful close the record in the program's own memory carries the dead marker. -/
-private theorem marked_dead (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckpoint.count ≤ ms.length)
+/-- Right after a successful close the address of the record holds nothing. -/
+private theorem holds_nothing (S : LocalTxSetup c ms sg ix pid) (hN : CloseCheckpoint.count ≤ ms.length)
     (hLen : 1 ≤ ix.size) (hTag : byteArrayRead ix 0 = 6) {post : SvmState}
     (hDisp : IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post) :
-    post.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = DEAD_MAGIC := by
-  obtain ⟨w, hClk⟩ := clock_run S
+    let gone := (commitIx c ms sg post).acctOrEmpty (ms[1]'(Nat.lt_of_lt_of_le (by decide) hN)).key
+    gone.lamports = 0 ∧ gone.data.size = 0 ∧ gone.owner = systemProgId := by
   have hEv := (close_eval S hN hLen hTag (incOk_iff_ok.mpr ⟨post, hDisp⟩)).2
-  let index := prefixIndex CloseCheckpoint.count hN
-  have readLam (k : Fin CloseCheckpoint.count) : AccountView.lamports (S.slots.slotPtr (index k)) w =
-      .ok ((closeInputs c pid ms sg ix hN).acct k).lamports w := by
-    have info := S.slots.slot_info (S.nonDup (index k))
-    have hdr : SpanValid (S.slots.slotPtr (index k)) 88 := ⟨Nat.le_trans (by decide) info.1, by
-      change _ + 88 < _
-      omega⟩
-    have eq := hClk.mem.readU64_outside hdr (off := ABI.accLamportsOffset) (by decide) (fun _ _ => id)
-    exact (TxForward.fwd_lamports ..).run.trans (congrArg (fun v => SvmStep.ok v w) (eq.trans info.2.2.2.2.2.1))
-  have hPerf := closeCheckpoint.performs_silent closeCheckpoint_bounded S.slots.ixSlice_len_toNat
-    (fun hIx => Query.decodeSlots (t := S.slots.sPre) S.slots index (fun _ => S.nonDup _) (MemStackOr.refl _ _) hIx)
-    hClk.run (readLam _) (readLam _)
-  rw [hEv, ← dispatch_run S hN hLen hTag] at hPerf
-  dsimp only [VerifiedCloseHandlerSilent.PerformsSilent] at hPerf
-  rw [VerifiedCloseHandlerSilent.wordStores_tailSilent_eq] at hPerf
-  have hPost := (SvmStep.ok.inj (hDisp.symm.trans hPerf)).2
-  have h1 : 1 < ms.length := Nat.lt_of_lt_of_le (by decide) hN
-  have h2 : 2 < ms.length := Nat.lt_of_lt_of_le (by decide) hN
-  have info1 := serializeTx_slot_info c ms sg ix pid S.bounds h1 (nonDup_of_local S h1)
-  have info2 := serializeTx_slot_info c ms sg ix pid S.bounds h2 (nonDup_of_local S h2)
-  have data := dataPtr_toNat_eq pid S.bounds h1 (nonDup_of_local S h1)
-  have apart := slot_disjoint_ne S h1 h2 (by decide)
-  have pad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
-  have lam : ABI.accLamportsOffset.toNat = 72 := rfl
-  have b1 := info1.2.1
-  have b2 := info2.2.1
-  have lam1 : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accLamportsOffset).toNat = _ :=
-    MathAuto.toNat_add_eq (by omega)
-  have lam2 : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2 + ABI.accLamportsOffset).toNat = _ :=
-    MathAuto.toNat_add_eq (by omega)
-  subst hPost
-  refine (MemBytes.readU32_writeU64_disj _ (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accLamportsOffset) _ _
-    (by omega) (by omega) (by omega)).trans ?_
-  refine (MemBytes.readU32_writeU64_disj _ (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2 + ABI.accLamportsOffset) _ _
-    (by omega) (by omega) (by omega)).trans ?_
-  change (w.writeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + 0) DEAD_MAGIC.toUInt64).readU32
-    (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = DEAD_MAGIC
-  rw [u64_add_0]
-  exact marker_readback w _
+  obtain ⟨_, writable, _, _⟩ := closeCheckpoint_safe _ _ hEv
+  have valid := closeCheckpoint_valid S hN hLen hTag
+  rw [hDisp] at valid
+  cases valid with
+  | ok _ bytes =>
+    have now := commitIx_of_encodes bytes (ms[1]'(Nat.lt_of_lt_of_le (by decide) hN)).key
+    rw [show metaIsWritable ms (ms[1]'(Nat.lt_of_lt_of_le (by decide) hN)).key = true from writable,
+      ite_eq_left rfl] at now
+    intro gone
+    have eq : gone = closeCheckpoint.after (closeInputs c pid ms sg ix hN) c.slot c.acctOrEmpty
+        (ms[1]'(Nat.lt_of_lt_of_le (by decide) hN)).key := AgaveAuto.acctOrEmpty_eq_of_lookup now
+    rw [eq]
+    unfold VerifiedCloseHandlerSilent.after Query.Close.after Query.Close.model
+    rw [show closeCheckpoint.toCloseModel.eval (closeInputs c pid ms sg ix hN) c.slot = .ok () from hEv]
+    refine ⟨(Contract.released_lamports ..).trans ?_, ?_, ?_⟩
+    · exact (congrArg ChainAcct.lamports (ite_eq_left rfl)).trans (UInt64.sub_self _)
+    · exact congrArg (fun a : ChainAcct => a.data.size) (ite_eq_left rfl)
+    · exact congrArg ChainAcct.owner (ite_eq_left rfl)
 
 end Run
 
@@ -283,7 +251,7 @@ theorem closeCheckpoint_effect {c : Chain} {pid : Pubkey} {cfg chk owner : TxAcc
   let ms := cfg :: chk :: owner :: rest
   have hN : CloseCheckpoint.count ≤ ms.length := Nat.le_add_left 3 rest.length
   obtain ⟨facts, hEv⟩ := close_eval S hN hLen hTag hOk
-  obtain ⟨hNe, _, hWr, _, _⟩ := closeCheckpoint_safe _ _ _ hEv
+  obtain ⟨hNe, _, hWr, _⟩ := closeCheckpoint_safe _ _ hEv
   have hNe' : owner.key ≠ chk.key := fun h => hNe h.symm
   have hWr' : metaIsWritable ms owner.key = true := hWr
   have step := closeCheckpoint_outcome S hN hLen hTag
@@ -291,18 +259,15 @@ theorem closeCheckpoint_effect {c : Chain} {pid : Pubkey} {cfg chk owner : TxAcc
     rw [step.2, hOk]
     rfl
   have hModel : closeCheckpoint.model (closeInputs c pid ms sg ix hN) c.slot =
-      .seq (.words chk.key [(0, DEAD_MAGIC.toUInt64)])
-        (.transfer chk.key owner.key (c.acctOrEmpty chk.key).lamports) := by
+      .transfer chk.key owner.key (c.acctOrEmpty chk.key).lamports := by
     change Query.Close.contract _ _ _ (closeCheckpoint.eval _ _) = _
     rw [hEv]
     rfl
-  have hOther : ∀ k, k ≠ chk.key → (Contract.words chk.key [(0, DEAD_MAGIC.toUInt64)]).apply c.acctOrEmpty k =
-      c.acctOrEmpty k := fun k h => Query.Update2.words_other chk.key k _ c.acctOrEmpty h
   have hOwn : c'.accts owner.key =
       if o.lamports + (c.acctOrEmpty chk.key).lamports == 0 then none
       else some { o with lamports := o.lamports + (c.acctOrEmpty chk.key).lamports } := by
     rw [hRes, hModel]
-    simp only [Contract.commit, hWr', ↓reduceIte, Contract.apply, hNe', hOther owner.key hNe']
+    simp only [Contract.commit, hWr', ↓reduceIte, Contract.apply, hNe']
     rfl
   have hZero : (o.lamports + (c.acctOrEmpty chk.key).lamports == 0) = true → c.accts owner.key = none := by
     intro h
@@ -317,7 +282,7 @@ theorem closeCheckpoint_effect {c : Chain} {pid : Pubkey} {cfg chk owner : TxAcc
       exact absurd (UInt64.toNat_inj.mp (Nat.add_eq_zero_iff.mp hz).1) (ha ▸ hLive owner.key hWr' a hA)
   refine ⟨?_, ?_, ?_, ?_, facts.magic⟩
   · rw [hRes]
-    exact closeCheckpoint.toCloseModel.reaped closeCheckpoint_safe _ c.slot ⟨_, hEv⟩
+    exact closeCheckpoint.toCloseModel.reaped closeCheckpoint_safe _ c.slot hEv
   · by_cases hz : (o.lamports + (c.acctOrEmpty chk.key).lamports == 0) = true
     · have hNone := hZero hz
       rw [ite_eq_left hz] at hOwn
@@ -343,7 +308,7 @@ theorem closeCheckpoint_effect {c : Chain} {pid : Pubkey} {cfg chk owner : TxAcc
     · exact h
     · refine h.trans ?_
       rw [hModel]
-      simp only [Contract.apply, hC, hO, ↓reduceIte, hOther k hC]
+      simp only [Contract.apply, hC, hO, ↓reduceIte]
       cases hA : c.accts k with
       | none => simp [Chain.acctOrEmpty, hA]
       | some a =>
@@ -397,6 +362,6 @@ theorem op6_closeReceiptCheckpoint_proved : Op6CloseReceiptCheckpoint := by
     rw [dispatch_op6 hB hLen hTag, VerifiedCloseHandlerSilent.entry, StrictInput.bind_error hRej] at hDisp
     cases hDisp
   · intro c pid cfg chk owner rest sg ix post ms S hLen hTag hDisp
-    exact marked_dead S (Nat.le_add_left 3 rest.length) hLen hTag hDisp
+    exact holds_nothing S (Nat.le_add_left 3 rest.length) hLen hTag hDisp
 
 end Percolator.Incentives.Proofs

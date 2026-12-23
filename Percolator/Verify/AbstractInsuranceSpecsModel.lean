@@ -4,6 +4,7 @@ import LeanSVM.Verify.SharePoolAuto
 import LeanSVM.Verify.UInt64ArithAuto
 import Percolator.Verify.TypedInsCpiForward
 import Percolator.Verify.TypedToken2022Guard
+import Percolator.Verify.ClosedAccount
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input Percolator Percolator.InsuranceModule
 open LeanSVM.Verify.CpiInvokeAuto (signedCall_of_checked resolveMeta)
@@ -151,6 +152,8 @@ abbrev CoreInsWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler
   CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawInsurance MktOff.insurance
 abbrev CoreBufWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : Prop :=
   CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawBuffer MktOff.buffer
+/-- A successful `CloseReceipt` was signed by the stored owner of an empty receipt, and right after it the address of
+    the receipt holds nothing. -/
 theorem compiled_closeReceipt_auth {input : Ptr} {s s' : SvmState}
     (h : InsuranceModule.handleCloseReceipt input s = .ok () s') :
     ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
@@ -159,30 +162,28 @@ theorem compiled_closeReceipt_auth {input : Ptr} {s s' : SvmState}
       s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_INS_RECPT ∧
       readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
       s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) = 0 ∧
-      ((AccountView.dataPtr receipt).toNat + InsRecOff.size.toNat ≤ 2 ^ 64 → (owner + ABI.accLamportsOffset).toNat + 8
-      ≤ 2 ^ 64 → (receipt + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64 → spansDisjoint (owner + ABI.accLamportsOffset) 8
-      (AccountView.dataPtr receipt + InsRecOff.magic) 4 → spansDisjoint (receipt + ABI.accLamportsOffset) 8
-      (AccountView.dataPtr receipt + InsRecOff.magic) 4 → s'.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) =
-      MAGIC_CLOSED) := by
+      (receipt.toNat + 88 ≤ 2 ^ 64 → ClosedAccount.Empty s' receipt) := by
   unfold InsuranceModule.handleCloseReceipt at h
   obtain ⟨⟨receipt, owner, ix, progId⟩, hparse, h⟩ := LeanSVM.Verify.SymExec.step_parseStrict2 h
-  simp only [InsuranceModule.closeAction, InsuranceModule.closeQuery, InsuranceModule.closeWrites,
+  have closed : receipt.toNat + 88 ≤ 2 ^ 64 → ClosedAccount.Empty s' receipt := by
+    intro bound
+    unfold LeanSVM.Verify.Query.Close.runNoClock LeanSVM.Verify.Query.Close.run at h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+    exact (ClosedAccount.closed_empty bound).of_mem_eq (ClosedAccount.tail_state h).1
+  simp only [InsuranceModule.closeAction, InsuranceModule.closeQuery,
     LeanSVM.Verify.Query.Close.runNoClock, LeanSVM.Verify.Query.Close.run, LeanSVM.Verify.Query.Close.tail,
-    LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.check,
+    LeanSVM.Verify.Query.Close.release, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.check,
     LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size,
     LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag,
-    LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.Event.emit,
-    LeanSVM.Writes.put, LeanSVM.Writes.nil, bind_assoc, pure_bind] at h
+    LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.Event.emit, bind_assoc, pure_bind] at h
   svm_symexec h
-  refine ⟨receipt, owner, ix, progId, hparse, hreq_4, hreq_5, hreq_7, hreq_8, hreq_9, ?_⟩
-  intro hrec hown hrl hd1 hd2
-  have h1 : s'.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) =
-      s₁₇.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) := by svm_frame_close
-  have h0 : s₁₇.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_CLOSED := by
-    have h64 : s₁₇.readU64 (AccountView.dataPtr receipt + 0) = MAGIC_CLOSED.toUInt64 := by svm_frame_close
-    rw [InsRecOff.magic, SvmState.readU32_eq_readU64_toUInt32, h64]
-    decide
-  exact h1.trans h0
+  exact ⟨receipt, owner, ix, progId, hparse, hreq_4, hreq_5, hreq_7, hreq_8, hreq_9, closed⟩
 def accSlotDisjointFrom (s : SvmState) (acc : AccountView) (p : UInt64) (w : Nat) : Prop :=
   let dl := s.readU64 (acc + ABI.accDataLenOffset)
   STACK_MEM_HI.toNat ≤ acc.toNat ∧ dl.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧

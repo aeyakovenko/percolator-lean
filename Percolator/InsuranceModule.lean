@@ -24,8 +24,8 @@
        leaves gives up their part of later repayments of `F` to those who stay. The cash per share of
        those who stay does not fall. A payout also needs Core to accept the call.
      - If `payout > 0`, PDA-signed CPI (`invoke_signed`) into Core `Op 9 WithdrawInsurance(payout)`.
-  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`,
-     zeroing all bytes and permanently stamping `MAGIC_CLOSED` ("DEAD") to prevent same-tx revival.
+  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`. The
+     address holds nothing afterwards, so later instructions of the same transaction find no receipt there.
   6. `minShares` deposit slippage guard (a required field of the 17-byte `Deposit`, 0 for no floor,
      error `IErr.minSharesNotMet`), checked before any state write or CPI.
   7. Optional bank-run-resistant queued exits: `InitPool` may bind `withdrawDelaySlots > 0` into a

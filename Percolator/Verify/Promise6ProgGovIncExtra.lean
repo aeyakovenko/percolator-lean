@@ -491,73 +491,54 @@ private theorem footLam_of_ownFrame {s t : SvmState} {input : Ptr} {accs : List 
     (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hFr : SymFrame (OwnData s input accs ixLen) s t) :
     SymFrame (OwnOrLam s input accs ixLen) s t ∧
-    ∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
+    (∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
       readPubkey s (AccountView.ownerPtr (accPtr input accs k)) ≠
         readPubkey s (afterAccsPtr input accs + 8 + ixLen) →
-      (s.readU64 (accPtr input accs k + 72)).toNat ≤ (t.readU64 (accPtr input accs k + 72)).toNat := by
-  refine ⟨hFr.weaken fun _ hx => Or.inl hx, fun k hk nd _ => ?_⟩
-  have hStr := slot_nonDup_stride hv hk nd
-  have hNextLt : (accPtr input accs (k + 1)).toNat < 2 ^ 64 := (accPtr input accs (k + 1)).toNat_lt
-  have hLo : ACC_MEM_LO.toNat ≤ (accPtr input accs k).toNat := by
-    rw [hv.accPtr_toNat (Nat.le_of_lt hk)]
-    have := hv.aboveAccLo
-    omega
-  have hStackLo : s.stackSp.toNat ≤ ACC_MEM_LO.toNat := by
-    have : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-    omega
-  have h72 : (accPtr input accs k + 72).toNat = (accPtr input accs k).toNat + 72 := by
-    rw [u64_add_toNat_noWrap (by
-      have : (72 : UInt64).toNat = 72 := rfl
-      omega)]
-    rfl
-  have hByte : ∀ i < 8, t.mem (accPtr input accs k + 72 + UInt64.ofNat i) =
-      s.mem (accPtr input accs k + 72 + UInt64.ofNat i) := fun i hi => by
-    have hX : (accPtr input accs k + 72 + UInt64.ofNat i).toNat = (accPtr input accs k).toNat + 72 + i := by
-      rw [u64_add_ofNat_toNat_noWrap (by omega), h72]
+      (s.readU64 (accPtr input accs k + 72)).toNat ≤ (t.readU64 (accPtr input accs k + 72)).toNat) ∧
+    ∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
+      readPubkey s (AccountView.ownerPtr (accPtr input accs k)) =
+        readPubkey s (afterAccsPtr input accs + 8 + ixLen) →
+      readPubkey t (AccountView.ownerPtr (accPtr input accs k)) =
+        readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∨
+      t.readU64 (accPtr input accs k + ABI.accDataLenOffset) = 0 := by
+  have header : ∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false → ∀ x : UInt64,
+      (accPtr input accs k).toNat ≤ x.toNat → x.toNat < (accPtr input accs k).toNat + 88 → t.mem x = s.mem x := by
+    intro k hk nd x lo hi
+    have hStr := slot_nonDup_stride hv hk nd
+    have hStackLo : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
     refine hFr.mem _ fun hBad => ?_
     rcases hBad with hLt | ⟨j, hj, ndj, _, hIn⟩
     · omega
-    · have hSv := hv.slotsValid j hj
-      unfold ValidAccSlot at hSv
-      simp only [ndj, Bool.false_eq_true, ↓reduceIte] at hSv
-      have hDL : s.readU64 (accPtr input accs j + ABI.accDataLenOffset) = (accs[j]'hj).dataLen :=
-        hSv.2.2.2.2.2.2.2.1
-      have hStrJ := slot_nonDup_stride hv hj ndj
-      have hNextJ : (accPtr input accs (j + 1)).toNat < 2 ^ 64 := (accPtr input accs (j + 1)).toNat_lt
-      have hDp : (AccountView.dataPtr (accPtr input accs j)).toNat = (accPtr input accs j).toNat + 88 := by
-        unfold AccountView.dataPtr
-        rw [u64_add_toNat_noWrap (by
-          have : ABI.accDataOffset.toNat = 88 := rfl
-          omega)]
-        rfl
-      rw [hDL, UInt64.toNat_sub] at hIn
-      have hXlt := (accPtr input accs k + 72 + UInt64.ofNat i).toNat_lt
+    · have hStrJ := slot_nonDup_stride hv hj ndj
+      have hDp : (AccountView.dataPtr (accPtr input accs j)).toNat = (accPtr input accs j).toNat + 88 :=
+        dataPtr_toNat_of_lt (by omega)
+      rw [hStrJ.2.2.2, UInt64.toNat_sub] at hIn
+      have hXlt := x.toNat_lt
       by_cases hEq : j = k
       · subst hEq
         omega
       · rcases slot_nonDup_disj hv hj hk hEq ndj nd with hDisj | hDisj
         · omega
         · omega
-  have hRead : t.readU64 (accPtr input accs k + 72) = s.readU64 (accPtr input accs k + 72) := by
-    have b0 : t.mem (accPtr input accs k + 72) = s.mem (accPtr input accs k + 72) := by
-      simpa only [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] using hByte 0 (by decide)
-    have b1 : t.mem (accPtr input accs k + 72 + 1) = s.mem (accPtr input accs k + 72 + 1) := hByte 1 (by decide)
-    have b2 : t.mem (accPtr input accs k + 72 + 2) = s.mem (accPtr input accs k + 72 + 2) := hByte 2 (by decide)
-    have b3 : t.mem (accPtr input accs k + 72 + 3) = s.mem (accPtr input accs k + 72 + 3) := hByte 3 (by decide)
-    have b4 : t.mem (accPtr input accs k + 72 + 4) = s.mem (accPtr input accs k + 72 + 4) := hByte 4 (by decide)
-    have b5 : t.mem (accPtr input accs k + 72 + 4 + 1) = s.mem (accPtr input accs k + 72 + 4 + 1) := by
-      rw [u64_add_assoc]
-      exact hByte 5 (by decide)
-    have b6 : t.mem (accPtr input accs k + 72 + 4 + 2) = s.mem (accPtr input accs k + 72 + 4 + 2) := by
-      rw [u64_add_assoc]
-      exact hByte 6 (by decide)
-    have b7 : t.mem (accPtr input accs k + 72 + 4 + 3) = s.mem (accPtr input accs k + 72 + 4 + 3) := by
-      rw [u64_add_assoc]
-      exact hByte 7 (by decide)
-    unfold SvmState.readU64 SvmState.readU32
-    rw [b0, b1, b2, b3, b4, b5, b6, b7]
-  rw [hRead]
-  exact Nat.le_refl _
+  refine ⟨hFr.weaken fun _ hx => Or.inl hx, fun k hk nd _ => ?_, fun k hk nd own => .inl (Eq.trans ?_ own)⟩
+  · have hStr := slot_nonDup_stride hv hk nd
+    have h72n : (72 : UInt64).toNat = 72 := rfl
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have h72 := u64_add_toNat_noWrap (a := accPtr input accs k) (b := 72) (by omega)
+    rw [readU64_eq_of_memEqRange (s1 := t) (s2 := s) (by omega) fun x hx => header k hk nd x (by
+      unfold inSpan at hx
+      omega) (by
+      unfold inSpan at hx
+      omega)]
+    exact Nat.le_refl _
+  · have hStr := slot_nonDup_stride hv hk nd
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    have h40 := ownerPtr_toNat_of_lt (a := accPtr input accs k) (by omega)
+    exact readPubkey_eq_of_memEqRange (by omega) fun x hx => header k hk nd x (by
+      unfold inSpan at hx
+      omega) (by
+      unfold inSpan at hx
+      omega)
 
 theorem inc_op8_footLam : HandlerFootLam 200 Percolator.IncentivesModule.handleVetoPendingActivation := by
   intro input accs ixLen s t hv hr hSpHi h

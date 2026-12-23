@@ -8,7 +8,7 @@
 [Quickstart](#quickstart)
 
 `percolator-lean` is a cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 via
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `3b0a36124ea30bb5d1ef0f4b437930aa4141e8df`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `a2a3369bf2ec21ae248de9e6bf82a5c044395797`).
 Each user portfolio supports up to eight positions sharing free collateral across isolated markets with independent
 mark/funding clamps, insurance pools, bankruptcy buffers, and fee auctions.
 
@@ -23,12 +23,12 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `136,392` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `136,128` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `74,480` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
-| **InsuranceModule** | `insurance_module.so` | `32,560` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 1, 4, 5 and 6 whole, as declared handlers; Op 3 whole on `Query`; Ops 0 and 2 guards, pricing and account-word commits on `Query` / `Scalar`, with create and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
+| **InsuranceModule** | `insurance_module.so` | `32,464` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 1, 4, 5 and 6 whole, as declared handlers; Op 3 whole on `Query`; Ops 0 and 2 guards, pricing and account-word commits on `Query` / `Scalar`, with create and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `38,136` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat`, guards/reads on `Query`/`Scalar`, and final stages on `VerifiedPostStage`/`VerifiedPostStageN 2` (incl. Op 4 close & dust sweep) | Auction epochs, bid receipts, quote pot, target escrow |
 | **GovernanceModule** | `governance_module.so` | `29,336` | [`Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | Ops 5, 10 whole on `#128` DSL (`#255` closed); Ops 0–4, 6–9 `Query`/`Scalar`/`Writes`/`parseSlotsFlat` stages (`#274` open); `Audit/Impl = 0.42x` | Realms, proposals, vote records, voting-token escrow |
-| **IncentivesModule** | `incentives_module.so` | `39,904` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | Real `dispatch` + `Abi/` (`#260` closed) | Emission targets, epoch pools, incentive mint PDA |
+| **IncentivesModule** | `incentives_module.so` | `39,936` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | Real `dispatch` + `Abi/` (`#260` closed) | Emission targets, epoch pools, incentive mint PDA |
 | **OracleAdapter** | `oracle_adapter.so` | `25,216` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `Audit/Impl = 0.82x`) | Adapter config & bound market oracle updates (no cash) |
 | **EwmaOracle** | `ewma_oracle.so` | `27,536` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
 | **Matcher** | `matcher.so` | `12,152` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; quotes only for delegated LP portfolio |

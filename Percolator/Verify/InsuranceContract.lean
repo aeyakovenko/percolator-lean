@@ -540,19 +540,13 @@ theorem close_bounded : closeAction.Bounded := by
       fun _ => Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm))⟩⟩
 
 theorem close_layout : closeAction.Safe := by
-  intro x slot fs h
-  obtain ⟨_, _, _, read, _, _, rfl⟩ := (Query.Close.eval_ok ..).mp h
+  intro x slot h
+  obtain ⟨_, _, _, read, _⟩ := (Query.Close.eval_ok ..).mp h
   svm_query_ok [closeAction, closeQuery] at read
-  obtain ⟨ne, wrR, wrO, _, own, sz, _⟩ := read
-  have size : InsRecOff.size.toNat ≤ (x.acct ClosePos.receipt).data.size := by
-    rw [← sz, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
+  obtain ⟨ne, wrR, wrO, _, own, _⟩ := read
   have ne' : x.key ClosePos.receipt ≠ x.key ClosePos.owner :=
     fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
-  refine ⟨ne', wrR, wrO, of_decide_eq_true own, fun f hf => Nat.le_trans ?_ size⟩
-  revert f
-  simp [closeAction, closeWrites, Writes.put, Writes.nil]
-  decide
+  exact ⟨ne', wrR, wrO, of_decide_eq_true own⟩
 
 def closeIndex (q : QueueShape) : ClosePos → Fin (q.extra.length + 2)
   | .receipt => ⟨0, by omega⟩
@@ -568,38 +562,25 @@ abbrev closeContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey)
 local notation "cm" => cancelMetas receipt owner q
 local notation "cargs" => closeInput c pid receipt owner sg ix q
 
-theorem close_reaped (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
+theorem close_reaped (ok : closeAction.eval cargs 0 = .ok ()) :
     (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c receipt = none :=
   closeAction.reaped close_layout (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0 ok
 
-theorem close_credit (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs)
+theorem close_credit (ok : closeAction.eval cargs 0 = .ok ())
     (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
     (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c owner =
       some { c.acctOrEmpty owner with
         lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
-  obtain ⟨fs, eq⟩ := ok
-  obtain ⟨ne, _, wrO, _, _⟩ := close_layout cargs 0 fs eq
+  obtain ⟨ne, _, wrO, _⟩ := close_layout cargs 0 ok
   change receipt ≠ owner at ne
   change metaIsWritable cm owner = true at wrO
   dsimp only [closeContract, Query.Close.model]
-  rw [eq]
-  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok fs)).commit ⟨pid, cm, sg⟩ c owner = _
-  have untouched : ∀ (ws : Contract.Words) (m : Pubkey → ChainAcct),
-      (Contract.words receipt ws).apply m owner = m owner := by
-    intro ws
-    induction ws with
-    | nil =>
-      intro m
-      rfl
-    | cons _ _ ih =>
-      intro m
-      simp only [Contract.words, Contract.apply]
-      rw [ih]
-      simp only [ne.symm, ↓reduceIte]
+  rw [ok]
+  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).commit ⟨pid, cm, sg⟩ c owner = _
   have live' : ((c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports == 0) = false :=
     beq_false_of_ne live
   simp only [Query.Close.contract, Contract.commit, Contract.apply, wrO, ↓reduceIte,
-    ne.symm, untouched fs c.acctOrEmpty, live', Bool.false_eq_true]
+    ne.symm, live', Bool.false_eq_true]
 
 theorem close_ledger {pda : Pubkey → Pubkey → Prop} {s : Scope} {next : Chain} {ok : Bool}
     (run : (closeContract c pid receipt owner sg ix q).Outcome pda s c ok next.accts)
@@ -616,8 +597,8 @@ theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
   refine (Query.Close.enabled closeAction close_layout (c := c) (ms := cm)
     (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).trans ?_
   constructor
-  · rintro ⟨fs, ok⟩
-    obtain ⟨hLen, hLam, _, read, _, _, _⟩ := (Query.Close.eval_ok ..).mp ok
+  · intro ok
+    obtain ⟨hLen, hLam, _, read, _⟩ := (Query.Close.eval_ok ..).mp ok
     svm_query_ok [closeAction, closeQuery] at read
     obtain ⟨ne, wrR, wrO, auth, own, sz, mag, mine, sh⟩ := read
     have recLen : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
@@ -633,7 +614,7 @@ theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
     exact ⟨hLen, hLam, ne', wrR, wrO,
       of_decide_eq_true auth, of_decide_eq_true own, recLen, mag, of_decide_eq_true mine, sh⟩
   · rintro ⟨hLen, hLam, ne, wrR, wrO, auth, own, recLen, mag, mine, sh⟩
-    refine ⟨closeWrites.words, (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl, rfl⟩⟩
+    refine (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl⟩
     svm_query_ok [closeAction, closeQuery]
     have ne' : (!decide (receipt = owner)) = true := congrArg (!·) (decide_eq_false ne)
     refine ⟨ne', wrR, wrO,

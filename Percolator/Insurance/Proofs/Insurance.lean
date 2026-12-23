@@ -271,11 +271,10 @@ private theorem closeContract_apply_other {c : Chain} {pid receipt owner k : Pub
   dsimp only [closeContract, Query.Close.model]
   cases h : closeAction.eval (closeInput c pid receipt owner sg ix q) 0 with
   | error _ => rfl
-  | ok fs =>
-    change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok fs)).apply
+  | ok =>
+    change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).apply
       c.acctOrEmpty k = c.acctOrEmpty k
     simp only [Query.Close.contract, Contract.apply, hneR, hneO, ↓reduceIte]
-    exact words_apply_other fs c.acctOrEmpty hneR
 
 theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndRefundsRent := by
   constructor
@@ -302,7 +301,7 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
       · exact S.metaWritable ⟨0, by simp [cancelMetas]⟩ rfl
       · exact S.metaWritable ⟨1, by simp [cancelMetas]⟩ rfl
     have hOk : insOk c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix = true := hOut.1.mpr hEn
-    have hEval : ∃ fs, closeAction.eval (closeInput c pid receiptKey ownerKey [ownerKey] ix q) 0 = .ok fs :=
+    have hEval : closeAction.eval (closeInput c pid receiptKey ownerKey [ownerKey] ix q) 0 = .ok () :=
       (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receiptKey ownerKey q)
         (sg := [ownerKey]) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
     have hAccts : (runIns c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix).accts =
@@ -337,7 +336,7 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
         have hOut := close_refines (q := q) hP hTag
         have hEn := hOut.1.mp hOk
         obtain ⟨_, _, hNe, _, _, hSig, hOwn, hSz, hMag, hRecOwn, hSh⟩ := (close_enabled hP).mp hEn
-        have hEval : ∃ fs, closeAction.eval (closeInput c pid receipt.key owner.key sg ix q) 0 = .ok fs :=
+        have hEval : closeAction.eval (closeInput c pid receipt.key owner.key sg ix q) 0 = .ok () :=
           (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receipt.key owner.key q)
             (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
         have hAccts : (runIns c pid (cancelMetas receipt.key owner.key q) sg ix).accts =

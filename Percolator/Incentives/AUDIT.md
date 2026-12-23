@@ -3,7 +3,7 @@
 This audit guide documents the formally verified guarantees for **`Percolator.IncentivesModule`** -- the epoch-based
 SPL reward-minting and governance-parameterized emissions companion program -- stated directly over the **real compiled
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
-`39904` bytes, SHA-256 `37d9b9e313260f3a5f2b4255dc89e554632f1dc07268fc4f1cd1f8419c948963`).
+`39936` bytes, SHA-256 `958846372bac6e3b8abc10b4ea2fceaefd5f1915712e1151cc76cfbdd9d5fc46`).
 
 - **Audit Statements (READ THIS -- 905L vs 1,863L of module and Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
@@ -94,7 +94,8 @@ lake build --wfail \
    close a checkpoint once claims are open, and its rent goes to that owner. An unclaimed score is lost only if the owner
    sends the forfeit byte `1`. Anyone closes an `AppliedProposal` at/past `applyDeadline`, crediting all lamports to a
    distinct `dest`. Both reap the closed account (`accts' k = none`) and reject closing an account into itself. Op 6 also
-   proves that the closed record is marked dead in memory, so it stays unusable if refilled in the same transaction.
+   proves that right after the close the address has no lamports, no data and the System program as its owner, so a refill
+   in the same transaction does not bring the record back.
 
 ---
 
@@ -150,7 +151,7 @@ with 16 concrete `*NV` witnesses (including Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, an
 | 6 | Op 3 | `Op3ClaimEpochForwardFromLedger` | -- | Fwd: discharges cap & `payout<2^64` via `PoolScoreState`. |
 | 7 | Op 4 | `Op4ApplyGovProposal` | `3*NV` | Bwd: `owner=pid`, `["inca"]`, K0 `["inct"]`/fields, K1 `t0.cfg`, res. |
 | 8 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
-| 9 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: rent to owner+reap+frame+dead marker. Fwd: unsigned/early + `AgaveTxBounds` alias. |
+| 9 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: rent to owner+reap+frame+nothing left at the address. Fwd: unsigned/early + `AgaveTxBounds` alias. |
 | 10 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
 | 11 | Op 8 | `Op8VetoPendingActivation` | `3*NV` | Bwd: `owner=pid`, K0 `["inct"]`, K1 `t0.cfg`, reserve. Fwd reject. |
 | 12 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: `≤base≤term` + snapshot `≤budget`. |

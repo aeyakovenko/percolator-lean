@@ -204,6 +204,7 @@ fn only_the_owner_closes_and_only_after_claims_open() {
 }
 
 /// The attack: refill the closed checkpoint before the transaction ends, so that it is not removed, and use it again.
+/// The refilled address belongs to the System program, so the module refuses it.
 #[test]
 fn refilled_checkpoint_stays_closed() {
     let mut w = World::new();
@@ -216,6 +217,6 @@ fn refilled_checkpoint_stays_closed() {
         AccountMeta::new(owner.pubkey(), true),
         AccountMeta::new(w.chk, false),
     ]);
-    w.rejects(&[close.clone(), refill, close], &[&owner], "InstructionError(2, InvalidAccountData)",
+    w.rejects(&[close.clone(), refill, close], &[&owner], "InstructionError(2, IllegalOwner)",
         "close, refill, close again");
 }

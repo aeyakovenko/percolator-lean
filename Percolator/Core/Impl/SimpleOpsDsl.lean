@@ -154,8 +154,8 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
       |>.put Market.resolvedDenOff totPnl |>.put Market.resolvedNumOff resNum |>.put Market.magicOff w0')
     (errAlias := PErr.aliasedAccounts)
 
-/-- Op 19 (`IxOp.closeAccount`): silently tombstone empty portfolio/resolved market and drain
-    lamports to `dest` with ZERO `sol_log_64` syscalls (`#35` `VerifiedCloseHandlerSilent`). -/
+/-- Op 19 (`IxOp.closeAccount`): close an empty portfolio or a drained resolved market. `dest` gets all of its
+    lamports. The address holds nothing afterwards: no lamports, no data, and the System program as its owner. -/
 @[inline] def closeAccountHandler : VerifiedCloseHandlerSilent (Fin 3) 1 Bool Unit where
   target := 0
   dest := 2
@@ -188,10 +188,5 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
       Query.check false PErr.invalidMagic
       return false))
   compute := fun _ _ => Pure.pure ()
-  fields := fun isPfl _ _ => condWrites isPfl
-    (zeroWrites (PflOff.size.toNat / 8) (by decide)
-      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))
-    (zeroWrites (Market.size.toNat / 8) (by decide)
-      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))
 
 end Percolator.Core.Impl

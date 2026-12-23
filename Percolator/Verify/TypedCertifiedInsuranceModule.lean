@@ -9,8 +9,8 @@ open Percolator Percolator.InsuranceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate compiled_withdraw_consumes_pending
   compiled_withdraw_exact_payout
   compiled_withdraw_live_binds_marketId)
-def expectedElfSize : Nat := 32560
-def expectedSha256Hex : String := "5a8386fd9892fd3ff569fe930c80f82dab00a0f4406213b54629a34cffa5a727"
+def expectedElfSize : Nat := 32464
+def expectedSha256Hex : String := "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
 def rows : OpcodeRows :=
   [(0, handleInitPool), (1, handleDeposit),
     (2, handleWithdraw), (3, handleCloseReceipt),

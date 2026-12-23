@@ -384,7 +384,7 @@ def handleAllocRecord (input : Ptr) : SolanaM Unit := do
     Data: `[6, forfeit]`. See `closeCheckpoint`. -/
 def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit :=
   unroll_entry [closeCheckpoint, VerifiedCloseHandlerSilent.entry, VerifiedCloseHandlerSilent.run,
-      VerifiedCloseHandlerSilent.tailSilent]
+      LeanSVM.Verify.Query.Close.release]
     (closeCheckpoint.entry getClockSlot IErr.badParams input)
 
 /-- Op 7 (`CloseAppliedProposal`). Accounts: `cfg`, `prop`, `applied` (writable), `dest` (writable).

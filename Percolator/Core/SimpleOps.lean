@@ -104,14 +104,12 @@ svm_accounts CloseAccountAccs (dupErr := PErr.aliasedAccounts) where
   | authority : readOnly
   | dest      : readOnly, dup_of 1
 
-/-- Tombstone an empty portfolio or drained resolved market and reclaim its rent (op 19). -/
+/-- Close an empty portfolio or a drained resolved market and reclaim its rent (op 19). -/
 def handleCloseAccount (input : Ptr) : SolanaM Unit := do
   let (acc, authority, dest, ix, pid) ← CloseAccountAccs.unpack input
   unroll_handler [Impl.closeAccountHandler, Impl.signerSpec, Impl.checkLegsFlatQuery,
-      Impl.condQuery, Impl.zeroWrites, Percolator.MAX_LEGS, Percolator.Market.size,
-      LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.run,
-      LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.tailSilent,
-      LeanSVM.Verify.DslBranch.condWrites]
+      Impl.condQuery, Percolator.MAX_LEGS, Percolator.Market.size,
+      LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.run, LeanSVM.Verify.Query.Close.release]
     (Impl.closeAccountHandler.run (Pure.pure 0)
         (LeanSVM.Verify.Query.Cursor.fixed (slot3 acc authority dest) ix pid))
 

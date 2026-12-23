@@ -136,8 +136,8 @@ accounts CloseCheckpoint := config, checkpoint, owner
 open CloseCheckpoint in
 /-- Op 6: the receipt owner closes a checkpoint once claims are open for its last epoch, and gets its rent.
     An unclaimed score blocks the close unless the owner gives it up with `forfeit = 1`.
-    Data: `[6, forfeit]`. The closed record is marked dead, so it cannot be used again even if someone
-    refills it later in the same transaction. -/
+    Data: `[6, forfeit]`. The address holds nothing afterwards, so later instructions of the same transaction
+    find no record there, even if someone sends lamports to it. -/
 @[inline] def closeCheckpoint :
     VerifiedCloseHandlerSilent (Fin CloseCheckpoint.count) 2 (UInt64 × UInt64 × UInt64) Unit where
   target := checkpoint
@@ -161,7 +161,6 @@ open CloseCheckpoint in
   compute := fun (genesis, epochLen, lastEpoch) nowSlot => do
     let (_, _, claimOpen) ← claimOpenScalar genesis epochLen lastEpoch
     Scalar.require (nowSlot >= claimOpen) IErr.claimNotOpen
-  fields := fun _ _ _ => Writes.nil |>.put ReceiptCheckpoint.magicOff DEAD_MAGIC.toUInt64
 
 /-! ### Op 7 (`CloseAppliedProposal`) -/
 

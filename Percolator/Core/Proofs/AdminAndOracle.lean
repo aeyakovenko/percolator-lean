@@ -1478,17 +1478,15 @@ theorem closeAccountAuthAndRentReturn_proved : CloseAccountAuthAndRentReturn := 
   have hRun : handleCloseAccount ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
     erw [dispatch_route S hPos, hOp] at hDisp
     exact hDisp
-  obtain ⟨b, hSig, hNe, _, wi, wj, _, sz, kind, len, fits, tail⟩ := closeAccount_effect S.bounds hRun
+  obtain ⟨b, hSig, hNe, _, wi, wj, _, _, _, _, _, tail⟩ := closeAccount_effect S.bounds hRun
   have hGuards := closeAccount_full_guards S hPos hOp hRun b
-  obtain ⟨hClosed, mid, hFr0, hLam, _⟩ := closeTail b.tx b.acc_nonDup b.dest_canon_nonDup
-    (fun eq => hNe ((congrArg b.tx.key eq).trans b.dest_canon_key))
-    wi wj len fits (kind.elim (· ▸ by decide) (· ▸ by decide)) b.dest_canon_key tail
+  obtain ⟨hClosed, hFr⟩ := closeTail b.tx b.acc_nonDup b.dest_canon_nonDup
+    (fun eq => hNe ((congrArg b.tx.key eq).trans b.dest_canon_key)) wi wj b.dest_canon_key tail
   have hFrame : MemStackOr b.tx.sPre t (b.tx.inDirtySlots [0, b.destCanon.val]) := by
-    refine (hFr0.trans_union hLam).weaken ?_
-    rintro x (⟨i, hMem, nd, hHit⟩ | hHit | hHit)
-    · exact b.tx.inDirtyDataSlots_sub_inDirtySlots ⟨i, by simp [List.mem_singleton.mp hMem], nd, hHit⟩
+    refine hFr.weaken ?_
+    rintro x (⟨i, hMem, nd, hHit⟩ | hHit)
+    · exact ⟨i, by simp [List.mem_singleton.mp hMem], nd, hHit⟩
     · exact ⟨b.destCanon, by simp, b.dest_canon_nonDup, lamports_inSlotFull b.dest_canon_nonDup hHit⟩
-    · exact ⟨0, by simp, b.acc_nonDup, lamports_inSlotFull b.acc_nonDup hHit⟩
   have hUntouched : ∀ key, key ≠ b.accKey → key ≠ b.destKey →
       (c.accts key = none → metaIsWritable ms key = false) →
       (commitTx c ms sg t).accts key = c.accts key := by

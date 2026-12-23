@@ -1738,7 +1738,7 @@ pub fn test_boring_market_winddown_exit_orders_and_tombstone(elf: &[u8]) {
 /// 15. Security regression suite for the 2026-11-26 mainnet exploit & all sibling vectors:
 ///     (a) Exact mainnet replay: `InitPortfolio` -> same-tx `[CloseAccount, refund, InsuranceModule::Deposit]` -> REJECTED!
 ///     (b) Same-type revival: `InsReceipt` -> same-tx `[CloseReceipt, refund, Deposit]` -> REJECTED!
-///     (c) `CloseAccount` & `CloseReceipt` write `MAGIC_CLOSED ("DEAD")` and zero every residual byte `4..size`!
+///     (c) After `CloseAccount` and `CloseReceipt` the address holds nothing: no data, and the System program owns it.
 ///     (d) Exact-size enforcement: oversized `976 B` `Market` -> REJECTED!
 ///     (e) Pre-filled `magic == 0` accounts: `InsuranceModule::Deposit` refuses a receipt with any balance or exit
 ///         field set, each one alone, and changes nothing. `InitPortfolio` zeroes such an account.
@@ -1781,7 +1781,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     };
 
     // (a) Mainnet exploit replay: same-tx [CloseAccount(pfl), refund rent, InsuranceModule::Deposit(receipt=pfl, 1)]
-    //     MUST BE HARD-REJECTED (wrong owner + exact-size mismatch + MAGIC_CLOSED != 0)!
+    //     MUST BE HARD-REJECTED (wrong owner, no data)!
     send_ixs_err(
         &mut e.svm,
         &[
@@ -1826,10 +1826,10 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
             ),
         ],
         &e.payer, &[&e.payer, &atk_rec_kp, &attacker.kp],
-        "same-tx InsReceipt revival after CloseReceipt must fail (MAGIC_CLOSED != 0)",
+        "same-tx InsReceipt revival after CloseReceipt must fail",
     );
 
-    // (c) Verify CloseAccount permanently writes MAGIC_CLOSED ("DEAD") and zeroes ALL bytes `4..size`!
+    // (c) After CloseAccount and a refund the address has the refund and nothing else.
     send_ixs_ok(
         &mut e.svm,
         &[
@@ -1839,8 +1839,9 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         &e.payer, &[&e.payer, &attacker.kp],
     );
     let closed_acc = e.svm.get_account(&attacker.pfl).unwrap();
-    assert_eq!(&closed_acc.data[0..4], &0x44454144u32.to_le_bytes(), "CloseAccount must write permanent MAGIC_CLOSED");
-    assert!(closed_acc.data[4..PFL_SIZE].iter().all(|&b| b == 0), "CloseAccount must zero EVERY byte in 4..PFL_SIZE");
+    assert_eq!(closed_acc.lamports, 10_000_000, "CloseAccount must leave only the refund");
+    assert!(closed_acc.data.is_empty(), "CloseAccount must leave no data");
+    assert_eq!(closed_acc.owner, SYSTEM_PROGRAM_ID, "CloseAccount must give the address back to the System program");
     send_err(
         &mut e.svm,
         ix_init_portfolio(e.prog_id, e.dex, attacker.pfl, attacker.kp.pubkey()),
@@ -1848,7 +1849,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         "InitPortfolio on closed+refunded account must fail",
     );
 
-    // Also verify CloseReceipt permanently writes MAGIC_CLOSED and zeroes ALL bytes `4..INS_REC_SIZE`!
+    // The same for CloseReceipt.
     send_ixs_ok(
         &mut e.svm,
         &[
@@ -1858,8 +1859,9 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         &e.payer, &[&e.payer, &attacker.kp],
     );
     let closed_rec = e.svm.get_account(&atk_rec).unwrap();
-    assert_eq!(&closed_rec.data[0..4], &0x44454144u32.to_le_bytes(), "CloseReceipt must write permanent MAGIC_CLOSED");
-    assert!(closed_rec.data[4..INS_REC_SIZE].iter().all(|&b| b == 0), "CloseReceipt must zero EVERY byte in 4..INS_REC_SIZE");
+    assert_eq!(closed_rec.lamports, 10_000_000, "CloseReceipt must leave only the refund");
+    assert!(closed_rec.data.is_empty(), "CloseReceipt must leave no data");
+    assert_eq!(closed_rec.owner, SYSTEM_PROGRAM_ID, "CloseReceipt must give the address back to the System program");
 
     // (d) Exact-size enforcement: an oversized 976-byte Market MUST fail! (`insurance_deposit_tests` has the receipt.)
     let big_mkt = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
@@ -1959,8 +1961,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     assert!(init_pfl_acc.data[112..144].iter().all(|&b| b == 0), "InitPortfolio must zero dirty matcherCtx");
     assert!(init_pfl_acc.data[144..PFL_SIZE].iter().all(|&b| b == 0), "InitPortfolio must zero all 8 leg slots");
 
-    // (e2) Direct Market CloseAccount permanently writes MAGIC_CLOSED ("DEAD"), zeroes ALL bytes 4..MKT_SIZE,
-    //      and blocks same-tx / post-refund CreateMarket revival!
+    // (e2) After CloseAccount on a market and a refund the address has only the refund, and CreateMarket fails there.
     {
         let m_revive = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         send_ok(
@@ -1983,8 +1984,9 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
             &e.payer, &[&e.payer],
         );
         let closed_mkt = e.svm.get_account(&m_revive).unwrap();
-        assert_eq!(&closed_mkt.data[0..4], &0x44454144u32.to_le_bytes(), "Market CloseAccount must write permanent MAGIC_CLOSED");
-        assert!(closed_mkt.data[4..MKT_SIZE].iter().all(|&b| b == 0), "Market CloseAccount must zero EVERY byte in 4..MKT_SIZE");
+        assert_eq!(closed_mkt.lamports, 10_000_000, "Market CloseAccount must leave only the refund");
+        assert!(closed_mkt.data.is_empty(), "Market CloseAccount must leave no data");
+        assert_eq!(closed_mkt.owner, SYSTEM_PROGRAM_ID, "Market CloseAccount must give the address back");
         send_err(
             &mut e.svm,
             ix_create_market(
@@ -1992,7 +1994,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
                 100 * POS_SCALE, 10, 50, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE,
             ),
             &e.payer, &[&e.payer, &e.admin],
-            "CreateMarket on closed+refunded Market must fail (MAGIC_CLOSED anti-revival)",
+            "CreateMarket on a closed and refunded market must fail",
         );
     }
 

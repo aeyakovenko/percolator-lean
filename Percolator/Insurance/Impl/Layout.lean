@@ -72,7 +72,7 @@ end InsPoolOff
 
 namespace InsRecOff
   def size              : UInt64 := 136
-  def magic             : UInt64 := 0  -- u32 ("INSR", permanently stamped "DEAD" on CloseReceipt)
+  def magic             : UInt64 := 0  -- u32 ("INSR")
   -- bytes 4..7: zero padding
   def shares            : UInt64 := 8  -- u64
   def pool              : UInt64 := 16 -- Pubkey (32)

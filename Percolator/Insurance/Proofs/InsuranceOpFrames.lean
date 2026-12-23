@@ -69,14 +69,6 @@ private theorem sw_parseStrict4 (input err : UInt64) :
     SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ =>
     SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ => SwapCpiFree.pure _
 
-private theorem sw_wordStores (base : Ptr) (ws : List (UInt64 × UInt64)) {done : SolanaM Unit}
-    (hDone : SwapCpiFree done) : SwapCpiFree (wordStores base ws done) := by
-  induction ws with
-  | nil => exact hDone
-  | cons w ws ih =>
-    unfold wordStores
-    exact SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => ih
-
 private theorem sw_scalar {β : Type} (sc : Query.Scalar β) : SwapCpiFree sc.run := by
   intro hCpi linked s
   rw [sc.valid, sc.valid]
@@ -133,11 +125,11 @@ private theorem sw_op3 (input : Ptr) : SwapCpiFree (handleCloseReceipt input) :=
     SwapCpiFree.bind (SwapCpiFree.lamports _) fun lam =>
     SwapCpiFree.bind (SwapCpiFree.lamports _) fun dstLam =>
     SwapCpiFree.bind (SwapCpiFree.checkedAdd64 _ _) fun total => ?_
-  rw [(closeAction.fields a sl b).valid]
-  refine sw_wordStores _ _ ?_
-  unfold Query.Close.tail AccountView.setLamports rawStoreU64
-  exact SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => sw_log64 _ _ _ _ _
+  unfold Query.Close.tail Query.Close.release AccountView.setLamports rawStoreU64 storePubkeyAt
+  exact SwapCpiFree.bind (SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
+    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
+    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
+    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.storeU64 _ _ _) fun _ => sw_log64 _ _ _ _ _
 
 /-- Op 3 (`CloseReceipt`) makes ZERO CPI calls:
     `insCpiOkL` and `runInsCpiL` agree identically with `insOk` and `runIns` for ANY `cpi`/`linked`. -/

@@ -19,7 +19,7 @@ SIMD-0460 (`virtual_address_space_adjustments` + `account_data_direct_mapping`) 
 read safety and growth-reserve poisoning invariance across Percolator (imports
 `Percolator.Verify.Simd0460DslSafety` for all `VerifiedHandlerEv` proofs):
 1. `GrowthReserveIndependent` over `serializeTx` (`poisonSlotGrowthReserve`) for the enumerated Core
-   `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `CloseWithTombstone`
+   `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `VerifiedCloseHandlerSilent`
    handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 10, Insurance Ops 2, 3, 4
    (`Withdraw`, `CloseReceipt`, `RequestWithdraw`), and PercolatorVault Ops 3, 5, 6
    (`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`).

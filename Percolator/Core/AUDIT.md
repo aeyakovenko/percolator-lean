@@ -72,7 +72,7 @@ Deployment note: this changes the certified bytes, so it ships under new program
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@3b0a361e`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@a2a3369e`:
 
 | Metric | Before (`461d829e`) | After (21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -91,15 +91,16 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@3b0a361e`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`136,392` bytes** (`17,007` sBPF v3 instructions, `92` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `666` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `8118130661b355ce2bfe940d488d190992f29986fae1c934863e3ba046c24eb7` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`136,128` bytes** (`16,974` sBPF v3 instructions, `92` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `664` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `f0b7160b98aea0e598254f374ea9b62375172c23a7319c5be549d8c50f800451` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`395` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
-- **LiteSVM Execution Evidence:** `107/107` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
+- **LiteSVM Execution Evidence:** `136/136` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,392 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,128 B`)
 
 The rows for ops 6/8/24, 7, 9/25/21, 14 and 22 were measured before lean-svm 1023dc3, which added the token
-program check to declared transfers. The other rows with numbers are from that version.
+program check to declared transfers. The row for op 19 is from lean-svm a2a3369. The other rows with numbers are from
+1023dc3.
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -117,7 +118,7 @@ program check to declared transfers. The other rows with numbers are from that v
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
 | **16** | `ResolveMarket` (Suite 11) | `Impl/SimpleOpsDsl.lean`: `resolveMarketHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `474 CU` |
 | **17** | `ClaimResolved` | `Impl/AdminOpsDsl.lean`: `claimPayoutHandler` (`VerifiedHandlerNEv 3`, `DeclEvent.silent`) | Suite 4 / 12 PASS |
-| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,155 CU` |
+| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `286 CU` |
 | **22** | `SetPortfolioMatcher` (clear / bind) | `Impl/Core.lean`: `clearMatcherHandler` / `bindMatcherHandler` | `186 / 218 CU` |
 | **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `tradeWithMatcherEntry` | `6,157 / 4,941 CU` |
 

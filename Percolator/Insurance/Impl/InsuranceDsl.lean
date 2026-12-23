@@ -252,23 +252,15 @@ open ClosePos LeanSVM.Verify.Query in
   check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
   check ((← word receipt InsRecOff.shares) == 0) IErr.sharesNonzero
 
-@[inline] def closeWrites : LeanSVM.Writes :=
-  .put 128 0 <| .put 120 0 <| .put 112 0 <| .put 104 0 <|
-  .put 96 0 <| .put 88 0 <| .put 80 0 <| .put 72 0 <|
-  .put 64 0 <| .put 56 0 <| .put 48 0 <| .put 40 0 <|
-  .put 32 0 <| .put 24 0 <| .put 16 0 <| .put 8 0 <|
-  .put 0 MAGIC_CLOSED.toUInt64 .nil
-
 @[inline] def closeAction : LeanSVM.Verify.Query.Close ClosePos 1 Unit Unit where
   target := .receipt
   dest := .owner
   read := closeQuery
   compute := fun _ _ => ⟨Pure.pure (), .ok (), fun _ => rfl⟩
-  fields := fun _ _ _ => closeWrites
   event := fun _ _ _ lam => ⟨EVT_INS_CLOSE, lam, 0, 0, 0⟩
 
-/-- Op 3 (`CloseReceipt`): Permanently close an empty (`shares == 0`) `InsReceipt`,
-    zeroing all bytes, stamping `MAGIC_CLOSED` ("DEAD"), and refunding 100% rent to `owner`.
+/-- Op 3 (`CloseReceipt`): close an empty (`shares == 0`) `InsReceipt`. `owner` gets all of its lamports, and the
+    address holds nothing afterwards: no lamports, no data, and the System program as its owner.
     Accounts (2): `0. receipt (W)`, `1. owner (W, S)`.
     Ix data (1 byte): `[3]`. -/
 def handleCloseReceipt (input : Ptr) : SolanaM Unit := do

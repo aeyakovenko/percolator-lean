@@ -9,7 +9,7 @@ import LeanSVM.Verify.ExitViewAuto
   * `op19_closeAccount_constructive`: a flat portfolio with zero capital and zero margin totals, signed by its
     stored owner, accepts `CloseAccount` to a distinct writable recipient. `Core.dispatch` returns `.ok`, the
     transaction is a `ProgramAgaveStep`, the portfolio is deleted and the recipient gets its balance.
-    The handler also zeroes the data and writes the `MAGIC_CLOSED` tombstone. That readback is not restated here.
+    Right after the instruction the address holds nothing (`ClosedAccount.closed_empty`), not restated here.
     The owner-as-recipient form (duplicate marker) is out of scope: `LocalTxSetup` requires distinct keys.
   * `op16_resolveMarket_constructive` (namespace `PromiseCoreWindDownOpsFwd`): a wind-down market whose open
     interest, raw basis and active-leg count are all zero accepts `ResolveMarket` with an EMPTY signer list.
@@ -146,8 +146,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       rfl hLam0 hLam2
     have hAcct0 : x.acct 0 = a := by simp [x, Query.inputs, idx, closeMetas, Chain.acctOrEmpty, ha]
     have hData : (x.acct 0).data = a.data := congrArg ChainAcct.data hAcct0
-    have hEvalOk : ∃ fs, Core.Impl.closeAccountHandler.eval x 0 = .ok fs ∧
-        Contract.Fits (x.acct 0).data.size fs := by
+    have hEvalOk : Core.Impl.closeAccountHandler.eval x 0 = .ok () := by
       have hDec0 := Query.decodeSlots S.slots idx hNd (MemStackOr.refl _ _) tag.1
       have hLegs : (Core.Impl.checkLegsFlatQuery (l := 1) 0 Core.Impl.maxLegsNat).eval x = .ok () := by
         have hGo : ∀ n ≤ 8, (Core.Impl.checkLegsFlatQuery (l := 1) 0 n).eval x = .ok () := by
@@ -247,41 +246,9 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
         have h2 : x.acct 2 = c.acctOrEmpty dest := rfl
         rw [hAcct0, h2]
         omega
-      have hFits : Contract.Fits (x.acct 0).data.size
-          (Core.Impl.closeAccountHandler.toCloseModel.fields true 0 ()).words := by
-        rw [hData, hs]
-        intro f hf
-        change f ∈ Core.Impl.zeroWordList (PflOff.size.toNat / 8) 0 ++
-          [(PortfolioHeader.magicOff, MAGIC_CLOSED.toUInt64)] at hf
-        rcases List.mem_append.mp hf with hf | hf
-        · have hGo : ∀ (n : Nat) (off : UInt64), off.toNat + 8 * n ≤ PflOff.size.toNat →
-              ∀ g ∈ Core.Impl.zeroWordList n off, g.1.toNat + 8 ≤ PflOff.size.toNat := by
-            intro n
-            induction n with
-            | zero =>
-              intro _ _ _ h
-              cases h
-            | succ k ih =>
-              intro off hOff g hg
-              simp only [Core.Impl.zeroWordList, List.mem_cons] at hg
-              rcases hg with rfl | hg
-              · dsimp only
-                omega
-              · have hNext : (off + 8).toNat + 8 * k ≤ PflOff.size.toNat := by
-                  have h8 : (8 : UInt64).toNat = 8 := rfl
-                  have hS : PflOff.size.toNat = 976 := rfl
-                  rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                  omega
-                exact ih (off + 8) hNext g hg
-          exact hGo (PflOff.size.toNat / 8) 0 (by decide) f hf
-        · rcases List.mem_singleton.mp hf with rfl
-          decide
-      exact ⟨_, (Core.Impl.closeAccountHandler.toCloseModel.eval_ok x 0 _).mpr
-        ⟨tag.1, hLam', true, hReadOk, (), rfl, rfl⟩, hFits⟩
-    obtain ⟨fs, hEv, _⟩ := hEvalOk
-    rw [hEv] at hPerf
+      exact (Core.Impl.closeAccountHandler.toCloseModel.eval_ok x 0).mpr ⟨tag.1, hLam', true, hReadOk, (), rfl⟩
+    rw [hEvalOk] at hPerf
     dsimp only [DslCloseSilent.VerifiedCloseHandlerSilent.PerformsSilent] at hPerf
-    rw [DslCloseSilent.VerifiedCloseHandlerSilent.wordStores_tailSilent_eq] at hPerf
     have hDef : Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre =
         (do
           let (acc, authority, dest, ixSlice, pid) ← Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO

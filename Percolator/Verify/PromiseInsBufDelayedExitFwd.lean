@@ -422,7 +422,8 @@ private theorem close_required (S : Prefix 2 c cm sg ix pid) (i : ClosePos) :
 
 /-- `CloseReceipt` (Op 3): validated clock-free account closure via `Query.Close.verifySlots`. -/
 theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) (sp : UInt64) :
-    Verified (cc) (fun _ _ => False) cs c (cancelEntry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
+    Contract.VerifiedTo (cc) (closeAction.after cargs 0 c.acctOrEmpty) (fun _ _ => False) cs c (cancelEntry S sp)
+      (InsuranceModule.dispatch ACC_MEM_LO)
       (Query.Close.dirty S.slots ⟨0, slot!⟩ ⟨1, slot!⟩)
       (closeAction.Written cargs 0 (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
   refine Query.Close.verifySlots closeAction close_layout close_bounded S.slots (closeIndex q)
@@ -439,17 +440,24 @@ theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 =
   cases i
   all_goals rfl
 
+/-- The accounts right after the instruction are the ones at the end of the transaction, up to empty accounts. -/
+private theorem close_same (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) :
+    Contract.SameLive (closeAction.after cargs 0 c.acctOrEmpty) ((cc).apply c.acctOrEmpty) :=
+  closeAction.after_sameLive (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0
+    ((Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
+      (pid := pid) (closeIndex q) 0).mp en)
+
 /-- All outcomes of `CloseReceipt` (Op 3) refine `closeContract`, including short instructions and overflow. -/
 theorem close_refines (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) :
     (cc).Outcome (fun _ _ => False) cs c
       (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts :=
-  Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
+  Contract.ValidatesTo.refines (prog := InsuranceModule.dispatch) (ix := ix) close_same
     (close_verified S tag STACK_MEM_HI).valid
 
 /-- When `CloseReceipt` is enabled, outer transaction commit reaps the receipt account to `none`. -/
 theorem close_step_reaped (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
-    (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
+    (ok : closeAction.eval cargs 0 = .ok ()) :
     (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts receipt = none := by
   have out := close_refines S tag
   have en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty :=
@@ -465,7 +473,7 @@ theorem close_step_reaped (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 
 /-- When `CloseReceipt` succeeds and the destination remains funded, `owner` receives the exact
     rent lamports of `receipt` while its data and metadata stay unchanged. -/
 theorem close_rent_reclaimed (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
-    (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs)
+    (ok : closeAction.eval cargs 0 = .ok ())
     (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
     (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts owner =
       some { c.acctOrEmpty owner with
@@ -517,7 +525,8 @@ theorem close_checked (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 
       (z.retCode == 0) = Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) ∧
       Contract.machineAccounts c cs z = (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts := by
   have checked : Contract.CheckedResult art x (cc) (fun _ _ => False) cs c := by
-    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
+    refine Contract.ValidatesTo.checked_result art (.inl obs) S.slots.hB close_same
+      ((cc).noLonger_apply _).released ?_
     rw [ptr]
     exact (close_verified S tag sp).valid
   exact ⟨checked, fun _ halt => checked.agrees (close_refines S tag) halt⟩
@@ -913,8 +922,7 @@ theorem reaped_market_burn_and_close
     exact hEn.recAuth
   refine ⟨hSucc1, hSh1, hRecLam1, hLedger1, ?_⟩
   intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
-  have hCloseOk : ∃ fs, closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok fs := by
-    refine ⟨closeWrites.words, ?_⟩
+  have hCloseOk : closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok () := by
     unfold Query.Close.eval closeAction
     have hNotLt : ¬ ix2.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLen2
     have hNotLt' : ¬ (closeInput c1 pid receipt owner sg2 ix2 q).ix.size < (1 : UInt64).toNat := hNotLt
