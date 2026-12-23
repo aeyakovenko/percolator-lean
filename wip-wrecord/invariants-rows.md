@@ -3,6 +3,8 @@
 Read on core-landing 21d5ac25. By reading names and sentences, no build, nothing derived here.
 State: P = sentence with a theorem, W = written, not (fully) proved, S = lands with the switch (trade, takeover),
 page = stays on the program's AUDIT.md (whether its theorem survives the switch is point 1 of switch-conditions).
+P/W are a first reading only: where custody-exit-promises.md, protected-files.md or switch-conditions point 7 (no
+theorem, or a premise open) say otherwise, they win.
 H = Percolator.Core.Audit.Headline, N = ...Audit.Never, T = trade text, G = AUDIT.md (the guide) section 3.
 
 ## 1.1 Adversaries
@@ -20,16 +22,20 @@ H = Percolator.Core.Audit.Headline, N = ...Audit.Never, T = trade text, G = AUDI
 ## 1.2 TCB, 1.3 assumptions, 1.4 certification, 1.5
 | Row | New place | State |
 |---|---|---|
-| Lean kernel, three axioms | G | said |
-| lean-svm pin | README (pin), G | said |
-| --certify, sizes and digests table | README "Certification & TCB Boundary"; TypedCertifiedIndex | said; the table itself is dropped, the Lean index is the source |
+| Lean kernel, three axioms | G; which command checks it: see list | said, check see list |
+| lean-svm pin | README (pin), G | README section is rewritten with (b) |
+| --certify, sizes and digests table | README "Certification & TCB Boundary"; TypedCertifiedIndex | placed when (b) is written (section still links PROOFS 5.1 and names 12 targets with Vault and OracleAmm) |
 | TypedWorld assumptions | G: OnlyItSigns, vault below 2^64-1, Agave limits | said |
 | Named hypotheses (RefinesStep, CoreRely, CPI contracts, ...) | end with the old proof stack; certifier premises in README | ended with the old proofs (user: protected files go once derived) |
 | Abstract models | ended with the old proofs; histories are now `Reached` | same |
 | SPL quote mint, allowFreeze | InitDex page WARNING, InitDex.Money | said |
 | Upgrade authority | G "nobody can upgrade" | said |
 | 1.3 transactions reach a block | G | said |
-| 1.5 records survive the transaction | Deposit.funded, InitPortfolio.funded; AccountSpec for the others | Core said; see list item 6 |
+| 1.5 Core dex, market, portfolio | AccountSpec; Deposit.funded, InitPortfolio.funded | said |
+| 1.5 Vault rows, OracleAmm row | with the Vault | with the Vault |
+| 1.5 InsuranceModule pool / first receipt | pool: none needed; receipt: issue #392 (open) | tracked |
+| 1.5 Reward, Governance, Incentives, OracleAdapter, EwmaOracle, Matcher, LimitMatcher | enforced by AccountSpec or the named checks in the code; not restated | code |
+| 1.5 standing rule "whoever adds a record adds a row" | issue #392 (title states the rule) | tracked |
 
 ## 2. Catalog
 | Row | New sentence | State |
@@ -62,7 +68,7 @@ H = Percolator.Core.Audit.Headline, N = ...Audit.Never, T = trade text, G = AUDI
 | Row | New place | State |
 |---|---|---|
 | OracleAdapter, EwmaOracle, hybrid horizon note | Oracles page | page |
-| Matcher (PropAmm) | Matchers page; "no caller check" is not on it, see list | page |
+| Matcher (PropAmm) | Matchers page ("Op 2 Caller-Auth Model" says it is permissionless) | page |
 | LimitMatcher, OCO note | Matchers page (L3 and note 4) | page |
 | OracleAmmMatcher, PercolatorVault, vault NAV note | with the Vault (both left main) | with the Vault |
 | InsuranceModule | Insurance page | page |
@@ -80,22 +86,32 @@ H = Percolator.Core.Audit.Headline, N = ...Audit.Never, T = trade text, G = AUDI
 | G6 no concrete CheckedArtifact | README certification | said |
 | G7, G8 | discharged, nothing to say | - |
 | G9 deployed bytes, upgrade authority | G | said |
-| #200 backward facts, write frames (21 opcodes), insurance tx specs | proof facts of deleted code; what users see is in sections 2 sentences above | ended |
-| Companion handlers with no spec theorem | each program's page must list its own; Vault and OracleAmm ones with the Vault | page |
+| #200: opening margin after a netted trade | T.MoreNeedsAll | S |
+| #200: a second liquidation of a healthy leg is refused | Portfolio.ClosesExactlyTheBroke (refused if none is broke) | P |
+| #200: exact resolved payout | Resolve.ClaimCall.Effect, PaidOnce | P |
+| #200: insurance and buffer minPayout | Insurance page, WithdrawCashOnlyAndBounds | page |
+| #200: vault payout bound, vault owner signatures | with the Vault | with the Vault |
+| Write frames: oracle fields, cumBadDebtPaid, buffer change only in named opcodes | each operation's Effect / NothingElseChanges (Cranks.Price.Effect, Portfolio.MarketMoney, T.NothingElseChanges); no single sentence over all operations; cumBadDebtPaid no longer stored (accepted) | P/S |
+| Insurance specs on a serialized transaction (#201) | proof premises, no user promise | ended |
+| Companion handlers with no spec theorem | SettleEpoch, InitBook, CancelAll now have promises on their pages; InitWithGenesisTargets no longer exists; SetVaultMatcher, vault and OracleAmm ones with the Vault | page |
 | Undischarged HandlerInsDeposit, HandlerKRate | ended with TypedChainComposition | ended |
 | Not proved: market PnL solvency, full payout at any snapshot, general unwind without liquidity | H.StaysSane, Resolve.PoolCoversEveryPay cover part; the rest is still not promised | said nowhere else, one line in G if wanted |
 | Partial-ADL dust legs | gone with ADL; #56 item 10 in switch-conditions | tracked |
 | SIMD-0460 strict data_len read safety (#235) | no Core sentence | see list |
 | Tests paragraph | README Quickstart | said |
 
-## Rows without a full new place (to team-lead as possible losses)
-1. Row 18: that insurance and buffer SHARE VALUE never falls over a history has no sentence (protected-files no. 4; w272).
-2. Row 24: the cross-program promise that a depositor's claim survives Insurance withdraw -> Core has no sentence
-   (joined "tokens arrive through the real Core" is MISSING in protected-files no. 3); same for Reward conservation
-   under interleaving.
-3. Row 10: a cut side keeping its minimum is not derived (w271).
-4. Re-created market: a fresh RewardCfg must be named, else fees of the new market cannot be claimed. Not on the
-   Reward page (wreward or w272 to add).
-5. Old `Matcher` has no caller check: the warning is not on the Matchers page (mine; goes with the propamm page).
-6. InsuranceModule's first Deposit receipt misses the lamports check: only issue #392 (open) says it after the switch.
-7. SIMD-0460 read safety (#235): no sentence; a proof property about old code. Needs a decision or a lean-svm check.
+## Rows without a full new place (to team-lead)
+Already tracked:
+1. Row 18: share value of insurance and buffer pools over a history (protected-files no. 4; w272).
+2. Row 24: joins of two programs, custody-exit A1, A2 (tokens through the real Core), A3, A4, A5, A6 (A6 is wrecord's).
+3. Row 10 (and row 9's "reduced side within 1000:1"): a cut side keeps its minimum (w271).
+4. InsuranceModule first receipt without lamports check (#392).
+New:
+5. Re-created market needs a fresh RewardCfg, else its fees cannot be claimed: not on the Reward page.
+6. SIMD-0460 strict read safety (#235): no sentence; a property of old code.
+7. Row 8: that the windows are tight (K+1 fails) is not kept. Nothing about money.
+8. Not proved, "market PnL solvency, full payout at any snapshot, unwind without liquidity": no page says these are
+   not promised (the guide's section 3 now says nobody promises a counterparty, not the first two).
+9. Axiom check: TypedHygieneCheck audits `Percolator.Verify.` and the kernel specs only; 41 of 218 files under
+   Core/Proofs run their own audit. The guide says "these axioms and no others": one check over the new proofs is
+   needed, and README must name it.
