@@ -101,7 +101,8 @@ def market : View 424 Market := do
   ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
 
 def position : View 96 Position := do
-  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.rawBasisOff) (← View.u64 Rec.Leg.entryKOff) (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
+  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.rawBasisOff) (← View.u64 Rec.Leg.entryKOff)
+    (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
     (← View.u64 Rec.Leg.lockedMmOff)
 
 /-! ### The accounts that both operations check -/

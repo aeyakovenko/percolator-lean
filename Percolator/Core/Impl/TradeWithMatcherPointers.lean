@@ -199,7 +199,8 @@ open Percolator.Core.Impl.TradeFill (Position Book)
 open Percolator.Core.Impl.TradeRecords
 open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
-/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. 52 is the slot, 50 and
+/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. 52 is the slot, 50
+  and
 51 the market's last slot and staleness. Word 49 of the output is nothing, added to the slot. -/
 @[inline, dsl_unroll] def fillWords (i o : Ptr) : SolanaM Unit := do
   let m ← marketAt i
@@ -227,7 +228,8 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
   unroll_entry_flat [askCalc, asks, w, p, positionAt, positionOf, lookCalc, upToDate, sideOf, creditOf,
     Settle.credit, Settle.poolFunds, staleOf, isActive,
-    TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue, Settle.shareDown,
+    TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue,
+      Settle.shareDown,
     DslArith.bpsCeil, DslArith.bpsFloor, DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.checkedAdd,
     DslArith.checkedSub, Settle.least, Settle.greatest, Settle.most] (askCalc i o)
 
@@ -247,7 +249,8 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
     (askBody call askWork acc firstT firstM run i)
 
 @[noinline] def calcF (i o : Ptr) : SolanaM Unit := unroll_entry_flat [fillWords, fillCalc, w, p, marketAt,
-    positionAt, positionOf, putPosition, isActive, TradeFill.pick, Portfolio.young, DslArith.checkedAdd, DslArith.checkedSub,
+    positionAt, positionOf, putPosition, isActive, TradeFill.pick, Portfolio.young, DslArith.checkedAdd,
+      DslArith.checkedSub,
     DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds,
     Settle.plus, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
     TradeFill.pickTally, Settle.setMargins, Settle.marginFor, Settle.greatest, Settle.shareOfValue, Settle.contractsOf,
