@@ -1,3 +1,4 @@
+import Percolator.Core.Records
 import Percolator.Core.Audit.PotsExact
 import Percolator.Core.Proofs.CashFrame
 import Percolator.Core.Proofs.Money
@@ -51,6 +52,9 @@ structure Paid (d : Call) (t : SvmState) (b : Slots d.c d.metas d.sg d.ix d.pid)
   writes : MemStackOr b.sPre s (TxCommitFrame.dirtyData b [1, 0])
   newDex : Dex.read s (b.dataPtr 0) = d.pot.takeDex d.dexNow d.amount
   newMkt : Market.read s (b.dataPtr 1) = d.pot.takeMarket d.market d.amount
+  /-- The same record with all its bytes: only the two sums of the pots can differ. -/
+  newRec : ∃ insurance buffer, Rec.Market.read s (b.dataPtr 1) =
+    { Rec.Market.readBytes (b.acct 1).data with insurance, buffer }
   paid : TokenEffectGen b 5 3 4 5 d.amount s t
   classic : d.tokProg.key = splTokenProgId
 
@@ -111,10 +115,21 @@ theorem paid (d : Call) (h : d.ok) : ∃ t b s, Paid d t b s := by
         (hs0 ▸ (frameDex ..).trans (readCpi Dex.read b _))).trans hPre.dexRead.symm
     rw [rM] at hM
     rw [hD2, rD] at hD3
+    have newRec : ∃ i f, Rec.Market.read s (b.dataPtr 1) =
+        { Rec.Market.readBytes (b.acct 1).data with insurance := i, buffer := f } := by
+      have was : Rec.Market.read s0 (b.dataPtr 1) = Rec.Market.readBytes (b.acct 1).data := by
+        have framed : Rec.Market.read s0 (b.dataPtr 1) =
+            Rec.Market.read (b.sPreCpi defaultCpiHandler) (b.dataPtr 1) := by
+          rw [hs0]
+          rfl
+        exact framed.trans ((readCpi Rec.Market.read b _).trans (a.readPre (svm_codec Rec.Market) (nd 1)).symm)
+      have stored := (Rec.Market.read_after_set_insurance (b.dataPtr 1) _ s0 s1 a.span hSt1).1
+      rw [was] at stored
+      exact ⟨_, _, (a.keep (svm_codec Rec.Market) (nd 1) fd (by decide)).trans stored⟩
     have pay := payment b nd auth fw hCpiS hCalS hPrivS hOrigS hSpLo hSpHi hXfer
     exact ⟨t, b, s, hRun, nd, auth, d, a, hPre, hLink, ⟨hAuth, hNon⟩,
       ⟨hPos, hFund, UInt64.le_iff_toNat_le.mpr hLeD, UInt64.le_iff_toNat_le.mpr hLeV⟩, fw, hD3,
-      (a.keep (svm_codec Market) (nd 1) fd (by decide)).trans hM,
+      (a.keep (svm_codec Market) (nd 1) fd (by decide)).trans hM, newRec,
       pay.1, pay.2⟩
   | buffer =>
     replace hC : o.code = IxOp.withdrawBuffer := hC
@@ -146,10 +161,21 @@ theorem paid (d : Call) (h : d.ok) : ∃ t b s, Paid d t b s := by
         (hs0 ▸ (frameDex ..).trans (readCpi Dex.read b _))).trans hPre.dexRead.symm
     rw [rM] at hM
     rw [hD2, rD] at hD3
+    have newRec : ∃ i f, Rec.Market.read s (b.dataPtr 1) =
+        { Rec.Market.readBytes (b.acct 1).data with insurance := i, buffer := f } := by
+      have was : Rec.Market.read s0 (b.dataPtr 1) = Rec.Market.readBytes (b.acct 1).data := by
+        have framed : Rec.Market.read s0 (b.dataPtr 1) =
+            Rec.Market.read (b.sPreCpi defaultCpiHandler) (b.dataPtr 1) := by
+          rw [hs0]
+          rfl
+        exact framed.trans ((readCpi Rec.Market.read b _).trans (a.readPre (svm_codec Rec.Market) (nd 1)).symm)
+      have stored := (Rec.Market.read_after_set_buffer (b.dataPtr 1) _ s0 s1 a.span hSt1).1
+      rw [was] at stored
+      exact ⟨_, _, (a.keep (svm_codec Rec.Market) (nd 1) fd (by decide)).trans stored⟩
     have pay := payment b nd auth fw hCpiS hCalS hPrivS hOrigS hSpLo hSpHi hXfer
     exact ⟨t, b, s, hRun, nd, auth, d, a, hPre, hLink, ⟨hAuth, hNon⟩,
       ⟨hPos, hFund, UInt64.le_iff_toNat_le.mpr hLeD, UInt64.le_iff_toNat_le.mpr hLeV⟩, fw, hD3,
-      (a.keep (svm_codec Market) (nd 1) fd (by decide)).trans hM,
+      (a.keep (svm_codec Market) (nd 1) fd (by decide)).trans hM, newRec,
       pay.1, pay.2⟩
 
 variable {d : Call} {t : SvmState} {b : Slots d.c d.metas d.sg d.ix d.pid} {s : SvmState}
@@ -180,6 +206,34 @@ theorem Paid.records (p : Paid d t b s) (f : d.funded) :
   rcases hk with rfl | rfl
   · exact ⟨r1.owner_eq.trans p.pre.stOwner, l1⟩
   · exact ⟨r0.owner_eq.trans p.pre.dexOwner, l0⟩
+
+/-- The market after the call, with all its bytes. -/
+theorem Paid.marketBytes (p : Paid d t b s) (f : d.funded) : ∃ insurance buffer,
+    Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data =
+      { Rec.Market.readBytes (d.c.acctOrEmpty d.mkt.key).data with insurance, buffer } := by
+  have hdr : AccMemUnchanged b.sPre t (b.slotPtr 1) 88 := fun x hx =>
+    (b.hdr_unchanged_of_inDirtyDataSlots p.writes (p.nd 1) x hx).trans (clean_of_dirtySlots2 p.nd
+      (eff_frame_slots p.nd p.paid) (slotPrefix (b := b) (i := 1) (w := 88) (by decide)) (by decide) (by decide) x hx)
+  obtain ⟨r, _⟩ := TxCommitFrame.readback_of_header ⟨p.nd 1, p.mkt.writable⟩
+    (show (b.acct 1).lamports ≠ 0 from f.1 d.mkt.key (by simp)) hdr
+  obtain ⟨i, v, new⟩ := p.newRec
+  rw [p.after]
+  exact ⟨i, v, (r.readStruct (svm_codec Rec.Market) p.mkt.fits).trans
+    ((xfer_keeps_state (svm_codec Rec.Market) p.nd p.paid p.mkt (by decide) (by decide)).trans new)⟩
+
+/-- The market and the dex keep their sizes. -/
+theorem Paid.sizes (p : Paid d t b s) (f : d.funded) :
+    (d.after.acctOrEmpty d.mkt.key).data.size = (d.c.acctOrEmpty d.mkt.key).data.size ∧
+    (d.after.acctOrEmpty d.dex.key).data.size = (d.c.acctOrEmpty d.dex.key).data.size := by
+  have hdr (i : Fin 7) (h5 : i ≠ 5) (h3 : i ≠ 3) : AccMemUnchanged b.sPre t (b.slotPtr i.val) 88 := fun x hx =>
+    (b.hdr_unchanged_of_inDirtyDataSlots p.writes (p.nd i) x hx).trans (clean_of_dirtySlots2 p.nd
+      (eff_frame_slots p.nd p.paid) (slotPrefix (b := b) (i := i) (w := 88) (by decide)) h5 h3 x hx)
+  obtain ⟨r0, _⟩ := TxCommitFrame.readback_of_header ⟨p.nd 0, p.dex.writable⟩
+    (show (b.acct 0).lamports ≠ 0 from f.1 d.dex.key (by simp)) (hdr 0 (by decide) (by decide))
+  obtain ⟨r1, _⟩ := TxCommitFrame.readback_of_header ⟨p.nd 1, p.mkt.writable⟩
+    (show (b.acct 1).lamports ≠ 0 from f.1 d.mkt.key (by simp)) (hdr 1 (by decide) (by decide))
+  rw [p.after]
+  exact ⟨r1.data_size_eq, r0.data_size_eq⟩
 
 /-- Both token accounts keep lamports. -/
 theorem Paid.live (p : Paid d t b s) (f : d.funded) :
