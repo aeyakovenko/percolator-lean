@@ -32,7 +32,7 @@ structure Args where
   maxFeedAge    : UInt64
   maxConfBps    : UInt64
   fundingBps    : UInt64
-  /-- Zeros pin no id. -/
+  /-- Zeros pin no id, which a Pyth feed does not allow. -/
   feedId        : Pubkey
   quoteFeedId   : Pubkey
   /-- After-hours: the average is used when the feed has stopped. -/
