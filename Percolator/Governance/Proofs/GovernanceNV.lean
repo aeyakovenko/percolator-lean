@@ -254,6 +254,15 @@ theorem proposePromisesNV_proved : ProposePromisesNV := by
     (by decide) (by decide +kernel)
   exact ⟨d, ok⟩
 
+theorem closePromisesNV_proved : ClosePromisesNV := by
+  obtain ⟨escrow, _, _, _, _, _, first, _⟩ := attempt_of_old_exactly (c := emptyEscrowChain 0 100) (pid := abiGovPid)
+    (ms := closeEscrowMs) (sg := [abiOwnerKey]) (ix := closeVoteEscrowIx) Close.escrow_member
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by decide) (by decide +kernel)
+  obtain ⟨proposal, _, _, _, _, _, second, _⟩ := attempt_of_old_exactly (c := oldProposalChain 0 1 150)
+    (pid := abiGovPid) (ms := closePropMs) (sg := []) (ix := closeProposalIx) Close.proposal_member
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by decide) (by decide +kernel)
+  exact ⟨⟨escrow, first⟩, proposal, second⟩
+
 /-! ### 3. Master Audited Theorem (`audit_complete`) & Strict Hygiene/Axiom Audits -/
 
 /-- Master kernel-checked proof of all universal governance promises and their paired
@@ -268,7 +277,8 @@ theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
     ⟨OpenRealm.whoCan, OpenRealm.effect⟩, openRealmPromisesNV_proved,
     ⟨Lock.lock_effect, Lock.lock_works, Lock.unlock_effect, Lock.unlock_works⟩,
     lockPromisesNV_proved,
-    ⟨Propose.whoCan, Propose.effect⟩, proposePromisesNV_proved⟩
+    ⟨Propose.whoCan, Propose.effect⟩, proposePromisesNV_proved,
+    ⟨Close.escrow_whoCan, Close.escrow_effect, Close.proposal_whoCan, Close.proposal_effect⟩, closePromisesNV_proved⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Audit." (allowEmpty := true)
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."

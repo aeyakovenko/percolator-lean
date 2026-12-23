@@ -1,3 +1,4 @@
+import Percolator.Governance.Audit.Close
 import Percolator.Governance.Audit.Lock
 import Percolator.Governance.Audit.OpenRealm
 import Percolator.Governance.Audit.Propose
@@ -214,6 +215,7 @@ def EscrowGenesisAndPreservationNV : Prop :=
   EscrowGenesisAndPreservation ∧ EscrowGenesisAndPreservationNV ∧
   OpenRealmPromises ∧ OpenRealmPromisesNV ∧
   LockPromises ∧ LockPromisesNV ∧
-  ProposePromises ∧ ProposePromisesNV
+  ProposePromises ∧ ProposePromisesNV ∧
+  ClosePromises ∧ ClosePromisesNV
 
 end Percolator.Governance.Audit

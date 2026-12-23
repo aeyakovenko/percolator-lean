@@ -19,9 +19,9 @@
     5 `FinalizeProposal`  permissionless, through the bounded post-vote finalization window, needs a strict coin
                           majority
     6 `AllocVoteRecord`   permissionless System-program allocation of the canonical `VoteRecord` address
-    7 `CloseVoteEscrow`   owner-signed rent reclaim of an empty and unlocked escrow
+    7 `CloseVoteEscrow`   owner-signed close of an empty and unlocked escrow, its rent goes to the owner
     8 `CloseVoteRecord`   voter-signed rent reclaim after the proposal voting window closes
-    9 `CloseProposal`     permissionless rent reclaim of a non-passing proposal after finalization closes
+    9 `CloseProposal`     permissionless close of a proposal that can no longer pass, or of a veto
     10 `VetoProposal`     permissionless instant veto with `50%+1` and `+ ε` over the original proposal
 
   Record uniqueness: a `VoteRecord` lives at the canonical program address derived from
@@ -34,6 +34,7 @@
   backed by a single vault that nobody can freeze.
 -/
 import LeanSVM.Token2022
+import Percolator.Governance.Impl.Close
 import Percolator.Governance.Impl.GovDsl
 import Percolator.Governance.Impl.Handlers
 import Percolator.Governance.Impl.Lock
@@ -199,23 +200,10 @@ def handleCastVote (input : Ptr) : SolanaM Unit := do
 def handleFinalizeProposal (input : Ptr) : SolanaM Unit :=
   dsl_entry Percolator.Governance.Impl.finalizeProposalHandler getClockSlot GErr.aliased input
 
-/-- Op 7 (`CloseVoteEscrow`). Accounts: `escrow` (writable), `owner` (signer), `dest` (writable).
-    Data: `[7]`. -/
-def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit := do
-  let (n, escrow, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 3) Err.notEnoughAccountKeys
-  let owner ← AccountView.nextCursor escrow
-  let dest ← AccountView.nextCursor owner
-  let cur := Dsl.escrowCloseCursor escrow owner ix progId
-  AccountView.requireNonDup escrow GErr.aliased
-  (Dsl.recQ .escrow VoteEscrow.size GOV_ESCROW_MAGIC : Query Dsl.EscrowCloseSlot 0 Unit).run cur
-  AccountView.requireNonDup owner GErr.aliased
-  let args ← Dsl.escrowCloseQ.run cur
-  let nowSlot ← getClockSlot
-  (Dsl.escrowCloseComputeS args nowSlot).run
-  (Dsl.escrowCloseWrites ()).emit (AccountView.dataPtr escrow) (pure ())
-  let target ← resolveDrainDest owner dest 1 GErr.aliased
-  drainClosedAccount escrow target
+/-- Op 7 (`CloseVoteEscrow`), see `closeEscrowHandler`. -/
+def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly CloseEscrow.count
+    (fun i => Handler.entry closeEscrowHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 8 (`CloseVoteRecord`). Accounts: `voteRec` (writable), `prop`, `voter` (signer), `dest` (writable).
     Data: `[8]`. -/
@@ -243,21 +231,10 @@ def handleCloseVoteRecord (input : Ptr) : SolanaM Unit := do
   let target ← resolveDrainDest voter dest 2 GErr.aliased
   drainClosedAccount voteRec target
 
-/-- Op 9 (`CloseProposal`). Accounts: `prop` (writable), `realm`, `dest` (writable). Data: `[9]`. -/
-def handleCloseProposal (input : Ptr) : SolanaM Unit := do
-  let (n, prop, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 3) Err.notEnoughAccountKeys
-  let realm ← AccountView.nextCursor prop
-  let dest ← AccountView.nextCursor realm
-  let cur := Dsl.propCloseCursor prop realm ix progId
-  AccountView.requireNonDup prop GErr.aliased
-  (Dsl.recQ .prop GovProposal.size GOV_PROP_MAGIC : Query Dsl.PropCloseSlot 0 Unit).run cur
-  AccountView.requireNonDup realm GErr.aliased
-  (Dsl.recQ .realm GovRealm.size GOV_REALM_MAGIC : Query Dsl.PropCloseSlot 0 Unit).run cur
-  let args ← Dsl.propCloseQ.run cur
-  let nowSlot ← getClockSlot
-  (Dsl.propCloseComputeS args nowSlot).run
-  drainClosedAccount prop dest
+/-- Op 9 (`CloseProposal`), see `closeProposalHandler`. -/
+def handleCloseProposal (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly CloseProposal.count
+    (fun i => Handler.entry closeProposalHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- CPI-free part of `AllocVoteRecord`. Returns `(payer, voteRec, sysProg, progId, lamports, seedBuf)`. -/
 @[inline] def allocVotePrefix (input : Ptr) :

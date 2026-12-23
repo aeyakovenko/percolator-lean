@@ -60,12 +60,26 @@ fn voted_stake_is_locked_until_the_vote_ends() {
     w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, 0), &voter, BAD_PARAMS, "unlock of nothing");
     w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES + 1), &voter, INSUFFICIENT, "more than the stake");
 
+    let close = |owner: Address| Instruction::new_with_bytes(w.gov, &[7], vec![
+        AccountMeta::new(w.escrow, false),
+        AccountMeta::new(owner, true),
+    ]);
+    let (close_by_voter, close_by_stranger) = (close(voter.pubkey()), close(stranger.pubkey()));
     w.accepts(unlock_ix(&w, voter.pubkey(), coins, vault, 40), &voter);
+    w.rejects(close_by_voter.clone(), &voter, INSUFFICIENT, "close with coins in it");
     assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_AMOUNT), VOTES - 40);
     w.accepts(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES - 40), &voter);
     assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_AMOUNT), 0);
     assert_eq!(read_u64(&w.svm, &vault, TOKEN_AMOUNT), 0);
     assert_eq!(read_u64(&w.svm, &coins, TOKEN_AMOUNT), VOTES);
+
+    // Then the owner closes the empty escrow and gets its rent.
+    w.rejects(close_by_stranger, &stranger, NOT_OWNER, "close by a stranger");
+    let lamports = |w: &World, k: &Address| w.svm.get_account(k).map_or(0, |a| a.lamports);
+    let (rent, before) = (lamports(&w, &w.escrow), lamports(&w, &voter.pubkey()));
+    w.accepts(close_by_voter, &voter);
+    assert_eq!(lamports(&w, &w.escrow), 0);
+    assert_eq!(lamports(&w, &voter.pubkey()), before + rent);
 }
 
 /// Governance opens proposals of the kinds 0 to 3 only: nothing could ever apply another one.

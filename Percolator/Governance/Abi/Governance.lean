@@ -322,4 +322,36 @@ def dustClosed : Chain := runGov dustPropChain abiGovPid closeVoteMs [abiOwnerKe
       , (abiOtherKey, abiOtherAcct) ]
       99) closeVoteMs [abiOwnerKey] closeVoteIx == GErr.badParams
 
+/-! ### Ops 7 and 9: close an escrow and a proposal -/
+
+/-- An escrow of `amount` coins whose lock ends at slot 100, at slot `slot`. -/
+def emptyEscrowChain (amount slot : UInt64) : Chain :=
+  mkChain [(abiEscrowKey, mkEscrowAcct abiOwnerKey amount 100), (abiOwnerKey, abiOwnerAcct)] slot
+
+def closeEscrowMs : List TxAccMeta := closeVoteEscrowMetas abiEscrowKey abiOwnerKey
+def escrowClosed : Chain := runGov (emptyEscrowChain 0 100) abiGovPid closeEscrowMs [abiOwnerKey] closeVoteEscrowIx
+
+#guard runGovEntry (emptyEscrowChain 0 100) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == 0
+#guard (escrowClosed.accts abiEscrowKey).isNone
+#guard (escrowClosed.acctOrEmpty abiOwnerKey).lamports == 2_000_000
+#guard runGovEntry (emptyEscrowChain 0 99) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == GErr.stillLocked
+#guard runGovEntry (emptyEscrowChain 1 100) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == GErr.insufficient
+#guard runGovEntry (emptyEscrowChain 0 100) closeEscrowMs [] closeVoteEscrowIx == Err.missingRequiredSignature
+
+/-- A proposal whose voting ended at slot 100, in a realm with a voting period of 50 slots. -/
+def oldProposalChain (passed kind : UInt8) (slot : UInt64) : Chain :=
+  mkChain
+    [ (abiPropKey, mkProposalAcct abiPropKey passed kind 0 1 abiOtherKey 100 1000 600)
+    , (abiRealmKey, mkRealmAcct 50 abiEscBump 1)
+    , (abiOwnerKey, abiOwnerAcct) ]
+    slot
+
+def closePropMs : List TxAccMeta := closeProposalMetas abiPropKey abiRealmKey abiOwnerKey
+
+#guard runGovEntry (oldProposalChain 0 1 150) closePropMs [] closeProposalIx == 0
+#guard runGovEntry (oldProposalChain 1 VETO 150) closePropMs [] closeProposalIx == 0
+#guard runGovEntry (oldProposalChain 0 1 149) closePropMs [] closeProposalIx == GErr.badParams
+#guard runGovEntry (oldProposalChain 1 1 150) closePropMs [] closeProposalIx == GErr.alreadyPassed
+#guard runGovEntry (oldProposalChain 2 1 150) closePropMs [] closeProposalIx == GErr.alreadyPassed
+
 end Percolator.Governance.Abi

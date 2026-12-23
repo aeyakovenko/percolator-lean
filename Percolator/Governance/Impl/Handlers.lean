@@ -235,8 +235,8 @@ def finalizeProposalMetas (prop realm mint : Pubkey) : List TxAccMeta :=
 
 def finalizeProposalIx : ByteArray := ByteArray.mk #[5]
 
-def closeVoteEscrowMetas (escrow owner dest : Pubkey) : List TxAccMeta :=
-  [⟨escrow, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
+def closeVoteEscrowMetas (escrow owner : Pubkey) : List TxAccMeta :=
+  [⟨escrow, true⟩, ⟨owner, true⟩]
 
 def closeVoteEscrowIx : ByteArray := ByteArray.mk #[7]
 

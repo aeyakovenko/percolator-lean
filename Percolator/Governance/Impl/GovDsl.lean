@@ -107,45 +107,7 @@ structure VoteArgs where
 @[inline] def votePropWrites (newYes : UInt64) : Writes :=
   Writes.nil.put GovProposal.yesVotesOff newYes
 
-/-! ### 3. Op 7 (`CloseVoteEscrow`) -/
-
-inductive EscrowCloseSlot where
-  | escrow | owner
-
-@[inline] def escrowCloseCursor (escrow owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) :
-    Query.Cursor EscrowCloseSlot where
-  slot
-    | .escrow => escrow
-    | .owner => owner
-  ix := ix
-  pid := progId
-
-/-- Balance and lock of the escrow being closed. -/
-structure EscrowCloseArgs where
-  amount     : UInt64
-  unlockSlot : UInt64
-
-/-- The escrow is writable and its owner signs. -/
-@[inline] def escrowCloseQ : Query EscrowCloseSlot 0 EscrowCloseArgs := do
-  Query.check (← Query.writable .escrow) Err.invalidAccountData
-  Query.check (← Query.signer .owner) Err.missingRequiredSignature
-  Query.check (← Query.same (.field .escrow VoteEscrow.ownerOff) (.account .owner)) GErr.notOwner
-  let amount ← Query.word .escrow VoteEscrow.amountOff
-  let unlockSlot ← Query.word .escrow VoteEscrow.unlockSlotOff
-  return ⟨amount, unlockSlot⟩
-
-/-- Op 7 post-clock checks: escrow must be empty and unlocked. -/
-@[inline] def escrowCloseComputeS (a : EscrowCloseArgs) (nowSlot : UInt64) : Scalar Unit := do
-  Scalar.require (a.amount == 0) GErr.insufficient
-  Scalar.require (nowSlot >= a.unlockSlot) GErr.stillLocked
-
-/-- Op 7 `VoteEscrow` clearing word writes (`amount := 0`, `unlockSlot := 0`). -/
-@[inline] def escrowCloseWrites (_ : Unit) : Writes :=
-  Writes.nil
-    |>.put VoteEscrow.unlockSlotOff 0
-    |>.put VoteEscrow.amountOff 0
-
-/-! ### 4. Op 8 (`CloseVoteRecord`) -/
+/-! ### 3. Op 8 (`CloseVoteRecord`) -/
 
 inductive RecordCloseSlot where
   | voteRec | prop | voter
@@ -201,43 +163,7 @@ structure LiveVote where
 @[inline] def recordCloseDeadS (closed : Bool) : Scalar Unit :=
   Scalar.require closed GErr.badParams
 
-/-! ### 5. Op 9 (`CloseProposal`) -/
-
-inductive PropCloseSlot where
-  | prop | realm
-
-@[inline] def propCloseCursor (prop realm : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) :
-    Query.Cursor PropCloseSlot where
-  slot
-    | .prop => prop
-    | .realm => realm
-  ix := ix
-  pid := progId
-
-/-- Outcome and window of the proposal being closed. -/
-structure PropCloseArgs where
-  passed     : UInt8
-  actionKind : UInt8
-  endSlot    : UInt64
-  period     : UInt64
-
-/-- A writable proposal of this realm. -/
-@[inline] def propCloseQ : Query PropCloseSlot 0 PropCloseArgs := do
-  Query.check (← Query.writable .prop) Err.invalidAccountData
-  Query.check (← Query.same (.field .prop GovProposal.realmOff) (.account .realm)) GErr.realmMismatch
-  let passed ← Query.byte .prop GovProposal.passedOff
-  let actionKind ← Query.byte .prop GovProposal.actionKindOff
-  let endSlot ← Query.word .prop GovProposal.votingEndSlotOff
-  let period ← Query.word .realm GovRealm.votingPeriodSlotsOff
-  return ⟨passed, actionKind, endSlot, period⟩
-
-/-- Op 9 post-clock checks: non-passing (or veto) proposal past the finalization window. -/
-@[inline] def propCloseComputeS (a : PropCloseArgs) (nowSlot : UInt64) : Scalar Unit := do
-  let finalSlot ← Scalar.add a.endSlot a.period
-  Scalar.require (a.passed == 0 || a.actionKind == 3) GErr.alreadyPassed
-  Scalar.require (nowSlot >= finalSlot) GErr.badParams
-
-/-! ### 6. Op 6 (`AllocVoteRecord`) -/
+/-! ### 4. Op 6 (`AllocVoteRecord`) -/
 
 /-- Decoded rent lamports argument of Op 6. -/
 @[inline] def allocArgsQ : Query (Fin 3) 73 UInt64 :=

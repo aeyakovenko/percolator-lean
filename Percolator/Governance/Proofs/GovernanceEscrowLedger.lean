@@ -669,7 +669,7 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
               exact Nat.le_refl _
       · -- Op 7: CloseVoteEscrow
         have hLen := hMin.2.2.2.2.2.2.2.1 hOp
-        rcases ms with _ | ⟨escrow, _ | ⟨owner, _ | ⟨dest, rest⟩⟩⟩
+        rcases ms with _ | ⟨escrow, _ | ⟨owner, rest⟩⟩
         all_goals try (simp at hLen)
         have F := closeEscrow_step_facts hB hPos hOp hOk
         have hNeER : realmKey ≠ escrow.key := by
@@ -685,22 +685,22 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
           have hS := F.escSz
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
-        have hRealmPost : ∃ r', (runGov c pid (escrow :: owner :: dest :: rest) sg ix).accts realmKey = some r' ∧
+        have hRealmPost : ∃ r', (runGov c pid (escrow :: owner :: rest) sg ix).accts realmKey = some r' ∧
             r'.owner = pid ∧ r'.data.size = GovRealm.size.toNat ∧
             (GovRealm.readBytes r'.data).magic = GOV_REALM_MAGIC ∧
             (GovRealm.readBytes r'.data).escrowVault = vaultKey ∧ r'.lamports ≠ 0 := by
-          by_cases hD : realmKey = dest.key
+          by_cases hD : realmKey = owner.key
           · subst hD
-            obtain ⟨r', hLk, hO', hDat', hL'⟩ := F.destPostLive rA hR hRLam
+            obtain ⟨r', hLk, hO', hDat', hL'⟩ := F.live rA hR hRLam
             exact ⟨r', hLk, hO'.trans hRO, hDat' ▸ hRSz, hDat' ▸ hRMag, hDat' ▸ hRV, hL'⟩
           · exact ⟨rA, acct_eq_of_frame (F.frame realmKey hNeER hD) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
-        have hVaultPost : ∃ v', (runGov c pid (escrow :: owner :: dest :: rest) sg ix).accts vaultKey = some v' ∧
+        have hVaultPost : ∃ v', (runGov c pid (escrow :: owner :: rest) sg ix).accts vaultKey = some v' ∧
             v'.owner = splTokenProgId ∧ v'.data.size = 165 ∧ v'.splOwner = escAuth ∧ v'.splDelegateOpt = 0 ∧
             v'.splIsNative = 0 ∧ v'.splState = 1 ∧ v'.lamports ≠ 0 ∧
             vaultSplBalance c.accts vaultKey ≤ v'.splAmount.toNat := by
-          by_cases hD : vaultKey = dest.key
+          by_cases hD : vaultKey = owner.key
           · subst hD
-            obtain ⟨v', hLk, hO', hDat', hL'⟩ := F.destPostLive vA hV hVLam
+            obtain ⟨v', hLk, hO', hDat', hL'⟩ := F.live vA hV hVLam
             exact ⟨v', hLk, hO'.trans hVO, hDat' ▸ hVSz,
               by simpa [ChainAcct.splOwner, hDat'] using hVSplO,
               by simpa [ChainAcct.splDelegateOpt, hDat'] using hVDel,
@@ -712,11 +712,11 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         refine realmEscrowSolvent_of_nonIncreasing hInv' hRealmPost hVaultPost (fun k => ?_)
         by_cases hkE : k = escrow.key
         · subst hkE
-          rw [F.escPostNone, escrowContrib_none]
+          rw [F.gone, escrowContrib_none]
           exact Nat.zero_le _
-        · by_cases hkD : k = dest.key
+        · by_cases hkD : k = owner.key
           · subst hkD
-            exact escrowContrib_le_of_dest F.destPostData
+            exact escrowContrib_le_of_dest F.data
           · exact escrowContrib_le_of_frame (F.frame k hkE hkD)
       · -- Op 8: CloseVoteRecord
         have hLen := hMin.2.2.2.2.2.2.2.2.1 hOp
@@ -793,7 +793,7 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
             (GovRealm.readBytes r'.data).escrowVault = vaultKey ∧ r'.lamports ≠ 0 := by
           by_cases hD : realmKey = dest.key
           · subst hD
-            obtain ⟨r', hLk, hO', hDat', hL'⟩ := F.destPostLive rA hR hRLam
+            obtain ⟨r', hLk, hO', hDat', hL'⟩ := F.live rA hR hRLam
             exact ⟨r', hLk, hO'.trans hRO, hDat' ▸ hRSz, hDat' ▸ hRMag, hDat' ▸ hRV, hL'⟩
           · exact ⟨rA, acct_eq_of_frame (F.frame realmKey hNePR hD) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
         have hVaultPost : ∃ v', (runGov c pid (prop :: realm :: dest :: rest) sg ix).accts vaultKey = some v' ∧
@@ -802,7 +802,7 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
             vaultSplBalance c.accts vaultKey ≤ v'.splAmount.toNat := by
           by_cases hD : vaultKey = dest.key
           · subst hD
-            obtain ⟨v', hLk, hO', hDat', hL'⟩ := F.destPostLive vA hV hVLam
+            obtain ⟨v', hLk, hO', hDat', hL'⟩ := F.live vA hV hVLam
             exact ⟨v', hLk, hO'.trans hVO, hDat' ▸ hVSz,
               by simpa [ChainAcct.splOwner, hDat'] using hVSplO,
               by simpa [ChainAcct.splDelegateOpt, hDat'] using hVDel,
@@ -814,11 +814,11 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         refine realmEscrowSolvent_of_nonIncreasing hInv' hRealmPost hVaultPost (fun k => ?_)
         by_cases hkP : k = prop.key
         · subst hkP
-          rw [F.propPostNone, escrowContrib_none]
+          rw [F.gone, escrowContrib_none]
           exact Nat.zero_le _
         · by_cases hkD : k = dest.key
           · subst hkD
-            exact escrowContrib_le_of_dest F.destPostData
+            exact escrowContrib_le_of_dest F.data
           · exact escrowContrib_le_of_frame (F.frame k hkP hkD)
       · -- Op 10: VetoProposal
         have hLen := hMin.2.2.2.2.2.2.2.2.2.2 hOp
@@ -1041,7 +1041,7 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
     exact closeKept (F.preservesNonZeroData vaultKey vA hV (by rw [hVSz]; decide) hVLam) rfl
   · -- Op 7: CloseVoteEscrow
     have hLen := hMin.2.2.2.2.2.2.2.1 hOp
-    rcases ms with _ | ⟨escrow, _ | ⟨owner, _ | ⟨dest, rest⟩⟩⟩
+    rcases ms with _ | ⟨escrow, _ | ⟨owner, rest⟩⟩
     all_goals try (simp at hLen)
     have F := closeEscrow_step_facts hB hPos hOp hOk
     have hNeEV : vaultKey ≠ escrow.key := by
@@ -1050,9 +1050,9 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
       have hS := F.escSz
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
-    by_cases hD : vaultKey = dest.key
+    by_cases hD : vaultKey = owner.key
     · subst hD
-      obtain ⟨v', hLk, _, hDat', _⟩ := F.destPostLive vA hV hVLam
+      obtain ⟨v', hLk, _, hDat', _⟩ := F.live vA hV hVLam
       exact closeKept hLk (by simp [ChainAcct.splCloseAuthOpt, hDat'])
     · exact closeKept (acct_eq_of_frame (F.frame vaultKey hNeEV hD) hV hVLam) rfl
   · -- Op 8: CloseVoteRecord
@@ -1084,7 +1084,7 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
       exact absurd hS (by decide)
     by_cases hD : vaultKey = dest.key
     · subst hD
-      obtain ⟨v', hLk, _, hDat', _⟩ := F.destPostLive vA hV hVLam
+      obtain ⟨v', hLk, _, hDat', _⟩ := F.live vA hV hVLam
       exact closeKept hLk (by simp [ChainAcct.splCloseAuthOpt, hDat'])
     · exact closeKept (acct_eq_of_frame (F.frame vaultKey hNePV hD) hV hVLam) rfl
   · -- Op 10: VetoProposal

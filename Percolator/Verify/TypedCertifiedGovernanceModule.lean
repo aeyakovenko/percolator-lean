@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.AbstractGovernanceSpecs
+import Percolator.Governance.Proofs.Close
 import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Propose
@@ -11,8 +12,8 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.GovernanceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Governance.Audit Percolator.Governance.Proofs
 open Percolator.Verify.AbstractGovernanceSpecs (gov_castVote_no_double_vote_and_locks_past_end)
-def expectedElfSize : Nat := 30584
-def expectedSha256Hex : String := "9a886724cbc6ac0e96d5336b7739d0aead5e16336e32318998f9ac0b372a679e"
+def expectedElfSize : Nat := 31192
+def expectedSha256Hex : String := "49699283189b493a3f52c0b4319082b1f50d8fd70f739ded7e5ac138aaa6a346"
 def rows : OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins),
     (2, handleUnlockVoteCoins), (3, handleCreateProposal),
@@ -48,6 +49,20 @@ theorem certified_governanceModule_unlock_sound (d : Percolator.Governance.Audit
     (atInput : x.ptr = ACC_MEM_LO)
     (start : s = d.start) (ok : dispatch x.ptr s = .ok () post) :
     HandlerGuarantee GovernanceModule.entrypoint obs post (Lock.unlock_effect d ⟨post, start ▸ atInput ▸ ok⟩) :=
+  .of_dispatch ok
+
+/-- Certified-ELF `CloseVoteEscrow` (Op 7): the deployed program ends with the state that `CloseEscrow.Effect`
+describes. -/
+theorem certified_governanceModule_close_escrow_sound (d : Percolator.Governance.Audit.CloseEscrow)
+    (atInput : x.ptr = ACC_MEM_LO) (start : s = d.start) (ok : dispatch x.ptr s = .ok () post) :
+    HandlerGuarantee GovernanceModule.entrypoint obs post (Close.escrow_effect d ⟨post, start ▸ atInput ▸ ok⟩) :=
+  .of_dispatch ok
+
+/-- Certified-ELF `CloseProposal` (Op 9): the deployed program ends with the state that `CloseProposal.Effect`
+describes. -/
+theorem certified_governanceModule_close_proposal_sound (d : Percolator.Governance.Audit.CloseProposal)
+    (atInput : x.ptr = ACC_MEM_LO) (start : s = d.start) (ok : dispatch x.ptr s = .ok () post) :
+    HandlerGuarantee GovernanceModule.entrypoint obs post (Close.proposal_effect d ⟨post, start ▸ atInput ▸ ok⟩) :=
   .of_dispatch ok
 
 /-- Certified-ELF `CreateProposal` (Op 3): when the deployed program succeeds, the proposal could be opened

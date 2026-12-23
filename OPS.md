@@ -66,9 +66,9 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Governance 4 | CastVote | no | - | before | only the escrow ledger |
 | Governance 5 | FinalizeProposal | yes | - | before | all |
 | Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
-| Governance 7 | CloseVoteEscrow | no | - | before | only the escrow ledger |
+| Governance 7 | CloseVoteEscrow | yes | - | not yet | all |
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
-| Governance 9 | CloseProposal | no | - | before | only the escrow ledger |
+| Governance 9 | CloseProposal | yes | - | not yet | all |
 | Governance 10 | VetoProposal | yes | - | before | all |
 | Incentives 0 | InitIncentives | no | incentives-land2 | before | no Works |
 | Incentives 1 | InitEpochPool | no | incentives-land2 | before | no Works |

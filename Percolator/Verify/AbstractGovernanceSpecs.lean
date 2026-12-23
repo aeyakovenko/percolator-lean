@@ -1,4 +1,6 @@
 import Percolator.Governance.Proofs.GovDslEq
+import Percolator.Governance.Proofs.Close
+import Percolator.Governance.Proofs.Governance
 import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Propose
@@ -10,9 +12,11 @@ open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SvmPeel
 open Percolator Percolator.GovernanceModule
 namespace Percolator.Verify.AbstractGovernanceSpecs
-open Percolator.Governance.Proofs (Lock.lock_effect Lock.unlock_effect Lock.unlock_works
+open Percolator.Governance.Proofs (Close.proposal_whoCan finalizeProposalIff_proved
+  Lock.lock_effect Lock.unlock_effect Lock.unlock_works
   OpenRealm.whoCan OpenRealm.effect Propose.whoCan Propose.effect)
-open Percolator.Governance.Audit (LockCoins.Effect UnlockCoins.Effect OpenRealm.WhoCan OpenRealm.Effect
+open Percolator.Governance.Audit (GovTxBounds govOk LockCoins.Effect UnlockCoins.Effect
+  OpenRealm.WhoCan OpenRealm.Effect
   Propose.WhoCan Propose.Effect)
 /-! ## 4. Record allocation: System-program calls only -/
 /-- One System-program call: the trace grows by one invocation whose program key is `sysProg.key`. -/
@@ -758,28 +762,6 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
     by svm_struct_update, by svm_struct_update,
     (congrArg UInt64.toNat (by svm_struct_update)).trans (MathAuto.toNat_add_eq hadd), by close_writes_only hframe⟩
 open LeanSVM.Verify.StructFrameAuto
-theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
-    (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : handleCloseVoteEscrow input s = .ok () s') :
-    ∃ n escrow ix progId owner dest target pre,
-      parseIxOnly input s = .ok (n, escrow, ix, progId) s ∧
-      nextCursor escrow s = .ok owner s ∧
-      nextCursor owner s = .ok dest s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      (VoteEscrow.read s (dataPtr escrow)).owner = readPubkey s (keyPtr owner) ∧
-      (VoteEscrow.read s (dataPtr escrow)).amount = 0 ∧
-      (VoteEscrow.read s (dataPtr escrow)).unlockSlot.toNat ≤ s.slot.toNat ∧
-      DrainTargetChoice pre owner dest target 1 ∧
-      (SpanValid (dataPtr escrow) VoteEscrow.size →
-        (VoteEscrow.read pre (dataPtr escrow)).amount = 0 ∧
-        (VoteEscrow.read pre (dataPtr escrow)).unlockSlot = 0) ∧
-      drainClosedAccount escrow target pre = .ok () s' := by
-  rw [handleCloseVoteEscrow_eq] at h
-  unfold checkRec resolveDrainDest at h
-  svm_symexec +split h
-  all_goals
-    exact ⟨n, escrow, _, progId, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hreq_6, hkey, hreq_7,
-      UInt64.le_iff_toNat_le.mp hreq_8, by simp [DrainTargetChoice], fun valid => ⟨by svm_field_eq, by svm_field_eq⟩, h⟩
 theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseVoteRecord input s = .ok () s') :
@@ -814,26 +796,6 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
     exact ⟨_, _, _, _, prop, voter, dest, _, s₁, _, hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_7,
       by simpa [VoteRecord.read] using hreq_8, atCanonicalPda hF₁ hHi hderivePda hreq_5, by simp [DrainTargetChoice],
       by grind [VoteRecord.read, GovProposal.read, UInt64.le_iff_toNat_le], by svm_struct_update, h⟩
-theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : SvmState)
-    (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : handleCloseProposal input s = .ok () s') :
-    ∃ n prop ix progId realm dest pre,
-      parseIxOnly input s = .ok (n, prop, ix, progId) s ∧
-      nextCursor prop s = .ok realm s ∧
-      nextCursor realm s = .ok dest s ∧
-      (GovProposal.read s (dataPtr prop)).realm = readPubkey s (keyPtr realm) ∧
-      ((GovProposal.read s (dataPtr prop)).passed = 0 ∨
-        (GovProposal.read s (dataPtr prop)).actionKind = 3) ∧
-      (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
-          (GovRealm.read s (dataPtr realm)).votingPeriodSlots.toNat < 2 ^ 64 ∧
-      (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
-          (GovRealm.read s (dataPtr realm)).votingPeriodSlots.toNat ≤ s.slot.toNat ∧
-      drainClosedAccount prop dest pre = .ok () s' := by
-  rw [handleCloseProposal_eq] at h
-  unfold finalizeEndSlot checkRec at h
-  svm_symexec h
-  exact ⟨n, prop, _, progId, realm, dest, _, hparse, hcursor, hcursor_1, hkey, hreq_10,
-    by grind [GovProposal.read, GovRealm.read], by grind [GovProposal.read, GovRealm.read], h⟩
 theorem gov_closeVoteRecord_later_slots_cannot_cast
     (inputClose inputCast : Ptr) (sClose sClose' sCast sCast' : SvmState)
     (hLoClose : 145 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -868,29 +830,23 @@ theorem gov_closeVoteRecord_later_slots_cannot_cast
     gov_castVote_no_double_vote_and_locks_past_end inputCast sCast sCast' hLoCast hHiCast cast
   exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hpClose, hc1, hc2, hc3, hEntryClose, hpCast, hh1, hh2, hh3,
     by grind [hEntryClose.slotEq]⟩
-theorem gov_closeProposal_later_slots_cannot_finalize
-    (inputClose inputFin : Ptr) (sClose sClose' sFin sFin' : SvmState)
-    (hLoClose : 41 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (hLoFin : 41 ≤ sFin.stackSp.toNat) (hHiFin : sFin.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (close : handleCloseProposal inputClose sClose = .ok () sClose')
-    (fin : handleFinalizeProposal inputFin sFin = .ok () sFin') :
-    ∃ nClose propClose ixClose progIdClose realmClose destClose
-      nFin propFin ixFin progIdFin realmFin mintFin,
-      parseIxOnly inputClose sClose = .ok (nClose, propClose, ixClose, progIdClose) sClose ∧
-      nextCursor propClose sClose = .ok realmClose sClose ∧
-      nextCursor realmClose sClose = .ok destClose sClose ∧
-      parseIxOnly inputFin sFin = .ok (nFin, propFin, ixFin, progIdFin) sFin ∧
-      nextCursor propFin sFin = .ok realmFin sFin ∧
-      nextCursor realmFin sFin = .ok mintFin sFin ∧
-      (sClose.slot.toNat ≤ sFin.slot.toNat →
-        (GovProposal.read sClose (dataPtr propClose)).votingEndSlot =
-          (GovProposal.read sFin (dataPtr propFin)).votingEndSlot →
-        (GovRealm.read sClose (dataPtr realmClose)).votingPeriodSlots =
-          (GovRealm.read sFin (dataPtr realmFin)).votingPeriodSlots →
-        False) := by
-  have closed := gov_closeProposal_drains_after_finalize_window inputClose sClose sClose' hLoClose hHiClose close
-  have final := gov_finalize_requires_strict_majority_and_window inputFin sFin sFin' hLoFin hHiFin fin
-  grind
+/-- After a proposal could be closed, `FinalizeProposal` refuses every proposal with the same end of voting in a realm
+    with the same voting period, at that slot and at every later one. -/
+theorem gov_closeProposal_later_slots_cannot_finalize (d : Percolator.Governance.Audit.CloseProposal)
+    (closed : d.ok)
+    (c : Chain) (pid : Pubkey) (prop realm mint : TxAccMeta) (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (bounds : GovTxBounds c (prop :: realm :: mint :: rest) sg ix) (long : 0 < ix.size) (op : byteArrayRead ix 0 = 5)
+    (later : d.c.slot.toNat ≤ c.slot.toNat)
+    (sameEnd : (GovProposal.readBytes (c.acctOrEmpty prop.key).data).votingEndSlot = d.proposal.before.votingEndSlot)
+    (samePeriod : (GovRealm.readBytes (c.acctOrEmpty realm.key).data).votingPeriodSlots =
+      d.realm.before.votingPeriodSlots) :
+    govOk c pid (prop :: realm :: mint :: rest) sg ix = false := by
+  have over := ((Close.proposal_whoCan d).mp closed).over
+  refine Bool.eq_false_iff.mpr fun ok => ?_
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, before, _⟩ :=
+    (finalizeProposalIff_proved c pid prop realm mint rest sg ix bounds long op).1.mp ok
+  rw [sameEnd, samePeriod] at before
+  omega
 /-- Participation is risk-free. Compiled-handler facts, one conjunct per instruction:
     1. `InitGovRealm`: the promises in `Governance/Audit/OpenRealm.lean`. The mint has no freeze authority, the vault
        has no delegate and no close authority, and the realm names that vault.
