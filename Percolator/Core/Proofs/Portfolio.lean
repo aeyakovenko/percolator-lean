@@ -7,6 +7,12 @@ namespace Percolator.Core.Proofs.Portfolio
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Percolator.Core.Proofs.Settle
 
+theorem require_ok {p : Prop} [Decidable p] {e : UInt64} {u : Unit}
+    (h : (Scalar.require (decide p) e).eval = .ok u) : p := by
+  by_cases hp : p
+  · exact hp
+  · simp [Scalar.require, hp] at h
+
 /-! ### Order -/
 
 /-- Two positions settle to the same result in either order. -/
@@ -14,8 +20,8 @@ theorem settleOne_swap {w w1 w2 : Purse} {a a' b b' : Position} (h1 : (settleOne
     (h2 : (settleOne w1 b).eval = .ok (w2, b')) :
     ∃ v, (settleOne w b).eval = .ok (v, b') ∧ (settleOne v a).eval = .ok (w2, a') := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h1 h2
-  obtain ⟨⟨m1, y1, o1⟩, a1, x1, a2, ⟨r1, g1⟩, a3, p1, a4, f1, a5, e1, a6, d1, a7, rfl, rfl⟩ := h1
-  obtain ⟨⟨m2, y2, o2⟩, b1, x2, b2, ⟨r2, g2⟩, b3, p2, b4, f2, b5, e2, b6, d2, b7, rfl, rfl⟩ := h2
+  obtain ⟨⟨m1, y1, o1⟩, a1, x1, a2, ⟨r1, g1⟩, a3, f1, a5, e1, a6, d1, a7, rfl, rfl⟩ := h1
+  obtain ⟨⟨m2, y2, o2⟩, b1, x2, b2, ⟨r2, g2⟩, b3, f2, b5, e2, b6, d2, b7, rfl, rfl⟩ := h2
   dsimp only at *
   obtain ⟨-, -, n5⟩ := checkedAdd_exact a5
   obtain ⟨-, -, n6⟩ := checkedAdd_exact a6
@@ -41,9 +47,9 @@ theorem settleOne_swap {w w1 w2 : Purse} {a a' b b' : Position} (h1 : (settleOne
   have q7 := (checkedAdd_exact r7).2.2
   refine ⟨⟨w.free + (x2.cash - least x2.cash x2.mm) + g2.cash, w.debt + o2⟩, ?_, ?_⟩
   · simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
-    exact ⟨_, b1, x2, b2, _, b3, p2, b4, _, c5, _, c6, _, c7, rfl, rfl⟩
+    exact ⟨_, b1, x2, b2, _, b3, _, c5, _, c6, _, c7, rfl, rfl⟩
   · simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
-    refine ⟨_, a1, x1, a2, _, a3, p1, a4, _, r5, _, r6, _, r7, ?_, rfl⟩
+    refine ⟨_, a1, x1, a2, _, a3, _, r5, _, r6, _, r7, ?_, rfl⟩
     rw [Purse.mk.injEq]
     constructor <;> apply UInt64.toNat_inj.mp <;> omega
 
@@ -74,6 +80,89 @@ theorem settleAll_order {l l2 : List Position} (hp : l.Perm l2) : ∀ {w w' : Pu
     obtain ⟨r1, h1, p1⟩ := ih1 h
     obtain ⟨r2, h2, p2⟩ := ih2 h1
     exact ⟨r2, h2, p1.trans p2⟩
+
+/-! ### Debts -/
+
+def debts (l : List Position) : Nat := (l.map (·.debt.toNat)).sum
+theorem debts_perm {l r : List Position} (h : l.Perm r) : debts l = debts r := (h.map _).sum_nat
+
+/-- The purse holds the sum of the debts. -/
+theorem settleAll_debts {l : List Position} : ∀ {w w' : Purse} {r : List Position},
+    (settleAll w l).eval = .ok (w', r) → w'.debt.toNat = w.debt.toNat + debts r := by
+  induction l with
+  | nil =>
+    intro w w' r h
+    simp only [settleAll] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
+  | cons q l ih =>
+    intro w w' r h
+    simp only [settleAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+    obtain ⟨⟨w1, q1⟩, h1, ⟨w2, r1⟩, h2, rfl, rfl⟩ := h
+    have i := ih h2
+    simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h1
+    obtain ⟨_, -, _, -, _, -, _, -, _, -, d, h3, rfl, rfl⟩ := h1
+    have a := (checkedAdd_exact h3).2.2
+    simp only [debts, List.map_cons, List.sum_cons] at i ⊢
+    omega
+
+/-- Free money pays one debt, as far as it goes. Nothing else of the position changes except its market's pool. -/
+theorem payOne_ok {free free' : UInt64} {q q' : Position} (h : (payOne free q).eval = .ok (free', q')) :
+    free'.toNat = free.toNat - q.debt.toNat ∧ q'.debt.toNat = q.debt.toNat - free.toNat ∧
+    (collect q.pool (least free q.debt)).eval = .ok q'.pool ∧ q' = { q with pool := q'.pool, debt := q'.debt } := by
+  simp only [payOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨p, h1, rfl, rfl⟩ := h
+  have m := least_toNat free q.debt
+  have a := sub_toNat (a := free) (b := least free q.debt) (by omega)
+  have b := sub_toNat (a := q.debt) (b := least free q.debt) (by omega)
+  exact ⟨by omega, by dsimp only; omega, h1, rfl⟩
+
+/-- If the free money covers all debts, the order in which they are paid does not matter. -/
+theorem payAll_order {l l2 : List Position} (hp : l.Perm l2) : ∀ {free free' : UInt64} {r : List Position},
+    debts l ≤ free.toNat → (payAll free l).eval = .ok (free', r) →
+    ∃ r2, (payAll free l2).eval = .ok (free', r2) ∧ r.Perm r2 := by
+  induction hp with
+  | nil => exact fun _ h => ⟨_, h, .refl _⟩
+  | cons q _ ih =>
+    intro free free' r hd h
+    simp only [payAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+    obtain ⟨⟨f1, q1⟩, h1, ⟨f2, r1⟩, h2, rfl, rfl⟩ := h
+    simp only [debts, List.map_cons, List.sum_cons] at hd
+    obtain ⟨r2, h3, h4⟩ := ih (by have := (payOne_ok h1).1; unfold debts; dsimp only at *; omega) h2
+    refine ⟨q1 :: r2, ?_, h4.cons _⟩
+    simp only [payAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
+    exact ⟨_, h1, _, h3, rfl, rfl⟩
+  | swap a b l =>
+    intro free free' r hd h
+    simp only [payAll, payOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+    simp only [debts, List.map_cons, List.sum_cons] at hd
+    obtain ⟨_, ⟨p1, h1, rfl⟩, _, ⟨_, ⟨p2, h2, rfl⟩, ⟨f3, r1⟩, h3, rfl⟩, rfl, rfl⟩ := h
+    dsimp only at *
+    have full {x y : UInt64} (h : y.toNat ≤ x.toNat) : least x y = y :=
+      UInt64.toNat_inj.mp (by rw [least_toNat]; omega)
+    have eb := full (x := free) (y := b.debt) (by omega)
+    have ea := full (x := free) (y := a.debt) (by omega)
+    rw [eb] at h1 h2 h3
+    have sb := sub_toNat (a := free) (b := b.debt) (by omega)
+    have sa := sub_toNat (a := free) (b := a.debt) (by omega)
+    have ea2 := full (x := free - b.debt) (y := a.debt) (by omega)
+    have eb2 := full (x := free - a.debt) (y := b.debt) (by omega)
+    rw [ea2] at h2 h3
+    have t1 := sub_toNat (a := free - b.debt) (b := a.debt) (by omega)
+    have t2 := sub_toNat (a := free - a.debt) (b := b.debt) (by omega)
+    have same : free - b.debt - a.debt = free - a.debt - b.debt := UInt64.toNat_inj.mp (by omega)
+    rw [same] at h3
+    refine ⟨{ a with pool := p2, debt := a.debt - a.debt } :: { b with pool := p1, debt := b.debt - b.debt } :: r1,
+      ?_, by rw [eb, ea2]; exact .swap _ _ _⟩
+    simp only [payAll, payOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
+    refine ⟨_, ⟨p2, by rw [ea]; exact h2, rfl⟩, _, ⟨_, ⟨p1, by dsimp only; rw [ea, eb2]; exact h1, rfl⟩, (f3, r1),
+      ?_, rfl⟩, rfl, ?_⟩ <;> dsimp only <;> rw [ea, eb2]
+    exact h3
+  | trans p1 _ ih1 ih2 =>
+    intro free free' r hd h
+    obtain ⟨r1, h1, q1⟩ := ih1 hd h
+    obtain ⟨r2, h2, q2⟩ := ih2 (debts_perm p1 ▸ hd) h1
+    exact ⟨r2, h2, q1.trans q2⟩
 
 /-! ### Locks -/
 
@@ -108,17 +197,20 @@ theorem refreshAll_order {free free' : UInt64} {l l2 r : List Position} (hp : l.
     (h : (refreshAll free l).eval = .ok (free', r)) :
     ∃ r2, (refreshAll free l2).eval = .ok (free', r2) ∧ locked r2 = locked r := by
   simp only [refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
-  obtain ⟨⟨w, s⟩, h1, u, h2, h3⟩ := h
-  obtain ⟨s2, h4, p⟩ := settleAll_order hp h1
-  have a := fillLocks_ok s (w.free - w.debt)
-  have b := fillLocks_ok s2 (w.free - w.debt)
-  rw [← lacking_perm p, ← locked_perm p] at b
-  dsimp only at h3
-  rw [h3] at a
+  obtain ⟨⟨w, s⟩, h1, u, h2, ⟨f, t⟩, h3, h4⟩ := h
+  have hd := settleAll_debts h1
+  have hw := UInt64.le_iff_toNat_le.mp (require_ok h2)
+  obtain ⟨s2, h5, p⟩ := settleAll_order hp h1
+  obtain ⟨t2, h6, p2⟩ := payAll_order p (by have : (0 : UInt64).toNat = 0 := rfl; dsimp only at *; omega) h3
+  have a := fillLocks_ok t f
+  have b := fillLocks_ok t2 f
+  rw [← lacking_perm p2, ← locked_perm p2] at b
+  dsimp only at h4
+  rw [h4] at a
   dsimp only at a
-  refine ⟨(fillLocks (w.free - w.debt) s2).2, ?_, by omega⟩
+  refine ⟨(fillLocks f t2).2, ?_, by omega⟩
   simp only [refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-  refine ⟨_, h4, u, h2, ?_⟩
+  refine ⟨_, h5, u, h2, _, h6, ?_⟩
   exact Prod.ext (UInt64.toNat_inj.mp (by dsimp only; omega)) rfl
 
 /-! ### Money -/
@@ -132,7 +224,7 @@ theorem settleOne_ok {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval 
     w.free.toNat ≤ w'.free.toNat ∧ w.debt.toNat ≤ w'.debt.toNat ∧
     q'.trader.cash.toNat ≤ q'.trader.mm.toNat ∧ q'.trader.entryK = q.side.k ∧ q'.trader.units = q.trader.units := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, p3, h4, f1, h5, f2, h6, d2, h7, rfl, rfl⟩ := h
+  obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, h5, f2, h6, d2, h7, rfl, rfl⟩ := h
   dsimp only at *
   obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps h1
   obtain ⟨e, -, -⟩ := setMargins_ok h2
