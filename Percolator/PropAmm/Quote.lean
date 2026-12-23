@@ -5,7 +5,7 @@ import Percolator.PropAmm.Records
 import Percolator.MatcherRequest
 
 /-!
-# The PropAMM's quote: each ask gets a price and a quantity (`percolator-lean#278`)
+# The PropAMM's quote: each ask gets a price and a quantity
 
 `quoteOne` answers ask `j` into quote `j`. `quoteE` says in whole bytes what it does.
 -/
@@ -36,10 +36,10 @@ decreasing_by
 def sides (ix : Ptr) (maxFill i count : UInt64) (side : UInt8) (mine other : Notional) :
     SolanaM (Notional × Notional) := do
   if h : i < count then
-    let item := ix + 16 + i * 48
-    let takerBuys ← loadU8 item 0
-    let asked ← loadU64 item 16
-    let mark ← loadU64 item 24
+    let item := ix + MatcherHead.size + i * MatcherAt.size
+    let takerBuys ← loadU8 item MatcherAt.takerBuys
+    let asked ← loadU64 item MatcherAt.qty
+    let mark ← loadU64 item MatcherAt.mark
     SolanaM.require (mark <= MAX_PRICE) PErr.invalidParams
     let qty := if asked <= maxFill then asked else maxFill
     if takerBuys == side then sides ix maxFill (i + 1) count side (mine.addProduct qty mark) other
@@ -76,13 +76,13 @@ decreasing_by all_goals
 
 /-- Answer ask `j` into quote `j` of the context at `d`. -/
 @[noinline] def quoteOne (d ix : Ptr) (count j : UInt64) : SolanaM Unit := do
-  let item := ix + 16 + j * 48
-  let takerBuys ← loadU8 item 0
-  let old ← loadU8 item 1
-  let market ← loadU64 item 8
-  let asked ← loadU64 item 16
-  let mark ← loadU64 item 24
-  let band ← loadU64 item 32
+  let item := ix + MatcherHead.size + j * MatcherAt.size
+  let takerBuys ← loadU8 item MatcherAt.takerBuys
+  let old ← loadU8 item MatcherAt.oldPrice
+  let market ← loadU64 item MatcherAt.marketId
+  let asked ← loadU64 item MatcherAt.qty
+  let mark ← loadU64 item MatcherAt.mark
+  let band ← loadU64 item MatcherAt.bandBps
   SolanaM.require (old == 0) PErr.oracleStale
   SolanaM.require (takerBuys <= 1 && asked > 0 && mark > 0 && mark <= MAX_PRICE && band <= BPS_DEN) PErr.invalidParams
   let allowed := (← loadU8 d 201).toUInt64
@@ -97,15 +97,8 @@ decreasing_by all_goals
 
 /-! ### What it does, on bytes -/
 
-/-- One market of the request, as the matcher reads it. -/
-structure Item where
-  (takerBuys old : UInt8)
-  (market asked mark band : UInt64)
-
-def itemAt (ix : ByteArray) (i : Nat) : Item :=
-  ⟨byteArrayRead ix (16 + 48 * i), byteArrayRead ix (16 + 48 * i + 1), byteArrayReadU64 ix (16 + 48 * i + 8),
-    byteArrayReadU64 ix (16 + 48 * i + 16), byteArrayReadU64 ix (16 + 48 * i + 24),
-    byteArrayReadU64 ix (16 + 48 * i + 32)⟩
+/-- Row `i` of the request. -/
+abbrev itemAt (ix : ByteArray) (i : Nat) : MatcherRow := MatcherRequest.row ix i
 
 def capped (asked maxFill : UInt64) : UInt64 := if asked ≤ maxFill then asked else maxFill
 
@@ -113,7 +106,7 @@ def capped (asked maxFill : UInt64) : UInt64 := if asked ≤ maxFill then asked 
 def value (ix : ByteArray) (maxFill : UInt64) (pick : UInt8 → Bool) : Nat → Nat
   | 0 => 0
   | n + 1 => value ix maxFill pick n +
-      if pick (itemAt ix n).takerBuys then (capped (itemAt ix n).asked maxFill).toNat * (itemAt ix n).mark.toNat else 0
+      if pick (itemAt ix n).takerBuys then (capped (itemAt ix n).qty maxFill).toNat * (itemAt ix n).mark.toNat else 0
 
 /-- The half-spread after the discount for asks on both sides. -/
 def halfAfter (h mine other : Nat) : Nat :=
@@ -139,11 +132,11 @@ def answerE (takerBuys : UInt8) (mark band qty impact : UInt64) (half : Nat) : E
 /-- Price and quantity for ask `j`, or why there is none. -/
 def quoteE (ix table : ByteArray) (count : UInt64) (j : Nat) : Except UInt64 (UInt64 × UInt64) := do
   let a := itemAt ix j
-  if a.old ≠ 0 then .error PErr.oracleStale
-  else if ¬(a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.band ≤ BPS_DEN) then
+  if a.oldPrice ≠ 0 then .error PErr.oracleStale
+  else if ¬(a.takerBuys ≤ 1 ∧ 0 < a.qty ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.bandBps ≤ BPS_DEN) then
     .error PErr.invalidParams
   else if ¬ (byteArrayRead table 201).toNat ≤ 8 then .error marketNotAllowed
-  else if isListed table a.market = false then .error marketNotAllowed
+  else if isListed table a.marketId = false then .error marketNotAllowed
   else if ¬ (byteArrayReadU64 table 176).toNat ≤ 10000 then .error PErr.invalidParams
   else if ¬ ∀ i < count.toNat, (itemAt ix i).mark ≤ MAX_PRICE then .error PErr.invalidParams
   else
@@ -152,8 +145,8 @@ def quoteE (ix table : ByteArray) (count : UInt64) (j : Nat) : Except UInt64 (UI
     let maxFill := byteArrayReadU64 table 192
     let half := halfAfter halfSpread.toNat (value ix maxFill (· == a.takerBuys) count.toNat)
       (value ix maxFill (fun s => !(s == a.takerBuys)) count.toNat)
-    let qty := capped a.asked maxFill
-    answerE a.takerBuys a.mark a.band qty impact half
+    let qty := capped a.qty maxFill
+    answerE a.takerBuys a.mark a.bandBps qty impact half
 
 /-- The two words of quote `j`. -/
 def quoteWords (j : UInt64) (q : UInt64 × UInt64) : Contract.Words := [(16 + j * 16, q.1), (24 + j * 16, q.2)]

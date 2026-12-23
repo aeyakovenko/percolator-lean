@@ -1,4 +1,5 @@
 import LeanSVM.Verify.Cpi
+import LeanSVM.Verify.DslPubkeyQuery
 import Percolator.Layout
 
 /-!
@@ -12,11 +13,7 @@ five `u64`. There is no limit of the taker: the matcher names its own price, and
 set_option autoImplicit false
 
 namespace Percolator
-open LeanSVM.Verify (u64ToLeBytes)
-
-/-- The size of the head and of one ask. -/
-def MatcherRequest.headSize : Nat := 16
-def MatcherRequest.askSize : Nat := 48
+open LeanSVM.Verify (u64ToLeBytes byteArrayRead byteArrayReadU64)
 
 /-- One market of the request. -/
 structure MatcherAsk where
@@ -47,5 +44,45 @@ def MatcherAsk.bytes (a : MatcherAsk) : List UInt8 :=
 
 def MatcherRequest.bytes (r : MatcherRequest) : List UInt8 :=
   [2, UInt8.ofNat r.asks.length, 0, 0, 0, 0, 0, 0] ++ u64ToLeBytes r.number ++ r.asks.flatMap (·.bytes)
+
+/-! ### Reading it
+
+Every matcher reads with these offsets and `MatcherRequest.row`, and no others. -/
+
+/-- Where the head's fields are. -/
+abbrev MatcherHead.count : UInt64 := 1
+abbrev MatcherHead.number : UInt64 := 8
+abbrev MatcherHead.size : UInt64 := 16
+
+/-- Where a row's fields are, from its start, and its length. -/
+abbrev MatcherAt.takerBuys : UInt64 := 0
+abbrev MatcherAt.oldPrice : UInt64 := 1
+abbrev MatcherAt.cut : UInt64 := 2
+abbrev MatcherAt.makerSide : UInt64 := 3
+abbrev MatcherAt.marketId : UInt64 := 8
+abbrev MatcherAt.qty : UInt64 := 16
+abbrev MatcherAt.mark : UInt64 := 24
+abbrev MatcherAt.bandBps : UInt64 := 32
+abbrev MatcherAt.makerContracts : UInt64 := 40
+abbrev MatcherAt.size : UInt64 := 48
+
+/-- One row as the data holds it: the flags are bytes. -/
+structure MatcherRow where
+  (takerBuys oldPrice cut makerSide : UInt8)
+  (marketId qty mark bandBps makerContracts : UInt64)
+
+/-- Row `i` of the data of a call. -/
+def MatcherRequest.row (ix : ByteArray) (i : Nat) : MatcherRow :=
+  let at_ := MatcherHead.size.toNat + MatcherAt.size.toNat * i
+  ⟨byteArrayRead ix (at_ + MatcherAt.takerBuys.toNat), byteArrayRead ix (at_ + MatcherAt.oldPrice.toNat),
+    byteArrayRead ix (at_ + MatcherAt.cut.toNat), byteArrayRead ix (at_ + MatcherAt.makerSide.toNat),
+    byteArrayReadU64 ix (at_ + MatcherAt.marketId.toNat), byteArrayReadU64 ix (at_ + MatcherAt.qty.toNat),
+    byteArrayReadU64 ix (at_ + MatcherAt.mark.toNat), byteArrayReadU64 ix (at_ + MatcherAt.bandBps.toNat),
+    byteArrayReadU64 ix (at_ + MatcherAt.makerContracts.toNat)⟩
+
+/-- The reader reads what `bytes` writes: the second row of a request of two. -/
+example : (MatcherRequest.row ⟨(MatcherRequest.bytes
+    ⟨7, [⟨false, false, false, 0, 0, 0, 0, 0, 0⟩, ⟨true, false, true, 2, 11, 12, 13, 14, 15⟩]⟩).toArray⟩ 1) =
+    ⟨1, 0, 1, 2, 12, 13, 14, 15, 11⟩ := by rfl
 
 end Percolator

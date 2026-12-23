@@ -6,7 +6,7 @@ import LeanSVM.Verify.StepHandler
 import Percolator.PropAmm.Quote
 
 /-!
-# The PropAMM as declared handlers (`percolator-lean#278`)
+# The PropAMM as declared handlers
 
 Each op takes exactly its accounts.
 -/
@@ -67,8 +67,13 @@ structure Quoting where
   read := do
     Query.check ((← Context.q.paused 0) == 0) paused
     let count := (← Query.argByteAt 1).toUInt64
-    Query.check (1 <= count && count <= 8 && 16 + count * 48 <= (← Query.ixLen)) Err.invalidInstructionData
-    Query.check ((← Context.q.maxFillQty 0) > 0) PErr.invalidParams
+    Query.check (1 <= count && count <= 8 && MatcherHead.size + count * MatcherAt.size <= (← Query.ixLen))
+      Err.invalidInstructionData
+    let halfSpread ← Context.q.halfSpreadBps 0
+    let impact ← Context.q.impactBps 0
+    let maxFill ← Context.q.maxFillQty 0
+    Query.check (halfSpread <= BPS_DEN && maxFill > 0) PErr.invalidParams
+    Query.check (quoteFits halfSpread impact maxFill) PErr.invalidParams
     return ⟨← Query.arg 8, count⟩
   compute := fun r _ => Pure.pure r
   -- the number that the answer carries; the loop then answers the asks

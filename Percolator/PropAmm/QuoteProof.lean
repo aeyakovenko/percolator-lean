@@ -2,7 +2,7 @@ import Percolator.PropAmm.Quote
 import Percolator.LimitBook.FillStore
 
 /-!
-# The compiled loop does what `quoteE` says (`percolator-lean#278`)
+# The compiled loop does what `quoteE` says
 -/
 set_option autoImplicit false
 
@@ -51,7 +51,7 @@ theorem value_le (ix : ByteArray) (maxFill : UInt64) (pick : UInt8 → Bool) (n 
   | zero => simp [value]
   | succ n ih =>
     have before := ih fun i h => marks i (Nat.lt_succ_of_lt h)
-    have product := product_le (capped (itemAt ix n).asked maxFill) _ (marks n (Nat.lt_succ_self n))
+    have product := product_le (capped (itemAt ix n).qty maxFill) _ (marks n (Nat.lt_succ_self n))
     rw [value, Nat.add_mul, Nat.one_mul]
     split <;> omega
 
@@ -100,7 +100,7 @@ theorem sides_eval (q : Held s ix data) (maxFill count : UInt64) (side : UInt8) 
     rw [field 24 (by decide)] at mark
     simp only [UInt64.reduceToNat] at asked mark
     have isMark : byteArrayReadU64 data (16 + 48 * i.toNat + 24) = (itemAt data i.toNat).mark := rfl
-    have isAsked : byteArrayReadU64 data (16 + 48 * i.toNat + 16) = (itemAt data i.toNat).asked := rfl
+    have isAsked : byteArrayReadU64 data (16 + 48 * i.toNat + 16) = (itemAt data i.toNat).qty := rfl
     have isSide : byteArrayRead data (16 + 48 * i.toNat) = (itemAt data i.toNat).takerBuys := rfl
     rw [isMark] at mark
     rw [isAsked] at asked
@@ -119,19 +119,19 @@ theorem sides_eval (q : Held s ix data) (maxFill count : UInt64) (side : UInt8) 
       · exact marks k h
       · exact h ▸ good
     have room : ∀ (pick : UInt8 → Bool) (n : Notional), n.nat = value data maxFill pick i.toNat →
-        n.nat + (capped (itemAt data i.toNat).asked maxFill).toNat * (itemAt data i.toNat).mark.toNat < 2 ^ 128 := by
+        n.nat + (capped (itemAt data i.toNat).qty maxFill).toNat * (itemAt data i.toNat).mark.toNat < 2 ^ 128 := by
       intro pick n h
       have old := value_le data maxFill pick i.toNat marks
-      have product := product_le (capped (itemAt data i.toNat).asked maxFill) _ good
+      have product := product_le (capped (itemAt data i.toNat).qty maxFill) _ good
       have : i.toNat * most ≤ 7 * most := Nat.mul_le_mul_right _ (by omega)
       have := room_128
       omega
     have run : sides ix maxFill i count side mine other s =
         (if (itemAt data i.toNat).takerBuys == side then
           sides ix maxFill (i + 1) count side
-            (mine.addProduct (capped (itemAt data i.toNat).asked maxFill) (itemAt data i.toNat).mark) other
+            (mine.addProduct (capped (itemAt data i.toNat).qty maxFill) (itemAt data i.toNat).mark) other
         else sides ix maxFill (i + 1) count side mine
-          (other.addProduct (capped (itemAt data i.toNat).asked maxFill) (itemAt data i.toNat).mark)) s := by
+          (other.addProduct (capped (itemAt data i.toNat).qty maxFill) (itemAt data i.toNat).mark)) s := by
       conv => lhs; rw [sides, dite_eq_left below]
       simp only [item, Bind.bind, SolanaM.bind, side_, asked, mark, require_eval, decide_eq_true good, ↓reduceIte,
         capped]
@@ -360,11 +360,11 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   have h3 := m.load64 0 192 (by rw [UInt64.zero_add]; simp; omega)
   simp only [UInt64.zero_add, UInt64.add_zero, UInt64.reduceToNat] at c1 h1 h2 h3
   have e0 : byteArrayRead data (16 + 48 * j.toNat) = (itemAt data j.toNat).takerBuys := rfl
-  have e1 : byteArrayRead data (16 + 48 * j.toNat + 1) = (itemAt data j.toNat).old := rfl
-  have e8 : byteArrayReadU64 data (16 + 48 * j.toNat + 8) = (itemAt data j.toNat).market := rfl
-  have e16 : byteArrayReadU64 data (16 + 48 * j.toNat + 16) = (itemAt data j.toNat).asked := rfl
+  have e1 : byteArrayRead data (16 + 48 * j.toNat + 1) = (itemAt data j.toNat).oldPrice := rfl
+  have e8 : byteArrayReadU64 data (16 + 48 * j.toNat + 8) = (itemAt data j.toNat).marketId := rfl
+  have e16 : byteArrayReadU64 data (16 + 48 * j.toNat + 16) = (itemAt data j.toNat).qty := rfl
   have e24 : byteArrayReadU64 data (16 + 48 * j.toNat + 24) = (itemAt data j.toNat).mark := rfl
-  have e32 : byteArrayReadU64 data (16 + 48 * j.toNat + 32) = (itemAt data j.toNat).band := rfl
+  have e32 : byteArrayReadU64 data (16 + 48 * j.toNat + 32) = (itemAt data j.toNat).bandBps := rfl
   rw [e0] at b0
   rw [e1] at b1
   rw [e8] at w8
@@ -376,25 +376,25 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   dsimp only
   generalize itemAt data j.toNat = a at *
   rw [item, load_then b0, load_then b1, load_then w8, load_then w16, load_then w24, load_then w32, require_then]
-  by_cases old : a.old = 0
+  by_cases old : a.oldPrice = 0
   case neg =>
     rw [ite_eq_left old]
     simp only [beq_iff_eq, old, ↓reduceIte]
   rw [ite_eq_right (not_not_intro old)]
   simp only [old, beq_self_eq_true, ↓reduceIte]
   rw [require_then]
-  by_cases params : a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.band ≤ BPS_DEN
+  by_cases params : a.takerBuys ≤ 1 ∧ 0 < a.qty ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.bandBps ≤ BPS_DEN
   case neg =>
-    have no : (decide (a.takerBuys ≤ 1) && decide (a.asked > 0) && decide (a.mark > 0) &&
-        decide (a.mark ≤ MAX_PRICE) && decide (a.band ≤ BPS_DEN)) = false := by
+    have no : (decide (a.takerBuys ≤ 1) && decide (a.qty > 0) && decide (a.mark > 0) &&
+        decide (a.mark ≤ MAX_PRICE) && decide (a.bandBps ≤ BPS_DEN)) = false := by
       rw [Bool.eq_false_iff]
       intro h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact params ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
     rw [ite_eq_left params]
     simp only [no, Bool.false_eq_true, ↓reduceIte]
-  have yes : (decide (a.takerBuys ≤ 1) && decide (a.asked > 0) && decide (a.mark > 0) &&
-      decide (a.mark ≤ MAX_PRICE) && decide (a.band ≤ BPS_DEN)) = true := by
+  have yes : (decide (a.takerBuys ≤ 1) && decide (a.qty > 0) && decide (a.mark > 0) &&
+      decide (a.mark ≤ MAX_PRICE) && decide (a.bandBps ≤ BPS_DEN)) = true := by
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨⟨params.1, params.2.1⟩, params.2.2.1⟩, params.2.2.2.1⟩, params.2.2.2.2⟩
   rw [ite_eq_right (not_not_intro params)]
@@ -408,12 +408,12 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   by_cases markets : (byteArrayRead table 201).toNat ≤ 8
   case neg => simp only [markets, ↓reduceIte, not_false_eq_true]
   simp only [markets, ↓reduceIte, not_true_eq_false]
-  have list := listed_eval m size a.market (byteArrayRead table 201).toUInt64 (by omega)
+  have list := listed_eval m size a.marketId (byteArrayRead table 201).toUInt64 (by omega)
     (byteArrayRead table 201).toNat 0 (by rw [allowed]; rfl)
   rw [UInt64.toNat_zero, Nat.sub_zero, ← List.range_eq_range', allowed] at list
-  change listed d a.market 0 (byteArrayRead table 201).toUInt64 s =
-    if isListed table a.market = true then .ok () s else .err marketNotAllowed s at list
-  cases isIn : isListed table a.market
+  change listed d a.marketId 0 (byteArrayRead table 201).toUInt64 s =
+    if isListed table a.marketId = true then .ok () s else .err marketNotAllowed s at list
+  cases isIn : isListed table a.marketId
   · rw [isIn] at list
     rw [fail_then list]
     simp only [↓reduceIte]
@@ -442,7 +442,7 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
     rw [← halfIs]
     unfold halfAfter
     split <;> omega
-  exact answer_eval d s j jNat room a.takerBuys a.mark a.band (capped a.asked (byteArrayReadU64 table 192))
+  exact answer_eval d s j jNat room a.takerBuys a.mark a.bandBps (capped a.qty (byteArrayReadU64 table 192))
     (byteArrayReadU64 table 184) h hSmall
 
 end

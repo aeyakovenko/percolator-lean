@@ -2,7 +2,7 @@ import LeanSVM.Verify.TypedRecordForm
 import Percolator.Layout
 
 /-!
-# The PropAMM's account (`percolator-lean#278`)
+# The PropAMM's account
 
 A context is 272 bytes: a `Context`, with the eight quote answers at `16 + 16 * j`.
 -/

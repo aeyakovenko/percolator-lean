@@ -1,10 +1,10 @@
 import LeanSVM.Math
 import LeanSVM.Verify.Memory
 import LeanSVM.Verify.UInt64ArithAuto
-import Percolator.Verify.AbstractKernelSpecsCtx
+import LeanSVM.Verify.DslArithU128Core
 
 /-!
-# The PropAMM's discount for offers on both sides, in machine words (`percolator-lean#278`)
+# The PropAMM's discount for offers on both sides, in machine words
 
 The value of a side is a sum of `quantity * mark`, which needs more than 64 bits.
 -/
@@ -12,6 +12,7 @@ set_option autoImplicit false
 
 namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Verify
+open LeanSVM.Verify.DslArithU128 (mulHi64 mulHi64_toNat)
 
 /-- A number of up to 128 bits. -/
 structure Notional where
@@ -21,19 +22,6 @@ structure Notional where
 def Notional.nat (n : Notional) : Nat := n.hi.toNat * 2 ^ 64 + n.lo.toNat
 
 @[inline] def Notional.le (a b : Notional) : Bool := a.hi < b.hi || (a.hi == b.hi && a.lo <= b.lo)
-
-@[inline] def mulHi64 (a b : UInt64) : UInt64 :=
-  let m : UInt64 := 0xFFFFFFFF
-  let aLo := a &&& m
-  let aHi := a >>> 32
-  let bLo := b &&& m
-  let bHi := b >>> 32
-  let p0 := aLo * bLo
-  let p1 := aLo * bHi
-  let p2 := aHi * bLo
-  let p3 := aHi * bHi
-  let mid := (p0 >>> 32) + (p1 &&& m) + (p2 &&& m)
-  p3 + (p1 >>> 32) + (p2 >>> 32) + (mid >>> 32)
 
 @[inline] def Notional.addProduct (a : Notional) (qty mark : UInt64) : Notional :=
   let lo := a.lo + qty * mark
@@ -64,8 +52,6 @@ decreasing_by
 
 /-! ## What the words mean -/
 
-theorem mulHi64_eq (a b : UInt64) : mulHi64 a b = Percolator.Core.Kernels.mulHi64 a b := rfl
-
 theorem le_iff (a b : Notional) : a.le b = true ↔ a.nat ≤ b.nat := by
   unfold Notional.le Notional.nat
   svm_u64_arith
@@ -79,8 +65,7 @@ theorem zero_iff (n : Notional) : (n.hi ||| n.lo) == 0 ↔ n.nat = 0 := by
 
 theorem addProduct_nat (a : Notional) (qty mark : UInt64) (fits : a.nat + qty.toNat * mark.toNat < 2 ^ 128) :
     (a.addProduct qty mark).nat = a.nat + qty.toNat * mark.toNat := by
-  have high := Percolator.Core.Kernels.Specs.mulHi64_spec qty mark
-  rw [← mulHi64_eq] at high
+  have high := mulHi64_toNat qty mark
   have low : (qty * mark).toNat = qty.toNat * mark.toNat % 2 ^ 64 := UInt64.toNat_mul _ _
   have split := Nat.div_add_mod (qty.toNat * mark.toNat) (2 ^ 64)
   have sum : (a.lo + qty * mark).toNat = (a.lo.toNat + (qty * mark).toNat) % 2 ^ 64 := UInt64.toNat_add _ _
@@ -108,7 +93,7 @@ theorem scale_nat (a : Notional) (factor : UInt64) (fits : a.nat * factor.toNat 
     (a.scale factor).nat = a.nat * factor.toNat := by
   unfold Notional.scale Notional.nat at *
   rw [Nat.add_mul, Nat.mul_right_comm] at fits ⊢
-  simp only [UInt64.toNat_add, UInt64.toNat_mul, mulHi64_eq, Percolator.Core.Kernels.Specs.mulHi64_spec]
+  simp only [UInt64.toNat_add, UInt64.toNat_mul, mulHi64_toNat]
   have := Nat.div_add_mod (a.lo.toNat * factor.toNat) (2 ^ 64)
   omega
 

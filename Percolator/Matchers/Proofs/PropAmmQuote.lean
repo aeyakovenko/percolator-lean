@@ -1,6 +1,4 @@
-import Percolator.Matchers.Proofs.PropAmmUpdate
-import Percolator.PropAmm.QuoteProof
-import Percolator.LimitBook.FillView
+import Percolator.Matchers.Proofs.PropAmmQuoteLoop
 
 /-! # Proofs of the PropAMM's promises: the quote -/
 set_option autoImplicit false
@@ -11,251 +9,6 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslBranch LeanSVM.Verify.Step
 open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open LeanSVM.Verify.TypedRecord (Miss)
 open Percolator.LimitBook.Proofs (long_of_ok bind_bounded)
-
-namespace Percolator.PropAmm.Steps
-
-/-- What the quote's read gives. -/
-def quotingOf (ix : ByteArray) : Quoting := ⟨byteArrayReadU64 ix 8, (byteArrayRead ix 1).toUInt64⟩
-
-theorem quote_read (x : Inputs (Fin 1)) (a : Quoting) :
-    quoteHandler.read.eval x = .ok a ↔
-      (view (x.acct 0).data).paused = 0 ∧
-      (1 ≤ (quotingOf x.ix).count ∧ (quotingOf x.ix).count ≤ 8 ∧
-        16 + (quotingOf x.ix).count * 48 ≤ UInt64.ofNat x.ix.size) ∧
-      0 < (view (x.acct 0).data).maxFillQty ∧ a = quotingOf x.ix := by
-  unfold quoteHandler
-  dsimp only
-  query_ok [Query.argByteAt, Query.arg, Context.q.paused, Context.q.maxFillQty]
-  change (byteArrayRead (x.acct 0).data 200 = 0 ∧
-    ((1 ≤ (quotingOf x.ix).count ∧ (quotingOf x.ix).count ≤ 8) ∧
-      16 + (quotingOf x.ix).count * 48 ≤ UInt64.ofNat x.ix.size) ∧
-    0 < byteArrayReadU64 (x.acct 0).data 192 ∧ quotingOf x.ix = a) ↔ _
-  rw [and_assoc (a := 1 ≤ (quotingOf x.ix).count)]
-  exact ⟨fun ⟨p, c, m, e⟩ => ⟨p, c, m, e.symm⟩, fun ⟨p, c, m, e⟩ => ⟨p, c, m, e.symm⟩⟩
-
-theorem count_toNat (ix : ByteArray) : (quotingOf ix).count.toNat = (byteArrayRead ix 1).toNat :=
-  UInt8.toNat_toUInt64 _
-
-/-- The number of asks, as a number. -/
-theorem count_ok (ix : ByteArray) (small : ix.size < 2 ^ 64) :
-    (1 ≤ (quotingOf ix).count ∧ (quotingOf ix).count ≤ 8 ∧ 16 + (quotingOf ix).count * 48 ≤ UInt64.ofNat ix.size) ↔
-      1 ≤ (byteArrayRead ix 1).toNat ∧ (byteArrayRead ix 1).toNat ≤ 8 ∧
-        16 + (byteArrayRead ix 1).toNat * 48 ≤ ix.size := by
-  have byte : (byteArrayRead ix 1).toNat < 256 := UInt8.toNat_lt _
-  have size : (UInt64.ofNat ix.size).toNat = ix.size := by rw [UInt64.toNat_ofNat']; omega
-  have all : (16 + (quotingOf ix).count * 48).toNat = 16 + (byteArrayRead ix 1).toNat * 48 := by
-    rw [UInt64.toNat_add, UInt64.toNat_mul, count_toNat]
-    simp only [UInt64.reduceToNat]
-    omega
-  rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, all, size, count_toNat]
-  exact Iff.rfl
-
-theorem quote_checked : StepHandler.Checked (fun _ => quoteHandler) (quoteLoop 0 Quoting.count) := by
-  intro slot x a sat read
-  obtain ⟨-, counted, -, rfl⟩ := (quote_read x a).mp read
-  have size : UInt64.ofNat (x.acct 0).data.size = 272 := (sat _ (List.Mem.head _)).exactSize 272 rfl
-  have eight : (quotingOf x.ix).count.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp counted.2.1
-  refine ⟨size, eight, ?_⟩
-  have low := UInt64.le_iff_toNat_le.mp counted.2.2
-  have all : (16 + (quotingOf x.ix).count * 48).toNat = 16 + (quotingOf x.ix).count.toNat * 48 := by
-    rw [UInt64.toNat_add, UInt64.toNat_mul]
-    simp only [UInt64.reduceToNat]
-    omega
-  rw [all, UInt64.toNat_ofNat'] at low
-  have := Nat.le_trans low (Nat.mod_le _ _)
-  change 16 + 48 * (quotingOf x.ix).count.toNat ≤ x.ix.size
-  omega
-
-theorem quote_safe : quoteHandler.toUpdateN.Safe := by
-  refine quoteHandler.safe (tSpecs := fun _ => Context.accountOf contextSize { writable := true })
-    (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
-    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl)
-    (fun x a slot b long sat apart read computed _ => ?_)
-  change Contract.Fits 272 (Context.set [.header 0, .seq b.number]).words
-  exact Context.set_fits _ _ (Nat.le_refl _)
-
-theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
-  refine quoteHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
-  · simp only [quoteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
-    subst listed
-    exact ⟨trivial, show 0 + 4 ≤ 272 by decide⟩
-  · have size : UInt64.ofNat (x.acct 0).data.size = 272 := (sat _ (List.Mem.head _)).exactSize 272 rfl
-    have has : 2 ≤ x.ix.size := Nat.le_trans (by decide) long
-    unfold quoteHandler
-    dsimp only
-    refine bind_bounded _ _ x (Context.fits_q.paused size (by decide)) fun _ _ => ?_
-    refine bind_bounded _ _ x trivial fun _ _ => ?_
-    refine bind_bounded _ _ x has fun _ _ => ?_
-    refine bind_bounded _ _ x trivial fun _ _ => ?_
-    refine bind_bounded _ _ x trivial fun _ _ => ?_
-    refine bind_bounded _ _ x (Context.fits_q.maxFillQty size (by decide)) fun _ _ => ?_
-    refine bind_bounded _ _ x trivial fun _ _ => ?_
-    exact bind_bounded _ _ x trivial fun _ _ => trivial
-
-/-! ### The loop on bytes -/
-
-/-- The words of a quote lie between byte 16 and byte 144. -/
-theorem quote_miss (j : UInt64) (small : j.toNat < 8) (q : UInt64 × UInt64) (off n : Nat)
-    (away : off + n ≤ 16 + 16 * j.toNat ∨ 32 + 16 * j.toNat ≤ off) : Miss (quoteWords j q) off n := by
-  intro w member
-  have first : (16 + j * 16 : UInt64).toNat = 16 + 16 * j.toNat := by
-    rw [UInt64.toNat_add, UInt64.toNat_mul]
-    simp only [UInt64.reduceToNat]
-    omega
-  have second : (24 + j * 16 : UInt64).toNat = 24 + 16 * j.toNat := by
-    rw [UInt64.toNat_add, UInt64.toNat_mul]
-    simp only [UInt64.reduceToNat]
-    omega
-  simp only [quoteWords, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl
-  · dsimp only; omega
-  · dsimp only; omega
-
-/-- A step reads of the context only the settings and the list. -/
-theorem quoteE_same (ix t t' : ByteArray) (count : UInt64) (j : Nat) (byte : byteArrayRead t 201 = byteArrayRead t' 201)
-    (list : ∀ k, byteArrayReadU64 t (208 + 8 * k) = byteArrayReadU64 t' (208 + 8 * k))
-    (spread : byteArrayReadU64 t 176 = byteArrayReadU64 t' 176)
-    (impact : byteArrayReadU64 t 184 = byteArrayReadU64 t' 184)
-    (fill : byteArrayReadU64 t 192 = byteArrayReadU64 t' 192) : quoteE ix t count j = quoteE ix t' count j := by
-  have listed : ∀ market, isListed t market = isListed t' market := by
-    intro market
-    unfold isListed
-    simp only [byte, list]
-  unfold quoteE
-  simp only [byte, listed, spread, impact, fill]
-
-/-- A step reads only the settings and the list: storing a quote changes nothing for the next steps. -/
-theorem quoteE_stored (ix t : ByteArray) (count : UInt64) (k : Nat) (j : UInt64) (small : j.toNat < 8)
-    (q : UInt64 × UInt64) :
-    quoteE ix (applyWordsBytes t (quoteWords j q)) count k = quoteE ix t count k := by
-  have word : ∀ off, 144 ≤ off → byteArrayReadU64 (applyWordsBytes t (quoteWords j q)) off = byteArrayReadU64 t off :=
-    fun off h => TypedRecord.read64_miss _ _ _ (quote_miss j small q _ _ (.inr (by omega)))
-  have byte : byteArrayRead (applyWordsBytes t (quoteWords j q)) 201 = byteArrayRead t 201 :=
-    TypedRecord.read8_miss _ _ _ (quote_miss j small q _ _ (.inr (by omega)))
-  exact quoteE_same _ _ _ _ _ byte (fun k => word _ (by omega)) (word 176 (by decide)) (word 184 (by decide))
-    (word 192 (by decide))
-
-/-- All asks have a quote, and `last` holds them. -/
-def apply (t : ByteArray) (r : Nat → UInt64 × UInt64) (n : Nat) : ByteArray :=
-  (List.range n).foldl (fun t j => applyWordsBytes t (quoteWords (.ofNat j) (r j))) t
-
-theorem apply_succ (t : ByteArray) (r : Nat → UInt64 × UInt64) (n : Nat) :
-    apply t r (n + 1) = applyWordsBytes (apply t r n) (quoteWords (.ofNat n) (r n)) := by
-  unfold apply
-  rw [List.range_succ, List.foldl_append]
-  rfl
-
-theorem small_ofNat (j : Nat) (h : j < 8) : (UInt64.ofNat j).toNat = j := UInt64.toNat_ofNat_of_lt' (show j < 2 ^ 64 by omega)
-
-theorem quoteE_apply (ix t : ByteArray) (count : UInt64) (k : Nat) (r : Nat → UInt64 × UInt64) (n : Nat)
-    (few : n ≤ 8) : quoteE ix (apply t r n) count k = quoteE ix t count k := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [apply_succ, quoteE_stored _ _ _ _ _ (by rw [small_ofNat n (by omega)]; omega), ih (by omega)]
-
-theorem apply_size (t : ByteArray) (r : Nat → UInt64 × UInt64) (n : Nat) : (apply t r n).size = t.size := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [apply_succ, DslLifecycle.applyWordsBytes_size, ih]
-
-theorem apply_congr (t : ByteArray) (r r' : Nat → UInt64 × UInt64) (n : Nat) (same : ∀ j < n, r j = r' j) :
-    apply t r n = apply t r' n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [apply_succ, apply_succ, ih fun j hj => same j (by omega), same n (Nat.lt_succ_self n)]
-
-/-- The fold of the steps succeeds exactly when every ask has a quote. -/
-theorem fold_iff (ix t : ByteArray) (count : UInt64) (n : Nat) (few : n ≤ 8) (last : ByteArray) :
-    (List.range n).foldlM (fun t j => (quoteE ix t count j).map fun q =>
-        applyWordsBytes t (quoteWords (.ofNat j) q)) t = .ok last ↔
-      ∃ r : Nat → UInt64 × UInt64, (∀ j < n, quoteE ix t count j = .ok (r j)) ∧ last = apply t r n := by
-  induction n generalizing last with
-  | zero =>
-    exact ⟨fun h => ⟨fun _ => (0, 0), fun j hj => absurd hj (Nat.not_lt_zero j), (Except.ok.inj h).symm⟩,
-      fun ⟨_, _, e⟩ => e ▸ rfl⟩
-  | succ n ih =>
-    rw [List.range_succ, List.foldlM_append]
-    constructor
-    · intro h
-      cases before : (List.range n).foldlM (fun t j => (quoteE ix t count j).map fun q =>
-          applyWordsBytes t (quoteWords (.ofNat j) q)) t with
-      | error e => rw [before] at h; exact absurd h (by nofun)
-      | ok mid =>
-        rw [before] at h
-        obtain ⟨r, each, rfl⟩ := (ih (by omega) mid).mp before
-        simp only [Bind.bind, Except.bind, List.foldlM_cons, List.foldlM_nil] at h
-        rw [quoteE_apply _ _ _ _ _ _ (by omega)] at h
-        cases step : quoteE ix t count n with
-        | error e => rw [step] at h; exact absurd h (by nofun)
-        | ok q =>
-          rw [step] at h
-          refine ⟨fun j => if j = n then q else r j, fun j hj => ?_, ?_⟩
-          · by_cases hn : j = n
-            · subst hn; dsimp only; rw [step, ite_eq_left rfl]
-            · dsimp only; rw [ite_eq_right hn]; exact each j (by omega)
-          · have same : apply t (fun j => if j = n then q else r j) n = apply t r n :=
-              apply_congr t _ _ n fun j hj => ite_eq_right (Nat.ne_of_lt hj)
-            rw [apply_succ, same, ite_eq_left rfl]
-            exact (Except.ok.inj h).symm
-    · rintro ⟨r, each, rfl⟩
-      rw [(ih (by omega) (apply t r n)).mpr ⟨r, fun j hj => each j (by omega), rfl⟩]
-      simp only [Bind.bind, Except.bind, List.foldlM_cons, List.foldlM_nil]
-      rw [quoteE_apply _ _ _ _ _ _ (by omega), each n (Nat.lt_succ_self n), apply_succ]
-      rfl
-
-/-- What the stored quotes look like afterwards. -/
-theorem apply_reads (t : ByteArray) (size : t.size = 272) (r : Nat → UInt64 × UInt64) (n : Nat) (few : n ≤ 8) :
-    (∀ j < n, quotePrice (apply t r n) j = (r j).1 ∧ quoteQty (apply t r n) j = (r j).2) ∧
-    (∀ off w, off + w ≤ 16 ∨ 16 + 16 * n ≤ off → (w = 1 → byteArrayRead (apply t r n) off = byteArrayRead t off) ∧
-      (w = 4 → byteArrayReadU32 (apply t r n) off = byteArrayReadU32 t off) ∧
-      (w = 8 → byteArrayReadU64 (apply t r n) off = byteArrayReadU64 t off)) := by
-  induction n with
-  | zero => exact ⟨fun j hj => absurd hj (Nat.not_lt_zero j), fun off w _ => ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl⟩⟩
-  | succ n ih =>
-    obtain ⟨stored, rest⟩ := ih (by omega)
-    have nNat := small_ofNat n (by omega)
-    rw [apply_succ]
-    refine ⟨fun j hj => ?_, fun off w away => ?_⟩
-    · have len : (apply t r n).size = 272 := (apply_size ..).trans size
-      by_cases last : j = n
-      · subst last
-        have first : (16 + UInt64.ofNat j * 16 : UInt64).toNat = 16 + 16 * j := by
-          rw [UInt64.toNat_add, UInt64.toNat_mul, nNat]
-          simp only [UInt64.reduceToNat]
-          omega
-        have words : quoteWords (.ofNat j) (r j) =
-            Percolator.LimitBook.quoteWords (16 + UInt64.ofNat j * 16) (r j).1 (r j).2 := by
-          unfold quoteWords Percolator.LimitBook.quoteWords
-          rw [show (24 + UInt64.ofNat j * 16 : UInt64) = 16 + UInt64.ofNat j * 16 + 8 by
-            rw [UInt64.add_assoc, UInt64.add_comm (UInt64.ofNat j * 16), ← UInt64.add_assoc]; rfl]
-        have written := Percolator.LimitBook.quote_written (apply t r j) (16 + UInt64.ofNat j * 16) (r j).1 (r j).2
-          (by rw [first]; omega) (by omega)
-        rw [← words] at written
-        have eight : (16 + UInt64.ofNat j * 16 + 8 : UInt64).toNat = 24 + 16 * j := by
-          rw [u64_add_toNat_noWrap (by rw [first]; simp only [UInt64.reduceToNat]; omega), first]
-          simp only [UInt64.reduceToNat]
-          omega
-        have price := congrArg Percolator.LimitBook.Quote.price written
-        have qty := congrArg Percolator.LimitBook.Quote.qty written
-        simp only [Percolator.LimitBook.Quote.readBytesAt, UInt64.add_zero, first, eight] at price qty
-        exact ⟨price, qty⟩
-      · have old := stored j (by omega)
-        have miss : ∀ off, off + 8 ≤ 16 + 16 * n →
-            byteArrayReadU64 (applyWordsBytes (apply t r n) (quoteWords (.ofNat n) (r n))) off =
-              byteArrayReadU64 (apply t r n) off := fun off h =>
-          TypedRecord.read64_miss _ _ _ (quote_miss _ (by omega) _ _ _ (.inl (by omega)))
-        unfold quotePrice quoteQty at old ⊢
-        rw [miss _ (by omega), miss _ (by omega)]
-        exact old
-    · have gone := rest off w (by omega)
-      have miss : Miss (quoteWords (.ofNat n) (r n)) off w := quote_miss _ (by omega) _ _ _ (by rw [nNat]; omega)
-      refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
-      · subst h; rw [TypedRecord.read8_miss _ _ _ miss]; exact gone.1 rfl
-      · subst h; rw [TypedRecord.read32_miss _ _ _ miss]; exact gone.2.1 rfl
-      · subst h; rw [TypedRecord.read64_miss _ _ _ miss]; exact gone.2.2 rfl
-
-end Percolator.PropAmm.Steps
 
 namespace Percolator.PropAmm.Proofs
 open Percolator.PropAmm.Steps
@@ -300,11 +53,32 @@ def Ready (d : Audit.Quote) : Prop :=
   d.settings.allowedCount.toNat ≤ 8 ∧ d.settings.halfSpreadBps ≤ BPS_DEN ∧
     ∀ i < d.count, (d.ask i).mark ≤ MAX_PRICE
 
-theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64) :
+/-- With settings that fit, half-spread and impact never overflow. -/
+theorem sum_small (d : Audit.Quote) (a : MatcherRow)
+    (fit : d.settings.maxFillQty.toNat * d.settings.impactBps.toNat + d.settings.halfSpreadBps.toNat < 2 ^ 64) :
+    d.half a + d.impact a < 2 ^ 64 := by
+  have half : d.half a ≤ d.settings.halfSpreadBps.toNat := by
+    unfold Audit.Quote.half
+    dsimp only
+    split
+    · exact Nat.le_refl _
+    · exact Nat.sub_le _ _
+  have filled : (d.filled a).toNat ≤ d.settings.maxFillQty.toNat := by
+    refine UInt64.le_iff_toNat_le.mp ?_
+    change Min.min a.qty d.settings.maxFillQty ≤ _
+    rw [UInt64.min_def]
+    split
+    · assumption
+    · exact UInt64.le_refl _
+  have impact : d.impact a ≤ d.settings.maxFillQty.toNat * d.settings.impactBps.toNat :=
+    Nat.le_trans (Nat.div_le_self _ _) (Nat.mul_le_mul_right _ filled)
+  omega
+
+theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64)
+    (fit : d.settings.maxFillQty.toNat * d.settings.impactBps.toNat + d.settings.halfSpreadBps.toNat < 2 ^ 64) :
     quoteE d.ix d.context.old.data (countOf d) j = .ok r ↔
       Ready d ∧ d.Answerable (d.ask j) ∧ r = (UInt64.ofNat (d.price (d.ask j)), d.filled (d.ask j)) := by
-  have itemIs : itemAt d.ix j = ⟨(d.ask j).takerBuys, (d.ask j).oldPrice, (d.ask j).market, (d.ask j).qty,
-    (d.ask j).mark, (d.ask j).band⟩ := rfl
+  have itemIs : itemAt d.ix j = d.ask j := rfl
   have marksIs : (∀ i < (countOf d).toNat, (itemAt d.ix i).mark ≤ MAX_PRICE) ↔
       ∀ i < d.count, (d.ask i).mark ≤ MAX_PRICE := by
     rw [countOf_toNat]
@@ -326,28 +100,28 @@ theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64) :
   unfold quoteE
   dsimp only
   rw [itemIs]
-  dsimp only
   rw [allowedIs, spreadIs, impactIs, fillIs, halfIs, filledIs]
   unfold answerE Audit.Quote.Answerable Ready
   have moveIs : (d.filled (d.ask j)).toNat * d.settings.impactBps.toNat / POS_SCALE.toNat = d.impact (d.ask j) := rfl
   dsimp only
   rw [moveIs]
   have priceIs : (if (d.ask j).takerBuys ≠ 0 then (d.ask j).mark.toNat +
-        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).band.toNat / BPS_DEN.toNat
+        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).bandBps.toNat / BPS_DEN.toNat
       else max 1 ((d.ask j).mark.toNat -
-        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).band.toNat / BPS_DEN.toNat)) =
+        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).bandBps.toNat / BPS_DEN.toNat)) =
       d.price (d.ask j) := rfl
   rw [priceIs]
   -- the distance never passes the mark
-  have near : (d.ask j).band ≤ BPS_DEN → (d.ask j).mark ≤ MAX_PRICE →
-      (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).band.toNat / BPS_DEN.toNat < 2 ^ 64 ∧
+  have near : (d.ask j).bandBps ≤ BPS_DEN → (d.ask j).mark ≤ MAX_PRICE →
+      (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).bandBps.toNat / BPS_DEN.toNat <
+        2 ^ 64 ∧
       (d.ask j).mark.toNat +
-        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).band.toNat / BPS_DEN.toNat <
+        (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).bandBps.toNat / BPS_DEN.toNat <
           2 ^ 64 := by
     intro band mark
-    have b : (d.ask j).band.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp band
+    have b : (d.ask j).bandBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp band
     have m : (d.ask j).mark.toNat ≤ 1000000000000 := UInt64.le_iff_toNat_le.mp mark
-    have le : (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).band.toNat /
+    have le : (d.ask j).mark.toNat * min (d.half (d.ask j) + d.impact (d.ask j)) (d.ask j).bandBps.toNat /
         BPS_DEN.toNat ≤ (d.ask j).mark.toNat := by
       refine Nat.div_le_of_le_mul ?_
       rw [Nat.mul_comm BPS_DEN.toNat]
@@ -360,7 +134,7 @@ theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64) :
     exact ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => absurd a.1 old⟩
   rw [ite_eq_right (not_not_intro old)]
   by_cases params : (d.ask j).takerBuys ≤ 1 ∧ 0 < (d.ask j).qty ∧ 0 < (d.ask j).mark ∧
-      (d.ask j).mark ≤ MAX_PRICE ∧ (d.ask j).band ≤ BPS_DEN
+      (d.ask j).mark ≤ MAX_PRICE ∧ (d.ask j).bandBps ≤ BPS_DEN
   case neg =>
     rw [ite_eq_left params]
     exact ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => absurd ⟨a.2.1, a.2.2.1, a.2.2.2.1, a.2.2.2.2.1, a.2.2.2.2.2.1⟩ params⟩
@@ -370,7 +144,7 @@ theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64) :
     rw [ite_eq_left allowed]
     exact ⟨(fun h => nomatch h), fun ⟨a, _⟩ => absurd a.1 allowed⟩
   rw [ite_eq_right (not_not_intro allowed)]
-  cases listed : isListed d.context.old.data (d.ask j).market
+  cases listed : isListed d.context.old.data (d.ask j).marketId
   · rw [ite_eq_left rfl]
     refine ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => ?_⟩
     have := (listed_iff d _).mpr a.2.2.2.2.2.2.1
@@ -389,19 +163,16 @@ theorem quoteE_ok (d : Audit.Quote) (j : Nat) (r : UInt64 × UInt64) :
     exact ⟨(fun h => nomatch h), fun ⟨a, _⟩ => absurd a.2.2 marks⟩
   rw [ite_eq_right (not_not_intro (marksIs.mpr marks))]
   have close := near params.2.2.2.2 params.2.2.2.1
-  by_cases sum : d.half (d.ask j) + d.impact (d.ask j) < 2 ^ 64
-  case neg =>
-    rw [ite_eq_left sum]
-    exact ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => absurd a.2.2.2.2.2.2.2.2 sum⟩
+  have sum := sum_small d (d.ask j) fit
   rw [ite_eq_right (not_not_intro sum), ite_eq_right (not_not_intro close.1),
     ite_eq_right (fun h => h.2 close.2)]
   by_cases within : d.price (d.ask j) ≤ MAX_PRICE.toNat
   case neg =>
     rw [ite_eq_left within]
-    exact ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => absurd a.2.2.2.2.2.2.2.1 within⟩
+    exact ⟨(fun h => nomatch h), fun ⟨_, a, _⟩ => absurd a.2.2.2.2.2.2.2 within⟩
   rw [ite_eq_right (not_not_intro within)]
   refine ⟨fun h => ⟨⟨allowed, spreadOk, marks⟩, ⟨old, params.1, params.2.1, params.2.2.1, params.2.2.2.1,
-    params.2.2.2.2, (listed_iff d _).mp listed, within, sum⟩, (Except.ok.inj h).symm⟩,
+    params.2.2.2.2, (listed_iff d _).mp listed, within⟩, (Except.ok.inj h).symm⟩,
     fun ⟨_, _, e⟩ => by rw [e]⟩
 
 /-! ### The call -/
@@ -457,7 +228,8 @@ def Loops (d : Audit.Quote) (last : ByteArray) : Prop :=
 
 theorem loops_iff (d : Audit.Quote) (record : IsContext d.context.old d.pid) (few : d.count ≤ 8) (last : ByteArray) :
     Loops d last ↔ ∃ r : Nat → UInt64 × UInt64,
-      (∀ j < d.count, quoteE d.ix d.context.old.data (countOf d) j = .ok (r j)) ∧ last = apply (started d) r d.count := by
+      (∀ j < d.count, quoteE d.ix d.context.old.data (countOf d) j = .ok (r j)) ∧
+        last = apply (started d) r d.count := by
   unfold Loops StepHandler.Loop.result
   change (List.range (countOf d).toNat).foldlM (fun t j => (quoteE d.ix t (countOf d) j).map fun q =>
     applyWordsBytes t (quoteWords (.ofNat j) q)) (started d) = .ok last ↔ _
@@ -476,7 +248,7 @@ theorem quote_both (d : Audit.Quote) (ok : d.ok) :
   obtain ⟨_, a, new, last, specs, read, computed, folded, silent, changed⟩ :=
     steps d.c d.committed d.metas d.sg d.ix d.pid PErr.aliasedAccounts d.calls d.fits ran
   obtain ⟨writes, record⟩ := (quote_specs d).mp specs
-  obtain ⟨running, counted, filling, rfl⟩ := (quote_read _ a).mp read
+  obtain ⟨running, counted, ⟨low, filling⟩, fits, rfl⟩ := (quote_read _ a).mp read
   have same : new = quotingOf d.ix := by
     have : (Pure.pure (quotingOf d.ix) : Scalar Quoting).eval = .ok new := computed
     exact (Except.ok.inj this).symm
@@ -485,8 +257,9 @@ theorem quote_both (d : Audit.Quote) (ok : d.ok) :
   obtain ⟨some_, most, inside⟩ := (count_ok d.ix ixSmall).mp counted
   change Loops d last at folded
   obtain ⟨r, each, rfl⟩ := (loops_iff d record most last).mp folded
+  have fit := (quoteFits_iff _ _ _ low).mp fits
   have all : ∀ j < d.count, Ready d ∧ d.Answerable (d.ask j) ∧
-      r j = (UInt64.ofNat (d.price (d.ask j)), d.filled (d.ask j)) := fun j hj => (quoteE_ok d j _).mp (each j hj)
+      r j = (UInt64.ofNat (d.price (d.ask j)), d.filled (d.ask j)) := fun j hj => (quoteE_ok d j _ fit).mp (each j hj)
   obtain ⟨⟨allowed, spread, -⟩, -, -⟩ := all 0 (show 0 < (byteArrayRead d.ix 1).toNat by omega)
   have live := record.1
   have eight : d.count ≤ 8 := most
@@ -499,7 +272,7 @@ theorem quote_both (d : Audit.Quote) (ok : d.ok) :
   obtain ⟨size, marker, status, seq, kept⟩ := started_facts d record
   obtain ⟨stored, rest⟩ := apply_reads (started d) size r d.count most
   have allowedAll : d.Allowed := ⟨count, distinct, long, writes, record, running, some_, most, inside, filling,
-    allowed, spread, fun j hj => (all j hj).2.1⟩
+    allowed, spread, fit, fun j hj => (all j hj).2.1⟩
   refine ⟨allowedAll, ?_, ?_, ?_, silent⟩
   · unfold Audit.Quote.Effect
     dsimp only
@@ -513,7 +286,7 @@ theorem quote_both (d : Audit.Quote) (ok : d.ok) :
       obtain ⟨price, qty⟩ := stored j hj
       rw [price, qty, answer.2]
       have small : d.price (d.ask j) < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt answer.1.2.2.2.2.2.2.2.1 (by decide)
+        Nat.lt_of_le_of_lt answer.1.2.2.2.2.2.2.2 (by decide)
       exact ⟨UInt64.toNat_ofNat_of_lt' small, rfl⟩
     · unfold quotePrice quoteQty
       rw [(rest _ 8 (.inr (by omega))).2.2 rfl, (rest _ 8 (.inr (by omega))).2.2 rfl]
@@ -529,7 +302,8 @@ theorem quote_both (d : Audit.Quote) (ok : d.ok) :
   · exact fun k away => changed.2.1 k fun is => away (is ▸ List.mem_singleton.mpr rfl)
 
 theorem quote_works (d : Audit.Quote) (al : d.Allowed) : d.ok := by
-  obtain ⟨count, distinct, long, writes, record, running, some_, most, inside, filling, allowed, spread, each⟩ := al
+  obtain ⟨count, distinct, long, writes, record, running, some_, most, inside, filling, allowed, spread, fit,
+    each⟩ := al
   have ixSmall : d.ix.size < 2 ^ 64 := by have := d.fits.2.2; omega
   have ready : Ready d := ⟨allowed, spread, fun i hi => (each i hi).2.2.2.2.1⟩
   have unique_ : ((d.metas.take 1).map TxAccMeta.key).Nodup := by
@@ -538,11 +312,12 @@ theorem quote_works (d : Audit.Quote) (al : d.Allowed) : d.ok := by
   have specs := (quote_specs d).mpr ⟨writes, record⟩
   have read : quoteHandler.read.eval d.inputs = .ok (quotingOf d.ix) :=
     (quote_read d.inputs (quotingOf d.ix)).mpr
-      ⟨running, (count_ok d.ix ixSmall).mpr ⟨some_, most, inside⟩, filling, rfl⟩
+      ⟨running, (count_ok d.ix ixSmall).mpr ⟨some_, most, inside⟩, ⟨spread, filling⟩,
+        (quoteFits_iff _ _ _ spread).mpr fit, rfl⟩
   have result : Loops d (apply (started d)
       (fun j => (UInt64.ofNat (d.price (d.ask j)), d.filled (d.ask j))) d.count) :=
     (loops_iff d record most _).mpr
-      ⟨_, fun j hj => (quoteE_ok d j _).mpr ⟨ready, each j hj, rfl⟩, rfl⟩
+      ⟨_, fun j hj => (quoteE_ok d j _ fit).mpr ⟨ready, each j hj, rfl⟩, rfl⟩
   obtain ⟨post, run, -⟩ := StepHandler.works_run (fun _ => quoteHandler) (quoteLoop (0 : Fin 1) Quoting.count)
     (fun _ => quote_safe) (fun _ => quote_bounded) (refines (0 : Fin 1) Quoting.count) quote_checked d.c d.metas d.sg
     d.ix d.pid PErr.aliasedAccounts d.cpi d.linked d.returns d.fits d.enough unique_ long (quotingOf d.ix)
@@ -565,14 +340,14 @@ theorem quoteEffect : Audit.QuoteEffect := fun d ok => (quote_both d ok).2
 theorem quoteGood : Audit.QuoteGood := by
   intro d ok j hj
   obtain ⟨al, effect, -⟩ := quote_both d ok
-  have answer := al.2.2.2.2.2.2.2.2.2.2.2.2 j hj
+  have answer := al.2.2.2.2.2.2.2.2.2.2.2.2.2 j hj
   have filling := al.2.2.2.2.2.2.2.2.2.1
   obtain ⟨-, -, -, quotes, -⟩ := effect
   obtain ⟨price, qty⟩ := quotes j hj
-  obtain ⟨-, -, some_, marked, under, band, -, within, -⟩ := answer
+  obtain ⟨-, -, some_, marked, under, band, -, within⟩ := answer
   have m : 0 < (d.ask j).mark.toNat := UInt64.lt_iff_toNat_lt.mp marked
   have near : d.distance (d.ask j) ≤ (d.ask j).mark.toNat := by
-    have b : (d.ask j).band.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp band
+    have b : (d.ask j).bandBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp band
     refine Nat.div_le_of_le_mul ?_
     rw [Nat.mul_comm BPS_DEN.toNat]
     exact Nat.mul_le_mul_left _ (Nat.le_trans (Nat.min_le_right _ _) b)
@@ -594,11 +369,19 @@ theorem quoteGood : Audit.QuoteGood := by
       refine ⟨filling, UInt64.le_iff_toNat_le.mpr ?_⟩
       have : ¬ (d.ask j).qty.toNat ≤ d.settings.maxFillQty.toNat := fun h => gt (UInt64.le_iff_toNat_le.mpr h)
       omega
+  have inBand : (d.price (d.ask j) - (d.ask j).mark.toNat) + ((d.ask j).mark.toNat - d.price (d.ask j)) ≤
+      (d.ask j).mark.toNat * (d.ask j).bandBps.toNat / BPS_DEN.toNat := by
+    have most : d.distance (d.ask j) ≤ (d.ask j).mark.toNat * (d.ask j).bandBps.toNat / BPS_DEN.toNat :=
+      Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_right _ _))
+    unfold Audit.Quote.price
+    split <;> omega
   dsimp only
   rw [qty]
-  refine ⟨UInt64.lt_iff_toNat_lt.mpr (by rw [price]; exact bounds.1), UInt64.le_iff_toNat_le.mpr (by rw [price]; exact within),
+  refine ⟨UInt64.lt_iff_toNat_lt.mpr (by rw [price]; exact bounds.1),
+    UInt64.le_iff_toNat_le.mpr (by rw [price]; exact within),
     fun h => UInt64.le_iff_toNat_le.mpr (by rw [price]; exact bounds.2.1 h),
-    fun h => UInt64.le_iff_toNat_le.mpr (by rw [price]; exact bounds.2.2 h), filled.1, filled.2⟩
+    fun h => UInt64.le_iff_toNat_le.mpr (by rw [price]; exact bounds.2.2 h), by rw [price]; exact inBand,
+    filled.1, filled.2⟩
 
 /-! ### A quote that works -/
 
@@ -639,12 +422,12 @@ theorem quoteWorks : Audit.QuoteWorks :=
     refine ⟨rfl, by decide +kernel, by decide +kernel, rfl,
       ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel,
       by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, fun j small => ?_⟩
+      by decide +kernel, by decide +kernel, fun j small => ?_⟩
     have one : quoting.count = 1 := by decide +kernel
     obtain rfl : j = 0 := by omega
     unfold Audit.Quote.Answerable Audit.Quote.Listed
     exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, ⟨0, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel⟩)⟩
+      by decide +kernel, ⟨0, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩)⟩
 
 end Percolator.PropAmm.Proofs
 
