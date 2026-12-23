@@ -124,7 +124,7 @@ Several leaves import a protected file. So the leaf has to change in the same co
 
 How the Limit rows were checked: the old names are proved in Lean from the new promises, in the protected files themselves and `Verify/PromiseLimitBook.lean`, now on main (48694c17). That each new statement says what the old one said was compared by reading (wrecord; list in `wrecord/limit-277-protected.txt`), because the old ones speak of memory of deleted code. The full round on main has not run yet.
 
-The six old Audit promises of the Limit matcher (`Audit/LimitMatcher.lean`, deleted in 48694c17; not one of the protected files) are derived separately, in `wfull-derive/limit/Derive.lean` (branch wfull-notes: `wip-wfull/limit/Derive.lean`), all but `paused`. That file imports the first draft of the new sentences (`Draft.lean` beside it, imported as `LimitDraft`) and the old Audit file. So it checks only on a tree that still has the old file, and it speaks of the draft, not of the sentences as they landed.
+The six old Audit promises of the Limit matcher (`Audit/LimitMatcher.lean`, deleted in 48694c17; not one of the protected files) are derived separately, in `wfull-derive/limit/Derive.lean` (branch wfull-notes: `wip-wfull/limit/Derive.lean`), all but `paused`. That file imports the first draft of the new sentences (`Draft.lean` beside it, imported as `LimitDraft`) and the old Audit file. So it checks only on a tree that still has the old file, and it speaks of the draft, not of the sentences as they landed. wrecord is redoing it against main (open).
 
 ## 5. Branches that already change protected files
 

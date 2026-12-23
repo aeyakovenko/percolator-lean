@@ -13,3 +13,4 @@ w272-pin-insurance
 w272-pin-trial
 w272-pool
 adapter-init
+w272-ours
