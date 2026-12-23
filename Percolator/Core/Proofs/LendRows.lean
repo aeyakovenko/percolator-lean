@@ -1,12 +1,13 @@
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.CoveredStays
+import Percolator.Core.Proofs.PaysStep
 
 /-!
-# Never 7: a market lends only up to its limit, for every row of the table
+# Never 7 and 8, for every row of the table: a market lends only up to its limit, and its prices move only in Op 4
 
 Only the refresh and mode 0 lend: they pay a gain only when the market's funds, which count no more of the insurance
-than the limit leaves, cover all gains. Every other row leaves what is lent or repays it. A new row makes `lendSteps`
-fail until it has its own.
+than the limit leaves, cover all gains. Every other row leaves what is lent or repays it. Only the price row changes
+the price, its slot or an index (`PricesStay`). A new row makes `lendSteps` fail until it has its own.
 -/
 set_option autoImplicit false
 
@@ -25,29 +26,45 @@ def lent (c : Chain) (k : Pubkey) : Nat := (marketNow c k).insFronted.toNat
 def limitOf (m : Rec.Market) : Nat :=
   min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
 /-- What is lent did not grow, or is within the limit. -/
-def Within (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketNow c' k)
+def Lends (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketNow c' k)
+
+/-- The price, its slot and both indices are the same. -/
+def SamePrices (m m' : Rec.Market) : Prop :=
+  m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort
+/-- A market that is still there has the same prices. -/
+def PricesStay (c c' : Chain) (k : Pubkey) : Prop :=
+  (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat → SamePrices (marketNow c k) (marketNow c' k)
+def Within (c c' : Chain) (k : Pubkey) : Prop := Lends c c' k ∧ PricesStay c c' k
+/-- What only a price update may do. -/
+def Signed (op : UInt8) (sg : List Pubkey) (m : Rec.Market) : Prop :=
+  op = IxOp.updateOracle ∧ m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
 /-- What one attempt shows about every market. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
-  (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k → Within d.c d.after k
+  (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k →
+    Within d.c d.after k ∨ (Lends d.c d.after k ∧ Signed op d.sg (marketNow d.c k))
 
 def LendStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
   Attempt.Routes Percolator.Core.program op run ∧ ∀ d : Attempt run op 0, d.ok → Keeps d
 
-theorem Within.le {c c' : Chain} {k : Pubkey} (le : lent c' k ≤ lent c k) : Within c c' k :=
+theorem Lends.le {c c' : Chain} {k : Pubkey} (le : lent c' k ≤ lent c k) : Lends c c' k :=
   fun grew => absurd grew (Nat.not_lt.mpr le)
 
+theorem Within.data {c c' : Chain} {k : Pubkey} (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
+    Within c c' k := by
+  have view : marketNow c' k = marketNow c k := by
+    unfold marketNow
+    rw [same]
+  exact ⟨.le (Nat.le_of_eq (by unfold lent; rw [view])), fun _ => view ▸ ⟨rfl, rfl, rfl, rfl⟩⟩
+
 theorem Within.account {c c' : Chain} {k : Pubkey} (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Within c c' k :=
-  .le (Nat.le_of_eq (by unfold lent marketNow; rw [same]))
+  .data (congrArg (·.data) same)
 
 theorem of_keys {c c' : Chain} {k : Pubkey} (keys : List Pubkey)
     (rest : ∀ k ∉ keys, c'.acctOrEmpty k = c.acctOrEmpty k) (each : k ∈ keys → Within c c' k) : Within c c' k := by
   by_cases mine : k ∈ keys
   · exact each mine
   · exact .account (rest k mine)
-
-theorem Within.data {c c' : Chain} {k : Pubkey} (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
-    Within c c' k := .le (Nat.le_of_eq (by unfold lent marketNow; rw [same]))
 
 /-- A market is no account of another size. -/
 theorem not_size {c : Chain} {pid dex k x : Pubkey} {n : Nat} (was : MarketOf c pid dex k)
@@ -57,19 +74,24 @@ theorem not_size {c : Chain} {pid dex k x : Pubkey} {n : Nat} (was : MarketOf c 
 private theorem sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧
     Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat ∧ Rec.Dex.size.toNat ≠ Rec.Market.size.toNat := by decide
 
+theorem of_within {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ d : Attempt run op 0, d.ok → (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k →
+      Within d.c d.after k) : LendStep op :=
+  ⟨run, routed, fun d ok sane dex k is => .inl (each d ok sane dex k is)⟩
+
 /-! ### Rows that change no market -/
 
 theorem initDex_lend : LendStep IxOp.initDex :=
-  ⟨_, row IxOp.initDex Impl.initDexEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.initDex Impl.initDexEntry) fun d ok _ dex k is => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done k with same | ⟨before, -⟩
     · exact .account same
-    · exact absurd is.2.1 before.not_record.1⟩
+    · exact absurd is.2.1 before.not_record.1
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket_lend : LendStep IxOp.createMarket :=
-  ⟨_, row IxOp.createMarket Impl.CreateMarket.createEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok _ dex k is => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, isDex, -, blank, -⟩ := (Proofs.CreateMarket.works call).mp done
@@ -81,11 +103,11 @@ theorem createMarket_lend : LendStep IxOp.createMarket :=
     · have marker := is.2.2.1
       rw [here] at marker
       have zero : (0 : UInt32) = Rec.Market.marker := blank.2.2.2.symm.trans marker
-      exact absurd zero (by decide)⟩
+      exact absurd zero (by decide)
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_lend : LendStep IxOp.initPortfolio :=
-  ⟨_, row IxOp.initPortfolio Impl.NewPortfolio.initEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -93,11 +115,11 @@ theorem newPfl_lend : LendStep IxOp.initPortfolio :=
     obtain ⟨-, -, -, -, -, -, -, -, -, size, -⟩ := (init_works call).mp done
     obtain ⟨-, -, -, -, only⟩ := init_effect call done
     refine of_keys [call.pfl.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    exact absurd (List.mem_singleton.mp m) (not_size is size sizes.2.1)⟩
+    exact absurd (List.mem_singleton.mp m) (not_size is size sizes.2.1)
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_lend : LendStep IxOp.setPortfolioMatcher :=
-  ⟨_, row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -105,11 +127,11 @@ theorem matcher_lend : LendStep IxOp.setPortfolioMatcher :=
     have old := (matcher_onlyIf call done).2.2.2.2.2.1
     obtain ⟨-, -, -, -, only⟩ := matcher_effect call done
     refine of_keys [call.pfl.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)⟩
+    exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_lend : LendStep IxOp.withdrawCollateral :=
-  ⟨_, row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok _ dex k is => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -119,11 +141,11 @@ theorem withdraw_lend : LendStep IxOp.withdrawCollateral :=
     rcases m with here | here | here
     · exact absurd here (not_size is q.isPortfolio.2.2.1 sizes.2.1)
     · exact absurd here (not_size is q.paid.destination.2.1 sizes.1)
-    · exact absurd here (not_size is q.paid.source.2.1 sizes.1)⟩
+    · exact absurd here (not_size is q.paid.source.2.1 sizes.1)
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
-  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -135,17 +157,20 @@ theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
     rcases List.mem_cons.mp m with here | m
     · exact absurd here (not_size is old.2.2.1 sizes.2.1)
     · rw [List.mem_singleton.mp m]
-      exact .data (congrArg (·.data) paid)⟩
+      exact .data (congrArg (·.data) paid)
 
 /-! ### Rows that change one market -/
 
 /-- The market's record afterwards lends no more. -/
 theorem of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before : marketNow c x = a)
-    (after : marketNow c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (here : k = x) : Within c c' k := by
-  refine .le ?_
-  unfold lent
-  rw [here, before, after]
-  exact le
+    (after : marketNow c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (prices : SamePrices a b)
+    (here : k = x) : Within c c' k := by
+  refine ⟨.le ?_, fun _ => ?_⟩
+  · unfold lent
+    rw [here, before, after]
+    exact le
+  · rw [here, before, after]
+    exact prices
 
 open Percolator.Core.Audit.Cranks in
 theorem price_lend : LendStep IxOp.updateOracle :=
@@ -154,48 +179,61 @@ theorem price_lend : LendStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
+    obtain ⟨-, -, -, -, signs, -, active, key, -⟩ := (price_works call).mp done
     obtain ⟨now, -, -, only⟩ := price_effect call done
-    refine of_keys [call.mkt.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ (List.mem_singleton.mp m)
-    rw [now]
-    exact Nat.le_refl _⟩
+    by_cases here : k = call.mkt.key
+    · refine .inr ⟨.le (Nat.le_of_eq ?_), rfl, ?_, ?_⟩
+      · change (marketNow call.after k).insFronted.toNat = (marketNow call.c k).insFronted.toNat
+        rw [here, show marketNow call.after call.mkt.key = call.mkt.after from rfl, now]
+        rfl
+      · change (marketNow call.c k).oracleAuth ∈ call.sg
+        rw [here, show marketNow call.c call.mkt.key = call.mkt.before from rfl, key]
+        exact signs
+      · change (marketNow call.c k).status = STATUS_ACTIVE
+        rw [here]
+        exact active
+    · exact .inl (.account (call.after_of_onlyChanges done only fun m => here (List.mem_singleton.mp m)))⟩
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_lend : LendStep IxOp.startWindDown :=
-  ⟨_, row IxOp.startWindDown Impl.StartWindDown.windDownEntry, fun d ok _ dex k _ => by
+  of_within (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok _ dex k _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
     obtain ⟨now, -, -, only⟩ := windDown_effect call done
     refine of_keys [call.mkt.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ (List.mem_singleton.mp m)
-    rw [now]
-    exact Nat.le_refl _⟩
+    refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ ?_ (List.mem_singleton.mp m)
+    · rw [now]
+      exact Nat.le_refl _
+    · rw [now]
+      exact ⟨rfl, rfl, rfl, rfl⟩
 
 open Percolator.Core.Audit.Resolve in
-theorem settled_lent (m : Rec.Market) : (settled m).insFronted = m.insFronted := by
+theorem settled_lent (m : Rec.Market) : (settled m).insFronted = m.insFronted ∧ SamePrices m (settled m) := by
   unfold settled Percolator.Core.Audit.Resolve.handOn
   split
-  · split <;> rfl
-  · rfl
+  · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve_lend : LendStep IxOp.resolveMarket :=
-  ⟨_, row IxOp.resolveMarket Impl.Resolve.resolveEntry, fun d ok _ dex k _ => by
+  of_within (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok _ dex k _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
     obtain ⟨now, -, -, only⟩ := resolve_effect call done
     refine of_keys [call.mkt.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ (List.mem_singleton.mp m)
-    rw [now, settled_lent]
-    exact Nat.zero_le _⟩
+    refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ ?_ (List.mem_singleton.mp m)
+    · rw [now, (settled_lent _).1]
+      exact Nat.zero_le _
+    · rw [now]
+      exact (settled_lent call.resolved).2
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_lend : LendStep IxOp.claimResolved :=
-  ⟨_, row IxOp.claimResolved Impl.Claim.claimEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -204,14 +242,16 @@ theorem claim_lend : LendStep IxOp.claimResolved :=
     obtain ⟨-, now, -, -, -, -, -, -, only⟩ := claim_effect call done
     refine of_keys [call.mkt.key, call.pfl.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     rcases List.mem_cons.mp m with here | m
-    · refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ here
-      rw [now, settled_lent]
-      exact Nat.le_refl _
-    · exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)⟩
+    · refine of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl ?_ ?_ here
+      · rw [now, (settled_lent _).1]
+        exact Nat.le_refl _
+      · rw [now]
+        exact (settled_lent call.paid).2
+    · exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)
 
 theorem deposit_lend (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) :
     LendStep kind.op :=
-  ⟨_, routed, fun d ok _ dex k is => by
+  of_within routed fun d ok _ dex k is => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
@@ -227,18 +267,18 @@ theorem deposit_lend (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolat
       | insurance =>
         have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
             insurance := (marketNow call.c call.goal.key).insurance + call.amount } := got
-        exact of_record rfl gained (Nat.le_refl _) here
+        exact of_record rfl gained (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
       | buffer =>
         have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
             buffer := (marketNow call.c call.goal.key).buffer + call.amount } := got
-        exact of_record rfl gained (Nat.le_refl _) here
+        exact of_record rfl gained (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
-    · exact absurd here (not_size is moves.destination.2.1 sizes.1)⟩
+    · exact absurd here (not_size is moves.destination.2.1 sizes.1)
 
 open Percolator.Core.Audit.PotPayout in
 theorem potPayout_lend (pot : Audit.PotPayout.Pot)
     (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : LendStep pot.op :=
-  ⟨_, routed, fun d ok _ dex k is => by
+  of_within routed fun d ok _ dex k is => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -250,14 +290,15 @@ theorem potPayout_lend (pot : Audit.PotPayout.Pot)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with here | here | here
     · have moved : marketNow call.after call.mkt.key = pot.take (marketNow call.c call.mkt.key) call.amount := now
-      refine of_record rfl moved ?_ here
-      cases pot <;> exact Nat.le_refl _
+      refine of_record rfl moved ?_ ?_ here
+      · cases pot <;> exact Nat.le_refl _
+      · cases pot <;> exact ⟨rfl, rfl, rfl, rfl⟩
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
-    · exact absurd here (not_size is moves.source.2.1 sizes.1)⟩
+    · exact absurd here (not_size is moves.source.2.1 sizes.1)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_lend : LendStep IxOp.claimReward :=
-  ⟨_, row IxOp.claimReward Impl.ClaimReward.claimEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok _ dex k is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     obtain ⟨now, -⟩ := Audit.ClaimReward.onlyTheRewardPays call done
@@ -268,14 +309,13 @@ theorem claimReward_lend : LendStep IxOp.claimReward :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with here | here | here
     · refine of_record (a := marketNow call.c call.mkt.key) rfl (show marketNow call.after call.mkt.key = _ from now)
-        ?_ here
-      exact Nat.le_refl _
+        (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
-    · exact absurd here (not_size is moves.source.2.1 sizes.1)⟩
+    · exact absurd here (not_size is moves.source.2.1 sizes.1)
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closeMarket_lend : LendStep IxOp.closeMarket :=
-  ⟨_, row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry, fun d ok _ dex k is => by
+  of_within (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -285,7 +325,10 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     rcases List.mem_cons.mp m with here | m
     · have size := (gone call done _ closed.2.1 closed.2.2).1
-      refine .le ?_
+      refine ⟨.le ?_, fun still => ?_⟩
+      rotate_left
+      · rw [here] at still
+        exact absurd (size.symm.trans still) (by decide)
       have empty : (call.after.acctOrEmpty call.mkt.key).data = ByteArray.empty := ByteArray.size_eq_zero_iff.mp size
       have zero : lent call.after call.mkt.key = 0 := by
         unfold lent marketNow
@@ -295,12 +338,12 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
       rw [here, zero]
       exact Nat.zero_le _
     · rw [List.mem_singleton.mp m]
-      exact .data (congrArg (·.data) paid)⟩
+      exact .data (congrArg (·.data) paid)
 
 /-! ### Clearing a dead position -/
 
 theorem clear_lend : LendStep IxOp.clearDeadLeg :=
-  ⟨_, row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry, fun d ok sane dex k is => by
+  of_within (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane dex k is => by
     have ran := d.ran ok
     have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
     obtain ⟨mkt, pfl, shape, -, ⟨other, isPfl⟩, -⟩ :=
@@ -326,18 +369,23 @@ theorem clear_lend : LendStep IxOp.clearDeadLeg :=
           unfold Chain.acctOrEmpty
           rw [accts]
         rw [d.after_acct ok (.inr ((same k).trans kept)), same]
-    refine .le (Nat.le_of_eq ?_)
-    unfold lent marketNow
-    rw [eq]
     by_cases mine : k ∈ [mkt.key, pfl.key]
     · rcases List.mem_cons.mp mine with first | second
-      · have kept : r.m'.insFronted = r.m.insFronted := by rw [theirs.1]
-        rw [first]
-        exact congrArg UInt64.toNat kept
+      · rw [first] at eq
+        refine of_record (a := r.m) (b := r.m') rfl ?_ ?_ ?_ first
+        · unfold marketNow
+          rw [eq]
+          rfl
+        · rw [theirs.1]
+          exact Nat.le_refl _
+        · rw [theirs.1]
+          exact ⟨rfl, rfl, rfl, rfl⟩
       · exact absurd (List.mem_singleton.mp second) (not_size is isPfl.2.1 sizes.2.1)
     · have accts : r.after.accts k = d.c.accts k := rest k mine
+      refine .account ?_
+      rw [eq]
       unfold Chain.acctOrEmpty
-      rw [accts]⟩
+      rw [accts]
 
 /-! ### The refresh and mode 0 -/
 
@@ -352,19 +400,22 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   · exact absurd first (not_size is whole.2.1.2.1 sizes.2.1)
   obtain ⟨l, inside, here⟩ := List.mem_map.mp (whole.2.2.1.mem_iff.mp listed)
   have money := Proofs.PortfolioMoney.marketMoney r which happ l inside
-  have shape : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by
+  have shape : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps ∧
+      SamePrices (r.m l) (marketAt r.after l.market) := by
     by_cases broke : r.Broke l
     · have close : r.isClose := which.resolve_left fun refresh =>
         Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
       obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
       unfold OnlyMoneyAndSides at moved
       rw [moved]
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke).1
       unfold OnlyMoneyMoved at moved
       rw [moved]
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   rw [← here]
   obtain ⟨-, insurance, fronted, -⟩ := money
-  intro grew
+  refine ⟨fun grew => ?_, fun _ => shape.2⟩
   have before : lent r.c l.market = (r.m l).insFronted.toNat := rfl
   have after : lent r.after l.market = (marketAt r.after l.market).insFronted.toNat := rfl
   have view : marketNow r.after l.market = marketAt r.after l.market := rfl
@@ -382,22 +433,22 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
       (r.m l).insurance.toNat + (r.m l).insFronted.toNat := by omega
   unfold funds at paid
   unfold limitOf
-  rw [shape, insured, show BPS_DEN.toNat = 10000 from rfl] at *
+  rw [shape.1, insured, show BPS_DEN.toNat = 10000 from rfl] at *
   omega
 
 theorem refresh_lend : LendStep IxOp.refreshLeg :=
-  ⟨_, row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry, fun d ok sane dex k is => by
+  of_within (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane dex k is => by
     obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
     rw [← c, ← pid] at sane is
     rw [← c, ← after]
-    exact portfolio_within r (.inl rfl) fine sane is⟩
+    exact portfolio_within r (.inl rfl) fine sane is
 
 theorem liquidate_lend : LendStep IxOp.liquidate :=
-  ⟨_, row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry, fun d ok sane dex k is => by
+  of_within (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane dex k is => by
     obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
     rw [← c, ← pid] at sane is
     rw [← c, ← after]
-    exact portfolio_within r (.inr close) fine sane is⟩
+    exact portfolio_within r (.inr close) fine sane is
 
 /-! ### Every row, and every history -/
 
@@ -431,36 +482,46 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
     | exact potPayout_lend .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket_lend
 
-/-- **Sentence 7 of the never page.** -/
-theorem lendsOnlyUpToTheLimit : LendsOnlyUpToTheLimit := by
-  intro dep dex k c c' e next is now grew
+/-- Both sentences about one step. -/
+theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (next : Next dep dex c e c')
+    (is : MarketOf c dep.progId dex k) (now : MarketOf c' dep.progId dex k) :
+    Within c c' k ∨ (Lends c c' k ∧ ∃ metas sg data calls, e = .ours metas sg data calls ∧
+      Signed (byteArrayRead data 0) sg (marketNow c k)) := by
   obtain ⟨reached, -, one⟩ := next
   have sane := (reached_sane opsStep reached).2
   have numbered := reached_numbered opsStep reached
-  have goal : Within c c' k := by
-    cases e with
-    | other p =>
-      refine .le (Nat.le_of_eq ?_)
-      unfold lent marketNow
-      rw [(other_data reached.2.1 one k is.1).2.1]
-    | ours metas sg data calls =>
-      have saneAfter := (opsStep dep c c' metas sg data calls reached numbered sane one).2 dex
-      have entry : dep.entrypoint = Percolator.Core.program := reached.1
-      obtain ⟨bounds, ran⟩ := one.ran
-      rw [entry] at ran
-      have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-      obtain ⟨run, routed, each⟩ := lendSteps _ listed
-      refine of_handler routed (Q := fun a b => a = c → b = c' → Within a b k) reached rfl one
-        (fun d ok pid same start done => ?_) rfl rfl
-      have within := each d ok (fun x => by rw [pid, same]; exact sane x) dex k (by rw [pid, start]; exact is)
-      -- a market keeps its SOL, so the end of the transaction keeps it
-      have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
-        refine d.after_acct ok (.inl ?_)
-        rw [done]
-        exact saneAfter.2.2.2 k (.inl now)
-      unfold Within lent marketNow at within ⊢
-      rw [← eq]
-      exact within
-  exact goal grew
+  cases e with
+  | other p => exact .inl (.data (other_data reached.2.1 one k is.1).2.1)
+  | ours metas sg data calls =>
+    have saneAfter := (opsStep dep c c' metas sg data calls reached numbered sane one).2 dex
+    have entry : dep.entrypoint = Percolator.Core.program := reached.1
+    obtain ⟨bounds, ran⟩ := one.ran
+    rw [entry] at ran
+    have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
+    obtain ⟨run, routed, each⟩ := lendSteps _ listed
+    have all := Pays.of_call routed (Q := fun b => b = c' → Within c b k ∨
+        (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketNow c k))) entry rfl one
+      (fun d ok pid start _ signers done => by
+        have within := each d ok (fun x => by rw [pid, start]; exact sane x) dex k (by rw [pid, start]; exact is)
+        -- a market keeps its SOL, so the end of the transaction keeps it
+        have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
+          refine d.after_acct ok (.inl ?_)
+          rw [done]
+          exact saneAfter.2.2.2 k (.inl now)
+        unfold Within PricesStay Lends lent marketNow at within ⊢
+        rw [← eq, ← start, ← signers]
+        exact within) rfl
+    exact all.imp_right fun ⟨lends, signed⟩ => ⟨lends, metas, sg, data, calls, rfl, signed⟩
+
+/-- **Sentence 7 of the never page.** -/
+theorem lendsOnlyUpToTheLimit : LendsOnlyUpToTheLimit := by
+  intro dep dex k c c' e next is now grew
+  exact (step next is now).elim (fun h => h.1 grew) fun h => h.1 grew
+
+/-- **Sentence 8 of the never page.** -/
+theorem pricesMoveOnlyInAPriceUpdate : PricesMoveOnlyInAPriceUpdate := by
+  intro dep dex k c c' e next is now
+  exact (step next is now).imp (fun h => h.2 now.2.1) fun ⟨_, metas, sg, data, calls, eq, signed⟩ =>
+    ⟨metas, sg, data, calls, eq, signed⟩
 
 end Percolator.Core.Proofs.Lend
