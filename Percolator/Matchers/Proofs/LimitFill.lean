@@ -189,12 +189,8 @@ theorem fill_read (x : Inputs (Fin 3)) (a : Batch) :
   unfold fillHandler PortfolioFits
   dsimp only
   query_ok [Head.q.dex, Head.q.owner, Head.q.percolatorProg, Query.requireLamports]
-  have unit : (∃ u : Unit, fromPercolator.eval x = .ok u ∧ batchOf x.ix = a) ↔
-      fromPercolator.eval x = .ok () ∧ a = batchOf x.ix :=
-    ⟨fun ⟨_, h, e⟩ => ⟨h, e.symm⟩, fun ⟨h, e⟩ => ⟨(), h, e.symm⟩⟩
-  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ ∃ u : Unit, fromPercolator.eval x = .ok u ∧ batchOf x.ix = a) ↔ _
-  rw [unit]
-  simp only [and_assoc]
+  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ fromPercolator.eval x = .ok () ∧ batchOf x.ix = a) ↔ _
+  simp only [and_assoc, eq_comm (a := batchOf x.ix)]
   exact Iff.rfl
 
 /-- The number of offers as a number. -/

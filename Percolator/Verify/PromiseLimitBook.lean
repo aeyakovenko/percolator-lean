@@ -236,7 +236,4 @@ theorem oco_fill_covering_cancels_partner (d : Fill) (j : Nat) (before : Orders)
 
 end Percolator.Verify.PromiseLimitBook
 
--- `answered`: the lists and the orders it names are fixed by `Answers`, which the check cannot follow: it is a
--- recursion over the offers (lean-svm#223).
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseLimitBook."
-  (reviewed := [`Percolator.Verify.PromiseLimitBook.answered])
