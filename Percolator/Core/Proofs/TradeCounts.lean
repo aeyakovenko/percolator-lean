@@ -24,7 +24,8 @@ open Percolator.Core.Proofs.TradeBatch (Offer Result whole)
 
 /-- A record of the program that is neither a traded market nor one of the two portfolios is left as it was. -/
 theorem kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k : Pubkey}
-    (mine : (d.before.acctOrEmpty k).owner = d.pid ∨ (d.after.acctOrEmpty k).owner = d.pid)
+    (mine : (d.before.acctOrEmpty k).owner = d.pid ∨ ((d.after.acctOrEmpty k).owner = d.pid ∧
+      byteArrayReadU32 (d.after.acctOrEmpty k).data 0 ≠ MAGIC_MRET))
     (a : k ≠ d.a) (b : k ≠ d.b) (traded : k ∉ d.fills.map (·.market)) :
     d.after.acctOrEmpty k = d.before.acctOrEmpty k := by
   obtain ⟨oA, oB, rs, x, y, -, -, -, written⟩ := done.calculation
@@ -33,7 +34,7 @@ theorem kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k : Pub
   rcases has with h | h | h | h
   · exact a h
   · exact b h
-  · exact (written.stranger k h).elim fun before after => mine.elim before after
+  · exact (written.stranger k h).elim fun before after => mine.elim before fun now => now.2 after
   · exact traded h
 
 /-- A traded market after the call: the same account, with the numbers of the fill. -/
@@ -76,7 +77,8 @@ theorem trader {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {p : P
 theorem traded_or_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k : Pubkey}
     (long : (d.before.acctOrEmpty k).data.size = Rec.Market.size.toNat ∨
       (d.after.acctOrEmpty k).data.size = Rec.Market.size.toNat)
-    (mine : (d.before.acctOrEmpty k).owner = d.pid ∨ (d.after.acctOrEmpty k).owner = d.pid) :
+    (mine : (d.before.acctOrEmpty k).owner = d.pid ∨ ((d.after.acctOrEmpty k).owner = d.pid ∧
+      byteArrayReadU32 (d.after.acctOrEmpty k).data 0 ≠ MAGIC_MRET)) :
     k ∈ d.fills.map (·.market) ∨ d.after.acctOrEmpty k = d.before.acctOrEmpty k := by
   have apart : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   by_cases traded : k ∈ d.fills.map (·.market)
@@ -93,7 +95,10 @@ theorem traded_or_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher
 /-- The call makes no market. -/
 theorem was_market {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex k : Pubkey}
     (is : MarketOf d.after d.pid dex k) : MarketOf d.before d.pid dex k := by
-  rcases traded_or_kept done (.inr is.2.1) (.inr is.1) with traded | same
+  have record : byteArrayReadU32 (d.after.acctOrEmpty k).data 0 ≠ MAGIC_MRET := by
+    rw [is.2.2.1]
+    decide
+  rcases traded_or_kept done (.inr is.2.1) (.inr ⟨is.1, record⟩) with traded | same
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     have was := (done.markets f mem).1
     obtain ⟨-, m, now⟩ := market_after done mem
@@ -121,7 +126,10 @@ theorem growth {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {e : T
     · exact first
     · exact second
   · have view : d.after.acctOrEmpty p = d.before.acctOrEmpty p := by
-      refine kept done (.inr is.1) (fun h => one (.inl h)) (fun h => one (.inr h)) fun traded => ?_
+      have record : byteArrayReadU32 (d.after.acctOrEmpty p).data 0 ≠ MAGIC_MRET := by
+        rw [is.2.2.1]
+        decide
+      refine kept done (.inr ⟨is.1, record⟩) (fun h => one (.inl h)) (fun h => one (.inr h)) fun traded => ?_
       obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
       have market := (market_after done mem).1.2.2.1.trans (done.markets f mem).1.2.1
       exact apart (is.2.1.symm.trans market)
@@ -257,7 +265,8 @@ theorem exactCounts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     have size : (d.before.acctOrEmpty p).data.size = Rec.Portfolio.accountSize.toNat ∨
         (d.after.acctOrEmpty p).data.size = Rec.Portfolio.accountSize.toNat :=
       is.imp (·.2.1) (·.2.1)
-    refine kept done (is.imp (·.1) (·.1)) a b fun traded => ?_
+    refine kept done (is.imp (·.1) fun now => ⟨now.1, fun h =>
+      (by decide : Rec.Portfolio.marker ≠ MAGIC_MRET) (now.2.2.1.symm.trans h)⟩) a b fun traded => ?_
     obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     have market := (done.markets f mem).1.2.1
     have after := (market_after done mem).1.2.2.1.trans market

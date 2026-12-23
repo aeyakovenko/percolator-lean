@@ -106,4 +106,50 @@ theorem fill_credit {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
     dsimp only [asTrader] at lowB c2 ⊢
     split <;> omega
 
+/-- **Each credit is at most what its market holds**: a trader's unpaid gain after a fill is part of what the market
+    owes, so the share of it is at most the market's money. -/
+theorem credit_le {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)))
+    (owed : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
+    (money : m.pool.insurance.toNat + m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat +
+      tb.debt.toNat < 2 ^ 64) {u c : UInt64} (of_ : u = a'.unpaid ∨ u = b'.unpaid)
+    (hc : (credit t.toTerms m'.pool u).eval = .ok c) :
+    c.toNat ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat := by
+  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ :=
+    (Proofs.TradeFill.fill_ok h).parts
+  have within : u.toNat ≤ m'.pool.owed.toNat := by
+    have ea : a'.unpaid = x.unpaid := pa.unpaid
+    have eb : b'.unpaid = y.unpaid := pb.unpaid
+    obtain ⟨p1, p2, a1, b1, h1, h2, cases_⟩ := bookBoth_credit book
+    have o1 := book_owed h1
+    have o2 := book_owed h2
+    have pre : (asTrader a).unpaid.toNat + (asTrader b).unpaid.toNat ≤ m.pool.owed.toNat := owed
+    rcases cases_ with ⟨za, zb, -, -⟩ | ⟨ex, ey, eo, -⟩
+    · have z : u = 0 := by
+        rcases of_ with rfl | rfl
+        · exact ea.trans za
+        · exact eb.trans zb
+      rw [z]
+      exact Nat.zero_le _
+    · rw [eo]
+      dsimp only [asTrader] at o1 o2 pre
+      rcases of_ with rfl | rfl
+      · rw [ea, ex]
+        omega
+      · rw [eb, ey]
+        omega
+  obtain ⟨c', hc', value⟩ := credit_after book (by dsimp only [asTrader]; omega) u
+  have same : c' = c := Except.ok.inj (hc'.symm.trans hc)
+  rw [same] at value
+  rw [value]
+  split
+  · have share : shareNat (fundsNat t.toTerms m'.pool) u.toNat m'.pool.owed.toNat ≤
+        fundsNat t.toTerms m'.pool := by
+      refine Nat.le_trans ?_ (Nat.min_le_left _ m'.pool.owed.toNat)
+      exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ within)
+    refine Nat.le_trans share ?_
+    unfold fundsNat
+    omega
+  · exact Nat.zero_le _
+
 end Percolator.Core.Proofs.TradeCredit
