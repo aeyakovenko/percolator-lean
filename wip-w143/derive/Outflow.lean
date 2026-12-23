@@ -5,12 +5,15 @@ import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.OwnerOps
+import Percolator.Core.Audit.InitDex
+import Percolator.Core.Audit.CreateMarket
 
 /-! Old list "the vault falls only in operations 7, 9, 12, 21, 25" (`core_outflow_ops_exhaustive`,
 `typedChainTrace_no_unauthorized_outflow`): every OTHER row of the table does not lower the vault's tokens, from its own
-page. Read on `wrip-table` 8652b2c8 (build it there). Which rows there are: `Program.OnlyListed`; that the program does
+page. Checked on `core-landing` 592cc254. Which rows there are: `Program.OnlyListed`; that the program does
 what a row's entry does: `Core.routes`. 12 (the takeover pays no tokens) has no page on that branch: its mode 0 is
-`Portfolio`. The paying rows are 7, 9, 21, 25. Not in the table yet: 0, 2, 11, 23. -/
+`Portfolio`. The paying rows are 7, 9, 21, 25. Not in the table yet: 11, 15
+(takeover), 23. -/
 set_option autoImplicit false
 
 namespace OldFromNewOutflow
@@ -21,6 +24,15 @@ theorem same_tokens {c c' : Chain} {keys : List Pubkey} {vault : Pubkey}
     (frame : ∀ k, k ∉ keys → c'.acctOrEmpty k = c.acctOrEmpty k) (outside : vault ∉ keys) :
     tokens c' vault = tokens c vault := by
   unfold tokens; rw [frame vault outside]
+
+/-- Op 0 makes the vault of the new DEX; the vaults of all others stay. -/
+theorem op0 (e : InitDex.NothingElseChanges) (d : InitDex.Call) (ok : d.ok) (v : Pubkey)
+    (out : v ∉ [d.dex.key, d.payer.key, d.vault.key]) : tokens d.after v = tokens d.c v :=
+  same_tokens (fun _ h => d.after_of_onlyChanges ok (e d ok).1 h) out
+
+theorem op2 (e : CreateMarket.NothingElseChanges) (d : CreateMarket.Call) (ok : d.ok) (v : Pubkey)
+    (out : v ∉ [d.dex.key, d.market.key]) : tokens d.after v = tokens d.c v :=
+  same_tokens (fun _ h => d.after_of_onlyChanges ok (e d ok).1 h) out
 
 section Cranks
 open Percolator.Core.Audit.Cranks

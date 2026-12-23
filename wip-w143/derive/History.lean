@@ -57,4 +57,26 @@ theorem insurance_stays (keeps : InsuranceFallsOnlyByItsKey) (dep : Deployment) 
     insurers (marketAt c k) ≤ insurers (marketAt c' k) :=
   (keeps dep dex k c c' metas sg call market keyed unsigned).1 fun h => absurd h open_
 
+/-- The same for the two operations that end a market: a buffer that has a key stays to the last unit. `Headline` 4a does
+not speak of a call after which the market is resolved, so this rests on the pages of Ops 16 and 17. -/
+theorem op16_keeps_keyed_buffer (effect : Resolve.ResolveCall.Effect) (d : Resolve.ResolveCall) (ok : d.ok)
+    (keyed : d.mkt.before.bufferAuth ≠ Pubkey.zero) : d.mkt.after.buffer = d.mkt.before.buffer := by
+  rw [(effect d ok).1]
+  unfold Resolve.settled
+  split
+  · exact resolve_keeps_keyed_buffer _ keyed
+  · rfl
+
+theorem op17_keeps_keyed_buffer (effect : Resolve.ClaimCall.Effect) (d : Resolve.ClaimCall) (ok : d.ok)
+    (keyed : d.mkt.before.bufferAuth ≠ Pubkey.zero) : d.mkt.after.buffer = d.mkt.before.buffer := by
+  rw [(effect d ok).2.1]
+  unfold Resolve.settled
+  split
+  · exact resolve_keeps_keyed_buffer _ keyed
+  · rfl
+
+#print axioms solvent
+#print axioms buffer_stays
+#print axioms op16_keeps_keyed_buffer
+#print axioms op17_keeps_keyed_buffer
 end OldFromNewHistory
