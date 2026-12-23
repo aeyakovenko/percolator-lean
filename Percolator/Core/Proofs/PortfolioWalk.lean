@@ -23,7 +23,7 @@ def walk : UInt64 → UInt64 → List Position → Scalar (UInt64 × UInt64 × L
 /-- The refresh as the handler does it. The first walk keeps only the two sums. -/
 def refreshWalk (free : UInt64) (l : List Position) : Scalar (UInt64 × List Position) := do
   let (w, _) ← settleAll ⟨free, 0⟩ l
-  Scalar.require (w.debt ≤ w.free) PErr.insufficientMargin
+  Scalar.require (w.debt ≤ w.free ∧ w.debt ≠ most) PErr.insufficientMargin
   let (_, spare, l) ← walk w.free (excess w.free w.debt) l
   return (spare, l)
 
@@ -38,15 +38,14 @@ def closeWalk (free : UInt64) (l : List Position) : Scalar (UInt64 × List Posit
 theorem settleOne_zero {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval = .ok (w', q')) :
     ∃ v, (settleOne ⟨0, 0⟩ q).eval = .ok (v, q') := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h ⊢
-  obtain ⟨⟨p1, x1, d1⟩, h1, x, h2, b, h3, f1, h4, f2, h5, d, h6, -, rfl⟩ := h
+  obtain ⟨⟨p1, x1, d1⟩, h1, x, h2, b, h3, f1, h4, f2, h5, -, rfl⟩ := h
   dsimp only at *
   have e4 := checkedAdd_exact h4
   have e5 := checkedAdd_exact h5
   have z := zero_toNat
   have n4 := add_ok (x := 0) (y := x.cash - least x.cash x.mm) (by have := (x.cash - least x.cash x.mm).toNat_lt; omega)
   have e := (checkedAdd_exact n4).2.2
-  exact ⟨_, (p1, x1, d1), h1, x, h2, b, h3, _, n4, _, add_ok (by omega), _,
-    add_ok (by have := d1.toNat_lt; dsimp only; omega), rfl, rfl⟩
+  exact ⟨_, (p1, x1, d1), h1, x, h2, b, h3, _, n4, _, add_ok (by omega), rfl, rfl⟩
 
 /-- The heart of the matter: walking, against one step for all positions after the other. -/
 theorem walk_iff {l : List Position} : ∀ {w w' : Purse} {s u : List Position} {free free' spare spare' : UInt64},
@@ -137,7 +136,7 @@ theorem refreshWalk_iff {free free' : UInt64} {l r : List Position} :
   simp only [refreshWalk, refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
   refine exists_congr fun ⟨w, s⟩ => and_congr_right fun h1 => exists_congr fun u => and_congr_right fun h2 => ?_
   have hd := settleAll_debts h1
-  have hw := UInt64.le_iff_toNat_le.mp (require_ok h2)
+  have hw := covered h2
   have z := zero_toNat
   dsimp only at *
   have same : ∀ {f t}, (payAll w.free s).eval = .ok (f, t) → excess w.free w.debt = f ∧ ∀ q ∈ t, q.debt = 0 :=

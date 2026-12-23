@@ -29,9 +29,12 @@ structure Rest where
 structure Position where
   (terms : Terms) (side : Side) (pool : Pool) (rest : Rest) (trader : Trader) (debt : UInt64)
 
-/-- The trader's free money, and the sum of all debts. -/
+/-- The trader's free money, and the sum of all debts, or `most` if it does not fit. -/
 structure Purse where
   (free debt : UInt64)
+
+/-- `a + b`, or `most` if it does not fit. -/
+@[inline] def capped (a b : UInt64) : UInt64 := a + least b (most - a)
 
 @[inline] def settleOne (w : Purse) (q : Position) : Scalar (Purse × Position) := do
   let (p, x, debt) ← settle q.side.k q.pool q.trader
@@ -40,8 +43,7 @@ structure Purse where
   let (p, paid) ← payGains q.terms p { x with cash := 0 }
   let free ← checkedAdd w.free (x.cash - lock)
   let free ← checkedAdd free paid.cash
-  let total ← checkedAdd w.debt debt
-  return (⟨free, total⟩, { q with pool := p, trader := { paid with cash := lock }, debt })
+  return (⟨free, capped w.debt debt⟩, { q with pool := p, trader := { paid with cash := lock }, debt })
 
 @[inline] def settleAll : Purse → List Position → Scalar (Purse × List Position)
   | w, [] => Scalar.pure (w, [])
@@ -110,7 +112,7 @@ structure Purse where
 /-- Bring the whole portfolio up to date, or refuse if a position is broke. -/
 @[inline] def refreshAll (free : UInt64) (l : List Position) : Scalar (UInt64 × List Position) := do
   let (w, l) ← settleAll ⟨free, 0⟩ l
-  Scalar.require (w.debt ≤ w.free) PErr.insufficientMargin
+  Scalar.require (w.debt ≤ w.free ∧ w.debt ≠ most) PErr.insufficientMargin
   let (free, l) ← payAll w.free l
   return fillLocks free l
 
