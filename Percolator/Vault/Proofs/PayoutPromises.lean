@@ -196,6 +196,19 @@ theorem books : Books := fun a => by
   obtain ⟨f⟩ := facts a
   exact ⟨f.shares, f.total, f.pending, f.newQueued, f.queued, by rw [f.cap, f.isUsed]; rfl⟩
 
+theorem queuedRefusedOnlyWhenShort : QueuedRefusedOnlyWhenShort := by
+  intro s due queued refused waiting
+  have most : payout s ≤ s.burn.toNat * value s / s.total.toNat := by
+    unfold payout
+    dsimp only
+    split <;> omega
+  have more : s.burn.toNat * value s / s.total.toNat ≤ waiting :=
+    Nat.div_le_div_right (Nat.mul_le_mul_right _
+      (Nat.le_trans (UInt64.le_iff_toNat_le.mp due) (UInt64.le_iff_toNat_le.mp queued)))
+  rcases refused with cash | margin
+  · exact .inl (by omega)
+  · exact .inr (by omega)
+
 theorem earningNeverGrows : EarningNeverGrows := fun a => by
   obtain ⟨f⟩ := facts a
   rw [f.shares, f.pending]

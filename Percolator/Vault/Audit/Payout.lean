@@ -62,6 +62,15 @@ def Books : Prop := ∀ a : Accepted,
   a.p.pending.toNat = a.s.pending.toNat - taken a.s ∧ a.p.queued.toNat = a.s.queued.toNat - taken a.s ∧
   taken a.s ≤ a.s.queued.toNat ∧ a.p.cap.toNat = a.s.cap.toNat - capUsed a.s
 
+/-- 5b. A queued withdrawal is refused for lack of money (rules 3 above) only when the vault is short, in the words
+    of `Pause`: paying all who wait would take more than the free cash, or leave the margin over a fifth. This says
+    nothing of shares that were not asked for, on a vault without a delay. -/
+def QueuedRefusedOnlyWhenShort : Prop := ∀ s : Stored,
+  s.burn ≤ s.pending → s.pending ≤ s.queued →
+  (s.free.toNat < payout s ∨ value s - payout s < s.margin.toNat * 5) →
+  let waiting := s.queued.toNat * value s / s.total.toNat
+  s.free.toNat < waiting ∨ (value s - waiting) / 5 < s.margin.toNat
+
 /-- 6. A withdrawal never turns queued shares into earning ones: shares minus queued shares does not grow. -/
 def EarningNeverGrows : Prop := ∀ a : Accepted,
   a.p.shares.toNat - a.p.pending.toNat ≤ a.s.shares.toNat - a.s.pending.toNat
