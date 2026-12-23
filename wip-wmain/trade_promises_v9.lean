@@ -284,8 +284,8 @@ def OthersKeepTheirs : Prop := ∀ d, Happened d → ∀ ps : List Pubkey, ps.No
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account. In a
     portfolio only money, margins and the positions in traded markets; in a market no price, rule, key, status or
-    buffer. Insurance is only lent, up to the market's limit. The market's count of open positions and its unit totals of
-    both sides change by exactly what the two traders' positions change (otherwise a market could never be resolved).
+    buffer. Insurance is only lent, up to the market's limit. The market's count of open positions and its unit totals
+    of both sides change by exactly what the two traders' positions change (otherwise a market could never be resolved).
     What these sentences assume (`Sane`) is true again. -/
 def NothingElseChanges : Prop :=
   (∀ t : Pair, t.ok → t.OnlyChanges [t.market.key, t.buyer.key, t.seller.key]) ∧
@@ -336,7 +336,7 @@ def Offer.Allowed (t : Offer) : Prop :=
   PortfolioOf t.c t.pid t.dex.key t.maker.key ∧
   t.taker.before.owner = t.takerOwner.key ∧ t.takerOwner.signed ∧
   t.maker.before.matcherCtx = t.ctx.key ∧ t.ctx.key ≠ Pubkey.zero ∧ t.ctx.old.owner = t.matcher.key ∧
-  t.matcher.key ≠ t.pid ∧ t.takerOwner.key ≠ t.maker.before.owner ∧
+  t.matcher.old.executable ∧ t.matcher.key ≠ t.pid ∧ t.takerOwner.key ≠ t.maker.before.owner ∧
   1 ≤ t.traded.length ∧ t.traded.length ≤ 8 ∧ (∀ a ∈ t.traded, a.limit ≠ 0) ∧
   Passed t.c t.pid t.dex.key t.taker.key t.maker.key (t.markets.map (·.key)) (t.traded.map (·.market)) []
 
