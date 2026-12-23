@@ -70,13 +70,13 @@ theorem example_setup (pot : Pot) : LocalTxSetup (example_ pot true).c (example_
 
 theorem shown (pot : Pot) : Shown (example_ pot true) (example_ pot false) := by
   have ok := works pot _ ⟨rfl, rfl⟩ (example_allowed pot) (example_ready pot) (example_setup pot)
-  refine ⟨⟨rfl, rfl⟩, example_allowed pot, example_ready pot, ?_, rfl, ok, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl,
+  refine ⟨⟨rfl, rfl⟩, example_allowed pot, example_ready pot, ?_, rfl, ok, rfl, rfl, rfl, rfl, rfl,
     fun h => ?_⟩
   · cases pot
     all_goals
       unfold FundedTransfer
       decide +kernel
-  · have allowed := onlyIf pot _ ⟨rfl, rfl⟩ h
+  · have allowed := allowedOfOk pot _ h
     exact absurd allowed.2.2.2.2.2.2.2.2.2.2.1 List.not_mem_nil
 
 theorem promisesNV : PromisesNV := fun pot => ⟨_, _, shown pot⟩

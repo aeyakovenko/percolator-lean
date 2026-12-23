@@ -175,34 +175,34 @@ structure Did (pot : Pot) (d : Call pot) (x : Inputs (Fin PotPayout.count)) : Pr
     [(x.key PotPayout.mkt, (written pot ((seen pot x).held - (seen pot x).amount)).words)]
     [x.key PotPayout.vault, x.key PotPayout.dest]
 
-theorem did {pot : Pot} (d : Call pot) (real : d.RealToken) (ok : d.ok) : Did pot d d.inputs := by
-  obtain ⟨post, run⟩ := ok
-  have run' := (congrFun (congrFun pot.entry_eq ACC_MEM_LO) d.start).symm.trans run
+theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
+  have success := ok
+  obtain ⟨post, run⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  obtain ⟨count, inner⟩ := exactly_ok d.fits mem run' (by decide)
-  have committed : d.committed = commitIx d.c d.metas d.sg post := by
-    unfold Attempt.committed
-    rw [run]
-  have calls : d.calls = post.cpiCalls := by
-    unfold Attempt.calls
-    rw [run]
-  have ran : RanWith defaultCpiHandler (Handler.entry pot.handler getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg
-      d.ix d.pid d.committed d.calls :=
-    ⟨d.start, post, real.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, inner, committed,
-      calls.symm⟩
+  obtain ⟨count, inner⟩ := exactly_ok d.fits mem
+    ((congrFun (congrFun pot.entry_eq ACC_MEM_LO) d.start).symm.trans run) (by decide)
   have long := (Handler.ran_from pot.handler (safe pot _) (bounded pot _) d.fits mem rfl rfl rfl inner).choose_spec
   obtain ⟨_, _, _, _, _, long, -⟩ := long
-  obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer_classic
+  have ran := (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) pot.entry_eq).mp
+    (d.ran ok)
+  obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
     pot.handler (safe pot _) (bounded pot _) (spl := payment) (when_ := fun _ _ _ => true)
-    (fun _ _ _ _ => by cases pot <;> rfl) d.fits ran (by decide)
+    (fun _ _ _ _ => by cases pot <;> rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2 (by decide)
     (fun i => by cases pot <;> exact ⟨show PotPayout.mkt ≠ PotPayout.vault by decide,
       show PotPayout.mkt ≠ PotPayout.dest by decide⟩)
   obtain ⟨rfl, linked⟩ := (read_iff pot _ _ _).mp read
   obtain ⟨enough, rfl⟩ := (compute_iff pot _ _ _ _).mp computed
-  obtain ⟨classic, called, -, paid, wrote⟩ := done
+  obtain ⟨allowed, ⟨made, one, is⟩, token⟩ := done
+  have classic : TokenProgramAllowed (d.inputs.key PotPayout.token) := beq_iff_eq.mp allowed
+  obtain ⟨-, paid, wrote⟩ := token classic
+  have called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
+      [(d.inputs.key PotPayout.vault, true, false), (d.inputs.key PotPayout.mint, false, false),
+        (d.inputs.key PotPayout.dest, true, false), (d.inputs.key PotPayout.vault, false, true)]
+      (CallRecord.transferCheckedData (seen pot d.inputs).amount (seen pot d.inputs).decimals) :=
+    ⟨made, one, classic ▸ is⟩
   have distinct : d.Distinct := by
-    have parsed := (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits mem (show 7 < 2 ^ 64 by decide)
-      (by unfold Handler.entry at inner; exact inner)).choose_spec.unique
+    have parsed := (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits mem
+      (show 7 < 2 ^ 64 by decide) (by unfold Handler.entry at inner; exact inner)).choose_spec.unique
     rwa [List.take_of_length_le (Nat.le_of_eq count)] at parsed
   refine ⟨count, distinct, long, fun i => d.key_eq saw i, saw, sat, linked, enough, classic, called, paid, ?_⟩
   cases pot
@@ -250,9 +250,13 @@ private theorem records {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
       exact specs
   exact ⟨all.2.2, all.2.1, all.1⟩
 
-theorem onlyIf : OnlyIf := by
-  intro pot d real ok
-  have p := did d real ok
+theorem exactCount : Call.ExactlyThisManyAccounts := fun pot =>
+  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok =>
+    (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) pot.entry_eq).mp (d.ran ok))
+    (by decide)
+
+theorem allowedOfOk (pot : Pot) (d : Call pot) (ok : d.ok) : d.Allowed := by
+  have p := did d ok
   obtain ⟨⟨writable, market⟩, dex, signed⟩ := records p
   obtain ⟨vault, dest⟩ := vaultWritable ok p
   rw [← p.same] at vault dest
@@ -264,6 +268,8 @@ theorem onlyIf : OnlyIf := by
   rw [← p.same] at keyIs vaultIs mintIs dexIs token
   exact ⟨p.count, p.distinct, p.long, writable, dest, vault, dex, market, dexIs, keyIs, signed, p.linked.named,
     vaultIs.symm, mintIs.symm, token, p.linked.destLives, p.linked.vaultLives, p.linked.amount, p.enough⟩
+
+theorem onlyIf : OnlyIf := ⟨allowedOfOk, exactCount⟩
 
 /-- The token accounts are no record. -/
 private theorem tokenSizes {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
@@ -284,8 +290,8 @@ private theorem mktFree {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
     fun e => by rw [e, t] at size; exact absurd size (by decide)⟩
 
 theorem onlyThisPotPays : OnlyThisPotPays := by
-  intro pot d real ok
-  have p := did d real ok
+  intro pot d ok
+  have p := did d ok
   have record := (records p).1.2
   have listed := p.wrote
   rw [← p.same] at listed
@@ -313,8 +319,8 @@ theorem onlyThisPotPays : OnlyThisPotPays := by
   exact ⟨after, data, lamports ▸ record.1, owner.trans record.2.1, data.2.2.trans record.2.2.1, marker⟩
 
 theorem nothingElseChanges : NothingElseChanges := by
-  intro pot d real ok
-  have p := did d real ok
+  intro pot d ok
+  have p := did d ok
   obtain ⟨made, one, is⟩ := p.called
   rw [← p.same, ← p.same, ← p.same] at is
   refine ⟨d.onlyChanges p.wrote (fun q hq => ?_) (fun k hk => ?_), made, one, is⟩
@@ -327,8 +333,8 @@ theorem nothingElseChanges : NothingElseChanges := by
     · exact .inr (.inl h)
 
 theorem tokensArrive : TokensArrive := by
-  intro pot d real ok funded
-  have p := did d real ok
+  intro pot d ok funded
+  have p := did d ok
   have paid := p.paid
   have mintIs := p.linked.mintIs
   rw [← p.same] at mintIs
@@ -338,28 +344,28 @@ theorem tokensArrive : TokensArrive := by
 /-! ### The money, and what stays true -/
 
 /-- Every account that the call did not write or pay holds what it held. -/
-private theorem unchanged {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok) {k : Pubkey}
+private theorem unchanged {pot : Pot} {d : Call pot} (ok : d.ok) {k : Pubkey}
     (out : k ∉ [d.mkt.key, d.dest.key, d.vault.key]) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
-  d.after_of_onlyChanges ok (nothingElseChanges pot d real ok).1 out
+  d.after_of_onlyChanges ok (nothingElseChanges pot d ok).1 out
 
 /-- The token accounts keep their size. -/
-private theorem tokenSizesAfter {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok)
+private theorem tokenSizesAfter {pot : Pot} {d : Call pot} (ok : d.ok)
     (funded : FundedTransfer d.vault.old d.dest.old d.amount) :
     (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.after.acctOrEmpty d.dest.key).data.size = 165 ∧
     (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.c.acctOrEmpty d.dest.key).data.size = 165 := by
-  have moved := tokensArrive pot d real ok funded
+  have moved := tokensArrive pot d ok funded
   exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
     moved.source.2.1, moved.destination.2.1⟩
 
 /-- The market after the call is the same market of the same dex. -/
-private theorem marketAfter {pot : Pot} {d : Call pot} (real : d.RealToken) (ok : d.ok) :
+private theorem marketAfter {pot : Pot} {d : Call pot} (ok : d.ok) :
     d.after.acctOrEmpty d.mkt.key = d.mkt.new ∧ marketRec d.after d.mkt.key =
       Rec.Market.toLayout Rec.Market.marker (pot.take d.mkt.before d.amount) ∧
     marketRec d.c d.mkt.key = Rec.Market.toLayout Rec.Market.marker d.mkt.before ∧
     (∀ dex, IsMarket d.after d.pid dex d.mkt.key ↔ IsMarket d.c d.pid dex d.mkt.key) ∧
     IsMarket d.c d.pid d.dex.key d.mkt.key := by
-  obtain ⟨after, only, record⟩ := onlyThisPotPays pot d real ok
-  have old := (onlyIf pot d real ok)
+  obtain ⟨after, only, record⟩ := onlyThisPotPays pot d ok
+  have old := (allowedOfOk pot d ok)
   obtain ⟨_, _, _, _, _, _, _, market, dexIs, -⟩ := old
   have now : marketRec d.after d.mkt.key =
       Rec.Market.toLayout Rec.Market.marker (pot.take d.mkt.before d.amount) := by
@@ -383,12 +389,12 @@ private theorem marketAfter {pot : Pot} {d : Call pot} (real : d.RealToken) (ok 
     exact ⟨market.2.1, market.2.2.1, rfl, dexIs⟩
 
 theorem theMoneyIsThere : TheMoneyIsThere := by
-  intro pot d real ok funded
-  have moved := tokensArrive pot d real ok funded
-  obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter real ok funded
-  obtain ⟨_, now, before, same, market⟩ := marketAfter real ok
+  intro pot d ok funded
+  have moved := tokensArrive pot d ok funded
+  obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter ok funded
+  obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have enough : d.amount ≤ pot.held d.mkt.before := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enough⟩ := onlyIf pot d real ok
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enough⟩ := allowedOfOk pot d ok
     exact enough
   have others (dx k : Pubkey) (ne : k ≠ d.mkt.key) : recorded d.after d.pid dx k = recorded d.c d.pid dx k := by
     have sized {c : Chain} (size : (c.acctOrEmpty k).data.size = 165) : recorded c d.pid dx k = 0 :=
@@ -399,7 +405,7 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
     by_cases t : k = d.dest.key
     · subst t
       rw [sized destNow, sized destOld]
-    exact Proofs.Money.recorded_same (unchanged real ok (by simp [ne, v, t]))
+    exact Proofs.Money.recorded_same (unchanged ok (by simp [ne, v, t]))
   have paid : d.amount.toNat ≤ (pot.held d.mkt.before).toNat := UInt64.le_iff_toNat_le.mp enough
   have mine : recorded d.after d.pid d.dex.key d.mkt.key + d.amount.toNat =
       recorded d.c d.pid d.dex.key d.mkt.key := by
@@ -418,7 +424,7 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
   · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     omega
   · have notMarket : vault ≠ d.mkt.key := fun e => locked.1 (e ▸ market.1)
-    have kept := unchanged real ok (k := vault) (by simp [notMarket, notDest, otherVault])
+    have kept := unchanged ok (k := vault) (by simp [notMarket, notDest, otherVault])
     refine ⟨by
       simp only [recordedIn, List.map_nil, List.sum_nil, tokens, kept], fun k _ => ?_⟩
     by_cases here : k = d.mkt.key
@@ -428,16 +434,16 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
     · exact others dex k here
 
 theorem staysSane : StaysSane := by
-  intro pot d dex real ok sane
+  intro pot d dex ok sane
   obtain ⟨sums, legs, limits, live⟩ := sane
-  obtain ⟨_, now, before, same, market⟩ := marketAfter real ok
-  have record := (onlyThisPotPays pot d real ok)
+  obtain ⟨_, now, before, same, market⟩ := marketAfter ok
+  have record := (onlyThisPotPays pot d ok)
   have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = 464 := market.2.1
   have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = 464 := record.2.2.2.2.1
   -- The token accounts are no market and no portfolio, before or after.
   have tokenSize : ∀ k ∈ [d.dest.key, d.vault.key], (d.c.acctOrEmpty k).data.size = 165 ∧
       ((d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0) := by
-    have p := did d real ok
+    have p := did d ok
     have v := p.paid.source.2.1
     have t := p.paid.destination.2.1
     have v' := p.paid.sourceBytes.2.1.trans p.paid.source.2.1
@@ -474,7 +480,7 @@ theorem staysSane : StaysSane := by
   have apart (k : Pubkey) (ne : k ≠ d.mkt.key) (out : k ∉ [d.dest.key, d.vault.key]) :
       d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
-    exact unchanged real ok (by simp [ne, out.1, out.2])
+    exact unchanged ok (by simp [ne, out.1, out.2])
   have isMarket (k : Pubkey) : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by
     by_cases here : k = d.mkt.key
     · subst here

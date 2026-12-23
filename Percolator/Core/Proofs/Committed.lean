@@ -1,7 +1,6 @@
 import LeanSVM.Verify.TransactionHandlerTransfer
 
-/-! `runCore` ends in `commitTx`, which removes written accounts without lamports. The handler theorems of lean-svm end
-in `commitIx`, which keeps them until the transaction is over. This file says that nothing else is different. -/
+/-! `commitIx` keeps an account that is not passed writable. -/
 namespace Percolator.Core.Proofs.Committed
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 
@@ -47,38 +46,5 @@ theorem readOnly (no : metaIsWritable ms k ≠ true) : (commitIx c ms sg t).acct
   rcases either c ms sg t k with ⟨-, ix⟩ | ⟨w, -⟩
   · exact ix
   · exact absurd w no
-
-/-- An account that holds lamports after the instruction is the same either way. -/
-theorem same_of_lamports (live : ((commitIx c ms sg t).acctOrEmpty k).lamports ≠ 0) :
-    (commitTx c ms sg t).acctOrEmpty k = (commitIx c ms sg t).acctOrEmpty k := by
-  unfold Chain.acctOrEmpty at live ⊢
-  rcases either c ms sg t k with ⟨tx, ix⟩ | ⟨-, a, ix, tx⟩
-  · rw [tx, ix]
-  · rw [ix] at live ⊢
-    rw [tx, ite_eq_right (by simpa using live)]
-
-/-- An account that the instruction left alone is the same, or a writable one without lamports is removed. -/
-theorem kept (same : (commitIx c ms sg t).acctOrEmpty k = c.acctOrEmpty k) :
-    (commitTx c ms sg t).accts k = c.accts k ∨
-      (metaIsWritable ms k = true ∧ (c.acctOrEmpty k).lamports = 0 ∧ (commitTx c ms sg t).accts k = none) := by
-  rcases either c ms sg t k with ⟨tx, -⟩ | ⟨w, a, ix, tx⟩
-  · exact .inl tx
-  · have is : a = c.acctOrEmpty k := by
-      rw [← same]
-      unfold Chain.acctOrEmpty
-      rw [ix]
-    by_cases zero : a.lamports = 0
-    · exact .inr ⟨w, is ▸ zero, by rw [tx, ite_eq_left (by simpa using zero)]⟩
-    · refine .inl ?_
-      rw [tx, ite_eq_right (by simpa using zero), is]
-      cases found : c.accts k with
-      | some b =>
-        unfold Chain.acctOrEmpty
-        rw [found]
-      | none =>
-        refine absurd ?_ zero
-        rw [is]
-        unfold Chain.acctOrEmpty
-        rw [found]
 
 end Percolator.Core.Proofs.Committed
