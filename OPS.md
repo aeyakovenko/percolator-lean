@@ -3,9 +3,9 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 85 operations are done.**
+**11 of 71 operations are done.**
 5 more are declared from the input on, but in an older handler form.
-14 more run a declared handler that still gets its accounts from code by hand.
+12 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -21,10 +21,9 @@ holds old and new code side by side, so it gets no number.
 | Insurance | 0 of 7 | in transition | in transition |
 | Governance | 8 of 10 | in transition | in transition |
 | Incentives | 0 of 14 | in transition | in transition |
-| Vault | 0 of 10 | in transition | in transition |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
-| PropAmm, OracleAmm, LimitMatcher | 1 of 13 | in transition | in transition |
+| PropAmm, LimitMatcher | 1 of 9 | in transition | in transition |
 
 No program is finished yet, so there is no number yet.
 <!-- end lines -->
@@ -54,7 +53,8 @@ Columns:
 the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
 Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`).
-For OracleAmm 0, main has the first half of a new Init, which is not deployed.
+Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lean#409); their sources are on the branch
+`vault-oracleamm-archive`.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
 |---|---|---|---|---|---|
@@ -110,16 +110,6 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Incentives 11 | VetoAdd | yes | - | not yet | all |
 | Incentives 12 | ApplyWeight | yes | - | not yet | all |
 | Incentives 13 | OpenCheckpoint | yes | - | not yet | all |
-| Vault 0 | InitVault | no | - | before | none |
-| Vault 1 | SetVaultMatcher | no | in main | before | none |
-| Vault 2 | DepositVault | no | - | before | no Works |
-| Vault 3 | WithdrawVault | no | - | before | no Works |
-| Vault 4 | VaultTakeoverLiquidate | no | - | before | none |
-| Vault 5 | RequestWithdraw | no | in main | before | Works only without open legs |
-| Vault 6 | CancelWithdraw | accounts by hand | in main | before | all |
-| Vault 7 | RequestVaultAmmExit | no | in main | before | no Works |
-| Vault 8 | CancelVaultAmmExit | no | in main | before | no Works |
-| Vault 9 | SettleMaturedWithdraw | no | - | before | no Works |
 | Reward 0 | InitReward | no | in main | before | all |
 | Reward 1 | StartEpoch | no | in main | before | no Works |
 | Reward 2 | SubmitBid | no | in main | before | no Works |
@@ -133,10 +123,6 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
 | PropAmm 1 | Update | accounts by hand | - | before | no Works |
 | PropAmm 2 | Quote | no | - | before | no Works |
-| OracleAmm 0 | Init | no | - | before | no Works |
-| OracleAmm 2 | Quote | no | - | before | no Works |
-| OracleAmm 3 | RequestExit | accounts by hand | - | before | no Works |
-| OracleAmm 4 | CancelExit | accounts by hand | - | before | no Works |
 | LimitMatcher 0 | InitBook | yes | - | not yet | all |
 | LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
 | LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |

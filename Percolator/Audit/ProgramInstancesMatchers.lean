@@ -17,7 +17,7 @@ import LeanSVM.Verify.Hygiene
   `ProgramContract.CalleeStep.cpi` (Core Op 23 is how a matcher is normally called).
 The Limit book has no contract here: its trace sentences are in `Matchers/Audit/LimitBook`.
 The quote witnesses are taken from the audit non-vacuity theorems and run on the
-same contract. OracleAmmMatcher is in `ProgramInstancesOracleAmm`.
+same contract.
 -/
 
 set_option autoImplicit false

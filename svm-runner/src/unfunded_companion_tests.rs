@@ -1,4 +1,4 @@
-//! The rule of `unfunded_record_tests` for Core, the vault, the matchers, the oracle programs and rewards.
+//! The rule of `unfunded_record_tests` for Core, the matchers, the oracle programs and rewards.
 use super::*;
 
 const AMOUNT: u64 = 5 * POS_SCALE;
@@ -80,42 +80,6 @@ fn core_records_need_lamports() {
     let portfolio = Keypair::new();
     let init = ix_init_portfolio(core, dex, portfolio.pubkey(), admin.pubkey());
     needs_lamports(&mut e, &portfolio, core, PFL_SIZE, init, &[&admin]);
-}
-
-#[test]
-fn vault_records_need_lamports() {
-    let mut e = env();
-    let vault_program = add(&mut e, "percolator_vault.so");
-    let amm = add(&mut e, "oracle_amm_matcher.so");
-    let (core, dex, mint, dex_vault, payer) = (e.prog_id, e.dex, e.mint, e.dex_vault, e.payer.pubkey());
-    let market = e.create_market(100 * POS_SCALE, 10, 1_000, 500, 100, 0, 400);
-    let market_id = read_u64(&e.svm, &market, MKT_MARKET_ID);
-    let init = |e: &mut BoringEnv, vault: Address, portfolio: Address| {
-        let (authority, bump) = Address::find_program_address(&[b"pvlt", vault.as_ref()], &vault_program);
-        let fee = create_tok_acc(&mut e.svm, &mint, &authority, 0);
-        ix_init_pv_vault(vault_program, vault, payer, dex, portfolio, authority, fee, core, amm, bump, 0, 0,
-            POS_SCALE, &[market_id])
-    };
-
-    // The vault's own record
-    let vault = Keypair::new();
-    let portfolio = create_prog_acc(&mut e.svm, &core, PFL_SIZE);
-    let ix = init(&mut e, vault.pubkey(), portfolio);
-    needs_lamports(&mut e, &vault, vault_program, PV_SIZE, ix, &[]);
-
-    // The vault's portfolio, refused by Core's InitPortfolio inside InitVault
-    let second = create_prog_acc_kp(&mut e.svm, &vault_program, PV_SIZE);
-    let second_portfolio = Keypair::new();
-    let ix = init(&mut e, second.pubkey(), second_portfolio.pubkey());
-    needs_lamports(&mut e, &second_portfolio, core, PFL_SIZE, ix, &[&second]);
-
-    // The depositor's receipt
-    let depositor = e.create_trader(20 * POS_SCALE, 0);
-    let receipt = Keypair::new();
-    let deposit = with_fresh_pv_receipt(ix_deposit_pv(vault_program, vault.pubkey(), receipt.pubkey(),
-        depositor.kp.pubkey(), depositor.tok, dex, portfolio, mint, dex_vault, TOKEN_PROGRAM_ID, core, AMOUNT));
-    needs_lamports(&mut e, &receipt, vault_program, PV_REC_SIZE, deposit, &[&depositor.kp]);
-    assert_eq!(token_amount(&e.svm, &depositor.tok), 20 * POS_SCALE - AMOUNT);
 }
 
 #[test]
@@ -205,14 +169,11 @@ fn pyth_feed(e: &mut BoringEnv) -> Address {
     feed
 }
 
-/// Adapter and `OracleAmmMatcher` context. The vault then accepts the funded context.
 #[test]
-fn oracle_adapter_and_amm_context_need_lamports() {
+fn oracle_adapter_needs_lamports() {
     let mut e = env();
     let adapter_program = add(&mut e, "oracle_adapter.so");
-    let vault_program = add(&mut e, "percolator_vault.so");
-    let amm = add(&mut e, "oracle_amm_matcher.so");
-    let (core, dex, mint, payer) = (e.prog_id, e.dex, e.mint, e.payer.pubkey());
+    let (core, dex, mint) = (e.prog_id, e.dex, e.mint);
     let admin = e.admin.insecure_clone();
     let feed = pyth_feed(&mut e);
 
@@ -222,7 +183,6 @@ fn oracle_adapter_and_amm_context_need_lamports() {
     let create = ix_create_market(core, dex, market, mint, oracle, admin.pubkey(),
         100 * POS_SCALE, 10, 500, 1000, 600, 50, 0, 100, 1_000_000 * POS_SCALE);
     send_ok(&mut e.svm, create, &e.payer, &[&e.payer, &admin]);
-    let market_id = read_u64(&e.svm, &market, MKT_MARKET_ID);
     let mut data = vec![0u8; 60];
     data[1] = bump;
     data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
@@ -238,23 +198,6 @@ fn oracle_adapter_and_amm_context_need_lamports() {
         AccountMeta::new_readonly(feed, false),
     ]);
     needs_lamports(&mut e, &adapter, adapter_program, ADP_SIZE, init, &[]);
-
-    let vault = create_prog_acc_kp(&mut e.svm, &vault_program, PV_SIZE);
-    let (authority, bump) = Address::find_program_address(&[b"pvlt", vault.pubkey().as_ref()], &vault_program);
-    let portfolio = create_prog_acc(&mut e.svm, &core, PFL_SIZE);
-    let fee = create_tok_acc(&mut e.svm, &mint, &authority, 0);
-    let init = ix_init_pv_vault(vault_program, vault.pubkey(), payer, dex, portfolio, authority, fee, core, amm, bump,
-        0, 0, POS_SCALE, &[market_id]);
-    send_ok(&mut e.svm, init, &e.payer, &[&e.payer, &vault]);
-
-    let ctx = Keypair::new();
-    let init = ix_init_oracle_amm(amm, ctx.pubkey(), portfolio, core, feed, market, adapter.pubkey(), 0, 1, market_id,
-        10, 5, 15, 5, 10_000, 20 * POS_SCALE, 20 * POS_SCALE, 20_000, 60, 100, Some(FEED_ID));
-    needs_lamports(&mut e, &ctx, amm, ORACLE_AMM_SIZE, init, &[]);
-
-    let bind = ix_set_pv_matcher(vault_program, vault.pubkey(), payer, portfolio, authority, core,
-        Some(ctx.pubkey()), None);
-    send_all(&mut e.svm, &[bind], &e.payer, &[&e.payer, &vault]).unwrap();
 }
 
 #[test]

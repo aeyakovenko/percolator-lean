@@ -24,7 +24,6 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
 | **Core** | `percolator.so` | `136,128` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
-| **PercolatorVault** | `percolator_vault.so` | `74,480` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `32,688` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 1, 3, 4, 5 and 6 whole, as declared handlers; Ops 0 and 2 guards, pricing and account-word commits on `Query` / `Scalar`, with create and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `38,136` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat`, guards/reads on `Query`/`Scalar`, and final stages on `VerifiedPostStage`/`VerifiedPostStageN 2` (incl. Op 4 close & dust sweep) | Auction epochs, bid receipts, quote pot, target escrow |
 | **GovernanceModule** | `governance_module.so` | `30,688` | [`Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | One declared handler for each of its ten ops | Realms, proposals, vote records, voting-token escrow |
@@ -32,10 +31,12 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 | **OracleAdapter** | `oracle_adapter.so` | `25,216` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `Audit/Impl = 0.82x`) | Adapter config & bound market oracle updates (no cash) |
 | **EwmaOracle** | `ewma_oracle.so` | `65,184` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
 | **Matcher** | `matcher.so` | `12,152` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; quotes only for delegated LP portfolio |
-| **LimitMatcher** | `limit_matcher.so` | `22,296` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Ops 0/3/4 on `VerifiedHandlerEv`, Op 1 on `Query`/`DslPostStage`, Ops 2/5 final write on DSL | Zero custody; personal 8-slot orderbook for delegated LP |
-| **OracleAmmMatcher** | `oracle_amm_matcher.so` | `35,928` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; EV+ oracle AMM for delegated LP |
+| **LimitMatcher** | `limit_matcher.so` | `26,136` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Ops 0/3/4 on `VerifiedHandlerEv`, Op 1 on `Query`/`DslPostStage`, Ops 2/5 final write on DSL | Zero custody; personal 8-slot orderbook for delegated LP |
 | **EvilMatcher** *(test)* | `evil_matcher.so` | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | Direct-ABI test fixture | Test fixture only — **do not deploy** |
 | **Noop** *(test)* | `noop.so` | — | `Examples.Noop` (`lean-svm`) | Test fixture | No custody or protocol state |
+
+`PercolatorVault` and `OracleAmmMatcher` are not on `main` at present. They come back after the port of the other
+programs ([#409](https://github.com/aeyakovenko/percolator-lean/issues/409), branch `vault-oracleamm-archive`).
 
 ---
 
@@ -59,12 +60,12 @@ and **[`PROOFS.md`](PROOFS.md)**. High-level summary:
 - **SIMD-0460 `data_len` Read Safety (`#235` closed):** [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean)
   and [`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) prove `StrictDataReadSafe` across all 9 Core
   `VerifiedHandlerEv` handlers, `GrowthReserveIndependent` over `serializeTx` across enumerated
-  Core/Governance/Insurance/Vault DSL handlers, and a 7 B distinguishing witness, paired with 258-gate mainnet LiteSVM
+  Core/Governance/Insurance DSL handlers, and a 7 B distinguishing witness, paired with 258-gate mainnet LiteSVM
   short-account tests (`boring_99`).
 - **Model vs. Compiled Scope:** Several user-level liveness stories (multi-step wind-down, open-leg withdrawal, LP
   exit games) are proved on abstract models (`CoreWorld`, `Percolator6World`) and do not yet transfer automatically
-  to compiled traces (**G2**, **G3**, **G4**, **G10**). Thirteen single-transaction compiled forward-existence theorems
-  and linked classic-SPL Insurance/Vault withdrawal settlements are proved; see [`PROOFS.md` §8](PROOFS.md#8-known-proof-gaps).
+  to compiled traces (**G2**, **G3**, **G4**, **G10**). Eleven single-transaction compiled forward-existence theorems
+  and linked classic-SPL Insurance withdrawal settlements are proved; see [`PROOFS.md` §8](PROOFS.md#8-known-proof-gaps).
 - **Economic & Operational Assumptions (outside code):** Market risk/LVR, at least one honest keeper, live honest
   oracles, willing counterparties for reducing fills, and on-chain deployment verification + upgrade-authority freeze.
 
@@ -74,19 +75,19 @@ and **[`PROOFS.md`](PROOFS.md)**. High-level summary:
 
 Full detail: [`PROOFS.md` §5.1](PROOFS.md#51-certification--tcb-boundary).
 
-`scripts/build-and-test.sh` compiles all 13 ELF targets with `lean-svm build --certify`, and
+`scripts/build-and-test.sh` compiles all 11 ELF targets with `lean-svm build --certify`, and
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and FIPS 180-4 SHA-256 digest
-for all 12 certified targets (`Core`, `PercolatorVault`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
-`IncentivesModule`, `OracleAdapter`, `OracleAmmMatcher`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
-checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148) and
-[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164).
+for all 10 certified targets (`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
+`IncentivesModule`, `OracleAdapter`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
+checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L136) and
+[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L150).
 
 - **What Layer 1 proves:** Given a `CheckedArtifact expectedElfSize expectedSha256Hex` (the environment-independent
   successor to `StrictElfArtifact`, or a `FullCursorReplayCertificate` / `FullReplayCertificate` plus source, input,
   and runtime obligations), every successful Lean `dispatch` run is matched by a non-trapping `ProgramMachine` run
   halting with code `0` in an agreeing state, unknown opcodes reject, and committed chain state matches Lean semantics.
 - **What stays conditional (G6):** No concrete `CheckedArtifact` or replay certificate for a Percolator binary is
-  constructed inside the Lean kernel — all 12 ELF bridges remain universally quantified over the artifact and runtime
+  constructed inside the Lean kernel — all 10 ELF bridges remain universally quantified over the artifact and runtime
   obligations.
 - **Outside the model:** Agave's loader/JIT/syscalls, verifying deployed bytecode matches the pinned digests, removing
   upgrade authorities, and quote-mint issuer policies.
@@ -110,7 +111,7 @@ python3 -B scripts/check_orphans.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
-# Compile & --certify all 13 ELFs, run LiteSVM suites + 102 Rust tests
+# Compile & --certify all 11 ELFs, run LiteSVM suites + 137 Rust tests
 ./scripts/build-and-test.sh
 
 # Verify built ELF digests against TypedCertifiedIndex pins

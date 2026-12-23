@@ -1,13 +1,11 @@
 import Percolator.Audit.ExitStepQueueChains
 import Percolator.Insurance.Abi.Insurance
-import Percolator.Vault.Proofs.VaultWitnessOpen
 
 /-!
 # Percolator.Audit.ExitStepWitnesses
 
-Concrete states on which the premises of the two request instances hold together (`percolator-lean#352`):
-a live insurance market for `insRequest_exitStep`, and a vault portfolio with an open leg for
-`pvRequest_exitStep`. Success comes from the `Enabled → ok` direction of the instance.
+A concrete state on which the premises of `insRequest_exitStep` hold together (`percolator-lean#352`): a live
+insurance market, Op 4 with exit cap 40. Success comes from the `Enabled → ok` direction of the instance.
 -/
 
 set_option autoImplicit false
@@ -19,8 +17,6 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
 open LeanSVM.Verify.MathSpecs
 open LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.VerifiedHandler (prefixIndex)
-
-/-! ### 1. Insurance Op 4: exit cap 40 -/
 
 section Insurance
 open Percolator.InsuranceModule Percolator.Insurance.Abi Percolator.Insurance.Audit
@@ -78,63 +74,6 @@ theorem ins_requestWithdraw_live_witness :
   decide +kernel
 
 end Insurance
-
-/-! ### 2. Vault Op 5 with an open leg -/
-
-section Vault
-open Percolator.PercolatorVault Percolator.Vault.Audit Percolator.Vault.Proofs Percolator.Vault.Proofs.Witness248
-open Percolator.Verify.PromiseVaultDelayedExitFwd
-open Percolator.Verify.PromiseDelayedExitFwdKit
-open Percolator.Core.Kernels Percolator.Core.Kernels.Specs
-open Percolator.Verify.TypedChainComposition (legOf)
-
-/-- The open leg of the fixture passes Op 5's leg checks: the walk reaches its market at account 5. -/
-theorem open0_legs : PvLegs openChain0 openReqMetas0 wPflPk wCorePid 0 := by
-  refine ⟨open0_ready, fun i hi act _ => ?_⟩
-  have market : (legOf (openChain0.acctOrEmpty wPflPk) i).market = wMktPk := by
-    by_cases h : i = 0
-    · exact h ▸ open0_leg.2.1
-    · exact absurd (open0_idle i hi h) act
-  refine ⟨5, by decide, Nat.le_refl _, market.symm, fun k hk lo hi a ha => ?_⟩
-  obtain rfl : k = 5 := Nat.le_antisymm hi lo
-  exact (List.nodup_iff_pairwise_ne.mp open0_reqSetup.keys |> List.pairwise_map.mp |> List.pairwise_iff_getElem.mp)
-    a 5 (Nat.lt_trans ha hk) hk ha
-
-/-- Op 5 succeeds once its query evaluates and the leg checks pass, stated on the account keys. -/
-theorem pvRequest_ok_of_eval {c : Chain} {pid vault receipt owner pfl perc : Pubkey} {mkts : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {fs : Contract.Words × Contract.Words} {pnl : UInt64}
-    (S : PrefixWithDup 5 (fun _ => .distinct) c
-      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) sg ix pid)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 5)
-    (hE : requestAction.eval (reIdx pvReqPos (Query.inputs c
-      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) sg ix pid
-      (prefixIndex 5 S.lenLe))) c.slot = .ok fs)
-    (legs : PvLegs c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) pfl perc pnl)
-    (fit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) :
-    pvDispatch.ok c pid (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) sg ix
-      = true :=
-  (vault_request_delayed_exists S hPos hOp ⟨⟨_, hE⟩, pnl, legs, fit⟩).1
-
-/-- **A live Vault request with an open leg** succeeds through real dispatch. -/
-theorem vault_requestWithdraw_open_leg_witness :
-    pvDispatch.ok openChain0 wPid openReqMetas0 wSg (requestWithdrawIx 100000) = true ∧
-      (legOf (openChain0.acctOrEmpty wPflPk) 0).active ≠ 0 ∧
-      (legOf (openChain0.acctOrEmpty wPflPk) 0).side ≠ SIDE_FLAT := by
-  have metas : openReqMetas0 =
-      exitMetas wVaultPk wRecPk wOwnPk false (⟨wPflPk, false⟩ :: ⟨wCorePid, false⟩ :: [⟨wMktPk, false⟩]) := rfl
-  have legs := open0_legs
-  rw [metas] at legs ⊢
-  have S : PrefixWithDup 5 (fun _ => .distinct) openChain0
-      (exitMetas wVaultPk wRecPk wOwnPk false (⟨wPflPk, false⟩ :: ⟨wCorePid, false⟩ :: [⟨wMktPk, false⟩])) wSg
-      (requestWithdrawIx 100000) wPid := PrefixWithDup.ofLocal (fun _ => trivial) (metas ▸ open0_reqSetup) (by decide)
-  have hE := pvRequest_eval (sg := wSg) (ix := requestWithdrawIx 100000) (mkts := [⟨wMktPk, false⟩])
-    open0_bound open0_pinned (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) S.lenLe
-  have fit : (equity (pflOf openChain0 wPflPk)).toNat + (0 : UInt64).toNat < 2 ^ 64 := by decide +kernel
-  exact ⟨pvRequest_ok_of_eval S (by decide) (by decide +kernel) hE legs fit, open0_leg.1 ▸ by decide,
-    open0_leg.2.2 ▸ by decide⟩
-
-end Vault
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

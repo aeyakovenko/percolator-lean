@@ -9,7 +9,7 @@ import LeanSVM.Verify.WitnessAuto
 # Percolator.Matchers.Proofs.Common
 
 Shared `AgaveTxBounds` -> `serializeTx` -> `commitTx` bridge lemmas for the quote
-matcher programs (`Matcher`, `OracleAmmMatcher`).
+matcher program (`Matcher`).
 
 Because every companion matcher is zero-CPI and only mutates slot 0 (`ctx`) data bytes,
 one shared `slot0_commit_readback` lemma handles post-state byte/word/pubkey readback AND
@@ -128,26 +128,6 @@ theorem ptr_add_ofNat_add {p : Ptr} {a b : Nat} (h : p.toNat + a + b < 2 ^ 64) :
     omega),
       u64_add_ofNat_toNat_noWrap (by omega), u64_add_ofNat_toNat_noWrap (by omega)]
   omega
-
-theorem ixU16_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
-    {off : Nat} (hOff : off + 2 ≤ ix.size) :
-    (serializeTx c ms sg ix pid).readU16
-        (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat off) =
-      byteArrayReadU16 ix off := by
-  have hIxEnd := (ixPtr_span_of_bounds hB).2
-  have hAdd1 : afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat off + 1 =
-      afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat (off + 1) :=
-    ptr_add_ofNat_add (b := 1) (by omega)
-  have hb0 : (serializeTx c ms sg ix pid).mem
-      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat off) = byteArrayRead ix off :=
-    ixByte_of_bounds hB (by omega)
-  have hb1 : (serializeTx c ms sg ix pid).mem
-      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat (off + 1)) = byteArrayRead ix (off + 1) :=
-    ixByte_of_bounds hB (by omega)
-  unfold SvmState.readU16 byteArrayReadU16
-  dsimp only
-  rw [hAdd1, hb0, hb1]
 
 theorem ixU32_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
@@ -489,26 +469,6 @@ def mkBundle2 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       | ⟨0, _⟩ => h0
       | ⟨1, _⟩ => h1 }
 
-def mkBundle3 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 3 ≤ ms.length)
-    (h0 : ((txAccSpecs c ms sg)[0]'(by
-      rw [txAccSpecs_length]
-      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h1 : ((txAccSpecs c ms sg)[1]'(by
-      rw [txAccSpecs_length]
-      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h2 : ((txAccSpecs c ms sg)[2]'(by
-      rw [txAccSpecs_length]
-      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
-    TxSlotBundle c ms sg ix pid 3 :=
-  { hB := hB
-    hLen := hLen
-    nonDup := fun _ => true
-    hNonDup := fun i _ => match i with
-      | ⟨0, _⟩ => h0
-      | ⟨1, _⟩ => h1
-      | ⟨2, _⟩ => h2 }
-
 def mkBundle4 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 4 ≤ ms.length)
     (h0 : ((txAccSpecs c ms sg)[0]'(by
@@ -616,14 +576,6 @@ theorem ixByte_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       byteArrayRead ix off.toNat := by
   simpa [UInt64.ofNat_toNat] using ixByte_of_bounds hB (pid := pid) (off := off.toNat) hOff
 
-theorem ixU16_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
-    {off : UInt64} (hOff : off.toNat + 2 ≤ ix.size) :
-    (serializeTx c ms sg ix pid).readU16
-        (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + off) =
-      byteArrayReadU16 ix off.toNat := by
-  simpa [UInt64.ofNat_toNat] using ixU16_of_bounds hB (pid := pid) (off := off.toNat) hOff
-
 theorem ixU64_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
     {off : UInt64} (hOff : off.toNat + 8 ≤ ix.size) :
@@ -667,14 +619,6 @@ theorem slotReadback_readU8_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pub
     byteArrayRead ((commitTx c ms sg sPost).acctOrEmpty (b.key i)).data off.toNat =
       sPost.readU8 (b.dataPtr i.val + off) := by
   simpa [UInt64.ofNat_toNat] using slotReadback_readU8 rb (off := off.toNat) hOff
-
-theorem slotReadback_readU32_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {n : Nat} {sPost : SvmState}
-    {b : TxSlotBundle c ms sg ix pid n} {i : Fin n}
-    (rb : SlotReadback b sPost i) {off : UInt64} (hOff : off.toNat + 4 ≤ (b.acct i).data.size) :
-    byteArrayReadU32 ((commitTx c ms sg sPost).acctOrEmpty (b.key i)).data off.toNat =
-      sPost.readU32 (b.dataPtr i.val + off) := by
-  simpa [UInt64.ofNat_toNat] using slotReadback_readU32 rb (off := off.toNat) hOff
 
 theorem slotReadback_readU64_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {n : Nat} {sPost : SvmState}
