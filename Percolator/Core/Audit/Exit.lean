@@ -41,7 +41,8 @@ def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders 
   (∀ k, MarketOf c pid dex k → (marketAt c k).marketId ≠ 0) →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c pid dex mkt →
-  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧ ¬ Young c (marketAt c mkt))) →
+  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
+    (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
   holders.Nodup → (∀ p ∈ holders, PortfolioOf c pid dex p) →
   (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
   (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt → (marketAt c l.market).status = STATUS_ACTIVE →
