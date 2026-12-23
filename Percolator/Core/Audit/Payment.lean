@@ -10,7 +10,9 @@ The words that the promises of every instruction with such a payment share: Ops 
 25 pay out.
 
 * `TokensReady`, in each of those files: what the token program asks for the payment. The sentence that a call succeeds
-  assumes it, and nothing else about the token program.
+  assumes it and nothing else about the called program, which only has to answer the token program's own calls as SPL
+  Token does. Paying in, it asks that the payer owns the paying account and is not also its delegate
+  (`SplTransferFacts`). A delegate can pay, but that is not promised.
 * `FundedTransfer`: of wrapped SOL the paying account has more lamports than the amount, and it goes only to wrapped
   SOL. It says nothing about any other token. Only what speaks of amounts that moved assumes it.
 -/
