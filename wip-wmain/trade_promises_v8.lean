@@ -54,9 +54,10 @@ def share (m : Market) (gain owed : Nat) : Nat :=
 /-- **Credit**: what the unpaid gains of `p` count towards the initial margins, over all of `p`'s positions.
     WARNING: it is an estimate, not a reservation. The same money in a market can be counted by several traders who
     open one after the other (in a model up to 1.8 times). Credit may fill the whole room down to maintenance margin,
-    so the same paid money carries up to `imBps / mmBps` times the position (twice at 10% and 5%). It shrinks when others are paid first or the price turns; then nothing is closed, `p` only cannot open
-    more, and the market may never pay it. What can be missing then is at most the room between initial and
-    maintenance margin: maintenance margin is always locked from paid money, no other market has to pay for it. -/
+    so the same paid money carries up to `imBps / mmBps` times the position (twice at 10% and 5%). It shrinks when
+    others are paid first or the price turns; then nothing is closed, `p` only cannot open more, and the market may
+    never pay it. What can be missing then is at most the room between initial and maintenance margin:
+    maintenance margin is always locked from paid money, no other market has to pay for it. -/
 def credit (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
   share (marketRec c l.market) l.posPnl.toNat (marketRec c l.market).totalPosPnl.toNat).sum
 
@@ -165,8 +166,8 @@ def Offer.fillsAt (d : Offer) (answer : ByteArray) : List Fill := d.traded.zipId
 def Offer.fills (d : Offer) : List Fill := d.fillsAt d.ctx.new.data
 
 /-- **A good answer** to this call, in the matcher's account `a`: it carries no error and the number asked for, one
-    more than stood there before the call. The account has room for 8 quotes (144 bytes), and every quote is within the taker's quantity and limit, at a price that is
-    not 0. An answer that was already standing there has the old number, so it never passes: a matcher that writes
+    more than stood there before the call. The account has
+    room for 8 quotes (144 bytes), and every quote is within the taker's quantity and limit, at a price that is not 0. An answer that was already standing there has the old number, so it never passes: a matcher that writes
     nothing is refused. A matcher may always answer with the limit itself, so expect the limit as your price.
     WARNING, for makers: a matcher that writes the number but not every quote leaves old quotes standing, and the
     program cannot tell. They are still bound by 1, 4 and the taker's limits. -/
