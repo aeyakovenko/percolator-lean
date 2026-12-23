@@ -300,7 +300,8 @@ theorem exactCounts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
   · -- the market was one before, and the sums change by what the two portfolios change
     have isBefore := was_market done is
     have split : ∀ f : Rec.Leg → Nat,
-        heldIn d.before ps k f = Proofs.Exact.share d.before d.a k f + Proofs.Exact.share d.before d.b k f + heldIn d.before rest k f ∧
+        heldIn d.before ps k f =
+            Proofs.Exact.share d.before d.a k f + Proofs.Exact.share d.before d.b k f + heldIn d.before rest k f ∧
         heldIn d.after (d.a :: d.b :: rest) k f =
           Proofs.Exact.share d.after d.a k f + Proofs.Exact.share d.after d.b k f + heldIn d.before rest k f := by
       intro f
@@ -316,7 +317,8 @@ theorem exactCounts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
         rw [(same p (others p a b (.inl (are p mem)))).2]
       constructor
       · have first := sum_without (fun p => Proofs.Exact.share d.before p k f) d.a ps once (empty d.a done.records.1)
-        have second := sum_without (fun p => Proofs.Exact.share d.before p k f) d.b (ps.filter (· ≠ d.a)) (once.filter _)
+        have second := sum_without (fun p => Proofs.Exact.share d.before p k f) d.b (ps.filter (· ≠ d.a))
+          (once.filter _)
           (fun out => empty d.b done.records.2 fun mem =>
             out (List.mem_filter.mpr ⟨mem, decide_eq_true done.two.symm⟩))
         have e : heldIn d.before ps k f = (ps.map fun p => Proofs.Exact.share d.before p k f).sum := rfl
@@ -367,7 +369,8 @@ theorem exactCounts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       have market : marketAt d.after k = marketAt d.before k := by
         unfold marketAt
         rw [view]
-      have mine : ∀ (p : Pubkey), p = d.a ∨ p = d.b → ∀ f : Rec.Leg → Nat, Proofs.Exact.share d.after p k f = Proofs.Exact.share d.before p k f :=
+      have mine : ∀ (p : Pubkey), p = d.a ∨ p = d.b → ∀ f : Rec.Leg → Nat,
+          Proofs.Exact.share d.after p k f = Proofs.Exact.share d.before p k f :=
         fun p one f => by rw [share_legs, share_legs, (both p one).2.2 k traded]
       rw [market, mine d.a (.inl rfl), mine d.a (.inl rfl), mine d.a (.inl rfl), mine d.b (.inr rfl),
         mine d.b (.inr rfl), mine d.b (.inr rfl)]
