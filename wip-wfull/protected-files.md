@@ -16,7 +16,11 @@ Any NEW loss goes to the user before the landing.
 
 NOT accepted. Before incentives-swap lands: c (a veto checks the target again) is repaired, and d (a new target is applied at most once) is answered. AFTER the landing, as a small push (#409): e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum, in any history).
 
-NOT decided: Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is closed on main (f8233e19).
+Asked, open (both with the user since 2026-12-23 16:37, through the team lead):
+- Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). If accepted, wreward removes `claimedQuote` and `claimedBids`, they have no use then.
+- Reward, burn mode 1 (bids go to a sink account instead of being burned): the new SettleEpoch accepts only mode 0.
+- Core, what an unpaid gain counts for when opening (#342 against sentence 4 of the trade text): asked 2026-12-23, numbers in `wfull-sim/`. Core test 6 stays until the answer.
+The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is closed on main (f8233e19).
 
 **Accepted 2026-12-23 (passed on by the team lead):** a new DEX may refuse wrapped SOL as its money. To be lifted later in one definition (`Money` in `InitDexNew.lean`).
 
@@ -88,7 +92,7 @@ Lines are from the inventory (909de490). A file with several promises has the st
 | AbstractInsuranceSpecs | 1,053 | The pool pays the exact part after the waiting time, share value never falls | Insurance | Core, Insurance | Drafts `Withdraw.*`, `InitPool.*`; Deposit, Request | deposit, request: main. Withdraw, init: written | no |
 | PromiseInsuranceTxSpecs | 277 | The same on whole transactions | Insurance | Core, Insurance | same | same | no |
 | TypedRewardModuleSpecs | 910 | Reward money is conserved; an epoch starts only for the vault's owner; a replaced market drains | Reward | Reward | `StartEpoch.PotIsConserved`, `Allowed`, `ClaimQuote.*`, `SettleEpoch.*` | main (new handlers of all five operations, not deployed until wreward switches reward_module.so). **Open history sentences:** the vault can pay EVERY open receipt (the old file has the arithmetic: all shares together are at most what is owed; the new text says it is to be proved); an epoch that is over can always be settled (`SettleEpoch.Allowed.room` asks for three sums below 2^64 and `TokensReady` for the bids in the escrow; neither is proved to hold always) | no |
-| PromiseRewardClaimFwd | 448 | A bidder can always claim, and gets exactly their share; the last claim moves the rounding dust to the rollover | Reward | Reward | `ClaimQuote.Works`, `PaysTheShare`, `TokensArrive`, `OwesLess`, `ClosesTheReceipt` | main (2d0703e2), not deployed | no. Does not follow: the dust. **NEW LOSS, accepted by nobody yet:** the new claim leaves the dust in `pendingClaims` and in the quote vault for good, at most one atom per receipt |
+| PromiseRewardClaimFwd | 448 | A bidder can always claim, and gets exactly their share; the last claim moves the rounding dust to the rollover | Reward | Reward | `ClaimQuote.Works`, `PaysTheShare`, `TokensArrive`, `OwesLess`, `ClosesTheReceipt` | main (2d0703e2), not deployed | no. Does not follow: the dust. **NEW LOSS, asked, open:** the new claim leaves the dust in `pendingClaims` and in the quote vault for good, at most one atom per receipt |
 | AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins: branch w143-gov-vote. `TheVaultHoldsEveryStake`: written, its proof still has a `sorry` (`token_keeps`) | no |
 | AbstractGovernanceSpecsCore | 372 | Arithmetic of an escrow model | none | Governance | Not needed: it speaks of no program | - | not needed |
 | PromiseGovIncRewardFwd | 101 | A voter can take their coins out | Governance | Governance | Stands already on `UnlockCoins.Works` / `Effect` | main | not needed, it stands on the new sentences |

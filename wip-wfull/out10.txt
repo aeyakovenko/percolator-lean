@@ -1,0 +1,57 @@
+sigma 10 bps per slot, a round every 100 slots
+insurance 0% random: paid at once 0.54; counted / pool: above 1 in 0% of market rounds, mean 0.34, largest 1.41
+   new during   usable 0.979 (0.98-0.99)  with unpaid gain 0.948  worst tenth 0.929  share of looks with unpaid gain 0.40
+   today during usable 0.997 (1.00-1.00)  with unpaid gain 0.991  worst tenth 0.989  share of looks with unpaid gain 0.40
+   new plain    usable 0.979 (0.97-0.99)  with unpaid gain 0.948  worst tenth 0.929  share of looks with unpaid gain 0.40
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.40
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 0% winners-first: paid at once 0.31; counted / pool: above 1 in 5% of market rounds, mean 0.55, largest 1.83
+   new during   usable 0.913 (0.88-0.94)  with unpaid gain 0.878  worst tenth 0.759  share of looks with unpaid gain 0.71
+   today during usable 0.985 (0.98-0.99)  with unpaid gain 0.980  worst tenth 0.958  share of looks with unpaid gain 0.71
+   new plain    usable 0.912 (0.88-0.94)  with unpaid gain 0.878  worst tenth 0.758  share of looks with unpaid gain 0.72
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.72
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 0.15% random: paid at once 0.84; counted / pool: above 1 in 0% of market rounds, mean 0.14, largest 1.19
+   new during   usable 0.994 (0.99-1.00)  with unpaid gain 0.947  worst tenth 0.988  share of looks with unpaid gain 0.11
+   today during usable 0.996 (1.00-1.00)  with unpaid gain 0.966  worst tenth 0.994  share of looks with unpaid gain 0.11
+   new plain    usable 0.994 (0.99-1.00)  with unpaid gain 0.947  worst tenth 0.988  share of looks with unpaid gain 0.11
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.11
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 0.15% winners-first: paid at once 0.52; counted / pool: above 1 in 2% of market rounds, mean 0.36, largest 1.29
+   new during   usable 0.962 (0.95-0.97)  with unpaid gain 0.926  worst tenth 0.884  share of looks with unpaid gain 0.51
+   today during usable 0.982 (0.98-0.98)  with unpaid gain 0.964  worst tenth 0.943  share of looks with unpaid gain 0.51
+   new plain    usable 0.962 (0.95-0.97)  with unpaid gain 0.926  worst tenth 0.883  share of looks with unpaid gain 0.51
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.51
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 0.5% random: paid at once 0.97; counted / pool: above 1 in 0% of market rounds, mean 0.05, largest 0.39
+   new during   usable 0.999 (1.00-1.00)  with unpaid gain 0.938  worst tenth 1.000  share of looks with unpaid gain 0.02
+   today during usable 0.999 (1.00-1.00)  with unpaid gain 0.942  worst tenth 1.000  share of looks with unpaid gain 0.02
+   new plain    usable 0.999 (1.00-1.00)  with unpaid gain 0.938  worst tenth 1.000  share of looks with unpaid gain 0.02
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.02
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 0.5% winners-first: paid at once 0.76; counted / pool: above 1 in 0% of market rounds, mean 0.17, largest 0.88
+   new during   usable 0.982 (0.98-0.99)  with unpaid gain 0.932  worst tenth 0.932  share of looks with unpaid gain 0.26
+   today during usable 0.985 (0.98-0.99)  with unpaid gain 0.942  worst tenth 0.940  share of looks with unpaid gain 0.26
+   new plain    usable 0.982 (0.98-0.99)  with unpaid gain 0.932  worst tenth 0.932  share of looks with unpaid gain 0.26
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.26
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 1% random: paid at once 0.99; counted / pool: above 1 in 0% of market rounds, mean 0.70, largest 0.01
+   new during   usable 1.000 (1.00-1.00)  with unpaid gain 0.924  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today during usable 1.000 (1.00-1.00)  with unpaid gain 0.924  worst tenth 1.000  share of looks with unpaid gain 0.00
+   new plain    usable 1.000 (1.00-1.00)  with unpaid gain 0.924  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+insurance 1% winners-first: paid at once 0.91; counted / pool: above 1 in 0% of market rounds, mean 0.07, largest 0.33
+   new during   usable 0.993 (0.99-0.99)  with unpaid gain 0.928  worst tenth 0.996  share of looks with unpaid gain 0.10
+   today during usable 0.993 (0.99-0.99)  with unpaid gain 0.928  worst tenth 0.996  share of looks with unpaid gain 0.10
+   new plain    usable 0.993 (0.99-0.99)  with unpaid gain 0.928  worst tenth 0.996  share of looks with unpaid gain 0.10
+   today plain  usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.10
+   new own      usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
+   today own    usable 1.000 (1.00-1.00)  with unpaid gain 1.000  worst tenth 1.000  share of looks with unpaid gain 0.00
