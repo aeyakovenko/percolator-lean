@@ -45,6 +45,8 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 7 ≤ t.metas.length, ∃ b c�
       (call.callData b t.c.slot).data.toList) ∧
     AfterCall t.start.cpiHandler ((seen t count).key 4) (call.callData b t.c.slot).data.toList
       (call.callAccounts (seen t count)) t.c c₂ ∧
+    (∀ k, (t.c.acctOrEmpty k).owner = (seen t count).key 4 →
+      (c₂.acctOrEmpty k).data.size ≤ (t.c.acctOrEmpty k).data.size + 10240) ∧
     (∀ p ∈ call.asks.answerSpecs, p.2.Sat y p.1) ∧ (call.asks.answer b.read).eval y = .ok () ∧
     call.after (seen t count) y b () = .ok out ∧ Replied t.c c₂ t.committed t.pid out := by
   obtain ⟨post, run⟩ := ok
@@ -54,12 +56,12 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 7 ≤ t.metas.length, ∃ b c�
   have calls : t.calls = post.cpiCalls := by
     unfold Attempt.calls
     rw [run]
-  obtain ⟨count, b, c₂, g, out, before, other, made, after_, -, sat, answer, written, replied⟩ :=
+  obtain ⟨count, b, c₂, g, out, before, other, made, after_, -, size, sat, answer, written, replied⟩ :=
     Percolator.Core.Impl.TradeWithMatcher.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
       (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked, run,
         committed, calls.symm⟩
   cases g
-  exact ⟨count, b, c₂, out, before, other, made, after_, sat, answer, written, replied⟩
+  exact ⟨count, b, c₂, out, before, other, made, after_, size, sat, answer, written, replied⟩
 
 /-! ### The accounts -/
 
@@ -440,7 +442,7 @@ theorem places (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.met
 /-- `Audit/TradeOp23.OnlyIf`, from what the trade has been shown to be. -/
 theorem onlyIf (t : Call) (h : t.Happened) (done : TradeDone.Done t.deal [t.ctx.key]) : t.Allowed := by
   obtain ⟨ok, sane, -⟩ := h
-  obtain ⟨count, b, c₂, out, before, other, -, -, -, -, after, -⟩ := ran t ok
+  obtain ⟨count, b, c₂, out, before, other, -, -, -, -, -, after, -⟩ := ran t ok
   have s := seen_of t sane count before
   have traded := orders_are t count
   have fills := fills_markets t
