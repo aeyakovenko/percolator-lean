@@ -35,8 +35,10 @@ def vaultSeeds (dex : Pubkey) : List UInt8 := u32ToLeBytes TAG_DEX_VAULT ++ pubk
 
 def Call.allowFreeze (d : Call) : UInt8 := byteArrayRead d.ix 1
 
-/-- The money of a dex: an initialised mint of the classic SPL Token program, not the one of wrapped SOL.
-Token-2022 and wrapped SOL are refused here, and nowhere else. -/
+/-- The money of a dex: an initialised mint of the classic SPL Token program that is there (it has lamports), and not
+the mint of wrapped SOL. Token-2022 and wrapped SOL are refused here, and nowhere else. Wrapped SOL must stay
+refused: its balance can fall without a signature (`SyncNative`, after a rise of the rent minimum), and a vault could
+then hold less than Core has recorded (`percolator-lean#409`). -/
 def Money (mint : ChainAcct) (key : Pubkey) : Prop :=
   mint.lamports ≠ 0 ∧ mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧
   key ≠ nativeMintPubkey
@@ -52,6 +54,8 @@ structure Call.OnChain (d : Call) : Prop where
   payerNoProgram : d.payer.old.executable = false
   /-- The vault is no deployed program: to deploy one, its key signs, and a derived address has no key. -/
   vaultNoProgram : d.vault.old.executable = false
+  /-- The vault did not sign: its address has no key, and only this program can sign for it. -/
+  vaultNoKey : d.vault.key ∉ d.sg
 
 def Call.Allowed (d : Call) : Prop :=
   d.metas.length = InitDexAcc.count ∧ d.Distinct ∧ d.ix.size = 2 ∧
@@ -81,7 +85,9 @@ def ExactlyThisDex : Prop := ∀ d : Call, d.ok → d.dex.OnlyDataChanges ∧
     was missing for its rent. This speaks of the chain right after the instruction (a payer who gave the last lamport
     is still there), and the vault is still so when the transaction ends. -/
 def ExactlyAnEmptyVault : Prop := ∀ d : Call, d.ok →
-  CreatedToken d.c d.committed d.payer.key d.vault.key d.mint.key d.vault.key ∧ d.vault.new = d.vault.committed
+  CreatedToken d.c d.committed d.payer.key d.vault.key d.mint.key d.vault.key ∧ d.vault.new = d.vault.committed ∧
+  -- it is not a wrapped SOL account
+  d.vault.new.splIsNative = 0
 
 /-- 4. No other account changes, and the only programs called are the System program and SPL Token. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] ∧
@@ -98,10 +104,18 @@ def StartsBacked : Prop := ∀ d : Call, d.ok →
   Positions.Sane d.after d.pid d.dex.key ∧ Backed d.after d.pid d.dex.key d.vault.key
 
 /-- 6. The vault is locked from the start. -/
-def VaultIsLocked : Prop := ∀ d : Call, d.ok → Locked d.after d.pid d.sg d.vault.key
+def VaultIsLocked : Prop := ∀ d : Call, d.ok → d.OnChain → Locked d.after d.pid d.sg d.vault.key
 
-/-- 7. An example that must exist. -/
-def Example : Prop := ∃ d : Call, d.ok
+def exampleProgram : Pubkey := ⟨1, 0, 0, 0⟩
+def exampleDex : Pubkey := ⟨2, 0, 0, 0⟩
+def examplePayer : Pubkey := ⟨3, 0, 0, 0⟩
+def exampleMint : Pubkey := ⟨4, 0, 0, 0⟩
+
+/-- 7. An example that must exist: a successful call. One thing is assumed, that `vault` is the address of its seeds
+    (a SHA-256 search that the kernel cannot compute), with that it is none of the other five accounts. -/
+def Example : Prop := ∀ vault : Pubkey, AtCanonical (vaultSeeds exampleDex) exampleProgram vault →
+  vault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId] →
+  ∃ d : Call, d.OnChain ∧ d.ok ∧ d.vault.key = vault
 
 def Promises : Prop := Works ∧ ExactlyThisDex ∧ ExactlyAnEmptyVault ∧ NothingElseChanges ∧ KeepsSane ∧
   StartsBacked ∧ VaultIsLocked ∧ Example

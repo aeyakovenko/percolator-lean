@@ -5,6 +5,8 @@ import LeanSVM.Verify.TransactionHandlerCreateToken
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.Records
 import LeanSVM.Verify.TypedRecordLemmas
+import LeanSVM.Verify.HandlerCpiWriteback
+import LeanSVM.Verify.MemBytesCore
 
 /-!
 # Proofs of the sentences of `Percolator.Core.Audit.InitDex`
@@ -76,16 +78,36 @@ theorem keys (d : Call) (ok : d.ok) (i : Fin InitDexAcc.count) : d.key i = (seen
   obtain ⟨-, -, -, -, saw, -⟩ := did d ok
   exact Attempt.key_eq d saw i
 
+/-- A new token account has no delegate and is not a wrapped SOL account. -/
+theorem tokenOptions (mint authority : Pubkey) : byteArrayReadU32 (tokenAccountData mint authority) 72 = 0 ∧
+    byteArrayReadU32 (tokenAccountData mint authority) 109 = 0 := by
+  have zero : ∀ off, (∀ i < 4, byteArrayRead (tokenAccountData mint authority) (off + i) = 0) →
+      byteArrayReadU32 (tokenAccountData mint authority) off = 0 := fun off bytes => by
+    unfold byteArrayReadU32
+    rw [show byteArrayRead (tokenAccountData mint authority) off = 0 from bytes 0 (by decide),
+      bytes 1 (by decide), bytes 2 (by decide), bytes 3 (by decide)]
+    rfl
+  exact ⟨zero 72 fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
+    zero 109 fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ => rfl⟩
+
 theorem vaultIsNew : ExactlyAnEmptyVault := by
   intro d ok
   obtain ⟨-, v, new, -, saw, -, -, -, -, -, -, -, -, -, created, -⟩ := did d ok
   change CreatedToken d.c d.committed (d.key InitDexAcc.payer) (d.key InitDexAcc.vault) (d.key InitDexAcc.mint)
     (d.key InitDexAcc.vault) ∧ _
   rw [keys d ok, keys d ok, keys d ok]
-  refine ⟨created, ?_⟩
-  change d.after.acctOrEmpty (d.key InitDexAcc.vault) = d.committed.acctOrEmpty (d.key InitDexAcc.vault)
-  rw [keys d ok]
-  exact d.after_acct ok (.inl created.stays)
+  have same : d.after.acctOrEmpty (d.key InitDexAcc.vault) = d.committed.acctOrEmpty (d.key InitDexAcc.vault) := by
+    rw [keys d ok]
+    exact d.after_acct ok (.inl created.stays)
+  refine ⟨created, same, ?_⟩
+  change byteArrayReadU32 (d.after.acctOrEmpty (d.key InitDexAcc.vault)).data 109 = 0
+  have there := created.there
+  rw [same, keys d ok]
+  unfold Chain.acctOrEmpty
+  rw [there]
+  exact (tokenOptions _ _).2
 
 theorem nothingElse : NothingElseChanges := by
   intro d ok
@@ -292,7 +314,7 @@ theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
   · subst isVault
     refine .inr ⟨other _ (.inl made.unused.2), other _ (.inr (.inl ?_))⟩
     change d.vault.new.data.size = 165
-    rw [still]
+    rw [still.1]
     change (d.committed.acctOrEmpty d.vault.key).data.size = 165
     have there := made.there
     unfold Chain.acctOrEmpty
@@ -669,6 +691,77 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     rfl
 
 theorem works : Works := fun d chain => ⟨onlyIfAllowed d, ifAllowed d chain⟩
+
+/-! ### The vault is locked -/
+
+/-- Eight bytes that are those of a word are read as that word. `s` is any state: the word is written to it and
+read back. -/
+theorem word_back (s : SvmState) (ba : ByteArray) (off : Nat) (w : UInt64)
+    (bytes : ∀ i < 8, (u64ToLeBytes w)[i]? = some (byteArrayRead ba (off + i))) : byteArrayReadU64 ba off = w := by
+  have read : (s.writeU64 0 w).readU64 0 = w := readU64_writeU64_same' ..
+  refine (MemBytes.readU64_byteArray_of_mem (s := s.writeU64 0 w) (p := 0) fun i small => ?_).symm.trans read
+  have here := HandlerCpiWriteback.u64ToLeBytes_readU64_get (s.writeU64 0 w) 0 i small
+  rw [read, bytes i small, Option.some.injEq, UInt64.zero_add] at here
+  rw [UInt64.zero_add]
+  exact here.symm
+
+/-- Bytes 32 to 63 of a new token account are its authority. -/
+theorem authority_bytes (mint authority : Pubkey) (j : Nat) (small : j < 32) :
+    some (byteArrayRead (tokenAccountData mint authority) (32 + j)) = (pubkeyToBytes authority)[j]? := by
+  have long (k : Pubkey) : (pubkeyToBytes k).length = 32 := rfl
+  have size : (tokenAccountData mint authority).size = 165 := rfl
+  have inside : 32 + j < (tokenAccountData mint authority).size := by omega
+  rw [byteArrayRead, dite_eq_left inside]
+  change some ((tokenAccountData mint authority).data[32 + j]'inside) = _
+  rw [← Array.getElem?_eq_getElem]
+  change (pubkeyToBytes mint ++ pubkeyToBytes authority ++ List.replicate 44 0 ++ [1] ++
+    List.replicate 56 0).toArray[32 + j]? = _
+  rw [List.getElem?_toArray, List.getElem?_append_left, List.getElem?_append_left, List.getElem?_append_left,
+    List.getElem?_append_right]
+  · rw [long, Nat.add_sub_cancel_left]
+  all_goals
+    simp only [List.length_append, List.length_replicate, List.length_singleton, long]
+    omega
+
+/-- The authority of a new token account is read from its bytes. -/
+theorem authority_back (s : SvmState) (mint authority : Pubkey) :
+    byteArrayReadPubkey (tokenAccountData mint authority) 32 = authority := by
+  have word : ∀ (at_ : Nat) (w : UInt64), (∀ i < 8, (pubkeyToBytes authority)[at_ + i]? = (u64ToLeBytes w)[i]?) →
+      at_ + 8 ≤ 32 → byteArrayReadU64 (tokenAccountData mint authority) (32 + at_) = w := fun at_ w same fits => by
+    refine word_back s _ _ w fun i small => ?_
+    rw [← same i small, ← authority_bytes mint authority (at_ + i) (by omega), Nat.add_assoc]
+  have w0 : byteArrayReadU64 (tokenAccountData mint authority) 32 = authority.w0 :=
+    word 0 authority.w0 (fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl) (by decide)
+  have w1 : byteArrayReadU64 (tokenAccountData mint authority) (32 + 8) = authority.w1 :=
+    word 8 authority.w1 (fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl) (by decide)
+  have w2 : byteArrayReadU64 (tokenAccountData mint authority) (32 + 16) = authority.w2 :=
+    word 16 authority.w2 (fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl) (by decide)
+  have w3 : byteArrayReadU64 (tokenAccountData mint authority) (32 + 24) = authority.w3 :=
+    word 24 authority.w3 (fun i small => match i, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl) (by decide)
+  unfold byteArrayReadPubkey
+  rw [w0, w1, w2, w3]
+
+theorem vaultIsLocked : VaultIsLocked := by
+  intro d ok chain
+  obtain ⟨⟨made, same, -⟩⟩ := And.intro (vaultIsNew d ok) True.intro
+  have vault : d.after.acctOrEmpty d.vault.key = { d.c.acctOrEmpty d.vault.key with
+      owner := splTokenProgId, lamports := (d.committed.acctOrEmpty d.vault.key).lamports,
+      data := tokenAccountData d.mint.key d.vault.key } := by
+    change d.vault.new = _
+    rw [same]
+    change d.committed.acctOrEmpty d.vault.key = _
+    have there := made.there
+    generalize (d.committed.acctOrEmpty d.vault.key).lamports = l at there
+    unfold Chain.acctOrEmpty
+    rw [there]
+    rfl
+  unfold Percolator.Core.Audit.Locked
+  rw [vault]
+  exact ⟨fun eq => chain.notToken eq.symm, authority_back d.start _ _, (tokenOptions _ _).1, chain.vaultNoKey⟩
 
 end Percolator.Core.Proofs.InitDex
 
