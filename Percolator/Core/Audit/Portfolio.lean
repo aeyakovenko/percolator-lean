@@ -1,7 +1,7 @@
 import Percolator.Core.Impl.PortfolioProgram
 import Percolator.Core.Audit.Positions
 import LeanSVM.Verify.PromiseSyntax
-/-! Refresh (Op 10) and closing broke positions (Op 12, mode 0): what they promise.
+/-! Refresh (Op 10) and closing broke positions (Op 12): what they promise.
 
 Until Core's table has the two calls, these sentences are about a small table with only them
 (`Impl/PortfolioProgram.lean`).
@@ -11,9 +11,9 @@ money has paid what my positions in older markets still owed.** Everything below
 
 Both calls settle a WHOLE portfolio. Only a trade settles too, and only the markets that it trades.
 Anybody may call them for anybody, nobody signs.
-If nothing is broke, only the refresh works. If something is broke, only mode 0 works, and it closes exactly that.
+If nothing is broke, only the refresh works. If something is broke, only Op 12 works, and it closes exactly that.
 Accounts: dex, portfolio, then all markets of the portfolio in ascending market number, all but the dex writable.
-Data: `[10]` or `[12, 0]`. -/
+Data: `[10]` or `[12]`. -/
 namespace Percolator.Core.Audit.PortfolioText
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.Positions
 open Percolator.Core.Impl.PortfolioProgram
@@ -34,7 +34,7 @@ svm_call Call (op : UInt8) accounts Accounts entry Program.entry opcode op
 namespace Call
 variable {op : UInt8} (r : Call op)
 def isRefresh (_ : Call op) : Prop := op = IxOp.refreshLeg
-def isClose : Prop := op = IxOp.liquidate ∧ byteArrayRead r.ix 1 = 0
+def isClose (_ : Call op) : Prop := op = IxOp.liquidate
 def h : Rec.Portfolio := r.portfolio.before
 def h' : Rec.Portfolio := r.portfolio.after
 def mine : List Rec.Leg := positions r.c r.portfolio.key
@@ -83,12 +83,10 @@ def SameAccounts (c c' : Chain) : Prop := ∀ k, c.acctOrEmpty k = c'.acctOrEmpt
 
 /-! ### Both calls: what may a stranger do to me? -/
 
-/-- 0. Which calls there are. The refresh is the single byte 10. Behind byte 12 (Liquidate) stands the mode: 0 closes
-    broke positions, 1 is a takeover (described with Liquidate), and any other mode is refused. Mode 0 has no more
-    data. -/
+/-- 0. Which calls there are. The refresh is the single byte 10, closing broke positions the single byte 12. -/
 def OnlyTheseCalls : Prop := ∀ {op : UInt8} (r : Call op), r.ok →
   (r.isRefresh → r.ix = ⟨#[IxOp.refreshLeg]⟩) ∧
-  (byteArrayRead r.ix 0 = IxOp.liquidate → r.ix = ⟨#[IxOp.liquidate, 0]⟩ ∨ byteArrayRead r.ix 1 = 1)
+  (r.isClose → r.ix = ⟨#[IxOp.liquidate]⟩)
 
 /-- 1. Only the state decides, not who calls or how. Two successful calls of the same kind on the same portfolio in the
     same state have the same result.
@@ -191,9 +189,9 @@ def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.is
 /-- 11. If one position is broke, the refresh is refused. Nothing changes then, for the other positions too. -/
 def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.Happened → ∀ l ∈ r.mine, ¬ r.Broke l
 
-/-! ### Closing broke positions (mode 0) -/
+/-! ### Closing broke positions (Op 12) -/
 
-/-- 12. Mode 0 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
+/-- 12. Op 12 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
     position nothing is left, and I have no free money left either.
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
@@ -241,7 +239,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
 
 /-- 15. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once
-    and then call mode 0. The prices of my other markets may be old.
+    and then call Op 12. The prices of my other markets may be old.
     A market that never had a price has no young one. Nobody can have opened a position there.
     WARNING: young means what the market's creator chose: at most `MAX_STALENESS`, about a week. A position can be
     closed at a last price of that age, even if the real price has recovered. In a market that already winds down, the
@@ -252,7 +250,7 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 /-! ### Both calls work -/
 
 /-- 16. For every portfolio one of the two calls works, for anybody and without a signature: the refresh if nothing is
-    broke, mode 0 if something is and every broke position meets sentence 15. Old prices, markets that wind down, claims
+    broke, Op 12 if something is and every broke position meets sentence 15. Old prices, markets that wind down, claims
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
@@ -265,7 +263,7 @@ def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sa
   (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·) →
   r.portfolio.writable → (∀ m ∈ r.markets, m.writable ∧ (marketAt r.c m.key).marketId ≠ 0) →
   (r.ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ r.mine, ¬ r.Broke l) → r.ok) ∧
-  (r.ix = ⟨#[IxOp.liquidate, 0]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
+  (r.ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
     (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok)
 
 /-- 17. Examples that must exist, so that no sentence above is empty. -/
@@ -297,7 +295,7 @@ def Examples : Prop :=
 * Trade and Liquidate: an unpaid gain counts for margin only if its market is active and its price is young.
 * TradeWithMatcher: Core tells the matcher that the price is old, and the standard matcher refuses to quote. The limit
   matcher checks the market itself.
-* Liquidate, both modes: young price in the liquidated market. Mode 0 now also works while a market winds down.
+* Takeover (Op 15) and Op 12: young price in the liquidated market. Op 12 also works while a market winds down.
 * StartWindDown: the opposite, the price is too old.
 * Withdraw: NONE today. Decided: a young price in every active market where the trader has a position.
 * Vault: a deposit needs a price of this slot in every market, a request to withdraw needs it in active markets, a

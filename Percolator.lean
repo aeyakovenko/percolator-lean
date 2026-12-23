@@ -400,3 +400,4 @@ import Percolator.Core.Proofs.TakeoverLent
 import Percolator.Core.Proofs.TakeoverSane
 import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.TakeoverDirect
