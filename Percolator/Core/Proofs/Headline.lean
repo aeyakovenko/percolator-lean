@@ -5,7 +5,8 @@ import Percolator.Core.Proofs.PortfolioThen
 /-! # The parts of the headline promises that need no new handler
 
 `marginCoversMoves` is 4d whole. `lockStaysWithUnits_portfolio` is 4c for the refresh and for closing broke positions.
-`threeFifthsAddsNothing` is the step of 1a about takeovers. -/
+`threeFifthsAddsNothing` is the step of 1a about takeovers.
+The takeover and the new trade are calculations so far; no handler calls them. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Headline
@@ -52,15 +53,40 @@ theorem marginCoversMoves : MarginCoversMoves := by
 
 /-! ### 1a: the three fifths rule takes nothing that is covered -/
 
-/-- With no free money, no unpaid gain and no other lock above its margin, a position can be taken over only if its
-    own lock is short. So then all money is less than all margins. -/
+/-- With no free money and no unpaid gain counted, and no other lock above its margin, the whole rule says one thing:
+    the position's own lock is short. So the three fifths test adds nothing then, and whoever can be taken over has less
+    money than margins. -/
 theorem threeFifthsAddsNothing (p : TradeFill.Purse) (x : TradeFill.Position) (b : Bool)
-    (run : (Takeover.allowed p x 0).eval = .ok b) (short : b = true) : x.lock < x.mm := by
-  subst short
+    (run : (Takeover.allowed p x 0).eval = .ok b) (none : p.free = 0)
+    (others : p.locked.toNat + x.mm.toNat ≤ p.allMm.toNat + x.lock.toNat) :
+    b = decide (x.lock < x.mm) ∧ (b = true → p.free.toNat + p.locked.toNat < p.allMm.toNat) := by
   simp only [Takeover.allowed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at run
-  obtain ⟨_, -, _, -, _, -, run⟩ := run
-  rw [Bool.and_eq_true, decide_eq_true_eq] at run
-  exact run.1
+  obtain ⟨all, sum, _, -, _, -, run⟩ := run
+  have money : all = p.locked := by
+    apply UInt64.toNat_inj.mp
+    have := checkedAdd_exact sum
+    rw [none] at this
+    simp at this
+    omega
+  have zero : Percolator.Core.Impl.Settle.least 0 (Percolator.Core.Impl.Settle.most - all) = 0 := by
+    apply UInt64.toNat_inj.mp
+    rw [Percolator.Core.Proofs.Settle.least_toNat]
+    simp
+  rw [money] at run zero
+  rw [zero, UInt64.add_zero] at run
+  have covered : x.lock < x.mm → p.locked < p.allMm := fun short => by
+    rw [UInt64.lt_iff_toNat_lt] at short ⊢
+    omega
+  have rule : b = decide (x.lock < x.mm) := by
+    rw [← run]
+    by_cases short : x.lock < x.mm
+    · simp [short, covered short]
+    · simp [short]
+  refine ⟨rule, fun yes => ?_⟩
+  rw [rule, decide_eq_true_eq, UInt64.lt_iff_toNat_lt] at yes
+  rw [none]
+  simp only [UInt64.toNat_zero, Nat.zero_add]
+  omega
 
 /-! ### 4c, for the refresh and for closing -/
 
