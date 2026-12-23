@@ -156,15 +156,20 @@ structure Moves (lendBps : UInt64) (p p' : Pool) (x x' : Trader) (gain : Int) : 
   lent : p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat
   limit : p'.lent.toNat ≤ max p.lent.toNat ((p.insurance.toNat + p.lent.toNat) * lendBps.toNat / BPS_DEN.toNat)
 
-/-- Settling books the gain or loss. Only a trader who has nothing left keeps a part of a loss unpaid. -/
-theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64} (lendBps : UInt64)
+/-- What is won (`got`) or lost, and how it is booked. -/
+theorem settle_split {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64}
     (h : (settle k p x).eval = .ok (p', x', unpayable)) :
-    Moves lendBps p p' x x' (booked k p x + unpayable.toNat) ∧ x'.entryK = k ∧
-    (0 < unpayable.toNat → x'.cash.toNat = 0 ∧ x'.unpaid.toNat = 0) := by
-  simp only [settle, collect, Scalar.eval_ok_bind] at h
-  obtain ⟨won, h1, lost, h2, owed, h3, p1, ⟨ins, h4, wait, h5, hp⟩, h⟩ := h
-  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h hp
-  subst hp
+    ∃ got lost owed : UInt64, booked k p x = got.toNat - lost.toNat ∧ (got.toNat = 0 ∨ lost.toNat = 0) ∧
+      p.owed.toNat + got.toNat < 2 ^ 64 ∧ x.unpaid.toNat + got.toNat < 2 ^ 64 ∧
+      let gains := x.unpaid + got
+      let fromGains := least lost gains
+      let fromCash := least (lost - fromGains) x.cash
+      (checkedSub (p.owed + got) fromGains).eval = .ok owed ∧ (collect { p with owed } fromCash).eval = .ok p' ∧
+      x' = { x with cash := x.cash - fromCash, entryK := k, unpaid := gains - fromGains } ∧
+      unpayable = lost - fromGains - fromCash := by
+  simp only [settle, Scalar.eval_ok_bind] at h
+  obtain ⟨won, h1, lost, h2, owed, h3, p1, h4, h⟩ := h
+  simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, rfl, rfl⟩ := h
   have hd : 0 < (POS_SCALE * K_SCALE).toNat := by decide
   obtain ⟨hAcc, hOne⟩ := accrued_eq k x
@@ -187,15 +192,23 @@ theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64
   have r1 := sub_toNat (a := most) (b := greatest p.owed x.unpaid) (by rw [most_toNat]; omega)
   rw [most_toNat] at r1
   have w1 := least_toNat won (most - greatest p.owed x.unpaid)
-  generalize least won (most - greatest p.owed x.unpaid) = got at *
-  have hBooked : booked k p x = got.toNat - lost.toNat := by
-    unfold booked
+  refine ⟨least won (most - greatest p.owed x.unpaid), lost, owed, ?_, ?_, ?_, ?_, h3, h4, rfl, rfl⟩
+  all_goals generalize least won (most - greatest p.owed x.unpaid) = got at *
+  · unfold booked
     rw [hAcc]
     rcases hWL with h0 | h0 <;> subst h0 <;> omega
+  all_goals omega
+
+/-- Settling books the gain or loss. Only a trader who has nothing left keeps a part of a loss unpaid. -/
+theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64} (lendBps : UInt64)
+    (h : (settle k p x).eval = .ok (p', x', unpayable)) :
+    Moves lendBps p p' x x' (booked k p x + unpayable.toNat) ∧ x'.entryK = k ∧
+    (0 < unpayable.toNat → x'.cash.toNat = 0 ∧ x'.unpaid.toNat = 0) := by
+  obtain ⟨got, lost, owed, hBooked, hOther, r1, r2, h3, h4, rfl, rfl⟩ := settle_split h
+  simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h4
+  obtain ⟨ins, h4, wait, h5, rfl⟩ := h4
   rw [hBooked]
-  have hOther : got.toNat = 0 ∨ lost.toNat = 0 := by omega
-  have r2 : p.owed.toNat + got.toNat < 2 ^ 64 ∧ x.unpaid.toNat + got.toNat < 2 ^ 64 := by omega
-  clear hBooked hAcc hOne e1 e2 hZero hWL w1 r1 g1 h1 h2
+  clear hBooked h
   have a1 := add_toNat (a := x.unpaid) (b := got) (by omega)
   have a2 := add_toNat (a := p.owed) (b := got) (by omega)
   obtain ⟨l3, -, e3⟩ := checkedSub_exact h3
