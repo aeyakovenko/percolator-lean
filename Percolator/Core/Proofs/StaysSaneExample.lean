@@ -108,6 +108,8 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   have leg : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
       l.market = key 11 ∧ l.marketId = (marketAt (chain t) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
       l.rawBasis = 1 ∧ (marketAt (chain t) (key 11)).status ≠ STATUS_RESOLVED := by fast!
+  have small : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
+      l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt (chain t) (key 11)) := by
     rcases t12 with rfl | rfl <;> (unfold Limits; decide +kernel)
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
@@ -129,7 +131,7 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
     have open_ : SIDE_LONG ≠ SIDE_FLAT := by decide
     rw [l1, l2, l3, l4]
     exact ⟨isMarket t t12, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
-      fun _ => l5⟩
+      fun _ => l5, small.1, small.2⟩
   · obtain rfl := only_market t12 hk
     exact limits
   · rcases hk with hk | hk
