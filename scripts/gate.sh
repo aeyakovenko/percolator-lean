@@ -46,6 +46,8 @@ while :; do
   collect
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"
   echo "${#build[@]} modules to build; left to the full build: ${left[*]:-none}"
+  deleted=$(git diff --name-status --no-renames --diff-filter=D "$base" -- | cut -f2)
+  [ -z "$deleted" ] || printf '%s\n' "NOTE your push deletes these files. Did you mean to?" "$deleted"
   if git diff --name-only "$base" -- | grep -qE '^LeanSVM/(Compiler/|Svm/Checker)|^lakefile|^lake-manifest'; then
     echo "NOTE compiler, certifier, checker or version pin: this list is not enough. Certify programs, ask for a full"
     echo "     build, and let the coordinator read the change before you push."
