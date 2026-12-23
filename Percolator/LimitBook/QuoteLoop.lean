@@ -323,7 +323,7 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
   | error e =>
     rw [found] at searched
     dsimp only [Except.bind]
-    simp only [Bind.bind, SolanaM.bind, searched]
+    simp only [SolanaM.bind, searched]
   | ok b =>
     rw [found] at searched
     dsimp only [Except.bind]
@@ -331,7 +331,7 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
     by_cases none : b.2 = 0
     · rw [ite_eq_left (beq_iff_eq.mpr none)]
       have zero : enc row.takerBuys b = 0 := by rw [enc, none, score_zero]
-      simp only [Bind.bind, SolanaM.bind, searched, zero]
+      simp only [SolanaM.bind, searched, zero]
       rfl
     rw [ite_eq_right (fun c => none (beq_iff_eq.mp c))]
     obtain ⟨_, i8, gate, _⟩ := which.resolve_left fun c => none c.1
@@ -344,7 +344,7 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
     refine ⟨post, ?_, stepped⟩
     refine (load_then searched).trans ?_
     have yes : (enc row.takerBuys b != 0) = true := bne_iff_ne.mpr nonzero
-    simp only [Bind.bind, SolanaM.bind, SolanaM.require, yes, ↓reduceIte, SolanaM.pure, Pure.pure, slot,
+    simp only [SolanaM.bind, SolanaM.require, yes, ↓reduceIte, SolanaM.pure, Pure.pure, slot,
       decide_eq_true below, ran]
 
 theorem quote_refines {n : Nat} {α : Type} (book : Fin n) (now count : α → UInt64) :
