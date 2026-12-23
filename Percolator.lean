@@ -406,7 +406,15 @@ import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.UntouchedRows
 import Percolator.Core.Proofs.LockStep
 import Percolator.Core.Proofs.LockRows
+import Percolator.Core.Proofs.LentStep
+import Percolator.Core.Proofs.LentRows
+import Percolator.Core.Proofs.LentPrice
+import Percolator.Core.Proofs.LentPortfolio
+import Percolator.Core.Proofs.LentSteps
+import Percolator.Core.Proofs.LentTrade
+import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.TradeLock
+import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
