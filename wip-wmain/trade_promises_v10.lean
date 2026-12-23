@@ -226,7 +226,8 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
       together also cover all initial margins (both as they are after the call, the traded markets included).
 
     So who only reduces at a price inside the band needs no initial margin: the price costs at most the initial margin
-    that it frees (`close_in_band`). Not quite so in three cases: a position whose rest stays at the minimum margin frees
+    that it frees (`close_in_band`). Not quite so in three cases: a position whose rest stays at the minimum margin
+    frees
     less, at most once; a fill worth less than a few millionths of a unit of money can cost two millionths more than it
     frees; and cut sides are not covered. Credit never counts for a loss, a maintenance margin that has to be locked, or
     a withdrawal. A portfolio has eight places: a ninth market is refused.
