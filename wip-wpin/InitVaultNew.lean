@@ -39,7 +39,8 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
 
 accounts Init := vault, dex, portfolio, authority, fees, core, matcher, oracle
 
-/-- Only in this draft: the handler comes after the text. -/
+/-- Only in this draft: the handler comes after the text. The record `Rec.Vault` still has the field `allowedCount`. It
+goes: a vault always has eight places for markets, and 0 is an empty one. Core gives out numbers from 1 on. -/
 def draftEntry : Ptr → SolanaM Unit := fun _ => pure ()
 
 svm_call Call accounts Init entry draftEntry opcode 0 records vault : Rec.Vault, dex : Dex,
