@@ -93,12 +93,11 @@ def ExactlyAnEmptyVault : Prop := ∀ d : Call, d.ok →
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] ∧
   (∀ call ∈ d.calls, call.programIs systemProgId ∨ call.programIs splTokenProgId)
 
-/-- 5. What is true in a dex stays true, in every dex. A dex that no account named before is sane and backed: it
-    records no money, and its vault holds none. -/
+/-- 5. What is true in a dex stays true, in every dex. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 
-/-- A dex that no market or portfolio names yet is sane and backed. The premise holds in practice, because Op 2 and
-    Op 5 refuse a dex that is not a record yet. -/
+/-- A dex that no market or portfolio names yet is sane and backed: it records no money, and its vault holds none.
+    That over every history nothing names a dex before it exists is to be proved in History. -/
 def StartsBacked : Prop := ∀ d : Call, d.ok →
   (∀ k, ¬ IsMarket d.c d.pid d.dex.key k ∧ ¬ IsPortfolio d.c d.pid d.dex.key k) →
   Positions.Sane d.after d.pid d.dex.key ∧ Backed d.after d.pid d.dex.key d.vault.key
