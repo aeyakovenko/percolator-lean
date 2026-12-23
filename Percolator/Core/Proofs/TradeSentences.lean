@@ -256,20 +256,13 @@ theorem position_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} {
     unfold Proofs.TradeEffects.position
     rw [units.1, units.2, (same y.long y.short).1, (same y.long y.short).2]
 
-/-- A sane market and the two positions in it. -/
-theorem sound {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    {f : Fill} (mem : f ∈ d.fills) : Proofs.TradeEffects.Sound (bookOf (f.m d.before))
-      (read d.before f.buyer f.market) (read d.before f.seller f.market) := by
-  have isM := (done.markets f mem).1
-  have who := (done.markets f mem).2
-  have both : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller ∧
-      f.buyer ≠ f.seller := by
-    rcases who with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
-    · exact ⟨done.records.1, done.records.2, done.two⟩
-    · exact ⟨done.records.2, done.records.1, done.two.symm⟩
-  have limits := sane.2.2.1 f.market isM
+/-- A sane market and the positions of two portfolios in it. -/
+theorem sound_of {c : Chain} {pid dex a b k : Pubkey} (sane : Sane c pid dex) (pa : PortfolioOf c pid dex a)
+    (pb : PortfolioOf c pid dex b) (ne : a ≠ b) (isM : MarketOf c pid dex k) :
+    Proofs.TradeEffects.Sound (bookOf (marketAt c k)) (read c a k) (read c b k) := by
+  have limits := sane.2.2.1 k isM
   obtain ⟨-, -, -, longCut, shortCut, -⟩ := limits
-  have one (p : Pubkey) : (read d.before p f.market).long = 0 ∨ (read d.before p f.market).short = 0 := by
+  have one (p : Pubkey) : (read c p k).long = 0 ∨ (read c p k).short = 0 := by
     unfold read
     split
     · rename_i l _ _
@@ -281,27 +274,27 @@ theorem sound {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane :
       · exact .inl (by simp only [h, ite_false])
     · exact .inl rfl
   refine ⟨⟨longCut, shortCut⟩, ⟨one _, one _⟩, ?_⟩
-  have sums := sane.1 [f.buyer, f.seller] (by simpa using both.2.2) (fun q hq => by
+  have sums := sane.1 [a, b] (by simpa using ne) (fun q hq => by
     rcases List.mem_cons.mp hq with rfl | hq
-    · exact both.1
+    · exact pa
     · rw [List.mem_singleton.mp hq]
-      exact both.2.1) f.market isM
-  have held (p : Pubkey) (is : PortfolioOf d.before d.pid d.dex p) :
-      (read d.before p f.market).long.toNat =
-        (((positions d.before p).filter (·.market = f.market)).map (Positions.units SIDE_LONG)).sum ∧
-      (read d.before p f.market).short.toNat =
-        (((positions d.before p).filter (·.market = f.market)).map (Positions.units SIDE_SHORT)).sum := by
-    have e : (positions d.before p).filter (·.market = f.market) = legsIn d.before p f.market := rfl
+      exact pb) k isM
+  have held (p : Pubkey) (is : PortfolioOf c pid dex p) :
+      (read c p k).long.toNat =
+        (((positions c p).filter (·.market = k)).map (Positions.units SIDE_LONG)).sum ∧
+      (read c p k).short.toNat =
+        (((positions c p).filter (·.market = k)).map (Positions.units SIDE_SHORT)).sum := by
+    have e : (positions c p).filter (·.market = k) = legsIn c p k := rfl
     rw [e]
     unfold read
-    rcases one_record (k := f.market) sane is with h | ⟨l, h, -, -⟩
+    rcases one_record (k := k) sane is with h | ⟨l, h, -, -⟩
     · simp only [h, List.map_nil, List.sum_nil]
       exact ⟨rfl, rfl⟩
     · simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, Positions.units,
         positionOf]
       exact ⟨by split <;> rfl, by split <;> rfl⟩
-  have a := held f.buyer both.1
-  have b := held f.seller both.2.1
+  have a := held a pa
+  have b := held b pb
   unfold heldIn at sums
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at sums
   have l := sums.1
@@ -309,6 +302,15 @@ theorem sound {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane :
   rw [← a.1, ← b.1] at l
   rw [← a.2, ← b.2] at s
   exact ⟨l, s⟩
+
+/-- A sane market and the two positions in it. -/
+theorem sound {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {f : Fill} (mem : f ∈ d.fills) : Proofs.TradeEffects.Sound (bookOf (f.m d.before))
+      (read d.before f.buyer f.market) (read d.before f.seller f.market) := by
+  have isM := (done.markets f mem).1
+  rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+  · exact sound_of sane done.records.1 done.records.2 done.two isM
+  · exact sound_of sane done.records.2 done.records.1 done.two.symm isM
 
 /-! ### The sentences about contracts: 1, 2 and 7 -/
 
