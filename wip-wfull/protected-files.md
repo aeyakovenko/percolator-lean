@@ -14,7 +14,7 @@ Accepted losses:
 
 Any NEW loss goes to the user before the landing.
 
-NOT accepted. Before incentives-swap lands: c (a veto checks the target again) is repaired, and d (a new target is applied at most once) is answered. AFTER the landing, as a small push (#409): e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum, in any history).
+The four points that were not accepted are all proved on main (24d7cf01): c (a veto checks the target, `VetoAdd.Allowed`), d (one proposal adds one target, `OneTargetPerProposal`), e (`TargetsWithinMax`), f (`ReserveHeld`).
 
 Asked, open (with the user since 2026-12-23 16:37, through the team lead):
 - Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). If accepted, wreward removes `claimedQuote` and `claimedBids`, they have no use then.
@@ -38,14 +38,14 @@ For Core, "branch" means: proved for the new operation alone. That `Core.dispatc
 "Stops compiling" comes from the import graph of main: the file stands, directly or not, on a file that goes with that switch. It is an upper bound; sometimes moving one definition is enough.
 Lines are from the inventory (909de490). A file with several promises has the state of each.
 
-## 1. Incentives (switches today): c and d are open
+## 1. Incentives: landed (24d7cf01)
 
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
-| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | in work: `wip-wwords/Derive.lean` on the branch, not built yet. Lost and accepted: a, b, g. Before the landing: c, d. After it: e, f (section 0) |
+| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | main (24d7cf01), waits for the full build | **yes**, in Lean: `wfull-derive/DeriveIncentives.lean` (wwords, last section wfull), compiled against 24d7cf01, no sorry, three allowed axioms. Lost and accepted: a, b, g. No new loss |
 
-- The branch keeps this file with 41 of its 113 names; the other 72 are helpers about the old program. By reading, no other promise is lost.
-- "A rate is never above 10,000, in any history" is written and proved again on the branch (f2c996f9). It was the one sentence that was missing.
+- The file keeps 41 names. Of the removed ones, those that promised something are in the derivation. By reading only: `PromiseIncentiveClaim.claim_epoch` (deleted) is `Claim.Works` with `Claim.Tokens`; the registry sentences are `WeightsWithinWhole` and `ReserveHeld`; `uncountedSlots_resubmit` is `NoSlotTwice`; the sentences about the grace window went with that rule.
+- "A rate is never above 10,000, in any history" is on main (`RatesWithinWhole`). It was the one sentence that was missing.
 - One rule changed: the grace window is replaced by "a pool stores its cap when it opens" (`PoolsKept`).
 
 ## 2. What was MISSING on 2026-12-23 at 15:50 (no. 1 is written since then)
@@ -110,7 +110,7 @@ All except EvilMatcher contain the size and digest of the deployed program, so t
 | PercolatorVault | 42 | Core, Vault, Oracles, Matchers | YES. Deposit and withdrawal, from AbstractCompanionSuite |
 | InsuranceModule | 40 | Core, Insurance | YES. Withdrawal, from AbstractInsuranceSpecs (branch w272-close changes its rows) |
 | RewardModule | 69 | Reward | YES. Init, start, bid, claim, from TypedRewardModuleSpecs |
-| IncentivesModule | 37 | Vault, Insurance, Incentives, Governance, Oracles, Matchers | Done on incentives-swap |
+| IncentivesModule | 37 | Vault, Insurance, Incentives, Governance, Oracles, Matchers | Done on main (24d7cf01) |
 | GovernanceModule | 87 | Governance | Mostly done: six theorems already use the new sentences. Only the vote is left (branch w143-gov-vote) |
 | LimitMatcher | 39 | Oracles, Matchers | YES. Done on limit-277. WEAKER: `certified_limitMatcher_cancel_clears_slot` now speaks of cancel calls in real transactions, not of any memory state. In return it also says that nothing else changes |
 | OracleAdapter | 52 | Core, Oracles | YES. Init and crank, from TypedOracleAdapterSpecs |
@@ -129,10 +129,10 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 
 | Branch | Protected files that it changes | State |
 |---|---|---|
-| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | allowed (section 0), lands after its derivation |
-| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | allowed (section 0), lands after its derivation |
-| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | allowed (section 0), lands after its derivation |
-| w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | allowed (section 0), lands after its derivation |
+| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | **landed** as 24d7cf01, derived |
+| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | **landed** as 24d7cf01, derived |
+| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | **landed** as 24d7cf01, derived |
+| w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | **landed** as 24d7cf01, derived |
 | port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
 | wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
 | ewma-scale | leaf EwmaOracle, size and digest | landed, 0c6c67f6 |
