@@ -132,6 +132,17 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
     unfold DexOf at *
     rw [rest x dex market] at is
     exact is
+  · intro x live
+    by_cases dex : x = d.dex.key
+    · subst dex
+      have before : dexNow d.c d.dex.key = d.dex.before := rfl
+      rw [counted, before]
+    have market : x ≠ d.market.key := fun e => by
+      have size := live.1.2.1
+      rw [e] at size
+      exact absurd (isNew.2.2.1.symm.trans size) (by decide)
+    unfold dexNow
+    rw [rest x dex market]
 
 theorem opStep_createMarket : OpStep IxOp.createMarket :=
   opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>

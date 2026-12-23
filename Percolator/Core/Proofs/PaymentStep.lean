@@ -65,6 +65,12 @@ theorem step_of_payment {pid src dst mint auth : Pubkey} {amount : UInt64} {c c'
     · unfold DexOf at *
       rw [eq] at is
       exact .inl is
+  · intro d live
+    rcases cases_ d with rfl | paid | eq
+    · exact absurd live.1 same.noDex
+    · exact absurd ((token d paid).1.symm.trans live.1.2.1) (by decide)
+    · unfold dexNow
+      rw [eq]
 
 /-- A market whose counters moved, for `step_of_payment`. -/
 theorem sameRecord_market {pid k : Pubkey} {c c' : Chain}

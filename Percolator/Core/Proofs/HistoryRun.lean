@@ -169,4 +169,17 @@ theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
     ¬ MarketOf c dep.progId dex k ∧ ¬ PortfolioOf c dep.progId dex k :=
   ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩
 
+/-- **2b**, from the list of operations. -/
+theorem aDexStays (ops : OpsStep) : ADexStays := by
+  intro dep d c c' e ⟨reached, was, step⟩
+  have numbered := reached_numbered ops reached
+  have live : LiveDex c dep.progId d := ⟨was, (numbered.dexes d was).1⟩
+  have both : Step dep.progId c c' := by
+    cases e with
+    | ours metas sg data calls =>
+      exact (ops dep c c' metas sg data calls reached numbered (reached_sane ops reached).2 step).1
+    | other p => exact other_step reached.2.1 step
+  obtain ⟨now, up⟩ := both.dexes d live
+  exact ⟨now.1, both.keys d live, up⟩
+
 end Percolator.Core.Proofs.Never
