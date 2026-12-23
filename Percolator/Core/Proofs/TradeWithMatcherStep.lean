@@ -87,12 +87,10 @@ private theorem add_last {β : Type} (a b : UInt64) (f : UInt64 → Scalar β) (
   · rw [ite_eq_right h]
     exact ⟨fun yes => absurd yes h, fun _ => ⟨_, rfl⟩⟩
 
-theorem stepCalc_eval (s : St) (o : Order) (a : Quote) (w : Market) (x y : TradeFill.Position) (v : Filled)
-    (fill : (fillCalc o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit a.price a.size w x y).eval = .ok v) :
-    (Room s v → (stepCalc s o a w x y).eval = .ok ⟨v, summed s v⟩) ∧
-    (¬Room s v → ∃ e, (stepCalc s o a w x y).eval = .error e) := by
-  unfold stepCalc Room
-  rw [Scalar.eval_bind, fill]
+/-- `tally` fails exactly if a sum does not fit. Both trades end their step with it. -/
+theorem tally_eval (s : St) (v : Filled) :
+    (Room s v → (tally s v).eval = .ok ⟨v, summed s v⟩) ∧ (¬Room s v → ∃ e, (tally s v).eval = .error e) := by
+  unfold tally Room
   refine add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _
     (add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _ (add_then _ _ _ _
     (add_last _ _ _ _ ?_))))))))))
@@ -353,19 +351,19 @@ def copyBack (run out d rt rm : Ptr) : SolanaM Unit := do
   addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),
     (256, 384), (272, 400), (280, 408)]
 
-theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contract.Words) (st : St) (l : Order)
-    (a : Quote) (row : Market) (p q : TradeFill.Position) (v : Filled) (h6 : Contract.writeWords buf s L = s1)
+theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contract.Words) (st : St) (v : Filled)
+    (h6 : Contract.writeWords buf s L = s1)
     (i8 : ∀ f ∈ L, f.1.toNat + 8 ≤ 944)
     (est : st = ⟨s.readU64 (run + 192), s.readU64 (run + 200), s.readU64 (run + 208), s.readU64 (run + 216),
       s.readU64 (run + 224), s.readU64 (run + 232), s.readU64 (run + 240), s.readU64 (run + 248),
       s.readU64 (run + 256), s.readU64 (run + 264), s.readU64 (run + 272), s.readU64 (run + 280)⟩)
-    (fill : (fillCalc l.buys.toUInt64 l.onlyReduce.toUInt64 l.qty l.limit a.price a.size row p q).eval = .ok v)
-    (top : run.toNat + 880 + 944 ≤ STACK_MEM_HI.toNat) (bufNat : buf.toNat = run.toNat + 880)
+    (base : Nat) (low : 288 ≤ base) (top : run.toNat + base + 944 ≤ STACK_MEM_HI.toNat)
+    (bufNat : buf.toNat = run.toNat + base)
     (outNat : out.toNat = buf.toNat + 528)
     (dHi : STACK_MEM_HI.toNat ≤ d.toNat) (dFit : d.toNat + 424 < 2 ^ 64)
     (rtHi : STACK_MEM_HI.toNat ≤ rt.toNat) (rtFit : rt.toNat + 96 < 2 ^ 64)
     (rmHi : STACK_MEM_HI.toNat ≤ rm.toNat) (rmFit : rm.toNat + 96 < 2 ^ 64) :
-    Rep.Matches (copyBack run out d rt rm (Contract.writeWords out s1 (fillOut v))) (stepCalc st l a row p q).eval
+    Rep.Matches (copyBack run out d rt rm (Contract.writeWords out s1 (fillOut v))) (tally st v).eval
       fun w _ s' => ∃ s0, s0 = { s with mem := s0.mem } ∧
         (∀ x : Ptr, x.toNat < buf.toNat ∨ buf.toNat + 944 ≤ x.toNat → s0.mem x = s.mem x) ∧
         Rep.written call w d rt rm run s0 = .ok () s' := by
@@ -439,7 +437,7 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
       tally 384 _ (by decide) (by decide) rfl, tally 400 _ (by decide) (by
         decide) rfl, tally 408 _ (by decide) (by decide) rfl, est]
   by_cases fits : Room st v
-  · rw [(stepCalc_eval st l a row p q v fill).1 fits]
+  · rw [(tally_eval st v).1 fits]
     have sums : added s5 run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240,
       368), (248, 376), (256, 384), (272, 400), (280, 408)] =
         [(192, st.dT + v.n.debt), (200, st.fT + v.n.freed), (208, st.gT + v.n.gets), (216, st.pT + v.n.pays),
@@ -492,7 +490,7 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
       exact congrArg (SvmStep.ok ()) (state_kept run s5 _ _ _ _ _ _ _ _ _ _ _ _ (by omega) (by
         rw [state 264 (by decide), est]
         rfl))
-  · obtain ⟨e, fails⟩ := (stepCalc_eval st l a row p q v fill).2 fits
+  · obtain ⟨e, fails⟩ := (tally_eval st v).2 fits
     rw [fails]
     exact adding.2 fun all => fits (fitsIff.mp all)
 
@@ -636,7 +634,12 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
       rw [fillWords_run, CheckedDispatch.bind_ok run_]
     rw [CheckedDispatch.bind_ok stored]
     change Rep.Matches (copyBack run out d rt rm (Contract.writeWords out s1 (fillOut v))) _ _
-    exact copyBack_works run buf out d rt rm s s1 L st l a row p q v h6 i9 est fill top bufNat outNat dHi dFit
+    have after : (stepCalc st l a row p q).eval = (tally st v).eval := by
+      unfold stepCalc
+      rw [Scalar.eval_bind, fill]
+      rfl
+    rw [after]
+    exact copyBack_works run buf out d rt rm s s1 L st v h6 i9 est 880 (by decide) top bufNat outNat dHi dFit
       rtHi rtFit rmHi rmFit
 
 end Percolator.Core.Impl.TradeWithMatcher

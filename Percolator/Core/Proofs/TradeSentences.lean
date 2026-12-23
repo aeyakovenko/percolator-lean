@@ -482,7 +482,7 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     obtain ⟨-, -, -, -, -, -, -, -, bands, -⟩ := limits
     have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
         (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
-      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands.2)
     rw [width] at h
     exact h
   · have some : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens ≠ 0 := fun z => by
@@ -1476,7 +1476,7 @@ theorem cost_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ↔ f.Outside d.before := by
     have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
         (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
-      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands.2)
     have mark : (termsOf (f.m d.before)).mark.toNat = f.mark d.before := rfl
     unfold Proofs.TradeFill.Far Fill.Outside Fill.far pick
     rw [width]
@@ -1643,6 +1643,95 @@ theorem purse_split {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
       simp only [List.map_cons, List.sum_cons]
       exact Nat.add_le_add (each q List.mem_cons_self) (ih fun z hz => each z (List.mem_cons_of_mem _ hz))
   exact ⟨lockSplit, mmSplit, imSplit, restLock⟩
+
+theorem offerOf_x (d : Deal) (f : Fill) : (offerOf d f).x = read d.before d.a f.market := by
+  unfold offerOf
+  dsimp only
+
+theorem offerOf_y (d : Deal) (f : Fill) : (offerOf d f).y = read d.before d.b f.market := by
+  unfold offerOf
+  dsimp only
+
+theorem sum_add {α : Type} (f g : α → Nat) : ∀ l : List α, (l.map fun x => f x + g x).sum =
+    (l.map f).sum + (l.map g).sum := by
+  intro l
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    omega
+
+theorem sum_three {α : Type} (f g h : α → Nat) (l : List α) : (l.map fun x => f x + g x + h x).sum =
+    (l.map f).sum + (l.map g).sum + (l.map h).sum := by
+  rw [sum_add (fun x => f x + g x) h, sum_add f g]
+
+/-- What the purse did to the cash of one trader: debts and payments out, freed money, gains and new locks in. -/
+theorem cash_step {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {p : Pubkey} (is : PortfolioOf d.before d.pid d.dex p) (fresh : Fresh d.before p (d.fills.map (·.market)))
+    (l : List Proofs.TradePurse.Fill) (len : l.length = d.fills.length) {s t : Purse}
+    (add : (Proofs.TradePurse.addAll (purseOf d.before p) l).eval = .ok s) (settled : s.settled.eval = .ok t)
+    {ys : List Position} (trader : Trader d p (topAll t (l.map (·.new))).1 ys)
+    (old : ∀ x ∈ d.fills.zip l, x.2.old = read d.before p x.1.market) (short_ : ∀ y ∈ l, y.new.lock ≤ y.new.mm) :
+    (portfolioAt d.after p).capital.toNat + (portfolioAt d.after p).totalLockedMm.toNat +
+      Proofs.TradePurse.total l (·.old.lock) + Proofs.TradePurse.total l (·.tally.debt) +
+      Proofs.TradePurse.total l (·.tally.pays) =
+    (portfolioAt d.before p).capital.toNat + (portfolioAt d.before p).totalLockedMm.toNat +
+      Proofs.TradePurse.total l (·.tally.freed) + Proofs.TradePurse.total l (·.tally.gets) +
+      Proofs.TradePurse.total l (·.new.lock) := by
+  have sums := (sane.2.1 p is).1
+  obtain ⟨lockSplit, mmSplit, imSplit, restLock⟩ := purse_split done sane is fresh l len old
+  have h1 : (portfolioAt d.before p).totalLockedMm.toNat = sumOf Rec.Leg.lockedMm (d.before.acctOrEmpty p).data :=
+    sums.1
+  have h2 : (portfolioAt d.before p).totalMm.toNat = sumOf Rec.Leg.cachedMm (d.before.acctOrEmpty p).data :=
+    sums.2.1
+  have h3 : (portfolioAt d.before p).totalIm.toNat = sumOf Rec.Leg.cachedIm (d.before.acctOrEmpty p).data :=
+    sums.2.2.1
+  have c1 : (purseOf d.before p).locked = (portfolioAt d.before p).totalLockedMm := rfl
+  have c2 : (purseOf d.before p).allMm = (portfolioAt d.before p).totalMm := rfl
+  have c3 : (purseOf d.before p).allIm = (portfolioAt d.before p).totalIm := rfl
+  have c4 : (purseOf d.before p).free = (portfolioAt d.before p).capital := rfl
+  obtain ⟨free, locked, allMm, -, debt, freed, gets, pays, -⟩ := Proofs.TradePurse.addAll_exact add
+    (by rw [c1]; omega) (by rw [c2]; omega) (by rw [c3]; omega)
+  rw [c1] at locked
+  rw [c2] at allMm
+  rw [c4] at free
+  obtain ⟨-, -, -, shape, money⟩ := Proofs.TradePurse.settled_iff.mp settled
+  have z1 : (purseOf d.before p).sum.debt.toNat = 0 := rfl
+  have z2 : (purseOf d.before p).sum.freed.toNat = 0 := rfl
+  have z3 : (purseOf d.before p).sum.gets.toNat = 0 := rfl
+  have z4 : (purseOf d.before p).sum.pays.toNat = 0 := rfl
+  rw [z1] at debt
+  rw [z2] at freed
+  rw [z3] at gets
+  rw [z4] at pays
+  have tl : t.locked = s.locked := by rw [shape]
+  have short : ∀ y ∈ l.map (·.new), y.lock ≤ y.mm := by
+    intro y hy
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    exact short_ x hx
+  have miss : Proofs.TradePurse.missing (l.map (·.new)) + Proofs.TradePurse.total l (·.new.lock) =
+      Proofs.TradePurse.total l (·.new.mm) := by
+    have each : ∀ y ∈ l, y.new.lock.toNat ≤ y.new.mm.toNat := fun y hy => UInt64.le_iff_toNat_le.mp (short_ y hy)
+    clear old len add lockSplit mmSplit imSplit locked allMm debt freed gets pays trader short short_
+    induction l with
+    | nil => rfl
+    | cons y l ih =>
+      have head := each y List.mem_cons_self
+      have rest := ih fun z hz => each z (List.mem_cons_of_mem _ hz)
+      have cons : Proofs.TradePurse.missing ((y :: l).map (·.new)) =
+          y.new.mm.toNat - y.new.lock.toNat + Proofs.TradePurse.missing (l.map (·.new)) := rfl
+      rw [cons, Proofs.TradePurse.total_cons, Proofs.TradePurse.total_cons]
+      omega
+  have top := Proofs.TradePurse.topAll_keeps (p := t) short (by
+    have := s.allMm.toNat_lt
+    rw [tl]
+    omega)
+  dsimp only at top
+  have cashAfter := congrArg (fun h => h.capital.toNat + h.totalLockedMm.toNat) trader.header
+  dsimp only at cashAfter
+  have free' := congrArg UInt64.toNat free
+  have tl' := congrArg UInt64.toNat tl
+  omega
 
 /-- The money of one trader: what the purse did to cash and unpaid gains is what the fills booked and charged. -/
 theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)

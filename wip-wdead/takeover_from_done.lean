@@ -15,21 +15,35 @@ theorem s1 (does : ∀ r : Call, r.Happened → TakeoverDone.Done r.hit) (r : Ca
     (k.y.side = SIDE_FLAT ∨ k.y.side = k.x.side) ∧
     (k.qty = k.needed ∨ (k.smallest ≤ k.qty ∧ k.smallest ≤ (k.held - k.qty) / 2)) :=
   TakeoverDone.onlyIf (does r h) h.2
-/-- The numbers of sentence 2: in a call as sentence 2 describes it, the calculation accepts. Without `rate` this is
-    false: a fee above 100% can overflow. -/
+/-- An allowed call names one of the passed markets, and two different portfolios. -/
+theorem named (r : Call) (a : r.TheseAccounts) (one : r.asked.length = 1) :
+    MarketOf r.c r.pid r.dex.key r.hit.market ∧ r.hit.loser ≠ r.hit.taker := by
+  obtain ⟨-, -, two, -, -, -, -, -, -, all, -⟩ := a
+  refine ⟨?_, two⟩
+  · obtain ⟨x, e⟩ := List.length_eq_one_iff.mp one
+    have m : r.hit.market = x.1 := by
+      unfold Call.hit
+      rw [e]
+      rfl
+    have mem : x ∈ r.asked := by rw [e]; exact List.mem_singleton_self _
+    unfold Call.asked at mem
+    obtain ⟨⟨k, i⟩, hk, rfl⟩ := List.mem_map.mp (List.mem_filter.mp mem).1
+    rw [m]
+    exact all _ (List.mem_map.mpr ⟨k, List.fst_mem_of_mem_zipIdx hk, rfl⟩)
+
+/-- The numbers of sentence 2: in a call as sentence 2 describes it, the calculation accepts. -/
 theorem s2 (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
     (covers : VaultCovers r.c r.pid r.dex.key vault)
-    (a : r.Allowed) (t : r.TakerIsReady) (legs : r.hit.m.activeLegs.toNat < 2 ^ 63)
-    (rate : r.hit.m.liqFeeBps.toNat ≤ 10 ^ 4) {gains other : UInt64}
-    (gainsAre : gains.toNat = min (r.hit.gains r.hit.loser) (2 ^ 64 - 1)) (two : r.hit.loser ≠ r.hit.taker)
-    (isM : MarketOf r.c r.pid r.dex.key r.hit.market) :
+    (a : r.Allowed) (t : r.TakerIsReady) (legs : r.hit.m.activeLegs.toNat < 2 ^ 63) {gains other : UInt64}
+    (gainsAre : gains.toNat = min (r.hit.gains r.hit.loser) (2 ^ 64 - 1)) :
     ∃ x, (Impl.Takeover.takeOver (TradeDone.termsOf r.hit.m) r.hit.m.liqFeeBps r.hit.asks gains true other
       (TradeDone.bookOf r.hit.m) (TradeDone.read r.c r.hit.loser r.hit.market)
       (TradeDone.read r.c r.hit.taker r.hit.market)
       (TradeDone.purseOf r.c r.hit.loser) (TradeDone.purseOf r.c r.hit.taker)).eval = .ok x := by
-  obtain ⟨⟨-, -, -, -, -, -, is1, is2, -⟩, -, -, -, -, up1, up2, -, young, -, can, contract, -, rule⟩ := a
+  obtain ⟨isM, two⟩ := named r a.1 a.2.2.1
+  obtain ⟨⟨-, -, -, -, -, -, -, is1, is2, -⟩, -, -, -, -, up1, up2, -, young, -, can, contract, -, rule⟩ := a
   exact TakeoverDone.neverRefused (h := r.hit) sane covers two is1 is2 isM up1 young.1 up2 can.1 can.2.1 can.2.2
-    contract rule ⟨t.1, t.2.2.1, t.2.2.2⟩ legs rate gainsAre
+    contract rule ⟨t.1, t.2.2.1, t.2.2.2⟩ legs gainsAre
 #print axioms s2
 
 attribute [local irreducible] portfolioAt marketAt positionAt

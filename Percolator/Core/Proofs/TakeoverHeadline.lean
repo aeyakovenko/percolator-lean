@@ -243,10 +243,7 @@ theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine 
     have y2 := all.taker.allMm
     have y3 := all.taker.lock.2.1
     have ymm : o.y.mm = b.y.mm := by rw [all.taker.same]
-    have full : o.q.locked = o.q.allMm := by
-      have check := s.check
-      have need := all.taker.needs
-      exact (Proofs.TradeEffects.more_needs_all check (.inl need)).2.1
+    have full : o.q.locked = o.q.allMm := (TakeoverPiece.canCarry_iff.mp s.carries).2.1
     have others := fine.q.others
     have f := congrArg UInt64.toNat full
     refine UInt64.toNat_inj.mp ?_

@@ -22,11 +22,6 @@ def vaultSeeds (realm : Pubkey) : List UInt8 := u32ToLeBytes TAG_GOV_ESCROW ++ p
 /-- How many slots a vote of the new realm takes. -/
 def OpenRealm.period (d : OpenRealm) : UInt64 := byteArrayReadU64 d.ix 1
 
-/-- An initialized mint of SPL Token without a freeze authority: nobody can ever freeze an account of this coin. -/
-def NobodyCanFreeze (mint : ChainAcct) : Prop :=
-  mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧
-  byteArrayReadU32 mint.data 46 = 0
-
 /-- A token account of this mint whose coins belong to `authority` and to nobody else: no delegate can spend them, and
 nobody else can close the account. It is not wrapped SOL, so its coins are not its lamports. -/
 def OnlyFor (vault : ChainAcct) (mint authority : Pubkey) : Prop :=
@@ -54,7 +49,7 @@ which this program signs later. Its first proposal gets the number 0. Nothing el
 called. -/
 def OpenRealm.Effect : Prop := ∀ d : OpenRealm, d.ok →
   (∃ bump, CanonicalBump (vaultSeeds d.realm.key) d.pid d.authority.key bump ∧ d.realm.after =
-    { magic := GOV_REALM_MAGIC, version := 1, escAuthBump := bump, mint := d.mint.key, votingPeriodSlots := d.period
+    { magic := GOV_REALM_MAGIC, escAuthBump := bump, mint := d.mint.key, votingPeriodSlots := d.period
       nextProposalId := 0, escrowVault := d.vault.key }) ∧
   d.realm.OnlyDataChanges ∧ d.OnlyChanges [d.realm.key] ∧ d.calls = []
 

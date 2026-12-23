@@ -412,12 +412,12 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
   have h11 : ∃ credit, (Impl.Settle.credit t.toTerms m'.pool (topUp q2 y').2.unpaid).eval = .ok credit :=
     credit_runs h8 (by dsimp only; rw [z]; omega) _
   obtain ⟨credit, h11⟩ := h11
-  have h9 : ((topUp q2 y').1.check true (Impl.Settle.plus other credit)).eval = .ok () := by
+  have h9 : (canCarry (topUp q2 y').1 (Impl.Settle.plus other credit)).eval = .ok () := by
     have o1 := sub_toNat (a := y'.mm) (b := y'.lock) (by omega)
     have o2 := least_toNat (y'.mm - y'.lock) q2.free
     have o3 := sub_toNat (a := q2.free) (b := Impl.Settle.least (y'.mm - y'.lock) q2.free) (by omega)
     have o4 := add_toNat (a := q2.locked) (b := Impl.Settle.least (y'.mm - y'.lock) q2.free) (by omega)
-    refine TradePurse.check_iff.mpr ⟨by dsimp only [topUp]; omega, fun _ => ⟨rfl, UInt64.toNat_inj.mp ?_, ?_⟩⟩
+    refine canCarry_iff.mpr ⟨by dsimp only [topUp]; omega, UInt64.toNat_inj.mp ?_, ?_⟩
     · dsimp only [topUp]
       omega
     · dsimp only [topUp]

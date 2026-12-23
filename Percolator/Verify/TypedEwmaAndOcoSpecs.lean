@@ -10,9 +10,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM
 open Percolator Percolator.EwmaOracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit
 namespace Percolator.Verify.TypedEwmaAndOcoSpecs
-theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
-    ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
-  split <;> rfl
 /-- One accepted price decision, in a market with open positions, moves the mark by at most
 `allowed`. -/
 def CrankStepBounded : Prop :=
@@ -65,30 +62,6 @@ theorem empty_crank_candidate_rejects (i : CrankIn) (live : i.state = STATE_LIVE
   rw [empty] at h
   cases h
 
-theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
-    (h : handleInitEwmaOracle input s = .ok () s') :
-    ∃ (cfg ewo perc mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : UInt64) (mode : UInt8) (s1 : SvmState),
-      (∃ n, Input.parseIxOnly input s = .ok (n, cfg, ix, progId) s) ∧ AccountView.nextCursor cfg s = .ok ewo s ∧
-      AccountView.nextCursor ewo s = .ok perc s ∧ AccountView.nextCursor perc s = .ok mkt s ∧
-      s.readU8 (cfg + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧
-      readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
-      s.readU64 (cfg + ABI.accDataLenOffset) = EwoOff.size ∧ s.readU32 (dataPtr cfg + EwoOff.magic) = 0 ∧
-      s.readU8 (perc + ABI.accIsExecutableOffset) ≠ 0 ∧ readPubkey s (keyPtr perc) ≠ readPubkey s progId ∧
-      mode = s.readU8 (ix.ptr + 2) ∧ verifyEwoPda cfg ewo (s.readU8 (ix.ptr + 1)) progId s = .ok () s1 ∧
-      readPubkey s1 (ownerPtr mkt) = readPubkey s1 (keyPtr perc) ∧
-      s1.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size ∧
-      s1.readU32 (dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
-      s1.readU8 (dataPtr mkt + MktOff.status) = STATUS_ACTIVE ∧
-      readPubkey s1 (dataPtr mkt + MktOff.oracleAuth) =
-        readPubkey s1 (keyPtr ewo) ∧ (mode == MODE_AFTER_HOURS || mode == MODE_TERMINAL) = true := by
-  rw [handleInitEwmaOracle_eq_ref] at h
-  unfold initRef at h
-  svm_symexec h
-  obtain ⟨_, s1, hV, h⟩ := step_bind h
-  svm_symexec h
-  exact ⟨_, _, _, _, _, _, _, s1, ⟨_, hparse⟩, hcursor, hcursor_1, hcursor_2,
-    hreq_3, hreq_4, hreq_5, hreq_8, hreq_9, hreq_10, hreq_11, rfl, hV, hreq_14,
-    hreq_15, hreq_16, hreq_17, hreq_18, by simpa using hreq_21⟩
 /-- **A settle price is final**: no history of the program changes it or returns to live. -/
 theorem ewmaOracle_terminal_monotonic : EwmaLatch.SettlePriceIsFinal :=
   Percolator.Oracles.Proofs.EwmaLatch.settlePriceIsFinal

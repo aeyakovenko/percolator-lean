@@ -243,4 +243,3 @@ end Percolator.Verify.PromiseLimitBook
 -- `answered`: the lists and the orders it names are fixed by `Answers`, which the check cannot follow: it is a
 -- recursion over the rows (lean-svm#223).
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseLimitBook."
-  (reviewed := [`Percolator.Verify.PromiseLimitBook.answered])
