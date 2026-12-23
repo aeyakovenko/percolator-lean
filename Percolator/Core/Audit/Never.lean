@@ -122,4 +122,25 @@ def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' 
     owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
   ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k
 
+/-- A position of `p` after the step is new, has turned its side, or has more units than before. -/
+def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.side ≠ SIDE_FLAT ∧
+  ¬ ∃ l ∈ positions c p, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
+    l'.rawBasis.toNat ≤ l.rawBasis.toNat
+
+/-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
+def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧
+  ((portfolioNow c p).owner ∈ sg ∨
+   let ctx := (portfolioNow c p).matcherCtx
+   ctx ≠ Pubkey.zero ∧ ∃ call ∈ calls, (∃ writable signer, call.hasAccount ctx writable signer) ∧
+     call.programIs (c.acctOrEmpty ctx).owner)
+
+/-- **6. Your positions grow only with your consent.** If after a step a portfolio has a position that is new, has
+    turned its side, or has more units than before (a flat one that only holds an unpaid gain is not counted), then
+    the owner recorded before the step signed, or the matcher recorded before the step was called and Core accepted
+    its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only lose
+    units, never get new ones or a turned side. -/
+def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
+  PortfolioOf c dep.progId dex p ∧ Consented c p e
+
 end Percolator.Core.Audit.Never

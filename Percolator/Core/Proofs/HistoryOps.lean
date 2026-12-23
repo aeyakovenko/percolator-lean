@@ -13,8 +13,8 @@ import Percolator.Core.Proofs.WithdrawCollateralKept
 # Every operation of the table is a step of a history
 
 `opsStep` collects the step of each row of `rows`: a new row makes `saneOpStep_all` fail until it has its own. With it
-the histories need no more assumptions: every DEX stays sane (`staysSane`) and nobody's money gets stuck
-(`nobodyStuckEver`).
+every DEX stays sane (`staysSane`). That nobody's money gets stuck needs the markets' statuses too
+(`MarketEach.nobodyStuckEver`).
 -/
 
 namespace Percolator.Core.Proofs.Never
@@ -64,8 +64,6 @@ theorem opsStep : OpsStep := opsStep_of saneOpStep_all
 
 /-- **Headline 0.** -/
 theorem staysSane : Audit.Headline.StaysSane := HistoryMoneyAll.staysSane opsStep
-
-theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver := Proofs.Exit.nobodyStuckEver opsStep
 
 /-- **Sentence 5 of the never page.** -/
 theorem recordsFollowTheVault : Audit.Never.RecordsFollowTheVault := by

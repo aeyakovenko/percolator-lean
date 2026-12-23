@@ -857,14 +857,29 @@ theorem keepsCounts : KeepsCounts := fun r which h was => Proofs.Exact.portfolio
 /-- **Nobody's money gets stuck.** -/
 theorem nobodyStuck : NobodyStuck := nobodyStuck_of keepsCounts
 
-/-- The same in every history, once every operation is shown to be a step of a history (`OpsStep`). -/
-theorem nobodyStuckEver (ops : Proofs.Never.OpsStep) : NobodyStuckEver := by
+/-- The same in every history, once every operation is shown to be a step of a history (`OpsStep`), and every market of
+    a history has one of the three statuses. -/
+theorem nobodyStuckEver (ops : Proofs.Never.OpsStep)
+    (statuses : ∀ (dep : Deployment) (c : Chain), Reached Percolator.Core.program dep c →
+      ∀ dex k, MarketOf c dep.progId dex k → (marketAt c k).status ≤ STATUS_RESOLVED) : NobodyStuckEver := by
   intro dep c dex mkt holders reached there vault only few sizes is state once each covered others
   obtain ⟨sane, usable⟩ := Proofs.HistoryMoneyAll.staysSane ops dep c dex reached there
   obtain ⟨ready, backed⟩ := usable only
   have numbered := (Proofs.Never.reached_sane ops reached).1
   exact nobodyStuck c dep.progId dex mkt vault holders sane (Proofs.Exact.reached_exact_of ops reached dex) backed rfl
     ready.1.2.1 few there (numbered.dexes dex there).1 (fun k x => (numbered.markets dex k x).2.2) sizes is state once
-    each covered others
+    each covered fun p held l inside elsewhere => by
+      have was : MarketOf c dep.progId dex l.market := ((sane.2.1 p (each p held)).2.2.2 l inside).1
+      have three : ∀ x : UInt8, x ≤ STATUS_RESOLVED →
+          x = STATUS_WINDDOWN ∨ x = STATUS_RESOLVED ∨ x = STATUS_ACTIVE := fun x small => by
+        have low : x.toNat < 3 := Nat.lt_succ_of_le (UInt8.le_iff_toNat_le.mp small)
+        rcases (show x.toNat = 0 ∨ x.toNat = 1 ∨ x.toNat = 2 by omega) with h | h | h
+        · exact .inr (.inr (UInt8.toNat_inj.mp h))
+        · exact .inl (UInt8.toNat_inj.mp h)
+        · exact .inr (.inl (UInt8.toNat_inj.mp h))
+      rcases three _ (statuses dep c reached dex _ was) with w | r | a
+      · exact .inl w
+      · exact .inr (.inl r)
+      · exact .inr (.inr ⟨a, others p held l inside elsewhere a⟩)
 
 end Percolator.Core.Proofs.Exit
