@@ -15,4 +15,5 @@ theorem laterRows : TradeAttempts.LaterRows Impl.TakeoverProgram.entry IxOp.take
 
 end Percolator.Core.Proofs.TakeoverAttempts
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TakeoverAttempts."
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TakeoverAttempts.firstRows"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TakeoverAttempts.laterRows"
