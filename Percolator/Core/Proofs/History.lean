@@ -8,7 +8,8 @@ import Percolator.Core.Proofs.Kept
 
 `Step` is what every step keeps of the DEX accounts and markets. Other programs keep it (`other_step`). The calls of
 this program are the list `OpsStep`, to be proved operation by operation. From it follow 2a, over any history
-(`rulesNeverChange`), and 2c (`numbersAreNew`).
+(`rulesNeverChange`), 2c (`numbersAreNew`), and that whoever names
+a DEX names a real one (`namedDexIsReal`).
 -/
 set_option autoImplicit false
 
@@ -27,10 +28,13 @@ structure Step (pid : Pubkey) (c c' : Chain) : Prop where
     (IsMarket c pid d k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k)) ∨
     (LiveDex c pid d ∧ (dexNow c d).nextMarketId ≤ (marketNow c' k).marketId ∧
       (marketNow c' k).marketId < (dexNow c' d).nextMarketId)
+  /-- A portfolio afterwards named the same DEX before, or it names one that is there. -/
+  portfolios : ∀ d k, IsPortfolio c' pid d k → IsPortfolio c pid d k ∨ LiveDex c pid d
 
-/-- Every market belongs to a DEX, and its number is below the DEX's next one. -/
-def Numbered (c : Chain) (pid : Pubkey) : Prop := ∀ d k, IsMarket c pid d k →
-  LiveDex c pid d ∧ (marketNow c k).marketId < (dexNow c d).nextMarketId
+/-- Every market and portfolio belongs to a DEX, and a market's number is below the DEX's next one. -/
+structure Numbered (c : Chain) (pid : Pubkey) : Prop where
+  markets : ∀ d k, IsMarket c pid d k → LiveDex c pid d ∧ (marketNow c k).marketId < (dexNow c d).nextMarketId
+  portfolios : ∀ d k, IsPortfolio c pid d k → LiveDex c pid d
 
 /-- What remains to be proved, operation by operation. -/
 def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
@@ -65,27 +69,32 @@ private theorem counters_number {a b : Rec.Market} (h : OnlyMarketCounters a b) 
 private theorem kept_data {c c' : Chain} {k : Pubkey} (owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner)
     (data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) (pid d : Pubkey) :
     (IsMarket c' pid d k ↔ IsMarket c pid d k) ∧ (IsDex c' pid k ↔ IsDex c pid k) ∧
-    marketNow c' k = marketNow c k ∧ dexNow c' k = dexNow c k := by
-  unfold IsMarket IsDex marketRec dexRec marketNow dexNow
+    marketNow c' k = marketNow c k ∧ dexNow c' k = dexNow c k ∧
+    (IsPortfolio c' pid d k ↔ IsPortfolio c pid d k) := by
+  unfold IsMarket IsDex IsPortfolio marketRec dexRec portfolioRec marketNow dexNow
   rw [owner, data]
-  exact ⟨Iff.rfl, Iff.rfl, rfl, rfl⟩
+  exact ⟨Iff.rfl, Iff.rfl, rfl, rfl, Iff.rfl⟩
 
-/-- Every DEX stays with its data, and every market afterwards was there with the same data. -/
+/-- Every DEX stays with its data, and every market and portfolio afterwards was there with the same data. -/
 private theorem step_of_data {pid : Pubkey} {c c' : Chain}
     (dexes : ∀ d, LiveDex c pid d → (c'.acctOrEmpty d).owner = (c.acctOrEmpty d).owner ∧
       (c'.acctOrEmpty d).data = (c.acctOrEmpty d).data ∧ (c'.acctOrEmpty d).lamports ≠ 0)
-    (markets : ∀ d k, IsMarket c' pid d k →
+    (records : ∀ d k, IsMarket c' pid d k ∨ IsPortfolio c' pid d k →
       (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
     Step pid c c' := by
   constructor
   · intro d live
     obtain ⟨owner, data, funded⟩ := dexes d live
-    obtain ⟨-, dex, -, next⟩ := kept_data owner data pid d
+    obtain ⟨-, dex, -, next, -⟩ := kept_data owner data pid d
     exact ⟨⟨dex.mpr live.1, funded⟩, by rw [next]; exact UInt64.le_refl _⟩
   · intro d k is
-    obtain ⟨owner, data⟩ := markets d k is
+    obtain ⟨owner, data⟩ := records d k (.inl is)
     obtain ⟨market, -, same, -⟩ := kept_data owner data pid d
     exact .inl ⟨market.mp is, by rw [same]; exact counters_refl _⟩
+  · intro d k is
+    obtain ⟨owner, data⟩ := records d k (.inr is)
+    obtain ⟨-, -, -, -, portfolio⟩ := kept_data owner data pid d
+    exact .inl (portfolio.mp is)
 
 private theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Step pid c c' := by
   have same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by
@@ -117,7 +126,7 @@ private theorem step_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero
   · rcases either k with same | ⟨gone, -⟩
     · rw [same]
       exact ⟨rfl, rfl⟩
-    · exact absurd (is.1.symm.trans gone) ours
+    · exact absurd ((is.elim (·.1) (·.1)).symm.trans gone) ours
 
 /-- Another program changes no data of this program's accounts, and what it gives to this program is all zeros. -/
 theorem other_step {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
@@ -149,31 +158,32 @@ theorem other_step {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.pr
       · exact ⟨(kept k before).1, (kept k before).2.1⟩
       -- an account that this program did not own before holds only zeros
       exfalso
-      obtain ⟨owner, size, magic, -⟩ := is
+      have facts : (c'.acctOrEmpty k).owner = dep.progId ∧ 4 ≤ (c'.acctOrEmpty k).data.size ∧
+          byteArrayReadU32 (c'.acctOrEmpty k).data 0 ≠ 0 := by
+        rcases is with ⟨owner, size, magic, -⟩ | ⟨owner, size, magic, -⟩
+        · have read : (marketRec c' k).magic = byteArrayReadU32 (c'.acctOrEmpty k).data 0 := rfl
+          refine ⟨owner, by rw [size]; decide, fun blank => ?_⟩
+          exact absurd (magic.symm.trans (read.trans blank)) (by decide)
+        · have read : (portfolioRec c' k).magic = byteArrayReadU32 (c'.acctOrEmpty k).data 0 := rfl
+          refine ⟨owner, by rw [size]; decide, fun blank => ?_⟩
+          exact absurd (magic.symm.trans (read.trans blank)) (by decide)
+      obtain ⟨owner, long, marked⟩ := facts
       cases now : c'.accts k with
       | none =>
         simp only [Chain.acctOrEmpty, now] at owner
         exact ours owner.symm
       | some a' =>
-        simp only [Chain.acctOrEmpty, now] at owner size
+        simp only [Chain.acctOrEmpty, now] at owner long marked
         have zeros := rules.assignZeroInit dep.progId k a' (Ne.symm notOurs) (by
           cases get : c.accts k with
           | none => exact .inl rfl
           | some a =>
             simp only [Chain.acctOrEmpty, get] at before
             exact .inr ⟨a, rfl, before⟩) now owner
-        have long : 4 ≤ a'.data.size := by
-          rw [size]
-          decide
-        have blank : byteArrayReadU32 a'.data 0 = 0 := by
-          unfold byteArrayReadU32
-          rw [zeros 0 (by omega), zeros 1 (by omega), zeros 2 (by omega), zeros 3 (by omega)]
-          rfl
-        have read : (marketRec c' k).magic = byteArrayReadU32 a'.data 0 := by
-          unfold marketRec Chain.acctOrEmpty
-          rw [now]
-          rfl
-        exact absurd (magic.symm.trans (read.trans blank)) (by decide)
+        refine marked ?_
+        unfold byteArrayReadU32
+        rw [zeros 0 (by omega), zeros 1 (by omega), zeros 2 (by omega), zeros 3 (by omega)]
+        rfl
 
 /-! ### A call that keeps the records -/
 
@@ -197,14 +207,17 @@ private theorem removed (c c' : Chain) (k : Pubkey) :
         simp only [removeEmptied, get, ite_eq_right gone]
       exact .inl (by simp [Chain.acctOrEmpty, kept, get])
 
-private theorem record_sizes : PflOff.size.toNat ≠ Market.size.toNat ∧ Dex.size.toNat ≠ Market.size.toNat ∧
+private theorem record_sizes : PflOff.size.toNat ≠ 0 ∧ 165 ≠ PflOff.size.toNat ∧
+    Rec.Portfolio.marker = MAGIC_PORTFOLIO ∧ PflOff.size.toNat ≠ Market.size.toNat ∧ Dex.size.toNat ≠ Market.size.toNat ∧
     Dex.size.toNat ≠ PflOff.size.toNat ∧ Market.size.toNat ≠ 0 ∧ 165 ≠ Market.size.toNat ∧
     165 ≠ Dex.size.toNat ∧ Rec.Market.size = Market.size ∧ Rec.Market.marker = MAGIC_MARKET := by decide
 
 /-- So a lemma that says `Kept` of a call gives its `Step`. -/
 theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
-    (kept : Kept pid dex sg c (removeEmptied c c')) (clean : NoRemains c c') : Step pid c c' := by
-  obtain ⟨pfl, dexSize, dexPfl, none, token, tokenDex, size, marker⟩ := record_sizes
+    (kept : Kept pid dex sg c (removeEmptied c c')) (clean : NoRemains c c') (named : LiveDex c pid dex) :
+    Step pid c c' := by
+  obtain ⟨zero, tokenPfl, portfolioMarker, pfl, dexSize, dexPfl, none, token, tokenDex, size, marker⟩ :=
+    record_sizes
   constructor
   · intro d ⟨⟨owner, long, magic⟩, funded⟩
     have now : ((removeEmptied c c').acctOrEmpty d).owner = pid ∧
@@ -277,6 +290,37 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
     | opened _ _ _ now _ => exact absurd (now.2.2.1.symm.trans long) pfl
     | dex _ post _ _ _ _ => exact absurd (post.2.symm.trans long) dexSize
     | token _ post _ => exact absurd (post.2.symm.trans long) token
+  · intro d k is
+    have is_ := is
+    obtain ⟨owner, long, magic, mine⟩ := is_
+    have there : (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k := by
+      refine (removed c c' k).resolve_right fun gone => ?_
+      rcases clean k gone.2.2.1 with same | empty
+      · exact gone.2.2.2 same
+      · exact zero (long.symm.trans empty)
+    have unchanged : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner →
+        (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data → IsPortfolio c pid d k := fun owner data =>
+      (kept_data owner data pid d).2.2.2.2.mp is
+    have read : ∀ x : Chain, (portfolioRec x k).dex = (Rec.Portfolio.readBytes (x.acctOrEmpty k).data).dex :=
+      fun _ => rfl
+    have h := kept k
+    rw [there] at h
+    cases h with
+    | same eq => exact .inl (unchanged (by rw [eq]) (by rw [eq]))
+    | paid eq _ => exact .inl (unchanged (by rw [eq]) (by rw [eq]))
+    | removed _ gone => exact absurd (long.symm.trans gone) zero
+    | closedMarket _ _ gone _ => exact absurd (long.symm.trans gone) zero
+    | closedPortfolio _ _ gone => exact absurd (long.symm.trans gone) zero
+    | market _ now _ _ _ => exact absurd (long.symm.trans (size ▸ now.2.2.1)) pfl
+    | portfolio was _ before stays =>
+      refine .inl ⟨was.2.1, was.2.2.1, was.2.2.2.trans portfolioMarker, ?_⟩
+      rw [read] at mine ⊢
+      exact before.trans (stays.symm.trans mine)
+    | opened _ _ _ _ opened =>
+      rw [read] at mine
+      exact .inr (mine.symm.trans opened ▸ named)
+    | dex _ post _ _ _ _ => exact absurd (post.2.symm.trans long) dexPfl
+    | token _ post _ => exact absurd (post.2.symm.trans long) tokenPfl
 
 /-! ### Histories -/
 
@@ -295,9 +339,11 @@ private theorem along (ops : OpsStep) {dep : Deployment} {Inv : Chain → Prop} 
     (keeps : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Inv a → Inv b) :
     Numbered c' dep.progId ∧ Inv c' := by
   have next : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Numbered b dep.progId := by
-    intro a b numbered step d k is
+    intro a b numbered step
+    refine ⟨fun d k is => ?_, fun d k is =>
+      (step.dexes d ((step.portfolios d k is).elim (numbered.portfolios d k) id)).1⟩
     rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, _, below⟩
-    · obtain ⟨live, below⟩ := numbered d k was
+    · obtain ⟨live, below⟩ := numbered.markets d k was
       obtain ⟨now, up⟩ := step.dexes d live
       rw [counters_number rules]
       exact ⟨now, UInt64.lt_of_lt_of_le below up⟩
@@ -329,14 +375,15 @@ theorem reached_numbered (ops : OpsStep) {dep : Deployment} {c : Chain}
     (reached : Reached Percolator.Core.dispatch dep c) : Numbered c dep.progId := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.dispatch dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have none : Numbered c₀ dep.progId := fun _ k is => absurd is.1 (fresh k)
+  have none : Numbered c₀ dep.progId :=
+    ⟨fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
   exact (along ops (Inv := fun _ => True) path start none trivial fun _ _ _ _ _ => trivial).1
 
 /-- **2a**, from the list of operations. -/
 theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
   intro dep d k c c' reached was ⟨between, path⟩ is same
   have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered d k was
+  obtain ⟨live, below⟩ := numbered.markets d k was
   let first := marketNow c k
   have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexNow x d).nextMarketId ∧
       (IsMarket x dep.progId d k → OnlyMarketCounters first (marketNow x k) ∨
@@ -366,5 +413,24 @@ theorem numbersAreNew (ops : OpsStep) : NumbersAreNew := by
   rcases step.markets d k after with ⟨was, _⟩ | ⟨_, above, below⟩
   · exact absurd was before
   · exact ⟨above, below⟩
+
+/-- **Whoever names a DEX names a real one**, from the list of operations. -/
+theorem namedDexIsReal (ops : OpsStep) {dep : Deployment} {c : Chain}
+    (reached : Reached Percolator.Core.dispatch dep c) {dex k : Pubkey}
+    (names : IsMarket c dep.progId dex k ∨ IsPortfolio c dep.progId dex k) :
+    IsRecord (c.acctOrEmpty dex) dep.progId Dex.size Rec.Dex.marker := by
+  have numbered := reached_numbered ops reached
+  have live : LiveDex c dep.progId dex :=
+    names.elim (fun is => (numbered.markets _ _ is).1) (numbered.portfolios _ _)
+  obtain ⟨⟨owner, size, magic⟩, funded⟩ := live
+  exact ⟨funded, owner, size, magic.trans (by decide)⟩
+
+/-- So an address that is no DEX yet is named by nobody: the premise of `InitDex.StartsBacked`. `Dex.size` is the
+    size that `IsDex` has today; it becomes `Rec.Dex.size` together with `IsDex`. -/
+theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
+    (reached : Reached Percolator.Core.dispatch dep c) {dex : Pubkey}
+    (new : ¬ IsRecord (c.acctOrEmpty dex) dep.progId Dex.size Rec.Dex.marker) (k : Pubkey) :
+    ¬ IsMarket c dep.progId dex k ∧ ¬ IsPortfolio c dep.progId dex k :=
+  ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩
 
 end Percolator.Core.Proofs.Never
