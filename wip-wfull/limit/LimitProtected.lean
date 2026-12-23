@@ -113,28 +113,6 @@ theorem answer_at (now : UInt64) :
         obtain ⟨b, before, after, at_, start, answer⟩ := ih mid s' as rest j o (by simpa using is)
         exact ⟨b, before, after, by simpa using at_, ⟨mid, one, start⟩, answer⟩
 
-/-- Every offer of a successful fill was answered by one order, eligible at the price that is now quoted. -/
-theorem answered_each (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount : j < d.count) (o : Offer)
-    (offer : d.offers[j]? = some o) :
-    ∃ (before : Orders) (i : Nat), i < 8 ∧
-      Answers d.now (view d.book.old.data).order (d.offers.take j)
-        (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
-      Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat := by
-  obtain ⟨answers, s', run, _, _, _, quotes, _⟩ := (ef.2.2.1 d ok).1
-  obtain ⟨a, before, after, at_, start, _, _, _, i, small, eligible, _⟩ := answer_at d.now _ _ _ _ run j o offer
-  have is : a = (view d.book.new.data).quote j := by
-    rw [quotes j inCount] at at_
-    exact (Option.some.inj at_).symm
-  have earlier : answers.take j = (List.range j).map fun k => (view d.book.new.data).quote k := by
-    apply List.ext_getElem?
-    intro k
-    by_cases small : k < j
-    · rw [List.getElem?_take_of_lt small, quotes k (by omega)]
-      simp [small]
-    · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
-  rw [earlier] at start
-  exact ⟨before, i, small, start, is ▸ eligible⟩
-
 /-- `limitMatcher_trigger_price_sound`, the price. The other conjuncts spoke of the deleted helper's stack. -/
 theorem trigger_price_sound (buy : Bool) (mark limit bps : UInt64) (maxDelta : Nat) :
     let slip := min (mark.toNat * bps.toNat / BPS_DEN.toNat) maxDelta
@@ -411,27 +389,106 @@ theorem cancel_clears_slot (oi : OnlyIf) (ef : Effects) (d : Cancel) (ok : d.ok)
   · exact word 64 (by omega) (by omega) w8 (by omega) c8
   exact word 72 (by omega) (by omega) w9 (by omega) (by omega)
 
-/-- `limitMatcher_oco_fill_cancels_sibling`: a dead order stays as it was through the whole call, and no offer is
-answered by it. -/
-theorem dead_order_untouched (ef : Effects) (d : Fill) (ok : d.ok) (k : Nat) (inBook : k < 8)
+/-- Offer `j` of a successful fill: the orders before and after it, and the order that answered it. -/
+theorem answer_of (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount : j < d.count) (o : Offer)
+    (offer : d.offers[j]? = some o) :
+    ∃ (before after : Orders) (i : Nat), i < 8 ∧
+      Answers d.now (view d.book.old.data).order (d.offers.take j)
+        (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
+      Answer d.now before o ((view d.book.new.data).quote j) after ∧
+      Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat ∧
+      after = Audit.filled d.now before i ((view d.book.new.data).quote j).qty := by
+  obtain ⟨answers, s', run, _, _, _, quotes, _⟩ := (ef.2.2.1 d ok).1
+  obtain ⟨a, before, after, at_, start, answer⟩ := answer_at d.now _ _ _ _ run j o offer
+  have is : a = (view d.book.new.data).quote j := by
+    rw [quotes j inCount] at at_
+    exact (Option.some.inj at_).symm
+  have earlier : answers.take j = (List.range j).map fun k => (view d.book.new.data).quote k := by
+    apply List.ext_getElem?
+    intro k
+    by_cases small : k < j
+    · rw [List.getElem?_take_of_lt small, quotes k (by omega)]
+      simp [small]
+    · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
+  rw [earlier] at start
+  rw [is] at answer
+  have whole := answer
+  obtain ⟨_, _, _, i, small, eligible, _, _, _, is'⟩ := answer
+  exact ⟨before, after, i, small, start, whole, eligible, is'⟩
+
+/-- `limitMatcher_oco_fill_cancels_sibling`: a slot that is dead when an offer comes (from the start, or killed by an
+earlier offer of the same call, as the other half of a linked pair is) does not answer it and is left as it is. -/
+theorem dead_order_untouched (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount : j < d.count) (o : Offer)
+    (offer : d.offers[j]? = some o) :
+    ∃ (before after : Orders) (i : Nat), i < 8 ∧
+      Answers d.now (view d.book.old.data).order (d.offers.take j)
+        (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
+      Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat ∧
+      after = Audit.filled d.now before i ((view d.book.new.data).quote j).qty ∧
+      ∀ k, (before k).active = 0 → i ≠ k ∧ after k = before k := by
+  obtain ⟨before, after, i, small, start, _, eligible, is⟩ := answer_of ef d ok j inCount o offer
+  refine ⟨before, after, i, small, start, eligible, is, fun k dead => ?_⟩
+  have other : i ≠ k := fun same => eligible.1 (same ▸ dead)
+  exact ⟨other, by rw [is]; exact filled_dead d.now before i _ k other.symm dead⟩
+
+/-- A slot that is dead when the call starts is the same after it. -/
+theorem dead_from_start (ef : Effects) (d : Fill) (ok : d.ok) (k : Nat) (inBook : k < 8)
     (dead : ((view d.book.old.data).order k).active = 0) :
-    (view d.book.new.data).order k = (view d.book.old.data).order k ∧
-      ∀ j < d.count, ∀ o, d.offers[j]? = some o → ∃ (before : Orders) (i : Nat), i < 8 ∧ i ≠ k ∧
-        before k = (view d.book.old.data).order k ∧
-        Answers d.now (view d.book.old.data).order (d.offers.take j)
-          (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
-        Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat := by
+    (view d.book.new.data).order k = (view d.book.old.data).order k := by
   obtain ⟨_, s', run, _, _, orders, _⟩ := (ef.2.2.1 d ok).1
-  have kept := answers_each d.now k _ _ _ _ run dead
-  refine ⟨(orders k inBook).trans kept.1, fun j inCount o offer => ?_⟩
-  obtain ⟨before, i, small, start, eligible⟩ := answered_each ef d ok j inCount o offer
-  have still := (answers_each d.now k _ _ _ _ start dead).1
-  refine ⟨before, i, small, fun same => ?_, still, start, eligible⟩
-  exact eligible.1 (by rw [same, still]; exact dead)
+  exact (orders k inBook).trans (answers_each d.now k _ _ _ _ run dead).1
+
+/-- `limitMatcher_stop_trigger_direction`, `..._trailing_...` and
+`tryFillOrderSlot_untriggered_stop_requires_trigger`, said of a fill: whatever answered offer `j` without having been
+triggered before met its trigger at that offer's mark. -/
+theorem fill_untriggered_requires_trigger (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount : j < d.count)
+    (o : Offer) (offer : d.offers[j]? = some o) :
+    ∃ (before : Orders) (i : Nat), i < 8 ∧
+      Answers d.now (view d.book.old.data).order (d.offers.take j)
+        (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
+      Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat ∧
+      ((before i).flags &&& FIRED = 0 →
+        let r := before i
+        let buy := r.buys ≠ 0
+        (r.kind = STOP → (buy → r.trigger ≤ o.mark) ∧ (¬ buy → o.mark ≤ r.trigger)) ∧
+        (r.kind = TAKE → (buy → o.mark ≤ r.trigger) ∧ (¬ buy → r.trigger ≤ o.mark)) ∧
+        (r.kind = TRAILING → ∃ delta : UInt64,
+          delta.toNat = (r.trigger.toNat * r.param.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
+          (buy → r.trigger + delta ≤ o.mark) ∧ (¬ buy → delta < r.trigger ∧ o.mark ≤ r.trigger - delta))) := by
+  obtain ⟨before, after, i, small, start, _, eligible, _⟩ := answer_of ef d ok j inCount o offer
+  exact ⟨before, i, small, start, eligible,
+    fun unfired => untriggered_requires_trigger d.now (before i) o _ eligible unfired⟩
+
+/-- `limitMatcher_trigger_price_sound`, said of a fill: the price quoted to offer `j` by a STOP or TAKE order is the old
+formula with the order's `param` as slippage and the market's band as its bound; by a TRAILING or TWAP order, the
+formula without slippage. -/
+theorem fill_price (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount : j < d.count) (o : Offer)
+    (offer : d.offers[j]? = some o) :
+    ∃ (before : Orders) (i : Nat), i < 8 ∧
+      Answers d.now (view d.book.old.data).order (d.offers.take j)
+        (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
+      let r := before i
+      let p := ((view d.book.new.data).quote j).price.toNat
+      let formula := fun (raw : Nat) =>
+        if r.limit = 0 then raw
+        else if decide (r.buys ≠ 0) then
+          if raw ≤ r.limit.toNat then raw else if o.mark.toNat ≤ r.limit.toNat then r.limit.toNat else 0
+        else if r.limit.toNat ≤ raw then raw else if r.limit.toNat ≤ o.mark.toNat then r.limit.toNat else 0
+      ((r.kind = STOP ∨ r.kind = TAKE) →
+        let slip := min (o.mark.toNat * r.param.toNat / BPS_DEN.toNat) (Audit.bps o.mark o.band)
+        p = formula (if decide (r.buys ≠ 0) then o.mark.toNat + slip else max 1 (o.mark.toNat - slip))) ∧
+      ((r.kind = TRAILING ∨ r.kind = TWAP) →
+        p = formula (if decide (r.buys ≠ 0) then o.mark.toNat else max 1 o.mark.toNat)) := by
+  obtain ⟨before, after, i, small, start, _, eligible, _⟩ := answer_of ef d ok j inCount o offer
+  exact ⟨before, i, small, start, fun k => stop_take_price d.now (before i) o _ eligible k,
+    fun k => trailing_twap_price d.now (before i) o _ eligible k⟩
 
 #print axioms place_requires_owner_signer
 #print axioms match_checks_lpPfl_and_caller
-#print axioms answered_each
+#print axioms answer_of
+#print axioms dead_from_start
+#print axioms fill_untriggered_requires_trigger
+#print axioms fill_price
 #print axioms trigger_price_sound
 #print axioms stop_take_price
 #print axioms trailing_twap_price
