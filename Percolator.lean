@@ -45,6 +45,7 @@ import Percolator.Vault.Audit.Payout
 import Percolator.Vault.Audit.Queue
 import Percolator.Vault.Audit.Reopen
 import Percolator.Vault.Audit.Requests
+import Percolator.Vault.Audit.SetVaultMatcher
 import Percolator.Vault.Impl.VaultDispatch
 import Percolator.Vault.Impl.VaultPause
 import Percolator.Vault.Impl.VaultPayout
@@ -61,6 +62,7 @@ import Percolator.Vault.Proofs.Records
 import Percolator.Vault.Proofs.ReopenPromises
 import Percolator.Vault.Proofs.ReopenWorks
 import Percolator.Vault.Proofs.RequestsPromises
+import Percolator.Vault.Proofs.SetMatcherPromises
 import Percolator.Vault.Proofs.RequestsRead
 import Percolator.Vault.Proofs.RequestsWorks
 import Percolator.Vault.Proofs.VaultDispatchRun

@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DispatchRows
-import Percolator.Vault.Impl.VaultQueue
+import Percolator.Vault.Impl.VaultSetMatcher
+import LeanSVM.Verify.ExactAccounts
 
 /-!
 # Percolator.Vault.Impl.VaultDispatch
@@ -12,8 +13,10 @@ namespace Percolator.PercolatorVault.V3
 
 open LeanSVM LeanSVM.Verify
 
-/-- Op 5 queues shares for withdrawal, Op 6 cancels the request. -/
-def rows : CheckedDispatch.OpcodeRows := [(5, Queue.requestEntry), (6, Queue.cancelEntry)]
+/-- Op 1 names the AMM context. Op 5 queues shares for withdrawal, Op 6 cancels the request. -/
+def rows : CheckedDispatch.OpcodeRows :=
+  [(1, CheckedDispatch.exactly 5 Queue.setMatcherEntry Err.invalidArgument), (5, Queue.requestEntry),
+    (6, Queue.cancelEntry)]
 
 def entry (input : Ptr) : SolanaM Unit := CheckedDispatch.dispatchRows rows Err.invalidInstructionData input
 
