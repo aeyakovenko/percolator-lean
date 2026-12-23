@@ -122,6 +122,8 @@ import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.ClearPositionRecords
+import Percolator.Core.Proofs.ClearPositionFacts
+import Percolator.Core.Proofs.ClearPositionPromises
 import Percolator.Core.Proofs.TradeRounding
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck
