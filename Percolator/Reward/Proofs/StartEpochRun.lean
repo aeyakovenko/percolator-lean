@@ -169,7 +169,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   obtain ⟨_, apart⟩ := prefixed
   have called : RanCalling (Handler.entry startEpoch LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix
       d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
+    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
       run, after, rfl⟩
   obtain ⟨count, a, b, saw, sat, read, computed, different, made, wrote⟩ :=
     Handler.ran_call startEpoch (start_safe _) (start_bounded _) claim_sized

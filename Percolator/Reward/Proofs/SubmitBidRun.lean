@@ -155,7 +155,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       clock.run run).1
   have called : RanCalling (submitBid.entry LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid
       d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
+    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
       run, after, rfl⟩
   obtain ⟨x, a, b, saw, sat, read, computed, allowed, moved⟩ :=
     submitBid.transferred bidTransfer (rest := fun _ _ _ => Pure.pure ())
