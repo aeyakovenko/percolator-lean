@@ -72,9 +72,11 @@ structure Purse where
 @[inline] def cutTooFar (contracts units : UInt64) : Bool :=
   if contracts = 0 then units ≠ 0 else contracts * 1000 < units
 
-/-- The market stays active only if some buffer is left and neither side is cut too far. -/
-@[inline] def staysActive (active : Bool) (buffer contracts units otherUnits : UInt64) : Bool :=
-  active && buffer ≠ 0 && !cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)
+/-- The market stays active only if some buffer is left and neither side is cut too far. `had` counts the contracts of
+    the closed position's side before the closing: a side that had none cannot be cut. -/
+@[inline] def staysActive (active : Bool) (buffer had contracts units otherUnits : UInt64) : Bool :=
+  active && buffer ≠ 0 &&
+    (had = 0 || (!cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)))
 
 /-- Close a broke position. The buffer pays what it can of the debt; the rest is missing in the market. The other side
     gives up as many contracts and keeps its units. If the buffer is empty then, or a side is cut too far, the market
@@ -89,7 +91,7 @@ structure Purse where
   let contracts ← checkedSub q.side.contracts closed
   let units ← checkedSub q.side.units q.trader.units
   let openPositions ← checkedSub q.rest.openPositions 1
-  let active := staysActive q.terms.active buffer contracts units q.rest.units
+  let active := staysActive q.terms.active buffer q.side.contracts contracts units q.rest.units
   let others ← checkedSub q.rest.contracts (if active then closed else 0)
   return { q with
     terms := { q.terms with active }, side := { q.side with contracts, units }, pool

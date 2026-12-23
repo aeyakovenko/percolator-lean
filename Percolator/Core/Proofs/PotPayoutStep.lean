@@ -1,7 +1,8 @@
 import Percolator.Core.Proofs.PaymentStep
 import Percolator.Core.Proofs.PotPayout
+import Percolator.Core.Proofs.SaneAfter
 
-/-! # Ops 9 and 25: a payout from a pot of a market changes only what the market counts -/
+/-! # Ops 9 and 25: a payout from a pot of a market changes only what the market counts, and keeps the DEX sane -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.PotPayout
@@ -27,14 +28,21 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
     exact ⟨out.1, out.2.2, out.2.1⟩
 
-theorem opStep_withdrawInsurance : OpStep IxOp.withdrawInsurance :=
-  opStep_of_handler (run := Impl.PotPayout.insuranceEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    potPayout_step (pot := .insurance) { d with enough := Nat.le_of_eq (exactCount .insurance d ok).symm } ok
+theorem potPayout_sane {pot : Pot} (d : Call pot) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
+    Positions.Sane d.committed d.pid dex :=
+  sane_payment (record := d.mkt.key) d ok (nothingElseChanges pot d ok).1 (by simp) (onlyThisPotPays pot d ok).2.2.1
+    (tokensArrive pot d ok).2.2 (staysSane pot d dex ok sane)
 
-theorem opStep_withdrawBuffer : OpStep IxOp.withdrawBuffer :=
-  opStep_of_handler (run := Impl.PotPayout.bufferEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    potPayout_step (pot := .buffer) { d with enough := Nat.le_of_eq (exactCount .buffer d ok).symm } ok
+theorem saneOpStep_withdrawInsurance : SaneOpStep IxOp.withdrawInsurance :=
+  saneOpStep_of_handler (run := Impl.PotPayout.insuranceEntry)
+    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+    let d : Call .insurance := { run with enough := Nat.le_of_eq (exactCount .insurance run ran).symm }
+    ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
+
+theorem saneOpStep_withdrawBuffer : SaneOpStep IxOp.withdrawBuffer :=
+  saneOpStep_of_handler (run := Impl.PotPayout.bufferEntry)
+    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+    let d : Call .buffer := { run with enough := Nat.le_of_eq (exactCount .buffer run ran).symm }
+    ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
 
 end Percolator.Core.Proofs.PotPayout

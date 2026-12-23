@@ -33,6 +33,11 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
    the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
    winds down with debts beyond its buffer.
+   WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
+   money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
+   the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
+   resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
+   paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
 A PORTFOLIO WITH A MATCHER: 2 and 4 hold for it too. Only its own matcher can trade for it, so 1 is left to that
 matcher.
@@ -84,14 +89,17 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
     = 0 ∧
   v.splIsNative = 0
 
+/-- Only the program signs for this address: it has no private key, only this program derives it, and no outside
+    program passes it on as a signer. On the real chain this holds for every vault. -/
+def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
+  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
+
 /-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
-    also stays usable and holds what the DEX owes. The vault is an address of the program (no private key), so on the
-    real chain no outsider can. -/
+    also stays usable and holds what the DEX owes. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault →
-    VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
+  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-! ## 1. Capital -/
 
@@ -196,11 +204,16 @@ def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units f
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
   Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
 
+/-- A margin covers `slots` slots and not one more: with one slot more there is a price path on which loss and fee
+    exceed the margin. -/
+def CoversExactly (m : Rec.Market) (slots : Nat) : Prop := Covers m slots ∧ ¬ Covers m (slots + 1)
+
 /-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
     update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
     price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
-    0.08% covers 71 / 89 / 149 / 224 slots. Funding is in all of this: `Takes` counts it within the limit. -/
+    0.08% covers 71 / 89 / 149 / 224 slots. These windows cannot be longer: with one slot more there is a price path
+    on which loss and fee exceed the margin. Funding is in all of this: `Takes` counts it within the limit. -/
 def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
   (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
     5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
@@ -208,8 +221,8 @@ def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
     (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
     (slots + 1) * m.maxMoveBps.toNat * (10000 + room) ≤ room * 20000 → Covers m slots) ∧
   (m.mmBps = 1000 → m.liqFeeBps = 50 →
-    (m.maxMoveBps = 25 → Covers m 71) ∧ (m.maxMoveBps = 20 → Covers m 89) ∧
-    (m.maxMoveBps = 12 → Covers m 149) ∧ (m.maxMoveBps = 8 → Covers m 224))
+    (m.maxMoveBps = 25 → CoversExactly m 71) ∧ (m.maxMoveBps = 20 → CoversExactly m 89) ∧
+    (m.maxMoveBps = 12 → CoversExactly m 149) ∧ (m.maxMoveBps = 8 → CoversExactly m 224))
 
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/

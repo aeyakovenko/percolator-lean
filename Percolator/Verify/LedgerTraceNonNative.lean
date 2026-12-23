@@ -342,6 +342,18 @@ theorem external_nonNative_splTransfer_discharges_token
   have hDstCloseEq : dst'.splCloseAuth = S.dstAcct.splCloseAuth :=
     spl_nonAmt_pk_eq hB S.hiDst rfl S.hNdDst hDstWrt S.hDstGet hDstPost S.hDstInit.2.1 hDstSz' hDstNonAmt
       (by decide) (fun m hm => Or.inr (by omega))
+  have hDstNativeEq : dst'.splIsNative = S.dstAcct.splIsNative :=
+    spl_nonAmt_u32_eq hB S.hiDst rfl S.hNdDst hDstWrt S.hDstGet hDstPost S.hDstInit.2.1 hDstSz' hDstNonAmt
+      (by decide) (fun m hm => Or.inr (by omega))
+  have hDstLamEq : dst'.lamports = S.dstAcct.lamports := by
+    have kept := commitTx_slot_lamports_of_mem_agree c ms sg ix progId sPost hB S.hiDst S.hNdDst
+      fun x lo hi => hFr x (by omega) fun hf => by
+        rcases hf with f | f
+        all_goals
+          unfold inSpan at f
+          omega
+    have write := (commitTx_writable_at_slot_some c ms sg sPost hDstWrt S.hiDst rfl S.hNdDst hDstPost).2
+    exact (congrArg ChainAcct.lamports write).trans (kept.trans (congrArg ChainAcct.lamports hOrD))
   have hExt : AgaveExternalIxStep splTokenProgId w.isOffCurve (· = w.vaultKey) w.allowedSigners c raw := by
     refine ⟨Nat.le_refl _, ?_, ?_, ?_⟩
     · intro k a hGet hOwnNe
@@ -385,9 +397,11 @@ theorem external_nonNative_splTransfer_discharges_token
           cases hGet
           refine Or.inl ⟨dst', hkD ▸ hDstPost, hDstInit', hDstMint', hDstWallet', hDstDelOpt',
             hDstDelEq, hDstCloseOptEq, hDstCloseEq, ?_⟩
+          refine ⟨?_, Nat.le_of_eq (congrArg UInt64.toNat hDstLamEq.symm), hDstNativeEq⟩
           rw [hDstBal', UInt64.toNat_add, Nat.mod_eq_of_lt hNoOv']
           exact Nat.le_add_right _ _
-        · exact Or.inl ⟨a, (hOtherEq k hkS hkD).trans hGet, hInit, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+        · exact Or.inl ⟨a, (hOtherEq k hkS hkD).trans hGet, hInit, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _,
+            Nat.le_refl _, rfl⟩
   have hAcc : NativeAccounting c raw := by
     intro k b hb hNat
     by_cases hkS : k = (ms[S.iSrc]'S.hiSrc).key

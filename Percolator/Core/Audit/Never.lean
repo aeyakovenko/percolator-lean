@@ -2,9 +2,9 @@ import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Accounts
 
-/-! # What never happens (nothing here is proved yet)
+/-! # What never happens (1, 3 and 4 are not proved yet)
 
-Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1 and 4:
+Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1, 4 and 5:
 a vault is an address that only the program signs for (`OnlyItSigns`). Core creates each vault as such an address,
 but which addresses are such is part of `dep`, which the reader chooses, so this is a condition on `dep`. -/
 set_option autoImplicit false
@@ -13,9 +13,8 @@ namespace Percolator.Core.Audit.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.Headline (OnlyItSigns)
 
-def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
-  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
 def dexNow (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
 def marketNow (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data
 def portfolioNow (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readBytes (c.acctOrEmpty k).data
@@ -62,9 +61,9 @@ def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : C
   (marketNow c' k).marketId = (marketNow c k).marketId → OnlyMarketCounters (marketNow c k) (marketNow c' k)
 
 /-- **2b. A DEX stays what it is.** Its vault and its mint never change. Only the number for the next market does, and
-    it never goes down. -/
+    it never goes down. The account keeps its SOL, so it stays alive. -/
 def ADexStays : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry), Next dep dex c e c' →
-  DexOf c' dep.progId dex ∧
+  DexOf c' dep.progId dex ∧ (c'.acctOrEmpty dex).lamports ≠ 0 ∧
   dexNow c' dex = { dexNow c dex with nextMarketId := (dexNow c' dex).nextMarketId } ∧
   (dexNow c dex).nextMarketId ≤ (dexNow c' dex).nextMarketId
 
@@ -73,6 +72,19 @@ def NumbersAreNew : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chai
   Next dep dex c e c' → ¬ MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
   (dexNow c dex).nextMarketId ≤ (marketNow c' k).marketId ∧
   (marketNow c' k).marketId < (dexNow c' dex).nextMarketId
+
+/-- Resolved, with no open position and nothing left in any pot. -/
+def Ended (m : Rec.Market) : Prop :=
+  m.status = STATUS_RESOLVED ∧ m.activeLegs = 0 ∧ m.totalPosPnl = 0 ∧ m.realizedPool = 0 ∧ m.insurance = 0 ∧
+  m.buffer = 0 ∧ m.rewardAccrued = 0
+
+/-- **2d. A market stays, with its rules and keys, until it has ended.** Its status only moves forward: active,
+    winding down, resolved. So no operation changes a key or a rule, and a market goes only when nothing is left. -/
+def AMarketStaysUntilItHasEnded : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k →
+  (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧
+    (marketNow c k).status ≤ (marketNow c' k).status) ∨
+  (Ended (marketNow c k) ∧ (c'.acctOrEmpty k).data.size = 0)
 
 /-- `b` is `a`, except for the money and the margins. So the owner, the matcher, the DEX and the number are the same. -/
 def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
@@ -100,5 +112,35 @@ def DexesAreApart : Prop := ∀ (dep : Deployment) (a b k j : Pubkey) (c c' : Ch
   (OfDex c dep.progId a k ∨ OfDex c' dep.progId a k) → (c'.acctOrEmpty k).data ≠ (c.acctOrEmpty k).data →
   OfDex c dep.progId b j →
   (c'.acctOrEmpty j).data = (c.acctOrEmpty j).data ∧ tokens c (vaultOf c b) ≤ tokens c' (vaultOf c b)
+
+/-- **5. What the program records rises by at most the tokens that arrived, and falls by at least the tokens that
+    left.** `mine` are the records that the step is about; no other record gains. This is about the total: that each
+    owner keeps their own capital is sentence 3 and `Headline.Untouched`. -/
+def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → OnlyItSigns dep (vaultOf c dex) → ∃ mine : List Pubkey, mine.Nodup ∧
+  owedByAll c' dep.progId dex mine + tokens c (vaultOf c dex) ≤
+    owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
+  ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k
+
+/-- A position of `p` after the step is new, has turned its side, or has more units than before. -/
+def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.side ≠ SIDE_FLAT ∧
+  ¬ ∃ l ∈ positions c p, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
+    l'.rawBasis.toNat ≤ l.rawBasis.toNat
+
+/-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
+def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧
+  ((portfolioNow c p).owner ∈ sg ∨
+   let ctx := (portfolioNow c p).matcherCtx
+   ctx ≠ Pubkey.zero ∧ ∃ call ∈ calls, (∃ writable signer, call.hasAccount ctx writable signer) ∧
+     call.programIs (c.acctOrEmpty ctx).owner)
+
+/-- **6. Your positions grow only with your consent.** If after a step a portfolio has a position that is new, has
+    turned its side, or has more units than before (a flat one that only holds an unpaid gain is not counted), then
+    the owner recorded before the step signed, or the matcher recorded before the step was called and Core accepted
+    its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only lose
+    units, never get new ones or a turned side. -/
+def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
+  PortfolioOf c dep.progId dex p ∧ Consented c p e
 
 end Percolator.Core.Audit.Never

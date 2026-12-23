@@ -529,7 +529,7 @@ theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (h
   | core => exact absurd rfl hp
   | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
-      (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
+      (coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
   | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
       (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)), .refl s⟩
@@ -622,7 +622,7 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     case core => exact absurd rfl hp
     case limitMatcher =>
       exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
-        (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
+        (LimitBook.Proofs.limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
     case oracleAmm =>
       exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
         (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
@@ -788,7 +788,7 @@ theorem compiled_6prog_refinement_witness :
   obtain ⟨s₁', hR₁, hOp₁⟩ := core_compiled_refines_opStep concreteTypedWorld S.bounds hPol h22 hSig hScp hR₀
   have hR₂ : Percolator6ChainRel concreteTypedWorld witC₂ s₁' := rely_preserves_rel hR₁
     (executeChainTxnWithCpi_slot ..) (coreRely_of_external (by decide)
-      (limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) (.nil _) _ _ _))
+      (LimitBook.Proofs.limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) (.nil _) _ _ _))
   have hNeC : witC₁ ≠ wChain := fun hEq => by
     have h100 : (dexOf (wChain.acctOrEmpty concreteTypedWorld.dexKey)).vaultBalance.toNat = 100 :=
       hR₀.coreVaultEq.symm

@@ -30,8 +30,8 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .oracleAdapter => OracleAdapter.dispatch
   | .oracleAmmMatcher => OracleAmmMatcher.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
-  | .matcher => Matcher.dispatch
-  | .limitMatcher => LimitMatcher.dispatch
+  | .matcher => PropAmm.entry
+  | .limitMatcher => LimitBook.entry
   | .evilMatcher => EvilMatcher.handleEvil
 
 /-- Opcode rows `(opcode, handler)` of the ten companion programs that dispatch on the first data byte.

@@ -8,8 +8,8 @@ import LeanSVM.Verify.WitnessAuto
 /-!
 # Percolator.Matchers.Proofs.Common
 
-Shared `AgaveTxBounds` -> `serializeTx` -> `commitTx` bridge lemmas for all three companion
-matcher programs (`Matcher`, `LimitMatcher`, `OracleAmmMatcher`).
+Shared `AgaveTxBounds` -> `serializeTx` -> `commitTx` bridge lemmas for the quote
+matcher programs (`Matcher`, `OracleAmmMatcher`).
 
 Because every companion matcher is zero-CPI and only mutates slot 0 (`ctx`) data bytes,
 one shared `slot0_commit_readback` lemma handles post-state byte/word/pubkey readback AND
