@@ -144,6 +144,20 @@ theorem claim_token_sizes (d : Claim) (h : d.ok) :
   have took := SplMintTo.minted_of_answered presents nodup accepted answered
   exact ⟨took.mintBytes.2.1.trans took.mintAccount.2, took.destinationBytes.2.1.trans took.destination.2.1⟩
 
+/-- The mint and the destination of a claim had their sizes before it. -/
+theorem claim_token_sizes_before (d : Claim) (h : d.ok) :
+    d.mint.old.data.size = 82 ∧ d.dest.old.data.size = 165 := by
+  have ours := (claim_both d h).1
+  obtain ⟨c₁, mem, inv, mem', wrote, presents, accepted, answered⟩ := claim_took d h
+  obtain ⟨nodup, mint, dest⟩ := claim_untouched d ours wrote
+  rw [d.policy.token_call presents.program (mintOp presents)] at accepted
+  have took := SplMintTo.minted_of_answered presents nodup accepted answered
+  have m : (c₁.acctOrEmpty d.mint.key).data.size = 82 := took.mintAccount.2
+  have t : (c₁.acctOrEmpty d.dest.key).data.size = 165 := took.destination.2.1
+  rw [mint] at m
+  rw [dest] at t
+  exact ⟨m, t⟩
+
 theorem claim_fine (d : Claim) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d h
   obtain ⟨chkEq, chkData, -, poolEq, poolData, -, only⟩ := claim_effect d h

@@ -78,4 +78,7 @@ def Submit.Scores : Prop := ∀ d : Submit, d.ok →
   d.chk.after.lastCountedSlot.toNat = (if 0 < d.added then d.to else d.seen) ∧
   d.chk.OnlyDataChanges ∧ d.OnlyChanges [d.pool.key, d.chk.key]
 
+/-- The pool stays a pool. -/
+def Submit.PoolStays : Prop := ∀ d : Submit, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL
+
 end Percolator.Incentives

@@ -108,7 +108,8 @@ theorem submit_works : Submit.Works := fun d allowed => by
   rw [size]
   decide
 
-theorem submit_scores : Submit.Scores := fun d h => by
+theorem submit_scores_stays : Submit.Scores ∧ Submit.PoolStays := by
+  refine forall_and.mp fun d => forall_and.mp fun h => ?_
   have allowed := submit_onlyIf d h
   obtain ⟨_, _, _, _, _, _, ⟨_, poolRec, _, _⟩, ⟨chkRec, kc, kt, kr, _, same, _⟩, len, _, fits, soon, total⟩ :=
     allowed
@@ -173,6 +174,14 @@ theorem submit_scores : Submit.Scores := fun d h => by
     split
     · exact nat _ small
     · rfl
+  have poolMark : byteArrayReadU32 d.pool.new.data 0 = POOL := by
+    change byteArrayReadU32 (d.account SubmitAcc.pool EpochPool.readBytes).new.data 0 = _
+    rw [poolData]
+    change byteArrayReadU32 (afterWrites d.pool.old poolWords) 0 = _
+    rw [TypedRecord.afterWrites_eq, EpochPool.set_marker _ _ (show 104 ≤ d.pool.old.data.size by omega)]
+    · rfl
+    · exact poolRec.2.2.2
+  refine ⟨?_, poolMark⟩
   refine ⟨?_, ?_, d.onlyData h wrote poolListed (List.not_mem_nil) poolRec.1 _, mark, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, d.onlyData h wrote chkListed (List.not_mem_nil) chkRec.1 _, ?_⟩
   · rw [poolAfter]
@@ -196,6 +205,9 @@ theorem submit_scores : Submit.Scores := fun d h => by
     match i with
     | 0 => exact (keyOf 0).symm ▸ List.Mem.head _
     | 1 => exact (keyOf 1).symm ▸ List.Mem.tail _ (List.Mem.head _)
+
+theorem submit_scores : Submit.Scores := submit_scores_stays.1
+theorem submit_poolStays : Submit.PoolStays := submit_scores_stays.2
 
 #print axioms submit_onlyIf
 #print axioms submit_works

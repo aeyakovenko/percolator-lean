@@ -26,7 +26,8 @@ def Claim.Did (d : Claim) : Prop :=
 def withData (a : ChainAcct) (w : HandlerContract.Contract.Words) : ChainAcct :=
   { a with data := DslLifecycle.applyWordsBytes a.data w }
 
-theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenProgId ∧ Claim.Did d := by
+theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenProgId ∧ Claim.Did d ∧
+    byteArrayReadU32 d.pool.new.data 0 = POOL := by
   obtain ⟨meets, pda, made⟩ := d.met_signed claim
     (show entry = CheckedDispatch.dispatchRows (rows.set 3 (3, CheckedDispatch.exactly 8
         (Handler.signedEntry mintAuthority claim mintTo (fun _ _ _ => true)) Err.invalidArgument))
@@ -90,6 +91,14 @@ theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenPro
     rw [ReceiptCheckpoint.readBytes_set d.chk.old.data [.header 1 0 0] (show 160 ≤ d.chk.old.data.size from
       Nat.le_of_eq chk.2.2.1.symm)]
     rfl
+  have poolMark : byteArrayReadU32 d.pool.new.data 0 = POOL := by
+    rw [poolNew]
+    unfold withData
+    dsimp only
+    rw [EpochPool.set_marker _ _ (show 104 ≤ d.pool.old.data.size from Nat.le_of_eq pool.2.2.1.symm)]
+    · rfl
+    · exact pool.2.2.2
+  refine ⟨?_, poolMark⟩
   refine ⟨chkRead, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine ⟨chk.1, by rw [chkNew]; rfl, ?_⟩
     rw [chkNew]

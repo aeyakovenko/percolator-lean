@@ -73,4 +73,7 @@ every real mint and token account, which the model does not know. -/
 def Claim.Tokens : Prop := ∀ d : Claim, d.mint.old.lamports ≠ 0 → d.dest.old.lamports ≠ 0 → d.ok →
   Minted d.c d.after d.mint.key d.dest.key d.auth.key (UInt64.ofNat d.payout)
 
+/-- The pool stays a pool. -/
+def Claim.PoolStays : Prop := ∀ d : Claim, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL
+
 end Percolator.Incentives

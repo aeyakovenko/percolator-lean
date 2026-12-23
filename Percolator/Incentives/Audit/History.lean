@@ -31,4 +31,18 @@ def RecordsAtTheirAddress : Prop := ∀ (dep : Deployment) (c : Chain), Reached 
     let r := AppliedProposal.readBytes a.data
     AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes r.cfg ++ pubkeyToBytes r.proposalKey) dep.progId k)
 
+def poolAt (c : Chain) (k : Pubkey) : EpochPool := EpochPool.readBytes (c.acctOrEmpty k).data
+def PoolIn (c : Chain) (pid k : Pubkey) : Prop := IsRecord (c.acctOrEmpty k) pid EpochPool.size POOL
+
+/-- `k` is still the same pool in `c'`: what it names and may mint is as it was, and what it has minted only grew. -/
+def SamePool (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop :=
+  let a := poolAt c k
+  let b := poolAt c' k
+  PoolIn c' pid k ∧ b.cfg = a.cfg ∧ b.target = a.target ∧ b.epoch = a.epoch ∧ b.epochMintCap = a.epochMintCap ∧
+  a.totalMinted.toNat ≤ b.totalMinted.toNat
+
+/-- No instruction closes a pool or changes what names it or what it may mint. -/
+def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
+  Reached entry dep c → HistoryPath (EntryStep dep) c history c' → PoolIn c dep.progId k → SamePool dep.progId c c' k
+
 end Percolator.Incentives
