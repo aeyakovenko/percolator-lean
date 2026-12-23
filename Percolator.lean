@@ -396,6 +396,9 @@ import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.PaysRows
 import Percolator.Core.Proofs.TradePays
+import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.UntouchedStep
+import Percolator.Core.Proofs.UntouchedRows
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
