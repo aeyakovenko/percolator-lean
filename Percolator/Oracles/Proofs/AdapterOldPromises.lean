@@ -1,12 +1,13 @@
 import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterRead
 
 /-!
 # Percolator.Oracles.Proofs.AdapterOldPromises
 
-The adapter promises of `TypedOracleAdapterSpecs`, about today's two handlers, derived from the
-sentences about the declared ones.
+The adapter promises about today's two handlers, those of `TypedOracleAdapterSpecs` and the two of
+`TypedCompanionFixes`, derived from the sentences about the declared ones.
 -/
 
 set_option autoImplicit false
@@ -40,11 +41,12 @@ theorem pinned_pyth_id {l : Nat} (lim : Limits) (quote : Bool) (x : Query.Inputs
 
 /-- `oracleAdapter_init_pins_feed_and_market`. -/
 theorem init_pins_feed_and_market (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
+    byteArrayReadU32 d.adapter.new.data 0 = Percolator.Oracle.Rec.Adapter.marker ∧
     ∃ bump, d.adapter.after = d.record bump ∧ (d.record bump).feedType = byteArrayRead d.ix 2 ∧
       (d.record bump).percProg = d.core.key ∧ (d.record bump).market = d.market.key ∧
       (d.record bump).feedId = byteArrayReadPubkey d.ix 28 := by
-  obtain ⟨⟨bump, _, after⟩, _⟩ := AdapterInit.effect d ok
-  exact ⟨bump, after, rfl, rfl, rfl, rfl⟩
+  obtain ⟨⟨bump, _, after⟩, marked, _⟩ := AdapterInit.effect d ok
+  exact ⟨marked, bump, after, rfl, rfl, rfl, rfl⟩
 
 /-- `oracleAdapter_init_pythV2_rejects_zero_feedId`. -/
 theorem init_pythV2_rejects_zero_feedId (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok)
@@ -55,6 +57,24 @@ theorem init_pythV2_rejects_zero_feedId (d : Percolator.Oracles.Audit.AdapterIni
 theorem init_maxFeedAge_capped (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
     1 ≤ byteArrayReadU64 d.ix 4 ∧ byteArrayReadU64 d.ix 4 ≤ MAX_ORACLE_STALENESS :=
   (AdapterInit.onlyIf d ok).args.age
+
+/-- `oracleAdapter_hybrid_ah_horizon_bounded`: after hours, a price is decided only within the
+horizon of the last publication that moved the average. -/
+theorem hybrid_horizon_bounded (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) (u : Update)
+    (hybrid : lim.hybrid = true)
+    (decided : (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) :
+    now.slot - a.movedAt ≤ lim.horizon := by
+  obtain ⟨_, _, source, _⟩ := AdapterCrank.source _ _ _ _ _ _ _ _ _ _ _ decided
+  unfold Percolator.Oracles.Audit.AdapterCrank.Base at source
+  rw [if_pos hybrid] at source
+  exact source.2.2.2.2
+
+/-- `oracleAdapter_carry_preserves_base_clock`: a publication stored before moves neither the average
+nor the slot the horizon is counted from. -/
+theorem carry_preserves_clock (s : Side) (r : Reading) (a : Average) (alpha dev slot : UInt64)
+    (carried : moves s r = false) : (average s r a alpha dev slot).movedAt = a.movedAt :=
+  congrArg Average.movedAt (AdapterCrank.averageOnce s r a alpha dev slot carried)
 
 end Percolator.Oracles.Proofs.AdapterOldPromises
 
