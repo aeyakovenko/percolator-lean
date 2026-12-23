@@ -1,4 +1,4 @@
-import Percolator.Vault.Impl.Layout
+import Percolator.Vault.Impl.VaultSpecs
 import LeanSVM.Verify.VerifiedHandler
 import LeanSVM.Verify.QueryTrailingDecode
 import LeanSVM.Verify.DslLoop
@@ -17,18 +17,10 @@ open LeanSVM.Verify.VerifiedHandler (VerifiedHandler2 AccountSpec guardedRead ch
 open LeanSVM.Verify.DslPubkeyQuery (readKey)
 open Percolator Percolator.PercolatorVault
 
-def vaultSpec {ι : Type} : AccountSpec ι :=
-  { writable := true, owner := .program, minSize := PvOff.size,
-    tag := some (PvOff.magic, MAGIC_PVAULT), errTag := PErr.invalidMagic }
-
-def receiptSpec {ι : Type} : AccountSpec ι :=
-  { writable := true, owner := .program, minSize := PvRecOff.size,
-    tag := some (PvRecOff.magic, MAGIC_PVREC), errTag := PErr.invalidMagic }
-
 /-- A vault and a receipt of it that belongs to the signer. Accounts 0, 1, 2 of both operations. -/
 @[inline] def ownReceipt {ι : Type} {l : Nat} (vault receipt owner : ι) : Query ι l Unit := do
-  check ((← size vault) == PvOff.size) Err.invalidAccountData
-  check ((← size receipt) == PvRecOff.size) Err.invalidAccountData
+  exactSize vault PvOff.size
+  exactSize receipt PvRecOff.size
   check (← same (.field receipt PvRecOff.vault) (.account vault)) VErr.vaultMismatch
   check (← same (.field receipt PvRecOff.owner) (.account owner)) PErr.ownerMismatch
 
@@ -57,7 +49,7 @@ def marketSpec : AccountSpec (Option (Fin 5)) :=
     check ((← (legs (3 : Fin 5)).byte i LegOff.bankruptMark.toNat) == 0) PErr.insufficientMargin
     findTrailing ((legs 3).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
       marketSpec do
-      check ((← size none) == Market.size) Err.invalidAccountData
+      exactSize none Market.size
       let leg := legs (some (3 : Fin 5))
       let kSide ← word none (if side == SIDE_LONG then MktOff.kLong else MktOff.kShort)
       check ((← leg.word i LegOff.entryK.toNat) == kSide) PErr.stalePortfolioLeg
@@ -99,7 +91,7 @@ def request (now : UInt64) : VerifiedHandler2 (Fin 5) 17 Request Queued where
     ownReceipt 0 1 2
     check (← same (.account 4) (.field 0 PvOff.percProg)) VErr.progMismatch
     check (← same (.account 3) (.field 0 PvOff.vaultPortfolio)) VErr.pflMismatch
-    check ((← size 3) == PflOff.size) Err.invalidAccountData
+    exactSize 3 PflOff.size
     let asked ← arg 1
     let minCap ← arg 9
     let shares ← word 1 PvRecOff.shares
@@ -175,7 +167,7 @@ def cancel : VerifiedHandler2 (Fin 3) 1 Cancel (UInt64 × UInt64) where
 
 /-- Markets of the open positions follow the five declared accounts. -/
 def requestEntry (input : Ptr) : SolanaM Unit := do
-  unroll_entry_flat [request, freshLeg, legs, marketSpec, vaultSpec, receiptSpec, ownReceipt, accrued,
+  unroll_entry_flat [request, freshLeg, legs, marketSpec, vaultSpec, receiptSpec, ownReceipt, exactSize, accrued,
     withPrefixTrailing, findTrailing, withTrailing, Cursor.extend, VerifiedHandler2.run, VerifiedHandler2.toUpdate2,
     guardedRead, checkSpecs, checkDistinct, Query.Update2.run, AccountSpec.check, Writes.put, Writes.nil,
     SlotTable.allSlots, SlotTable.foldSlots, foldList]
