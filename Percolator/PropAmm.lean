@@ -68,6 +68,7 @@ structure Quoting where
     Query.check ((← Context.q.paused 0) == 0) paused
     let count := (← Query.argByteAt 1).toUInt64
     Query.check (1 <= count && count <= 8 && 16 + count * 48 <= (← Query.ixLen)) Err.invalidInstructionData
+    Query.check ((← Context.q.maxFillQty 0) > 0) PErr.invalidParams
     return ⟨← Query.arg 8, count⟩
   compute := fun r _ => Pure.pure r
   -- the number that the answer carries; the loop then answers the asks

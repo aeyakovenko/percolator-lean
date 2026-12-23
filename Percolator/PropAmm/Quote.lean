@@ -84,7 +84,7 @@ decreasing_by all_goals
   let mark ← loadU64 item 24
   let band ← loadU64 item 32
   SolanaM.require (old == 0) PErr.oracleStale
-  SolanaM.require (takerBuys <= 1 && asked > 0 && mark > 0 && mark <= MAX_PRICE) PErr.invalidParams
+  SolanaM.require (takerBuys <= 1 && asked > 0 && mark > 0 && mark <= MAX_PRICE && band <= BPS_DEN) PErr.invalidParams
   let allowed := (← loadU8 d 201).toUInt64
   SolanaM.require (allowed <= 8) marketNotAllowed
   listed d market 0 allowed
@@ -140,7 +140,8 @@ def answerE (takerBuys : UInt8) (mark band qty impact : UInt64) (half : Nat) : E
 def quoteE (ix table : ByteArray) (count : UInt64) (j : Nat) : Except UInt64 (UInt64 × UInt64) := do
   let a := itemAt ix j
   if a.old ≠ 0 then .error PErr.oracleStale
-  else if ¬(a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE) then .error PErr.invalidParams
+  else if ¬(a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.band ≤ BPS_DEN) then
+    .error PErr.invalidParams
   else if ¬ (byteArrayRead table 201).toNat ≤ 8 then .error marketNotAllowed
   else if isListed table a.market = false then .error marketNotAllowed
   else if ¬ (byteArrayReadU64 table 176).toNat ≤ 10000 then .error PErr.invalidParams

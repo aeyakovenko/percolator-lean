@@ -383,20 +383,20 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   rw [ite_eq_right (not_not_intro old)]
   simp only [old, beq_self_eq_true, ↓reduceIte]
   rw [require_then]
-  by_cases params : a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE
+  by_cases params : a.takerBuys ≤ 1 ∧ 0 < a.asked ∧ 0 < a.mark ∧ a.mark ≤ MAX_PRICE ∧ a.band ≤ BPS_DEN
   case neg =>
     have no : (decide (a.takerBuys ≤ 1) && decide (a.asked > 0) && decide (a.mark > 0) &&
-        decide (a.mark ≤ MAX_PRICE)) = false := by
+        decide (a.mark ≤ MAX_PRICE) && decide (a.band ≤ BPS_DEN)) = false := by
       rw [Bool.eq_false_iff]
       intro h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact params ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+      exact params ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
     rw [ite_eq_left params]
     simp only [no, Bool.false_eq_true, ↓reduceIte]
   have yes : (decide (a.takerBuys ≤ 1) && decide (a.asked > 0) && decide (a.mark > 0) &&
-      decide (a.mark ≤ MAX_PRICE)) = true := by
+      decide (a.mark ≤ MAX_PRICE) && decide (a.band ≤ BPS_DEN)) = true := by
     simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨params.1, params.2.1⟩, params.2.2.1⟩, params.2.2.2⟩
+    exact ⟨⟨⟨⟨params.1, params.2.1⟩, params.2.2.1⟩, params.2.2.2.1⟩, params.2.2.2.2⟩
   rw [ite_eq_right (not_not_intro params)]
   simp only [yes, ↓reduceIte]
   rw [load_then c1, require_then]
