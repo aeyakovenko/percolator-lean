@@ -84,11 +84,10 @@ def CalledOnce (c : Chain) (calls : List CpiCall) (matcher ctx maker instruction
 
 /-! ### What counts as an answer -/
 
-/-- The account `a` after the call belongs to the matcher, and holds a good answer to `request`, as a matcher promises
-it (`MatcherRequest.GoodAnswer`). -/
-def Answered (c : Chain) (matcher maker ctx : Pubkey) (os : List OrderLine) (a : ChainAcct) : Prop :=
-  a.owner = matcher ∧
-  MatcherRequest.GoodAnswer a.data (number c ctx) os.length
+/-- The account's data after the call is a good answer to `request`, as a matcher promises it
+(`MatcherRequest.GoodAnswer`). Who owns the account is checked before the call (13). -/
+def Answered (c : Chain) (maker ctx : Pubkey) (os : List OrderLine) (answer : ByteArray) : Prop :=
+  MatcherRequest.GoodAnswer answer (number c ctx) os.length
     (MatcherRequest.row ⟨(request c maker ctx os).bytes.toArray⟩)
 
 /-- Every quoted price is within the taker's limit. The matcher never sees the limit, so this is Core's side. -/
@@ -103,9 +102,8 @@ def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker
   (c.acctOrEmpty ctx).executable = false ∧
   Accepts cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c ∧
   ∀ c₂, AfterCall cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c c₂ →
-    let a := c₂.acctOrEmpty ctx
-    Answered c matcher maker ctx os a ∧ WithinLimits os a.data ∧
-      CanTrade c taker maker (fillsAt taker maker os a.data)
+    let answer := (c₂.acctOrEmpty ctx).data
+    Answered c maker ctx os answer ∧ WithinLimits os answer ∧ CanTrade c taker maker (fillsAt taker maker os answer)
 
 /-- 5, for the maker: up to date BEFORE the call in all their markets, the traded ones too. A matcher sees settled
 numbers of the portfolio that it trades for, and needs no check of its own for that. -/
@@ -175,7 +173,7 @@ def AskedOnce : Prop := ∀ t : Call, t.Happened →
 
 /-- 15. **Only a good answer to this very call counts.** -/
 def OnlyGoodAnswers : Prop := ∀ t : Call, t.Happened →
-  Answered t.c t.matcher.key t.maker.key t.ctx.key t.orders t.ctx.new ∧ WithinLimits t.orders t.ctx.new.data
+  Answered t.c t.maker.key t.ctx.key t.orders t.ctx.new.data ∧ WithinLimits t.orders t.ctx.new.data
 
 /-- 18. **A call succeeds if the matcher answers well.** -/
 def AnsweredTradesWork : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
