@@ -30,9 +30,9 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
    units. Lent insurance is back once every position is settled, while the market is active (with one exception,
    4b). With a keeper that refreshes and takes over everything at least every 3 price updates, the buffer pays
-   nothing. (5 updates, if nobody holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
-   the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
-   winds down with debts beyond its buffer.
+   nothing. (5 updates, if nobody holds an unpaid gain. An update moves price and funding together at most
+   `maxMoveBps`, half of it in the slot after the last one.) Insurance is lent against the limit above only, whoever
+   owes the money. It is lost only if the market winds down with debts beyond its buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
    money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
    the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
