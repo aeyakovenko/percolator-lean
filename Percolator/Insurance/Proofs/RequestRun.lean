@@ -2,6 +2,7 @@ import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Audit.InsuranceRequest
 import Percolator.Insurance.Proofs.DepositRun
+import Percolator.Insurance.Proofs.Records
 
 /-!
 # Percolator.Insurance.Proofs.RequestRun
@@ -46,8 +47,7 @@ theorem request_bounded : request.toUpdateEv.Bounded := by
 
 theorem request_safe : request.toUpdateEv.Safe := by
   refine request.safe (.tail _ (.head _)) rfl rfl fun _ _ _ _ _ _ _ _ _ => ?_
-  simp [Contract.Fits, request, Writes.put, Writes.nil]
-  decide
+  exact Rec.Receipt.set_fits _ _ (by decide)
 
 abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
 abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
@@ -69,7 +69,9 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
                 lent := (marketOf x).insFronted, buffer := (marketOf x).buffer }
 
 theorem read_iff : requestRead.eval x = .ok a ↔ ReadOk x a := by
-  svm_query_ok [requestRead]
+  svm_query_ok [requestRead, Rec.Pool.q.withdrawDelaySlots, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
+    Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Core.Rec.Market.q.marketId,
+    Core.Rec.Market.q.insurance, Core.Rec.Market.q.insFronted, Core.Rec.Market.q.buffer]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩
     exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, of_decide_eq_true h4, h5, h6, h7,
