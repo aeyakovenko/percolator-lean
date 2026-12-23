@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.PotPayout
+import Percolator.Core.Audit.Vocabulary
 import Percolator.Core.Abi.Fixtures
 
 /-! # One payout from each pot, and the same call without the signature -/
