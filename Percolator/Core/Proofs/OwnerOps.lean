@@ -524,4 +524,97 @@ theorem market_money : CloseMkt.TheMoneyIsThere := by
   · exact sum
   · rfl
 
+/-! ### What a history of calls keeps -/
+
+/-- The two kinds of record have different lengths, so an account is never both. -/
+theorem not_both {a b : ChainAcct} {pid : Pubkey}
+    (market : IsRecord a pid Rec.Market.size Rec.Market.marker)
+    (portfolio : PortfolioAt b pid) : a.data ≠ b.data := fun same => by
+  obtain ⟨_, _, m, _⟩ := market
+  obtain ⟨_, _, p, _⟩ := portfolio
+  rw [same, p] at m
+  exact absurd m (by decide)
+
+/-- A call that writes no market keeps resolved markets. -/
+theorem keeps_resolved_untouched {c c' : Chain} {pid : Pubkey}
+    (same : ∀ k, IsRecord (c.acctOrEmpty k) pid Rec.Market.size Rec.Market.marker →
+      (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : keepsResolved pid c c' := by
+  intro k market
+  dsimp only
+  intro resolved
+  right
+  rw [same k market]
+  exact ⟨resolved, UInt64.le_refl _, UInt64.le_refl _⟩
+
+theorem matcher_keepsResolved (d : Matcher) (ok : d.ok) : keepsResolved d.pid d.c d.after := by
+  have record := (matcher_onlyIf d ok).2.2.2.2.2.1
+  have only := (matcher_effect d ok).2.2.2.2
+  refine keeps_resolved_untouched fun k market => ?_
+  have other : k ≠ d.pfl.key := fun h => not_both market record (by rw [h]; rfl)
+  rw [d.after_of_onlyChanges ok only (by simpa using other)]
+
+theorem matcher_keepsFlatUnlocked (d : Matcher) (ok : d.ok) : keepsFlatUnlocked d.pid d.c d.after := by
+  have effect := matcher_effect d ok
+  intro k _ before
+  by_cases at_ : k = d.pfl.key
+  · subst at_
+    intro j small
+    have same : place (d.after.acctOrEmpty d.pfl.key).data j = place (d.c.acctOrEmpty d.pfl.key).data j :=
+      effect.2.1 j small
+    unfold place at same
+    simp only [same]
+    exact before j small
+  · rw [d.after_of_onlyChanges ok effect.2.2.2.2 (by simpa using at_)]
+    exact before
+
+theorem portfolio_keepsResolved (d : ClosePfl) (ok : d.ok) : keepsResolved d.pid d.c d.after := by
+  have record := (portfolio_onlyIf d ok).2.2.2.2.2.2.1
+  obtain ⟨_, paid, _, only⟩ := portfolio_closed d ok
+  refine keeps_resolved_untouched fun k market => ?_
+  have other : k ≠ d.pfl.key := fun h => not_both market record (by rw [h]; rfl)
+  by_cases dest : k = d.owner.key
+  · rw [dest, paid]
+  · rw [d.after_of_onlyChanges ok only (by simp [other, dest])]
+
+theorem portfolio_keepsFlatUnlocked (d : ClosePfl) (ok : d.ok) : keepsFlatUnlocked d.pid d.c d.after := by
+  obtain ⟨closed, paid, _, only⟩ := portfolio_closed d ok
+  intro k record before
+  have other : k ≠ d.pfl.key := fun h => by
+    have size : (d.after.acctOrEmpty d.pfl.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+    have empty : (d.after.acctOrEmpty d.pfl.key).data.size = 0 := (gone d ok d.pfl.key closed.2.1 closed.2.2).1
+    exact absurd (empty.symm.trans size) (by decide)
+  by_cases dest : k = d.owner.key
+  · rw [dest, paid]
+    exact dest ▸ before
+  · rw [d.after_of_onlyChanges ok only (by simp [other, dest])]
+    exact before
+
+theorem market_keepsResolved (d : CloseMkt) (ok : d.ok) : keepsResolved d.pid d.c d.after := by
+  obtain ⟨closed, paid, _, only⟩ := market_closed d ok
+  intro k _
+  dsimp only
+  intro resolved
+  by_cases at_ : k = d.mkt.key
+  · exact .inl (at_ ▸ (gone d ok _ closed.2.1 closed.2.2).1)
+  right
+  have same : (d.after.acctOrEmpty k).data = (d.c.acctOrEmpty k).data := by
+    by_cases dest : k = d.dest.key
+    · rw [dest, paid]
+    · rw [d.after_of_onlyChanges ok only (by simp [at_, dest])]
+  rw [same]
+  exact ⟨resolved, UInt64.le_refl _, UInt64.le_refl _⟩
+
+theorem market_keepsFlatUnlocked (d : CloseMkt) (ok : d.ok) : keepsFlatUnlocked d.pid d.c d.after := by
+  obtain ⟨closed, paid, _, only⟩ := market_closed d ok
+  intro k record before
+  have other : k ≠ d.mkt.key := fun h => by
+    have size : (d.after.acctOrEmpty d.mkt.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+    have empty : (d.after.acctOrEmpty d.mkt.key).data.size = 0 := (gone d ok d.mkt.key closed.2.1 closed.2.2).1
+    exact absurd (empty.symm.trans size) (by decide)
+  by_cases dest : k = d.dest.key
+  · rw [dest, paid]
+    exact dest ▸ before
+  · rw [d.after_of_onlyChanges ok only (by simp [other, dest])]
+    exact before
+
 end Percolator.Core.Audit.OwnerOps

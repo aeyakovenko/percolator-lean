@@ -2,6 +2,7 @@ import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Dispatch
 import Percolator.Core.Records
 import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.Resolved
 
 /-!
 # Who may trade for a portfolio, and closing what is empty (Core Ops 22, 19 and 26)
