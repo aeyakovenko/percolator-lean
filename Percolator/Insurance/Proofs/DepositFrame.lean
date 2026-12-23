@@ -354,7 +354,7 @@ def Deposited (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey
     let back := minted.toNat * (cash + amount) / newTotal.toNat
     let shares := r.shares + minted
     owner.key ∈ sg ∧ PoolBound c pid pool.key core.key dex.key mkt.key mint.key ∧
-    (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId) ∧
+    tok.key = splTokenProgId ∧
     insMktMatchesPool c pool.key mkt.key = true ∧ m.status = STATUS_ACTIVE ∧ (p.kind = 0 → m.insFronted = 0) ∧
     (c.acctOrEmpty receipt.key).owner = pid ∧ (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
     (if r.magic = 0 then receipt.key ∈ sg ∧ r.shares = 0 ∧ r.pending = 0 ∧ r.unlock = 0 ∧ r.requestSlot = 0 ∧

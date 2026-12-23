@@ -92,9 +92,9 @@ theorem request_after (r : ChainAcct) (size : r.data.size = 136) (a : RequestRea
 
 /-- The five writes, seen as fields of the receipt. -/
 theorem cancel_after (a : ChainAcct) (size : a.data.size = 136) (slot : UInt64) :
-    InsReceiptView.readBytes (afterWrites a (cancelWords slot)) = { InsReceiptView.readBytes a.data with
+    InsReceiptView.readBytes (afterWrites a (CancelRun.cancelWords slot)) = { InsReceiptView.readBytes a.data with
       pending := 0, requestSlot := 0, unlock := 0, exitCap := 0, startSlot := slot } ∧
-    (afterWrites a (cancelWords slot)).size = a.data.size := by
+    (afterWrites a (CancelRun.cancelWords slot)).size = a.data.size := by
   constructor
   · simp (disch := first | omega | (simp [patch_size, size])) [InsReceiptView.readBytes, afterWrites,
       Contract.words, Contract.apply,
@@ -177,6 +177,7 @@ theorem request_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (
   have now := after_one wrote kept _ r get funded
   rw [ite_eq_left rfl] at now
   have signed : x.key 2 ∈ sg := saw.signed (sat _ (.tail _ (.tail _ (.head _)))) rfl
+  change _ = some { r with data := afterWrites r (requestWords a c.slot b) } at now
   obtain ⟨seen, stay⟩ := request_after r size a c.slot b
   have named := read.owner
   have none_ := read.pending

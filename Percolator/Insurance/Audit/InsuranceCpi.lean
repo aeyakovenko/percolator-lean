@@ -275,6 +275,7 @@ def DelayedExitLive : Prop :=
     LocalTxSetup c reqMs [owner] (requestWithdrawIx req) pid → InsLive c reqMs →
     LocalTxSetup c wdMs [owner] (withdrawIx req) pid → InsLive c wdMs →
     PoolBound c pid pool core dex mkt mint → RecBound c pid receipt pool owner →
+    (c.acctOrEmpty pool).data.size = InsPoolOff.size.toNat →
     0 < p0.delay → r0.pending = 0 → 0 < req → req ≤ r0.shares → r0.shares ≤ p0.totalShares →
     0 < floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat →
     floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat < 2 ^ 64 →
