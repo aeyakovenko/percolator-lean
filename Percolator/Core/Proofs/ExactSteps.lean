@@ -252,7 +252,7 @@ theorem share_places (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) : share c 
   | cons j js ih =>
     by_cases used : (positionIn (c.acctOrEmpty p).data j).active ≠ 0 <;>
       by_cases here : (positionIn (c.acctOrEmpty p).data j).market = k <;>
-      simp_all [List.filter_cons]
+      simp_all
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_keeps (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex)

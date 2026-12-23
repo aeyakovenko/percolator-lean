@@ -93,6 +93,16 @@ def SaneOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) meta
   byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
   Step dep.progId c c' ∧ ∀ dex, Positions.Sane c' dep.progId dex
 
+/-- From `OpStep` and the operation's own proof that `Sane` is kept. -/
+theorem saneOpStep_of {op : UInt8} (step : OpStep op)
+    (keeps : ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
+      Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
+      byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+      ∀ dex, Positions.Sane c' dep.progId dex) : SaneOpStep op :=
+  fun dep c c' metas sg data calls reached numbered sane byte one =>
+    ⟨step dep c c' metas sg data calls reached numbered byte one,
+      keeps dep c c' metas sg data calls reached numbered sane byte one⟩
+
 theorem saneOpStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (dep : Deployment) (d : Attempt run op 0), d.ok → d.pid = dep.progId →
