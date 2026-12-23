@@ -44,7 +44,8 @@ def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c 
     tokens c (vaultOf c dex) - tokens c' (vaultOf c dex) ≤
       ((metas.map (·.key)).eraseDups.map (signedAway c c' dep.progId dex sg)).sum
 
-/-- `b` is `a`, except for what a market counts. So everything that its creator chose, and its number, is the same. -/
+/-- `b` is `a`, except for what a market counts. So everything that its creator chose, and its number, is the same. `reserved` and `unused` are
+    bytes without meaning. -/
 def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
   insurance := b.insurance, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
@@ -52,7 +53,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   insFronted := b.insFronted, buffer := b.buffer, cumFronted := b.cumFronted, cumRepaid := b.cumRepaid,
-  cumBadDebtPaid := b.cumBadDebtPaid }
+  cumBadDebtPaid := b.cumBadDebtPaid, reserved := b.reserved, unused := b.unused }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
 def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),

@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.Deposit
 import Percolator.Core.Proofs.Pots
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Proofs.PortfolioSane
 
 /-!
 # What one operation does to the records, for the page of what never happens
@@ -448,5 +449,57 @@ theorem pots_kept (d : Audit.Pots.Call) (ok : d.ok) (funded : d.funded) :
     unfold Chain.acctOrEmpty
     rw [gone]
     rfl
+
+private theorem sides_keep_rules {a b : Rec.Market} {u v : UInt32}
+    (h : Audit.Positions.OnlyMoneyAndSides (Rec.Market.toLayout u a) (Rec.Market.toLayout v b)) :
+    OnlyMarketCounters a b := by
+  unfold Audit.Positions.OnlyMoneyAndSides Rec.Market.toLayout at h
+  unfold OnlyMarketCounters
+  cases a
+  cases b
+  simp only [Percolator.Market.mk.injEq] at h
+  simp only [Rec.Market.mk.injEq]
+  simp_all
+
+/-- Refresh and mode 0 of the liquidation. -/
+theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
+    (h : r.Happened) (funded : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key), (r.c.acctOrEmpty k).lamports ≠ 0) :
+    Kept r.pid r.dex.key r.sg r.c r.after := by
+  intro k
+  have isP := PortfolioThen.is_portfolio which h
+  rcases PortfolioSane.kinds which h k with rfl | ⟨l, m, rfl⟩ | same
+  · have after := (PortfolioSane.portfolio_iff which h r.portfolio.key).mpr isP
+    obtain ⟨-, mine, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
+    have lives := funded r.portfolio.key (List.mem_cons_self ..)
+    have still : (r.after.acctOrEmpty r.portfolio.key).lamports ≠ 0 := by
+      change r.portfolio.new.lamports ≠ 0
+      rw [mine.2.1]
+      exact lives
+    have dexOf : ∀ c, (Rec.Portfolio.readBytes (c.acctOrEmpty r.portfolio.key).data).dex =
+        (Audit.portfolioRec c r.portfolio.key).dex := fun c => by
+      unfold Audit.portfolioRec
+      rw [Rec.Portfolio.layout_readBytes]
+      rfl
+    exact .portfolio ⟨lives, isP.1, isP.2.1, isP.2.2.1⟩ ⟨still, after.1, after.2.1, after.2.2.1⟩
+      ((dexOf r.c).trans isP.2.2.2) ((dexOf r.after).trans after.2.2.2)
+  · have isM := ((h.2.2.1 _ isP).2.2.2 l m).1
+    have after := (PortfolioSane.market_iff which h l.market).mpr isM
+    obtain ⟨-, -, lamports⟩ := PortfolioSane.market_account which h m
+    have listed : l.market ∈ r.markets.map (·.key) := by
+      obtain ⟨-, -, perm, -⟩ := PortfolioRan.wholePortfolio r which h
+      exact perm.mem_iff.mpr (List.mem_map.mpr ⟨l, m, rfl⟩)
+    have lives := funded l.market (List.mem_cons_of_mem _ listed)
+    have recOf : ∀ c, Audit.marketRec c l.market = Rec.Market.toLayout
+        (byteArrayReadU32 (c.acctOrEmpty l.market).data 0) (Rec.Market.readBytes (c.acctOrEmpty l.market).data) :=
+      fun c => Rec.Market.layout_readBytes _
+    refine .market ⟨lives, isM.1, isM.2.1, isM.2.2.1⟩ ⟨by rwa [lamports], after.1, after.2.1, after.2.2.1⟩
+      ?_ (sides_keep_rules (u := byteArrayReadU32 (r.c.acctOrEmpty l.market).data 0)
+        (v := byteArrayReadU32 (r.after.acctOrEmpty l.market).data 0) ?_)
+    · have d := isM.2.2.2
+      rw [recOf] at d
+      exact d
+    · rw [← recOf, ← recOf]
+      exact PortfolioAgain.only_sides which h m
+  · exact .same same
 
 end Percolator.Core.Proofs.Never
