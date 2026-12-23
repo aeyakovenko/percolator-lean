@@ -1,0 +1,93 @@
+import Percolator.Vault.Impl.VaultPause
+import LeanSVM.Compiler.CertifyDriver
+import LeanSVM.Verify.World
+
+/-!
+# Percolator.Vault.Proofs.VaultPauseRun
+
+Op 7 Pause compiles, and runs on concrete accounts: it writes the slot and asks the AMM to stop, writes the slot
+without a call for a matcher that never quotes, and refuses.
+-/
+namespace Percolator.PercolatorVault.Queue.PauseRun
+
+open LeanSVM LeanSVM.Verify
+open Percolator Percolator.PercolatorVault Percolator.PercolatorVault.Queue Percolator.OracleAmmMatcher
+
+#eval show Lean.Elab.Command.CommandElabM Unit from do
+  match LeanSVM.Compiler.compileEntrypointCertifiedStrict (← Lean.getEnv) ``pauseEntry with
+  | .ok r => Lean.logInfo m!"[STRICT-CERT OK] pauseEntry: insns={r.insnCount}"
+  | .error e => throwError "pauseEntry does not certify: {e}"
+
+private def prog : Pubkey := ⟨1, 0, 0, 0⟩
+private def core : Pubkey := ⟨2, 0, 0, 0⟩
+private def vault : Pubkey := ⟨3, 0, 0, 0⟩
+private def pfl : Pubkey := ⟨6, 0, 0, 0⟩
+private def amm : Pubkey := ⟨7, 0, 0, 0⟩
+private def ctx : Pubkey := ⟨8, 0, 0, 0⟩
+private def stranger : Pubkey := ⟨9, 0, 0, 0⟩
+private def bump : UInt8 := 255
+private def authority : Pubkey :=
+  byteArrayReadPubkey ⟨(pdaDerive (pda3SeedsBytes TAG_PV_AUTH vault bump) (pubkeyToBytes prog)).toArray⟩ 0
+
+private def bytes (size : UInt64) (fields : List (UInt64 × List UInt8)) : ByteArray :=
+  fields.foldl (fun b f => (f.2.zipIdx).foldl (fun b v => b.set! (f.1.toNat + v.2) v.1) b)
+    ⟨Array.replicate size.toNat 0⟩
+
+private def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
+private def u32 (v : UInt32) : List UInt8 := (u64ToLeBytes v.toUInt64).take 4
+private def key (k : Pubkey) : List UInt8 := u64 k.w0 ++ u64 k.w1 ++ u64 k.w2 ++ u64 k.w3
+
+/-- 5000 of 10000 shares are queued; the vault is worth 10000, of which `free` is cash. -/
+private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending : UInt64 := 5000) : Chain :=
+  let acct (k o : Pubkey) (data : ByteArray) : ChainAcct := { key := k, lamports := 1, owner := o, data }
+  let accounts : List ChainAcct :=
+    [acct vault prog (bytes PvOff.size [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.pdaBump, [bump]),
+      (PvOff.percProg, key core), (PvOff.vaultPortfolio, key pfl), (PvOff.totalShares, u64 10000),
+      (PvOff.allowedMatcherProg, key amm), (PvOff.totalPendingShares, u64 pending)]),
+    acct pfl core (bytes PflOff.size [(PflOff.magic, u32 MAGIC_PORTFOLIO), (PflOff.owner, key authority),
+      (PflOff.matcherCtx, key ctx), (PflOff.capital, u64 free), (PflOff.totalLockedMm, u64 (10000 - free))]),
+    acct ctx amm (bytes AmmOff.size [(AmmOff.magic, u32 MAGIC_MRET), (AmmOff.lpPfl, key pfl),
+      (AmmOff.percolatorProg, key core), (AmmOff.paused, [if liquidation then 1 else 0])])]
+  { accts := fun k => accounts.find? (·.key == k)
+    keysConsistent := fun k a found => by simpa using List.find?_some found
+    slot := 100 }
+
+private def accounts : List TxAccMeta :=
+  [⟨vault, true⟩, ⟨pfl, false⟩, ⟨authority, false⟩, ⟨amm, false⟩, ⟨ctx, true⟩]
+
+/-- The called program is replaced by one that accepts every call and does nothing: these runs check what the vault
+    asks for. Running the real AMM inside the interpreter is too slow. -/
+private def run (c : Chain) (ms : List TxAccMeta := accounts) : SvmStep Unit :=
+  pauseEntry ACC_MEM_LO { serializeTx c ms [] ⟨#[7]⟩ prog with cpiHandler := fun mem _ => (0, mem) }
+
+private def error (c : Chain) (ms : List TxAccMeta := accounts) : Option UInt64 :=
+  match run c ms with
+  | .ok _ _ => none
+  | .err e _ => some e
+
+private def bytesOf (k : Pubkey) : List UInt8 := pubkeyToBytes k
+
+/-- The slot in the vault and the calls made: program, data, and each account with its writable and signer flags. -/
+private def result (c : Chain) : Option (UInt64 × List (List UInt8 × List UInt8 × List (List UInt8 × Bool × Bool))) :=
+  match run c with
+  | .ok _ post =>
+    let after := commitTx c accounts [] post
+    some (byteArrayReadU64 (after.acctOrEmpty vault).data PvOff.ammExitEpoch.toNat,
+      post.cpiCalls.map fun call => (call.program, call.data, call.accounts))
+  | .err _ _ => none
+
+/-! The vault is short: it is paused in slot 100 and its AMM gets Op 3, signed by the vault's authority. -/
+#guard result chain == some (100, [(bytesOf amm, [3],
+  [(bytesOf ctx, true, false), (bytesOf pfl, false, false), (bytesOf authority, false, true)])])
+
+/-! A matcher that never quotes is not called. -/
+#guard result (chain (liquidation := true)) == some (100, [])
+
+/-! Refusals: enough cash, nobody waiting, a stranger as matcher program or as authority. -/
+#guard error (chain 9000) = some PErr.insufficientFunds
+#guard error (chain (pending := 0)) = some PErr.insufficientFunds
+#guard error chain (accounts.map fun m => if m.key == amm then ⟨stranger, false⟩ else m) = some Err.illegalOwner
+#guard error chain (accounts.map fun m => if m.key == authority then ⟨stranger, false⟩ else m) =
+  some VErr.pflMismatch
+
+end Percolator.PercolatorVault.Queue.PauseRun
