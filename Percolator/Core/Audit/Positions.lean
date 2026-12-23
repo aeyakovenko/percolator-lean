@@ -61,6 +61,10 @@ def OnlySums (h h' : Rec.Portfolio) : Prop :=
     contracts are gone while the own side still has units, or a side keeps too small a share of its contracts. -/
 def CutTooFar (n own other : Nat) : Prop :=
   (n = 0 ∧ 0 < own) ∨ (0 < n ∧ (n * ADL_ONE.toNat < ADL_MIN.toNat * own ∨ n * ADL_ONE.toNat < ADL_MIN.toNat * other))
+/-- How many units one contract of a side may at most be split into. -/
+def UNITS_PER_CONTRACT : Nat := 1000
+/-- A side has at most `UNITS_PER_CONTRACT` units for a contract, unless it has no contract left at all. -/
+@[reducible] def ShareKept (contracts units : Nat) : Prop := contracts = 0 ∨ units ≤ UNITS_PER_CONTRACT * contracts
 /-- The market has a price, and it is young enough. A new market has none yet: its `markPrice` is 0. -/
 def Young (c : Chain) (m : Rec.Market) : Prop :=
   m.markPrice ≠ 0 ∧ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
@@ -88,7 +92,13 @@ def Limits (m : Rec.Market) : Prop :=
   PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
-    m.totalPosPnl = 0)
+    m.totalPosPnl = 0) ∧
+  -- a resolved market has lent nothing: resolving writes it off
+  (m.status = STATUS_RESOLVED → m.insFronted = 0) ∧
+  -- in an active market a thousand units are always worth at least one contract, unless their whole side has no
+  -- contract left
+  (m.status = STATUS_ACTIVE →
+    ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat)
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it

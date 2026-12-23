@@ -305,6 +305,7 @@ import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimRewardExample
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
+import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Impl.ClearPositionDsl
@@ -340,6 +341,12 @@ import Percolator.Core.Proofs.TradeAffordsExample
 import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeStep
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Proofs.Headline
+import Percolator.Core.Proofs.Margin
+import Percolator.Core.Proofs.CrossMargin
+import Percolator.Core.Proofs.DeadSide
+import Percolator.Core.Proofs.VaultStays
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.PriceExamples
