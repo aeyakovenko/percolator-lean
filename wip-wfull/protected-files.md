@@ -128,7 +128,7 @@ All except EvilMatcher contain the size and digest of the deployed program, so t
 | EwmaOracle | 51 | Oracles, Matchers | YES. Init and crank, from TypedEwmaAndOcoSpecs. The branches port-oracles-ewma and ewma-scale change only the pins so far |
 | Matcher (PropAmm) | 150 | Core, Matchers | YES, later. Settings and quote |
 | OracleAmmMatcher | 108 | Core, Vault, Oracles, Matchers | YES, later. Settings and quote . **GONE from main with 6d428d8e (user, percolator-lean#409)** |
-| EvilMatcher | 132 | none | No. It is a test program and does not switch |
+| EvilMatcher | 132 | none | Program goes, tests replaced by the stub (lead, 2026-12-23): `EvilMatcher.lean`, `evil_matcher.so` and this file leave with the old Core at the switch, not before. Its theorems speak only of this test program. New: `Percolator/TestMatcher.lean`, `build/test_matcher.so`, on branch w143-runner (not there yet). The lead tells the user first: open |
 
 Several leaves import a protected file. So the leaf has to change in the same commit as that file.
 
