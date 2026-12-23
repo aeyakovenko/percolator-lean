@@ -53,6 +53,18 @@ theorem op19_closeAccount (works : ClosePfl.Works) (effect : ClosePfl.Effect) (d
   obtain ⟨closed, paid, -, only⟩ := effect d ok
   exact ⟨ok, closed, paid.trans (Nat.add_comm _ _), fun k out => d.after_of_onlyChanges ok only out⟩
 
+/-- `closeAccount_effect`, market half: only a resolved market is closed, its account is gone and all its SOL arrives.
+New: nothing is left in it, the SOL goes to the account that the market names (old: wherever the caller said), and
+nobody has to sign. -/
+theorem closeMarket_effect (only : CloseMkt.OnlyIf) (effect : CloseMkt.Effect) (d : CloseMkt) (ok : d.ok) :
+    d.mkt.writable ∧ d.dest.writable ∧ OwnerOps.MarketAt d.mkt.old d.pid ∧
+    d.mkt.before.status = STATUS_RESOLVED ∧ d.mkt.before.rentTo = d.dest.key ∧ d.mkt.Closed ∧
+    d.dest.new.lamports.toNat = d.dest.old.lamports.toNat + d.mkt.old.lamports.toNat ∧
+    ∀ k, k ∉ [d.mkt.key, d.dest.key] → d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+  obtain ⟨-, -, -, wm, wd, genuine, resolved, named, -⟩ := only d ok
+  obtain ⟨closed, paid, -, others⟩ := effect d ok
+  exact ⟨wm, wd, genuine, resolved, named, closed, paid, fun k out => d.after_of_onlyChanges ok others out⟩
+
 /-- The old sweep of a market with no gain left (`resolveDustSweepPure`, its market half). -/
 def oldSweep (m : Rec.Market) : Rec.Market :=
   let hasIns := decide (m.insuranceAuth ≠ Pubkey.zero)
@@ -95,3 +107,10 @@ theorem sweep_same (m : Rec.Market) (somebody : m.insuranceAuth ≠ Pubkey.zero 
   grind
 
 end OldFromNewOwner
+
+#print axioms OldFromNewOwner.setPortfolioMatcher_effect
+#print axioms OldFromNewOwner.closePortfolio_effect
+#print axioms OldFromNewOwner.op19_closeAccount
+#print axioms OldFromNewOwner.closeMarket_effect
+#print axioms OldFromNewOwner.u64_pos
+#print axioms OldFromNewOwner.sweep_same

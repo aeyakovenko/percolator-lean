@@ -44,3 +44,6 @@ theorem op10_refresh (works : OneOfThemWorks) {op : UInt8} (r : Call op) (vault 
     fun l h => settled_not_broke r l (settled l h).1 (settled l h).2
 
 end OldFromNewRefresh
+
+#print axioms OldFromNewRefresh.settled_not_broke
+#print axioms OldFromNewRefresh.op10_refresh

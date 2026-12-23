@@ -65,3 +65,5 @@ theorem op7_flat_withdraw (works : Works) (pays : YourFreeMoneyPays) (arrive : T
     exact moved.left
 
 end OldFromNewWithdraw
+
+#print axioms OldFromNewWithdraw.op7_flat_withdraw

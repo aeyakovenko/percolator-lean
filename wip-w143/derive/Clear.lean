@@ -104,3 +104,8 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
       exact ⟨oiL, UInt64.toNat.inj oi, rawS, rawL⟩
 
 end OldFromNewClear
+
+#print axioms OldFromNewClear.eq_of_nodup_map
+#print axioms OldFromNewClear.once
+#print axioms OldFromNewClear.dead_contracts
+#print axioms OldFromNewClear.op13_clearDeadLeg

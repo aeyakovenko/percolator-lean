@@ -126,3 +126,22 @@ theorem op6_8_24 (arrive : PayIn.TokensArrive) (kind : PayIn.Goal) (d : PayIn.Ca
   omega
 
 end OldFromNewOutflow
+
+#print axioms OldFromNewOutflow.same_tokens
+#print axioms OldFromNewOutflow.op0
+#print axioms OldFromNewOutflow.op2
+#print axioms OldFromNewOutflow.op4
+#print axioms OldFromNewOutflow.op5
+#print axioms OldFromNewOutflow.op14
+#print axioms OldFromNewOutflow.op16
+#print axioms OldFromNewOutflow.op17
+#print axioms OldFromNewOutflow.op22
+#print axioms OldFromNewOutflow.op19
+#print axioms OldFromNewOutflow.op26
+#print axioms OldFromNewOutflow.op10_12
+#print axioms OldFromNewOutflow.op13
+#print axioms OldFromNewOutflow.op15
+#print axioms OldFromNewOutflow.deal_tokens
+#print axioms OldFromNewOutflow.op11
+#print axioms OldFromNewOutflow.op23
+#print axioms OldFromNewOutflow.op6_8_24

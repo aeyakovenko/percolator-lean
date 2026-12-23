@@ -369,3 +369,23 @@ theorem fundingCap (works : Price.Works) (effect : Price.Effect) (d : Price) (ok
   exact ⟨market, signed, auth, status, slot, pos, max, budget⟩
 
 end Percolator.Core.OldFromNew
+
+#print axioms Percolator.Core.OldFromNew.offsets_signers
+#print axioms Percolator.Core.OldFromNew.fits_of
+#print axioms Percolator.Core.OldFromNew.windDownPermissionless
+#print axioms Percolator.Core.OldFromNew.windDownRejectsFresh
+#print axioms Percolator.Core.OldFromNew.windDownNV
+#print axioms Percolator.Core.OldFromNew.windDownRejectsFreshNV
+#print axioms Percolator.Core.OldFromNew.neverOverwritesOwnerSigned
+#print axioms Percolator.Core.OldFromNew.exactlyAnEmptyPortfolio
+#print axioms Percolator.Core.OldFromNew.genuineDex
+#print axioms Percolator.Core.OldFromNew.nothingElseChanges
+#print axioms Percolator.Core.OldFromNew.initWorks
+#print axioms Percolator.Core.OldFromNew.initNV
+#print axioms Percolator.Core.OldFromNew.budget_old
+#print axioms Percolator.Core.OldFromNew.updateOracleAuthAndBudget
+#print axioms Percolator.Core.OldFromNew.updateOracleRejects
+#print axioms Percolator.Core.OldFromNew.updateOracleNV
+#print axioms Percolator.Core.OldFromNew.updateOracleRejectsNV
+#print axioms Percolator.Core.OldFromNew.oracleAuthAndClamp
+#print axioms Percolator.Core.OldFromNew.fundingCap

@@ -42,6 +42,24 @@ theorem op16_resolveMarket (works : ResolveCall.Works) (effect : ResolveCall.Eff
   unfold ResolveCall.resolved oldResolved
   simp only [min_eq_ite_lt]
 
+/-- `resolveMarket_effect`: what every successful call found and did. New: the DEX account is not passed. -/
+theorem resolveMarket_effect (only : ResolveCall.OnlyIf) (effect : ResolveCall.Effect) (d : ResolveCall) (ok : d.ok) :
+    MarketAt d.mkt.old d.pid ∧ d.mkt.before.status = STATUS_WINDDOWN ∧ d.mkt.before.oiLong = 0 ∧
+    d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧
+    d.mkt.before.activeLegs = 0 ∧
+    (d.mkt.before.totalPosPnl ≠ 0 → d.mkt.after = { d.mkt.before with
+      status := STATUS_RESOLVED, resolvedNum := min d.mkt.before.realizedPool d.mkt.before.totalPosPnl
+      resolvedDen := d.mkt.before.totalPosPnl, insFronted := 0 }) ∧
+    ∀ k, k ∉ [d.mkt.key] → d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+  obtain ⟨-, -, -, genuine, wd, z1, z2, z3, z4, z5, -⟩ := only d ok
+  obtain ⟨after, -, -, others⟩ := effect d ok
+  refine ⟨genuine, wd, z1, z2, z3, z4, z5, fun some => ?_, fun k out => d.after_of_onlyChanges ok others out⟩
+  rw [after]
+  unfold settled
+  have left : d.resolved.totalPosPnl ≠ 0 := some
+  rw [if_neg left]
+  rfl
+
 /-- The part of the old `claimMkt`, over the new market record. -/
 def oldClaimMkt (m : Rec.Market) (l : Rec.Leg) (pay : UInt64) : Rec.Market :=
   { m with realizedPool := m.realizedPool - pay, totalPosPnl := m.totalPosPnl - l.posPnl }
@@ -98,3 +116,9 @@ theorem op17_claimResolved (works : ClaimCall.Works) (effect : ClaimCall.Effect)
   rfl
 
 end OldFromNewEnd
+
+#print axioms OldFromNewEnd.min_eq_ite_lt
+#print axioms OldFromNewEnd.op16_resolveMarket
+#print axioms OldFromNewEnd.resolveMarket_effect
+#print axioms OldFromNewEnd.flat_unlocked
+#print axioms OldFromNewEnd.op17_claimResolved

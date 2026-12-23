@@ -28,3 +28,5 @@ theorem createMarket_effect (works : Works) (asked : ExactlyAsAsked) (nothing : 
   all_goals rw [fields]
 
 end OldFromNewCreate
+
+#print axioms OldFromNewCreate.createMarket_effect
