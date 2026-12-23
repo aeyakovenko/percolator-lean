@@ -1,0 +1,51 @@
+import LeanSVM.Verify.Cpi
+import Percolator.Layout
+
+/-!
+# What Core sends a matcher
+
+One description, imported by Core and by every matcher. A head of 16 bytes,
+`[2, how many markets, 0 × 6, number : u64]`, then 48 bytes for each asked market:
+`[taker buys, old price, cut, maker's side, 0 × 4, market number, quantity, mark, band, maker's contracts]`, the last
+five `u64`. There is no limit of the taker: the matcher names its own price, and Core refuses what is worse.
+-/
+set_option autoImplicit false
+
+namespace Percolator
+open LeanSVM.Verify (u64ToLeBytes)
+
+/-- The size of the head and of one ask. -/
+def MatcherRequest.headSize : Nat := 16
+def MatcherRequest.askSize : Nat := 48
+
+/-- One market of the request. -/
+structure MatcherAsk where
+  /-- The side: the taker buys, so the maker sells. -/
+  takerBuys : Bool
+  /-- The market winds down, or its price is not young. -/
+  oldPrice : Bool
+  /-- A liquidation has cut a side of the market. -/
+  cut : Bool
+  /-- The maker's position before the call, as Core counts it: `SIDE_FLAT`, `SIDE_LONG` or `SIDE_SHORT`, and the
+  contracts. A fill on the other side of at most that many never opens or turns the position. -/
+  makerSide : UInt8
+  makerContracts : UInt64
+  (marketId qty mark : UInt64)
+  /-- A price may differ from the mark by this share of it, in basis points. -/
+  bandBps : UInt64
+
+structure MatcherRequest where
+  /-- The number that the answer has to carry. -/
+  number : UInt64
+  asks : List MatcherAsk
+
+def MatcherAsk.bytes (a : MatcherAsk) : List UInt8 :=
+  let flag (b : Bool) : UInt8 := if b then 1 else 0
+  [flag a.takerBuys, flag a.oldPrice, flag a.cut, a.makerSide, 0, 0, 0, 0] ++
+  u64ToLeBytes a.marketId ++ u64ToLeBytes a.qty ++ u64ToLeBytes a.mark ++ u64ToLeBytes a.bandBps ++
+  u64ToLeBytes a.makerContracts
+
+def MatcherRequest.bytes (r : MatcherRequest) : List UInt8 :=
+  [2, UInt8.ofNat r.asks.length, 0, 0, 0, 0, 0, 0] ++ u64ToLeBytes r.number ++ r.asks.flatMap (·.bytes)
+
+end Percolator
