@@ -16,7 +16,7 @@ open Percolator.Core.Proofs.TradeReduces (InLimits asTrader)
 open Percolator.Core.Proofs.TakeoverPiece (sideAt)
 
 theorem limits_of {m : Rec.Market} (ok : Limits m) : InLimits (termsOf m) (bookOf m) := by
-  obtain ⟨-, oL, oS, cL, cS, rL, rS, value, order, im, -, lend, minimum, -, price, -⟩ := ok
+  obtain ⟨-, oL, oS, cL, cS, rL, rS, value, ⟨-, order⟩, im, -, lend, minimum, -, price, -⟩ := ok
   simp only [UInt64.le_iff_toNat_le] at oL oS cL cS order im minimum price
   have e1 : MAX_OI.toNat = 10 ^ 13 := rfl
   have e2 : MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat = 10 ^ 23 := rfl
@@ -27,7 +27,7 @@ theorem limits_of {m : Rec.Market} (ok : Limits m) : InLimits (termsOf m) (bookO
   have l := Nat.mul_le_mul_right m.markPrice.toNat (Nat.le_max_left m.oiLong.toNat m.oiShort.toNat)
   have s := Nat.mul_le_mul_right m.markPrice.toNat (Nat.le_max_right m.oiLong.toNat m.oiShort.toNat)
   rw [e2] at value
-  refine ⟨⟨?_, ?_, ?_⟩, UInt64.le_iff_toNat_le.mpr order.2, ?_, ?_, ⟨cL, rL, ?_, ?_⟩, cS, rS, ?_, ?_⟩ <;>
+  refine ⟨⟨?_, ?_, ?_⟩, UInt64.le_iff_toNat_le.mpr order, ?_, ?_, ⟨cL, rL, ?_, ?_⟩, cS, rS, ?_, ?_⟩ <;>
     dsimp only [termsOf, bookOf] <;> omega
 
 /-- The numbers of one up to date position. -/

@@ -297,6 +297,19 @@ structure UpToDate (t : Terms) (m : Book) (x : Position) : Prop where
   mm : x.mm.toNat = marginNat t.toTerms (sideAt m x) (x.long + x.short) t.mmBps
   im : x.im.toNat = marginNat t.toTerms (sideAt m x) (x.long + x.short) t.imBps
 
+theorem canCarry_iff {q : Purse} {credit : UInt64} : (canCarry q credit).eval = .ok () ↔
+    q.free.toNat + q.locked.toNat < 2 ^ 64 ∧ q.locked = q.allMm ∧
+      q.allIm.toNat ≤ q.free.toNat + q.locked.toNat + credit.toNat := by
+  simp only [canCarry, Scalar.eval_ok_bind, Scalar.eval_ok_require, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+    excess_toNat]
+  constructor
+  · rintro ⟨money, h, _, full, enough⟩
+    obtain ⟨fits, -, e⟩ := checkedAdd_exact h
+    exact ⟨fits, full, by omega⟩
+  · rintro ⟨fits, full, enough⟩
+    have e := add_toNat fits
+    exact ⟨_, (checkedAdd_eval_ok_iff ..).mpr ⟨fits, rfl, e⟩, (), full, by omega⟩
+
 theorem topUp_ok (p : Purse) (x : Position) : let r := (topUp p x).2
     r.long = x.long ∧ r.short = x.short ∧ r.mm = x.mm ∧
       (x.lock ≤ x.mm → x.lock.toNat ≤ r.lock.toNat ∧ r.lock.toNat ≤ r.mm.toNat) := by

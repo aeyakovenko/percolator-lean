@@ -8,7 +8,6 @@ import Percolator.RewardModule
 import Percolator.Reward.Impl.RewardDsl
 import Percolator.InsuranceModule
 import Percolator.Insurance.Impl.DepositDsl
-import Percolator.Insurance.Impl.InsuranceDsl
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
@@ -160,6 +159,10 @@ import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.Insurance
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Audit.InsuranceAll
+import Percolator.Insurance.Audit.InsuranceEarning
+import Percolator.Insurance.Audit.InsuranceInitPool
+import Percolator.Insurance.Proofs.EarningPromises
+import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.CrossAudit
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Insurance.Abi.InsuranceCpi
@@ -339,6 +342,8 @@ import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.LendRows
+import Percolator.Core.Proofs.LendTrade
+import Percolator.Core.Proofs.MarketTrade
 import Percolator.Core.Proofs.InTime
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketStep
@@ -385,3 +390,12 @@ import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TakeoverSeen
 import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverFilled
+import Percolator.Core.Proofs.TakeoverFine
+import Percolator.Core.Proofs.TakeoverHeadline
+import Percolator.Core.Proofs.TakeoverKeeps
+import Percolator.Core.Proofs.TakeoverKept
+import Percolator.Core.Proofs.TakeoverLent
+import Percolator.Core.Proofs.TakeoverSane
+import Percolator.Core.Proofs.TakeoverSigned
+import Percolator.Core.Proofs.TakeoverTable

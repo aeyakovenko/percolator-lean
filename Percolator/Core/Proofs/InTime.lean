@@ -291,3 +291,5 @@ theorem settledInTimeLosesInFull : SettledInTimeLosesInFull := by
   exact_mod_cast small
 
 end Percolator.Core.Proofs.InTime
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.InTime.settledInTimeLosesInFull"

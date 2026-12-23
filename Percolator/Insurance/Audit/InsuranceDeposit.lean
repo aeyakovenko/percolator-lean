@@ -6,6 +6,9 @@ import Percolator.Insurance.Audit.InsuranceRequest
 WARNING: while the market has lent out insurance money, an insurance pool takes no deposit. It takes them again once the
 money is repaid, which happens when losing portfolios are refreshed. Anybody can do that.
 
+WARNING: a pool can name any program as Core, and this promise cannot tell a real one from a false one. Look at
+`percolatorProg` and at the market's insurance or buffer key before you pay in.
+
 Data after the first 17 bytes is ignored. -/
 
 namespace Percolator.Insurance.Audit
