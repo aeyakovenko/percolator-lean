@@ -32,15 +32,15 @@ theorem one_place {c : Chain} {p : Pubkey} (once : ((positions c p).map (·.mark
 
 variable {r : Clear} {i : Nat} {l : Rec.Leg} {n' : Numbers} {k : UInt64}
 
-theorem Facts.member (f : Facts r i l n' k) : l ∈ positions r.c r.pfl.key :=
+theorem Facts.member (f : Facts r i l n') : l ∈ positions r.c r.pfl.key :=
   mem_positions.mpr ⟨i, f.small, f.here, f.used⟩
 
-theorem Facts.isMarket (f : Facts r i l n' k) : MarketOf r.c r.pid r.dex r.mkt.key := by
+theorem Facts.isMarket (f : Facts r i l n') : MarketOf r.c r.pid r.dex r.mkt.key := by
   have := ((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).1
   rwa [f.market] at this
 
 /-- Sentence 1. -/
-theorem only_dead (f : Facts r i l n' k) : OnlyDeadOrWindingDown r l := by
+theorem only_dead (f : Facts r i l n') : OnlyDeadOrWindingDown r l := by
   refine ⟨?_, f.isMarket, f.member, f.market, f.open_, f.settled, ?_⟩
   · have size := f.data
     have first := r.isClear
@@ -59,7 +59,7 @@ theorem only_dead (f : Facts r i l n' k) : OnlyDeadOrWindingDown r l := by
       · exact w
     · exact .inl s
 
-theorem header_eq (f : Facts r i l n' k) : r.h' = { r.h with
+theorem header_eq (f : Facts r i l n') : r.h' = { r.h with
     capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im } := by
   obtain ⟨p, at_, -, now⟩ := f.portfolioAfter
   have small := f.small
@@ -71,7 +71,7 @@ theorem header_eq (f : Facts r i l n' k) : r.h' = { r.h with
 abbrev flatOf (l : Rec.Leg) : Rec.Leg :=
   { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
 
-theorem places_after (f : Facts r i l n' k) :
+theorem places_after (f : Facts r i l n') :
     (∀ j, j ≠ i → positionIn (r.after.acctOrEmpty r.pfl.key).data j = positionIn (r.c.acctOrEmpty r.pfl.key).data j) ∧
     (l.posPnl ≠ 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
     (l.posPnl = 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = noPosition) := by
@@ -88,15 +88,15 @@ theorem places_after (f : Facts r i l n' k) :
   · have e : p.empty = true := by
       rw [empty, none_]
       rfl
-    have paid : byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104 + 64) = 0 :=
+    have paid : byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96 + 64) = 0 :=
       (congrArg Rec.Leg.posPnl ((positionIn_eq _ _).symm.trans f.here)).trans none_
     have := gone_place f.portfolioSize (by omega) (by omega) e
-      (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n' (at_ ▸ paid)
+      (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)) n' (at_ ▸ paid)
     rw [at_, ← positionIn_eq] at this
     exact this
 
 /-- Sentence 2. -/
-theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
+theorem money_free (f : Facts r i l n') : MyMoneyIsFree r l := by
   have h := header_eq f
   have small := f.small
   obtain ⟨others, stays, gone⟩ := places_after f
@@ -125,22 +125,21 @@ theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
         exact mem_positions.mpr ⟨j, hj, (others j ne).trans e, a⟩
       · exact mem_positions.mpr ⟨i, small, stays (UInt64.pos_iff_ne_zero.mp gain), f.used⟩
 
-theorem market_eq (f : Facts r i l n' k) : r.m' = if l.side = SIDE_LONG
-    then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, adlLong := k, activeLegs := n'.openPositions }
-    else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, adlShort := k,
-                    activeLegs := n'.openPositions } := by
+theorem market_eq (f : Facts r i l n') : r.m' = if l.side = SIDE_LONG
+    then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, activeLegs := n'.openPositions }
+    else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, activeLegs := n'.openPositions } := by
   change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
   rw [f.marketAfter]
   unfold sideOf
   split
-  · exact market_long f.marketSize _ _
-  · exact market_short f.marketSize _ _
+  · exact market_long f.marketSize _
+  · exact market_short f.marketSize _
 
 /-- Sentence 3. -/
-theorem others_keep (f : Facts r i l n' k) : OthersKeepTheirs r l := by
+theorem others_keep (f : Facts r i l n') : OthersKeepTheirs r l := by
   have c := f.closed
   have m := market_eq f
-  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)))
+  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
       (numbersOf l r.m r.h) = if r.m.status = STATUS_WINDDOWN then contracts l r.m else 0 := by
     split
     · rfl
@@ -149,14 +148,13 @@ theorem others_keep (f : Facts r i l n' k) : OthersKeepTheirs r l := by
   rw [gone] at h1
   have h2 := c.units
   have h3 := c.openPositions
-  have h4 := c.index
   unfold OthersKeepTheirs
   by_cases s : l.side = SIDE_LONG
-  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_self_eq_true, ↓reduceIte] at h1 h2 h3 h4 m ⊢
+  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_self_eq_true, ↓reduceIte] at h1 h2 h3 m ⊢
     rw [m]
-    exact ⟨rfl, h3, h1, h2, h4, rfl, rfl, rfl⟩
-  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_iff_eq, ↓reduceIte] at h1 h2 h3 h4 m ⊢
+    exact ⟨rfl, h3, h1, h2, rfl, rfl⟩
+  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_iff_eq, ↓reduceIte] at h1 h2 h3 m ⊢
     rw [m]
-    exact ⟨rfl, h3, h1, h2, h4, rfl, rfl, rfl⟩
+    exact ⟨rfl, h3, h1, h2, rfl, rfl⟩
 
 end Percolator.Core.Proofs.ClearPosition

@@ -101,7 +101,7 @@ theorem refresh_marker (wf : refresh.WellFormed) (d : Attempt entry op 2)
   rw [new, Words.afterWrites_eq]
   rw [isAt] at facts ⊢
   exact Words.set_marker facts.2.1 facts.2.2.1 [.realizedPool v.cash, .insurance v.insurance, .totalPosPnl v.owed,
-    .insFronted v.lent, .cumFronted v.lentEver, .cumRepaid v.repaidEver] rfl
+    .insFronted v.lent] rfl
 
 theorem close_did (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling (closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)
@@ -263,11 +263,11 @@ theorem unlocked_of {last : Position → Scalar Position} {closed : Position →
       obtain ⟨a, member, rfl⟩ := List.mem_map.mp listed
       obtain ⟨v, new, -⟩ := (walk len chk dec comp words).attempt_passed wf d ran ok _ member
       obtain ⟨m, -, -, isAt⟩ := mem_passed member
-      have old : a.old.data.size = 464 := by
+      have old : a.old.data.size = 424 := by
         have size := (facts.market a member).1.2.1
         rw [isAt] at size ⊢
         exact size
-      have now : a.new.data.size = 976 := by
+      have now : a.new.data.size = 904 := by
         have size := record.2.2.1
         rw [isAt] at size ⊢
         exact size

@@ -351,20 +351,6 @@ theorem close_fits {q : Position} (may : q.rest.mayClose = true)
     exact le
   · exact Nat.zero_le _
 
-theorem cutIndex_fits (c u : UInt64) : ∃ v, (cutIndex c u).eval = .ok v := by
-  unfold cutIndex
-  rw [Scalar.eval_ite]
-  split
-  · exact ⟨_, rfl⟩
-  · next h =>
-    rw [decide_eq_true_eq, UInt64.le_iff_toNat_le] at h
-    have le : ADL_ONE.toNat * c.toNat / u.toNat ≤ ADL_ONE.toNat := by
-      refine Nat.div_le_of_le_mul ?_
-      rw [Nat.mul_comm]
-      exact Nat.mul_le_mul_right _ (by omega)
-    have lt : ADL_ONE.toNat * c.toNat / u.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt le (by decide)
-    exact ⟨_, (mulDivFloor_eval_ok_iff ..).mpr ⟨by omega, lt, rfl, UInt64.toNat_ofNat_of_lt' lt⟩⟩
-
 /-! ### The steps of the walk -/
 
 /-- `settle_whole` the other way round. -/
@@ -406,9 +392,7 @@ theorem payOrClose_fits {s : State} {m : Seen} {l : Place} {r : UInt64 × UInt64
     exact ⟨_, rfl⟩
   · rw [decide_eq_false none]
     obtain ⟨c, h2⟩ := closes none
-    obtain ⟨own, h3⟩ := cutIndex_fits c.side.contracts c.side.units
-    obtain ⟨other, h4⟩ := cutIndex_fits c.rest.contracts c.rest.units
     simp only [Bool.false_eq_true, ↓reduceIte, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-    exact ⟨_, c, h2, own, h3, other, h4, rfl⟩
+    exact ⟨_, c, h2, rfl⟩
 
 end Percolator.Core.Proofs.PortfolioRoom

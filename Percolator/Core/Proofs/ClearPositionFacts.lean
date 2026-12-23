@@ -64,14 +64,14 @@ def numbersOf (l : Rec.Leg) (m : Rec.Market) (h : Rec.Portfolio) : Numbers :=
 def sideOf (l : Rec.Leg) : UInt64 := if l.side = SIDE_LONG then 0 else 8
 
 /-- No word touches the marker of the market. -/
-theorem market_low (l : Rec.Leg) (n : Numbers) (index : UInt64) : Clear (marketWords (sideOf l) n index) 0 4 := by
+theorem market_low (l : Rec.Leg) (n : Numbers) : Clear (marketWords (sideOf l) n) 0 4 := by
   unfold sideOf
   split
-  · exact clear_of (offs := [288, 240, 224, 208]) rfl (by decide)
-  · exact clear_of (offs := [288, 248, 232, 216]) rfl (by decide)
+  · exact clear_of (offs := [352, 336, 320]) rfl (by decide)
+  · exact clear_of (offs := [352, 344, 328]) rfl (by decide)
 
 /-- What a call that succeeded did, position `i` being the closed one. -/
-structure Facts (r : Clear) (i : Nat) (l : Rec.Leg) (n' : Numbers) (index : UInt64) : Prop where
+structure Facts (r : Clear) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
   small : i < 8
   here : positionIn (r.c.acctOrEmpty r.pfl.key).data i = l
   first : ∀ j < i, (positionIn (r.c.acctOrEmpty r.pfl.key).data j).active = 0 ∨
@@ -86,16 +86,16 @@ structure Facts (r : Clear) (i : Nat) (l : Rec.Leg) (n' : Numbers) (index : UInt
   apart : r.mkt.key ≠ r.pfl.key
   marketOwner : (r.c.acctOrEmpty r.mkt.key).owner = r.pid
   marketMarker : byteArrayReadU32 (r.c.acctOrEmpty r.mkt.key).data 0 = Rec.Market.marker
-  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = 464
-  portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 976
-  closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)))
-    (numbersOf l r.m r.h) n' index
+  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = 424
+  portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 904
+  closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+    (numbersOf l r.m r.h) n'
   marketAfter : r.after.acctOrEmpty r.mkt.key = { r.c.acctOrEmpty r.mkt.key with
-    data := put (r.c.acctOrEmpty r.mkt.key).data (marketWords (sideOf l) n' index) }
-  portfolioAfter : ∃ p : Place, p.leg.toNat = 144 + i * 104 ∧ p.empty = (l.posPnl == 0) ∧
+    data := put (r.c.acctOrEmpty r.mkt.key).data (marketWords (sideOf l) n') }
+  portfolioAfter : ∃ p : Place, p.leg.toNat = 136 + i * 96 ∧ p.empty = (l.posPnl == 0) ∧
     r.after.acctOrEmpty r.pfl.key = { r.c.acctOrEmpty r.pfl.key with
       data := put (r.c.acctOrEmpty r.pfl.key).data
-        (portfolioWords p (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n') }
+        (portfolioWords p (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)) n') }
   others : ∀ k ∉ [r.mkt.key, r.pfl.key], r.after.accts k = r.c.accts k
   slot : r.after.slot = r.c.slot
 
@@ -120,16 +120,16 @@ theorem side_word {d : ByteArray} {o : UInt64} {s : UInt8} (long short : UInt64)
 theorem read_value {x : Query.Inputs (Fin 2)} {i : UInt64} {v : Place × Mine × Numbers} (r : Read x i v) :
     let m := Rec.Market.readBytes (x.acct 0).data
     let l := positionIn (x.acct 1).data i.toNat
-    let w := byteArrayReadU64 (x.acct 1).data (144 + i.toNat * 104)
+    let w := byteArrayReadU64 (x.acct 1).data (136 + i.toNat * 96)
     v.1 = ⟨Rec.Portfolio.size + i * Rec.Leg.size, sideOf l, l.posPnl == 0⟩ ∧ v.2.1 = mineOf l m w ∧
       v.2.2 = numbersOf l m (Rec.Portfolio.readBytes (x.acct 1).data) := by
   have hi := below r.first
-  have off (o : UInt64) (h : o.toNat ≤ 104) := legOff (i := i) hi h
-  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 144 + i.toNat * 104 := by
+  have off (o : UInt64) (h : o.toNat ≤ 96) := legOff (i := i) hi h
+  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 136 + i.toNat * 96 := by
     have := off 0 (by decide)
     rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
   have rv := r.value
-  have w0 : v.2.1.word0 = byteArrayReadU64 (x.acct 1).data (144 + i.toNat * 104) := by rw [rv, off0]
+  have w0 : v.2.1.word0 = byteArrayReadU64 (x.acct 1).data (136 + i.toNat * 96) := by rw [rv, off0]
   rw [w0, shift_eq (second_byte _ _), off0] at rv
   simp only [off Rec.Leg.posPnlOff (by decide), off Rec.Leg.rawBasisOff (by decide), off Rec.Leg.lockedMmOff
     (by decide),
@@ -165,7 +165,7 @@ theorem hit_eq {d : ByteArray} {mid i : UInt64} (hi : i.toNat < 8) :
   rw [legOff hi (by decide), legOff hi (by decide), positionIn_eq, Bool.and_eq_true, bne_iff_ne, beq_iff_eq]
   rfl
 
-theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
+theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
   obtain ⟨c1, ran, writable, others, slot⟩ := ran_of_ok r.ok
   obtain ⟨mkt, pfl, x, i, v, new, ms, k0, k1, saw, sat0, sat1, read, compute, apart, wrote⟩ := did r.bounds ran
   obtain ⟨rfl, rfl⟩ : r.mkt = mkt ∧ r.pfl = pfl := by simpa using ms
@@ -176,8 +176,8 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   have ea := acctOrEmpty_of geta
   have eb := acctOrEmpty_of getb
   have hi := below read.first
-  have off (o : UInt64) (h : o.toNat ≤ 104) := legOff (i := i) hi h
-  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 144 + i.toNat * 104 := by
+  have off (o : UInt64) (h : o.toNat ≤ 96) := legOff (i := i) hi h
+  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 136 + i.toNat * 96 := by
     have := off 0 (by decide)
     rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
   have wa : metaIsWritable [r.mkt, r.pfl] r.mkt.key = true := by
@@ -193,8 +193,8 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   have ba := r.bounds.2.1 r.mkt List.mem_cons_self
   have bb := r.bounds.2.1 r.pfl (List.mem_cons_of_mem _ List.mem_cons_self)
   have bix := r.bounds.2.2
-  have r0 := read.size0
-  have r1 := read.size1
+  have r0 := sat0.exactSize _ rfl
+  have r1 := sat1.exactSize _ rfl
   have rx := read.ix
   have rs := read.status
   have rf := read.first
@@ -207,12 +207,12 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   rw [saw.data] at rx
   rw [ea] at ba
   rw [eb] at bb
-  have sa : a.data.size = 464 := size (by omega) r0
-  have sb : b.data.size = 976 := size (by omega) r1
-  have w0 : v.2.1.word0 = byteArrayReadU64 b.data (144 + i.toNat * 104) := by
+  have sa : a.data.size = 424 := size (by omega) r0
+  have sb : b.data.size = 904 := size (by omega) r1
+  have w0 : v.2.1.word0 = byteArrayReadU64 b.data (136 + i.toNat * 96) := by
     rw [rv, off0]
   rw [w0] at ro re rv
-  have side := second_byte b.data (144 + i.toNat * 104)
+  have side := second_byte b.data (136 + i.toNat * 96)
   have hs := shift_eq side
   rw [side] at ro
   rw [hs, off _ (by decide)] at re
@@ -225,7 +225,7 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   obtain ⟨active, number⟩ := (hit_eq hi).mp yes
   have here := positionIn_eq b.data i.toNat
   have slotEq : c1.slot = r.c.slot := wrote.slot
-  refine ⟨i.toNat, positionIn b.data i.toNat, new.1, new.2, ?_⟩
+  refine ⟨i.toNat, positionIn b.data i.toNat, new, ?_⟩
   have m : marketAt r.c r.mkt.key = Rec.Market.readBytes a.data := by rw [marketAt, ea]
   have h : portfolioAt r.c r.pfl.key = Rec.Portfolio.readBytes b.data := by rw [portfolioAt, eb]
   constructor
@@ -273,7 +273,7 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   case marketSize => rw [ea, sa]
   case portfolioSize => rw [eb, sb]
   case closed =>
-    have c := closeOne_ok (p := v.1) (x := v.2.1) (n := v.2.2) (n' := new.1) (index := new.2) compute
+    have c := closeOne_ok (p := v.1) (x := v.2.1) (n := v.2.2) (n' := new) compute
     obtain ⟨-, ex, en⟩ := read_value read
     rw [isa, isb] at ex en
     rw [← m] at ex en

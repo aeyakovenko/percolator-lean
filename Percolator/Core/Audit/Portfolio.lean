@@ -169,10 +169,7 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
   m'.insurance.toNat + lent = m.insurance.toNat + givenBack ∧
   m'.insFronted.toNat + givenBack = m.insFronted.toNat + lent ∧
   m'.buffer.toNat + fromBuffer = m.buffer.toNat ∧
-  m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l) ∧
-  -- running totals for observers; they may wrap
-  m'.cumFronted = m.cumFronted + UInt64.ofNat lent ∧ m'.cumRepaid = m.cumRepaid + UInt64.ofNat givenBack ∧
-  m'.cumBadDebtPaid = m.cumBadDebtPaid + UInt64.ofNat fromBuffer
+  m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
 /-- 9. The money that the DEX owes stays in its vault: what my portfolio and my markets record together stays the
     same, no tokens move, and nothing else that the program records changes. The same holds for every other dex. -/
@@ -227,7 +224,6 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
     CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧
   m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧
   m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if long then 0 else l.rawBasis.toNat) ∧
-  m'.adlLong.toNat = cutIndex m'.oiLong m'.rawBasisLong ∧ m'.adlShort.toNat = cutIndex m'.oiShort m'.rawBasisShort ∧
   (long ∨ m'.status = STATUS_ACTIVE → m'.oiLong.toNat = m.oiLong.toNat - contracts l m) ∧
   (¬ long ∨ m'.status = STATUS_ACTIVE → m'.oiShort.toNat = m.oiShort.toNat - contracts l m) ∧
   (long → m'.status = STATUS_WINDDOWN → m'.oiShort = m.oiShort) ∧
@@ -237,9 +233,9 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once
     and then call mode 0. The prices of my other markets may be old.
     A market that never had a price has no young one. Nobody can have opened a position there.
-    WARNING: young means what the market's creator chose: at most `MAX_STALENESS`, about a week. A position can be closed
-    at a last price of that age, even if the real price has recovered. In a market that already winds down, the last
-    price has no age limit at all. -/
+    WARNING: young means what the market's creator chose: at most `MAX_STALENESS`, about a week. A position can be
+    closed at a last price of that age, even if the real price has recovered. In a market that already winds down, the
+    last price has no age limit at all. -/
 def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
   (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))
 

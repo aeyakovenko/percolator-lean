@@ -52,9 +52,10 @@ def place (s : Spec) : Pubkey := key (100 + s.id)
 def flat (s : Spec) : Bool := s.side == SIDE_FLAT
 
 def marketWords (s : Spec) : List (Nat × UInt64) :=
-  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (80, 1000000), (88, s.last),
-    (112, 10), (176, s.pool), (192, s.unpaid), (208, s.units), (216, s.units), (224, s.units), (232, s.units),
-    (256, 100000000), (264, 100000000), (288, if flat s then 0 else 1), (296, 5), (352, PREM_ZERO)]
+  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (256, 5), (264, 10), (280, 1000000),
+    (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000), (320, s.units), (328, s.units),
+    (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool), (376, s.unpaid)]
+
 def marketOf (s : Spec) : Rec.Market where
   status := s.status
   reserved := 0
@@ -62,12 +63,10 @@ def marketOf (s : Spec) : Rec.Market where
   marketId := s.id
   dex := key 10
   oracleAuth := Pubkey.zero
+  rentTo := Pubkey.zero
   markPrice := 1000000
   lastOracleSlot := s.last
-  windDownSlot := 0
-  exitWindow := 0
   maxStaleness := 10
-  unused := 0
   imBps := 0
   mmBps := 0
   liqFeeBps := 0
@@ -77,13 +76,10 @@ def marketOf (s : Spec) : Rec.Market where
   realizedPool := s.pool
   insurance := 0
   totalPosPnl := s.unpaid
-  totalInsShares := 0
   oiLong := s.units
   oiShort := s.units
   rawBasisLong := s.units
   rawBasisShort := s.units
-  adlLong := 0
-  adlShort := 0
   kLong := 100000000
   kShort := 100000000
   resolvedNum := 0
@@ -98,14 +94,11 @@ def marketOf (s : Spec) : Rec.Market where
   insuranceAuth := Pubkey.zero
   buffer := 0
   bufferAuth := Pubkey.zero
-  cumFronted := 0
-  cumRepaid := 0
-  cumBadDebtPaid := 0
 
-def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, 0, s.lock⟩
+def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
   [(o, (1 : UInt64) ||| (s.side.toUInt64 <<< 8)), (o + 8, s.id), (o + 16, 100 + s.id), (o + 48, s.units),
-    (o + 56, s.entryK), (o + 64, s.unpaid), (o + 96, s.lock)]
+    (o + 56, s.entryK), (o + 64, s.unpaid), (o + 88, s.lock)]
 
 /-- One portfolio with `capital` free, and its markets. -/
 structure World where
@@ -116,17 +109,17 @@ variable (w : World)
 
 def locks : UInt64 := w.specs.foldl (fun a s => a + s.lock) 0
 def headerWords : List (Nat × UInt64) :=
-  [(0, MAGIC_PORTFOLIO.toUInt64), (16, locks w), (24, 10), (88, w.capital)]
+  [(0, MAGIC_PORTFOLIO.toUInt64), (8, 10), (104, w.capital), (112, locks w)]
 def portfolioWords : List (Nat × UInt64) :=
-  headerWords w ++ (w.specs.zipIdx.map fun p => legWords (144 + p.2 * 104) p.1).flatten
+  headerWords w ++ (w.specs.zipIdx.map fun p => legWords (136 + p.2 * 96) p.1).flatten
 def headerOf : Rec.Portfolio :=
-  ⟨0, 0, 0, 0, locks w, key 10, Pubkey.zero, w.capital, 0, 0, Pubkey.zero⟩
+  ⟨0, key 10, Pubkey.zero, Pubkey.zero, w.capital, locks w, 0, 0⟩
 
-def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 136 [(0, MAGIC_DEX.toUInt64)], false⟩
-def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 976 (portfolioWords w), false⟩
+def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 80 [(0, MAGIC_DEX.toUInt64)], false⟩
+def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 904 (portfolioWords w), false⟩
 /-- The DEX's vault with 1000 tokens. -/
 def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 1000)], false⟩
-def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes 464 (marketWords s), false⟩
+def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes 424 (marketWords s), false⟩
 def accounts : List ChainAcct := dex :: portfolio w :: vault :: w.specs.map market
 def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
@@ -134,8 +127,8 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
 def marketHolds (s : Spec) : Prop :=
   let m := marketOf s
-  Rec.Market.readBytes (bytes 464 (marketWords s)) = m ∧
-  byteArrayReadU32 (bytes 464 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
+  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
   (s.side = SIDE_FLAT → s.lock = 0)
@@ -146,9 +139,9 @@ structure Holds : Prop where
   each : ∀ s ∈ w.specs, marketHolds s
   up : (w.specs.map (·.id.toNat)).Pairwise (· < ·)
   names : (w.specs.map place).Nodup
-  header : Rec.Portfolio.readBytes (bytes 976 (portfolioWords w)) = headerOf w
-  marker : byteArrayReadU32 (bytes 976 (portfolioWords w)) 0 = Rec.Portfolio.marker
-  legs : ∀ j < 8, positionIn (bytes 976 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
+  header : Rec.Portfolio.readBytes (bytes 904 (portfolioWords w)) = headerOf w
+  marker : byteArrayReadU32 (bytes 904 (portfolioWords w)) 0 = Rec.Portfolio.marker
+  legs : ∀ j < 8, positionIn (bytes 904 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
   few : w.specs.length ≤ 8
   locked : (locks w).toNat = (w.specs.map (·.lock.toNat)).sum
   money : w.capital.toNat + (locks w).toNat + (w.specs.map fun s => s.pool.toNat).sum ≤ 1000

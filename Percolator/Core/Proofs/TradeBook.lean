@@ -25,7 +25,7 @@ def pays (p : Pool) (paid : UInt64) : Pool :=
   let lend := paid - least paid p.cash
   { p with
     owed := p.owed - paid, cash := p.cash - least paid p.cash, insurance := p.insurance - lend
-    lent := p.lent + lend, lentEver := p.lentEver + lend }
+    lent := p.lent + lend }
 
 /-- `payGains` pays `paid` exactly under these conditions. -/
 theorem payGains_iff (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
@@ -90,7 +90,7 @@ theorem pays_pays {p : Pool} {a b : UInt64} (fits : a.toNat + b.toNat < 2 ^ 64) 
   have minus (x y z : UInt64) : x - y - z = x - (y + z) := by
     rw [UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.neg_add, UInt64.sub_eq_add_neg,
       UInt64.add_assoc]
-  rw [lent, left, minus, minus, UInt64.add_assoc, UInt64.add_assoc]
+  rw [lent, left, minus, minus, UInt64.add_assoc]
 
 /-- Paying both as one gain is paying the one and then the other, exactly as a refresh pays. -/
 theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth t p a b).eval = .ok (p', a', b')) :
@@ -176,11 +176,6 @@ theorem collect_collect {p p1 p2 : Pool} {a b : UInt64} (fits : a.toNat + b.toNa
   have s6 := sub_toNat (a := p.lent) (b := least (a + b) p.lent) (by omega)
   have b1 := i2.toNat_lt
   have b2 := c2.toNat_lt
-  have both := add_toNat (a := least a p.lent) (b := least b (p.lent - least a p.lent)) (by
-    have := p.lent.toNat_lt
-    omega)
-  have repaid : least (a + b) p.lent = least a p.lent + least b (p.lent - least a p.lent) :=
-    UInt64.toNat_inj.mp (by omega)
   simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   refine ⟨i2, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, UInt64.toNat_inj.mp ?_, by omega⟩, c2,
     (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, UInt64.toNat_inj.mp ?_, by omega⟩, ?_⟩
@@ -190,7 +185,7 @@ theorem collect_collect {p p1 p2 : Pool} {a b : UInt64} (fits : a.toNat + b.toNa
     omega
   · have lent : p.lent - least (a + b) p.lent = p.lent - least a p.lent - least b (p.lent - least a p.lent) :=
       UInt64.toNat_inj.mp (by omega)
-    rw [lent, repaid, UInt64.add_assoc]
+    rw [lent]
 
 /-- **Booking with the lock alone is settling with all the cash**, exactly as a refresh does it, if the `extra` cash
     covers the rest of the loss. -/

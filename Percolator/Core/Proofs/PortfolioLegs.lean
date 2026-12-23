@@ -43,11 +43,11 @@ theorem placeAt_leg (t : ByteArray) (j : Nat) :
     placeAt t j = ⟨(positionIn t j).side, (positionIn t j).rawBasis, (positionIn t j).entryK, (positionIn t j).posPnl,
       (positionIn t j).lockedMm⟩ := by
   rw [Words.positionIn_eq]
-  change Place.mk (byteArrayRead (t.extract (144 + j * 104) (144 + j * 104 + 104)) 1)
-    (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 48)
-    (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 56)
-    (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 64)
-    (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 96) = _
+  change Place.mk (byteArrayRead (t.extract (136 + j * 96) (136 + j * 96 + 96)) 1)
+    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
+    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 56)
+    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 64)
+    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 88) = _
   rw [extract_byte (by omega), extract_u64 (by omega), extract_u64 (by omega), extract_u64 (by omega),
     extract_u64 (by omega)]
   rfl
@@ -63,9 +63,9 @@ theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.last
 def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
   terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
   side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideUnits l m⟩
-  pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
+  pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩
   rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
-      else m.rawBasisLong, m.buffer, m.cumBadDebtPaid, m.activeLegs,
+      else m.rawBasisLong, m.buffer, m.activeLegs,
     m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
   trader := ⟨l.lockedMm, l.rawBasis, l.entryK, l.posPnl, 0, 0⟩
@@ -81,10 +81,9 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
       { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
         side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
           pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.rawBasisLongOff.toNat⟩
-        pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
+        pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩
         rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.rawBasisLongOff.toNat,
-          m.buffer,
-          m.cumBadDebtPaid, m.activeLegs,
+          m.buffer, m.activeLegs,
           m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
         trader := ⟨l.lock, l.units, l.entryK, l.unpaid, 0, 0⟩

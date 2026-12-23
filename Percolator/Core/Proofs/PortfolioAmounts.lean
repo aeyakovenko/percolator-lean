@@ -26,12 +26,6 @@ structure Flows (p p' : Pool) (paidIn paid : Nat) : Prop where
     p.insurance.toNat + min paidIn p.lent.toNat
   lent : p'.lent.toNat + min paidIn p.lent.toNat =
     p.lent.toNat + (paid - (p.cash.toNat + (paidIn - min paidIn p.lent.toNat)))
-  lentEver : p'.lentEver = p.lentEver +
-    UInt64.ofNat (paid - (p.cash.toNat + (paidIn - min paidIn p.lent.toNat)))
-  repaidEver : p'.repaidEver = p.repaidEver + UInt64.ofNat (min paidIn p.lent.toNat)
-
-theorem ofNat_eq {a : UInt64} {n : Nat} (h : a.toNat = n) : a = UInt64.ofNat n := by
-  rw [← h, UInt64.ofNat_toNat]
 
 theorem collect_flows {p p' : Pool} {money : UInt64} (h : (collect p money).eval = .ok p') :
     Flows p p' money.toNat 0 ∧ p'.owed = p.owed := by
@@ -42,13 +36,8 @@ theorem collect_flows {p p' : Pool} {money : UInt64} (h : (collect p money).eval
   have m := least_toNat money p.lent
   have s1 := sub_toNat (a := money) (b := least money p.lent) (by omega)
   have s2 := sub_toNat (a := p.lent) (b := least money p.lent) (by omega)
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, rfl⟩ <;> dsimp only
-  · omega
-  · omega
-  · omega
-  · rw [Nat.zero_sub]
-    exact (UInt64.add_zero _).symm
-  · rw [ofNat_eq (a := least money p.lent) (n := min money.toNat p.lent.toNat) (by omega)]
+  refine ⟨⟨?_, ?_, ?_⟩, rfl⟩ <;> dsimp only
+  all_goals omega
 
 /-- Settling: the gain stays unpaid, the loss is paid from the position's own money. -/
 theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
@@ -74,7 +63,7 @@ theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   generalize least (lost - fromGains) x.cash = fromCash at *
   have amount : min (-((x.unpaid.toNat : Int) + (got.toNat - lost.toNat))).toNat x.cash.toNat = fromCash.toNat := by
     omega
-  refine ⟨?_, ?_, ?_, amount ▸ ⟨flows.1, flows.2, flows.3, flows.4, flows.5⟩, ?_, rfl, rfl⟩
+  refine ⟨?_, ?_, ?_, amount ▸ ⟨flows.1, flows.2, flows.3⟩, ?_, rfl, rfl⟩
   · dsimp only
     omega
   · dsimp only
@@ -140,25 +129,15 @@ theorem payGains_exact {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains 
     · have := enough (Nat.pos_of_ne_zero none)
       omega
   have s4 := add_toNat (a := p.lent) (b := pays - least pays p.cash) (by omega)
-  refine ⟨rfl, e5, s3, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> dsimp only
-  · omega
-  · omega
-  · omega
-  · exact congrArg (p.lentEver + ·) (ofNat_eq (by omega))
-  · rw [Nat.zero_min]
-    exact (UInt64.add_zero _).symm
-  · omega
+  refine ⟨rfl, e5, s3, ⟨?_, ?_, ?_⟩, ?_⟩ <;> dsimp only
+  all_goals omega
 
 /-- Two flows, one after the other. Money never flows in and out for the same position. -/
 theorem Flows.trans {p p1 p2 : Pool} {a b c d : Nat} (h : Flows p p1 a b) (h' : Flows p1 p2 c d)
-    (one : a + c = 0 ∨ b + d = 0) : Flows p p2 (a + c) (b + d) := by
-  obtain ⟨c1, i1, l1, e1, r1⟩ := h
-  obtain ⟨c2, i2, l2, e2, r2⟩ := h'
-  refine ⟨by omega, by omega, by omega, ?_, ?_⟩
-  · rw [e2, e1, UInt64.add_assoc, ← UInt64.ofNat_add]
-    exact congrArg (p.lentEver + UInt64.ofNat ·) (by omega)
-  · rw [r2, r1, UInt64.add_assoc, ← UInt64.ofNat_add]
-    exact congrArg (p.repaidEver + UInt64.ofNat ·) (by omega)
+    (_ : a + c = 0 ∨ b + d = 0) : Flows p p2 (a + c) (b + d) := by
+  obtain ⟨c1, i1, l1⟩ := h
+  obtain ⟨c2, i2, l2⟩ := h'
+  exact ⟨by omega, by omega, by omega⟩
 
 /-! ### One position -/
 
@@ -216,7 +195,7 @@ theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).ev
     rcases gain_or_loss q with none | none
     · rw [none, ite_self, ite_self]
     · have still : fundsOf q.terms p1 = fundsOf q.terms q.pool := by
-        obtain ⟨c1, i1, l1, -, -⟩ := flows
+        obtain ⟨c1, i1, l1⟩ := flows
         change lossOf q = 0 at none
         change p1.cash.toNat = q.pool.cash.toNat + (min (lossOf q) _ - _) - 0 at c1
         change _ = _ + min (min (lossOf q) _) _ at i1
@@ -455,16 +434,15 @@ theorem paid_exact {free free' : UInt64} {l s t : List Position} {w : Purse}
 /-- What the buffer pays for the part of a debt that is missing when a position is closed. -/
 theorem close_exact {q q' : Position} (h : (close q).eval = .ok q') :
     let paid := min q.debt.toNat q.rest.buffer.toNat
-    Flows q.pool q'.pool paid 0 ∧ q'.pool.owed = q.pool.owed ∧ q'.rest.buffer.toNat + paid = q.rest.buffer.toNat ∧
-    q'.rest.bufferPaidEver = q.rest.bufferPaidEver + UInt64.ofNat paid := by
+    Flows q.pool q'.pool paid 0 ∧ q'.pool.owed = q.pool.owed ∧ q'.rest.buffer.toNat + paid = q.rest.buffer.toNat := by
   simp only [close, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨_, -, p, h1, _, -, _, -, _, -, _, -, _, -, rfl⟩ := h
   obtain ⟨flows, owed⟩ := collect_flows h1
   have m := least_toNat q.debt q.rest.buffer
   have s := sub_toNat (a := q.rest.buffer) (b := least q.debt q.rest.buffer) (by omega)
-  refine ⟨m ▸ flows, owed, ?_, ?_⟩ <;> dsimp only
-  · omega
-  · exact congrArg _ (ofNat_eq m)
+  refine ⟨m ▸ flows, owed, ?_⟩
+  dsimp only
+  omega
 
 /-- **The refresh in plain numbers.** All debts are paid. What is left fills the locks in the order of the list. -/
 theorem refreshAll_exact {free free' : UInt64} {l r : List Position} (h : (refreshAll free l).eval = .ok (free', r)) :

@@ -16,16 +16,15 @@ open LeanSVM
 
 /-- One DEX. No trade and no refresh changes it, so markets can run in parallel (#386). -/
 svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
-  | version         : u8     @ 4
-  | vaultBump       : u8     @ 5
-  | decimals        : u8     @ 6
-  | allowFreeze     : u8     @ 7
+  | vaultBump       : u8     @ 4
+  | decimals        : u8     @ 5
+  | allowFreeze     : u8     @ 6
+  | reserved        : u8     @ 7
   | quoteMint       : pubkey @ 8
   | vaultPda        : pubkey @ 40
   | nextMarketId    : u64    @ 72
-  | nextPortfolioId : u64    @ 80
 
-/-- One market. `unused` has no meaning; it is named so that a new market has every byte written by name. -/
+/-- One market: who may do what, the rules, the price, both sides, the money. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -33,67 +32,55 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | marketId        : u64    @ 8
   | dex             : pubkey @ 16
   | oracleAuth      : pubkey @ 48
-  | markPrice       : u64    @ 80
-  | lastOracleSlot  : u64    @ 88
-  | windDownSlot    : u64    @ 96
-  | exitWindow      : u64    @ 104
-  | maxStaleness    : u64    @ 112
-  | unused          : u64    @ 120
-  | imBps           : u64    @ 128
-  | mmBps           : u64    @ 136
-  | liqFeeBps       : u64    @ 144
-  | tradeFeeBps     : u64    @ 152
-  | maxMoveBps      : u64    @ 160
-  | maxOi           : u64    @ 168
-  | realizedPool    : u64    @ 176
-  | insurance       : u64    @ 184
-  | totalPosPnl     : u64    @ 192
-  | totalInsShares  : u64    @ 200
-  | oiLong          : u64    @ 208
-  | oiShort         : u64    @ 216
-  | rawBasisLong    : u64    @ 224
-  | rawBasisShort   : u64    @ 232
-  | adlLong         : u64    @ 240
-  | adlShort        : u64    @ 248
-  | kLong           : u64    @ 256
-  | kShort          : u64    @ 264
-  | resolvedNum     : u64    @ 272
-  | resolvedDen     : u64    @ 280
-  | activeLegs      : u64    @ 288
-  | minMm           : u64    @ 296
-  | rewardAccrued   : u64    @ 304
-  | rewardRecipient : pubkey @ 312
-  | fundingCfg      : u64    @ 344
-  | premiumEwma     : u64    @ 352
-  | insFronted      : u64    @ 360
-  | insuranceAuth   : pubkey @ 368
-  | buffer          : u64    @ 400
-  | bufferAuth      : pubkey @ 408
-  | cumFronted      : u64    @ 440
-  | cumRepaid       : u64    @ 448
-  | cumBadDebtPaid  : u64    @ 456
+  | rewardRecipient : pubkey @ 80
+  | insuranceAuth   : pubkey @ 112
+  | bufferAuth      : pubkey @ 144
+  | rentTo          : pubkey @ 176
+  | imBps           : u64    @ 208
+  | mmBps           : u64    @ 216
+  | liqFeeBps       : u64    @ 224
+  | tradeFeeBps     : u64    @ 232
+  | maxMoveBps      : u64    @ 240
+  | maxOi           : u64    @ 248
+  | minMm           : u64    @ 256
+  | maxStaleness    : u64    @ 264
+  | fundingCfg      : u64    @ 272
+  | markPrice       : u64    @ 280
+  | lastOracleSlot  : u64    @ 288
+  | premiumEwma     : u64    @ 296
+  | kLong           : u64    @ 304
+  | kShort          : u64    @ 312
+  | oiLong          : u64    @ 320
+  | oiShort         : u64    @ 328
+  | rawBasisLong    : u64    @ 336
+  | rawBasisShort   : u64    @ 344
+  | activeLegs      : u64    @ 352
+  | realizedPool    : u64    @ 360
+  | insurance       : u64    @ 368
+  | totalPosPnl     : u64    @ 376
+  | insFronted      : u64    @ 384
+  | buffer          : u64    @ 392
+  | rewardAccrued   : u64    @ 400
+  | resolvedNum     : u64    @ 408
+  | resolvedDen     : u64    @ 416
 
 /-- The header of a portfolio. The places for positions follow it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where
-  | legCount        : u8     @ 4
-  | reserved        : u8     @ 5
-  | reserved2       : u16    @ 6
-  | portfolioId     : u64    @ 8
-  | totalLockedMm   : u64    @ 16
-  | dex             : pubkey @ 24
-  | owner           : pubkey @ 56
-  | capital         : u64    @ 88
-  | totalMm         : u64    @ 96
-  | totalIm         : u64    @ 104
-  | matcherCtx      : pubkey @ 112
+  | reserved        : u32    @ 4
+  | dex             : pubkey @ 8
+  | owner           : pubkey @ 40
+  | matcherCtx      : pubkey @ 72
+  | capital         : u64    @ 104
+  | totalLockedMm   : u64    @ 112
+  | totalMm         : u64    @ 120
+  | totalIm         : u64    @ 128
 
 /-- One position. -/
 svm_struct Leg unmarked where
   | active          : u8     @ 0
   | side            : u8     @ 1
-  | bankruptMark    : u8     @ 2
-  | postOracle      : u8     @ 3
-  | reserved        : u32    @ 4
+  | reserved        : u16    @ 2
+  | reserved2       : u32    @ 4
   | marketId        : u64    @ 8
   | market          : pubkey @ 16
   | rawBasis        : u64    @ 48
@@ -101,8 +88,7 @@ svm_struct Leg unmarked where
   | posPnl          : u64    @ 64
   | cachedMm        : u64    @ 72
   | cachedIm        : u64    @ 80
-  | lastRefreshSlot : u64    @ 88
-  | lockedMm        : u64    @ 96
+  | lockedMm        : u64    @ 88
 
 /-- Where place `j` of a portfolio starts. -/
 @[inline] def Portfolio.placeOff (j : UInt64) : UInt64 := Portfolio.size + Leg.size * j

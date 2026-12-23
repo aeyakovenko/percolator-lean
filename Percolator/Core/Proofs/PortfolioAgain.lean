@@ -164,12 +164,10 @@ theorem same_market {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate r
   dsimp only at money
   rw [q.loss, missing, q.paid, q.gain] at money
   simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
-  obtain ⟨pool, insurance, lent, -, owed, ever, repaid, -⟩ := money
-  have zero : UInt64.ofNat 0 = 0 := rfl
-  rw [zero, UInt64.add_zero] at ever repaid
+  obtain ⟨pool, insurance, lent, -, owed⟩ := money
   have owed : (marketAt r.after l.market).totalPosPnl.toNat = (r.m l).totalPosPnl.toNat := by omega
   rw [moved, UInt64.toNat_inj.mp pool, UInt64.toNat_inj.mp insurance, UInt64.toNat_inj.mp lent,
-    UInt64.toNat_inj.mp owed, ever, repaid]
+    UInt64.toNat_inj.mp owed]
 
 theorem acct_same {a b : ChainAcct} (only : b = { a with data := b.data }) (data : b.data = a.data) : b = a := by
   rw [only, data]

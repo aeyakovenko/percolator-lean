@@ -275,7 +275,7 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
         signer := fun no => nomatch no
         owner := h.dex.1
         minSize := fun _ => by
-          change Dex.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 0)).data.size
+          change Rec.Dex.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 0)).data.size
           rw [h.dex.2.1, UInt64.ofNat_toNat]
           exact UInt64.le_refl _
         magic := fun _ _ no => nomatch no
@@ -285,7 +285,7 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
         lamports := fun _ => h.dexThere
         exactSize := fun n some => by
           cases some
-          change UInt64.ofNat (d.c.acctOrEmpty (d.key 0)).data.size = Dex.size
+          change UInt64.ofNat (d.c.acctOrEmpty (d.key 0)).data.size = Rec.Dex.size
           rw [h.dex.2.1, UInt64.ofNat_toNat] }
     · cases List.mem_singleton.mp m
       exact {
@@ -340,7 +340,7 @@ theorem Ready.works {last : Position → Scalar Position} {closed : Position →
       ∃ v, (comp s (seenAt (tableOf d) e.key e.acct) (placeAt (tableOf d) (recordOf (tableOf d) e.key))).eval =
         .ok v) : d.ok := by
   have once := h.once
-  have size : (tableOf d).size = 976 := h.pfl.2.1
+  have size : (tableOf d).size = 904 := h.pfl.2.1
   have keys : ((seenBy d).rest.map (·.key)).Nodup := rest_keys (d := d) ▸ h.keysOnce
   -- the first pass
   obtain ⟨s1, looked⟩ := looks_fit (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words)

@@ -181,9 +181,9 @@ theorem resolve_bounded (now : UInt64) : (resolve now).toUpdateN.Bounded := by
   refine (resolve now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [resolve, List.mem_cons, List.not_mem_nil, or_false] at hp
     subst hp
-    exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
-  · have held : UInt64.ofNat (x.acct Impl.Resolve.Resolve.mkt).data.size = 464 :=
-      (sat _ (List.Mem.head _)).exactSize 464 rfl
+    exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+  · have held : UInt64.ofNat (x.acct Impl.Resolve.Resolve.mkt).data.size = 424 :=
+      (sat _ (List.Mem.head _)).exactSize 424 rfl
     simp only [resolve]
     repeat' first
       | exact trivial
@@ -363,8 +363,8 @@ theorem resolve_after (d : ResolveCall) (ok : d.ok) :
   subst value
   have home := (handOn_ok d.resolved w).mp computed
   obtain ⟨live, owned, size, marker⟩ := record
-  have size' : d.mkt.old.data.size = 464 := size
-  have big : 464 ≤ d.mkt.old.data.size := by omega
+  have size' : d.mkt.old.data.size = 424 := size
+  have big : 424 ≤ d.mkt.old.data.size := by omega
   have listed : (d.key Impl.Resolve.Resolve.mkt, (Rec.Market.set
       [.header STATUS_RESOLVED (seen d).reserved (seen d).maxFrontBps, .insFronted 0,
         .resolvedNum (if (seen d).pool < (seen d).gains then (seen d).pool else (seen d).gains),
@@ -437,7 +437,7 @@ theorem balanced_market {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
     {k : Pubkey} (only : d.OnlyChanges [k]) (ok : d.ok)
     (owner : (d.after.acctOrEmpty k).owner = (d.c.acctOrEmpty k).owner)
     (size : (d.after.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size)
-    (market : (d.c.acctOrEmpty k).owner = d.pid ∧ (d.c.acctOrEmpty k).data.size = 464 ∧
+    (market : (d.c.acctOrEmpty k).owner = d.pid ∧ (d.c.acctOrEmpty k).data.size = 424 ∧
       byteArrayReadU32 (d.c.acctOrEmpty k).data 0 = MAGIC_MARKET)
     (marker : byteArrayReadU32 (d.after.acctOrEmpty k).data 0 = MAGIC_MARKET)
     (dexSame : (Rec.Market.readBytes (d.after.acctOrEmpty k).data).dex =
@@ -461,7 +461,7 @@ theorem balanced_market {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
     have is : MarketOf d.after d.pid dex k ↔ MarketOf d.c d.pid dex k := by
       unfold MarketOf marketAt
       simp only [owner, size, marker, market.2.2, dexSame]
-    have not_portfolio : ∀ c', (c'.acctOrEmpty k).data.size = 464 → ¬ PortfolioOf c' d.pid dex k := by
+    have not_portfolio : ∀ c', (c'.acctOrEmpty k).data.size = 424 → ¬ PortfolioOf c' d.pid dex k := by
       intro c' s p
       exact absurd (p.2.1.symm.trans s) (by decide)
     have money : (marketAt d.after k).realizedPool.toNat + (marketAt d.after k).insurance.toNat +

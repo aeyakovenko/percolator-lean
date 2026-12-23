@@ -45,7 +45,7 @@ theorem sub_zero_ok (x : UInt64) : (checkedSub x 0).eval = .ok x := by
   | error e => simp [checkedSub] at h
 
 theorem collect_zero (p : Pool) : (collect p 0).eval = .ok p := by
-  simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure, least_zero, UInt64.sub_zero, UInt64.add_zero]
+  simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure, least_zero, UInt64.sub_zero]
   exact ⟨_, add_zero_ok _, _, add_zero_ok _, rfl⟩
 
 /-- Both margins depend only on the units. -/

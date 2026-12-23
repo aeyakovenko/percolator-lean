@@ -1,5 +1,8 @@
 import Percolator.Records
-import Percolator.Core.Impl.AdminOpsDsl
+import LeanSVM.Verify.DslGenericEntry
+import LeanSVM.Verify.DslLoop
+import LeanSVM.Verify.DslArith
+import LeanSVM.Verify.DslMultiWrite
 import Percolator.Core.Impl.Portfolio
 
 /-!
@@ -12,7 +15,7 @@ can be closed.
 namespace Percolator.Core.Impl.ClearPosition
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslArith LeanSVM.Verify.DslBranch LeanSVM.Verify.DslMultiWrite
+open LeanSVM.Verify.DslArith LeanSVM.Verify.DslBranch LeanSVM.Verify.DslLoop LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core.Impl Percolator.Core.Impl.Portfolio
 
 /-- Where the position and its side of the market stand. -/
@@ -33,8 +36,18 @@ structure Mine where
   (word0 units locked mm im : UInt64)
   windsDown : Bool
 
+/-- Place `i` is in use and has the market's number. -/
+@[inline] def isPlace (mid i : UInt64) : Query (Fin 2) 0 Bool := do
+  let leg := Rec.Portfolio.size + i * Rec.Leg.size
+  Query.branch ((← Query.byte 1 (leg + Rec.Leg.activeOff)) != 0)
+    (do return (← Query.word 1 (leg + Rec.Leg.marketIdOff)) == mid)
+    (Query.pure false)
+/-- The place of the position in the market with this number. -/
+@[inline] def findPlace (mid : UInt64) : Query (Fin 2) 0 UInt64 :=
+  findMapList (isPlace mid) id (queryFail PErr.legNotFound) [0, 1, 2, 3, 4, 5, 6, 7]
+
 /-- The contracts of the position leave its side only if the market winds down. -/
-@[inline] def closeOne : (Place × Mine × Numbers) → UInt64 → Scalar (Numbers × UInt64)
+@[inline] def closeOne : (Place × Mine × Numbers) → UInt64 → Scalar Numbers
   | (_, x, n), _ => do
     let held ← Scalar.ite (n.units ≤ n.contracts) (Scalar.pure x.units) (mulDivFloor x.units n.contracts n.units)
     Scalar.require (x.windsDown || held == 0) PErr.nonzeroOi
@@ -45,18 +58,16 @@ structure Mine where
     let locked ← checkedSub n.locked x.locked
     let mm ← checkedSub n.mm x.mm
     let im ← checkedSub n.im x.im
-    let index ← cutIndex contracts units
-    return (⟨contracts, units, openPositions, free, locked, mm, im⟩, index)
+    return ⟨contracts, units, openPositions, free, locked, mm, im⟩
 
-@[inline] def handler : VerifiedHandlerNEv 2 (Fin 2) 0 (Place × Mine × Numbers) (Numbers × UInt64) :=
-  VerifiedHandlerNEv.mk2 0 1 [(0, marketSpec), (1, portfolioSpec)] [(0, 1)]
+@[inline] def handler : VerifiedHandlerNEv 2 (Fin 2) 0 (Place × Mine × Numbers) Numbers :=
+  VerifiedHandlerNEv.mk2 0 1 [(0, Rec.Market.account { writable := true }),
+      (1, Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })] [(0, 1)]
     (read := do
       Query.check ((← Query.ixLen) == 1) Err.invalidInstructionData
-      Query.check ((← Query.size 0) == Rec.Market.size) Err.invalidAccountData
-      Query.check ((← Query.size 1) == Rec.Portfolio.accountSize) Err.invalidAccountData
       let status ← Query.byte 0 Rec.Market.statusOff
       Query.check (status == STATUS_ACTIVE || status == STATUS_WINDDOWN) PErr.invalidStatus
-      let leg := Rec.Portfolio.size + (← findLegIdx2 (← Query.word 0 Rec.Market.marketIdOff)) * Rec.Leg.size
+      let leg := Rec.Portfolio.size + (← findPlace (← Query.word 0 Rec.Market.marketIdOff)) * Rec.Leg.size
       Query.check (← Query.same (.field 1 (leg + Rec.Leg.marketOff)) (.account 0)) PErr.marketMismatch
       let word0 ← Query.word 1 leg
       let sideByte := (word0 >>> 8) &&& 0xFF
@@ -74,10 +85,10 @@ structure Mine where
         ← Query.word 1 Rec.Portfolio.totalLockedMmOff, ← Query.word 1 Rec.Portfolio.totalMmOff,
         ← Query.word 1 Rec.Portfolio.totalImOff⟩))
     (compute := closeOne)
-    (f₁ := fun (p, _, _) _ (n, index) => Writes.nil
+    (f₁ := fun (p, _, _) _ n => Writes.nil
       |>.put (Rec.Market.oiLongOff + p.side) n.contracts |>.put (Rec.Market.rawBasisLongOff + p.side) n.units
-      |>.put (Rec.Market.adlLongOff + p.side) index |>.put Rec.Market.activeLegsOff n.openPositions)
-    (f₂ := fun (p, x, _) _ (n, _) =>
+      |>.put Rec.Market.activeLegsOff n.openPositions)
+    (f₂ := fun (p, x, _) _ n =>
       let sums (w : Writes) := w
         |>.put Rec.Portfolio.capitalOff n.free |>.put Rec.Portfolio.totalLockedMmOff n.locked
         |>.put Rec.Portfolio.totalMmOff n.mm |>.put Rec.Portfolio.totalImOff n.im
@@ -86,8 +97,7 @@ structure Mine where
       condWrites p.empty
         (sums Writes.nil |>.put p.leg 0 |>.put (p.leg + Rec.Leg.marketIdOff) 0 |>.put (p.leg + Rec.Leg.marketOff) 0
           |>.put (p.leg + Rec.Leg.marketOff + 8) 0 |>.put (p.leg + Rec.Leg.marketOff + 16) 0
-          |>.put (p.leg + Rec.Leg.marketOff + 24) 0 |>.put (p.leg + Rec.Leg.entryKOff) 0
-          |>.put (p.leg + Rec.Leg.lastRefreshSlotOff) 0)
+          |>.put (p.leg + Rec.Leg.marketOff + 24) 0 |>.put (p.leg + Rec.Leg.entryKOff) 0)
         (sums Writes.nil |>.put p.leg (x.word0 &&& ~~~((0xFF : UInt64) <<< 8))))
     (errAlias := PErr.aliasedAccounts)
 

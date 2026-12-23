@@ -40,8 +40,6 @@ structure Seen where
   (last maxAge : UInt64)
   /-- The first 8 bytes of the market: `status` is one of them. -/
   word0 : UInt64
-  /-- The stored cut of the position's own side, and of the other side. -/
-  (ownCut otherCut : UInt64)
 
 /-- In a market, every number of the short side stands 8 bytes behind the same number of the long side. -/
 def seen (l : Place) : View Rec.Market.size.toNat Seen := do
@@ -53,8 +51,6 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
     last := ← View.u64 Rec.Market.lastOracleSlotOff
     maxAge := ← View.u64 Rec.Market.maxStalenessOff
     word0 := ← View.u64 0
-    ownCut := ← View.pair short Rec.Market.adlLongOff
-    otherCut := ← View.pair (!short) Rec.Market.adlLongOff
     p := {
       terms := {
         mark := ← View.u64 Rec.Market.markPriceOff, imBps := ← View.u64 Rec.Market.imBpsOff
@@ -65,12 +61,11 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
         contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.rawBasisLongOff }
       pool := {
         cash := ← View.u64 Rec.Market.realizedPoolOff, insurance := ← View.u64 Rec.Market.insuranceOff
-        owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.insFrontedOff
-        lentEver := ← View.u64 Rec.Market.cumFrontedOff, repaidEver := ← View.u64 Rec.Market.cumRepaidOff }
+        owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.insFrontedOff }
       rest := {
         contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.rawBasisLongOff
-        buffer := ← View.u64 Rec.Market.bufferOff, bufferPaidEver := ← View.u64 Rec.Market.cumBadDebtPaidOff
-        openPositions := ← View.u64 Rec.Market.activeLegsOff, mayClose := false }
+        buffer := ← View.u64 Rec.Market.bufferOff, openPositions := ← View.u64 Rec.Market.activeLegsOff
+        mayClose := false }
       trader := { cash := l.lock, units := l.units, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
       debt := 0 } }
 
@@ -87,9 +82,9 @@ def add (s : State) (m : Seen) (_ : Place) : Scalar State := do
 /-- The numbers that are written, one by one, because the compiler cannot hand on a whole `Position`. -/
 structure Written where
   (free spare slot debt : UInt64)
-  (cash insurance owed lent lentEver repaidEver : UInt64)
-  (word0 buffer bufferPaidEver openPositions : UInt64)
-  (ownContracts ownUnits ownCut otherContracts otherCut : UInt64)
+  (cash insurance owed lent : UInt64)
+  (word0 buffer openPositions : UInt64)
+  (ownContracts ownUnits otherContracts : UInt64)
   side : UInt8
   (entryK unpaid mm im lock : UInt64)
   /-- Nothing is left of the position: its place is free again. -/
@@ -99,9 +94,9 @@ structure Written where
 def paid (s : State) (m : Seen) (l : Place) (free spare : UInt64) (q : Position) : Written :=
   let p := q.pool
   let t := q.trader
-  ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, p.lentEver, p.repaidEver, m.word0, q.rest.buffer,
-    q.rest.bufferPaidEver, q.rest.openPositions, q.side.contracts, q.side.units, m.ownCut, q.rest.contracts, m.otherCut,
-    l.side, t.entryK, t.unpaid, t.mm, t.im, t.cash, l.side == SIDE_FLAT && l.units == 0 && t.unpaid == 0 && t.cash == 0⟩
+  ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, q.rest.buffer, q.rest.openPositions,
+    q.side.contracts, q.side.units, q.rest.contracts, l.side, t.entryK, t.unpaid, t.mm, t.im, t.cash,
+    l.side == SIDE_FLAT && l.units == 0 && t.unpaid == 0 && t.cash == 0⟩
 
 /-- Second pass of the refresh. -/
 def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
@@ -117,26 +112,21 @@ def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
     let c ← close { q with rest := { q.rest with mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN
-    let ownCut ← cutIndex c.side.contracts c.side.units
-    let otherCut ← cutIndex c.rest.contracts c.rest.units
-    return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, p.lentEver, p.repaidEver,
-      setByte m.word0 4 status, c.rest.buffer, c.rest.bufferPaidEver, c.rest.openPositions, c.side.contracts,
-      c.side.units, ownCut, c.rest.contracts, otherCut, l.side, 0, 0, 0, 0, 0, true⟩)
+    return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, c.rest.buffer,
+      c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
 
 /-! ### What is written -/
 
 def poolWords (w : Written) (next : Writes) : Writes :=
   .put Rec.Market.realizedPoolOff w.cash <| .put Rec.Market.insuranceOff w.insurance <|
-  .put Rec.Market.totalPosPnlOff w.owed <| .put Rec.Market.insFrontedOff w.lent <|
-  .put Rec.Market.cumFrontedOff w.lentEver <| .put Rec.Market.cumRepaidOff w.repaidEver next
+  .put Rec.Market.totalPosPnlOff w.owed <| .put Rec.Market.insFrontedOff w.lent next
 
 def sideWords (w : Written) : Writes :=
   let own : UInt64 := if w.side == SIDE_LONG then 0 else 8
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
-  .put 0 w.word0 <| .put Rec.Market.bufferOff w.buffer <| .put Rec.Market.cumBadDebtPaidOff w.bufferPaidEver <|
+  .put 0 w.word0 <| .put Rec.Market.bufferOff w.buffer <|
   .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
-  .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.adlLongOff + own) w.ownCut <|
-  .put (Rec.Market.oiLongOff + other) w.otherContracts <| .put (Rec.Market.adlLongOff + other) w.otherCut .nil
+  .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
 
 def placeWords (w : Written) : Writes :=
   .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|
@@ -148,13 +138,8 @@ def placeWords (w : Written) : Writes :=
 @[reducible, inline] def walk (len : UInt64) (check_ : Query (Fin 2) len.toNat Unit) (decide_ : State → Scalar State)
     (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes) :
     Walk 2 len Rec.Market.size.toNat Rec.Leg.size.toNat UInt64 Seen Place Written where
-  specs := [(0, { owner := .program, minSize := Dex.size, exactSize := some Dex.size,
-                  tag := some (Dex.magicOff, MAGIC_DEX), errTag := PErr.invalidMagic }),
-            (1, { writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
-                  exactSize := some Rec.Portfolio.accountSize,
-                  tag := some (0, Rec.Portfolio.marker), errTag := PErr.invalidMagic })]
-  passed := { writable := true, owner := .program, minSize := Rec.Market.size, exactSize := some Rec.Market.size,
-              tag := some (0, Rec.Market.marker), errTag := PErr.invalidMagic }
+  specs := [(0, Rec.Dex.account {}), (1, Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })]
+  passed := Rec.Market.account { writable := true }
   backRefs := [(Rec.Market.dexOff, 0)]
   table := { acc := 1, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff
              id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }

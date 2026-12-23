@@ -14,15 +14,13 @@ open Percolator.Core.Impl.PortfolioWalk (Written poolWords refresh)
 
 /-- The market `m` with the money `p`. -/
 def withPool (m : Rec.Market) (p : Pool) : Rec.Market :=
-  { m with realizedPool := p.cash, insurance := p.insurance, totalPosPnl := p.owed, insFronted := p.lent,
-           cumFronted := p.lentEver, cumRepaid := p.repaidEver }
+  { m with realizedPool := p.cash, insurance := p.insurance, totalPosPnl := p.owed, insFronted := p.lent }
 
-/-- The six words of the refresh change only the market's money. -/
+/-- The four words of the refresh change only the market's money. -/
 theorem market_pool {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (w : Written) :
     Rec.Market.readBytes (put d (poolWords w .nil).words) =
-      withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent, w.lentEver, w.repaidEver⟩ :=
-  set_market size [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent,
-    .cumFronted w.lentEver, .cumRepaid w.repaidEver] rfl
+      withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ :=
+  set_market size [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent] rfl
 
 /-- If the market reads the same afterwards, not a single byte has changed. -/
 theorem market_still {d : ByteArray} (size : d.size = Rec.Market.size.toNat) {w : Written}
@@ -32,16 +30,13 @@ theorem market_still {d : ByteArray} (size : d.size = Rec.Market.size.toNat) {w 
   refine put_still fun x m => ?_
   change x ∈ [(Rec.Market.realizedPoolOff, w.cash), (Rec.Market.insuranceOff, w.insurance), (Rec.Market.totalPosPnlOff,
     w.owed),
-    (Rec.Market.insFrontedOff, w.lent), (Rec.Market.cumFrontedOff, w.lentEver), (Rec.Market.cumRepaidOff,
-      w.repaidEver)] at m
+    (Rec.Market.insFrontedOff, w.lent)] at m
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-  rcases m with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl
   · exact congrArg Rec.Market.realizedPool same
   · exact congrArg Rec.Market.insurance same
   · exact congrArg Rec.Market.totalPosPnl same
   · exact congrArg Rec.Market.insFronted same
-  · exact congrArg Rec.Market.cumFronted same
-  · exact congrArg Rec.Market.cumRepaid same
 
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 

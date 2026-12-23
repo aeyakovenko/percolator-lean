@@ -250,7 +250,7 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
       one_sum which h (fun ps a b => (old ps a b).2.2.2) change.2.2.2 ps once all⟩
   by_cases mineIs : ∃ l ∈ r.mine, l.market = k
   · obtain ⟨l, m, rfl⟩ := mineIs
-    have owed := (marketMoney r which h l m).2.2.2.2.1
+    have owed := (marketMoney r which h l m).2.2.2.2
     change _ = (marketAt r.c l.market).totalPosPnl.toNat + _ at owed
     have sides := ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).2.2.2.1
     simp only [own_before which h m]
@@ -392,7 +392,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
     by_cases broke : r.Broke l
     · have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
       have age := closedAtAYoungPrice r isC h l m broke
-      obtain ⟨only, -, status, -, rawL, rawS, -, -, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l m broke
+      obtain ⟨only, -, status, -, rawL, rawS, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l m broke
       have sides := ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).2.2.2.1
       have open_ := broke_open broke
       obtain ⟨inL, inS, -⟩ := h.2.1 [r.portfolio.key] (by simp) (by simpa using is_portfolio which h) l.market isM

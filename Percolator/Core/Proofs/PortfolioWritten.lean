@@ -21,18 +21,15 @@ def whole (m : Seen) (slot : UInt64) : Position :=
 structure Writes (s : State) (m : Seen) (l : Place) (free spare : UInt64) (closed : Bool) (q : Position)
     (w : Written) : Prop where
   state : w.free = free ∧ w.spare = spare ∧ w.slot = s.d ∧ w.debt = s.b
-  pool : q.pool = ⟨w.cash, w.insurance, w.owed, w.lent, w.lentEver, w.repaidEver⟩
+  pool : q.pool = ⟨w.cash, w.insurance, w.owed, w.lent⟩
   side : w.ownContracts = q.side.contracts ∧ w.ownUnits = q.side.units ∧ w.side = l.side
   rest : w.otherContracts = q.rest.contracts ∧ w.buffer = q.rest.buffer ∧
-    w.bufferPaidEver = q.rest.bufferPaidEver ∧ w.openPositions = q.rest.openPositions
+    w.openPositions = q.rest.openPositions
   trader : w.entryK = q.trader.entryK ∧ w.unpaid = q.trader.unpaid ∧ w.mm = q.trader.mm ∧ w.im = q.trader.im ∧
     w.lock = q.trader.cash
-  /-- The status and the two stored cuts change only if the position is closed. -/
+  /-- The status changes only if the position is closed. -/
   status : w.word0 = if closed then setByte m.word0 4 (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN)
     else m.word0
-  cuts : if closed then (cutIndex q.side.contracts q.side.units).eval = .ok w.ownCut ∧
-      (cutIndex q.rest.contracts q.rest.units).eval = .ok w.otherCut
-    else w.ownCut = m.ownCut ∧ w.otherCut = m.otherCut
   /-- The place is free again if the position was closed, or if nothing is left of it. -/
   gone : w.gone = (closed || (l.side == SIDE_FLAT && l.units == 0 && q.trader.unpaid == 0 && q.trader.cash == 0))
 
@@ -71,11 +68,11 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
     obtain rfl := Except.ok.inj h
     refine ⟨_, h2, by simp only [none, Scalar.eval_ite, decide_true, ↓reduceIte]; rfl, ?_⟩
     simp only [none, ne_eq, not_true_eq_false, decide_false]
-    exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩,
-      ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl⟩, rfl⟩
+    exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
+      ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
   · simp only [none, Scalar.eval_ite, decide_false, Bool.false_eq_true, ↓reduceIte, Scalar.eval_ok_bind,
       Scalar.eval_ok_pure] at h
-    obtain ⟨c, h3, own, h4, other, h5, rfl⟩ := h
+    obtain ⟨c, h3, rfl⟩ := h
     refine ⟨c, h2, ?_, ?_⟩
     · simp only [none, Scalar.eval_ite, decide_false, Bool.false_eq_true, ↓reduceIte]
       exact h3
@@ -84,7 +81,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
         obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩ := h3
         rfl
       simp only [none, ne_eq, not_false_eq_true, decide_true]
-      refine ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, ?_, rfl, ⟨h4, h5⟩, rfl⟩
+      refine ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, rfl, rfl⟩
       rw [empty]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -94,7 +91,7 @@ theorem pay_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay s m l)
       Writes s m l free spare false q w := by
   simp only [pay, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨free, spare, q⟩, h1, rfl⟩ := h
-  exact ⟨free, spare, _, (settle_whole h1).1, ⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩,
-    ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl⟩, rfl⟩
+  exact ⟨free, spare, _, (settle_whole h1).1, ⟨rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
+    ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
 
 end Percolator.Core.Proofs.PortfolioWritten

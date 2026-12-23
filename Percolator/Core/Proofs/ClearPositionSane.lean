@@ -12,7 +12,7 @@ open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.SaneStep
 variable {r : Clear} {i : Nat} {l : Rec.Leg} {n' : Numbers} {k : UInt64}
 
 /-- The market keeps its name, its dex, its status and its money. -/
-theorem market_keeps (f : Facts r i l n' k) : r.m'.dex = r.m.dex ∧
+theorem market_keeps (f : Facts r i l n') : r.m'.dex = r.m.dex ∧
     r.m'.marketId = r.m.marketId ∧ r.m'.status = r.m.status ∧ r.m'.realizedPool = r.m.realizedPool ∧
     r.m'.insurance = r.m.insurance ∧ r.m'.rewardAccrued = r.m.rewardAccrued ∧ r.m'.buffer = r.m.buffer ∧
     r.m'.totalPosPnl = r.m.totalPosPnl := by
@@ -20,13 +20,13 @@ theorem market_keeps (f : Facts r i l n' k) : r.m'.dex = r.m.dex ∧
   split
   all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem not_portfolio (f : Facts r i l n' k) {dx : Pubkey} : ¬ PortfolioOf r.c r.pid dx r.mkt.key := fun p =>
+theorem not_portfolio (f : Facts r i l n') {dx : Pubkey} : ¬ PortfolioOf r.c r.pid dx r.mkt.key := fun p =>
   absurd (f.marketSize.symm.trans p.2.1) (by decide)
 
-theorem not_market (f : Facts r i l n' k) {dx : Pubkey} : ¬ MarketOf r.c r.pid dx r.pfl.key := fun p =>
+theorem not_market (f : Facts r i l n') {dx : Pubkey} : ¬ MarketOf r.c r.pid dx r.pfl.key := fun p =>
   absurd (f.portfolioSize.symm.trans p.2.1) (by decide)
 
-theorem portfolio_same (f : Facts r i l n' k) (dx q : Pubkey) :
+theorem portfolio_same (f : Facts r i l n') (dx q : Pubkey) :
     PortfolioOf r.after r.pid dx q ↔ PortfolioOf r.c r.pid dx q := by
   by_cases e : q = r.mkt.key
   · subst e
@@ -39,8 +39,8 @@ theorem portfolio_same (f : Facts r i l n' k) (dx q : Pubkey) :
   · subst e'
     have h := header_eq f
     obtain ⟨p, at_, -, now⟩ := f.portfolioAfter
-    have marker := u32_other (portfolio_low (p := p) (w := byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 +
-      i * 104))
+    have marker := u32_other (portfolio_low (p := p) (w := byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 +
+      i * 96))
       (n := n') (by have := f.small; omega) (by have := f.small; omega)) (r.c.acctOrEmpty r.pfl.key).data
     unfold PortfolioOf
     rw [show portfolioAt r.after r.pfl.key = _ from h, now]
@@ -49,7 +49,7 @@ theorem portfolio_same (f : Facts r i l n' k) (dx q : Pubkey) :
     exact Iff.rfl
   · exact (same_account (f.others q (by simp [e, e']))).2.2.2.2
 
-theorem market_same (f : Facts r i l n' k) (dx q : Pubkey) :
+theorem market_same (f : Facts r i l n') (dx q : Pubkey) :
     MarketOf r.after r.pid dx q ↔ MarketOf r.c r.pid dx q := by
   by_cases e : q = r.pfl.key
   · subst e
@@ -65,23 +65,23 @@ theorem market_same (f : Facts r i l n' k) (dx q : Pubkey) :
     unfold MarketOf
     rw [show (marketAt r.after r.mkt.key).dex = _ from h.1, f.marketAfter]
     change _ ∧ (put _ _).size = _ ∧ byteArrayReadU32 (put _ _) 0 = _ ∧ _ ↔ _
-    rw [put_size, u32_other (market_low l n' k)]
+    rw [put_size, u32_other (market_low l n')]
     exact Iff.rfl
   · exact (same_account (f.others q (by simp [e, e']))).2.2.2.1
 
 /-- Every market but this one is as before. -/
-theorem other_market (f : Facts r i l n' k) {dx q : Pubkey} (h : MarketOf r.c r.pid dx q) (ne : q ≠ r.mkt.key) :
+theorem other_market (f : Facts r i l n') {dx q : Pubkey} (h : MarketOf r.c r.pid dx q) (ne : q ≠ r.mkt.key) :
     marketAt r.after q = marketAt r.c q := by
   have ne' : q ≠ r.pfl.key := fun e => not_market f (e ▸ h)
   exact (same_account (pid := r.pid) (dex := dx) (f.others q (by simp [ne, ne']))).2.2.1
 
-theorem other_portfolio (f : Facts r i l n' k) {dx q : Pubkey} (h : PortfolioOf r.c r.pid dx q) (ne : q ≠ r.pfl.key) :
+theorem other_portfolio (f : Facts r i l n') {dx q : Pubkey} (h : PortfolioOf r.c r.pid dx q) (ne : q ≠ r.pfl.key) :
     r.after.acctOrEmpty q = r.c.acctOrEmpty q := by
   have ne' : q ≠ r.mkt.key := fun e => not_portfolio f (e ▸ h)
   exact (same_account (pid := r.pid) (dex := dx) (f.others q (by simp [ne, ne']))).1
 
 /-- No token moves, and the market and the portfolio record the same money together. -/
-theorem balanced (f : Facts r i l n' k) (dx vault : Pubkey) (out : vault ∉ [r.mkt.key, r.pfl.key]) :
+theorem balanced (f : Facts r i l n') (dx vault : Pubkey) (out : vault ∉ [r.mkt.key, r.pfl.key]) :
     MoneyBooked r.pid dx vault [r.mkt.key, r.pfl.key] r.c r.after := by
   constructor
   · have v := (same_account (pid := r.pid) (dex := dx) (f.others vault out)).1
@@ -108,7 +108,7 @@ theorem balanced (f : Facts r i l n' k) (dx vault : Pubkey) (out : vault ∉ [r.
 /-- What stays of the position in a sum. -/
 def stays (l : Rec.Leg) (f : Rec.Leg → Nat) : Nat := if l.posPnl = 0 then 0 else f (flatOf l)
 
-theorem own_here (f : Facts r i l n' k) (g : Rec.Leg → Nat) :
+theorem own_here (f : Facts r i l n') (g : Rec.Leg → Nat) :
     own r.after r.pfl.key r.mkt.key g + g l = own r.c r.pfl.key r.mkt.key g + stays l g := by
   obtain ⟨others, kept, gone⟩ := places_after f
   have h := sum_change (a := part (r.c.acctOrEmpty r.pfl.key).data r.mkt.key g)
@@ -126,7 +126,7 @@ theorem own_here (f : Facts r i l n' k) (g : Rec.Leg → Nat) :
   rw [a, b] at h
   exact h
 
-theorem own_elsewhere (f : Facts r i l n' k) {q : Pubkey} (ne : q ≠ r.mkt.key) (g : Rec.Leg → Nat) :
+theorem own_elsewhere (f : Facts r i l n') {q : Pubkey} (ne : q ≠ r.mkt.key) (g : Rec.Leg → Nat) :
     own r.after r.pfl.key q g = own r.c r.pfl.key q g := by
   obtain ⟨others, kept, gone⟩ := places_after f
   rw [own_eq, own_eq]
@@ -146,7 +146,7 @@ theorem own_elsewhere (f : Facts r i l n' k) {q : Pubkey} (ne : q ≠ r.mkt.key)
   · simp only [part, others j e]
 
 /-- The sums over all portfolios. -/
-theorem sums_after (f : Facts r i l n' k) (ps : List Pubkey) (once : ps.Nodup)
+theorem sums_after (f : Facts r i l n') (ps : List Pubkey) (once : ps.Nodup)
     (all : ∀ p ∈ ps, PortfolioOf r.after r.pid r.dex p) (q : Pubkey) (hq : MarketOf r.after r.pid r.dex q) :
     let m := marketAt r.after q
     heldIn r.after ps q (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
@@ -206,7 +206,7 @@ theorem sums_after (f : Facts r i l n' k) (ps : List Pubkey) (once : ps.Nodup)
         omega
       · simp only [s, ↓reduceIte] at sides
         simp only [units, s, ↓reduceIte] at oL
-        rw [sides.2.2.2.2.1]
+        rw [sides.2.2.2]
         omega
     · change _ + r.m.rawBasisShort.toNat ≤ _ + r.m'.rawBasisShort.toNat
       by_cases s : l.side = SIDE_LONG
@@ -215,7 +215,7 @@ theorem sums_after (f : Facts r i l n' k) (ps : List Pubkey) (once : ps.Nodup)
           decide
         simp only [s, ↓reduceIte] at sides
         simp only [units, n, ↓reduceIte] at oS
-        rw [sides.2.2.2.2.1]
+        rw [sides.2.2.2]
         omega
       · have n : l.side = SIDE_SHORT :=
           (((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).2.2.2.1.resolve_left f.open_).resolve_left s
@@ -236,7 +236,7 @@ theorem sums_after (f : Facts r i l n' k) (ps : List Pubkey) (once : ps.Nodup)
       go _ (fun ps a b => (old ps a b).2.2.1) (same _), go _ (fun ps a b => (old ps a b).2.2.2) (same _)⟩
 
 /-- Every market keeps its number and its status. -/
-theorem rules (f : Facts r i l n' k) {q : Pubkey} (hq : MarketOf r.c r.pid r.dex q) :
+theorem rules (f : Facts r i l n') {q : Pubkey} (hq : MarketOf r.c r.pid r.dex q) :
     (marketAt r.after q).marketId = (marketAt r.c q).marketId ∧
     (marketAt r.after q).status = (marketAt r.c q).status := by
   by_cases e : q = r.mkt.key
@@ -252,7 +252,7 @@ theorem active_free {d : ByteArray} {j : Nat} (g : Rec.Leg → UInt64) (h : (pos
     active d g j = 0 := ite_eq_left h
 
 /-- Place `i` in a sum of the portfolio's header. -/
-theorem header_part (f : Facts r i l n' k) (g : Rec.Leg → UInt64) (flat : g (flatOf l) = 0) :
+theorem header_part (f : Facts r i l n') (g : Rec.Leg → UInt64) (flat : g (flatOf l) = 0) :
     sumOf g (r.after.acctOrEmpty r.pfl.key).data + (g l).toNat =
       sumOf g (r.c.acctOrEmpty r.pfl.key).data := by
   obtain ⟨others, kept, gone⟩ := places_after f
@@ -272,7 +272,7 @@ theorem header_part (f : Facts r i l n' k) (g : Rec.Leg → UInt64) (flat : g (f
   have h := sum_change (a := active d g) (b := active d' g) small fun j ne => by simp only [active, others j ne]
   omega
 
-theorem totals_after (f : Facts r i l n' k) : SumsExact (r.after.acctOrEmpty r.pfl.key).data := by
+theorem totals_after (f : Facts r i l n') : SumsExact (r.after.acctOrEmpty r.pfl.key).data := by
   obtain ⟨t1, t2, t3, t4⟩ := (r.sane.2.1 r.pfl.key r.ours).1
   obtain ⟨others, kept, gone⟩ := places_after f
   have h : Rec.Portfolio.readBytes (r.after.acctOrEmpty r.pfl.key).data = _ := header_eq f
@@ -309,7 +309,7 @@ theorem totals_after (f : Facts r i l n' k) : SumsExact (r.after.acctOrEmpty r.p
       exact t4 j hj
 
 /-- What the portfolios look like. -/
-theorem portfolios_after (f : Facts r i l n' k) (p : Pubkey) (hp : PortfolioOf r.after r.pid r.dex p) :
+theorem portfolios_after (f : Facts r i l n') (p : Pubkey) (hp : PortfolioOf r.after r.pid r.dex p) :
     SumsExact (r.after.acctOrEmpty p).data ∧
     (∀ j < 8, (positionIn (r.after.acctOrEmpty p).data j).active = 0 →
       positionIn (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
@@ -376,7 +376,7 @@ theorem held_cases (x : Mine) (n : Numbers) : (n.units.toNat ≤ n.contracts.toN
   · exact .inr rfl
 
 /-- The program's limits. -/
-theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : MarketOf r.after r.pid r.dex q) :
+theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.pid r.dex q) :
     Limits (marketAt r.after q) := by
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
@@ -402,7 +402,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : MarketOf r.after 
       rw [UInt64.le_iff_toNat_le] at whole ⊢
       change _ + l.rawBasis.toNat = (sideUnits l r.m).toNat at h2
       change _ = (sideContracts l r.m).toNat at h1
-      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)))
+      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
         (numbersOf l r.m r.h) with ⟨c, e⟩ | e
       · rw [e] at h1
         change (sideUnits l r.m).toNat ≤ (sideContracts l r.m).toNat at c
@@ -447,7 +447,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : MarketOf r.after 
   · rw [other_market f hq e]
     exact r.sane.2.2.1 q hq
 
-theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
+theorem same_sol (f : Facts r i l n') : ∀ q ∈ [r.mkt.key, r.pfl.key],
     (r.after.acctOrEmpty q).lamports = (r.c.acctOrEmpty q).lamports := by
   intro q hq
   obtain ⟨p, -, -, now⟩ := f.portfolioAfter
@@ -456,7 +456,7 @@ theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
   · rw [f.marketAfter]
   · rw [now]
 
-theorem rich_after (f : Facts r i l n' k) (q : Pubkey)
+theorem rich_after (f : Facts r i l n') (q : Pubkey)
     (hq : MarketOf r.after r.pid r.dex q ∨ PortfolioOf r.after r.pid r.dex q) :
     (r.after.acctOrEmpty q).lamports ≠ 0 := by
   have old := r.sane.2.2.2 q (hq.imp (market_same f _ _).mp (portfolio_same f _ _).mp)
@@ -468,7 +468,7 @@ theorem rich_after (f : Facts r i l n' k) (q : Pubkey)
 
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r => by
-  obtain ⟨i, l, n', k, f⟩ := facts r
+  obtain ⟨i, l, n', f⟩ := facts r
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
     (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f,
     rich_after f⟩

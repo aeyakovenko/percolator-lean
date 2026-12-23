@@ -37,7 +37,7 @@ theorem recordsKept : (walk len chk dec comp words).RecordsKept := by
   · exact (by decide : (64 + 8 ≤ 0 ∨ 0 + 1 ≤ 64) ∧ (64 + 8 ≤ 8 ∨ 8 + 8 ≤ 64) ∧ (64 + 8 ≤ 16 ∨ 16 + 32 ≤ 64))
   · exact (by decide : (72 + 8 ≤ 0 ∨ 0 + 1 ≤ 72) ∧ (72 + 8 ≤ 8 ∨ 8 + 8 ≤ 72) ∧ (72 + 8 ≤ 16 ∨ 16 + 32 ≤ 72))
   · exact (by decide : (80 + 8 ≤ 0 ∨ 0 + 1 ≤ 80) ∧ (80 + 8 ≤ 8 ∨ 8 + 8 ≤ 80) ∧ (80 + 8 ≤ 16 ∨ 16 + 32 ≤ 80))
-  · exact (by decide : (96 + 8 ≤ 0 ∨ 0 + 1 ≤ 96) ∧ (96 + 8 ≤ 8 ∨ 8 + 8 ≤ 96) ∧ (96 + 8 ≤ 16 ∨ 16 + 32 ≤ 96))
+  · exact (by decide : (88 + 8 ≤ 0 ∨ 0 + 1 ≤ 88) ∧ (88 + 8 ≤ 8 ∨ 8 + 8 ≤ 88) ∧ (88 + 8 ≤ 16 ∨ 16 + 32 ≤ 88))
 
 /-! ### One position for each passed market -/
 
