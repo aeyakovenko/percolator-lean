@@ -2,7 +2,6 @@ import LeanSVM.Verify.PromiseHistory
 import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Dispatch
-import Percolator.Core.Impl.TradeFill
 
 /-! # Read this first: what Core promises
 
@@ -11,12 +10,15 @@ NOT PROVED YET. The sentences are about Core after the switch to the new trade, 
 Every market is paid for by its own capital. Its INSURANCE pays winners before the losers have paid, its BUFFER pays
 what a loser cannot. Anybody may open a market; it is as good as the capital behind it.
 
-1. CAPITAL. All my free money backs all my positions. If at the current prices all my money is at least the sum of my
-   maintenance margins, and no gain of mine would have to wait, nobody takes any position of mine that is worth a
-   contract in an active market. A new position asks for the initial margins, nothing more. A gain is paid at once, and
-   then counts like any money, if the market is active and, with my result booked (fields of the market):
+1. CAPITAL. All my free money backs all my positions. With my results at the current prices booked, nobody takes a
+   position of mine that is worth a contract in an active market, if my money and my unpaid gains in active markets
+   with a young price cover all my maintenance margins, and my free money, that position's lock and its own unpaid
+   gain cover three fifths of its margin. A gain that waits counts for this. A new position asks for the initial
+   margins, nothing more: my money and my credit must cover them. A gain is paid at once, and then counts like any
+   money, if the market is active and (fields of the market):
        totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
-   Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`).
+   Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is
+   paid it counts as credit for opening, up to what its market can pay now, and never for a withdrawal.
 2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its buffer pays; when that is empty,
    it winds down. A portfolio with no position in it is not touched.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`, not
@@ -92,12 +94,8 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, (marketRec c l.market).status = STATUS_ACTIVE → contracts l (marketRec c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-- **1b.** What a trade asks of a trader over all markets: nothing if only reducing and paying nothing; otherwise
-    young prices, every lock full, and money for all initial margins. Unpaid gains do not appear. -/
-def OpeningAsksInitialMargins : Prop := ∀ (p : TradeFill.Purse) (young : Bool), p.free.toNat + p.locked.toNat < 2 ^ 64 →
-  ((p.check young).eval = .ok () ↔
-    (p.sum.adds = false ∧ p.sum.pays ≤ p.sum.gets) ∨
-    (young = true ∧ p.locked = p.allMm ∧ p.allIm.toNat ≤ p.free.toNat + p.locked.toNat))
+/-! **1b.** What a trade asks of a trader over all markets, unpaid gains included as credit, is a sentence of the new
+trade's page (`MoreNeedsAll`). It comes here with that code. -/
 
 /-! ## 2. Isolation -/
 
