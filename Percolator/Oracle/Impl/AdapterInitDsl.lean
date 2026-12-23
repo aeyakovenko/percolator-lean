@@ -4,6 +4,7 @@ import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
 import LeanSVM.Verify.TransactionHandler
 import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Records
 
 /-!
 # Percolator.Oracle.Impl.AdapterInitDsl
@@ -70,7 +71,7 @@ structure QuotePins where
   Query.check ((← Query.ixLen) == 109) Err.invalidInstructionData
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
   -- the market takes its prices from this adapter; a market never changes its oracle authority
-  Query.check (← Query.same (.field mkt MktOff.oracleAuth) (.account auth)) PErr.unauthorized
+  Query.check (← Query.same (.field mkt Percolator.Rec.Market.oracleAuthOff) (.account auth)) PErr.unauthorized
   let feedType ← Query.argByteAt 2
   let quoteFeedType ← Query.argByteAt 3
   let maxFeedAge ← Query.arg 4
@@ -128,8 +129,8 @@ structure QuotePins where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),
-     (mkt, { owner := .account percProg, minSize := MktOff.size, exactSize := some MktOff.size,
-             tag := some (MktOff.magic, MAGIC_MARKET) })]
+     (mkt, { owner := .account percProg, minSize := Percolator.Rec.Market.size, exactSize := some Percolator.Rec.Market.size,
+             tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := read
   compute := fun _ _ => Query.Scalar.pure ()

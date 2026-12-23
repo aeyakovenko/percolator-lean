@@ -1,6 +1,6 @@
 # `percolator-lean` Technical Architecture Reference
 
-Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the ten production companion programs), compiled with `lean-svm` (pinned at `46de285d00e855e462e9e75bb1d373c267119b5e`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
+Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the ten production companion programs), compiled with `lean-svm` (pinned at `7702a769c38792d6ff99d60df39a88940e6f4df3`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
 
 ---
 
@@ -41,7 +41,7 @@ Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`]
 | Category | Constants |
 |---|---|
 | **Fixed-Point & Caps** | `POS_SCALE = 1_000_000` (10⁶), `ADL_ONE = 1_000_000_000` (10⁹), `BPS_DEN = 10_000`, `K_ZERO = 0x4000000000000000` (2⁶²), `PREM_ZERO = 0x4000000000000000` (2⁶²), `MAX_PRICE = 1_000_000_000_000`, `MAX_OI = 10_000_000_000_000`, `MAX_MKT_NOTIONAL = 100_000_000_000_000_000`, `MAX_RAW = 10_000_000_000_000_000` |
-| **Windows & Limits** | `MAX_LEGS = 8`, `MIN_EXIT_WINDOW = 10`, `MAX_EXIT_WINDOW = 216_000` (~24h), `MAX_STALENESS = 9_000` (~1h), `SLOTS_PER_8H = 72_000`, `MAX_FUND_8H_BPS = 1_000`, `MAX_FUND_DEADBAND_E6 = 50_000`, `MAX_PREM_WEIGHT_E6 = 250_000` |
+| **Windows & Limits** | `MAX_LEGS = 8`, `MIN_EXIT_WINDOW = 10`, `MAX_EXIT_WINDOW = 216_000` (~24h), `MAX_STALENESS = 1_512_000` (~1 week), `SLOTS_PER_8H = 72_000`, `MAX_FUND_8H_BPS = 1_000`, `MAX_FUND_DEADBAND_E6 = 50_000`, `MAX_PREM_WEIGHT_E6 = 250_000` |
 | **Account Magics (u32 LE)** | `MAGIC_DEX = 0x58454450` (`"PDEX"`), `MAGIC_MARKET = 0x50544B4D` (`"MKTP"`), `MAGIC_PORTFOLIO = 0x4F4C4650` (`"PFLO"`), `MAGIC_CLOSED = 0x44454144` (`"DEAD"`), `MAGIC_MRET = 0x5445524D` (`"MRET"`) |
 | **PDA Seed & Token Program** | `TAG_DEX_VAULT = 0x746C7664` (`"dvlt"`), pinned classic SPL Token ID (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` via `SPL_TOK_W0..W3`) |
 | **Market Status (`u8`)** | `STATUS_ACTIVE = 0`, `STATUS_WINDDOWN = 1`, `STATUS_RESOLVED = 2`, `STATUS_TOMBSTONED = 3` |
@@ -231,7 +231,7 @@ All ten production companion programs live in `Percolator/*.lean`, compile to st
 
 ## 5. Build & Test Commands
 
-`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `46de285d00e855e462e9e75bb1d373c267119b5e`) and fetched/built automatically by Lake — no manual sibling checkout is required.
+`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `7702a769c38792d6ff99d60df39a88940e6f4df3`) and fetched/built automatically by Lake — no manual sibling checkout is required.
 
 ```bash
 # 1. Build the typed core, Lean 4 specs & TypedHygieneCheck, compile + --certify the

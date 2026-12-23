@@ -30,7 +30,7 @@ def MAX_MKT_NOTIONAL : UInt64 := 100_000_000_000_000_000 -- $100B notional cap p
 def MAX_RAW          : UInt64 := 10_000_000_000_000_000 -- 1000x MAX_OI post-ADL rawBasis cap
 def MIN_EXIT_WINDOW  : UInt64 := 10                 -- minimum wind-down exit window (slots)
 def MAX_EXIT_WINDOW  : UInt64 := 216_000            -- maximum wind-down exit window (~24h at 400ms/slot)
-def MAX_STALENESS    : UInt64 := 9_000              -- maximum oracle staleness (~1h at 400ms/slot)
+def MAX_STALENESS    : UInt64 := 1_512_000          -- longest maxStaleness a market may choose (~1 week at 400ms/slot)
 def MAX_LEGS         : UInt64 := 8                  -- max cross-margin legs per Portfolio
 def SLOTS_PER_8H          : UInt64 := 72_000        -- 8 hours at 400ms/slot (Percolator funding normalization window)
 def PREM_ZERO             : UInt64 := 0x4000000000000000 -- 2^62 biased zero for signed E6 perp premium (100 = 1 bps = 0.01%)
@@ -436,6 +436,7 @@ namespace IxOp
   def claimResolved       : UInt8 := 17
   -- op 18 removed (was tombstoneMarket)
   def closeAccount        : UInt8 := 19
+  def closeMarket         : UInt8 := 26
   def claimReward         : UInt8 := 21
   def setPortfolioMatcher : UInt8 := 22
   def tradeWithMatcher    : UInt8 := 23

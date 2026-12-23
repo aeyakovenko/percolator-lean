@@ -6,6 +6,7 @@ import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
 import Percolator.Reward.Records
+import Percolator.Records
 import LeanSVM.Verify.DispatchRows
 
 /-!
@@ -52,18 +53,18 @@ open Start LeanSVM.Verify.Query in
 /-- What the market owes this config, and whether it is over. A closed or re-created market is over and owes nothing. -/
 @[inline] def marketRead : Query (Fin 10) 1 MarketRead := do
   let ours ← same (.owner market) (.account core)
-  let full := (← size market) == MktOff.size
+  let full := (← size market) == Percolator.Rec.Market.size
   let live ← branch (ours && full)
     (do
-      let magic ← tag market MktOff.magic
-      let sameDex ← same (.field market MktOff.dex) (.account dex)
-      let id ← word market MktOff.marketId
+      let magic ← tag market (0 : UInt64)
+      let sameDex ← same (.field market Percolator.Rec.Market.dexOff) (.account dex)
+      let id ← word market Percolator.Rec.Market.marketIdOff
       let mine ← word config Rec.Reward.marketIdOff
-      let recipient ← same (.field market MktOff.rewardRecipient) (.account authority)
+      let recipient ← same (.field market Percolator.Rec.Market.rewardRecipientOff) (.account authority)
       return magic == MAGIC_MARKET && sameDex && id == mine && recipient)
     (return false)
-  let accrued ← branch live (word market MktOff.rewardAccrued) (return 0)
-  let over ← branch live (do return (← byte market MktOff.status) == STATUS_RESOLVED) (return true)
+  let accrued ← branch live (word market Percolator.Rec.Market.rewardAccruedOff) (return 0)
+  let over ← branch live (do return (← byte market Percolator.Rec.Market.statusOff) == STATUS_RESOLVED) (return true)
   return { accrued, over }
 
 open Start LeanSVM.Verify.Query in

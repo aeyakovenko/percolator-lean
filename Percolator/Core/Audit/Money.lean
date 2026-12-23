@@ -32,11 +32,4 @@ def Balanced (pid dex vault : Pubkey) (mine : List Pubkey) (c c' : Chain) : Prop
   recordedIn c' pid dex mine + tokens c vault = recordedIn c pid dex mine + tokens c' vault ∧
   ∀ k ∉ mine, recorded c' pid dex k = recorded c pid dex k
 
-/-- **A vault is locked**: it does not belong to this program, it owns itself, gave no allowance, and does not sign. In
-    practice every vault is: its owner is an address of the program, and the program signs only with the vault of the
-    dex that it was called for. -/
-def Locked (c : Chain) (pid : Pubkey) (sg : List Pubkey) (vault : Pubkey) : Prop :=
-  let v := c.acctOrEmpty vault
-  v.owner ≠ pid ∧ v.splOwner = vault ∧ v.splDelegateOpt = 0 ∧ vault ∉ sg
-
 end Percolator.Core.Audit

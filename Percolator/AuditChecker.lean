@@ -158,7 +158,7 @@ private def auditedSdkReachMods : List Name :=
 private def allowedProgImportMods : List Name :=
   [ `Percolator.Layout
   , `Percolator.Core.Kernels
-  , `Percolator.Core.Records
+  , `Percolator.Records
   , `Percolator.Core.Dispatch ]
 
 /-- Read-only compiled program modules reachable through `Percolator.Core.Dispatch`. -/

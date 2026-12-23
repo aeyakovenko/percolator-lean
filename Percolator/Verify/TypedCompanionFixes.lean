@@ -209,7 +209,7 @@ theorem rewardModule_startEpoch_never_belowMinBatch_at_maxRate
   · decide
   · exact hTotal
   · exact hInit
-theorem oracleAdapter_maxOracleStaleness_rejects_extremes : OracleAdapter.MAX_ORACLE_STALENESS = MAX_STALENESS ∧ ¬
+theorem oracleAdapter_maxOracleStaleness_rejects_extremes : ¬
     (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧ ¬ (0xFFFFFFFFFFFFFFFF ≤ OracleAdapter.MAX_ORACLE_STALENESS)
     := by decide
 theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt64) (s s' : SvmState) (h :

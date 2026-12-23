@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Math
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Vault.Records
 import Percolator.Vault.Impl.VaultDispatch
 
@@ -22,7 +22,6 @@ namespace Percolator.Vault.Audit.Requests
 
 open LeanSVM LeanSVM.Math LeanSVM.Verify
 open Percolator.PercolatorVault.V3 (entry)
-open Percolator.Core
 
 /-! ## The records -/
 

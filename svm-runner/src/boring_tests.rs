@@ -20493,6 +20493,9 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
 }
 
 #[cfg(test)]
+mod hidden_loss_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -21930,3 +21933,7 @@ mod insurance_exit_tests;
 #[cfg(test)]
 #[path = "ewma_crank_tests.rs"]
 mod ewma_crank_tests;
+
+#[cfg(test)]
+#[path = "price_age_tests.rs"]
+mod price_age_tests;

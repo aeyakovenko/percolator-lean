@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseWords
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Oracle.Impl.Adapter
 
 /-!
@@ -20,7 +20,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.OracleAdapter
 accounts InitAcc := adapter, authority, core, market, feed
 
 svm_call Init accounts InitAcc entry Percolator.Oracle.Adapter.dispatch opcode 0
-  records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Core.Rec.Market
+  records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Rec.Market
 
 /-! ### The instruction data: 109 bytes -/
 
@@ -91,7 +91,7 @@ structure Init.Allowed (d : Init) : Prop where
   authority : AtCanonical (seeds d.adapter.key) d.pid d.authority.key
   /-- `market` is a market of the program `core` (owned by it, of a market's size, with its marker)
   that takes its prices from `authority`. -/
-  market    : IsRecord d.market.old d.core.key Percolator.Core.Rec.Market.size
+  market    : IsRecord d.market.old d.core.key Percolator.Rec.Market.size
                 Percolator.MAGIC_MARKET
   named     : d.market.before.oracleAuth = d.authority.key
   feed      : d.feed.old.lamports ≠ 0
