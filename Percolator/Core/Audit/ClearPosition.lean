@@ -37,8 +37,9 @@ end Clear
 /-- 1. Which position can be closed: mine in this market, if it is worth no contract at all, or if the market winds
     down. What the price did must be booked already. Otherwise refresh first, in the same transaction. If I am broke,
     only mode 0 of Liquidate closes the position. My other positions do not matter.
-    WARNING: in a market that winds down a stranger chooses the moment at which my position ends. The price does not
-    move any more then, so I lose nothing by it. -/
+    WARNING: a stranger may choose the moment at which my position ends. That costs me nothing in this market: its price
+    does not move any more, or my position is worth no contract. But the money locked here becomes free, and free money
+    pays my losses in other markets. While it was locked here, it did not. -/
 def OnlyDeadOrWindingDown (r : Clear) (l : Leg) : Prop :=
   r.ix = ⟨#[IxOp.clearDeadLeg]⟩ ∧ IsMarket r.c r.pid r.dex r.mkt.key ∧
   l ∈ positions r.c r.pfl.key ∧ l.market = r.mkt.key ∧ l.side ≠ SIDE_FLAT ∧ l.entryK = index r.m l.side ∧
