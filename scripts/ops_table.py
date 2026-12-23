@@ -19,7 +19,7 @@ DOC = ROOT / 'OPS.md'
 PROGRAMS = {
     'Core': 'Core.Dispatch', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
     'Incentives': 'IncentivesModule', 'Vault': 'PercolatorVault', 'Reward': 'RewardModule',
-    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'Matcher',
+    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
     'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
