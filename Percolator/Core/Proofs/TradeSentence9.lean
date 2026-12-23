@@ -303,7 +303,7 @@ theorem records_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
 
 /-- 9, for a program that is not a token program. `matched`: the call leaves the matcher's account no fewer tokens. -/
 theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    (notToken : d.pid ≠ splTokenProgId ∧ d.pid ≠ splToken2022ProgId)
+    (notToken : NotATokenProgram d.pid)
     (matched : ∀ k ∈ matcher, tokens d.before k ≤ tokens d.after k) :
     ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
       (tokens d.after vault = tokens d.before vault →
