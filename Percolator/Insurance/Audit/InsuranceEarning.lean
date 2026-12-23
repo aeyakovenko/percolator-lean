@@ -1,3 +1,5 @@
+import Percolator.Insurance.Audit.InsuranceClose
+import Percolator.Insurance.Audit.InsuranceForfeit
 import Percolator.Insurance.Audit.InsuranceInitPool
 
 /-! # Since when the shares of a receipt earn
@@ -21,6 +23,10 @@ open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec
 /-- The shares that earn: those that are not requested. -/
 def earning (r : Receipt) : Nat := r.shares.toNat - r.pendingWithdrawShares.toNat
 
+/-- The account holds a receipt of this program: its owner, size and mark. -/
+def HoldsReceipt (a : ChainAcct) (pid : Pubkey) : Prop :=
+  a.owner = pid ∧ a.data.size = Receipt.size.toNat ∧ byteArrayReadU32 a.data 0 = Receipt.marker
+
 /-- Every receipt that is there after the call, also one that the call does not name, was there before, in the same
     pool, with the same start and no more shares earning, or else its time starts now. -/
 def NobodyEarnsForEarlierTime {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
@@ -30,9 +36,9 @@ def NobodyEarnsForEarlierTime {entry : Ptr → SolanaM Unit} {op : UInt8} {n : N
     let was := Receipt.readBytes old.data
     let is_ := Receipt.readBytes new.data
     IsRecord new d.pid Receipt.size Receipt.marker →
-    (IsRecord old d.pid Receipt.size Receipt.marker →
+    (HoldsReceipt old d.pid →
       is_.pool = was.pool ∧ (is_.startSlot = d.c.slot ∨ is_.startSlot = was.startSlot ∧ earning is_ ≤ earning was)) ∧
-    (¬ IsRecord old d.pid Receipt.size Receipt.marker → is_.startSlot = d.c.slot)
+    (¬ HoldsReceipt old d.pid → is_.startSlot = d.c.slot)
 
 /-- Every instruction, whoever sends it and with whatever accounts. -/
 def NobodyEarnsEarlier : Prop := ∀ (op : UInt8) (d : Attempt InsuranceModule.dispatch op 0), d.ok →
