@@ -5,7 +5,8 @@ Anybody can make a dex: a place where one token is the money. The program create
 Nobody has to agree, and nobody administers a dex afterwards.
 Accounts: dex (writable, signs), payer (writable, signs), mint, vault (writable), token program, System program.
 Data: `[0, allowFreeze]`.
-The dex account exists already: it belongs to this program, has the size of a dex, and is all zero. It signs, so
+The dex account exists already: it belongs to this program, has the size of a dex, and was never used
+(its first four bytes are 0; the program then writes every byte). It signs, so
 nobody else can use the account that you prepared. The vault does not exist yet: it is at the one address of
 "dvlt" and the dex.
 
@@ -42,9 +43,8 @@ structure Call.OnChain (d : Call) : Prop where
 
 def Call.Allowed (d : Call) : Prop :=
   d.metas.length = Init.count ∧ d.Distinct ∧ d.ix.size = 2 ∧
-  -- the dex account is this program's, was never used, and signs
+  -- the dex account signs; it is this program's, of the right size, never used (its first four bytes are 0)
   d.dex.writable ∧ d.dex.signed ∧ IsRecord d.dex.old d.pid Rec.Dex.size 0 ∧
-  d.dex.old.data = ⟨⟨List.replicate Rec.Dex.size.toNat 0⟩⟩ ∧
   -- the payer can give the vault its rent
   d.payer.writable ∧ d.payer.signed ∧ CanPay d.payer (missing d.c.rent d.vault 165) ∧
   d.token.key = splTokenProgId ∧ d.sys.key = systemProgId ∧
