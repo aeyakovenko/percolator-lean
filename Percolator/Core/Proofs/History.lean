@@ -6,8 +6,8 @@ import Percolator.Core.Proofs.Records
 # From one call to a history
 
 `Step` is what every step keeps of the DEX accounts and markets. Other programs keep it (`other_step`). The calls of
-this program are the list `OpsStep`, to be proved operation by operation. From it follows that a market's rules never
-change over any history (`rulesNeverChange`).
+this program are the list `OpsStep`, to be proved operation by operation. From it follow 2a, over any history
+(`rulesNeverChange`), and 2c (`numbersAreNew`).
 -/
 set_option autoImplicit false
 
@@ -242,5 +242,16 @@ theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
   · exact kept
   · rw [same] at later
     exact absurd later (UInt64.lt_irrefl _)
+
+/-- **2c**, from the list of operations. -/
+theorem numbersAreNew (ops : OpsStep) : NumbersAreNew := by
+  intro dep d k c c' e ⟨reached, _, one⟩ before after
+  have step : Step dep.progId c c' := by
+    cases e with
+    | ours metas sg data calls => exact ops dep c c' metas sg data calls reached (reached_numbered ops reached) one
+    | other p => exact other_step reached.2.1 one
+  rcases step.markets d k after with ⟨was, _⟩ | ⟨_, above, below⟩
+  · exact absurd was before
+  · exact ⟨above, below⟩
 
 end Percolator.Core.Proofs.Never
