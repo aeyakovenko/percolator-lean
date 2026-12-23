@@ -237,7 +237,8 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
     finPass_bounds, finPass_ok, by simp, hNoCollFin, hSolvFin, hSolvFinPost⟩
 
 theorem openRealmPromisesNV_proved : OpenRealmPromisesNV := by
-  obtain ⟨d, _, _, _, _, _, ok, _⟩ := openRealm_of_old initRealm_bounds.1 (by decide) (by decide) initRealm_ok
+  obtain ⟨d, _, _, _, _, _, ok, _⟩ := attempt_of_old_exactly OpenRealm.member initRealm_bounds.1 (by decide) (by decide)
+    initRealm_ok
   exact ⟨d, ok⟩
 
 theorem lockPromisesNV_proved : LockPromisesNV := by
@@ -248,10 +249,10 @@ theorem lockPromisesNV_proved : LockPromisesNV := by
   exact ⟨abiGovPid, _, _, abiOwnerKey, _, _, _, _, c', d', locked, unlocked⟩
 
 theorem proposePromisesNV_proved : ProposePromisesNV := by
-  obtain ⟨c', opened, _⟩ := did_of_old (c := proposeChain) (pid := abiGovPid) (ms := proposeMs) (sg := [abiPropKey])
-    (ix := proposeIx) (accounts := [abiRealmKey, abiPropKey, abiMintKey]) (op := 3)
-    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel) (by decide) (by decide) rfl
-  exact ⟨_, _, _, _, _, _, _, c', opened⟩
+  obtain ⟨d, _, _, _, _, _, ok, _⟩ := attempt_of_old_exactly (c := proposeChain) (pid := abiGovPid) (ms := proposeMs)
+    (sg := [abiPropKey]) (ix := proposeIx) Propose.member ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
+    (by decide) (by decide +kernel)
+  exact ⟨d, ok⟩
 
 /-! ### 3. Master Audited Theorem (`audit_complete`) & Strict Hygiene/Axiom Audits -/
 
@@ -267,7 +268,7 @@ theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
     ⟨OpenRealm.whoCan, OpenRealm.effect⟩, openRealmPromisesNV_proved,
     ⟨Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner, Lock.lockWorks, Lock.unlockWorks, Lock.lockCallsOnlyToken⟩,
     lockPromisesNV_proved,
-    ⟨Propose.proposalIsAsAsked, Propose.anyoneCanPropose⟩, proposePromisesNV_proved⟩
+    ⟨Propose.whoCan, Propose.effect⟩, proposePromisesNV_proved⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Audit." (allowEmpty := true)
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."

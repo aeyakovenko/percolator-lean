@@ -10,8 +10,8 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.GovernanceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Governance.Audit Percolator.Governance.Proofs
 open Percolator.Verify.AbstractGovernanceSpecs (gov_castVote_no_double_vote_and_locks_past_end)
-def expectedElfSize : Nat := 30272
-def expectedSha256Hex : String := "b362bd62ce3d1d2f1f4738dd6c94f09a6a30270fed17e65847011810a3ffce1e"
+def expectedElfSize : Nat := 30376
+def expectedSha256Hex : String := "b1e2469f9eada39feb7630477a9685a60d40e3ec93b61f410b78aa669ad70379"
 def rows : OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins),
     (2, handleUnlockVoteCoins), (3, handleCreateProposal),
@@ -74,16 +74,13 @@ theorem certified_governanceModule_unlock_sound
         authority tokenProgram (did_of_run policy bounds names opcode (start ▸ atInput ▸ ok))) :=
   .of_dispatch ok
 
-/-- Certified-ELF `CreateProposal` (Op 3): the deployed program ends with this state, and what it says about the new
-    proposal is `ProposalIsAsAsked`. -/
-theorem certified_governanceModule_propose_sound {pid realm proposal mint : Pubkey} {signers : List Pubkey}
-    {metas : List TxAccMeta} {data : ByteArray} {c : Chain} {cpi : VerifyCpiHandler} (atInput : x.ptr = ACC_MEM_LO)
-    (start : s = serializeTxWithCpi c metas signers data pid cpi) (policy : CpiPolicyNested pid cpi)
-    (bounds : AgaveTxBounds c metas signers data) (names : (metas.take 3).map (·.key) = [realm, proposal, mint])
-    (opcode : 0 < data.size ∧ byteArrayRead data 0 = 3) (ok : dispatch x.ptr s = .ok () post) :
+/-- Certified-ELF `CreateProposal` (Op 3): when the deployed program succeeds, the proposal could be opened
+    (`Allowed`), and it ends with the state that `Propose.Effect` describes. -/
+theorem certified_governanceModule_propose_sound (d : Percolator.Governance.Audit.Propose)
+    (atInput : x.ptr = ACC_MEM_LO) (start : s = d.start) (ok : dispatch x.ptr s = .ok () post) :
     HandlerGuarantee GovernanceModule.entrypoint obs post
-      (Propose.proposalIsAsAsked pid signers data c (commitIx c metas signers post) realm proposal mint
-        (did_of_run policy bounds names opcode (start ▸ atInput ▸ ok))) :=
+      (have done : d.ok := ⟨post, start ▸ atInput ▸ ok⟩
+       And.intro ((Propose.whoCan d).mp done) (Propose.effect d done)) :=
   .of_dispatch ok
 
 /-- Certified-ELF `CastVote` (Op 4): a succeeding vote is CPI-free, uses the unused canonical vote record

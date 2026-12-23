@@ -93,6 +93,26 @@ theorem coreRely_of_handler {k n : Nat} {len : UInt64} {α β : Type} (h : UInt6
       fits
   exact coreRely_of_external notCore (external_of_wrote wrote notSystem notSpl live _ _ _)
 
+/-- Asking for exactly `n` accounts changes nothing about this. -/
+theorem coreRely_of_exactly {n : Nat} {run : Ptr → SolanaM Unit} {tooMany : UInt64} {w : TypedWorld}
+    {hCpi : VerifyCpiHandler} (bounds : AgaveTxBounds c ms sg ix)
+    (inner : CoreRely w c (executeChainTxnWithCpi c pid run ms sg ix hCpi)) (fits : n < 2 ^ 64 := by decide) :
+    CoreRely w c (executeChainTxnWithCpi c pid (exactly n run tooMany) ms sg ix hCpi) := by
+  have same := exactly_run (st := serializeTxWithCpi c ms sg ix pid hCpi) (pid := pid) (entry := run)
+    (tooMany := tooMany) bounds rfl fits
+  unfold executeChainTxnWithCpi at inner ⊢
+  dsimp only at inner ⊢
+  rw [same]
+  by_cases few : ms.length < n
+  · rw [ite_eq_left few]
+    exact coreRely_of_accts_eq rfl
+  rw [ite_eq_right few]
+  by_cases many : n < ms.length
+  · rw [ite_eq_left many]
+    exact coreRely_of_accts_eq rfl
+  · rw [ite_eq_right many]
+    exact inner
+
 /-- The same for a handler behind an address check that takes exactly `n` accounts. -/
 theorem coreRely_of_exactly_pda {k n : Nat} {len : UInt64} {α β : Type} {check : DslPdaExt.PdaGate (Fin n)}
     (h : DslPdaExt.PdaSigner (Fin n) → UInt64 → Handler k (Fin n) len α β) {owned : check.seeds.prog = .program}
@@ -103,14 +123,8 @@ theorem coreRely_of_exactly_pda {k n : Nat} {len : UInt64} {α β : Type} {check
     (fits : n < 2 ^ 64 := by decide) :
     CoreRely w c (executeChainTxnWithCpi c pid (exactly n (Handler.entryPda check h dupErr owned) tooMany) ms sg ix
       hCpi) := by
+  refine coreRely_of_exactly bounds ?_ fits
   refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun post run => ?_
-  have run : exactly n (Handler.entryPda check h dupErr owned) tooMany ACC_MEM_LO
-      (serializeTxWithCpi c ms sg ix pid hCpi) = .ok () post := run
-  rw [exactly_run (st := serializeTxWithCpi c ms sg ix pid hCpi) (pid := pid) bounds rfl fits] at run
-  split at run
-  · cases run
-  split at run
-  · cases run
   have ran := Handler.ran_pda_from h safe bound (st := serializeTxWithCpi c ms sg ix pid hCpi) bounds rfl rfl rfl rfl
     run fits
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wrote, stepped, agree, _⟩ := ran

@@ -157,8 +157,9 @@ def handleUnlockVoteCoins (input : Ptr) : SolanaM Unit := do
   dsl_entry unlockHandler getClockSlot GErr.aliased input
 
 /-- Op 3 (`CreateProposal`), see `proposeHandler`. -/
-def handleCreateProposal (input : Ptr) : SolanaM Unit := do
-  dsl_entry proposeHandler getClockSlot GErr.aliased input
+def handleCreateProposal (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Propose.count
+    (fun i => Handler.entry proposeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 4 (`CastVote`). Accounts: `prop` (writable), `escrow` (writable), `voteRec` (writable, canonical address
     of `["govr", prop.key, voter.key]`), `voter` (signer). Data: `[4]`. -/

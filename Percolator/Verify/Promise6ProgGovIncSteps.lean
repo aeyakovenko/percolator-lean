@@ -342,9 +342,10 @@ theorem gov_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
     (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.handleCreateProposal ms sg ix hCpi) :=
-  HandlerExternal.coreRely_of_handler Percolator.GovernanceModule.proposeHandler
-    (Percolator.Governance.Proofs.Propose.propose_safe _) (Percolator.Governance.Proofs.Propose.propose_bounded _)
-    (fun _ _ _ => rfl) hNe hSys hSpl hB live
+  Percolator.Governance.Proofs.Propose.row_eq ▸ HandlerExternal.coreRely_of_exactly hB
+    (HandlerExternal.coreRely_of_handler Percolator.GovernanceModule.proposeHandler
+      (Percolator.Governance.Proofs.Propose.propose_safe _) (Percolator.Governance.Proofs.Propose.propose_bounded _)
+      (fun _ _ _ => rfl) hNe hSys hSpl hB live)
 
 theorem gov_op4_foot : HandlerFoot 200 Percolator.GovernanceModule.handleCastVote := by
   intro input accs ixLen s t hv hr h

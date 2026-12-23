@@ -11,9 +11,9 @@ open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.DoStep Lean
 open Percolator Percolator.GovernanceModule
 namespace Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Governance.Proofs (Lock.lockCountsEveryCoin Lock.unlockPaysTheOwner Lock.unlockWorks
-  OpenRealm.whoCan OpenRealm.effect Propose.proposalIsAsAsked)
-open Percolator.Governance.Audit (LockCountsEveryCoin UnlockPaysTheOwner ProposalIsAsAsked OpenRealm.WhoCan
-  OpenRealm.Effect)
+  OpenRealm.whoCan OpenRealm.effect Propose.whoCan Propose.effect)
+open Percolator.Governance.Audit (LockCountsEveryCoin UnlockPaysTheOwner OpenRealm.WhoCan OpenRealm.Effect
+  Propose.WhoCan Propose.Effect)
 /-! ## 4. Record allocation: System-program calls only -/
 /-- One System-program call: the trace grows by one invocation whose program key is `sysProg.key`. -/
 abbrev SystemCall (sysProg : AccountView) (spent : Nat) (s t : SvmState) : Prop :=
@@ -894,7 +894,7 @@ theorem gov_closeProposal_later_slots_cannot_finalize
 /-- Participation is risk-free. Compiled-handler facts, one conjunct per instruction:
     1. `InitGovRealm`: the promises in `Governance/Audit/OpenRealm.lean`. The mint has no freeze authority, the vault
        has no delegate and no close authority, and the realm names that vault.
-    2. `CreateProposal`: the promise in `Governance/Audit/Propose.lean`. It changes only the realm's next number
+    2. `CreateProposal`: the promises in `Governance/Audit/Propose.lean`. It changes only the realm's next number
        and the new proposal.
     3. `CastVote` is CPI-free, is signed by the escrow owner, keeps the escrow `amount` and `owner`, and moves
        its lock to exactly `max(unlockSlot, votingEndSlot)`.
@@ -905,7 +905,7 @@ theorem gov_closeProposal_later_slots_cannot_finalize
     the only write to `unlockSlot` of an existing escrow is the owner-signed `CastVote`. -/
 theorem gov_participation_risk_free :
     OpenRealm.WhoCan ∧ OpenRealm.Effect ∧
-    ProposalIsAsAsked ∧
+    Propose.WhoCan ∧ Propose.Effect ∧
     (∀ input s s', 145 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
       handleCastVote input s = .ok () s' → CpiHandlerFree (handleCastVote input) ∧
         ∃ n prop ix progId escrow voteRec voter, parseIxOnly input s = .ok (n, prop, ix, progId) s ∧
@@ -916,7 +916,7 @@ theorem gov_participation_risk_free :
         ∃ n prop ix progId realm mint, parseIxOnly input s = .ok (n, prop, ix, progId) s ∧
         nextCursor prop s = .ok realm s ∧ nextCursor realm s = .ok mint s ∧ Finalized s s' prop realm mint) ∧
     LockCountsEveryCoin ∧ UnlockPaysTheOwner :=
-  ⟨OpenRealm.whoCan, OpenRealm.effect, Propose.proposalIsAsAsked,
+  ⟨OpenRealm.whoCan, OpenRealm.effect, Propose.whoCan, Propose.effect,
     gov_castVote_no_double_vote_and_locks_past_end, gov_finalize_requires_strict_majority_and_window,
     Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner⟩
 /-- The governance program has no mint authority and no treasury: realm setup, proposal creation, voting and

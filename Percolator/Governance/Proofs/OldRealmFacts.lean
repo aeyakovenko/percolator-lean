@@ -11,31 +11,10 @@ set_option autoImplicit false
 namespace Percolator.Governance.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch Percolator.GovernanceModule Percolator.Governance.Audit
 
-/-- A successful Op 0 of the older model, as an attempt. -/
-theorem openRealm_of_old {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (tag : byteArrayRead ix 0 = 0)
-    (ok : govOk c pid ms sg ix = true) :
-    ∃ d : Audit.OpenRealm, d.c = c ∧ d.pid = pid ∧ d.metas = ms ∧ d.sg = sg ∧ d.ix = ix ∧ d.ok ∧
-      Ends c d.committed (runGov c pid ms sg ix) := by
-  obtain ⟨_, _, step, ends⟩ := step_of_old bounds ok
-  cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run _ =>
-    let a : Attempt dispatch 0 0 :=
-      { c, pid, sg, ix, metas := ms, cpi, linked, returns, enough := Nat.zero_le _, fits := bounds
-        opcode := ⟨long, tag⟩, policy, unlinked }
-    have ran : dispatch ACC_MEM_LO a.start = .ok () post := run
-    obtain ⟨count, _⟩ :=
-      RanCalling.exactly a.fits (a.ran_routed (.of_rows Lock.dispatch_eq OpenRealm.member) ⟨post, ran⟩)
-    have committed : a.committed = commitIx c ms sg post := by
-      unfold Attempt.committed
-      rw [ran]
-    rw [← committed] at ends
-    exact ⟨{ a with enough := Nat.le_of_eq count.symm }, rfl, rfl, rfl, rfl, rfl, ⟨post, ran⟩, ends⟩
-
 theorem openRealm_min {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (ok : govOk c pid ms sg ix = true)
     (tag : byteArrayRead ix 0 = 0) : 4 ≤ ms.length := by
-  obtain ⟨d, _, _, rfl, _⟩ := openRealm_of_old bounds long tag ok
+  obtain ⟨d, _, _, rfl, _⟩ := attempt_of_old_exactly OpenRealm.member bounds long tag ok
   exact d.enough
 
 structure InitRealmStepFacts (c : Chain) (pid : Pubkey) (realm mint vault authority : TxAccMeta)
@@ -64,7 +43,8 @@ theorem initRealm_step_facts {c : Chain} {pid : Pubkey} {realm mint vault author
     (hOp : byteArrayRead ix 0 = 0)
     (hOk : govOk c pid (realm :: mint :: vault :: authority :: rest) sg ix = true) :
     InitRealmStepFacts c pid realm mint vault authority rest sg ix := by
-  obtain ⟨d, rfl, rfl, metas, rfl, rfl, ok, ends⟩ := openRealm_of_old hB.1 hPos hOp hOk
+  obtain ⟨(d : Audit.OpenRealm), rfl, rfl, metas, rfl, rfl, ok, ends⟩ :=
+    attempt_of_old_exactly OpenRealm.member hB.1 hPos hOp hOk
   have key (i : Fin 4) : d.key i = ((realm :: mint :: vault :: authority :: rest)[i.val]'(by
       simp only [List.length_cons]
       omega)).key := by

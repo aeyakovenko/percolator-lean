@@ -245,30 +245,67 @@ structure CreateProposalStepFacts (c : Chain) (pid : Pubkey)
       ((runGov c pid ms sg ix).accts k = none ∧ (c.acctOrEmpty k).lamports = 0)
 
 theorem propose_min {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (bounds : AgaveTxBounds c ms sg ix) (ok : govOk c pid ms sg ix = true) (tag : byteArrayRead ix 0 = 3) :
-    3 ≤ ms.length := by
-  obtain ⟨_, _, step, _⟩ := step_of_old bounds ok
-  obtain ⟨_, _, member, done⟩ := Lock.row_of_step step
-  simp [tag, rows] at member
-  exact (Handler.ran proposeHandler (Propose.propose_safe _) (Propose.propose_bounded _) bounds (member ▸ done)).1
+    (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (ok : govOk c pid ms sg ix = true)
+    (tag : byteArrayRead ix 0 = 3) : 3 ≤ ms.length := by
+  obtain ⟨d, _, _, rfl, _⟩ := attempt_of_old_exactly Propose.member bounds long tag ok
+  exact d.enough
 
 theorem createProposal_step_facts {c : Chain} {pid : Pubkey} {realm prop mint : TxAccMeta} {rest : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (bounds : GovTxBounds c (realm :: prop :: mint :: rest) sg ix)
     (long : 0 < ix.size) (tag : byteArrayRead ix 0 = 3)
     (ok : govOk c pid (realm :: prop :: mint :: rest) sg ix = true) :
     CreateProposalStepFacts c pid realm prop mint rest sg ix := by
-  obtain ⟨c', did, ends⟩ := did_of_old (accounts := [realm.key, prop.key, mint.key]) bounds.1 ok long tag rfl
-  obtain ⟨_, _, _, isRealm, _, _, _, isProposal, _, _, next, _, sameRealm, sameProposal, others⟩ :=
-    Propose.proposalIsAsAsked _ _ _ _ _ _ _ _ did
-  have live : (c'.acctOrEmpty realm.key).lamports ≠ 0 := congrArg ChainAcct.lamports sameRealm.1 ▸ isRealm.1
-  refine ⟨isRealm.2.1, isRealm.2.2.1, isRealm.2.2.2, sameProposal.2.symm.trans isProposal.2.2.1, fun _ => ?_,
-    fun zero => absurd zero isRealm.1, fun p' there => ends.some there ▸ isProposal.2.2.1,
-    fun k notRealm notProposal => ends.frame (others k ?_)⟩
-  · refine ⟨_, ends.live live, (congrArg ChainAcct.owner sameRealm.1).trans isRealm.2.1,
-      sameRealm.2.trans isRealm.2.2.1, live, ?_, ?_⟩
-    · exact (congrArg GovRealm.magic next).trans isRealm.2.2.2
-    · have vault := congrArg GovRealm.escrowVault next
-      exact vault
-  · simp [notRealm, notProposal]
+  obtain ⟨(d : Audit.Propose), rfl, rfl, metas, rfl, rfl, ok, ends⟩ :=
+    attempt_of_old_exactly Propose.member bounds.1 long tag ok
+  have key (i : Fin 3) : d.key i = ((realm :: prop :: mint :: rest)[i.val]'(by
+      simp only [List.length_cons]
+      omega)).key := by
+    change (d.metas[i.val]'_).key = _
+    simp only [metas]
+  have realmKey : d.realm.key = realm.key := key 0
+  have propKey : d.proposal.key = prop.key := key 1
+  have allowed := (Propose.whoCan d).mp ok
+  obtain ⟨-, next, propData, realmData, only, _⟩ := Propose.effect d ok
+  obtain ⟨live, owner, size, magic⟩ := allowed.realm.2
+  have propSize := allowed.proposal.2.2.2.2.1
+  have newRealm : d.realm.new = d.committed.acctOrEmpty realm.key := by
+    refine Eq.trans (d.after_survivor ok ?_) (congrArg d.committed.acctOrEmpty realmKey)
+    change d.realm.new.lamports ≠ 0
+    rw [realmData.2.1]
+    exact live
+  have newProp : d.proposal.new = d.committed.acctOrEmpty prop.key := by
+    refine Eq.trans (d.after_survivor ok ?_) (congrArg d.committed.acctOrEmpty propKey)
+    change d.proposal.new.lamports ≠ 0
+    rw [propData.2.1]
+    exact propData.1
+  have oldRealm : d.realm.old = d.c.acctOrEmpty realm.key := congrArg d.c.acctOrEmpty realmKey
+  have oldProp : d.proposal.old = d.c.acctOrEmpty prop.key := congrArg d.c.acctOrEmpty propKey
+  have liveNow : (d.committed.acctOrEmpty realm.key).lamports ≠ 0 := by
+    rw [← newRealm, realmData.2.1]
+    exact live
+  have ownerNow : (d.committed.acctOrEmpty realm.key).owner = d.pid := by
+    rw [← newRealm, realmData.2.1]
+    exact owner
+  have sizeNow : (d.committed.acctOrEmpty realm.key).data.size = GovRealm.size.toNat := by
+    rw [← newRealm]
+    exact realmData.2.2.trans size
+  have fields := (congrArg (fun a : ChainAcct => GovRealm.readBytes a.data) newRealm).symm.trans next
+  have before : d.realm.before.escrowVault = (GovRealm.readBytes (d.c.acctOrEmpty realm.key).data).escrowVault :=
+    congrArg (fun a : ChainAcct => (GovRealm.readBytes a.data).escrowVault) oldRealm
+  exact {
+    realmOwn := oldRealm ▸ owner
+    realmSz := oldRealm ▸ size
+    realmMagic := oldRealm ▸ magic
+    propSz := oldProp ▸ propSize
+    realmPostLive := fun _ => ⟨_, ends.live liveNow, ownerNow, sizeNow, liveNow,
+      (congrArg GovRealm.magic fields).trans magic,
+      (congrArg GovRealm.escrowVault fields).trans before⟩
+    realmPostReaped := fun zero => absurd zero (oldRealm ▸ live)
+    propPostSz := fun p' there => by
+      rw [ends.some there, ← newProp]
+      exact propData.2.2.trans propSize
+    frame := fun k notRealm notProposal => ends.frame (only k (by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, realmKey, propKey]
+      exact ⟨notRealm, notProposal⟩)) }
 
 end Percolator.Governance.Proofs

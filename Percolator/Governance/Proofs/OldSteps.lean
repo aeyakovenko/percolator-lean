@@ -1,3 +1,4 @@
+import LeanSVM.Verify.HandlerMeets
 import Percolator.Governance.Proofs.Lock
 import Percolator.Governance.Audit.Governance
 
@@ -5,7 +6,8 @@ import Percolator.Governance.Audit.Governance
 # From the older one-instruction model to `Did`
 
 The promises about all opcodes in `Governance/Audit/Governance.lean` speak of `govOk` and `runGov`. A handler that is
-declared on `Handler` has its promise about `Did`. This file carries one over to the other, for Ops 1 and 2.
+declared on `Handler` has its promise about `Did`. This file carries one over to the other: to `Did` for
+Ops 1 and 2, to an `Attempt` for Ops 0 and 3.
 -/
 set_option autoImplicit false
 
@@ -78,6 +80,29 @@ theorem did_of_old {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List P
     ∃ c', Did pid op accounts sg ix c c' ∧ Ends c c' (runGov c pid ms sg ix) := by
   obtain ⟨calls, c', step, ends⟩ := step_of_old bounds ok
   exact ⟨c', ⟨⟨_, _, ms, calls, step, names⟩, long, tag⟩, ends⟩
+
+/-- A successful call of the older model, as an attempt. -/
+theorem attempt_of_old {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {op : UInt8}
+    (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (tag : byteArrayRead ix 0 = op)
+    (ok : govOk c pid ms sg ix = true) :
+    ∃ a : Attempt dispatch op 0, a.c = c ∧ a.pid = pid ∧ a.metas = ms ∧ a.sg = sg ∧ a.ix = ix ∧ a.ok ∧
+      Ends c a.committed (runGov c pid ms sg ix) := by
+  obtain ⟨_, _, step, ends⟩ := step_of_old bounds ok
+  subst tag
+  obtain ⟨a, chain, program, signers, data, metas, ok, same, _⟩ := Attempt.ofStep step long
+  exact ⟨a, chain, program, metas, signers, data, ok, same ▸ ends⟩
+
+/-- The same for an opcode that takes exactly `n` accounts. -/
+theorem attempt_of_old_exactly {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {op : UInt8} {n : Nat} {run : Ptr → SolanaM Unit} {tooMany : UInt64}
+    (member : (op, CheckedDispatch.exactly n run tooMany) ∈ rows) (bounds : AgaveTxBounds c ms sg ix)
+    (long : 0 < ix.size) (tag : byteArrayRead ix 0 = op) (ok : govOk c pid ms sg ix = true)
+    (fits : n < 2 ^ 64 := by decide) :
+    ∃ d : Attempt dispatch op n, d.c = c ∧ d.pid = pid ∧ d.metas = ms ∧ d.sg = sg ∧ d.ix = ix ∧ d.ok ∧
+      Ends c d.committed (runGov c pid ms sg ix) := by
+  obtain ⟨a, rfl, rfl, rfl, rfl, rfl, ok, ends⟩ := attempt_of_old bounds long tag ok
+  obtain ⟨count, _⟩ := RanCalling.exactly a.fits (a.ran_routed (.of_rows Lock.dispatch_eq member) ok) fits
+  exact ⟨{ a with enough := Nat.le_of_eq count.symm }, rfl, rfl, rfl, rfl, rfl, ok, ends⟩
 
 /-- An account that holds lamports afterwards is still there. -/
 theorem Ends.live {c c' d : Chain} (ends : Ends c c' d) {k : Pubkey} (live : (c'.acctOrEmpty k).lamports ≠ 0) :
