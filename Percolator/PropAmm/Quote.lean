@@ -4,6 +4,7 @@ import LeanSVM.Verify.HandlerForm
 import Percolator.PropAmm
 import Percolator.MatcherRequest
 import Percolator.Matcher
+import Percolator.PropAmm.Discount
 
 /-! # Spike: the PropAMM's quote as a handler with a loop over the asks. No proofs yet. -/
 set_option autoImplicit false
@@ -11,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.StepHandler Percolator
-open Percolator.Matcher (Notional searchDiscount cappedFill checkMarketAllowedLoop)
+open Percolator.Matcher (cappedFill checkMarketAllowedLoop)
 
 /-- Value at the mark of the asks on side `side`, and of the others. -/
 def sides (ix : Ptr) (maxFill i k : UInt64) (side : UInt8) (mine other : Notional) : SolanaM (Notional × Notional) := do
@@ -32,15 +33,6 @@ decreasing_by all_goals
   have hadd : (i + 1).toNat = i.toNat + 1 := by
     rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := k.toNat_lt; omega)]
   omega
-
-/-- The half-spread of the side whose value at the mark is `mine`: with asks on both sides it is reduced by half on the
-smaller side, and on the bigger one in proportion smaller / bigger. -/
-@[noinline] def discounted (halfSpread : UInt64) (mine other : Notional) : UInt64 :=
-  if (mine.hi ||| mine.lo) == 0 || (other.hi ||| other.lo) == 0 then halfSpread
-  else
-    let half := halfSpread / 2
-    if mine.le other then halfSpread - half
-    else halfSpread - searchDiscount mine (other.scale half) half 0 4096
 
 @[noinline] def halfOf (ix : Ptr) (maxFill count halfSpread : UInt64) (takerBuys : UInt8) : SolanaM UInt64 := do
   let (mine, other) ← sides ix maxFill 0 count takerBuys ⟨0, 0⟩ ⟨0, 0⟩
