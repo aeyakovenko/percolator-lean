@@ -22,6 +22,14 @@ def MaySpend (a : ChainAcct) (s : Pubkey) : Prop := a.splOwner = s ∨ (a.splDel
 
 inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a' : ChainAcct) : Prop where
   | same (eq : a' = a)
+  /-- Lamports arrived, as the rent of a closed account does. -/
+  | paid (eq : a' = { a with lamports := a'.lamports }) (more : a.lamports.toNat ≤ a'.lamports.toNat)
+  /-- A record of the DEX is closed: no data is left. -/
+  | closedMarket (was : MarketAt a pid) (mine : (Rec.Market.readBytes a.data).dex = dex) (gone : a'.data.size = 0)
+      (money : Audit.Headline.InsuranceStays sg (Percolator.Market.readBytes a.data)
+        (Percolator.Market.readBytes a'.data))
+  | closedPortfolio (was : PortfolioAt a pid) (mine : (Rec.Portfolio.readBytes a.data).dex = dex)
+      (gone : a'.data.size = 0)
   /-- Without lamports: removed. -/
   | removed (empty : a.lamports = 0) (gone : a'.data.size = 0)
   | market (was : MarketAt a pid) (now : MarketAt a' pid) (mine : (Rec.Market.readBytes a.data).dex = dex)
@@ -55,13 +63,19 @@ private theorem token_size : 165 ≠ Rec.Market.size.toNat ∧ 165 ≠ PflOff.si
   decide
 
 /-- 2a: a market keeps its rules. -/
-theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid) :
+theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid)
+    (is : MarketAt (c'.acctOrEmpty k) pid) :
     OnlyMarketCounters (Rec.Market.readBytes (c.acctOrEmpty k).data)
       (Rec.Market.readBytes (c'.acctOrEmpty k).data) := by
   cases h k with
   | same eq =>
     rw [eq]
     rfl
+  | paid eq _ =>
+    rw [eq]
+    rfl
+  | closedMarket _ _ gone _ => exact absurd (is.2.2.1.symm.trans gone) sizes.2.2.2
+  | closedPortfolio p _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | removed empty _ => exact absurd empty was.1
   | market _ _ _ rules _ => exact rules
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
@@ -70,10 +84,19 @@ theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) 
   | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
 
 /-- 2c: no market appears. -/
-theorem Kept.no_new_market (h : Kept pid dex sg c c') (is : MarketAt (c'.acctOrEmpty k) pid) :
-    MarketAt (c.acctOrEmpty k) pid := by
+theorem Kept.no_new_market (h : Kept pid dex sg c c') (is : MarketAt (c'.acctOrEmpty k) pid)
+    (bare : (c.acctOrEmpty k).lamports = 0 → (c.acctOrEmpty k).data.size = 0) : MarketAt (c.acctOrEmpty k) pid := by
   cases h k with
   | same eq => rwa [eq] at is
+  | paid eq more =>
+    obtain ⟨live, owner, size, marker⟩ := is
+    rw [eq] at owner size marker
+    refine ⟨?_, owner, size, marker⟩
+    intro none
+    rw [bare none] at size
+    exact sizes.2.2.2 size.symm
+  | closedMarket was _ _ _ => exact was
+  | closedPortfolio _ _ gone => exact absurd (is.2.2.1.symm.trans gone) sizes.2.2.2
   | removed _ gone => exact absurd (is.2.2.1.symm.trans gone) sizes.2.2.2
   | market was _ _ _ _ => exact was
   | portfolio _ p _ _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
@@ -87,6 +110,9 @@ theorem Kept.dex_stays (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
     Rec.Dex.readBytes (c'.acctOrEmpty k).data = Rec.Dex.readBytes (c.acctOrEmpty k).data := by
   cases h k with
   | same eq => rw [eq]
+  | paid eq _ => rw [eq]
+  | closedMarket was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
+  | closedPortfolio was _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
   | removed empty _ => exact absurd empty funded
   | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
   | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
@@ -96,9 +122,12 @@ theorem Kept.dex_stays (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
 
 /-- 4, the DEX of somebody else is not touched at all. -/
 theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data.size = Dex.size.toNat)
-    (funded : (c.acctOrEmpty k).lamports ≠ 0) (other : k ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+    (funded : (c.acctOrEmpty k).lamports ≠ 0) (other : k ≠ dex) : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
   cases h k with
-  | same eq => exact eq
+  | same eq => rw [eq]
+  | paid eq _ => rw [eq]
+  | closedMarket was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
+  | closedPortfolio was _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
   | removed empty _ => exact absurd empty funded
   | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
   | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
@@ -115,6 +144,11 @@ theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.si
   | same eq =>
     rw [eq] at fell
     exact absurd fell (Nat.lt_irrefl _)
+  | paid eq _ =>
+    rw [eq] at fell
+    exact absurd fell (Nat.lt_irrefl _)
+  | closedMarket was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.1
+  | closedPortfolio was _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.2.1
   | removed empty _ => exact absurd empty funded
   | market was _ _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.1
   | portfolio was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.2.1
@@ -124,9 +158,13 @@ theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.si
 
 /-- 4, records: a market of another DEX is not touched. -/
 theorem Kept.other_market (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid)
-    (other : (Rec.Market.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+    (other : (Rec.Market.readBytes (c.acctOrEmpty k).data).dex ≠ dex) :
+    (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
   cases h k with
-  | same eq => exact eq
+  | same eq => rw [eq]
+  | paid eq _ => rw [eq]
+  | closedMarket _ mine _ _ => exact absurd mine other
+  | closedPortfolio p _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | removed empty _ => exact absurd empty was.1
   | market _ _ mine _ _ => exact absurd mine other
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
@@ -136,9 +174,13 @@ theorem Kept.other_market (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEm
 
 /-- 4, records: a portfolio of another DEX is not touched. -/
 theorem Kept.other_portfolio (h : Kept pid dex sg c c') (was : PortfolioAt (c.acctOrEmpty k) pid)
-    (other : (Rec.Portfolio.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+    (other : (Rec.Portfolio.readBytes (c.acctOrEmpty k).data).dex ≠ dex) :
+    (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
   cases h k with
-  | same eq => exact eq
+  | same eq => rw [eq]
+  | paid eq _ => rw [eq]
+  | closedMarket m _ _ _ => exact absurd (was.2.2.1.symm.trans m.2.2.1) sizes.1
+  | closedPortfolio _ mine _ => exact absurd mine other
   | removed empty _ => exact absurd empty was.1
   | market m _ _ _ _ => exact absurd (was.2.2.1.symm.trans m.2.2.1) sizes.1
   | portfolio _ _ mine _ => exact absurd mine other
@@ -158,6 +200,14 @@ theorem Kept.insurance (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty
       rw [eq]
     rw [same]
     exact fun _ _ => ⟨fun _ => Nat.le_refl _, fun now notYet => absurd now notYet⟩
+  | paid eq _ =>
+    have same : Audit.marketRec c' k = Audit.marketRec c k := by
+      unfold Audit.marketRec
+      rw [eq]
+    rw [same]
+    exact fun _ _ => ⟨fun _ => Nat.le_refl _, fun now notYet => absurd now notYet⟩
+  | closedMarket _ _ _ money => exact money
+  | closedPortfolio p _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | removed empty _ => exact absurd empty was.1
   | market _ _ _ _ money => exact money
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1

@@ -20,10 +20,10 @@
 | 14 | start the wind-down | wrip-cranks (`WindDown`) | proved (`windDown_kept`) |
 | 16 | resolve | core-landing | proved |
 | 17 | claim | core-landing | proved |
-| 19 | close a portfolio | core-landing-wrip (`ClosePfl`) | ready, lemma missing; `Kept` needs a case "closed, was empty" |
+| 19 | close a portfolio | wrip (`ClosePfl`, merged) | proved (`closePortfolio_kept`) |
 | 21 | claim the reward | wmain (`ClaimReward`) | proved (`claimReward_kept`, funded transfer) |
-| 22 | name a matcher | core-landing-wrip (`Matcher`) | ready, lemma missing |
+| 22 | set matcher | wrip (`Matcher`, merged) | proved (`matcher_kept`) |
 | 23 | trade with a matcher | old handler only | waits |
-| 26 | close a market | core-landing-wrip (`CloseMkt`) | ready, lemma missing; same new case; needs "resolved means lent = 0" |
+| 26 | close a market | wrip (`CloseMkt`, merged) | proved (`closeMarket_kept`), premise: a resolved market has lent nothing (line proposed for `Limits`) |
 
 1, 3, 15, 18, 20 are retired numbers. "Funded accounts": `Kept` lemmas may ask that the accounts of the call hold SOL.

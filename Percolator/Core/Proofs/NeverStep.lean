@@ -5,6 +5,7 @@ import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.ClearPositionSane
 
@@ -396,5 +397,54 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
   refine .same ?_
   unfold Chain.acctOrEmpty
   rw [rest k (by simp [mkt, pfl])]
+
+/-- Op 22. -/
+theorem matcher_kept (d : Audit.OwnerOps.Matcher) (ok : d.ok) : Kept d.pid d.pfl.before.dex d.sg d.c d.after := by
+  intro k
+  obtain ⟨-, -, -, -, -, was, -⟩ := Audit.OwnerOps.matcher_onlyIf d ok
+  obtain ⟨now, -, -, is, only⟩ := Audit.OwnerOps.matcher_effect d ok
+  by_cases mine : k = d.pfl.key
+  · subst mine
+    refine .portfolio was is rfl ?_
+    change d.pfl.after.dex = d.pfl.before.dex
+    rw [now]
+  · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
+
+/-- Op 19. -/
+theorem closePortfolio_kept (d : Audit.OwnerOps.ClosePfl) (ok : d.ok) :
+    Kept d.pid d.pfl.before.dex d.sg d.c d.after := by
+  intro k
+  obtain ⟨-, -, -, -, -, -, was, -⟩ := Audit.OwnerOps.portfolio_onlyIf d ok
+  obtain ⟨closed, paid, sum, only⟩ := Audit.OwnerOps.portfolio_closed d ok
+  by_cases mine : k = d.pfl.key
+  · subst mine
+    exact .closedPortfolio was rfl (Audit.OwnerOps.gone d ok _ closed.2.1 closed.2.2).1
+  by_cases owner : k = d.owner.key
+  · subst owner
+    exact .paid paid (sum ▸ Nat.le_add_right ..)
+  exact .same (d.after_of_onlyChanges ok only (by simp [mine, owner]))
+
+/-- Op 26. `lent` is what `Sane` should say of every resolved market. The handler does not read it. -/
+theorem closeMarket_kept (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) (lent : d.mkt.before.insFronted = 0) :
+    Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
+  intro k
+  obtain ⟨-, -, -, -, -, was, -, -, -, -, empty, -⟩ := Audit.OwnerOps.market_onlyIf d ok
+  obtain ⟨closed, paid, sum, only⟩ := Audit.OwnerOps.market_closed d ok
+  by_cases mine : k = d.mkt.key
+  · subst mine
+    have size := (Audit.OwnerOps.gone d ok _ closed.2.1 closed.2.2).1
+    refine .closedMarket was rfl size ?_
+    have data : (d.after.acctOrEmpty d.mkt.key).data = ByteArray.empty := ByteArray.size_eq_zero_iff.mp size
+    rw [data]
+    have none : Audit.Headline.insurers (Percolator.Market.readBytes d.mkt.old.data) = 0 := by
+      change d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat = 0
+      rw [empty, lent]
+      rfl
+    intro _ _
+    exact ⟨fun _ => Nat.le_trans (Nat.le_of_eq none) (Nat.zero_le _), fun now _ => absurd now (by decide)⟩
+  by_cases dest : k = d.dest.key
+  · subst dest
+    exact .paid paid (sum ▸ Nat.le_add_right ..)
+  exact .same (d.after_of_onlyChanges ok only (by simp [mine, dest]))
 
 end Percolator.Core.Proofs.Never
