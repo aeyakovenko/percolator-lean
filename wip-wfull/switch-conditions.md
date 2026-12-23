@@ -32,4 +32,4 @@ The root does not build at core-landing 058730d8: `Insurance/Impl/{Deposit,Forfe
 ## Not a condition
 
 - #336, a hedge while the losers have not paid yet: others pay for a loss that the owner's gains cover. Main does the same. Decided by the user on 2026-12-23: only a WARNING at sentence 12, a rule later if at all (percolator-lean#409).
-- Vault and OracleAmm: they leave main now, before the switch (w143), so their rows in the other lists fall away.
+- Vault and OracleAmm: gone from main since 6d428d8e (w143), so their rows in the other lists fall away.

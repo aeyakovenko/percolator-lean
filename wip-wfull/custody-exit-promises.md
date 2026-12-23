@@ -63,7 +63,7 @@ Also MODEL only, with no new history sentence, and nothing about the deployed co
 
 ## D. Goes with the Vault and the OracleAmm
 
-Decided by the user on 2026-12-23: both leave main now (w143; percolator-lean#409). V1 to V7 go with them: nothing is promised about a program that is not there. No row here holds up the removal of the old Core code any more once they are gone. The table stays as a record for a later port.
+Decided by the user on 2026-12-23: both left main with 6d428d8e (w143; percolator-lean#409). V1 to V7 go with them: nothing is promised about a program that is not there. No row here holds up the removal of the old Core code any more once they are gone. The table stays as a record for a later port.
 
 | # | The old promise, in one sentence | Where | Who reads it | New sentence | State |
 |---|---|---|---|---|---|
