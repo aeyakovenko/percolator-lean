@@ -263,7 +263,8 @@ fn pool_queue_p5_resolved_market_that_had_positions() {
     show(&p, "after the claim");
 }
 
-/// A market that lent insurance to a winner is wound down and resolved while the loser is solvent.
+/// A solvent loser's loan is repaid during the wind-down, even if nobody refreshed them: nothing is still lent at
+/// resolution.
 /// `settle_first`: refresh the loser before the wind-down (the control).
 fn lent_then_resolved(settle_first: bool) -> (u64, u64) {
     let mut p = P::front(D, 0, Some(10_000));
@@ -405,4 +406,90 @@ fn pool_queue_p7_exit_while_the_market_has_lent() {
         };
         assert_eq!((a, b), want);
     }
+}
+
+/// The loser cannot repay all of it, so insurance is still lent when the market is resolved.
+/// A asked to leave before the loan, B did not. `a_first`: A leaves before the resolution (else after).
+fn written_off(a_first: bool) {
+    let mut p = P::front(D, 0, Some(10_000));
+    let a = p.lp(100 * U);
+    let b = p.lp(100 * U);
+    let mut t = Vec::new();
+    for dep in [200 * U, 100 * U] {
+        let kp = Keypair::new();
+        p.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut p.svm, &p.mint, &kp.pubkey(), dep);
+        let pfl = create_prog_acc(&mut p.svm, &p.prog, PFL_SIZE);
+        send_ok(&mut p.svm, ix_init_portfolio(p.prog, p.dex, pfl, kp.pubkey()), &p.payer, &[&p.payer, &kp]);
+        send_ok(&mut p.svm, ix_deposit_collateral(p.prog, p.dex, pfl, kp.pubkey(), tok, p.mint, p.vault,
+            TOKEN_PROGRAM_ID, dep), &p.payer, &[&p.payer, &kp]);
+        t.push((kp, pfl, tok));
+    }
+    let ix = ix_trade(p.prog, p.dex, p.mkt, t[0].1, t[0].0.pubkey(), t[1].1, t[1].0.pubkey(), 0, 10 * U);
+    send_ok(&mut p.svm, ix, &p.payer, &[&p.payer, &t[0].0, &t[1].0]);
+    let sh = p.shares(&a);
+    assert_eq!(p.request(&a, sh), "ok");
+    let admin = p.admin.insecure_clone();
+    let (prog, mkt, dex) = (p.prog, p.mkt, p.dex);
+    let now = get_slot(&p.svm);
+    p.at(now + D);
+    step_oracle(&mut p.svm, prog, mkt, &admin, 115 * U, &p.payer);
+    let buckets = |p: &P| (read_u64(&p.svm, &p.mkt, MKT_INSURANCE), read_u64(&p.svm, &p.mkt, MKT_INS_FRONTED));
+    let go = |p: &mut P, ix: Instruction| {
+        p.svm.expire_blockhash();
+        send_ok(&mut p.svm, ix, &p.payer, &[&p.payer]);
+    };
+    go(&mut p, ix_refresh_leg(prog, dex, mkt, t[0].1, false));
+    println!("RESULT p8 [{a_first}] after the winner: insurance, lent {:?}", buckets(&p));
+    let now = get_slot(&p.svm);
+    p.at(now + 600);
+    let ix = ix_start_wind_down(prog, mkt, admin.pubkey());
+    send_ok(&mut p.svm, ix, &p.payer, &[&p.payer, &admin]);
+    let now = get_slot(&p.svm);
+    p.at(now + 100);
+    go(&mut p, ix_clear_dead_leg(prog, dex, mkt, t[0].1));
+    go(&mut p, ix_clear_dead_leg(prog, dex, mkt, t[1].1));
+    let lent = buckets(&p);
+    println!("RESULT p8 [{a_first}] before resolve: insurance, lent {lent:?}");
+    assert!(lent.1 > 0, "the state under test was not reached");
+    let start = (token_amount(&p.svm, &a.tok), token_amount(&p.svm, &b.tok));
+    if a_first {
+        assert_eq!(p.withdraw(&a, sh), "ok");
+    }
+    go(&mut p, ix_resolve_market(prog, dex, mkt));
+    println!("RESULT p8 [{a_first}] resolved: insurance, lent {:?}", buckets(&p));
+    println!("RESULT p8 [{a_first}] deposit after resolution: {}", p.top_up(&b, U));
+    if !a_first {
+        assert_eq!(p.withdraw(&a, sh), "ok");
+    }
+    let rest = p.shares(&b);
+    println!("RESULT p8 [{a_first}] B without a request: {}", p.withdraw(&b, rest));
+    assert_eq!(p.request(&b, rest), "ok");
+    let now = get_slot(&p.svm);
+    p.at(now + D);
+    assert_eq!(p.withdraw(&b, rest), "ok");
+    println!("RESULT p8 [{a_first}] A got {}, B got {}", token_amount(&p.svm, &a.tok) - start.0,
+        token_amount(&p.svm, &b.tok) - start.1);
+    // 50 is written off; each holder bears half, whichever side of the resolution they leave on.
+    assert_eq!((token_amount(&p.svm, &a.tok) - start.0, token_amount(&p.svm, &b.tok) - start.1),
+        (74_999_250, 75 * U));
+    // Every trader takes everything out: the exchange must cover it.
+    for (i, (kp, pfl, tok)) in t.iter().enumerate() {
+        let capital = read_u64(&p.svm, pfl, 88);
+        let ix = ix_withdraw_collateral(p.prog, p.dex, *pfl, kp.pubkey(), *tok, p.mint, p.vault,
+            TOKEN_PROGRAM_ID, capital);
+        p.svm.expire_blockhash();
+        let r = send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer, kp]).is_ok();
+        println!("RESULT p8 [{a_first}] trader {i} withdraws capital {capital}: {r}, tokens {}",
+            token_amount(&p.svm, tok));
+        assert!(capital == 0 || r);
+    }
+    println!("RESULT p8 [{a_first}] left in the exchange vault {}", token_amount(&p.svm, &p.vault));
+    assert_eq!((token_amount(&p.svm, &t[0].2), token_amount(&p.svm, &p.vault)), (350 * U, 750));
+}
+
+#[test]
+fn pool_queue_p8_lent_insurance_written_off_at_resolution() {
+    written_off(true);
+    written_off(false);
 }
