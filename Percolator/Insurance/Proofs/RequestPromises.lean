@@ -16,7 +16,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
 open Percolator.Insurance.Proofs.RequestRun (ReadOk read_iff plan_iff requestEntry_eq request_safe request_bounded)
 
 theorem row : ((4 : UInt8), CheckedDispatch.exactly InsuranceModule.Request.count
@@ -66,11 +65,11 @@ theorem meets_iff (d : Request) : (9 ≤ d.ix.size ∧ d.Meets (request d.c.slot
     exact Nat.lt_of_lt_of_eq positive limit.symm
 
 theorem succeeds_iff (d : Request) : d.ok ↔ 9 ≤ d.ix.size ∧ d.Meets (request d.c.slot) :=
-  d.quiet_iff request table row (request_safe _) (request_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
+  d.quiet_iff request dispatch_rows row (request_safe _) (request_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
 
 theorem only_and_always : Request.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry request LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide), fun d =>
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide), fun d =>
     (succeeds_iff d).trans (meets_iff d)⟩
 
 /-- The four fields that a request writes. -/
@@ -81,7 +80,7 @@ def fields (d : Request) (b : RequestPlan) : List Receipt.Put :=
 theorem wrote (d : Request) (ok : d.ok) : ∃ b, (requestPlan (view d) d.c.slot).eval = .ok b ∧
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d b)).words)] [] ∧ d.calls = [] := by
   obtain ⟨_, _, _, _, v, b, read, plan⟩ := (meets_iff d).mpr ((only_and_always.2 d).mp ok)
-  obtain ⟨_, calls, wrote⟩ := d.quiet_did request table row (request_safe _) (request_bounded _)
+  obtain ⟨_, calls, wrote⟩ := d.quiet_did request dispatch_rows row (request_safe _) (request_bounded _)
     (fun _ _ _ _ => rfl) ok
   have did := And.intro (wrote v b read plan) calls
   obtain rfl := (read_iff.mp read).value

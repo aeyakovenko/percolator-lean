@@ -17,7 +17,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
 open Percolator.Insurance.Proofs.CancelRun
 
 theorem row : ((5 : UInt8), CheckedDispatch.exactly InsuranceModule.Cancel.count
@@ -40,11 +39,11 @@ theorem meets_iff (d : Cancel) : (1 ≤ d.ix.size ∧ d.Meets (cancel d.c.slot))
     exact ⟨d.opcode.1, count, distinct, specs.mpr ⟨writable, record, signed⟩, (), (), reads.mpr ⟨owner, asked⟩, rfl⟩
 
 theorem succeeds_iff (d : Cancel) : d.ok ↔ 1 ≤ d.ix.size ∧ d.Meets (cancel d.c.slot) :=
-  d.quiet_iff cancel table row (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
+  d.quiet_iff cancel dispatch_rows row (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
 
 theorem only_and_always : Cancel.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry cancel LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide), fun d =>
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide), fun d =>
     (succeeds_iff d).trans (meets_iff d)⟩
 
 /-- The five fields that a cancellation writes. -/
@@ -54,7 +53,7 @@ def fields (slot : UInt64) : List Receipt.Put :=
 theorem wrote (d : Cancel) (ok : d.ok) :
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d.c.slot)).words)] [] ∧ d.calls = [] := by
   obtain ⟨_, _, _, _, _, _, read, _⟩ := (meets_iff d).mpr ((only_and_always.2 d).mp ok)
-  obtain ⟨_, calls, wrote⟩ := d.quiet_did cancel table row (cancel_safe _) (cancel_bounded _)
+  obtain ⟨_, calls, wrote⟩ := d.quiet_did cancel dispatch_rows row (cancel_safe _) (cancel_bounded _)
     (fun _ _ _ _ => rfl) ok
   exact ⟨wrote () () read rfl, calls⟩
 

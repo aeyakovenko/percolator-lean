@@ -15,7 +15,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
 
 open DepositAllowed
 
@@ -99,12 +98,12 @@ theorem data_eq : (depositCpi.data (view d) d.c.slot (plan d)).toBytes = d.reque
 theorem did (ok : d.ok) :
     d.Allowed ∧ d.CallMade (deposit d.c.slot) depositCpi (fun _ _ _ => true) (view d) (plan d) := by
   have long : 17 ≤ d.ix.size := by
-    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows table row (by decide)) ok)
+    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows dispatch_rows row (by decide)) ok)
       (by decide)
     obtain ⟨_, _, same, stack, now, _, silent, _, _, _, _, _, _, run, _, _⟩ := ran
     obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from deposit (safe _) (bounded _) d.fits same stack now silent run
     exact long
-  obtain ⟨met, made⟩ := d.met_calls deposit table row (safe _) (bounded _) sized
+  obtain ⟨met, made⟩ := d.met_calls deposit dispatch_rows row (safe _) (bounded _) sized
     (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) ok
   refine ⟨(allowed_iff d).mp ⟨met, long⟩, ?_⟩
   obtain ⟨_, _, _, v, b, read, computed⟩ := met
@@ -118,7 +117,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
   obtain ⟨⟨_, _, _, signed, ⟨live, _, _⟩, _, ⟨pool, _, _, _, core, _⟩, ⟨_, _, dexW, mktW, srcW, vaultW⟩, _⟩, _⟩ := may
   have count : d.metas.length = InsuranceModule.Deposit.count := met.count
   have distinct := met.distinct
-  refine d.meets_calls deposit table row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
+  refine d.meets_calls deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (show ∀ p ∈ (deposit 0).distinct, p.1 ≠ p.2 by decide) long met ?_
     (inside := ?_)
   · intro v new read computed _
@@ -189,7 +188,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
 
 theorem only_and_always : Deposit.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry deposit LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide),
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide),
     fun d => ⟨fun ok => (did d ok).1, works_if d⟩⟩
 
 /-! ### The other sentences -/
@@ -307,7 +306,7 @@ theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt own => by
   obtain ⟨⟨met, long⟩, -⟩ := did d ok |>.imp (allowed_iff d).mpr id
   obtain ⟨_, _, _, v, b, read, computed⟩ := met
   have other : d.core.key ≠ d.pid := (did d ok).1.1.2.2.2.2.2.2.1.2.2.2.2.2
-  exact (d.calls_keep_ours deposit table row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
+  exact (d.calls_keep_ours deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) other ok read computed).others d
     (fun i => match i with
       | 0 => pool

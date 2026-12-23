@@ -75,7 +75,8 @@ theorem dispatch_eq_at (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st
       TxBuilderAuto.readIxByte b 0 hPos
     rw [hOp] at h
     exact (congrFun hSt _).trans h
-  unfold InsuranceModule.dispatch
+  rw [InsuranceModule.dispatch_rows]
+  unfold CheckedDispatch.dispatchRows
   rw [CheckedDispatch.bind_ok hv.parseIxOnly_valid]
   dsimp only
   simp only [SolanaM.require, decide_eq_true hGe, ↓reduceIte, Bind.bind, SolanaM.bind,

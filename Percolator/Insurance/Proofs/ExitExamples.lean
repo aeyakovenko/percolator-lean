@@ -20,7 +20,7 @@ def withKind (a : ChainAcct) (kind : UInt8) : ChainAcct :=
   { a with data := patchBytes a.data Rec.Pool.poolKindOff.toNat [kind] }
 /-- A market with this insurance, this much of it lent out, and 5,000 in the buffer. -/
 def market (cash lent : UInt64) : ChainAcct :=
-  let a := mkInsRecMktAcct insMktId cash lent
+  let a := mkInsMktAcct insMktId cash lent
   { a with data := patchBytes a.data Percolator.Rec.Market.bufferOff.toNat (u64ToLeBytes 5_000) }
 
 /-- The markets of the examples: 10,000 with 2,000 more lent out, gone, empty, all lent out. -/

@@ -55,22 +55,11 @@ def mkSysAcct (key : Pubkey) (lamports : UInt64) : ChainAcct :=
 
 def mkInsDexAcct : ChainAcct :=
   ⟨insDexKey, insCoreProgKey, 1_000_000,
-    patchFieldList DexOff.size.toNat
-      [ (DexOff.magic.toNat, u32ToLeBytes MAGIC_DEX)
-      , (DexOff.quoteMint.toNat, pubkeyToBytes insMintKey) ], false⟩
+    patchFieldList Rec.Dex.size.toNat
+      [ (0, u32ToLeBytes Rec.Dex.marker)
+      , (Rec.Dex.quoteMintOff.toNat, pubkeyToBytes insMintKey) ], false⟩
 
 def mkInsMktAcct (mktId ins fronted : UInt64) : ChainAcct :=
-  ⟨insMktKey, insCoreProgKey, 1_000_000,
-    patchFieldList MktOff.size.toNat
-      [ (MktOff.magic.toNat, u32ToLeBytes MAGIC_MARKET)
-      , (MktOff.dex.toNat, pubkeyToBytes insDexKey)
-      , (MktOff.marketId.toNat, u64ToLeBytes mktId)
-      , (MktOff.insurance.toNat, u64ToLeBytes ins)
-      , (MktOff.insFronted.toNat, u64ToLeBytes fronted)
-      , (MktOff.insuranceAuth.toNat, pubkeyToBytes insPoolKey) ], false⟩
-
-/-- The market of `mkInsMktAcct` as the record `Percolator.Rec.Market`, for the handlers that read it so. -/
-def mkInsRecMktAcct (mktId ins fronted : UInt64) : ChainAcct :=
   ⟨insMktKey, insCoreProgKey, 1_000_000,
     patchFieldList Rec.Market.size.toNat
       [ (0, u32ToLeBytes Rec.Market.marker)
@@ -118,23 +107,28 @@ def mkMintAcct : ChainAcct :=
 def mkSysProgAcct : ChainAcct :=
   ⟨Pubkey.zero, Pubkey.zero, 1, ByteArray.empty, true⟩
 
-abbrev initPoolPreFundedAccts : List ChainAcct :=
-  [ mkSysAcct insPoolKey insPoolRent
+/-- The address of the insurance pool that `InitPool` makes for `insMktKey`, `insPoolCooldown` and `insPoolDelay`,
+    with its bump `254`. -/
+abbrev insNewPoolKey : Pubkey :=
+  ⟨10035166103799509098, 14785494858136680304, 3136095215117547656, 2272674839595246831⟩
+
+/-- The market of `mkInsMktAcct`, naming `insNewPoolKey` as its insurance authority. -/
+def mkInsNewPoolMktAcct : ChainAcct :=
+  let m := mkInsMktAcct insMktId 10_000 2_000
+  { m with data := patchBytes m.data Rec.Market.insuranceAuthOff.toNat (pubkeyToBytes insNewPoolKey) }
+
+def initPoolAccts (poolLamports : UInt64) : List ChainAcct :=
+  [ mkSysAcct insNewPoolKey poolLamports
   , mkSysAcct insPayerKey 5_000_000
-  , mkInsMktAcct insMktId 10_000 2_000
+  , mkInsNewPoolMktAcct
   , mkInsDexAcct
   , mkMintAcct
   , mkCoreProgAcct
   , mkSysProgAcct ]
 
-abbrev initPoolTransferAccts : List ChainAcct :=
-  [ mkSysAcct insPoolKey 1_000_000
-  , mkSysAcct insPayerKey 5_000_000
-  , mkInsMktAcct insMktId 10_000 2_000
-  , mkInsDexAcct
-  , mkMintAcct
-  , mkCoreProgAcct
-  , mkSysProgAcct ]
+abbrev initPoolPreFundedAccts : List ChainAcct := initPoolAccts insPoolRent
+
+abbrev initPoolTransferAccts : List ChainAcct := initPoolAccts 1_000_000
 
 abbrev closeReceiptAccts : List ChainAcct :=
   [ mkInsReceiptAcct insOwnerKey 0 0 0 0 0 10 1_500_000
@@ -144,7 +138,7 @@ abbrev requestWithdrawAccts : List ChainAcct :=
   [ mkInsPoolAcct 2_000 insPoolDelay insMktId
   , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
-  , mkInsRecMktAcct insMktId 10_000 2_000 ]
+  , mkInsMktAcct insMktId 10_000 2_000 ]
 
 abbrev cancelWithdrawAccts : List ChainAcct :=
   [ mkInsReceiptAcct insOwnerKey 1_000 400 150 50 2_400 10
@@ -161,20 +155,20 @@ private def runEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
 /-! ### Op 0 (`InitPool`) Real Entrypoint `#guard`s -/
 
 private def initMs : List TxAccMeta :=
-  initPoolMetas insPoolKey insPayerKey insMktKey insDexKey insMintKey insCoreProgKey
+  initPoolMetas insNewPoolKey insPayerKey insMktKey insDexKey insMintKey insCoreProgKey
 
 private def initIxOk : ByteArray :=
-  initPoolIx insPoolBump insPoolCooldown insPoolRent insPoolDelay 0
+  ⟨⟨[0] ++ u64ToLeBytes insPoolCooldown ++ u64ToLeBytes insPoolDelay⟩⟩
 
 -- Happy pre-funded Op 0 initializes 168-byte InsPool PDA with exact bound fields
 #guard
   let c := mkInsChain 10 initPoolPreFundedAccts
   let (rc, c') := runEntry c initMs [insPayerKey] initIxOk
-  match c'.accts insPoolKey with
+  match c'.accts insNewPoolKey with
   | some p =>
     let pv := InsPoolView.readBytes p.data
     rc == 0 && p.owner == insPid && p.data.size == InsPoolOff.size.toNat &&
-      p.lamports == insPoolRent && pv.magic == MAGIC_INS_POOL && pv.bump == insPoolBump &&
+      p.lamports == insPoolRent && pv.magic == MAGIC_INS_POOL && pv.bump == 254 &&
       pv.kind == 0 && pv.totalShares == 0 && pv.core == insCoreProgKey &&
       pv.dex == insDexKey && pv.market == insMktKey && pv.quoteMint == insMintKey &&
       pv.delay == insPoolDelay && pv.marketId == insMktId
@@ -184,7 +178,7 @@ private def initIxOk : ByteArray :=
 #guard
   let c := mkInsChain 10 initPoolTransferAccts
   let (rc, c') := runEntry c initMs [insPayerKey] initIxOk
-  match c'.accts insPoolKey, c'.accts insPayerKey with
+  match c'.accts insNewPoolKey, c'.accts insPayerKey with
   | some p, some py =>
     rc == 0 && p.owner == insPid && p.lamports == insPoolRent &&
       py.lamports == 5_000_000 - (insPoolRent - 1_000_000) &&
@@ -196,15 +190,9 @@ private def initIxOk : ByteArray :=
   let c := mkInsChain 10 initPoolPreFundedAccts
   (runEntry c initMs [] initIxOk).1 == Err.missingRequiredSignature
 
--- Rent below 168-byte floor rejected with `PErr.invalidParams`
-#guard
-  let c := mkInsChain 10 initPoolPreFundedAccts
-  let ixLow := initPoolIx insPoolBump insPoolCooldown (insPoolRent - 1) insPoolDelay 0
-  (runEntry c initMs [insPayerKey] ixLow).1 == PErr.invalidParams
-
 -- Already-initialized pool rejected with `Err.accountAlreadyInitialized`
 #guard
-  let accts := mkInsPoolAcct 0 insPoolDelay insMktId :: initPoolPreFundedAccts.tail
+  let accts := { mkInsPoolAcct 0 insPoolDelay insMktId with key := insNewPoolKey } :: initPoolPreFundedAccts.tail
   let c := mkInsChain 10 accts
   (runEntry c initMs [insPayerKey] initIxOk).1 == Err.accountAlreadyInitialized
 
@@ -324,7 +312,7 @@ private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
   , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
   , mkInsDexAcct
-  , mkInsRecMktAcct insMktId ins fronted
+  , mkInsMktAcct insMktId ins fronted
   , mkSysAcct depSrcTokKey 1_000_000
   , mkMintAcct
   , mkSysAcct depVaultKey 1_000_000

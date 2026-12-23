@@ -17,7 +17,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ClosePromises (rows table)
 open Percolator.Insurance.Proofs.ForfeitRun (ReadOk read_iff plan_iff moneyOf Alive sat_eq receiptOf poolOf forfeitEntry_eq
   forfeit_safe forfeit_bounded)
 
@@ -98,12 +97,12 @@ theorem meets_iff (d : Forfeit) : (1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot
         exact Nat.sub_add_cancel held⟩⟩
 
 theorem succeeds_iff (d : Forfeit) : d.ok ↔ 1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot) :=
-  d.quiet_iff forfeit table row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
+  d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
 
 theorem only_and_always : Forfeit.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry forfeit LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => d.row table row ok (by decide), fun d =>
-    (d.quiet_iff forfeit table row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (fun p listed => by
+      (tooMany := Err.invalidArgument) fun d ok => d.row dispatch_rows row ok (by decide), fun d =>
+    (d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (fun p listed => by
       cases List.mem_singleton.mp listed
       decide)).trans (meets_iff d)⟩
 
@@ -121,7 +120,7 @@ theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,
       data := DslLifecycle.applyWordsBytes d.receipt.old.data (Receipt.set fields).words } ∧ d.calls = [] := by
   have allowed := (only_and_always.2 d).mp ok
   obtain ⟨_, _, _, _, v, total, read, plan⟩ := (meets_iff d).mpr allowed
-  obtain ⟨_, calls, wrote⟩ := d.quiet_did forfeit table row (forfeit_safe _) (forfeit_bounded _)
+  obtain ⟨_, calls, wrote⟩ := d.quiet_did forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _)
     (fun _ _ _ _ => rfl) ok
   replace wrote := wrote v total read plan
   obtain rfl := (read_iff.mp read).value

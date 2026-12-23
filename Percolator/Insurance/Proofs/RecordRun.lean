@@ -101,15 +101,8 @@ theorem commitIx_of_commitTx {post : SvmState} {k : Pubkey} {a : ChainAcct}
 /-! ### From the dispatcher to the handler -/
 
 /-- The entry that the dispatcher runs for a first data byte. -/
-def entryOf (op : UInt8) : Ptr → SolanaM Unit := fun input =>
-  if op == 0 then handleInitPool input
-  else if op == 1 then depositEntry input
-  else if op == 2 then handleWithdraw input
-  else if op == 3 then closeReceiptEntry input
-  else if op == 4 then requestEntry input
-  else if op == 5 then cancelEntry input
-  else if op == 6 then forfeitEntry input
-  else SolanaM.fail PErr.invalidInstruction
+def entryOf (op : UInt8) : Ptr → SolanaM Unit :=
+  CheckedDispatch.selectOp rows PErr.invalidInstruction op
 
 theorem dispatch_eq {st : SvmState} (bounds : AgaveTxBounds c ms sg ix)
     (same : st.mem = (serializeTx c ms sg ix pid).mem) (long : 0 < ix.size) :
@@ -122,7 +115,8 @@ theorem dispatch_eq {st : SvmState} (bounds : AgaveTxBounds c ms sg ix)
     exact long)
   have tag : st.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 :=
     (congrFun same _).trans (TxBuilderAuto.readIxByte b 0 long)
-  unfold InsuranceModule.dispatch
+  rw [InsuranceModule.dispatch_rows]
+  unfold CheckedDispatch.dispatchRows
   rw [CheckedDispatch.bind_ok valid.parseIxOnly_valid]
   dsimp only
   simp only [SolanaM.require, decide_eq_true ge, ↓reduceIte, Bind.bind, SolanaM.bind, SolanaM.pure, loadU8, rawLoadU8]
@@ -186,13 +180,14 @@ theorem ran_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg
 /-- The opcodes that can succeed. -/
 theorem opcode_of_ok (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (ok : insCpiOkL c pid ms sg ix cpi linked = true) : let op := byteArrayRead ix 0
-    op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 := by
+    op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 ∨ op = 7 ∨ op = 8 := by
   obtain ⟨_, ⟨_, _, _, _, _, _, run, _⟩, _⟩ := ran_of_ok bounds long rfl ok
   refine Classical.byContradiction fun none_ => ?_
   simp only [not_or] at none_
-  obtain ⟨n0, n1, n2, n3, n4, n5, n6⟩ := none_
-  simp only [entryOf, beq_false_of_ne n0, beq_false_of_ne n1, beq_false_of_ne n2, beq_false_of_ne n3,
-    beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6, Bool.false_eq_true, ↓reduceIte] at run
+  obtain ⟨n0, n1, n2, n3, n4, n5, n6, n7, n8⟩ := none_
+  simp only [entryOf, rows, CheckedDispatch.selectOp, beq_false_of_ne n0, beq_false_of_ne n1, beq_false_of_ne n2,
+    beq_false_of_ne n3, beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6, beq_false_of_ne n7,
+    beq_false_of_ne n8, Bool.false_eq_true, ↓reduceIte] at run
   cases run
 
 /-- One written account: what every account with lamports holds after the transaction. -/
