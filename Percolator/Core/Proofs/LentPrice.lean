@@ -45,7 +45,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
       unfold open_ index
       rw [ite_eq_left side, ite_eq_left side]
       push_cast
-      simp only [Int.mul_sub, Int.sub_mul, Int.add_mul]
+      simp only [Int.mul_sub, Int.add_mul]
       omega
     · have one : units SIDE_LONG l = 0 ∧ units SIDE_SHORT l = l.rawBasis.toNat := by
         simp [units, side, two]
@@ -54,7 +54,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
       unfold open_ index
       rw [ite_eq_right not, ite_eq_right not]
       push_cast
-      simp only [Int.mul_sub, Int.sub_mul, Int.add_mul]
+      simp only [Int.mul_sub, Int.add_mul]
       omega
 
 /-- The same over all portfolios of a list. -/

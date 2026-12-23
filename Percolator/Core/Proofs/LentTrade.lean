@@ -156,7 +156,7 @@ private theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid d
     · exact absurd h isFlat
     · have other : SIDE_LONG ≠ SIDE_SHORT := two.symm
       simp [h, other, raw, kl]
-    · simp [h, two, raw, ks]
+    · simp [h, two, ks]
   have value : Proofs.Settle.accrued (indexOf m (positionOf l)) (asTrader (positionOf l)) =
       open_ (marketAt c k) l / ((POS_SCALE.toNat : Int) * K_SCALE.toNat) := by
     unfold Proofs.Settle.accrued open_
