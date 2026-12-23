@@ -24,6 +24,9 @@ inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
     ratio (what the market has left, over all gains that it owes; at most all of it). Taking money out of a portfolio
     needs its owner's signature.
 
+    A market that never got a price is not covered here and needs not be: it has no position, so nobody's money is
+    stuck in it.
+
     The calls need no trader's help. A trader can hand their position over in between, which adds a portfolio; nobody
     can open one.
 
