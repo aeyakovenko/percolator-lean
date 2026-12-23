@@ -15,7 +15,6 @@ import Percolator.Core.Impl.Claim
 import Percolator.Core.Impl.ClosePortfolio
 import Percolator.Core.Impl.SetMatcher
 import Percolator.Core.Impl.CloseMarket
-import Percolator.Core.Impl.TakeoverProgramPointers
 
 /-!
 # The Core program: one row for each operation
@@ -41,7 +40,6 @@ def rows : OpcodeRows :=
    (IxOp.liquidate, PortfolioProgram.closeBroken.entry),
    (IxOp.clearDeadLeg, ClearPosition.clearEntry),
    (IxOp.startWindDown, StartWindDown.windDownEntry),
-   (15, TakeoverProgram.entry),
    (IxOp.resolveMarket, Resolve.resolveEntry),
    (IxOp.claimResolved, Claim.claimEntry),
    (IxOp.closeAccount, ClosePortfolio.closePortfolioEntry),
