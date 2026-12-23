@@ -17,7 +17,9 @@ Any NEW loss goes to the user before the landing.
 
 NOT accepted, repaired on incentives-swap before it lands: c (a veto checks the target again), d (a new target is applied at most once), e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum).
 
-**Waits for the user:** may a new DEX refuse wrapped SOL as its money? The new text does (`InitDexNew.lean`, `Money`).
+**Accepted 2026-12-23 (passed on by the team lead):** a new DEX may refuse wrapped SOL as its money. To be lifted later in one definition (`Money` in `InitDexNew.lean`).
+
+**Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f may move there if they do not land before. A lost promise about money or votes, or a real bug, still holds a landing.
 
 As of 2026-12-23, percolator-lean main de94c8cc. 35 files (39,025 lines) and 12 `TypedCertified` leaves. None was changed or deleted.
 
