@@ -21,7 +21,7 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 /-! ### `Sane` of a chain after a call -/
 
 /-- A market or portfolio belongs to one DEX. -/
-private theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
+theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
     (second : MarketOf c pid b k ∨ PortfolioOf c pid b k) : a = b := by
   have sizes : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
   rcases first with m | p
@@ -46,7 +46,7 @@ private theorem sane_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : L
   · exact one_dex (.inr h) after
 
 /-- Accounts that keep their SOL are not removed when the transaction ends. -/
-private theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
     (ok : d.ok) {keys : List Pubkey} (only : d.OnlyChanges keys)
     (rich : ∀ k ∈ keys, (d.after.acctOrEmpty k).lamports ≠ 0) (k : Pubkey) :
     d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
@@ -76,6 +76,23 @@ private theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n :
 /-! ### Ops 10 and 12 (mode 0) -/
 
 open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
+/-- The accounts that a portfolio call may change are records of its DEX, before and after. -/
+theorem portfolio_records {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened) :
+    ∀ k ∈ r.portfolio.key :: r.markets.map (·.key),
+      (MarketOf r.c r.pid r.dex.key k ∨ PortfolioOf r.c r.pid r.dex.key k) ∧
+      (MarketOf r.after r.pid r.dex.key k ∨ PortfolioOf r.after r.pid r.dex.key k) := by
+  have isP := PortfolioThen.is_portfolio which h
+  have market : ∀ k ∈ r.markets.map (·.key), MarketOf r.c r.pid r.dex.key k := by
+    intro k member
+    obtain ⟨-, -, perm, -⟩ := PortfolioRan.wholePortfolio r which h
+    obtain ⟨l, m, rfl⟩ := List.mem_map.mp (perm.mem_iff.mp member)
+    exact ((h.2.2.1 _ isP).2.2.2 l m).1
+  intro k member
+  rcases List.mem_cons.mp member with rfl | listed
+  · exact ⟨.inr isP, .inr ((portfolio_iff which h _).mpr isP)⟩
+  · exact ⟨.inl (market k listed), .inl ((market_iff which h k).mpr (market k listed))⟩
+
+open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
 /-- A successful portfolio call in a sane DEX: a step, and every DEX is sane afterwards. -/
 theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
     (numbered : Numbered r.c r.pid) (sane : ∀ dex, Sane r.c r.pid dex) :
@@ -83,18 +100,7 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   have h : r.Happened := ⟨ok, sane _⟩
   have isP := PortfolioThen.is_portfolio which h
   obtain ⟨only, mine, markets⟩ := PortfolioRan.onlyTheseAccounts r which ok
-  have market : ∀ k ∈ r.markets.map (·.key), MarketOf r.c r.pid r.dex.key k := by
-    intro k member
-    obtain ⟨-, -, perm, -⟩ := PortfolioRan.wholePortfolio r which h
-    obtain ⟨l, m, rfl⟩ := List.mem_map.mp (perm.mem_iff.mp member)
-    exact ((h.2.2.1 _ isP).2.2.2 l m).1
-  have records : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key),
-      (MarketOf r.c r.pid r.dex.key k ∨ PortfolioOf r.c r.pid r.dex.key k) ∧
-      (MarketOf r.after r.pid r.dex.key k ∨ PortfolioOf r.after r.pid r.dex.key k) := by
-    intro k member
-    rcases List.mem_cons.mp member with rfl | listed
-    · exact ⟨.inr isP, .inr ((portfolio_iff which h _).mpr isP)⟩
-    · exact ⟨.inl (market k listed), .inl ((market_iff which h k).mpr (market k listed))⟩
+  have records := portfolio_records r which h
   have funded : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key), (r.c.acctOrEmpty k).lamports ≠ 0 :=
     fun k member => h.2.2.2.2 k (records k member).1
   have rich : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key), (r.after.acctOrEmpty k).lamports ≠ 0 := by
@@ -126,30 +132,53 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact (records k member).2
 
 /-- The call that the promises speak of, from a successful attempt of one handler alone. -/
-private theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run op 0) (ok : d.ok)
+theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run op 0) (ok : d.ok)
     (count : PortfolioText.Accounts.count ≤ d.metas.length)
     (table : ∀ r : PortfolioText.Call op, PortfolioProgram.Program.entry ACC_MEM_LO r.start =
       run ACC_MEM_LO r.start) :
-    ∃ r : PortfolioText.Call op, r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.committed = d.committed := by
+    ∃ r : PortfolioText.Call op,
+      r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
   let r : PortfolioText.Call op :=
     ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, count, d.fits, d.opcode, d.policy, d.unlinked⟩
   have entry : PortfolioProgram.Program.entry ACC_MEM_LO r.start = run ACC_MEM_LO d.start := table r
   obtain ⟨end_, done⟩ := ok
-  refine ⟨r, ⟨end_, entry.trans done⟩, rfl, rfl, ?_⟩
-  unfold Attempt.committed
-  rw [entry, done]
+  have fine : r.ok := ⟨end_, entry.trans done⟩
+  have committed : r.committed = d.committed := by
+    unfold Attempt.committed
+    rw [entry, done]
+  refine ⟨r, fine, rfl, rfl, ?_, committed⟩
+  rw [r.after_eq fine, d.after_eq ⟨end_, done⟩, committed]
 
-/-- Op 10, over a history. -/
-theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok)
-    (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
-    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
+/-- A successful Op 10 is a call that the promises speak of. -/
+theorem refresh_call (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok) :
+    ∃ r : PortfolioText.Call IxOp.refreshLeg,
+      r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
   have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
     PortfolioProgram.refresh.entry_eq (d.ran ok)
   obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
   obtain ⟨count, -⟩ := PortfolioWalk.refresh.ran PortfolioProgram.refresh.wellFormed d.fits
     ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid, committed⟩ := lift d ok count fun _ =>
-    PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
+  exact lift d ok count fun _ => PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
+
+/-- A successful Op 12 by the handler of mode 0 is a call that the promises speak of. -/
+theorem closeBroken_call (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok) :
+    ∃ r : PortfolioText.Call IxOp.liquidate,
+      r.isClose ∧ r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
+  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
+    PortfolioProgram.closeBroken.entry_eq (d.ran ok)
+  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
+  obtain ⟨count, -⟩ := PortfolioWalk.closeBroken.ran PortfolioProgram.closeBroken.wellFormed d.fits
+    ⟨st, post, same, stack, now, run, done⟩
+  obtain ⟨r, fine, c, pid, after, committed⟩ := lift d ok count fun _ =>
+    PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
+  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
+  exact ⟨r, ⟨rfl, mode⟩, fine, c, pid, after, committed⟩
+
+/-- Op 10, over a history. -/
+theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok)
+    (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
+    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
+  obtain ⟨r, fine, c, pid, -, committed⟩ := refresh_call d ok
   rw [← c, ← pid, ← committed]
   rw [← c, ← pid] at numbered sane
   exact portfolio_step r (.inl rfl) fine numbered sane
@@ -158,17 +187,10 @@ theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg
 theorem closeBroken_step (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
-  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    PortfolioProgram.closeBroken.entry_eq (d.ran ok)
-  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-  obtain ⟨count, -⟩ := PortfolioWalk.closeBroken.ran PortfolioProgram.closeBroken.wellFormed d.fits
-    ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid, committed⟩ := lift d ok count fun _ =>
-    PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
+  obtain ⟨r, isClose, fine, c, pid, -, committed⟩ := closeBroken_call d ok
   rw [← c, ← pid, ← committed]
   rw [← c, ← pid] at numbered sane
-  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
-  exact portfolio_step r (.inr ⟨rfl, mode⟩) fine numbered sane
+  exact portfolio_step r (.inr isClose) fine numbered sane
 
 /-! ### Op 13 -/
 
@@ -232,7 +254,7 @@ private theorem run_writable {c c' : Chain} {pid : Pubkey} {mkt pfl : TxAccMeta}
     (List.Mem.tail _ (List.Mem.head _))).writable rfl
 
 /-- The call that the promises speak of has the handler's writes, so it leaves the same accounts. -/
-private theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
+theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
     (ran : RanCalling ClearPosition.clearEntry r.c [r.mkt, r.pfl] r.sg r.ix r.pid c' calls) (k : Pubkey) :
     c'.acctOrEmpty k = r.after.acctOrEmpty k := by
   obtain ⟨c1, calls1, ran1, writable, others, -⟩ := Proofs.ClearPosition.ran_of_ok r.ok
@@ -344,5 +366,19 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
   unfold MarketOf PortfolioOf marketAt portfolioAt
   rw [same]
   exact (records k mine).2
+
+/-! ### The three, as the induction over histories takes them -/
+
+theorem saneOpStep_refresh : SaneOpStep IxOp.refreshLeg :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.refreshLeg, PortfolioProgram.refresh.entry) ∈ rows))
+    fun _ d ok _ _ numbered sane => refresh_step d ok numbered sane
+
+theorem saneOpStep_liquidate : SaneOpStep IxOp.liquidate :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.liquidate, PortfolioProgram.closeBroken.entry) ∈ rows))
+    fun _ d ok _ _ numbered sane => closeBroken_step d ok numbered sane
+
+theorem saneOpStep_clearDeadLeg : SaneOpStep IxOp.clearDeadLeg :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows))
+    fun _ d ok _ _ numbered sane => clear_step d ok numbered sane
 
 end Percolator.Core.Proofs.Never

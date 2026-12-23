@@ -4,7 +4,7 @@ import Percolator.Verify.TypedRewardModuleSpecs
 import Percolator.Verify.TypedCompanionFixes
 import Percolator.Verify.TypedOracleAdapterSpecs
 import Percolator.Verify.TypedEwmaAndOcoSpecs
-import Percolator.Verify.TypedMatcherSpecs
+import Percolator.Verify.PromisePropAmm
 import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractGovernanceSpecs
@@ -14,7 +14,7 @@ namespace Percolator.Verify.PromiseRewardAndOracles
 
 open Percolator Percolator.Verify.TypedRewardModuleSpecs Percolator.Verify.TypedCompanionFixes
 open Percolator.Verify.TypedOracleAdapterSpecs Percolator.Verify.TypedEwmaAndOcoSpecs
-open Percolator.Verify.TypedMatcherSpecs
+open Percolator.Verify.PromisePropAmm
 open Percolator.Verify.AbstractCompanionSuite Percolator.Verify.PromiseLimitBook
 open Percolator.Verify.PromiseCoreWaveHandlersSimple (core_dispatch_funding_cap)
 
@@ -88,7 +88,7 @@ theorem companion_kernels_witness :
     EwmaOracle.computeSettleStepU64 1000 1020 50 false = 1020 ∧
     EwmaOracle.computeSettleStepU64 1000 2000 50 true = 2000 ∧
     EwmaOracle.clampToBand 1_000_000 1_200_000 1_000_000 50_000 true = 1_050_000 ∧
-    Matcher.notionalDiscountNat 100 3 10 = 15 ∧ Matcher.notionalDiscountNat 100 10 10 = 50 := by
+    discount 100 3 10 = 15 ∧ discount 100 10 10 = 50 := by
   decide
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseRewardAndOracles."

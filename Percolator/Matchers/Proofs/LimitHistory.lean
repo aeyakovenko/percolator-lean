@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepCpi
-import Percolator.Matchers.Proofs.LimitFillWorks
+import Percolator.Matchers.Proofs.LimitQuoteWorks
 
 /-! # On a chain that comes from the program, every stored order is safe to fill -/
 set_option autoImplicit false
@@ -8,6 +8,7 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.Declared
 
 /-- `P` holds for the data of every account of the program. -/
 def Kept (P : ByteArray → Prop) (pid : Pubkey) (c : Chain) : Prop :=
@@ -45,8 +46,8 @@ theorem set_safe (s : Orders) (i : Nat) (o : Order) (safe : SafeOrders s)
   · exact good
   · exact safe n hn
 
-theorem answers_safe (now : UInt64) : ∀ (offers : List Offer) (answers : List Quote) (s s' : Orders),
-    Answers now s offers answers s' → SafeOrders s → SafeOrders s'
+theorem answers_safe (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows answers s' → SafeOrders s → SafeOrders s'
   | [], [], _, _, same, safe => same ▸ safe
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, _, _, _, _, after⟩, more⟩, safe =>
     answers_safe now os as mid s' more (after ▸ filled_safe now s i _ safe small)
@@ -79,22 +80,6 @@ theorem one_account {P : ByteArray → Prop} {pid key : Pubkey} {c c' : Chain} (
     rw [← owner, now]
     exact owned
   · exact before a ((others k same).symm.trans now) owned
-
-/-- An account that has lamports after the call holds the same right after the instruction. -/
-theorem committed_after {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (k : Pubkey)
-    (stays : (d.after.acctOrEmpty k).lamports ≠ 0) : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
-  rw [d.after_eq ok] at stays ⊢
-  cases get : d.committed.accts k with
-  | none => simp [Chain.acctOrEmpty, removeEmptied, get] at stays
-  | some a =>
-    by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (d.committed.acctOrEmpty k) (d.c.acctOrEmpty k)
-    · refine absurd ?_ stays
-      have : (removeEmptied d.c d.committed).accts k = none := by
-        simp only [removeEmptied, get]; exact ite_eq_left gone
-      simp [Chain.acctOrEmpty, this]
-    · have : (removeEmptied d.c d.committed).accts k = some a := by
-        simp only [removeEmptied, get]; exact ite_eq_right gone
-      simp only [Chain.acctOrEmpty, this, get]
 
 /-- The same, in the words of the promises: only the data of `book` changes. -/
 theorem kept_attempt {P : ByteArray → Prop} {op : UInt8} {n : Nat} (d : Attempt entry op n) {pid : Pubkey} (ok : d.ok)
@@ -139,7 +124,7 @@ theorem place_safe_book (d : Place) (allowed : d.Allowed) (effect : d.Effect)
   · exact placed
   · next linked => exact set_safe _ _ _ placed (fun kinds => placed _ (goodLink linked).1 kinds)
 
-theorem fill_safe_book (d : Fill) (effect : d.Effect) (safe : SafeOrders (view d.book.old.data).order) :
+theorem quote_safe_book (d : Quoting) (effect : d.Effect) (safe : SafeOrders (view d.book.old.data).order) :
     SafeOrders (view d.book.new.data).order := by
   obtain ⟨answers, s', promised, -, -, orders, -⟩ := effect
   exact of_orders _ _ orders (answers_safe _ _ _ _ _ promised safe)
@@ -150,7 +135,7 @@ theorem fill_safe_book (d : Fill) (effect : d.Effect) (safe : SafeOrders (view d
 def Call (c c' : Chain) (sg : List Pubkey) (pid : Pubkey) : Prop :=
   (∃ d : Init, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
   (∃ d : Place, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
-  (∃ d : Fill, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
+  (∃ d : Quoting, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
   (∃ d : Cancel, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
   (∃ d : CancelAll, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid) ∨
   (∃ d : Crank, d.ok ∧ d.c = c ∧ d.committed = c' ∧ d.sg = sg ∧ d.pid = pid)
@@ -179,7 +164,7 @@ theorem step_call (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c' : 
   rcases op with h | h | h | h | h | h
   · exact .inl (again 0 _ h init_exactly)
   · exact .inr (.inl (again 1 _ h place_exactly))
-  · exact .inr (.inr (.inl (again 2 _ h fill_exactly)))
+  · exact .inr (.inr (.inl (again 2 _ h quoting_exactly)))
   · exact .inr (.inr (.inr (.inl (again 3 _ h cancel_exactly))))
   · exact .inr (.inr (.inr (.inr (.inl (again 4 _ h cancelAll_exactly)))))
   · exact .inr (.inr (.inr (.inr (.inr (again 5 _ h crank_exactly)))))
@@ -255,8 +240,8 @@ theorem safe_call (c c' : Chain) (sg : List Pubkey) (pid : Pubkey) (system : pid
     exact kept_attempt d ok system kept 0 only others (fun _ => init_safe_book d effect)
   · obtain ⟨allowed, effect, only, others⟩ := place_both d ok
     exact kept_attempt d ok system kept 0 only others (place_safe_book d allowed effect)
-  · obtain ⟨-, effect, only, others⟩ := fill_both d ok
-    exact kept_attempt d ok system kept 0 only others (fill_safe_book d effect)
+  · obtain ⟨-, effect, only, others⟩ := quote_both d ok
+    exact kept_attempt d ok system kept 0 only others (quote_safe_book d effect)
   · obtain ⟨-, effect, only, others⟩ := cancel_both d ok
     exact kept_attempt d ok system kept 0 only others
       (fun safe => of_orders _ _ effect.2.2.2 (removed_safe _ _ safe))
@@ -269,11 +254,11 @@ theorem safe_call (c c' : Chain) (sg : List Pubkey) (pid : Pubkey) (system : pid
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, slot, -⟩ := (allowed : Audit.Crank.Allowed d)
     exact safe _ slot kinds
 
-theorem fillWorks : Audit.FillWorks := by
+theorem quoteWorks : Audit.QuoteWorks := by
   intro dep d reached pidIs bounds allowed
   have copy := allowed
-  obtain ⟨-, -, -, -, -, -, -, ⟨live, owned, -, -⟩, -⟩ := copy
-  refine fill_allowed_ok d allowed ?_ bounds
+  obtain ⟨-, -, -, -, -, -, ⟨live, owned, -, -⟩, -⟩ := copy
+  refine quote_allowed_ok d allowed ?_ bounds
   change SafeOrders (view (d.c.acctOrEmpty (d.key 0)).data).order
   change (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 at live
   change (d.c.acctOrEmpty (d.key 0)).owner = d.pid at owned

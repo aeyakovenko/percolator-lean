@@ -20,7 +20,7 @@ namespace Percolator.Core.Proofs.InitDex
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaExt
 open LeanSVM.Verify.DslMultiWrite ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.InitDex
-open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl)
+open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl SaneOpStep saneOpStep_of of_handler)
 
 /-- The body that is certified is the entry that the theorems speak about. -/
 theorem body_eq : initDexBody =
@@ -683,7 +683,7 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     rw [first, decide_eq_true atMost, third, last]
     rfl
 
-theorem works : Works := fun d chain => ⟨onlyIfAllowed d, ifAllowed d chain⟩
+theorem works : Works := fun d => ⟨onlyIfAllowed d, ifAllowed d⟩
 
 /-! ### The vault is locked -/
 
@@ -796,8 +796,11 @@ def signers : List Pubkey := [exampleDex, examplePayer]
 
 def data : ByteArray := ⟨#[IxOp.initDex, 0]⟩
 
-theorem exampleExists : Example := by
-  intro vault atSeeds apart
+/-- The successful call of the example, with what it was called on. -/
+theorem exampleCall (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds exampleDex) exampleProgram vault)
+    (apart : vault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId]) :
+    ∃ d : Call, d.OnChain ∧ d.ok ∧ d.vault.key = vault ∧ d.c = chain ∧ d.pid = exampleProgram ∧ d.sg = signers ∧
+      d.metas = metas vault := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at apart
   obtain ⟨notDex, notPayer, notMint, notToken, notSystem⟩ := apart
   have absent : chain.acctOrEmpty vault = emptyChainAcct vault := by
@@ -879,7 +882,11 @@ theorem exampleExists : Example := by
     · change d.vault.old.owner = systemProgId ∧ d.vault.old.data.size = 0
       rw [vaultIs]
       exact ⟨rfl, rfl⟩
-  exact ⟨d, onChain, ifAllowed d onChain allowed, rfl⟩
+  exact ⟨d, onChain, ifAllowed d onChain allowed, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem exampleExists : Example := fun vault atSeeds apart =>
+  have ⟨d, onChain, ok, is, _⟩ := exampleCall vault atSeeds apart
+  ⟨d, onChain, ok, is⟩
 
 /-! ### The step of a history -/
 
@@ -912,7 +919,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         (d.committed.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat →
         d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k long => record k fun small =>
       long.elim small.not_record.1 small.not_record.2
-    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_⟩
+    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_, fun x live => ?_⟩
     · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
       have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
         refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
@@ -933,6 +940,59 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
       refine .inl ?_
       unfold PortfolioOf portfolioAt at is ⊢
       rwa [same] at is
+    · by_cases dex : x = d.dex.key
+      · subst dex
+        have made := dexAsAsked d ok
+        obtain ⟨-, isNew, _, -, asked⟩ := made
+        have funded : (d.after.acctOrEmpty d.dex.key).lamports ≠ 0 := isNew.1
+        have same : d.committed.acctOrEmpty d.dex.key = d.after.acctOrEmpty d.dex.key :=
+          (d.after_survivor ok funded).symm
+        refine .inr ⟨same ▸ funded, ?_⟩
+        have next : (dexAt d.after d.dex.key).nextMarketId = 1 := by
+          change d.dex.after.nextMarketId = 1
+          rw [asked]
+        unfold dexNow
+        rw [same]
+        change (dexAt d.after d.dex.key).nextMarketId ≠ 0
+        rw [next]
+        decide
+      · refine .inl ?_
+        have made := (vaultIsNew d ok).1
+        unfold DexOf at is ⊢
+        by_cases vault : x = d.vault.key
+        · have size : (d.committed.acctOrEmpty d.vault.key).data.size = 165 := by
+            unfold Chain.acctOrEmpty
+            rw [made.there]
+            rfl
+          exact absurd (size.symm.trans (vault ▸ is.2.1)) (by decide)
+        by_cases payer : x = d.payer.key
+        · subst payer
+          rw [made.payerKept] at is
+          exact is
+        rw [(nothingElse d ok).1 x (by
+          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+          exact ⟨dex, payer, vault⟩)] at is
+        exact is
+    · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
+      have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
+        refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
+        rcases blank with zero | none_
+        · exact absurd (live.1.2.2.symm.trans zero) (by decide)
+        · exact absurd (long.symm.trans none_) (by decide)
+      unfold dexNow
+      rw [same]
+
+/-- Op 0 over a history: it keeps every DEX sane, for it only makes accounts too small to be a record. -/
+theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
+  saneOpStep_of opStep_initDex fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Percolator.Core.Audit.Positions.Sane b dep.progId dex) reached byte step fun run ran pid same dex => by
+        let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
+        refine sane_of_same (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_
+        change Percolator.Core.Audit.Positions.Sane run.c dep.progId dex
+        rw [same]
+        exact sane dex
+
 
 theorem promises : Promises :=
   ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩

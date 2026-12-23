@@ -1,6 +1,6 @@
 import Percolator.Matchers.Proofs.LimitHistory
 
-/-! # The Limit order book's sentences about one fill -/
+/-! # The Limit order book's sentences about one quote -/
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
@@ -19,13 +19,13 @@ theorem onlySixCalls : Audit.OnlySixCalls := by
 
 /-- A market order trades within its slippage of the mark and within the market's band. -/
 theorem marketOrderPrice : Audit.MarketOrderPrice := by
-  intro now r o p positive eligible none off
-  have mark : 0 < o.mark.toNat := UInt64.lt_iff_toNat_lt.mp positive
-  have price : Price now r o p := eligible.2.2.2.2.2.2.2.2.1
+  intro now r a p positive eligible none off
+  have mark : 0 < a.mark.toNat := UInt64.lt_iff_toNat_lt.mp positive
+  have price : Price now r a.mark a.bandBps p := eligible.2.2.2.2.2.2.2.2.1
   -- the raw price is within `slip` of the mark
   have within : ∀ (buys : Bool) (slip : Nat),
-      p = marketPrice buys o.mark r.limit slip →
-      (p - o.mark.toNat) + (o.mark.toNat - p) ≤ slip := by
+      p = marketPrice buys a.mark r.limit slip →
+      (p - a.mark.toNat) + (a.mark.toNat - p) ≤ slip := by
     intro buys slip is
     unfold marketPrice at is
     rw [ite_eq_left none] at is
@@ -51,7 +51,7 @@ theorem marketOrderPrice : Audit.MarketOrderPrice := by
     · exact Nat.le_zero.mp (within _ 0 price.2.2.2)
   exact ⟨zero ▸ Nat.zero_le _, by rw [ite_eq_right kinds]; exact zero⟩
 
-/-! ### What a fill cannot change -/
+/-! ### What a quote cannot change -/
 
 /-- Order by order: the terms stay, the size does not grow, nothing comes alive. -/
 def Shrinks (s s' : Orders) : Prop := ∀ n,
@@ -164,12 +164,13 @@ theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (enoug
 /-! ### Each quote comes from one order -/
 
 /-- What order `r` allows of the quote `q`. -/
-def Within (r : Order) (q : Quote) : Prop :=
+def Within (r : Order) (q : LimitBook.Quote) : Prop :=
   r.active ≠ 0 ∧ 0 < q.qty ∧ (r.limit ≠ 0 → if r.buys ≠ 0 then q.price ≤ r.limit else r.limit ≤ q.price)
 
-theorem price_within (now : UInt64) (r : Order) (o : Offer) (p : Nat) (positive : 0 < p) (price : Price now r o p)
+theorem price_within (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) (positive : 0 < p)
+    (price : Price now r mark band p)
     (limited : r.limit ≠ 0) : if r.buys ≠ 0 then p ≤ r.limit.toNat else r.limit.toNat ≤ p := by
-  have market : ∀ slip, p = marketPrice (decide (r.buys ≠ 0)) o.mark r.limit slip →
+  have market : ∀ slip, p = marketPrice (decide (r.buys ≠ 0)) mark r.limit slip →
       if r.buys ≠ 0 then p ≤ r.limit.toNat else r.limit.toNat ≤ p := by
     intro slip is
     unfold marketPrice at is
@@ -209,24 +210,34 @@ theorem price_within (now : UInt64) (r : Order) (o : Offer) (p : Nat) (positive 
   · exact market _ price.2.2.2
   · exact market _ price.2.2.2
 
-/-- One offer takes from one order, within its terms. -/
-theorem answer_takes (now : UInt64) (s s' : Orders) (o : Offer) (a : Quote) (one : Answer now s o a s') :
-    ∃ i < 8, Within (s i) a ∧ Shrinks s s' ∧ a.qty.toNat + (s' i).remaining.toNat = (s i).remaining.toNat := by
+/-- One row takes from one order, within its terms. -/
+theorem answer_takes (now : UInt64) (s s' : Orders) (a : MatcherRow) (q : LimitBook.Quote)
+    (one : Answer now s a q s') :
+    ∃ i < 8, Within (s i) q ∧ Shrinks s s' ∧ q.qty.toNat + (s' i).remaining.toNat = (s i).remaining.toNat := by
   obtain ⟨-, -, -, i, small, eligible, -, qty, nonzero, after⟩ := one
-  have capped : cap (s i) ≤ (s i).remaining := by
-    unfold cap
+  have capped : mostFor (s i) a ≤ (s i).remaining := by
+    have whole : cap (s i) ≤ (s i).remaining := by
+      unfold cap
+      split
+      · exact min_le_right' _ _
+      · exact UInt64.le_refl _
+    unfold mostFor
     split
-    · exact min_le_right' _ _
-    · exact UInt64.le_refl _
-  have enough : a.qty ≤ (s i).remaining := by
+    · refine UInt64.le_trans ?_ whole
+      show (if cap (s i) ≤ a.makerContracts then cap (s i) else a.makerContracts) ≤ cap (s i)
+      split
+      · exact UInt64.le_refl _
+      · next more => exact UInt64.le_of_lt (UInt64.not_le.mp more)
+    · exact whole
+  have enough : q.qty ≤ (s i).remaining := by
     rw [qty]
     refine UInt64.le_trans ?_ capped
     exact min_le_right' _ _
-  obtain ⟨shrinks, left⟩ := filled_shrinks now s i a.qty enough
-  have positive : 0 < a.price.toNat := eligible.2.2.2.2.2.2.2.2.2.1
+  obtain ⟨shrinks, left⟩ := filled_shrinks now s i q.qty enough
+  have positive : 0 < q.price.toNat := eligible.2.2.2.2.2.2.2.2.2.1
   refine ⟨i, small, ⟨eligible.1, ?_, fun limited => ?_⟩, after ▸ shrinks, ?_⟩
   · exact UInt64.pos_iff_ne_zero.mpr nonzero
-  · have := price_within now (s i) o _ positive eligible.2.2.2.2.2.2.2.2.1 limited
+  · have := price_within now (s i) a.mark a.bandBps _ positive eligible.2.2.2.2.2.2.2.2.1 limited
     split
     · next buys =>
       rw [ite_eq_left buys] at this
@@ -239,11 +250,11 @@ theorem answer_takes (now : UInt64) (s s' : Orders) (o : Offer) (a : Quote) (one
     omega
 
 /-- What is taken from order `i`, if the quote at position `j` comes from order `slots[j]`. -/
-def takenFrom (answers : List Quote) (slots : List Nat) (i : Nat) : Nat :=
+def takenFrom (answers : List LimitBook.Quote) (slots : List Nat) (i : Nat) : Nat :=
   (((answers.zip slots).filter (·.2 = i)).map (·.1.qty.toNat)).sum
 
-theorem answers_take (now : UInt64) : ∀ (offers : List Offer) (answers : List Quote) (s s' : Orders),
-    Answers now s offers answers s' → ∃ slots : List Nat, slots.length = answers.length ∧
+theorem answers_take (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows answers s' → ∃ slots : List Nat, slots.length = answers.length ∧
       (∀ x ∈ answers.zip slots, x.2 < 8 ∧ Within (s x.2) x.1) ∧ Shrinks s s' ∧
       ∀ i, takenFrom answers slots i + (s' i).remaining.toNat ≤ (s i).remaining.toNat
   | [], [], s, s', same => by
@@ -273,8 +284,8 @@ theorem answers_take (now : UInt64) : ∀ (offers : List Offer) (answers : List 
   | [], _ :: _, _, _, no => no.elim
   | _ :: _, [], _, _, no => no.elim
 
-theorem answers_length (now : UInt64) : ∀ (offers : List Offer) (answers : List Quote) (s s' : Orders),
-    Answers now s offers answers s' → answers.length = offers.length
+theorem answers_length (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows answers s' → answers.length = rows.length
   | [], [], _, _, _ => rfl
   | _ :: os, _ :: as, _, _, ⟨mid, _, more⟩ => congrArg (· + 1) (answers_length now os as mid _ more)
   | [], _ :: _, _, _, no => no.elim
@@ -282,11 +293,11 @@ theorem answers_length (now : UInt64) : ∀ (offers : List Offer) (answers : Lis
 
 theorem limitAndSize : Audit.LimitAndSize := by
   intro d ok
-  obtain ⟨-, ⟨answers, s', promised, -, -, orders, quotes, -⟩, -⟩ := fill_both d ok
+  obtain ⟨-, ⟨answers, s', promised, -, -, orders, quotes, -⟩, -⟩ := quote_both d ok
   obtain ⟨slots, length, each, -, sums⟩ := answers_take _ _ _ _ _ promised
   have many : answers.length = d.count := by
     rw [answers_length _ _ _ _ _ promised]
-    simp [Audit.Fill.offers]
+    simp [Audit.Quoting.rows]
   have listed : answers = (List.range d.count).map (view d.book.new.data).quote := by
     refine List.ext_getElem? fun j => ?_
     by_cases small : j < d.count
@@ -307,5 +318,56 @@ theorem limitAndSize : Audit.LimitAndSize := by
     rw [pairs, List.filter_map, List.map_map] at this
     rw [orders i small]
     exact this
+
+/-- The quantity and price that one row gets are ones Percolator accepts. -/
+theorem answers_good (now : UInt64) : ∀ (rows : List MatcherRow) (quotes : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows quotes s' → ∀ (j : Nat) (a : MatcherRow) (q : LimitBook.Quote), rows[j]? = some a →
+      quotes[j]? = some q → 0 < q.price ∧ q.price ≤ MAX_PRICE ∧ 0 < q.qty ∧ q.qty ≤ a.qty
+  | [], [], _, _, _, _, _, _, row, _ => nomatch row
+  | _ :: rows, _ :: quotes, s, s', ⟨mid, one, more⟩, j, a', q', row, quoted => by
+    cases j with
+    | zero =>
+      cases Option.some.inj row
+      cases Option.some.inj quoted
+      obtain ⟨-, -, -, i, -, eligible, -, qty, nonzero, -⟩ := one
+      obtain ⟨-, -, -, -, -, -, -, -, -, positive, within, -⟩ := eligible
+      refine ⟨UInt64.lt_iff_toNat_lt.mpr positive, UInt64.le_iff_toNat_le.mpr within,
+        UInt64.pos_iff_ne_zero.mpr nonzero, ?_⟩
+      rw [qty]
+      show (if _ ≤ _ then _ else _) ≤ _
+      split
+      · exact UInt64.le_refl _
+      · next more => exact UInt64.le_of_lt (UInt64.not_le.mp more)
+    | succ j => exact answers_good now rows quotes mid s' more j a' q' row quoted
+  | [], _ :: _, _, _, no, _, _, _, _, _ => no.elim
+  | _ :: _, [], _, _, no, _, _, _, _, _ => no.elim
+
+theorem quoteGoodAnswer : Audit.QuoteGoodAnswer := by
+  intro d ok
+  obtain ⟨allowed, ⟨quotes, s', promised, marker, head, -, told, -⟩, ⟨-, -, size⟩, -⟩ := quote_both d ok
+  obtain ⟨-, -, -, few, -, -, isBook, -⟩ := allowed
+  have long : d.book.new.data.size = 896 := by
+    rw [size]; exact isBook.2.2.1
+  have status := congrArg Head.status head
+  have number := congrArg Head.seq head
+  change byteArrayReadU32 d.book.new.data 4 = 0 at status
+  change byteArrayReadU64 d.book.new.data 8 = d.number at number
+  refine ⟨?_, marker, status, number, fun j small => ?_⟩
+  · rw [long]; decide
+  have lt : j < 8 := Nat.lt_of_lt_of_le small few
+  have row : d.rows[j]? = Option.some (MatcherRequest.row d.ix j) := by
+    unfold Audit.Quoting.rows
+    rw [List.getElem?_map, List.getElem?_range small]
+    rfl
+  have at_ : ∀ j < 8, (16 + 16 * UInt64.ofNat j : UInt64).toNat = 16 + 16 * j ∧
+      (16 + 16 * UInt64.ofNat j + 8 : UInt64).toNat = 24 + 16 * j := by decide
+  have price : ((view d.book.new.data).quote j).price =
+      byteArrayReadU64 d.book.new.data (MatcherAnswerAt.price j) :=
+    congrArg (byteArrayReadU64 d.book.new.data) (at_ j lt).1
+  have qty : ((view d.book.new.data).quote j).qty = byteArrayReadU64 d.book.new.data (MatcherAnswerAt.qty j) :=
+    congrArg (byteArrayReadU64 d.book.new.data) (at_ j lt).2
+  have good := answers_good _ _ _ _ _ promised j _ _ row (told j small)
+  rw [price, qty] at good
+  exact good
 
 end Percolator.LimitBook.Proofs

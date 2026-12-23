@@ -5,7 +5,7 @@ import LeanSVM.Verify.TxForward
 /-!
 # The stores of one fill (`percolator-lean#277`)
 
-What `tryRec` does after its checks: every read, then the stores. `FillProof` covers the checks.
+What `fillAt` does after its checks: every read, then the stores.
 -/
 set_option autoImplicit false
 
@@ -81,7 +81,7 @@ theorem stores (d : Ptr) (s : SvmState) (at_ k quoteAt head left now otherHead r
         storeU64 (d + k) 32 rest
       storeU64 (d + quoteAt) 0 price
       storeU64 (d + quoteAt) 8 qty
-      return true : SolanaM Bool) s = .ok true (Contract.writeWords d s
+      pure () : SolanaM Unit) s = .ok () (Contract.writeWords d s
         ([(at_, head), (at_ + 32, left)] ++ (if twap then [(at_ + 56, now)] else []) ++
           (if linked then [(k, otherHead), (k + 32, rest)] else []) ++ [(quoteAt, price), (quoteAt + 8, qty)])) := by
   have one : ∀ (x c v : UInt64) (t : SvmState), (d + x + c).toNat + 8 ≤ 2 ^ 64 →
@@ -111,7 +111,7 @@ theorem stores (d : Ptr) (s : SvmState) (at_ k quoteAt head left now otherHead r
     try rw [then_ k 32 rest _ _ k32]
     rw [then_ quoteAt 0 price _ _ q0]
     rw [then_ quoteAt 8 qty _ _ q8]
-    change SvmStep.ok true _ = _
+    change SvmStep.ok () _ = _
     simp only [UInt64.add_zero, ← UInt64.add_assoc]
 
 theorem head_read (_size : book.size = 896) (j : UInt64) (below : j < 8) :
@@ -126,9 +126,9 @@ theorem head_read (_size : book.size = 896) (j : UInt64) (below : j < 8) :
     at_ 4 (by decide), at_ 5 (by decide), at_ 6 (by decide), at_ 7 (by decide)]
   rfl
 
-/-- The most that one fill takes, as `tryRec` computes it. -/
+/-- The most that one fill takes, as a fill computes it. -/
 theorem cap_step {ord : Ptr} {s : SvmState} {slice : UInt64} (load : loadU64 ord 24 s = .ok slice s) (rem : UInt64)
-    (next : UInt64 → SolanaM Bool) (twap : Bool) :
+    (next : UInt64 → SolanaM Unit) (twap : Bool) :
     (if twap = true then
         (loadU64 ord 24).bind fun sl => (SolanaM.pure (if sl ≤ rem then sl else rem)).bind next
       else (SolanaM.pure rem).bind next) s =
@@ -141,17 +141,17 @@ theorem cap_step {ord : Ptr} {s : SvmState} {slice : UInt64} (load : loadU64 ord
     rw [load]
     rfl
 
-/-- The last part of `tryRec`: every read, then the stores. -/
+/-- The last part of a fill: every read, then the stores. -/
 theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.size = 896) (now i quoteAt p : UInt64)
-    (o : Offer) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896) (twap : Bool)
+    (asked : UInt64) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896) (twap : Bool)
     (isTwap : ((Order.readBytesAt book (orderAt i)).kind == TWAP) = twap) :
     let r := Order.readBytesAt book (orderAt i)
     let k := if r.link.toUInt64 < 8 then r.link.toUInt64 else i
-    let filled := filledBy now p r o (Order.readBytesAt book (orderAt k))
+    let filled := filledBy now p r asked (Order.readBytesAt book (orderAt k))
       (r.link.toUInt64 < 8 && r.link.toUInt64 != i)
     ∃ post, (do
         let ord := d + orderAt i
-        let qty := if o.maxQty <= capOf r then o.maxQty else capOf r
+        let qty := if asked <= capOf r then asked else capOf r
         let left := r.remaining - qty
         let head ← loadU64 ord 0
         let link ← loadU8 ord 4
@@ -177,7 +177,7 @@ theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.
           storeU64 other 32 rest
         storeU64 (d + quoteAt) 0 p
         storeU64 (d + quoteAt) 8 qty
-        return true : SolanaM Bool) s = .ok true post ∧
+        pure () : SolanaM Unit) s = .ok () post ∧
       Stepped d book (DslLifecycle.applyWordsBytes book (filled.words (orderAt i) (orderAt k) quoteAt)) s post := by
   intro r k filled
   have kBelow : k < 8 := by
@@ -243,7 +243,7 @@ theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.
         rw [show (0 : UInt64).toNat = 0 from rfl]
         omega)
       rwa [UInt64.add_zero] at this
-  have w : ∀ (x c v : UInt64) (f : Unit → SolanaM Bool) (t : SvmState), (d + x + c).toNat + 8 ≤ 2 ^ 64 →
+  have w : ∀ (x c v : UInt64) (f : Unit → SolanaM Unit) (t : SvmState), (d + x + c).toNat + 8 ≤ 2 ^ 64 →
       SolanaM.bind (storeU64 (d + x) c v) f t = f () (t.writeU64 (d + x + c) v) := fun x c v f t h =>
     store_then _ _ _ _ _ h
   have at0 : ∀ j : UInt64, j < 8 → ∀ c : UInt64, c.toNat ≤ 56 → (d + orderAt j + c).toNat + 8 ≤ 2 ^ 64 := by
@@ -271,17 +271,17 @@ theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.
       · exact atQ
       · exact atQ8
   refine (stores d s _ _ _ _ _ _ _ _ _ _ _ _ bounds).trans ?_
-  refine congrArg (fun words => SvmStep.ok true (Contract.writeWords d s words)) ?_
+  refine congrArg (fun words => SvmStep.ok () (Contract.writeWords d s words)) ?_
   have same : (r.kind == TWAP) = twap := isTwap
   simp only [filled, filledBy, Filled.words, same]
   cases linked : (decide (r.link.toUInt64 < 8) && r.link.toUInt64 != i &&
       (Order.readBytesAt book (orderAt k)).active != 0 && (Order.readBytesAt book (orderAt k)).market == r.market)
   all_goals
-    cases empty : (r.remaining - (if o.maxQty ≤ capOf r then o.maxQty else capOf r) == 0)
+    cases empty : (r.remaining - (if asked ≤ capOf r then asked else capOf r) == 0)
   all_goals
     cases rest : ((Order.readBytesAt book (orderAt k)).remaining -
-      (if (if o.maxQty ≤ capOf r then o.maxQty else capOf r) ≤ (Order.readBytesAt book (orderAt k)).remaining then
-        (if o.maxQty ≤ capOf r then o.maxQty else capOf r) else (Order.readBytesAt book (orderAt k)).remaining) == 0)
+      (if (if asked ≤ capOf r then asked else capOf r) ≤ (Order.readBytesAt book (orderAt k)).remaining then
+        (if asked ≤ capOf r then asked else capOf r) else (Order.readBytesAt book (orderAt k)).remaining) == 0)
   all_goals
     cases fires : (r.kind == STOP || r.kind == TAKE || r.kind == TRAILING)
   all_goals

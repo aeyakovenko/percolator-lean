@@ -40,51 +40,53 @@ theorem limitMatcher_place_requires_owner_signer (d : Place) (ok : d.ok) :
   ⟨allowed.2.2.2.1, allowed.2.2.2.2.1⟩
 
 /-- A fill needs a book, a portfolio of its owner that names it, and Percolator's `TradeWithMatcher` running. -/
-theorem limitMatcher_match_checks_lpPfl_and_caller (d : Fill) (ok : d.ok) : IsBook d.book.old d.pid ∧ d.FromPercolator :=
+theorem limitMatcher_match_checks_lpPfl_and_caller (d : Quoting) (ok : d.ok) :
+    IsBook d.book.old d.pid ∧ d.FromPercolator :=
   have allowed := onlyIf.2.2.1 d ok
-  ⟨allowed.2.2.2.2.2.2.2.1, allowed.2.2.2.2.2.2.2.2.1⟩
+  ⟨allowed.2.2.2.2.2.2.1, allowed.2.2.2.2.2.2.2.1⟩
 
 /-- Every answered offer trades at the price of the order that answered it: for an order without a limit, the mark
 moved by its slippage within the market's band, and not past its limit. (`PromiseLimitBook.answered`: every offer of
-a successful fill has such an order.) -/
-theorem limitMatcher_trigger_price_sound (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) :
-    Price d.now (before i) o ((view d.book.new.data).quote j).price.toNat :=
+a successful quote has such an order.) -/
+theorem limitMatcher_trigger_price_sound (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
+    Price d.c.slot (before i) a.mark a.bandBps ((view d.book.new.data).quote j).price.toNat :=
   is.2.2.2.1.2.2.2.2.2.2.2.2.1
 
 /-- An untriggered stop or take-profit order answers an offer only at a mark on its side of the trigger. -/
-theorem limitMatcher_stop_trigger_direction (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) :
+theorem limitMatcher_stop_trigger_direction (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
     let r := before i
     r.flags &&& FIRED = 0 →
-      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ o.mark) ∧ (¬r.buys ≠ 0 → o.mark ≤ r.trigger)) ∧
-      (r.kind = TAKE → (r.buys ≠ 0 → o.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ o.mark)) :=
-  eligible_stop d.now _ o _ is.2.2.2.1
+      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ a.mark) ∧ (¬r.buys ≠ 0 → a.mark ≤ r.trigger)) ∧
+      (r.kind = TAKE → (r.buys ≠ 0 → a.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ a.mark)) :=
+  eligible_stop d.c.slot _ a _ is.2.2.2.1
 
 /-- An untriggered trailing order answers an offer only after the mark moved back by its share of the watermark. -/
-theorem limitMatcher_trailing_trigger_direction (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) :
+theorem limitMatcher_trailing_trigger_direction (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
     let r := before i
     r.flags &&& FIRED = 0 → r.kind = TRAILING →
       let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
-      (r.buys ≠ 0 → r.trigger.toNat + step ≤ o.mark.toNat) ∧
-        (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ o.mark.toNat ≤ r.trigger.toNat - step) :=
-  eligible_trailing d.now _ o _ is.2.2.2.1
+      (r.buys ≠ 0 → r.trigger.toNat + step ≤ a.mark.toNat) ∧
+        (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ a.mark.toNat ≤ r.trigger.toNat - step) :=
+  eligible_trailing d.c.slot _ a _ is.2.2.2.1
 
 /-- The trigger conditions together. -/
-theorem tryFillOrderSlot_untriggered_stop_requires_trigger (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) :
+theorem tryFillOrderSlot_untriggered_stop_requires_trigger (d : Quoting) (j : Nat) (before : Orders) (i : Nat)
+    (a : MatcherRow)
+    (is : Answered d j before i a) :
     let r := before i
     r.flags &&& FIRED = 0 →
-      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ o.mark) ∧ (¬r.buys ≠ 0 → o.mark ≤ r.trigger)) ∧
-      (r.kind = TAKE → (r.buys ≠ 0 → o.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ o.mark)) ∧
+      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ a.mark) ∧ (¬r.buys ≠ 0 → a.mark ≤ r.trigger)) ∧
+      (r.kind = TAKE → (r.buys ≠ 0 → a.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ a.mark)) ∧
       (r.kind = TRAILING →
         let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
-        (r.buys ≠ 0 → r.trigger.toNat + step ≤ o.mark.toNat) ∧
-          (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ o.mark.toNat ≤ r.trigger.toNat - step)) := by
+        (r.buys ≠ 0 → r.trigger.toNat + step ≤ a.mark.toNat) ∧
+          (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ a.mark.toNat ≤ r.trigger.toNat - step)) := by
   intro r unfired
-  have stops := eligible_stop d.now _ o _ is.2.2.2.1 unfired
-  exact ⟨stops.1, stops.2, eligible_trailing d.now _ o _ is.2.2.2.1 unfired⟩
+  have stops := eligible_stop d.c.slot _ a _ is.2.2.2.1 unfired
+  exact ⟨stops.1, stops.2, eligible_trailing d.c.slot _ a _ is.2.2.2.1 unfired⟩
 
 end Limit
 

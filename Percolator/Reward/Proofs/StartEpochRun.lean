@@ -164,6 +164,10 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 10)) (a : StartRead) (b : StartP
   wrote : WroteBut d.c d.committed d.pid [(x.key Start.config, (startConfigWrites a b).words),
     (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)]
     (Handler.passedTo x (if a.claim != 0 then some claimCall else none) a d.c.slot b)
+  isInputs : ∀ count : 10 ≤ d.metas.length,
+    x = Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10
+  readEval : (startEpoch d.c.slot).read.eval x = .ok a
+  computed : ((startEpoch d.c.slot).compute a d.c.slot).eval = .ok b
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   have routed : RanCalling startEpochEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
@@ -191,7 +195,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       (d.key_eq saw Start.dexVault).symm, (d.key_eq saw Start.quoteVault).symm, (d.key_eq saw Start.token).symm,
       (d.key_eq saw Start.core).symm⟩
   refine ⟨_, a, b, ⟨saw, ten, named, keys ▸ apart.unique, different 0 1 (by decide), address, sat, checked read ?_,
-    priced computed, made, wrote⟩⟩
+    priced computed, made, wrote, fun _ => rfl, read, computed⟩⟩
   rw [congrArg (fun a : ChainAcct => a.data.size) (saw.acct Start.market)]
   change (d.c.acctOrEmpty ((Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10).key
     Start.market)).data.size < 2 ^ 64

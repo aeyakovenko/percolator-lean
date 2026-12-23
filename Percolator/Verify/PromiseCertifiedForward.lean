@@ -28,7 +28,7 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .incentivesModule => IncentivesModule.dispatch
   | .oracleAdapter => OracleAdapter.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
-  | .matcher => Matcher.dispatch
+  | .matcher => PropAmm.entry
   | .limitMatcher => LimitBook.entry
   | .evilMatcher => EvilMatcher.handleEvil
 

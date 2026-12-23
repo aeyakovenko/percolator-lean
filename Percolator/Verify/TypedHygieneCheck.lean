@@ -10,6 +10,7 @@ import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.RiskArith
 import Percolator.Verify.RiskTradeArith
+import Percolator.Verify.IgnoresBehind
 import LeanSVM.Verify.Hygiene
 
 /-!

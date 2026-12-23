@@ -58,28 +58,28 @@ def mkLimitCtxWithSlot (slot : Nat) (otype makerIsBuy flags oco : UInt8)
   ⟨lCtxKey, lPid, 1, ⟨⟨b7⟩⟩, false⟩
 
 def mkLimitDexAcct : ChainAcct :=
-  let b0 := List.replicate DexOff.size.toNat 0
-  let b1 := patchBytes b0 DexOff.magic.toNat (u32ToLeBytes MAGIC_DEX)
+  let b0 := List.replicate Rec.Dex.size.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Dex.marker)
   ⟨lDexKey, lPercKey, 1, ⟨⟨b1⟩⟩, false⟩
 
 def mkLimitPflAcct : ChainAcct :=
-  let b0 := List.replicate PflOff.size.toNat 0
-  let b1 := patchBytes b0 PflOff.magic.toNat (u32ToLeBytes MAGIC_PORTFOLIO)
-  let b2 := patchBytes b1 PflOff.dex.toNat (pubkeyToBytes lDexKey)
-  let b3 := patchBytes b2 PflOff.owner.toNat (pubkeyToBytes lOwnerKey)
-  let b4 := patchBytes b3 PflOff.matcherCtx.toNat (pubkeyToBytes lCtxKey)
+  let b0 := List.replicate Rec.Portfolio.accountSize.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Portfolio.marker)
+  let b2 := patchBytes b1 Rec.Portfolio.dexOff.toNat (pubkeyToBytes lDexKey)
+  let b3 := patchBytes b2 Rec.Portfolio.ownerOff.toNat (pubkeyToBytes lOwnerKey)
+  let b4 := patchBytes b3 Rec.Portfolio.matcherCtxOff.toNat (pubkeyToBytes lCtxKey)
   ⟨lPflKey, lPercKey, 1, ⟨⟨b4⟩⟩, false⟩
 
 def mkLimitMktAcct (status : UInt8 := STATUS_ACTIVE) (mid markP lastOrac maxStale : UInt64 := 1) :
     ChainAcct :=
-  let b0 := List.replicate MktOff.size.toNat 0
-  let b1 := patchBytes b0 MktOff.magic.toNat (u32ToLeBytes MAGIC_MARKET)
-  let b2 := patchBytes b1 MktOff.status.toNat [status]
-  let b3 := patchBytes b2 MktOff.dex.toNat (pubkeyToBytes lDexKey)
-  let b4 := patchBytes b3 MktOff.marketId.toNat (u64ToLeBytes mid)
-  let b5 := patchBytes b4 MktOff.lastOracleSlot.toNat (u64ToLeBytes lastOrac)
-  let b6 := patchBytes b5 MktOff.markPrice.toNat (u64ToLeBytes markP)
-  let b7 := patchBytes b6 MktOff.maxStaleness.toNat (u64ToLeBytes maxStale)
+  let b0 := List.replicate Rec.Market.size.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Market.marker)
+  let b2 := patchBytes b1 Rec.Market.statusOff.toNat [status]
+  let b3 := patchBytes b2 Rec.Market.dexOff.toNat (pubkeyToBytes lDexKey)
+  let b4 := patchBytes b3 Rec.Market.marketIdOff.toNat (u64ToLeBytes mid)
+  let b5 := patchBytes b4 Rec.Market.lastOracleSlotOff.toNat (u64ToLeBytes lastOrac)
+  let b6 := patchBytes b5 Rec.Market.markPriceOff.toNat (u64ToLeBytes markP)
+  let b7 := patchBytes b6 Rec.Market.maxStalenessOff.toNat (u64ToLeBytes maxStale)
   ⟨lMktKey, lPercKey, 1, ⟨⟨b7⟩⟩, false⟩
 
 /-- Canonical `Sysvar1nstructions` account authorizing top-level `Percolator::TradeWithMatcher`
@@ -102,20 +102,17 @@ def placeOrderIx (slot otype makerIsBuy flags oco : UInt8)
     (u64ToLeBytes trigP).toArray ++ (u64ToLeBytes remQ).toArray ++
     (u64ToLeBytes expiry).toArray ++ (u64ToLeBytes paramA).toArray⟩
 
-def fillOrdersIx1 (curSlot reqSeq : UInt64) (mode side rFlags : UInt8)
-    (mid maxQty takerLim markP maxMove : UInt64) : ByteArray :=
-  ⟨#[2, 1] ++ (List.replicate 14 0).toArray ++
-    (u64ToLeBytes curSlot).toArray ++ (u64ToLeBytes reqSeq).toArray ++
-    #[mode, side, rFlags, 0, 0, 0, 0, 0] ++
-    (u64ToLeBytes mid).toArray ++ (u64ToLeBytes maxQty).toArray ++
-    (u64ToLeBytes takerLim).toArray ++ (u64ToLeBytes markP).toArray ++
-    (u64ToLeBytes maxMove).toArray⟩
+/-- One request with one row: the taker buys (`takerBuys = 1`) up to `qty` in market 1. -/
+def quoteIx1 (number qty mark band : UInt64) : ByteArray :=
+  ⟨#[2, 1, 0, 0, 0, 0, 0, 0] ++ (u64ToLeBytes number).toArray ++ #[1, 0, 0, 0, 0, 0, 0, 0] ++
+    (u64ToLeBytes 1).toArray ++ (u64ToLeBytes qty).toArray ++ (u64ToLeBytes mark).toArray ++
+    (u64ToLeBytes band).toArray ++ (u64ToLeBytes 0).toArray⟩
 
 def lInitMetas : List TxAccMeta :=
   [⟨lCtxKey, true⟩, ⟨lOwnerKey, false⟩, ⟨lPercKey, false⟩, ⟨lDexKey, false⟩]
 def lOwnMetas : List TxAccMeta := [⟨lCtxKey, true⟩, ⟨lOwnerKey, false⟩]
-def lFillMetas : List TxAccMeta :=
-  [⟨lCtxKey, true⟩, ⟨instructionsAccount, false⟩, ⟨lPflKey, false⟩]
+def lQuoteMetas : List TxAccMeta :=
+  [⟨lCtxKey, true⟩, ⟨lPflKey, false⟩, ⟨instructionsAccount, false⟩]
 def lCrankMetas : List TxAccMeta := [⟨lCtxKey, true⟩, ⟨lMktKey, false⟩]
 
 private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
@@ -158,12 +155,11 @@ private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
   (runLEntry c lOwnMetas [] (placeOrderIx 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0)).1 ==
     Err.missingRequiredSignature
 
--- Op 2 happy: FillOrders authenticates Sysvar1nstructions + lpPfl and fills resting sell order.
+-- Op 2 happy: Quote authenticates the instructions account and the portfolio, and takes from a resting sell order.
 #guard
   let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0
-  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitSysvarIxAcct, mkLimitPflAcct]
-  let ix := fillOrdersIx1 10 77 0 1 0 1 300 1_000_000 1_000_000 500
-  let (rc, c') := runLEntry c lFillMetas [] ix
+  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct]
+  let (rc, c') := runLEntry c lQuoteMetas [] (quoteIx1 77 300 1_000_000 500)
   match c'.accts lCtxKey with
   | some a =>
     let b := bookOf a
@@ -171,12 +167,18 @@ private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       (b.quote 0).price == 1_000_000 && (b.quote 0).qty == 300 && (b.order 0).remaining == 200
   | none => false
 
+-- Op 2 does not take an expired order: the clock is at slot 10.
+#guard
+  let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 5 0
+  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct]
+  (runLEntry c lQuoteMetas [] (quoteIx1 77 300 1_000_000 500)).1 == noMatchingOrder
+
 -- Op 2 rejects wrong sysvar key.
 #guard
   let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0
   let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct]
-  let ix := fillOrdersIx1 10 77 0 1 0 1 300 1_000_000 1_000_000 500
-  (runLEntry c [⟨lCtxKey, true⟩, ⟨lOtherKey, false⟩, ⟨lPflKey, false⟩] [] ix).1 == LErr.badSysvar
+  (runLEntry c [⟨lCtxKey, true⟩, ⟨lPflKey, false⟩, ⟨lOtherKey, false⟩] [] (quoteIx1 77 300 1_000_000 500)).1 ==
+    LErr.badSysvar
 
 -- Op 3 & Op 4 happy: CancelOrder and CancelAll clear active slots.
 #guard

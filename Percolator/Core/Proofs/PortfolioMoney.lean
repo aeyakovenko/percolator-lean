@@ -358,6 +358,8 @@ theorem onlyMoneyMoves {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.
 theorem not_both {n : Nat} {P : Prop} : ¬ (n ≠ 0 ∧ ¬ P) ↔ n = 0 ∨ P := by
   by_cases z : n = 0 <;> by_cases p : P <;> simp [z, p]
 
+private theorem nonzero (x : UInt64) : x ≠ 0 ↔ x.toNat ≠ 0 := not_congr UInt64.toNat_inj.symm
+
 theorem othersInTheMarket : OthersInTheMarket := by
   intro op r isC h l member broke
   have age := closedAtAYoungPrice r isC h l member broke
@@ -463,6 +465,7 @@ theorem othersInTheMarket : OthersInTheMarket := by
       by_cases a : (r.m l).status = STATUS_ACTIVE
       · have same : (r.m l).oiLong.toNat = (r.m l).oiShort.toNat := congrArg _ (equal a)
         simp only [a, true_and, not_true_eq_false, false_or, same]
+        rw [show (r.m l).oiLong ≠ 0 ↔ (r.m l).oiShort.toNat ≠ 0 from same ▸ nonzero _]
         exact not_both
       · simp only [a, false_and, not_false_eq_true, true_or]
     · intro on
@@ -497,6 +500,7 @@ theorem othersInTheMarket : OthersInTheMarket := by
       by_cases a : (r.m l).status = STATUS_ACTIVE
       · have same : (r.m l).oiLong.toNat = (r.m l).oiShort.toNat := congrArg _ (equal a)
         simp only [a, true_and, not_true_eq_false, false_or, same]
+        rw [show (r.m l).oiShort ≠ 0 ↔ (r.m l).oiShort.toNat ≠ 0 from nonzero _]
         exact not_both
       · simp only [a, false_and, not_false_eq_true, true_or]
     · intro on

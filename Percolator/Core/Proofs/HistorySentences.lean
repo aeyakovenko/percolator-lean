@@ -1,10 +1,11 @@
-import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.HistoryRun
 
 /-!
 # Insurance and portfolios over a history
 
 Each sentence follows from `OpsStep` and one more fact about each call of this program. These facts are the lists
-`OpsInsurance` and `OpsPortfolio`, to be proved operation by operation.
+`OpsInsurance` and `OpsPortfolio`. `Insurers.insuranceStays_ever` and `Never.portfolioStays_ever` are the same two
+sentences with these facts proved.
 -/
 set_option autoImplicit false
 
@@ -24,28 +25,31 @@ def OpsInsurance : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data c
   InsuranceStays sg (marketAt c k) (marketAt c' k) ∧
   ((marketAt c k).status = STATUS_RESOLVED → (marketAt c' k).status = STATUS_RESOLVED)
 
-/-- **A market's insurance falls only by its key**, over any history: without that key's signature, what lies there
-    and what is lent together do not fall, unless the market is resolved on the way. Resolving writes off what is still
-    lent, so over such a history this compares nothing. -/
+/-- **A market's insurance falls only by its key**, over any history without that key's signature, also in a market
+    that names no key: while the market is not resolved, what lies there and what is lent together do not fall. In a
+    market that was resolved before, what lies there does not fall either, if it has a key. Resolving on the way writes
+    off what is still lent, so over such a history this compares nothing. -/
 theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {dep : Deployment} {dex k : Pubkey}
     {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.program dep c)
     (is : MarketOf c dep.progId dex k) (path : HistoryPath (EntryStep dep) c es c')
-    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
-    (key : (marketAt c k).insuranceAuth ≠ Pubkey.zero) (still : MarketOf c' dep.progId dex k)
-    (same : (marketNow c' k).marketId = (marketNow c k).marketId)
-    (unresolved : (marketAt c' k).status = STATUS_RESOLVED → (marketAt c k).status = STATUS_RESOLVED) :
-    insurers (marketAt c k) ≤ insurers (marketAt c' k) := by
+    (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero →
+      ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
+    (still : MarketOf c' dep.progId dex k) (same : (marketNow c' k).marketId = (marketNow c k).marketId) :
+    ((marketAt c' k).status ≠ STATUS_RESOLVED → insurers (marketAt c k) ≤ insurers (marketAt c' k)) ∧
+    ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →
+      (marketAt c k).insurance.toNat ≤ (marketAt c' k).insurance.toNat) := by
   have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered.markets dex k is
+  obtain ⟨live, below, -⟩ := numbered.markets dex k is
   have auth : ∀ x : Chain, (marketAt x k).insuranceAuth = (marketNow x k).insuranceAuth := fun _ => rfl
   have held := along ops (Inv := fun x => LiveDex x dep.progId dex ∧
       (marketNow c k).marketId < (dexNow x dex).nextMarketId ∧
       (MarketOf x dep.progId dex k → (OnlyMarketCounters (marketNow c k) (marketNow x k) ∧
           ((marketAt c k).status = STATUS_RESOLVED → (marketAt x k).status = STATUS_RESOLVED) ∧
-          (((marketAt x k).status = STATUS_RESOLVED → (marketAt c k).status = STATUS_RESOLVED) →
-            insurers (marketAt c k) ≤ insurers (marketAt x k))) ∨
+          ((marketAt x k).status ≠ STATUS_RESOLVED → insurers (marketAt c k) ≤ insurers (marketAt x k)) ∧
+          ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →
+            (marketAt c k).insurance.toNat ≤ (marketAt x k).insurance.toNat)) ∨
         (marketNow c k).marketId < (marketNow x k).marketId))
-    path reached numbered ⟨live, below, fun _ => .inl ⟨rfl, id, fun _ => Nat.le_refl _⟩⟩ (by
+    path reached numbered ⟨live, below, fun _ => .inl ⟨rfl, id, fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩⟩ (by
       intro a b reachedA numbered step what ⟨live, below, market⟩
       obtain ⟨now, up⟩ := step.dexes dex live
       refine ⟨now, UInt64.lt_of_lt_of_le below up, fun isB => ?_⟩
@@ -68,13 +72,11 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
         have kept : OnlyMarketCounters (marketNow c k) (marketNow a k) := kept
         unfold OnlyMarketCounters at kept
         rw [kept]
-      obtain ⟨first, -⟩ := money (sameKey ▸ key) (sameKey ▸ unsigned _ _ _ _ inside)
-      refine ⟨fun r => mono (resolved r), fun back => ?_⟩
-      have one_ : (marketAt b k).status = STATUS_RESOLVED → (marketAt a k).status = STATUS_RESOLVED :=
-        fun r => resolved (back r)
-      exact Nat.le_trans (stays fun r => back (mono r)) (first one_))
+      obtain ⟨open_, lying⟩ := money fun key => sameKey ▸ unsigned (sameKey ▸ key) _ _ _ _ inside
+      exact ⟨fun r => mono (resolved r), fun un => Nat.le_trans (stays.1 fun r => un (mono r)) (open_ un),
+        fun r key => Nat.le_trans (stays.2 r key) (lying (mono (resolved r)) (sameKey ▸ key))⟩)
   rcases held.2.2.2 still with ⟨_, _, stays⟩ | later
-  · exact stays unresolved
+  · exact stays
   · rw [same] at later
     exact absurd later (UInt64.lt_irrefl _)
 

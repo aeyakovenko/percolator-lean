@@ -28,11 +28,16 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
-   units. Lent insurance is back once every position is settled, while the market is active. With a keeper that
-   refreshes and takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody
-   holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
-   the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
-   winds down with debts beyond its buffer.
+   units. Lent insurance is back once every position is settled, while the market is active (with one exception,
+   4b). With a keeper that refreshes and takes over everything at least every 3 price updates, the buffer pays
+   nothing. (5 updates, if nobody holds an unpaid gain. An update moves price and funding together at most
+   `maxMoveBps`, half of it in the slot after the last one.) Insurance is lent against the limit above only, whoever
+   owes the money. It is lost only if the market winds down with debts beyond its buffer.
+   WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
+   money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
+   the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
+   resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
+   paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
 A PORTFOLIO WITH A MATCHER: 2 and 4 hold for it too. Only its own matcher can trade for it, so 1 is left to that
 matcher.
@@ -55,7 +60,8 @@ WHAT IS LEFT, and is not a bug:
 * An unpaid gain in any active market with a young price (my own market too) holds off a takeover of my other positions
   until that position has less than three fifths of its margin. Traders of that other market carry this.
 * The first time somebody else's closed position cuts my side of a market, my maintenance margin there can rise, by at
-  most a millionth of a dollar per started 2 contracts. Covered to the last unit, I am short at the next call.
+  most a millionth of a dollar per started 2 coins (2,000,000 contracts). Covered to the last unit, I am short at the
+  next call.
 * If a closed broke position held every contract of its side, the other side is out too: its units are worth nothing,
   and the market takes no new position until every one of them is cleared. Anybody may clear them, after a refresh.
   Each clearing takes its units off; that the last one leaves none is not proved.
@@ -84,20 +90,35 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
     = 0 ∧
   v.splIsNative = 0
 
-/-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
-    usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
-    (no private key), so that is so on the real chain. -/
+/-- Only the program signs for this address: it has no private key, only this program derives it, and no outside
+    program passes it on as a signer. On the real chain this holds for every vault. -/
+def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
+  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
+
+/-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
+    also stays usable and holds what the DEX owes. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ VaultCovers c dep.progId dex vault ∧
-  (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
+  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-! ## 1. Capital -/
 
 def money (c : Chain) (p : Pubkey) : Nat :=
   (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat
 def sided (c : Chain) (p : Pubkey) : List Rec.Leg := (positions c p).filter (·.side ≠ SIDE_FLAT)
+/-- No position in market `k` has lost more, since it was last settled, than one booking can take. -/
+def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
+  ∀ l ∈ sided c p, l.market = k →
+    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+      ((index (marketAt c k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+
+/-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
+def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
+  dep.entrypoint = Percolator.Core.program ∧ dep.progId ≠ systemProgId ∧
+  ∃ c₀ history, (∀ a, (c₀.acctOrEmpty a).owner ≠ dep.progId) ∧
+    HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) c₀ history c
+
 /-- A position's result at the current price, not yet booked. -/
 def result (c : Chain) (l : Rec.Leg) : Int :=
   resultOf (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l
@@ -118,9 +139,9 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-! **1a and 1b** are proved so far about the accounts of an up to date portfolio and the takeover's rule
-(`covered_up_to_date_is_not_taken`, `covered_by_gains_up_to_date` in `Proofs/CrossMargin.lean`): no handler calls the
-new takeover yet.
+/-! **1a** is proved for every operation of today's table (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`);
+trade and takeover are not in it yet. **1b** is proved so far about the accounts of an up to date portfolio and the
+takeover's rule (`covered_by_gains_up_to_date` in `Proofs/CrossMargin.lean`).
 
 **1c.** What a trade asks of a trader over all markets, unpaid gains included as credit, is a sentence of the new
 trade's page (`MoreNeedsAll`). It comes here with that code. -/
@@ -151,18 +172,23 @@ def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedM
 def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
 
 /-- **4a.** A buffer falls only by its key, or by no more than the positions in the call have lost beyond their own
-    money. Free money and other positions can only make that smaller. -/
+    money, each portfolio counted once. Free money and other positions can only make that smaller. The same bound
+    holds in the call that resolves a market, if the buffer has a key. Once a market is resolved, such a buffer falls
+    only by its key. A buffer without a key goes to the insurance or the rewards when a resolved market owes no gain
+    any more. -/
 def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k → (marketAt c k).bufferAuth ∉ sg →
-  (metas.map (·.key)).Nodup →
-  -- a resolved market owes nobody a loss; what is left then goes home
-  (marketAt c' k).status ≠ STATUS_RESOLVED →
-  (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat ≤
-    (metas.map fun m => if PortfolioOf c dep.progId dex m.key then shortIn c k m.key else 0).sum
+  (((marketAt c' k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero) →
+    (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat ≤
+      ((metas.map (·.key)).eraseDups.map fun p => if PortfolioOf c dep.progId dex p then shortIn c k p else 0).sum) ∧
+  ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero →
+    (marketAt c k).buffer ≤ (marketAt c' k).buffer)
 
-/-- **4b.** Lent insurance is back once every position of an active market is settled. -/
+/-- **4b.** Lent insurance is back once every position of an active market is settled. Except in a market where one
+    position once lost more than 18 trillion dollars (2^64 - 1 units) between two settlings; what is above that is
+    dropped, see `resultOf`. -/
 def LentInsuranceComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
+  ReachedWithLossesInFull dep dex k c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
     l.entryK = index (marketAt c k) l.side) →
   (marketAt c k).insFronted = 0
@@ -196,11 +222,16 @@ def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units f
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
   Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
 
+/-- A margin covers `slots` slots and not one more: with one slot more there is a price path on which loss and fee
+    exceed the margin. -/
+def CoversExactly (m : Rec.Market) (slots : Nat) : Prop := Covers m slots ∧ ¬ Covers m (slots + 1)
+
 /-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
     update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
     price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
-    0.08% covers 71 / 89 / 149 / 224 slots. Funding is in all of this: `Takes` counts it within the limit. -/
+    0.08% covers 71 / 89 / 149 / 224 slots. These windows cannot be longer: with one slot more there is a price path
+    on which loss and fee exceed the margin. Funding is in all of this: `Takes` counts it within the limit. -/
 def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
   (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
     5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
@@ -208,25 +239,48 @@ def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
     (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
     (slots + 1) * m.maxMoveBps.toNat * (10000 + room) ≤ room * 20000 → Covers m slots) ∧
   (m.mmBps = 1000 → m.liqFeeBps = 50 →
-    (m.maxMoveBps = 25 → Covers m 71) ∧ (m.maxMoveBps = 20 → Covers m 89) ∧
-    (m.maxMoveBps = 12 → Covers m 149) ∧ (m.maxMoveBps = 8 → Covers m 224))
+    (m.maxMoveBps = 25 → CoversExactly m 71) ∧ (m.maxMoveBps = 20 → CoversExactly m 89) ∧
+    (m.maxMoveBps = 12 → CoversExactly m 149) ∧ (m.maxMoveBps = 8 → CoversExactly m 224))
 
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/
 def insurers (m : Rec.Market) : Nat := m.insurance.toNat + m.insFronted.toNat
-/-- Without the insurance key: until a market is resolved, its insurance with what it has lent does not fall. Resolving
-    writes off what is still lent, because the losers never paid it back. That is the risk an insurance LP is paid for.
-    The insurance that lies there does not fall then either. -/
+/-- Without the insurance key, or in a market that has none: until a market is resolved, its insurance with what it has
+    lent does not fall. Resolving writes off what is still lent, because the losers never paid it back. That is the risk
+    an insurance LP is paid for. The insurance that lies there does not fall then either, nor later, if it has a key.
+    Without a key it is nobody's, and goes to the rewards when the last gain of the resolved market is claimed. -/
 def InsuranceStays (sg : List Pubkey) (m m' : Rec.Market) : Prop :=
-  m.insuranceAuth ≠ Pubkey.zero → m.insuranceAuth ∉ sg →
-  ((m'.status = STATUS_RESOLVED → m.status = STATUS_RESOLVED) → insurers m ≤ insurers m') ∧
-  (m'.status = STATUS_RESOLVED → m.status ≠ STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat)
+  (m.insuranceAuth ≠ Pubkey.zero → m.insuranceAuth ∉ sg) →
+  (m'.status ≠ STATUS_RESOLVED → insurers m ≤ insurers m') ∧
+  (m'.status = STATUS_RESOLVED → m.insuranceAuth ≠ Pubkey.zero → m.insurance.toNat ≤ m'.insurance.toNat)
 
-/-- **4e.** That holds in every call. So over every history without the key's signature and without the market being
-    resolved on the way, lying and lent insurance together do not fall. A history with a resolving in it compares
-    nothing: what was still lent is written off there. A market can only be closed with nothing in it. (A market without
-    an insurance key is left out: its insurance is nobody's and goes to the rewards at the end.) -/
+/-- **4e.** That holds in every call. So over every history without the key's signature, as long as the market is not
+    resolved, lying and lent insurance together do not fall (`Proofs.Insurers.insuranceStays_ever`). A history with a
+    resolving in it compares nothing: what was still lent is written off there. A market can only be closed with nothing
+    in it. -/
 def InsuranceFallsOnlyByItsKey : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k → InsuranceStays sg (marketAt c k) (marketAt c' k)
+
+/-- An update of the price of the market at `k`. -/
+def UpdatesPrice (k : Pubkey) : TxEntry → Bool
+  | .ours metas _ data _ => byteArrayRead data 0 = IxOp.updateOracle ∧ ∃ m ∈ metas, m.key = k
+  | _ => false
+/-- Between two settlings: the portfolio `p` of the DEX has a position with the market, side, units and settled index
+    of `l`. -/
+def Unsettled (c : Chain) (pid dex p : Pubkey) (l : Rec.Leg) : Prop := PortfolioOf c pid dex p ∧ ∃ l' ∈ sided c p,
+  l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis ∧ l'.entryK = l.entryK
+
+/-- **4f.** A position that is settled at least once within 1229 price updates never loses more than 2^64 - 1 units
+    between two settlings. So the exception in 4b needs a market where nobody refreshed a position for that long. The
+    number is for the largest market: 100 billion dollars, moved by 15% in every update, always against the position.
+    A price that makes the open contracts worth more is refused, so a rising price does not raise the loss per update.
+    With a smaller `maxMoveBps` the number is larger in proportion. -/
+def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (es : List TxEntry),
+  dep.entrypoint = Percolator.Core.program → Reached Percolator.Core.program dep c → PortfolioOf c dep.progId dex p →
+  ∀ l ∈ sided c p, l.entryK = index (marketAt c l.market) l.side →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ Unsettled b dep.progId dex p l) c es c' →
+  (es.filter (UpdatesPrice l.market)).length ≤ 1229 →
+  -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    ((index (marketAt c' l.market) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
 
 end Percolator.Core.Audit.Headline

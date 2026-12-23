@@ -117,15 +117,15 @@ private theorem both (notSystem : pid ≠ Pubkey.zero) (notSpl : pid ≠ splToke
         fits
     exact ⟨external_of_wrote wrote notSystem notSpl live _ _ _,
       foreign_kept post fun k a get other _ => wrote.foreign get other⟩
-  simp only [rows, initEntry_eq, placeEntry_eq, fillEntry_eq, cancelEntry_eq, cancelAllEntry_eq, crankEntry_eq,
+  simp only [rows, initEntry_eq, placeEntry_eq, quoteEntry_eq, cancelEntry_eq, cancelAllEntry_eq, crankEntry_eq,
     List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩
   · exact five _ init_safe init_bounded (fun _ _ _ => rfl) _ (by decide) done
   · exact five _ place_safe place_bounded (fun _ _ _ => rfl) _ (by decide) done
   · obtain ⟨-, done⟩ := exactly_ok bounds same done (by decide)
     obtain ⟨count, a, new, table, sat, -, -, -, -, changes⟩ :=
-      StepHandler.ran_at (fun _ => fillHandler) (fillLoop 0 Batch.now Batch.count) (fun _ => fill_safe)
-        (fun _ => fill_bounded) (refines 0 Batch.now Batch.count) fill_checked
+      StepHandler.ran_at quoteHandler (quoteLoop 0 Batch.now Batch.count) quote_safe
+        quote_bounded (quote_refines 0 Batch.now Batch.count) quote_checked
         (st := serializeTxWithCpi c ms sg ix pid hCpi) bounds rfl rfl rfl rfl done (by decide)
     have owned := (sat (0, Head.accountOf bookSize { writable := true }) (List.mem_cons_self ..)).owner
     have saw := Saw.of_inputs (c := c) (sg := sg) (ix := ix) (pid := pid) count
