@@ -63,9 +63,10 @@ def SidesStored : Prop :=
     sideOf new (sideAt quote) = record (sideOf a.data (sideAt quote)) r slot ∧
     sideOf new (sideAt (!quote)) = sideOf a.data (sideAt (!quote))
 
-/-- **A crank uses what the record stored.** After an accepted record, a crank of the same adapter,
-with the adapter account as the record left it, decides from exactly the bytes that record wrote
-(`SidesStored` says what they hold). -/
+/-- **A crank uses what the record stored.** After an accepted record, take a crank of the same
+adapter, with the adapter account as the record left it. The record was `Allowed` for a reading `r`
+of its feed, and the one `UpdateOracle` call of the crank carries the `decision` made from exactly
+the bytes that record wrote (`SidesStored` says what they hold). -/
 def CrankUsesRecord : Prop :=
   ∀ entry quote format read, Recorded entry quote format read →
   ∀ (c c' d d' : Chain) (ms ms' : List TxAccMeta) (sg sg' : List Pubkey) (ix ix' : ByteArray)
@@ -74,9 +75,14 @@ def CrankUsesRecord : Prop :=
     AgaveTxBounds d ms' sg' ix' → RanCalling crankAdapter d ms' sg' ix' pid d' calls' →
     ∀ adapter feed mkt auth prog rest rest', ms = adapter :: feed :: rest →
       ms' = adapter :: mkt :: auth :: prog :: rest' → d.accts adapter.key = c'.accts adapter.key →
-      ∃ a r u,
+      ∃ x r a u made,
+        Saw x c ms sg ix pid ∧ Allowed quote format read x ⟨c.slot, c.unixTimestamp⟩ r ∧
         c.accts adapter.key = some a ∧
         (decision (afterWrites a (written quote a.data r c.slot).words)
-          (d.acctOrEmpty mkt.key).data ⟨d.slot, d.unixTimestamp⟩).eval = .ok u
+          (d.acctOrEmpty mkt.key).data ⟨d.slot, d.unixTimestamp⟩).eval = .ok u ∧
+        calls' = [made] ∧
+        made.Is prog.key [(mkt.key, true, false), (auth.key, false, true)]
+          (IxBytes.u8 IxOp.updateOracle
+            (IxBytes.u64 u.mark (IxBytes.u8 u.fundSign (IxBytes.u64 u.fund IxBytes.nil)))).toBytes
 
 end Percolator.Oracles.Audit.AdapterCrankProgram

@@ -8,7 +8,7 @@ This audit guide documents the formally verified security promises for both Perc
   - [`Percolator/Oracles/Audit/OraclesAll.lean`](Audit/OraclesAll.lean) (18L) — Combined master bundle (`OraclesAllPromises`)
 - **Executable ABI Suites (28 `#guard`s):**
   - [`Percolator/Oracles/Abi/OracleAdapter.lean`](Abi/OracleAdapter.lean) (203L) — 12 direct `OracleAdapter.entrypoint` `#guard`s (`5/5/2`, real off-curve SHA-256 PDA `["orac", adp, 252]`)
-  - [`Percolator/Oracles/Abi/EwmaOracle.lean`](Abi/EwmaOracle.lean) (240L) — 16 `#guard`s (`5/4/5/2`: 14 direct `EwmaOracle.entrypoint` + 2 `runEwma` dispatch-committed checks, real off-curve SHA-256 PDA `["ewma", cfg, 254]`)
+  - [`Percolator/Oracles/Abi/EwmaOracle.lean`](Abi/EwmaOracle.lean) (240L) — 16 `#guard`s (`5/4/5/2`: 14 direct `EwmaOracle.entrypoint` + 2 `runEwma` dispatch-committed checks, real off-curve SHA-256 PDA `["ewma", cfg, 255]`)
 - **Kernel-Checked Proofs (22 leaves, machine-verified, no human read needed):**
   - [`Percolator/Oracles/Proofs/OracleAdapterCommon.lean`](Proofs/OracleAdapterCommon.lean) (1,022L) — Shared SVM/frame/clock/PDA/Custom-feed helpers for `OracleAdapter`
   - [`Percolator/Oracles/Proofs/OraclesCpiHelper.lean`](Proofs/OraclesCpiHelper.lean) (903L) — Shared CPI `UpdateOracle` payload extraction & `parseOracleFeed` state-equality lemmas

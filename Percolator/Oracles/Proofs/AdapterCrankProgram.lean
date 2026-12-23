@@ -105,7 +105,7 @@ theorem crankUsesRecord : CrankUsesRecord := by
   intro entry quote format read recorded c c' d d' ms ms' sg sg' ix ix' pid calls calls' bounds ran bounds' ran'
     adapter feed mkt auth prog rest rest' shape shape' same
   obtain ⟨x, r, saw, allowed, _, wrote⟩ := recorded c c' ms sg ix pid calls bounds ran
-  obtain ⟨y, u, _, saw', _, size', _, _, _, _, _, _, _, decided, _⟩ := cranked d d' ms' sg' ix' pid calls' bounds' ran'
+  obtain ⟨y, u, made, saw', _, _, _, _, _, _, _, _, _, decided, one, is, _⟩ := cranked d d' ms' sg' ix' pid calls' bounds' ran'
   subst shape shape'
   have first : x.key 0 = adapter.key := by
     have keys := saw.keys
@@ -115,7 +115,7 @@ theorem crankUsesRecord : CrankUsesRecord := by
   have keys' := saw'.keys
   simp only [List.take_succ_cons, List.take_zero, List.map_cons, List.map_nil, List.ofFn_succ, List.ofFn_zero,
     List.cons.injEq] at keys'
-  obtain ⟨k0, k1, _⟩ := keys'
+  obtain ⟨k0, k1, k2, k3, _⟩ := keys'
   have size : UInt64.ofNat (x.acct 0).data.size = AdrOff.size := allowed.2.2.1
   have found : c.accts adapter.key = some (x.acct 0) := by
     have acct : x.acct 0 = c.acctOrEmpty adapter.key := by rw [saw.acct 0, first]
@@ -133,6 +133,8 @@ theorem crankUsesRecord : CrankUsesRecord := by
     simp only [Chain.acctOrEmpty, same, after]
   have market : y.acct 1 = d.acctOrEmpty mkt.key := by rw [saw'.acct 1, show y.key 1 = mkt.key from k1.symm]
   rw [now, market] at decided
-  exact ⟨x.acct 0, r, u, found, decided⟩
+  rw [show y.key 3 = prog.key from k3.symm, show y.key 1 = mkt.key from k1.symm,
+    show y.key 2 = auth.key from k2.symm] at is
+  exact ⟨x, r, x.acct 0, u, made, saw, allowed, found, decided, one, is⟩
 
 end Percolator.Oracles.Proofs.AdapterCrankProgram
