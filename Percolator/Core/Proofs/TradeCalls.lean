@@ -41,7 +41,8 @@ structure Passes (c : Chain) (pid dex a b : Pubkey) (fills : List Fill) (maker :
     (whole (decide (YoungFor c a fills)) (decide (YoungFor c b fills)) otherA otherB (Proofs.TradeDone.purseOf c a)
       (Proofs.TradeDone.purseOf c b) (fills.map (Proofs.TradeDone.offerOf ⟨c, c, pid, dex, a, b, fills⟩))).eval = .ok r
 
-/-- The markets of a call, as the program asks for them: they are markets of this DEX, their numbers ascend, and they are
+/-- The markets of a call, as the program asks for them: they are markets of this DEX, their numbers ascend, and they
+    are
     exactly the traded ones and those in which one of the two holds a position. -/
 def Listed (c : Chain) (pid dex a b : Pubkey) (fills : List Fill) : Prop :=
   ∃ ms : List Pubkey, (∀ k ∈ ms, MarketOf c pid dex k) ∧
