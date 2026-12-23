@@ -373,7 +373,6 @@ import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PayStep
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TradeSentences
-import Percolator.Core.Proofs.TradeSane
 import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.PotPayoutStep

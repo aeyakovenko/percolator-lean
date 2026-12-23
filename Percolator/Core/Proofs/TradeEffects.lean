@@ -679,7 +679,7 @@ private theorem book_lent {bps : Nat} {k : UInt64} {p p' : Pool} {x x' : Trader}
 /-- A fill only lends insurance, within the market's limit. -/
 theorem fill_lent {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Lent t.lendBps.toNat m.pool m'.pool := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -⟩ :=
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -⟩ :=
     (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
@@ -691,7 +691,7 @@ theorem fill_owed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
     m'.pool.owed.toNat + a.unpaid.toNat + b.unpaid.toNat =
       m.pool.owed.toNat + a'.unpaid.toNat + b'.unpaid.toNat := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
@@ -711,7 +711,7 @@ theorem fill_shared {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
     (short : Proofs.Share.Shared m.short.contracts.toNat m.short.units.toNat) :
     Proofs.Share.Shared m'.long.contracts.toNat m'.long.units.toNat ∧
       Proofs.Share.Shared m'.short.contracts.toNat m'.short.units.toNat := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
     -, -, -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
   have bf := split_parts o.qty heldShort heldLong false
