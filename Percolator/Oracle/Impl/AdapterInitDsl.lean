@@ -15,7 +15,7 @@ oracle authority.
 
 Data, 109 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
 fundingBps@20, feedId@28, quoteFeedId@60, hybrid@92, alphaBps@93, maxDevBps@101]`.
-An id of zeros pins nothing; `alphaBps = 0` without `hybrid` means no average.
+An id of zeros pins nothing, which a Pyth feed does not allow; `alphaBps = 0` without `hybrid` means no average.
 -/
 
 set_option autoImplicit false
