@@ -1,95 +1,129 @@
-import Percolator.Core.Impl.AdminOpsDsl
+import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.DslGenericEntry
+import LeanSVM.Verify.DslPubkeyQuery
+import LeanSVM.Verify.DslLoop
+import LeanSVM.Verify.DispatchRows
+import LeanSVM.Verify.HandlerForm
+import LeanSVM.Verify.DslArith
+import Percolator.Core.Records
+import Percolator.Core.Impl.Claim
+import Percolator.Core.Impl.NewPortfolio
 import Percolator.Core.Impl.Portfolio
 
 /-!
-# ClearDeadLeg (`[13]`): close one position without a counterparty
+# ClearDeadLeg (Op 13): close one position without a counterparty
 
 Accounts: market, portfolio. Anybody may call. The position must be settled with its market (`entryK` is the market's
 index), so no loss is open. In an active market it must be worth no contract; in a market that winds down any position
 can be closed.
 -/
+set_option autoImplicit false
+
 namespace Percolator.Core.Impl.ClearPosition
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslArith LeanSVM.Verify.DslBranch LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslLoop
+open Percolator
+open Percolator.Core
+open Percolator.Core.Rec (Market Portfolio)
+open Percolator.Core.Impl.Claim (placeAt)
+open Percolator.Core.Impl.Portfolio (cutIndex)
+open Percolator.Core.Impl.NewPortfolio (accountSize)
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslArith LeanSVM.Verify.DslBranch LeanSVM.Verify.DslMultiWrite
-open Percolator Percolator.Core.Impl Percolator.Core.Impl.Portfolio
+accounts Clear := mkt, pfl
 
-/-- Where the position and its side of the market stand. -/
-structure Place where
-  /-- Start of the position in the portfolio. -/
-  leg : UInt64
-  /-- In a market, every number of the short side stands 8 bytes behind the same number of the long side. -/
-  side : UInt64
-  /-- No unpaid gain: nothing is left of the position. -/
-  empty : Bool
+/-- Is place `j` the position in market `mid`? -/
+@[inline] def isMine (mid j : UInt64) : Query (Fin Clear.count) 1 Bool := do
+  let active ← Rec.Leg.qAt.active Clear.pfl (placeAt j)
+  Query.branch (active != 0)
+    (do return (← Rec.Leg.qAt.marketId Clear.pfl (placeAt j)) == mid)
+    (Query.pure false)
 
-/-- The numbers that change. -/
-structure Numbers where
-  (contracts units openPositions free locked mm im : UInt64)
+/-- The first of the eight places with a position in market `mid`. -/
+@[inline] def findPlace (mid : UInt64) : Query (Fin Clear.count) 1 UInt64 :=
+  findMapList (isMine mid) placeAt (queryFail PErr.legNotFound) [0, 1, 2, 3, 4, 5, 6, 7]
 
-/-- The position's own numbers. `word0` holds its side in byte 1. -/
-structure Mine where
-  (word0 units locked mm im : UInt64)
-  windsDown : Bool
+/-- What Op 13 reads: the market's two sides, the position and the portfolio's sums. -/
+structure Seen where
+  (base word0 : UInt64)
+  (side : UInt8)
+  (entryK units locked mm im gain : UInt64)
+  (windsDown : Bool)
+  (kLong kShort oiLong oiShort rawLong rawShort adlLong adlShort activeLegs : UInt64)
+  (capital totalLocked totalMm totalIm : UInt64)
+
+/-- What it computes: both sides of the market (one is unchanged) and the portfolio's sums. -/
+structure Closed where
+  (oiLong oiShort rawLong rawShort adlLong adlShort activeLegs : UInt64)
+  (capital totalLocked totalMm totalIm : UInt64)
+
+/-- A choice as a call: several choices on one condition do not certify inline. -/
+@[noinline] def pick (c : Bool) (a b : UInt64) : UInt64 := if c then a else b
 
 /-- The contracts of the position leave its side only if the market winds down. -/
-@[inline] def closeOne : (Place × Mine × Numbers) → UInt64 → Scalar (Numbers × UInt64)
-  | (_, x, n), _ => do
-    let held ← Scalar.ite (n.units ≤ n.contracts) (Scalar.pure x.units) (mulDivFloor x.units n.contracts n.units)
-    Scalar.require (x.windsDown || held == 0) PErr.nonzeroOi
-    let contracts ← checkedSub n.contracts held
-    let units ← checkedSub n.units x.units
-    let openPositions ← checkedSub n.openPositions 1
-    let free ← checkedAdd n.free x.locked
-    let locked ← checkedSub n.locked x.locked
-    let mm ← checkedSub n.mm x.mm
-    let im ← checkedSub n.im x.im
-    let index ← cutIndex contracts units
-    return (⟨contracts, units, openPositions, free, locked, mm, im⟩, index)
+@[inline] def closeOne (s : Seen) : Scalar Closed := do
+  let long := s.side == SIDE_LONG
+  Scalar.require (s.entryK == pick long s.kLong s.kShort) PErr.stalePortfolioLeg
+  let contracts := pick long s.oiLong s.oiShort
+  let units := pick long s.rawLong s.rawShort
+  let held ← Scalar.ite (units ≤ contracts) (Scalar.pure s.units) (mulDivFloor s.units contracts units)
+  Scalar.require (s.windsDown || held == 0) PErr.nonzeroOi
+  let contracts' ← checkedSub contracts held
+  let units' ← checkedSub units s.units
+  let activeLegs ← checkedSub s.activeLegs 1
+  let capital ← checkedAdd s.capital s.locked
+  let totalLocked ← checkedSub s.totalLocked s.locked
+  let totalMm ← checkedSub s.totalMm s.mm
+  let totalIm ← checkedSub s.totalIm s.im
+  let index ← cutIndex contracts' units'
+  return ⟨pick long contracts' s.oiLong, pick long s.oiShort contracts', pick long units' s.rawLong,
+    pick long s.rawShort units', pick long index s.adlLong, pick long s.adlShort index, activeLegs,
+    capital, totalLocked, totalMm, totalIm⟩
 
-@[inline] def handler : VerifiedHandlerNEv 2 (Fin 2) 0 (Place × Mine × Numbers) (Numbers × UInt64) :=
-  VerifiedHandlerNEv.mk2 0 1 [(0, marketSpec), (1, portfolioSpec)] [(0, 1)]
-    (read := do
-      Query.check ((← Query.ixLen) == 1) Err.invalidInstructionData
-      Query.check ((← Query.size 0) == Market.size) Err.invalidAccountData
-      Query.check ((← Query.size 1) == PflOff.size) Err.invalidAccountData
-      let status ← Query.byte 0 Market.statusOff
-      Query.check (status == STATUS_ACTIVE || status == STATUS_WINDDOWN) PErr.invalidStatus
-      let leg := PflOff.headerSize + (← findLegIdx2 (← Query.word 0 Market.marketIdOff)) * Leg.size
-      Query.check (← Query.same (.field 1 (leg + Leg.marketOff)) (.account 0)) PErr.marketMismatch
-      let word0 ← Query.word 1 leg
-      let sideByte := (word0 >>> 8) &&& 0xFF
-      Query.check (sideByte != SIDE_FLAT.toUInt64) PErr.invalidSide
-      let side : UInt64 := if sideByte == SIDE_LONG.toUInt64 then 0 else 8
-      Query.check ((← Query.word 1 (leg + Leg.entryKOff)) == (← Query.word 0 (Market.kLongOff + side)))
-        PErr.stalePortfolioLeg
-      let place : Place := ⟨leg, side, (← Query.word 1 (leg + Leg.posPnlOff)) == 0⟩
-      let mine : Mine := ⟨word0, ← Query.word 1 (leg + Leg.rawBasisOff), ← Query.word 1 (leg + Leg.lockedMmOff),
-        ← Query.word 1 (leg + Leg.cachedMmOff), ← Query.word 1 (leg + Leg.cachedImOff), status == STATUS_WINDDOWN⟩
-      return (place, mine, ⟨← Query.word 0 (Market.oiLongOff + side), ← Query.word 0 (Market.rawBasisLongOff + side),
-        ← Query.word 0 Market.activeLegsOff, ← Query.word 1 PortfolioHeader.capitalOff,
-        ← Query.word 1 PortfolioHeader.totalLockedMmOff, ← Query.word 1 PortfolioHeader.totalMmOff,
-        ← Query.word 1 PortfolioHeader.totalImOff⟩))
-    (compute := closeOne)
-    (f₁ := fun (p, _, _) _ (n, index) => Writes.nil
-      |>.put (Market.oiLongOff + p.side) n.contracts |>.put (Market.rawBasisLongOff + p.side) n.units
-      |>.put (Market.adlLongOff + p.side) index |>.put Market.activeLegsOff n.openPositions)
-    (f₂ := fun (p, x, _) _ (n, _) =>
-      let sums (w : Writes) := w
-        |>.put PortfolioHeader.capitalOff n.free |>.put PortfolioHeader.totalLockedMmOff n.locked
-        |>.put PortfolioHeader.totalMmOff n.mm |>.put PortfolioHeader.totalImOff n.im
-        |>.put (p.leg + Leg.rawBasisOff) 0 |>.put (p.leg + Leg.cachedMmOff) 0
-        |>.put (p.leg + Leg.cachedImOff) 0 |>.put (p.leg + Leg.lockedMmOff) 0
-      condWrites p.empty
-        (sums Writes.nil |>.put p.leg 0 |>.put (p.leg + Leg.marketIdOff) 0 |>.put (p.leg + Leg.marketOff) 0
-          |>.put (p.leg + Leg.marketOff + 8) 0 |>.put (p.leg + Leg.marketOff + 16) 0
-          |>.put (p.leg + Leg.marketOff + 24) 0 |>.put (p.leg + Leg.entryKOff) 0
-          |>.put (p.leg + Leg.lastRefreshSlotOff) 0)
-        (sums Writes.nil |>.put p.leg (x.word0 &&& ~~~((0xFF : UInt64) <<< 8))))
-    (errAlias := PErr.aliasedAccounts)
+/-- The position afterwards. Without an unpaid gain nothing is left of it. Otherwise it is flat (byte 1 of its first
+    word is the side) and keeps the gain. -/
+@[inline] def placeAfter (s : Seen) (next : Writes) : Writes :=
+  condWrites (s.gain == 0)
+    (Rec.Leg.initAt s.base (default : Rec.Leg) next)
+    (Rec.Leg.setAt s.base [.raw0 (s.word0 &&& ~~~((0xFF : UInt64) <<< 8)), .rawBasis 0, .lockedMm 0, .cachedMm 0,
+      .cachedIm 0] next)
 
-/-- The entry: exactly these two accounts. -/
-def handle (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly handler LeanSVM.getClockSlot PErr.aliasedAccounts input
+open Clear in
+/-- Op 13. Data: `[13]`. -/
+@[inline] def clear (_ : UInt64) : Handler 2 (Fin Clear.count) 1 Seen Closed where
+  targets := fun i => if i = 0 then mkt else pfl
+  specs := [(mkt, Market.account { writable := true }),
+    (pfl, Portfolio.accountOf accountSize { writable := true })]
+  distinct := [(mkt, pfl), (pfl, mkt)]
+  errAlias := PErr.aliasedAccounts
+  read := do
+    check ((← ixLen) == 1) Err.invalidInstructionData
+    let status ← Market.q.status mkt
+    check (status == STATUS_ACTIVE || status == STATUS_WINDDOWN) PErr.invalidStatus
+    let base ← findPlace (← Market.q.marketId mkt)
+    check (← same (Rec.Leg.qAt.market pfl base) (.account mkt)) PErr.marketMismatch
+    let side ← Rec.Leg.qAt.side pfl base
+    check (side != SIDE_FLAT) PErr.invalidSide
+    return { base, side, word0 := ← Rec.Leg.qAt.raw0 pfl base
+             entryK := ← Rec.Leg.qAt.entryK pfl base, units := ← Rec.Leg.qAt.rawBasis pfl base
+             locked := ← Rec.Leg.qAt.lockedMm pfl base, mm := ← Rec.Leg.qAt.cachedMm pfl base
+             im := ← Rec.Leg.qAt.cachedIm pfl base, gain := ← Rec.Leg.qAt.posPnl pfl base
+             windsDown := status == STATUS_WINDDOWN
+             kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
+             oiLong := ← Market.q.oiLong mkt, oiShort := ← Market.q.oiShort mkt
+             rawLong := ← Market.q.rawBasisLong mkt, rawShort := ← Market.q.rawBasisShort mkt
+             adlLong := ← Market.q.adlLong mkt, adlShort := ← Market.q.adlShort mkt
+             activeLegs := ← Market.q.activeLegs mkt
+             capital := ← Portfolio.q.capital pfl, totalLocked := ← Portfolio.q.totalLockedMm pfl
+             totalMm := ← Portfolio.q.totalMm pfl, totalIm := ← Portfolio.q.totalIm pfl }
+  compute := fun s _ => closeOne s
+  fields := fun i s _ n =>
+    if i = 0 then
+      Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .rawBasisLong n.rawLong, .rawBasisShort n.rawShort,
+        .adlLong n.adlLong, .adlShort n.adlShort, .activeLegs n.activeLegs]
+    else Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm, .totalIm n.totalIm]
+      (placeAfter s .nil)
+  event := fun s slot _ => ⟨13, slot, s.units, 0, 0⟩
+
+def clearEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly clear LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.ClearPosition
