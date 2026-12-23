@@ -11,7 +11,10 @@ The switch lands only when all of these hold. All open on 2026-12-23.
 
 Point 4 is w143's (branch w143-runner). What becomes of each of the 109 old tests: `w143-notes/old-tests.md`; each line is compared with its test before the test goes. The new stories stand on `svm-runner/src/world.rs`. 15 of them pass on a trial build with wsteps' trade, without `--certify`; they have to pass again on the certified program with the real trade row. Still missing there: tests 1, 4 and 5 (takeover) and 7 (Op 23).
 In that list, before the switch: the section "Still needed" is empty, and no line of the table of real bugs says "NOT YET" or "IT IS BACK". Open there on 2026-12-23:
-- #56 item 10 is back in the new Core: closing a dead position ends a healthy market. Waits for the decision about `Portfolio.OthersInTheMarket`.
-- #336: if the losers have not paid yet, others still pay for a loss that the owner's gains cover. The user decides.
+- #56 item 10 is back in the new Core: closing a dead position ends a healthy market. w185 changes the rule and sentence 14 (`Portfolio.OthersInTheMarket`); w143's story then demands that the market stays open.
 - Not covered until Op 12 mode 1 has its row: #265, #338, #107 and the "in time" half of #336.
 - Stories of Op 23 and of a full close against dust: #56 item 8, #236, #237.
+
+## Not a condition: open question to the user
+
+- #336, a hedge while the losers have not paid yet: others pay for a loss that the owner's gains cover. Main does the same (w143 ran it), so the switch loses nothing. Sentence 12 gets a WARNING either way. If the user wants the rule before the switch, it becomes a condition (lead, 2026-12-23).
