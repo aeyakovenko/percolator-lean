@@ -180,7 +180,8 @@ theorem dexAsAsked : ExactlyThisDex := by
     rw [after]
     exact lamports
   refine ⟨⟨lamports, ?_, ?_⟩, ⟨still, ?_, length, ?_⟩, dexVault.address.gate.bump (seen d), ?_, ?_⟩
-  · change d.after.acctOrEmpty d.dex.key = { d.c.acctOrEmpty d.dex.key with data := (d.after.acctOrEmpty d.dex.key).data }
+  · change d.after.acctOrEmpty d.dex.key =
+      { d.c.acctOrEmpty d.dex.key with data := (d.after.acctOrEmpty d.dex.key).data }
     rw [after]
   · exact length.trans size.symm
   · change (d.after.acctOrEmpty d.dex.key).owner = d.pid
