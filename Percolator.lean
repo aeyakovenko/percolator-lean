@@ -195,6 +195,7 @@ import Percolator.Core.Proofs.PortfolioWorks
 import Percolator.Core.Impl.PortfolioProgram
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.Headline
 import Percolator.Core.Proofs.PortfolioRan
 import Percolator.Core.Proofs.PortfolioMoney
