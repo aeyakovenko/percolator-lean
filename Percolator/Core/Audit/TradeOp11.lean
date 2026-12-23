@@ -46,7 +46,9 @@ def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.
 two different keys, both signing. Every passed market has to be writable only because the framework asks it: traded
 ones are written, looked-at ones are not. This costs parallelism. -/
 def Accounts : Prop :=
-  t.Distinct ∧ t.buyer.writable ∧ t.seller.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
+  t.buyer.key ≠ t.seller.key ∧ t.buyerOwner.key ≠ t.sellerOwner.key ∧
+  (∀ k ∈ t.keys, k ≠ t.buyerOwner.key ∧ k ≠ t.sellerOwner.key) ∧
+  t.buyer.writable ∧ t.seller.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
   1 + 18 * t.markets.length ≤ t.ix.size ∧ DexOf t.c t.pid t.dex.key ∧
   PortfolioOf t.c t.pid t.dex.key t.buyer.key ∧ PortfolioOf t.c t.pid t.dex.key t.seller.key ∧
   t.buyerOwner.signed ∧ t.buyer.before.owner = t.buyerOwner.key ∧

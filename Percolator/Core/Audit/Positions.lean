@@ -68,7 +68,6 @@ def UNITS_PER_CONTRACT : Nat := 1000
 /-- The market has a price, and it is young enough. A new market has none yet: its `markPrice` is 0. -/
 def Young (c : Chain) (m : Rec.Market) : Prop :=
   m.markPrice ≠ 0 ∧ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
-instance (c : Chain) (m : Rec.Market) : Decidable (Young c m) := by unfold Young; infer_instance
 /-- **Priced**: every active market where the portfolio has a position has a young price. A market that winds down needs
     none: its last price stays. -/
 def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side ≠ SIDE_FLAT →

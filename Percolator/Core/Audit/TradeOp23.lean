@@ -48,6 +48,9 @@ def fillsAt (taker maker : Pubkey) (os : List OrderLine) (answer : ByteArray) : 
 
 /-! ### What the matcher is told -/
 
+/-- So that a row of the request can say whether the price is young. -/
+instance (c : Chain) (m : Rec.Market) : Decidable (Young c m) := by unfold Young; infer_instance
+
 /-- The number that the answer to this call has to carry: one more than stood in the account before. So an answer that
 was already standing there never passes: a matcher that writes nothing is refused. -/
 def number (c : Chain) (ctx : Pubkey) : UInt64 :=
@@ -133,13 +136,14 @@ def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.
 account, and the program that is asked is the one that owns that account. It is not a token program: Core never calls
 one for a matcher, so no vault can be named as a matcher account. The two owners are different. -/
 def Accounts : Prop :=
-  t.Distinct ∧ t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
+  t.taker.key ≠ t.maker.key ∧ (∀ k ∈ t.keys, k ≠ t.takerOwner.key) ∧
+  t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
   1 + 18 * t.markets.length ≤ t.ix.size ∧ DexOf t.c t.pid t.dex.key ∧
   PortfolioOf t.c t.pid t.dex.key t.taker.key ∧ PortfolioOf t.c t.pid t.dex.key t.maker.key ∧
   t.takerOwner.signed ∧ t.taker.before.owner = t.takerOwner.key ∧ t.maker.before.owner ≠ t.takerOwner.key ∧
   t.maker.before.matcherCtx = t.ctx.key ∧ t.ctx.key ≠ Pubkey.zero ∧
   t.ctx.old.owner = t.matcher.key ∧ t.ctx.old.lamports ≠ 0 ∧ MatcherAnswerAt.size ≤ t.ctx.old.data.size ∧
-  t.matcher.old.executable ∧ t.matcher.key ≠ t.pid ∧
+  t.matcher.key ≠ t.pid ∧
   t.matcher.key ≠ splTokenProgId ∧ t.matcher.key ≠ splToken2022ProgId ∧
   t.instructions.key = DslIxSysvar.sysvarInstructionsId ∧
   Passed t.c t.pid t.dex.key t.taker.key t.maker.key t.keys
