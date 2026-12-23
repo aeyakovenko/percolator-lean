@@ -57,15 +57,15 @@ theorem done (p : Pause) : ∃ count : 5 ≤ p.metas.length,
 
 private def stops (p : Pause) : Bool := byteArrayRead (p.c.acctOrEmpty p.ammContext).data AmmOff.paused.toNat != 1
 
-/-- An open position that passed the pause's check holds no unbooked gain, as the promise says it. -/
-private theorem noGain (p : Pause) (count : 5 ≤ p.metas.length)
-    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true true)).eval
-      (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5) = .ok ())
-    (at0 : (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5).acct 0 =
-      p.c.acctOrEmpty p.vault)
-    (at1 : (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5).acct 1 =
-      p.c.acctOrEmpty p.portfolio) :
-    NoUnbookedGain p.c (keyAt p.c p.vault PvOff.percProg) p.portfolio p.passed := by
+/-- Open positions that all passed `booked` hold nothing unbooked of the sign asked about. -/
+theorem everyBooked {c : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {vault portfolio : Pubkey} {gains : Bool} (bounds : AgaveTxBounds c metas sg ix) (count : 5 ≤ metas.length)
+    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true gains)).eval
+      (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5) = .ok ())
+    (at0 : (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5).acct 0 = c.acctOrEmpty vault)
+    (at1 : (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5).acct 1 = c.acctOrEmpty portfolio) :
+    EveryPosition c (keyAt c vault PvOff.percProg) portfolio ((metas.drop 5).map (·.key))
+      (fun status now booked => if gains then status = STATUS_RESOLVED ∨ now ≤ booked else booked ≤ now) := by
   intro i below live open_ market long
   have offset (off : UInt64) (small : off.toNat < 104) : legOff ⟨i, below⟩ off = (positionAt i off).toNat :=
     legOff_eq ⟨i, below⟩ off small
@@ -76,38 +76,41 @@ private theorem noGain (p : Pause) (count : 5 ≤ p.metas.length)
   obtain ⟨e, member, marketKey, owner, lamports, size, magic, order⟩ :=
     booked_open ((SlotTable.allSlots_eval_ok_iff (legs 1) _ _).mp passes ⟨i, below⟩) (by
       have isLive := fun zero =>
-        live ((congrArg (byteArrayRead (p.c.acctOrEmpty p.portfolio).data) active).symm.trans zero)
+        live ((congrArg (byteArrayRead (c.acctOrEmpty portfolio).data) active).symm.trans zero)
       have isOpen := fun flat =>
-        open_ ((congrArg (byteArrayRead (p.c.acctOrEmpty p.portfolio).data) side).symm.trans flat)
+        open_ ((congrArg (byteArrayRead (c.acctOrEmpty portfolio).data) side).symm.trans flat)
       rw [at1]
       exact Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr isLive, bne_iff_ne.mpr isOpen⟩)
   replace marketKey : e.key = market := marketKey.trans (by
     rw [at1]
-    exact congrArg (byteArrayReadPubkey (p.c.acctOrEmpty p.portfolio).data) marketAt)
-  replace owner : e.acct.owner = keyAt p.c p.vault PvOff.percProg := owner.trans (by rw [at0]; rfl)
+    exact congrArg (byteArrayReadPubkey (c.acctOrEmpty portfolio).data) marketAt)
+  replace owner : e.acct.owner = keyAt c vault PvOff.percProg := owner.trans (by rw [at0]; rfl)
   rw [at1] at order
   let inOrder := fun sideAt entryOff : Nat =>
-    byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨
-      byteArrayReadU64 e.acct.data (if byteArrayRead (p.c.acctOrEmpty p.portfolio).data sideAt = SIDE_LONG
+    if gains then byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨
+      byteArrayReadU64 e.acct.data (if byteArrayRead (c.acctOrEmpty portfolio).data sideAt = SIDE_LONG
         then MktOff.kLong else MktOff.kShort).toNat ≤
-      byteArrayReadU64 (p.c.acctOrEmpty p.portfolio).data entryOff
+      byteArrayReadU64 (c.acctOrEmpty portfolio).data entryOff
+    else byteArrayReadU64 (c.acctOrEmpty portfolio).data entryOff ≤
+      byteArrayReadU64 e.acct.data (if byteArrayRead (c.acctOrEmpty portfolio).data sideAt = SIDE_LONG
+        then MktOff.kLong else MktOff.kShort).toNat
   replace order : inOrder (positionAt i LegOff.side).toNat (positionAt i LegOff.entryK).toNat :=
     Eq.mp (congr (congrArg inOrder side) entryAt) order
   dsimp only [inOrder] at order
   obtain ⟨j, inRest, rfl⟩ := mem_trailingEntries member
-  have is : p.metas[j].key = market := marketKey
-  have small : (p.c.acctOrEmpty p.metas[j].key).data.size < 2 ^ 64 := by
-    have := p.bounds.2.1 _ (List.getElem_mem j.isLt)
-    have : (p.c.acctOrEmpty p.metas[j].key).data.size = (p.c.acctOrEmpty (p.metas[j.val]).key).data.size := rfl
+  have is : metas[j].key = market := marketKey
+  have small : (c.acctOrEmpty metas[j].key).data.size < 2 ^ 64 := by
+    have := bounds.2.1 _ (List.getElem_mem j.isLt)
+    have : (c.acctOrEmpty metas[j].key).data.size = (c.acctOrEmpty (metas[j.val]).key).data.size := rfl
     omega
-  change (p.c.acctOrEmpty p.metas[j].key).owner = _ at owner
-  change (p.c.acctOrEmpty p.metas[j].key).lamports ≠ 0 at lamports
-  change UInt64.ofNat (p.c.acctOrEmpty p.metas[j].key).data.size = _ at size
-  change byteArrayReadU32 (p.c.acctOrEmpty p.metas[j].key).data _ = _ at magic
-  rw [show (trailingEntry p.c p.metas p.sg j).acct = p.c.acctOrEmpty p.metas[j].key from rfl] at order
+  change (c.acctOrEmpty metas[j].key).owner = _ at owner
+  change (c.acctOrEmpty metas[j].key).lamports ≠ 0 at lamports
+  change UInt64.ofNat (c.acctOrEmpty metas[j].key).data.size = _ at size
+  change byteArrayReadU32 (c.acctOrEmpty metas[j].key).data _ = _ at magic
+  rw [show (trailingEntry c metas sg j).acct = c.acctOrEmpty metas[j].key from rfl] at order
   rw [is] at owner lamports size magic order small
   refine ⟨?_, ⟨owner, ?_, magic⟩, lamports, order⟩
-  · have passed : p.metas[j] ∈ p.metas.drop 5 :=
+  · have passed : metas[j] ∈ metas.drop 5 :=
       List.mem_iff_getElem.mpr ⟨j.val - 5, by rw [List.length_drop]; omega, by
         simp [Nat.add_sub_cancel' inRest]⟩
     exact List.mem_map.mpr ⟨_, passed, is⟩
@@ -247,7 +250,7 @@ private theorem facts (p : Pause) : Facts p := by
       UInt64.toNat_sub_of_le _ _ enough] at over
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt queuedFits, value] at over
     exact over
-  · exact noGain p count gains at0 at1
+  · exact everyBooked p.bounds count gains at0 at1
   · rw [← key3, ← key4, ← key1, ← key2]
     split
     next stop =>

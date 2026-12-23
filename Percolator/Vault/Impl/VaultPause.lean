@@ -155,15 +155,15 @@ def reopenRead (now : UInt64) : Query (Fin 5) 1 Reopen := do
   let bump ← byte 0 PvOff.pdaBump
   return ⟨mustPay, pending, total, free, locked, margin, exit != 0, bump⟩
 
-/-- When the vault must be able to pay: the opposite of the test of a pause. -/
-def reopenCompute (a : Reopen) (_slot : UInt64) : Scalar Unit := do
-  if a.mustPay then do
-    let value ← Scalar.add a.free a.locked
-    let queued ← Scalar.mulDiv a.pending value a.total
-    let rest ← Scalar.sub value queued
-    Scalar.require (queued <= a.free && a.margin <= rest / 5) PErr.insufficientFunds
-  else
-    Pure.pure ()
+/-- The opposite of the test of a pause. -/
+@[inline] def canPay (a : Reopen) : Scalar Unit := do
+  let value ← Scalar.add a.free a.locked
+  let queued ← Scalar.mulDiv a.pending value a.total
+  let rest ← Scalar.sub value queued
+  Scalar.require (queued <= a.free && a.margin <= rest / 5) PErr.insufficientFunds
+
+def reopenCompute (a : Reopen) (_slot : UInt64) : Scalar Unit :=
+  if a.mustPay then canPay a else Pure.pure ()
 
 /-- Quote again: the AMM's Op 4, signed by the vault's authority. -/
 def resumeCall : BoundCpiSpecExt (Fin 5) Reopen Unit :=
