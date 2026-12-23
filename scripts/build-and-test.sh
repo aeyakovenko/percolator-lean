@@ -55,6 +55,7 @@ build Percolator.OracleAdapter Percolator.OracleAdapter.entrypoint -o build/orac
 build Percolator.RewardModule Percolator.RewardModule.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
 build Percolator.EvilMatcher Percolator.EvilMatcher.entrypoint -o build/evil_matcher.so --certify
+build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify
 build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_matcher.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify

@@ -15227,6 +15227,10 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
 
 #[cfg(test)]
 mod hidden_loss_tests;
+#[cfg(test)]
+mod withdraw_tests;
+#[cfg(test)]
+mod create_market_tests;
 
 #[cfg(test)]
 mod tests {
@@ -16430,6 +16434,10 @@ mod insurance_deposit_tests;
 #[cfg(test)]
 #[path = "insurance_exit_tests.rs"]
 mod insurance_exit_tests;
+
+#[cfg(test)]
+#[path = "insurance_runtime_tests.rs"]
+mod insurance_runtime_tests;
 
 #[cfg(test)]
 #[path = "ewma_crank_tests.rs"]

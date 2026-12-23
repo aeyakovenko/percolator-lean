@@ -1,5 +1,31 @@
 #![allow(dead_code)]
 mod boring_tests;
+#[cfg(test)]
+mod new_market;
+#[cfg(test)]
+mod amm;
+#[cfg(test)]
+mod world;
+#[cfg(test)]
+mod core_money_tests;
+#[cfg(test)]
+mod core_trade_tests;
+#[cfg(test)]
+mod core_takeover_tests;
+#[cfg(test)]
+mod core_walk_tests;
+#[cfg(test)]
+mod core_takeover_more_tests;
+#[cfg(test)]
+mod core_matcher_tests;
+#[cfg(test)]
+mod core_runtime_tests;
+#[cfg(test)]
+mod core_market_tests;
+#[cfg(test)]
+mod core_reward_tests;
+#[cfg(test)]
+mod core_units_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;

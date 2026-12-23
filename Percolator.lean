@@ -2,6 +2,7 @@ import Percolator.Layout
 import Percolator.Core.Dispatch
 import Percolator.Core.Proofs.Program
 import Percolator.EvilMatcher
+import Percolator.TestMatcher
 import Percolator.OracleAdapter
 import Percolator.Oracle.Impl.AdapterDsl
 import Percolator.RewardModule
