@@ -482,7 +482,7 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     obtain ⟨-, -, -, -, -, -, -, -, bands, -⟩ := limits
     have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
         (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
-      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands.2)
     rw [width] at h
     exact h
   · have some : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens ≠ 0 := fun z => by
@@ -1476,7 +1476,7 @@ theorem cost_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ↔ f.Outside d.before := by
     have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
         (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
-      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands.2)
     have mark : (termsOf (f.m d.before)).mark.toNat = f.mark d.before := rfl
     unfold Proofs.TradeFill.Far Fill.Outside Fill.far pick
     rw [width]
