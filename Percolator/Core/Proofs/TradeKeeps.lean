@@ -120,18 +120,16 @@ theorem lending_after_fill {d : Deal} {matcher : List Pubkey} (done : Done d mat
   rw [zero, z, Nat.mul_zero, Nat.zero_div] at most
   exact Nat.le_zero.mp most
 
-/-- **A trade keeps what is always true**, in every DEX, and the rules of lent insurance. `once`: no portfolio of the
-    two holds a market number twice afterwards. -/
+/-- **A trade keeps what is always true**, in every DEX, and the rules of lent insurance. -/
 theorem keepsSane {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
-    (sane : Sane d.before d.pid d.dex)
-    (once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup) :
+    (sane : Sane d.before d.pid d.dex) :
     (∀ dex, Sane d.before d.pid dex → Sane d.after d.pid dex) ∧
     (∀ dex, (∀ k, MarketOf d.before d.pid dex k → Lending (marketAt d.before k)) →
       ∀ k, MarketOf d.after d.pid dex k → Lending (marketAt d.after k)) := by
   refine ⟨fun dex s => ?_, fun dex old k isM => ?_⟩
   · by_cases e : dex = d.dex
     · rw [e]
-      exact sane_after done sane once
+      exact sane_after done sane
     · exact sane_other done e s
   by_cases traded : k ∈ d.fills.map (·.market)
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded

@@ -71,7 +71,7 @@ theorem not_size {c : Chain} {pid dex k x : Pubkey} {n : Nat} (was : MarketOf c 
     (size : (c.acctOrEmpty x).data.size = n) (other : n ≠ Rec.Market.size.toNat) : k ≠ x := fun same =>
   other (size.symm.trans (same ▸ was.2.1))
 
-private theorem sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧
+theorem sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧
     Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat ∧ Rec.Dex.size.toNat ≠ Rec.Market.size.toNat := by decide
 
 theorem of_within {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)

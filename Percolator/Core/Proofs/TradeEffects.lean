@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeMoney
 import Percolator.Core.Proofs.TradeSides
+import Percolator.Core.Proofs.Share
 
 /-!
 # What an accepted fill did (on the calculation)
@@ -600,6 +601,133 @@ private theorem book_both {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' 
   have o2 := book_owed h2
   exact ⟨by omega, by omega⟩
 
+/-- Insurance stays with the market, only lent: insurance and lent insurance keep their sum, the pool and lent
+    insurance are never both nonzero, and no more is lent than `bps` of the sum, unless it was lent before. -/
+structure Lent (bps : Nat) (p p' : Pool) : Prop where
+  total : p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat
+  one : p.cash = 0 ∨ p.lent = 0 → p'.cash = 0 ∨ p'.lent = 0
+  most : p'.lent.toNat ≤ max p.lent.toNat (min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * bps / 10000)
+
+theorem Lent.refl (bps : Nat) (p : Pool) : Lent bps p p := ⟨rfl, id, Nat.le_max_left _ _⟩
+
+theorem Lent.trans {bps : Nat} {p q r : Pool} (a : Lent bps p q) (b : Lent bps q r) : Lent bps p r := by
+  refine ⟨b.total.trans a.total, fun h => b.one (a.one h), Nat.le_trans b.most ?_⟩
+  rw [a.total]
+  exact Nat.max_le.mpr ⟨a.most, Nat.le_max_right _ _⟩
+
+private theorem zero_iff (u : UInt64) : u = 0 ↔ u.toNat = 0 :=
+  ⟨fun h => h ▸ rfl, fun h => UInt64.toNat_inj.mp h⟩
+
+private theorem collect_lent {bps : Nat} {p p' : Pool} {money : UInt64} (h : (collect p money).eval = .ok p') :
+    Lent bps p p' := by
+  have f := (collect_flows h).1
+  have c := f.cash
+  have i := f.insurance
+  have l := f.lent
+  refine ⟨by omega, fun one => ?_, Nat.le_trans (by omega) (Nat.le_max_left _ _)⟩
+  simp only [zero_iff] at one ⊢
+  omega
+
+private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
+    Lent t.lendBps.toNat p p' := by
+  obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, -, l7⟩ :=
+    (Percolator.Core.Proofs.TradeBook.payGains_iff ..).mp h
+  simp only [Prod.mk.injEq] at l7
+  obtain ⟨rfl, -⟩ := l7
+  have cap := ((bpsFloor_eval_ok_iff ..).mp l1).2.2
+  have back := Percolator.Core.Proofs.TradeBook.backing_toNat p
+  have m := least_toNat paid p.cash
+  have lend := sub_toNat (a := paid) (b := least paid p.cash) (by omega)
+  have cash := sub_toNat (a := p.cash) (b := least paid p.cash) (by omega)
+  have ins := sub_toNat (a := p.insurance) (b := paid - least paid p.cash) (by omega)
+  have f := funds.toNat_lt
+  have c0 := p.cash.toNat_lt
+  have only : paid.toNat ≤ funds.toNat := by
+    rw [l3]
+    split
+    · rename_i can
+      rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at can
+      rw [l3, ite_eq_left (by rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]; exact can)] at l5
+      omega
+    · exact Nat.zero_le _
+  rw [back] at cap
+  have grown := add_toNat (a := p.lent) (b := paid - least paid p.cash) (by
+    have := limit.toNat_lt
+    have := p.lent.toNat_lt
+    omega)
+  refine ⟨?_, fun one => ?_, ?_⟩
+  · change (p.insurance - (paid - least paid p.cash)).toNat + (p.lent + (paid - least paid p.cash)).toNat = _
+    omega
+  · change p.cash - least paid p.cash = 0 ∨ p.lent + (paid - least paid p.cash) = 0
+    simp only [zero_iff] at one ⊢
+    omega
+  · change (p.lent + (paid - least paid p.cash)).toNat ≤ _
+    omega
+
+private theorem book_lent {bps : Nat} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
+    (h : (Impl.TradeBook.book k p x).eval = .ok (p', x', debt)) : Lent bps p p' := by
+  simp only [TradeBook.book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, rfl, rfl, rfl⟩ := h
+  obtain ⟨got, lost, owed, -, -, -, -, -, h4, -, -⟩ := settle_split h1
+  have first : Lent bps p p1 := by
+    have c := collect_lent (bps := bps) h4
+    exact ⟨c.total, c.one, c.most⟩
+  exact first.trans (collect_lent h2)
+
+/-- A fill only lends insurance, within the market's limit. -/
+theorem fill_lent {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Lent t.lendBps.toNat m.pool m'.pool := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -⟩ :=
+    (fill_ok h).parts
+  change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
+    .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
+  obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := Percolator.Core.Proofs.TradeBook.bookBoth_ok h10
+  exact (book_lent h1).trans ((book_lent h2).trans ((pay_lent h3).trans (pay_lent h4)))
+
+/-- What the market owes changes by what the two traders' unpaid gains in it change. -/
+theorem fill_owed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    m'.pool.owed.toNat + a.unpaid.toNat + b.unpaid.toNat =
+      m.pool.owed.toNat + a'.unpaid.toNat + b'.unpaid.toNat := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+    pa, pb, -⟩ := (fill_ok h).parts
+  change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
+    .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
+  have owed := (book_both h10).2
+  have ua := pa.unpaid
+  have ub := pb.unpaid
+  have ca : (asTrader a).unpaid = a.unpaid := rfl
+  have cb : (asTrader b).unpaid = b.unpaid := rfl
+  rw [ca, cb] at owed
+  rw [ua, ub]
+  omega
+
+/-- A side keeps its share of units for a contract. -/
+theorem fill_shared {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b)
+    (long : Proofs.Share.Shared m.long.contracts.toNat m.long.units.toNat)
+    (short : Proofs.Share.Shared m.short.contracts.toNat m.short.units.toNat) :
+    Proofs.Share.Shared m'.long.contracts.toNat m'.long.units.toNat ∧
+      Proofs.Share.Shared m'.short.contracts.toNat m'.short.units.toNat := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
+    -, -, -⟩ := (fill_ok h).parts
+  have bt := split_parts o.qty heldShort heldLong true
+  have bf := split_parts o.qty heldShort heldLong false
+  dsimp only at bt bf
+  simp only [ite_true, Bool.false_eq_true, ite_false] at bt bf
+  have down (s : Side) (u held : UInt64)
+      (w : held.toNat = Percolator.Core.Proofs.TradeSides.worth s.units.toNat s.contracts.toNat u.toNat) :
+      held.toNat = Proofs.Portfolio.contractsDown s u := by
+    rw [w]
+    unfold Percolator.Core.Proofs.TradeSides.worth Proofs.Portfolio.contractsDown
+    simp only [UInt64.le_iff_toNat_le]
+  have wl := sound.within.1
+  have ws := sound.within.2
+  exact ⟨(Proofs.Share.move_keeps_share mvL long (by omega) (down _ _ _ hl)
+      (UInt64.le_iff_toNat_le.mp (UInt64.le_iff_toNat_le.mpr bf.2.1))).1,
+    (Proofs.Share.move_keeps_share mvS short (by omega) (down _ _ _ hs)
+      (UInt64.le_iff_toNat_le.mp (UInt64.le_iff_toNat_le.mpr bt.2.1))).1⟩
+
 /-- **Gains: both or none** (6). After the booking the market has paid both traders' gains in it in full, or neither;
     what it owes is what its traders have not been paid. -/
 theorem fill_gains {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
@@ -711,7 +839,8 @@ theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
       (s.over.toNat + s.opens.toNat = 0 → m'.premium = m.premium) ∧
       (t.maxMoveBps.toNat ≤ 10000 → (pick o.price o.price t.mark).toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 →
         s.over.toNat + s.opens.toNat ≤ 10 ^ 13 →
-        (PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) → s.over.toNat + s.opens.toNat ≠ 0 →
+        (PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) →
+        s.over.toNat + s.opens.toNat ≠ 0 →
         Percolator.Core.Proofs.TradeStep.Pulled t (s.over + s.opens)
           (Impl.Settle.greatest m'.long.contracts m'.short.contracts) (pick o.price o.price t.mark) m.premium
           m'.premium) := by

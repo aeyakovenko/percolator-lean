@@ -301,14 +301,21 @@ theorem records_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   rw [owed _ _ isA, owed _ _ isB, owed _ _ done.records.1, owed _ _ done.records.2]
   omega
 
-/-- 9, for a program that is not a token program. `matched`: the call leaves the matcher's account no fewer tokens. -/
-theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    (notToken : NotATokenProgram d.pid)
-    (matched : ∀ k ∈ matcher, tokens d.before k ≤ tokens d.after k) :
+/-- 9. **The money is there.** -/
+theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
       (tokens d.after vault = tokens d.before vault →
         MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after) := by
   intro dex vault
+  have notToken := done.token
+  have matched : ∀ k ∈ matcher, tokens d.before k ≤ tokens d.after k := fun k hk => by
+    have zero : tokens d.before k = 0 := by
+      have p := done.plain k hk
+      unfold tokens
+      dsimp only
+      exact ite_eq_right (fun h => h.elim p.1 p.2)
+    rw [zero]
+    exact Nat.zero_le _
   have none (c : Chain) (k : Pubkey) (own_ : (c.acctOrEmpty k).owner = d.pid) : tokens c k = 0 := by
     unfold tokens
     dsimp only

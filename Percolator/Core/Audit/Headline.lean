@@ -245,18 +245,19 @@ def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/
 def insurers (m : Rec.Market) : Nat := m.insurance.toNat + m.insFronted.toNat
-/-- Without the insurance key: until a market is resolved, its insurance with what it has lent does not fall. Resolving
-    writes off what is still lent, because the losers never paid it back. That is the risk an insurance LP is paid for.
-    The insurance that lies there does not fall then either. -/
+/-- Without the insurance key, or in a market that has none: until a market is resolved, its insurance with what it has
+    lent does not fall. Resolving writes off what is still lent, because the losers never paid it back. That is the risk
+    an insurance LP is paid for. The insurance that lies there does not fall then either, nor later, if it has a key.
+    Without a key it is nobody's, and goes to the rewards when the last gain of the resolved market is claimed. -/
 def InsuranceStays (sg : List Pubkey) (m m' : Rec.Market) : Prop :=
-  m.insuranceAuth ≠ Pubkey.zero → m.insuranceAuth ∉ sg →
-  ((m'.status = STATUS_RESOLVED → m.status = STATUS_RESOLVED) → insurers m ≤ insurers m') ∧
-  (m'.status = STATUS_RESOLVED → m.status ≠ STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat)
+  (m.insuranceAuth ≠ Pubkey.zero → m.insuranceAuth ∉ sg) →
+  (m'.status ≠ STATUS_RESOLVED → insurers m ≤ insurers m') ∧
+  (m'.status = STATUS_RESOLVED → m.insuranceAuth ≠ Pubkey.zero → m.insurance.toNat ≤ m'.insurance.toNat)
 
-/-- **4e.** That holds in every call. So over every history without the key's signature and without the market being
-    resolved on the way, lying and lent insurance together do not fall. A history with a resolving in it compares
-    nothing: what was still lent is written off there. A market can only be closed with nothing in it. (A market without
-    an insurance key is left out: its insurance is nobody's and goes to the rewards at the end.) -/
+/-- **4e.** That holds in every call. So over every history without the key's signature, as long as the market is not
+    resolved, lying and lent insurance together do not fall (`Proofs.Insurers.insuranceStays_ever`). A history with a
+    resolving in it compares nothing: what was still lent is written off there. A market can only be closed with nothing
+    in it. -/
 def InsuranceFallsOnlyByItsKey : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k → InsuranceStays sg (marketAt c k) (marketAt c' k)
 
