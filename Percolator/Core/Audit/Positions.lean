@@ -128,7 +128,9 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       MarketOf c pid dex l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧
       (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
-      (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED)) ∧
+      (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
+      -- recorded margins are those of a value within the limits, so their sums cannot overflow
+      l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧
   -- markets are within the program's limits
   (∀ k, MarketOf c pid dex k → Limits (marketAt c k)) ∧
   -- each of these accounts holds SOL: Solana removes an account without any
