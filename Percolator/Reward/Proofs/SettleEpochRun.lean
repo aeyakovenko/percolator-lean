@@ -159,7 +159,8 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   obtain ⟨_, apart⟩ := prefixed
   have called : RanCalling (Handler.entry settleEpoch LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix
       d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
+    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
+      unlinked_nil,
       run, after, rfl⟩
   obtain ⟨count, a, b, saw, sat, read, computed, _, done⟩ :=
     Handler.ran_burn_signed settleEpoch (settle_safe _) (settle_bounded _) (burn := burnCall)
