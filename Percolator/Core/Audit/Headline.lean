@@ -28,9 +28,9 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
-   units. Lent insurance is back once every position is settled, while the market is active. With a keeper that
-   refreshes and takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody
-   holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
+   units. Lent insurance is back once every position is settled, while the market is active (with one exception,
+   4b). With a keeper that refreshes and takes over everything at least every 3 price updates, the buffer pays
+   nothing. (5 updates, if nobody holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
    the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
    winds down with debts beyond its buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
@@ -106,6 +106,18 @@ def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reach
 def money (c : Chain) (p : Pubkey) : Nat :=
   (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat
 def sided (c : Chain) (p : Pubkey) : List Rec.Leg := (positions c p).filter (·.side ≠ SIDE_FLAT)
+/-- No position in market `k` has lost more, since it was last settled, than one booking can take. -/
+def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
+  ∀ l ∈ sided c p, l.market = k →
+    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+      ((index (marketAt c k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+
+/-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
+def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
+  dep.entrypoint = Percolator.Core.program ∧ dep.progId ≠ systemProgId ∧
+  ∃ c₀ history, (∀ a, (c₀.acctOrEmpty a).owner ≠ dep.progId) ∧
+    HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) c₀ history c
+
 /-- A position's result at the current price, not yet booked. -/
 def result (c : Chain) (l : Rec.Leg) : Int :=
   resultOf (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l
@@ -168,9 +180,11 @@ def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c
   (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat ≤
     (metas.map fun m => if PortfolioOf c dep.progId dex m.key then shortIn c k m.key else 0).sum
 
-/-- **4b.** Lent insurance is back once every position of an active market is settled. -/
+/-- **4b.** Lent insurance is back once every position of an active market is settled. Except in a market where one
+    position once lost more than 18 trillion dollars (2^64 - 1 units) between two settlings; what is above that is
+    dropped, see `resultOf`. -/
 def LentInsuranceComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
+  ReachedWithLossesInFull dep dex k c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
     l.entryK = index (marketAt c k) l.side) →
   (marketAt c k).insFronted = 0
