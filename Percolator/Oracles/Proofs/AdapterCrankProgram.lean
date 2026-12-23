@@ -86,7 +86,7 @@ theorem cranked : Cranked := by
 
 theorem sidesStored : SidesStored := by
   intro quote a r slot size new
-  have long : a.data.size = 432 := size
+  have long : a.data.size = 464 := size
   have flag : ∀ b : Bool, ((if b = true then (1 : UInt64) else 0) != 0) = b := by decide
   cases quote
   all_goals
