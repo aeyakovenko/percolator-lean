@@ -71,7 +71,7 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
 
 /-- What the token program asks for this payment (two accounts of this mint, not frozen, enough tokens), and that the
     vault is at the address of the dex for its stored bump, as InitDex made it. That the vault holds enough is sentence
-    6, kept by every instruction. Wrapped SOL is left out: for a dex whose token it is, sentences 2 and 5 say
+    6, kept by every instruction. Wrapped SOL is left out here: for a dex whose token it is, sentence 2 says
     nothing. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
   SplTransferFacts d.vault.old d.mint.old d.dest.old d.mint.key d.vault.key d.amount d.dex.before.decimals ∧
