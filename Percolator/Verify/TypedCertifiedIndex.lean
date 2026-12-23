@@ -77,7 +77,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
   | .incentivesModule => "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
-  | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
+  | .ewmaOracle => "fead91528194a04266a7341e14e5dcf2b4e0b979a514f1d4f97d24a742adcedc"
   | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
   | .limitMatcher => "207a6e9a801c3edb8847a0997b707da7d2c504f00680a1ee71c7b9010ad16d61"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
