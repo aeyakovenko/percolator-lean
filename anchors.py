@@ -1,5 +1,5 @@
 import re,subprocess,sys
-O='72f00a717bb5cd0cd7a4e161aaf1c074e21d9e7a';T='160f15afc29f4ea0ca40ce51f6b736fce0ae0853';R='/home/ubuntu/perc-pin2/'
+O='160f15afc29f4ea0ca40ce51f6b736fce0ae0853';T='46de285d00e855e462e9e75bb1d373c267119b5e';R='/home/ubuntu/perc-pin2/'
 L=R+'.lake/packages/lean-svm'
 def sh(rev,f):
     r=subprocess.run(['git','-C',L,'show',f'{rev}:{f}'],capture_output=True,text=True); return r.stdout.split('\n') if r.returncode==0 else None
