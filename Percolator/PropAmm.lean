@@ -2,7 +2,8 @@ import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DispatchRows
-import Percolator.PropAmm.Records
+import LeanSVM.Verify.StepHandler
+import Percolator.PropAmm.Quote
 
 /-!
 # The PropAMM as declared handlers (`percolator-lean#278`)
@@ -13,7 +14,9 @@ set_option autoImplicit false
 
 namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslPubkeyQuery Percolator
+open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.StepHandler Percolator
+
+def paused : UInt64 := 200
 
 /-- With these settings the quote's `quantity * impact + half-spread` fits in 64 bits, whatever is asked. -/
 @[inline] def quoteFits (halfSpread impact maxFill : UInt64) : Bool :=
@@ -51,9 +54,37 @@ structure Update where
 def updateEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => updateHandler) getClockSlot PErr.aliasedAccounts input
 
+/-! ### Op 2 `PropAmmQuote`: `context` (writable), no signer
+
+The data is a `MatcherRequest`. -/
+
+structure Quoting where
+  (number count : UInt64)
+
+@[inline] def quoteHandler : Handler 1 (Fin 1) 64 Quoting Quoting where
+  targets := fun _ => 0
+  specs := [(0, Context.accountOf contextSize { writable := true })]
+  read := do
+    Query.check ((← Context.q.paused 0) == 0) paused
+    let count := (← Query.argByteAt 1).toUInt64
+    Query.check (1 <= count && count <= 8 && 16 + count * 48 <= (← Query.ixLen)) Err.invalidInstructionData
+    return ⟨← Query.arg 8, count⟩
+  compute := fun r _ => Pure.pure r
+  -- the number that the answer carries; the loop then answers the asks
+  fields := fun _ _ _ r => Context.set [.header 0, .seq r.number]
+  event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
+
+/-- The handler with its loop over the asks. -/
+@[inline, dsl_unroll] def quoteSteps : UInt64 → Handler 1 (Fin 1) 64 Quoting Quoting :=
+  withLoop (fun _ => quoteHandler) (quoteLoop 0 Quoting.count)
+
+def quoteEntry (input : Ptr) : SolanaM Unit :=
+  dsl_entry quoteSteps getClockSlot PErr.aliasedAccounts input
+
 /-! ### Dispatch -/
 
-def rows : CheckedDispatch.OpcodeRows := [(1, CheckedDispatch.exactly 2 updateEntry)]
+def rows : CheckedDispatch.OpcodeRows :=
+  [(1, CheckedDispatch.exactly 2 updateEntry), (2, CheckedDispatch.exactly 1 quoteEntry)]
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
