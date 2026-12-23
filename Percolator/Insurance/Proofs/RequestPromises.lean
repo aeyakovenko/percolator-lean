@@ -65,7 +65,8 @@ theorem meets_iff (d : Request) : (9 ≤ d.ix.size ∧ d.Meets (request d.c.slot
     exact Nat.lt_of_lt_of_eq positive limit.symm
 
 theorem succeeds_iff (d : Request) : d.ok ↔ 9 ≤ d.ix.size ∧ d.Meets (request d.c.slot) :=
-  d.quiet_iff request dispatch_rows row (request_safe _) (request_bounded _) (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
+  d.quiet_iff request dispatch_rows row (request_safe _) (request_bounded _)
+    (fun _ _ _ _ => rfl) (fun _ no => nomatch no)
 
 theorem only_and_always : Request.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry request LeanSVM.getClockSlot PErr.aliasedAccounts)

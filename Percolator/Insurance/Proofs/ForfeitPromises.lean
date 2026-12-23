@@ -97,7 +97,8 @@ theorem meets_iff (d : Forfeit) : (1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot
         exact Nat.sub_add_cancel held⟩⟩
 
 theorem succeeds_iff (d : Forfeit) : d.ok ↔ 1 ≤ d.ix.size ∧ d.Meets (forfeit d.c.slot) :=
-  d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ _ => rfl) (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
+  d.quiet_iff forfeit dispatch_rows row (forfeit_safe _) (forfeit_bounded _)
+    (fun _ _ _ _ => rfl) (by decide : ∀ p ∈ (forfeit 0).distinct, p.1 ≠ p.2)
 
 theorem only_and_always : Forfeit.OnlyAndAlwaysIfAllowed :=
   ⟨Attempt.exactlyOf (inner := Handler.entry forfeit LeanSVM.getClockSlot PErr.aliasedAccounts)

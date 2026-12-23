@@ -98,7 +98,8 @@ theorem data_eq : (depositCpi.data (view d) d.c.slot (plan d)).toBytes = d.reque
 theorem did (ok : d.ok) :
     d.Allowed ∧ d.CallMade (deposit d.c.slot) depositCpi (fun _ _ _ => true) (view d) (plan d) := by
   have long : 17 ≤ d.ix.size := by
-    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows dispatch_rows row (by decide)) ok)
+    obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows dispatch_rows row (by decide))
+      ok)
       (by decide)
     obtain ⟨_, _, same, stack, now, _, silent, _, _, _, _, _, _, run, _, _⟩ := ran
     obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from deposit (safe _) (bounded _) d.fits same stack now silent run
