@@ -119,8 +119,30 @@ theorem Good.only_portfolio (g : Good status units gain) {k : Pubkey}
   · exact g.size (a ▸ h.2.1)
   · exact elsewhere status units gain a b h.1
 
+/-- Every account holds SOL. -/
+theorem rich {k : Pubkey} {a : ChainAcct} (h : (chain status units gain).accts k = some a) : a.lamports = 1 := by
+  have h : [market status units gain, portfolio gain, vault].find? (fun a => a.key == k) = some a := h
+  have all : ∀ b ∈ [market status units gain, portfolio gain, vault], b.lamports = 1 := by
+    intro b hb
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+    rcases hb with rfl | rfl | rfl
+    · rfl
+    · rfl
+    · rfl
+  exact all a (List.mem_of_find?_eq_some h)
+
+theorem rich_of {k : Pubkey} {n : Nat} (h : ((chain status units gain).acctOrEmpty k).data.size = n + 1) :
+    ((chain status units gain).acctOrEmpty k).lamports ≠ 0 := by
+  cases e : (chain status units gain).accts k with
+  | some a =>
+    simp only [Chain.acctOrEmpty, e, rich e]
+    decide
+  | none =>
+    simp only [Chain.acctOrEmpty, e] at h
+    exact absurd h (Nat.succ_ne_zero _).symm
+
 theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) (key 1) (key 10) := by
-  refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_⟩
+  refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · obtain rfl := g.only_market hk
     match ps, once, all with
     | [], _, _ => exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
@@ -142,6 +164,9 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
       fun _ => l5⟩
   · obtain rfl := g.only_market hk
     exact g.limits
+  · rcases hk with hk | hk
+    · exact rich_of (n := 463) hk.2.1
+    · exact rich_of (n := 975) hk.2.1
 
 theorem Good.backed (g : Good status units gain) : Backed (chain status units gain) (key 1) (key 10) (key 13) := by
   intro ks once
@@ -164,15 +189,7 @@ theorem Good.backed (g : Good status units gain) : Backed (chain status units ga
 
 theorem live : Live (chain status units gain) [mkt, pfl] := by
   intro k _ a h
-  have h : [market status units gain, portfolio gain, vault].find? (fun a => a.key == k) = some a := h
-  have rich : ∀ b ∈ [market status units gain, portfolio gain, vault], b.lamports = 1 := by
-    intro b hb
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
-    rcases hb with rfl | rfl | rfl
-    · rfl
-    · rfl
-    · rfl
-  rw [rich a (List.mem_of_find?_eq_some h)]
+  rw [rich h]
   decide
 
 /-- The call, from sentence 6. -/

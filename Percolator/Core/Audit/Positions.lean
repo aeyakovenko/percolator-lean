@@ -115,6 +115,8 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
       (l.side ≠ SIDE_FLAT → (marketRec c l.market).status ≠ STATUS_RESOLVED)) ∧
   -- markets are within the program's limits
-  ∀ k, IsMarket c pid dex k → Limits (marketRec c k)
+  (∀ k, IsMarket c pid dex k → Limits (marketRec c k)) ∧
+  -- each of these accounts holds SOL: Solana removes an account without any
+  ∀ k, IsMarket c pid dex k ∨ IsPortfolio c pid dex k → (c.acctOrEmpty k).lamports ≠ 0
 
 end Percolator.Core.Audit.Positions

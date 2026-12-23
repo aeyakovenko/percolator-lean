@@ -379,7 +379,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, rest⟩ := r.sane.2.2 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, rest⟩ := r.sane.2.2.1 r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -435,7 +435,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
   · rw [other_market f hq e]
-    exact r.sane.2.2 q hq
+    exact r.sane.2.2.1 q hq
 
 theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
     (r.after.acctOrEmpty q).lamports = (r.c.acctOrEmpty q).lamports := by
@@ -446,10 +446,20 @@ theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
   · rw [f.marketAfter]
   · rw [now]
 
+theorem rich_after (f : Facts r i l n' k) (q : Pubkey)
+    (hq : IsMarket r.after r.pid r.dex q ∨ IsPortfolio r.after r.pid r.dex q) :
+    (r.after.acctOrEmpty q).lamports ≠ 0 := by
+  have old := r.sane.2.2.2 q (hq.imp (market_same f _ _).mp (portfolio_same f _ _).mp)
+  by_cases e : q ∈ [r.mkt.key, r.pfl.key]
+  · rw [same_sol f q e]
+    exact old
+  · rw [(same_account (pid := r.pid) (dex := r.dex) (f.others q e)).1]
+    exact old
+
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r => by
   obtain ⟨i, l, n', k, f⟩ := facts r
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
-    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f⟩
+    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f, rich_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition
