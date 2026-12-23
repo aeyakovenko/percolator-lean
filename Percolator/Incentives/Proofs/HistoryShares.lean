@@ -12,6 +12,44 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
+/-- `d`, with what the called programs do replaced. -/
+def withCallees {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+    (cpi : VerifyCpiHandler) (linked : List (List UInt8))
+    (returns : (UInt64 → UInt8) → CpiInvocation → Option (List UInt8 × List UInt8))
+    (policy : CpiPolicyNested d.pid cpi) (unlinked : PinnedUnlinked linked) : Attempt entry op n where
+  c := d.c
+  pid := d.pid
+  sg := d.sg
+  ix := d.ix
+  metas := d.metas
+  cpi := cpi
+  linked := linked
+  returns := returns
+  enough := d.enough
+  fits := d.fits
+  opcode := d.opcode
+  policy := policy
+  unlinked := unlinked
+
+/-- A call seen in a history succeeded with what the called programs did there, which need not be what `d` says. -/
+theorem stepped_ran {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : Deployment}
+    {d : Attempt entry op n} (same : dep.entrypoint = entry) (stepped : Stepped dep d) :
+    ∃ cpi linked returns policy unlinked,
+      (withCallees d cpi linked returns policy unlinked).ok ∧
+      (withCallees d cpi linked returns policy unlinked).committed = d.committed := by
+  obtain ⟨program, step⟩ := stepped
+  generalize after : d.committed = c' at step
+  cases step with
+  | @ours _ _ _ _ cpi linked returns post policy _ _ unlinked run _ =>
+    refine ⟨cpi, linked, returns, program ▸ policy, unlinked, ?_⟩
+    rw [same, ← program] at run
+    have ran : entry ACC_MEM_LO (withCallees d cpi linked returns (program ▸ policy) unlinked).start =
+        .ok () post := run
+    refine ⟨⟨post, ran⟩, ?_⟩
+    unfold Attempt.committed
+    rw [ran]
+    rfl
+
 /-- After a successful claim, a submission to its pool is refused, whenever it comes. -/
 theorem submit_refused {dep : Deployment} (a : Claim) (b : Submit) {history : List TxEntry}
     (reached : Reached entry dep a.c) (mine : a.pid = dep.progId) (ok₁ : a.ok) (ok₂ : b.ok)
@@ -36,9 +74,14 @@ theorem submit_refused {dep : Deployment} (a : Claim) (b : Submit) {history : Li
   omega
 
 theorem noSubmitAfterClaim : NoSubmitAfterClaim := by
-  intro dep d₁ d₂ later ok₁ ok₂ pool
-  obtain ⟨reached, ⟨mine, step⟩, -, between, path⟩ := later
-  exact submit_refused d₁ d₂ reached mine ok₁ ok₂ (.entry step path) pool
+  intro dep d₁ d₂ later pool
+  obtain ⟨reached, stepped₁, stepped₂, between, path⟩ := later
+  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, -⟩ := stepped_ran reached.1 stepped₁
+  obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -⟩ := stepped_ran reached.1 stepped₂
+  obtain ⟨mine, step⟩ := stepped₁
+  exact submit_refused (withCallees d₁ cpi linked returns policy unlinked)
+    (withCallees d₂ cpi' linked' returns' policy' unlinked') reached mine ok₁ ok₂
+    (show HistoryPath (EntryStep dep) d₁.c (_ :: between) d₂.c from .entry step path) pool
 
 theorem HistoryPath.append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {xs ys : List TxEntry}
     (first : HistoryPath R a xs b) (then_ : HistoryPath R b ys c) : HistoryPath R a (xs ++ ys) c := by
@@ -65,13 +108,16 @@ theorem unchanged_still {dep : Deployment} {start c c' : Chain} {k : Pubkey} {to
   exact score
 
 theorem sameShares : SameShares := by
-  intro dep d₁ d₂ later ok₁ ok₂ pool
-  obtain ⟨reached, ⟨mine₁, step₁⟩, -, between, path⟩ := later
+  intro dep d₁ d₂ later pool
+  obtain ⟨reached, stepped₁, stepped₂, between, path⟩ := later
   have notSystem := reached.2.1
   have same := reached.1
+  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after₁⟩ := stepped_ran same stepped₁
+  obtain ⟨mine₁, step₁⟩ := stepped₁
+  let a : Claim := withCallees d₁ cpi linked returns policy unlinked
   have whole : HistoryPath (EntryStep dep) d₁.c (_ :: between) d₂.c := .entry step₁ path
-  obtain ⟨-, -, -, -, -, -, -, record₁, -⟩ := claim_onlyIf d₁ ok₁
-  obtain ⟨-, -, -, poolEq, poolData, -⟩ := claim_effect d₁ ok₁
+  obtain ⟨-, -, -, -, -, -, -, record₁, -⟩ := claim_onlyIf a ok₁
+  obtain ⟨-, -, -, poolEq, poolData, -⟩ := claim_effect a ok₁
   have here : PoolIn d₁.c dep.progId d₁.pool.key := mine₁ ▸ record₁
   obtain ⟨-, -, -, -, cap, -⟩ := poolsKept dep d₁.c d₂.c _ d₁.pool.key reached whole here
   have read₂ : poolAt d₂.c d₁.pool.key = d₂.pool.before := by
@@ -91,7 +137,7 @@ theorem sameShares : SameShares := by
     | quiet h => exact still (h _)
     | submit d ok program others =>
       by_cases at_ : d₁.pool.key = d.pool.key
-      · exact (submit_refused d₁ d reached mine₁ ok₁ ok sofar at_).elim
+      · exact (submit_refused a d reached mine₁ ok₁ ok sofar at_).elim
       refine still (others _ (fun chk => ?_) at_)
       obtain ⟨-, -, -, -, -, -, -, ready, -⟩ := submit_onlyIf d ok
       exact notChk (chk ▸ program ▸ rec_before ready.1)
@@ -155,19 +201,21 @@ theorem sameShares : SameShares := by
       simp only [Chain.acctOrEmpty, accts]
   have start : Unchanged dep d₁.c d₁.pool.key d₁.pool.before.totalScore d₁.committed := by
     have first : HistoryPath (EntryStep dep) d₁.c [_] d₁.committed := .entry step₁ (.nil _)
-    have now := now_data ok₁ poolData
-    have lamports : d₁.pool.new.lamports = d₁.pool.old.lamports := congrArg (·.lamports) poolData.2.1
-    have owner : d₁.pool.new.owner = d₁.pool.old.owner := congrArg (·.owner) poolData.2.1
-    refine ⟨⟨_, first⟩, ?_, ?_, ?_⟩
+    have now : a.committed.acctOrEmpty d₁.pool.key = a.pool.new := now_data ok₁ poolData
+    have lamports : a.pool.new.lamports = a.pool.old.lamports := congrArg (·.lamports) poolData.2.1
+    have owner : a.pool.new.owner = a.pool.old.owner := congrArg (·.owner) poolData.2.1
+    rw [← after₁]
+    refine ⟨⟨_, after₁ ▸ first⟩, ?_, ?_, ?_⟩
     · unfold IsPool Rec
       rw [now]
-      exact ⟨owner.trans (mine₁ ▸ record₁.2.1), poolData.2.2.trans record₁.2.2.1, claim_poolStays d₁ ok₁⟩
+      exact ⟨owner.trans (mine₁ ▸ record₁.2.1), poolData.2.2.trans record₁.2.2.1, claim_poolStays a ok₁⟩
     · rw [now, lamports]
       exact poolData.1
     · unfold poolAt
       rw [now]
-      change d₁.pool.after.totalScore = _
+      change a.pool.after.totalScore = _
       rw [poolEq]
+      rfl
   have done := (carry path start).2.2.2
   rw [read₂] at done
   exact done

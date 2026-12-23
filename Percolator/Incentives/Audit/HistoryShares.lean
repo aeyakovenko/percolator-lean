@@ -17,12 +17,11 @@ namespace Percolator.Incentives
 open LeanSVM LeanSVM.Verify
 
 /-- Nothing is submitted to a pool after a claim from it. -/
-def NoSubmitAfterClaim : Prop := ∀ (dep : Deployment) (d₁ : Claim) (d₂ : Submit), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+def NoSubmitAfterClaim : Prop := ∀ (dep : Deployment) (d₁ : Claim) (d₂ : Submit), Later dep d₁ d₂ →
   d₁.pool.key = d₂.pool.key → False
 
 /-- All claims from one pool divide the same cap by the same total. -/
-def SameShares : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
-  d₁.pool.key = d₂.pool.key →
+def SameShares : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.pool.key = d₂.pool.key →
   d₂.pool.before.totalScore = d₁.pool.before.totalScore ∧
   d₂.pool.before.epochMintCap = d₁.pool.before.epochMintCap
 
