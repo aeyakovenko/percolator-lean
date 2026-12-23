@@ -28,7 +28,9 @@ OLD_NAMES = re.compile(
 # the sizes of the old market and portfolio. The old sizes of the DEX (136), the portfolio header (144) and a leg (104)
 # are also a size or an offset in the new records, so a number cannot be told from them.
 OLD_SIZES = re.compile(r"(?<![\w.])(?:464|976)(?![\w.])")
-# a file of another program that speaks of the new records. `svm_call` alone says nothing: the old pages use it too.
+# the programs that read Core's records: every file of theirs is checked. Of the other programs only the files that
+# speak of the new records are; `svm_call` alone says nothing, the old pages use it too.
+READERS = ("Insurance", "Reward", "Matcher", "Oracle")
 RECORDS = re.compile(r"Percolator\.Records|\bRec\.(?:Market|Portfolio|Dex|Leg)\b")
 
 
@@ -62,7 +64,8 @@ def old_text():
     """Every line of a file on the new records that names an old record or writes its size."""
     core = {pathlib.Path(m.replace(".", "/") + ".lean") for m in new_modules()}
     around = (p for p in pathlib.Path("Percolator").rglob("*.lean")
-              if p.parts[1] != "Core" and RECORDS.search(p.read_text()) and p.name != "Records.lean")
+              if p.parts[1] != "Core" and p.name != "Records.lean"
+              and (p.parts[1].startswith(READERS) or RECORDS.search(p.read_text())))
     bad = []
     for path in sorted(core | set(around)):
         for number, line in enumerate(code(path.read_text()).split("\n"), 1):
