@@ -13,18 +13,18 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslLoop
 open Percolator Percolator.PercolatorVault
 open Percolator.PercolatorVault.Queue
 
-/-- A successful step of the model without a call, from `Handler.works`: any handler with no `after`. -/
-private theorem works_quiet {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler k (Fin n) len α β)
+/-- A successful step of the model without a call, from `Handler.works`: a run whose `after` does nothing. -/
+theorem works_quiet {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler k (Fin n) len α β)
     (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (safe : (h c.slot).toUpdateN.Safe) (bound : (h c.slot).toUpdateN.Bounded) {dupErr : UInt64}
-    (quiet : ∀ a slot new p, (h c.slot).after a slot new p = Pure.pure ())
     (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length) (unique : ((ms.take n).map TxAccMeta.key).Nodup)
     (long : len.toNat ≤ ix.size) {v : α} {new : β}
     (sat : ∀ p ∈ (h c.slot).specs, p.2.Sat (trailingInputs c ms sg ix pid (prefixIndex n count) n) p.1)
     (apart : ∀ p ∈ (h c.slot).distinct, (trailingInputs c ms sg ix pid (prefixIndex n count) n).key p.1 ≠
       (trailingInputs c ms sg ix pid (prefixIndex n count) n).key p.2)
     (read : (h c.slot).read.eval (trailingInputs c ms sg ix pid (prefixIndex n count) n) = .ok v)
-    (computed : ((h c.slot).compute v c.slot).eval = .ok new) :
+    (computed : ((h c.slot).compute v c.slot).eval = .ok new)
+    (quiet : ∀ p, (h c.slot).after v c.slot new p = Pure.pure ()) :
     ∃ after, RanCalling (Handler.entry h getClockSlot dupErr) c ms sg ix pid after [] := by
   classical
   let d : Deployment := ⟨pid, Handler.entry h getClockSlot dupErr, fun _ => True, fun _ => False, fun _ => True,
@@ -66,32 +66,38 @@ private theorem exactSize_pass {ι : Type} {l : Nat} {x : Inputs ι} {i : ι} {n
   dsl_unpack exactSize
   rw [size, UInt64.ofNat_toNat]
 
-/-- A position that is ready passes `freshLeg`. -/
-private theorem freshLeg_ready {x : Inputs (Fin 5)} {c : Chain} {core portfolio : Pubkey} {passed : List Pubkey}
-    {i : Fin 8} (ready : PositionReady c core portfolio passed i.val) (own : x.acct 3 = c.acctOrEmpty portfolio)
-    (named : x.key 4 = core)
-    (rest : ∀ market ∈ passed, ∀ m d, ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market) :
-    (freshLeg (l := 17) true 3 marketSpec (Pure.pure ()) c.slot i).eval x = .ok () := by
-  have active := legOff_eq i LegOff.active (by decide +kernel)
-  have side := legOff_eq i LegOff.side (by decide +kernel)
-  have refreshed := legOff_eq i LegOff.lastRefreshSlot (by decide +kernel)
-  have unmarked := legOff_eq i LegOff.bankruptMark (by decide +kernel)
-  have market := legOff_eq i LegOff.market (by decide +kernel)
-  have entry := legOff_eq i LegOff.entryK (by decide +kernel)
-  have post := legOff_eq i LegOff.postOracle (by decide +kernel)
-  unfold legOff at active side refreshed unmarked market entry post
+/-- A position that is ready passes `freshLeg`, if the market's record of the vault's Core passes what is asked of
+    it. -/
+theorem freshLeg_ready {l : Nat} {pfl : Fin 5} {spec : AccountSpec (Option (Fin 5))}
+    {owned : Query (Option (Fin 5)) l Unit} {x : Inputs (Fin 5)} {c : Chain} {core portfolio : Pubkey}
+    {passed : List Pubkey} {i : Fin 8} (ready : PositionReady c core portfolio passed i.val)
+    (own : x.acct pfl = c.acctOrEmpty portfolio)
+    (rest : ∀ market ∈ passed, ∀ m d, ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market)
+    (asked : ∀ e market, e.acct = c.acctOrEmpty market →
+      Record c core market Market.size MktOff.magic MAGIC_MARKET → (c.acctOrEmpty market).lamports ≠ 0 →
+      (AccountSpec.check (l := l) none spec).eval (x.extend e) = .ok () ∧ owned.eval (x.extend e) = .ok ()) :
+    (freshLeg true pfl spec owned c.slot i).eval x = .ok () := by
+  have at_ (off : UInt64) (small : off.toNat < 104) :
+      ((legs pfl).fieldOff i.val off.toNat).toNat = (positionAt i.val off).toNat := legOff_eq i off small
+  have active := at_ LegOff.active (by decide +kernel)
+  have side := at_ LegOff.side (by decide +kernel)
+  have refreshed := at_ LegOff.lastRefreshSlot (by decide +kernel)
+  have unmarked := at_ LegOff.bankruptMark (by decide +kernel)
+  have market := at_ LegOff.market (by decide +kernel)
+  have entry := at_ LegOff.entryK (by decide +kernel)
+  have post := at_ LegOff.postOracle (by decide +kernel)
   dsl_unpack freshLeg
   refine ⟨_, rfl, _, rfl, ?_⟩
   split
   case isFalse => rfl
   next open_ =>
-    change (byteArrayRead (x.acct 3).data ((legs (3 : Fin 5)).fieldOff i.val LegOff.active.toNat).toNat != 0 &&
-      byteArrayRead (x.acct 3).data ((legs (3 : Fin 5)).fieldOff i.val LegOff.side.toNat).toNat != SIDE_FLAT) = true
+    change (byteArrayRead (x.acct pfl).data ((legs pfl).fieldOff i.val LegOff.active.toNat).toNat != 0 &&
+      byteArrayRead (x.acct pfl).data ((legs pfl).fieldOff i.val LegOff.side.toNat).toNat != SIDE_FLAT) = true
       at open_
     rw [own, active, side] at open_
-    have isSide : byteArrayRead (x.acct (legs (3 : Fin 5)).acct).data ((legs (3 : Fin 5)).fieldOff i.val
+    have isSide : byteArrayRead (x.acct (legs pfl).acct).data ((legs pfl).fieldOff i.val
         LegOff.side.toNat).toNat = byteAt c portfolio (positionAt i.val LegOff.side) := by
-      change byteArrayRead (x.acct 3).data _ = _
+      change byteArrayRead (x.acct pfl).data _ = _
       rw [own, side]
       rfl
     rw [isSide]
@@ -99,46 +105,29 @@ private theorem freshLeg_ready {x : Inputs (Fin 5)} {c : Chain} {core portfolio 
     obtain ⟨isRefreshed, isUnmarked, member, ⟨owner, size, magic⟩, live, isEntry, current, after⟩ :=
       ready open_.1 open_.2
     refine ok_then rfl (ok_then (a := ()) (ite_eq_left ?_) (ok_then rfl (ok_then (a := ()) (ite_eq_left ?_) ?_)))
-    · change byteArrayReadU64 (x.acct 3).data
-        ((legs (3 : Fin 5)).fieldOff i.val LegOff.lastRefreshSlot.toNat).toNat = c.slot
+    · change byteArrayReadU64 (x.acct pfl).data
+        ((legs pfl).fieldOff i.val LegOff.lastRefreshSlot.toNat).toNat = c.slot
       rw [own, refreshed]
       exact isRefreshed
-    · change byteArrayRead (x.acct 3).data ((legs (3 : Fin 5)).fieldOff i.val LegOff.bankruptMark.toNat).toNat = 0
+    · change byteArrayRead (x.acct pfl).data ((legs pfl).fieldOff i.val LegOff.bankruptMark.toNat).toNat = 0
       rw [own, unmarked]
       exact isUnmarked
-    have key : ((legs (3 : Fin 5)).key i LegOff.market.toNat).get x =
+    have key : ((legs pfl).key i LegOff.market.toNat).get x =
         keyAt c portfolio (positionAt i.val LegOff.market) := by
-      change byteArrayReadPubkey (x.acct 3).data _ = _
+      change byteArrayReadPubkey (x.acct pfl).data _ = _
       rw [own, market]
       rfl
     obtain ⟨e, found, acct⟩ := rest _ member PErr.stalePortfolioLeg PErr.aliasedAccounts
     rw [← key] at found
     refine ok_then found ?_
     have data : (x.extend e).acct none = c.acctOrEmpty (keyAt c portfolio (positionAt i.val LegOff.market)) := acct
-    have sat : AccountSpec.Sat (x.extend e) none marketSpec :=
-      { writable := (fun h => nomatch h)
-        signer := (fun h => nomatch h)
-        owner := by
-          change ((x.extend e).acct none).owner = x.key 4
-          rw [data, named]
-          exact owner
-        minSize := fun _ => by
-          rw [data, size, UInt64.ofNat_toNat]
-          exact UInt64.le_refl _
-        magic := (fun _ _ h => nomatch h)
-        tag := fun off expected h => by
-          cases h
-          rw [data]
-          exact magic
-        lamports := fun _ => by
-          rw [data]
-          exact live }
-    refine ok_then (a := ()) ((AccountSpec.check_eval_ok_iff (l := 17) none marketSpec _).mpr sat) ?_
-    refine ok_then (a := ()) rfl ?_
+    obtain ⟨checked, passes⟩ := asked e _ acct ⟨owner, size, magic⟩ live
+    refine ok_then (a := ()) checked ?_
+    refine ok_then (a := ()) passes ?_
     refine ok_then (a := ()) (exactSize_pass (by rw [data]; exact size)) ?_
     refine ok_then rfl (ok_then rfl (ok_then (a := ()) (ite_eq_left ?_) (ok_then rfl (ok_then rfl
       (ok_then (a := ()) (ite_eq_left ?_) (ok_then rfl (ite_eq_left ?_)))))))
-    · change byteArrayReadU64 (x.acct 3).data ((legs (3 : Fin 5)).fieldOff i.val LegOff.entryK.toNat).toNat =
+    · change byteArrayReadU64 (x.acct pfl).data ((legs pfl).fieldOff i.val LegOff.entryK.toNat).toNat =
         byteArrayReadU64 ((x.extend e).acct none).data
           (if byteAt c portfolio (positionAt i.val LegOff.side) = SIDE_LONG then MktOff.kLong else MktOff.kShort).toNat
       rw [own, data, entry]
@@ -151,9 +140,9 @@ private theorem freshLeg_ready {x : Inputs (Fin 5)} {c : Chain} {core portfolio 
       · exact .inr (current live)
       · exact .inl live
     · change (byteArrayReadU64 ((x.extend e).acct none).data _ != c.slot ||
-        byteArrayRead (x.acct 3).data _ == 1) = true
+        byteArrayRead (x.acct pfl).data _ == 1) = true
       rw [data, own]
-      change (_ || byteArrayRead (c.acctOrEmpty portfolio).data ((legs (3 : Fin 5)).fieldOff i.val _).toNat == 1) = true
+      change (_ || byteArrayRead (c.acctOrEmpty portfolio).data ((legs pfl).fieldOff i.val _).toNat == 1) = true
       rw [post]
       simp only [Bool.or_eq_true, bne_iff_ne, beq_iff_eq]
       exact after
@@ -178,7 +167,7 @@ private theorem writable_of {ms : List TxAccMeta} (writable : ∀ m ∈ ms.take 
   exact List.any_eq_true.mpr ⟨ms[i], List.getElem_mem at_, by simp [writable _ member]⟩
 
 /-- A record of the program, as the spec of a vault or a receipt asks for it. -/
-private theorem record_sat {ι : Type} {c : Chain} {pid k : Pubkey} {x : Inputs ι} {i : ι} {size magicOff : UInt64}
+theorem record_sat {ι : Type} {c : Chain} {pid k : Pubkey} {x : Inputs ι} {i : ι} {size magicOff : UInt64}
     {magic : UInt32} (record : Record c pid k size magicOff magic) (live : (c.acctOrEmpty k).lamports ≠ 0)
     (acct : x.acct i = c.acctOrEmpty k) (program : x.pid = pid) (writable : x.writable i = true) :
     AccountSpec.Sat x i
@@ -260,7 +249,7 @@ theorem cancelWorks : CancelWorks := by
       exact enough
     exact ok_then (a := v.queued - v.pending) (ite_eq_left le) rfl
   obtain ⟨after, ran⟩ := works_quiet cancel c ms sg ix pid (cancel_safe _) (cancel_bounded _)
-    (dupErr := PErr.aliasedAccounts) (fun _ _ _ _ => rfl) S.bounds count (keys_take S 3)
+    (dupErr := PErr.aliasedAccounts) S.bounds count (keys_take S 3)
     (show 1 ≤ ix.size from tagged) (v := v)
     (fun p hp => by
       simp only [cancel, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -272,11 +261,51 @@ theorem cancelWorks : CancelWorks := by
       simp only [cancel, List.mem_cons, List.not_mem_nil, or_false] at hp
       subst hp
       exact distinct)
-    read computed
+    read computed (fun _ => rfl)
   exact ⟨after, cancelEntry_ran S.bounds three ran⟩
 
 private theorem add_pass {a b : UInt64} (fits : a.toNat + b.toNat < 2 ^ 64) : (Scalar.add a b).eval = .ok (a + b) :=
   ite_eq_left fits
+
+/-- Every account passed after the fifth is found by its key. -/
+theorem trailing_found {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    (S : LocalTxSetup c ms sg ix pid) (count : 5 ≤ ms.length) :
+    ∀ market ∈ (ms.drop 5).map (·.key), ∀ m d,
+      ∃ e, findEval market m d (trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).rest = .ok e ∧
+        e.acct = c.acctOrEmpty market := by
+  generalize xIs : trailingInputs c ms sg ix pid (prefixIndex 5 count) 5 = x
+  have inX : x.rest = (trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).rest := by rw [xIs]
+  have once : ∀ e ∈ x.rest, e.dup = false := fun e member => by
+    rw [inX] at member
+    obtain ⟨j, -, rfl⟩ := mem_trailingEntries member
+    refine decide_eq_false fun before => ?_
+    obtain ⟨m, hm, same⟩ := List.mem_map.mp before
+    obtain ⟨i, hi, rfl⟩ := List.mem_take_iff_getElem.mp hm
+    have below : i < j.val := Nat.lt_of_lt_of_le hi (Nat.min_le_left _ _)
+    have at_ : i < ms.length := Nat.lt_trans below j.isLt
+    refine keys_distinct S at_ j.isLt below ?_
+    simp only [List.getD_eq_getElem?_getD, at_, j.isLt, getElem?_pos, Option.getD_some]
+    exact same
+  intro market member m d
+  obtain ⟨meta_, inDrop, same⟩ := List.mem_map.mp member
+  obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp inDrop
+  rw [List.getElem_drop] at at_
+  have small : 5 + i < ms.length := by
+    rw [List.length_drop] at hi
+    omega
+  have inRest : trailingEntry c ms sg ⟨5 + i, small⟩ ∈ x.rest := by
+    rw [inX]
+    refine List.mem_map.mpr ⟨⟨5 + i, small⟩, List.mem_iff_getElem.mpr ⟨i, ?_, ?_⟩, rfl⟩
+    · simp only [List.length_drop, List.length_finRange]
+      omega
+    · simp
+  obtain ⟨e, inside, sameKey, found⟩ := findEval_of_mem (missing := m) (dupErr := d) once
+    ⟨_, inRest, show ms[(⟨5 + i, small⟩ : Fin ms.length)].key = market by rw [← same, ← at_]; rfl⟩
+  refine ⟨e, found, ?_⟩
+  rw [inX] at inside
+  obtain ⟨j, -, rfl⟩ := mem_trailingEntries inside
+  change c.acctOrEmpty ms[j].key = _
+  rw [show ms[j].key = market from sameKey]
 
 theorem requestWorks : RequestWorks := by
   intro c pid ms sg ix S key asked shares total count writable long signed isVault isReceipt isPortfolio live0 live1
@@ -292,35 +321,7 @@ theorem requestWorks : RequestWorks := by
   have distinct : x.key 0 ≠ x.key 1 := by
     rw [keys, keys]
     exact keys_distinct S (by omega) (by omega) Nat.zero_lt_one
-  have once : ∀ e ∈ x.rest, e.dup = false := fun e member => by
-    obtain ⟨j, -, rfl⟩ := mem_trailingEntries member
-    refine decide_eq_false fun before => ?_
-    obtain ⟨m, hm, same⟩ := List.mem_map.mp before
-    obtain ⟨i, hi, rfl⟩ := List.mem_take_iff_getElem.mp hm
-    have below : i < j.val := Nat.lt_of_lt_of_le hi (Nat.min_le_left _ _)
-    have at_ : i < ms.length := Nat.lt_trans below j.isLt
-    refine keys_distinct S at_ j.isLt below ?_
-    simp only [List.getD_eq_getElem?_getD, at_, j.isLt, getElem?_pos, Option.getD_some]
-    exact same
-  have rest : ∀ market ∈ (ms.drop 5).map (·.key), ∀ m d,
-      ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market := fun market member m d => by
-    obtain ⟨meta_, inDrop, same⟩ := List.mem_map.mp member
-    obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp inDrop
-    rw [List.getElem_drop] at at_
-    have small : 5 + i < ms.length := by
-      rw [List.length_drop] at hi
-      omega
-    have inRest : trailingEntry c ms sg ⟨5 + i, small⟩ ∈ x.rest := by
-      refine List.mem_map.mpr ⟨⟨5 + i, small⟩, List.mem_iff_getElem.mpr ⟨i, ?_, ?_⟩, rfl⟩
-      · simp only [List.length_drop, List.length_finRange]
-        omega
-      · simp
-    obtain ⟨e, inside, sameKey, found⟩ := findEval_of_mem (missing := m) (dupErr := d) once
-      ⟨_, inRest, show ms[(⟨5 + i, small⟩ : Fin ms.length)].key = market by rw [← same, ← at_]; rfl⟩
-    refine ⟨e, found, ?_⟩
-    obtain ⟨j, -, rfl⟩ := mem_trailingEntries inside
-    change c.acctOrEmpty ms[j].key = _
-    rw [show ms[j].key = market from sameKey]
+  have rest := trailing_found S count
   obtain ⟨isCore, isOwn, portfolio⟩ := isPortfolio
   have total3 : (c.acctOrEmpty (key 3)).data.size = PflOff.size.toNat := portfolio.2.1
   let v : PercolatorVault.Queue.Request :=
@@ -389,7 +390,27 @@ theorem requestWorks : RequestWorks := by
       rw [UInt64.toNat_sub_of_le _ _ fits, totalIs]
       exact dead
     · refine (SlotTable.allSlots_eval_ok_iff (legs 3) _ _).mpr fun i => ?_
-      exact freshLeg_ready (ready i.val i.isLt) (acct 3) (keys 4) rest
+      refine freshLeg_ready (ready i.val i.isLt) (acct 3) rest fun e market same record live => ⟨?_, rfl⟩
+      obtain ⟨owner, size, magic⟩ := record
+      have data : (x.extend e).acct none = c.acctOrEmpty market := same
+      refine (AccountSpec.check_eval_ok_iff (l := 17) none marketSpec _).mpr
+        { writable := (fun h => nomatch h)
+          signer := (fun h => nomatch h)
+          owner := by
+            change ((x.extend e).acct none).owner = x.key 4
+            rw [data, keys 4]
+            exact owner
+          minSize := fun _ => by
+            rw [data, size, UInt64.ofNat_toNat]
+            exact UInt64.le_refl _
+          magic := (fun _ _ h => nomatch h)
+          tag := fun off expected h => by
+            cases h
+            rw [data]
+            exact magic
+          lamports := fun _ => by
+            rw [data]
+            exact live }
   have value : (v.free + v.locked).toNat =
       (word c (key 3) PflOff.capital).toNat + (word c (key 3) PflOff.totalLockedMm).toNat := by
     rw [freeIs, lockedIs, UInt64.toNat_add, Nat.mod_eq_of_lt valueFits]
@@ -438,7 +459,7 @@ theorem requestWorks : RequestWorks := by
         rw [acct]
         exact live3 }
   obtain ⟨after, ran⟩ := works_quiet request c ms sg ix pid (request_safe _) (request_bounded _)
-    (dupErr := PErr.aliasedAccounts) (fun _ _ _ _ => rfl) S.bounds count (keys_take S 5)
+    (dupErr := PErr.aliasedAccounts) S.bounds count (keys_take S 5)
     (show 17 ≤ ix.size from long) (v := v)
     (fun p hp => by
       simp only [request, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -451,7 +472,7 @@ theorem requestWorks : RequestWorks := by
       simp only [request, List.mem_cons, List.not_mem_nil, or_false] at hp
       subst hp
       exact distinct)
-    read computed
+    read computed (fun _ => rfl)
   rw [← requestEntry_eq] at ran
   exact ⟨after, ran⟩
 

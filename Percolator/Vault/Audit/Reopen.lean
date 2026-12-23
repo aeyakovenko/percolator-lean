@@ -17,7 +17,7 @@ short can be paused again at once, and the day starts anew.
 Accounts: vault, portfolio, authority, matcher program, matcher context. The second way also needs each market of an
 open position, once; the first and third need the five alone.
 
-Not stated here: that reopening works whenever one of the three conditions holds.
+Not stated here: that reopening works when the AMM has to be told to go on.
 -/
 namespace Percolator.Vault.Audit.Reopen
 
@@ -100,5 +100,45 @@ def NothingElseChanges : Prop := ∀ r : Reopen,
     word r.after r.vault off = word r.c r.vault off) ∧
   (r.after.acctOrEmpty r.vault).lamports = (r.c.acctOrEmpty r.vault).lamports ∧
   (r.after.acctOrEmpty r.vault).owner = (r.c.acctOrEmpty r.vault).owner
+
+/-! ## When it works
+
+Here for an AMM that has not been told to stop, such as one that never quotes: then no call is made. -/
+
+/-- The accounts of a paused vault: its portfolio, and the AMM and context the two name. -/
+def Addressed (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) : Prop :=
+  let key := fun i => (metas.getD i ⟨default, false⟩).key
+  (metas.map (·.key)).Nodup ∧ 5 ≤ metas.length ∧
+  (metas.getD 0 ⟨default, false⟩).isWritable = true ∧ (metas.getD 4 ⟨default, false⟩).isWritable = true ∧
+  IsVault c pid (key 0) ∧ IsVaultPortfolio c (key 0) (keyAt c (key 0) PvOff.percProg) (key 1) ∧
+  key 3 = keyAt c (key 0) PvOff.allowedMatcherProg ∧ key 4 = keyAt c (key 1) PflOff.matcherCtx ∧
+  keyAt c (key 1) PflOff.owner = key 2 ∧
+  (c.acctOrEmpty (key 4)).owner = key 3 ∧ (c.acctOrEmpty (key 4)).data.size = AmmOff.size.toNat ∧
+  byteArrayReadU32 (c.acctOrEmpty (key 4)).data AmmOff.magic.toNat = MAGIC_MRET ∧
+  (c.acctOrEmpty (key 0)).lamports ≠ 0 ∧ (c.acctOrEmpty (key 4)).lamports ≠ 0
+
+/-- The vault was paused in a slot that is not in the future. -/
+def Paused (c : Chain) (vault : Pubkey) : Prop :=
+  word c vault PvOff.ammExitEpoch ≠ 0 ∧ (word c vault PvOff.ammExitEpoch).toNat ≤ c.slot.toNat
+
+/-- 5. A pause always ends: about a day after it (and the wait), or as soon as nobody is waiting, anyone reopens the
+    vault with the five accounts alone. No market, no price feed and no signature is needed. -/
+def ReopenAlwaysWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray), LocalTxSetup c metas sg ix pid →
+  let key := fun i => (metas.getD i ⟨default, false⟩).key
+  Addressed c pid metas → 0 < ix.size → Paused c (key 0) → (NobodyWaits c (key 0) ∨ Waited c (key 0) 216000) →
+  ¬ Stopping c (key 4) → ∃ after, RanCalling reopenEntry c metas sg ix pid after []
+
+/-- 6. When the vault can pay everybody, anyone reopens it 750 slots after every earlier request is due, by passing
+    the markets of its open positions, each once, on an up-to-date portfolio. -/
+def ReopenWorksWhenItCanPay : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray), LocalTxSetup c metas sg ix pid →
+  let key := fun i => (metas.getD i ⟨default, false⟩).key
+  Addressed c pid metas → 0 < ix.size → Paused c (key 0) → Waited c (key 0) 750 → ¬ Short c (key 0) (key 1) →
+  0 < (word c (key 0) PvOff.totalShares).toNat →
+  (word c (key 0) PvOff.totalPendingShares).toNat ≤ (word c (key 0) PvOff.totalShares).toNat →
+  (word c (key 1) PflOff.capital).toNat + (word c (key 1) PflOff.totalLockedMm).toNat < 2 ^ 64 →
+  UpToDate c (keyAt c (key 0) PvOff.percProg) (key 1) ((metas.drop 5).map (·.key)) →
+  ¬ Stopping c (key 4) → ∃ after, RanCalling reopenEntry c metas sg ix pid after []
 
 end Percolator.Vault.Audit.Reopen
