@@ -383,6 +383,38 @@ theorem side_left {oi raw mine : UInt64} (h : oi ≤ raw) (inside : mine.toNat �
   · omega
   · exact side_after h inside
 
+/-- Lent insurance after a call: the pool is empty, or nothing is lent. -/
+theorem lending_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (m : l ∈ r.mine)
+    (old : Lending (r.m l)) : Lending (marketAt r.after l.market) := by
+  obtain ⟨either, limit, ratio⟩ := old
+  have only := only_sides which h m
+  have bps : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [only]
+  have num : (marketAt r.after l.market).resolvedNum = (r.m l).resolvedNum := by rw [only]
+  have den : (marketAt r.after l.market).resolvedDen = (r.m l).resolvedDen := by rw [only]
+  obtain ⟨pool, -, lent, -, -⟩ := marketMoney r which h l m
+  have zero (x : UInt64) (e : x.toNat = 0) : x = 0 := UInt64.toNat_inj.mp e
+  have side : (r.m l).realizedPool.toNat = 0 ∨ (r.m l).insFronted.toNat = 0 :=
+    either.imp (fun e => by rw [e]; rfl) (fun e => by rw [e]; rfl)
+  refine ⟨?_, fun none_ => ?_, by rw [num, den]; exact ratio⟩
+  · by_cases now : (marketAt r.after l.market).insFronted = 0
+    · exact .inr now
+    · refine .inl (zero _ ?_)
+      have some_ : (marketAt r.after l.market).insFronted.toNat ≠ 0 := fun e => now (zero _ e)
+      omega
+  · rw [bps] at none_
+    have was : (r.m l).insFronted.toNat = 0 := by rw [limit none_]; rfl
+    have paid : r.paid l ≤ (r.m l).realizedPool.toNat := by
+      have nothing : funds (r.m l) = (r.m l).realizedPool.toNat := by
+        unfold funds
+        rw [none_]
+        simp
+      unfold Call.paid
+      dsimp only
+      split
+      · next can => omega
+      · exact Nat.zero_le _
+    exact zero _ (by omega)
+
 theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey)
     (isM : MarketOf r.after r.pid r.dex.key k) : Limits (marketAt r.after k) := by
   have isM := (market_iff which h k).mp isM
@@ -404,10 +436,11 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       rw [one] at inL inS
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
       have apart : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
-      unfold Call.m at age status winds rawL rawS downL downS keepS keepL only
+      have lending := lending_after which h m
+      unfold Call.m at age status winds rawL rawS downL downS keepS keepL only lending
       generalize marketAt r.after l.market = m' at *
       generalize marketAt r.c l.market = m0 at *
-      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, -⟩ := old
+      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, -, keys⟩ := old
       have ends : m'.status = STATUS_ACTIVE ∨ m'.status = STATUS_WINDDOWN := by
         rcases status with s | s
         · rw [s]
@@ -486,8 +519,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
             exact shareKept_of_not_cut no
           · simp only [long, ↓reduceIte] at no
             exact (shareKept_of_not_cut no).symm
-        rw [only] at kept ⊢
-        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_, kept⟩
+        rw [only] at kept lending ⊢
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_, kept, keys.1, lending keys.2⟩
     · have noLoan : (marketAt r.after l.market).status = STATUS_RESOLVED →
           (marketAt r.after l.market).insFronted = 0 := by
         intro done
@@ -507,10 +540,11 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         change _ = 0
         simp only [Nat.zero_sub, Nat.add_zero, show (0 : UInt64).toNat = 0 from rfl] at money
         omega
-      rw [onlyMoneyMoves which h m broke] at noLoan ⊢
-      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, kept⟩ := old
+      have lending := lending_after which h m
+      rw [onlyMoneyMoves which h m broke] at noLoan lending ⊢
+      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, kept, keys⟩ := old
       exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice,
-        noLoan, kept⟩
+        noLoan, kept, keys.1, lending keys.2⟩
   · unfold marketAt at old ⊢
     rw [same]
     exact old

@@ -99,7 +99,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 ### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,128 B`)
 
 The rows for ops 6/8/24, 7, 9/25/21, 14 and 22 were measured before lean-svm 1023dc3, which added the token
-program check to declared transfers. The row for op 19 is from lean-svm 160f15a. The other rows with numbers are from
+program check to declared transfers. The row for op 19 is from lean-svm 7702a76. The other rows with numbers are from
 1023dc3.
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |

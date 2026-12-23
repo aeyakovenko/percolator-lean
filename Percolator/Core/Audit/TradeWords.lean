@@ -1,10 +1,13 @@
+import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Portfolio
 
-/-! # Words for the promises about trades (Ops 11 and 23)
+/-! # The words of a trade (Op 11 and Op 23)
 
-What one agreed trade in one market does to both traders, when the market allows it, and when both can afford it. -/
+What a position, cash, a fill, its cost and the credit are, read from the chain. The sentences about the trade are
+written with these words. -/
 namespace Percolator.Core.Audit.TradeText
-open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Impl
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.PortfolioText (resultOf)
 
 /-! ### Words -/
@@ -159,5 +162,9 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
+
+/-- One successful call: two portfolios `a` and `b` and what they traded, each fill in another market. -/
+structure Deal where
+  (before after : Chain) (pid dex a b : Pubkey) (fills : List Fill)
 
 end Percolator.Core.Audit.TradeText

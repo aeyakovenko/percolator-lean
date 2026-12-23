@@ -1,3 +1,4 @@
+import Percolator.Records
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.ExactAccounts
@@ -55,9 +56,9 @@ open Setup LeanSVM.Verify.Query in
 
 open Setup LeanSVM.Verify.Query in
 @[inline] def setupRead : Query (Fin 10) 25 SetupRead := do
-  check (← same (.field market MktOff.dex) (.account dex)) RErr.mktMismatch
-  check (← same (.field dex DexOff.quoteMint) (.account quoteMint)) RErr.mintMismatch
-  check (← same (.field market MktOff.rewardRecipient) (.account authority)) RErr.recipientBad
+  check (← same (.field market Percolator.Rec.Market.dexOff) (.account dex)) RErr.mktMismatch
+  check (← same (.field dex Percolator.Rec.Dex.quoteMintOff) (.account quoteMint)) RErr.mintMismatch
+  check (← same (.field market Percolator.Rec.Market.rewardRecipientOff) (.account authority)) RErr.recipientBad
   emptyVault quoteVault quoteMint
   emptyVault targetEscrow targetMint
   check ((← byte quoteMint 45) == 1) RErr.mintMismatch
@@ -67,8 +68,8 @@ open Setup LeanSVM.Verify.Query in
            quoteDecimals := ← byte quoteMint 44
            targetDecimals := ← byte targetMint 44
            quoteFreeze := ← tag quoteMint 46
-           allowFreeze := ← byte dex DexOff.allowFreeze
-           marketId := ← word market MktOff.marketId
+           allowFreeze := ← byte dex Percolator.Rec.Dex.allowFreezeOff
+           marketId := ← word market Percolator.Rec.Market.marketIdOff
            coreKey := ← readKey core
            dexKey := ← readKey dex
            marketKey := ← readKey market
@@ -128,10 +129,12 @@ open Setup in
   specs := [
     (config, { writable := true, signer := true, owner := .program, minSize := RewOff.size,
                exactSize := some RewOff.size, tag := some (RewOff.magic, 0), errTag := PErr.invalidMagic }),
-    (dex, { owner := .account core, minSize := DexOff.size, exactSize := some DexOff.size,
-            tag := some (DexOff.magic, MAGIC_DEX), errTag := PErr.invalidMagic }),
-    (market, { owner := .account core, minSize := MktOff.size, exactSize := some MktOff.size,
-               tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic }),
+    (dex, { owner := .account core, minSize := Percolator.Rec.Dex.size,
+               exactSize := some Percolator.Rec.Dex.size,
+            tag := some ((0 : UInt64), MAGIC_DEX), errTag := PErr.invalidMagic }),
+    (market, { owner := .account core, minSize := Percolator.Rec.Market.size,
+               exactSize := some Percolator.Rec.Market.size,
+               tag := some ((0 : UInt64), MAGIC_MARKET), errTag := PErr.invalidMagic }),
     (quoteMint, { owner := .account token, minSize := 82, exactSize := some 82 }),
     (quoteVault, { owner := .account token, minSize := 165, exactSize := some 165 }),
     (targetMint, { owner := .account token, minSize := 82, exactSize := some 82 }),

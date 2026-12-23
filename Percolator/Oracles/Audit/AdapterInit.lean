@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseWords
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Oracle.Impl.Adapter
 
 /-!
@@ -20,7 +20,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.OracleAdapter
 accounts InitAcc := adapter, authority, core, market, feed
 
 svm_call Init accounts InitAcc entry Percolator.Oracle.Adapter.dispatch opcode 0
-  records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Core.Rec.Market
+  records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Rec.Market
 
 /-! ### The instruction data: 109 bytes -/
 
@@ -32,7 +32,7 @@ structure Args where
   maxFeedAge    : UInt64
   maxConfBps    : UInt64
   fundingBps    : UInt64
-  /-- Zeros pin no id. -/
+  /-- Zeros pin no id, which a Pyth feed does not allow. -/
   feedId        : Pubkey
   quoteFeedId   : Pubkey
   /-- After-hours: the average is used when the feed has stopped. -/
@@ -57,6 +57,10 @@ structure Args.Allowed (a : Args) : Prop where
   hybridByte : a.hybrid ≤ 1
   alpha      : a.alphaBps ≤ BPS_DEN
   deviation  : a.maxDevBps ≤ BPS_DEN
+  /-- A Pyth feed is pinned by its id, not only by its account: the account can be rewritten to hold
+  another feed. -/
+  pinned     : a.feedType = FEED_PYTH_V2 → a.feedId ≠ default
+  quotePinned : a.hasQuote = 1 → a.quoteFeedType = FEED_PYTH_V2 → a.quoteFeedId ≠ default
   /-- Without an average there is nothing to configure for one. -/
   noAverage  : a.alphaBps = 0 → a.hybrid = 0 → a.maxDevBps = 0
 
@@ -87,7 +91,7 @@ structure Init.Allowed (d : Init) : Prop where
   authority : AtCanonical (seeds d.adapter.key) d.pid d.authority.key
   /-- `market` is a market of the program `core` (owned by it, of a market's size, with its marker)
   that takes its prices from `authority`. -/
-  market    : IsRecord d.market.old d.core.key Percolator.Core.Rec.Market.size
+  market    : IsRecord d.market.old d.core.key Percolator.Rec.Market.size
                 Percolator.MAGIC_MARKET
   named     : d.market.before.oracleAuth = d.authority.key
   feed      : d.feed.old.lamports ≠ 0

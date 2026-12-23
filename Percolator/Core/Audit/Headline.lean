@@ -1,8 +1,7 @@
 import LeanSVM.Verify.PromiseHistory
 import Percolator.Core.Audit.CreateMarket
-import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Portfolio
-import Percolator.Core.Dispatch
+import Percolator.Core.Program
 
 /-! # Read this first: what Core promises
 
@@ -73,7 +72,7 @@ open Percolator.Core.Audit.PortfolioText (resultOf)
 /-- One instruction of Core that succeeded, in a sane DEX. Any accounts, signers and data, matchers included. -/
 def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) (sg : List Pubkey) (c' : Chain) :
     Prop :=
-  dep.entrypoint = Percolator.Core.dispatch ∧ Sane c dep.progId dex ∧
+  dep.entrypoint = Percolator.Core.program ∧ Sane c dep.progId dex ∧
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
 
 /-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
@@ -85,14 +84,14 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
     = 0 ∧
   v.splIsNative = 0
 
-/-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
-    usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
-    (no private key), so that is so on the real chain. -/
-def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.dispatch dep c →
+/-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
+    also stays usable and holds what the DEX owes. The vault is an address of the program (no private key), so on the
+    real chain no outsider can. -/
+def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ Backed c dep.progId dex vault ∧
-  (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
+  Sane c dep.progId dex ∧ (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault →
+    VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-! ## 1. Capital -/
 
@@ -141,7 +140,7 @@ def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) m
     the request of its insurance, buffer or reward key. -/
 def PaysOnlyItsOwn : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k →
-  recorded c' dep.progId dex k < recorded c dep.progId dex k →
+  owedBy c' dep.progId dex k < owedBy c dep.progId dex k →
   (∃ m ∈ metas, PortfolioOf c dep.progId dex m.key ∧ k ∈ marketKeys c m.key) ∨
   (marketAt c k).insuranceAuth ∈ sg ∨ (marketAt c k).bufferAuth ∈ sg ∨ (marketAt c k).rewardRecipient ∈ sg
 
@@ -163,7 +162,7 @@ def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c
 
 /-- **4b.** Lent insurance is back once every position of an active market is settled. -/
 def LentInsuranceComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  Reached Percolator.Core.dispatch dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
     l.entryK = index (marketAt c k) l.side) →
   (marketAt c k).insFronted = 0

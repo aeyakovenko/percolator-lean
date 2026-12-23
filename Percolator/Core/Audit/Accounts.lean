@@ -1,5 +1,5 @@
 import Percolator.Records
-import Percolator.Core.Audit.Vocabulary
+import Percolator.Core.Audit.Plain
 
 /-!
 # The accounts in the promises of Core
@@ -15,6 +15,10 @@ namespace Percolator.Core.Audit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 /-! ### Accounts -/
+
+abbrev Live (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
+
 
 def dexAt (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
 def marketAt (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data

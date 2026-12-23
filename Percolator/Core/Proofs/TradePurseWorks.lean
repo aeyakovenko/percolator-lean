@@ -10,7 +10,8 @@ namespace Percolator.Core.Proofs.TradePurse
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 
 /-- After losses of `lost` in the traded markets, the costs and the maintenance margins of all positions are there, and
-    the initial margins too for who needs them. The locks of the positions that are not traded are full already. -/
+    for who needs initial margin, the initial margins too. The locks of the positions that are not traded are full
+    already. -/
 structure Affords (p : Purse) (l : List Fill) (lost bonus : Nat) : Prop where
   others : p.allMm.toNat + total l (·.old.lock) = p.locked.toNat + total l (·.old.mm)
   mm : lost + total l (·.tally.pays) + total l (·.new.mm) ≤
@@ -63,8 +64,8 @@ theorem addAll_works {p : Purse} {l : List Fill} (w : Within p l) (start : p.sum
     rw [of (by omega)]
     try omega
 
-/-- **Who can afford all fills passes.** Who needs no initial margin and pays nothing on balance needs only the money
-    for their losses. Loss by loss: what is left in the lock of one position does not pay the loss of another. -/
+/-- **Who can afford all fills passes.** Whoever needs no initial margin and pays nothing on balance needs only the
+    money for their losses. Loss by loss: what is left in the lock of one position does not pay the loss of another. -/
 theorem affords_works {p : Purse} {l : List Fill} {lost bonus : Nat} {young : Bool} {credit : UInt64}
     (w : Within p l)
     (start : p.sum = ⟨0, 0, 0, 0, false⟩) (short : ∀ x ∈ l, x.new.lock.toNat ≤ x.new.mm.toNat)
@@ -130,13 +131,13 @@ theorem affords_works {p : Purse} {l : List Fill} {lost bonus : Nat} {young : Bo
   have m2 : (topAll p2 (l.map (·.new))).1.allMm = p1.allMm := by rw [t1, ← q2]
   have m3 : (topAll p2 (l.map (·.new))).1.allIm = p1.allIm := by rw [t1, ← q3]
   rw [q1] at t3
-  refine ⟨yes, ?_, fun needs => ?_⟩
+  refine ⟨yes, ?_, ?_⟩
   · rw [m2]
     exact UInt64.toNat_inj.mp (by omega)
-  · rw [t1] at needs
-    dsimp only at needs
-    rw [q4] at needs
-    have a3 := a3 (k8.mp needs)
+  · intro need
+    have need : p1.sum.needsInitial = true := by rw [t1] at need; dsimp only at need; rwa [q4] at need
+    rw [k8] at need
+    have a3 := a3 need
     rw [m3]
     have := p1.allIm.toNat_lt
     have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl

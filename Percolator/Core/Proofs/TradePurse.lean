@@ -50,7 +50,7 @@ structure Summed (p : Purse) (l : List Fill) (r : Purse) : Prop where
   freed : r.sum.freed.toNat = p.sum.freed.toNat + total l (·.tally.freed)
   gets : r.sum.gets.toNat = p.sum.gets.toNat + total l (·.tally.gets)
   pays : r.sum.pays.toNat = p.sum.pays.toNat + total l (·.tally.pays)
-  adds : r.sum.needsInitial = true ↔ p.sum.needsInitial = true ∨ ∃ x ∈ l, x.tally.needsInitial = true
+  needs : r.sum.needsInitial = true ↔ p.sum.needsInitial = true ∨ ∃ x ∈ l, x.tally.needsInitial = true
 
 theorem add_iff {p r : Purse} {x : Fill} (w : Within p [x]) :
     (p.add x.old x.new x.tally).eval = .ok r ↔ Summed p [x] r := by
@@ -77,7 +77,7 @@ theorem add_iff {p r : Purse} {x : Fill} (w : Within p [x]) :
       <;> omega
   · rintro ⟨f, h1, h2, h3, h4, h5, h6, h7, h8⟩
     simp only [total_cons, total_nil, Nat.add_zero, List.mem_singleton, exists_eq_left] at h1 h2 h3 h4 h5 h6 h7 h8
-    obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, adds⟩⟩ := r
+    obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, needs⟩⟩ := r
     dsimp only at f h1 h2 h3 h4 h5 h6 h7 h8
     have b4 := debt.toNat_lt
     have b5 := freed.toNat_lt
@@ -110,7 +110,7 @@ theorem addAll_iff {p r : Purse} {l : List Fill} (w : Within p l) : (addAll p l)
     · rintro ⟨f, h1, h2, h3, h4, h5, h6, h7, h8⟩
       simp only [total_nil, Nat.add_zero] at h1 h2 h3 h4 h5 h6 h7
       simp only [List.not_mem_nil, false_and, exists_false, or_false] at h8
-      obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, adds⟩⟩ := r
+      obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, needs⟩⟩ := r
       obtain ⟨free', locked', allMm', allIm', ⟨debt', freed', gets', pays', adds'⟩⟩ := p
       simp only [UInt64.toNat_inj] at f h1 h2 h3 h4 h5 h6 h7 h8
       rw [← Bool.eq_iff_iff] at h8

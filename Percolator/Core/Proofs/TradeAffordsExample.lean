@@ -105,7 +105,9 @@ def accepted (price : UInt64) : Bool :=
 
 -- the fill itself takes the price, the check of A's money does not
 #guard (fill terms (closeAt 50_000_000) both shortY longY).eval.toOption.isSome
-#guard !accepted 50_000_000
+#guard match (single terms true true 0 0 (closeAt 50_000_000) both shortY longY purseA purseB).eval with
+  | .error e => e == PErr.insufficientMargin
+  | .ok _ => false
 -- at the mark and at the edge of the band the same close works
 #guard accepted 1_000_000
 #guard accepted 1_050_000

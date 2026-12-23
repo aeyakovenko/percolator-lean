@@ -9,7 +9,7 @@ namespace Percolator.Core.Proofs.TradeRead
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText
 open Percolator.Core.Impl.TradeFill (Position Book Order Purse pick)
-open Percolator.Core.Proofs.TradeBatch (Offer Share Deal buyerShare sellerShare whole trade_works allMoney)
+open Percolator.Core.Proofs.TradeBatch (Offer Share buyerShare sellerShare whole trade_works allMoney)
 
 -- nothing here looks into the bytes of an account
 attribute [local irreducible] legAt positions portfolioAt marketAt
@@ -364,7 +364,7 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     have eL : ((fills.map (offerOf c a b)).map (·.deal)).map (·.lp) = fills.map (shareOf c a b b) := by
       rw [← lps, List.map_map]
       rfl
-    have eP : ((fills.map (offerOf c a b)).map (·.deal)).map (fun d : Deal =>
+    have eP : ((fills.map (offerOf c a b)).map (·.deal)).map (fun d : TradeBatch.Deal =>
         d.offer.book.pool.insurance.toNat + d.offer.book.pool.cash.toNat) =
           fills.map fun f => (f.m c).insurance.toNat + (f.m c).realizedPool.toNat := by
       rw [List.map_map, List.map_map]

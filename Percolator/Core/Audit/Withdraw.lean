@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Vocabulary
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Dispatch
@@ -24,9 +25,6 @@ abbrev runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubke
 
 abbrev coreOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
   Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
-
-abbrev Live (c : Chain) (ms : List TxAccMeta) : Prop :=
-  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
 
 abbrev VaultLive (c : Chain) (ms : List TxAccMeta) : Prop :=
   Live c ms ∧

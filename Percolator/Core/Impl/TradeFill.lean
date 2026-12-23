@@ -153,12 +153,13 @@ structure Purse where
   let more := least (x.mm - x.lock) p.free
   ({ p with free := p.free - more, locked := p.locked + more }, { x with lock := x.lock + more })
 
-/-- **At the mark one can always get out.** Who pays for the trade needs a young price in every active market where
-    they have a position, and full maintenance locks. Who `needsInitial` (added contracts, or paid a price outside the
-    band) needs money for the initial margin of all positions too. A close inside the band costs at most `im - mm` of
-    what it closes and frees `im` of it, so it never leaves anybody shorter of initial margin.
-    Towards the initial margin unpaid gains count as `credit` says (`Settle.credit`, added up over all positions); they
-    never count for a loss or a maintenance margin. -/
+/-- **At the mark one can always get out.** Who pays for the trade needs a young price in every active market
+    where they have a position, and full maintenance locks. Who `needsInitial` (added contracts, or paid a
+    price outside the band) needs money for the initial margin of all positions too. A close inside the band
+    costs at most `im - mm` of what it closes and frees `im` of it, so it does not leave anybody shorter of
+    initial margin (`close_in_band`: but for rounding dust, a rest at the minimum margin, and cut sides).
+    Towards the initial margin unpaid gains count as `credit` says (`Settle.credit`, added up over all
+    positions); they never count for a loss or a maintenance margin. -/
 @[inline] def Purse.check (p : Purse) (young : Bool) (credit : UInt64) : Scalar Unit := do
   let free := !(p.sum.needsInitial || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked

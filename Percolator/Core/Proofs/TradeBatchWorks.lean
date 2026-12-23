@@ -28,8 +28,7 @@ structure Share where
   (gets : Nat) (cost : Int)
   /-- What his unpaid gain counts towards the initial margins, told before the fill. -/
   credit : Nat
-  /-- The trader needs initial margin for this fill: they open or take over contracts, or pay a price outside the
-      band. -/
+  /-- They need initial margin: they open or take over contracts, or pay a price outside the band. -/
   needs : Bool
 
 /-- One fill of the list, with what it means for both. -/
@@ -86,8 +85,8 @@ structure CanPay (p : Purse) (l : List Share) (young : Bool) (other : UInt64) : 
   start : p.sum = ⟨0, 0, 0, 0, false⟩
   /-- The free money covers what the locks do not cover of each loss. A lock does not help in another market. -/
   losses : sumOf l (fun w => w.loss - w.old.lock.toNat) ≤ p.free.toNat
-  /-- Only who needs initial margin, or pays on balance, needs young prices and the maintenance margins of all
-      positions. Only who needs initial margin has to have it, for all positions. -/
+  /-- Only who needs initial margin, or pays on balance, needs young prices and full locks; initial margin only the
+      first. -/
   afford : (∃ w ∈ l, w.needs = true) ∨ 0 < (l.map (·.cost)).sum → young = true ∧
     -- the locks of the positions that are not traded are full
     p.allMm.toNat + sumOf l (·.old.lock.toNat) = p.locked.toNat + sumOf l (·.old.mm.toNat) ∧
@@ -161,8 +160,8 @@ theorem pays {p : Purse} {l : List Share} {rs : List Fill} {young : Bool} {other
     ⟨by omega, by omega, by omega, fun x hx => (h13 x hx).1, by omega, by omega⟩ start (fun x hx => (h13 x hx).2) h11
     worth (by omega) (by omega) fun more => ?_
   obtain ⟨yes, a1, a2, a3⟩ := afford (more.imp h12 fun h => by omega)
-  refine ⟨yes, by omega, by omega, fun needs => ?_⟩
-  have := a3 (h12 needs)
+  refine ⟨yes, by omega, by omega, fun need => ?_⟩
+  have := a3 (h12 need)
   omega
 
 theorem plus_toNat (x y : UInt64) : (Impl.Settle.plus x y).toNat = min (x.toNat + y.toNat) (2 ^ 64 - 1) := by

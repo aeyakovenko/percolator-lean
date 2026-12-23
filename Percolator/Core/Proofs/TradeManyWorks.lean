@@ -22,12 +22,14 @@ open Percolator.Core.Proofs.TradeFill (Far)
 def buyerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
   ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), newMargin t (sizeA o a b) t.mmBps,
     newMargin t (sizeA o a b) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o a b,
-    creditBefore t m a b (buyerGain m a), (split o.qty a.short b.long).charged true != 0 ||
+    creditBefore t m a b (buyerGain m a),
+    (split o.qty a.short b.long).charged true != 0 ||
       (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o a b))⟩
 def sellerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
   ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), newMargin t (sizeB o a b) t.mmBps,
     newMargin t (sizeB o a b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o a b,
-    creditBefore t m a b (sellerGain m a b), (split o.qty a.short b.long).charged false != 0 ||
+    creditBefore t m a b (sellerGain m a b),
+    (split o.qty a.short b.long).charged false != 0 ||
       (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))⟩
 
 namespace Offer
@@ -90,9 +92,9 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
         Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
     · exact ⟨⟨redB.mm.1, Nat.le_trans (Nat.le_of_eq redB.mm.1.symm) redB.mm.2⟩,
-        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.adds⟩
+        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.needs⟩
     · exact ⟨⟨redA.mm.1, Nat.le_trans (Nat.le_of_eq redA.mm.1.symm) redA.mm.2⟩,
-        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.adds⟩
+        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.needs⟩
   · simp only [Offer.buyer, Offer.seller, Offer.deal, Offer.fees, Offer.lossOf, ite_true]
       at limits allowed sums money moves ⊢
     dsimp only [buyerShare, sellerShare] at moves
@@ -105,9 +107,9 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     · simp only [Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
     · exact ⟨⟨redA.mm.1, Nat.le_trans (Nat.le_of_eq redA.mm.1.symm) redA.mm.2⟩,
-        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.adds⟩
+        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.needs⟩
     · exact ⟨⟨redB.mm.1, Nat.le_trans (Nat.le_of_eq redB.mm.1.symm) redB.mm.2⟩,
-        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.adds⟩
+        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.needs⟩
 
 /-- **A trade over up to 8 markets is never refused** if every market allows its fill, both traders can pay for all
     fills together, and all money with the price differences and the fees fits in 64 bits. Unpaid gains count towards

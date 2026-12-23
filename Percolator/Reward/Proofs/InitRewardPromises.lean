@@ -118,9 +118,10 @@ theorem ran (d : Call) (ok : d.ok) : ∃ a, Ran d a := by
 
 /-- What the checks of a successful setup say about the accounts `x`. -/
 structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
-  usesDex : x.key Setup.dex = byteArrayReadPubkey (x.acct Setup.market).data MktOff.dex.toNat
-  quote : x.key Setup.quoteMint = byteArrayReadPubkey (x.acct Setup.dex).data DexOff.quoteMint.toNat
-  recipient : x.key Setup.authority = byteArrayReadPubkey (x.acct Setup.market).data MktOff.rewardRecipient.toNat
+  usesDex : x.key Setup.dex = byteArrayReadPubkey (x.acct Setup.market).data Percolator.Rec.Market.dexOff.toNat
+  quote : x.key Setup.quoteMint = byteArrayReadPubkey (x.acct Setup.dex).data Percolator.Rec.Dex.quoteMintOff.toNat
+  recipient : x.key Setup.authority =
+    byteArrayReadPubkey (x.acct Setup.market).data Percolator.Rec.Market.rewardRecipientOff.toNat
   vault : byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.quoteVault).data 64 = 0 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 72 = 0 ∧
@@ -140,8 +141,8 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
                quoteDecimals := byteArrayRead (x.acct Setup.quoteMint).data 44,
                targetDecimals := byteArrayRead (x.acct Setup.targetMint).data 44,
                quoteFreeze := byteArrayReadU32 (x.acct Setup.quoteMint).data 46,
-               allowFreeze := byteArrayRead (x.acct Setup.dex).data DexOff.allowFreeze.toNat,
-               marketId := byteArrayReadU64 (x.acct Setup.market).data MktOff.marketId.toNat,
+               allowFreeze := byteArrayRead (x.acct Setup.dex).data Percolator.Rec.Dex.allowFreezeOff.toNat,
+               marketId := byteArrayReadU64 (x.acct Setup.market).data Percolator.Rec.Market.marketIdOff.toNat,
                coreKey := x.key Setup.core, dexKey := x.key Setup.dex, marketKey := x.key Setup.market,
                quoteMintKey := x.key Setup.quoteMint, quoteVaultKey := x.key Setup.quoteVault,
                targetMintKey := x.key Setup.targetMint, targetEscrowKey := x.key Setup.targetEscrow,
@@ -209,9 +210,17 @@ theorem marketPaysThisReward : MarketPaysThisReward := by
   have facts := checked r.read
   have dex := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
   have market := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
-  exact ⟨dex.owner, size_of_exact d 2 (dex.exactSize _ rfl), dex.tag _ _ rfl, market.owner,
-    size_of_exact d 3 (market.exactSize _ rfl), market.tag _ _ rfl, facts.usesDex.symm, facts.quote.symm,
-    facts.recipient.symm, _, canonical d r.address⟩
+  refine ⟨dex.owner, size_of_exact d 2 (dex.exactSize _ rfl), ?magicDex, market.owner,
+    size_of_exact d 3 (market.exactSize _ rfl), ?magicMarket, ?uses, ?quote, ?recipient, _, canonical d r.address⟩
+  case magicDex =>
+    have word : byteArrayReadU32 (d.inputs.acct 2).data 0 = MAGIC_DEX := dex.tag 0 MAGIC_DEX rfl
+    exact word.trans (show MAGIC_DEX = Percolator.Rec.Dex.marker by decide)
+  case magicMarket =>
+    have word : byteArrayReadU32 (d.inputs.acct 3).data 0 = MAGIC_MARKET := market.tag 0 MAGIC_MARKET rfl
+    exact word.trans (show MAGIC_MARKET = Percolator.Rec.Market.marker by decide)
+  case uses => exact facts.usesDex.symm
+  case quote => exact facts.quote.symm
+  case recipient => exact facts.recipient.symm
 
 /-- What `setupCheck` asks of what was read. -/
 structure Priced (a : SetupRead) : Prop where
@@ -428,8 +437,8 @@ def readOf (d : Call) : SetupRead :=
     quoteDecimals := byteArrayRead (d.inputs.acct Setup.quoteMint).data 44,
     targetDecimals := byteArrayRead (d.inputs.acct Setup.targetMint).data 44,
     quoteFreeze := byteArrayReadU32 (d.inputs.acct Setup.quoteMint).data 46,
-    allowFreeze := byteArrayRead (d.inputs.acct Setup.dex).data DexOff.allowFreeze.toNat,
-    marketId := byteArrayReadU64 (d.inputs.acct Setup.market).data MktOff.marketId.toNat,
+    allowFreeze := byteArrayRead (d.inputs.acct Setup.dex).data Percolator.Rec.Dex.allowFreezeOff.toNat,
+    marketId := byteArrayReadU64 (d.inputs.acct Setup.market).data Percolator.Rec.Market.marketIdOff.toNat,
     coreKey := d.inputs.key Setup.core, dexKey := d.inputs.key Setup.dex, marketKey := d.inputs.key Setup.market,
     quoteMintKey := d.inputs.key Setup.quoteMint, quoteVaultKey := d.inputs.key Setup.quoteVault,
     targetMintKey := d.inputs.key Setup.targetMint, targetEscrowKey := d.inputs.key Setup.targetEscrow,
@@ -492,8 +501,8 @@ theorem setUpWorks : SetUpWorks := by
   have sizes : ∀ (i : Fin 10) (w : UInt64), (d.inputs.acct i).data.size = w.toNat →
       UInt64.ofNat (d.inputs.acct i).data.size = w := fun i w h => by rw [h, UInt64.ofNat_toNat]
   have configSize := sizes 0 RewOff.size R.config.2.2.2.2.1
-  have dexSize := sizes 2 DexOff.size R.dex.2.1
-  have marketSize := sizes 3 MktOff.size R.market.2.1
+  have dexSize := sizes 2 Percolator.Rec.Dex.size R.dex.2.1
+  have marketSize := sizes 3 Percolator.Rec.Market.size R.market.2.1
   have quoteSize := sizes 5 82 R.mints.1.2.1
   have vaultSize := sizes 6 165 R.vaults.2.1.2.1
   have targetSize := sizes 7 82 R.mints.2.1.2.1

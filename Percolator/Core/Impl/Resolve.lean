@@ -19,7 +19,7 @@ accounts Resolve := mkt
 structure Seen where
   (reserved : UInt8) (maxFrontBps : UInt16)
   (gains pool insurance buffer rewards : UInt64)
-  (noInsuranceKey noBufferKey : Bool)
+  (noInsuranceKey noBufferKey noRecipient : Bool)
 
 open Resolve in
 /-- Op 16. The payout ratio is fixed here: (money in the pool, at most all gains) over (all gains). -/
@@ -38,9 +38,10 @@ open Resolve in
     return ⟨← Rec.Market.q.reserved mkt, (first >>> 48).toUInt16, ← Rec.Market.q.totalPosPnl mkt,
       ← Rec.Market.q.realizedPool mkt, ← Rec.Market.q.insurance mkt, ← Rec.Market.q.buffer mkt,
       ← Rec.Market.q.rewardAccrued mkt, ← keyIsZero (Rec.Market.q.insuranceAuth mkt),
-      ← keyIsZero (Rec.Market.q.bufferAuth mkt)⟩
+      ← keyIsZero (Rec.Market.q.bufferAuth mkt),
+      ← keyIsZero (Rec.Market.q.rewardRecipient mkt)⟩
   compute := fun v _ =>
-    handOn v.gains v.pool v.insurance v.buffer v.rewards (!v.noInsuranceKey) v.noBufferKey
+    handOn v.gains v.pool v.insurance v.buffer v.rewards (!v.noInsuranceKey) v.noBufferKey (!v.noRecipient)
   fields := fun _ v _ h => Rec.Market.set
     [.header STATUS_RESOLVED v.reserved v.maxFrontBps, .insFronted 0,
       .resolvedNum (if v.pool < v.gains then v.pool else v.gains), .resolvedDen v.gains, .realizedPool h.pool,

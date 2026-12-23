@@ -396,7 +396,7 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11⟩ := r.sane.2.2.1
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11, keys⟩ := r.sane.2.2.1
       r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
@@ -458,14 +458,14 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
         ⟨active a ▸ (b11 a).1.fewer (UInt64.le_iff_toNat_le.mp fewer), (b11 a).2⟩
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
         Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept, keys⟩
     · simp only [sideContracts, sideUnits, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
       have kept (a : r.m.status = STATUS_ACTIVE) :
           ShareKept r.m.oiLong.toNat r.m.rawBasisLong.toNat ∧ ShareKept n'.contracts.toNat n'.units.toNat :=
         ⟨(b11 a).1, active a ▸ (b11 a).2.fewer (UInt64.le_iff_toNat_le.mp fewer)⟩
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept, keys⟩
   · rw [other_market f hq e]
     exact r.sane.2.2.1 q hq
 

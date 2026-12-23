@@ -4,6 +4,7 @@ import Percolator.Records
 import Percolator.Core.Impl.Resolve
 import Percolator.Core.Impl.Claim
 import Percolator.Core.Audit.Accounts
+import Percolator.Core.Audit.Positions
 
 /-!
 # The end of a market (Core Ops 16 and 17)
@@ -34,19 +35,24 @@ key, and an insurance that has no key. (Op 2 will refuse a market with neither a
 recipient.) -/
 def looseBuffer (m : Rec.Market) : UInt64 := if m.bufferAuth = Pubkey.zero then m.buffer else 0
 
+/-- The part of the loose buffer that goes to the insurance: all of it if there is no reward recipient to take it. -/
+def looseToInsurance (m : Rec.Market) : UInt64 := if m.rewardRecipient = Pubkey.zero then looseBuffer m else 0
+
 def handOn (m : Rec.Market) : Rec.Market :=
   if m.insuranceAuth ≠ Pubkey.zero then
     { m with realizedPool := 0, buffer := m.buffer - looseBuffer m,
-             insurance := m.insurance + m.realizedPool + looseBuffer m }
+             insurance := m.insurance + (m.realizedPool + looseToInsurance m),
+             rewardAccrued := m.rewardAccrued + (looseBuffer m - looseToInsurance m) }
   else
     { m with realizedPool := 0, buffer := m.buffer - looseBuffer m, insurance := 0,
-             rewardAccrued := m.rewardAccrued + m.realizedPool + m.insurance + looseBuffer m }
+             rewardAccrued := m.rewardAccrued + (m.realizedPool + looseBuffer m + m.insurance) }
 
 /-- The market's own sums stay within 64 bits. -/
 def Room (m : Rec.Market) : Prop :=
   if m.insuranceAuth ≠ Pubkey.zero then
-    Fits (m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat)
-  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + m.insurance.toNat + (looseBuffer m).toNat)
+    Fits (m.insurance.toNat + m.realizedPool.toNat + (looseToInsurance m).toNat) ∧
+      Fits (m.rewardAccrued.toNat + (looseBuffer m - looseToInsurance m).toNat)
+  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + (looseBuffer m).toNat + m.insurance.toNat)
 
 /-- The market after a step that leaves `m`. -/
 def settled (m : Rec.Market) : Rec.Market := if m.totalPosPnl = 0 then handOn m else m
@@ -74,6 +80,9 @@ def ResolveCall.Effect : Prop := ∀ d : ResolveCall, d.ok →
 def ResolveCall.Covers : Prop := ∀ d : ResolveCall, d.ok → Covered d.mkt.after
 def ResolveCall.TheMoneyIsThere : Prop := ∀ d : ResolveCall, d.ok →
   ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
+
+def ResolveCall.KeepsSane : Prop := ∀ d : ResolveCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
+  Positions.Sane d.after d.pid dex
 
 /-! ### Op 17: pay the gain of one position of a resolved market. Data: `[17, place : u8]`. -/
 
@@ -115,5 +124,7 @@ def PoolCoversEveryPay : Prop := ∀ (m : Rec.Market) (gain : UInt64), Covered m
   m.resolvedDen ≠ 0 → gain.toNat * m.resolvedNum.toNat / m.resolvedDen.toNat ≤ m.realizedPool.toNat
 def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
   ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
+def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
+  Positions.Sane d.after d.pid dex
 
 end Percolator.Core.Audit.Resolve
