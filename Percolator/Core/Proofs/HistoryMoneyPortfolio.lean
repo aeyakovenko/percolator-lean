@@ -67,13 +67,7 @@ theorem portfolio_money {dep : Deployment} {op : UInt8} (r : PortfolioText.Call 
 theorem refresh : OpMoney IxOp.refreshLeg := by
   refine opMoney_of_handler (routes (by simp [rows] : (IxOp.refreshLeg, PortfolioProgram.refresh.entry) ∈ rows)) ?_
   intro dep d ok pid _ numbered sane _ _ step
-  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    PortfolioProgram.refresh.entry_eq (d.ran ok)
-  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-  obtain ⟨count, -⟩ := PortfolioWalk.refresh.ran PortfolioProgram.refresh.wellFormed d.fits
-    ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid', committed⟩ := lift d ok count fun _ =>
-    PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
+  obtain ⟨r, fine, c, pid', -, committed⟩ := Never.refresh_call d ok
   rw [← c, ← pid', ← committed] at step
   rw [← c, ← committed]
   rw [← c, ← pid'] at numbered sane
@@ -83,18 +77,11 @@ theorem liquidate : OpMoney IxOp.liquidate := by
   refine opMoney_of_handler
     (routes (by simp [rows] : (IxOp.liquidate, PortfolioProgram.closeBroken.entry) ∈ rows)) ?_
   intro dep d ok pid _ numbered sane _ _ step
-  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    PortfolioProgram.closeBroken.entry_eq (d.ran ok)
-  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-  obtain ⟨count, -⟩ := PortfolioWalk.closeBroken.ran PortfolioProgram.closeBroken.wellFormed d.fits
-    ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid', committed⟩ := lift d ok count fun _ =>
-    PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
+  obtain ⟨r, isClose, fine, c, pid', -, committed⟩ := Never.closeBroken_call d ok
   rw [← c, ← pid', ← committed] at step
   rw [← c, ← committed]
   rw [← c, ← pid'] at numbered sane
-  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
-  exact portfolio_money r (.inr ⟨rfl, mode⟩) fine (pid'.trans pid) numbered sane step
+  exact portfolio_money r (.inr isClose) fine (pid'.trans pid) numbered sane step
 
 theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   refine opMoney_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows)) ?_
