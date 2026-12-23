@@ -160,7 +160,7 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
   -- nobody pays, so nobody needs initial margin for the price
   have unpaid (c : UInt64) (far : Bool) : (c != 0 || (far && decide ((0 : UInt64) < 0))) = (c != 0) := by simp
   refine ⟨⟨long, short, pool, openCount, m.fees, m.premium⟩, a', fa, b', fb, rfl, rfl, ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
-  simp only [fill, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   exact ⟨heldShort, h1, heldLong, h2, (), decide_eq_true some, maxGap, h12, (), near,
     (), by rw [decide_eq_true opens]; rfl, _, h3, _, h4, _, h5, v, h6, (), by rw [decide_eq_true opens]; rfl, _, h7,
     _, h8 _, _, h9 _, _, h10, _, h11, by dsimp only; rw [unpaid, unpaid]; rfl⟩
