@@ -22,6 +22,7 @@ def MIN_FIRST_PV_DEPOSIT : UInt64 := 1_000_000  -- 1.0 quote unit (anti-inflatio
 def DEAD_PV_SHARES       : UInt64 := 1_000      -- 0.1% permanent Uniswap-V2 dead shares (Issue #13 fix!)
 def MAX_PV_LOCKUP        : UInt64 := 216_000    -- ~24h at 400ms/slot
 def MAX_PV_WITHDRAW_DELAY : UInt64 := 1_512_000 -- ~7d at 400ms/slot (queued-withdrawal cooldown cap)
+def EVT_PV_WITHDRAW        : UInt64 := 64
 def EVT_PV_REQ_WITHDRAW    : UInt64 := 65
 def EVT_PV_CANCEL_WITHDRAW : UInt64 := 66
 
