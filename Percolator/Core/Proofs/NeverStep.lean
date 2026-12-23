@@ -9,8 +9,8 @@ import Percolator.Core.Proofs.Resolve
 # What one operation does to the records, for the page of what never happens
 
 `Changed` says what can happen to one account. `Kept pid dex sg c c'` says it of every account: the operation worked
-for `dex`, signed by `sg`. Each finished operation has one lemma here, over its own call. Sentences 2a, 2b, 2c and 4 then follow from
-`Kept` alone, so a later operation only adds its lemma.
+for `dex`, signed by `sg`. Each finished operation has one lemma here, over its own call. Sentences 2a, 2b, 2c and 4
+then follow from `Kept` alone, so a later operation only adds its lemma.
 -/
 set_option autoImplicit false
 
