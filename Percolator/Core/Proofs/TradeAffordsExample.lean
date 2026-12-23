@@ -27,7 +27,7 @@ theorem atLeastMore {a b : Int} {c d : Nat} (h : a ≤ b + (c : Int)) : a ≤ b 
 /-! ### Two newcomers: 100 contracts, 1% above the mark -/
 
 def empty : Book := ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 4611686018427387904⟩
-def buy : Order := ⟨4, 100_000_000, 1_010_000⟩
+def buy : Order := ⟨100_000_000, 1_010_000⟩
 def rich : Purse := ⟨100_000_000, 0, 0, 0, fresh⟩
 
 theorem both_open : ∃ r, (single terms true true 0 0 buy empty flat flat rich rich).eval = .ok r := by
@@ -35,7 +35,7 @@ theorem both_open : ∃ r, (single terms true true 0 0 buy empty flat flat rich 
     (by decide) ⟨by decide, by decide, rfl⟩ ⟨by decide, by decide, rfl⟩ (by decide) (by decide) (by decide)
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
-  · refine ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inr fun oi h => ?_⟩
     rcases List.mem_cons.mp h with rfl | h
     · decide
@@ -56,7 +56,7 @@ theorem needs_credit : ∃ r, (single terms true true 5_000_000 0 buy empty flat
     (by decide) ⟨by decide, by decide, rfl⟩ ⟨by decide, by decide, rfl⟩ (by decide) (by decide) (by decide)
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeastMore ?_; decide⟩)
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
-  · refine ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inr fun oi h => ?_⟩
     rcases List.mem_cons.mp h with rfl | h
     · decide
@@ -71,7 +71,7 @@ def held : Book :=
   ⟨⟨0, 100_000_000, 100_000_000⟩, ⟨999_999_800_000_000, 100_000_000, 100_000_000⟩, ⟨0, 0, 0, 0⟩, 2, 0,
     4611686018427387904⟩
 def short : Position := ⟨0, 100_000_000, 1_000_000_000_000_000, 0, 5_000_000, 10_000_000, 5_000_000⟩
-def atMark : Order := ⟨4, 100_000_000, 0⟩
+def atMark : Order := ⟨100_000_000, 0⟩
 def holder : Purse := ⟨10_000_000, 5_000_000, 5_000_000, 10_000_000, fresh⟩
 def newcomer : Purse := ⟨20_000_000, 0, 0, 0, fresh⟩
 
@@ -82,7 +82,7 @@ theorem hands_over : ∃ r, (single terms true true 0 0 atMark held short flat h
     (by decide) ⟨by decide, by decide, rfl⟩ ⟨by decide, by decide, rfl⟩ (by decide) (by decide) (by decide)
     (fun h => absurd h (by decide))
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
-  · exact ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+  · exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inl (by decide)⟩
   · exact ⟨by decide, by decide, by decide, by decide⟩
 
@@ -98,7 +98,7 @@ def shortY : Position := ⟨0, 10_000_000, 10 ^ 15, 0, 500_000, 1_000_000, 500_0
 def longY : Position := ⟨10_000_000, 0, 10 ^ 15, 0, 500_000, 1_000_000, 500_000⟩
 def purseA : Purse := ⟨549_500_000, 450_500_000, 450_500_000, 901_000_000, fresh⟩
 def purseB : Purse := ⟨100_000_000, 500_000, 500_000, 1_000_000, fresh⟩
-def closeAt (price : UInt64) : Order := ⟨4, 10_000_000, price⟩
+def closeAt (price : UInt64) : Order := ⟨10_000_000, price⟩
 
 def accepted (price : UInt64) : Bool :=
   (single terms true true 0 0 (closeAt price) both shortY longY purseA purseB).eval.toOption.isSome

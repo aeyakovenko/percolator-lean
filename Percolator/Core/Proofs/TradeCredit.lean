@@ -60,7 +60,7 @@ theorem fill_credit {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
       ca.toNat ∧
     before gainB + b.lock.toNat + tb.debt.toNat ≤ tb.freed.toNat + b'.lock.toNat + lossOf kB m.pool (asTrader b) +
       cb.toNat := by
-  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ :=
+  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ :=
     (Proofs.TradeFill.fill_ok h).parts
   obtain ⟨p1, p2, a1, b1, h1, h2, lowA, lowB, upA, upB⟩ := credit_before book owed
   obtain ⟨u1, c1⟩ := book_trader h1
