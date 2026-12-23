@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.TakeoverTaker
 
 /-!
 # `LentInsuranceComesBack` for a takeover, from `TakeoverDone.Done`
@@ -41,74 +42,11 @@ private theorem lock_unread (m : Impl.TradeFill.Book) (pool : Pool) (r : Positio
 /-- Afterwards both are settled in this market. -/
 private theorem settled {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {p : Pubkey}
     (party_ : p = h.loser ∨ p = h.taker) : due h.after p h.market = 0 := by
-  obtain ⟨gains, other, o, b, f⟩ := filled done
-  have so := sound done sane b.fee
-  have sides := Proofs.TradeEffects.one_side_after f.run so
-  obtain ⟨⟨_, _, _, _, long⟩, _, _, _, _, short⟩ := Proofs.TradeEffects.sides_moved f.run so
-  obtain ⟨p1, x_, debt, -, -, -, entryA, entryB, -⟩ := Proofs.TradeEffects.fill_settled f.run
-  have market : marketAt h.after h.market = marketWith h.m o.m := f.market.2
-  have lx : o.x = { b.x with lock := o.x.lock } := by
-    have e : o.x = (topUp b.p2 b.x).2 := congrArg Prod.snd f.steps.loser.2.2
-    rw [e]
-    rfl
-  have ly : o.y = { b.y with lock := o.y.lock } := by
-    have e : o.y = (topUp b.q2 b.y).2 := congrArg Prod.snd f.steps.taker.2.2
-    rw [e]
-    rfl
-  -- what the record of either one is
-  have record : ∃ y : Position, (y.long = 0 ∨ y.short = 0) ∧ Stored h.after p h.market h.m.marketId y ∧
-      y.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k := by
-    have both : (b.x.long = 0 ∨ b.x.short = 0) ∧ (b.y.long = 0 ∨ b.y.short = 0) := by
-      by_cases c : h.pos.long = 0
-      · simp only [c, ↓reduceIte] at sides
-        exact sides
-      · simp only [c, ↓reduceIte] at sides
-        exact sides.symm
-    have ks : b.x.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m b.x.long b.x.short).k ∧
-        b.y.entryK = (Percolator.Core.Proofs.TradeFill.sideOf o.m b.y.long b.y.short).k := by
-      by_cases c : h.pos.long = 0
-      · simp only [c, ↓reduceIte] at entryA entryB
-        exact ⟨entryA, entryB⟩
-      · simp only [c, ↓reduceIte] at entryA entryB
-        exact ⟨entryB, entryA⟩
-    rcases party_ with rfl | rfl
-    · refine ⟨o.x, ?_, f.first.here, ?_⟩ <;> rw [lx]
-      · exact both.1
-      · exact ks.1
-    · refine ⟨o.y, ?_, f.second.here, ?_⟩ <;> rw [ly]
-      · exact both.2
-      · exact ks.2
-  obtain ⟨y, oneSide, stored_, entry⟩ := record
   refine sum_zero _ _ fun l inside => ?_
   have two : l ∈ sided h.after p ∧ decide (l.market = h.market) = true := List.mem_filter.mp inside
   have three : l ∈ positions h.after p ∧ decide (l.side ≠ SIDE_FLAT) = true := List.mem_filter.mp two.1
-  have inLegs : l ∈ legsIn h.after p h.market := List.mem_filter.mpr ⟨three.1, two.2⟩
-  have sideNow : l.side ≠ SIDE_FLAT := of_decide_eq_true three.2
-  unfold Stored at stored_
-  split at stored_
-  · rw [stored_] at inLegs
-    exact absurd inLegs List.not_mem_nil
-  obtain ⟨q, q_is, holds⟩ := stored_
-  rw [q_is, List.mem_singleton] at inLegs
-  subst inLegs
-  have now : l.entryK = index (marketAt h.after h.market) l.side := by
-    have side := holds.side
-    have d : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
-    rw [holds.numbers.2.1, entry, market]
-    by_cases long_ : y.long = 0
-    · have short_ : y.short ≠ 0 := fun z => sideNow (by simp [side, long_, z])
-      have s : l.side = SIDE_SHORT := by simp [side, long_, short_]
-      have at_ : (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k = o.m.short.k := by
-        simp [Percolator.Core.Proofs.TradeFill.sideOf, pick, long_, short_]
-      rw [at_, s, short.index]
-      simp only [index, d.2, ite_false, marketWith]
-      rfl
-    · have s : l.side = SIDE_LONG := by simp [side, long_]
-      have at_ : (Percolator.Core.Proofs.TradeFill.sideOf o.m y.long y.short).k = o.m.long.k := by
-        simp [Percolator.Core.Proofs.TradeFill.sideOf, pick, long_]
-      rw [at_, s, long.index]
-      simp only [index, ite_true, marketWith]
-      rfl
+  have now := (settled_after done sane p (by simpa using party_) l three.1 (of_decide_eq_true three.2)).1
+  rw [of_decide_eq_true two.2] at now
   unfold open_
   rw [now, Int.sub_self, Int.mul_zero]
 
