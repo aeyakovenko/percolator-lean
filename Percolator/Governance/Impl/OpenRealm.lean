@@ -48,9 +48,9 @@ structure Terms where
   vault  : Pubkey
   period : UInt64
 
-/-- The first eight bytes of a realm: the magic number, version 1, and the bump of the vault authority. -/
+/-- The first eight bytes of a realm: the magic number and the bump of the vault authority. -/
 @[inline] def headWord (bump : UInt8) : UInt64 :=
-  GOV_REALM_MAGIC.toUInt64 ||| (1 : UInt64) <<< 32 ||| bump.toUInt64 <<< 40
+  GOV_REALM_MAGIC.toUInt64 ||| bump.toUInt64 <<< 32
 
 /-- Op 0. Data: `[0, votingPeriodSlots : u64]`. The realm is an unused account of this program that signs. -/
 @[inline] def handler (signer : PdaSigner (Fin count)) (_now : UInt64) : Handler 1 (Fin count) 9 Terms Unit where

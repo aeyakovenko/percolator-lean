@@ -2,7 +2,6 @@ import LeanSVM.Verify.Hygiene
 import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmUpdate
-import Percolator.Matchers.Proofs.OracleAmmMatcher
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Matchers.Proofs.LimitHistory
 import Percolator.Matchers.Proofs.LimitSentences
@@ -13,10 +12,7 @@ import Percolator.Matchers.Proofs.LimitExample
 /-!
 # Percolator.Matchers.Proofs.MatchersAll
 
-Master proof bundle closing the 4 universal security promises and the 4 concrete
-outer-existential (`∃`) non-vacuity witnesses (`*NV`) of `Percolator.OracleAmmMatcher`, and the sentences of the
-PropAMM and of the Limit order book:
-- `Percolator.OracleAmmMatcher` (4 universal + 4 `*NV`)
+Proof bundle: every sentence of the PropAMM and of the Limit order book.
 
 Runs `LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Matchers."` and verifies zero
 transitive imports of `Percolator.Core.*` / `PercolatorCore.*`.
@@ -39,7 +35,7 @@ theorem limitBook_complete : LimitBookPromises :=
 
 /-- All of it together. -/
 theorem matchers_all_complete : MatchersAllPromises :=
-  ⟨propAmm_complete, limitBook_complete, oracleAmm_complete⟩
+  ⟨propAmm_complete, limitBook_complete⟩
 
 -- Listed: statements whose witnesses are fixed in ways the check cannot follow (lean-svm#223).
 -- `limitBook_complete`: `answers`, `s'` are fixed by `Answers`, a recursion over the rows; `slot` by `∀ j < d.count`

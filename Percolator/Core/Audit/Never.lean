@@ -143,4 +143,13 @@ def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubke
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e
 
+/-- **7. A market lends no more of its insurance than its limit.** Whenever what it has lent grows, it is afterwards at
+    most `maxFrontBps` of what lies there and what is lent. Also in a market without an insurance key. -/
+def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
+  (marketNow c k).insFronted.toNat < (marketNow c' k).insFronted.toNat →
+  let m := marketNow c' k
+  m.insFronted.toNat ≤
+    min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
+
 end Percolator.Core.Audit.Never
