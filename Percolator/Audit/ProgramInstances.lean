@@ -185,7 +185,7 @@ private theorem govOutsideStep_inv {pid realm vault auth : Pubkey} {c c' : Chain
         hOwnIn | ⟨hDelNz, _⟩ | ⟨hClsNz, _⟩
       · obtain ⟨hNat, hLam⟩ := hRule hSpl vA v' hV hInit hVSplO hVDel hCls hVNat hVLam hPost
         exact ⟨v', hPost, hInit'.1, hInit'.2.1, hOwn.trans hVSplO, hDel.trans hVDel, hNat, hInit'.2.2,
-          hLam, hBal ▸ hAmt, hCls'.trans hCls⟩
+          hLam, hBal ▸ hAmt.1, hCls'.trans hCls⟩
       · exact absurd (hVSplO ▸ hOwnIn) noAuth
       · exact absurd hVDel hDelNz
       · exact absurd hCls hClsNz
