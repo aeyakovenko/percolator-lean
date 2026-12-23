@@ -203,6 +203,22 @@ theorem side_records {p : Purse} {free t lock mm im : UInt64} {T T₁ T₂ : Byt
   · simp only [total]
     omega
 
+/-- A top-up leaves fine positions. -/
+theorem top_fine : ∀ {l : List Position} {p : Purse}, (∀ x ∈ l, Fine x) → ∀ x ∈ (topAll p l).2, Fine x
+  | [], _, _, _, no => absurd no List.not_mem_nil
+  | x :: l, p, each, y, hy => by
+    rcases List.mem_cons.mp hy with rfl | hy
+    · have f := each x List.mem_cons_self
+      refine ⟨f.one, f.flat, ?_⟩
+      have short := UInt64.le_iff_toNat_le.mp f.short
+      have more := Settle.least_toNat (x.mm - x.lock) p.free
+      rw [UInt64.toNat_sub_of_le _ _ f.short] at more
+      change x.lock + Impl.Settle.least (x.mm - x.lock) p.free ≤ x.mm
+      have := x.mm.toNat_lt
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      omega
+    · exact top_fine (fun x hx => each x (List.mem_cons_of_mem _ hx)) y hy
+
 section After
 variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la L A Unit o} {a b : Fin n}
   {Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
@@ -256,6 +272,7 @@ structure Came (h : Trade n len la L A Unit o) (offer : L → A → Impl.TradeRe
   whole : (whole (!oldT) (!oldM) s.credT s.credM p q (done.zipIdx.map (offerAt h offer x y T M))).eval =
     .ok (done.zipIdx.map fun p => (offerAt h offer x y T M p, resultOf p.1.v), X, Y)
   lengths : X.2.length = done.length ∧ Y.2.length = done.length
+  fine : (∀ w ∈ X.2, Fine w) ∧ ∀ w ∈ Y.2, Fine w
   rowsA : Rows T T' (rowsTop done X.2)
   rowsB : Rows M M' (rowsTop done Y.2)
   sumsA : SumsOf X.1 T'
@@ -267,6 +284,8 @@ structure Came (h : Trade n len la L A Unit o) (offer : L → A → Impl.TradeRe
       (x.key b, OfferCall.put M' 0 (.put Rec.Portfolio.capitalOff Y.1.free <|
         .put Rec.Portfolio.totalLockedMmOff Y.1.locked <| .put Rec.Portfolio.totalMmOff Y.1.allMm <|
         .put Rec.Portfolio.totalImOff Y.1.allIm .nil))]
+  /-- Before the top-up every traded market has its record: a closed position keeps its place until then. -/
+  mid : (∃ T₁, Rows T T₁ (done.map rowA)) ∧ ∃ M₁, Rows M M₁ (done.map rowB)
 
 theorem map_zipIdx {α β : Type} (f : α → β) (l : List α) (k : Nat) : (l.zipIdx k).map (fun p => f p.1) = l.map f := by
   induction l generalizing k with
@@ -462,11 +481,20 @@ theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.
     rw [← hv, List.map_map]
     rfl
   rw [res, offers] at ran
-  refine ⟨done, X, Y, d'.taker, d'.maker, which, good, ?_, ⟨?_, ?_⟩, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨done, X, Y, d'.taker, d'.maker, which, good, ?_, ⟨?_, ?_⟩, ⟨?_, ?_⟩, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_,
+    ⟨⟨_, af.taker⟩, ⟨_, af.maker⟩⟩⟩
   · rw [hO]
     exact ran
   · rw [x5, topAll_length, List.length_map]
   · rw [y5, topAll_length, List.length_map]
+  · rw [x5]
+    refine top_fine fun w hw => ?_
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hw
+    exact (fine z hz).1
+  · rw [y5]
+    refine top_fine fun w hw => ?_
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hw
+    exact (fine z hz).2
   · rw [x5]
     exact top.taker
   · rw [y5]

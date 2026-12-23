@@ -4,8 +4,8 @@ import Percolator.Core.Proofs.TradeSide
 /-!
 # The records after a trade
 
-What Op 11 and Op 23 write at the end, in the words of the promises: a market with the new numbers (`book_put`), a
-portfolio header with the new sums (`header_put`), and the positions of a trader (`trader_ok`).
+What Op 11 and Op 23 write at the end, in the words of the promises: a market with the new numbers (`book_put`) and a
+portfolio header with the new sums (`header_put`).
 -/
 set_option autoImplicit false
 
