@@ -471,6 +471,37 @@ theorem onlyIf (t : Call) (h : t.Happened) (done : TradeDone.Done t.deal [t.ctx.
     unfold Fill.m at this
     rwa [same] at this
 
+/-! ### Consent -/
+
+/-- The taker's owner signed; the maker's matcher account is named and its owner was called. -/
+theorem signed (t : Call) (h : t.Happened) : Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
+  obtain ⟨ok, sane, -⟩ := h
+  obtain ⟨count, b, c₂, out, before, other, ⟨made, calls, is⟩, -, -, -, -, -⟩ := ran t ok
+  have allowed := accounts_of t sane count before other
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, signs, owner, -, ctxIs, ctxSet, ctxOwner, -⟩ := allowed
+  have now (p : Pubkey) : (Never.portfolioNow t.c p) = Rec.Portfolio.readBytes (t.c.acctOrEmpty p).data := rfl
+  refine ⟨⟨?_, ?_⟩, t.metas, t.sg, t.ix, t.calls, rfl, ⟨t.metas[1]'(by omega), List.getElem_mem _, rfl⟩,
+    ⟨t.metas[3]'(by omega), List.getElem_mem _, rfl⟩⟩
+  · refine ⟨t.metas, t.sg, t.ix, t.calls, rfl, .inl ?_⟩
+    change (Never.portfolioNow t.c t.taker.key).owner ∈ t.sg
+    rw [show (Never.portfolioNow t.c t.taker.key).owner = t.takerOwner.key from owner]
+    exact signs
+  · refine ⟨t.metas, t.sg, t.ix, t.calls, rfl, .inr ?_⟩
+    change (Never.portfolioNow t.c t.maker.key).matcherCtx ≠ Pubkey.zero ∧
+      ∃ call ∈ t.calls, (∃ writable signer, call.hasAccount (Never.portfolioNow t.c t.maker.key).matcherCtx writable
+        signer) ∧ call.programIs (t.c.acctOrEmpty (Never.portfolioNow t.c t.maker.key).matcherCtx).owner
+    have ctx : (Never.portfolioNow t.c t.maker.key).matcherCtx = t.ctx.key := ctxIs
+    rw [ctx]
+    refine ⟨ctxSet, made, by rw [calls]; exact List.mem_cons_self, ⟨true, false, ?_⟩, ?_⟩
+    · unfold CpiCall.hasAccount
+      rw [is.2.1]
+      exact List.mem_map.mpr ⟨(t.ctx.key, true, false), List.mem_cons_self, rfl⟩
+    · have program := is.1
+      change made.programIs ((seen t count).key 4) at program
+      change made.programIs (t.c.acctOrEmpty t.ctx.key).owner
+      change (t.c.acctOrEmpty t.ctx.key).owner = (seen t count).key 4 at ctxOwner
+      rwa [ctxOwner]
+
 end Percolator.Core.Proofs.TradeWithMatcherRun
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TradeWithMatcherRun."
