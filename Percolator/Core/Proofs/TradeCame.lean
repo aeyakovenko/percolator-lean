@@ -400,4 +400,93 @@ theorem wrote_at (w : Wrote d matcher done c₂ out a b TA TB) {k : Pubkey} {dat
   rw [now, is]
   rfl
 
+/-- What the calculation left in one side's table. -/
+structure Left (d : Deal) (p : Pubkey) (w : Purse) (ys : List Position) (done : List One) (T : ByteArray) : Prop where
+  portfolio : PortfolioOf d.before d.pid d.dex p
+  length : ys.length = done.length
+  rows : Rows (d.before.acctOrEmpty p).data T (rowsTop done ys)
+  sums : SumsOf w T
+  fine : ∀ y ∈ ys, Fine y
+
+theorem written (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
+    (two : d.a ≠ d.b) {X Y : Purse × List Position} {TA TB : ByteArray}
+    (sa : Left d d.a X.1 X.2 done TA) (sb : Left d d.b Y.1 Y.2 done TB)
+    (allA : ∀ l ∈ positions d.before d.a, l.market ∈ passed) (allB : ∀ l ∈ positions d.before d.b, l.market ∈ passed)
+    {rs : List (TradeBatch.Offer × TradeBatch.Result)} (books : rs.map (·.2.book) = done.map (·.v.book))
+    (quietM : ∀ k ∈ matcher, k ∉ passed ∧ k ≠ d.a ∧ k ≠ d.b)
+    (stranger : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧
+      byteArrayReadU32 (d.after.acctOrEmpty k).data 0 = MAGIC_MRET)
+    (w : Wrote d matcher done c₂ out X.1 Y.1 TA TB) : Written d matcher rs X Y := by
+  have notMatcher : ∀ p, PortfolioOf d.before d.pid d.dex p → p = d.a ∨ p = d.b → p ∉ matcher := by
+    intro p _ is mem
+    have := quietM p mem
+    rcases is with rfl | rfl
+    · exact this.2.1 rfl
+    · exact this.2.2 rfl
+  have side (p : Pubkey) (q : Purse) (ys : List Position) (T : ByteArray) (l : Left d p q ys done T)
+      (mem : (p, put T 0 (headWords q)) ∈ out) (no : p ∉ matcher) : Side d p q ys done T :=
+    ⟨l.portfolio, l.length, l.rows, l.sums, l.fine, wrote_at w mem no (by
+      rw [l.portfolio.2.1]
+      decide)⟩
+  have firstSide := side d.a X.1 X.2 TA sa (by rw [w.out]; simp) (notMatcher _ sa.portfolio (.inl rfl))
+  have secondSide := side d.b Y.1 Y.2 TB sb (by rw [w.out]; simp) (notMatcher _ sb.portfolio (.inr rfl))
+  refine ⟨fun x mem => ?_, trader sane ms firstSide allA, trader sane ms secondSide allB, fun k other => ?_,
+    stranger⟩
+  · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem mem
+    rw [List.length_zip] at hi
+    have lengths : rs.length = done.length := by
+      have := congrArg List.length books
+      simpa only [List.length_map] using this
+    have long : i < done.length := by omega
+    rw [List.getElem_zip]
+    dsimp only
+    have market : (d.fills[i]'(by omega)).market = done[i].e.key := by
+      have := congrArg (·[i]?) ms.fills
+      simp only [List.getElem?_map, List.getElem?_eq_getElem long,
+        List.getElem?_eq_getElem (show i < d.fills.length by omega), Option.map_some, Option.some.injEq] at this
+      exact this
+    have book : (rs[i]'(by omega)).2.book = done[i].v.book := by
+      have := congrArg (·[i]?) books
+      simp only [List.getElem?_map, List.getElem?_eq_getElem long,
+        List.getElem?_eq_getElem (show i < rs.length by omega), Option.map_some, Option.some.injEq] at this
+      exact this
+    have zseen := ms.seen _ (List.getElem_mem long)
+    have is := ms.of _ zseen.1
+    have now := wrote_at w (k := done[i].e.key) (data := put done[i].e.acct.data 0 (bookWords done[i].v.book))
+      (by
+        rw [w.out]
+        exact List.mem_append_left _ (List.mem_map_of_mem (List.getElem_mem long)))
+      (fun m => (quietM _ m).1 zseen.1)
+      (by
+        rw [is.2.1]
+        decide)
+    have size : (d.before.acctOrEmpty done[i].e.key).data.size = Rec.Market.size.toNat := is.2.1
+    refine ⟨?_, ?_⟩
+    · rw [market]
+      unfold SameAccount
+      rw [now, zseen.2.1]
+      refine ⟨rfl, rfl, ?_, ?_⟩
+      · change (put (d.before.acctOrEmpty done[i].e.key).data 0 (bookWords done[i].v.book)).size = _
+        rw [put_zero, Words.put_size]
+      · change byteArrayReadU32 (put (d.before.acctOrEmpty done[i].e.key).data 0 (bookWords done[i].v.book)) 0 = _
+        rw [put_zero, half (bookOffs _) 0 (by decide)]
+    · unfold Fill.m marketAt
+      rw [market, book, now, zseen.2.1]
+      exact market_put _ size _
+  · have no : k ∉ out.map Prod.fst := by
+      intro mem
+      rw [w.out, List.map_append, List.map_map, List.mem_append] at mem
+      rcases mem with mem | mem
+      · obtain ⟨z, zm, rfl⟩ := List.mem_map.mp mem
+        refine other (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ ?_)))
+        rw [ms.fills]
+        exact List.mem_map_of_mem zm
+      · simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl
+        · exact other List.mem_cons_self
+        · exact other (List.mem_cons_of_mem _ List.mem_cons_self)
+    have quiet := w.quiet k fun m =>
+      other (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ m)))
+    rw [w.replied.others k no (by rw [quiet]; omega), quiet]
+
 end Percolator.Core.Proofs.TradeCame
