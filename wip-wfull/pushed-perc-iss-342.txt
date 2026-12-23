@@ -78,3 +78,4 @@ w-cq
 core-landing
 wpin-trade
 w185-initdex
+core-op7
