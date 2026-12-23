@@ -106,6 +106,9 @@ fn a_gain_nobody_has_paid_holds_off_a_takeover() {
         println!("RESULT X at {x_price}, B at {b_price}: {} free {} lock B {} lock X {} unpaid B {} X {}",
             o.result, o.free, o.locks.0, o.locks.1, o.gains.0, o.gains.1);
         // Same locks in the first two rows: only the unpaid gain in X differs.
-        assert_eq!(o.result == "taken", x_price == 100 || b_price == 86);
+        // Refused only while the gain covers the short lock and the position is not yet deep: PositionHealthy.
+        let expected = if x_price == 110 && b_price == 88 { "InstructionError(0, Custom(116))" } else { "taken" };
+        assert_eq!(o.result, expected);
+        assert_eq!(o.gains.1, if x_price == 110 { 100 * U } else { 0 });
     }
 }
