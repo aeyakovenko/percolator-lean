@@ -17,7 +17,9 @@ what they traded. It speaks of a DEX in which what is always true holds (`Sane`)
 **Proved so far.** Sentences 1 to 11 are proved in `Proofs/TradePage` from what the program's proof has to show of
 every accepted call (`Proofs/TradeDone.Done`); 19 is proved outright. **That the compiled program shows `Done` is not
 proved yet**, and so neither are `Asked`, `Signed` and the statements about one call on the two other pages (12 to 15).
-16 to 18, that a trade is not refused, are not on these pages yet. Neither is the full list of account checks.
+**Not on these pages yet**, because they need the two handlers, which are not in the program: the statements bound to
+a call of the program (the data, signers and calls on the other pages are free here), 16 to 18 (a trade is not
+refused), the full list of account checks and passed markets, and an example that each sentence is about something.
 
 A spread (buy one market, sell another) is two calls in one transaction, the second with the portfolios swapped; if one
 fails, both fail. Margins are checked after each call, so a spread that only works as a whole does not go through.

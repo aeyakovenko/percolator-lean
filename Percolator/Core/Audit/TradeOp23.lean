@@ -65,7 +65,7 @@ def NoMoreThanAsked (d : Deal) (ms : List Pubkey) (ix : ByteArray) : Prop := Ask
 asked), and the two owners are different. The maker signs nothing. -/
 def TakerSignedMakerChose (c : Chain) (sg : List Pubkey) (taker maker matcher ctx : Pubkey) : Prop :=
   (portfolioAt c taker).owner ∈ sg ∧ (portfolioAt c maker).matcherCtx = ctx ∧ ctx ≠ Pubkey.zero ∧
-  (c.acctOrEmpty ctx).owner = matcher ∧ (portfolioAt c taker).owner ≠ (portfolioAt c maker).owner
+  (c.acctOrEmpty ctx).owner = matcher ∧ (c.acctOrEmpty ctx).lamports ≠ 0 ∧ (portfolioAt c taker).owner ≠ (portfolioAt c maker).owner
 
 /-! ### What the matcher is told -/
 
@@ -102,11 +102,10 @@ def AskedOnce (c : Chain) (calls : List CpiCall) (matcher ctx maker instructions
 
 /-! ### What counts as an answer -/
 
-/-- A good answer as the matcher promises it (`MatcherRequest.GoodAnswer`) to `request`, in an account that is the
-matcher's. -/
-def Answered (c : Chain) (matcher maker ctx : Pubkey) (os : List Order) (a : ChainAcct) : Prop :=
-  a.owner = matcher ∧ a.lamports ≠ 0 ∧
-  MatcherRequest.GoodAnswer a.data (number c ctx) os.length
+/-- The account's data after the call is a good answer to `request`, as a matcher promises it
+(`MatcherRequest.GoodAnswer`). Who owns the account is checked before the call (13). -/
+def Answered (c : Chain) (maker ctx : Pubkey) (os : List Order) (answer : ByteArray) : Prop :=
+  MatcherRequest.GoodAnswer answer (number c ctx) os.length
     (MatcherRequest.row ⟨(request c maker ctx os).bytes.toArray⟩)
 
 /-- Every quoted price is within the taker's limit. The matcher never sees the limit, so this is Core's side. -/
@@ -116,9 +115,9 @@ def WithinLimits (os : List Order) (answer : ByteArray) : Prop := ∀ o ∈ os.z
 
 /-- 15. **Only a good answer to this very call counts**: what stands in the matcher's account after a successful call
 (the program does not write it) is one, and the trade is what it says. -/
-def OnlyGoodAnswers (d : Deal) (matcher ctx : Pubkey) (os : List Order) : Prop :=
-  let a := d.after.acctOrEmpty ctx
-  Answered d.before matcher d.b ctx os a ∧ WithinLimits os a.data ∧ d.fills = fillsAt d.a d.b os a.data
+def OnlyGoodAnswers (d : Deal) (ctx : Pubkey) (os : List Order) : Prop :=
+  let answer := (d.after.acctOrEmpty ctx).data
+  Answered d.before d.b ctx os answer ∧ WithinLimits os answer ∧ d.fills = fillsAt d.a d.b os answer
 
 /-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account then holds a good answer
 within the limits that both can trade. A call whose matcher does this is what "a trade works" (18) is about. -/
@@ -127,8 +126,9 @@ def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker
   (c.acctOrEmpty ctx).executable = false ∧
   Accepts cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c ∧
   ∀ c₂, AfterCall cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c c₂ →
-    let a := c₂.acctOrEmpty ctx
-    Answered c matcher maker ctx os a ∧ WithinLimits os a.data ∧ CanTrade c taker maker (fillsAt taker maker os a.data)
+    let answer := (c₂.acctOrEmpty ctx).data
+    Answered c maker ctx os answer ∧ WithinLimits os answer ∧
+      CanTrade c taker maker (fillsAt taker maker os answer)
 
 /-- 5, for the maker: up to date BEFORE the call in all their markets, the traded ones too. A matcher sees settled
 numbers of the portfolio that it trades for, and needs no check of its own for that. -/
