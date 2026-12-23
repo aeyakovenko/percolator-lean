@@ -1,6 +1,7 @@
 import Percolator.Vault.Impl.VaultPayout
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.SignedClosesForm
+import LeanSVM.Verify.DslPdaStoredBump
 
 /-!
 # Percolator.Vault.Impl.VaultWithdraw
@@ -127,12 +128,12 @@ def coreWithdraw : BoundCpiSpecExt (Fin 11) Taking Paid :=
 
 /-- Op 3: some shares stay. -/
 def withdrawEntry (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.signedEntry authority.gate (withdraw false) coreWithdraw (fun _ _ b => b.payout != 0)
+  unroll_entry (Handler.signedEntry (authority.storedBump 0 PvOff.pdaBump) (withdraw false) coreWithdraw (fun _ _ b => b.payout != 0)
     PErr.aliasedAccounts (input := input))
 
 /-- Every share goes, and the receipt's rent to the owner. -/
 def withdrawAllEntry (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.signedClosesEntry authority.gate (withdraw true) 1 2 coreWithdraw
+  unroll_entry (Handler.signedClosesEntry (authority.storedBump 0 PvOff.pdaBump) (withdraw true) 1 2 coreWithdraw
     (fun _ _ b => b.payout != 0) PErr.aliasedAccounts (input := input))
 
 end Percolator.PercolatorVault.Withdraw
