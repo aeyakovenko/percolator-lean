@@ -1,0 +1,148 @@
+import LeanSVM.Verify.DslSubWordAndSize
+import LeanSVM.Verify.HandlerCpiWriteback
+import LeanSVM.Verify.TransactionKept
+import Percolator.Core.Audit.Vocabulary
+
+/-! # What a record holds after a handler wrote words into it -/
+namespace Percolator.Core.Proofs.Words
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract Percolator Percolator.Core Percolator.Core.Impl
+
+/-- The data after the words are written, one after the other. -/
+def put (d : ByteArray) (ws : Contract.Words) : ByteArray :=
+  ws.foldl (fun d w => patch d w.1.toNat (u64ToLeBytes w.2)) d
+
+theorem afterWrites_eq (a : ChainAcct) (ws : Contract.Words) : afterWrites a ws = put a.data ws := by
+  have h (db : AccountDb) :
+      ((Contract.words Pubkey.zero ws).apply db Pubkey.zero).data = put (db Pubkey.zero).data ws := by
+    induction ws generalizing db with
+    | nil => rfl
+    | cons w ws ih =>
+      refine (ih _).trans ?_
+      simp only [Contract.apply, ↓reduceIte]
+      rfl
+  exact h _
+
+theorem put_size (d : ByteArray) (ws : Contract.Words) : (put d ws).size = d.size := by
+  induction ws generalizing d with
+  | nil => rfl
+  | cons w ws ih => exact (ih _).trans (patch_size ..)
+
+/-- No word touches the `n` bytes from `o` on. -/
+abbrev Clear (ws : Contract.Words) (o n : Nat) : Prop := ∀ w ∈ ws, o + n ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ o
+
+theorem patch_other {d : ByteArray} {i j : Nat} {v : UInt64} (h : j < i ∨ i + 8 ≤ j) :
+    byteArrayRead (patch d i (u64ToLeBytes v)) j = byteArrayRead d j := by
+  by_cases hj : j < d.size
+  · rw [patch_byte hj, byteArrayRead, dite_eq_left hj]
+    split
+    · rw [List.getElem?_eq_none (by change 8 ≤ _; omega)]
+      rfl
+    · rfl
+  · rw [byteArrayRead, byteArrayRead, dite_eq_right (by rwa [patch_size]), dite_eq_right hj]
+
+theorem byte_other {ws : Contract.Words} {j : Nat} (h : Clear ws j 1) (d : ByteArray) :
+    byteArrayRead (put d ws) j = byteArrayRead d j := by
+  induction ws generalizing d with
+  | nil => rfl
+  | cons w ws ih =>
+    exact (ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) _).trans
+      (patch_other ((h w List.mem_cons_self).imp (by omega) id))
+
+theorem Clear.sub {ws : Contract.Words} {o n p m : Nat} (h : Clear ws o n) (a : o ≤ p) (b : p + m ≤ o + n) :
+    Clear ws p m := fun w hw => (h w hw).imp (by omega) (by omega)
+
+theorem u32_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 4) (d : ByteArray) :
+    byteArrayReadU32 (put d ws) o = byteArrayReadU32 d o := by
+  unfold byteArrayReadU32
+  rw [byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega)),
+    byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega))]
+
+theorem u16_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 2) (d : ByteArray) :
+    byteArrayReadU16 (put d ws) o = byteArrayReadU16 d o := by
+  unfold byteArrayReadU16
+  rw [byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega))]
+
+theorem u64_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 8) (d : ByteArray) :
+    byteArrayReadU64 (put d ws) o = byteArrayReadU64 d o := by
+  unfold byteArrayReadU64
+  rw [u32_other (h.sub (by omega) (by omega)), u32_other (h.sub (by omega) (by omega))]
+
+theorem key_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 32) (d : ByteArray) :
+    byteArrayReadPubkey (put d ws) o = byteArrayReadPubkey d o := by
+  unfold byteArrayReadPubkey
+  rw [u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega))]
+
+/-- The word that was written last at `o`, or `old`. -/
+def last (ws : Contract.Words) (o : Nat) (old : UInt64) : UInt64 :=
+  ws.foldl (fun r w => if w.1.toNat = o then w.2 else r) old
+
+theorem u64_put {ws : Contract.Words} {o : Nat} (h : ∀ w ∈ ws, w.1.toNat = o ∨ o + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ o)
+    {d : ByteArray} (fit : o + 8 ≤ d.size) :
+    byteArrayReadU64 (put d ws) o = last ws o (byteArrayReadU64 d o) := by
+  induction ws generalizing d with
+  | nil => rfl
+  | cons w ws ih =>
+    refine (ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) (by rwa [patch_size])).trans ?_
+    refine congrArg (last ws o) ?_
+    dsimp only
+    rcases h w List.mem_cons_self with e | e
+    · rw [ite_eq_left e, ← e]
+      exact Contract.byteArrayReadU64_patch_u64 (by omega)
+    · rw [ite_eq_right (by omega)]
+      have one : Clear [w] o 8 := fun x hx => List.mem_singleton.mp hx ▸ e
+      exact u64_other one d
+
+/-! ### Positions of a portfolio -/
+
+/-- The position whose bytes start at `o`. -/
+def legFrom (d : ByteArray) (o : Nat) : Leg :=
+  ⟨byteArrayRead d o, byteArrayRead d (o + 1), byteArrayRead d (o + 2), byteArrayRead d (o + 3),
+    byteArrayReadU64 d (o + 8), byteArrayReadPubkey d (o + 16), byteArrayReadU64 d (o + 48),
+    byteArrayReadU64 d (o + 56), byteArrayReadU64 d (o + 64), byteArrayReadU64 d (o + 72),
+    byteArrayReadU64 d (o + 80), byteArrayReadU64 d (o + 88), byteArrayReadU64 d (o + 96)⟩
+
+theorem slice_u64 {d : ByteArray} {o n i : Nat} (h : i + 8 ≤ n) :
+    byteArrayReadU64 (sliceBytes d o n) i = byteArrayReadU64 d (o + i) := by
+  simp only [byteArrayReadU64, byteArrayReadU32, Nat.add_assoc]
+  simp only [byteArrayRead_sliceBytes d o n _ (show i < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + 1 < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + 2 < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + 3 < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + 4 < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + (4 + 1) < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + (4 + 2) < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + (4 + 3) < n by omega)]
+
+theorem slice_key {d : ByteArray} {o n i : Nat} (h : i + 32 ≤ n) :
+    byteArrayReadPubkey (sliceBytes d o n) i = byteArrayReadPubkey d (o + i) := by
+  unfold byteArrayReadPubkey
+  rw [slice_u64 (by omega), slice_u64 (by omega), slice_u64 (by omega), slice_u64 (by omega)]
+  simp only [Nat.add_assoc]
+
+theorem legAt_eq (d : ByteArray) (j : Nat) : legAt d j = legFrom d (144 + j * 104) := by
+  change Leg.readBytes (sliceBytes d (144 + j * 104) 104) = _
+  generalize 144 + j * 104 = o
+  have r (d : ByteArray) : Leg.readBytes d = legFrom d 0 := rfl
+  rw [r]
+  unfold legFrom
+  simp only [Nat.zero_add]
+  have b (i : Nat) (h : i < 104) := byteArrayRead_sliceBytes d o 104 i h
+  have u (i : Nat) (h : i + 8 ≤ 104) := slice_u64 (d := d) (o := o) h
+  rw [b 0 (by decide), b 1 (by decide), b 2 (by decide), b 3 (by decide), u 8 (by decide), slice_key (by decide),
+    u 48 (by decide), u 56 (by decide), u 64 (by decide), u 72 (by decide), u 80 (by decide), u 88 (by decide),
+    u 96 (by decide)]
+  rfl
+
+theorem leg_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 104) (d : ByteArray) :
+    legFrom (put d ws) o = legFrom d o := by
+  unfold legFrom
+  rw [byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega)),
+    byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega)), key_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
+    u64_other (h.sub (by omega) (by omega))]
+
+end Percolator.Core.Proofs.Words
