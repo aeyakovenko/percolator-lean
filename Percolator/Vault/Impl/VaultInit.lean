@@ -1,16 +1,17 @@
 import Percolator.Vault.Impl.VaultSetMatcher
 import Percolator.Vault.Impl.VaultGuardsDsl
+import LeanSVM.Verify.SignedHandlerForm
 
 /-!
 # Percolator.Vault.Impl.VaultInit
 
-Op 0 creates a vault in a new account, which signs. Core opens a portfolio for the vault's authority, the canonical
-address of `"pvlt"` and the vault. Accounts: vault, DEX, portfolio, authority, fee token account, Core, matcher
+Op 0 creates a vault in a new account, which signs. Core opens a portfolio, in a new account that signs too, for the
+vault's authority, the canonical address of `"pvlt"` and the vault. Accounts: vault, DEX, portfolio, authority, fee token account, Core, matcher
 program, oracle adapter program. The creator picks the adapter program as they pick Core, and the vault keeps both for
 good: a depositor has to look at both. Instruction: `[0, _, markets:u8, _, lockup:u64, cap:u64, minDeposit:u64, market:u64 …, delay:u64]`.
 
-The entry form is missing: it hands the authority's bump to `initVault` and signs `openCall` with it. It needs a lean-svm
-entry that does both. Nothing dispatches to this file.
+The bump that the address check finds is stored in the vault, and the call to Core is signed with it. Nothing
+dispatches to this file.
 -/
 set_option autoImplicit false
 
@@ -134,24 +135,40 @@ def initRead : Query (Fin 8) 36 InitView := do
     |>.put PvOff.armedPendingShares 0
     |>.put 320 v.oracle.w0 |>.put 328 v.oracle.w1 |>.put 336 v.oracle.w2 |>.put 344 v.oracle.w3
 
-/-- `bump` is the authority's bump, which the entry form has checked. -/
+/-- `bump` is the authority's bump, as its address check found it. -/
 def initVault (bump : UInt8) (_now : UInt64) : VerifiedHandlerN 1 (Fin 8) 36 InitView Unit where
   targets := fun _ => 0
   specs := [(0, { writable := true, signer := true, owner := .program, minSize := PvOff.fullSize }),
     (1, { writable := true, owner := .account 5, minSize := DexOff.size, exactSize := some DexOff.size,
           tag := some (DexOff.magic, MAGIC_DEX), errTag := PErr.invalidMagic }),
-    (2, { writable := true })]
+    (2, { writable := true, signer := true })]
   errAlias := PErr.aliasedAccounts
   read := initRead
   compute := fun _ _ => Pure.pure ()
   fields := fun _ v _ _ => initFields bump v
   event := fun v slot _ => ⟨0, slot, v.count, v.minDeposit, v.lockup⟩
 
-/-- Core's Op 5, signed by the vault's authority: open its portfolio on the DEX. -/
+/-- The vault's authority, at the one address of its seeds. -/
+def initAuthority : PdaCheck (Fin 8) where
+  tag     := TAG_PV_AUTH
+  seed1   := .account 0
+  account := 3
+
+/-- Core's Op 5: open the portfolio of the vault's authority on the DEX. The portfolio signs the transaction and the
+authority signs the call. -/
 def openCall : BoundCpiSpecExt (Fin 8) InitView Unit :=
   .unsigned (.key (.account 5)) 5 256 16
     (fun _ _ _ => IxBytes.u8 5 IxBytes.nil)
     (fun _ _ _ => BoundEntries.cons 1 true false
-      (BoundEntries.cons 2 true false (BoundEntries.cons 3 false true BoundEntries.nil)))
+      (BoundEntries.cons 2 true true (BoundEntries.cons 3 false true BoundEntries.nil)))
+
+def initVaultEntry (input : Ptr) : SolanaM Unit :=
+  unroll_entry (Handler.signedEntryWith initAuthority (fun signer now => initVault signer.bump now) openCall
+    (dupErr := PErr.aliasedAccounts) (input := input))
+
+#eval show Lean.Elab.Command.CommandElabM Unit from do
+  match LeanSVM.Compiler.compileEntrypointCertifiedStrict (← Lean.getEnv) ``initVaultEntry with
+  | .ok res => IO.println s!"[STRICT-CERT OK] initVaultEntry: insns={res.insnCount}"
+  | .error err => throwError "initVaultEntry does not certify: {err}"
 
 end Percolator.PercolatorVault.Queue
