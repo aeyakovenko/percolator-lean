@@ -1,6 +1,6 @@
 import Percolator.Vault.Impl.VaultSpecs
 import LeanSVM.Verify.VerifiedHandler
-import LeanSVM.Verify.QueryTrailingDecode
+import LeanSVM.Verify.TransactionTrailing
 import LeanSVM.Verify.DslLoop
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
@@ -168,12 +168,11 @@ def cancel : VerifiedHandler2 (Fin 3) 1 Cancel (UInt64 × UInt64) where
 /-- Markets of the open positions follow the five declared accounts. -/
 def requestEntry (input : Ptr) : SolanaM Unit := do
   unroll_entry_flat [request, freshLeg, legs, marketSpec, vaultSpec, receiptSpec, ownReceipt, exactSize, accrued,
-    withPrefixTrailing, findTrailing, withTrailing, Cursor.extend, VerifiedHandler2.run, VerifiedHandler2.toUpdate2,
+    VerifiedHandler2.entryTrailingAt, withPrefixTrailing, findTrailing, withTrailing, Cursor.extend,
+    VerifiedHandler2.run, VerifiedHandler2.toUpdate2,
     guardedRead, checkSpecs, checkDistinct, Query.Update2.run, AccountSpec.check, Writes.put, Writes.nil,
     SlotTable.allSlots, SlotTable.foldSlots, foldList]
-    (withPrefixTrailing 5 input PErr.aliasedAccounts fun cur => do
-      let now ← getClockSlot
-      (request now).run (Pure.pure now) cur)
+    (VerifiedHandler2.entryTrailingAt request getClockSlot PErr.aliasedAccounts input)
 
 def cancelEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly cancel getClockSlot PErr.aliasedAccounts input

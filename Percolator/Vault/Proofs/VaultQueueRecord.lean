@@ -1,6 +1,7 @@
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.TransactionBetween
+import LeanSVM.Verify.TransactionTrailing
 import LeanSVM.Verify.ExactAccounts
 
 /-!
@@ -121,5 +122,85 @@ theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
   obtain ⟨_, ⟨enough, rfl⟩, rfl⟩ := compute
   dsl_unpack ownReceipt at owned
   exact ⟨signed, owned.2.2.1, owned.2.2.2, enough, distinct, fun k => accts k⟩
+
+theorem requestEntry_eq : requestEntry = VerifiedHandler2.entryTrailingAt request getClockSlot
+    PErr.aliasedAccounts := funext fun _ => DslEvent.verifiedBody_eq ..
+
+private theorem add_ok {a b r : UInt64} (ok : (Scalar.add a b).eval = .ok r) :
+    a.toNat + b.toNat < 2 ^ 64 ∧ r = a + b := by
+  simp only [Scalar.add] at ok
+  split at ok
+  · exact ⟨‹_›, (Except.ok.inj ok).symm⟩
+  · cases ok
+
+private theorem mulDiv_ok {a b d r : UInt64} (ok : (Scalar.mulDiv a b d).eval = .ok r) :
+    a.toNat * b.toNat / d.toNat < 2 ^ 64 ∧ r = UInt64.ofNat (a.toNat * b.toNat / d.toNat) := by
+  simp only [Scalar.mulDiv] at ok
+  split at ok
+  next fits => exact ⟨fits.2, (Except.ok.inj ok).symm⟩
+  · cases ok
+
+/-- A successful request had the owner's signature on their own receipt, named the vault's Core and portfolio,
+    found nothing queued and every open position refreshed. It left exactly these words. -/
+theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    (bounds : AgaveTxBounds c ms sg ix) {st post : SvmState}
+    (same : st.mem = (serializeTx c ms sg ix pid).mem) (stack : st.stackSp = STACK_MEM_HI) (now : st.slot = c.slot)
+    (run : requestEntry ACC_MEM_LO st = .ok () post) :
+    ∃ count : 5 ≤ ms.length,
+      let x := Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5
+      let asked := byteArrayReadU64 x.ix 1
+      let minCap := byteArrayReadU64 x.ix 9
+      let shares := byteArrayReadU64 (x.acct 1).data PvRecOff.shares.toNat
+      let total := byteArrayReadU64 (x.acct 0).data PvOff.totalShares.toNat
+      let delay := byteArrayReadU64 (x.acct 0).data PvOff.withdrawDelaySlots.toNat
+      let queued := byteArrayReadU64 (x.acct 0).data PvOff.totalPendingShares.toNat
+      let value := byteArrayReadU64 (x.acct 3).data PflOff.capital.toNat +
+        byteArrayReadU64 (x.acct 3).data PflOff.totalLockedMm.toNat
+      let cap := asked.toNat * value.toNat / total.toNat
+      let cum := accrued (byteArrayReadU64 (x.acct 1).data PvRecOff.cumShareSlots.toNat) shares 0 c.slot
+        (byteArrayReadU64 (x.acct 1).data PvRecOff.lastAccrualSlot.toNat)
+      (∀ p ∈ (request c.slot).specs, p.2.Sat x p.1) ∧ x.key 2 ∈ sg ∧
+      byteArrayReadPubkey (x.acct 1).data PvRecOff.vault.toNat = x.key 0 ∧
+      byteArrayReadPubkey (x.acct 1).data PvRecOff.owner.toNat = x.key 2 ∧
+      x.key 4 = byteArrayReadPubkey (x.acct 0).data PvOff.percProg.toNat ∧
+      x.key 3 = byteArrayReadPubkey (x.acct 0).data PvOff.vaultPortfolio.toNat ∧
+      UInt64.ofNat (x.acct 3).data.size = PflOff.size ∧
+      0 < asked ∧ asked ≤ shares ∧
+      byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat = 0 ∧
+      (∀ i : Fin 8, (freshLeg (l := 17) c.slot i).eval x = .ok ()) ∧
+      (byteArrayReadU64 (x.acct 3).data PflOff.capital.toNat).toNat +
+        (byteArrayReadU64 (x.acct 3).data PflOff.totalLockedMm.toNat).toNat < 2 ^ 64 ∧
+      cap < 2 ^ 64 ∧ minCap.toNat ≤ cap ∧ c.slot.toNat + delay.toNat < 2 ^ 64 ∧
+      x.key 0 ≠ x.key 1 ∧
+      ∀ k, (commitIx c ms sg post).accts k =
+        if metaIsWritable ms k then
+          some (((Contract.words (x.key 1) [(PvRecOff.cumShareSlots, cum),
+              (PvRecOff.lastAccrualSlot, c.slot), (PvRecOff.pendingWithdrawShares, asked),
+              (PvRecOff.withdrawRequestSlot, c.slot), (PvRecOff.withdrawUnlockSlot, c.slot + delay),
+              (PvRecOff.exitCapPayout, UInt64.ofNat cap)]).apply
+            ((Contract.words (x.key 0) [(PvOff.totalPendingShares, queued + asked)]).apply c.acctOrEmpty)) k)
+        else c.accts k := by
+  rw [requestEntry_eq] at run
+  obtain ⟨count, _, signers, _, _, v, new, sat, read, compute, distinct, accts, _⟩ :=
+    VerifiedHandler2.ran_trailing_at request (request_safe _) (request_bounded _) _ bounds same stack now run
+  refine ⟨count, ?_⟩
+  dsimp only
+  have signed := signers (2, { signer := true }) (by simp [request]) rfl
+  dsl_unpack request at read compute
+  obtain ⟨owned, core, portfolio, sized, amount, pending, fresh, rfl⟩ := read
+  obtain ⟨unlock, unlocks, value, values, cap, caps, enough, queued, queues, rfl⟩ := compute
+  dsl_unpack ownReceipt at owned
+  obtain ⟨unlockFits, rfl⟩ := add_ok unlocks
+  obtain ⟨valueFits, rfl⟩ := add_ok values
+  obtain ⟨capFits, rfl⟩ := mulDiv_ok caps
+  obtain ⟨_, rfl⟩ := add_ok queues
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at amount
+  have minimum := UInt64.le_iff_toNat_le.mp enough
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt capFits] at minimum
+  have each := (DslLoop.SlotTable.allSlots_eval_ok_iff (legs 3) _ _).mp fresh
+  have words := fun k => accts k
+  simp only [request, pending] at words
+  exact ⟨sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized, amount.1.1.1, amount.1.1.2,
+    pending, each, valueFits, capFits, minimum, unlockFits, distinct, words⟩
 
 end Percolator.PercolatorVault.Queue
