@@ -129,7 +129,7 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
       d.pool.before.poolKind = kind.byte ∧ d.pool.before.dex = d.dex.key ∧ d.pool.before.market = d.mkt.key ∧
       d.pool.before.quoteMint = d.mint.key ∧ d.pool.before.percolatorProg = d.core.key ∧
       d.pool.before.marketId = d.mkt.before.marketId ∧ d.receipt.before.pool = d.pool.key ∧
-      d.receipt.before.owner = d.owner.key ∧ (d.token.key = splTokenProgId ∨ d.token.key = splToken2022ProgId) ∧
+      d.receipt.before.owner = d.owner.key ∧ TokenProgramAllowed d.token.key ∧
       view d = v := by
   simp only [withdraw]
   query_ok [Pool.eval_q.poolKind, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.q.percolatorProg,

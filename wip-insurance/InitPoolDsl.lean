@@ -34,6 +34,9 @@ namespace PoolKind
 @[inline] def authOff : PoolKind → UInt64 | insurance => Market.insuranceAuthOff | buffer => Market.bufferAuthOff
 end PoolKind
 
+/-- The token program of every pool: SPL Token. Token-2022 is refused here and nowhere else. -/
+abbrev poolTokenProg : Pubkey := LeanSVM.Verify.splTokenProgId
+
 accounts InitPool := pool, payer, mkt, dex, mint, core, sys
 
 /-- What a new pool stores. -/
@@ -72,6 +75,7 @@ open InitPool in
     check (← same (Market.q.dex mkt) (.account dex)) IErr.dexMismatch
     check (← same (.field mkt kind.authOff) (.account pool)) IErr.authMismatch
     check (← same (.field dex DexOff.quoteMint) (.account mint)) IErr.mintMismatch
+    check (← keyEqConst (.owner mint) poolTokenProg) PErr.invalidTokenProg
     let cooldown ← arg 1
     check (cooldown <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
     let delay ← arg 9

@@ -22,10 +22,17 @@ theorem satAdd_zero (x : UInt64) : InsuranceModule.satAdd64 x 0 = x := by
 
 /-- The market is the pool's, in the words of `Forfeit`. -/
 theorem lives_iff {kind : PoolKind} (w : Audit.Withdraw kind) (core : w.pool.before.percolatorProg = w.core.key)
-    (empty : w.mkt.old.lamports = 0 → w.mkt.old.data.size = 0) :
+    (live : LiveChain w.c) :
     insMktMatchesPool w.c w.pool.key w.mkt.key = true ↔ w.MarketLives := by
   unfold insMktMatchesPool Audit.Withdraw.MarketLives IsRecordOf
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, and_assoc]
+  have empty (none : w.mkt.old.lamports = 0) : w.mkt.old.data.size = 0 := by
+    change (w.c.acctOrEmpty w.mkt.key).lamports = 0 at none
+    change (w.c.acctOrEmpty w.mkt.key).data.size = 0
+    unfold Chain.acctOrEmpty at none ⊢
+    cases get : w.c.accts w.mkt.key with
+    | none => rfl
+    | some a => exact absurd (by rwa [get] at none) (live _ a get)
   constructor
   · rintro ⟨owner, size, magic, id⟩
     refine ⟨fun none => ?_, owner.trans core, size, magic, id⟩

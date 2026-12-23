@@ -64,12 +64,12 @@ def view {kind : PoolKind} (d : Audit.InitPool kind) : InitView :=
 
 theorem reads_iff {kind : PoolKind} (d : Audit.InitPool kind) (v : InitView) :
     (initPool kind d.c.slot).read.eval d.inputs = .ok v ↔ d.mkt.before.dex = d.dex.key ∧ d.authority = d.pool.key ∧
-      d.dexBefore.quoteMint = d.mint.key ∧ d.cooldown ≤ MAX_COOLDOWN_SLOTS ∧ d.delay ≤ MAX_WITHDRAW_DELAY_SLOTS ∧
+      d.dexBefore.quoteMint = d.mint.key ∧ TokenProgramAllowed d.mint.old.owner ∧ d.cooldown ≤ MAX_COOLDOWN_SLOTS ∧ d.delay ≤ MAX_WITHDRAW_DELAY_SLOTS ∧
       view d = v := by
   cases kind
   all_goals
     simp only [initPool]
-    query_ok [Market.q.dex, Market.eval_q.marketId, DslPubkeyQuery.readKey, Query.arg]
+    query_ok [Market.q.dex, Market.eval_q.marketId, DslPubkeyQuery.readKey, Query.arg, keyEqConst]
     exact Iff.rfl
 
 /-- The pool that the handler writes. -/
@@ -87,7 +87,7 @@ theorem both {kind : PoolKind} (d : Audit.InitPool kind) (ok : d.ok) : d.Allowed
   obtain ⟨count, distinct, sat, v, new, read, computed⟩ := met
   have it := made v new read computed
   obtain ⟨poolW, ⟨payerW, payerS⟩, mktRec, dexRec⟩ := (specs_iff d).mp sat
-  obtain ⟨dex, authority, mint, cool, wait, rfl⟩ := (reads_iff d v).mp read
+  obtain ⟨dex, authority, mint, classic, cool, wait, rfl⟩ := (reads_iff d v).mp read
   have address := d.address_bump (newPool kind).owned it.address
   rw [seeds_eq] at address
   obtain ⟨fresh, paid, _, bytes⟩ := d.created ok it.created id Pool.readBytes
@@ -96,7 +96,7 @@ theorem both {kind : PoolKind} (d : Audit.InitPool kind) (ok : d.ok) : d.Allowed
     exact Nat.le_refl _
   have long : 17 ≤ d.ix.size := sorry
   refine ⟨⟨count, long, distinct, cool, wait, ⟨_, address⟩, fresh.1, poolW, authority, mktRec, dex, dexRec, mint,
-    payerS, payerW, it.system⟩, ⟨fresh, _, address, ?_, ?_⟩, paid, ?_⟩
+    classic, payerS, payerW, it.system⟩, ⟨fresh, _, address, ?_, ?_⟩, paid, ?_⟩
   · exact (congrArg Pool.readBytes bytes).trans (Pool.readBytes_init _ _ room)
   · exact (congrArg (byteArrayReadU32 · 0) bytes).trans (Pool.init_marker _ _ room)
   · refine d.onlyChanges it.wrote (fun p member => (List.not_mem_nil member).elim) (fun k member => ?_)
@@ -107,7 +107,7 @@ theorem works_if {kind : PoolKind} (d : Audit.InitPool kind) (may : d.Allowed)
     (pays : CanPay d.payer (missing d.c.rent d.pool Pool.size)) (rent : UsualRent d.c.rent)
     (plain : d.pool.old.executable = false) (plainPayer : d.payer.old.executable = false) : d.ok := by
   obtain ⟨count, long, distinct, cool, wait, address, unused, poolW, authority, mktRec, dex, dexRec, mint,
-    payerS, payerW, system⟩ := may
+    classic, payerS, payerW, system⟩ := may
   have inside : (newPool kind).address.bounded d.inputs := by
     have len : (UInt64.ofNat d.ix.size).toNat = d.ix.size := by
       have small := d.fits.2.2
@@ -119,7 +119,7 @@ theorem works_if {kind : PoolKind} (d : Audit.InitPool kind) (may : d.Allowed)
   refine d.meets_create (initPool kind) (create := newPool kind) table (row kind) (safe kind _) (bounded kind _)
     (fun p member => (List.not_mem_nil member).elim) long
     ⟨count, distinct, (specs_iff d).mpr ⟨poolW, ⟨payerW, payerS⟩, mktRec, dexRec⟩, view d, (),
-      (reads_iff d _).mpr ⟨dex, authority, mint, cool, wait, rfl⟩, rfl⟩
+      (reads_iff d _).mpr ⟨dex, authority, mint, classic, cool, wait, rfl⟩, rfl⟩
     (d.can_create (by rw [seeds_eq]; exact address) inside system ?_ unused poolW pays plain plainPayer rent)
     (fun i => i.elim0)
   exact d.apart_of_distinct count distinct (show InsuranceModule.InitPool.payer ≠ InsuranceModule.InitPool.pool by decide)
@@ -187,8 +187,8 @@ theorem works_example (kind : PoolKind) (sent : Bool) : (attempt kind sent).ok :
       all_goals
         intro at_
         exact ⟨rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, at_, by decide +kernel,
-          rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, .head _,
-          rfl, rfl⟩
+          rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+          .head _, rfl, rfl⟩
   · unfold CanPay Unused
     cases kind
     all_goals

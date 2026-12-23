@@ -6,8 +6,10 @@ import LeanSVM.Verify.HandlerMeetsCreate
 set_option autoImplicit false
 namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt
-def withdrawGate (kind : PoolKind) : PdaGate (Fin Withdraw.count) := (poolSigns kind).storedBump Withdraw.pool Rec.Pool.bumpOff
-def rows : CheckedDispatch.OpcodeRows := [(0, initInsuranceEntry), (7, initBufferEntry), (2, withdrawInsuranceEntry), (8, withdrawBufferEntry)]
+def withdrawGate (kind : PoolKind) : PdaGate (Fin Withdraw.count) :=
+  (poolSigns kind).storedBump Withdraw.pool Rec.Pool.bumpOff
+def rows : CheckedDispatch.OpcodeRows := [(0, initInsuranceEntry), (7, initBufferEntry),
+  (2, withdrawInsuranceEntry), (8, withdrawBufferEntry)]
 def dispatch2 (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.dispatchRows rows PErr.invalidInstruction input)
 theorem table : dispatch2 = CheckedDispatch.dispatchRows rows PErr.invalidInstruction := rfl
@@ -16,6 +18,9 @@ namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
 open Percolator.InsuranceModule.Rec (Pool Receipt)
 open Percolator.Core.Rec (Market)
+
+/-- The one condition that refuses Token-2022: the token program of every pool is SPL Token. -/
+abbrev TokenProgramAllowed (program : Pubkey) : Prop := program = splTokenProgId
 
 /-- What the address of a pool is made of. -/
 def poolSeeds (kind : PoolKind) (market : Pubkey) (cooldown delay : UInt64) : List UInt8 :=
@@ -53,7 +58,8 @@ def PoolCanSign : Prop :=
   let p := d.pool.before
   DslPdaExt.IsProgramAddress (poolSeeds kind p.market p.cooldownSlots p.withdrawDelaySlots) p.bump d.pid d.pool.key
 
-/-- The receipt, the pool and the other accounts belong together. Core is another program. -/
+/-- The receipt, the pool and the other accounts belong together. Core is another program: one that calls itself is no
+    Core. -/
 def Bound : Prop :=
   IsRecord d.receipt.old d.pid Receipt.size Receipt.marker ∧ d.receipt.before.pool = d.pool.key ∧
   d.receipt.before.owner = d.owner.key ∧
@@ -70,7 +76,7 @@ def MarketLives : Prop :=
 def WellFormed : Prop :=
   d.metas.length = 10 ∧ 17 ≤ d.ix.size ∧ d.Distinct ∧ d.owner.signed ∧ d.Bound ∧
   (d.pool.writable ∧ d.receipt.writable ∧ d.dex.writable ∧ d.mkt.writable ∧ d.dest.writable ∧ d.vault.writable) ∧
-  (d.token.key = splTokenProgId ∨ d.token.key = splToken2022ProgId)
+  TokenProgramAllowed d.token.key
 
 /-- At least one share, at most what the receipt holds. The waiting time after the last deposit is over. In a pool with
     a waiting time for withdrawals: at most what was requested, and that time is over. -/
@@ -153,15 +159,16 @@ def Withdraw.SameAs {kind} (w : Withdraw kind) (f : Forfeit) : Prop :=
 /-- 7. In a pool without a waiting time nobody is stuck. Whoever holds shares, once the time after the last deposit is
     over, can withdraw all of them for at least 1, or forfeit them, or money of the pool is lent out at the moment, and
     they can do it when it is repaid. `w` and `f` are well formed attempts for all shares, and Core accepts a
-    payment. -/
+    payment. (`LiveChain`: no account is stored without lamports. Solana guarantees it.) -/
 def Withdraw.NobodyIsStuck : Prop := ∀ {kind} (w : Withdraw kind) (f : Forfeit), w.SameAs f →
   w.WellFormed → w.Due → ¬ w.waits → w.shares = w.receipt.before.shares.toNat → w.least = 1 →
-  (0 < w.payout → w.CoreAccepts) → (w.mkt.old.lamports = 0 → w.mkt.old.data.size = 0) →
+  (0 < w.payout → w.CoreAccepts) → LiveChain w.c →
   f.owner.key ∈ f.sg → (f.metas.map TxAccMeta.key).Nodup → (∀ a ∈ [f.pool, f.receipt], metaIsWritable f.metas a.key) →
   w.ok ∨ f.ok ∨
     w.MarketLives ∧ w.payout = 0 ∧ kind = .insurance ∧ w.mkt.before.insFronted ≠ 0
 
-/-- 8. There are examples that work, for both kinds, with a waiting time and without, and while money is lent out. -/
+/-- 8. There are examples that work, for both kinds, with a waiting time and without, and while money is lent out.
+    (Core is a stand-in there, that accepts and moves no money.) -/
 def Withdraw.Works : Prop :=
   (∀ kind, (∃ d : Withdraw kind, d.ok ∧ d.waits) ∧ ∃ d : Withdraw kind, d.ok ∧ ¬ d.waits) ∧
   ∃ d : Withdraw .insurance, d.ok ∧ d.mkt.before.insFronted ≠ 0
@@ -185,13 +192,15 @@ def authority : Pubkey := match kind with
 
 /-- Who may create a pool, and when: anybody, for the market that already names this address as the one that may take
     the money out. The address is the one of the kind, the market and the two waiting times, of at most about a week
-    each. It is not in use. So a stranger can create only the pool that the market has chosen, and harms nobody. -/
+    each. It is not in use. Token-2022 is refused. So a stranger can create only the pool that the market has chosen,
+    and harms nobody. -/
 def Allowed : Prop :=
   d.metas.length = 7 ∧ 17 ≤ d.ix.size ∧ d.Distinct ∧
   d.cooldown ≤ MAX_COOLDOWN_SLOTS ∧ d.delay ≤ MAX_WITHDRAW_DELAY_SLOTS ∧
   AtCanonical d.seeds d.pid d.pool.key ∧ Unused d.pool ∧ d.pool.writable ∧ d.authority = d.pool.key ∧
   IsRecordOf d.core.key d.mkt.old Market.size Market.marker ∧ d.mkt.before.dex = d.dex.key ∧
   IsRecordOf d.core.key d.dex.old Percolator.Dex.size MAGIC_DEX ∧ d.dexBefore.quoteMint = d.mint.key ∧
+  TokenProgramAllowed d.mint.old.owner ∧
   d.payer.signed ∧ d.payer.writable ∧ d.sys.key = systemProgId
 end InitPool
 

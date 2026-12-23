@@ -118,7 +118,7 @@ theorem formed (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lend
         intro gate
         exact ⟨rfl, by decide +kernel, by decide +kernel, .head _, ⟨by decide +kernel, by decide +kernel,
           by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel, by decide +kernel, gate⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, .inl rfl⟩
+          by decide +kernel, by decide +kernel, by decide +kernel, gate⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem lives (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lends).MarketLives := by
   unfold Audit.Withdraw.MarketLives IsRecordOf

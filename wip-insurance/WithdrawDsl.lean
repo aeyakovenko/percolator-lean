@@ -89,8 +89,7 @@ open Withdraw in
     check ((← Pool.q.marketId pool) == (← Market.q.marketId mkt)) PErr.marketMismatch
     check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
     check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
-    check ((← keyEqConst (.account token) splTokenProgId) ||
-      (← keyEqConst (.account token) splToken2022ProgId)) PErr.invalidTokenProg
+    check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
     return { shares := ← arg 1, least := ← arg 9
              held := ← Receipt.q.shares receipt, total := ← Pool.q.totalShares pool
              cash := ← word mkt (poolCashOff kind.byte)
