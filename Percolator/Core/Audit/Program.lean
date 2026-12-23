@@ -13,7 +13,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 /-- The first bytes the program accepts today. -/
 def opcodes : List UInt8 :=
-  [IxOp.updateOracle, IxOp.initPortfolio, IxOp.depositCollateral, IxOp.withdrawCollateral, IxOp.depositInsurance,
+  [IxOp.initDex, IxOp.updateOracle, IxOp.initPortfolio, IxOp.depositCollateral, IxOp.withdrawCollateral, IxOp.depositInsurance,
     IxOp.withdrawInsurance, IxOp.refreshLeg, IxOp.liquidate, IxOp.clearDeadLeg, IxOp.startWindDown,
     IxOp.resolveMarket, IxOp.claimResolved, IxOp.closeAccount, IxOp.claimReward, IxOp.setPortfolioMatcher,
     IxOp.depositBuffer, IxOp.withdrawBuffer, IxOp.closeMarket]

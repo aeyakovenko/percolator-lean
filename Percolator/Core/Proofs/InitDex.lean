@@ -5,6 +5,7 @@ import LeanSVM.Verify.TransactionHandlerCreateWorks
 import LeanSVM.Verify.TransactionHandlerCreateToken
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.History
 import LeanSVM.Verify.TypedRecordLemmas
 import LeanSVM.Verify.HandlerCpiWriteback
 import LeanSVM.Verify.MemBytesCore
@@ -18,6 +19,7 @@ namespace Percolator.Core.Proofs.InitDex
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaExt
 open LeanSVM.Verify.DslMultiWrite ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.InitDex
+open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl)
 
 /-- The body that is certified is the entry that the theorems speak about. -/
 theorem body_eq : initDexBody =
@@ -301,23 +303,37 @@ theorem emptied (old new : Chain) (k : Pubkey) :
         simp only [removeEmptied, get, gone, ↓reduceIte]
       exact .inl (by simp only [Chain.acctOrEmpty, found, get])
 
-/-- Every account is as before, or was and is neither a market nor a portfolio. -/
-theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
-    d.after.acctOrEmpty k = d.c.acctOrEmpty k ∨
-      Small (d.c.acctOrEmpty k).data.size ∧ Small (d.after.acctOrEmpty k).data.size := by
-  have kept : d.committed.acctOrEmpty k = d.c.acctOrEmpty k → d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
-    fun eq => (d.after_acct ok (.inr eq)).trans eq
+/-- The first word of the dex account was 0. -/
+theorem wasBlank (d : Call) (ok : d.ok) : byteArrayReadU32 (d.c.acctOrEmpty d.dex.key).data 0 = 0 := by
+  obtain ⟨-, v, new, -, saw, -, -, -, -, -, -, specs, -⟩ := did d ok
+  have blank := specs (InitDexAcc.dex, blankDex) (by simp [initDex])
+  have at_ : (seen d).acct InitDexAcc.dex = d.c.acctOrEmpty d.dex.key := by
+    rw [saw.acct, show d.dex.key = (seen d).key InitDexAcc.dex from keys d ok InitDexAcc.dex]
+  exact at_ ▸ blank.tag 0 0 rfl
+
+/-- At the end of the instruction, every account is as before, or it is one of the small ones that this
+instruction changes, and held no record before: its first word was 0, or it had no data. -/
+theorem changed (d : Call) (ok : d.ok) (k : Pubkey) :
+    d.committed.acctOrEmpty k = d.c.acctOrEmpty k ∨
+      (Small (d.c.acctOrEmpty k).data.size ∧ Small (d.committed.acctOrEmpty k).data.size ∧
+        (byteArrayReadU32 (d.c.acctOrEmpty k).data 0 = 0 ∨ (d.c.acctOrEmpty k).data.size = 0)) := by
   by_cases isDex : k = d.dex.key
   · obtain ⟨v, -, -, -, size, after⟩ := dexWritten d ok
-    refine .inr ⟨.inr (.inr (isDex ▸ size)), .inr (.inr ?_)⟩
-    rw [isDex, after]
-    exact (DslLifecycle.applyWordsBytes_size ..).trans size
+    have long : (d.after.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat := by
+      rw [after]
+      exact (DslLifecycle.applyWordsBytes_size ..).trans size
+    have still : d.after.acctOrEmpty d.dex.key = d.committed.acctOrEmpty d.dex.key := by
+      rw [d.after_eq ok]
+      rcases emptied d.c d.committed d.dex.key with eq | none_
+      · exact eq
+      · rw [d.after_eq ok, none_] at long
+        exact absurd long (by decide)
+    subst isDex
+    exact .inr ⟨.inr (.inr size), .inr (.inr (still ▸ long)), .inl (wasBlank d ok)⟩
   obtain ⟨made, still⟩ := vaultIsNew d ok
   by_cases isVault : k = d.vault.key
   · subst isVault
-    refine .inr ⟨.inl made.unused.2, .inr (.inl ?_)⟩
-    change d.vault.new.data.size = 165
-    rw [still.1]
+    refine .inr ⟨.inl made.unused.2, .inr (.inl ?_), .inr made.unused.2⟩
     change (d.committed.acctOrEmpty d.vault.key).data.size = 165
     have there := made.there
     unfold Chain.acctOrEmpty
@@ -331,13 +347,8 @@ theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
       have now : (d.committed.acctOrEmpty d.payer.key).data.size = 0 := by
         rw [made.payerKept]
         exact empty
-      refine .inr ⟨.inl empty, .inl ?_⟩
-      rw [d.after_eq ok]
-      rcases emptied d.c d.committed d.payer.key with eq | none_
-      · rw [eq]
-        exact now
-      · exact none_
-    · refine .inl (kept ?_)
+      exact .inr ⟨.inl empty, .inl now, .inr empty⟩
+    · refine .inl ?_
       have rent := made.rent
       have paid := made.paid
       have record : (d.committed.acctOrEmpty d.vault.key).lamports.toNat =
@@ -351,9 +362,22 @@ theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
             (d.committed.acctOrEmpty d.payer.key).lamports.toNat = _ at paid
         omega
       rw [made.payerKept, lamports]
-  · refine .inl (kept ((nothingElse d ok).1 k ?_))
+  · refine .inl ((nothingElse d ok).1 k ?_)
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨isDex, isPayer, isVault⟩
+
+/-- Every account is as before, or was and is neither a market nor a portfolio. -/
+theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
+    d.after.acctOrEmpty k = d.c.acctOrEmpty k ∨
+      Small (d.c.acctOrEmpty k).data.size ∧ Small (d.after.acctOrEmpty k).data.size := by
+  rcases changed d ok k with same | ⟨before, now, -⟩
+  · exact .inl ((d.after_acct ok (.inr same)).trans same)
+  · refine .inr ⟨before, ?_⟩
+    rw [d.after_eq ok]
+    rcases emptied d.c d.committed k with eq | none_
+    · rw [eq]
+      exact now
+    · exact .inl none_
 
 theorem keepsSane : KeepsSane :=
   fun d ok _ sane => sane_of_same (untouched d ok) sane
@@ -890,6 +914,59 @@ theorem exampleExists : Example := by
       rw [vaultIs]
       exact ⟨rfl, rfl⟩
   exact ⟨d, onChain, ifAllowed d onChain allowed, rfl⟩
+
+/-! ### The step of a history -/
+
+/-- A call that succeeds passed exactly the six accounts. -/
+theorem exact_count (run : Attempt initDexEntry IxOp.initDex 0) (ok : run.ok) :
+    run.metas.length = InitDexAcc.count := by
+  obtain ⟨post, done⟩ := ok
+  have same : run.start.mem = (serializeTx run.c run.metas run.sg run.ix run.pid).mem := rfl
+  change CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO run.start =
+    .ok () post at done
+  rw [CheckedDispatch.exactly_run run.fits same] at done
+  split at done
+  · cases done
+  split at done
+  · cases done
+  omega
+
+open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Proofs.Never in
+/-- Over histories, InitDex takes no dex, market or portfolio away and names none. -/
+theorem opStep_initDex : OpStep IxOp.initDex :=
+  opStep_of_handler (routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows)) fun _ run ran _ _ _ => by
+    let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
+    have ok : d.ok := ran
+    change Step d.pid d.c d.committed
+    -- an account that holds a record afterwards, or a dex before, is as before
+    have record : ∀ k, ¬ Small (d.committed.acctOrEmpty k).data.size →
+        d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k big =>
+      (changed d ok k).elim id fun h => absurd h.2.1 big
+    have big : ∀ k, (d.committed.acctOrEmpty k).data.size = Rec.Market.size.toNat ∨
+        (d.committed.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat →
+        d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k long => record k fun small =>
+      long.elim small.not_record.1 small.not_record.2
+    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_⟩
+    · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
+      have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
+        refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
+        rcases blank with zero | none_
+        · exact absurd (live.1.2.2.symm.trans zero) (by decide)
+        · exact absurd (long.symm.trans none_) (by decide)
+      unfold LiveDex DexOf dexNow
+      rw [same]
+      exact ⟨live, UInt64.le_refl _⟩
+    · have same := big k (.inl is.2.1)
+      refine .inl ⟨?_, ?_⟩
+      · unfold MarketOf marketAt at is ⊢
+        rwa [same] at is
+      · unfold marketNow
+        rw [same]
+        exact counters_refl _
+    · have same := big k (.inr is.2.1)
+      refine .inl ?_
+      unfold PortfolioOf portfolioAt at is ⊢
+      rwa [same] at is
 
 theorem promises : Promises :=
   ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩
