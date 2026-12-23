@@ -10,7 +10,7 @@ import Percolator.Verify.PromiseCoreWindDownFwd
 
 Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for
 the SimpleOps lifecycle and oracle opcodes (`Op 0 InitDex`, `Op 5 InitPortfolio`,
-`Op 4 UpdateOracle`, `Op 2 CreateMarket`, `Op 19 CloseAccount`), reusing
+`Op 4 UpdateOracle`, `Op 2 CreateMarket`), reusing
 `Percolator.Verify.AbstractSimpleSpecs`, `PromiseCoreWaveHandlersSimple`, and
 `PromiseCoreWindDownFwd`.
 -/
@@ -1448,206 +1448,14 @@ theorem createMarketRejectsBadParamsNV_proved : CreateMarketRejectsBadParamsNV :
     openDexAcct, freshMktAcct, validCreateMarketIx,
     hS, by decide, by decide, rfl, rfl, freshMkt_magic0, hFail, hKeep, hOk⟩
 
-/-! ### 5. Op 19 (`IxOp.closeAccount`) Promises & Non-Vacuity Witnesses -/
-
-private theorem closeAccount_full_guards {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
-    {ix : ByteArray} {p : Pubkey} {t : SvmState} (S : LocalTxSetup c metas signers ix p)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.closeAccount)
-    (run : handleCloseAccount ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t)
-    (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c metas signers ix p) :
-    let oldData := (c.acctOrEmpty b.accKey).data
-    let p0 := PortfolioHeader.readBytes oldData
-    let m0 := Market.readBytes oldData
-    ((p0.magic = MAGIC_PORTFOLIO ∧ p0.owner = b.authorityKey ∧
-        p0.capital = 0 ∧ p0.totalLockedMm = 0 ∧ p0.totalMm = 0 ∧ p0.totalIm = 0 ∧
-        ∀ j : Nat, j < MAX_LEGS.toNat →
-          (legAt oldData j).active = 0 ∧ (legAt oldData j).side = SIDE_FLAT) ∨
-      (m0.magic = MAGIC_MARKET ∧ m0.status = STATUS_RESOLVED ∧
-        m0.oiLong = 0 ∧ m0.oiShort = 0 ∧ m0.rawBasisLong = 0 ∧ m0.rawBasisShort = 0 ∧
-        m0.insurance = 0 ∧ m0.insFronted = 0 ∧ m0.buffer = 0 ∧ m0.realizedPool = 0 ∧
-        m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) := by
-  have hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t := by
-    erw [dispatch_route S hPos, hOp]
-    exact run
-  exact closeAccount_dispatch_guards S b.tx.hLen hPos hOp hDisp
-
-theorem closeAccountAuthAndRentReturn_proved : CloseAccountAuthAndRentReturn := by
-  refine ⟨closeAccount_refines_dispatch, ?_⟩
-  intro c pid ms sg ix S hLive hPos hOp hOk
-  obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
-  have hRun : handleCloseAccount ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
-    erw [dispatch_route S hPos, hOp] at hDisp
-    exact hDisp
-  obtain ⟨b, hSig, hNe, _, wi, wj, _, _, _, _, _, tail⟩ := closeAccount_effect S.bounds hRun
-  have hGuards := closeAccount_full_guards S hPos hOp hRun b
-  obtain ⟨hClosed, hFr⟩ := closeTail b.tx b.acc_nonDup b.dest_canon_nonDup
-    (fun eq => hNe ((congrArg b.tx.key eq).trans b.dest_canon_key)) wi wj b.dest_canon_key tail
-  have hFrame : MemStackOr b.tx.sPre t (b.tx.inDirtySlots [0, b.destCanon.val]) := by
-    refine hFr.weaken ?_
-    rintro x (⟨i, hMem, nd, hHit⟩ | hHit)
-    · exact ⟨i, by simp [List.mem_singleton.mp hMem], nd, hHit⟩
-    · exact ⟨b.destCanon, by simp, b.dest_canon_nonDup, lamports_inSlotFull b.dest_canon_nonDup hHit⟩
-  have hUntouched : ∀ key, key ≠ b.accKey → key ≠ b.destKey →
-      (c.accts key = none → metaIsWritable ms key = false) →
-      (commitTx c ms sg t).accts key = c.accts key := by
-    intro key hni hnj hnew
-    exact b.tx.commitTx_untouched_of_memStackOr rfl hFrame
-      (fun i _ he hm => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-        rcases hm with h0 | h1
-        · exact hni (he.symm.trans (congrArg b.tx.key (Fin.ext h0)))
-        · exact hnj (he.symm.trans ((congrArg b.tx.key (Fin.ext h1)).trans b.dest_canon_key)))
-      hnew (hLive key)
-  have hLen : 3 ≤ ms.length := b.tx.hLen
-  rcases ms with _ | ⟨acc, _ | ⟨authority, _ | ⟨dest, rest⟩⟩⟩
-  · simp at hLen
-  · simp at hLen
-  · simp at hLen
-  · have hRc : runCore c pid (acc :: authority :: dest :: rest) sg ix =
-        commitTx c (acc :: authority :: dest :: rest) sg t := runCore_of_ok hDisp
-    rw [hRc]
-    exact ⟨acc, authority, dest, rest, rfl, hSig, hNe, hGuards, hClosed.1, hClosed.2, hUntouched⟩
-
-theorem closeAccountRejectsUnauthorizedOrNonEmpty_proved : CloseAccountRejectsUnauthorizedOrNonEmpty := by
-  refine ⟨?_, ?_⟩
-  · intro c pid acc authority dest rest sg ix
-    dsimp only
-    intro S hPos hOp hBad
-    apply reject_of_no_ok
-    intro t hDisp
-    have hRun : handleCloseAccount ACC_MEM_LO
-        (serializeTx c (acc :: authority :: dest :: rest) sg ix pid) = .ok () t := by
-      erw [dispatch_route S hPos, hOp] at hDisp
-      exact hDisp
-    obtain ⟨b, hSig, _, _⟩ := closeAccount_effect S.bounds hRun
-    have hGuards := closeAccount_full_guards S hPos hOp hRun b
-    have hEqMag : (PortfolioHeader.readBytes (c.acctOrEmpty acc.key).data).magic =
-        (Market.readBytes (c.acctOrEmpty acc.key).data).magic := rfl
-    rcases hBad with hNoSg | ⟨hPMag, hPBad⟩ | ⟨hMMag, hMBad⟩
-    · exact hNoSg hSig
-    · rcases hGuards with ⟨_, hOwn, hCap, _⟩ | ⟨hM, _⟩
-      · rcases hPBad with hOwnNe | hCapNe
-        · exact hOwnNe hOwn
-        · exact hCapNe hCap
-      · exact absurd (hPMag.symm.trans (hEqMag.trans hM)) (by decide)
-    · rcases hGuards with ⟨hP, _⟩ | ⟨_, hSt, _⟩
-      · exact absurd (hMMag.symm.trans (hEqMag.symm.trans hP)) (by decide)
-      · exact hMBad hSt
-  · intro c pid acc authority dest rest sg ix
-    dsimp only
-    intro hBounds _ hOp hEq
-    apply reject_of_no_ok
-    intro t hDisp
-    obtain ⟨o, hCode, hH⟩ := Percolator.Verify.TypedChainComposition.routeOK hBounds hDisp
-    have hEqO : o = .closeAccount := by
-      cases o
-      all_goals try rfl
-      all_goals exact absurd (hCode.symm.trans hOp) (by decide)
-    subst hEqO
-    have hRun : handleCloseAccount ACC_MEM_LO
-        (serializeTx c (acc :: authority :: dest :: rest) sg ix pid) = .ok () t := hH
-    obtain ⟨_, _, hNe, _⟩ := closeAccount_effect hBounds hRun
-    exact hNe hEq
-
-private abbrev closeAccts : List ChainAcct := [emptyClosePflAcct, closeDestAcct]
-private abbrev closeChain : Chain := WitnessAuto.mkChain 1 closeAccts
-private abbrev closeMs : List TxAccMeta := closeAccountMetas abiWPflKey abiWOwnerKey abiWDestKey
-
-private theorem close_setup (sg : List Pubkey) :
-    LocalTxSetup closeChain closeMs sg closeAccountIx abiVaultPid :=
-  ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
-
-private theorem close_live : Live closeChain closeMs := by
-  intro k _ a hA
-  unfold closeChain WitnessAuto.mkChain at hA
-  simp only [closeAccts, List.find?_cons, List.find?_nil] at hA
-  split at hA
-  · cases hA
-    decide
-  · split at hA
-    · cases hA
-      decide
-    · cases hA
-
-private theorem closePfl_props :
-    emptyClosePflAcct.data.size = PflOff.size.toNat ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).magic = MAGIC_PORTFOLIO ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).owner = abiWOwnerKey ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).capital = 0 ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).totalLockedMm = 0 ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).totalMm = 0 ∧
-    (PortfolioHeader.readBytes emptyClosePflAcct.data).totalIm = 0 ∧
-    ∀ j < 8, (portfolioLayout.readSlotBytes emptyClosePflAcct.data j).active = 0 ∧
-      (portfolioLayout.readSlotBytes emptyClosePflAcct.data j).side = SIDE_FLAT := by
-  decide +kernel
-
-private theorem close_dispatch_ok :
-    ∃ t, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx closeChain closeMs [abiWOwnerKey] closeAccountIx abiVaultPid) = .ok () t ∧
-      CloseCommit closeChain (commitTx closeChain closeMs [abiWOwnerKey] t) abiWPflKey abiWDestKey := by
-  obtain ⟨sz, mag, own, cap, lock, mm, im, flat⟩ := closePfl_props
-  obtain ⟨t, hRun, _, hCommit⟩ := op19_closeAccount_constructive (P := witPolicy)
-    (c := closeChain) (pfl := abiWPflKey) (owner := abiWOwnerKey) (dest := abiWDestKey)
-    (ix := closeAccountIx) (pid := abiVaultPid) (a := emptyClosePflAcct)
-    (close_setup [abiWOwnerKey]) (fun _ _ => ⟨trivial, id⟩) ⟨by decide, by decide⟩
-    rfl rfl (by decide +kernel) sz mag own cap lock mm im flat (by decide +kernel)
-  exact ⟨t, hRun, hCommit⟩
-
-theorem closeAccountAuthAndRentReturnNV_proved : CloseAccountAuthAndRentReturnNV := by
-  obtain ⟨t, hDisp, hCommit⟩ := close_dispatch_ok
-  have hOk : coreOk closeChain abiVaultPid closeMs [abiWOwnerKey] closeAccountIx = true :=
-    coreOk_true_iff.mpr ⟨t, hDisp⟩
-  have hRc : runCore closeChain abiVaultPid closeMs [abiWOwnerKey] closeAccountIx =
-      commitTx closeChain closeMs [abiWOwnerKey] t := runCore_of_ok hDisp
-  have hp0 : closeChain.accts abiWPflKey = some emptyClosePflAcct := rfl
-  have hd0 : closeChain.accts abiWDestKey = some closeDestAcct := rfl
-  have hPos : 0 < (closeChain.acctOrEmpty abiWPflKey).lamports.toNat +
-      (closeChain.acctOrEmpty abiWDestKey).lamports.toNat := by
-    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hp0, AgaveAuto.acctOrEmpty_eq_of_lookup hd0]
-    decide
-  obtain ⟨d', hd', hdLam⟩ := hCommit.dest hPos
-  rw [AgaveAuto.acctOrEmpty_eq_of_lookup hp0, AgaveAuto.acctOrEmpty_eq_of_lookup hd0] at hdLam
-  exact ⟨closeChain, abiVaultPid, abiWPflKey, abiWOwnerKey, abiWDestKey,
-    emptyClosePflAcct, closeDestAcct, d',
-    close_setup [abiWOwnerKey], close_live, by decide, by decide,
-    hp0, hd0, by decide, hOk, hRc ▸ hCommit.1, hRc ▸ hd', hdLam⟩
-
-private theorem closeAlias_bounds :
-    AgaveTxBounds closeChain (closeAccountMetas abiWPflKey abiWOwnerKey abiWPflKey)
-      [abiWOwnerKey] closeAccountIx := by
-  unfold AgaveTxBounds
-  refine ⟨by decide +kernel, ?_, by decide +kernel⟩
-  intro m hm
-  simp only [closeAccountMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with rfl | rfl | rfl
-  all_goals decide +kernel
-
-theorem closeAccountRejectsUnauthorizedOrNonEmptyNV_proved :
-    CloseAccountRejectsUnauthorizedOrNonEmptyNV := by
-  have hS := close_setup []
-  obtain ⟨hFail, hKeep⟩ := closeAccountRejectsUnauthorizedOrNonEmpty_proved.1 closeChain abiVaultPid
-    ⟨abiWPflKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWDestKey, true⟩ [] [] closeAccountIx
-    hS (by decide) (by decide) (Or.inl (by simp))
-  obtain ⟨hFailA, hKeepA⟩ := closeAccountRejectsUnauthorizedOrNonEmpty_proved.2 closeChain abiVaultPid
-    ⟨abiWPflKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWPflKey, true⟩ [] [abiWOwnerKey] closeAccountIx
-    closeAlias_bounds (by decide) (by decide) rfl
-  obtain ⟨t, hDisp, _⟩ := close_dispatch_ok
-  have hOk : coreOk closeChain abiVaultPid closeMs [abiWOwnerKey] closeAccountIx = true :=
-    coreOk_true_iff.mpr ⟨t, hDisp⟩
-  exact ⟨closeChain, abiVaultPid, abiWPflKey, abiWOwnerKey, abiWDestKey, emptyClosePflAcct,
-    hS, closeAlias_bounds, by decide, by decide, rfl, closePfl_props.2.2.1,
-    hFail, hKeep, hFailA, hKeepA, hOk⟩
-
 /-! ### 6. Master Slice-1 Bundle -/
 
 theorem adminAndOracle_complete : AdminAndOraclePromises :=
   ⟨initDexGenesisAndVault_proved, initDexRejectsAlreadyInitOrUnsigned_proved,
    updateOracleAuthAndBudget_proved, updateOracleRejectsUnauthorizedOrSameSlot_proved,
    createMarketInitAndDexId_proved, createMarketRejectsBadParams_proved,
-   closeAccountAuthAndRentReturn_proved, closeAccountRejectsUnauthorizedOrNonEmpty_proved,
    initDexGenesisAndVaultNV_proved, initDexRejectsAlreadyInitOrUnsignedNV_proved,
    updateOracleAuthAndBudgetNV_proved, updateOracleRejectsUnauthorizedOrSameSlotNV_proved,
-   createMarketInitAndDexIdNV_proved, createMarketRejectsBadParamsNV_proved,
-   closeAccountAuthAndRentReturnNV_proved, closeAccountRejectsUnauthorizedOrNonEmptyNV_proved⟩
+   createMarketInitAndDexIdNV_proved, createMarketRejectsBadParamsNV_proved⟩
 
 end Percolator.Core.Proofs

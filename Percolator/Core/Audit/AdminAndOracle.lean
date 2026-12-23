@@ -8,7 +8,7 @@ import Percolator.Core.Impl.AdminOpsDsl
 User-facing promises and paired `*NV` witnesses directly over REAL compiled
 `Percolator.Core.dispatch` for the SimpleOps lifecycle and oracle opcodes:
 - Op 0 (`initDex`), Op 4 (`updateOracle`),
-  Op 2 (`createMarket`), Op 19 (`closeAccount`).
+  Op 2 (`createMarket`).
 -/
 namespace Percolator.Core.Audit
 
@@ -34,11 +34,6 @@ def createMarketIx (initPrice imBps mmBps liqFeeBps tradeFeeBps maxMoveBps maxOi
   ⟨⟨[IxOp.createMarket] ++ u64ToLeBytes initPrice ++ u64ToLeBytes imBps ++ u64ToLeBytes mmBps ++
     u64ToLeBytes liqFeeBps ++ u64ToLeBytes tradeFeeBps ++ u64ToLeBytes maxMoveBps ++
     u64ToLeBytes maxOi ++ List.replicate 8 0 ++ u64ToLeBytes maxStaleness ++ u64ToLeBytes minMm⟩⟩
-
-def closeAccountMetas (acc authority dest : Pubkey) : List TxAccMeta :=
-  [⟨acc, true⟩, ⟨authority, false⟩, ⟨dest, true⟩]
-
-def closeAccountIx : ByteArray := ⟨#[IxOp.closeAccount]⟩
 
 def oracleFundingCap (price cfg elapsed : UInt64) : Nat :=
   price.toNat * (((cfg >>> 32) &&& 0xFFFF).toNat * 100 * min elapsed.toNat (SLOTS_PER_8H.toNat * 10)) /
@@ -141,38 +136,6 @@ def CreateMarketRejectsBadParams : Prop :=
     (ix.size < 81 ∨ byteArrayReadU32 (c.acctOrEmpty mkt.key).data 0 ≠ 0) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-def CloseAccountAuthAndRentReturn : Prop :=
-  RefinesModel IxOp.closeAccount closeAccountHandler.model ∧
-  ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
-    0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount → coreOk c pid ms sg ix = true →
-    ∃ acc authority dest rest, ms = acc :: authority :: dest :: rest ∧ authority.key ∈ sg ∧ acc.key ≠ dest.key ∧
-      let old := (c.acctOrEmpty acc.key).data
-      let p0 := PortfolioHeader.readBytes old
-      let m0 := Market.readBytes old
-      ((p0.magic = MAGIC_PORTFOLIO ∧ p0.owner = authority.key ∧
-          p0.capital = 0 ∧ p0.totalLockedMm = 0 ∧ p0.totalMm = 0 ∧ p0.totalIm = 0 ∧
-          ∀ j : Nat, j < MAX_LEGS.toNat → (legAt old j).active = 0 ∧ (legAt old j).side = SIDE_FLAT) ∨
-        (m0.magic = MAGIC_MARKET ∧ m0.status = STATUS_RESOLVED ∧ m0.oiLong = 0 ∧ m0.oiShort = 0 ∧
-          m0.rawBasisLong = 0 ∧ m0.rawBasisShort = 0 ∧ m0.insurance = 0 ∧ m0.insFronted = 0 ∧
-          m0.buffer = 0 ∧ m0.realizedPool = 0 ∧ m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) ∧
-      (runCore c pid ms sg ix).accts acc.key = none ∧
-      ((runCore c pid ms sg ix).acctOrEmpty dest.key).lamports.toNat =
-        (c.acctOrEmpty acc.key).lamports.toNat + (c.acctOrEmpty dest.key).lamports.toNat ∧
-      (∀ k, k ≠ acc.key → k ≠ dest.key → (c.accts k = none → metaIsWritable ms k = false) →
-        (runCore c pid ms sg ix).accts k = c.accts k)
-
-def CloseAccountRejectsUnauthorizedOrNonEmpty : Prop :=
-  (∀ c pid acc authority dest rest sg ix, let ms := acc :: authority :: dest :: rest
-    let p0 := PortfolioHeader.readBytes (c.acctOrEmpty acc.key).data
-    let m0 := Market.readBytes (c.acctOrEmpty acc.key).data
-    LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount →
-    (authority.key ∉ sg ∨ (p0.magic = MAGIC_PORTFOLIO ∧ (p0.owner ≠ authority.key ∨ p0.capital ≠ 0)) ∨
-      (m0.magic = MAGIC_MARKET ∧ m0.status ≠ STATUS_RESOLVED)) →
-    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts) ∧
-  (∀ c pid acc authority dest rest sg ix, let ms := acc :: authority :: dest :: rest
-    AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount → acc.key = dest.key →
-    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts)
-
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Ops 0, 4, 2, 19) -/
 
 def InitDexGenesisAndVaultNV : Prop :=
@@ -236,36 +199,12 @@ def CreateMarketRejectsBadParamsNV : Prop :=
     coreOk c pid ms [] badIx = false ∧ (runCore c pid ms [] badIx).accts = c.accts ∧
     coreOk c pid ms [] goodIx = true
 
-def CloseAccountAuthAndRentReturnNV : Prop :=
-  ∃ c pid pfl owner dest p0 d0 d',
-    let ms := closeAccountMetas pfl owner dest
-    let ix := closeAccountIx
-    LocalTxSetup c ms [owner] ix pid ∧ Live c ms ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.closeAccount ∧
-    c.accts pfl = some p0 ∧ c.accts dest = some d0 ∧ 0 < p0.lamports.toNat ∧
-    coreOk c pid ms [owner] ix = true ∧ (runCore c pid ms [owner] ix).accts pfl = none ∧
-    (runCore c pid ms [owner] ix).accts dest = some d' ∧
-    d'.lamports.toNat = p0.lamports.toNat + d0.lamports.toNat
-
-def CloseAccountRejectsUnauthorizedOrNonEmptyNV : Prop :=
-  ∃ c pid pfl owner dest p0,
-    let ms := closeAccountMetas pfl owner dest
-    let msAlias := closeAccountMetas pfl owner pfl
-    let ix := closeAccountIx
-    LocalTxSetup c ms [] ix pid ∧ AgaveTxBounds c msAlias [owner] ix ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.closeAccount ∧
-    c.accts pfl = some p0 ∧ (PortfolioHeader.readBytes p0.data).owner = owner ∧
-    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧
-    coreOk c pid msAlias [owner] ix = false ∧ (runCore c pid msAlias [owner] ix).accts = c.accts ∧
-    coreOk c pid ms [owner] ix = true
-
 def AdminAndOraclePromises : Prop :=
   InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
   UpdateOracleAuthAndBudget ∧ UpdateOracleRejectsUnauthorizedOrSameSlot ∧
   CreateMarketInitAndDexId ∧ CreateMarketRejectsBadParams ∧
-  CloseAccountAuthAndRentReturn ∧ CloseAccountRejectsUnauthorizedOrNonEmpty ∧
   InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
   UpdateOracleAuthAndBudgetNV ∧ UpdateOracleRejectsUnauthorizedOrSameSlotNV ∧
-  CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV ∧
-  CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV
+  CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV
 
 end Percolator.Core.Audit

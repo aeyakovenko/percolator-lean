@@ -174,7 +174,7 @@ theorem token_after {b : TxSlotBundle c ms sg ix pid 7} (nd : ∀ i, b.nonDup i 
     (clean : i ∉ dirty) (is : i = src ∨ i = dst) (ne : src ≠ dst) {hi : Nat}
     (tight : i = dst ∧ hi = 72 ∨ hi = 129 ∨ (b.acct src).splDelegateOpt = 0 ∧ hi = 72)
     (live : t.readU64 (b.slotPtr i.val + ABI.accLamportsOffset) ≠ 0) :
-    OnlyBytes 64 hi (b.acct i) ((commitTx c ms sg t).acctOrEmpty (b.key i)) ∧
+    Audit.OnlyBytes 64 hi (b.acct i) ((commitTx c ms sg t).acctOrEmpty (b.key i)) ∧
     ((commitTx c ms sg t).acctOrEmpty (b.key i)).splAmount = splBalance t (b.slotPtr i.val) := by
   have facts : (b.acct i).data.size = 165 ∧ metaIsWritable ms (b.key i) = true ∧
       accOwner t (b.slotPtr i.val) = (b.acct i).owner ∧
