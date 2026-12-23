@@ -30,7 +30,7 @@ private theorem step_but_tokens {pid : Pubkey} {c a b : Chain} (step : Step pid 
       Token (c.acctOrEmpty k) ∧ Token (a.acctOrEmpty k) ∧ Token (b.acctOrEmpty k)) : Step pid c b := by
   have live (d : Pubkey) (was : LiveDex c pid d) : b.acctOrEmpty d = a.acctOrEmpty d :=
     (near d).resolve_right fun tokens => (token_no_record (d := d) tokens.1).1 was
-  refine ⟨fun d was => ?_, fun d k is => ?_, fun d k is => ?_⟩
+  refine ⟨fun d was => ?_, fun d k is => ?_, fun d k is => ?_, fun d is => ?_⟩
   · have now := step.dexes d was
     unfold LiveDex DexOf dexNow at now ⊢
     rw [live d was]
@@ -51,6 +51,16 @@ private theorem step_but_tokens {pid : Pubkey} {c a b : Chain} (step : Step pid 
     refine step.portfolios d k ?_
     unfold PortfolioOf portfolioAt at is ⊢
     rwa [same] at is
+  · have same : b.acctOrEmpty d = a.acctOrEmpty d := (near d).resolve_right fun tokens =>
+      absurd (is.2.1.symm.trans tokens.2.2.2) (by decide)
+    have there : DexOf a pid d := by
+      unfold DexOf at is ⊢
+      rwa [same] at is
+    have read : dexNow b d = dexNow a d := by
+      unfold dexNow
+      rw [same]
+    rw [read, same]
+    exact step.fresh d there
 
 /-- `Kept` of the chain right after the instruction gives the step, if only token accounts were drained. -/
 theorem step_of_committed {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain} (kept : Kept pid dex sg c c')
