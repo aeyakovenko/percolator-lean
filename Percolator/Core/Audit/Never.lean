@@ -13,9 +13,8 @@ namespace Percolator.Core.Audit.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.Headline (OnlyItSigns)
 
-def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
-  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
 def dexNow (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
 def marketNow (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data
 def portfolioNow (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readBytes (c.acctOrEmpty k).data
