@@ -148,26 +148,43 @@ def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' :
     min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
-/-- A market's maintenance margin covers `n` price updates against a position: the price `n` full moves further, and
-    the liquidation fee on it, fit into the margin. (A falling price loses no more than a rising one.) An update in the
-    very next slot moves at most half as far, so the price needs about two slots for each full move. -/
-def Covers (m : Market) (n : Nat) : Prop :=
-  (10000 + m.maxMoveBps.toNat) ^ n * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 ^ n
+/-- Prices that updates may give one after another: update `i` moves the price by at most `limits[i]` parts in 10000,
+    rounded down as the program rounds. -/
+def Path : List Nat → Nat → Nat → Prop
+  | [], p, q => q = p
+  | e :: es, p, q => ∃ p', (p' - p) + (p - p') ≤ p * e / 10000 ∧ Path es p' q
+/-- What an update `gap` slots after the last one may move: half of `maxMoveBps` in the very next slot. -/
+def limit (m : Market) (gap : Nat) : Nat :=
+  if gap = 1 ∧ 1 < m.maxMoveBps.toNat then m.maxMoveBps.toNat / 2 else m.maxMoveBps.toNat
+/-- A position outlasts these updates: whatever the price does within them, the margin that it needed at the start pays
+    its loss and the liquidation fee at the end, rounding included. -/
+def Outlasts (m : Market) (limits : List Nat) : Prop := ∀ p q units fee : Nat, Path limits p q →
+  fee ≤ units * q / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 →
+  units * ((q - p) + (p - q)) / POS_SCALE.toNat + fee ≤
+    (units * p + POS_SCALE.toNat - 1) / POS_SCALE.toNat * m.mmBps.toNat / 10000
+/-- A market's margin covers `slots` slots without anybody acting: the first update in them may move the price fully,
+    and then any updates come, each `gap` slots after the one before. -/
+def Covers (m : Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
+  Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
 /-- What Op 2 asks of a market's margin. -/
 def MarginRule (m : Market) : Prop :=
   let swing := 5 * m.maxMoveBps.toNat + (m.maxMoveBps.toNat * m.maxMoveBps.toNat * 12 + 9999) / 10000
   m.maxMoveBps.toNat ≤ 1500 ∧ swing + (m.liqFeeBps.toNat + (m.liqFeeBps.toNat * swing + 9999) / 10000) ≤ m.mmBps.toNat
 
-/-- **4d.** How long a full lock lasts. A margin covers `n` updates whenever `n` times `maxMoveBps`, enlarged by the
-    room itself, fits into the room for the price that the margin leaves after the fee. Every market that Op 2 creates
-    covers at least five, and three fifths of its margin covers three moves. With 10% margin and 0.5% fee, a move limit
-    of 0.25 / 0.20 / 0.12 / 0.08% covers 36 / 45 / 75 / 112 updates (the simple condition shows 34 / 43 / 71 / 107).
-    These are about the rates; each margin and loss is also rounded, by millionths of a dollar. -/
+/-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
+    pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
+    update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
+    price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
+    0.08% covers 71 / 89 / 149 / 224 slots. This is about price moves; funding is not in it. -/
 def MarginCoversMoves : Prop := ∀ (m : Market),
-  (∀ n room : Nat, (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
-    n * m.maxMoveBps.toNat * (10000 + room) ≤ room * 10000 → Covers m n) ∧
-  (MarginRule m →
-    Covers m 5 ∧ 5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2)
+  (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
+    5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
+  (∀ slots room : Nat, m.maxMoveBps.toNat ≠ 1 →
+    (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
+    (slots + 1) * m.maxMoveBps.toNat * (10000 + room) ≤ room * 20000 → Covers m slots) ∧
+  (m.mmBps = 1000 → m.liqFeeBps = 50 →
+    (m.maxMoveBps = 25 → Covers m 71) ∧ (m.maxMoveBps = 20 → Covers m 89) ∧
+    (m.maxMoveBps = 12 → Covers m 149) ∧ (m.maxMoveBps = 8 → Covers m 224))
 
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/
