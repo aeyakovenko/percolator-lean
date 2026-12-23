@@ -14,7 +14,11 @@ namespace Percolator.Core.Proofs.TradePage
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText
+open LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator.Core.Proofs.TradeDone
+open Percolator.Core.Impl.TradeFill (Purse)
+open Percolator.Core.Proofs.TradeBatch (whole batch_iff takers lps)
+open Percolator.Core.Proofs.TradePurse (addAll topAll settled_iff)
 
 variable {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
 include done sane
@@ -44,8 +48,43 @@ theorem nothingElseChanges : NothingElseChanges d matcher := by
   exact ⟨written.only, TradeDone.nothingElseChanges done sane⟩
 
 omit sane in
+theorem tradesNothing : TradesNothing d := by
+  intro nothing p hp
+  obtain ⟨_, _, rs, a, b, -, -, calculated, written⟩ := done.calculation
+  simp only [whole, Scalar.eval_ok_bind] at calculated
+  obtain ⟨-, -, _, -, _, -, run⟩ := calculated
+  obtain ⟨offers, -, ⟨p1, p2, add1, settled1, top1, -⟩, q1, q2, add2, settled2, top2, -⟩ := batch_iff.mp run
+  rw [nothing, List.map_nil, List.map_eq_nil_iff] at offers
+  subst offers
+  simp only [takers, lps, List.map_nil, addAll, Scalar.eval_ok_pure] at add1 add2
+  subst p1 q1
+  have keep (p r : Purse) (sum : p.sum = ⟨0, 0, 0, 0, false⟩) (settled : p.settled.eval = .ok r) : r = p := by
+    rw [(settled_iff.mp settled).2.2.2.1, sum]
+    simp only [UInt64.sub_zero, UInt64.add_zero]
+    rw [← sum]
+  rw [keep _ _ rfl settled1] at top1
+  rw [keep _ _ rfl settled2] at top2
+  simp only [List.map_nil, topAll] at top1 top2
+  subst a b
+  have trader : p = d.a ∨ p = d.b := by simpa using hp
+  have kept (purse : Purse) (same : purse = purseOf d.before p) (t : Trader d p purse []) :
+      (∀ k, legsIn d.after p k = legsIn d.before p k) ∧ portfolioAt d.after p = portfolioAt d.before p := by
+    refine ⟨fun k => t.others k (by simp [nothing]), ?_⟩
+    rw [t.header, same]
+    rfl
+  rcases trader with rfl | rfl
+  · exact kept _ rfl written.first
+  · exact kept _ rfl written.second
+
+omit sane in
 /-- 5, for the maker of Op 23. -/
 theorem makerWasUpToDate (op23 : matcher ≠ []) : TradeOp23.MakerWasUpToDate d := done.maker op23
+
+/-- All of them, as the two call pages ask for them. -/
+theorem sentences : Sentences d matcher :=
+  ⟨onlyWhatFits done sane, positionsMove done sane, exactCost done sane, moreNeedsAll done sane,
+    noHiddenLoss done sane, bothGainsOrNone done sane, openInterest done sane, premiumMoves done sane,
+    moneyIsThere done sane, othersKeepTheirs done sane, nothingElseChanges done sane, tradesNothing done⟩
 
 omit done sane
 

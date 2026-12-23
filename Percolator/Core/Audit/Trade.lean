@@ -7,19 +7,23 @@ import Percolator.Core.Audit.TradeWords
 
 Two portfolios trade, one buys and one sells, in up to 8 markets in one call. In Op 11 both owners sign the sizes and
 prices. In Op 23 only the taker's owner signs; the other side is a portfolio whose owner chose a matcher, a program
-that answers how much it takes and at what price. What differs is in `TradeOp11` and `TradeOp23`.
+that answers how much it takes and at what price. What differs is in `TradeOp11` and `TradeOp23`: there a `Call` is one
+call of the program, `Allowed` what the program checks of it, and `Promises` everything that is promised about it.
 
 **You never trade more than you asked for, nor at a worse price than your limit, and an order that may only reduce
 never opens anything** (`Asked`).
 
-Each sentence below is about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
+The sentences here are about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
 what they traded. It speaks of a DEX in which what is always true holds (`Sane`), and it is true again afterwards (11).
-**Proved so far.** Sentences 1 to 11 are proved in `Proofs/TradePage` from what the program's proof has to show of
-every accepted call (`Proofs/TradeDone.Done`); 19 is proved outright. **That the compiled program shows `Done` is not
-proved yet**, and so neither are `Asked`, `Signed` and the statements about one call on the two other pages (12 to 15).
-**Not on these pages yet**, because they need the two handlers, which are not in the program: the statements bound to
-a call of the program (the data, signers and calls on the other pages are free here), 16 to 18 (a trade is not
-refused), the full list of account checks and passed markets, and an example that each sentence is about something.
+
+**Proved so far.** 1 to 11 and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof has to
+show of every accepted call (`Proofs/TradeDone.Done`); 19 is proved outright. That the compiled program shows `Done`,
+and the statements about a `Call` on the two other pages, are not proved yet.
+
+Accounts and data: both operations are passed the markets in ascending order of their numbers, up to 16, among them
+every market in which either portfolio holds a position. The data is the operation's number, then 18 bytes for each
+passed market (`orders`); it may be longer. Quantity 0: the market is only looked at. A call that trades nothing is
+allowed.
 
 A spread (buy one market, sell another) is two calls in one transaction, the second with the portfolios swapped; if one
 fails, both fail. Margins are checked after each call, so a spread that only works as a whole does not go through.
@@ -31,6 +35,32 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeText
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+
+/-! ### The call -/
+
+/-- What the data says of one passed market: two flags, a quantity and a price. Each page says what they mean. -/
+structure OrderLine where
+  (market : Pubkey) (flag1 flag2 : Bool) (qty price : UInt64)
+
+/-- The orders of the data `ix`, one for each passed market `ms`. -/
+def orders (ms : List Pubkey) (ix : ByteArray) : List OrderLine := ms.zipIdx.map fun (m, i) =>
+  let at_ := 1 + 18 * i
+  ⟨m, byteArrayRead ix at_ ≠ 0, byteArrayRead ix (at_ + 1) ≠ 0, byteArrayReadU64 ix (at_ + 2),
+    byteArrayReadU64 ix (at_ + 10)⟩
+
+/-- The markets with a quantity. -/
+def traded (ms : List Pubkey) (ix : ByteArray) : List OrderLine := (orders ms ix).filter (·.qty ≠ 0)
+
+/-- **The markets that must be passed**: markets of this DEX, up to 16, in ascending order of their numbers (so none
+twice), among them every market in which `a` or `b` holds a position. -/
+def Passed (c : Chain) (pid dex a b : Pubkey) (ms : List Pubkey) : Prop :=
+  ms.length ≤ 16 ∧ (∀ k ∈ ms, MarketOf c pid dex k ∧ (marketAt c k).marketId ≠ 0) ∧
+  (ms.map fun k => (marketAt c k).marketId.toNat).Pairwise (· < ·) ∧
+  ∀ p ∈ [a, b], ∀ l ∈ positions c p, l.market ∈ ms
+
+/-- A portfolio has eight places, counted before any position of the call is closed. -/
+def EightPlaces (c : Chain) (p : Pubkey) (markets : List Pubkey) : Prop :=
+  ((positions c p).map (·.market) ++ markets).eraseDups.length ≤ 8
 
 /-! ### What was asked, and who consented -/
 
@@ -176,6 +206,17 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧
     m'.insFronted.toNat ≤ max m.insFronted.toNat
       ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat)
+
+/-- **A call that trades nothing changes no position and no money.** -/
+def TradesNothing (d : Deal) : Prop := d.fills = [] → ∀ p ∈ [d.a, d.b],
+  (∀ k, legsIn d.after p k = legsIn d.before p k) ∧ portfolioAt d.after p = portfolioAt d.before p
+
+/-- All sentences about one successful call. `written`: the accounts besides the two portfolios and the traded markets
+that it may write. -/
+def Sentences (d : Deal) (written : List Pubkey) : Prop :=
+  OnlyWhatFits d ∧ PositionsMove d ∧ ExactCost d ∧ MoreNeedsAll d ∧ NoHiddenLoss d ∧ BothGainsOrNone d ∧
+  OpenInterest d ∧ PremiumMoves d ∧ MoneyIsThere d ∧ OthersKeepTheirs d ∧ NothingElseChanges d written ∧
+  TradesNothing d
 
 /-! ### The credit that opening may count -/
 

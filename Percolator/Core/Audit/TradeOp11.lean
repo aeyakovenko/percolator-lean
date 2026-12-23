@@ -1,45 +1,101 @@
+import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Core.Impl.TradeWithMatcherPointers
 import Percolator.Core.Audit.Trade
 
 /-!
 # Op 11 `Trade`: a trade between two signers
 
 Accounts: the dex, the buyer's portfolio, the seller's portfolio, the buyer (signs), the seller (signs), then the
-markets in ascending order of their numbers: all that are traded or in which either holds a position, up to 16. Data:
-`[11, markets]`, then per passed market `[buyer only reduces, seller only reduces, quantity : u64, price : u64]`.
-Quantity 0: the market is only looked at. The first portfolio buys and the second sells, in every traded market.
+markets (`Passed`). Data: `[11]`, then per passed market
+`[buyer only reduces, seller only reduces, quantity : u64, price : u64]` (`OrderLine`: `flag1`, `flag2`). The first
+portfolio buys and the second sells, in every traded market.
 
 Price 0 is the mark price. It is the one way to get out that a moving mark cannot spoil: with a stated price the mark
 can move before the call lands, then one side pays a difference, and a payer needs more than that (4).
 
-What both signed is what happens (`TradeIsWhatWasSigned`).
+**What both signed is what happens**: the trade is `Call.fills`, one fill for each market with a quantity, exactly.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp11
-open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.TradeText
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Audit
+open Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.TradeText
 
-/-- What a call says of one passed market. -/
-structure Order where
-  (market : Pubkey) (buyerOnlyReduces sellerOnlyReduces : Bool) (qty price : UInt64)
+accounts Accounts := dex, buyer, seller, buyerOwner, sellerOwner
+-- the program's table gets this entry when the operation lands there
+svm_call Call accounts Accounts entry Percolator.Core.Impl.Trade.entry opcode IxOp.trade
+  records dex : Rec.Dex, buyer : Rec.Portfolio, seller : Rec.Portfolio passed markets : Rec.Market
 
-/-- The orders of the data `ix`, one for each passed market `ms`. -/
-def orders (ms : List Pubkey) (ix : ByteArray) : List Order := ms.zipIdx.map fun (m, i) =>
-  let at_ := 2 + 18 * i
-  ⟨m, byteArrayRead ix at_ ≠ 0, byteArrayRead ix (at_ + 1) ≠ 0, byteArrayReadU64 ix (at_ + 2),
-    byteArrayReadU64 ix (at_ + 10)⟩
+namespace Call
+variable (t : Call)
 
-/-- **The trade**: one fill for each market with a quantity. -/
-def fills (buyer seller : Pubkey) (ms : List Pubkey) (ix : ByteArray) : List Fill :=
-  ((orders ms ix).filter (·.qty ≠ 0)).map fun o =>
-    { market := o.market, buyer, seller, qty := o.qty.toNat, price := o.price.toNat,
-      buyerOnlyReduces := o.buyerOnlyReduces, sellerOnlyReduces := o.sellerOnlyReduces }
+def keys : List Pubkey := t.markets.map (·.key)
 
-/-- **What both signed is what happens**, in every traded market and in no other. -/
-def TradeIsWhatWasSigned (d : Deal) (ms : List Pubkey) (ix : ByteArray) : Prop := d.fills = fills d.a d.b ms ix
+def fills : List Fill := (traded t.keys t.ix).map fun o =>
+  { market := o.market, buyer := t.buyer.key, seller := t.seller.key, qty := o.qty.toNat, price := o.price.toNat,
+    buyerOnlyReduces := o.flag1, sellerOnlyReduces := o.flag2 }
 
-/-- 12. **Both owners signed**, and they are two different keys. -/
-def BothSigned (c : Chain) (sg : List Pubkey) (buyer seller : Pubkey) : Prop :=
-  (portfolioAt c buyer).owner ∈ sg ∧ (portfolioAt c seller).owner ∈ sg ∧
-  (portfolioAt c buyer).owner ≠ (portfolioAt c seller).owner
+/-- The successful call as one trade. -/
+def deal : Deal := ⟨t.c, t.after, t.pid, t.dex.key, t.buyer.key, t.seller.key, t.fills⟩
+
+def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.pid
+
+/-- The accounts and the data: real accounts of one DEX, two different portfolios, each with its owner, the two owners
+two different keys, both signing. Every passed market has to be writable only because the framework asks it: traded
+ones are written, looked-at ones are not. This costs parallelism. -/
+def Accounts : Prop :=
+  t.Distinct ∧ t.buyer.writable ∧ t.seller.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
+  1 + 18 * t.markets.length ≤ t.ix.size ∧ DexOf t.c t.pid t.dex.key ∧
+  PortfolioOf t.c t.pid t.dex.key t.buyer.key ∧ PortfolioOf t.c t.pid t.dex.key t.seller.key ∧
+  t.buyerOwner.signed ∧ t.buyer.before.owner = t.buyerOwner.key ∧
+  t.sellerOwner.signed ∧ t.seller.before.owner = t.sellerOwner.key ∧
+  Passed t.c t.pid t.dex.key t.buyer.key t.seller.key t.keys
+
+/-- **What the program asks of a call**, as far as it can be said before the trade: every successful call meets it.
+It is not enough for success: the money has to be there, after the trade (`CanTrade` is enough, sentence 17). -/
+def Allowed : Prop :=
+  t.Accounts ∧ t.fills.length ≤ 8 ∧ (∀ f ∈ t.fills, f.Fits t.c) ∧
+  (∀ p ∈ [t.buyer.key, t.seller.key],
+    -- 5: up to date elsewhere, and the losses that the trade books are covered
+    Ready t.c p t.fills ∧ EightPlaces t.c p (t.fills.map (·.market)) ∧
+    -- 4: who pays or opens has a young price everywhere
+    (NeedsInitial t.c p t.fills ∨ 0 < (t.fills.map (·.cost t.c p)).sum → Priced t.c p))
+end Call
+
+/-- A successful call is allowed. -/
+def OnlyIf : Prop := ∀ t : Call, t.Happened → t.Allowed
+
+/-- What every successful call did (`Sentences`), with the consent of both (12). -/
+def WhatItDoes : Prop := ∀ t : Call, t.Happened →
+  Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls)
+
+/-! ### It works -/
+
+/-- 16. **Two owners who only reduce at the mark always can.** Both hold the quantity and are ready. Then the call
+succeeds, however old the price is and however short they stay. Nothing is needed from anybody else.
+It covers markets that a liquidation has cut. -/
+def ReducingAtTheMarkWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
+  VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
+  (∀ f ∈ t.fills, f.price = 0 ∧
+    (f.qty : Int) ≤ -position t.c f.buyer f.market ∧ (f.qty : Int) ≤ position t.c f.seller f.market) → t.ok
+
+/-- 17. **Every other trade works too**, with the same credit (`CanTrade`). -/
+def TradingWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
+  VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
+  CanTrade t.c t.buyer.key t.seller.key t.fills → t.ok
+
+def Promises : Prop := OnlyIf ∧ WhatItDoes ∧ ReducingAtTheMarkWorks ∧ TradingWorks ∧ CreditIsThere
+
+/-- The sentences are about something. Trades happen, at a price off the mark with a fee: both open, both close, and a
+position is handed over; one call with "only reduce"; one that trades two markets; one trade that needs the credit. -/
+def PromisesNV : Prop :=
+  (∀ part ∈ [Fill.bothOpen, Fill.bothClose, Fill.handedOver], ∃ t : Call, t.Happened ∧
+    ∃ f ∈ t.fills, 0 < part f t.c ∧ f.price ≠ 0 ∧ f.price ≠ f.mark t.c ∧ 0 < (f.m t.c).tradeFeeBps) ∧
+  (∃ t : Call, t.Happened ∧ ∃ f ∈ t.fills, f.buyerOnlyReduces) ∧
+  (∃ t : Call, t.Happened ∧ 2 ≤ t.fills.length) ∧
+  ∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.adds t.c t.buyer.key) ∧
+    cash t.after t.buyer.key < initialMargins t.after t.buyer.key
 
 end Percolator.Core.Audit.TradeOp11
