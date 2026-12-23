@@ -229,8 +229,9 @@ private theorem cancelEntry_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pub
     {pid : Pubkey} {after : Chain} (bounds : AgaveTxBounds c ms sg ix) (three : ms.length = 3)
     (ran : RanCalling (Handler.entry cancel getClockSlot PErr.aliasedAccounts) c ms sg ix pid after []) :
     RanCalling cancelEntry c ms sg ix pid after [] := by
-  obtain ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, run, result, made⟩ := ran
-  refine ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, ?_, result, made⟩
+  obtain ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, lens, policy, unlinked, run, result,
+    made⟩ := ran
+  refine ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, lens, policy, unlinked, ?_, result, made⟩
   rw [cancelEntry_eq, CheckedDispatch.exactly_run bounds same]
   simp only [three, Nat.lt_irrefl, ↓reduceIte]
   exact run

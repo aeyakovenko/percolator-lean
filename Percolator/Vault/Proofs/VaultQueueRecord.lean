@@ -182,12 +182,13 @@ theorem cancel_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix :
         (x.key 1, [(PvRecOff.cumShareSlots, cum), (PvRecOff.lastAccrualSlot, c.slot),
           (PvRecOff.pendingWithdrawShares, 0), (PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0),
           (PvRecOff.exitCapPayout, 0), (PvRecOff.startSlot, c.slot)])] := by
-  obtain ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, exact_, result, made⟩ := run
+  obtain ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, lens, policy, unlinked, exact_, result,
+    made⟩ := run
   rw [cancelEntry_eq] at exact_
   obtain ⟨three, inner⟩ := CheckedDispatch.exactly_ok bounds same exact_
   obtain ⟨quiet, count, v, new, saw, sat, read, compute, distinct, wrote⟩ := ran_quiet cancel (calls := calls)
     (cancel_safe _) (cancel_bounded _) (fun _ _ _ _ => rfl) bounds
-    ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, policy, unlinked, inner, result, made⟩
+    ⟨st, post, same, stack, now, unix, noCalls, caller, privileges, lens, policy, unlinked, inner, result, made⟩
   refine ⟨quiet, three, count, ?_⟩
   dsimp only
   have signed := (sat (2, { signer := true }) (by simp [cancel])).signer rfl
