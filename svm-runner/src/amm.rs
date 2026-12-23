@@ -1,9 +1,9 @@
-//! The real PropAmm for the tests of the new Core, and Op 23 with it.
-//! It asks 0.5% from the mark, and 0.1% more per contract.
+//! The two real matchers for the tests of the new Core, and Op 23 with them.
+//! The PropAmm asks 0.5% from the mark, and 0.1% more per contract.
 use super::*;
 use crate::world::*;
 
-/// An owner whose portfolio trades by a PropAmm.
+/// An owner whose portfolio trades by a matcher.
 pub(crate) struct Amm {
     pub program: Address,
     pub context: Address,
@@ -21,6 +21,40 @@ pub(crate) fn prop_amm(w: &mut World, money: u64, markets: &[Address]) -> Amm {
     let context = context.pubkey();
     w.send(ix_set_portfolio_matcher(w.core, owner.pfl, owner.kp.pubkey(), Some(context)), &[&owner.kp]).unwrap();
     Amm { program, context, owner }
+}
+
+/// Bytes of a limit book.
+const BOOK_SIZE: usize = 896;
+
+/// An owner whose portfolio trades by a limit book. All books are of one program.
+pub(crate) fn limit_book(w: &mut World, program: Address, money: u64) -> Amm {
+    let owner = w.owner(money);
+    let context = create_prog_acc_kp(&mut w.svm, &program, BOOK_SIZE);
+    let ix = Instruction {
+        program_id: program,
+        accounts: vec![
+            AccountMeta::new(context.pubkey(), true),
+            AccountMeta::new_readonly(owner.kp.pubkey(), true),
+            AccountMeta::new_readonly(w.core, false),
+            AccountMeta::new_readonly(w.dex, false),
+        ],
+        data: vec![0],
+    };
+    w.send(ix, &[&owner.kp, &context]).unwrap();
+    let context = context.pubkey();
+    w.send(ix_set_portfolio_matcher(w.core, owner.pfl, owner.kp.pubkey(), Some(context)), &[&owner.kp]).unwrap();
+    Amm { program, context, owner }
+}
+
+/// The owner of the book leaves one plain order in it, in its first place.
+pub(crate) fn rest(w: &mut World, book: &Amm, mkt: Address, buys: bool, units: u64, price: u64) {
+    let mut data = vec![1, 0, 0, buys as u8, 0, 0xFF];
+    for word in [w.of_market(mkt, "marketId"), price, 0, units, 0, 0] {
+        data.extend(word.to_le_bytes());
+    }
+    let owner = book.owner.kp.pubkey();
+    let accounts = vec![AccountMeta::new(book.context, false), AccountMeta::new_readonly(owner, true)];
+    w.send(Instruction { program_id: book.program, accounts, data }, &[&book.owner.kp]).unwrap();
 }
 
 /// What the taker asks for in one market. The price is no worse than `limit`.

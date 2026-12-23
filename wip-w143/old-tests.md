@@ -49,7 +49,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | boring_20_pr8_bankrupt_settlement_blocked_regression | Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; the takeover on the first slot: takeover stories |
 | boring_22_issue110_self_made_market_overflow_dos_blocked | CreateMarket.Sound, Price.Allowed (size limit), Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions in one call) |
 | boring_23_pr9_mode1_qty_bounded_by_leg_cap | Trade.OnlyWhatFits ("only reduce"), Trade.OthersKeepTheirs |
-| boring_25_network_outage_reprice_exit_snap_and_zero_ins_drain | WindDown.Allowed counts slots, CreateMarket.MarginCoversFiveMoves; story out_at_the_real_price (exit far from the mark, then the empty market takes any price). The same exit through a limit order is a story of Op 23; the adapter part goes with the old adapter |
+| boring_25_network_outage_reprice_exit_snap_and_zero_ins_drain | WindDown.Allowed counts slots, CreateMarket.MarginCoversFiveMoves; story out_at_the_real_price (exit far from the mark, then the empty market takes any price). Through a limit order: CHANGED, see "Still needed", Op 23; the adapter part goes with the old adapter |
 | boring_30_user_pov_adversarial_counterexamples | ClaimCall.PaidOnce, PoolCoversEveryPay, Trade.MoreNeedsAll, Trade.NoHiddenLoss; story a_shortfall_is_shared. Part 4 (linked orders) belongs to LimitBook (wrecord), part 8 to the insurance pool |
 | boring_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked | Portfolio.GainsPaidOrKept, Portfolio.BrokeIsRefused; story a_shortfall_is_shared (nobody is paid before the end) |
 | boring_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev | Price.Allowed (cap at ten times eight hours, and what the price move leaves), Price.Effect; story funding_goes_both_ways |
@@ -136,18 +136,19 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 
 ### Trade with a matcher (Op 23)
 
-| story | old tests and bugs |
-|---|---|
-| the exit far from the mark through a limit order; needs the new limit book, too | boring_25 |
-| pay in, buy from one book, sell to another, take out, in one transaction; needs branch propamm, too | boring_19 |
+Nothing to write. The old tests named here go when Op 23 is a row of core-landing and the stories pass there.
 
-Written, in core_matcher_tests.rs; they pass on a trial Core with Op 23 of 8bae60f0 and the PropAmm of branch propamm,
-neither certified: a_prop_amm_fills_at_its_price (boring_12, 16 b), what_the_matcher_is_told (boring_28 (2), 47 (3b),
+CHANGED, for percolator-lean#409: in boring_25 a resting order took a trader out 17% from the mark. Core tells the matcher
+the band `im - mm` for every trade now, also for one that only closes, and the limit book refuses a price outside. So
+far, both have to sign (Op 11, story out_at_the_real_price); inside the band the order works (story
+out_through_a_resting_order).
+
+Written, in core_matcher_tests.rs; they pass on a trial Core with Op 23 of 8bae60f0 and the PropAmm and limit book of propamm,
+none certified: a_prop_amm_fills_at_its_price (boring_12, 16 b), what_the_matcher_is_told (boring_28 (2), 47 (3b),
 54 (1), 72 (C), #56 item 8), the_taker_and_the_maker_are_asked, eight_markets_with_one_signature,
 fifteen_markets_with_a_matcher, accounts_of_a_wrong_length_with_a_matcher, wrong_answers_are_refused (suite 14 of
-main(), with Percolator/TestMatcher.lean). These old tests go when Op 23 is a row of
-core-landing and the stories pass there.
-
+main(), with Percolator/TestMatcher.lean), pay_in_buy_sell_and_take_out_at_once (boring_19), out_through_a_resting_order
+(boring_25). 
 ### Other programs
 
 | part | old tests | waits for |
@@ -231,7 +232,7 @@ main yet, so no promise is named for that part. The other parts are covered.
 
 | test | covered by, or what stays |
 |---|---|
-| boring_19_flash_arb_crossing_limit_order_matchers | LimitBook.OnlyIf, Effects, Works, QuoteWorks (kinds, flags, expiry, slices, links are in LimitBookTerms), MarketOrderPrice, LinksAreMutual, NeverBeyondSize. Paying in, two fills and taking out in one transaction: see "Still needed" |
+| boring_19_flash_arb_crossing_limit_order_matchers | LimitBook.OnlyIf, Effects, Works, QuoteWorks (kinds, flags, expiry, slices, links are in LimitBookTerms), MarketOrderPrice, LinksAreMutual, NeverBeyondSize. Paying in, two fills and taking out in one transaction: story pay_in_buy_sell_and_take_out_at_once |
 | boring_88_stop_limit_latch_after_partial_fill | LimitBook.Effects and QuoteWorks (`Triggered`, `filled`: the first fill marks the order), Place.Effect (a forged mark is dropped), NeverGrows |
 
 ## PropAmm

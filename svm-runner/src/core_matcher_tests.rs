@@ -1,4 +1,4 @@
-//! Core and the real PropAmm on the real virtual machine: trades that only the taker signs (Op 23).
+//! Core and the real matchers on the real virtual machine: trades that only the taker signs (Op 23).
 //! The PropAmm asks 0.5% from the mark, and 0.1% more per contract.
 use super::*;
 use crate::amm::*;
@@ -249,4 +249,59 @@ fn wrong_answers_are_refused() {
     send(&[ask], right).unwrap();
     w.check();
     assert_eq!(w.units(&ann, btc), 3 * U);
+}
+
+/// Two resting orders cross. Whoever sees it pays in, buys from one, sells to the other and takes everything out, all
+/// in one transaction. Or nothing happens.
+#[test]
+fn pay_in_buy_sell_and_take_out_at_once() {
+    let mut w = World::new();
+    let btc = w.market();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    let (cheap, dear) = (limit_book(&mut w, program, 100 * U), limit_book(&mut w, program, 100 * U));
+    rest(&mut w, &cheap, btc, false, 2 * U, 99_750_000);
+    rest(&mut w, &dear, btc, true, 2 * U, 100_500_000);
+    let ann = w.owner(50 * U);
+    w.withdraw(&ann, 50 * U).unwrap(); // all her money is in her wallet
+    let pay = |w: &World, op: u8, amount: u64| w.pay_ix(op, ann.pfl, ann.kp.pubkey(), ann.tok, amount);
+    let all = |w: &World, out: u64| {
+        // she has no position before the first and after the second trade, so both pass the same accounts
+        [
+            pay(w, DEPOSIT, 50 * U),
+            fill_ix(w, &cheap, &ann, &[buy(btc, 2 * U)]),
+            fill_ix(w, &dear, &ann, &[sell(btc, 2 * U)]),
+            pay(w, WITHDRAW, out),
+        ]
+    };
+    let too_much = all(&w, 51_500_001);
+    w.send_all(&too_much, &[&ann.kp]).unwrap_err();
+    assert_eq!((token_amount(&w.svm, &ann.tok), w.units(&cheap.owner, btc)), (50 * U, 0));
+    let right = all(&w, 51_500_000);
+    let (cu, bytes) = w.send_all(&right, &[&ann.kp]).unwrap();
+    println!("       [core] pay in, two trades, take out: {cu} CU, {bytes} bytes");
+    assert_eq!(token_amount(&w.svm, &ann.tok), 51_500_000);
+    assert_eq!((w.units(&cheap.owner, btc), w.units(&dear.owner, btc)), (2 * U, 2 * U));
+    w.check();
+}
+
+/// A resting order takes a trader out at a price inside the band, 5% here. Farther away the book refuses, and both
+/// have to sign.
+#[test]
+fn out_through_a_resting_order() {
+    let mut w = World::new();
+    let btc = w.market();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    let book = limit_book(&mut w, program, 50 * U);
+    let ann = w.owner(25 * U);
+    w.trade(btc, &ann, &book.owner, U).unwrap();
+    rest(&mut w, &book, btc, true, U, 82 * U);
+    let ix = fill_ix(&w, &book, &ann, &[sell(btc, U)]);
+    let error = w.send(ix.clone(), &[&ann.kp]).unwrap_err();
+    assert!(error.contains("Custom(301)"), "{error}");
+    rest(&mut w, &book, btc, true, U, 95 * U);
+    w.send(ix, &[&ann.kp]).unwrap();
+    w.check();
+    assert_eq!(w.all_withdraw([&ann, &book.owner]), [20 * U, 55 * U]);
 }
