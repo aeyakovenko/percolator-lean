@@ -323,14 +323,21 @@ instance (op : UInt8) : Decidable (Calling op) := by
   unfold Calling
   infer_instance
 
+/-- What a world of programs gives: Core is not the System program, not SPL Token and not this program, and this
+program is not SPL Token. So a minted token account and a paying wallet are never Core accounts. -/
+structure ProgramIds (core pid : Pubkey) : Prop where
+  coreNotSystem : core ≠ systemProgId
+  coreNotToken : core ≠ splTokenProgId
+  coreNotThis : pid ≠ core
+  thisNotToken : pid ≠ splTokenProgId
+
 /-- **An instruction of the new module whose op creates no record keeps what Core relies on.** -/
-theorem coreRely_no_create {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHandler} (notCore : pid ≠ w.progId)
-    (coreSys : w.progId ≠ systemProgId) (coreSpl : w.progId ≠ splTokenProgId) (notSpl : pid ≠ splTokenProgId)
-    (policy : CpiPolicyNested pid hCpi) (bounds : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
-    (quiet : ¬ Calling (byteArrayRead ix 0)) :
+theorem coreRely_no_create {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiHandler}
+    (ids : ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi) (bounds : AgaveTxBounds c ms sg ix)
+    (live : ExistingFunded c ms) (quiet : ¬ Calling (byteArrayRead ix 0)) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.Incentives.entry ms sg ix hCpi) := by
   refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun post run => ?_
-  refine coreRely_of_changed notCore coreSys coreSpl notSpl live ?_
+  refine coreRely_of_changed ids.coreNotThis ids.coreNotSystem ids.coreNotToken ids.thisNotToken live ?_
   rw [entry_rows] at run
   have ran : RanCalling (CheckedDispatch.dispatchRows rows Err.invalidInstructionData) c ms sg ix pid
       (commitIx c ms sg post) post.cpiCalls :=
