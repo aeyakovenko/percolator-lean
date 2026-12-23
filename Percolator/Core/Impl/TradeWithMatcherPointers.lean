@@ -201,14 +201,13 @@ open Percolator.Core.Impl.TradeFill (Position Book)
 open Percolator.Core.Impl.TradeRecords
 open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
-/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. 52 is the slot, 50
-  and
-51 the market's last slot and staleness. Word 49 of the output is nothing, added to the slot. -/
+/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. Word 49 of the
+output is nothing, added to the slot. -/
 @[inline, dsl_unroll] def fillWords (i o : Ptr) : SolanaM Unit := do
   let m ← marketAt i
   let x ← positionAt i 20
   let y ← positionAt i 30
-  let v ← (fillCalc (← w i 52) (← w i 50) (← w i 51) (← w i 60) (← w i 61) (← w i 62) (← w i 63) m x y).run
+  let v ← (fillCalc (← w i 60) (← w i 61) (← w i 62) (← w i 63) m x y).run
   p o 0 v.book.long.contracts; p o 1 v.book.long.units; p o 2 v.book.short.contracts; p o 3 v.book.short.units
   p o 4 v.book.pool.cash; p o 5 v.book.pool.insurance; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
   p o 8 v.book.openLegs; p o 9 v.book.fees; p o 10 v.book.premium
@@ -251,7 +250,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
     (askBody call askWork acc firstT firstM run i)
 
 @[noinline] def calcF (i o : Ptr) : SolanaM Unit := unroll_entry_flat [fillWords, fillCalc, w, p, marketAt,
-    positionAt, positionOf, putPosition, isActive, TradeFill.pick, Portfolio.young, DslArith.checkedAdd,
+    positionAt, positionOf, putPosition, isActive, TradeFill.pick, DslArith.checkedAdd,
       DslArith.checkedSub,
     DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds,
     Settle.plus, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
@@ -264,8 +263,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
   copyWords d room
     [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96), (384, 104),
     (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352), (232, 368),
-    (248, 376), (240, 384), (288, 400), (264, 408)]
-  copyWords run room [(264, 416)]
+    (248, 376), (240, 384)]
   copyWords rt room [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)]
   copyWords rm room [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)]
   storeU64 room 480 (← loadU8 leg 0).toUInt64
