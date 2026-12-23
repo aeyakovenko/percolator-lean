@@ -136,7 +136,8 @@ def marketSpec {ι : Type} : AccountSpec ι :=
 @[inline] def isActive (word0 : UInt64) : Bool := (word0 >>> 32) &&& 0xFF == 0
 
 /-- The position is up to date in this market: its price counter and margins are those of now, and its lock is full
-if the trader has free money. An empty record passes. -/
+if the trader has free money. An empty record passes. A record without units keeps the price counter it had: a flat
+record with a gain that is still to be paid must not stop the trader from trading elsewhere. -/
 @[inline] def upToDate (m : MarketAsk) (p : Position) (capital : UInt64) : Scalar Unit := do
   let side := sideOf m p
   let units ← checkedAdd p.long p.short
@@ -145,7 +146,7 @@ if the trader has free money. An empty record passes. -/
     { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, active := true }
   let mm ← Settle.marginFor t side units contracts m.mmBps
   let im ← Settle.marginFor t side units contracts m.imBps
-  Scalar.require (p.entryK == side.k) Err.invalidAccountData
+  Scalar.require (units == 0 || p.entryK == side.k) Err.invalidAccountData
   Scalar.require (p.mm == mm) Err.invalidAccountData
   Scalar.require (p.im == im) Err.invalidAccountData
   Scalar.require (p.lock ≤ p.mm) Err.invalidAccountData
