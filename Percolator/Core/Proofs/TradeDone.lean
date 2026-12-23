@@ -1,4 +1,4 @@
-import Percolator.Core.Audit.TradeWords
+import Percolator.Core.Audit.Trade
 import Percolator.Core.Proofs.TradeBatchWorks
 
 /-!
@@ -20,6 +20,9 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 open Percolator.Core.Impl (Settle.Side Settle.Pool TradeStep.Terms)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeBatch (Offer Result whole)
+
+-- what was asked and consent, shown next to `Done`, are words of the page
+export Percolator.Core.Audit.TradeText (Request Asked Signed)
 
 /-! ### The numbers that the program reads -/
 
@@ -154,6 +157,13 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
   records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b
   markets : ∀ f ∈ d.fills, MarketOf d.before d.pid d.dex f.market ∧
     (f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
+  /-- Afterwards neither holds two positions with one market number: the passed markets are in strictly ascending
+      number and include all that are held. -/
+  once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup
+  token : NotATokenProgram d.pid
+  /-- The matcher's account is no token account. -/
+  plain : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧
+    (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId
   header : ∀ f ∈ d.fills, Header d.before f
   fresh : Fresh d.before d.a (d.fills.map (·.market)) ∧ Fresh d.before d.b (d.fills.map (·.market))
   /-- Op 23: the maker is up to date everywhere, the traded markets too. -/
