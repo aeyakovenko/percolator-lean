@@ -523,7 +523,7 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
               have hP0 : (pAcc + ABI.accDataLenOffset).toNat = pAcc.toNat + 80 := by
                 rw [u64_add_toNat_noWrap (by omega), h80]
               omega) id))
-        exact hEq.symm.trans hPayDL0
+        exact hEq.symm.trans hPayDL0.1
       have hPrivT := systemTransfer_privs hTop
       have hPaySg : payer.key ∈ sg := by
         have h := (SplTokenSpecs.accCallerSigner_iff_mem_signers c ms sg ix pid S.bounds hPrivM
