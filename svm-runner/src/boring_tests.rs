@@ -20494,6 +20494,10 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
 
 #[cfg(test)]
 mod hidden_loss_tests;
+#[cfg(test)]
+mod withdraw_tests;
+#[cfg(test)]
+mod create_market_tests;
 
 #[cfg(test)]
 mod tests {

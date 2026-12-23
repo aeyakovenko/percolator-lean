@@ -1,0 +1,307 @@
+//! One DEX of the new Core with its markets and portfolios, for all tests.
+//!
+//! Fields are read by their names in `Percolator/Records.lean`, so there is no second table of offsets.
+use super::*;
+use crate::new_market::{market_at, Terms};
+
+/// One contract, and one dollar.
+pub(crate) const U: u64 = POS_SCALE;
+/// The first price of a market here.
+pub(crate) const PRICE: u64 = 100 * U;
+pub(crate) const MAX_MOVE_BPS: u64 = 75;
+pub(crate) const MAX_STALENESS: u64 = 50;
+
+pub(crate) const ACTIVE: u64 = 0;
+pub(crate) const WINDING_DOWN: u64 = 1;
+pub(crate) const RESOLVED: u64 = 2;
+
+// ---- records ----
+
+/// Where a field lies in its record, and how many bytes it has.
+fn field(record: &str, name: &str) -> (usize, usize) {
+    let found = fields(record).find(|(n, _, _)| n == name);
+    found.map(|(_, at, size)| (at, size)).unwrap_or_else(|| panic!("{record}.{name}"))
+}
+
+/// The fields of a record: `| name : type @ offset`.
+fn fields(record: &str) -> impl Iterator<Item = (String, usize, usize)> {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let text = TEXT.get_or_init(|| std::fs::read_to_string(repo_root().join("Percolator/Records.lean")).unwrap());
+    let start = text.find(&format!("svm_struct {record} ")).unwrap_or_else(|| panic!("no record {record}"));
+    text[start..].lines().skip(1).map_while(|line| line.trim().strip_prefix("| ")).map(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let size = match words[2] {
+            "u8" => 1,
+            "u16" => 2,
+            "u32" => 4,
+            "u64" => 8,
+            "pubkey" => 32,
+            other => panic!("type {other}"),
+        };
+        (words[0].to_string(), words[4].parse().unwrap(), size)
+    })
+}
+
+pub(crate) fn size(record: &str) -> usize {
+    fields(record).map(|(_, at, size)| at + size).max().unwrap()
+}
+
+/// A number in a record that starts at `base`.
+pub(crate) fn number(data: &[u8], base: usize, record: &str, name: &str) -> u64 {
+    let (at, size) = field(record, name);
+    let mut word = [0; 8];
+    word[..size].copy_from_slice(&data[base + at..base + at + size]);
+    u64::from_le_bytes(word)
+}
+
+// ---- the world ----
+
+pub(crate) struct Owner {
+    pub kp: Keypair,
+    pub tok: Address,
+    pub pfl: Address,
+}
+
+pub(crate) struct World {
+    pub svm: LiteSVM,
+    pub core: Address,
+    pub payer: Keypair,
+    /// Signs every price, and receives what a market has left for its creator.
+    pub admin: Keypair,
+    pub mint: Address,
+    pub dex: Address,
+    pub vault: Address,
+    pub markets: Vec<Address>,
+    pub portfolios: Vec<Address>,
+}
+
+/// Compute units and bytes of a transaction, or its error.
+pub(crate) type Sent = Result<(u64, usize), String>;
+
+pub(crate) fn elf(name: &str) -> Vec<u8> {
+    std::fs::read(repo_root().join("build").join(name))
+        .unwrap_or_else(|e| panic!("build/{name} missing ({e}), run ./scripts/build-and-test.sh first"))
+}
+
+impl World {
+    pub fn new() -> Self {
+        let mut svm = mainnet_svm();
+        let core = Address::new_unique();
+        svm.add_program(core, &elf("percolator.so")).unwrap();
+        set_slot(&mut svm, 100);
+        let (payer, admin) = (Keypair::new(), Keypair::new());
+        svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
+        svm.airdrop(&admin.pubkey(), 100_000_000_000).unwrap();
+        let mint = Address::new_unique();
+        let data = make_spl_mint(6, 100_000_000 * U, &admin.pubkey());
+        let owner = TOKEN_PROGRAM_ID;
+        svm.set_account(mint, Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 }).unwrap();
+        let (dex, vault) = (mint, mint); // replaced by `new_dex`
+        let mut w = World { svm, core, payer, admin, mint, dex, vault, markets: vec![], portfolios: vec![] };
+        w.new_dex();
+        w
+    }
+
+    /// From here on everything happens in a new, empty DEX.
+    pub fn new_dex(&mut self) {
+        let dex = create_prog_acc_kp(&mut self.svm, &self.core, size("Dex"));
+        self.dex = dex.pubkey();
+        self.vault = derive_dex_vault(&self.core, &self.dex).0;
+        self.markets.clear();
+        self.portfolios.clear();
+        self.send(self.new_dex_ix(), &[&dex]).unwrap();
+    }
+
+    /// Op 0. Nobody may freeze the money of this DEX.
+    pub fn new_dex_ix(&self) -> Instruction {
+        self.ix(vec![0, 0], vec![
+            AccountMeta::new(self.dex, true),
+            AccountMeta::new(self.payer.pubkey(), true),
+            AccountMeta::new_readonly(self.mint, false),
+            AccountMeta::new(self.vault, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        ])
+    }
+
+    /// 10% initial and 5% maintenance margin, 0.5% liquidation fee, no trade fee.
+    pub fn terms(&self) -> Terms {
+        Terms {
+            liq_fee_bps: 50,
+            max_move_bps: MAX_MOVE_BPS,
+            max_staleness: MAX_STALENESS,
+            ..Terms::of(self.admin.pubkey())
+        }
+    }
+
+    pub fn market(&mut self) -> Address {
+        self.market_with(&self.terms())
+    }
+
+    pub fn market_with(&mut self, terms: &Terms) -> Address {
+        let (dex, mint) = (self.dex, self.mint);
+        let mkt = market_at(&mut self.svm, &self.payer, self.core, dex, mint, &self.admin, PRICE, terms);
+        self.markets.push(mkt);
+        mkt
+    }
+
+    /// An owner whose portfolio holds `money`.
+    pub fn owner(&mut self, money: u64) -> Owner {
+        let kp = Keypair::new();
+        self.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut self.svm, &self.mint, &kp.pubkey(), money);
+        let pfl = create_prog_acc_kp(&mut self.svm, &self.core, size("Portfolio") + MAX_LEGS * size("Leg"));
+        let ix = self.ix(vec![5], vec![
+            AccountMeta::new_readonly(self.dex, false),
+            AccountMeta::new(pfl.pubkey(), true),
+            AccountMeta::new_readonly(kp.pubkey(), true),
+        ]);
+        self.send(ix, &[&pfl, &kp]).unwrap();
+        self.portfolios.push(pfl.pubkey());
+        let o = Owner { kp, tok, pfl: pfl.pubkey() };
+        self.send(self.pay_ix(DEPOSIT, o.pfl, o.kp.pubkey(), o.tok, money), &[&o.kp]).unwrap();
+        o
+    }
+
+    fn ix(&self, data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction {
+        Instruction { program_id: self.core, accounts, data }
+    }
+
+    pub fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Sent {
+        self.svm.expire_blockhash();
+        let mut all = vec![&self.payer];
+        all.extend_from_slice(signers);
+        let message = Message::new(&[ix], Some(&self.payer.pubkey()));
+        let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
+        let bytes = legacy_tx_wire_bytes(&tx);
+        let sent = self.svm.send_transaction(tx);
+        sent.map(|done| (done.compute_units_consumed, bytes)).map_err(|e| format!("{:?}", e.err))
+    }
+
+    /// The program itself refuses: an error of its own or a missing signature, no crash and no lack of units.
+    pub fn refused(&mut self, ix: Instruction, signers: &[&Keypair], why: &str) {
+        let error = self.send(ix, signers).expect_err(why);
+        let known = ["Custom(", "MissingRequiredSignature", "InvalidAccountOwner", "IllegalOwner",
+            "InvalidAccountData", "NotEnoughAccountKeys"];
+        assert!(known.iter().any(|k| error.contains(k)), "{why}: {error}");
+    }
+
+    // ---- reading ----
+
+    pub fn data(&self, account: Address) -> Vec<u8> {
+        self.svm.get_account(&account).unwrap().data
+    }
+
+    pub fn of_market(&self, mkt: Address, name: &str) -> u64 {
+        number(&self.data(mkt), 0, "Market", name)
+    }
+
+    pub fn of_portfolio(&self, pfl: Address, name: &str) -> u64 {
+        number(&self.data(pfl), 0, "Portfolio", name)
+    }
+
+    /// The bytes of the portfolio's position in this market.
+    pub fn position(&self, pfl: Address, mkt: Address) -> Option<Vec<u8>> {
+        let data = self.data(pfl);
+        let (at, bytes) = field("Leg", "market");
+        let mut places = data[size("Portfolio")..].chunks(size("Leg"));
+        places.find(|p| number(p, 0, "Leg", "active") != 0 && p[at..at + bytes] == *mkt.as_ref()).map(|p| p.to_vec())
+    }
+
+    /// The markets of the portfolio's positions, in ascending market number.
+    pub fn markets_of(&self, pfl: Address) -> Vec<Address> {
+        self.markets.iter().copied().filter(|m| self.position(pfl, *m).is_some()).collect()
+    }
+
+    /// Free and locked money.
+    pub fn money(&self, o: &Owner) -> u64 {
+        self.of_portfolio(o.pfl, "capital") + self.of_portfolio(o.pfl, "totalLockedMm")
+    }
+
+    /// The vault holds exactly what the portfolios and markets say, and open markets have as many longs as shorts.
+    pub fn check(&self) {
+        let portfolios: u64 = self.portfolios.iter()
+            .map(|p| self.of_portfolio(*p, "capital") + self.of_portfolio(*p, "totalLockedMm")).sum();
+        let pots = ["realizedPool", "insurance", "rewardAccrued", "buffer"];
+        let markets: u64 = self.markets.iter().flat_map(|m| pots.map(|pot| self.of_market(*m, pot))).sum();
+        assert_eq!(token_amount(&self.svm, &self.vault), portfolios + markets, "the money in the vault");
+        for m in &self.markets {
+            if self.of_market(*m, "status") == ACTIVE {
+                assert_eq!(self.of_market(*m, "oiLong"), self.of_market(*m, "oiShort"), "as many longs as shorts");
+            }
+        }
+    }
+
+    // ---- acting ----
+
+    /// Every call that moves tokens, except the reward: `op` is one of the constants below, `place` is the portfolio
+    /// or the market, and `who` signs.
+    pub fn pay_ix(&self, op: u8, place: Address, who: Address, tok: Address, amount: u64) -> Instruction {
+        let mut accounts = vec![
+            AccountMeta::new_readonly(self.dex, false),
+            AccountMeta::new(place, false),
+            AccountMeta::new_readonly(who, true),
+            AccountMeta::new(tok, false),
+            AccountMeta::new_readonly(self.mint, false),
+            AccountMeta::new(self.vault, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        ];
+        if op == WITHDRAW {
+            accounts.extend(self.markets_of(place).into_iter().map(|m| AccountMeta::new_readonly(m, false)));
+        }
+        let data = [&[op][..], &amount.to_le_bytes()].concat();
+        self.ix(data, accounts)
+    }
+
+    pub fn withdraw(&mut self, o: &Owner, amount: u64) -> Sent {
+        self.send(self.pay_ix(WITHDRAW, o.pfl, o.kp.pubkey(), o.tok, amount), &[&o.kp])
+    }
+
+    /// Somebody new pays `amount` into the insurance or the buffer of a market.
+    pub fn donate(&mut self, op: u8, mkt: Address, amount: u64) {
+        let kp = Keypair::new();
+        let tok = create_tok_acc(&mut self.svm, &self.mint, &kp.pubkey(), amount);
+        self.send(self.pay_ix(op, mkt, kp.pubkey(), tok, amount), &[&kp]).unwrap();
+    }
+
+    /// Op 10: settles the whole portfolio at the newest prices. Anybody may do that.
+    pub fn refresh(&mut self, pfl: Address) {
+        self.send(self.whole_portfolio_ix(vec![10], pfl), &[]).unwrap();
+    }
+
+    /// Op 10 `[10]`, or Op 12 `[12, 0]`, which closes what is broke.
+    pub fn whole_portfolio_ix(&self, data: Vec<u8>, pfl: Address) -> Instruction {
+        let mut accounts = vec![AccountMeta::new_readonly(self.dex, false), AccountMeta::new(pfl, false)];
+        accounts.extend(self.markets_of(pfl).into_iter().map(|m| AccountMeta::new(m, false)));
+        self.ix(data, accounts)
+    }
+
+    /// Op 14 starts the wind-down, Op 16 resolves. Anybody may call them.
+    pub fn market_ix(&self, op: u8, mkt: Address) -> Instruction {
+        self.ix(vec![op], vec![AccountMeta::new(mkt, false)])
+    }
+
+    /// Op 19: the owner closes the empty portfolio.
+    pub fn close_portfolio_ix(&self, pfl: Address, owner: Address) -> Instruction {
+        self.ix(vec![19], vec![AccountMeta::new(pfl, false), AccountMeta::new(owner, true)])
+    }
+
+    /// Op 26: the resolved, empty market goes, and its SOL goes to `rent_to`.
+    pub fn close_market_ix(&self, mkt: Address, rent_to: Address) -> Instruction {
+        self.ix(vec![26], vec![AccountMeta::new(mkt, false), AccountMeta::new(rent_to, false)])
+    }
+
+    pub fn wait(&mut self, slots: u64) {
+        let slot = get_slot(&self.svm) + slots;
+        set_slot(&mut self.svm, slot);
+    }
+}
+
+pub(crate) const DEPOSIT: u8 = 6;
+pub(crate) const WITHDRAW: u8 = 7;
+pub(crate) const DEPOSIT_INSURANCE: u8 = 8;
+pub(crate) const WITHDRAW_INSURANCE: u8 = 9;
+pub(crate) const DEPOSIT_BUFFER: u8 = 24;
+pub(crate) const WITHDRAW_BUFFER: u8 = 25;
+pub(crate) const START_WIND_DOWN: u8 = 14;
+pub(crate) const RESOLVE: u8 = 16;

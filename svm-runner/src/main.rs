@@ -1,5 +1,11 @@
 #![allow(dead_code)]
 mod boring_tests;
+#[cfg(test)]
+mod new_market;
+#[cfg(test)]
+mod world;
+#[cfg(test)]
+mod core_money_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;
