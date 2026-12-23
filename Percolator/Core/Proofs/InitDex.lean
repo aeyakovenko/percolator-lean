@@ -769,7 +769,7 @@ theorem vaultIsLocked : VaultIsLocked := by
 /-- The three accounts of the example that are there: a blank dex, a payer with SOL and a mint that nobody can
 freeze. -/
 def dexAccount : ChainAcct :=
-  { key := exampleDex, owner := exampleProgram, lamports := 1000000, data := ⟨(List.replicate 88 0).toArray⟩ }
+  { key := exampleDex, owner := exampleProgram, lamports := 1000000, data := ⟨(List.replicate 80 0).toArray⟩ }
 
 def payerAccount : ChainAcct :=
   { key := examplePayer, owner := systemProgId, lamports := 1000000000, data := ByteArray.empty }

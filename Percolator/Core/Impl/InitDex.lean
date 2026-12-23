@@ -3,7 +3,7 @@ import LeanSVM.Svm.DeclExt
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslPubkeyQuery
-import Percolator.Core.Records
+import Percolator.Records
 
 /-!
 # Percolator.Core.Impl.InitDex
@@ -51,8 +51,8 @@ structure InitDexRead where
 
 /-- Every field of a new dex. -/
 @[inline] def newDex (bump : UInt8) (v : InitDexRead) : Writes :=
-  Rec.Dex.init { version := 0, vaultBump := bump, decimals := v.decimals, allowFreeze := v.allowFreeze
-                 quoteMint := v.quoteMint, vaultPda := v.vault, nextMarketId := 1, nextPortfolioId := 0 }
+  Rec.Dex.init { vaultBump := bump, decimals := v.decimals, allowFreeze := v.allowFreeze, reserved := 0
+                 quoteMint := v.quoteMint, vaultPda := v.vault, nextMarketId := 1 }
 
 @[inline] def initDex (signer : PdaSigner (Fin InitDexAcc.count)) (_now : UInt64) :
     VerifiedHandlerN 1 (Fin InitDexAcc.count) 2 InitDexRead Unit where
