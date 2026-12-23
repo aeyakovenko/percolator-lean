@@ -1,5 +1,5 @@
 import OldCallS
-import ForfeitPromS
+import ForfeitAuditS
 import DeriveCancelS
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Insurance.Proofs.Records
@@ -18,6 +18,24 @@ theorem pool_eq {a b : InsPoolView} (h1 : a.magic = b.magic) (h2 : a.bump = b.bu
   cases a
   cases b
   simp_all
+
+theorem sat_add (u v : UInt64) :
+    (InsuranceModule.satAdd64 u v).toNat = min (u.toNat + v.toNat) (2 ^ 64 - 1) := by
+  unfold InsuranceModule.satAdd64
+  have hu := u.toNat_lt
+  have hv := v.toNat_lt
+  have most : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  have sub : (0xFFFFFFFFFFFFFFFF - v : UInt64).toNat = 2 ^ 64 - 1 - v.toNat :=
+    UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))
+  split
+  · next big =>
+    have := UInt64.lt_iff_toNat_lt.mp big
+    omega
+  · next fit =>
+    have : u.toNat ≤ (0xFFFFFFFFFFFFFFFF - v : UInt64).toNat :=
+      Nat.le_of_not_lt fun more => fit (UInt64.lt_iff_toNat_lt.mpr more)
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    omega
 
 /-! ### Requests -/
 abbrev OldR := Percolator.Insurance.Audit.Request
@@ -116,7 +134,7 @@ theorem worth_eq (d : OldF) (policy : CpiPolicyNested d.pid d.cpi) (unlinked : P
         else (asF d policy unlinked).mkt.before.buffer).toNat = _
       by_cases kind : (asF d policy unlinked).pool.before.poolKind = 0
       · rw [ite_eq_left (beq_iff_eq.mpr kind), ite_eq_left kind]
-        exact ForfeitProof.sat_add _ _
+        exact sat_add _ _
       · rw [ite_eq_right (fun h => kind (beq_iff_eq.mp h)), ite_eq_right kind]
     rw [ite_eq_left (market.mpr there), nav]
     rfl
