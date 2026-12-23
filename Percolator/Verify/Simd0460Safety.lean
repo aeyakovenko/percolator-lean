@@ -369,9 +369,9 @@ theorem insuranceRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMet
     (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 4 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant Percolator.InsuranceModule.request.toUpdateEv.read b index k noise :=
-  growthReserve_poison_invariant Percolator.InsuranceModule.request.toUpdateEv.read b index full hLen
-    (Percolator.Insurance.Proofs.RequestRun.request_bounded _ hLen) k hkNd noise
+    TxPoisonInvariant (Percolator.InsuranceModule.request 0).toUpdateN.read b index k noise :=
+  growthReserve_poison_invariant (Percolator.InsuranceModule.request 0).toUpdateN.read b index full hLen
+    (Percolator.Insurance.Proofs.RequestRun.request_bounded 0 _ hLen) k hkNd noise
 
 theorem insuranceClose_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

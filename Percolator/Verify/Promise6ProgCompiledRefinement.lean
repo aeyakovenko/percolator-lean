@@ -1016,7 +1016,7 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid} {q : QueueShape
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
   refine local_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner q, sg⟩)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ core token funds
-  exact fun _ ne => ⟨ne, InsuranceModule.cancel.toUpdateEv.foreign _ _ ne⟩
+  exact fun _ ne => ⟨ne, cancelAs.toUpdateEv.foreign _ _ ne⟩
 
 /-- Both queueing and rejection preserve custody on any opcode 4 instruction. -/
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : QueueShape}
@@ -1027,7 +1027,7 @@ theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : 
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
   refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt q, sg⟩)
     (w := w) (c := c) .insurance rfl (request_refines S tag) ?_ core token funds
-  exact fun _ ne => ⟨ne, InsuranceModule.request.toUpdateEv.foreign _ _ ne⟩
+  exact fun _ ne => ⟨ne, requestAs.toUpdateEv.foreign _ _ ne⟩
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
 def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=

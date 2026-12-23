@@ -892,7 +892,7 @@ theorem crank_read {x : Inputs (Fin 2)} {v : Seen} (h : crankHandler.read.eval x
   dsimp only at h
   query_ok [Query.argByteAt, Head.q.percolatorProg, Head.q.dex, Order.qAt.active, Order.qAt.kind, Order.qAt.market,
     Order.qAt.flags, Order.qAt.buys, Order.qAt.trigger] at h
-  obtain ⟨u, live, owned, dex, status, small, kind, market, flags, eq⟩ := h
+  obtain ⟨live, owned, dex, status, small, kind, market, flags, eq⟩ := h
   have live : (x.acct 1).lamports ≠ 0 := (Query.requireLamports_eval_ok_iff (l := 2) ..).mp live
   exact ⟨⟨live, owned, dex, status, small, kind, market, flags⟩, eq.symm⟩
 
@@ -904,7 +904,7 @@ theorem crank_reads (x : Inputs (Fin 2)) (ok : Crankable x) : crankHandler.read.
   dsimp only
   query_ok [Query.argByteAt, Head.q.percolatorProg, Head.q.dex, Order.qAt.active, Order.qAt.kind, Order.qAt.market,
     Order.qAt.flags, Order.qAt.buys, Order.qAt.trigger]
-  exact ⟨(), live, owned, dex, status, small, kind, market, flags, rfl⟩
+  exact ⟨live, owned, dex, status, small, kind, market, flags, rfl⟩
 
 /-- The new watermark: a buy follows the lowest price seen, a sell the highest. -/
 def followedOf (v : Seen) : UInt64 :=

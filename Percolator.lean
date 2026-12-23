@@ -197,7 +197,7 @@ import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.Insurance
 import Percolator.Insurance.Audit.InsuranceCpi
-import Percolator.Insurance.Audit.InsuranceDeposit
+import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.CrossAudit
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Insurance.Abi.InsuranceCpi
