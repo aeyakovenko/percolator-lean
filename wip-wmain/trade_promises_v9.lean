@@ -264,7 +264,8 @@ def PremiumMoves : Prop := ∀ d, Happened d → ∀ f ∈ d.fills,
 /-- 9. **The money is there.** No tokens move, and what the DEX owes stays covered: the two portfolios and the traded
     markets record together what they recorded before, and nothing else that the program records changes. -/
 def MoneyIsThere : Prop := ∀ d, Happened d → ∀ dex vault, tokens d.after vault = tokens d.before vault →
-  MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after
+  MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market))
+    d.before d.after
 
 /-- 10. **Nobody else loses a contract.** In a cut market a trade can make another's position grow, by at most 2 of the
     smallest units, never above its units; all others on a side together by at most 2.
