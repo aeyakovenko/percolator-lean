@@ -90,6 +90,52 @@ theorem ids_of {c : Chain} {pid dex a b : Pubkey} {fills : List Fill} (sane : Sa
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hk
     exact number_of up (inFills f hf) (inFills g hg) same
 
+theorem length_le_of_inside {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ {l m : List α}, l.Nodup → (∀ x ∈ l, x ∈ m) → l.length ≤ m.length
+  | [], _, _, _ => Nat.zero_le _
+  | a :: l, m, nodup, inside => by
+    obtain ⟨notin, rest⟩ := List.nodup_cons.mp nodup
+    have ha := inside a List.mem_cons_self
+    have := length_le_of_inside (m := m.erase a) rest fun x hx =>
+      (List.mem_erase_of_ne fun e : x = a => notin (e ▸ hx)).mpr (inside x (List.mem_cons_of_mem _ hx))
+    have := List.length_erase_of_mem ha
+    have := List.length_pos_of_mem ha
+    rw [List.length_cons]
+    omega
+
+/-- **Two traders who can trade never need more than 16 markets passed**: each portfolio has 8 places. So a limit of
+    16 markets for a call hides nothing; two traders with 15 markets between them are covered. -/
+theorem listed_length {c : Chain} {a b : Pubkey} {fills : List Fill} {ms : List Pubkey}
+    (can : CanTrade c a b fills) (up : (ms.map fun k => (marketAt c k).marketId.toNat).Pairwise (· < ·))
+    (each : ∀ k, k ∈ ms → k ∈ fills.map (·.market) ∨ ∃ p ∈ [a, b], ∃ l ∈ positions c p, l.market = k) :
+    ms.length ≤ 16 := by
+  have nodup : ms.Nodup := by
+    rw [List.pairwise_map] at up
+    exact up.imp fun {x y} (h : (marketAt c x).marketId.toNat < (marketAt c y).marketId.toNat) (e : x = y) =>
+      Nat.lt_irrefl _ (e ▸ h)
+  let of (p : Pubkey) := ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups
+  have eight (p : Pubkey) (hp : p ∈ [a, b]) : (of p).length ≤ 8 := (can.2.2.2.2 p hp).2.2
+  have inside : ms ⊆ of a ++ of b := by
+    intro k hk
+    have in_ (p : Pubkey) (h : k ∈ fills.map (·.market) ∨ ∃ l ∈ positions c p, l.market = k) : k ∈ of p := by
+      refine List.mem_eraseDups.mpr (List.mem_append.mpr ?_)
+      rcases h with h | ⟨l, hl, e⟩
+      · exact .inr h
+      · exact .inl (List.mem_map.mpr ⟨l, hl, e⟩)
+    refine List.mem_append.mpr ?_
+    rcases each k hk with h | ⟨p, hp, h⟩
+    · exact .inl (in_ a (.inl h))
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact .inl (in_ _ (.inr h))
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact .inr (in_ _ (.inr h))
+    cases hp
+  have := length_le_of_inside nodup fun _ h => inside h
+  have := eight a List.mem_cons_self
+  have := eight b (List.mem_cons_of_mem _ List.mem_cons_self)
+  rw [List.length_append] at *
+  omega
+
 /-- The calculation gets the same numbers from `Done`'s reading of the chain as from `CanTrade`'s. -/
 theorem offerOf_eq {c : Chain} {pid dex a b : Pubkey} {fills : List Fill} (f : Fill) :
     Proofs.TradeDone.offerOf ⟨c, c, pid, dex, a, b, fills⟩ f = Proofs.TradeRead.offerOf c a b f := by
