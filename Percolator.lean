@@ -151,7 +151,7 @@ import Percolator.Vault.Records
 import Percolator.Reward.Audit.Reward
 import Percolator.CommitTx
 import Percolator.Verify.PromisePropAmm
-import Percolator.Verify.TypedCertifiedPropAmm
+import Percolator.Verify.TypedCertifiedMatcher
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares

@@ -45,7 +45,7 @@ def table : CertifiedTarget → OpcodeRows
   | .oracleAdapter => TypedCertifiedOracleAdapter.rows
   | .oracleAmmMatcher => TypedCertifiedOracleAmmMatcher.rows
   | .ewmaOracle => TypedCertifiedEwmaOracle.rows
-  | .matcher => TypedCertifiedPropAmm.rows
+  | .matcher => TypedCertifiedMatcher.rows
   | .limitMatcher => TypedCertifiedLimitMatcher.rows
   | _ => []
 

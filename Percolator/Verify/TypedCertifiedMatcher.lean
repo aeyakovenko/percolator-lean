@@ -4,7 +4,7 @@ import Percolator.Matchers.Proofs.PropAmmQuote
 
 /- Checked PropAMM handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
-namespace Percolator.Verify.TypedCertifiedPropAmm
+namespace Percolator.Verify.TypedCertifiedMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.PropAmm
 open LeanSVM.Verify.CheckedDispatch
@@ -53,5 +53,5 @@ theorem certified_matcher_quote_bounds (d : PropAmm.Audit.Quote)
   obtain ⟨priced, -, -, -, -, sized, within⟩ := good j small
   exact ⟨priced, sized, within⟩
 
-end Percolator.Verify.TypedCertifiedPropAmm
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedPropAmm."
+end Percolator.Verify.TypedCertifiedMatcher
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedMatcher."
