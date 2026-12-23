@@ -20,6 +20,11 @@ struct Outcome {
 /// fill closes units on both sides; otherwise Lena's long is handed over to Sam. `refresh_b`: Lena's B position
 /// is refreshed in the same transaction.
 fn fill(b_falls: bool, sam_short: bool, refresh_b: bool) -> Outcome {
+    fill_order(b_falls, sam_short, refresh_b, (0, 2 * U, 100 * U))
+}
+
+/// `order`: the market (0 = A, 1 = B), size and limit of Lena's resting sell order.
+fn fill_order(b_falls: bool, sam_short: bool, refresh_b: bool, order: (usize, u64, u64)) -> Outcome {
     let mut svm = mainnet_svm();
     let (prog, book_prog) = (Address::new_unique(), Address::new_unique());
     let load = |n: &str| std::fs::read(repo_root().join("build").join(n)).unwrap();
@@ -74,10 +79,11 @@ fn fill(b_falls: bool, sam_short: bool, refresh_b: bool) -> Outcome {
     send_ok(&mut svm, init, &payer, &[&payer, &book, &lena.kp]);
     send_ok(&mut svm, ix_set_portfolio_matcher(prog, lena.pfl, lena.kp.pubkey(), Some(book.pubkey())), &payer,
         &[&payer, &lena.kp]);
-    let mid = read_u64(&svm, &a, 8);
+    let (sold, other) = (mkts[order.0], mkts[1 - order.0]);
+    let mid = read_u64(&svm, &sold, 8);
     // [1, slot, limit order, maker sells, no flags, no linked order, market, limit, trigger, size, expiry, param]
     let mut data = vec![1u8, 0, 0, 0, 0, 0xFF];
-    for v in [mid, 100 * U, 0, 2 * U, 0, 0] {
+    for v in [mid, order.2, 0, order.1, 0, 0] {
         data.extend_from_slice(&v.to_le_bytes());
     }
     let place = Instruction { program_id: book_prog, accounts: vec![AccountMeta::new(book.pubkey(), false),
@@ -104,9 +110,9 @@ fn fill(b_falls: bool, sam_short: bool, refresh_b: bool) -> Outcome {
     let now = get_slot(&svm);
     set_slot(&mut svm, now + 1);
     let mut ixs = refreshes(refresh_b);
-    let ix = ix_trade_with_matcher(prog, dex, a, sam.pfl, sam.kp.pubkey(), lena.pfl, book_prog, book.pubkey(),
-        Some(SYSVAR_IX), 4, true, 2 * U, 100 * U);
-    ixs.push(with_trailing_markets(ix, &[b]));
+    let ix = ix_trade_with_matcher(prog, dex, sold, sam.pfl, sam.kp.pubkey(), lena.pfl, book_prog, book.pubkey(),
+        Some(SYSVAR_IX), 4, true, order.1, order.2);
+    ixs.push(with_trailing_markets(ix, &[other]));
     svm.expire_blockhash();
     let result = send_ixs_try(&mut svm, &ixs, &payer, &[&payer, &sam.kp]).map(|_| "ok".to_string())
         .unwrap_or_else(|e| e.split("InstructionError(").nth(1).and_then(|r| r.split("),").next())
@@ -132,4 +138,14 @@ fn short_resting_order_must_be_refused() {
             assert_eq!(o.lena.0, o.lena.1);
         }
     }
+}
+
+/// A short owner's money can still leave through their own order, if the fill closes enough that what remains is
+/// fully margined again. Selling all 6 of B at 88 while the mark is 90 costs 12.
+#[test]
+fn short_resting_order_that_closes_enough_fills() {
+    let o = fill_order(true, false, true, (1, 6 * U, 88 * U));
+    println!("RESULT q2 {}: Lena {} -> {}, initial margin before {}", o.result, o.lena.0, o.lena.1, o.lena_need);
+    assert!(o.lena.0 < o.lena_need);
+    assert_eq!((o.result.as_str(), o.lena.0 - o.lena.1), ("ok", 12 * U));
 }
