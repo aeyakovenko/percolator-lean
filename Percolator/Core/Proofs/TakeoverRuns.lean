@@ -1,15 +1,16 @@
+import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TakeoverFill
 
 /-! # Nobody is blocked
 
-For a position that can be taken over, asking for everything needed always succeeds. -/
+For a position that can be taken over, every allowed amount can be taken. -/
 namespace Percolator.Core.Proofs.TakeoverRuns
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
 open Percolator.Core.Impl.Settle (Side)
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Impl.TradeMoney (Split split)
-open Percolator.Core.Impl.TradeFill (Book Position Purse Tally Order fill fillTaker pick allowed topUp)
+open Percolator.Core.Impl.TradeFill (Book Position Purse Tally Order fill fillTaker pick topUp)
 open Percolator.Core.Impl.TradeSides Percolator.Core.Impl.TradeBook Percolator.Core.Impl.Takeover
 open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.TradeWorks Percolator.Core.Proofs.TradeFill
 open Percolator.Core.Proofs.Takeover Percolator.Core.Proofs.TakeoverPiece Percolator.Core.Proofs.TakeoverWorks
@@ -80,7 +81,7 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     (h1 : (Impl.TradeFill.worth (sideAt m x) (x.long + x.short)).eval = .ok held) (some : 0 < qty) (le : qty ≤ held)
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + x.lock.toNat < 2 ^ 64)
     (legs : 1 ≤ m.openLegs.toNat ∧ m.openLegs.toNat < 2 ^ 63) :
-    ∃ m' y' fy x' fx, (fillTaker (x.long != 0) t ⟨if (x.long != 0) = true then 2 else 3, qty, 0⟩ m ⟨0, 0, k, 0, 0, 0, 0⟩
+    ∃ m' y' fy x' fx, (fillTaker (x.long != 0) t ⟨qty, 0⟩ m ⟨0, 0, k, 0, 0, 0, 0⟩
       x).eval = .ok (m', (y', ⟨0, fy, 0, 0, true⟩), (x', ⟨0, fx, 0, 0, false⟩)) ∧
       Hands t (sideAt m x) x x' y' fx fy := by
   have z : (0 : UInt64).toNat = 0 := rfl
@@ -116,11 +117,11 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     have units := hand.units
     have fewer := hand.fewer
     have enough := hand.enough
-    obtain ⟨m', x', fx, y', fy, m2, m1, ran, px, py, sx, sy⟩ := fill_free (o := ⟨3, qty, 0⟩) (m := m)
+    obtain ⟨m', x', fx, y', fy, m2, m1, ran, px, py, sx, sy⟩ := fill_free (o := ⟨qty, 0⟩) (m := m)
       (a := x) (b := ⟨0, 0, k, 0, 0, 0, 0⟩) free rfl ⟨limits.bps.1, limits.bps.2.1⟩ limits.order limits.minimum
       limits.mark h1 (worth_nothing _) some (by dsimp only; have := limits.short.2.2.1; omega)
       (Nat.le_trans (Nat.mul_le_mul_right _ (by dsimp only; omega)) limits.short.2.2.2)
-      (by simp [Impl.TradeFill.allowed, UInt64.le_iff_toNat_le.mpr le']) e5
+      e5
       (by rw [pick_eq, pick_eq, ite_eq_left l, ite_eq_left rfl]; exact h3)
       (by rw [e3, e4]; exact move_nothing limits.long.2.1) (by rw [e1, e2]; exact h4) limits.long.2.2
       (by rw [hand.contracts]; exact limits.short.2.2)
@@ -175,11 +176,11 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     have units := hand.units
     have fewer := hand.fewer
     have enough := hand.enough
-    obtain ⟨m', y', fy, x', fx, m1, m2, ran, py, px, sy, sx⟩ := fill_free (o := ⟨2, qty, 0⟩) (m := m)
+    obtain ⟨m', y', fy, x', fx, m1, m2, ran, py, px, sy, sx⟩ := fill_free (o := ⟨qty, 0⟩) (m := m)
       (a := ⟨0, 0, k, 0, 0, 0, 0⟩) (b := x) free rfl ⟨limits.bps.1, limits.bps.2.1⟩ limits.order limits.minimum
       limits.mark (worth_nothing _) h1 some (by dsimp only; have := limits.long.2.2.1; omega)
       (Nat.le_trans (Nat.mul_le_mul_right _ (by dsimp only; omega)) limits.long.2.2.2)
-      (by simp [Impl.TradeFill.allowed, UInt64.le_iff_toNat_le.mpr le']) e5
+      e5
       (by rw [pick_eq, pick_eq, ite_eq_left rfl, ite_eq_right l]; exact h3)
       (by rw [e1, e2]; exact h4) (by rw [e3, e4]; exact move_nothing limits.short.2.1)
       (by rw [hand.contracts]; exact limits.long.2.2) limits.short.2.2
@@ -275,21 +276,44 @@ theorem smallest_some {t : Terms} {feeBps smallest : UInt64} {s : Side}
   · rw [greatest_toNat]
     exact Nat.le_max_left _ _
 
+/-- After a fill that books no debt, the credit of any gain can be computed. -/
+theorem credit_runs {t : Terms} {o : Order} {buys : Bool} {m m' : Book} {x y x' y' : Position}
+    {fx fy gx px gy py : UInt64} {ax ay : Bool}
+    (h : (fillTaker buys t o m x y).eval = .ok (m', (x', ⟨0, fx, gx, px, ax⟩), (y', ⟨0, fy, gy, py, ay⟩)))
+    (money : m.pool.insurance.toNat + m.pool.cash.toNat + x.lock.toNat + y.lock.toNat < 2 ^ 64) (u : UInt64) :
+    ∃ credit, (Impl.Settle.credit t.toTerms m'.pool u).eval = .ok credit := by
+  have z : (0 : UInt64).toNat = 0 := rfl
+  simp only [fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨⟨m1, a, b⟩, h, rfl, h2, h3⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ := (fill_ok h).parts
+  have none_ : a.2.debt = 0 ∧ b.2.debt = 0 := by
+    cases buys <;> simp only [Bool.false_eq_true, ↓reduceIte] at h2 h3 <;> subst h2 <;> subst h3 <;> exact ⟨rfl, rfl⟩
+  obtain ⟨c, hc, -⟩ := CreditSafe.credit_after book (by
+    rw [none_.1, none_.2, z]
+    cases buys <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega) u
+  exact ⟨c, hc⟩
+
 /-- **Nobody is blocked.** If a position can be taken over (`can`) and is worth at least one contract, then asking for
-    everything needed succeeds, whatever the size of the position. The taker `q` has nothing in this market yet, full
-    locks elsewhere, and money for the initial margin that the whole position needs now. -/
-theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : Position} {p q : Purse}
+    an amount that `taken` accepts succeeds, whatever the size of the position. Everything needed is always accepted
+    (`taken_all`). The taker `q` has nothing in this market yet, full
+    locks elsewhere, and money for the initial margin that the whole position needs now. His credit is not needed. -/
+theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : Book} {x : Position} {p q : Purse}
     (limits : InLimits t m) (mark : 0 < t.mark) (rate : feeBps.toNat ≤ 10 ^ 4)
     (one : (x.long = 0) ≠ (x.short = 0)) (part : x.long + x.short ≤ (sideAt m x).units) (hx : UpToDate t m x)
     (px : Contains p x)
     (contract : 0 < TradeSides.worth (sideAt m x).units.toNat (sideAt m x).contracts.toNat (x.long + x.short).toNat)
     (can : (Impl.Takeover.allowed p x gains).eval = .ok true)
+    (fair : let s : Side := ⟨0, (sideAt m x).contracts, (sideAt m x).units⟩
+      ∀ held smallest need, (Impl.TradeFill.worth s (x.long + x.short)).eval = .ok held →
+        (smallestPiece t feeBps s).eval = .ok smallest →
+        (needed t feeBps s held (x.mm - x.lock) smallest).eval = .ok need →
+        ∃ qty, (taken held asks need smallest).eval = .ok qty)
     (fresh : q.sum = ⟨0, 0, 0, 0, false⟩) (full : q.locked = q.allMm)
     (sums : q.allMm.toNat ≤ q.allIm.toNat ∧ q.allIm.toNat ≤ 2 ^ 62)
     (afford : q.allIm.toNat + x.im.toNat ≤ q.free.toNat + q.locked.toNat)
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + p.free.toNat + p.locked.toNat + q.free.toNat +
       q.locked.toNat < 2 ^ 64) (legs : 1 ≤ m.openLegs.toNat ∧ m.openLegs.toNat < 2 ^ 63) :
-    ∃ r, (takeOver t feeBps 0 gains true m x ⟨0, 0, k, 0, 0, 0, 0⟩ p q).eval = .ok r := by
+    ∃ r, (takeOver t feeBps asks gains true other m x ⟨0, 0, k, 0, 0, 0, 0⟩ p q).eval = .ok r := by
   have z : (0 : UInt64).toNat = 0 := rfl
   have sides : InLimits t m → (sideAt m x).contracts.toNat ≤ (sideAt m x).units.toNat ∧
       (sideAt m x).units ≤ MAX_RAW ∧ (sideAt m x).contracts.toNat ≤ 10 ^ 13 ∧
@@ -326,7 +350,7 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
     (s := ⟨0, (sideAt m x).contracts, (sideAt m x).units⟩) limits.mark
   obtain ⟨need, h4⟩ := needed_works (t := t) (feeBps := feeBps) (held := held) (short := x.mm - x.lock)
     (smallest := smallest) (s := ⟨0, (sideAt m x).contracts, (sideAt m x).units⟩) limits.mark (by omega)
-  have h5 := taken_all held need smallest
+  obtain ⟨qty, h5⟩ := fair held smallest need h2' h3 h4
   have heldPos : 0 < held := UInt64.lt_iff_toNat_lt.mpr (by rw [z, w]; exact contract)
   have le : need ≤ held := by
     rw [UInt64.le_iff_toNat_le]
@@ -337,8 +361,17 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
     · have := smallest_some h3
       rw [UInt64.lt_iff_toNat_lt, z]
       omega
+  obtain ⟨most, which⟩ := taken_ok h5
+  have most : qty.toNat ≤ need.toNat := most ▸ Nat.min_le_right _ _
+  have le : qty ≤ held := UInt64.le_iff_toNat_le.mpr (Nat.le_trans most (UInt64.le_iff_toNat_le.mp le))
+  have qtyPos : 0 < qty := by
+    rcases which with rfl | ⟨b, -⟩
+    · exact needPos
+    · have := smallest_some h3
+      rw [UInt64.lt_iff_toNat_lt, z]
+      omega
   -- the fee
-  obtain ⟨s', gone, added, h7, hand⟩ := hand_works sides.1 sides.2.1 part' w needPos le
+  obtain ⟨s', gone, added, h7, hand⟩ := hand_works sides.1 sides.2.1 part' w qtyPos le
   have le' := UInt64.le_iff_toNat_le.mp le
   have hadPos : 0 < (x.long + x.short).toNat := Nat.pos_of_ne_zero fun e => by
     rw [e] at contract
@@ -348,7 +381,7 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
     · rw [Nat.zero_mul, Nat.zero_div] at contract
       exact absurd contract (by decide)
   obtain ⟨fee, h6⟩ : ∃ fee, (feeFor t feeBps ⟨0, (sideAt m x).contracts, (sideAt m x).units⟩ (x.long + x.short) held
-      x.lock need).eval = .ok fee := by
+      x.lock qty).eval = .ok fee := by
     have copy := h7
     simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, Prod.mk.injEq] at copy
     obtain ⟨_, -, units, g, -, -, -, -, -, -, -, e, -⟩ := copy
@@ -361,7 +394,7 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
   obtain ⟨pl, pm, pi⟩ := px.parts
   obtain ⟨m', y', fy, x', fx, h8, sm, im, mm, empty, lock⟩ := hand_over_works (t := { t with feeBps := 0 }) (k := k)
     (x := { x with lock := x.lock - fee }) ⟨limits.bps, limits.order, limits.minimum, limits.mark, limits.long,
-    limits.short⟩ rfl one part ⟨hx.quiet.booked, hx.quiet.owed, hx.quiet.waits⟩ h2 needPos le
+    limits.short⟩ rfl one part ⟨hx.quiet.booked, hx.quiet.owed, hx.quiet.waits⟩ h2 qtyPos le
     (by dsimp only; omega) legs
   dsimp only at lock im
   have im : y'.im.toNat ≤ x.im.toNat := by
@@ -376,12 +409,15 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
   dsimp only at l am ai
   rw [z] at l am ai
   have fullNat := congrArg UInt64.toNat full
-  have h9 : ((topUp q2 y').1.check true 0).eval = .ok () := by
+  have h11 : ∃ credit, (Impl.Settle.credit t.toTerms m'.pool (topUp q2 y').2.unpaid).eval = .ok credit :=
+    credit_runs h8 (by dsimp only; rw [z]; omega) _
+  obtain ⟨credit, h11⟩ := h11
+  have h9 : (canCarry (topUp q2 y').1 (Impl.Settle.plus other credit)).eval = .ok () := by
     have o1 := sub_toNat (a := y'.mm) (b := y'.lock) (by omega)
     have o2 := least_toNat (y'.mm - y'.lock) q2.free
     have o3 := sub_toNat (a := q2.free) (b := Impl.Settle.least (y'.mm - y'.lock) q2.free) (by omega)
     have o4 := add_toNat (a := q2.locked) (b := Impl.Settle.least (y'.mm - y'.lock) q2.free) (by omega)
-    refine TradePurse.check_iff.mpr ⟨by dsimp only [topUp]; omega, fun _ => ⟨rfl, UInt64.toNat_inj.mp ?_, ?_⟩⟩
+    refine canCarry_iff.mpr ⟨by dsimp only [topUp]; omega, UInt64.toNat_inj.mp ?_, ?_⟩
     · dsimp only [topUp]
       omega
     · dsimp only [topUp]
@@ -389,7 +425,8 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
   have h10 := add_works (a := 0) (b := fee) (by rw [z]; have := fee.toNat_lt; omega)
   rw [UInt64.zero_add] at h10
   simp only [takeOver, side, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
-  exact ⟨_, (), trivial, true, can, (), rfl, held, h2', (), decide_eq_true heldPos, smallest, h3, need, h4, need,
-    h5, fee, h6, _, h8, fee, h10 _, p1, a1, p2, a2, q1, b1, q2, b2, (), h9, rfl⟩
+  exact ⟨_, (), trivial, true, can, (), rfl, (), by simp, held, h2', (), decide_eq_true heldPos, smallest, h3, need,
+    h4, qty,
+    h5, fee, h6, _, h8, fee, h10 _, p1, a1, p2, a2, q1, b1, q2, b2, credit, h11, (), h9, rfl⟩
 
 end Percolator.Core.Proofs.TakeoverRuns

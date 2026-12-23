@@ -40,7 +40,7 @@ and down cancel; funding in one direction adds up. At the highest price (1,000,0
 def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
 /-- 0: the longs pay the funding. 1: the shorts pay it. -/
 def Price.side (d : Price) : UInt8 := byteArrayRead d.ix 9
-/-- Funding per contract, in price units. -/
+/-- Funding per coin (`POS_SCALE` contracts), in price units. -/
 def Price.funding (d : Price) : Nat := (byteArrayReadU64 d.ix 10).toNat
 /-- Slots since the last price. -/
 def Price.dt (d : Price) : Nat := d.c.slot.toNat - d.mkt.before.lastOracleSlot.toNat
@@ -61,7 +61,7 @@ def Price.fundingCap (d : Price) : Nat :=
   d.mkt.before.markPrice.toNat * (rate * 100 * min d.dt (SLOTS_PER_8H.toNat * 10)) /
     (POS_SCALE.toNat * SLOTS_PER_8H.toNat)
 
-/-- What one long contract wins (negative: loses): the price change, and the funding. -/
+/-- What a long position of one coin wins (negative: loses): the price change, and the funding. -/
 def Price.gain (d : Price) : Int :=
   (d.new.toNat : Int) - d.mkt.before.markPrice.toNat + (if d.side = 0 then -(d.funding : Int) else d.funding)
 /-- The same in index units, without the sign. -/

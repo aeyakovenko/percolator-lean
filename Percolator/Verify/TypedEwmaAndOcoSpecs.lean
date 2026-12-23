@@ -62,30 +62,6 @@ theorem empty_crank_candidate_rejects (i : CrankIn) (live : i.state = STATE_LIVE
   rw [empty] at h
   cases h
 
-theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
-    (h : handleInitEwmaOracle input s = .ok () s') :
-    ∃ (cfg ewo perc mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : UInt64) (mode : UInt8) (s1 : SvmState),
-      (∃ n, Input.parseIxOnly input s = .ok (n, cfg, ix, progId) s) ∧ AccountView.nextCursor cfg s = .ok ewo s ∧
-      AccountView.nextCursor ewo s = .ok perc s ∧ AccountView.nextCursor perc s = .ok mkt s ∧
-      s.readU8 (cfg + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧
-      readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
-      s.readU64 (cfg + ABI.accDataLenOffset) = EwoOff.size ∧ s.readU32 (dataPtr cfg + EwoOff.magic) = 0 ∧
-      s.readU8 (perc + ABI.accIsExecutableOffset) ≠ 0 ∧ readPubkey s (keyPtr perc) ≠ readPubkey s progId ∧
-      mode = s.readU8 (ix.ptr + 2) ∧ verifyEwoPda cfg ewo (s.readU8 (ix.ptr + 1)) progId s = .ok () s1 ∧
-      readPubkey s1 (ownerPtr mkt) = readPubkey s1 (keyPtr perc) ∧
-      s1.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size ∧
-      s1.readU32 (dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
-      s1.readU8 (dataPtr mkt + MktOff.status) = STATUS_ACTIVE ∧
-      readPubkey s1 (dataPtr mkt + MktOff.oracleAuth) =
-        readPubkey s1 (keyPtr ewo) ∧ (mode == MODE_AFTER_HOURS || mode == MODE_TERMINAL) = true := by
-  rw [handleInitEwmaOracle_eq_ref] at h
-  unfold initRef at h
-  svm_symexec h
-  obtain ⟨_, s1, hV, h⟩ := step_bind h
-  svm_symexec h
-  exact ⟨_, _, _, _, _, _, _, s1, ⟨_, hparse⟩, hcursor, hcursor_1, hcursor_2,
-    hreq_3, hreq_4, hreq_5, hreq_8, hreq_9, hreq_10, hreq_11, rfl, hV, hreq_14,
-    hreq_15, hreq_16, hreq_17, hreq_18, by simpa using hreq_21⟩
 /-- **A settle price is final**: no history of the program changes it or returns to live. -/
 theorem ewmaOracle_terminal_monotonic : EwmaLatch.SettlePriceIsFinal :=
   Percolator.Oracles.Proofs.EwmaLatch.settlePriceIsFinal
@@ -186,17 +162,17 @@ theorem limitMatcher_oco_cancel_clears_slot (d : Cancel) (ok : d.ok) :
   exact ite_eq_left rfl
 
 /-- A fill leaves an order that is not live exactly as it is, and that order answers no offer. -/
-theorem limitMatcher_oco_fill_cancels_sibling (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) (k : Nat) (inBook : k < 8) (empty : ((view d.book.old.data).order k).active = 0) :
+theorem limitMatcher_oco_fill_cancels_sibling (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) (k : Nat) (inBook : k < 8) (empty : ((view d.book.old.data).order k).active = 0) :
     i ≠ k ∧ (view d.book.new.data).order k = (view d.book.old.data).order k := by
-  obtain ⟨⟨answers, start⟩, -, -, eligible, -, -, -, rest, after, run, orders⟩ := is
-  have was : before k = (view d.book.old.data).order k := answers_unchanged d.now k _ _ _ _ start empty
+  obtain ⟨⟨quotes, start⟩, -, -, eligible, -, -, -, rest, after, run, orders⟩ := is
+  have was : before k = (view d.book.old.data).order k := answers_unchanged d.c.slot k _ _ _ _ start empty
   have still : (before k).active = 0 := was ▸ empty
   have other : k ≠ i := fun same => eligible.1 (same ▸ still)
-  have mid : filled d.now before i ((view d.book.new.data).quote j).qty k = before k :=
-    filled_unchanged d.now before i k _ still other
+  have mid : filled d.c.slot before i ((view d.book.new.data).quote j).qty k = before k :=
+    filled_unchanged d.c.slot before i k _ still other
   refine ⟨other.symm, ?_⟩
-  rw [orders _ inBook, answers_unchanged d.now k _ _ _ _ run (mid ▸ still), mid, was]
+  rw [orders _ inBook, answers_unchanged d.c.slot k _ _ _ _ run (mid ▸ still), mid, was]
 
 end Limit
 

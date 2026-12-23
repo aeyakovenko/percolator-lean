@@ -198,7 +198,10 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
     WARNING: because older markets come first, whoever holds positions in an old and a new market can leave
-    the bad debt in the new one. -/
+    the bad debt in the new one.
+    WARNING: a hedge can lose one side while my worth is positive, if the gain is not paid yet. Anybody may refresh the
+    losers of the winning market first, or I keep free money for the loss. A takeover can take the losing side even
+    earlier: a position below three fifths of its margin does not count gains elsewhere. -/
 def ClosesExactlyTheBroke : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
   (∃ l ∈ r.mine, r.Broke l) ∧ r.h'.capital.toNat = 0 ∧
   ∀ l ∈ r.mine, r.Broke l → (∀ l' ∈ r.mine', l'.marketId ≠ l.marketId) ∧ r.gain l = 0 ∧ r.left l = 0
@@ -213,7 +216,9 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 /-- 14. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
     missing when the market pays its winners. The other side keeps its units, but in an active market its contracts
     fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
-    down, for no other reason, and then only my side falls. Prices and the market's rules stay.
+    down, for no other reason, and then only my side falls. A side that had no contract before cannot be cut further.
+    Closing one of its positions can still cost the buffer, and only an empty buffer ends the market then. Prices and
+    the market's rules stay.
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
     anybody may; `Proofs/DeadSide.lean`). Each clearing takes its units off; that the last one leaves none is not
@@ -225,7 +230,8 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
   (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.buffer = 0 ∨
-    CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧
+    (if long then m.oiLong else m.oiShort) ≠ 0 ∧
+      CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧
   m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧
   m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if long then 0 else l.rawBasis.toNat) ∧
   (long ∨ m'.status = STATUS_ACTIVE → m'.oiLong.toNat = m.oiLong.toNat - contracts l m) ∧
@@ -250,8 +256,8 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
-    program made. So is the rest, but no definition says it yet: the DEX account holds SOL, and no market has the
-    number 0. The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
+    program made. So is the rest: the DEX account holds SOL, and no market has the number 0 (`Numbered`, Proofs/History.lean).
+    The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
 def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sane r.c r.pid r.dex.key →
   VaultCovers r.c r.pid r.dex.key vault → tokens r.c vault < most →
   DexOf r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →

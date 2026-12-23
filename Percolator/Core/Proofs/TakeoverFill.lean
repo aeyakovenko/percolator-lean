@@ -7,7 +7,7 @@ open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Pe
 open Percolator.Core.Impl.Settle (Side shareOfValue greatest excess)
 open Percolator.Core.Impl.TradeStep (Terms movePremium)
 open Percolator.Core.Impl.TradeMoney (Split split pay)
-open Percolator.Core.Impl.TradeFill (Book Position Tally Order fill pick allowed place)
+open Percolator.Core.Impl.TradeFill (Book Position Tally Order fill pick place)
 open Percolator.Core.Impl.TradeSides Percolator.Core.Impl.TradeBook
 open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.TradeWorks Percolator.Core.Proofs.TradeFill
 open Percolator.Core.Proofs.TradeReduces (place_works InLimits asTrader)
@@ -67,7 +67,7 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
     (minimum : t.minMargin.toNat ≤ 10 ^ 17) (mark : t.mark.toNat ≤ 10 ^ 12)
     {heldShort heldLong : UInt64} (h1 : (Impl.TradeFill.worth m.short a.short).eval = .ok heldShort)
     (h2 : (Impl.TradeFill.worth m.long b.long).eval = .ok heldLong) (some : 0 < o.qty) (few : o.qty.toNat ≤ 10 ^ 13)
-    (value : o.qty.toNat * t.mark.toNat ≤ 10 ^ 23) (mode : allowed o.mode o.qty heldShort heldLong = true)
+    (value : o.qty.toNat * t.mark.toNat ≤ 10 ^ 23)
     (opens : (split o.qty heldShort heldLong).opens = 0)
     {pool : Impl.Settle.Pool} {x y : Impl.Settle.Trader} {dA dB : UInt64}
     (h3 : (bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k) m.pool (asTrader a)
@@ -151,16 +151,18 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
     rw [scale, show BPS_DEN.toNat = 10000 from rfl]
     omega
   have near : (decide ((split o.qty heldShort heldLong).closes = o.qty) ||
-      decide (excess t.mark t.mark + excess t.mark t.mark ≤ maxGap)) = true := by
+      !decide (maxGap < excess t.mark t.mark + excess t.mark t.mark)) = true := by
     rw [Bool.or_eq_true]
     right
-    rw [decide_eq_true_eq, UInt64.le_iff_toNat_le]
+    rw [Bool.not_eq_true', decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt]
     unfold excess
     simp
+  -- nobody pays, so nobody needs initial margin for the price
+  have unpaid (c : UInt64) (far : Bool) : (c != 0 || (far && decide ((0 : UInt64) < 0))) = (c != 0) := by simp
   refine ⟨⟨long, short, pool, openCount, m.fees, m.premium⟩, a', fa, b', fb, rfl, rfl, ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
-  simp only [fill, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
-  exact ⟨heldShort, h1, heldLong, h2, (), by rw [decide_eq_true some, mode]; rfl, maxGap, h12, (), near,
+  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  exact ⟨heldShort, h1, heldLong, h2, (), decide_eq_true some, maxGap, h12, (), near,
     (), by rw [decide_eq_true opens]; rfl, _, h3, _, h4, _, h5, v, h6, (), by rw [decide_eq_true opens]; rfl, _, h7,
-    _, h8 _, _, h9 _, _, h10, _, h11, rfl⟩
+    _, h8 _, _, h9 _, _, h10, _, h11, by dsimp only; rw [unpaid, unpaid]; rfl⟩
 
 end Percolator.Core.Proofs.TakeoverFill

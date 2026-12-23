@@ -67,7 +67,7 @@ structure Moved where
 @[inline] def down (step oi raw : UInt64) : Query.Scalar UInt64 :=
   condScalar (raw == 0) (Scalar.pure step) (mulDivCeil oi step raw)
 
-/-- Op 4. `gain` is what one long contract wins: the price change, and the funding. -/
+/-- Op 4. `gain` is what a long position of one coin wins: the price change, and the funding. -/
 @[inline] def move (s : Seen) (now : UInt64) : Query.Scalar Moved := do
   Scalar.require (now > s.last) PErr.oracleSameSlot
   Scalar.require (s.price > 0 && s.price <= MAX_PRICE) PErr.invalidParams

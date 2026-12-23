@@ -59,16 +59,14 @@ theorem resolve_kept (d : ResolveCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex
   · subst mine
     refine .market was is rfl ?_ ?money
     case money =>
-      intro key _
+      intro _
       have resolved : d.mkt.after.status = STATUS_RESOLVED := by
         rw [after]
         unfold settled Audit.Resolve.handOn ResolveCall.resolved
         split
         · split <;> rfl
         · rfl
-      refine ⟨fun same => ?_, fun _ _ => ?_⟩
-      · have open_ : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
-        exact absurd (winding.symm.trans (same resolved)) open_
+      refine ⟨fun open_ => absurd resolved open_, fun _ key => ?_⟩
       · change d.mkt.before.insurance.toNat ≤ d.mkt.after.insurance.toNat
         rw [after]
         exact (insurance_settled d.resolved key room).1
@@ -89,14 +87,19 @@ theorem claim_kept (d : ClaimCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.s
   · subst mkt
     refine .market was is rfl ?_ ?money
     case money =>
-      intro key _
-      refine ⟨fun _ => ?_, fun _ notYet => absurd resolved notYet⟩
-      change d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat ≤
-        d.mkt.after.insurance.toNat + d.mkt.after.insFronted.toNat
+      intro _
+      have still : d.mkt.after.status = STATUS_RESOLVED := by
+        rw [after]
+        unfold settled Audit.Resolve.handOn ClaimCall.paid
+        split
+        · split
+          · exact resolved
+          · exact resolved
+        · exact resolved
+      refine ⟨fun open_ => absurd still open_, fun _ key => ?_⟩
+      change d.mkt.before.insurance.toNat ≤ d.mkt.after.insurance.toNat
       rw [after]
-      obtain ⟨more, lent⟩ := insurance_settled d.paid key room
-      rw [lent]
-      exact Nat.add_le_add_right more _
+      exact (insurance_settled d.paid key room).1
     change OnlyMarketCounters d.mkt.before d.mkt.after
     rw [after]
     unfold settled Audit.Resolve.handOn ClaimCall.paid
@@ -139,17 +142,18 @@ theorem paid_token {pid dex vault k src dst auth mint : Pubkey} {sg : List Pubke
     omega
 
 /-- Ops 6, 8 and 24. -/
-theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok)
-    (funded : FundedTransfer d.source.old d.vault.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.PayIn.onlyIf.1 kind d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, takes, signed, vaultIs, -, -, -, -, -, room⟩ := allowed
   obtain ⟨got, data, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
   obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
   obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind d ok
-  have moved := d.transferredFunded ok moves funded
+  have moved := moves
   by_cases goal : k = d.goal.key
   · subst goal
+    rw [← d.after_survivor ok (show (d.after.acctOrEmpty d.goal.key).lamports ≠ 0 by cases kind <;> exact after.1.1)]
     cases kind with
     | portfolio =>
       refine .portfolio takes.1 after.1 takes.2 ?_
@@ -174,8 +178,7 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
         exact Nat.le_add_right ..
       have lent : (Rec.Market.readBytes d.goal.new.data).insFronted =
           (Rec.Market.readBytes d.goal.old.data).insFronted := by rw [gained]
-      refine .market takes.1 after.1 takes.2.1 rules fun _ _ => ?_
-      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat lent.symm)), fun _ _ => more⟩
+      refine .market takes.1 after.1 takes.2.1 rules (insurance_more more lent)
     | buffer =>
       have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
           buffer := (Rec.Market.readBytes d.goal.old.data).buffer + d.amount } := got
@@ -189,8 +192,7 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
         exact ⟨rfl, rfl⟩
       have more := Nat.le_of_eq (congrArg UInt64.toNat same.1.symm)
       have lent := same.2
-      refine .market takes.1 after.1 takes.2.1 rules fun _ _ => ?_
-      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat lent.symm)), fun _ _ => more⟩
+      refine .market takes.1 after.1 takes.2.1 rules (insurance_more more lent)
   by_cases source : k = d.source.key
   · subst source
     refine paid_token moved (.inl rfl) (fun _ => .inr ⟨d.payer.key, signed, ?_⟩)
@@ -198,27 +200,29 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
   by_cases vault : k = d.vault.key
   · subst vault
     exact paid_token moved (.inr rfl) (fun same => absurd same source)
-  exact .same (d.after_of_onlyChanges ok only (by simp [goal, source, vault]))
+  exact .same (only k (by simp [goal, source, vault]))
 
 /-- Ops 9 and 25. -/
-theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok)
-    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.PotPayout.onlyIf.1 pot d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, key, signed, named, vaultIs, -⟩ := allowed
   obtain ⟨moneyAfter, data, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
-  have moved := d.transferredFunded ok (Audit.PotPayout.tokensArrive pot d ok).2.2 funded
+  have moved := (Audit.PotPayout.tokensArrive pot d ok).2.2
   by_cases mkt : k = d.mkt.key
   · subst mkt
+    rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
     have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [moneyAfter]
       cases pot <;> rfl
-    refine .market isMkt after mine same fun _ stranger => ?_
-    change d.mkt.before.insuranceAuth ∉ d.sg at stranger
+    refine .market isMkt after mine same ?_
     cases pot with
     | insurance =>
+      intro unsigned
+      have stranger : d.mkt.before.insuranceAuth ∉ d.sg := unsigned named
       have auth : d.mkt.before.insuranceAuth = d.auth.key := key
       have inside : d.auth.key ∈ d.sg := signed
       exact absurd (auth ▸ inside) stranger
@@ -227,43 +231,42 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
           d.mkt.after.insFronted = d.mkt.before.insFronted := by
         rw [moneyAfter]
         exact ⟨rfl, rfl⟩
-      have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
-      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.symm)), fun _ _ => more⟩
+      exact insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2
   by_cases vault : k = d.vault.key
   · subst vault
     exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)
   by_cases dest : k = d.dest.key
   · subst dest
     exact paid_token moved (.inr rfl) (fun same => absurd same vault)
-  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+  exact .same (only k (by simp [mkt, vault, dest]))
 
 /-- Op 21. -/
-theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok)
-    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.ClaimReward.onlyIf.1 d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, -, -, -, vaultIs, -⟩ := allowed
   obtain ⟨moneyAfter, data, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
   obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-  have moved := d.transferredFunded ok (Audit.ClaimReward.tokensArrive d ok).2.2 funded
+  have moved := (Audit.ClaimReward.tokensArrive d ok).2.2
   by_cases mkt : k = d.mkt.key
   · subst mkt
+    rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
     have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [moneyAfter]
-    refine .market isMkt after mine same fun _ _ => ?_
+    refine .market isMkt after mine same ?_
     have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted := by
       rw [moneyAfter]
       exact ⟨rfl, rfl⟩
-    have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
-    exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.symm)), fun _ _ => more⟩
+    exact insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2
   by_cases vault : k = d.vault.key
   · subst vault
     exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)
   by_cases dest : k = d.dest.key
   · subst dest
     exact paid_token moved (.inr rfl) (fun same => absurd same vault)
-  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+  exact .same (only k (by simp [mkt, vault, dest]))
 
 /-- Op 14. -/
 theorem windDown_kept (d : Audit.Cranks.WindDown) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
@@ -275,14 +278,11 @@ theorem windDown_kept (d : Audit.Cranks.WindDown) (ok : d.ok) : Kept d.pid d.mkt
     have rules : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [now]
-    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted ∧
-        d.mkt.after.status ≠ STATUS_RESOLVED := by
+    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧
+        d.mkt.after.insFronted = d.mkt.before.insFronted := by
       rw [now]
-      exact ⟨rfl, rfl, by change STATUS_WINDDOWN ≠ STATUS_RESOLVED; decide⟩
-    refine .market was is rfl rules fun _ _ => ?_
-    have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
-    exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.1.symm)),
-      fun resolved _ => absurd resolved kept.2.2⟩
+      exact ⟨rfl, rfl⟩
+    exact .market was is rfl rules (insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2)
   · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
 
 private theorem sides_keep_rules {a b : Rec.Market} (h : Audit.Positions.OnlyMoneyAndSides a b) :
@@ -319,18 +319,23 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
     have lives := funded l.market (List.mem_cons_of_mem _ listed)
     refine .market ⟨lives, isM.1, isM.2.1, isM.2.2.1⟩ ⟨by rwa [lamports], after.1, after.2.1, after.2.2.1⟩
       isM.2.2.2 (sides_keep_rules (PortfolioAgain.only_sides which h m)) ?_
-    · intro _ _
+    · intro _
       have books := PortfolioMoney.marketMoney r which h l m
       obtain ⟨-, insurance, lent, -⟩ := books
-      have status := (PortfolioSane.rules which h isM).2
-      refine ⟨fun _ => ?_, fun now notYet => ?_⟩
+      refine ⟨fun _ => ?_, fun now _ => ?_⟩
       · change (r.m l).insurance.toNat + (r.m l).insFronted.toNat ≤
           (Audit.marketAt r.after l.market).insurance.toNat + (Audit.marketAt r.after l.market).insFronted.toNat
         omega
-      · rcases status with same | winding
-        · exact absurd (same.symm.trans now) notYet
-        · have other : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
-          exact absurd (winding.symm.trans now) other
+      · -- a resolved market pays no gain here, so it lends nothing
+        have idle : (r.m l).status ≠ STATUS_ACTIVE := by
+          intro active
+          rcases (PortfolioSane.rules which h isM).2 with same | winding
+          · exact absurd ((active.symm.trans same.symm).trans now) (by decide)
+          · exact absurd (winding.symm.trans now) (by decide)
+        have none_ : r.paid l = 0 := ite_eq_right fun can => idle can.1
+        rw [none_] at insurance
+        change (r.m l).insurance.toNat ≤ (Audit.marketAt r.after l.market).insurance.toNat
+        omega
   · exact .same same
 
 /-- Op 13. -/
@@ -357,8 +362,7 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
       rw [moved]
     · change Audit.Headline.InsuranceStays r.sg (Audit.marketAt r.c r.mkt.key) (Audit.marketAt r.after r.mkt.key)
       rw [moved]
-      intro _ _
-      exact ⟨fun _ => Nat.le_refl _, fun now notYet => absurd now notYet⟩
+      exact insurance_more (Nat.le_refl _) rfl
   by_cases pfl : k = r.pfl.key
   · subst pfl
     have lives := funded _ (.inr r.ours)
@@ -412,8 +416,7 @@ theorem closeMarket_kept (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) (lent : d.mkt
       change d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat = 0
       rw [empty, lent]
       rfl
-    intro _ _
-    exact ⟨fun _ => Nat.le_trans (Nat.le_of_eq none) (Nat.zero_le _), fun now _ => absurd now (by decide)⟩
+    exact insurance_open (Nat.le_trans (Nat.le_of_eq none) (Nat.zero_le _)) (by decide)
   by_cases dest : k = d.dest.key
   · subst dest
     exact .paid paid (sum ▸ Nat.le_add_right ..)

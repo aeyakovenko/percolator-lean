@@ -1,4 +1,4 @@
-import Percolator.Core.Audit.Headline
+import Percolator.Core.Proofs.MarginTight
 
 /-! # 4d: how long a margin lasts -/
 set_option autoImplicit false
@@ -488,7 +488,9 @@ theorem marginCoversMoves : MarginCoversMoves := by
       _ = (10000 + swing) * (10000 + liq) * 10000 ^ 4 := Nat.mul_right_comm ..
       _ ≤ (10000 + mm) * 10000 * 10000 ^ 4 := Nat.mul_le_mul_right _ fees
       _ = (10000 + mm) * 10000 ^ 5 := by rw [Nat.pow_succ 10000 4, Nat.mul_assoc, Nat.mul_comm 10000]
-  · refine ⟨fun is => ?_, fun is => ?_, fun is => ?_, fun is => ?_⟩
+  · have tight := MarginTight.not_covers m margin fee
+    refine ⟨fun is => ⟨?_, tight.1 is⟩, fun is => ⟨?_, tight.2.1 is⟩, fun is => ⟨?_, tight.2.2.1 is⟩,
+      fun is => ⟨?_, tight.2.2.2 is⟩⟩
     · exact window m 71 25 margin fee (by rw [is]; rfl) (by decide +kernel) (by decide)
     · exact window m 89 20 margin fee (by rw [is]; rfl) (by decide +kernel) (by decide)
     · exact window m 149 12 margin fee (by rw [is]; rfl) (by decide +kernel) (by decide)

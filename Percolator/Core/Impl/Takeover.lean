@@ -10,7 +10,7 @@ are up to date before, so a portfolio with a lock that is not full has no free m
 namespace Percolator.Core.Impl.Takeover
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
-open Percolator.Core.Impl.Settle (Side most least greatest excess shareUp)
+open Percolator.Core.Impl.Settle (Side most least greatest excess shareUp plus)
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Impl.TradeFill
 
@@ -46,10 +46,10 @@ open Percolator.Core.Impl.TradeFill
   let enough := greatest smallest enough
   return if excess held enough ≤ smallest then held else enough
 
-/-- What is taken: what the taker `asks` for (0 means everything needed), but never more than needed. If more is needed
-    after that, neither the piece nor half of the rest may be too small. -/
+/-- What is taken: what the taker `asks` for, but never more than needed. If more is needed after that, neither the
+    piece nor half of the rest may be too small. -/
 @[inline] def taken (held asks needed smallest : UInt64) : Scalar UInt64 := do
-  let qty := if asks = 0 then needed else least asks needed
+  let qty := least asks needed
   Scalar.require (qty = needed || (smallest ≤ qty && smallest ≤ (held - qty) / 2)) PErr.invalidParams
   return qty
 
@@ -62,21 +62,35 @@ open Percolator.Core.Impl.TradeFill
   let share ← mulDivFloor lock units had
   return least fee share
 
+/-- **The floor.** Unpaid gains in other markets protect a position only down to this part of its margin `mm`: three
+    fifths. -/
+@[inline] def floorOf (mm : UInt64) : Scalar UInt64 := mulDivFloor mm 3 5
+
 /-- Who can be taken over: whose lock is not full, and either his money and the unpaid `gains` that count do not cover
-    all his margins, or this position alone has less than three fifths of its margin. -/
+    all his margins, or this position alone is below the floor. -/
 @[inline] def allowed (p : Purse) (x : Position) (gains : UInt64) : Scalar Bool := do
   let all ← checkedAdd p.free p.locked
   let reach ← checkedAdd p.free x.lock
   let own := reach + least x.unpaid (most - reach)
-  let limit ← mulDivFloor x.mm 3 5
+  let limit ← floorOf x.mm
   return x.lock < x.mm && (all + least gains (most - all) < p.allMm || own < limit)
 
+/-- The taker needs what somebody who opens a position needs: all locks are full, and money and `credit` cover the
+    initial margins. -/
+@[inline] def canCarry (q : Purse) (credit : UInt64) : Scalar Unit := do
+  let money ← checkedAdd q.free q.locked
+  Scalar.require (q.locked = q.allMm) PErr.insufficientMargin
+  Scalar.require (excess q.allIm money ≤ credit) PErr.insufficientMargin
+
 /-- One takeover. `x` with purse `p` loses contracts, `y` with purse `q` takes them and gets the fee. `young`: every
-    active market where the taker has a position has a young price; so has this market. -/
-@[inline] def takeOver (t : Terms) (feeBps asks gains : UInt64) (young : Bool) (m : Book) (x y : Position)
-    (p q : Purse) : Scalar (Book × (Position × Purse) × (Position × Purse)) := do
+    active market where the taker has a position has a young price; so has this market. `other`: the taker's credit in
+    all other markets. -/
+@[inline] def takeOver (t : Terms) (feeBps asks gains : UInt64) (young : Bool) (other : UInt64) (m : Book)
+    (x y : Position) (p q : Purse) : Scalar (Book × (Position × Purse) × (Position × Purse)) := do
   Scalar.require young PErr.oracleStale
   Scalar.require (← allowed p x gains) PErr.positionHealthy
+  -- The taker holds nothing on the opposite side.
+  Scalar.require ((x.long = 0 || y.short = 0) && (x.short = 0 || y.long = 0)) PErr.invalidParams
   let long := x.long != 0
   let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩
   let held ← worth side (x.long + x.short)
@@ -86,13 +100,14 @@ open Percolator.Core.Impl.TradeFill
   let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
-  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨if long then 2 else 3, qty, 0⟩ m y paid
+  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ m y paid
   let gets ← checkedAdd taker.2.gets fee
   let p ← (← p.add x loser.1 loser.2).settled
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled
   let (p, x) := topUp p loser.1
   let (q, y) := topUp q taker.1
-  q.check young 0
+  let credit ← Settle.credit t.toTerms m.pool y.unpaid
+  canCarry q (plus other credit)
   return (m, (x, p), (y, q))
 
 end Percolator.Core.Impl.Takeover

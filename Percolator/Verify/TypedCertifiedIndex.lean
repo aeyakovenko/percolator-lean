@@ -52,7 +52,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
   | .incentivesModule => "Percolator.IncentivesModule.entrypoint"
   | .oracleAdapter => "Percolator.OracleAdapter.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
-  | .matcher => "Percolator.Matcher.entrypoint"
+  | .matcher => "Percolator.PropAmm.entry"
   | .limitMatcher => "Percolator.LimitBook.entry"
   | .evilMatcher => "Percolator.EvilMatcher.entrypoint"
 
@@ -64,9 +64,9 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .governanceModule => 30688
   | .incentivesModule => 66976
   | .oracleAdapter => 25216
-  | .ewmaOracle => 65184
-  | .matcher => 12728
-  | .limitMatcher => 26136
+  | .ewmaOracle => 72936
+  | .matcher => 13656
+  | .limitMatcher => 25960
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
@@ -78,8 +78,8 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .incentivesModule => "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
   | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
-  | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
-  | .limitMatcher => "207a6e9a801c3edb8847a0997b707da7d2c504f00680a1ee71c7b9010ad16d61"
+  | .matcher => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
+  | .limitMatcher => "95c01f34276d82bc1a37eef747ff85284e5e5e1f6dd8cea7877dc19b26f2d862"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/

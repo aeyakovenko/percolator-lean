@@ -186,8 +186,8 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
       refine ⟨?_, ?_, rfl⟩ <;> simp
     · exact ⟨rfl, rfl, rfl⟩
 
-theorem answers_mutual (now : UInt64) : ∀ (offers : List Offer) (answers : List Quote) (s s' : Orders),
-    Answers now s offers answers s' → Mutual s → Mutual s'
+theorem answers_mutual (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows answers s' → Mutual s → Mutual s'
   | [], [], _, _, same, m => same ▸ m
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, eligible, _, _, _, after⟩, more⟩, m =>
     answers_mutual now os as mid s' more (after ▸ filled_mutual now s i small _ eligible.1 m)
@@ -312,7 +312,7 @@ theorem Change.mutual {sg : List Pubkey} {old new : ByteArray} (change : Change 
     subst olds news
     obtain ⟨-, -, -, -, small, -, good⟩ := allowed
     exact of _ effect.2.2.2 (placed_mutual _ _ small good before)
-  | fill d effect olds news =>
+  | quoted d effect olds news =>
     subst olds news
     obtain ⟨answers, s', promised, -, -, orders, -⟩ := effect
     exact of _ orders (answers_mutual _ _ _ _ _ promised before)
@@ -346,8 +346,8 @@ theorem links_call (c c' : Chain) (sg : List Pubkey) (pid : Pubkey) (system : pi
   · obtain ⟨allowed, effect, only, others⟩ := place_both d ok
     exact kept_attempt d ok system kept 0 only others
       (Change.mutual (.place d allowed effect rfl rfl rfl))
-  · obtain ⟨-, effect, only, others⟩ := fill_both d ok
-    exact kept_attempt d ok system kept 0 only others (Change.mutual (sg := []) (.fill d effect rfl rfl))
+  · obtain ⟨-, effect, only, others⟩ := quote_both d ok
+    exact kept_attempt d ok system kept 0 only others (Change.mutual (sg := []) (.quoted d effect rfl rfl))
   · obtain ⟨allowed, effect, only, others⟩ := cancel_both d ok
     exact kept_attempt d ok system kept 0 only others
       (Change.mutual (.cancel d allowed effect rfl rfl rfl))

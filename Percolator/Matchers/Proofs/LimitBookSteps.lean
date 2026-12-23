@@ -5,13 +5,14 @@ set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler Percolator Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.Declared
 
 /-- The call of the program that changed a book's data from `old` to `new`, or nothing did. -/
 inductive Change (sg : List Pubkey) (old new : ByteArray) : Prop
   | same (is : new = old)
   | place (d : Place) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
       (news : d.book.new.data = new) (signers : d.sg = sg)
-  | fill (d : Fill) (effect : d.Effect) (olds : d.book.old.data = old) (news : d.book.new.data = new)
+  | quoted (d : Quoting) (effect : d.Effect) (olds : d.book.old.data = old) (news : d.book.new.data = new)
   | cancel (d : Cancel) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
       (news : d.book.new.data = new) (signers : d.sg = sg)
   | cancelAll (d : CancelAll) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
@@ -25,7 +26,7 @@ theorem Change.head {sg : List Pubkey} {old new : ByteArray} (change : Change sg
   cases change with
   | same is => exact .inl (is ▸ rfl)
   | place d _ effect olds news _ => exact .inl (olds ▸ news ▸ effect.1)
-  | fill d effect _ news =>
+  | quoted d effect _ news =>
     obtain ⟨_, _, _, marked, _⟩ := effect
     exact .inr (news ▸ marked)
   | cancel d _ effect olds news _ => exact .inl (olds ▸ news ▸ effect.1)
@@ -41,7 +42,7 @@ theorem Change.keys {sg : List Pubkey} {old new : ByteArray} (change : Change sg
   cases change with
   | same is => subst is; exact ⟨rfl, rfl, rfl⟩
   | place d _ effect olds news _ => subst olds news; exact same effect.2.1
-  | fill d effect olds news =>
+  | quoted d effect olds news =>
     obtain ⟨_, _, _, _, headIs, _⟩ := effect
     subst olds news
     rw [headIs]
@@ -49,23 +50,6 @@ theorem Change.keys {sg : List Pubkey} {old new : ByteArray} (change : Change sg
   | cancel d _ effect olds news _ => subst olds news; exact same effect.2.1
   | cancelAll d _ effect olds news _ => subst olds news; exact same effect.2.1
   | crank d _ effect olds news => subst olds news; exact same effect.2.1
-
-/-- A call that changes only the data of its account `i` either is about `k`, or leaves `k` as it was. -/
-theorem on_key {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (i : Fin n) (k : Pubkey)
-    (data : (d.account i (R := ByteArray) id).OnlyDataChanges) (only : d.OnlyChanges [d.key i]) :
-    (k ≠ d.key i ∧ d.committed.acctOrEmpty k = d.c.acctOrEmpty k) ∨
-    (k = d.key i ∧ d.committed.acctOrEmpty k =
-      { d.c.acctOrEmpty k with data := (d.account i (R := ByteArray) id).new.data } ∧
-      (d.account i (R := ByteArray) id).old.data = (d.c.acctOrEmpty k).data) := by
-  by_cases same : k = d.key i
-  · refine .inr ⟨same, ?_, same ▸ rfl⟩
-    obtain ⟨live, new, -⟩ := data
-    change d.after.acctOrEmpty (d.key i) = { d.c.acctOrEmpty (d.key i) with
-      data := (d.after.acctOrEmpty (d.key i)).data } at new
-    have stays : (d.after.acctOrEmpty (d.key i)).lamports ≠ 0 := by rw [new]; exact live
-    rw [same, ← committed_after d ok _ stays]
-    exact new
-  · exact .inl ⟨same, only k (by simpa using same)⟩
 
 /-- A book stays a book, and only a call of the program changes its data. -/
 theorem book_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c' : Chain) (e : TxEntry) (k : Pubkey)
@@ -119,10 +103,10 @@ theorem book_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c' : 
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is
       · exact keep _ is (olds ▸ only.2.2) (.place d allowed effect olds rfl rfl)
-    · obtain ⟨-, effect, only, others⟩ := fill_both d ok
+    · obtain ⟨-, effect, only, others⟩ := quote_both d ok
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is
-      · exact keep _ is (olds ▸ only.2.2) (.fill d effect olds rfl)
+      · exact keep _ is (olds ▸ only.2.2) (.quoted d effect olds rfl)
     · obtain ⟨allowed, effect, only, others⟩ := cancel_both d ok
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is

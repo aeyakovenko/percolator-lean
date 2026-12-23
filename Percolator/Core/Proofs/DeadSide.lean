@@ -4,10 +4,10 @@ import Percolator.Core.Proofs.Share
 /-! # A side without contracts
 
 When the closing of a broke position takes all contracts, the holders on the OTHER side keep units that are worth
-nothing. `clearDeadLeg` closes them, for anybody (`ClearPosition.OnlyDeadOrWindingDown`, `ItWorks`: proved in
-`ClearPositionWorks`). While one unit is left, a fill cannot add on that side (`dead_side_takes_nothing`), so the market
-takes no new position: every new contract has two sides. When the units are gone, adding works again
-(`empty_side_opens`). -/
+nothing. It stays such a side, and the market active, also when one of them is broke and closed. `clearDeadLeg`
+closes them, for anybody (`ClearPosition.OnlyDeadOrWindingDown`, `ItWorks`: proved in `ClearPositionWorks`). While one
+unit is left, a fill cannot add on that side (`dead_side_takes_nothing`), so the market takes no new position: every
+new contract has two sides. When the units are gone, adding works again (`empty_side_opens`). -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.DeadSide

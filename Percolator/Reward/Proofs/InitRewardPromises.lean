@@ -425,8 +425,15 @@ theorem nothingElseChanges : NothingElseChanges := by
     simp only [Chain.acctOrEmpty, new]
   rw [committed, now, old]
 
-theorem nothingLeftOut : NothingLeftOut := by
+private theorem tenOnly : Call.ExactlyThisManyAccounts := by
   intro d ok
+  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+    recorded⟩ := d.ran ok
+  rw [routed _ _ _ _ _ st d.fits same d.opcode.1 d.opcode.2] at run
+  exact (CheckedDispatch.exactly_ok d.fits same run (by decide)).1
+
+theorem nothingLeftOut : NothingLeftOut := by
+  refine ⟨fun d ok => ?_, tenOnly⟩
   obtain ⟨a, r⟩ := ran d ok
   exact ⟨r.count, r.long⟩
 
