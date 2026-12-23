@@ -115,13 +115,16 @@ def NothingElseChanges : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
     [(d.source.key, true, false), (d.mint.key, false, false), (d.vault.key, true, false), (d.payer.key, false, true)]
     (CallRecord.transferCheckedData d.amount d.dex.before.decimals)
 
-/-- 5. Exactly the amount leaves the paying account and arrives in the vault, in the token of the dex. `Transferred`
-    also says that the payer owns the paying account, or is its delegate with an allowance that covers the amount, and
-    what stays the same in both accounts. `FundedTransfer`: of wrapped SOL the paying account has more lamports than
+/-- 5. Only from an account that the payer may spend: its owner, or its delegate with an allowance that covers the
+    amount. Exactly the amount leaves it and arrives in the vault, in the token of the dex. `Transferred` also says what
+    stays the same in both accounts. `FundedTransfer`: of wrapped SOL the paying account has more lamports than
     the amount, and it goes only to wrapped SOL. -/
 def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
-  FundedTransfer d.source.old d.vault.old d.amount →
-  Transferred d.c d.after d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount
+  IsTokenAccount d.c d.dex.before.quoteMint d.source.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧
+  (d.source.old.splOwner = d.payer.key ∨ (d.source.old.splDelegateOpt = 1 ∧ d.source.old.splDelegateKey = d.payer.key ∧
+    d.amount.toNat ≤ d.source.old.splAllowance.toNat)) ∧
+  (FundedTransfer d.source.old d.vault.old d.amount →
+    Transferred d.c d.after d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount)
 
 /-- 6. The money stays complete. What the goal records grows by exactly the tokens that arrive in the vault, and nothing
     else that this program records changes. For every other dex nothing changes, if its own vault is locked. -/

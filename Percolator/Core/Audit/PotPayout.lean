@@ -103,10 +103,11 @@ def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
 
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
     same in both token accounts. `FundedTransfer`: of wrapped SOL the vault has more lamports than the amount, and it
-    goes only to wrapped SOL. -/
+    goes only to wrapped SOL. That both are token accounts of this mint holds without it. -/
 def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
-  FundedTransfer d.vault.old d.dest.old d.amount →
-  Transferred d.c d.after d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
+  IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
+  (FundedTransfer d.vault.old d.dest.old d.amount →
+    Transferred d.c d.after d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount)
 
 /-- 6. The money stays complete. What the market records goes down by exactly the tokens that leave the vault, and
     nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and

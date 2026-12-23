@@ -298,13 +298,13 @@ theorem nothingElseChanges : NothingElseChanges := by
     · exact .inr (.inl h)
 
 theorem tokensArrive : TokensArrive := by
-  intro d ok funded
+  intro d ok
   have p := did d ok
   have paid := p.paid
   have mintIs := p.linked.mintIs
   rw [← p.same] at mintIs
   rw [← p.same, ← p.same, ← p.same, ← mintIs] at paid
-  exact d.transferredFunded ok paid funded
+  exact ⟨paid.source, paid.destination, fun funded => d.transferredFunded ok paid funded⟩
 
 /-! ### The money, and what stays true -/
 
@@ -318,7 +318,7 @@ private theorem tokenSizesAfter {d : Call} (ok : d.ok)
     (funded : FundedTransfer d.vault.old d.dest.old d.amount) :
     (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.after.acctOrEmpty d.dest.key).data.size = 165 ∧
     (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.c.acctOrEmpty d.dest.key).data.size = 165 := by
-  have moved := tokensArrive d ok funded
+  have moved := (tokensArrive d ok).2.2 funded
   exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
     moved.source.2.1, moved.destination.2.1⟩
 
@@ -360,7 +360,7 @@ private theorem marketAfter {d : Call} (ok : d.ok) :
 
 theorem theMoneyIsThere : TheMoneyIsThere := by
   intro d ok funded
-  have moved := tokensArrive d ok funded
+  have moved := (tokensArrive d ok).2.2 funded
   obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter ok funded
   obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have enough : d.amount ≤ d.mkt.before.rewardAccrued := by
