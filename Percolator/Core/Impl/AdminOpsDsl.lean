@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Impl.NewPrice
 
 /-!
 # Percolator.Core.Impl.AdminOpsDsl
@@ -15,15 +16,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslEvent LeanSVM.Verify.DslBranch LeanSVM.Verify.DslArith
 open LeanSVM.Verify.DslLoop LeanSVM.Verify.DslMultiWrite
 open Percolator
-
-/-- Pure linear decay for `Market.premiumEwma` (legacy zero word denotes neutral `PREM_ZERO`). -/
-@[inline] def oraclePremiumPure (empty : Bool) (cfg dt stored : UInt64) : UInt64 :=
-  let slots := (cfg >>> 48) &&& 0xFFFF
-  if empty then PREM_ZERO
-  else if slots == 0 || dt == 0 then stored
-  else if dt >= slots || stored == 0 then PREM_ZERO
-  else if stored >= PREM_ZERO then PREM_ZERO + (stored - PREM_ZERO) * (slots - dt) / slots
-  else PREM_ZERO - (PREM_ZERO - stored) * (slots - dt) / slots
 
 /-- Decoded inputs for Op 4 (`IxOp.updateOracle`): `(ix, core, book, k/premium)`. -/
 abbrev OracleRead :=

@@ -1,5 +1,6 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
+import Percolator.Core.Proofs.Program
 import Percolator.Matcher
 import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
@@ -296,6 +297,8 @@ import Percolator.Core.Proofs.PortfolioExamples
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
+import Percolator.Core.Proofs.OwnerSane
+import Percolator.Core.Proofs.OwnerExamples
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Impl.PotPayoutProgram
@@ -303,6 +306,8 @@ import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimRewardExample
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
+import Percolator.Core.Proofs.WithdrawExample
+import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Impl.ClearPositionDsl
@@ -335,8 +340,22 @@ import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
 import Percolator.Core.Proofs.TradeAffords
 import Percolator.Core.Proofs.TradeAffordsExample
+import Percolator.Core.Proofs.TradeBatchExample
 import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeEffects
 import Percolator.Core.Proofs.TradeStep
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Proofs.Headline
+import Percolator.Core.Proofs.Margin
+import Percolator.Core.Proofs.CrossMargin
+import Percolator.Core.Proofs.DeadSide
+import Percolator.Core.Proofs.VaultStays
+import Percolator.Core.Proofs.Cranks
+import Percolator.Core.Proofs.Price
+import Percolator.Core.Proofs.PriceExamples
+import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.HistorySentences
+import Percolator.Core.Proofs.InitDex
+import Percolator.Core.Proofs.StaysSaneExample
 import Percolator.Verify.HygieneCheck

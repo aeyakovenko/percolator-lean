@@ -1,4 +1,3 @@
-import Percolator.Core.Audit.InitPortfolio
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.ClearPositionDsl
 
@@ -11,12 +10,11 @@ winds down. Anybody may call it for anybody. Accounts: market, portfolio, both w
 namespace Percolator.Core.Audit.ClearPosition
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.Positions
 
-/-- Did the call succeed, and the chain after it. TO BE REPLACED by `coreOk` and `runCore` when the program sends Op 13
-    to this handler. -/
+/-- Did the call succeed, and the chain after it. -/
 def clearOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
-  HandlerContract.Contract.succeeded (Impl.ClearPosition.handle ACC_MEM_LO (serializeTx c ms sg ix pid))
+  HandlerContract.Contract.succeeded (Impl.ClearPosition.clearEntry ACC_MEM_LO (serializeTx c ms sg ix pid))
 def runClear (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Chain :=
-  executeChainTxn c pid Impl.ClearPosition.handle ms sg ix
+  executeChainTxn c pid Impl.ClearPosition.clearEntry ms sg ix
 
 /-- One call that succeeded: any chain, program id and signers. -/
 structure Clear where

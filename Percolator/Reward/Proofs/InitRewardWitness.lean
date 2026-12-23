@@ -28,12 +28,12 @@ def wAuthority : Pubkey := byteArrayReadPubkey ⟨#[61, 160, 44, 135, 121, 219, 
 
 /-- A dex with the magic and the quote mint. It allows no freeze authority. -/
 def dexData : ByteArray :=
-  ⟨⟨u32ToLeBytes MAGIC_DEX ++ [0, 0, 0, 0] ++ pubkeyToBytes wQuoteMint ++ List.replicate 96 0⟩⟩
+  ⟨⟨u32ToLeBytes MAGIC_DEX ++ [0, 0, 0, 0] ++ pubkeyToBytes wQuoteMint ++ List.replicate 40 0⟩⟩
 
 /-- A market of that dex, number 7, which pays the reward authority. -/
 def marketData : ByteArray :=
-  ⟨⟨u32ToLeBytes MAGIC_MARKET ++ [0, 0, 0, 0] ++ u64ToLeBytes 7 ++ pubkeyToBytes wDex ++ List.replicate 264 0 ++
-    pubkeyToBytes wAuthority ++ List.replicate 120 0⟩⟩
+  ⟨⟨u32ToLeBytes MAGIC_MARKET ++ [0, 0, 0, 0] ++ u64ToLeBytes 7 ++ pubkeyToBytes wDex ++ List.replicate 32 0 ++
+    pubkeyToBytes wAuthority ++ List.replicate 312 0⟩⟩
 
 def mintData : ByteArray := ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩
 

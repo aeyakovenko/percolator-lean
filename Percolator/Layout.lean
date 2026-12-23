@@ -436,6 +436,7 @@ namespace IxOp
   def claimResolved       : UInt8 := 17
   -- op 18 removed (was tombstoneMarket)
   def closeAccount        : UInt8 := 19
+  def closeMarket         : UInt8 := 26
   def claimReward         : UInt8 := 21
   def setPortfolioMatcher : UInt8 := 22
   def tradeWithMatcher    : UInt8 := 23
