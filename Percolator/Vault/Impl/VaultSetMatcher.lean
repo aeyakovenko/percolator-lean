@@ -110,7 +110,7 @@ def bindCall : BoundCpiSpecExt (Fin 5) Unit Unit :=
 
 def setMatcher (_now : UInt64) : VerifiedHandlerN 0 (Fin 5) 1 Unit Unit where
   targets := fun i => i.elim0
-  specs := [(0, { vaultSpec with signer := true }),
+  specs := [(0, { vaultSpec with signer := true, writable := false }),
     (1, { writable := true, owner := .account 3, minSize := PflOff.size,
           tag := some (PflOff.magic, MAGIC_PORTFOLIO), errTag := PErr.invalidMagic })]
   errAlias := PErr.aliasedAccounts

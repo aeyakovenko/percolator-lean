@@ -4,10 +4,12 @@ import LeanSVM.Verify.TransactionHandlerCall
 /-!
 # Percolator.Vault.Audit.SetVaultMatcher
 
+Core puts no price bound of its own on a matcher fill beyond the taker's limit, so a depositor trusts the matcher
+program completely.
+
 Op 1 names the vault's AMM context, once. The holder of the vault account's key does it. Core binds the context to the
 vault's portfolio, and no instruction of the vault changes or removes that. The context prices every trade against the
-vault. Core puts no price bound of its own on a matcher fill beyond the taker's limit, so a depositor trusts the matcher
-program completely.
+vault.
 
 Not promised: what the matcher program's own admin can change inside the context. Our own OracleAmm has no admin and
 changes no parameter and no pause after creation. Quotes update its counters and average, and the portfolio's owner (the
@@ -69,7 +71,7 @@ keep trading while they want it stopped. -/
 def Allowed : Prop :=
   let v := d.vault.before
   let a := d.context.before
-  d.metas.length = 5 ∧ 0 < d.ix.size ∧ d.vault.signed ∧ d.vault.writable ∧ d.portfolio.writable ∧
+  d.metas.length = 5 ∧ 0 < d.ix.size ∧ d.vault.signed ∧ d.portfolio.writable ∧
   IsRecord d.vault.old d.pid 320 vaultMagic ∧ v.percProg = d.core.key ∧ v.vaultPortfolio = d.portfolio.key ∧
   IsRecord d.portfolio.old d.core.key 976 portfolioMagic ∧ d.portfolio.before.matcherCtx = default ∧
   IsRecord d.context.old v.allowedMatcherProg 1856 ammMagic ∧ a.percolatorProg = v.percProg ∧ a.dex = v.dex ∧

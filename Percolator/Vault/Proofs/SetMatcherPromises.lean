@@ -260,7 +260,7 @@ theorem onlyIf : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.OnlyIf := by
     rw [UInt8.toNat_toUInt64, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans inside (by decide))]
     exact below
   have signed : d.key 0 ∈ d.sg := of_decide_eq_true (vault.signer rfl)
-  refine ⟨count, d.opcode.1, signed, vault.writable rfl, pfl.writable rfl, ?_, r.core.symm, r.portfolio.symm, ?_, ?_,
+  refine ⟨count, d.opcode.1, signed, pfl.writable rfl, ?_, r.core.symm, r.portfolio.symm, ?_, ?_,
     ?_, r.program, r.dex, r.portfolioOf, quoted1, quoted8, count1, few, ?_, ?_, ?_, ?_, ?_, ?_, r.cooldown, address⟩
   · exact ⟨vault.lamports rfl, vault.owner, (sized_iff d 0 _).mp r.vaultSize, vault.tag 0 _ rfl⟩
   · exact ⟨pfl.lamports rfl, pfl.owner.trans rfl, (sized_iff d 1 _).mp r.portfolioSize, pfl.tag 0 _ rfl⟩
@@ -295,7 +295,7 @@ theorem effect : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.Effect := by
 
 theorem works : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.Works := by
   intro d distinct allowed data accepts
-  obtain ⟨count, long, signed, writableVault, writablePortfolio, vault, core, portfolio, pfl, unbound, context,
+  obtain ⟨count, long, signed, writablePortfolio, vault, core, portfolio, pfl, unbound, context,
     program, dex, portfolioOf, quoted1, quoted8, count1, few, listed, feeds, spread, conf, util1, util, cooldown,
     address⟩ := allowed
   have le {a b : UInt64} (h : a.toNat ≤ b.toNat) : a ≤ b := UInt64.le_iff_toNat_le.mpr h
@@ -332,7 +332,7 @@ theorem works : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.Works := by
     refine ⟨count, distinct, fun p member => ?_, (), (), (read_iff _).mpr r, rfl⟩
     simp only [setMatcher, List.mem_cons, List.not_mem_nil, or_false] at member
     obtain rfl | rfl := member
-    · refine AccountSpec.Sat.mk (fun _ => writableVault) (fun _ => decide_eq_true signed) vault.2.1 (fun _ => ?_)
+    · refine AccountSpec.Sat.mk (fun h => nomatch h) (fun _ => decide_eq_true signed) vault.2.1 (fun _ => ?_)
         (fun _ _ h => nomatch h) (fun off expected h => ?_) (fun _ => vault.1) (fun _ h => nomatch h)
       · change PvOff.size ≤ UInt64.ofNat (d.inputs.acct 0).data.size
         rw [vaultSize]
