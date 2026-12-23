@@ -226,11 +226,10 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
       together also cover all initial margins (both as they are after the call, the traded markets included).
 
     So who only reduces at a price inside the band needs no initial margin: the price costs at most the initial margin
-    that it frees (`close_in_band`; but a position whose rest stays at the minimum margin frees less, at most once, a fill
-    worth less than a few millionths of a unit of money can cost two millionths more than it frees, and cut sides are
-    not covered). Credit
-    never counts for a loss, a maintenance margin that has to be locked, or a withdrawal. A portfolio has eight places:
-    a ninth market is refused.
+    that it frees (`close_in_band`). Not quite so in three cases: a position whose rest stays at the minimum margin frees
+    less, at most once; a fill worth less than a few millionths of a unit of money can cost two millionths more than it
+    frees; and cut sides are not covered. Credit never counts for a loss, a maintenance margin that has to be locked, or
+    a withdrawal. A portfolio has eight places: a ninth market is refused.
     WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
 def MoreNeedsAll : Prop := ∀ d, Happened d → ∀ p ∈ [d.a, d.b],
   (NeedsInitial d.before p d.fills ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
@@ -273,11 +272,12 @@ def PremiumMoves : Prop := ∀ d, Happened d → ∀ f ∈ d.fills,
   (new - old).natAbs * max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat ≤
     (own - old).natAbs * (f.handedOver d.before + f.bothOpen d.before)
 
-/-- 9. **The money is there.** No tokens move, and what the DEX owes stays covered: the two portfolios and the traded
-    markets record together what they recorded before, and nothing else that the program records changes. -/
-def MoneyIsThere : Prop := ∀ d, Happened d → ∀ dex vault, tokens d.after vault = tokens d.before vault →
-  MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market))
-    d.before d.after
+/-- 9. **The money is there.** A trade never lowers the balance of a token account, this DEX's vault or any other. Where
+    the balance is as before, what the DEX owes stays covered, because the two portfolios and the traded markets record
+    together what they recorded before, and nothing else that the program records changes. -/
+def MoneyIsThere : Prop := ∀ d, Happened d → ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
+  (tokens d.after vault = tokens d.before vault →
+    MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after)
 
 /-- 10. **Nobody else loses a contract.** In a cut market a trade can make another's position grow, by at most 2 of the
     smallest units, never above its units; all others on a side together by at most 2.
@@ -340,7 +340,8 @@ def Pair.Allowed (t : Pair) : Prop :=
   Passed t.c t.pid t.dex.key t.buyer.key t.seller.key (t.markets.map (·.key)) [] [t.market.key]
 
 /-- The same for Op 23. The maker signs nothing: its portfolio names the matcher account, and the program that is asked
-    is the one that owns that account. The two owners are different. 1 to 8 markets are traded. -/
+    is the one that owns that account. It is not a token program: Core never calls one for a matcher, so no vault can be
+    named as a matcher account. The two owners are different. 1 to 8 markets are traded. -/
 def Offer.Allowed (t : Offer) : Prop :=
   t.ix.size = 2 + 18 * t.markets.length ∧ (byteArrayRead t.ix 1).toNat = t.markets.length ∧ t.Distinct ∧
   t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ t.instructions.key = DslIxSysvar.sysvarInstructionsId ∧
@@ -348,7 +349,8 @@ def Offer.Allowed (t : Offer) : Prop :=
   PortfolioOf t.c t.pid t.dex.key t.maker.key ∧
   t.taker.before.owner = t.takerOwner.key ∧ t.takerOwner.signed ∧
   t.maker.before.matcherCtx = t.ctx.key ∧ t.ctx.key ≠ Pubkey.zero ∧ t.ctx.old.owner = t.matcher.key ∧
-  t.matcher.old.executable ∧ t.matcher.key ≠ t.pid ∧ t.takerOwner.key ≠ t.maker.before.owner ∧
+  t.matcher.old.executable ∧ t.matcher.key ≠ t.pid ∧
+  t.matcher.key ≠ splTokenProgId ∧ t.matcher.key ≠ splToken2022ProgId ∧ t.takerOwner.key ≠ t.maker.before.owner ∧
   1 ≤ t.traded.length ∧ t.traded.length ≤ 8 ∧ (∀ a ∈ t.traded, a.limit ≠ 0) ∧
   Passed t.c t.pid t.dex.key t.taker.key t.maker.key (t.markets.map (·.key)) (t.traded.map (·.market)) []
 
@@ -442,6 +444,12 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed 
   (f.qty : Int) ≤ -position t.c f.buyer f.market → (f.qty : Int) ≤ position t.c f.seller f.market →
   Ready t.c f.buyer [f] → Ready t.c f.seller [f] → t.ok
 
+/-- The margin at the rate `bps` of `size` contracts in a market that no liquidation has cut: of the value at the mark,
+    rounded up, and at least the market's `minMm`. -/
+def marginFor (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat :=
+  if size = 0 then 0
+  else max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat
+
 /-- What `p` needs to pay for these trades and to carry the positions that they leave: the losses, the costs, and the
     margins of all positions, the traded ones at their new size. Unpaid gains help with initial margins only, as
     `credit` does, and are asked only if `p` needs them (`NeedsInitial`). `a` and `b` are the two traders. Nothing, if
@@ -451,10 +459,10 @@ def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
   NeedsInitial c p fills ∨ 0 < cost →
     let others := (positions c p).filter (·.market ∉ fills.map (·.market))
     let here := (positions c p).filter (·.market ∈ fills.map (·.market))
-    let new : List Rec.Leg := fills.map fun f =>
-      let size := (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
-      { noPosition with
-        side := if size = 0 then SIDE_FLAT else SIDE_LONG, rawBasis := UInt64.ofNat size, market := f.market }
+    let size (f : Fill) : Nat :=
+      (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
+    let newIm : Int := (fills.map fun f => (marginFor (f.m c) (size f) (f.m c).imBps : Int)).sum
+    let newMm : Int := (fills.map fun f => (marginFor (f.m c) (size f) (f.m c).mmBps : Int)).sum
     let lost : Int := (fills.map (·.loss c p)).sum + cost
     let margins (rate : Rec.Leg → Rec.Market → Nat) (ls : List Rec.Leg) : Int :=
       (ls.map fun l => rate l (marketAt c l.market)).sum
@@ -464,8 +472,8 @@ def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
       share (marketAt c l.market) l.posPnl.toNat (marketAt c l.market).totalPosPnl.toNat).sum
     let tradedCredit : Nat := (fills.map fun f => share (f.m c) (f.gain c p)
       ((f.m c).totalPosPnl.toNat - unpaid c a f.market - unpaid c b f.market + f.gain c a + f.gain c b).toNat).sum
-    (NeedsInitial c p fills → lost + margins im others + margins im new ≤ cash c p + otherCredit + tradedCredit) ∧
-    lost + margins mm new ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
+    (NeedsInitial c p fills → lost + margins im others + newIm ≤ cash c p + otherCredit + tradedCredit) ∧
+    lost + newMm ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
 
 /-- **Both traders can do these trades.** More may be possible than this says. Markets that a
     liquidation has cut are left out (`Uncut`): there the new size is not exactly known beforehand. -/
@@ -474,6 +482,9 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
   -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
   cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
+  -- no count or margin sum is near 64 bits (never the case in practice)
+  (∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62) ∧
+  (∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62) ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
 
