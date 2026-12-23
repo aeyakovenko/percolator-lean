@@ -5,7 +5,7 @@ What the deployed programs run, one line per operation. The test program EvilMat
 <!-- totals -->
 **11 of 86 operations are done.**
 5 more are declared from the input on, but in an older handler form.
-17 more run a declared handler that still gets its accounts from code by hand.
+14 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -138,9 +138,9 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | OracleAmm 2 | Quote | no | - | before | no Works |
 | OracleAmm 3 | RequestExit | accounts by hand | - | before | no Works |
 | OracleAmm 4 | CancelExit | accounts by hand | - | before | no Works |
-| LimitMatcher 0 | InitBook | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 1 | PlaceOrder | no | limit-277 | before | no Works |
-| LimitMatcher 2 | FillOrders | no | limit-277 | before | no Works |
-| LimitMatcher 3 | CancelOrder | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 4 | CancelAll | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 5 | CrankTrailing | no | limit-277 | before | no Works |
+| LimitMatcher 0 | InitBook | yes | - | not yet | all |
+| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
+| LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |
+| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
+| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
+| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |

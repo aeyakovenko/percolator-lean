@@ -1,4 +1,4 @@
-import Percolator.LimitMatcher
+import Percolator.Verify.PromiseLimitBook
 import Percolator.OracleAmmMatcher
 import Percolator.PercolatorVault
 import Percolator.Core.Dispatch
@@ -11,7 +11,6 @@ import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.Hygiene
 import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.Matchers.Proofs.OracleAmmMatcherRef
-import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 /-!
 # Compiled companion handler specifications
 -/
@@ -40,126 +39,81 @@ local macro "step " h:ident " with " v:rcasesPat st:rcasesPat hr:rcasesPat : tac
   `(tactic| obtain ⟨$v, $st, $hr, $h⟩ := (bind_ok_iff ..).mp $h)
 local macro "skipStep " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ := (bind_ok_iff ..).mp $h)
 
-section Limit
-open Percolator.LimitMatcher
-theorem limitMatcher_place_requires_owner_signer {input : Ptr} {s t : SvmState}
-    (h : handlePlaceOrder input s = .ok () t) :
-    ∃ (book owner : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
-      parseStrict2 input PErr.aliasedAccounts s = .ok (book, owner, ix, prog) s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      accKey s owner = readPubkey s (book.dataPtr + BookOff.owner) ∧
-      s.readU32 (book.dataPtr + BookOff.magic) = MAGIC_MRET ∧
-      (s.readU8 (ix.ptr + 1)).toUInt64 < MAX_ORDERS := by
-  rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at h
-  unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at h
-  obtain ⟨⟨book, owner, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
-  dsimp only at h
-  svm_peel_ext_all h
-  exact ⟨book, owner, ix, prog, hp, ‹_›, ‹_›, ‹_›, ‹_›⟩
-private def sysvarInstructionsId : Pubkey :=
-  { w0 := SYSVAR_IX_W0, w1 := SYSVAR_IX_W1, w2 := SYSVAR_IX_W2, w3 := SYSVAR_IX_W3 }
-theorem limitMatcher_match_checks_lpPfl_and_caller {input : Ptr} {s s' : SvmState}
-    (h : LimitMatcher.handleFillOrders input s = .ok () s') :
-    ∃ (ctx sysvarIx lpPfl : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict3 input PErr.aliasedAccounts s = .ok (ctx, sysvarIx, lpPfl, ix, progId) s ∧
-      accOwner s ctx = readPubkey s progId ∧
-      s.readU64 (ctx + ABI.accDataLenOffset) = BookOff.size ∧
-      s.readU32 (AccountView.dataPtr ctx + BookOff.magic) = MAGIC_MRET ∧
-      s.readU8 (AccountView.dataPtr ctx + BookOff.paused) = 0 ∧
-      accOwner s lpPfl = readPubkey s (AccountView.dataPtr ctx + BookOff.percolatorProg) ∧
-      s.readU64 (lpPfl + ABI.accDataLenOffset) = PflOff.size ∧
-      s.readU32 (AccountView.dataPtr lpPfl + PflOff.magic) = MAGIC_PORTFOLIO ∧
-      readPubkey s (AccountView.dataPtr lpPfl + PflOff.dex) =
-        readPubkey s (AccountView.dataPtr ctx + BookOff.dex) ∧
-      readPubkey s (AccountView.dataPtr lpPfl + PflOff.owner) =
-        readPubkey s (AccountView.dataPtr ctx + BookOff.owner) ∧
-      readPubkey s (AccountView.dataPtr lpPfl + PflOff.matcherCtx) = accKey s ctx ∧
-      (let sysLen   := s.readU64 (sysvarIx + ABI.accDataLenOffset)
-       let sysData  := AccountView.dataPtr sysvarIx
-       let curIdx   := (s.readU16 (sysData + (sysLen - 2))).toUInt64
-       let ixStart  := (s.readU16 (sysData + (2 + curIdx * 2))).toUInt64
-       let p        := sysData + ixStart
-       let numAccs  := (s.readU16 (p + 0)).toUInt64
-       let accBytes := numAccs * 33
-       accKey s sysvarIx = sysvarInstructionsId ∧
-       readPubkey s (p + 3) = readPubkey s (AccountView.dataPtr ctx + BookOff.dex) ∧
-       readPubkey s (p + 102) = accKey s lpPfl ∧ readPubkey s (p + 168) = accKey s ctx ∧
-       readPubkey s (p + 2 + accBytes) = readPubkey s (AccountView.dataPtr ctx + BookOff.percolatorProg) ∧
-       s.readU8 (p + (36 + accBytes)) = IxOp.tradeWithMatcher) := by
-  rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at h
-  unfold Percolator.LimitMatcher.Ref.handleFillOrders at h
-  obtain ⟨⟨ctx, sysvarIx, lpPfl, ix, progId⟩, hP, k⟩ := bind_pureM_ok h
-  dsimp only at k
-  svm_peel_ext_all k
-  rename_i _ hOwn hDL hMag hPau hLpOwn hLpLen hLpMag hLpDex hLpOwner
-  have hCtxKey := hg
-  step k with _ _ hCaller
-  unfold LimitMatcher.checkCallerIsPercolatorTradeWithMatcher at hCaller
-  svm_peel_ext_all hCaller
-  rename_i hSysKeyB _ _ _ _ _ hDex hLp hCtx hProg
-  rcases hSysKeyB with ⟨⟨⟨hw0, hw1⟩, hw2⟩, hw3⟩
-  rw [u64_add_0] at hw0
-  have hSysKey : accKey s sysvarIx = sysvarInstructionsId := by
-    unfold accKey readPubkey sysvarInstructionsId
-    rw [hw0, hw1, hw2, hw3]
-  exact ⟨ctx, sysvarIx, lpPfl, ix, progId, hP, hOwn, hDL, hMag, hPau, hLpOwn, hLpLen, hLpMag, hLpDex, hLpOwner,
-    hCtxKey, hSysKey, hDex, hLp, hCtx, hProg, beq_iff_eq.mp ((do_require_ok_iff ..).mp hCaller).1⟩
 theorem u64_min_toNat (a b : UInt64) : (if a < b then a else b).toNat = min a.toNat b.toNat := by
   grind
-theorem limitMatcher_trigger_price_sound
-    {buy : Bool} {mark maxDelta limit bps price : UInt64} {s t : SvmState}
-    (room : bps ≠ 0 → 8 ≤ s.stackSp.toNat)
-    (h : computeTriggerExecPrice buy mark maxDelta limit bps s = .ok price t) :
-    let slip := min (mark.toNat * bps.toNat / BPS_DEN.toNat) maxDelta.toNat
-    let raw := if buy then mark.toNat + slip else max 1 (mark.toNat - slip)
-    let expected :=
-      if limit = 0 then raw
-      else if buy then if raw ≤ limit.toNat then raw else if mark.toNat ≤ limit.toNat then limit.toNat else 0
-      else if limit.toNat ≤ raw then raw else if limit.toNat ≤ mark.toNat then limit.toNat else 0
-    price.toNat = expected ∧ (bps = 0 → t = s) ∧ (t.stackSp = s.stackSp ∨ t.stackSp = s.stackSp - 8) ∧
-    (∀ x : UInt64, x < s.stackSp - 8 ∨ s.stackSp ≤ x → t.mem x = s.mem x) := by
-  unfold computeTriggerExecPrice at h
-  obtain ⟨rawSlip, st, hSlip, hZero, hSp, hMem, hTail⟩ :
-      ∃ (rawSlip : UInt64) (st : SvmState), rawSlip.toNat = mark.toNat * bps.toNat / BPS_DEN.toNat ∧
-        (bps = 0 → st = s) ∧ (st.stackSp = s.stackSp ∨ st.stackSp = s.stackSp - 8) ∧
-        (∀ x : UInt64, x < s.stackSp - 8 ∨ s.stackSp ≤ x → st.mem x = s.mem x) ∧ _ := by
-    by_cases hb : 0 < bps
-    all_goals simp only [hb, ↓reduceIte] at h
-    · step h with rawSlip st hSlip
-      have hn : bps ≠ 0 := fun e => (by decide : ¬ (0 : UInt64) > 0) (e ▸ hb)
-      have ⟨_, he, hs, hm⟩ := Math.mulDiv64_ok_spec _ _ _ _ _ _ (room hn) hSlip
-      exact ⟨rawSlip, st, he, fun hz => (hn hz).elim, hs, hm, h⟩
-    · step h with _ _ hp
-      obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hp
-      exact ⟨0, _, by simp [show bps = 0 by simpa using hb], fun _ => rfl, Or.inl rfl, fun _ _ => rfl, h⟩
-  let slip := if rawSlip < maxDelta then rawSlip else maxDelta
-  have hSlipNat : slip.toNat = min (mark.toNat * bps.toNat / BPS_DEN.toNat) maxDelta.toNat :=
-    hSlip ▸ u64_min_toNat _ _
-  obtain ⟨raw, he, hTail'⟩ : ∃ raw : UInt64,
-      raw.toNat = (if buy then mark.toNat + slip.toNat else max 1 (mark.toNat - slip.toNat)) ∧
-      ((if (limit == 0) = true then pure raw
-        else if buy = true then if raw ≤ limit then pure raw else if mark ≤ limit then pure limit else pure 0
-        else if raw ≥ limit then pure raw else if mark ≥ limit then pure limit else pure 0) :
-          SolanaM UInt64) st = .ok price t := by
-    cases hb : buy
-    all_goals simp only [hb, Bool.false_eq_true, ↓reduceIte] at hTail ⊢
-    · step hTail with _ _ hp
-      obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hp
-      refine ⟨_, ?_, hTail⟩
-      by_cases hc : slip < mark
-      · have hn := lt_iff_toNat.mp hc
-        rw [ite_eq_left hc, toNat_sub_eq (Nat.le_of_lt hn), Nat.max_eq_right (by omega)]
-      · rw [ite_eq_right hc, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt fun x => hc (lt_iff_toNat.mpr x))]
-        rfl
-    · obtain ⟨raw0, st0, hAdd, hT0⟩ := (bind_ok_iff ..).mp hTail
-      obtain ⟨he, _, rfl⟩ := checkedAdd64_lift hAdd
-      exact ⟨raw0, he, hT0⟩
-  simp only [← apply_ite (pure : UInt64 → SolanaM UInt64)] at hTail'
-  obtain ⟨hPrice, rfl⟩ := (pure_ok_iff ..).mp hTail'
-  refine ⟨?_, hZero, hSp, hMem⟩
-  rw [← hSlipNat, ← he, hPrice]
-  simp only [beq_iff_eq, ge_iff_le, le_iff_toNat]
-  repeat (first | split | rfl)
+
+section Limit
+open Percolator.LimitBook Percolator.LimitBook.Audit Percolator.Verify.PromiseLimitBook
+open Percolator.LimitBook.Proofs (onlyIf effects)
+
+/-- Only the book's owner, who signs, places an order, into one of the eight slots. -/
+theorem limitMatcher_place_requires_owner_signer (d : Place) (ok : d.ok) :
+    ByOwner d.pid d.book d.owner ∧ d.req.slot.toNat < 8 :=
+  have allowed := onlyIf.2.1 d ok
+  ⟨allowed.2.2.2.1, allowed.2.2.2.2.1⟩
+
+/-- A fill needs a book, a portfolio of its owner that names it, and Percolator's `TradeWithMatcher` running. -/
+theorem limitMatcher_match_checks_lpPfl_and_caller (d : Quoting) (ok : d.ok) :
+    IsBook d.book.old d.pid ∧ d.FromPercolator :=
+  have allowed := onlyIf.2.2.1 d ok
+  ⟨allowed.2.2.2.2.2.2.1, allowed.2.2.2.2.2.2.2.1⟩
+
+/-- Every answered offer trades at the price of the order that answered it: for an order without a limit, the mark
+moved by its slippage within the market's band, and not past its limit. (`PromiseLimitBook.answered`: every offer of
+a successful quote has such an order.) -/
+theorem limitMatcher_trigger_price_sound (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
+    Price d.c.slot (before i) a.mark a.bandBps ((view d.book.new.data).quote j).price.toNat :=
+  is.2.2.2.1.2.2.2.2.2.2.2.2.1
+
+/-- An untriggered stop or take-profit order answers an offer only at a mark on its side of the trigger. -/
+theorem limitMatcher_stop_trigger_direction (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
+    let r := before i
+    r.flags &&& FIRED = 0 →
+      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ a.mark) ∧ (¬r.buys ≠ 0 → a.mark ≤ r.trigger)) ∧
+      (r.kind = TAKE → (r.buys ≠ 0 → a.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ a.mark)) :=
+  eligible_stop d.c.slot _ a _ is.2.2.2.1
+
+/-- An untriggered trailing order answers an offer only after the mark moved back by its share of the watermark. -/
+theorem limitMatcher_trailing_trigger_direction (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
+    let r := before i
+    r.flags &&& FIRED = 0 → r.kind = TRAILING →
+      let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
+      (r.buys ≠ 0 → r.trigger.toNat + step ≤ a.mark.toNat) ∧
+        (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ a.mark.toNat ≤ r.trigger.toNat - step) :=
+  eligible_trailing d.c.slot _ a _ is.2.2.2.1
+
+/-- The trigger conditions together. -/
+theorem tryFillOrderSlot_untriggered_stop_requires_trigger (d : Quoting) (j : Nat) (before : Orders) (i : Nat)
+    (a : MatcherRow)
+    (is : Answered d j before i a) :
+    let r := before i
+    r.flags &&& FIRED = 0 →
+      (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ a.mark) ∧ (¬r.buys ≠ 0 → a.mark ≤ r.trigger)) ∧
+      (r.kind = TAKE → (r.buys ≠ 0 → a.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ a.mark)) ∧
+      (r.kind = TRAILING →
+        let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
+        (r.buys ≠ 0 → r.trigger.toNat + step ≤ a.mark.toNat) ∧
+          (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ a.mark.toNat ≤ r.trigger.toNat - step)) := by
+  intro r unfired
+  have stops := eligible_stop d.c.slot _ a _ is.2.2.2.1 unfired
+  exact ⟨stops.1, stops.2, eligible_trailing d.c.slot _ a _ is.2.2.2.1 unfired⟩
+
+theorem continueOnFill {c : Prop} [Decidable c] {next : SolanaM Bool} {s t : SvmState}
+    (h : (if c then pure false else next) s = .ok true t) : ¬ c ∧ next s = .ok true t := by
+  rcases (do_ite_ok_iff ..).mp h with ⟨_, bad⟩ | good
+  · exact absurd ((pure_ok_iff ..).mp bad).1 (by decide)
+  · exact good
+
+theorem optionalFillChecks {p q r u : Prop} [Decidable p] [Decidable q] [Decidable r] [Decidable u]
+    {next : SolanaM Bool} {s t : SvmState}
+    (h : (if p then if q then pure false else if r then pure false else if u then pure false else next
+      else next) s = .ok true t) : next s = .ok true t := by
+  rcases (do_ite_ok_iff ..).mp h with ⟨_, h⟩ | ⟨_, h⟩
+  · exact (continueOnFill (continueOnFill (continueOnFill h).2).2).2
+  · exact h
 
 end Limit
 
@@ -798,113 +752,6 @@ theorem percolatorVault_deposit_withdraw_nav_bounds {input : Ptr} {s t : SvmStat
   ⟨depositChecks, withdrawChecks⟩
 
 end Vault
-
-/-!
-# Limit matcher fill gates and Core outflow companion
--/
-
-section Limit
-open Percolator.LimitMatcher
-theorem continueOnFill {c : Prop} [Decidable c] {next : SolanaM Bool} {s t : SvmState}
-    (h : (if c then pure false else next) s = .ok true t) : ¬ c ∧ next s = .ok true t := by
-  rcases (do_ite_ok_iff ..).mp h with ⟨_, bad⟩ | good
-  · exact absurd ((pure_ok_iff ..).mp bad).1 (by decide)
-  · exact good
-theorem optionalFillChecks {p q r u : Prop} [Decidable p] [Decidable q] [Decidable r] [Decidable u]
-    {next : SolanaM Bool} {s t : SvmState}
-    (h : (if p then if q then pure false else if r then pure false else if u then pure false else next
-      else next) s = .ok true t) : next s = .ok true t := by
-  rcases (do_ite_ok_iff ..).mp h with ⟨_, h⟩ | ⟨_, h⟩
-  · exact (continueOnFill (continueOnFill (continueOnFill h).2).2).2
-  · exact h
-private theorem stopDir {x : UInt8} {trig : Bool} {p q : Prop} [Decidable p] [Decidable q]
-    {next : SolanaM Bool} {s t : SvmState} (ht : trig = false)
-    (h : (if (!trig && !decide (if (x != 0) = true then p else q)) = true then pure false else next) s = .ok true t) :
-    (x ≠ 0 → p) ∧ (¬ x ≠ 0 → q) := by
-  obtain ⟨hf, _⟩ := continueOnFill h
-  exact ⟨fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn, ht]),
-         fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn, ht])⟩
-open Lean Elab Tactic Meta in
-local elab "cont_if " h:ident : tactic => withMainContext do
-  let some (_, lhs, _) := (← instantiateMVars (← getLocalDeclFromUserName h.getId).type).eq? | throwError "ci"
-  if (← whnfCore lhs.appFn!).isAppOf ``ite then
-    evalTactic (← `(tactic| (obtain ⟨_, $h:ident⟩ := continueOnFill $h)))
-  else throwError "ci: not ite"
-theorem limitMatcher_stop_trigger_direction {book offer qOff idx now : UInt64} {s t : SvmState}
-    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
-    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
-    let order := orderPtrAt book idx
-    let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
-    let mark := s.readU64 (offer + 32)
-    let trigger := s.readU64 (order + OrdOff.triggerPrice)
-    let kind := s.readU8 (order + OrdOff.orderType)
-    (kind = OrdType.stopLoss → (buy → trigger ≤ mark) ∧ (¬ buy → mark ≤ trigger)) ∧
-    (kind = OrdType.takeProfit → (buy → mark ≤ trigger) ∧ (¬ buy → trigger ≤ mark)) := by
-  unfold tryFillOrderSlot at h
-  repeat (first | svm_peel_step_ext h | cont_if h)
-  skipStep h
-  have h := optionalFillChecks h
-  dsimp only
-  constructor
-  all_goals
-    intro hT
-    simp +decide only [hT, beq_self_eq_true, ↓reduceIte] at h
-    exact stopDir (by simp [hu]) h
-theorem limitMatcher_trailing_trigger_direction {book offer qOff idx now : UInt64} {s t : SvmState}
-    (hSp : 16 ≤ s.stackSp.toNat)
-    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
-    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
-    let order := orderPtrAt book idx
-    let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
-    let mark := s.readU64 (offer + 32)
-    let trigger := s.readU64 (order + OrdOff.triggerPrice)
-    let trailBps := s.readU64 (order + OrdOff.paramA)
-    s.readU8 (order + OrdOff.orderType) = OrdType.trailingStop →
-      ∃ delta : UInt64,
-        delta.toNat = (trigger.toNat * trailBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
-        (buy → trigger + delta ≤ mark) ∧ (¬ buy → delta < trigger ∧ mark ≤ trigger - delta) := by
-  unfold tryFillOrderSlot at h
-  repeat (first | svm_peel_step_ext h | cont_if h)
-  step h with _ s1 hMax
-  have hSp1 : 8 ≤ s1.stackSp.toNat := by
-    have ⟨_, _, hsp, _⟩ := Math.mulDiv64_ok_spec _ _ _ _ _ _ (by omega) hMax
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    rcases hsp with hsp | hsp
-    · rw [hsp]
-      omega
-    · rw [hsp, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h8]
-      omega
-  have h := optionalFillChecks h
-  dsimp only
-  intro hT
-  simp +decide only [hT, beq_self_eq_true, ↓reduceIte] at h
-  obtain ⟨_, h⟩ := continueOnFill h
-  step h with delta s2 hDelta
-  have ⟨h1, h2⟩ := stopDir (by simp [hu]) h
-  exact ⟨delta, (Math.mulDiv64Ceil_ok_spec _ _ _ _ _ _ hSp1 hDelta).2.1, h1, fun hb => by simpa using h2 hb⟩
-/-- Untriggered stop/take-profit/trailing orders can only fill when their exact trigger condition holds
-    (with trailing-stop `delta` equal to `⌈trigger * trailBps / BPS_DEN⌉`). -/
-theorem tryFillOrderSlot_untriggered_stop_requires_trigger
-    {book offer qOff idx now : UInt64} {s t : SvmState}
-    (hSp : 16 ≤ s.stackSp.toNat)
-    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
-    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
-    let order := orderPtrAt book idx
-    let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
-    let mark := s.readU64 (offer + 32)
-    let trigger := s.readU64 (order + OrdOff.triggerPrice)
-    let trailBps := s.readU64 (order + OrdOff.paramA)
-    let kind := s.readU8 (order + OrdOff.orderType)
-    (kind = OrdType.stopLoss → (buy → trigger ≤ mark) ∧ (¬ buy → mark ≤ trigger)) ∧
-    (kind = OrdType.takeProfit → (buy → mark ≤ trigger) ∧ (¬ buy → trigger ≤ mark)) ∧
-    (kind = OrdType.trailingStop →
-      ∃ delta : UInt64,
-        delta.toNat = (trigger.toNat * trailBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
-        (buy → trigger + delta ≤ mark) ∧ (¬ buy → delta < trigger ∧ mark ≤ trigger - delta)) :=
-  ⟨(limitMatcher_stop_trigger_direction h hu).1, (limitMatcher_stop_trigger_direction h hu).2,
-    limitMatcher_trailing_trigger_direction hSp h hu⟩
-
-end Limit
 
 section Core
 open Percolator.Core Percolator.Core.VaultOps Percolator.Core.Kernels Percolator.Verify.TypedChainComposition

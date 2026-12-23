@@ -136,8 +136,9 @@ private theorem funded_outside :
         rw [hV] at ha; cases ha
         exact ⟨mkSplTokAcct abiOwnTokKey abiOwnerKey 100, rfl,
           ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-      exact ⟨a, (other k h1 h2).trans ha, hInit, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+          by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+          by decide +kernel, by decide +kernel⟩
+      exact ⟨a, (other k h1 h2).trans ha, hInit, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, Nat.le_refl _, rfl⟩
   · intro a a' ha _ _ _ _ hNat hLam hPost
     rw [other abiVaultKey (by decide) (by decide), ha] at hPost
     cases hPost

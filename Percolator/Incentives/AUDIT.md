@@ -66,9 +66,11 @@ deployment that ends in a claim that pays, so the premises are not empty.
 ## What is assumed or not said
 
 - `Claim` calls the SPL token program. Its token effects need the token program to behave as modeled.
-- The creating ops call the System program. That the whole transaction keeps what Core relies on holds when the calls
-  behave as Solana's (`CpiPolicyNested`), for all fourteen ops
-  ([`Proofs/CoreRely.lean`](Proofs/CoreRely.lean)).
+- The creating ops call the System program, and `Claim` calls the token program. What a whole Incentives transaction
+  does to Core's accounts is not a promise of this page. In lean-svm's history step every other program is held to
+  Solana's rule that only the owner of an account changes its data (`EntryStep.other` in lean-svm's
+  `LeanSVM/Verify/Transaction.lean`). That is assumed, not proved from this code. A promise of Core over such a
+  history covers every Incentives transaction.
 - The read-bounds certificate (SIMD-0460) is not obtained for this ELF. It was not obtained for the ELF before it.
 - The program cannot promise that Governance never changes a proposal it has passed (see `NoApplyTwice`).
 - Names kept in [`AbstractIncentivesSpecs`](../Verify/AbstractIncentivesSpecs.lean) for the registry include
