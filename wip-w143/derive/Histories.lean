@@ -334,12 +334,13 @@ theorem market_stays (dexStays : ADexStays) (sane : StaysSane) (stays : AMarketS
       rw [time_same accts]
       exact h
 
-/-- The old list of frozen fields: four keys, the number and ten rules. The old `maxOi` is not stored any more. -/
+/-- The old list of frozen fields: four keys, the number and ten rules. -/
 theorem market_frozen {a b : Rec.Market} (kept : OnlyMarketCounters a b) :
     (b.dex, b.oracleAuth, b.insuranceAuth, b.bufferAuth, b.rewardRecipient, b.marketId) =
       (a.dex, a.oracleAuth, a.insuranceAuth, a.bufferAuth, a.rewardRecipient, a.marketId) ∧
-    (b.imBps, b.mmBps, b.liqFeeBps, b.tradeFeeBps, b.maxMoveBps, b.minMm, b.fundingCfg, b.maxStaleness, b.maxFrontBps) =
-      (a.imBps, a.mmBps, a.liqFeeBps, a.tradeFeeBps, a.maxMoveBps, a.minMm, a.fundingCfg, a.maxStaleness,
+    (b.imBps, b.mmBps, b.liqFeeBps, b.tradeFeeBps, b.maxMoveBps, b.maxOi, b.minMm, b.fundingCfg, b.maxStaleness,
+        b.maxFrontBps) =
+      (a.imBps, a.mmBps, a.liqFeeBps, a.tradeFeeBps, a.maxMoveBps, a.maxOi, a.minMm, a.fundingCfg, a.maxStaleness,
         a.maxFrontBps) := by
   unfold OnlyMarketCounters at kept
   rw [kept]
@@ -373,7 +374,7 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
     ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was keyed unsigned
   have cap : (marketNow c' k).maxFrontBps = (marketNow c k).maxFrontBps := by
     rcases rules dep dex k c c' _ ⟨reached, isDex, step⟩ was with ⟨-, kept, -⟩ | ⟨-, gone⟩
-    · exact congrArg (·.2.2.2.2.2.2.2.2) (market_frozen kept).2
+    · exact congrArg (·.2.2.2.2.2.2.2.2.2) (market_frozen kept).2
     · exact absurd (gone.symm.trans is.2.1) (by decide)
   refine ⟨books'.2.2.2.2, fun open_ => ?_, fun resolved => ?_⟩
   · have sum := money.1 fun h => absurd h open_
@@ -396,6 +397,25 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
       simpa using sum
     · exact money.2 resolved before
 
+/-- What is missing in `Never` 2d for "a resolved market stays resolved": an upper bound of the status. The code has it
+(`Statuses` in `Proofs/MarketStep.lean`), no sentence says it. -/
+theorem resolved_stays (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
+    {e : TxEntry} (next : Next dep dex c e c') (was : MarketOf c dep.progId dex k) (is : MarketOf c' dep.progId dex k)
+    (MISSING : (marketNow c' k).status ≤ STATUS_RESOLVED) (resolved : (marketNow c k).status = STATUS_RESOLVED) :
+    (marketNow c' k).status = STATUS_RESOLVED := by
+  rcases rules dep dex k c c' e next was with ⟨-, -, up⟩ | ⟨-, gone⟩
+  · exact UInt8.le_antisymm MISSING (resolved ▸ up)
+  · exact absurd (gone.symm.trans is.2.1) (by decide)
+
+/-- `typedKDrift_noSatLoss`: as before, at most `MAX_OI` units and an index that fell by at most the largest price since
+the last settling lose no more than one booking takes. The two conditions were assumed of every operation in the old
+text too (`HandlerKRate`), so no new sentence has to give them. -/
+theorem loss_fits (l : Rec.Leg) (now : UInt64) (units : l.rawBasis.toNat ≤ MAX_OI.toNat)
+    (fell : l.entryK.toNat - now.toNat ≤ MAX_PRICE.toNat * K_SCALE.toNat) :
+    l.rawBasis.toNat * (l.entryK.toNat - now.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) ≤ Impl.Settle.most.toNat := by
+  refine Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul units fell) ?_)
+  decide
+
 /-! ### The table (`dispatch_invalid_opcodes_err`, `entrypoint_empty_ix_err`, `core_outflow_ops_exhaustive` 2b) -/
 
 /-- A call without data, or with a first byte outside of the list, does not succeed. (The old sentence also named the
@@ -413,5 +433,7 @@ theorem refused (listed : Program.OnlyListed) (c c' : Chain) (ms : List TxAccMet
 #print axioms surplus_stays
 #print axioms market_stays
 #print axioms insurance_law
+#print axioms resolved_stays
+#print axioms loss_fits
 #print axioms refused
 end OldFromNewHistories
