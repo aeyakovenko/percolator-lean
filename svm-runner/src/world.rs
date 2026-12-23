@@ -19,8 +19,13 @@ pub(crate) const RESOLVED: u64 = 2;
 
 /// Where a field lies in its record, and how many bytes it has.
 fn field(record: &str, name: &str) -> (usize, usize) {
-    let found = fields(record).find(|(n, _, _)| n == name);
-    found.map(|(_, at, size)| (at, size)).unwrap_or_else(|| panic!("{record}.{name}"))
+    type Known = std::collections::HashMap<String, (usize, usize)>;
+    static KNOWN: std::sync::OnceLock<Known> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(|| {
+        let of = |r: &'static str| fields(r).map(move |(n, at, size)| (format!("{r}.{n}"), (at, size)));
+        ["Dex", "Market", "Portfolio", "Leg"].into_iter().flat_map(of).collect()
+    });
+    *known.get(&format!("{record}.{name}")).unwrap_or_else(|| panic!("{record}.{name}"))
 }
 
 /// The fields of a record: `| name : type @ offset`.
@@ -367,7 +372,7 @@ impl World {
         let order = |m: &Address| orders.iter().find(|o| o.mkt == *m);
         let markets: Vec<Address> =
             self.markets.iter().copied().filter(|m| theirs.contains(m) || order(m).is_some()).collect();
-        let mut data = vec![11, markets.len() as u8];
+        let mut data = vec![11];
         for m in &markets {
             let o = order(m).copied().unwrap_or(Order::of(*m, 0));
             data.extend([o.buyer_only_reduces as u8, o.seller_only_reduces as u8]);

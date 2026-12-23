@@ -13,6 +13,8 @@ mod core_trade_tests;
 #[cfg(test)]
 mod core_takeover_tests;
 #[cfg(test)]
+mod core_walk_tests;
+#[cfg(test)]
 mod core_takeover_more_tests;
 #[cfg(test)]
 mod core_matcher_tests;

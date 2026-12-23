@@ -193,6 +193,32 @@ fn an_unpaid_gain_opens_a_position() {
     w.check();
 }
 
+/// The market of one position winds down, and anybody clears it (Op 13) before the loser has paid. What is left is a
+/// record without contracts that waits for the gain. It does not stop Ann from trading elsewhere, and later she is paid.
+#[test]
+fn a_cleared_position_that_waits_for_its_gain() {
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let (ann, bob, cat) = (w.owner(100 * U), w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(eth, &bob, &ann, 2 * U).unwrap();
+    w.prices_without_keeper(&[(eth, 90 * U)]);
+    w.wait(MAX_STALENESS + 1);
+    w.price(btc, PRICE);
+    w.send(w.market_ix(START_WIND_DOWN, eth), &[]).unwrap();
+    w.refresh(ann.pfl);
+    w.send(w.clear_ix(eth, ann.pfl), &[]).unwrap();
+    assert_eq!((w.units(&ann, eth), w.of_position(&ann, eth, "posPnl")), (0, 20 * U));
+    w.refresh(ann.pfl);
+    w.trade(btc, &ann, &cat, U).unwrap();
+    w.trade(btc, &cat, &ann, U).unwrap();
+    w.refresh(bob.pfl);
+    w.send(w.clear_ix(eth, bob.pfl), &[]).unwrap();
+    w.send(w.market_ix(RESOLVE, eth), &[]).unwrap();
+    w.send(w.claim_ix(eth, ann.pfl), &[]).unwrap();
+    assert_eq!((w.money(&ann), w.markets_of(ann.pfl).len()), (120 * U, 0));
+    w.check();
+}
+
 /// Two traders count the same paid money, one after the other. Both may open; both keep their maintenance margin
 /// locked, and the market that owes them does not change.
 #[test]

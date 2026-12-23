@@ -2,13 +2,13 @@
 
 For the documentation at the switch; run `compute_units` in `core_units_tests.rs` again on the certified Core first.
 Measured on 2026-12-23. New Core: the trial Core of 2026-12-23 with rows 11, 15 and 23
-(wrepro c996e7e7, wwalk's Op 23, wsteps' Op 11), without a certificate. Old Core: main at 252c3b49, smallest
+(takeover-program 123b6651, wwalk's Op 23, wsteps' Op 11), without a certificate. Old Core: main at 252c3b49, smallest
 and largest value in all its runner tests with a classic SPL token.
 "Largest" is the largest that a test has seen, not a proved limit. A transaction may use 1,400,000.
 
 | Op | What it does | New, smallest | New, largest | Old, smallest | Old, largest |
 |---:|---|---:|---:|---:|---:|
-| 0 | new DEX (1) | 7,354 | 11,854 | 5,327 | 5,329 |
+| 0 | new DEX (1) | 7,354 | 10,354 | 5,327 | 5,329 |
 | 2 | new market | 761 | 761 | 732 | 939 |
 | 4 | price | 583 | 798 | 467 | 1,029 |
 | 5 | new portfolio | 1,184 | 1,184 | 1,097 | 1,097 |
@@ -17,17 +17,17 @@ and largest value in all its runner tests with a classic SPL token.
 | 8 | pay into the insurance | 1,929 | 1,929 | 1,810 | 1,810 |
 | 9 | take from the insurance | 2,044 | 2,044 | 1,911 | 1,911 |
 | 10 | settle: new the whole portfolio, old one position | 861 | 15,306 | 778 | 1,813 |
-| 11 | trade | 5,675 | 24,821 | 2,779 | 13,750 |
+| 11 | trade | 5,675 | 24,765 | 2,779 | 13,750 |
 | 12 | close what is broke: new all positions, old one | 2,774 | 16,835 | 2,640 | 3,319 |
 | 13 | clear a position after the end | 747 | 747 | 1,343 | 2,581 |
 | 14 | start the end of a market | 398 | 398 | 321 | 321 |
-| 15 | takeover: old Op 12, one market (3) | 6,915 | 25,444 | 5,934 | 6,806 |
+| 15 | takeover: old Op 12, one market (3) | 6,871 | 25,316 | 5,934 | 6,806 |
 | 16 | resolve a market | 537 | 540 | 455 | 477 |
 | 17 | claim after the end | 808 | 808 | 657 | 816 |
 | 19 | close a portfolio | 479 | 479 | 260 | 286 |
 | 21 | take the fees | 2,057 | 2,057 | 1,921 | 1,921 |
 | 22 | name a matcher | 479 | 479 | 188 | 220 |
-| 23 | trade with a matcher (2) | 8,985 | 47,590 | 4,939 | 35,297 |
+| 23 | trade with a matcher (2) | 8,976 | 47,578 | 4,939 | 35,297 |
 | 24 | pay into the buffer | 1,943 | 1,943 | 1,823 | 1,823 |
 | 25 | take from the buffer | 2,058 | 2,058 | 1,924 | 1,924 |
 | 26 | close a market | 469 | 469 | | |

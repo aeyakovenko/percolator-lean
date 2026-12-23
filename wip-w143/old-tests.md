@@ -90,6 +90,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
 | #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; story dust_keeps_its_margin |
 | #107 | the fee of a partial takeover left the rest unhealthy | stories a_part_and_then_the_rest (the lock is full) and the_fee_of_a_piece |
+| 566fe379 (new Core only) | a cleared position that waits for its gain stopped its owner from trading (11, 23, 15) | stories a_cleared_position_that_waits_for_its_gain, random_steps |
 | PR 8 | a broke trader left through a trade or a refresh | sentences Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; story a_bad_market_stays_alone (the refresh) |
 | PR 9, #100 | a trade closed more than the trader had | sentence Trade.OnlyWhatFits |
 | #110, #109 | two broke positions, or numbers too large, blocked the closing | sentence Portfolio.OneOfThemWorks; story two_broke_positions_in_one_call |
@@ -122,8 +123,7 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 
 Nothing to write. The old tests named here go when Op 15 is a row of core-landing and the stories pass there.
 
-Written, in core_takeover_tests.rs; they pass on a trial Core with the Op 15 of wrepro (c996e7e7 and the two
-TakeoverProgram files of 2026-12-23), not certified:
+Written, in core_takeover_tests.rs; they pass on a trial Core with the Op 15 of wrepro (123b6651), not certified:
 
 | story | old tests and bugs |
 |---|---|
@@ -136,7 +136,8 @@ TakeoverProgram files of 2026-12-23), not certified:
 | after_a_loss_in_another_market | suite 16 (A) of main() |
 | a_broke_position_is_not_taken | boring_28 (1), 47 (1) |
 | fifteen_markets_in_a_takeover | suite 11 of main() |
-| random_steps_with_takeovers (64 takeovers) | suites 8 and 17 of main() |
+| core_walk_tests.rs, random_steps (54 takeovers) | suites 8 and 17 of main() |
+| core_takeover_more_tests.rs (wrecord), six more cases | - |
 | who_may_take_over | accounts, signatures and lengths |
 | all of them | suite 10 of main() |
 
@@ -306,7 +307,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 5 attacks | Price.Allowed; story one_wrong_account. A token program that does nothing (noop.so): WRITTEN, a_token_program_that_does_nothing |
 | 6 wind-down | story a_dead_price_ends_the_market; ClosePfl, CloseMkt |
 | 7 composability | Trade.OnlyWhatFits, marginFor (least margin), PotPayout |
-| 8 and 17 random steps | WRITTEN: random_steps_with_takeovers, with World::check after each step. The old walk never had one liquidation (liqs=0). The new one had 64 takeovers and fails below 30 |
+| 8 and 17 random steps | WRITTEN: core_walk_tests.rs, random_steps, with World::check after each step. The old walk never had one liquidation (liqs=0). The new one asks for a least number of every kind of step: trades, takeovers, broke positions, dust, ends of markets, records that wait for a gain. It finds the bug of 566fe379 by itself |
 | 9 adapter, reward through CPI | Reward keeps its spot checks |
 | 10 liquidation | takeover stories |
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides: story fifteen_markets_in_a_takeover |
