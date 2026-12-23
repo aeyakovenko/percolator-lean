@@ -369,9 +369,9 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       obtain ⟨s, m', rfl⟩ := List.mem_map.mp m
       obtain ⟨-, -, -, -, sides, empty, some, live, -⟩ := h.each s m'
       change MarketOf _ _ _ (place s) ∧ s.id = (marketAt (chain w) (place s)).marketId ∧ _ ∧ _ ∧ _ ∧
-        (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _)
+        (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _) ∧ _ ∧ _
       rw [market_rec h m']
-      exact ⟨is_market h m', rfl, some, sides, empty, live⟩
+      exact ⟨is_market h m', rfl, some, sides, empty, live, Nat.zero_le _, Nat.zero_le _⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
     exact (h.each s m).2.2.1

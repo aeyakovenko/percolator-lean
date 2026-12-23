@@ -177,7 +177,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
       by_cases broke : r.Broke l
       · have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
         have open_ : (marketAt r.c l.market).status ≠ STATUS_RESOLVED :=
-          ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2 (broke_open broke)
+          ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.1 (broke_open broke)
         rcases (othersInTheMarket r isC h l m broke).2.2.1 with same | down
         · exact absurd (same.symm.trans resolved) open_
         · exact absurd (down.symm.trans resolved) differ
@@ -185,7 +185,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
         exact ⟨resolved, broke⟩
     obtain ⟨was_, fine⟩ := status
     have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun not =>
-      ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2 not was_
+      ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.1 not was_
     have nothing : r.result l = 0 := ite_eq_left flat
     have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
     have unpaid : r.paid l = 0 := by
