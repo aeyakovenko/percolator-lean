@@ -147,7 +147,7 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     rw [eb] at fx'
     dsimp only [asTrader] at ly fy' fx'
     refine ⟨m', y', fy, x', fx, ?_, ⟨sy, sx⟩, ?_, ?_, ?_, fx'⟩
-    · simp only [fillTaker, yes, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    · simp only [fillTaker_eq, yes, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ran, rfl⟩
     · rw [iy, l, UInt64.zero_add]
       exact taker_margin limits.short.1 part' hand
@@ -216,7 +216,7 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     rw [eb] at fx'
     dsimp only [asTrader] at ly fy' fx'
     refine ⟨m', y', fy, x', fx, ?_, ⟨sy, sx⟩, ?_, ?_, ?_, fx'⟩
-    · simp only [fillTaker, yes, ↓reduceIte, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    · simp only [fillTaker_eq, yes, ↓reduceIte, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ran, rfl⟩
     · rw [iy, sh, UInt64.add_zero]
       exact taker_margin limits.long.1 part' hand

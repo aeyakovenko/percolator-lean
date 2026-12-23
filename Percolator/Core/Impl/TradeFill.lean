@@ -109,11 +109,22 @@ structure Purse where
   return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
     (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩))
 
+/-- `x` if `b` is not 0, otherwise `y`: number by number, because the certifier cannot follow a choice between two whole
+    records (lean-svm #218). -/
+@[inline] def pickPosition (b : UInt64) (x y : Position) : Position :=
+  ⟨pick b x.long y.long, pick b x.short y.short, pick b x.entryK y.entryK, pick b x.unpaid y.unpaid, pick b x.mm y.mm,
+    pick b x.im y.im, pick b x.lock y.lock⟩
+
+@[inline] def pickTally (b : UInt64) (x y : Tally) : Tally :=
+  ⟨pick b x.debt y.debt, pick b x.freed y.freed, pick b x.gets y.gets, pick b x.pays y.pays,
+    (b != 0 && x.adds) || (b == 0 && y.adds)⟩
+
 /-- Op 23: the same fill seen from the taker `x` and the LP `y`. The taker buys if `buys`. -/
 @[inline] def fillTaker (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
     Scalar (Book × (Position × Tally) × (Position × Tally)) := do
-  let (m, a, b) ← fill t o m (if buys then x else y) (if buys then y else x)
-  return (m, if buys then a else b, if buys then b else a)
+  let taker : UInt64 := if buys then 1 else 0
+  let (m, (a, n), (b, k)) ← fill t o m (pickPosition taker x y) (pickPosition taker y x)
+  return (m, (pickPosition taker a b, pickTally taker n k), (pickPosition taker b a, pickTally taker k n))
 
 /-- Add one fill to the purse. The position was `x` and is now `y`. -/
 @[inline] def Purse.add (p : Purse) (x y : Position) (n : Tally) : Scalar Purse := do

@@ -135,7 +135,7 @@ theorem piece_ok {t : Terms} {feeBps had held asks lock mm smallest need qty fee
 open Percolator.Core.Impl.TradeFill (Book Position Purse Tally Order fillTaker fill pick topUp)
 open Percolator.Core.Impl.TradeMoney (split Split)
 open Percolator.Core.Proofs.TradeMoney (split_ok)
-open Percolator.Core.Proofs.TradeFill (sideOf Placed fill_ok pick_eq)
+open Percolator.Core.Proofs.TradeFill (sideOf Placed fill_ok fillTaker_eq pick_eq)
 open Percolator.Core.Proofs.TradeReduces (asTrader)
 
 /-- If one of the two holds the quantity and the other nothing, all of it is handed over. -/
@@ -213,7 +213,7 @@ theorem handed_over {t : Terms} {qty : UInt64} {m m' : Book} {x y x' y' : Positi
     rw [pick_eq]
     unfold sideAt
     by_cases c : z.long = 0 <;> simp [c]
-  simp only [fillTaker, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  simp only [fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨m1, a, b⟩, h, rfl, h2, h3⟩ := h
   by_cases l : x.long = 0
   · have sh : x.short ≠ 0 := fun e => one (by rw [l, e])

@@ -12,7 +12,7 @@ namespace Percolator.Core.Proofs.TradeBatch
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Proofs.TradePurse
-open Percolator.Core.Proofs.TradeFill (Filled fill_ok)
+open Percolator.Core.Proofs.TradeFill (Filled fill_ok fillTaker_eq)
 
 /-- A fill before it happens, in its own market. The taker has the position `x` there, the LP `y`. -/
 structure Offer where
@@ -110,7 +110,7 @@ theorem single_iff {t : Terms} {yA yB : Bool} {o : Order} {m m' : Book} {a b a' 
     simp only [addAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, exists_eq_right]
   have run (r : Result) : (Offer.run ⟨t, o, m, true, a, b⟩).eval = .ok r ↔
       (fill t o m a b).eval = .ok (r.book, (r.x, r.taker), (r.y, r.lp)) := by
-    simp only [Offer.run, fillTaker, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    simp only [Offer.run, fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     exact ⟨fun ⟨_, ⟨_, h, e⟩, e'⟩ => by subst e e'; exact h, fun h => ⟨_, ⟨_, h, rfl⟩, rfl⟩⟩
   simp only [batch_iff, takers, lps, List.map_cons, List.map_nil, one, List.mem_singleton, forall_eq, run, true_and]
   simp only [single, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
@@ -224,7 +224,7 @@ theorem order_free {yT yL : Bool} {p q : Purse} {l l' : List Offer} {rs : List (
 theorem run_ok {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
     if f.buys then Filled f.terms f.order f.book r.book f.x f.y r.x r.y r.taker r.lp
     else Filled f.terms f.order f.book r.book f.y f.x r.y r.x r.lp r.taker := by
-  simp only [Offer.run, fillTaker, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  simp only [Offer.run, fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨_, ⟨⟨m, a, b⟩, h, rfl⟩, rfl⟩ := h
   cases e : f.buys <;> simp only [e, ite_true, ite_false, Bool.false_eq_true] at h ⊢ <;> exact fill_ok h
 

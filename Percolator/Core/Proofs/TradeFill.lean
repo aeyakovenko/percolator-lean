@@ -167,4 +167,23 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     simp only [UInt64.le_iff_toNat_le]
     exact ⟨by omega, by omega, by omega, by omega, l3⟩
 
+/-- `fillTaker` chooses number by number, which is the choice between the two traders. -/
+theorem fillTaker_eq (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
+    fillTaker buys t o m x y = (do
+      let (m, a, b) ← fill t o m (if buys then x else y) (if buys then y else x)
+      return (m, if buys then a else b, if buys then b else a)) := by
+  have first (a b : Tally) : pickTally 1 a b = a := by simp [pickTally, pick]
+  have second (a b : Tally) : pickTally 0 a b = b := by simp [pickTally, pick]
+  cases buys
+  · change (fill t o m y x >>= fun r => _) = (fill t o m y x >>= fun r => _)
+    refine congrArg _ (funext fun ⟨m, ⟨a, n⟩, ⟨b, k⟩⟩ => ?_)
+    change Pure.pure (m, (b, pickTally 0 n k), (a, pickTally 0 k n)) = _
+    rw [second, second]
+    rfl
+  · change (fill t o m x y >>= fun r => _) = (fill t o m x y >>= fun r => _)
+    refine congrArg _ (funext fun ⟨m, ⟨a, n⟩, ⟨b, k⟩⟩ => ?_)
+    change Pure.pure (m, (a, pickTally 1 n k), (b, pickTally 1 k n)) = _
+    rw [first, first]
+    rfl
+
 end Percolator.Core.Proofs.TradeFill
