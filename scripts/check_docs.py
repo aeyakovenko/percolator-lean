@@ -38,14 +38,13 @@ CERT_BOUNDARY_DOCS = frozenset({'README.md', 'INVARIANTS.md', 'PROOFS.md', 'AUDI
 CERT_HEADING = re.compile(r'^#{2,4}\s+.*Certification & TCB Boundary\b', re.M)
 CERT_SYMBOLS = ('StrictElfArtifact', 'ProgramMachine')
 CERT_TARGETS = (
-    'Core', 'PercolatorVault', 'InsuranceModule', 'RewardModule',
-    'GovernanceModule', 'IncentivesModule', 'OracleAdapter', 'OracleAmmMatcher',
+    'Core', 'InsuranceModule', 'RewardModule', 'GovernanceModule', 'IncentivesModule', 'OracleAdapter',
     'EwmaOracle', 'Matcher', 'LimitMatcher', 'EvilMatcher',
 )
 
 
 def check_cert_boundary(doc_name, masked, errors):
-    """Ensure Certification & TCB Boundary heading, key TCB symbols, and 12 targets do not drift."""
+    """Ensure Certification & TCB Boundary heading, key TCB symbols, and 10 targets do not drift."""
     if doc_name not in CERT_BOUNDARY_DOCS:
         return
     if not CERT_HEADING.search(masked):

@@ -1,6 +1,6 @@
 import Percolator.Verify.AbstractGovernanceSpecs
 import Percolator.Verify.ClosedAccount
-import Percolator.Vault.Impl.Layout
+import Percolator.Incentives.VaultReceipt
 import Percolator.Incentives.Proofs.AddFirstWorks
 import Percolator.Incentives.Proofs.AddTargetWorks
 import Percolator.Incentives.Proofs.Applied
@@ -132,24 +132,24 @@ and so the pools of one epoch stay within its schedule. -/
 theorem incentives_registry_trace_global_cap : WeightsWithinWhole ∧ EpochWithinSchedule :=
   ⟨weightsWithinWhole, epochWithinSchedule⟩
 
-/-- A submission reads the receipt of a vault (kind 0) or of an insurance or buffer pool at the offsets of the live
-`PvReceipt` and `InsReceipt` layouts, and neither live magic is zero or the closed-receipt tombstone. -/
+/-- A submission reads the receipt of a vault (kind 0) or of an insurance or buffer pool at the offsets of
+`VaultReceipt` and of the live `InsReceipt` layout, and neither magic is zero or the closed-receipt tombstone. -/
 theorem incentives_receipt_layout_parity (data : ByteArray) :
     receiptOf 0 data =
-      { target := byteArrayReadPubkey data PercolatorVault.PvRecOff.vault.toNat
-        owner := byteArrayReadPubkey data PercolatorVault.PvRecOff.owner.toNat
-        shares := (byteArrayReadU64 data PercolatorVault.PvRecOff.shares.toNat).toNat
-        queued := (byteArrayReadU64 data PercolatorVault.PvRecOff.pendingWithdrawShares.toNat).toNat
-        start := (byteArrayReadU64 data PercolatorVault.PvRecOff.startSlot.toNat).toNat } ∧
+      { target := byteArrayReadPubkey data VaultReceipt.vaultOff.toNat
+        owner := byteArrayReadPubkey data VaultReceipt.ownerOff.toNat
+        shares := (byteArrayReadU64 data VaultReceipt.sharesOff.toNat).toNat
+        queued := (byteArrayReadU64 data VaultReceipt.pendingWithdrawSharesOff.toNat).toNat
+        start := (byteArrayReadU64 data VaultReceipt.startSlotOff.toNat).toNat } ∧
     receiptOf 1 data =
       { target := byteArrayReadPubkey data InsuranceModule.InsRecOff.pool.toNat
         owner := byteArrayReadPubkey data InsuranceModule.InsRecOff.owner.toNat
         shares := (byteArrayReadU64 data InsuranceModule.InsRecOff.shares.toNat).toNat
         queued := (byteArrayReadU64 data InsuranceModule.InsRecOff.pendingWithdrawShares.toNat).toNat
         start := (byteArrayReadU64 data InsuranceModule.InsRecOff.startSlot.toNat).toNat } ∧
-    PercolatorVault.PvRecOff.size = 152 ∧ PercolatorVault.MAGIC_PVREC = 0x524C5650 ∧
+    VaultReceipt.size = 152 ∧ VaultReceipt.marker = 0x524C5650 ∧
     InsuranceModule.InsRecOff.size = 136 ∧ InsuranceModule.MAGIC_INS_RECPT = 0x52534E49 ∧
-    PercolatorVault.MAGIC_PVREC ≠ 0 ∧ PercolatorVault.MAGIC_PVREC ≠ MAGIC_CLOSED ∧
+    VaultReceipt.marker ≠ 0 ∧ VaultReceipt.marker ≠ MAGIC_CLOSED ∧
     InsuranceModule.MAGIC_INS_RECPT ≠ 0 ∧ InsuranceModule.MAGIC_INS_RECPT ≠ MAGIC_CLOSED := by
   refine ⟨rfl, rfl, ?_⟩
   decide

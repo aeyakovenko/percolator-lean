@@ -30,8 +30,6 @@ import Percolator.Verify.PromiseInsBufWithdrawFwd
 import Percolator.Verify.PromiseLinkedCoreCpi
 import Percolator.Verify.PromiseRewardAndOracles
 import Percolator.Verify.PromiseRewardClaimFwd
-import Percolator.Verify.PromiseVaultDelayedExitFwd
-import Percolator.Verify.PromiseVaultPayFwd
 import Percolator.Verify.Simd0460Safety
 import Percolator.Verify.TypedCertifiedElfNonVacuity
 
@@ -46,11 +44,9 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
   `PromiseCoreCompiledBridge.reaped_trace_safety` tracks market lifetimes across zero-lamport deletion.
 * `PromiseCoreWaveHandlersSimple.core_dispatch_funding_cap` checks the serialized oracle update.
   The adapter and matcher claims are grouped in `PromiseRewardAndOracles`.
-* For exit liveness see `PromiseCoreFlatWithdrawFwd` and the two delayed-exit queue modules.
+* For exit liveness see `PromiseCoreFlatWithdrawFwd` and the delayed-exit queue module.
   `PromiseInsBufWithdrawCpi.delayed_settlement_of_ledger` links the request and wait to the 4-effect
   Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdraw_cpi_settled`).
-  `PromiseVaultPayFwd.delayed_settlement_of_ledger` connects the queued vault request and wait to the
-  7-effect Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdrawVault_cpi_settled`).
   `Claim.Works` with `Claim.Tokens` (`Percolator/Incentives/Audit/Claim.lean`) and `PromiseRewardClaimFwd` prove mint
   and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
@@ -76,24 +72,21 @@ open Percolator.Verify.PromiseCoreWorld
 open Percolator.Verify.PromiseCoreFlatExit
 open Percolator.Verify.PromiseCrossProgram6
 
-/-- Master non-vacuity witness confirming Core outage exit, Vault LP ledger, and
-    6-program Rely-Guarantee composition are all simultaneously inhabited. -/
+/-- Master non-vacuity witness confirming Core outage exit and 6-program Rely-Guarantee
+    composition are both inhabited. -/
 theorem master_promise_layers_inhabited :
     (∃ w w' u m, CoreTrace GenesisCoreWorld w ∧
       (∃ mk, w.markets m = some mk ∧ ¬ w.Fresh mk) ∧
       FullExit u w w' ∧ w'.paidOut u = 100) ∧
     (∃ sₙ, Star (MultiModuleStep (percolator6 7 9 2000)) genesis sₙ ∧
       GlobalSafe 7 9 2000 sₙ ∧ sₙ.coreVault = 205 ∧ sₙ.vNav = 40 ∧
-      sₙ.insurance = 75 ∧ sₙ.gEscrow = 10) ∧
-    (AbstractWorld.AbstractTrace PromiseVaultLp.VaultStep
-      ⟨1_000, 2_000, 0, 0⟩ ⟨1_200, 2_400, 500, 300⟩) :=
+      sₙ.insurance = 75 ∧ sₙ.gEscrow = 10) :=
   ⟨by
       obtain ⟨w, w', h1, h2, h3, h4⟩ := outage_exit_witness
       exact ⟨w, w', _, _, h1, h2, h3, h4⟩,
     by
       obtain ⟨sₙ, hTr, hSafe, h1, _, h3, _, h5, _, _, _, _, h9, _, _⟩ := percolator6_trace_witness
-      exact ⟨sₙ, hTr, hSafe, h1, h3, h5, h9⟩,
-    PromiseVaultLp.vault_ledger_witness⟩
+      exact ⟨sₙ, hTr, hSafe, h1, h3, h5, h9⟩⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseMasterIndex."
 

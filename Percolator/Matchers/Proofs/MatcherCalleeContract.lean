@@ -1,20 +1,17 @@
 import Percolator.Matchers.Audit.Common
 import Percolator.Matchers.Proofs.Matcher
-import Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
-import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
 /-!
 # Percolator.Matchers.Proofs.MatcherCalleeContract
 
 Unified Op 23 (`TradeWithMatcher`) callee contract proofs:
-1. Chain-level `MatcherReturnOk` corollaries for both quote matchers
-   (`matcher_returns_ok`, `oracleAmm_returns_ok`). The Limit book's is
+1. Chain-level `MatcherReturnOk` corollary for the quote matcher
+   (`matcher_returns_ok`). The Limit book's is
    `Percolator.LimitBook.Proofs.limitMatcher_returns_ok` (`Proofs.LimitReturn`).
 2. Generic `cpi_of_dispatch` bridge lifting ANY `MatcherDispatchSvmSpec`-certified
    matcher `dispatch` to `MatcherCpiReturnOk` over `calleeLinkedProgramCpiHandler`
    so Core Op 23 can consume `MatcherCpiReturnOk` directly with zero assumed CPI laws.
-3. Concrete `cpi_of_dispatch` instantiations for both
-   (`matcher_cpi_returns_ok`, `oracleAmm_cpi_returns_ok`).
+3. Concrete `cpi_of_dispatch` instantiation (`matcher_cpi_returns_ok`).
 -/
 namespace Percolator.Matchers.Proofs
 
@@ -23,7 +20,15 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator Percolator.Matchers.Impl Percolator.Matchers.Audit
 
-/-! ### 1. Chain-Level Unified `MatcherReturnOk` Corollaries (M3, A2) -/
+/-- A passed `require` leaves the state as it was. -/
+private theorem require_keeps_state {cond : Bool} {e : UInt64} {s t : SvmState} {u : Unit}
+    (h : SolanaM.require cond e s = .ok u t) : t = s := by
+  unfold SolanaM.require at h
+  split at h
+  · exact ((pure_ok_iff ..).mp h).2
+  · cases h
+
+/-! ### 1. Chain-Level Unified `MatcherReturnOk` Corollary (M3) -/
 
 /-- PropAMM (M3) implies the unified Op 23 `MatcherReturnOk` contract whenever
     `ix[24..32) = preSeq + 1` and buying legs have Ask headroom (`PropAskHeadroom ix`). -/
@@ -52,34 +57,6 @@ theorem matcher_returns_ok
         (byteArrayRead ix (32 + j * 48 + 1)) with
     | false => exact Or.inl rfl
     | true => exact Or.inr (hHead j hj hSide)
-
-/-- OracleAmmMatcher (A2) unconditionally implies the unified Op 23 `MatcherReturnOk` contract
-    whenever `ix[24..32) = preSeq + 1`. -/
-theorem oracleAmm_returns_ok
-    (hA2 : OracleAmmQuoteAuthRiskReturnAndFrame)
-    {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {preSeq : UInt64}
-    (hB : AgaveTxBounds c ms sg ix) (hLive : Live c ms)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 2)
-    (hOk : oracleAmmOk c pid ms sg ix = true)
-    (hSeq : byteArrayReadU64 ix 24 = preSeq + 1) :
-    ∃ ctx feedAcc lpPfl rest, ms = ctx :: feedAcc :: lpPfl :: rest ∧
-      MatcherReturnOk c (runOracleAmm c pid ms sg ix) ctx.key ix preSeq := by
-  obtain ⟨ctx, feedAcc, lpPfl, rest, ctx', _, hMs, _, _, _, h80, hK1Eq, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, hLook, _, hRet, hExecPos, hExecLe, hFLe, _, _, _, _, _, _, _, _, _, _, _,
-    _, hFrame⟩ := hA2 c pid ms sg ix hB hLive hPos hOp hOk
-  have hK1 : (byteArrayRead ix 1).toNat = 1 := by
-    rw [hK1Eq]
-    rfl
-  refine ⟨ctx, feedAcc, lpPfl, rest, hMs, ctx', hLook, by omega, by
-    have : MAX_LEGS.toNat = 8 := rfl
-    omega, by omega, ?_, ?_, hFrame⟩
-  · rw [← hSeq]
-    exact hRet
-  · intro j hj
-    have hj0 : j = 0 := by omega
-    subst hj0
-    exact ⟨hExecPos, hExecLe, hFLe⟩
 
 /-! ### 2. Generic `cpi_of_dispatch` Bridge (`calleeLinkedProgramCpiHandler` -> `MatcherCpiReturnOk`) -/
 
@@ -339,7 +316,7 @@ theorem cpi_of_dispatch
         subst hEq
         assumption
 
-/-! ### 3. Concrete `MatcherDispatchSvmSpec` & `cpi_of_dispatch` Instantiations (Both Quote Matchers) -/
+/-! ### 3. Concrete `MatcherDispatchSvmSpec` & `cpi_of_dispatch` Instantiation -/
 
 /-- `Percolator.Matcher.dispatch` satisfies `MatcherDispatchSvmSpec` under `PropCpiAskHeadroom`
     (with `0 < inv.dataLen ∧ mem inv.dataPtr = 2 ∧ inv.dataPtr + inv.dataLen ≤ 2^64`). -/
@@ -360,7 +337,7 @@ theorem matcher_dispatch_svm_spec :
     obtain ⟨r, s1, hp, hRun⟩ := step_bind hRun
     cases hP.symm.trans hp
     obtain ⟨_, s2, hReq, hRun⟩ := step_bind hRun
-    rw [ReadOnly.require _ _ hReq] at hRun
+    rw [require_keeps_state hReq] at hRun
     obtain ⟨op, s3, hL, hRun⟩ := step_bind hRun
     cases hL
     have hZ : afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 0 =
@@ -597,167 +574,5 @@ theorem matcher_cpi_returns_ok
     MatcherCpiReturnOk mem proposedMem inv ctxInfo preSeq := by
   have ⟨_, _, _, _, _, _, _, _, _, hInvNW, hPos, hOp, _, _⟩ := hPre
   exact cpi_of_dispatch matcher_dispatch_svm_spec hProg hPre ⟨hPos, hOp, hInvNW, hHead⟩ hOk
-
-/-- `Percolator.OracleAmmMatcher.dispatch` unconditionally satisfies `MatcherDispatchSvmSpec` on Op 2. -/
-theorem oracleAmm_dispatch_svm_spec :
-    MatcherDispatchSvmSpec Percolator.OracleAmmMatcher.dispatch
-      (fun mem inv => 0 < inv.dataLen.toNat ∧ mem inv.dataPtr = 2) := by
-  intro calleeProgId mem inv cs cs' _ ⟨hPos, hOp⟩ hM hv hRun
-  have hP := hv.parseIxOnly_valid
-  have hB0 : cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8) = 2 := by
-    have h := marshalCpiCalleeState_ix_byte hM (off := 0) hPos
-    simpa [u64_add_0, SvmState.readU8, hOp] using h
-  have hSp : cs.stackSp = STACK_MEM_HI := (marshalCpiCalleeState_fields hM).2.2.1
-  have hDisp : Percolator.OracleAmmMatcher.handleOracleAmmQuote ACC_MEM_LO cs = .ok () cs' := by
-    unfold Percolator.OracleAmmMatcher.dispatch at hRun
-    obtain ⟨r, s1, hp, hRun⟩ := step_bind hRun
-    cases hP.symm.trans hp
-    obtain ⟨_, s2, hReq, hRun⟩ := step_bind hRun
-    rw [ReadOnly.require _ _ hReq] at hRun
-    obtain ⟨op, s3, hL, hRun⟩ := step_bind hRun
-    cases hL
-    have hZ : afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 0 =
-        afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 := UInt64.add_zero _
-    rw [hZ, hB0] at hRun
-    simpa using hRun
-  have hParse3 : ∃ ctx feed lp ix progId,
-      Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts cs = .ok (ctx, feed, lp, ix, progId) cs := by
-    rw [Percolator.OracleAmmMatcher.handleOracleAmmQuote_eq] at hDisp
-    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuoteRef at hDisp
-    obtain ⟨⟨ctx, feed, lp, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
-    exact ⟨ctx, feed, lp, ix, progId, by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
-  obtain ⟨ctxV, feedV, lpV, ixS, progV, hParse3⟩ := hParse3
-  obtain ⟨_, hLen3, hA0, hA1, _, hIxEq, _, hNd0, hNd1, _⟩ := hv.parseStrict3_ok hParse3
-  have hNPos : 0 < (cpiCalleeAccSpecs mem inv).length := by omega
-  have hN1 : 1 < (cpiCalleeAccSpecs mem inv).length := by omega
-  have hSlot0 := hv.slotsValid 0 hNPos
-  unfold ValidAccSlot at hSlot0
-  simp only [hNd0, Bool.false_eq_true, ↓reduceIte] at hSlot0
-  have hNoWrap := hv.noWrap
-  have hAcc0 := hv.accPtr_toNat (k := 0) (by omega)
-  have hAcc1 := hv.accPtr_toNat (k := 1) (by omega)
-  have hAcc2 := hv.accPtr_toNat (k := 2) (by omega)
-  have hAfter := afterAccsPtr_toNat hv
-  have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  have hCtxSz : ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen = OracleAmmMatcher.AmmOff.size := by
-    rw [Percolator.OracleAmmMatcher.handleOracleAmmQuote_eq] at hDisp
-    unfold Percolator.OracleAmmMatcher.handleOracleAmmQuoteRef at hDisp
-    svm_symexec hDisp
-    cases hParse3.symm.trans hparse
-    rw [hA0] at hreq_3
-    exact hSlot0.2.2.2.2.2.2.2.1.symm.trans hreq_3
-  have hFeedRoom : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 88 ≤
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 2).toNat := by
-    have hStep1 : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 88 +
-        ((cpiCalleeAccSpecs mem inv)[1]'hN1).dataLen.toNat ≤
-        (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 2).toNat :=
-      accPtr_nondup_step hv (k := 1) hN1 hNd1
-    omega
-  have hLe2 := accPtr_le_afterAccs hv (k := 2) (by omega)
-  have hFeedK : (keyPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)).toNat =
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 8 := by
-    change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1 + 8).toNat = _
-    rw [u64_add_toNat_noWrap (by omega), h8]
-  have hFeedO : (ownerPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)).toNat =
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 40 := by
-    change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1 + 40).toNat = _
-    have h40 : (40 : UInt64).toNat = 40 := rfl
-    rw [u64_add_toNat_noWrap (by omega), h40]
-  have hCtxRoom : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 + 1856 ≤
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat := by
-    have hStep0 : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 +
-        ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen.toNat ≤
-        (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat :=
-      accPtr_nondup_step hv (k := 0) hNPos hNd0
-    rw [hCtxSz] at hStep0
-    have : OracleAmmMatcher.AmmOff.size.toNat = 1856 := rfl
-    omega
-  have hD088 : (dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0)).toNat =
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 := by
-    change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0 + 88).toNat = _
-    have h88 : (88 : UInt64).toNat = 88 := rfl
-    rw [u64_add_toNat_noWrap (by omega), h88]
-  have hLe1 := accPtr_le_afterAccs hv (k := 1) (by omega)
-  have hTot1 := accOffsetNat_le_total (accs := cpiCalleeAccSpecs mem inv) (k := 1) (by omega)
-  have hTot2 := accOffsetNat_le_total (accs := cpiCalleeAccSpecs mem inv) (k := 2) (by omega)
-  obtain ⟨mSlot, h80, _, _, _, _, hK1Eq, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hMag, hSt, hSeq, hExecPos, hExecLe, hFLe, _, _, hFrame, _⟩ :=
-    quoteOracleAmm_svm hParse3 hDisp (by
-      rw [hA0]
-      omega) (by
-      rw [hA0]
-      omega) (by
-      rw [hA1, hFeedK]
-      omega) (by
-      rw [hA1, hFeedK]
-      omega) (by
-      rw [hA1, hFeedO]
-      omega) (by
-      rw [hA1, hFeedO]
-      omega) (by
-      rw [hSp]
-      show 384 ≤ STACK_MEM_HI.toNat
-      decide) (by
-      rw [hSp]
-      exact Nat.le_refl _)
-  simp only [hA0, hIxEq] at h80 hK1Eq hMag hSt hSeq hExecPos hExecLe hFLe hFrame
-  have hK1 : (cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 1)).toNat = 1 := by
-    rw [hK1Eq]
-    rfl
-  have hSz0Opt : ((cpiCalleeAccSpecs mem inv)[0]?.map (·.dataLen.toNat) |>.getD 0) = 1856 := by
-    rw [List.getElem?_eq_getElem hNPos]
-    simp [hCtxSz, OracleAmmMatcher.AmmOff.size]
-  refine ⟨by omega, by
-    have : MAX_LEGS.toNat = 8 := rfl
-    omega, by omega, by
-    rw [hSz0Opt]
-    omega, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [OracleAmmMatcher.AmmOff.magic, u64_add_0] using hMag
-  · exact hSt
-  · exact hSeq
-  · intro j hj
-    have hj0 : j = 0 := by omega
-    subst hj0
-    have hIxPtr : (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat =
-        ACC_MEM_LO.toNat + 8 + totalAccsBytes (cpiCalleeAccSpecs mem inv) + 8 := by
-      rw [u64_add_toNat_noWrap (by
-        rw [hAfter, h8]
-        omega), hAfter, h8]
-    have hO48 : afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 32 + 16 =
-        afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + UInt64.ofNat 48 := by
-      apply UInt64.toNat_inj.mp
-      have h32 : (32 : UInt64).toNat = 32 := rfl
-      have h16 : (16 : UInt64).toNat = 16 := rfl
-      have hA32 : (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 32).toNat =
-          (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat + 32 :=
-        u64_add_toNat_noWrap (by omega)
-      rw [u64_add_toNat_noWrap (by omega), hA32, h16, u64_add_ofNat_toNat_noWrap (by omega)]
-    have hD16 : dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) +
-        OracleAmmMatcher.AmmOff.quotesBase =
-        dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + UInt64.ofNat 16 := rfl
-    have hD24 : dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) +
-        (OracleAmmMatcher.AmmOff.quotesBase + 8) =
-        dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + UInt64.ofNat 24 := rfl
-    dsimp only at hExecPos hExecLe hFLe ⊢
-    rw [hD16] at hExecPos hExecLe
-    rw [hD24, hO48] at hFLe
-    exact ⟨hExecPos, hExecLe, hFLe⟩
-  · rw [hSz0Opt]
-    exact hFrame
-
-/-- OracleAmmMatcher (`Percolator.OracleAmmMatcher.dispatch`) unconditionally satisfies
-    `MatcherCpiReturnOk` via `cpi_of_dispatch`. -/
-theorem oracleAmm_cpi_returns_ok
-    {calleeProgId : Pubkey} {fallback : VerifyCpiHandler}
-    {mem proposedMem : UInt64 → UInt8} {inv : CpiInvocation}
-    {ctxInfo : CpiAccountInfo} {preSeq : UInt64}
-    (hProg : isProgInv calleeProgId mem inv)
-    (hPre : MatcherCpiCallPre mem inv ctxInfo preSeq)
-    (hOk : calleeLinkedProgramCpiHandler calleeProgId Percolator.OracleAmmMatcher.dispatch fallback mem inv =
-      (0, proposedMem)) :
-    MatcherCpiReturnOk mem proposedMem inv ctxInfo preSeq := by
-  have ⟨_, _, _, _, _, _, _, _, _, _, hPos, hOp, _, _⟩ := hPre
-  exact cpi_of_dispatch oracleAmm_dispatch_svm_spec hProg hPre ⟨hPos, hOp⟩ hOk
 
 end Percolator.Matchers.Proofs

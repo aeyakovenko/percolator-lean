@@ -257,7 +257,8 @@ theorem header_marker (data : ByteArray) (rest : List Receipt.Put) (long : Recei
   change byteArrayReadU32 (DslLifecycle.applyWordsBytes data (Receipt.Put.writes .header (Receipt.set rest)).words)
     0 = _
   rw [Receipt.writes_words, DslLifecycle.applyWordsBytes_append]
-  exact Receipt.set_marker _ _ (by rw [DslLifecycle.applyWordsBytes_size]; exact long) (Receipt.header_marker _ long)
+  exact Receipt.set_marker _ _ (Nat.le_trans long (Nat.le_of_eq (DslLifecycle.applyWordsBytes_size ..).symm))
+    (Receipt.header_marker _ long)
 
 theorem marked {a : ChainAcct} {pid : Pubkey} {rest : List Receipt.Put} (size : a.data.size = Receipt.size.toNat)
     (live : a.lamports ≠ 0) (owned : a.owner = pid) :

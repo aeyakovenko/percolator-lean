@@ -1,18 +1,15 @@
 import Percolator.Audit.ExitStepCorollaries
 import Percolator.Insurance.Audit.Insurance
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Vault.Proofs.Vault
 import LeanSVM.Verify.Hygiene
 
 /-!
 # Percolator.Audit.ExitStepQueueInstances
 
 `ExitStepIff … (eff := none)` instances (`percolator-lean#330` B1, queue ops) over the real dispatchers:
-Insurance Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), 5 (`CancelWithdraw`) and Vault Op 6
-(`CancelWithdrawVault`). Each takes only the distinct-prefix premise, with alias and short-account-list
-rejection. Insurance Ops 4 and 5 also refuse every account more than they name. Vault Op 5 is in
-`Percolator.Audit.ExitStepVaultRequest`, the cancel then re-request chains are in
-`Percolator.Audit.ExitStepQueueChains`.
+Insurance Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`) and 5 (`CancelWithdraw`). Each takes only the
+distinct-prefix premise, with alias and short-account-list rejection. Ops 4 and 5 also refuse every account
+more than they name. The cancel then re-request chain is in `Percolator.Audit.ExitStepQueueChains`.
 -/
 
 set_option autoImplicit false
@@ -79,10 +76,6 @@ theorem of_outcome {K : Contract} {s : Scope} {c : Chain} {ok : Bool} {acc : Pub
     (hEn : K.Enabled (fun _ _ => False) s c.acctOrEmpty ↔ En) :
     (ok = true ↔ En) ∧ (ok = true → acc = K.commit s c) :=
   ⟨h.1.trans hEn, fun ht => h.2.trans (by simp only [ht, ↓reduceIte])⟩
-
-/-- Restrict transaction inputs to a handler's account positions. -/
-def reIdx {ι κ : Type} (f : ι → κ) (x : Query.Inputs κ) : Query.Inputs ι :=
-  ⟨fun i => x.key (f i), fun i => x.acct (f i), fun i => x.writable (f i), fun i => x.signer (f i), x.ix, x.pid, x.rest⟩
 
 /-! ### 3. Insurance queue ops (`InsuranceModule.dispatch`) -/
 
@@ -222,66 +215,5 @@ theorem insRequest_exitStep :
   exact of_outcome out (exact_enabled.trans (and_congr_right fun _ => update_enabled requestAs_safe))
 
 end Insurance
-
-/-! ### 4. Vault queue ops (`PercolatorVault.dispatch`) -/
-
-section Vault
-open Percolator.PercolatorVault Percolator.Verify.PromiseVaultDelayedExitFwd
-open Percolator.Verify.PromiseDelayedExitFwdKit
-open Percolator.Verify Percolator.Vault.Proofs
-
-/-- The compiled vault program with the classic CPI runtime. -/
-def pvDispatch : ProgramDispatch := ⟨PercolatorVault.dispatch, defaultCpiHandler⟩
-
-def pvCanPos : CancelPos → Fin 3 | .vault => 0 | .receipt => 1 | .owner => 2
-
-/-- Exact Op 6 guard. -/
-def PvCancelEnabled (x : Query.Inputs (Fin 3)) (c : Chain) : Prop :=
-  ∃ fs, PercolatorVault.cancelAction.eval (reIdx pvCanPos x) c.slot = .ok fs
-
-/-- **Vault Op 6** `CancelWithdrawVault`. -/
-theorem pvCancel_exitStep : ExitStepIff pvDispatch 6 (fun _ : Fin 3 => .distinct) (fun _ _ _ => True)
-      (fun x _ c => PvCancelEnabled x c) none
-      (fun x s c => (PercolatorVault.cancelAction.model (reIdx pvCanPos x) c.slot).commit s c) := by
-  refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen hPos hOp => ?_)
-    (fun c pid ms sg ix hB hPos hOp hLen hAl => ?_) (fun c pid ms sg ix hB hPos hOp short => ?_)
-  · intro x _
-    let index : CancelPos → Fin ms.length := fun i => prefixIndex 3 hLen (pvCanPos i)
-    have op := StrictInput.opcode S.bounds hOp (by decide) pid STACK_MEM_HI
-    have route : PercolatorVault.dispatch ACC_MEM_LO S.slots.sPre =
-        PercolatorVault.cancelAction.run PercolatorVault.getClockSlot (Query.slotCursor S.slots index)
-          S.slots.sPre := by
-      refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode op).trans ?_
-      change handleCancelWithdrawVault ACC_MEM_LO S.slots.sPre = _
-      unfold handleCancelWithdrawVault
-      rw [bind_ok (TxForward.fwd_parseStrict3 S.slots PErr.aliasedAccounts hLen (fun j hj => S.full j hj)).run]
-      dsimp only
-      exact congrArg (fun cur => PercolatorVault.cancelAction.run PercolatorVault.getClockSlot cur S.slots.sPre) (by
-        congr 1
-        funext i
-        cases i
-        all_goals rfl)
-    have ck := (fwd_clock_of PercolatorVault.getClockSlot) S.slots.sPre (S.room (by decide)) (by
-      change STACK_MEM_HI.toNat % 8 = 0
-      decide)
-    have ver := Query.Update2.verifySlots PercolatorVault.cancelAction cancelWithdrawVault_safe
-      cancelWithdrawVault_bounded S.slots index (fun i => S.full _ (pvCanPos i).isLt) STACK_MEM_HI c.slot
-      ck.1 route
-    exact of_outcome (Contract.refines (prog := PercolatorVault.dispatch) (ix := ix) ver.valid)
-      (PercolatorVault.cancelAction.enabled cancelWithdrawVault_safe index c.slot)
-  · have op := StrictInput.opcode hB hOp (by decide) pid STACK_MEM_HI
-    rw [show PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCancelWithdrawVault ACC_MEM_LO (serializeTx c ms sg ix pid) from
-      TypedCertifiedPercolatorVault.dispatch_eq_of_opcode op]
-    unfold handleCancelWithdrawVault
-    exact succeeded_false_of_parse (parseStrict3_alias hB hLen hAl _)
-  · have op := StrictInput.opcode hB hOp (by decide) pid STACK_MEM_HI
-    rw [show PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCancelWithdrawVault ACC_MEM_LO (serializeTx c ms sg ix pid) from
-      TypedCertifiedPercolatorVault.dispatch_eq_of_opcode op]
-    unfold handleCancelWithdrawVault
-    exact succeeded_false_of_parse (parseStrict3_short hB short _ rfl)
-
-end Vault
 
 end Percolator.Audit

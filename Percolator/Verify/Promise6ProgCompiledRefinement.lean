@@ -5,14 +5,13 @@ import LeanSVM.Verify.OwnerNiAuto
 import LeanSVM.Verify.HandlerLedger
 import LeanSVM.Verify.ExitViewAuto
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
   Percolator.Verify.Promise6ProgCompiledRefinement — 6-program compiled refinement via `OpContractAuto`
   (#176 / #206 G2 / #220 Stage 1 & Stage 2). Proves (`[propext, Classical.choice, Quot.sound]`,
   0 `WaveHandlers`, ZERO `coreRebalance`, ZERO `lowerVNav`, arbitrary `0 ≤ s.vNav ≤ s.userCash`): `coreOpContract`
   (21/21 opcodes), `core_compiled_refines_*`, `percolator6_compiled_trace_safe`, `percolator6_multiProg_*`.
   `progAdm` has ZERO `CoreRely`, but the only call from another program into Core that it admits is `InsuranceModule`
-  Op 2 (`Withdraw`). All other instructions that call Core (Insurance deposit, Vault, Reward) are not covered.
+  Op 2 (`Withdraw`). All other instructions that call Core (Insurance deposit, Reward) are not covered.
   Remaining honest boundary: `s.iReserved = 0` matches on-chain `InsuranceModule`'s cap-only queue (`c = 0`). -/
 import LeanSVM.Verify.OpContractAuto
 import Percolator.Verify.PromiseCrossProgram6
@@ -145,7 +144,7 @@ theorem core_txTrace_inv (w : TypedWorld) {c c' : Chain}
     tr hInv
 
 /-! ## 2. Opcode-indexed `CoreOpStep` simulation (ZERO `coreRebalance`, ZERO `lowerVNav`) -/
-def progIdx : Prog → Fin 6 | .core => 0 | .vault => 1 | .insurance => 2 | .reward => 3 | .governance => 4 | _ => 5
+def progIdx : Prog → Fin 6 | .core => 0 | .insurance => 2 | .reward => 3 | .governance => 4 | _ => 5
 def compiledStepOf (w : TypedWorld) (i : Fin 6) (c c' : AccountDb) : Prop :=
   ∃ p : Prog, progIdx p = i ∧ CompiledPercolator6Step w p c c'
 /-- Single resolved-dust sweep step (strictly the 5 `.sweep*` constructors of `CoreStep`). -/
@@ -521,7 +520,7 @@ private theorem rely_preserves_rel {w : TypedWorld} {c c' : AccountDb} {s : W}
   have hEq : dexOf (c.acctOrEmpty w.dexKey) = dexOf (c'.acctOrEmpty w.dexKey) := (congrArg dexOf
     (AgaveAuto.acctOrEmpty_eq_of_lookup hD)).trans (congrArg dexOf (AgaveAuto.acctOrEmpty_eq_of_lookup hD')).symm
   exact ⟨hEq ▸ hR.toDexMatch, (stepFacts_of_rely hRely hR.inv).1, hSlot ▸ hR.slotEq⟩
-/-- Non-Core compiled refinement (`LimitMatcher`/`OracleAmmMatcher` unconditional, 5 companions under `CoreRely`). -/
+/-- Non-Core compiled refinement (`LimitMatcher` unconditional, 4 companions under `CoreRely`). -/
 theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (hp : p ≠ .core) :
     RefinesStep (Percolator6ChainRel w) (CompiledPercolator6Step w p) (AbstractTrace (stepOf cap (progIdx p))) := by
   intro c c' s hR hStep
@@ -530,9 +529,6 @@ theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (h
   | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
       (coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
-  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
-    exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
-      (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)), .refl s⟩
   | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..) (agaveOwnerCheck_implies_coreRely hOwn), .refl s⟩
   | companion _ _ _ _ _ _ _ _ rely => exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..) rely, .refl s⟩
@@ -555,21 +551,21 @@ theorem percolator6_compiled_trace_safe {w : TypedWorld} {rules₀ auth₀ cap :
     | refl => exact .refl _ | step _ h ih => exact .step ih (.step (progIdx h.choose) ⟨_, rfl, h.choose_spec⟩)
   obtain ⟨sₙ, hRₙ, hSafeₙ⟩ := percolator6_compiled_safety_star hRef hR₀ hSafe₀ hMulti
   exact ⟨sₙ, hRₙ, hSafeₙ, hSafeₙ.bucketsConserved, hRₙ.coreVault_le_splBal⟩
-/-- Program ID assignment across the eight compiled programs (`core` fixed at `w.progId`). -/
+/-- Program ID assignment across the six compiled programs (`core` fixed at `w.progId`). -/
 def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .core => w.progId | p => extId p
 /-- Admissibility for `OpContractAuto.MultiProgTxStep` (**100% pure pre-state — ZERO `CoreRely`, ZERO post-state
     existential decomposition!**):
     - `.core`: `CoreAdm w` (compiled 21/21 Core opcodes),
-    - `.limitMatcher` / `.oracleAmm`: distinct program ID + funded accounts (unconditional footprint discharge),
+    - `.limitMatcher`: distinct program ID + funded accounts (unconditional footprint discharge),
     - `.insurance`: EITHER a compiled non-Core-CPI op (`CompanionNonCpiOp .insurance`, Ops 3/4/5 + empty/invalid)
       OR a real 2-level linked Core-CPI `Withdraw` (`LinkedInsWithdrawPre`, `InsuranceModule` Op 2 → `Core` Op 9/25
       → SPL v1 via `linkedCore`),
-    - `.vault` / `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
+    - `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
       discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). For
       `.governance` and `.incentives` these are all their ops, under a nested-policy conforming CPI handler. -/
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
-  | .limitMatcher | .oracleAmm =>
+  | .limitMatcher =>
       fun c ms _ _ _ linked => extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
         ExitViewAuto.ExistingFunded c ms ∧ linked = []
   | .insurance => fun c ms sg ix hCpi linked =>
@@ -607,7 +603,7 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
   Foot := fun ms k => metaIsWritable ms k = true
   sound {c ms sg ix hCpi linked t} hB _ hRun hp hAdm := by
     have hpId : progIdOf w extId p = extId p := match p, hp with
-      | .core, h => absurd rfl h | .limitMatcher, _ | .oracleAmm, _ | .vault, _
+      | .core, h => absurd rfl h | .limitMatcher, _
       | .insurance, _ | .reward, _ | .governance, _ | .incentives, _ => rfl
     have go (hL : linked = []) (hR : CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi)) :
         (commitTx c ms sg t).slot = c.slot ∧ CoreRely w c (commitTx c ms sg t) := by
@@ -623,9 +619,6 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     case limitMatcher =>
       exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
         (LimitBook.Proofs.limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
-    case oracleAmm =>
-      exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
-        (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
     case insurance =>
       rcases hAdm with ⟨hNe, hSys, hSpl, live, hOp, hL⟩ | hLink
       · exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
@@ -638,7 +631,7 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
         (extId := extId) hp hNe hSys hSpl hB live hOp hInc))
   frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
-/-- Unified `OpContract` family over all eight compiled programs. -/
+/-- Unified `OpContract` family over all six compiled programs. -/
 def progContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
     OpContract (progIdOf w extId p) p.dispatch op := match p with
   | .core => coreOpContract w op | _ => nonCoreContract w extId _ op
@@ -816,7 +809,7 @@ theorem compiled_6prog_refinement_witness :
     hRₙ.coreVaultEq.trans (hR₂.coreVaultEq.symm.trans (hR₁.coreVaultEq.trans hVb1)),
     hRₙ.userCashEq.trans (hR₂.userCashEq.symm.trans (hR₁.userCashEq.trans hTc1)), hSplₙ⟩
 section Queue
-open ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame PromiseVaultDelayedExitFwd
+open ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame
 variable {c : Chain} {pid vault receipt owner : Pubkey} {P : AgavePolicy} {ix : ByteArray}
   {ow : Bool} {tail : List TxAccMeta} {t : SvmState}
 
@@ -867,78 +860,7 @@ abbrev QueueResult (P : AgavePolicy) (w : TypedWorld) (p : Prog) {ms sg}
     let y := commitTx c ms sg t
     CompiledPercolator6Step w p c y ∧ effect y
 
-/-- Request and cancel share a single refinement rule. Only the written accounts need an owner
-    proof. The effect can use the local frame to recover every other receipt. -/
-theorem queue_refines {w : TypedWorld} {p : Prog} (hp : p.cpiBearing = true)
-    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {effect : Chain → Prop}
-    (step : ExitStep P pid p.dispatch S dirty t)
-    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid)
-    (view : effect (commitTx c ms sg t)) : QueueResult P w p S dirty effect := by
-  refine ⟨t, step, ?_, view⟩
-  have hOwn := local_agaveNoCoreCpi step.toLocalStepPost core token own
-  rw [← step.exec] at hOwn ⊢
-  exact .companionNonCpi p pid c ms sg ix defaultCpiHandler hp hOwn
-
-private theorem vault_owned (R : Bound pid vault receipt owner c) :
-    ∀ k ∈ [vault, receipt], (c.acctOrEmpty k).owner = pid := by
-  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  exact ⟨R.vOwner, R.rOwner⟩
-
-def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
-  { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
-
 open PromiseDelayedExitFwdKit LeanSVM.Verify.ExitViewAuto
-/-- An owner's request moves exactly the encoded shares into the committed queue.
-    The aggregate coverage premise belongs to the outstanding share ledger. -/
-theorem vault_request_refines (w : TypedWorld) (s : W)
-    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    {pfl perc : Pubkey} {mkts : List TxAccMeta}
-    (S : LocalTxSetup c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] ix pid)
-    (funded : Funded c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)))
-    (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c)
-    {pnl : UInt64} (F : PortfolioReady c
-      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) pfl perc pnl)
-    (fit : (equity (PromiseVaultDelayedExitFwd.pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
-    (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size) (pos : 0 < ixReq ix)
-    (le : ixReq ix ≤ (recOf c receipt).shares) (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
-    (dead : PercolatorVault.DEAD_PV_SHARES ≤ (vaultOf c vault).totalShares - ixReq ix)
-    (idle : (recOf c receipt).pending = 0) (due : c.slot.toNat + (vaultOf c vault).delay.toNat < 2 ^ 64)
-    (cover : (vaultOf c vault).totalPending.toNat + (ixReq ix).toNat ≤ (vaultOf c vault).totalShares.toNat) :
-    QueueResult P w .vault S exitD fun y =>
-      recOf y receipt = requested c vault pfl ix (recOf c receipt) ∧
-      VaultStep (queueView s c vault) (queueView s y vault) := by
-  have nw := Nat.lt_of_le_of_lt cover (vaultOf c vault).totalShares.toNat_lt
-  obtain ⟨t, step, rc, q⟩ := vault_request_withdraw_exists S signed funded R N F fit tag len pos le tot dead idle due nw
-  refine queue_refines rfl core token step (vault_owned R) ⟨rc, ?_⟩
-  unfold queueView
-  rw [q]
-  simp only [MathAuto.toNat_add_eq nw]
-  exact .request _ (UInt64.lt_iff_toNat_lt.mp pos) cover
-
-/-- Committed cancellation gives a real queue transition unless the receipt had no pending shares. -/
-theorem vault_cancel_refines (w : TypedWorld) (s : W)
-    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
-    (funded : Funded c (exitMetas vault receipt owner ow tail))
-    (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
-    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
-    (free : PercolatorVault.pvCancelHeld (vaultOf c vault).exitEpoch (stampOf c receipt) (vaultOf c vault).armed
-      (recOf c receipt).pending = false) :
-    QueueResult P w .vault S exitD fun y =>
-      recOf y receipt = cancelled (recOf c receipt) c.slot ∧
-      if (recOf c receipt).pending = 0 then queueView s c vault = queueView s y vault
-      else VaultStep (queueView s c vault) (queueView s y vault) := by
-  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S funded signed R tag packet pend free
-  refine queue_refines rfl core token step (vault_owned R) ⟨rc, ?_⟩
-  unfold queueView
-  rw [q]
-  split
-  · simp [*]
-  · rename_i ne
-    simp only [UInt64.toNat_sub_of_le _ _ pend]
-    exact .cancel (recOf c receipt).pending.toNat (Nat.pos_of_ne_zero fun z =>
-      ne (UInt64.toNat_inj.mp z)) (UInt64.le_iff_toNat_le.mp pend)
 end Queue
 
 section Insurance

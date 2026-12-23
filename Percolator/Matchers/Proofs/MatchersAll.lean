@@ -1,7 +1,6 @@
 import LeanSVM.Verify.Hygiene
 import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Proofs.Matcher
-import Percolator.Matchers.Proofs.OracleAmmMatcher
 import Percolator.Matchers.Proofs.MatcherCalleeContract
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Matchers.Proofs.LimitHistory
@@ -13,11 +12,9 @@ import Percolator.Matchers.Proofs.LimitExample
 /-!
 # Percolator.Matchers.Proofs.MatchersAll
 
-Master proof bundle closing the 8 universal security promises and the 8 concrete
-outer-existential (`∃`) non-vacuity witnesses (`*NV`) of the two quote matchers, and the sentences of the Limit
-order book:
-- `Percolator.Matcher` (4 universal + 4 `*NV`)
-- `Percolator.OracleAmmMatcher` (4 universal + 4 `*NV`)
+Master proof bundle closing the 4 universal security promises and the 4 concrete
+outer-existential (`∃`) non-vacuity witnesses (`*NV`) of the quote matcher, and the sentences of the Limit
+order book.
 
 Runs `LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Matchers."` and verifies zero
 transitive imports of `Percolator.Core.*` / `PercolatorCore.*`.
@@ -32,9 +29,9 @@ theorem limitBook_complete : LimitBookPromises :=
   ⟨onlySixCalls, accountCounts, onlyIf, effects, works, fillWorks, Example.someFill, limitAndSize, linksAreMutual,
     ownerStays, neverGrows, neverBeyondSize, marketOrderPrice⟩
 
-/-- Master closure theorem proving the 8 universal promises + 8 `*NV` witnesses. -/
+/-- Master closure theorem proving the 4 universal promises + 4 `*NV` witnesses. -/
 theorem matchers_all_complete : MatchersAllPromises :=
-  ⟨matcher_complete, limitBook_complete, oracleAmm_complete⟩
+  ⟨matcher_complete, limitBook_complete⟩
 
 -- Listed: statements with a witness that is fixed in a way the check cannot follow (lean-svm#223).
 -- `limitBook_complete`: `slot` is fixed by `∀ j < d.count` in `Attributes`.

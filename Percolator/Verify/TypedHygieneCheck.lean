@@ -3,14 +3,11 @@ import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
-import Percolator.Verify.VaultRedemptions
 import Percolator.Verify.ResolveWinnerHaircut
 import Percolator.Verify.ResolvedClaims
 import Percolator.Verify.AdlDustBoundary
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
-import Percolator.Verify.VaultAmmExitTrigger
-import Percolator.Verify.OracleAmmExit
 import Percolator.Verify.RiskArith
 import Percolator.Verify.RiskTradeArith
 import LeanSVM.Verify.Hygiene

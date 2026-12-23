@@ -4,7 +4,7 @@ import Percolator.Insurance.Audit.InsuranceRequest
 /-! Promises of Op 1 `Deposit`.
 
 WARNING: while the market has lent out insurance money, an insurance pool takes no deposit. It takes them again once the
-money is repaid, which happens when losing portfolios are refreshed; anybody can do that.
+money is repaid, which happens when losing portfolios are refreshed. Anybody can do that.
 
 Data after the first 17 bytes is ignored. -/
 

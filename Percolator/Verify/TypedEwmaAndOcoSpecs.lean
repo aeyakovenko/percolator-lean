@@ -10,9 +10,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM
 open Percolator Percolator.EwmaOracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit
 namespace Percolator.Verify.TypedEwmaAndOcoSpecs
-theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
-    ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
-  split <;> rfl
 /-- One accepted price decision, in a market with open positions, moves the mark by at most
 `allowed`. -/
 def CrankStepBounded : Prop :=
