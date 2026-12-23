@@ -94,6 +94,6 @@ def handle (input : Ptr) : SolanaM Unit := do
   unroll_branch [handler, closeOne, cutIndex, marketSpec, portfolioSpec, matchLegAt2, findLegIdx2,
       LeanSVM.Verify.DslLoop.findMapList, LeanSVM.Verify.DslLoop.queryFail, LeanSVM.Verify.Query.branch,
       VerifiedHandlerNEv.mk2, VerifiedHandlerNEv.run, VerifiedHandlerNEv.toUpdateNEv, UpdateNEv.run, wordStoresN]
-    (handler.run (pure 0) ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, pid⟩)
+    (handler.run (pure 0) (Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl) ix pid))
 
 end Percolator.Core.Impl.ClearPosition
