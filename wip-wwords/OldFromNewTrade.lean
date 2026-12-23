@@ -2,8 +2,8 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.TradeText
 
 /-! Old sentences about Ops 11 and 23 (`AbstractTradeAndLiqSpecs`, `PromiseCoreTradeFwd`, `PromiseCoreBackwardSafety`,
-`PromiseCoreLiqAndAdl`), from the sentences of `B/trade_promises_wmain_v9.lean` alone. To build: copy `TradeText.lean`
-(v9 plus a stand-in for `AfterCall`) to `Percolator/Core/Audit/TradeText.lean`. Text built on `core-landing`
+`PromiseCoreLiqAndAdl`), from the sentences of ``wip-wmain/trade_promises_v10.lean` (core-386-wmain b32e610b)` alone. To build: copy `TradeText.lean`
+(v10 plus a stand-in for `AfterCall`) to `Percolator/Core/Audit/TradeText.lean`. Text built on `core-landing`
 06bff382. -/
 set_option autoImplicit false
 
@@ -22,9 +22,9 @@ theorem trade_both_signed (signed : BothSigned) (t : Pair) (ok : t.ok) :
 
 theorem offer_auth (chose : TakerSignedMakerChose) (t : Offer) (ok : t.ok) :
     t.takerOwner.signed ∧ t.taker.before.owner = t.takerOwner.key ∧ t.maker.before.matcherCtx = t.ctx.key ∧
-    t.ctx.old.owner = t.matcher.key ∧ t.matcher.key ≠ t.pid ∧ 1 ≤ t.traded.length ∧ t.traded.length ≤ 8 := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, to, ts, mc, -, own, np, -, one, eight, -⟩ := chose t ok
-  exact ⟨ts, to, mc, own, np, one, eight⟩
+    t.ctx.old.owner = t.matcher.key ∧ t.matcher.old.executable ∧ t.matcher.key ≠ t.pid ∧ 1 ≤ t.traded.length ∧ t.traded.length ≤ 8 := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, to, ts, mc, -, own, ex, np, -, one, eight, -⟩ := chose t ok
+  exact ⟨ts, to, mc, own, ex, np, one, eight⟩
 
 /-- `matcherHeader_valid`, `matcherLeg_valid`: only a valid quote is used. -/
 theorem offer_quotes_valid (good : OnlyGoodAnswers) (t : Offer) (ok : t.ok) :
@@ -51,7 +51,27 @@ theorem handOff_adds (f : Fill) (c : Chain) (two : f.buyer ≠ f.seller) (over :
 theorem adds_needs_im (needs : MoreNeedsAll) (d : Deal) (happened : Happened d) (p : Pubkey) (mine : p ∈ [d.a, d.b])
     (f : Fill) (hf : f ∈ d.fills) (adds : 0 < f.adds d.before p) :
     (initialMargins d.after p : Int) ≤ cash d.after p + credit d.after p :=
-  (needs d happened p mine (.inl ⟨f, hf, adds⟩)).2.2.2
+  (needs d happened p mine).2 ⟨f, hf, .inl adds⟩
+
+/-! ### Who only closes (the old reduce) -/
+
+theorem close_adds_nothing (f : Fill) (c : Chain) (long : (f.qty : Int) ≤ -position c f.buyer f.market)
+    (short : (f.qty : Int) ≤ position c f.seller f.market) (p : Pubkey) : f.adds c p = 0 := by
+  have all : f.bothClose c = f.qty := by unfold Fill.bothClose; omega
+  have over : f.handedOver c = 0 := by unfold Fill.handedOver; omega
+  have opened : f.bothOpen c = 0 := by unfold Fill.bothOpen; omega
+  unfold Fill.adds
+  rw [over, opened]; split <;> rfl
+
+/-- Closing at a price inside the band needs no initial margin. -/
+theorem close_needs_no_initial (f : Fill) (c : Chain) (long : (f.qty : Int) ≤ -position c f.buyer f.market)
+    (short : (f.qty : Int) ≤ position c f.seller f.market) (inside : ¬ f.Outside c) (p : Pubkey) :
+    ¬ NeedsInitial c p [f] := by
+  rintro ⟨g, hg, h⟩
+  rw [List.mem_singleton.mp hg] at h
+  rcases h with h | h
+  · rw [close_adds_nothing f c long short p] at h; exact absurd h (Nat.lt_irrefl 0)
+  · exact inside h.1
 
 /-! ### Credit (`creditedLegPnl_le`, `fundedLegPnl_le`, `creditedLegPnl_stale`) -/
 

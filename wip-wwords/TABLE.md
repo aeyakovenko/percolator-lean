@@ -43,6 +43,13 @@ Read on main 85566425, core-landing 0aa54050, core-386-wmain b84f0158, wrip-cran
   with open positions is covered (`unsigned`, `marks`, `books`).
 - Outflow list: every non-paying row keeps the vault (OldFromNewOutflow.lean).
 
+## Reduce row on v10 (core-386-wmain b32e610b; wins over the v9 lines above)
+- At the mark: follows (`bilateral_close`), after both are up to date in every other market; plus `Sane`, `VaultCovers`.
+- Closing at a price inside the band: adds nothing and needs no initial margin (`close_adds_nothing`,
+  `close_needs_no_initial`); who pays still needs young prices and full maintenance locks.
+- Outside the band the payer needs initial margins too (old call: any price up to `MAX_PRICE`).
+- Matcher executable: now said (`Offer.Allowed`), follows.
+
 ---- trade ----
 # Old trade/liquidation/ADL promises vs the new sentences (by reading only, no build)
 
