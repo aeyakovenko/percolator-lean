@@ -401,6 +401,27 @@ theorem missing_none {free : UInt64} {l : List Position} (enough : total debtOf 
   unfold missingOf total at *
   omega
 
+/-- If the free money does not cover all debts, a part of some debt is missing. -/
+theorem missing_some {free : UInt64} {l : List Position} (short : freeOf free l < total debtOf l) :
+    ∃ (i : Nat) (hi : i < l.length), 0 < missingOf free l i hi := by
+  refine Classical.byContradiction fun none => ?_
+  have covered : ∀ n ≤ l.length, total debtOf (l.take n) ≤ freeOf free l := by
+    intro n
+    induction n with
+    | zero => exact fun _ => Nat.zero_le _
+    | succ n ih =>
+      intro le
+      have before := ih (Nat.le_of_succ_le le)
+      have here : missingOf free l n le = 0 := Nat.eq_zero_of_not_pos fun h => none ⟨n, le, h⟩
+      unfold missingOf at here
+      unfold total at *
+      rw [List.take_succ_eq_append_getElem le, List.map_append, List.sum_append]
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+      omega
+  have all := covered l.length (Nat.le_refl _)
+  rw [List.take_length] at all
+  omega
+
 /-- After settling and paying, for every position. -/
 theorem paid_exact {free free' : UInt64} {l s t : List Position} {w : Purse}
     (h1 : (settleAll ⟨free, 0⟩ l).eval = .ok (w, s)) (h2 : (payAll w.free s).eval = .ok (free', t)) :
@@ -430,6 +451,20 @@ theorem paid_exact {free free' : UInt64} {l s t : List Position} {w : Purse}
       unfold debtOf
       omega
     exact amount ▸ done
+
+/-- What the buffer pays for the part of a debt that is missing when a position is closed. -/
+theorem close_exact {q q' : Position} (h : (close q).eval = .ok q') :
+    let paid := min q.debt.toNat q.rest.buffer.toNat
+    Flows q.pool q'.pool paid 0 ∧ q'.pool.owed = q.pool.owed ∧ q'.rest.buffer.toNat + paid = q.rest.buffer.toNat ∧
+    q'.rest.bufferPaidEver = q.rest.bufferPaidEver + UInt64.ofNat paid := by
+  simp only [close, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  obtain ⟨_, -, p, h1, _, -, _, -, _, -, _, -, _, -, rfl⟩ := h
+  obtain ⟨flows, owed⟩ := collect_flows h1
+  have m := least_toNat q.debt q.rest.buffer
+  have s := sub_toNat (a := q.rest.buffer) (b := least q.debt q.rest.buffer) (by omega)
+  refine ⟨m ▸ flows, owed, ?_, ?_⟩ <;> dsimp only
+  · omega
+  · exact congrArg _ (ofNat_eq m)
 
 /-- **The refresh in plain numbers.** All debts are paid. What is left fills the locks in the order of the list. -/
 theorem refreshAll_exact {free free' : UInt64} {l r : List Position} (h : (refreshAll free l).eval = .ok (free', r)) :

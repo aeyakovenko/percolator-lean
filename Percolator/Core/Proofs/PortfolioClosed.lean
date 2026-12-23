@@ -202,31 +202,44 @@ def Left (long : Bool) (m : Market) (q0 q : Position) (m' : Market) : Prop :=
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 
 /-- **What mode 0 computes and what the markets then hold.** The call reads one position for each passed market
-    (`mine`). `closeAll` succeeds for them, and each market holds the numbers that it gives. -/
+    (`mine`). `closeAll` succeeds for them, and each market holds the numbers that it gives. `u` are the positions
+    after all debts were paid as far as possible, before any was closed. -/
 theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling (closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok) :
-    ∃ free r, (closeAll (portfolioRec d.c (d.key 1)).capital (mine d)).eval = .ok (free, r) ∧
-      r.length = (d.passed Market.readBytes).length ∧
-      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lt' : p < r.length),
+    ∃ free w s u r, (closeAll (portfolioRec d.c (d.key 1)).capital (mine d)).eval = .ok (free, r) ∧
+      (settleAll ⟨(portfolioRec d.c (d.key 1)).capital, 0⟩ (mine d)).eval = .ok (w, s) ∧
+      (∃ left, (payAll w.free s).eval = .ok (left, u)) ∧
+      u.length = (d.passed Market.readBytes).length ∧ r.length = (d.passed Market.readBytes).length ∧
+      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lu : p < u.length) (lr : p < r.length),
         let k := (d.passed Market.readBytes)[p].key
-        ∃ q0, (Portfolio.closeIfBroke q0).eval = .ok r[p] ∧
-          Left ((placeAt (tableOf d) (recordOf (tableOf d) k)).side == SIDE_LONG) (marketRec d.c k) q0 r[p]
+        (Portfolio.closeIfBroke u[p]).eval = .ok r[p] ∧
+          Left ((placeAt (tableOf d) (recordOf (tableOf d) k)).side == SIDE_LONG) (marketRec d.c k) u[p] r[p]
             (marketRec d.after k) := by
-  obtain ⟨s1, s2, settled, free, spare, r, first, decided, second, length, each⟩ :=
+  obtain ⟨s1, s2, settled, free, spare, u, r, first, decided, before, second, lengths, length, each⟩ :=
     booked payOrClose_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
       rfl) wf d ran ok
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at decided
   obtain ⟨_, broke, rfl⟩ := decided
-  refine ⟨spare, r, Portfolio.closeWalk_iff.mp ?_, length, fun p lt lt' => ?_⟩
+  have none : excess s1.a s1.b = 0 := Portfolio.eq_zero (by
+    have := UInt64.lt_iff_toNat_lt.mp (Portfolio.require_ok broke)
+    rw [Settle.excess_toNat]
+    omega)
+  refine ⟨spare, _, settled, u, r, Portfolio.closeWalk_iff.mp ?_, first, ?_, lengths, length, fun p lt lu lr => ?_⟩
   · simp only [Portfolio.closeWalk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     exact ⟨_, first, _, broke, _, second, rfl⟩
-  · obtain ⟨s, v, ⟨-, _, _, q0, last, written⟩, new⟩ := each p lt lt'
+  · obtain ⟨t, paid, -, same⟩ := (Portfolio.walk_iff first).mp before
+    dsimp only at same
+    rw [none, Portfolio.fillLocks_zero, Portfolio.each_pure] at same
+    obtain rfl : t = u := Except.ok.inj same
+    exact ⟨_, paid⟩
+  · obtain ⟨s, v, ⟨-, last, _, _, written⟩, new⟩ := each p lt lu lr
     obtain ⟨facts, -⟩ := facts wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1
-    refine ⟨q0, last, ?_⟩
+    refine ⟨last, ?_⟩
+    generalize u[p] = q0 at *
     generalize (d.passed Market.readBytes)[p] = a at *
     obtain ⟨m, -, -, isAt⟩ := mem_passed member
     have data := congrArg (fun a : ChainAcct => Market.readBytes a.data) new
