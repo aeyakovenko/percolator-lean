@@ -56,6 +56,6 @@ theorem close (d : Attempt Impl.PortfolioProgram.closeBroken.entry IxOp.liquidat
     unfold Attempt.committed
     rw [entry, finished]
   exact ⟨r, fine, rfl, rfl, rfl, rfl, committed,
-    ⟨rfl, show byteArrayRead r.ix 1 = 0 by rw [PortfolioRan.close_data fine]; rfl⟩⟩
+    rfl⟩
 
 end Percolator.Core.Proofs.PortfolioCalls

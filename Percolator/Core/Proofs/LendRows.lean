@@ -71,7 +71,7 @@ theorem not_size {c : Chain} {pid dex k x : Pubkey} {n : Nat} (was : MarketOf c 
     (size : (c.acctOrEmpty x).data.size = n) (other : n ≠ Rec.Market.size.toNat) : k ≠ x := fun same =>
   other (size.symm.trans (same ▸ was.2.1))
 
-theorem sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧
+private theorem sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧
     Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat ∧ Rec.Dex.size.toNat ≠ Rec.Market.size.toNat := by decide
 
 theorem of_within {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
@@ -525,3 +525,6 @@ theorem pricesMoveOnlyInAPriceUpdate : PricesMoveOnlyInAPriceUpdate := by
     ⟨metas, sg, data, calls, eq, signed⟩
 
 end Percolator.Core.Proofs.Lend
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.lendsOnlyUpToTheLimit"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"

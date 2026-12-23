@@ -322,7 +322,7 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   obtain ⟨only, data, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 424 := by
-    rcases which with h | ⟨h, -⟩
+    rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)

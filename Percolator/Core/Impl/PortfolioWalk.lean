@@ -3,7 +3,7 @@ import LeanSVM.Verify.PassedWalk
 import Percolator.Core.Impl.Portfolio
 
 /-!
-# Refresh (`[10]`) and closing broke positions (`[12, 0]`), for a whole portfolio
+# Refresh (`[10]`) and closing broke positions (`[12]`), for a whole portfolio
 
 Accounts: dex, portfolio, then all markets of the portfolio in ascending market number. Anybody may call.
 Both calls are a `Walk`: it checks every market, and finds the position that names it.
@@ -171,11 +171,8 @@ def refresh := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
     return { s with c := excess s.a s.b })
   pay fun w => poolWords w .nil
 
-/-- `[12, 0]`: refused if no position is broke. -/
-def closeBroken := walk 2
-  (do
-    check ((← ixLen) == 2) Err.invalidInstructionData
-    check ((← argByteAt 1) == 0) Err.invalidInstructionData)
+/-- `[12]`: refused if no position is broke. -/
+def closeBroken := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
   (fun s => do
     Scalar.require (s.a < s.b) PErr.positionHealthy
     return { s with c := excess s.a s.b })

@@ -5,7 +5,7 @@ import Percolator.Audit.ExitStep
 
 The two parser-level rejections behind the reject arms of `ExitStepIff`, proved once per parser:
 too few accounts (`parseStrict2/3/4/7`, `parsePrefixStrict`, and the `num ≥ k` check that each of them
-and Vault Op 5 run first) and a duplicated key in the strict prefix (`parseStrict2/3/4`).
+runs first) and a duplicated key in the strict prefix (`parseStrict2/3/4`).
 -/
 
 set_option autoImplicit false
@@ -50,12 +50,6 @@ theorem err_of_bind_parse {α : Type} {m : SolanaM α} {f : α → SolanaM Unit}
   cases hm : m s with
   | ok r t => exact absurd hm (h r t)
   | err e t => exact ⟨e, t, err_bind hm⟩
-
-theorem succeeded_false_of_parse {α : Type} {m : SolanaM α} {f : α → SolanaM Unit} {s : SvmState}
-    (h : ∀ r t, m s ≠ .ok r t) : Contract.succeeded ((m >>= f) s) = false := by
-  obtain ⟨e, t, he⟩ := err_of_bind_parse (f := f) h
-  rw [he]
-  rfl
 
 section Short
 

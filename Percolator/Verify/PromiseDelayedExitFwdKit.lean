@@ -39,29 +39,6 @@ theorem request_matures_of_step {Rec : Type} {P : AgavePolicy} {c : Chain} {ms :
   exact ⟨t, _, step, rfl, wait_of_delay slotFit, stored', stored' ▸ pos,
     stored' ▸ unlockEq ▸ UInt64.le_refl _⟩
 
-/-- Shared two-account `Query.Update2.Safe` helper for distinct, writable, program-owned accounts. -/
-theorem twoAcct_safe {ι : Type} {x : Query.Inputs ι} {v r : ι} {sz₁ sz₂ : UInt64}
-    {fs₁ fs₂ : Contract.Words}
-    (ne : (!decide (x.key v = x.key r)) = true)
-    (wrV : x.writable v = true) (ownV : decide ((x.acct v).owner = x.pid) = true)
-    (szV : UInt64.ofNat (x.acct v).data.size = sz₁)
-    (wrR : x.writable r = true) (ownR : decide ((x.acct r).owner = x.pid) = true)
-    (szR : UInt64.ofNat (x.acct r).data.size = sz₂)
-    (fit₁ : ∀ f ∈ fs₁, f.1.toNat + 8 ≤ sz₁.toNat)
-    (fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ sz₂.toNat) :
-    x.key v ≠ x.key r ∧ x.writable v = true ∧ (x.acct v).owner = x.pid ∧
-      Contract.Fits (x.acct v).data.size fs₁ ∧
-      x.writable r = true ∧ (x.acct r).owner = x.pid ∧ Contract.Fits (x.acct r).data.size fs₂ := by
-  have vSize : sz₁.toNat ≤ (x.acct v).data.size := by
-    rw [← szV, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
-  have rSize : sz₂.toNat ≤ (x.acct r).data.size := by
-    rw [← szR, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
-  simp only [Bool.not_eq_true'] at ne
-  exact ⟨of_decide_eq_false ne, wrV, of_decide_eq_true ownV, fun f hf => Nat.le_trans (fit₁ f hf) vSize,
-    wrR, of_decide_eq_true ownR, fun f hf => Nat.le_trans (fit₂ f hf) rSize⟩
-
 /-- Any non-empty account in a `LedgerFunds` chain has nonzero lamports. -/
 theorem live_of_data_pos {c : Chain} {k : Pubkey} (funded : LedgerFunds c)
     (hPos : 0 < (c.acctOrEmpty k).data.size) : (c.acctOrEmpty k).lamports ≠ 0 := by

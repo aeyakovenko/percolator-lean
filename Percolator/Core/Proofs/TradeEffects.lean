@@ -602,7 +602,8 @@ private theorem book_both {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' 
   exact ⟨by omega, by omega⟩
 
 /-- Insurance stays with the market, only lent: insurance and lent insurance keep their sum, the pool and lent
-    insurance are never both nonzero, and no more is lent than `bps` of the sum, unless it was lent before. -/
+    insurance are never both nonzero, and no more is lent than `bps` of the sum (as far as a field holds it),
+    unless it was lent before. -/
 structure Lent (bps : Nat) (p p' : Pool) : Prop where
   total : p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat
   one : p.cash = 0 ∨ p.lent = 0 → p'.cash = 0 ∨ p'.lent = 0
@@ -650,7 +651,9 @@ private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGain
       rw [l3, ite_eq_left (by rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]; exact can)] at l5
       omega
     · exact Nat.zero_le _
-  rw [back] at cap
+  have scaled : limit.toNat ≤ min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 := by
+    rw [cap]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
   have grown := add_toNat (a := p.lent) (b := paid - least paid p.cash) (by
     have := limit.toNat_lt
     have := p.lent.toNat_lt

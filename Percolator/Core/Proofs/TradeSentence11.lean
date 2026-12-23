@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeSentences
+import Percolator.Core.Proofs.MarginBound
 
 /-!
 # Sentence 11 of the trade, from `Done`: nothing else changes, and `Sane` is true again
@@ -747,8 +748,14 @@ theorem sum_stays {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k 
 /-- `Sane` is true again. -/
 theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     Sane d.after d.pid d.dex := by
-  refine ⟨fun ps nodup all k isM => ?_, fun p isP => ?_, fun k isM => ?_, fun k is => ?_⟩
-  · have isM0 := (kinds_after done k).1.mp isM
+  have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf d.after d.pid d.dex p) →
+      ∀ k, MarketOf d.after d.pid d.dex k → let m := marketAt d.after k
+        heldIn d.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+        heldIn d.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+        heldIn d.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+        heldIn d.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
+    intro ps nodup all k isM
+    have isM0 := (kinds_after done k).1.mp isM
     have before (ps : List Pubkey) (nodup : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p) :=
       sane.1 ps nodup all k isM0
     by_cases traded : k ∈ d.fills.map (·.market)
@@ -778,6 +785,26 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
     rw [acct]
     exact ⟨keep _ _ fun ps n a => (before ps n a).1, keep _ _ fun ps n a => (before ps n a).2.1,
       keep _ _ fun ps n a => (before ps n a).2.2.1, keep _ _ fun ps n a => (before ps n a).2.2.2⟩
+  have limited : ∀ k, MarketOf d.after d.pid d.dex k → Limits (marketAt d.after k) := by
+    intro k isM
+    have isM0 := (kinds_after done k).1.mp isM
+    by_cases traded : k ∈ d.fills.map (·.market)
+    · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+      obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+      rw [fd.market]
+      exact (limits_after done sane mem fd.run).1
+    have two : ¬ (k = d.a ∨ k = d.b) := fun h => by
+      have isP := (trader_of done h).2.2.2.2.2
+      have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+      exact sizes (isP.2.1.symm.trans isM0.2.1)
+    have acct : marketAt d.after k = marketAt d.before k := by
+      rcases stranger_of done (fun h => two (.inl h)) (fun h => two (.inr h)) traded with h | ⟨h, -⟩
+      · unfold marketAt
+        rw [h]
+      · exact absurd isM0.1 h
+    rw [acct]
+    exact sane.2.2.1 k isM0
+  refine ⟨summed, fun p isP => ?_, limited, fun k is => ?_⟩
   · have isP0 := (kinds_after done p).2.1.mp isP
     have shape := sane.2.1 p isP0
     -- a market of a position keeps its number and status
@@ -800,7 +827,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
       rw [pos] at hl
       obtain ⟨m, id, rest⟩ := shape.2.2.2 l hl
       refine ⟨(kinds_after done _).1.mpr m, by rw [(stays _ m).1]; exact id, rest.1, rest.2.1, rest.2.2.1,
-        fun h => by rw [(stays _ m).2]; exact rest.2.2.2 h⟩
+        fun h => by rw [(stays _ m).2]; exact rest.2.2.2.1 h, rest.2.2.2.2⟩
     case pos =>
       obtain ⟨-, -, others, free, sums, -⟩ := trader_of done two
       refine ⟨sums, free, done.once p (by simpa using two), fun l hl => ?_⟩
@@ -813,7 +840,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
         unfold legsIn at inLegs
         obtain ⟨m, id, rest⟩ := shape.2.2.2 l (List.mem_filter.mp inLegs).1
         exact ⟨(kinds_after done _).1.mpr m, by rw [(stays _ m).1]; exact id, rest.1, rest.2.1, rest.2.2.1,
-          fun h => by rw [(stays _ m).2]; exact rest.2.2.2 h⟩
+          fun h => by rw [(stays _ m).2]; exact rest.2.2.2.1 h, rest.2.2.2.2⟩
       case pos =>
         obtain ⟨f, mem, isF⟩ := List.mem_map.mp traded
         have isM := (done.markets f mem).1
@@ -862,7 +889,21 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
               exact ⟨fun h => absurd h.symm d_.2, fun h => absurd h b⟩
           · rw [ite_eq_left a, oneSide.resolve_left a, UInt64.add_zero]
             exact ⟨fun h => absurd h.symm d_.1, fun h => absurd h a⟩
-        refine ⟨(kinds_after done _).1.mpr isM, ?_, ?_, side3, flatIff, fun _ => ?_⟩
+        have small : l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
+          by_cases flat : l.side = SIDE_FLAT
+          · obtain ⟨mm0, im0⟩ := MarginBound.flat_none sums hl flat
+            rw [mm0, im0]
+            exact ⟨Nat.zero_le _, Nat.zero_le _⟩
+          · have inAfter := (kinds_after done _).1.mpr isM
+            have held := summed [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) f.market inAfter
+            have own_ : f.market = l.market := holds.place.2.1.symm
+            rw [own_] at held inAfter
+            have inside := MarginBound.inside hl side3 flatIff held.1 held.2.1
+            have bound := MarginBound.margins_le l _ (limited _ inAfter) inside
+            have now_ := settled_after done sane p (by simpa using two) l hl flat
+            rw [now_.2.1, now_.2.2]
+            exact bound
+        refine ⟨(kinds_after done _).1.mpr isM, ?_, ?_, side3, flatIff, fun _ => ?_, small.1, small.2⟩
         · rw [now.1]
           exact holds.place.2.2
         · by_cases flat : l.side = SIDE_FLAT
@@ -889,23 +930,6 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
           · change (f.m d.before).status = STATUS_WINDDOWN at h
             rw [h] at r
             exact absurd r (by decide)
-  · have isM0 := (kinds_after done k).1.mp isM
-    by_cases traded : k ∈ d.fills.map (·.market)
-    · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
-      obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
-      rw [fd.market]
-      exact (limits_after done sane mem fd.run).1
-    have two : ¬ (k = d.a ∨ k = d.b) := fun h => by
-      have isP := (trader_of done h).2.2.2.2.2
-      have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
-      exact sizes (isP.2.1.symm.trans isM0.2.1)
-    have acct : marketAt d.after k = marketAt d.before k := by
-      rcases stranger_of done (fun h => two (.inl h)) (fun h => two (.inr h)) traded with h | ⟨h, -⟩
-      · unfold marketAt
-        rw [h]
-      · exact absurd isM0.1 h
-    rw [acct]
-    exact sane.2.2.1 k isM0
   · have is0 : MarketOf d.before d.pid d.dex k ∨ PortfolioOf d.before d.pid d.dex k :=
       is.imp (kinds_after done k).1.mp (kinds_after done k).2.1.mp
     rw [(kinds_after done k).2.2.1 is0]

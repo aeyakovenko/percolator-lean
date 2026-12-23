@@ -98,6 +98,8 @@ structure Good (status units gain : UInt8) : Prop where
     l.market = key 11 ∧ l.marketId = (marketAt (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
     l.rawBasis = 1 ∧ (marketAt (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
     l.entryK = index (marketAt (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64
+  small : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
+    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57
   limits : Limits (marketAt (chain status units gain) (key 11))
   owed : owedBy (chain status units gain) (key 1) (key 10) (key 11) = 0 ∧
     owedBy (chain status units gain) (key 1) (key 10) (key 12) = 8 ∧ tokens (chain status units gain) (key 13) = 8
@@ -161,7 +163,7 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
     have open_ : SIDE_LONG ≠ SIDE_FLAT := by decide
     rw [l1, l2, l3, l4]
     exact ⟨g.isMarket, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
-      fun _ => l5⟩
+      fun _ => l5, g.small.1, g.small.2⟩
   · obtain rfl := g.only_market hk
     exact g.limits
   · rcases hk with hk | hk
@@ -226,7 +228,7 @@ local macro "fast!" : tactic => `(tactic| (
   decide +kernel))
 
 local macro "good!" : term => `(⟨by unfold MarketOf; decide +kernel, by unfold PortfolioOf; decide +kernel,
-  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!,
+  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!, by fast!,
   by unfold Limits; decide +kernel,
   by unfold owedBy MarketOf PortfolioOf tokens; decide +kernel,
   by unfold AgaveTxBounds; decide +kernel⟩)

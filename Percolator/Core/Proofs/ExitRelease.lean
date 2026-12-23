@@ -352,7 +352,7 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
   have works : ∀ (op : UInt8) (ix : ByteArray) (small : ix.size ≤ 2) (long : (0 : UInt64).toNat < ix.size)
       (byte : byteArrayRead ix 0 = op), let r := h.call op ix small long byte
       (ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ r.mine, ¬ r.Broke l) → r.ok) ∧
-      (ix = ⟨#[IxOp.liquidate, 0]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
+      (ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
         (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok) := by
     intro op ix small long byte r
     obtain ⟨up, each, keys⟩ := writableAll op ix small long byte
@@ -364,18 +364,16 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
       rw [← keys, List.map_map] at rising
       exact rising
   let r0 := h.call IxOp.refreshLeg ⟨#[IxOp.refreshLeg]⟩ (by decide) (by decide) (by decide)
-  let r1 := h.call IxOp.liquidate ⟨#[IxOp.liquidate, 0]⟩ (by decide) (by decide) (by decide)
+  let r1 := h.call IxOp.liquidate ⟨#[IxOp.liquidate]⟩ (by decide) (by decide) (by decide)
   by_cases broke : ∃ l ∈ positions c p, r1.Broke l
   · have ok : r1.ok := by
       refine (works _ _ (by decide) (by decide) (by decide)).2 rfl broke fun l inside isBroke => ?_
       rcases can l inside with down | resolved | active
       · exact .inl down
       · have open_ : l.side ≠ SIDE_FLAT := fun flat => flat_not_broke r1 flat isBroke
-        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2 open_)
+        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
       · exact .inr active
-    obtain ⟨ready, move, legs⟩ := moved keeps h r1 (.inr ⟨rfl, by
-        change byteArrayRead ⟨#[IxOp.liquidate, 0]⟩ 1 = 0
-        decide⟩) ok rfl rfl rfl rfl
+    obtain ⟨ready, move, legs⟩ := moved keeps h r1 (.inr rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2
     let d : Attempt Impl.PortfolioProgram.closeBroken.entry IxOp.liquidate 0 :=
       { c := c, pid := pid, sg := [], ix := r1.ix, metas := r1.metas, cpi := r1.cpi, linked := r1.linked,

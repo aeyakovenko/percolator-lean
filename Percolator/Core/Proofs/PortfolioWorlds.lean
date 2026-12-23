@@ -125,13 +125,16 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
 /-! ### What the kernel checks -/
 
-def marketHolds (s : Spec) : Prop :=
-  let m := marketOf s
-  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
-  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
+def positionHolds (s : Spec) : Prop :=
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
   (s.side = SIDE_FLAT → s.lock = 0)
+instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; infer_instance
+
+def marketHolds (s : Spec) : Prop :=
+  let m := marketOf s
+  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧ positionHolds s
 
 /-- Everything about one world that is not true of all of them. -/
 structure Holds : Prop where
@@ -369,9 +372,9 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       obtain ⟨s, m', rfl⟩ := List.mem_map.mp m
       obtain ⟨-, -, -, -, sides, empty, some, live, -⟩ := h.each s m'
       change MarketOf _ _ _ (place s) ∧ s.id = (marketAt (chain w) (place s)).marketId ∧ _ ∧ _ ∧ _ ∧
-        (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _)
+        (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _) ∧ _ ∧ _
       rw [market_rec h m']
-      exact ⟨is_market h m', rfl, some, sides, empty, live⟩
+      exact ⟨is_market h m', rfl, some, sides, empty, live, Nat.zero_le _, Nat.zero_le _⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
     exact (h.each s m).2.2.1

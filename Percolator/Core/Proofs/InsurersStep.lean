@@ -103,6 +103,7 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
     exact .data (by rw [kept done (.inl is.1) (notOne _ done.records.1) (notOne _ done.records.2) traded])
 
 open Percolator.Core.Impl.TradeFill in
+/-- A takeover only lends insurance, within the market's limit. -/
 theorem takeover_lent {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
     {m m' : Book} {x y x' y' : Position} {p q p' q' : Purse}
     (run : (Impl.Takeover.takeOver t feeBps asks gains young other m x y p q).eval = .ok (m', (x', p'), (y', q'))) :
