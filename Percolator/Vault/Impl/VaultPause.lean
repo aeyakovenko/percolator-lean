@@ -1,4 +1,4 @@
-import Percolator.Vault.Impl.VaultSpecs
+import Percolator.Vault.Impl.VaultQueue
 import Percolator.Matchers.Impl.OracleAmmBase
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TransactionHandler
@@ -8,12 +8,12 @@ import LeanSVM.Verify.DslBoundCpiExt
 /-!
 # Percolator.Vault.Impl.VaultPause
 
-Op 7 Pause. Accounts: vault, portfolio, authority, matcher program, matcher context. Writes the slot into the vault
-and tells the vault's AMM to stop. Nothing dispatches to it yet.
+Op 7 Pause. Accounts: vault, portfolio, authority, matcher program, matcher context, then the markets of the open
+positions. Writes the slot into the vault and tells the vault's AMM to stop. Nothing dispatches to it yet.
 -/
 namespace Percolator.PercolatorVault.Queue
 
-open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query
+open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslLoop
 open LeanSVM.Verify.VerifiedHandler (AccountSpec)
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.DslGenericEntry
@@ -48,11 +48,34 @@ def pauseSpecs : List (Fin 5 × AccountSpec (Fin 5)) :=
   check (← same (.account 4) (.field 1 PflOff.matcherCtx)) VErr.pflMismatch
   exactSize 4 AmmOff.size
 
+/-- A market of Core, looked up among the accounts after the fifth. Its owner is checked against the vault's. -/
+def positionMarketSpec : AccountSpec (Option (Fin 5)) :=
+  { minSize := Market.size, tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic }
+
+/-- Position `i` of the portfolio holds nothing unbooked of one sign: with `gains`, no gain of a market that is not
+    resolved; otherwise no loss. A market books by moving its index K; a position is booked at the K it records. -/
+@[inline] def booked {l : Nat} (gains : Bool) (i : Fin 8) : Query (Fin 5) l Unit := do
+  let active ← (legs (1 : Fin 5)).byte i LegOff.active.toNat
+  let side ← (legs (1 : Fin 5)).byte i LegOff.side.toNat
+  if active != 0 && side != SIDE_FLAT then
+    findTrailing ((legs 1).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
+      positionMarketSpec do
+      check (← same (.owner none) (.field (some 0) PvOff.percProg)) VErr.progMismatch
+      requireLamports none
+      exactSize none Market.size
+      let k ← word none (if side == SIDE_LONG then MktOff.kLong else MktOff.kShort)
+      let entry ← (legs (some (1 : Fin 5))).word i LegOff.entryK.toNat
+      let resolved := (← byte none MktOff.status) == STATUS_RESOLVED
+      check (if gains then resolved || k <= entry else entry <= k) PErr.stalePortfolioLeg
+  else
+    Pure.pure ()
+
 def pauseRead : Query (Fin 5) 1 Pause := do
   ownAmm
   let pending ← word 0 PvOff.totalPendingShares
   check (pending != 0) PErr.insufficientFunds
   check ((← word 0 PvOff.ammExitEpoch) == 0) VErr.capExceeded
+  (legs (1 : Fin 5)).allSlots (booked true)
   let total ← word 0 PvOff.totalShares
   let free ← word 1 PflOff.capital
   let locked ← word 1 PflOff.totalLockedMm

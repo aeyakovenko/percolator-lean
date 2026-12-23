@@ -1,5 +1,6 @@
 import Percolator.Vault.Audit.Pause
 import Percolator.Vault.Proofs.QueueWords
+import Percolator.Vault.Proofs.BookedFacts
 import LeanSVM.Verify.TransactionHandler
 
 /-!
@@ -12,7 +13,7 @@ namespace Percolator.Vault.Audit.Pause
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
-open Percolator.PercolatorVault.Queue
+open Percolator.PercolatorVault.Queue LeanSVM.Verify.DslLoop
 open Percolator.Vault.Audit.Queue
 
 theorem pauseEntry_eq : pauseEntry = Handler.entry Queue.pause getClockSlot PErr.aliasedAccounts :=
@@ -27,9 +28,11 @@ theorem pause_safe (now : UInt64) : (Queue.pause now).toUpdateN.Safe := by
   subst hf
   exact Nat.le_of_ble_eq_true rfl
 
+attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem pause_bounded (now : UInt64) : (Queue.pause now).toUpdateN.Bounded := by
   refine (Queue.pause now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [Queue.pause, pauseRead, ownAmm, Queue.exactSize]
+  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded true i x (by assumption) (by assumption))
 
 theorem stopCall_sized : Handler.WellSized stopCall := by
   refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
@@ -54,6 +57,62 @@ theorem done (p : Pause) : ∃ count : 5 ≤ p.metas.length,
 
 private def stops (p : Pause) : Bool := byteArrayRead (p.c.acctOrEmpty p.ammContext).data AmmOff.paused.toNat != 1
 
+/-- An open position that passed the pause's check holds no unbooked gain, as the promise says it. -/
+private theorem noGain (p : Pause) (count : 5 ≤ p.metas.length)
+    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true)).eval
+      (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5) = .ok ())
+    (at0 : (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5).acct 0 =
+      p.c.acctOrEmpty p.vault)
+    (at1 : (Query.trailingInputs p.c p.metas p.sg p.ix p.pid (prefixIndex 5 count) 5).acct 1 =
+      p.c.acctOrEmpty p.portfolio) :
+    NoUnbookedGain p.c (keyAt p.c p.vault PvOff.percProg) p.portfolio p.passed := by
+  intro i below live open_ market long
+  have offset (off : UInt64) (small : off.toNat < 104) : legOff ⟨i, below⟩ off = (positionAt i off).toNat :=
+    legOff_eq ⟨i, below⟩ off small
+  have active := offset LegOff.active (by decide +kernel)
+  have side := offset LegOff.side (by decide +kernel)
+  have marketAt := offset LegOff.market (by decide +kernel)
+  have entryAt := offset LegOff.entryK (by decide +kernel)
+  obtain ⟨e, member, marketKey, owner, lamports, size, magic, order⟩ :=
+    booked_open ((SlotTable.allSlots_eval_ok_iff (legs 1) _ _).mp passes ⟨i, below⟩) (by
+      have isLive := fun zero =>
+        live ((congrArg (byteArrayRead (p.c.acctOrEmpty p.portfolio).data) active).symm.trans zero)
+      have isOpen := fun flat =>
+        open_ ((congrArg (byteArrayRead (p.c.acctOrEmpty p.portfolio).data) side).symm.trans flat)
+      rw [at1]
+      exact Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr isLive, bne_iff_ne.mpr isOpen⟩)
+  replace marketKey : e.key = market := marketKey.trans (by
+    rw [at1]
+    exact congrArg (byteArrayReadPubkey (p.c.acctOrEmpty p.portfolio).data) marketAt)
+  replace owner : e.acct.owner = keyAt p.c p.vault PvOff.percProg := owner.trans (by rw [at0]; rfl)
+  rw [at1] at order
+  let inOrder := fun sideAt entryOff : Nat =>
+    byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨
+      byteArrayReadU64 e.acct.data (if byteArrayRead (p.c.acctOrEmpty p.portfolio).data sideAt = SIDE_LONG
+        then MktOff.kLong else MktOff.kShort).toNat ≤
+      byteArrayReadU64 (p.c.acctOrEmpty p.portfolio).data entryOff
+  replace order : inOrder (positionAt i LegOff.side).toNat (positionAt i LegOff.entryK).toNat :=
+    Eq.mp (congr (congrArg inOrder side) entryAt) order
+  dsimp only [inOrder] at order
+  obtain ⟨j, inRest, rfl⟩ := mem_trailingEntries member
+  have is : p.metas[j].key = market := marketKey
+  have small : (p.c.acctOrEmpty p.metas[j].key).data.size < 2 ^ 64 := by
+    have := p.bounds.2.1 _ (List.getElem_mem j.isLt)
+    have : (p.c.acctOrEmpty p.metas[j].key).data.size = (p.c.acctOrEmpty (p.metas[j.val]).key).data.size := rfl
+    omega
+  change (p.c.acctOrEmpty p.metas[j].key).owner = _ at owner
+  change (p.c.acctOrEmpty p.metas[j].key).lamports ≠ 0 at lamports
+  change UInt64.ofNat (p.c.acctOrEmpty p.metas[j].key).data.size = _ at size
+  change byteArrayReadU32 (p.c.acctOrEmpty p.metas[j].key).data _ = _ at magic
+  rw [show (trailingEntry p.c p.metas p.sg j).acct = p.c.acctOrEmpty p.metas[j].key from rfl] at order
+  rw [is] at owner lamports size magic order small
+  refine ⟨?_, ⟨owner, ?_, magic⟩, lamports, order⟩
+  · have passed : p.metas[j] ∈ p.metas.drop 5 :=
+      List.mem_iff_getElem.mpr ⟨j.val - 5, by rw [List.length_drop]; omega, by
+        simp [Nat.add_sub_cancel' inRest]⟩
+    exact List.mem_map.mpr ⟨_, passed, is⟩
+  · rw [← size, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+
 /-- Everything a successful pause tells about the chain it ran on and the one it left, in the words of the promises. -/
 private structure Facts (p : Pause) : Prop where
   isVault : IsVault p.c p.pid p.vault
@@ -66,6 +125,7 @@ private structure Facts (p : Pause) : Prop where
   notPaused : Audit.Queue.word p.c p.vault PvOff.ammExitEpoch = 0
   waiting : Audit.Queue.word p.c p.vault PvOff.totalPendingShares ≠ 0
   short : Short p.c p.vault p.portfolio
+  booked : NoUnbookedGain p.c (keyAt p.c p.vault PvOff.percProg) p.portfolio p.passed
   slot : p.c.slot ≠ 0
   live : (p.c.acctOrEmpty p.vault).lamports ≠ 0
   called : if stops p then ∃ made, p.calls = [made] ∧
@@ -101,7 +161,7 @@ private theorem facts (p : Pause) : Facts p := by
   have ctxSat := sat (pauseSpecs[2]) (List.getElem_mem (l := pauseSpecs) (by decide))
   dsl_unpack Queue.pause at read compute
   dsl_unpack pauseRead at read
-  obtain ⟨own, pending, fresh, rfl⟩ := read
+  obtain ⟨own, pending, fresh, gains, rfl⟩ := read
   dsl_unpack ownAmm at own
   obtain ⟨size0, pflOwner, portfolio, size1, authority, matcher, context, size4⟩ := own
   dsl_unpack pauseCompute at compute
@@ -169,6 +229,7 @@ private theorem facts (p : Pause) : Facts p := by
     notPaused := fresh
     waiting := pending
     short := ?_
+    booked := ?_
     slot := slotSet
     live := vaultLive
     called := ?_
@@ -186,6 +247,7 @@ private theorem facts (p : Pause) : Facts p := by
       UInt64.toNat_sub_of_le _ _ enough] at over
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt queuedFits, value] at over
     exact over
+  · exact noGain p count gains at0 at1
   · rw [← key3, ← key4, ← key1, ← key2]
     split
     next stop =>
@@ -223,7 +285,7 @@ theorem onlyYourOwnAmm : OnlyYourOwnAmm := fun p =>
 
 theorem onlyWhenShort : OnlyWhenShort := fun p =>
   let f := facts p
-  ⟨f.isVault, f.isPortfolio, f.notPaused, f.waiting, f.short⟩
+  ⟨f.isVault, f.isPortfolio, f.notPaused, f.waiting, f.short, f.booked⟩
 
 theorem recordsTheSlot : RecordsTheSlot := fun p => by
   refine ⟨(facts p).slot, ?_⟩

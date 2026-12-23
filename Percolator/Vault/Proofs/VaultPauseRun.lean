@@ -25,6 +25,7 @@ private def pfl : Pubkey := ⟨6, 0, 0, 0⟩
 private def amm : Pubkey := ⟨7, 0, 0, 0⟩
 private def ctx : Pubkey := ⟨8, 0, 0, 0⟩
 private def stranger : Pubkey := ⟨9, 0, 0, 0⟩
+private def market : Pubkey := ⟨10, 0, 0, 0⟩
 private def bump : UInt8 := 255
 private def authority : Pubkey :=
   byteArrayReadPubkey ⟨(pdaDerive (pda3SeedsBytes TAG_PV_AUTH vault bump) (pubkeyToBytes prog)).toArray⟩ 0
@@ -37,15 +38,27 @@ private def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
 private def u32 (v : UInt32) : List UInt8 := (u64ToLeBytes v.toUInt64).take 4
 private def key (k : Pubkey) : List UInt8 := u64 k.w0 ++ u64 k.w1 ++ u64 k.w2 ++ u64 k.w3
 
-/-- 5000 of 10000 shares are queued; the vault is worth 10000, of which `free` is cash. -/
-private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending : UInt64 := 5000) : Chain :=
+/-- One open long position, booked at index 7. -/
+private def position : List (UInt64 × List UInt8) :=
+  let leg := PflOff.headerSize
+  [(leg + LegOff.active, [1]), (leg + LegOff.side, [SIDE_LONG]), (leg + LegOff.market, key market),
+    (leg + LegOff.entryK, u64 7)]
+
+/-- 5000 of 10000 shares are queued; the vault is worth 10000, of which `free` is cash. With `held`, its portfolio has
+    a position in `market`, whose index is `index`. -/
+private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending : UInt64 := 5000)
+    (held : Bool := false) (index : UInt64 := 7) (status : UInt8 := STATUS_ACTIVE) (owner : Pubkey := core) :
+    Chain :=
   let acct (k o : Pubkey) (data : ByteArray) : ChainAcct := { key := k, lamports := 1, owner := o, data }
   let accounts : List ChainAcct :=
     [acct vault prog (bytes PvOff.size [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.pdaBump, [bump]),
       (PvOff.percProg, key core), (PvOff.vaultPortfolio, key pfl), (PvOff.totalShares, u64 10000),
       (PvOff.allowedMatcherProg, key amm), (PvOff.totalPendingShares, u64 pending)]),
-    acct pfl core (bytes PflOff.size [(PflOff.magic, u32 MAGIC_PORTFOLIO), (PflOff.owner, key authority),
-      (PflOff.matcherCtx, key ctx), (PflOff.capital, u64 free), (PflOff.totalLockedMm, u64 (10000 - free))]),
+    acct pfl core (bytes PflOff.size ([(PflOff.magic, u32 MAGIC_PORTFOLIO), (PflOff.owner, key authority),
+      (PflOff.matcherCtx, key ctx), (PflOff.capital, u64 free), (PflOff.totalLockedMm, u64 (10000 - free))] ++
+      if held then position else [])),
+    acct market owner (bytes Market.size [(MktOff.magic, u32 MAGIC_MARKET), (MktOff.status, [status]),
+      (MktOff.kLong, u64 index)]),
     acct ctx amm (bytes AmmOff.size [(AmmOff.magic, u32 MAGIC_MRET), (AmmOff.lpPfl, key pfl),
       (AmmOff.percolatorProg, key core), (AmmOff.paused, [if liquidation then 1 else 0])])]
   { accts := fun k => accounts.find? (·.key == k)
@@ -54,6 +67,7 @@ private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending
 
 private def accounts : List TxAccMeta :=
   [⟨vault, true⟩, ⟨pfl, false⟩, ⟨authority, false⟩, ⟨amm, false⟩, ⟨ctx, true⟩]
+private def withMarket : List TxAccMeta := accounts ++ [⟨market, false⟩]
 
 /-- The called program is replaced by one that accepts every call and does nothing: these runs check what the vault
     asks for. Running the real AMM inside the interpreter is too slow. -/
@@ -89,5 +103,14 @@ private def result (c : Chain) : Option (UInt64 × List (List UInt8 × List UInt
 #guard error chain (accounts.map fun m => if m.key == amm then ⟨stranger, false⟩ else m) = some Err.illegalOwner
 #guard error chain (accounts.map fun m => if m.key == authority then ⟨stranger, false⟩ else m) =
   some VErr.pflMismatch
+
+/-! With an open position. A loss that is not booked does not stop a pause, a gain does, unless the market is resolved.
+    The market must be passed and be of the vault's Core. -/
+#guard error (chain (held := true)) withMarket = none
+#guard error (chain (held := true) (index := 5)) withMarket = none
+#guard error (chain (held := true) (index := 9)) withMarket = some PErr.stalePortfolioLeg
+#guard error (chain (held := true) (index := 9) (status := STATUS_RESOLVED)) withMarket = none
+#guard error (chain (held := true)) accounts = some PErr.stalePortfolioLeg
+#guard error (chain (held := true) (owner := stranger)) withMarket = some VErr.progMismatch
 
 end Percolator.PercolatorVault.Queue.PauseRun
