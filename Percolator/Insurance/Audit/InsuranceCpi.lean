@@ -6,7 +6,7 @@ import Percolator.Insurance.Audit.Insurance
 Half 2 user-facing audit promises directly over REAL compiled `Percolator.InsuranceModule.dispatch`
 (`executeChainTxnWithCpi` / Agave `.committed` linked-callee mode `runInsCpiL`), plus one concrete
 outer-existential (`∃`) non-vacuity witness per promise.
-Zero cross-program `Percolator.Core` import in `Percolator/Insurance/Audit/` (the cross-program
+No Core code is imported in `Percolator/Insurance/Audit/`, only its record layouts (the cross-program
 bridge instantiating `CoreAccepts`, `CpiNoForgePid`, `WithdrawLive`, `DelayedExitLive`, and
 `DelayedExitLiveRealCoreNV` with REAL `Percolator.Core.dispatch` lives in `CrossAudit.lean`).
 -/

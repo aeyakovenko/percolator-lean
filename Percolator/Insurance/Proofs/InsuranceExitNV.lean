@@ -497,9 +497,7 @@ theorem del_step1_frame :
       (mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId)
       (mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0)
       hSReq (delayed_live reqMs) del_pool_some rfl
-      (by
-        simp only [mkCpiPoolAcct, size_patchFieldList]
-        decide)
+      (by simp only [mkCpiPoolAcct, size_patchFieldList])
       (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       del_rec_some rfl

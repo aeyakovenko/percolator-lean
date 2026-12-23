@@ -105,7 +105,8 @@ def InsCancelEnabled (x : Query.Inputs (Fin 2)) (s : Scope) (_ : Chain) : Prop :
     (InsReceipt.readBytes (x.acct 0).data).owner = x.key 1 ∧ (InsReceipt.readBytes (x.acct 0).data).pending ≠ 0
 
 theorem insCancel_eval {x : Query.Inputs (Fin 2)} {s : Scope} {c : Chain} (long : 1 ≤ x.ix.size)
-    (en : InsCancelEnabled x s c) : ∃ ev, cancelAs.toUpdateEv.eval x c.slot = .ok (CancelRun.cancelWords c.slot, ev) := by
+    (en : InsCancelEnabled x s c) :
+    ∃ ev, cancelAs.toUpdateEv.eval x c.slot = .ok (CancelRun.cancelWords c.slot, ev) := by
   obtain ⟨_, wr, sig, own, size, tag, live, mine, asked⟩ := en
   have small : (x.acct 0).data.size < 2 ^ 64 := size ▸ (by decide)
   exact ⟨_, cancel_eval.mpr ⟨long, (cancel_sat small).mpr ⟨wr, sig, own, size, tag, live⟩, mine, asked, rfl⟩⟩

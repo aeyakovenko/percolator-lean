@@ -143,6 +143,11 @@ theorem pool_after (r : ChainAcct) (size : 168 ≤ r.data.size) (total : UInt64)
       HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
   · simp [afterWrites, Contract.words, Contract.apply, patch_size]
 
+theorem only_total {new old : InsPoolView} {total : UInt64} (same : new = { old with totalShares := total }) :
+    new = { old with totalShares := new.totalShares } := by
+  subst same
+  rfl
+
 /-! ### The accounts that they saw -/
 
 theorem small {n : Nat} {x : Query.Inputs (Fin n)} (bounds : AgaveTxBounds c ms sg ix) (saw : Saw x c ms sg ix pid)
@@ -206,6 +211,7 @@ theorem cancel_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (l
   have signed : x.key 1 ∈ sg := saw.signed (sat _ (.tail _ (.head _))) rfl
   obtain ⟨seen, stay⟩ := cancel_after r size c.slot
   rw [same] at named
+  change (InsReceiptView.readBytes r.data).owner = x.key 1 at named
   refine ⟨x.key 0, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
   · rw [seen]
   · rw [seen]
@@ -230,6 +236,8 @@ theorem forfeit_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (
   have nowR := after_two wrote apart kept _ r getR fundedR
   rw [ite_eq_left rfl] at nowP
   rw [ite_eq_right apart.symm, ite_eq_left rfl] at nowR
+  change _ = some { p with data := afterWrites p (poolWords total) } at nowP
+  change _ = some { r with data := afterWrites r receiptWords } at nowR
   have signed : x.key 2 ∈ sg := saw.signed (sat _ (.tail _ (.tail _ (.head _)))) rfl
   obtain ⟨_, _, sum⟩ := ForfeitRun.plan_iff.mp plan
   have inPool := read.pool
@@ -243,18 +251,15 @@ theorem forfeit_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (
   obtain ⟨seenP, stayP⟩ := pool_after p sizeP total
   refine ⟨x.key 1, r, _, ⟨getR, nowR, owned, size, tag, named ▸ signed, rfl, stayR, ?_, ?_, ?_⟩, .inr ⟨p, _,
     ⟨inPool ▸ getP, inPool ▸ nowP, ownedP, sizeP, tagP, rfl, stayP, ?_, ?_⟩, ?_, ?_⟩⟩
-  · exact congrArg InsReceiptView.magic seenR
-  · exact congrArg InsReceiptView.pool seenR
-  · refine .inr ⟨congrArg InsReceiptView.startSlot seenR, ?_⟩
-    refine Nat.le_trans (Nat.le_of_eq (congrArg InsReceiptView.earning seenR)) ?_
+  · exact (congrArg InsReceiptView.magic seenR :)
+  · exact (congrArg InsReceiptView.pool seenR :)
+  · refine .inr ⟨(congrArg InsReceiptView.startSlot seenR :), ?_⟩
+    refine Nat.le_trans (Nat.le_of_eq (congrArg InsReceiptView.earning seenR :)) ?_
     simp [InsReceiptView.earning]
-  · refine seenP.trans ?_
-    rw [show (InsPoolView.readBytes (afterWrites p (poolWords total))).totalShares = total from
-      congrArg InsPoolView.totalShares seenP]
-  · rw [show (InsPoolView.readBytes (afterWrites p (poolWords total))).totalShares = total from
-      congrArg InsPoolView.totalShares seenP]
-    exact sum
-  · exact congrArg InsReceiptView.shares seenR
+  · exact only_total seenP
+  · exact (congrArg (fun v : InsPoolView => v.totalShares.toNat + (InsReceiptView.readBytes r.data).shares.toNat)
+      seenP).trans sum
+  · exact (congrArg InsReceiptView.shares seenR :)
   · intro j other notPool
     rw [inPool] at notPool
     exact rest live _ wrote j (by simpa using ⟨notPool, other⟩)

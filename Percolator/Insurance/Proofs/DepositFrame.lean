@@ -299,7 +299,8 @@ theorem rest_kept {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   have hR : InsRecOff.size.toNat ≤ ((named N).acct receipt).data.size :=
     AccountSpec.Sat.minSize_le (hSat _ (.tail _ (.head _)))
   have hOpA : a.op = IxOp.depositInsurance ∨ a.op = IxOp.depositBuffer := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := DepositMeaning.read_ok hRead
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+    DepositMeaning.read_ok hRead
     dsimp only
     unfold poolDepositOp
     split
@@ -393,7 +394,8 @@ theorem deposited {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   have hSizeR : InsRecOff.size.toNat ≤ ((named N).acct receipt).data.size := AccountSpec.Sat.minSize_le sRec
   have hRz : InsRecOff.size.toNat = 136 := rfl
   have hSz : InsPoolOff.size.toNat = 168 := rfl
-  obtain ⟨hSelf, _, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, hA⟩ := DepositMeaning.read_ok hRead
+  obtain ⟨hSelf, _, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, hA⟩ :=
+    DepositMeaning.read_ok hRead
   obtain ⟨hMinted, hMin, hSupply, hShares⟩ := DepositMeaning.price_ok hPrice
   have hKeep := core_kept M hCall
   have hCore := core_key M hSizeP hCall

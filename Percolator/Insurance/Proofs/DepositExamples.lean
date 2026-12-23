@@ -99,7 +99,8 @@ theorem allowed (first : Bool) : (attempt first).Allowed := by
 /-- A program that takes every call and changes nothing accepts, whatever accounts it gets. -/
 theorem takes {program : Pubkey} (notToken : program ≠ splTokenProgId) (notSystem : program ≠ systemProgId)
     {data : List UInt8} {accounts : List (Pubkey × Bool × Bool)} {c : Chain}
-    (small : ∀ a ∈ accounts, (c.acctOrEmpty a.1).data.size ≤ 10_000) : Accepts othersAccept program data accounts c := by
+    (small : ∀ a ∈ accounts, (c.acctOrEmpty a.1).data.size ≤ 10_000) :
+    Accepts othersAccept program data accounts c := by
   intro mem inv shown
   have key : memReadPubkey mem inv.progKeyPtr = program := by
     refine pubkeyToBytes_injective ?_
@@ -132,7 +133,8 @@ theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
   · rw [(same a.1).2]
     have passed : a.1 ∈ metas.map TxAccMeta.key := by
       change a ∈ [(insDexKey, true, false), (insMktKey, true, false), (insOwnerKey, false, true),
-        (source, true, false), (insMintKey, false, false), (vault, true, false), (splTokenProgId, false, false)] at listed
+        (source, true, false), (insMintKey, false, false), (vault, true, false),
+        (splTokenProgId, false, false)] at listed
       simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
       unfold metas
       obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl := listed
@@ -146,7 +148,8 @@ theorem works : Deposit.Works :=
    ⟨attempt true, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.2⟩⟩
 
 theorem deposit_promises : Deposit.Promises :=
-  ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more, DepositPromises.receipt_has_more,
+  ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more,
+    DepositPromises.receipt_has_more,
     DepositPromises.only_rounding, DepositPromises.others, works⟩
 
 end Percolator.Insurance.Proofs.DepositExamples

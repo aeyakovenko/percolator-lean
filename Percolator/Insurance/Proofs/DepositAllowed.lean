@@ -60,7 +60,8 @@ theorem zeros {a b c d e : UInt64} : (a ||| b ||| c ||| d ||| e) = 0 ↔ a = 0 �
 
 theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval d.inputs = .ok v ↔
     d.core.key ≠ d.pid ∧ d.pool.before.percolatorProg = d.core.key ∧ d.pool.before.dex = d.dex.key ∧
-      d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧ d.mkt.before.marketId = d.pool.before.marketId ∧
+      d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧
+      d.mkt.before.marketId = d.pool.before.marketId ∧
       d.mkt.before.status = STATUS_ACTIVE ∧ d.token.key = poolTokenProg ∧
       (d.pool.before.poolKind = 0 → d.mkt.before.insFronted = 0) ∧
       UInt64.ofNat d.receipt.old.data.size = Receipt.size ∧ (d.FirstUse ∨ d.InUse) ∧
@@ -203,7 +204,8 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
     · rintro ⟨m, ⟨_, _, divided⟩, _, some_, _, least, t, added, more⟩
       obtain ⟨_, small, rfl⟩ := mulDiv_ok.mp divided
       obtain ⟨fits, rfl⟩ := add_ok.mp added
-      have is : (UInt64.ofNat ((view d).amount.toNat * (view d).total.toNat / (view d).nav.toNat)).toNat = d.minted := by
+      have is : (UInt64.ofNat
+          ((view d).amount.toNat * (view d).total.toNat / (view d).nav.toNat)).toNat = d.minted := by
         rw [nat small, mint]
         rfl
       rw [is] at fits

@@ -71,7 +71,7 @@ theorem op1_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAccMeta}
     rw [hMid, hm, hm']
     exact swap_back W.handler W.linked
   rw [hMidD] at hCallD
-  obtain ⟨postD, hRunD, hMemD⟩ := dispatch_of_call hB ten hIx hOp N hIx17 hSat hRead hPrice hClock hCallD
+  obtain ⟨postD, hRunD, hMemD⟩ := dispatch_of_call S.bounds ten hIx hOp N hIx17 hSat hRead hPrice hClock hCallD
   subst hCpi
   have hTypedD := ins_owned_typed_genesis.2.2 c pid ms sg ix (realCoreCpi pid core) S hLive hPidNz
     (fun _ _ => real_core_no_forge_pid pid core hCoreSpl hCore22 hCoreSys hPidSpl hPidSys)

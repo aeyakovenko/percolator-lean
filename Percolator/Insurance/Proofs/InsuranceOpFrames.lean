@@ -45,7 +45,8 @@ theorem close_shape {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List 
     (tag : byteArrayRead ix 0 = 3) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
     ∃ (receipt owner : Pubkey) (q : QueueShape), ms = cancelMetas receipt owner q ∧
       StrictInput.Prefix 2 c ms sg ix pid := by
-  obtain ⟨_, ⟨st, post, same, _, _, _, run, _⟩, _⟩ := RecordRun.commit_of_ok bounds long (entry := closeReceiptEntry) (by
+  obtain ⟨_, ⟨st, post, same, _, _, _, run, _⟩, _⟩ :=
+    RecordRun.commit_of_ok bounds long (entry := closeReceiptEntry) (by
     rw [tag]
     rfl) ok
   rw [CloseRun.closeReceiptEntry_eq] at run

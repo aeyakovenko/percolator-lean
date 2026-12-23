@@ -51,7 +51,8 @@ def attempt (op : UInt8) (second : Bool) (i : Fin 4) (ix : ByteArray) (short : i
   linked := []
   returns := fun _ _ => none
   enough := Nat.le_refl 4
-  fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 4 ≤ _ by decide) (Nat.le_trans short (by decide)) fun m member =>
+  fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 4 ≤ _ by decide) (Nat.le_trans short (by decide)) fun
+    m member =>
     Nat.le_trans (small second i m member) (by decide)
   opcode := opcode
   policy := defaultCpiHandler_satisfies_cpiPolicyNested insPid
@@ -107,7 +108,8 @@ theorem request_promises : Request.Promises :=
     ⟨_, requested false, by decide +kernel, by decide +kernel⟩, _, requested true, by decide +kernel⟩
 
 theorem forfeit_promises : Forfeit.Promises :=
-  ⟨ForfeitPromises.only_and_always, ForfeitPromises.receipt_is_empty, ForfeitPromises.pool_has_fewer, ForfeitPromises.nothing_else,
+  ⟨ForfeitPromises.only_and_always, ForfeitPromises.receipt_is_empty, ForfeitPromises.pool_has_fewer,
+    ForfeitPromises.nothing_else,
     ⟨⟨_, gone, by decide +kernel⟩, _, empty, by
       unfold IsMarketOf
       decide +kernel⟩, ForfeitPromises.request_or_forfeit,

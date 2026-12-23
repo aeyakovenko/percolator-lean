@@ -157,13 +157,15 @@ theorem cancel_record {ms : List TxAccMeta} (S : Prefix 2 c ms sg ix pid)
         (S.slots.dataPtr 0) S.slots.sPre) := by
   obtain ⟨w, time⟩ : ∃ w, TxExecState (fun _ => False) LeanSVM.getClockSlot { S.slots.sPre with stackSp := sp }
       c.slot w := clock_at room align
-  have v := cancelAs.verify_prefix cancelAs_safe (OneWrite.view_bounded (CancelRun.cancel_bounded 0)) S PErr.aliasedAccounts sp
+  have v := cancelAs.verify_prefix cancelAs_safe (OneWrite.view_bounded (CancelRun.cancel_bounded 0))
+    S PErr.aliasedAccounts sp
     c.slot count time
   have v := v.of_success fun t => OneWrite.entry_as (h := cancel) (slot := c.slot) (fun _ _ _ _ => rfl)
     (CancelRun.cancel_bounded _) (fun _ _ => rfl) S count PErr.aliasedAccounts rfl time.run time.mem
   have v := exact_verified (tooMany := Err.invalidArgument) (pid := pid) S.bounds (by exact rfl) (by decide) count v
   have route : InsuranceModule.dispatch ACC_MEM_LO { S.slots.sPre with stackSp := sp } =
-      CheckedDispatch.exactly 2 (Handler.entry cancel LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument ACC_MEM_LO
+      CheckedDispatch.exactly 2 (Handler.entry cancel LeanSVM.getClockSlot PErr.aliasedAccounts)
+        Err.invalidArgument ACC_MEM_LO
         { S.slots.sPre with stackSp := sp } :=
     (dispatch_eq_of_opcode (opcode S.bounds tag (by decide) pid sp)).trans
       (congrFun (congrFun CancelRun.cancelEntry_eq _) _)
@@ -286,7 +288,8 @@ theorem request_record {ms : List TxAccMeta} (S : Prefix 4 c ms sg ix pid) (coun
         (S.slots.dataPtr 1) S.slots.sPre) := by
   obtain ⟨w, time⟩ : ∃ w, TxExecState (fun _ => False) LeanSVM.getClockSlot { S.slots.sPre with stackSp := sp }
       c.slot w := clock_at room align
-  have v := requestAs.verify_prefix requestAs_safe (OneWrite.view_bounded (RequestRun.request_bounded 0)) S PErr.aliasedAccounts sp
+  have v := requestAs.verify_prefix requestAs_safe (OneWrite.view_bounded (RequestRun.request_bounded 0))
+    S PErr.aliasedAccounts sp
     c.slot count time
   have v := v.of_success fun t => OneWrite.entry_as (h := request) (slot := c.slot) (fun _ _ _ _ => rfl)
     (RequestRun.request_bounded _) (fun _ _ => rfl) S count PErr.aliasedAccounts rfl time.run time.mem

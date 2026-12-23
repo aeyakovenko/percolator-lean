@@ -16,7 +16,8 @@ def Cancel.Allowed (d : Cancel) : Prop :=
   d.receipt.before.owner = d.owner.key ∧ d.owner.signed ∧
   d.receipt.before.pendingWithdrawShares ≠ 0
 
-/-- 1. A cancellation succeeds exactly when it is allowed. So nobody else can cancel for you, and nothing can stop you. -/
+/-- 1. A cancellation succeeds exactly when it is allowed. So nobody else can cancel for you, and nothing can stop
+    you. -/
 def Cancel.OnlyAndAlwaysIfAllowed : Prop := Cancel.ExactlyThisManyAccounts ∧ ∀ d : Cancel, d.ok ↔ d.Allowed
 
 /-- 2. The request is gone, and a new one has to wait the full time again. `startSlot` becomes now: whoever cancels

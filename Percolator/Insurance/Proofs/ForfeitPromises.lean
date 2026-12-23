@@ -131,7 +131,8 @@ theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,
   have second := d.newData ok wrote (i := InsuranceModule.Forfeit.receipt) (List.mem_ofFn.mpr ⟨1, rfl⟩)
     List.not_mem_nil record.1 Receipt.readBytes
   rw [show afterWrites _ _ = _ from DslLifecycle.contract_words_apply_data ..] at first second
-  refine ⟨total, ((plan_iff (slot := d.c.slot)).mp plan).2.2, d.onlyChanges wrote (fun p listed => ?_) (fun _ no => nomatch no),
+  refine ⟨total, ((plan_iff (slot := d.c.slot)).mp plan).2.2, d.onlyChanges wrote (fun p listed => ?_)
+    (fun _ no => nomatch no),
     d.onlyData ok wrote (i := InsuranceModule.Forfeit.pool) (List.mem_ofFn.mpr ⟨0, rfl⟩) List.not_mem_nil pool.1 _,
     d.onlyData ok wrote (i := InsuranceModule.Forfeit.receipt) (List.mem_ofFn.mpr ⟨1, rfl⟩) List.not_mem_nil record.1 _,
     first, second, calls⟩

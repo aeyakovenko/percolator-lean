@@ -107,11 +107,7 @@ private theorem slots_iff (v : VaultMarkets) (count : UInt64) (x : Query.Inputs 
 
 attribute [local irreducible] DslLoop.SlotTable.allSlots in
 private theorem read_iff (x : Query.Inputs (Fin 5)) : setMatcherRead.eval x = .ok () ↔ Read x := by
-  have unit (q : Query (Fin 5) 1 Unit) (rest : Prop) :
-      (∃ a, q.eval x = .ok a ∧ rest) ↔ q.eval x = .ok () ∧ rest :=
-    ⟨fun ⟨_, both⟩ => both, fun both => ⟨(), both⟩⟩
   query_ok [setMatcherRead, boundContext, vaultMarkets, exactSize, requireLamports, size_eval]
-  rw [unit]
   constructor
   · intro ⟨vaultSize, core, portfolio, portfolioSize, ⟨⟨⟨w0, w1⟩, w2⟩, w3⟩, owner, size, magic, program, dex,
       portfolioOf, lamports, ⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, markets, ⟨⟨⟨b0, b1⟩, b2⟩, b3⟩, cooldown⟩

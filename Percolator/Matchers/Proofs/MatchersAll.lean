@@ -36,10 +36,9 @@ theorem limitBook_complete : LimitBookPromises :=
 theorem matchers_all_complete : MatchersAllPromises :=
   ⟨matcher_complete, limitBook_complete, oracleAmm_complete⟩
 
--- Listed: statements whose witnesses are fixed in ways the check cannot follow (lean-svm#223).
--- `limitBook_complete`: `answers`, `s'` are fixed by `Answers`, a recursion over the offers; `slot` by `∀ j < d.count`
---   in `Attributes`.
--- `matchers_all_complete`: the same three binders, through `LimitBookPromises` inside the bundle.
+-- Listed: statements with a witness that is fixed in a way the check cannot follow (lean-svm#223).
+-- `limitBook_complete`: `slot` is fixed by `∀ j < d.count` in `Attributes`.
+-- `matchers_all_complete`: the same witness, through `LimitBookPromises` inside the bundle.
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Matchers."
   (reviewed := [`Percolator.Matchers.Proofs.limitBook_complete, `Percolator.Matchers.Proofs.matchers_all_complete])
 

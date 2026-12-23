@@ -97,8 +97,10 @@ theorem entry_as {h : UInt64 → Handler 1 (Fin n) len α β} {slot : UInt64}
   have after : MemStackOr S.slots.sPre w (fun _ => False) := fun q out => (frame q out).trans (start q out)
   unfold Handler.entry VerifiedHandlerEv.entry
   rw [withPrefixTrailing_run n dupErr _ S.slots (validSerializedInput_of_mem_eq same S.slots.validInput) count full,
-    CheckedDispatch.bind_ok time, CheckedDispatch.bind_ok (parsePrefixStrict_valid_mem n dupErr S.slots count full same)]
-  exact runs_as (x := Query.inputs c ms sg ix pid (prefixIndex n count)) quiet bound (plain _ _) S.slots.ixSlice_len_toNat
+    CheckedDispatch.bind_ok time, CheckedDispatch.bind_ok
+      (parsePrefixStrict_valid_mem n dupErr S.slots count full same)]
+  exact runs_as (x := Query.inputs c ms sg ix pid (prefixIndex n count))
+    quiet bound (plain _ _) S.slots.ixSlice_len_toNat
     (Query.decodeSlots S.slots (prefixIndex n count) full start)
     (Query.decodeSlots S.slots (prefixIndex n count) full after) time
 

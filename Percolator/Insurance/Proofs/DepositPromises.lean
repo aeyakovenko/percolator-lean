@@ -70,7 +70,8 @@ theorem allowed_iff : (d.Meets (deposit d.c.slot) ∧ 17 ≤ d.ix.size) ↔ d.Al
       some_, least, total, shares⟩
     have size' := (size_iff d).mpr size
     refine ⟨⟨count, distinct, (specs_iff d).mpr ⟨⟨poolW, pool⟩, ⟨receiptW, live, owned, ?_⟩, signed, dexW,
-      ⟨mktW, mktLive, mktOwned.trans core, mktSize, mktTag⟩, srcW, vaultW⟩, view d, plan d, (reads_iff d _).mpr ⟨other, core,
+      ⟨mktW, mktLive, mktOwned.trans core, mktSize, mktTag⟩, srcW, vaultW⟩, view d, plan d,
+      (reads_iff d _).mpr ⟨other, core,
       dex, market, mint, id, active, token, front, size', use, ?_, rfl⟩, (price_iff d _).mpr
       ⟨some_, least, total, shares, rfl⟩⟩, long⟩
     · rw [size']
@@ -126,7 +127,8 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
     obtain rfl : new = plan d := ((price_iff d new).mp computed).2.2.2.2
     have target : TargetKey.eval d.inputs depositCpi.target = d.core.key := core
     have entries : (depositCpi.entries (view d) d.c.slot (plan d)).list = [((3 : Fin 10), true, false),
-      (4, true, false), (2, false, true), (5, true, false), (6, false, false), (7, true, false), (8, false, false)] := rfl
+      (4, true, false), (2, false, true), (5, true, false), (6, false, false), (7, true, false),
+        (8, false, false)] := rfl
     refine ⟨⟨target.symm, ?_, fun e listed writes => ?_, fun e listed signs => ?_⟩, fun c₁ wrote => ?_⟩
     · change [d.key 3, d.key 4, d.key 2, d.key 5, d.key 6, d.key 7, d.key 8].Nodup
       have different (i j : Fin 10) (other : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct other
@@ -252,7 +254,8 @@ theorem pool_has_more : Deposit.PoolHasMore := fun d ok => by
 /-- Puts that start with the header leave the mark of a receipt. -/
 theorem header_marker (data : ByteArray) (rest : List Receipt.Put) (long : Receipt.size.toNat ≤ data.size) :
     byteArrayReadU32 (DslLifecycle.applyWordsBytes data (Receipt.set (.header :: rest)).words) 0 = Receipt.marker := by
-  change byteArrayReadU32 (DslLifecycle.applyWordsBytes data (Receipt.Put.writes .header (Receipt.set rest)).words) 0 = _
+  change byteArrayReadU32 (DslLifecycle.applyWordsBytes data (Receipt.Put.writes .header (Receipt.set rest)).words)
+    0 = _
   rw [Receipt.writes_words, DslLifecycle.applyWordsBytes_append]
   exact Receipt.set_marker _ _ (by rw [DslLifecycle.applyWordsBytes_size]; exact long) (Receipt.header_marker _ long)
 

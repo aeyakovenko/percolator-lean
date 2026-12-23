@@ -37,12 +37,14 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
           nav := if p.kind = 0 then m.insurance else m.buffer
           total := p.totalShares, shares := r.shares, oldMin := r.minShares, op := poolDepositOp p.kind
           poolKey := x.key pool, ownerKey := x.key owner } := by
-  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, DslPubkeyQuery.readKey, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
+  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, DslPubkeyQuery.readKey, Query.branch, Rec.Pool.q.marketId,
+    Rec.Pool.q.poolKind,
     Rec.Pool.q.totalShares, Rec.Receipt.q.shares, Rec.Receipt.q.minShares, Rec.Receipt.q.pendingWithdrawShares,
     Rec.Receipt.q.withdrawUnlockSlot, Rec.Receipt.q.withdrawRequestSlot, Rec.Receipt.q.exitCapPayout,
     Percolator.Rec.Market.q.marketId, Percolator.Rec.Market.q.status, Percolator.Rec.Market.q.insFronted] at h
   obtain ⟨hSelf, hCore, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, rfl⟩ := h
-  refine ⟨?_, of_decide_eq_true hCore, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm, (of_decide_eq_true hMint).symm,
+  refine ⟨?_, of_decide_eq_true hCore, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm,
+    (of_decide_eq_true hMint).symm,
     hId.symm, hStatus, of_decide_eq_true hTok, ?_, hSize, ?_, hAmt, ?_⟩
   · exact of_decide_eq_false ((Bool.not_eq_true' _).mp hSelf)
   · intro hKind
