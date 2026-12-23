@@ -54,6 +54,12 @@ pub(crate) fn number(data: &[u8], base: usize, record: &str, name: &str) -> u64 
     u64::from_le_bytes(word)
 }
 
+/// A position in this market stands in this place.
+fn holds(place: &[u8], mkt: Address) -> bool {
+    let (at, bytes) = field("Leg", "market");
+    number(place, 0, "Leg", "active") != 0 && place[at..at + bytes] == *mkt.as_ref()
+}
+
 // ---- the world ----
 
 pub(crate) struct Owner {
@@ -182,7 +188,8 @@ impl World {
     pub fn refused(&mut self, ix: Instruction, signers: &[&Keypair], why: &str) {
         let error = self.send(ix, signers).expect_err(why);
         let known = ["Custom(", "MissingRequiredSignature", "InvalidAccountOwner", "IllegalOwner",
-            "InvalidAccountData", "NotEnoughAccountKeys"];
+            "InvalidAccountData", "NotEnoughAccountKeys", "InvalidArgument", "InvalidInstructionData",
+            "UninitializedAccount", "AccountNotRentExempt", "IncorrectProgramId"];
         assert!(known.iter().any(|k| error.contains(k)), "{why}: {error}");
     }
 
@@ -202,10 +209,17 @@ impl World {
 
     /// The bytes of the portfolio's position in this market.
     pub fn position(&self, pfl: Address, mkt: Address) -> Option<Vec<u8>> {
-        let data = self.data(pfl);
-        let (at, bytes) = field("Leg", "market");
-        let mut places = data[size("Portfolio")..].chunks(size("Leg"));
-        places.find(|p| number(p, 0, "Leg", "active") != 0 && p[at..at + bytes] == *mkt.as_ref()).map(|p| p.to_vec())
+        self.places(pfl).into_iter().find(|p| holds(p, mkt))
+    }
+
+    /// The places for positions in a portfolio.
+    fn places(&self, pfl: Address) -> Vec<Vec<u8>> {
+        self.data(pfl)[size("Portfolio")..].chunks(size("Leg")).map(|p| p.to_vec()).collect()
+    }
+
+    /// Contracts in the position, before cuts of its side.
+    pub fn units(&self, o: &Owner, mkt: Address) -> u64 {
+        self.position(o.pfl, mkt).map_or(0, |p| number(&p, 0, "Leg", "rawBasis"))
     }
 
     /// The markets of the portfolio's positions, in ascending market number.
@@ -276,6 +290,38 @@ impl World {
         self.ix(data, accounts)
     }
 
+    /// Op 11: `buyer` buys `units` from `seller`. Price 0 is the mark. All other markets of the two come behind.
+    pub fn trade_ix(&self, mkt: Address, buyer: &Owner, seller: &Owner, units: u64, price: u64) -> Instruction {
+        let mut accounts = vec![
+            AccountMeta::new_readonly(self.dex, false),
+            AccountMeta::new(mkt, false),
+            AccountMeta::new(buyer.pfl, false),
+            AccountMeta::new(seller.pfl, false),
+            AccountMeta::new_readonly(buyer.kp.pubkey(), true),
+            AccountMeta::new_readonly(seller.kp.pubkey(), true),
+        ];
+        let theirs = [self.markets_of(buyer.pfl), self.markets_of(seller.pfl)].concat();
+        let others = self.markets.iter().filter(|m| **m != mkt && theirs.contains(m));
+        accounts.extend(others.map(|m| AccountMeta::new_readonly(*m, false)));
+        self.ix([&[11, 0, 0][..], &units.to_le_bytes(), &price.to_le_bytes()].concat(), accounts)
+    }
+
+    /// `buyer` buys `units` from `seller` at the mark.
+    pub fn trade(&mut self, mkt: Address, buyer: &Owner, seller: &Owner, units: u64) -> Sent {
+        self.send(self.trade_ix(mkt, buyer, seller, units, 0), &[&buyer.kp, &seller.kp])
+    }
+
+    /// Op 13 closes one position of a market that winds down.
+    pub fn clear_ix(&self, mkt: Address, pfl: Address) -> Instruction {
+        self.ix(vec![13], vec![AccountMeta::new(mkt, false), AccountMeta::new(pfl, false)])
+    }
+
+    /// Op 17 pays the claim that is left after the end. The data names its place in the portfolio.
+    pub fn claim_ix(&self, mkt: Address, pfl: Address) -> Instruction {
+        let place = self.places(pfl).iter().position(|p| holds(p, mkt)).unwrap() as u8;
+        self.ix(vec![17, place], vec![AccountMeta::new(mkt, false), AccountMeta::new(pfl, false)])
+    }
+
     /// Op 14 starts the wind-down, Op 16 resolves. Anybody may call them.
     pub fn market_ix(&self, op: u8, mkt: Address) -> Instruction {
         self.ix(vec![op], vec![AccountMeta::new(mkt, false)])
@@ -289,6 +335,66 @@ impl World {
     /// Op 26: the resolved, empty market goes, and its SOL goes to `rent_to`.
     pub fn close_market_ix(&self, mkt: Address, rent_to: Address) -> Instruction {
         self.ix(vec![26], vec![AccountMeta::new(mkt, false), AccountMeta::new(rent_to, false)])
+    }
+
+    /// Everybody without a position takes everything out. Returns what each one gets.
+    pub fn all_withdraw<const N: usize>(&mut self, owners: [&Owner; N]) -> [u64; N] {
+        owners.map(|o| {
+            let (all, before) = (self.money(o), token_amount(&self.svm, &o.tok));
+            self.withdraw(o, all).unwrap();
+            assert_eq!(token_amount(&self.svm, &o.tok), before + all);
+            all
+        })
+    }
+
+    /// A keeper settles everybody. The second round hands out what the losers paid in the first.
+    pub fn keeper(&mut self) {
+        for _ in 0..2 {
+            for pfl in self.portfolios.clone() {
+                self.refresh(pfl);
+            }
+        }
+    }
+
+    /// One new price, in this slot.
+    pub fn price(&mut self, mkt: Address, price: u64) {
+        let admin = self.admin.insecure_clone();
+        self.send(ix_update_oracle(self.core, mkt, admin.pubkey(), price, 0, 0), &[&admin]).unwrap();
+    }
+
+    /// Prices go to these targets, all other active markets keep theirs, and nobody settles anything. Every market
+    /// gets an update every two slots, each by the largest step or less.
+    pub fn prices_without_keeper(&mut self, targets: &[(Address, u64)]) {
+        while !self.update(targets) {}
+    }
+
+    /// The same, and the keeper settles after every update.
+    pub fn prices(&mut self, targets: &[(Address, u64)]) {
+        loop {
+            let there = self.update(targets);
+            self.keeper();
+            if there {
+                return;
+            }
+        }
+    }
+
+    /// Says whether all targets are reached.
+    fn update(&mut self, targets: &[(Address, u64)]) -> bool {
+        self.wait(2);
+        let mut there = true;
+        for mkt in self.markets.clone() {
+            if self.of_market(mkt, "status") != ACTIVE {
+                continue;
+            }
+            let old = self.of_market(mkt, "markPrice");
+            let target = targets.iter().find(|(m, _)| *m == mkt).map_or(old, |(_, p)| *p);
+            let most = old * MAX_MOVE_BPS / 10_000;
+            let new = target.clamp(old - most, old + most);
+            there &= new == target;
+            self.price(mkt, new);
+        }
+        there
     }
 
     pub fn wait(&mut self, slots: u64) {

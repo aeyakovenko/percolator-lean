@@ -6,6 +6,8 @@ mod new_market;
 mod world;
 #[cfg(test)]
 mod core_money_tests;
+#[cfg(test)]
+mod core_trade_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;
