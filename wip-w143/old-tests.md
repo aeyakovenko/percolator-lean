@@ -88,7 +88,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #56, item 10 | closing a dead position ended a healthy market | repaired in core-landing (`staysActive`); story a_broke_side_without_the_other demands ACTIVE |
 | #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; NOT YET: story of Op 23 |
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
-| #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; NOT YET: a story, see "Still needed" |
+| #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; story dust_keeps_its_margin |
 | #107 | the fee of a partial takeover left the rest unhealthy | NOT YET: takeover story, after a part the lock is full |
 | PR 8 | a broke trader left through a trade or a refresh | sentences Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; story a_bad_market_stays_alone (the refresh) |
 | PR 9, #100 | a trade closed more than the trader had | sentence Trade.OnlyWhatFits |
@@ -116,24 +116,55 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 
 ## Still needed
 
-Parts of the tests that were read, and of the real bugs, that no proved promise and no story covers today. Each line has to go before its test does.
+Everything that waits, by what it waits for. An old test goes only when all its lines here are done.
 
-| part | from test | waits for |
+### Takeover (Op 12, mode 1)
+
+| story | old tests and bugs |
+|---|---|
+| half is taken and the lock is full again, a second call is refused; after another fall the rest goes; the vault is empty at the end | boring_08, #107 |
+| a whole position changes hands, the taker gets the fee | boring_09, 26 |
+| the fee of a part takes no more of the lock than the part's share | boring_21 |
+| after five moves without a keeper it can still be taken over, and no pot pays | boring_24, 20 |
+| a healthy side of a hedge is refused, the losing side is taken; also in the slot of a new price | boring_101, 103, 29 (1B), #265, #338 |
+| a gain at an old price does not hold it off | boring_101, #265 |
+| taken in time, the buffer pays nothing and the other position keeps its lock | boring_102, #336 |
+| a broke position is refused, and nothing changes | boring_28 (1), 47 (1) |
+| both have positions in other markets, more than eight together: units and bytes | suite 11 of main() |
+| random steps, which must have real takeovers | suites 8 and 17 of main() |
+| suite 10 of main() | the stories above |
+
+### Trade with a matcher (Op 23)
+
+| story | old tests and bugs |
+|---|---|
+| fifteen markets between the two | new, found with Op 11 |
+| PropAmm fills at its price in both directions, only the taker signs | boring_12, 16 (b), suite 14 of main() |
+| what the matcher is told: the band `im - mm`, an old price, a cut side | boring_54 (1), 72 (C), #56 item 8 |
+| a matcher quotes on after a price step, and on a cut side | boring_28 (2), 47 (3b) |
+| wrong answers are refused, with evil_matcher.so as it is | suite 14 of main() |
+| the exit far from the mark through a limit order | boring_25 |
+| pay in, buy from one book, sell to another, take out, in one transaction; needs branch propamm, too | boring_19 |
+
+### Other programs
+
+| part | old tests | waits for |
 |---|---|---|
-| a position worth nothing does not end a market with money in the buffer | 72 (B) | nothing: the story passes with core-landing's Portfolio.lean, it fails with the older one of core-386-wmain |
-| what the matcher is told: an old price, a cut side | 72 (C) | Op 23 |
-| the exit far from the mark through a limit order | 25 | Op 23 |
-| full close against dust of the other trader, and that trader opens again after Op 13 | 97 | the real row of Op 11 |
-| random steps with real takeovers | 8 and 17 of main() | Op 12, mode 1 |
-| the premium of one trade moves the funding only for the slots it is remembered | 37 | the new oracle adapter |
-| takeover on the first slot, before anybody is broke | 20 | Op 12, mode 1 |
-| linked orders | 30 (part 4), 44 | LimitBook (wrecord) |
-| the parts about the insurance pool and the reward program | 16 (d, g), 17, 30 (part 8), 44 | those programs on the new Core |
-| all sentences of Trade | 02 to 07, 10, 16, 18, 20, 23, 30, 38, 53, 97 | the proofs of text v10 on the real row |
-| one chain through the real Core: pay into the pool, request, wait, take out, paid by the pool's address, for both kinds of pool | 13, 32, 68 | the new insurance program |
-| a sentence that an allowed InitPool succeeds (only "creates" and "refuses" exist) | 60 | w272 |
-| a terminal market from its first price to the paid winner, through the real EWMA oracle | 41 | wrepro writes the story after the takeover spike |
-| pay in, buy from one book, sell to another, take out, in one transaction | 19 | Op 23, branch propamm |
+| pay into the pool, request, wait, take out, paid by the pool's address, for both kinds of pool | boring_13, 32, 68 | the insurance program on the new records (w272) |
+| the parts about the insurance pool and the reward program | boring_16 (d, g), 17, 30 (part 8), 44 | those programs on the new Core |
+| a sentence that an allowed InitPool succeeds (only "creates" and "refuses" exist) | boring_60 | w272 |
+| linked orders | boring_30 (part 4), 44 | the new limit book (wrecord) |
+| the premium of one trade moves the funding only for the slots it is remembered | boring_37 | the new oracle adapter |
+| a terminal market from its first price to the paid winner, through the real EWMA oracle | boring_41 | wrepro, after the takeover |
+
+### Proofs
+
+All sentences of Trade, named for boring_02 to 07, 10, 16, 18, 20, 23, 30, 38, 53 and others: they wait for the proofs of
+text v10 on the real row.
+
+### Nothing in the way, w143 does it
+
+Suite 16 of main() (red team): each case is still to be compared with Portfolio and Trade.
 
 The three tests in insurance_runtime_tests.rs run on the old Core, because the insurance program still reads the old records. They move to the new Core together with insurance_deposit_tests.rs.
 

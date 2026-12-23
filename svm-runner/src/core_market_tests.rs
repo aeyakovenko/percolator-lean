@@ -160,23 +160,26 @@ fn a_broke_side_without_the_other() {
 }
 
 /// A cut can leave a position that is worth no contract. It still locks the least margin, and nobody has to wait for its
-/// owner: anybody can clear it.
+/// owner: anybody can clear it, and then the owner can open again. It never stops the other side from closing (#236).
 #[test]
 fn dust_keeps_its_margin() {
     let mut w = World::new();
     let btc = w.market_with(&Terms { min_mm: U, ..w.terms() });
     w.donate(DEPOSIT_BUFFER, btc, 50 * U);
     let (ann, bob, cat) = (w.owner(40 * U), w.owner(500 * U), w.owner(300 * U));
-    let (dan, eve) = (w.owner(10 * U), w.owner(10 * U));
+    let (dan, eve, fay) = (w.owner(10 * U), w.owner(10 * U), w.owner(10 * U));
     w.trade(btc, &ann, &bob, 4 * U).unwrap();
     w.trade(btc, &cat, &bob, 6 * U).unwrap();
     w.trade(btc, &cat, &dan, 1).unwrap();
     w.trade(btc, &cat, &eve, 5).unwrap();
+    w.trade(btc, &fay, &bob, 2).unwrap();
     // Ann is broke, and six of ten shorts are left
     w.prices_without_keeper(&[(btc, 88 * U)]);
     w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
     w.keeper();
     w.trade(btc, &eve, &cat, 2).unwrap(); // two of the three contracts that Eve has left
+    w.trade(btc, &bob, &fay, 2).unwrap(); // Fay closes everything
+    assert!(w.markets_of(fay.pfl).is_empty());
     for o in [&dan, &eve] {
         assert_eq!(w.units(o, btc), 1);
         assert_eq!(w.of_portfolio(o.pfl, "totalLockedMm"), U);
@@ -184,7 +187,8 @@ fn dust_keeps_its_margin() {
         w.withdraw(o, free + 1).expect_err("the least margin");
         w.withdraw(o, free).unwrap();
         w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
-        w.withdraw(o, U).unwrap();
+        w.trade(btc, &cat, o, U / 100).unwrap();
+        assert_eq!(w.of_portfolio(o.pfl, "totalLockedMm"), U);
     }
     w.refused(w.clear_ix(btc, bob.pfl), &[], "to clear a position that is worth something");
     w.keeper();
