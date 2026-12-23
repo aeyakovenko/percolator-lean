@@ -8,6 +8,9 @@ The switch lands only when all of these hold. All open on 2026-12-23.
 4. **Tests:** those of `wfull-sim/tests-at-the-switch.md` are in, the callers of Op 2 use wpin's `new_market.rs` (last section there, branch wpin-never e4acdc0d; about 173 places), and the runner and cargo tests are green with all programs against the new Core.
 5. **`Incentives/Proofs/CoreRely.lean` and `Verify/HandlerExternal`** go only when Core's history sentences of core-headline are on main (wwords).
 6. **Full build green** on the commit of the switch, with all programs certified.
+7. **No sentence without a theorem:** every sentence of `Core/Audit/Headline.lean` and `Never.lean` has a theorem, and that theorem has no premise left open; a sentence that cannot be proved is taken out. Taking one out is a loss if an old promise rests on it, and then the user decides first (point 1). Open on 2026-12-23, from wrecord (w271 has the same list; not checked by me):
+   - no theorem: `NobodyTakesWhatIsCovered`, `Untouched`, `PaysOnlyItsOwn`, `BufferPaysOnlyPriceRisk`, `LentInsuranceComesBack`, `LockStaysWithUnits`, `VaultFallsOnlyForSigners`, `DexesAreApart`;
+   - a premise not discharged: `AMarketStaysUntilItHasEnded`, `InsuranceFallsOnlyByItsKey`, `OnlyMeTakesOutAndNamesAMatcher`.
 
 Point 4 is w143's (branch w143-runner). What becomes of each of the 109 old tests: `w143-notes/old-tests.md`; each line is compared with its test before the test goes. The new stories stand on `svm-runner/src/world.rs`. 15 of them pass on a trial build with wsteps' trade, without `--certify`; they have to pass again on the certified program with the real trade row. Still missing there: tests 1, 4 and 5 (takeover) and 7 (Op 23).
 In that list, before the switch: the section "Still needed" is empty, and no line of the table of real bugs says "NOT YET" or "IT IS BACK". Open there on 2026-12-23:
