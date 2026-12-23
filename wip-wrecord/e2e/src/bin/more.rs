@@ -85,8 +85,10 @@ fn run(dir: &str, w: &World, legs: &[(u8, u8, u64)]) -> Out {
     c[0..4].copy_from_slice(b"MRET");
     put(&mut c, 176, 0); // no spread: the matcher asks the mark
     put(&mut c, 192, 1_000_000_000);
-    c[201] = w.markets as u8;
-    for i in 0..w.markets { put(&mut c, 208 + 8 * i, 100 + i as u64) }
+    // the context lists the traded markets; it has room for 8
+    let traded: Vec<usize> = (0..legs.len()).filter(|i| legs[*i].2 != 0).collect();
+    c[201] = traded.len().min(8) as u8;
+    for (n, i) in traded.iter().take(8).enumerate() { put(&mut c, 208 + 8 * n, 100 + *i as u64) }
     accounts.push((ctx, quoter, c));
     for i in 0..w.markets {
         let (a, b) = w.pos[i];
@@ -203,6 +205,19 @@ fn main() {
             pool: (0, 0) };
         let o = run(dir, &w, &vec![(1, 0, 1_000_000); n]);
         all &= show(&format!("close {n} markets"), o.ok && o.taker[136..904].iter().all(|b| *b == 0), &o);
+    }
+    // 15 passed markets: each holds 8 positions, one market is shared and only that one is traded
+    let pos: Vec<(Pos, Pos)> = (0..15).map(|i| {
+        (if i <= 7 { long(1_000_000, K, 0) } else { NONE }, if i >= 7 { short(1_000_000, K, 0) } else { NONE })
+    }).collect();
+    // the other side of the positions that only one of the two holds is in third portfolios, which are not passed
+    let w = World { markets: 15, taker_cash: big, pos, pool: (0, 0) };
+    for (name, reduce, buys, after) in [("add", 0u8, 1u8, 2_000_000u64), ("close", 1, 0, 0)] {
+        let legs: Vec<(u8, u8, u64)> =
+            (0..15).map(|i| if i == 7 { (reduce, buys, 1_000_000) } else { (0, 0, 0) }).collect();
+        let o = run(dir, &w, &legs);
+        let units = get(&o.markets[7], 336);
+        all &= show(&format!("15 passed markets, 1 traded, {name}"), o.ok && units == after, &o);
     }
     if !all { std::process::exit(1) }
 }
