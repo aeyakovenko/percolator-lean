@@ -796,8 +796,11 @@ def signers : List Pubkey := [exampleDex, examplePayer]
 
 def data : ByteArray := ⟨#[IxOp.initDex, 0]⟩
 
-theorem exampleExists : Example := by
-  intro vault atSeeds apart
+/-- The successful call of the example, with what it was called on. -/
+theorem exampleCall (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds exampleDex) exampleProgram vault)
+    (apart : vault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId]) :
+    ∃ d : Call, d.OnChain ∧ d.ok ∧ d.vault.key = vault ∧ d.c = chain ∧ d.pid = exampleProgram ∧ d.sg = signers ∧
+      d.metas = metas vault := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at apart
   obtain ⟨notDex, notPayer, notMint, notToken, notSystem⟩ := apart
   have absent : chain.acctOrEmpty vault = emptyChainAcct vault := by
@@ -879,7 +882,11 @@ theorem exampleExists : Example := by
     · change d.vault.old.owner = systemProgId ∧ d.vault.old.data.size = 0
       rw [vaultIs]
       exact ⟨rfl, rfl⟩
-  exact ⟨d, onChain, ifAllowed d onChain allowed, rfl⟩
+  exact ⟨d, onChain, ifAllowed d onChain allowed, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem exampleExists : Example := fun vault atSeeds apart =>
+  have ⟨d, onChain, ok, is, _⟩ := exampleCall vault atSeeds apart
+  ⟨d, onChain, ok, is⟩
 
 /-! ### The step of a history -/
 
