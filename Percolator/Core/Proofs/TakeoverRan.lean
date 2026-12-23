@@ -480,4 +480,67 @@ theorem flags_read : ∀ n : Fin 17, ∀ k : Fin 17, ∀ s : Bool,
 theorem flags_add : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool, flagsOf n.val k.val s + 1 = flagsOf n.val (k.val + 1) s := by
   decide
 
+/-! ### After the call -/
+
+theorem fold_filter {α β ε : Type} {f : β → α → Except ε β} {p : α → Bool}
+    (skip : ∀ d a, p a = false → f d a = .ok d) : ∀ (l : List α) (d : β), l.foldlM f d = (l.filter p).foldlM f d
+  | [], _ => rfl
+  | a :: l, d => by
+    cases h : p a
+    · rw [List.filter_cons_of_neg (by simp [h]), List.foldlM_cons, skip d a h]
+      exact fold_filter skip l d
+    · rw [List.filter_cons_of_pos h, List.foldlM_cons, List.foldlM_cons]
+      cases f d a with
+      | error _ => rfl
+      | ok d' => exact fold_filter skip l d'
+
+/-- What one asked market does: `j`, `k` are the places of the taker's and the loser's record. -/
+structure Took1 (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (e : TrailEntry) (i : Nat)
+    (d' : OfferCall.Done St) : Prop where
+  ran : ∃ (j : Nat) (T : ByteArray) (k : Nat) (M : ByteArray) (v : Stepped),
+    call.place (Impl.TradeRecords.holdings (2 : Fin 4)) d.taker (call.idOf e) e.key = .ok (j, T) ∧
+    call.place (Impl.TradeRecords.holdings (1 : Fin 4)) d.maker (call.idOf e) e.key = .ok (k, M) ∧
+    (stepCalc d.state (call.legOf x i) (row.eval e.acct.data)
+      (Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings (2 : Fin 4)) T j))
+      (Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings (1 : Fin 4)) M k))).eval = .ok v ∧
+    d' = { taker := OfferCall.put T (136 + j * 96) (Impl.TradeRecords.positionWords v.took.y)
+           maker := OfferCall.put M (136 + k * 96) (Impl.TradeRecords.positionWords v.took.x)
+           markets := d.markets ++ [(e.key, OfferCall.put e.acct.data 0 (Impl.TradeRecords.bookWords v.took.book))]
+           used := d.used + 1, state := v.next }
+
+theorem step_one {x : Query.Inputs (Fin 4)} {d d' : OfferCall.Done St} {e : TrailEntry} {i : Nat}
+    (asked : call.traded x i = true) (ran : call.stepOne x x () d (e, i) = .ok d') : Took1 x d e i d' := by
+  unfold OfferCall.stepOne at ran
+  simp only [asked, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ran
+  obtain ⟨⟨j, T⟩, placedT, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨⟨k, M⟩, placedM, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨v, step, ran⟩ := Join.bind_ok.mp ran
+  refine ⟨j, T, k, M, v, placedT, placedM, step, ?_⟩
+  simp only [call, perAnswer, Pure.pure, Except.pure, Except.ok.injEq] at ran
+  rw [← ran]
+  rfl
+
+theorem step_counts {x : Query.Inputs (Fin 4)} {e : TrailEntry} {i : Nat} {d d' : OfferCall.Done St}
+    (t : Took1 x d e i d') : d'.state.flags = d.state.flags + 1 := by
+  obtain ⟨j, T, k, M, v, -, -, step, rfl⟩ := t.ran
+  simp only [stepCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at step
+  obtain ⟨w, -, rfl⟩ := step
+  rfl
+
+theorem steps_count (x : Query.Inputs (Fin 4)) (n : Nat) (s : Bool) (hn : n ≤ 16) :
+    ∀ (l : List (TrailEntry × Nat)) (k : Nat) (d d' : OfferCall.Done St), k + l.length ≤ 16 →
+      (∀ a ∈ l, call.traded x a.2 = true) → d.state.flags = flagsOf n k s →
+      l.foldlM (call.stepOne x x ()) d = .ok d' → d'.state.flags = flagsOf n (k + l.length) s
+  | [], k, d, d', _, _, flags, ran => by
+    cases ran
+    simpa using flags
+  | a :: l, k, d, d', le, all, flags, ran => by
+    rw [List.length_cons] at le
+    rw [List.foldlM_cons] at ran
+    obtain ⟨m, one, rest⟩ := Join.bind_ok.mp ran
+    have next := step_counts (step_one (e := a.1) (i := a.2) (all a List.mem_cons_self) one)
+    rw [flags, flags_add ⟨n, by omega⟩ ⟨k, by omega⟩] at next
+    rw [steps_count x n s hn l (k + 1) m d' (by omega) (fun b h => all b (List.mem_cons_of_mem _ h)) next rest,
+      List.length_cons, Nat.add_assoc, Nat.add_comm 1]
+
 end Percolator.Core.Proofs.TakeoverRan
