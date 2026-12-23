@@ -345,4 +345,18 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
   rw [same]
   exact (records k mine).2
 
+/-! ### The three, as the induction over histories takes them -/
+
+theorem saneOpStep_refresh : SaneOpStep IxOp.refreshLeg :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.refreshLeg, PortfolioProgram.refresh.entry) ∈ rows))
+    fun _ d ok _ _ numbered sane => refresh_step d ok numbered sane
+
+theorem saneOpStep_liquidate : SaneOpStep IxOp.liquidate :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.liquidate, PortfolioProgram.closeBroken.entry) ∈ rows))
+    fun _ d ok _ _ numbered sane => closeBroken_step d ok numbered sane
+
+theorem saneOpStep_clearDeadLeg : SaneOpStep IxOp.clearDeadLeg :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows))
+    fun _ d ok _ _ numbered sane => clear_step d ok numbered sane
+
 end Percolator.Core.Proofs.Never
