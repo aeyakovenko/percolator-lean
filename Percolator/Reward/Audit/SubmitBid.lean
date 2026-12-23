@@ -12,7 +12,11 @@ quote tokens. Accounts, exactly eight: config, epoch (writable), receipt (writab
 token account, escrow, target mint, token program (SPL Token). Data: `[2]`, then the amount (8 bytes).
 
 THE RISK OF A BIDDER: a bid is final, there is no way to take it back. There is no minimum price, and every later
-bid lowers what each token bid gets, up to the last slot.
+bid lowers what each token bid gets, up to the last slot. A bid can buy nothing: `b` tokens get
+`floor(Q * b / (B + V))` of the pot `Q` (`B` all tokens bid, `V` the reserve bid), so 0 if `Q * b < B + V`, and they are
+burned all the same.
+
+NOT COVERED: a bid paid by a delegate of the source may work (promise 4), but no sentence says that it will.
 -/
 namespace Percolator.Reward.Audit.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
@@ -111,9 +115,8 @@ def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.
 def NothingLeftOut : Prop := ∀ d : Call, d.ok → d.rest = [] ∧ 9 ≤ d.ix.size
 
 /-- What a bidder needs. NARROWER than what the program accepts: here the bidder owns the source (is not only a
-    delegate), the source has no delegate, and neither the source nor the escrow is wrapped SOL. -/
+    delegate), and neither the source nor the escrow is wrapped SOL. The source may have a delegate. -/
 structure Ready (d : Call) : Prop where
-  modelled : d.cpi = defaultCpiHandler
   noMore : d.rest = []
   data : 9 ≤ d.ix.size ∧ 0 < d.amount
   signed : d.bidder.key ∈ d.sg
@@ -136,7 +139,6 @@ structure Ready (d : Call) : Prop where
     (¬ d.unused → let r := d.receiptData d.c
       bidMagic r = MAGIC_BID ∧ bidCfg r = d.config.key ∧ bidEpochAcc r = d.epoch.key ∧ bidBidder r = d.bidder.key ∧
       bidEpochId r = epEpochId (d.epochData d.c))
-  noDelegate : (d.c.acctOrEmpty d.source.key).splDelegateOpt = 0
   /-- SPL Token's conditions for this payment: both token accounts are of this mint, not frozen, enough tokens. -/
   transfer : SplTransferFacts (d.c.acctOrEmpty d.source.key) (d.c.acctOrEmpty d.mint.key)
     (d.c.acctOrEmpty d.escrow.key) d.mint.key d.bidder.key (byteArrayReadU64 d.ix 1)

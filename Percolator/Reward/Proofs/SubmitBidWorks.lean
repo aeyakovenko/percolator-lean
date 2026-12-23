@@ -1,6 +1,5 @@
 import LeanSVM.Verify.DslAuto
-import LeanSVM.Verify.DslSplForward
-import LeanSVM.Verify.SplExitAuto
+import Percolator.Reward.Proofs.Sends
 import Percolator.Reward.Proofs.SubmitBidChecks
 import Percolator.Reward.Proofs.SubmitBidRun
 
@@ -17,7 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
-open Percolator.Reward.Audit.SubmitBid LeanSVM.Verify.DslSplForward
+open Percolator.Reward.Audit.SubmitBid Percolator.Reward.Proofs
 
 /-- What the checks read from a ready call. -/
 def readOf (d : Call) : BidRead :=
@@ -102,18 +101,14 @@ theorem bidWorks : BidWorks := by
   have distinct : ((d.metas.take 8).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (by omega)]
     exact R.distinct
-  let S : StrictInput.Prefix 8 d.c d.metas d.sg d.ix d.pid := ⟨d.fits, distinct⟩
-  let x := Query.inputs d.c d.metas d.sg d.ix d.pid (prefixIndex 8 count)
-  have saw : Saw x d.c d.metas d.sg d.ix d.pid := Saw.of_inputs count
+  let x := Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 8 count) 8
+  have saw : Saw x d.c d.metas d.sg d.ix d.pid := by
+    have s := Saw.of_inputs (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) (pid := d.pid) count
+    exact ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
   have keys : [d.config.key, d.epoch.key, d.receipt.key, d.bidder.key, d.source.key, d.escrow.key, d.mint.key,
       d.token.key] = List.ofFn x.key := by
     have h := saw.keys
     simpa [Call.metas, R.noMore] using h
-  have hSt : (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).mem =
-    (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  obtain ⟨slot, w, clock, rfl, _, m, hw⟩ := SplExitAuto.clock_plain
-    (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi) ⟨(by decide : 41 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
-    (by decide : STACK_MEM_HI.toNat % 8 = 0)
   have named := keys
   simp only [List.ofFn_succ, List.ofFn_zero, List.cons.injEq, and_true] at named
   obtain ⟨k0, k1, k2, k3, k4, k5, k6, k7⟩ := named
@@ -239,132 +234,59 @@ theorem bidWorks : BidWorks := by
   obtain ⟨b, hComp⟩ := count_ok R
   have hRead : bidRead.eval x = .ok (readOf d) := read_ok R saw keys
   have long : 9 ≤ x.ix.size := saw.data ▸ R.data.1
-  have eval : submitBid.eval x d.c.slot = .ok (readOf d, b, (submitBid.fields₁ (readOf d) d.c.slot b).words,
-      (submitBid.fields₂ (readOf d) d.c.slot b).words) :=
-    (submitBid.toCpiUpdate2.eval_ok ..).mpr ⟨long, (guardedRead_eval_ok_iff ..).mpr ⟨sat, fun q hq => by
-      obtain rfl := List.mem_singleton.mp hq
-      exact apart, hRead⟩, hComp, rfl, rfl⟩
-  have cpi : (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).cpiHandler = defaultCpiHandler := R.modelled
-  have chain : SplChainPreV1 bidTransfer x (readOf d) d.pid :=
-    { tokKey := token.trans spl
-      srcOwn := by
-        change (x.acct Bid.source).owner = _
-        rw [aSource]
-        exact facts.srcOwner
-      dstOwn := by
-        change (x.acct Bid.escrow).owner = _
-        rw [aEscrow]
-        exact facts.dstOwner
-      mintOwn := by
-        change (x.acct Bid.mint).owner = _
-        rw [aMint]
-        exact facts.mintOwner
-      srcSz := by
-        change (x.acct Bid.source).data.size = _
-        rw [aSource]
-        exact facts.srcSize
-      dstSz := by
-        change (x.acct Bid.escrow).data.size = _
-        rw [aEscrow]
-        exact facts.dstSize
-      mintSz := by
-        change (x.acct Bid.mint).data.size = _
-        rw [aMint]
-        exact facts.mintSize
-      mintInit := by
-        change byteArrayRead (x.acct Bid.mint).data 45 = 1
-        rw [aMint]
-        exact facts.mintInit
-      mintDec := by
-        change byteArrayRead (x.acct Bid.mint).data 44 = (readOf d).decimals
-        rw [aMint]
-        exact facts.mintDecimals
-      srcState := by
-        change byteArrayRead (x.acct Bid.source).data 108 = 1
-        rw [aSource]
-        exact facts.srcInit
-      dstState := by
-        change byteArrayRead (x.acct Bid.escrow).data 108 = 1
-        rw [aEscrow]
-        exact facts.dstInit
-      srcNotNative := by
-        change byteArrayReadU32 (x.acct Bid.source).data 109 = 0
-        rw [aSource]
-        exact facts.srcNative
-      dstNotNative := by
-        change byteArrayReadU32 (x.acct Bid.escrow).data 109 = 0
-        rw [aEscrow]
-        exact facts.dstNative
-      srcMint := by
-        change byteArrayReadPubkey (x.acct Bid.source).data 0 = x.key Bid.mint
-        rw [aSource, mint]
-        exact facts.srcMint
-      dstMint := by
-        change byteArrayReadPubkey (x.acct Bid.escrow).data 0 = x.key Bid.mint
-        rw [aEscrow, mint]
-        exact facts.dstMint
-      srcAuth := by
-        change byteArrayReadPubkey (x.acct Bid.source).data 32 = x.key Bid.bidder
-        rw [aSource, bidder]
-        exact facts.srcAuthority
-      srcNoDel := by
-        change byteArrayReadU32 (x.acct Bid.source).data 72 = 0
-        rw [aSource]
-        exact R.noDelegate
-      srcNonExec := by
-        change (x.acct Bid.source).executable = false
-        rw [aSource]
-        exact facts.srcNonExec
-      dstNonExec := by
-        change (x.acct Bid.escrow).executable = false
-        rw [aEscrow]
-        exact facts.dstNonExec
-      authLenMax := by
+  have can : Handler.CanSend bidTransfer x d.sg (readOf d) b :=
+    { token := token.trans spl
+      facts := by
+        change SplTransferFacts (x.acct Bid.source) (x.acct Bid.mint) (x.acct Bid.escrow) (x.key Bid.mint)
+          (x.key Bid.bidder) _ _
+        rw [aSource, aMint, aEscrow, mint, bidder]
+        exact facts
+      signs := by
+        change x.key Bid.bidder ∈ d.sg
+        rw [bidder]
+        exact R.signed
+      sourceWritable := writable _ (source ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+      destinationWritable := writable _ (escrow ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (List.mem_cons_of_mem _ (List.mem_cons_self ..))))
+      authoritySize := by
         change (x.acct Bid.bidder).data.size ≤ _
         rw [aBidder]
-        exact R.bidderSize
-      pdaOk := trivial }
-  have iff := DslSplForward.verifiedCpiHandler2_spl_iff submitBid bidTransfer rfl (Safe.toSafeDistinct bid_safe)
-    bid_bounded
-    S (st := serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi) rfl PErr.aliasedAccounts
-    (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).slot count (clock := LeanSVM.getClockSlot) (w := w)
-    (pda := fun _ _ => False) clock (Or.inl (by rw [hw]; exact cpi)) (by rw [hw]; rfl) (by rw [hw]; rfl)
-    (by rw [hw]; rfl) (by rw [hw]; exact Nat.zero_le _) (by rw [hw]; rfl) (by rw [hw]; exact List.not_mem_nil)
-    (by
-      rw [hw]
-      change _ ≤ (STACK_MEM_HI - 40).toNat
-      decide) (by
-      rw [hw]
-      change (STACK_MEM_HI - 40).toNat ≤ _
-      decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (fun _ _ h => False.elim h) (fun h => h) (fun v res _ _ evaluated => by
-      have same : submitBid.eval x d.c.slot = .ok (v, res, _, _) := evaluated
-      rw [eval] at same
-      cases same
-      exact chain)
-  have model : DslSplForward.SplModelPred submitBid bidTransfer x d.c.slot ⟨d.pid, d.metas, d.sg⟩
-      (fun _ _ => False) := by
-    refine ⟨readOf d, b, _, _, eval, ?_, ?_, Or.inl ?_, ?_, ?_⟩
-    · change metaIsWritable d.metas (x.key Bid.source) = true
-      rw [source]
-      exact R.writable _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
-    · change metaIsWritable d.metas (x.key Bid.escrow) = true
-      rw [escrow]
-      exact R.writable _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_self ..))))
-    · change x.key Bid.bidder ∈ d.sg
-      rw [bidder]
-      exact R.signed
-    · change byteArrayReadU64 d.ix 1 ≤ (x.acct Bid.source).splAmount
-      rw [aSource]
-      exact UInt64.le_iff_toNat_le.mpr facts.debit
-    · change (x.acct Bid.escrow).splAmount.toNat + (byteArrayReadU64 d.ix 1).toNat < 2 ^ 64
-      rw [aEscrow]
-      exact facts.credit
+        exact R.bidderSize }
+  let dep : Deployment :=
+    { progId := d.pid, entrypoint := Handlers.dispatch, isOffCurve := fun _ => False, isProgPda := fun _ => False
+      userSigns := fun _ => True, pdaSigns := fun _ => False }
+  have routed : dep.entrypoint ACC_MEM_LO
+        (Handler.start d.c d.metas d.sg d.ix d.pid d.cpi [] (fun _ _ => none)) =
+      Handler.entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts ACC_MEM_LO
+        (Handler.start d.c d.metas d.sg d.ix d.pid d.cpi [] (fun _ _ => none)) := by
+    have same : (Handler.start d.c d.metas d.sg d.ix d.pid d.cpi [] (fun _ _ => none)).mem =
+      (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
+    change Handlers.dispatch ACC_MEM_LO _ = _
+    rw [dispatch_eq d.fits same d.isBid.1 d.isBid.2, handle_eq, CheckedDispatch.exactly_run (pid := d.pid) d.fits same,
+      ite_eq_right (by simp [R.noMore]), ite_eq_right (by simp [R.noMore])]
+  obtain ⟨_, _, _, post, _, _, _, success, _⟩ :=
+    Handler.works (fun _ => submitBid) bid_safe bid_bounded (dupErr := PErr.aliasedAccounts) dep
+      (cpi := d.cpi) (linked := []) (returns := fun _ _ => none) d.rules unlinked_nil routed
+      (fun _ _ => Or.inl ⟨trivial, id⟩) d.fits count distinct long (v := readOf d) (new := b) sat
+      (fun q hq => by
+        obtain rfl := List.mem_singleton.mp hq
+        exact apart) hRead hComp
+      (fun s at_ => sends bidTransfer d.fits count distinct _ _ d.rules unlinked_nil
+        (by
+          change [Bid.source, Bid.mint, Bid.escrow, Bid.bidder].Nodup
+          decide)
+        (by
+          change ∀ i : Fin 2, submitBid.targets i ≠ Bid.source ∧ submitBid.targets i ≠ Bid.mint ∧
+            submitBid.targets i ≠ Bid.escrow
+          decide)
+        can s at_)
+  have run := routed.trans success
+  have same : Handler.start d.c d.metas d.sg d.ix d.pid d.cpi [] (fun _ _ => none) =
+    serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi := rfl
+  change Handlers.dispatch ACC_MEM_LO _ = .ok () post at run
+  rw [same] at run
   change Contract.succeeded (Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi)) = true
-  rw [dispatch_eq d.fits hSt d.isBid.1 d.isBid.2, handle_eq,
-    CheckedDispatch.exactly_run (pid := d.pid) d.fits hSt,
-    ite_eq_right (by simp [R.noMore]), ite_eq_right (by simp [R.noMore])]
-  exact iff.1.mpr model
+  rw [run]
+  rfl
 
 end Percolator.Reward.Proofs.SubmitBid

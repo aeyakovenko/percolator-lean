@@ -81,7 +81,6 @@ theorem usedFits (sg : List Pubkey) (short : sg = [wBidder] ∨ sg = []) : Agave
 
 theorem freshReady : Ready (attempt freshChain [wBidder, wReceipt] (freshFits _ (Or.inl rfl))) := by
   constructor
-  case modelled => rfl
   case transfer =>
     constructor
     all_goals decide +kernel
@@ -96,7 +95,6 @@ theorem usedReady : Ready (attempt usedChain [wBidder] (usedFits _ (Or.inl rfl))
     change ¬ bidMagic _ = 0
     decide +kernel
   constructor
-  case modelled => rfl
   case transfer =>
     constructor
     all_goals decide +kernel

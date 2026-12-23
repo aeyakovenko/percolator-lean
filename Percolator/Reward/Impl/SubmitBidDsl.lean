@@ -1,5 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.VerifiedCpiHandler
+import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.DslPubkeyQuery
@@ -86,12 +87,20 @@ open Bid in
   { tokProg := token, src := source, mint := mint, dst := escrow, auth := .signer bidder,
     amount := fun a _ => a.amount, decimals := fun a => a.decimals, programs := .classic }
 
+@[inline] def bidEpochWrites (b : BidPlan) : Writes := .put EpochOff.totalBids b.total .nil
+
+/-- One list of writes for a first and a later bid: the certifier refuses two. A later bid writes back what the checks
+    found there. -/
+@[inline] def bidReceiptWrites (a : BidRead) (b : BidPlan) : Writes :=
+  .put BidOff.magic (if a.unused then MAGIC_BID.toUInt64 else a.head) <| .putPubkey BidOff.cfg a.configKey <|
+  .putPubkey BidOff.epochAcc a.epochKey <| .putPubkey BidOff.bidder a.bidderKey <|
+  .put BidOff.epochId a.epochId <| .put BidOff.amount b.counted .nil
+
 open Bid in
 /-- Op 2 (`SubmitBid`): put `amount` target tokens into the escrow of the current epoch. No bid can be taken back.
     Ix data: `[2, amount:u64]`. An unused receipt also signs. -/
-@[inline] def submitBid : VerifiedCpiHandler2 (Fin 8) 9 BidRead BidPlan where
-  first := epoch
-  second := receipt
+@[inline] def submitBid : LeanSVM.Verify.Handler 2 (Fin 8) 9 BidRead BidPlan where
+  targets := fun i => if i = 0 then epoch else receipt
   specs := [
     (config, { owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
                tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }),
@@ -101,20 +110,15 @@ open Bid in
     (bidder, { signer := true }),
     (escrow, { writable := true, owner := .account token, minSize := 165 })]
   distinct := [(epoch, receipt)]
+  errAlias := PErr.aliasedAccounts
   read := bidRead
   compute := bidCount
-  fields₁ := fun _ _ b => .put EpochOff.totalBids b.total .nil
-  -- One list of writes for a first and a later bid: the certifier refuses two. A later bid writes back what the
-  -- checks found there.
-  fields₂ := fun a _ b =>
-    .put BidOff.magic (if a.unused then MAGIC_BID.toUInt64 else a.head) <| .putPubkey BidOff.cfg a.configKey <|
-    .putPubkey BidOff.epochAcc a.epochKey <| .putPubkey BidOff.bidder a.bidderKey <|
-    .put BidOff.epochId a.epochId <| .put BidOff.amount b.counted .nil
-  after := bidTransfer.after
+  fields := fun i a _ b => if i = 0 then bidEpochWrites b else bidReceiptWrites a b
+  event := fun a _ b => ⟨EVT_SUBMIT_BID, a.epochId, a.amount, b.counted, b.total⟩
+  after := fun a _ b p => bidTransfer.run a b p
 
 def handleSubmitBid (input : Ptr) : SolanaM Unit :=
-  LeanSVM.Verify.CheckedDispatch.exactly Bid.count (fun input =>
-    unroll_entry [bidTransfer, SplTransferCall.after, SplTransferCall.run, SplTransferCall.send]
-      (submitBid.entry LeanSVM.getClockSlot PErr.aliasedAccounts input)) (input := input)
+  LeanSVM.Verify.CheckedDispatch.exactly Bid.count (fun input => do
+    dsl_entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts input) (input := input)
 
 end Percolator.Reward.Handlers

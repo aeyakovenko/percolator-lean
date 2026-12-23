@@ -73,8 +73,8 @@ theorem Ran.receiptSize (r : Ran d x a b) : (d.c.acctOrEmpty d.receipt.key).data
 /-- A written account of the program: the same account, with the words in its data. -/
 theorem Ran.written (r : Ran d x a b) {i : Fin 8} {spec : AccountSpec (Fin 8)} (sat : spec.Sat x i)
     (program : spec.owner = .program) {words : Contract.Words}
-    (listed : (x.key i, words) ∈ [(x.key Bid.epoch, (submitBid.fields₁ a d.c.slot b).words),
-      (x.key Bid.receipt, (submitBid.fields₂ a d.c.slot b).words)])
+    (listed : (x.key i, words) ∈ [(x.key Bid.epoch, (bidEpochWrites b).words),
+      (x.key Bid.receipt, (bidReceiptWrites a b).words)])
     (notSource : i ≠ Bid.source) (notEscrow : i ≠ Bid.escrow) :
     ∃ old, d.c.accts (x.key i) = some old ∧ old.owner = d.pid ∧ d.c.acctOrEmpty (x.key i) = old ∧
       d.after.accts (x.key i) = some { old with data := patched old.data words } := by
@@ -102,7 +102,7 @@ def receiptWords (a : BidRead) (b : BidPlan) : Contract.Words :=
 theorem Ran.receiptAfter (r : Ran d x a b) : ∃ old, d.c.accts d.receipt.key = some old ∧ old.owner = d.pid ∧
     d.c.acctOrEmpty d.receipt.key = old ∧
     d.after.accts d.receipt.key = some { old with data := patched old.data (receiptWords a b) } := by
-  have words : (submitBid.fields₂ a d.c.slot b).words = receiptWords a b := rfl
+  have words : (bidReceiptWrites a b).words = receiptWords a b := rfl
   exact r.named.receipt ▸ r.written r.receiptSat rfl
     (words ▸ List.mem_cons_of_mem _ (List.mem_cons_self ..)) (by decide) (by decide)
 
@@ -359,8 +359,8 @@ theorem nothingElseChanges : NothingElseChanges := by
   intro d ok k out
   obtain ⟨x, a, b, r⟩ := ran d ok
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
-  have unwritten : k ∉ [(x.key Bid.epoch, (submitBid.fields₁ a d.c.slot b).words),
-      (x.key Bid.receipt, (submitBid.fields₂ a d.c.slot b).words)].map Prod.fst := by
+  have unwritten : k ∉ [(x.key Bid.epoch, (bidEpochWrites b).words),
+      (x.key Bid.receipt, (bidReceiptWrites a b).words)].map Prod.fst := by
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or, r.named.epoch,
       r.named.receipt]
     exact ⟨out.1, out.2.1⟩
