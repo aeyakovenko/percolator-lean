@@ -9,24 +9,28 @@ namespace Percolator.Core.Proofs.CreateMarket
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Audit.CreateMarket Percolator.Core.Impl.CreateMarket
-open Percolator.Core.Impl (ceilDiv)
+open Percolator.Core.Audit (divUp)
 
 /-! ### Numbers -/
+
+theorem up_eq (a : Nat) : divUp a 10000 = (a + 9999) / 10000 := by
+  unfold divUp
+  split
+  · omega
+  · rfl
 
 /-- Every step is at least 0.01%, so the margin is at least 0.06% above the fee. -/
 theorem gap {t : Terms} (s : Sound t) : t.liqFeeBps.toNat + 6 ≤ t.mmBps.toNat := by
   obtain ⟨a, -, -, c, -⟩ := s
   rw [UInt64.le_iff_toNat_le] at c
   change 1 ≤ _ at c
-  have q : 1 ≤ ceilDiv (12 * t.maxMoveBps.toNat ^ 2) 10000 := by
+  have q : 1 ≤ divUp (12 * t.maxMoveBps.toNat ^ 2) 10000 := by
     have : 1 ≤ t.maxMoveBps.toNat ^ 2 := Nat.one_le_pow _ _ c
-    unfold ceilDiv
-    split
-    · omega
-    · omega
+    simp only [up_eq]
+    omega
   unfold fiveMoves at a
   omega
-theorem steps : ∀ b < 1501, (10000 + b) ^ 5 ≤ 10000 ^ 4 * (10000 + (5 * b + ceilDiv (12 * b ^ 2) 10000)) := by
+theorem steps : ∀ b < 1501, (10000 + b) ^ 5 ≤ 10000 ^ 4 * (10000 + (5 * b + divUp (12 * b ^ 2) 10000)) := by
   decide +kernel
 theorem covers {t : Terms} (s : Sound t) :
     (10000 + t.maxMoveBps.toNat) ^ 5 * (10000 + t.liqFeeBps.toNat) ≤ 10000 ^ 5 * (10000 + t.mmBps.toNat) := by
@@ -36,11 +40,9 @@ theorem covers {t : Terms} (s : Sound t) :
   have k := steps _ (by omega : t.maxMoveBps.toNat < 1501)
   change _ ≤ 10000 ^ 4 * (10000 + fiveMoves t) at k
   generalize fiveMoves t = K at *
-  have fee : t.liqFeeBps.toNat * K ≤ 10000 * ceilDiv (t.liqFeeBps.toNat * K) 10000 := by
-    unfold ceilDiv
-    split
-    · omega
-    · omega
+  have fee : t.liqFeeBps.toNat * K ≤ 10000 * divUp (t.liqFeeBps.toNat * K) 10000 := by
+    simp only [up_eq]
+    omega
   refine Nat.le_trans (Nat.mul_le_mul_right _ k) ?_
   rw [Nat.pow_succ 10000 4, Nat.mul_assoc, Nat.mul_assoc]
   refine Nat.mul_le_mul_left _ ?_
@@ -54,16 +56,12 @@ theorem rule {t : Terms} (s : Sound t) :
     t.maxMoveBps.toNat ≤ 1500 ∧
       swing + (t.liqFeeBps.toNat + (t.liqFeeBps.toNat * swing + 9999) / 10000) ≤ t.mmBps.toNat := by
   obtain ⟨a, -, -, -, m, -⟩ := s
-  have up (x : Nat) : (x + 9999) / 10000 = ceilDiv x 10000 := by
-    unfold ceilDiv
-    split
-    · omega
-    · omega
+  have up (x : Nat) : (x + 9999) / 10000 = divUp x 10000 := (up_eq x).symm
   refine ⟨UInt64.le_iff_toNat_le.mp m, ?_⟩
   rw [up, up, Nat.mul_comm (_ * _) 12, ← Nat.pow_two]
   exact Nat.le_trans (Nat.le_of_eq (Nat.add_assoc ..).symm) a
 theorem steps3 : ∀ b < 1501,
-    5 * (10000 + b) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * (5 * b + ceilDiv (12 * b ^ 2) 10000)) := by
+    5 * (10000 + b) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * (5 * b + divUp (12 * b ^ 2) 10000)) := by
   decide +kernel
 theorem covers3 {t : Terms} (s : Sound t) :
     5 * (10000 + t.maxMoveBps.toNat) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * t.mmBps.toNat) := by
@@ -127,17 +125,14 @@ theorem routes : Attempt.Routes createEntry IxOp.createMarket
 
 /-! ### The rules -/
 
-theorem bpsUp_toNat {x : UInt64} (small : x.toNat < 2 ^ 63) : (bpsUp x).toNat = ceilDiv x.toNat 10000 := by
-  unfold bpsUp ceilDiv
-  rw [UInt64.toNat_div, UInt64.toNat_add]
+theorem bpsUp_toNat {x : UInt64} (small : x.toNat < 2 ^ 63) : (bpsUp x).toNat = divUp x.toNat 10000 := by
+  unfold bpsUp
+  rw [up_eq, UInt64.toNat_div, UInt64.toNat_add]
   change (x.toNat + 9999) % 2 ^ 64 / 10000 = _
   rw [Nat.mod_eq_of_lt (by omega)]
-  split
-  · omega
-  · omega
 
 theorem fiveSteps_toNat {x : UInt64} (small : x.toNat ≤ 1500) :
-    (fiveSteps x).toNat = 5 * x.toNat + ceilDiv (12 * x.toNat ^ 2) 10000 ∧ (fiveSteps x).toNat ≤ 10200 := by
+    (fiveSteps x).toNat = 5 * x.toNat + divUp (12 * x.toNat ^ 2) 10000 ∧ (fiveSteps x).toNat ≤ 10200 := by
   have sq : x.toNat * x.toNat ≤ 1500 * 1500 := Nat.mul_le_mul small small
   have square : (12 * (x * x)).toNat = 12 * x.toNat ^ 2 := by
     rw [UInt64.toNat_mul, UInt64.toNat_mul, Nat.pow_two]
@@ -147,17 +142,15 @@ theorem fiveSteps_toNat {x : UInt64} (small : x.toNat ≤ 1500) :
     rw [square, Nat.pow_two]
     omega)
   rw [square] at up
-  have most : ceilDiv (12 * x.toNat ^ 2) 10000 ≤ 2700 := by
-    unfold ceilDiv
+  have most : divUp (12 * x.toNat ^ 2) 10000 ≤ 2700 := by
+    simp only [up_eq]
     rw [Nat.pow_two]
-    split
-    · omega
-    · omega
+    omega
   have five : (5 * x).toNat = 5 * x.toNat := by
     rw [UInt64.toNat_mul]
     change 5 * x.toNat % 2 ^ 64 = _
     exact Nat.mod_eq_of_lt (by omega)
-  have all : (fiveSteps x).toNat = 5 * x.toNat + ceilDiv (12 * x.toNat ^ 2) 10000 := by
+  have all : (fiveSteps x).toNat = 5 * x.toNat + divUp (12 * x.toNat ^ 2) 10000 := by
     unfold fiveSteps
     rw [UInt64.toNat_add, five, up, Nat.mod_eq_of_lt (by omega)]
   exact ⟨all, by omega⟩
@@ -187,11 +180,9 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
       rw [UInt64.toNat_mul]
       exact Nat.mod_eq_of_lt (by omega)
     have up := bpsUp_toNat (x := t.liqFeeBps * fiveSteps t.maxMoveBps) (by omega)
-    have least' : ceilDiv (t.liqFeeBps.toNat * (fiveSteps t.maxMoveBps).toNat) 10000 ≤ 10200 := by
-      unfold ceilDiv
-      split
-      · omega
-      · omega
+    have least' : divUp (t.liqFeeBps.toNat * (fiveSteps t.maxMoveBps).toNat) 10000 ≤ 10200 := by
+      simp only [up_eq]
+      omega
     rw [times] at up
     refine ⟨?_, ?_, im, lo, hi, stale.1, stale.2, least.1, least.2, oi.1, oi.2, tradeFee, front, fund,
       who.elim .inr (fun h => .inl h.1), who.elim .inr (fun h => .inl h.2), rent⟩

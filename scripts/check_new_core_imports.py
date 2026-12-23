@@ -37,12 +37,17 @@ def reach(root):
 NEW_WORDS = re.compile(r"Percolator\.Records|\bRec\.(Market|Portfolio|Dex|Leg)\b|^svm_call", re.M)
 
 
-def main():
+def new_modules():
     handlers = {m for m in imports(TABLE) if m.startswith("Percolator.Core.Impl.")}
     files = [p for d in ("Audit", "Proofs") for p in pathlib.Path("Percolator/Core", d).rglob("*.lean")]
     new = [TABLE] + sorted(
         m for p in files for m in [".".join(p.with_suffix("").parts)]
         if NEW_WORDS.search(p.read_text()) or handlers & set(imports(m)) or TABLE in imports(m))
+    return new
+
+
+def main():
+    new = new_modules()
     bad = 0
     for root in new:
         parent = reach(root)
