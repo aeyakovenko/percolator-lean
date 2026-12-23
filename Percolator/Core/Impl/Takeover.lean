@@ -1,0 +1,82 @@
+import Percolator.Core.Impl.TradeFill
+
+/-!
+# A takeover, without accounts and pointers
+
+Whoever finds a position whose lock is not full may take it over, or a part of it, at the mark, and gets a fee. That is
+a hand-over (`fill`): the taker gets the contracts, and the fee comes out of the lock of the position. Both portfolios
+are up to date before, so a portfolio with a lock that is not full has no free money. All quantities are contracts.
+-/
+namespace Percolator.Core.Impl.Takeover
+
+open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
+open Percolator.Core.Impl.Settle (Side most least greatest excess shareUp)
+open Percolator.Core.Impl.TradeStep (Terms)
+open Percolator.Core.Impl.TradeFill
+
+/-- Contracts that are worth at least `money` at the mark. -/
+@[inline] def contractsFor (mark money : UInt64) : Scalar UInt64 := shareUp money POS_SCALE mark
+
+/-- The smallest piece that may be taken or left: its margin comes from its value, not from the market's minimum. -/
+@[inline] def smallestPiece (t : Terms) : Scalar UInt64 := do
+  let value ← shareUp t.minMargin BPS_DEN t.mmBps
+  return greatest 1 (← contractsFor t.mark value)
+
+/-- How many of the `held` contracts must go until the lock is full again and the fee is paid. Each contract taken
+    lowers the margin by `mmBps` of its value and costs `feeBps` of it. All of them must go if the rest would be too small.
+    `short` is what the lock lacks. A little is added to it for rounding, on a cut side the price of two contracts. -/
+@[inline] def needed (t : Terms) (feeBps : UInt64) (s : Side) (held short smallest : UInt64) : Scalar UInt64 := do
+  let rounding := if s.units ≤ s.contracts then 2 else 6 + 2 * (t.mark / POS_SCALE)
+  let short ← checkedAdd short rounding
+  let value ← shareUp short BPS_DEN (greatest 1 (excess t.mmBps feeBps))
+  let enough := greatest smallest (← contractsFor t.mark value)
+  return if t.mmBps ≤ feeBps || excess held enough < smallest then held else enough
+
+/-- What is taken: what the taker `asks` for (0 means everything needed), but never more than needed. If more is needed
+    after that, neither the piece nor half of the rest may be too small. -/
+@[inline] def taken (held asks needed smallest : UInt64) : Scalar UInt64 := do
+  let qty := if asks = 0 then needed else least asks needed
+  Scalar.require (qty = needed || (smallest ≤ qty && smallest ≤ (held - qty) / 2)) PErr.invalidParams
+  return qty
+
+/-- The fee: `feeBps` of the value taken, but no larger share of the lock than the share of the position. -/
+@[inline] def feeFor (t : Terms) (feeBps held lock qty : UInt64) : Scalar UInt64 := do
+  let value ← mulDivCeil qty t.mark POS_SCALE
+  let fee ← bpsFloor value feeBps
+  let share ← mulDivFloor lock qty held
+  return least fee share
+
+/-- Who can be taken over: whose lock is not full, and either his money and the unpaid `gains` that count do not cover
+    all his margins, or this position alone has less than three fifths of its margin. -/
+@[inline] def allowed (p : Purse) (x : Position) (gains : UInt64) : Scalar Bool := do
+  let all ← checkedAdd p.free p.locked
+  let reach ← checkedAdd p.free x.lock
+  let own := reach + least x.unpaid (most - reach)
+  let limit ← mulDivFloor x.mm 3 5
+  return x.lock < x.mm && (all + least gains (most - all) < p.allMm || own < limit)
+
+/-- One takeover. `x` with purse `p` loses contracts, `y` with purse `q` takes them and gets the fee. `young`: every
+    active market where the taker has a position has a young price; so has this market. -/
+@[inline] def takeOver (t : Terms) (feeBps asks gains : UInt64) (young : Bool) (m : Book) (x y : Position)
+    (p q : Purse) : Scalar (Book × (Position × Purse) × (Position × Purse)) := do
+  Scalar.require young PErr.oracleStale
+  Scalar.require (← allowed p x gains) PErr.positionHealthy
+  let long := x.long != 0
+  let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩
+  let held ← worth side (x.long + x.short)
+  Scalar.require (0 < held) PErr.invalidParams
+  let smallest ← smallestPiece t
+  let qty ← taken held asks (← needed t feeBps side held (x.mm - x.lock) smallest) smallest
+  let fee ← feeFor t feeBps held x.lock qty
+  -- The fee leaves the lock first. The hand-over itself is at the mark and free.
+  let paid := { x with lock := x.lock - fee }
+  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨if long then 2 else 3, qty, 0⟩ m y paid
+  let gets ← checkedAdd taker.2.gets fee
+  let p ← (← p.add x loser.1 loser.2).settled
+  let q ← (← q.add y taker.1 { taker.2 with gets }).settled
+  let (p, x) := topUp p loser.1
+  let (q, y) := topUp q taker.1
+  q.check young
+  return (m, (x, p), (y, q))
+
+end Percolator.Core.Impl.Takeover

@@ -213,6 +213,7 @@ import Percolator.Core.Proofs.TradeRounding
 import Percolator.Core.Proofs.TradeMoney
 import Percolator.Core.Proofs.TradeSides
 import Percolator.Core.Proofs.TradeBook
+import Percolator.Core.Impl.Takeover
 import Percolator.Core.Proofs.TradeFill
 import Percolator.Core.Proofs.TradeWorks
 import Percolator.Core.Proofs.TradePurse
