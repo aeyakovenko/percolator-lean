@@ -109,8 +109,8 @@ structure Purse where
   return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
     (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩))
 
-/-- `x` if `b` is not 0, otherwise `y`: number by number, because the certifier cannot follow a choice between two whole
-    records (lean-svm #218). -/
+/-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
+    records. -/
 @[inline] def pickPosition (b : UInt64) (x y : Position) : Position :=
   ⟨pick b x.long y.long, pick b x.short y.short, pick b x.entryK y.entryK, pick b x.unpaid y.unpaid, pick b x.mm y.mm,
     pick b x.im y.im, pick b x.lock y.lock⟩
