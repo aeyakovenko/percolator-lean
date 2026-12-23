@@ -41,7 +41,8 @@ theorem meets_iff (d : Request) : (9 ≤ d.ix.size ∧ d.Meets (request d.c.slot
   have specs : (∀ p ∈ (request d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
       IsRecord d.pool.old d.pid Pool.size Pool.marker ∧
       (d.receipt.writable ∧ IsRecord d.receipt.old d.pid Receipt.size Receipt.marker) ∧ d.owner.signed ∧
-      Core.Rec.Market.size.toNat ≤ d.mkt.old.data.size ∧ byteArrayReadU32 d.mkt.old.data 0 = Core.Rec.Market.marker := by
+      Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size ∧
+          byteArrayReadU32 d.mkt.old.data 0 = Percolator.Rec.Market.marker := by
     spec_facts [request, Receipt.account, Receipt.accountOf, Pool.account, Pool.accountOf]
     rw [d.sat_sized InsuranceModule.Request.mkt _ rfl rfl rfl rfl]
     exact and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ =>

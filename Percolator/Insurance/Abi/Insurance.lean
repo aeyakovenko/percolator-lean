@@ -1,4 +1,5 @@
 import Percolator.Insurance.Audit.Insurance
+import Percolator.Records
 import LeanSVM.Svm.WitnessKit
 
 /-!
@@ -68,6 +69,17 @@ def mkInsMktAcct (mktId ins fronted : UInt64) : ChainAcct :=
       , (MktOff.insFronted.toNat, u64ToLeBytes fronted)
       , (MktOff.insuranceAuth.toNat, pubkeyToBytes insPoolKey) ], false⟩
 
+/-- The market of `mkInsMktAcct` as the record `Percolator.Rec.Market`, for the handlers that read it so. -/
+def mkInsRecMktAcct (mktId ins fronted : UInt64) : ChainAcct :=
+  ⟨insMktKey, insCoreProgKey, 1_000_000,
+    patchFieldList Rec.Market.size.toNat
+      [ (0, u32ToLeBytes Rec.Market.marker)
+      , (Rec.Market.dexOff.toNat, pubkeyToBytes insDexKey)
+      , (Rec.Market.marketIdOff.toNat, u64ToLeBytes mktId)
+      , (Rec.Market.insuranceOff.toNat, u64ToLeBytes ins)
+      , (Rec.Market.insFrontedOff.toNat, u64ToLeBytes fronted)
+      , (Rec.Market.insuranceAuthOff.toNat, pubkeyToBytes insPoolKey) ], false⟩
+
 def mkInsPoolAcct (totShares delay mktId : UInt64) : ChainAcct :=
   ⟨insPoolKey, insPid, insPoolRent,
     patchFieldList InsPoolOff.size.toNat
@@ -132,7 +144,7 @@ abbrev requestWithdrawAccts : List ChainAcct :=
   [ mkInsPoolAcct 2_000 insPoolDelay insMktId
   , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
-  , mkInsMktAcct insMktId 10_000 2_000 ]
+  , mkInsRecMktAcct insMktId 10_000 2_000 ]
 
 abbrev cancelWithdrawAccts : List ChainAcct :=
   [ mkInsReceiptAcct insOwnerKey 1_000 400 150 50 2_400 10
@@ -312,7 +324,7 @@ private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
   , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
   , mkInsDexAcct
-  , mkInsMktAcct insMktId ins fronted
+  , mkInsRecMktAcct insMktId ins fronted
   , mkSysAcct depSrcTokKey 1_000_000
   , mkMintAcct
   , mkSysAcct depVaultKey 1_000_000

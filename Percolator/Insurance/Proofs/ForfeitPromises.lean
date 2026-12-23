@@ -41,8 +41,8 @@ theorem size_small (d : Forfeit) : d.mkt.old.data.size < 2 ^ 64 := by
   exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
 
 theorem alive_iff (d : Forfeit) : Alive d.inputs ↔ IsMarketOf d.pool.before d.mkt := by
-  have long : MktOff.size ≤ UInt64.ofNat d.mkt.old.data.size ↔
-      Core.Rec.Market.size.toNat ≤ d.mkt.old.data.size := by
+  have long : Percolator.Rec.Market.size ≤ UInt64.ofNat d.mkt.old.data.size ↔
+      Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size := by
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (size_small d)]
   exact ⟨fun ⟨⟨h1, h2⟩, h3, h4⟩ => ⟨h1, long.mp h2, h3, h4⟩, fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, long.mpr h2⟩, h3, h4⟩⟩
 
@@ -172,7 +172,7 @@ theorem nothing_else : Forfeit.NothingElse := fun d ok => by
   · rw [receipt]
     exact Receipt.set_marker _ _ (Nat.le_of_eq r.2.2.1.symm) r.2.2.2
 
-theorem money_small (p : Pool) (m : Core.Rec.Market) : moneyBehind p m < 2 ^ 64 := by
+theorem money_small (p : Pool) (m : Percolator.Rec.Market) : moneyBehind p m < 2 ^ 64 := by
   unfold moneyBehind
   have := m.buffer.toNat_lt
   split
@@ -197,7 +197,7 @@ theorem request_or_forfeit : Forfeit.RequestOrForfeit := fun f r same wf wr all 
     change Receipt.readBytes r.receipt.old.data = Receipt.readBytes f.receipt.old.data
     rw [receiptOld]
   have m : r.mkt.before = f.mkt.before := by
-    change Core.Rec.Market.readBytes r.mkt.old.data = Core.Rec.Market.readBytes f.mkt.old.data
+    change Percolator.Rec.Market.readBytes r.mkt.old.data = Percolator.Rec.Market.readBytes f.mkt.old.data
     rw [mktOld]
   have market : IsMarketOf r.pool.before r.mkt ↔ IsMarketOf f.pool.before f.mkt := by
     unfold IsMarketOf

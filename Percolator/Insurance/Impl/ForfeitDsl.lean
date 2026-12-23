@@ -1,7 +1,7 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
@@ -15,7 +15,6 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input Percolator
 open LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open Percolator.InsuranceModule.Rec
-open Percolator.Core.Rec (Market)
 
 accounts Forfeit := pool, receipt, owner, mkt
 
@@ -35,12 +34,13 @@ open Forfeit LeanSVM.Verify.Query in
   check (shares > 0) PErr.insufficientFunds
   check (shares <= total) PErr.nonzeroState
   let kind ← Pool.q.poolKind pool
-  let money ← branch ((← same (.owner mkt) (Pool.q.percolatorProg pool)) && (← size mkt) >= Market.size)
+  let money ← branch ((← same (.owner mkt) (Pool.q.percolatorProg pool)) && (← size mkt) >= Percolator.Rec.Market.size)
     (do
-      branch ((← tag mkt 0) == Market.marker &&
-          (← Market.q.marketId mkt) == (← Pool.q.marketId pool))
-        (branch (kind == 0) (do satAdd (← Market.q.insurance mkt) (← Market.q.insFronted mkt))
-          (Market.q.buffer mkt))
+      branch ((← tag mkt 0) == Percolator.Rec.Market.marker &&
+          (← Percolator.Rec.Market.q.marketId mkt) == (← Pool.q.marketId pool))
+        (branch (kind == 0)
+          (do satAdd (← Percolator.Rec.Market.q.insurance mkt) (← Percolator.Rec.Market.q.insFronted mkt))
+          (Percolator.Rec.Market.q.buffer mkt))
         (Pure.pure 0))
     (Pure.pure 0)
   return { shares, total, money }

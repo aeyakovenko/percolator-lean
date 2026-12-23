@@ -13,7 +13,7 @@ open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
 open Percolator.InsuranceModule.Rec (Pool Receipt)
 
 svm_call Deposit accounts InsuranceModule.Deposit entry InsuranceModule.dispatch opcode 1
-  records pool : Pool, receipt : Receipt, mkt : Core.Rec.Market
+  records pool : Pool, receipt : Receipt, mkt : Percolator.Rec.Market
 
 namespace Deposit
 variable (d : Deposit)

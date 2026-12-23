@@ -1,4 +1,5 @@
 import Percolator.Layout
+import Percolator.Records
 
 /-!
 # Percolator.Insurance.Impl.Layout
@@ -61,6 +62,10 @@ def poolDepositOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.depositInsura
 def poolWithdrawOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.withdrawInsurance else IxOp.withdrawBuffer
 /-- `Market` offset of the pool's cash bucket (`0` ⇒ `insurance`, else `buffer`). -/
 def poolCashOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insurance else MktOff.buffer
+/-- The same in the record of a market, `Percolator.Rec.Market`. `poolCashOff` goes with the last handler that reads
+    a market at the old offsets. -/
+def recCashOff (kind : UInt8) : UInt64 :=
+  if kind == 0 then Percolator.Rec.Market.insuranceOff else Percolator.Rec.Market.bufferOff
 
 /-! ### Exact Byte Offsets: `InsPool` (168 B) & `InsReceipt` (136 B) -/
 

@@ -19,7 +19,6 @@ open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.D
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
 open Percolator.Insurance.Proofs.ClosePromises (rows table)
-open Percolator.Core.Rec (Market)
 
 theorem row : ((1 : UInt8), CheckedDispatch.exactly InsuranceModule.Deposit.count
     (Handler.entry deposit LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) ∈ rows :=
@@ -48,9 +47,9 @@ def view (d : Deposit) : DepositRead where
   poolKey := d.pool.key
   ownerKey := d.owner.key
 
-theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (poolCashOff d.pool.before.poolKind).toNat =
+theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (recCashOff d.pool.before.poolKind).toNat =
     if d.pool.before.poolKind = 0 then d.mkt.before.insurance else d.mkt.before.buffer := by
-  unfold poolCashOff
+  unfold recCashOff
   by_cases zero : d.pool.before.poolKind = 0
   · rw [ite_eq_left (beq_iff_eq.mpr zero), ite_eq_left zero]
     rfl
@@ -77,14 +76,15 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     · simp only [zero, not_false_eq_true, or_true, false_implies]
   have marks : ¬ (Receipt.marker = 0) := by decide
   have same : ({ view d with
-      nav := byteArrayReadU64 d.mkt.old.data (poolCashOff d.pool.before.poolKind).toNat } : DepositRead) = v ↔
+      nav := byteArrayReadU64 d.mkt.old.data (recCashOff d.pool.before.poolKind).toNat } : DepositRead) = v ↔
       view d = v := by
     rw [nav_eq]
     exact Iff.rfl
   change depositRead.eval d.inputs = .ok v ↔ _
   unfold depositRead
   query_ok [Pool.q.percolatorProg, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.eval_q.poolKind,
-    Pool.eval_q.marketId, Pool.eval_q.totalShares, Market.eval_q.marketId, Market.eval_q.status, Market.eval_q.insFronted, Receipt.q.pool,
+    Pool.eval_q.marketId, Pool.eval_q.totalShares, Percolator.Rec.Market.eval_q.marketId,
+        Percolator.Rec.Market.eval_q.status, Percolator.Rec.Market.eval_q.insFronted, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
     Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,

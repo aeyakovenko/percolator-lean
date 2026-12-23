@@ -16,7 +16,6 @@ namespace Percolator.Insurance.Proofs.DepositExamples
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit LeanSVM.Verify.CallRecordTest
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec
 open Percolator.Insurance.Abi Percolator.Insurance.Audit
-open Percolator.Core.Rec (Market)
 
 def poolKey : Pubkey := ⟨51, 52, 53, 54⟩
 def source : Pubkey := ⟨41, 42, 43, 44⟩
@@ -39,10 +38,12 @@ def receiptAccount (first : Bool) : ChainAcct :=
 
 /-- An active market with 10,000 of each kind of money. -/
 def marketAccount : ChainAcct :=
-  ⟨insMktKey, insCoreProgKey, 1_000_000, patchFieldList Market.size.toNat
-    [(0, u32ToLeBytes Market.marker), (Market.statusOff.toNat, [STATUS_ACTIVE]),
-     (Market.dexOff.toNat, pubkeyToBytes insDexKey), (Market.marketIdOff.toNat, u64ToLeBytes insMktId),
-     (Market.insuranceOff.toNat, u64ToLeBytes 10_000), (Market.bufferOff.toNat, u64ToLeBytes 10_000)], false⟩
+  ⟨insMktKey, insCoreProgKey, 1_000_000, patchFieldList Percolator.Rec.Market.size.toNat
+    [(0, u32ToLeBytes Percolator.Rec.Market.marker), (Percolator.Rec.Market.statusOff.toNat, [STATUS_ACTIVE]),
+     (Percolator.Rec.Market.dexOff.toNat, pubkeyToBytes insDexKey), (Percolator.Rec.Market.marketIdOff.toNat,
+         u64ToLeBytes insMktId),
+     (Percolator.Rec.Market.insuranceOff.toNat, u64ToLeBytes 10_000), (Percolator.Rec.Market.bufferOff.toNat,
+         u64ToLeBytes 10_000)], false⟩
 
 def accounts (first : Bool) : List ChainAcct :=
   [poolAccount first, receiptAccount first, mkSysAcct insOwnerKey 500_000, mkInsDexAcct, marketAccount,

@@ -16,7 +16,6 @@ open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.D
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
 open Percolator.Insurance.Proofs.ClosePromises (rows table)
-open Percolator.Core.Rec (Market)
 
 open DepositAllowed
 
@@ -35,7 +34,8 @@ theorem specs_iff : (∀ p ∈ (deposit d.c.slot).specs, p.2.Sat d.inputs p.1) �
     (d.receipt.writable ∧ d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.owner = d.pid ∧
       Receipt.size ≤ UInt64.ofNat d.receipt.old.data.size) ∧ d.owner.signed ∧ d.dex.writable ∧
     (d.mkt.writable ∧ d.mkt.old.lamports ≠ 0 ∧ d.mkt.old.owner = d.core.key ∧
-      Market.size.toNat ≤ d.mkt.old.data.size ∧ byteArrayReadU32 d.mkt.old.data 0 = Market.marker) ∧
+      Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size ∧
+          byteArrayReadU32 d.mkt.old.data 0 = Percolator.Rec.Market.marker) ∧
     d.src.writable ∧ d.vault.writable := by
   have receipt : AccountSpec.Sat d.inputs InsuranceModule.Deposit.receipt
       { writable := true, owner := .program, minSize := Receipt.size } ↔

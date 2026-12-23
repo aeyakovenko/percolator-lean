@@ -53,7 +53,7 @@ theorem request_safe (now : UInt64) : (request now).toUpdateN.Safe :=
 
 abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
 abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
-abbrev marketOf (x : Query.Inputs (Fin 4)) : Market := Market.readBytes (x.acct 3).data
+abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct 3).data
 
 /-- Everything that `requestRead` checks, and what it returns. -/
 structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
@@ -72,8 +72,8 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
 
 theorem read_iff : requestRead.eval x = .ok a ↔ ReadOk x a := by
   svm_query_ok [requestRead, Rec.Pool.q.withdrawDelaySlots, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
-    Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Core.Rec.Market.q.marketId,
-    Core.Rec.Market.q.insurance, Core.Rec.Market.q.insFronted, Core.Rec.Market.q.buffer]
+    Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Percolator.Rec.Market.q.marketId,
+    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩
     exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, of_decide_eq_true h4, h5, h6, h7,

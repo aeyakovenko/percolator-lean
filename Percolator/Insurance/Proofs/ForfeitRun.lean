@@ -30,12 +30,12 @@ theorem forfeitEntry_eq : forfeitEntry = CheckedDispatch.exactly 4
 
 abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
 abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
-abbrev marketOf (x : Query.Inputs (Fin 4)) : Market := Market.readBytes (x.acct 3).data
+abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct 3).data
 
 /-- The market is there, and it is the one that the pool was made for. -/
 def Alive (x : Query.Inputs (Fin 4)) : Prop :=
-  ((x.acct 3).owner = (poolOf x).core ∧ MktOff.size ≤ UInt64.ofNat (x.acct 3).data.size) ∧
-    (marketOf x).magic = MAGIC_MARKET ∧ (marketOf x).marketId = (poolOf x).marketId
+  ((x.acct 3).owner = (poolOf x).core ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size) ∧
+    byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧ (marketOf x).marketId = (poolOf x).marketId
 
 instance (x : Query.Inputs (Fin 4)) : Decidable (Alive x) := by
   unfold Alive
@@ -73,9 +73,11 @@ theorem sat_eq (u v : UInt64) :
 
 /-- The money as the handler reads it. -/
 abbrev moneyRead (x : Query.Inputs (Fin 4)) : Except UInt64 UInt64 :=
-  if (decide ((x.acct 3).owner = (poolOf x).core) && decide (UInt64.ofNat (x.acct 3).data.size ≥ MktOff.size)) = true
+  if (decide ((x.acct 3).owner = (poolOf x).core) &&
+      decide (UInt64.ofNat (x.acct 3).data.size ≥ Percolator.Rec.Market.size)) = true
   then
-    if ((marketOf x).magic == MAGIC_MARKET && (marketOf x).marketId == (poolOf x).marketId) = true
+    if (byteArrayReadU32 (x.acct 3).data 0 == Percolator.Rec.Market.marker && (marketOf x).marketId ==
+        (poolOf x).marketId) = true
     then
       if (poolOf x).kind = 0
       then .ok (if (marketOf x).insurance.toNat + (marketOf x).insFronted.toNat < 2 ^ 64
@@ -87,8 +89,9 @@ abbrev moneyRead (x : Query.Inputs (Fin 4)) : Except UInt64 UInt64 :=
 theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := by
   unfold moneyRead moneyOf Alive
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, ge_iff_le]
-  by_cases there : (x.acct 3).owner = (poolOf x).core ∧ MktOff.size ≤ UInt64.ofNat (x.acct 3).data.size
-  · by_cases same : (marketOf x).magic = MAGIC_MARKET ∧ (marketOf x).marketId = (poolOf x).marketId
+  by_cases there : (x.acct 3).owner = (poolOf x).core ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size
+  · by_cases same : byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧
+        (marketOf x).marketId = (poolOf x).marketId
     · have both := And.intro there same
       rw [ite_eq_left there, ite_eq_left same, ite_eq_left (c := (_ ∧ _) ∧ _ ∧ _) both]
       by_cases kind : (poolOf x).kind = 0
@@ -99,8 +102,8 @@ theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := b
 
 theorem read_iff : forfeitRead.eval x = .ok a ↔ ReadOk x a := by
   svm_query_ok [forfeitRead, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind, Rec.Pool.q.totalShares,
-    Rec.Receipt.q.shares, Core.Rec.Market.q.marketId, Core.Rec.Market.q.insurance, Core.Rec.Market.q.insFronted,
-    Core.Rec.Market.q.buffer]
+    Rec.Receipt.q.shares, Percolator.Rec.Market.q.marketId,
+    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, cash, h6, rfl⟩
     refine ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, h4, h5, ?_⟩
@@ -145,7 +148,7 @@ theorem forfeit_bounded (now : UInt64) : (forfeit now).toUpdateN.Bounded := by
       | refine Nat.le_trans ?_ hR
         decide
   all_goals
-    refine Nat.le_trans ?_ (UInt64.le_iff_toNat_le.mp (by assumption : MktOff.size ≤ _))
+    refine Nat.le_trans ?_ (UInt64.le_iff_toNat_le.mp (by assumption : Percolator.Rec.Market.size ≤ _))
     decide
 
 theorem forfeit_safe (now : UInt64) : (forfeit now).toUpdateN.Safe := by

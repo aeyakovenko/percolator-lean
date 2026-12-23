@@ -17,7 +17,7 @@ variable {x : Query.Inputs (Fin 10)} {a : DepositRead} {b : DepositPlan} {slot :
 
 abbrev poolOf (x : Query.Inputs (Fin 10)) : InsPoolView := InsPoolView.readBytes (x.acct pool).data
 abbrev receiptOf (x : Query.Inputs (Fin 10)) : InsReceiptView := InsReceiptView.readBytes (x.acct receipt).data
-abbrev marketOf (x : Query.Inputs (Fin 10)) : Market := Market.readBytes (x.acct mkt).data
+abbrev marketOf (x : Query.Inputs (Fin 10)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct mkt).data
 
 theorem or_eq_zero {u v : UInt64} (h : u ||| v = 0) : u = 0 ∧ v = 0 := by
   exact UInt64.or_eq_zero_iff.mp h
@@ -40,7 +40,7 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
   svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, DslPubkeyQuery.readKey, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
     Rec.Pool.q.totalShares, Rec.Receipt.q.shares, Rec.Receipt.q.minShares, Rec.Receipt.q.pendingWithdrawShares,
     Rec.Receipt.q.withdrawUnlockSlot, Rec.Receipt.q.withdrawRequestSlot, Rec.Receipt.q.exitCapPayout,
-    Core.Rec.Market.q.marketId, Core.Rec.Market.q.status, Core.Rec.Market.q.insFronted] at h
+    Percolator.Rec.Market.q.marketId, Percolator.Rec.Market.q.status, Percolator.Rec.Market.q.insFronted] at h
   obtain ⟨hSelf, hCore, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, rfl⟩ := h
   refine ⟨?_, of_decide_eq_true hCore, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm, (of_decide_eq_true hMint).symm,
     hId.symm, hStatus, of_decide_eq_true hTok, ?_, hSize, ?_, hAmt, ?_⟩
@@ -65,7 +65,7 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
       obtain ⟨hMagic, hPool, hOwner⟩ := hRec
       exact ⟨hMagic, of_decide_eq_true hPool, of_decide_eq_true hOwner⟩
   · congr 1
-    unfold poolCashOff
+    unfold recCashOff
     change _ = ite (byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0) _ _
     by_cases hKind : byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0
     · rw [ite_eq_left (beq_iff_eq.mpr hKind), ite_eq_left hKind]

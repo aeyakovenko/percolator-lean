@@ -1,7 +1,7 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
@@ -16,7 +16,6 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input Percolator
 open LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open Percolator.InsuranceModule.Rec
-open Percolator.Core.Rec (Market)
 
 accounts Request := pool, receipt, owner, mkt
 
@@ -40,7 +39,7 @@ open Request LeanSVM.Verify.Query in
   check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
   check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
   check (← same (.owner mkt) (Pool.q.percolatorProg pool)) IErr.progMismatch
-  check ((← Market.q.marketId mkt) == (← Pool.q.marketId pool)) PErr.marketMismatch
+  check ((← Percolator.Rec.Market.q.marketId mkt) == (← Pool.q.marketId pool)) PErr.marketMismatch
   let delay ← Pool.q.withdrawDelaySlots pool
   check (delay > 0) PErr.invalidParams
   check ((← Receipt.q.pendingWithdrawShares receipt) == 0) IErr.withdrawAlreadyPending
@@ -50,9 +49,9 @@ open Request LeanSVM.Verify.Query in
   return { amount, delay
            kind := ← Pool.q.poolKind pool
            total := ← Pool.q.totalShares pool
-           insurance := ← Market.q.insurance mkt
-           lent := ← Market.q.insFronted mkt
-           buffer := ← Market.q.buffer mkt }
+           insurance := ← Percolator.Rec.Market.q.insurance mkt
+           lent := ← Percolator.Rec.Market.q.insFronted mkt
+           buffer := ← Percolator.Rec.Market.q.buffer mkt }
 
 open LeanSVM.Verify.Query in
 /-- The limit is the shares' part of the pool's money, with what is lent, rounded down. A limit of 0 is refused.
@@ -70,7 +69,8 @@ open Request in
 @[inline] def request (_ : UInt64) : Handler 1 (Fin Request.count) 9 RequestRead RequestPlan where
   targets := fun _ => receipt
   specs := [(pool, Pool.account {}), (receipt, Receipt.account { writable := true }), (owner, { signer := true }),
-    (mkt, { minSize := Market.size, tag := some (0, Market.marker), errTag := PErr.invalidMagic })]
+    (mkt, { minSize := Percolator.Rec.Market.size, tag := some (0, Percolator.Rec.Market.marker), errTag :=
+        PErr.invalidMagic })]
   errAlias := PErr.aliasedAccounts
   read := requestRead
   compute := requestPlan

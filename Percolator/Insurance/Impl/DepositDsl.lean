@@ -3,7 +3,7 @@ import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
@@ -18,7 +18,6 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator
 open LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslBoundCpiExt
 open Percolator.InsuranceModule.Rec
-open Percolator.Core.Rec (Market)
 open LeanSVM.Verify.DslPubkeyQuery
 
 accounts Deposit := pool, receipt, owner, dex, mkt, src, mint, vault, token, core
@@ -49,13 +48,13 @@ open Deposit LeanSVM.Verify.Query in
   check (← same (.account dex) (Pool.q.dex pool)) IErr.dexMismatch
   check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
   check (← same (.account mint) (Pool.q.quoteMint pool)) IErr.mintMismatch
-  check ((← Pool.q.marketId pool) == (← Market.q.marketId mkt)) PErr.marketMismatch
-  check ((← Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
+  check ((← Pool.q.marketId pool) == (← Percolator.Rec.Market.q.marketId mkt)) PErr.marketMismatch
+  check ((← Percolator.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
   check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
   let kind ← Pool.q.poolKind pool
   -- An insurance pool takes no deposit while its cash is fronted: new shares would be diluted (#252).
-  check ((← Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
-  let nav ← word mkt (poolCashOff kind)
+  check ((← Percolator.Rec.Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
+  let nav ← word mkt (recCashOff kind)
   check ((← size receipt) == Receipt.size) Err.invalidAccountData
   let shares ← Receipt.q.shares receipt
   let magic ← tag receipt 0
@@ -119,8 +118,8 @@ open Deposit in
     (receipt, { writable := true, owner := .program, minSize := Receipt.size }),
     (owner, { signer := true }),
     (dex, { writable := true }),
-    (mkt, { writable := true, owner := .account core, minSize := Market.size,
-            tag := some (0, Market.marker), errTag := PErr.invalidMagic }),
+    (mkt, { writable := true, owner := .account core, minSize := Percolator.Rec.Market.size,
+            tag := some (0, Percolator.Rec.Market.marker), errTag := PErr.invalidMagic }),
     (src, { writable := true }),
     (vault, { writable := true })]
   distinct := [(pool, receipt)]

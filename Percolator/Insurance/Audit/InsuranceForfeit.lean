@@ -7,7 +7,7 @@ open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
 open Percolator.InsuranceModule.Rec (Pool Receipt)
 
 svm_call Forfeit accounts InsuranceModule.Forfeit entry InsuranceModule.dispatch opcode 6
-  records pool : Pool, receipt : Receipt, mkt : Core.Rec.Market
+  records pool : Pool, receipt : Receipt, mkt : Percolator.Rec.Market
 
 namespace Forfeit
 variable (d : Forfeit)

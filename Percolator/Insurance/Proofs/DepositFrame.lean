@@ -349,7 +349,7 @@ def Deposited (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey
     let amount := (byteArrayReadU64 ix 1).toNat
     let p := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
     let r := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-    let m := Market.readBytes (c.acctOrEmpty mkt.key).data
+    let m := Percolator.Rec.Market.readBytes (c.acctOrEmpty mkt.key).data
     let cash := (if p.kind = 0 then m.insurance else m.buffer).toNat
     let back := minted.toNat * (cash + amount) / newTotal.toNat
     let shares := r.shares + minted
@@ -406,7 +406,7 @@ theorem deposited {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   subst hA
   have hTag := sPool.tag _ _ rfl
   have hMagic := sMkt.tag _ _ rfl
-  have hMktSize : Market.size.toNat ≤ ((named N).acct mkt).data.size := AccountSpec.Sat.minSize_le sMkt
+  have hMktSize : Percolator.Rec.Market.size.toNat ≤ ((named N).acct mkt).data.size := AccountSpec.Sat.minSize_le sMkt
   have hMktOwner : ((named N).acct mkt).owner = (named N).key core := sMkt.owner
   have hMatch : insMktMatchesPool c ((named N).key pool) ((named N).key mkt) = true := by
     simp only [insMktMatchesPool, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]

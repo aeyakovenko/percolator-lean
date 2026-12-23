@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.InsuranceModule
-import Percolator.Core.Records
+import Percolator.Records
 
 /-! Promises of Op 4 `RequestWithdraw`. -/
 
@@ -10,17 +10,17 @@ open Percolator.InsuranceModule.Rec (Pool Receipt)
 
 /-- The market `m` is the one that the pool `p` was made for: not closed, and not replaced by a new one at the same
     address. -/
-def IsMarketOf (p : Pool) (m : AttemptAccount Core.Rec.Market) : Prop :=
-  m.old.owner = p.percolatorProg ∧ Core.Rec.Market.size.toNat ≤ m.old.data.size ∧
-  byteArrayReadU32 m.old.data 0 = Core.Rec.Market.marker ∧ m.before.marketId = p.marketId
+def IsMarketOf (p : Pool) (m : AttemptAccount Percolator.Rec.Market) : Prop :=
+  m.old.owner = p.percolatorProg ∧ Percolator.Rec.Market.size.toNat ≤ m.old.data.size ∧
+  byteArrayReadU32 m.old.data 0 = Percolator.Rec.Market.marker ∧ m.before.marketId = p.marketId
 
 /-- The money behind the pool: the market's insurance with the part that is lent out (at most the largest number of 64
     bits), or its buffer. -/
-def moneyBehind (p : Pool) (m : Core.Rec.Market) : Nat :=
+def moneyBehind (p : Pool) (m : Percolator.Rec.Market) : Nat :=
   if p.poolKind = 0 then min (m.insurance.toNat + m.insFronted.toNat) (2 ^ 64 - 1) else m.buffer.toNat
 
 svm_call Request accounts InsuranceModule.Request entry InsuranceModule.dispatch opcode 4
-  records pool : Pool, receipt : Receipt, mkt : Core.Rec.Market
+  records pool : Pool, receipt : Receipt, mkt : Percolator.Rec.Market
 
 namespace Request
 variable (d : Request)
