@@ -26,7 +26,8 @@ Columns:
 `--write` corrects them. The other entries are kept by hand after each green round.
 
 Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
-(`incentives-land2`). That branch gives some Incentives numbers a new meaning and has no operation like 5 AllocRecord.
+(in main beside the deployed handlers). The new Incentives table gives some numbers a new meaning and has no operation
+like 5 AllocRecord.
 For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
@@ -70,15 +71,15 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
 | Governance 9 | CloseProposal | yes | - | not yet | all |
 | Governance 10 | VetoProposal | yes | - | before | all |
-| Incentives 0 | InitIncentives | no | incentives-land2 | before | no Works |
-| Incentives 1 | InitEpochPool | no | incentives-land2 | before | no Works |
-| Incentives 2 | SubmitReceipt | no | incentives-land2 | before | no Works |
-| Incentives 3 | ClaimEpoch | no | incentives-land2 | before | all |
-| Incentives 4 | ApplyGovProposal | no | incentives-land2 | before | no Works |
+| Incentives 0 | InitIncentives | no | in main | before | no Works |
+| Incentives 1 | InitEpochPool | no | in main | before | no Works |
+| Incentives 2 | SubmitReceipt | no | in main | before | no Works |
+| Incentives 3 | ClaimEpoch | no | in main | before | all |
+| Incentives 4 | ApplyGovProposal | no | in main | before | no Works |
 | Incentives 5 | AllocRecord | no | - | before | no Works |
-| Incentives 6 | CloseReceiptCheckpoint | yes | incentives-land2 | before | no Works |
-| Incentives 7 | CloseAppliedProposal | no | incentives-land2 | before | no Works |
-| Incentives 8 | VetoPendingActivation | no | incentives-land2 | before | no Works |
+| Incentives 6 | CloseReceiptCheckpoint | yes | in main | before | no Works |
+| Incentives 7 | CloseAppliedProposal | no | in main | before | no Works |
+| Incentives 8 | VetoPendingActivation | no | in main | before | no Works |
 | Vault 0 | InitVault | no | - | before | none |
 | Vault 1 | SetVaultMatcher | no | in main | before | none |
 | Vault 2 | DepositVault | no | - | before | no Works |
