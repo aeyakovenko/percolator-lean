@@ -144,8 +144,10 @@ def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (hist
   (∀ e ∈ history, ¬VetoesTarget k e) → TargetIn c' dep.progId k
 
 /-- One proposal makes at most one target of a distributor, unless a `VetoAdd` of that target ran in between. That
-takes a vetoed proposal with the key and the number of the record, and Governance never passes a vetoed proposal again.
-The premise on `targetKey` is there as `votingEndSlot` is in `NoApplyTwice`: the proposal is Governance's. -/
+takes a vetoed proposal with the key and the number of the record. This leans on the Governance program, which never
+passes a vetoed proposal again: `Finalize.WhoCan` passes only an undecided proposal and `Veto.Effect` sets `passed`
+to 2. That a realm never gives the same number twice is not promised (`Veto.Allowed`). The premise on `targetKey` is
+there as `votingEndSlot` is in `NoApplyTwice`: the proposal is Governance's. -/
 def OneTargetPerProposal : Prop := ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
   Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
   HistoryPath (EntryStep dep) d₁.committed between d₂.c →
