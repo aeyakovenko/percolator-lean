@@ -52,6 +52,29 @@ Read on main 85566425, core-landing 0aa54050, core-386-wmain b84f0158, wrip-cran
   leave the loss to the buffer).
 - Matcher executable: now said (`Offer.Allowed`), follows.
 
+## Trade sentences now proved from `Done` (wins over "written" in the trade rows below)
+`Done` = what an accepted Op 11 or 23 did (Proofs/TradeDone). That an accepted call gives `Done` is not proved yet, and
+core-landing does not route Ops 11 and 23 yet. Proved on core-386-wmain (2d50bf90) and wwords-trade-11 (a258d839):
+
+| Sentence | Theorem |
+|---|---|
+| 1 | `onlyWhatFits` |
+| 2, 7 | `contracts_moved`, `position_after` |
+| 3 | `exactCost` |
+| 4 | `moreNeedsAll` (margin from the new records: defect 1 below is gone) |
+| 5 | `settled_after` |
+| 6 | `gains_both_or_none` |
+| 8 | `premiumMoves` |
+| 9 | `moneyIsThere`; over histories `booked` |
+| 10 | `othersKeepTheirs` |
+| 11 | `nothingElseChanges` (defect 2 below is gone: units and open counts are pinned) |
+| Sane, lending | `keepsSane`, `limits_after` |
+
+So: row `requireTradeIm_header...` and row `handleTrade_bothIm...` FOLLOW (4). Row `compiled_firewall_exhausts_equity_first`:
+the trade part is stated and proved (9, 11). Row `adl_scale_monotone_and_bounded`: the bystander part is proved (10).
+The insurance cap in a trade (solvency rows on `maxFrontBps`) is proved (11). The vault does not move in a trade
+(`booked`). Still only written: 12-18 (who may ask, matcher, that trades work), which are about the call, not `Done`.
+
 ---- trade ----
 # Old trade/liquidation/ADL promises vs the new sentences (by reading only, no build)
 
