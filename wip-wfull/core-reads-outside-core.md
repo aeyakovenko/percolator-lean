@@ -1,5 +1,7 @@
 # Reads of Core records outside Core (keeper: w185; core-landing 06bff382)
 
+'Every hit' below is that snapshot: main has since changed (LimitBook).
+
 A program that reads the OLD offsets (Layout MktOff/DexOff/PflOff/LegOff, or the Layout structs Market/Dex/
 PortfolioHeader/Leg) compiles and certifies and is wrong. Condition of the switch (wfull): every row done, and
 the old Core record declarations deleted from Percolator/Layout.lean so that a leftover name does not compile.
@@ -9,17 +11,17 @@ Literal numeric offsets are NOT caught by that or by this list: each owner check
 |---|---|---|---|
 | Oracle/Impl/AdapterInitDsl | next adapter | w185 | done, w185-five-records |
 | Reward/Impl/StartEpochDsl | next reward | w185 | done, w185-five-records |
+| Oracle/Impl/{AdapterCrankDsl}, EwmaDsl crank+settle, EwmaInitDsl | next adapter, EwmaOracle | wrepro (on top of w185-five-records) | open |
+| OracleAdapter (root), Oracle/Impl/AdapterDsl, Oracles/Abi/OracleAdapter, old proofs | old adapter | - | not ported: removed by the adapter swap, which waits for the user |
+| Oracles/Abi/EwmaOracle (statements) | - | wrepro | open |
 | Insurance/Impl/{Deposit,Forfeit,Request}Dsl, Helpers, InsuranceDsl | InsuranceModule | w272 | open (w272-wire) |
 | Insurance/Abi/{Insurance,InsuranceCpi} (statements) | - | w272 | open |
-| Oracle/Impl/{AdapterDsl,AdapterCrankDsl} | OracleAdapter, Vault, OracleAmm, Ewma | wrepro (adapter-swap) | open, asked |
-| Oracle/Impl/EwmaDsl | EwmaOracle | wrepro (ewma-init and later) | open, asked |
-| OracleAdapter (root) | OracleAdapter, Vault, OracleAmm, Ewma | wrepro | open, asked |
-| Oracles/Abi/{EwmaOracle,OracleAdapter} (statements) | - | wrepro | open, asked |
-| Reward/Impl/{InitRewardDsl,RewardDsl}, RewardModule, Reward/CrossAudit | RewardModule | wreward, else w185 | open, asked |
+| Reward/Impl/InitRewardDsl | next reward (Reward/Impl/Module) | w185 | done, w185-five-records 323ccfd2 |
+| Reward/Impl/RewardDsl, RewardModule, Reward/CrossAudit | old RewardModule | - | replaced by Reward/Impl/Module: not ported, delete at the switch; scripts/build-and-test.sh still builds RewardModule |
 | PercolatorVault, Vault/** | PercolatorVault | - | do not port: user has not said whether the Vault leaves main for now |
 | Matchers/**/OracleAmm* | OracleAmmMatcher, Vault | - | do not port: user has not said whether OracleAmm goes |
 | Matchers/Impl/Common | OracleAmm matchers | - | with OracleAmm (check what else imports it) |
-| LimitMatcher (root), Matchers/Impl/LimitMatcherDsl, Matchers/Abi/LimitMatcher | LimitMatcher | wrecord (LimitBook, PropAMM; old files gone from main) | open |
+| LimitBook.lean, Matchers/Audit/LimitBook (old LimitMatcher files deleted by 48694c17) | LimitBook | wrecord | open |
 | TypedAccounts | not in a program | wrip (with the 303 users) | open |
 
 Also: svm-runner/src/core_tests.rs names Percolator/Core/Records.lean; offsets in svm-runner tests and scripts

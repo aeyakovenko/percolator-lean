@@ -131,7 +131,11 @@ Several leaves import a protected file. So the leaf has to change in the same co
 
 How the Limit rows were checked: the old names are proved in Lean from the new promises, in the protected files themselves and `Verify/PromiseLimitBook.lean`, now on main (48694c17). That each new statement says what the old one said was compared by reading (wrecord; list in `wrecord/limit-277-protected.txt`), because the old ones speak of memory of deleted code. The full round on main has not run yet.
 
-The six old Audit promises of the Limit matcher (`Audit/LimitMatcher.lean`, deleted in 48694c17; not one of the protected files) are derived separately, in `wfull-derive/limit/Derive.lean` (branch wfull-notes: `wip-wfull/limit/Derive.lean`), all but `paused`. That file imports the first draft of the new sentences (`Draft.lean` beside it, imported as `LimitDraft`) and the old Audit file. So it checks only on a tree that still has the old file, and it speaks of the draft, not of the sentences as they landed. wrecord is redoing it against main (open).
+Derived again by wrecord from the sentences as they landed (branch wfull-notes 414e041c, folder `wip-wfull/limit/`; wrecord reports both check without `sorry`, I have not run them):
+- `LimitProtected.lean`: the protected rows in their old wording, from `OnlyIf` and `Effects`. Checks on plain main.
+- `LimitOldAudit.lean`: the six old Audit promises (`Audit/LimitMatcher.lean`, deleted in 48694c17) and their six examples. Its header says which old files to restore to check it.
+
+Not carried over: `paused` (accepted), facts about a deleted helper's memory, and that the compiled code reaches the outcome, which is the leaf's part. Calls with extra accounts were accepted and are refused now. That an old memory read is the same field of the new record was compared by reading. `Derive.lean` and `Draft.lean` beside them are the older version, from the draft.
 
 ## 5. Branches that already change protected files
 
