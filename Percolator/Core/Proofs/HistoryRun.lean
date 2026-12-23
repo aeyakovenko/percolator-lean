@@ -15,7 +15,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never
 
 /-! ### Histories -/
 
-private theorem append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
+theorem path_append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
     (first : HistoryPath R a es b) (second : HistoryPath R b fs c) : HistoryPath R a (es ++ fs) c := by
   induction first with
   | nil => exact second
@@ -66,20 +66,20 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
       | other p => exact .inl (quiet_other ours one)
     have now := keeps _ _ reached numbered step what start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.entry one (.nil _))⟩ (next _ _ numbered step) both.2 now
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.entry one (.nil _))⟩ (next _ _ numbered step) both.2 now
       fun a b r n st q => keeps a b r n st (q.imp_right fun ⟨m, s, d, l, inside, x⟩ =>
         ⟨m, s, d, l, List.mem_cons_of_mem _ inside, x⟩)
   | @reap a _ _ _ ih =>
     have step : Step dep.progId a (reapZeroLamportAccounts a) := step_reap ours
     have now := keeps _ _ reached numbered step (.inl (quiet_reap ours)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.reap (.nil _))⟩ (next _ _ numbered step)
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.reap (.nil _))⟩ (next _ _ numbered step)
       (fun dex => sane_quiet (quiet_reap ours) (sane dex)) now keeps
   | @time a b _ _ slot accts _ ih =>
     have step : Step dep.progId a b := step_time accts
     have now := keeps _ _ reached numbered step (.inl (quiet_time accts)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.time slot accts (.nil _))⟩ (next _ _ numbered step)
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.time slot accts (.nil _))⟩ (next _ _ numbered step)
       (fun dex => sane_quiet (quiet_time accts) (sane dex)) now keeps
 
 /-- Every market of a reached chain is numbered, and every DEX is sane. -/
@@ -168,5 +168,18 @@ theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
     (new : ¬ IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker) (k : Pubkey) :
     ¬ MarketOf c dep.progId dex k ∧ ¬ PortfolioOf c dep.progId dex k :=
   ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩
+
+/-- **2b**, from the list of operations. -/
+theorem aDexStays (ops : OpsStep) : ADexStays := by
+  intro dep d c c' e ⟨reached, was, step⟩
+  have numbered := reached_numbered ops reached
+  have live : LiveDex c dep.progId d := ⟨was, (numbered.dexes d was).1⟩
+  have both : Step dep.progId c c' := by
+    cases e with
+    | ours metas sg data calls =>
+      exact (ops dep c c' metas sg data calls reached numbered (reached_sane ops reached).2 step).1
+    | other p => exact other_step reached.2.1 step
+  obtain ⟨now, up⟩ := both.dexes d live
+  exact ⟨now.1, both.keys d live, up⟩
 
 end Percolator.Core.Proofs.Never

@@ -919,7 +919,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         (d.committed.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat →
         d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k long => record k fun small =>
       long.elim small.not_record.1 small.not_record.2
-    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_⟩
+    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_, fun x live => ?_⟩
     · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
       have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
         refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
@@ -973,6 +973,14 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
           exact ⟨dex, payer, vault⟩)] at is
         exact is
+    · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
+      have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
+        refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
+        rcases blank with zero | none_
+        · exact absurd (live.1.2.2.symm.trans zero) (by decide)
+        · exact absurd (long.symm.trans none_) (by decide)
+      unfold dexNow
+      rw [same]
 
 theorem promises : Promises :=
   ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩
