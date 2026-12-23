@@ -27,16 +27,18 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 /-! ### One lemma per operation -/
 
 private theorem handed (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero) (room : Room m) :
-    (Audit.Resolve.handOn m).insurance.toNat = m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat ∧
+    m.insurance.toNat ≤ (Audit.Resolve.handOn m).insurance.toNat ∧
     (Audit.Resolve.handOn m).insFronted = m.insFronted := by
   unfold Room at room
   rw [ite_eq_left key] at room
-  unfold Fits at room
+  obtain ⟨into, _⟩ := room
+  unfold Fits at into
   unfold Audit.Resolve.handOn
   rw [ite_eq_left key]
   refine ⟨?_, rfl⟩
-  change (m.insurance + m.realizedPool + looseBuffer m).toNat = _
-  rw [UInt64.toNat_add, UInt64.toNat_add, Nat.mod_add_mod, Nat.mod_eq_of_lt room]
+  change _ ≤ (m.insurance + (m.realizedPool + looseToInsurance m)).toNat
+  rw [UInt64.toNat_add, UInt64.toNat_add, Nat.add_mod_mod, Nat.mod_eq_of_lt (by omega)]
+  omega
 
 /-- A step that ends a market's claims does not lower its insurance. -/
 private theorem insurance_settled (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero)
@@ -45,8 +47,7 @@ private theorem insurance_settled (m : Rec.Market) (key : m.insuranceAuth ≠ Pu
   unfold settled
   split
   · rename_i none
-    obtain ⟨sum, lent⟩ := handed m key (room none)
-    exact ⟨by omega, lent⟩
+    exact handed m key (room none)
   · exact ⟨Nat.le_refl _, rfl⟩
 
 theorem resolve_kept (d : ResolveCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
