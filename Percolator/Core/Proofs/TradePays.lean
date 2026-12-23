@@ -50,7 +50,7 @@ private theorem fill_adds {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {
 theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex k : Pubkey}
     (is : MarketOf d.before d.pid dex k)
     (falls : owedBy d.after d.pid dex k < owedBy d.before d.pid dex k) :
-    ∃ p ∈ [d.a, d.b], PortfolioOf d.before d.pid d.dex p ∧ k ∈ marketKeys d.before p := by
+    ∃ p ∈ [d.a, d.b], PortfolioOf d.before d.pid dex p ∧ k ∈ marketKeys d.before p := by
   have notPortfolio : ∀ p, PortfolioOf d.before d.pid d.dex p → k ≠ p := fun p was e => by
     have long := was.2.1
     rw [← e, is.2.1] at long
@@ -60,6 +60,10 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
     exact absurd falls (Nat.not_lt_of_le (Nat.le_of_eq
       (Pays.owed_same (c := d.before) (by rw [same]) (by rw [same])).symm))
   obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+  have was := (done.markets f mem).1
+  have dexIs : dex = d.dex := is.2.2.2.symm.trans was.2.2.2
+  rw [dexIs]
+  rw [dexIs] at is falls
   have held : ∀ p, legsIn d.before p f.market ≠ [] → f.market ∈ marketKeys d.before p := fun p some => by
     obtain ⟨l, inside⟩ := List.exists_mem_of_ne_nil _ some
     obtain ⟨mine, at_⟩ := List.mem_filter.mp inside
@@ -84,8 +88,6 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
     (none f.seller (by rcases sides with h | h <;> simp [h.2]))
   obtain ⟨account, -⟩ := market_after done mem
   have now : marketAt d.after f.market = marketWith (marketAt d.before f.market) m' := fd.market
-  have was := (done.markets f mem).1
-  have dexIs : dex = d.dex := is.2.2.2.symm.trans was.2.2.2
   refine absurd falls (Nat.not_lt_of_le (Pays.owed_le is (account.1.trans is.1) (account.2.2.1.trans is.2.1)
     (account.2.2.2.trans is.2.2.1) (by rw [now]; rfl) ?_))
   unfold Pays.pots
