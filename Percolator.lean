@@ -339,6 +339,7 @@ import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CoveredTrade
+import Percolator.Core.Proofs.TradeAttempts
 import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
