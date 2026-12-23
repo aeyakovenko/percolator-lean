@@ -16,6 +16,7 @@ namespace Percolator.Core.Proofs.Buffer
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
+open Percolator.Core.Audit.TakeoverText (Hit)
 
 /-- The conclusion of 4a for the market at `k`. -/
 def Falls (c c' : Chain) (pid dex k : Pubkey) (metas : List TxAccMeta) : Prop :=
