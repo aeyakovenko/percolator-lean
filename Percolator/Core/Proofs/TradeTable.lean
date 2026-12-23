@@ -18,8 +18,8 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.OfferCall (OfferCall)
 open LeanSVM.Verify.OfferCall.OfferCall (recAt record inUse)
 open Percolator Percolator.Core Percolator.Core.Audit
-open Percolator.Core.Proofs.Words (positionIn_eq legFrom Clear leg_other byte_other u64_put u64_bytes key_other u64_other
-  put_size last)
+open Percolator.Core.Proofs.Words (positionIn_eq legFrom Clear leg_other byte_other u64_put u64_bytes key_other
+  u64_other   put_size last)
 open Percolator.Core.Impl (TradeFill.pick)
 open Percolator.Core.Impl.TradeFill (Position)
 open Percolator.Core.Impl.TradeRecords (holdings positionWords)
@@ -117,7 +117,8 @@ def filled (l : Rec.Leg) (y : Position) : Rec.Leg :=
   { l with active := 1, side := sideByte y, reserved := 0, reserved2 := 0, rawBasis := y.long + y.short
            entryK := y.entryK, posPnl := y.unpaid, cachedMm := y.mm, cachedIm := y.im, lockedMm := y.lock }
 
-theorem u64_from {d d' : ByteArray} {o : Nat} {v : UInt64} (h : byteArrayReadU64 d o = v) (h' : byteArrayReadU64 d' 0 = v) :
+theorem u64_from {d d' : ByteArray} {o : Nat} {v : UInt64} (h : byteArrayReadU64 d o = v)
+    (h' : byteArrayReadU64 d' 0 = v) :
     byteArrayRead d o = byteArrayRead d' 0 ∧ byteArrayRead d (o + 1) = byteArrayRead d' 1 ∧
     byteArrayReadU16 d (o + 2) = byteArrayReadU16 d' 2 ∧ byteArrayReadU32 d (o + 4) = byteArrayReadU32 d' 4 := by
   have b := (u64_bytes d o).symm.trans ((congrArg u64ToLeBytes (h.trans h'.symm)).trans (u64_bytes d' 0))
@@ -185,8 +186,8 @@ theorem put_position {d : ByteArray} (size : d.size = 904) {j : Nat} (lt : j < 8
   have r5 := rd 80 (by omega)
   have r6 := rd 88 (by omega)
   have apart (n : Nat) (hn : n = 8 ∨ n = 32) (k : Nat) (hk : k = n / 32 * 8 + 8) : Clear (wordsAt p y) (o + k) n := by
-    simp only [Clear, wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1, a2,
-      a3, a4, a5, a6]
+    simp only [Clear, wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1,
+      a2, a3, a4, a5, a6]
     omega
   have id_ := u64_other (apart 8 (.inl rfl) 8 rfl) d
   have key_ := key_other (apart 32 (.inr rfl) 16 rfl) d
@@ -224,14 +225,16 @@ theorem put_lock {d : ByteArray} (size : d.size = 904) {j : Nat} (lt : j < 8) (l
     exact .inl a) (by omega)
   simp only [last, List.foldl_cons, List.foldl_nil, a, ite_true] at now
   simp only [legFrom, locked, now]
-  rw [byte_other (j := o) (clear 0 1 (by omega)), byte_other (clear 1 1 (by omega)), Words.u16_other (clear 2 2 (by omega)),
+  rw [byte_other (j := o) (clear 0 1 (by omega)), byte_other (clear 1 1 (by omega)),
+    Words.u16_other (clear 2 2 (by omega)),
     Words.u32_other (clear 4 4 (by omega)), u64_other (clear 8 8 (by omega)), key_other (clear 16 32 (by omega)),
     u64_other (clear 48 8 (by omega)), u64_other (clear 56 8 (by omega)), u64_other (clear 64 8 (by omega)),
     u64_other (clear 72 8 (by omega)), u64_other (clear 80 8 (by omega))]
 
 /-! ### Erasing a record -/
 
-theorem zeros_read (o : Nat) : ∀ (n : Nat) (d : ByteArray), let d' := (List.range n).foldl (fun d k => d.set! (o + k) 0) d
+theorem zeros_read (o : Nat) : ∀ (n : Nat) (d : ByteArray),
+    let d' := (List.range n).foldl (fun d k => d.set! (o + k) 0) d
     d'.size = d.size ∧ ∀ i < d.size, byteArrayRead d' i = if o ≤ i ∧ i < o + n then 0 else byteArrayRead d i := by
   intro n
   induction n with
@@ -345,7 +348,8 @@ theorem new_place {n : Nat} {a : Fin n} {d : ByteArray} (size : d.size = 904) {j
       omega
     have rd (k : Nat) (hk : k = 8 ∨ k = 16 ∨ k = 24 ∨ k = 32 ∨ k = 40) := u64_put (d := d1)
       (ws := [(p8, id), (p16, key.w0), (p24, key.w1), (p32, key.w2), (p40, key.w3)]) (o := o + k) (by
-        simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a8, a16, a24, a32, a40]
+        simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a8, a16, a24, a32,
+          a40]
         omega) (by omega)
     have r8 := rd 8 (by omega)
     have r16 := rd 16 (by omega)
@@ -358,7 +362,8 @@ theorem new_place {n : Nat} {a : Fin n} {d : ByteArray} (size : d.size = 904) {j
         (p40, key.w3)]) (o + 16) = key := by
       simp only [byteArrayReadPubkey, Nat.add_assoc, Nat.reduceAdd, r16, r24, r32, r40]
     simp only [legFrom, opened, key_, r8]
-    rw [byte_other (j := o) (clear 0 1 (by omega)), byte_other (clear 1 1 (by omega)), Words.u16_other (clear 2 2 (by omega)),
+    rw [byte_other (j := o) (clear 0 1 (by omega)), byte_other (clear 1 1 (by omega)),
+    Words.u16_other (clear 2 2 (by omega)),
       Words.u32_other (clear 4 4 (by omega)), u64_other (clear 48 8 (by omega)), u64_other (clear 56 8 (by omega)),
       u64_other (clear 64 8 (by omega)), u64_other (clear 72 8 (by omega)), u64_other (clear 80 8 (by omega)),
       u64_other (clear 88 8 (by omega))]

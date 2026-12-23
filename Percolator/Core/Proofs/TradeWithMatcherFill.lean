@@ -43,8 +43,8 @@ theorem accept_ok {buys onlyReduce most limit price size had : UInt64}
 def offerOf (buys price size : UInt64) (w : TradeRecords.Market) (x y : Position) : Offer :=
   ⟨termsOf w, ⟨size, price⟩, bookOf w, buys != 0, x, y⟩
 
-structure FilledWell (buys onlyReduce most limit price size : UInt64) (w : TradeRecords.Market) (x y : Position) (v : Filled) :
-    Prop where
+structure FilledWell (buys onlyReduce most limit price size : UInt64) (w : TradeRecords.Market) (x y : Position)
+    (v : Filled) : Prop where
   /-- The market has a price, and it is active (0) or winds down (1). -/
   market : w.mark ≠ 0 ∧ (w.word0 >>> 32) &&& 0xFF ≤ 1
   order : ∃ had, (worth ⟨pick buys w.kS w.kL, pick buys w.cS w.cL, pick buys w.uS w.uL⟩
@@ -53,7 +53,8 @@ structure FilledWell (buys onlyReduce most limit price size : UInt64) (w : Trade
   creditA : ((resultOf v).credit (offerOf buys price size w x y) v.a).eval = .ok v.creditA
   creditB : ((resultOf v).credit (offerOf buys price size w x y) v.b).eval = .ok v.creditB
 
-theorem fillCalc_ok {buys onlyReduce most limit price size : UInt64} {w : TradeRecords.Market} {x y : Position} {v : Filled}
+theorem fillCalc_ok {buys onlyReduce most limit price size : UInt64} {w : TradeRecords.Market} {x y : Position}
+    {v : Filled}
     (h : (fillCalc buys onlyReduce most limit price size w x y).eval = .ok v) :
     FilledWell buys onlyReduce most limit price size w x y v := by
   simp only [fillCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, Bool.and_eq_true, bne_iff_ne,
