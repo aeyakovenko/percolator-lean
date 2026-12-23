@@ -138,6 +138,7 @@ import Percolator.Core.Proofs.TradeBook
 import Percolator.Core.Proofs.TradeFill
 import Percolator.Core.Proofs.TradeWorks
 import Percolator.Core.Proofs.TradePurse
+import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck

@@ -109,6 +109,12 @@ structure Purse where
   return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
     (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩))
 
+/-- Op 23: the same fill seen from the taker `x` and the LP `y`. The taker buys if `buys`. -/
+@[inline] def fillTaker (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
+    Scalar (Book × (Position × Tally) × (Position × Tally)) := do
+  let (m, a, b) ← fill t o m (if buys then x else y) (if buys then y else x)
+  return (m, if buys then a else b, if buys then b else a)
+
 /-- Add one fill to the purse. The position was `x` and is now `y`. -/
 @[inline] def Purse.add (p : Purse) (x y : Position) (n : Tally) : Scalar Purse := do
   let locked ← checkedAdd (p.locked - x.lock) y.lock
