@@ -205,6 +205,24 @@ def EwmaInitAuthAndBudget : Prop :=
       e'.lastCrankSlot = c.slot ∧ e'.decaySlots = decaySlots ∧
       (∀ k, k ≠ cfg.key → (runEwma c pid ms sg ix).accts k = c.accts k)
 
+/-- **While the live feed is down, the mark alone cannot liquidate a position that was opened with full initial
+    margin at the last live price.** Op 0 only accepts a band that is on, and so narrow that at every price inside it,
+    for either side, what one contract lost plus its maintenance margin there is at most its initial margin at the last
+    live price. (`EwmaCrankGuardAndBounds` keeps the mark inside the band.) Rounding is not counted.
+    WARNING: this does not cover positions so small that the market's smallest margin applies, positions opened after
+    the mark had already moved, and margin that came from unpaid gains. -/
+def EwmaBandCannotLiquidate : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (cfg ewoPda percProg mkt liveFeed : TxAccMeta)
+    (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    let ms := cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest
+    AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = 0 → ewmaOk c pid ms sg ix = true →
+    let im := (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.imBps.toNat).toNat
+    let mm := (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.mmBps.toNat).toNat
+    let band := (byteArrayReadU16 ix 5).toNat
+    0 < band ∧ ∀ last price : Nat,
+      let moved := (price - last) + (last - price)
+      moved * 10000 ≤ last * band → moved * 10000 + price * mm ≤ last * im
+
 /-- **Promise 2 (`EwmaInitRejectsBadAuthOrBudget`):** Op 0 unconditionally rejects with zero
     state mutation whenever `cfg` is unsigned, already initialized, `maxFeedAge > 9000`,
     `mode ≥ 2`, or the EV<=0 fee-budget check `evBudgetOkU64` fails. -/
@@ -619,6 +637,7 @@ def EwmaUnknownOpRejectsNV : Prop :=
 
 @[irreducible] def EwmaOraclePromises : Prop :=
   EwmaInitAuthAndBudget ∧
+  EwmaBandCannotLiquidate ∧
   EwmaInitRejectsBadAuthOrBudget ∧
   EwmaCrankGuardAndBounds ∧
   EwmaCrankRejectsTerminatedOrSpoofed ∧

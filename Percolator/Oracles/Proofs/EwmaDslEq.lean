@@ -362,6 +362,9 @@ def initRef (input : Ptr) : SolanaM Unit := do
   let decaySlots  := (fundingCfg >>> 48) &&& 0xFFFF
   SolanaM.require (tradeFeeBps > 0 && decaySlots >= 1 && maxFundBps <= MAX_FUND_8H_BPS) EErr.badFeeBudget
   SolanaM.require (evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps markHorizonSlots) EErr.badFeeBudget
+  let imBps       ← loadU64 mData MktOff.imBps
+  let mmBps       ← loadU64 mData MktOff.mmBps
+  SolanaM.require (bandFits ahBandBps.toUInt64 imBps mmBps) PErr.invalidParams
 
   let settleFeed ← if n >= 6 then do
       let sf ← AccountView.nextCursor liveFeed

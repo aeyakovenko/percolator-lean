@@ -94,10 +94,11 @@ def mkEwoFeedAcct (price conf pubSlot : UInt64) : ChainAcct :=
   ⟨ewoLiveKey, ewoFeedOwn, 1, data, false⟩
 
 /-- Build a 72-byte Op 0 (`handleInitEwmaOracle`) instruction payload. -/
-def mkInitEwmaIx (mode : UInt8) (maxAge horizon expiry minP maxP settleAge : UInt64) : ByteArray :=
+def mkInitEwmaIx (mode : UInt8) (maxAge horizon expiry minP maxP settleAge : UInt64) (band : UInt16 := 476) :
+    ByteArray :=
   patchFieldList 72
     [ (0,  [0, ewoPdaBump, mode, FEED_CUSTOM, FEED_CUSTOM])
-    , (5,  u16ToLeBytes 500)
+    , (5,  u16ToLeBytes band)
     , (8,  u64ToLeBytes maxAge)
     , (16, u64ToLeBytes 500)
     , (24, u64ToLeBytes horizon)
@@ -180,6 +181,11 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
 -- 4. Op 0 age cap violation (`maxFeedAge = 9001`) -> PErr.invalidParams
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
   (serializeTx ewoInitChain ewoInitMetas [ewoCfgKey] ewoInitIxBadAge ewoPid)).1 == PErr.invalidParams
+
+-- 4b. Op 0 with no after-hours band, and with one wider than the margins (10%, 5%) -> PErr.invalidParams
+#guard [0, 477].all fun band => (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
+  (serializeTx ewoInitChain ewoInitMetas [ewoCfgKey]
+    (mkInitEwmaIx MODE_TERMINAL 100 100_000 500 10_000 500_000 100 band) ewoPid)).1 == PErr.invalidParams
 
 -- 5. Op 1 live crank with fresh custom feed -> 0
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO

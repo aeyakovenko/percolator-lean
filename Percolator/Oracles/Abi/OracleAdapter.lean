@@ -82,6 +82,8 @@ def mkOracleMarketAcct (markPrice lastSlot maxMoveBps maxStaleness : UInt64)
     , (MktOff.tradeFeeBps.toNat,    u64ToLeBytes tradeFeeBps)
     , (MktOff.maxMoveBps.toNat,     u64ToLeBytes maxMoveBps)
     , (MktOff.maxStaleness.toNat,   u64ToLeBytes maxStaleness)
+    , (MktOff.imBps.toNat,          u64ToLeBytes 1000)
+    , (MktOff.mmBps.toNat,          u64ToLeBytes 500)
     , (MktOff.fundingCfg.toNat,     u64ToLeBytes fundingCfg) ]
   ⟨mktKey, percKey, 1, data, false⟩
 

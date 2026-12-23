@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedEwmaOracle
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView LeanSVM.Math
 open Percolator Percolator.EwmaOracle
 open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedEwmaAndOcoSpecs
-def expectedElfSize : Nat := 27536
-def expectedSha256Hex : String := "663523d5b0b81f6eff5dc932885dcfec6fe3580dde402be1536d10b9399d1649"
+def expectedElfSize : Nat := 27736
+def expectedSha256Hex : String := "edc660d7fab12460343a076e96ccd7391f5e02a7a0e466a9cc3406f2555fb10b"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     EwmaOracle.entrypoint input s = (0, post) ↔ EwmaOracle.dispatch input s = .ok () post :=
   runEntry_ok_iff

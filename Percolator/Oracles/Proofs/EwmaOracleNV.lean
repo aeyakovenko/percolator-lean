@@ -65,7 +65,7 @@ private def ewoInitIxPinned : ByteArray :=
   let fid2 : Pubkey := ⟨0x1122334455667788, 0xAABBCCDDEEFF0011, 5, 6⟩
   patchFieldList 136
     [ (0,   [0, ewoPdaBump, MODE_TERMINAL, FEED_CUSTOM, FEED_CUSTOM])
-    , (5,   Abi.u16ToLeBytes 500)
+    , (5,   Abi.u16ToLeBytes 400)
     , (8,   u64ToLeBytes 100)
     , (16,  u64ToLeBytes 500)
     , (24,  u64ToLeBytes 100_000)
@@ -264,6 +264,7 @@ theorem ewmaUnknownOpRejectsNV_proved : EwmaUnknownOpRejectsNV := by
 theorem ewmaOracle_complete : EwmaOraclePromises := by
   unfold EwmaOraclePromises
   exact ⟨ewmaInitAuthAndBudget_proved,
+    ewmaBandCannotLiquidate_proved,
     ewmaInitRejectsBadAuthOrBudget_proved,
     ewmaCrankGuardAndBounds_proved,
     ewmaCrankRejectsTerminatedOrSpoofed_proved,

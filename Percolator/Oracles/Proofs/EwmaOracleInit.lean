@@ -280,6 +280,8 @@ private theorem initEwma_ok_preconds
       let pinLive : Bool := decide (104 ≤ ix.size) && (byteArrayReadPubkey ix 72 != Pubkey.zero)
       let pinSettle : Bool := decide (136 ≤ ix.size) && (byteArrayReadPubkey ix 104 != Pubkey.zero)
       evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps (byteArrayReadU64 ix 24) = true ∧
+      bandFits (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toUInt64
+        (byteArrayReadU64 mData MktOff.imBps.toNat) (byteArrayReadU64 mData MktOff.mmBps.toNat) = true ∧
       (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
         ¬ inSpanNat d0 (c.acctOrEmpty cfg.key).data.size x →
         post.mem x = (serializeTx c ms sg ix pid).mem x) ∧
@@ -668,6 +670,15 @@ private theorem initEwma_ok_preconds
           (afterAccsPtr ACC_MEM_LO
             (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) + 8 + 24)))
         EErr.badFeeBudget
+      let imBps ← loadU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3)) MktOff.imBps
+      let mmBps ← loadU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3)) MktOff.mmBps
+      SolanaM.require (bandFits
+        ((serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg ix pid).readU16
+          (afterAccsPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) + 8 + 5)).toUInt64
+        imBps mmBps) PErr.invalidParams
       let settleFeed ← if UInt64.ofNat (txAccSpecs c
             (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg).length >= 6 then do
           let sf ← AccountView.nextCursor (accPtr ACC_MEM_LO
@@ -844,6 +855,19 @@ private theorem initEwma_ok_preconds
       (byteArrayReadU64 ix 24) = true := by
     rw [hMoveEq, hFCfgEq, hFeeEq, hHorEq] at hreq_25
     exact hreq_25
+  have hImEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3) + MktOff.imBps) =
+      byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.imBps.toNat :=
+    hMktRead64 MktOff.imBps.toNat (by decide)
+  have hMmEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3) + MktOff.mmBps) =
+      byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.mmBps.toNat :=
+    hMktRead64 MktOff.mmBps.toNat (by decide)
+  have hBandFits : bandFits (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toUInt64
+      (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.imBps.toNat)
+      (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.mmBps.toNat) = true := by
+    rw [hImEq, hMmEq, hBandEq] at hreq_26
+    exact hreq_26
   have hDisjSlot : ∀ (j : Nat) (hj : j < (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest).length)
       (hne : 0 ≠ j)
       (hndj : ((txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg)[j]'(hSpLen ▸ hj)).isDup = false)
@@ -1075,7 +1099,7 @@ private theorem initEwma_ok_preconds
   exact ⟨cfg, ewoPda, percProg, mkt, liveFeed, rest, rfl, hIxGe72, hCfgSg, hCfgWrt, hCfgOwn,
     hCfgSz, hCfgMag0, hPercExec, hPercNePid, hPdaNotSg, hShaPda, hMktOwn, hMktMag, hMktStat, hMktOa,
     hModeOk, hFkLe, hBandLe, hAgeGe1, hAgeLe, hSAgeLe, hHorGe1, hHorLe, hBudgetOk,
-    hFr0, hHdr,
+    hBandFits, hFr0, hHdr,
     ⟨hPks.1, hPks.2.1, hPks.2.2.1, hPks.2.2.2.1, hLiveFidPost,
       by cases rest
          · exact hPks.2.2.2.2.2.1
@@ -1100,7 +1124,7 @@ theorem ewmaInitAuthAndBudget_proved : EwmaInitAuthAndBudget := by
     exact hDisp
   obtain ⟨cfg, ewoPda, percProg, mkt, liveFeed, rest, rfl, hIx72, hSg, hWrt, hOwn, hSz, hMag0,
     hExec, hNePid, hNotSg, hShaPda, hMktOwn, hMktMag, hMktStat, hMktOa, hModeOk, hFkLe, hBandLe,
-    hAge1, hAgeLe, hSAgeLe, hHor1, hHorLe, hBud, hFrame, hHdr, hPks, hCfg64, hSt64⟩ :=
+    hAge1, hAgeLe, hSAgeLe, hHor1, hHorLe, hBud, _, hFrame, hHdr, hPks, hCfg64, hSt64⟩ :=
     initEwma_ok_preconds hB hInit
   have hSpLen : (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg).length =
       (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest).length := txAccSpecs_length c _ sg
@@ -1328,5 +1352,63 @@ theorem ewmaInitRejectsBadAuthOrBudget_proved : EwmaInitRejectsBadAuthOrBudget :
       · exact hNeTerm hTm
     · rw [hBud] at hBadBud
       exact Bool.noConfusion hBadBud
+
+/-- `bandFits` in natural numbers. -/
+private theorem bandFits_nat {band im mm : UInt64} (small : band.toNat < 2 ^ 16) (h : bandFits band im mm = true) :
+    0 < band.toNat ∧ mm.toNat ≤ im.toNat ∧ band.toNat * (10000 + mm.toNat) ≤ (im.toNat - mm.toNat) * 10000 := by
+  simp only [bandFits, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨on, less⟩, most⟩, fits⟩ := h
+  have less := UInt64.le_iff_toNat_le.mp less
+  have most : im.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp most
+  have den : BPS_DEN.toNat = 10000 := rfl
+  have sum : (BPS_DEN + mm).toNat = 10000 + mm.toNat := by
+    rw [UInt64.toNat_add, den]
+    omega
+  have diff : (im - mm).toNat = im.toNat - mm.toNat := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr less)
+  have left : band.toNat * (10000 + mm.toNat) < 2 ^ 64 := by
+    have := Nat.mul_le_mul (Nat.le_of_lt small) (show 10000 + mm.toNat ≤ 20000 by omega)
+    omega
+  have right : (im.toNat - mm.toNat) * 10000 < 2 ^ 64 := by omega
+  have fits := UInt64.le_iff_toNat_le.mp fits
+  rw [UInt64.toNat_mul, UInt64.toNat_mul, sum, diff, den, Nat.mod_eq_of_lt left, Nat.mod_eq_of_lt right] at fits
+  exact ⟨UInt64.lt_iff_toNat_lt.mp on, less, fits⟩
+
+/-- The arithmetic of the band. `d` is how far the price is from the last live one, `p` where it stands. -/
+private theorem band_covers {last p d band im mm : Nat} (move : d * 10000 ≤ last * band) (up : p ≤ last + d)
+    (less : mm ≤ im) (fits : band * (10000 + mm) ≤ (im - mm) * 10000) : d * 10000 + p * mm ≤ last * im := by
+  have h1 : p * mm ≤ last * mm + d * mm := Nat.add_mul .. ▸ Nat.mul_le_mul_right mm up
+  have h2 : d * (10000 + mm) * 10000 ≤ last * (im - mm) * 10000 := calc
+    d * (10000 + mm) * 10000 = d * 10000 * (10000 + mm) := by ac_rfl
+    _ ≤ last * band * (10000 + mm) := Nat.mul_le_mul_right _ move
+    _ = last * (band * (10000 + mm)) := Nat.mul_assoc ..
+    _ ≤ last * ((im - mm) * 10000) := Nat.mul_le_mul_left _ fits
+    _ = last * (im - mm) * 10000 := (Nat.mul_assoc ..).symm
+  have h3 : d * (10000 + mm) ≤ last * (im - mm) := Nat.le_of_mul_le_mul_right h2 (by decide)
+  have h4 : last * (im - mm) + last * mm = last * im := by rw [← Nat.mul_add, Nat.sub_add_cancel less]
+  have h5 : d * (10000 + mm) = d * 10000 + d * mm := Nat.mul_add ..
+  rw [h5] at h3
+  clear h2 h5 fits move
+  omega
+
+/-- **`EwmaBandCannotLiquidate`.** -/
+theorem ewmaBandCannotLiquidate_proved : EwmaBandCannotLiquidate := by
+  dsimp only [EwmaBandCannotLiquidate]
+  intro c pid cfg ewoPda percProg mkt liveFeed rest sg ix hB hPos hOp0 hOk
+  obtain ⟨post, hDisp⟩ := succeeded_ok hOk
+  have hD := ewo_dispatch_with_eq_op (pid := pid) (cpiH := defaultCpiHandler) hB hPos
+  simp only [hOp0, beq_self_eq_true, ↓reduceIte] at hD
+  have hInit : handleInitEwmaOracle ACC_MEM_LO
+      (serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg ix pid) = .ok () post := by
+    rw [← hDisp]
+    simpa [serializeTx] using hD.symm
+  obtain ⟨_, _, _, _, _, _, hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, fits, _⟩ :=
+    initEwma_ok_preconds hB hInit
+  simp only [List.cons.injEq] at hMs
+  obtain ⟨rfl, _, _, rfl, _, _⟩ := hMs
+  have size := (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toNat_lt
+  obtain ⟨on, less, fits⟩ := bandFits_nat (by simpa using size) fits
+  rw [UInt16.toNat_toUInt64] at on fits
+  refine ⟨on, fun last p inside => ?_⟩
+  exact band_covers (d := (p - last) + (last - p)) inside (by omega) less fits
 
 end Percolator.Oracles.Proofs

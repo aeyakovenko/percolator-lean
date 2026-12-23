@@ -64,7 +64,7 @@ namespace EwoOff
   def settleFeedKind   : UInt64 := 7   -- u8  (0=Custom, 1=PythV2, 2=Chainlink, 3=Switchboard)
   def flags            : UInt64 := 8   -- u8  (bit 0 = pinLiveFid, bit 1 = pinSettleFid)
   def mode             : UInt64 := 9   -- u8  (0=MODE_AFTER_HOURS, 1=MODE_TERMINAL, IMMUTABLE!)
-  def ahBandBps        : UInt64 := 10  -- u16 immutable optional after-hours ±band around lastLivePrice (0=off)
+  def ahBandBps        : UInt64 := 10  -- u16 immutable after-hours ±band around lastLivePrice, never 0
   -- bytes 12..15: zero padding
   def percProg         : UInt64 := 16  -- Pubkey (32B immutable)
   def market           : UInt64 := 48  -- Pubkey (32B immutable)
@@ -115,6 +115,11 @@ theorem ewmaOracle_layout_sizes_valid :
   let lhs := 2 * effRate * decaySlots * (markHorizonSlots + SLOTS_PER_8H)
   let rhs := irrecFeeBps * SLOTS_PER_8H * markHorizonSlots
   lhs <= rhs
+
+/-- The after-hours band is on, and so narrow that the mark alone cannot liquidate a position opened with full initial
+    margin at the last live price. The short side decides: its maintenance margin grows with the price. -/
+@[inline] def bandFits (band imBps mmBps : UInt64) : Bool :=
+  0 < band && mmBps <= imBps && imBps <= BPS_DEN && band * (BPS_DEN + mmBps) <= (imBps - mmBps) * BPS_DEN
 
 /-- Pure clamp-safe monotonic step from `curMark` toward `target` bounded by `maxStep`
     (with instant snap when `isEmpty = true`). -/
@@ -331,6 +336,9 @@ structure InitOut where
   let decaySlots  := (fundingCfg >>> 48) &&& 0xFFFF
   SolanaM.require (tradeFeeBps > 0 && decaySlots >= 1 && maxFundBps <= MAX_FUND_8H_BPS) EErr.badFeeBudget
   SolanaM.require (evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps markHorizonSlots) EErr.badFeeBudget
+  let imBps       ← loadU64 mData MktOff.imBps
+  let mmBps       ← loadU64 mData MktOff.mmBps
+  SolanaM.require (bandFits ahBandBps.toUInt64 imBps mmBps) PErr.invalidParams
 
   let settleFeed ← if n >= 6 then do
       let sf ← AccountView.nextCursor liveFeed
@@ -408,7 +416,7 @@ structure InitOut where
       `4. liveFeed (R)` — immutable live oracle feed account (`Custom` / `PythV2` / `Chainlink` / `Switchboard`)
       `5. settleFeed (R, optional)` — immutable terminating settlement feed (defaults to `liveFeed` if `n == 5`)
     Instruction data (`>= 72 B`, optional `+32 B` `liveFeedId` @ 72, optional `+32 B` `settleFeedId` @ 104):
-      `[0:op, 1:pdaBump, 2:mode, 3:feedKind, 4:settleFeedKind, 5..7:ahBandBps(u16, 0=off), 7:pad,
+      `[0:op, 1:pdaBump, 2:mode, 3:feedKind, 4:settleFeedKind, 5..7:ahBandBps(u16, `bandFits`), 7:pad,
         8..16:maxFeedAge, 16..24:maxConfBps, 24..32:markHorizonSlots, 32..40:expirySlot,
         40..48:minSettlePrice, 48..56:maxSettlePrice, 56..64:settleMaxAge, 64..72:settleMaxConfBps]` -/
 def handleInitEwmaOracle (input : Ptr) : SolanaM Unit := do

@@ -7672,6 +7672,9 @@ pub fn test_40_issue13_and_full_audit_regressions(
     println!("       [t40] Issue #13 + Full Audit Regressions PASSED: EOA vaultAuthPda blocked (102), #13 donation PoC defeated by 1_000 dead shares, ewmaMaxDevBps outlier clamp active, spoofed ammCtx.percolatorProg blocked (503), ceiling Hawkes decay immune to dt=1 stripping, fresh BidReceipt signer enforced!");
 }
 
+/// The largest after-hours band that fits a market with 50% initial and 45% maintenance margin.
+const EWO_BAND_BPS: u16 = 344;
+
 // =========================================================================
 // TEST 41: ZERO-KEY STANDALONE `Percolator.EwmaOracle` (`ewma_oracle.so`, `--certify`)
 //   1. Birth safety & zero-key guards:
@@ -7753,6 +7756,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         data[2] = mode;
         data[3] = feed_kind;
         data[4] = settle_kind;
+        data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
         data[8..16].copy_from_slice(&max_age.to_le_bytes());
         data[16..24].copy_from_slice(&max_conf.to_le_bytes());
         data[24..32].copy_from_slice(&mark_horizon.to_le_bytes());
@@ -11984,6 +11988,7 @@ pub fn test_64_companion_pdd_regressions(
         set_feed(&mut e, 100 * POS_SCALE, 50_000);
         let mut init = vec![0u8; 104];
         init[1] = bump; init[3] = 1; // AFTER_HOURS, Pyth
+        init[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
         init[8..16].copy_from_slice(&60u64.to_le_bytes());
         init[16..24].copy_from_slice(&500u64.to_le_bytes());
         init[24..32].copy_from_slice(&72_000u64.to_le_bytes());
@@ -12421,6 +12426,7 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
         let init = |max_age: u64, settle_age: u64| -> Instruction {
             let mut data = vec![0u8; 104];
             data[1] = bump; data[3] = 1; data[4] = 1;
+            data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
             data[8..16].copy_from_slice(&max_age.to_le_bytes());
             data[16..24].copy_from_slice(&500u64.to_le_bytes());
             data[24..32].copy_from_slice(&3_600u64.to_le_bytes()); // EV<=0 violation => 704 once ages pass
@@ -13180,6 +13186,7 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
         // maxFeedAge = 60, settleMaxAge = 4000 (wider than the crank age on purpose).
         let mut data = vec![0u8; 136];
         data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
+        data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
         data[8..16].copy_from_slice(&60u64.to_le_bytes());
         data[16..24].copy_from_slice(&500u64.to_le_bytes());
         data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
@@ -13463,6 +13470,7 @@ fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Addre
     data[1] = bump;
     data[3] = 1;
     data[4] = 1;
+    data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
     data[8..16].copy_from_slice(&60u64.to_le_bytes());
     data[16..24].copy_from_slice(&500u64.to_le_bytes());
     data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
@@ -13770,6 +13778,7 @@ pub fn test_71_lane_b_pdd_53_56(
         }
         let mut data = vec![0u8; 136];
         data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
+        data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
         data[8..16].copy_from_slice(&60u64.to_le_bytes());
         data[16..24].copy_from_slice(&500u64.to_le_bytes());
         data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
@@ -18922,8 +18931,8 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     println!("  [t90] Issue #98 Items 3/4/5/6 Vault & Insurance regressions PASSED!");
 }
 
-/// Optional birth-only after-hours band (`ahBandBps`) around `lastLivePrice` in `EwmaOracle`:
-/// 1. Rejects `ahBandBps > 10_000` at birth (`PErr.invalidParams = 103`).
+/// Birth-only after-hours band (`ahBandBps`) around `lastLivePrice` in `EwmaOracle`:
+/// 1. Rejects a band of 0 and one wider than the market's margins at birth (`PErr.invalidParams = 103`).
 /// 2. With `ahBandBps = 20` (±0.20% around `$100.00` -> `[$99.80, $100.20]`):
 ///    - Upward after-hours `premiumEwma` drift clamps at `$100.20`, and further upward cranks fail
 ///      `OErr.feedStale (300)` without refreshing `lastOracleSlot` (preserving `StartWindDown`).
@@ -19026,13 +19035,36 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
         owner: pyth_prog_id, executable: false, rent_epoch: 0,
     }).unwrap();
 
-    // (1) ahBandBps > 10_000 rejected at birth (PErr.invalidParams = 103).
-    send_err_custom(
-        &mut e.svm,
-        build_init(cfg, pda, mkt, pyth, bump, 10_001, 600, fid),
-        &e.payer, &[&e.payer, &cfg_kp], 103,
-        "InitEwmaOracle must reject ahBandBps > 10_000 (103)",
-    );
+    // (1) The band must be on and fit the margins (10% initial, 5% maintenance): 476 fits, 477 does not.
+    for band in [0, 477, 10_001] {
+        send_err_custom(
+            &mut e.svm,
+            build_init(cfg, pda, mkt, pyth, bump, band, 600, fid),
+            &e.payer, &[&e.payer, &cfg_kp], 103,
+            "InitEwmaOracle must reject a band of 0 and one wider than the margins (103)",
+        );
+    }
+    {
+        let widest_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+        let widest = widest_kp.pubkey();
+        let (w_pda, w_bump) = Address::find_program_address(&[b"ewo", widest.as_ref()], &ewo_prog);
+        let w_mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_with_reward(
+                e.prog_id, e.dex, w_mkt, e.mint, w_pda, e.payer.pubkey(),
+                100 * POS_SCALE, 10, 500, fund_cfg, 1000, 500, 50, 15, 80, 10_000 * POS_SCALE,
+                1, e.admin.pubkey(),
+            ),
+            &e.payer, &[&e.payer],
+        );
+        e.markets.push(w_mkt);
+        send_ok(
+            &mut e.svm,
+            build_init(widest, w_pda, w_mkt, pyth, w_bump, 476, 600, fid),
+            &e.payer, &[&e.payer, &widest_kp],
+        );
+    }
 
     // (2) Valid init with ahBandBps = 20 (±0.20% around $100.00 => [$99.80, $100.20]).
     send_ok(

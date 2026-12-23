@@ -274,6 +274,7 @@ fn ewma_config_needs_lamports() {
     data[1] = bump;
     data[3] = 1;
     data[4] = 1;
+    data[5..7].copy_from_slice(&EWO_BAND_BPS.to_le_bytes());
     for (off, value) in [
         (8, 60u64), (16, 500), (24, 500_000), (40, 50 * POS_SCALE), (48, 200 * POS_SCALE), (56, 60), (64, 500),
     ] {
