@@ -528,8 +528,6 @@ noncomputable def attempt : Call :=
     fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel
     policy := policy, unlinked := by unfold PinnedUnlinked; decide +kernel }
 
-private theorem coreIs : attempt.core.key = abiVaultPid := rfl
-
 private theorem claims : attempt.claim = 500000 := by decide +kernel
 
 private theorem allowed : attempt.Allowed := by
