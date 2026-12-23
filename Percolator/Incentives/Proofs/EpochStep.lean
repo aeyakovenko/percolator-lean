@@ -623,7 +623,8 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
     (others : ∀ k, k ≠ g → Quiet pid c c' k) (was : Active pid c g) (is : Active pid c' g)
     (lamports : (c'.acctOrEmpty g).lamports ≠ 0) (same : SameSchedule (configAt c g) (configAt c' g))
     (width : wr c' g = wr c g)
-    (rate : rateIn (configAt c' g) (epochNow c g) = rateIn (configAt c g) (epochNow c g)) (inv : EpochInv pid c) : EpochInv pid c' := by
+    (rate : rateIn (configAt c' g) (epochNow c g) = rateIn (configAt c g) (epochNow c g))
+    (inv : EpochInv pid c) : EpochInv pid c' := by
   have gCfg : IsCfg pid c g := .inl was
   have gCfg' : IsCfg pid c' g := .inl is
   have poolBack (k : Pubkey) (a : IsPool pid c' k) : IsPool pid c k ∧ poolAt c' k = poolAt c k := by
