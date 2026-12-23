@@ -135,7 +135,7 @@ theorem Good.room (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) (slot : UI
     rw [UInt16.toNat_toUInt64]
     exact lend
   · exact Nat.le_trans (Nat.mul_le_mul_right _ oi.1) (Nat.le_trans value (by decide))
-  · exact Nat.le_trans mm im
+  · exact Nat.le_trans mm.2 im
   · exact im
 
 /-! ### The free money, and each turn -/
