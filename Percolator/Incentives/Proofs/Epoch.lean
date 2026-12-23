@@ -199,6 +199,24 @@ theorem epochWithinSchedule : EpochWithinSchedule := by
   have caps := inv.within cfg epoch pools nodup recs
   exact ⟨caps, Nat.le_trans (sum_le_sum pools fun k listed => (inv.pool k (recs k listed).1).paid) caps⟩
 
+theorem runningEpochAtItsRate : RunningEpochAtItsRate := by
+  intro dep c cfg epoch pools reached nodup here running_
+  dsimp only
+  have inv := epochInv_of_reached dep c reached
+  have recs : ∀ k ∈ pools, IsPool dep.progId c k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch :=
+    fun k listed => ⟨(here k listed).1.2, (here k listed).2⟩
+  have caps : (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ budget (configAt c cfg) epoch.toNat := by
+    cases pools with
+    | nil => exact Nat.zero_le _
+    | cons first rest =>
+      have active : Active dep.progId c cfg := by
+        obtain ⟨pool, mine, -⟩ := recs first List.mem_cons_self
+        exact mine ▸ (inv.pool first pool).config
+      exact running_rate cfg epoch active running_ inv.pool (inv.reserve cfg (.inl active))
+        (onePool_of_reached dep c reached) _ nodup recs
+  exact ⟨caps, Nat.le_trans (sum_le_sum pools fun k listed => (inv.pool k (recs k listed).1).paid) caps⟩
+
 #print axioms epochWithinSchedule
+#print axioms runningEpochAtItsRate
 
 end Percolator.Incentives

@@ -53,7 +53,7 @@ def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readB
 
 /-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
 what the schedule gives that epoch. With a lower rate voted in, less: see `OpenPool.cap`. With `PoolsKept` no minted
-amount leaves the sum. -/
+amount leaves the sum. For the running epoch see also `RunningEpochAtItsRate`. -/
 def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
   (pools : List Pubkey), Reached entry dep c → pools.Nodup →
   (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
@@ -73,6 +73,18 @@ def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Li
   dep.entrypoint = entry → dep.progId ≠ systemProgId → (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) →
   InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
   (ds.map Claim.payout).sum ≤ (poolAt c' pool).totalMinted.toNat
+
+/-- The pools of the running epoch may together mint, and have minted, at most what the schedule gives it at the rate
+in force in it. No vote changes that rate any more, so this holds until the epoch ends. -/
+def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
+  (pools : List Pubkey), Reached entry dep c → pools.Nodup →
+  (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
+  epoch.toNat = epochAt (configAt c cfg) c.slot →
+  let a := configAt c cfg
+  let most := scheduled a epoch.toNat *
+    (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch epoch.toNat).toNat / FULL
+  (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
+  (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
 
 /-- What an active distributor was started with never changes: only the rate fields and the two target counts do. So
 `scheduled (configAt c k)` is one function for all time. -/
@@ -107,16 +119,23 @@ def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep
 def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
   d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
 
-/-- Whoever scored and has not claimed is never short: whenever a checkpoint with a score matches a pool, the pool's
-total is not 0 and what is left of its cap covers the payout. With `Claim.Works` the claim succeeds once claims open. -/
-def ClaimNeverShort : Prop := ∀ (dep : Deployment) (d : Claim), Reached entry dep d.c → d.pid = dep.progId →
-  IsRecord d.pool.old d.pid EpochPool.size POOL → IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT →
-  d.chk.before.cfg = d.pool.before.cfg → d.chk.before.target = d.pool.before.target →
-  d.chk.before.lastEpoch = d.pool.before.epoch → d.chk.before.hasClaimed = 0 → 0 < d.chk.before.epochScore.toNat →
-  0 < d.pool.before.totalScore.toNat ∧
-  d.pool.before.totalMinted.toNat + d.payout ≤ d.pool.before.epochMintCap.toNat ∧
-  0 < d.pool.before.epochMintCap.toNat ∧
-  d.pool.before.epochMintCap.toNat ≤ (configAt d.c d.pool.before.cfg).terminalEpochMint.toNat
+/-- No pool has minted more than its cap. -/
+def PoolWithinCap : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey), Reached entry dep c →
+  PoolIn c dep.progId k → (poolAt c k).totalMinted.toNat ≤ (poolAt c k).epochMintCap.toNat
+
+def checkpointAt (c : Chain) (k : Pubkey) : ReceiptCheckpoint := ReceiptCheckpoint.readBytes (c.acctOrEmpty k).data
+
+/-- Whoever scored and has not claimed is never short: at any time, what is left of a pool's cap covers the payout of
+every unclaimed checkpoint of that pool, and if it has a score then the pool's total is not 0. So of what
+`Claim.Allowed` asks, the pool's side is met; see `Claim.Works` for the rest. -/
+def ClaimNeverShort : Prop := ∀ (dep : Deployment) (c : Chain) (pool chk : Pubkey), Reached entry dep c →
+  PoolIn c dep.progId pool → IsRecord (c.acctOrEmpty chk) dep.progId ReceiptCheckpoint.size CHECKPOINT →
+  let p := poolAt c pool
+  let k := checkpointAt c chk
+  k.cfg = p.cfg → k.target = p.target → k.lastEpoch = p.epoch → k.hasClaimed = 0 →
+  p.totalMinted.toNat + k.epochScore.toNat * p.epochMintCap.toNat / p.totalScore.toNat ≤ p.epochMintCap.toNat ∧
+  (0 < k.epochScore.toNat → 0 < p.totalScore.toNat ∧ 0 < p.epochMintCap.toNat ∧
+    p.epochMintCap.toNat ≤ (configAt c p.cfg).terminalEpochMint.toNat)
 
 /-- Empty data and every first byte from 14 up are refused, whatever the accounts. -/
 def UnknownRefused : Prop := ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)

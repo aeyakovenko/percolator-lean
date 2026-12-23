@@ -185,7 +185,8 @@ structure CfgChange (pid : Pubkey) (c c' : Chain) (g t : Pubkey) : Prop where
   was : IsCfg pid c g
   is : IsCfg pid c' g
   lamports : (c'.acctOrEmpty g).lamports ≠ 0
-  active : Active pid c g → Active pid c' g ∧ SameSchedule (configAt c g) (configAt c' g)
+  active : Active pid c g → Active pid c' g ∧ SameSchedule (configAt c g) (configAt c' g) ∧
+    rateIn (configAt c' g) (epochNow c g) = rateIn (configAt c g) (epochNow c g)
   /-- `t` is no config or pool, before or after. -/
   apart : ¬IsCfg pid c t ∧ ¬IsPool pid c t ∧ ¬IsCfg pid c' t ∧ ¬IsPool pid c' t
   /-- A target of `g` after: the same weight this epoch if it was there. Or it is gone, with no weight this epoch. -/
@@ -208,17 +209,18 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
     have kt : k ≠ t := fun same => tPool' (same ▸ a)
     have b := (others k kg kt).back counted_pool a
     exact ⟨b.1, (sameData b.2).2.2⟩
-  have cfgKeep (x : Pubkey) (a : Active pid c x) : Active pid c' x ∧ SameSchedule (configAt c x) (configAt c' x) := by
+  have cfgKeep (x : Pubkey) (a : Active pid c x) : Active pid c' x ∧ SameSchedule (configAt c x) (configAt c' x) ∧
+      rateIn (configAt c' x) (epochNow c x) = rateIn (configAt c x) (epochNow c x) := by
     by_cases xg : x = g
     · subst xg
       exact active a
     have xt : x ≠ t := fun same => tCfg (same ▸ .inl a)
     have kept := (others x xg xt).keep counted_config a
-    exact ⟨kept.1, (sameData kept.2.1).1 ▸ SameSchedule.refl _⟩
+    exact ⟨kept.1, (sameData kept.2.1).1 ▸ SameSchedule.refl _, by rw [(sameData kept.2.1).1]⟩
   have now (x : Pubkey) (a : Active pid c x) : epochNow c' x = epochNow c x := by
     unfold epochNow
     rw [slot]
-    exact (cfgKeep x a).2.epochAt _
+    exact (cfgKeep x a).2.1.epochAt _
   have cfgOn (x : Pubkey) (a : IsCfg pid c x) : IsCfg pid c' x := by
     by_cases xg : x = g
     · exact xg ▸ is
@@ -282,7 +284,7 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
     intro k a
     obtain ⟨old, same⟩ := poolBack k a
     obtain ⟨config, past, paid, backed⟩ := inv.pool k old
-    obtain ⟨config', schedule⟩ := cfgKeep _ config
+    obtain ⟨config', schedule, rated⟩ := cfgKeep _ config
     have when_ := now _ config
     refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_⟩
     rw [same]
@@ -290,11 +292,13 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) cap
     have epoch : (poolAt c k).epoch.toNat = epochNow c (poolAt c k).cfg := current.trans when_
     have weight : weightAt c (poolAt c k).target (epochNow c (poolAt c k).cfg) ≠ 0 := fun zero => by
-      rw [epoch, zero, Nat.mul_zero, Nat.zero_div] at bound
+      have most := bound.1
+      rw [epoch, zero, Nat.mul_zero, Nat.zero_div] at most
       omega
     obtain ⟨there', tcfg', weights⟩ := live _ _ there tcfg config weight
     refine ⟨there', tcfg', ?_⟩
-    rw [schedule.scheduled, epoch, weights, ← epoch]
+    unfold budget
+    rw [schedule.scheduled, epoch, weights, rated, ← epoch]
     exact bound
   have targets : ∀ k, IsTarget pid c' k → IsCfg pid c' (targetAt c' k).cfg := by
     intro k a
@@ -374,7 +378,7 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
     obtain ⟨b, mine, -⟩ := old first List.mem_cons_self
     have act := (inv.pool first b).config
     rw [mine] at act
-    rw [(cfgKeep x act).2.scheduled]
+    rw [(cfgKeep x act).2.1.scheduled]
     exact inv.within x e _ nodup old
 
 /-! ### A new config -/
@@ -618,7 +622,8 @@ theorem keeps_pool {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot = 
 theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = c.slot)
     (others : ∀ k, k ≠ g → Quiet pid c c' k) (was : Active pid c g) (is : Active pid c' g)
     (lamports : (c'.acctOrEmpty g).lamports ≠ 0) (same : SameSchedule (configAt c g) (configAt c' g))
-    (width : wr c' g = wr c g) (inv : EpochInv pid c) : EpochInv pid c' := by
+    (width : wr c' g = wr c g)
+    (rate : rateIn (configAt c' g) (epochNow c g) = rateIn (configAt c g) (epochNow c g)) (inv : EpochInv pid c) : EpochInv pid c' := by
   have gCfg : IsCfg pid c g := .inl was
   have gCfg' : IsCfg pid c' g := .inl is
   have poolBack (k : Pubkey) (a : IsPool pid c' k) : IsPool pid c k ∧ poolAt c' k = poolAt c k := by
@@ -630,16 +635,17 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
   have targetKeep (k : Pubkey) (a : IsTarget pid c k) : IsTarget pid c' k ∧ targetAt c' k = targetAt c k := by
     have kept := (others k fun eq => cfg_not_target gCfg (eq ▸ a)).keep counted_target a
     exact ⟨kept.1, (sameData kept.2.1).2.1⟩
-  have cfgKeep (x : Pubkey) (a : Active pid c x) : Active pid c' x ∧ SameSchedule (configAt c x) (configAt c' x) := by
+  have cfgKeep (x : Pubkey) (a : Active pid c x) : Active pid c' x ∧ SameSchedule (configAt c x) (configAt c' x) ∧
+      rateIn (configAt c' x) (epochNow c x) = rateIn (configAt c x) (epochNow c x) := by
     by_cases xg : x = g
     · subst xg
-      exact ⟨is, same⟩
+      exact ⟨is, same, rate⟩
     have kept := (others x xg).keep counted_config a
-    exact ⟨kept.1, (sameData kept.2.1).1 ▸ SameSchedule.refl _⟩
+    exact ⟨kept.1, (sameData kept.2.1).1 ▸ SameSchedule.refl _, by rw [(sameData kept.2.1).1]⟩
   have now (x : Pubkey) (a : Active pid c x) : epochNow c' x = epochNow c x := by
     unfold epochNow
     rw [slot]
-    exact (cfgKeep x a).2.epochAt _
+    exact (cfgKeep x a).2.1.epochAt _
   have cfgOn (x : Pubkey) (a : IsCfg pid c x) : IsCfg pid c' x := by
     by_cases xg : x = g
     · exact xg ▸ gCfg'
@@ -667,7 +673,7 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
     · exact old _ _ counted_target a .inr
   · obtain ⟨old, eq⟩ := poolBack k a
     obtain ⟨config, past, paid, backed⟩ := inv.pool k old
-    obtain ⟨config', schedule⟩ := cfgKeep _ config
+    obtain ⟨config', schedule, rated⟩ := cfgKeep _ config
     have when_ := now _ config
     refine ⟨eq ▸ config', eq ▸ when_ ▸ past, eq ▸ paid, ?_⟩
     rw [eq]
@@ -675,8 +681,9 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) cap
     obtain ⟨there', target⟩ := targetKeep _ there
     refine ⟨there', target ▸ tcfg, ?_⟩
-    unfold weightAt
-    rw [schedule.scheduled, target]
+    have at_ := current.trans when_
+    unfold budget weightAt
+    rw [schedule.scheduled, target, at_, rated, ← at_]
     exact bound
   · obtain ⟨old, eq⟩ := targetBack k a
     rw [eq]
@@ -707,7 +714,7 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
       obtain ⟨b, mine, -⟩ := old first List.mem_cons_self
       have act := (inv.pool first b).config
       rw [mine] at act
-      rw [(cfgKeep x act).2.scheduled]
+      rw [(cfgKeep x act).2.1.scheduled]
       exact inv.within x e _ nodup old
 
 end Percolator.Incentives

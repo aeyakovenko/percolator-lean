@@ -195,17 +195,24 @@ theorem vetoRate_epoch (d : VetoRate) (h : d.ok) (inv : EpochInv d.pid d.c) : Ep
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
   refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using
     ne)) (rec_before record)
-    written.1 written.2 ?_ ?_ inv
+    written.1 written.2 ?_ ?_ ?_ inv
   · rw [now, was, after]
     exact SameSchedule.refl _
   · unfold wr
     rw [now, was, after]
+  · obtain ⟨-, -, -, -, later, -⟩ := vetoRate_onlyIf d h
+    have current : epochNow d.c d.cfg.key = epochAt d.cfg.before d.c.slot := rfl
+    unfold rateIn
+    rw [now, was, after, current]
+    show (inForce d.cfg.before.activeMintBps 0 0 _).toNat = (inForce _ _ _ _).toNat
+    unfold inForce
+    rw [ite_eq_right fun h => h.1 rfl, ite_eq_right fun h => by omega]
 
 theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : d.ok)
     (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
   obtain ⟨new, -⟩ := applyRate_marks d h
-  obtain ⟨-, -, -, after, data, paid, only⟩ := applyRate_rate d h
-  obtain ⟨-, -, -, -, -, -, -, -, record, -⟩ := applyRate_onlyIf d h
+  obtain ⟨activeEq, -, activate, after, data, paid, only⟩ := applyRate_rate d h
+  obtain ⟨-, -, -, -, -, -, -, -, record, -, -, -, delay, -⟩ := applyRate_onlyIf d h
   have written := rec_written h record data (applyRate_keeps d h)
   have now : configAt d.committed d.cfg.key = d.cfg.after := by
     unfold configAt
@@ -213,7 +220,7 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     rfl
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
   refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => ?_) (rec_before record)
-    written.1 written.2 ?_ ?_ inv
+    written.1 written.2 ?_ ?_ ?_ inv
   · by_cases mark : k = d.applied.key
     · subst mark
       exact quiet_new program new (by decide)
@@ -225,6 +232,13 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · unfold wr
     rw [now, was, after]
+  · have current : epochNow d.c d.cfg.key = epochAt d.cfg.before d.c.slot := rfl
+    unfold rateIn
+    rw [now, was, current]
+    have later : ¬(d.cfg.after.pendingMintActivateEpoch ≠ 0 ∧
+        d.cfg.after.pendingMintActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by omega
+    unfold inForce at activeEq ⊢
+    rw [ite_eq_right later, activeEq]
 
 theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok)
     (one : OnePool d.pid d.committed) (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
@@ -271,12 +285,7 @@ theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.
     · rw [poolCfg, poolTarget, epochNat, cfgSame]
       unfold weightAt
       rw [targetSame, now, cap]
-      show scheduled d.cfg.before d.epoch * d.rate / FULL * d.weight / FULL ≤
-        scheduled d.cfg.before d.epoch * d.weight / FULL
-      refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
-      refine Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ rate)) ?_
-      rw [Nat.mul_div_cancel _ (by decide : 0 < FULL)]
-      exact Nat.le_refl _
+      exact ⟨Nat.le_refl _, rate⟩
   · have poolCfg : (poolAt d.committed d.pool.key).cfg = d.cfg.key := by rw [now, cfg]
     rw [epochNat, poolCfg]
     exact current
@@ -461,7 +470,7 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
   refine
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
-      active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
+      active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases payer : k = d.payer.key
     · subst payer
@@ -469,6 +478,8 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
     exact quiet_rest only (by simp [kg, kt, payer])
   · rw [now, was, cfgEq]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · rw [now, was, cfgEq]
+    rfl
   · refine ⟨apart.1, apart.2.2, fun a => ?_, fun a => ?_⟩
     · rcases a with a | a <;> exact absurd (a.size_of made.1) (by decide)
     · exact target_not_pool made.1 a
@@ -509,7 +520,7 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
   refine
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
-      active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
+      active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases mark : k = d.applied.key
     · subst mark
@@ -520,6 +531,8 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
     exact quiet_rest only (by simp [kg, kt, mark, payer])
   · rw [now, was, cfgEq]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · rw [now, was, cfgEq]
+    rfl
   · refine ⟨fun a => cfg_not_target a (rec_before targetRecord), target_not_pool (rec_before targetRecord),
       fun a => cfg_not_target a twritten.1, target_not_pool twritten.1⟩
   · refine .inr (.inl ⟨twritten.1, twritten.2, mine', fun _ => ⟨twas ▸ mine, ?_⟩⟩)
@@ -581,11 +594,13 @@ theorem vetoWeight_epoch (d : VetoWeight) (h : d.ok) (inv : EpochInv d.pid d.c) 
   refine
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
-      active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
+      active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     exact quiet_rest only (by simp [kg, kt])
   · rw [now, was, cfgEq]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · rw [now, was, cfgEq]
+    rfl
   · refine ⟨fun a => cfg_not_target a (rec_before targetRecord), target_not_pool (rec_before targetRecord),
       fun a => cfg_not_target a twritten.1, target_not_pool twritten.1⟩
   · refine .inr (.inl ⟨twritten.1, twritten.2, mine', fun _ => ⟨twas ▸ mine, ?_⟩⟩)
@@ -629,7 +644,7 @@ theorem vetoAdd_epoch (d : VetoAdd) (program : d.pid ≠ systemProgId) (h : d.ok
   refine
     { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
       lamports := written.2,
-      active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
+      active := fun _ => ⟨written.1, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases payer : k = d.payer.key
     · subst payer
@@ -640,6 +655,8 @@ theorem vetoAdd_epoch (d : VetoAdd) (program : d.pid ≠ systemProgId) (h : d.ok
     exact quiet_rest only (by simp [kg, kt, payer])
   · rw [now, was, cfgEq]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · rw [now, was, cfgEq]
+    rfl
   · exact ⟨fun a => cfg_not_target a (rec_before targetRecord), target_not_pool (rec_before targetRecord),
       fun a => a.elim (gone _ _) (gone _ _), gone _ _⟩
   · refine .inr (.inr ⟨gone _ _, rec_before targetRecord, twas ▸ mine, ?_⟩)

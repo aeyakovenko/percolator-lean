@@ -576,44 +576,56 @@ theorem short_of_reached (dep : Deployment) (c : Chain) (reached : Reached entry
       exact ih (reached_after reached path) (one_ reached path (.quiet fun k => still_same (equal k)) inv)
   exact carry path start nothing
 
+theorem poolWithinCap : PoolWithinCap := by
+  intro dep c k reached pool
+  exact ((epochInv_of_reached dep c reached).pool k pool.2).paid
+
 theorem claimNeverShort : ClaimNeverShort := by
-  intro dep d reached program poolRecord chkRecord cfg target epoch unclaimed score
-  have inv := short_of_reached dep d.c reached
-  have pool : IsPool dep.progId d.c d.pool.key := program ▸ poolRecord.2
-  have chk : Chk dep.progId d.c d.chk.key := program ▸ chkRecord.2
-  have poolWas : poolAt d.c d.pool.key = d.pool.before := rfl
-  have chkWas : chkAt d.c d.chk.key = d.chk.before := rfl
-  have matched : Matches d.c d.pool.key d.chk.key := ⟨cfg, target, epoch⟩
-  have mine : open_ dep.progId d.c d.pool.key d.chk.key = d.chk.before.epochScore.toNat :=
-    ite_eq_left ⟨chk, matched, unclaimed⟩
-  have one : ([d.chk.key] : List Pubkey).Nodup := by simp
+  intro dep c q k reached poolRecord chkRecord p record cfg target epoch unclaimed
+  have inv := short_of_reached dep c reached
+  have pool : IsPool dep.progId c q := poolRecord.2
+  have chk : Chk dep.progId c k := chkRecord.2
+  have matched : Matches c q k := ⟨cfg, target, epoch⟩
+  have mine : open_ dep.progId c q k = (chkAt c k).epochScore.toNat := ite_eq_left ⟨chk, matched, unclaimed⟩
+  have one : ([k] : List Pubkey).Nodup := by simp
   have within := (inv.pool _ pool).scores _ one
   have left := (inv.pool _ pool).left _ one
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine, poolWas] at within left
-  have total : 0 < d.pool.before.totalScore.toNat := Nat.lt_of_lt_of_le score within
-  have covered : d.pool.before.totalMinted.toNat + d.payout ≤ d.pool.before.epochMintCap.toNat := by
-    refine Nat.le_of_mul_le_mul_right ?_ total
-    have share : d.payout * d.pool.before.totalScore.toNat ≤
-        d.chk.before.epochScore.toNat * d.pool.before.epochMintCap.toNat := Nat.div_mul_le_self _ _
-    rw [Nat.add_mul, Nat.mul_comm d.pool.before.epochMintCap.toNat]
-    omega
-  have positive : 0 < d.pool.before.epochMintCap.toNat := by
-    obtain ⟨q, other, found, cap⟩ := inv.backed _ chk (by rw [chkWas]; omega)
-    have same : q = d.pool.key := by
-      refine onePool_of_reached dep d.c reached q _ other pool ?_ ?_
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine] at within left
+  change (poolAt c q).totalMinted.toNat +
+      (chkAt c k).epochScore.toNat * (poolAt c q).epochMintCap.toNat / (poolAt c q).totalScore.toNat ≤
+      (poolAt c q).epochMintCap.toNat ∧ (0 < (chkAt c k).epochScore.toNat → 0 < (poolAt c q).totalScore.toNat ∧
+      0 < (poolAt c q).epochMintCap.toNat ∧
+      (poolAt c q).epochMintCap.toNat ≤ (configAt c (poolAt c q).cfg).terminalEpochMint.toNat)
+  have paid := ((epochInv_of_reached dep c reached).pool q pool).paid
+  refine ⟨?_, fun score => ?_⟩
+  · by_cases score : 0 < (chkAt c k).epochScore.toNat
+    · have total : 0 < (poolAt c q).totalScore.toNat := Nat.lt_of_lt_of_le score within
+      refine Nat.le_of_mul_le_mul_right ?_ total
+      have share := Nat.div_mul_le_self ((chkAt c k).epochScore.toNat * (poolAt c q).epochMintCap.toNat)
+        (poolAt c q).totalScore.toNat
+      rw [Nat.add_mul, Nat.mul_comm (poolAt c q).epochMintCap.toNat]
+      omega
+    · have zero : (chkAt c k).epochScore.toNat = 0 := by omega
+      rw [zero, Nat.zero_mul, Nat.zero_div, Nat.add_zero]
+      exact paid
+  have total : 0 < (poolAt c q).totalScore.toNat := Nat.lt_of_lt_of_le score within
+  have positive : 0 < (poolAt c q).epochMintCap.toNat := by
+    obtain ⟨other, is, found, cap⟩ := inv.backed _ chk (by omega)
+    have same : other = q := by
+      refine onePool_of_reached dep c reached other _ is pool ?_ ?_
       · rw [← found.2.1, ← matched.2.1]
       · rw [← found.2.2, ← matched.2.2]
-    rw [same, poolWas] at cap
-    exact cap
-  refine ⟨total, covered, positive, ?_⟩
-  have within' := (epochInv_of_reached dep d.c reached).within d.pool.before.cfg d.pool.before.epoch [d.pool.key]
-    (by simp) (fun k member => by
+    exact same ▸ cap
+  refine ⟨total, positive, ?_⟩
+  have within' := (epochInv_of_reached dep c reached).within (poolAt c q).cfg (poolAt c q).epoch [q] (by simp)
+    (fun x member => by
       rw [List.mem_singleton] at member
       subst member
       exact ⟨pool, rfl, rfl⟩)
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, poolWas] at within'
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at within'
   exact Nat.le_trans within' (Nat.min_le_left _ _)
 
+#print axioms poolWithinCap
 #print axioms claimNeverShort
 
 end Percolator.Incentives

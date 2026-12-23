@@ -80,10 +80,17 @@ theorem inForce_le_reserved (active pending activate : UInt64) (e : Nat) :
     · rw [ite_eq_right more]
       exact Nat.le_refl _
 
-/-- The pool `p` with the share of the schedule that its target's weight gives. -/
+/-- The rate in force in the epoch `e`. -/
+def rateIn (cfg : IncentiveConfig) (e : Nat) : Nat :=
+  (inForce cfg.activeMintBps cfg.pendingMintBps cfg.pendingMintActivateEpoch e).toNat
+/-- What the schedule gives the epoch `e` at the rate in force in it. -/
+def budget (cfg : IncentiveConfig) (e : Nat) : Nat := scheduled cfg e * rateIn cfg e / FULL
+
+/-- The pool `p` with the share of the epoch's budget that its target's weight gives. -/
 def Backed (pid : Pubkey) (c : Chain) (p : EpochPool) : Prop :=
   IsTarget pid c p.target ∧ (targetAt c p.target).cfg = p.cfg ∧
-  p.epochMintCap.toNat ≤ scheduled (configAt c p.cfg) p.epoch.toNat * weightAt c p.target p.epoch.toNat / FULL
+  p.epochMintCap.toNat ≤ budget (configAt c p.cfg) p.epoch.toNat * weightAt c p.target p.epoch.toNat / FULL ∧
+  rateIn (configAt c p.cfg) p.epoch.toNat ≤ FULL
 
 structure PoolFine (pid : Pubkey) (c : Chain) (k : Pubkey) : Prop where
   config : Active pid c (poolAt c k).cfg
@@ -155,8 +162,8 @@ theorem sum_update {α : Type} [DecidableEq α] {f f' : α → Nat} {x : α} (ot
 
 /-! ### The sum of the running epoch -/
 
-/-- The caps of the running epoch add up to no more than the schedule, from the pools and the reserve alone. -/
-theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (_ : Active pid c g)
+/-- The caps of the running epoch add up to no more than its budget, from the pools and the reserve alone. -/
+theorem running_rate {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (_ : Active pid c g)
     (now : e.toNat = epochNow c g)
     (pools : ∀ k, IsPool pid c k → PoolFine pid c k)
     (reserve : (∀ L : List Pubkey, L.Nodup → (L.map (rsv pid c g)).sum ≤ wr c g) ∧ wr c g ≤ FULL)
@@ -164,16 +171,16 @@ theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (_ : Active
       (poolAt c a).epoch = (poolAt c b).epoch → a = b)
     (L : List Pubkey) (nodup : L.Nodup)
     (here : ∀ k ∈ L, IsPool pid c k ∧ (poolAt c k).cfg = g ∧ (poolAt c k).epoch = e) :
-    (L.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ scheduled (configAt c g) e.toNat := by
+    (L.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ budget (configAt c g) e.toNat := by
   have share : ∀ k ∈ L, (poolAt c k).epochMintCap.toNat ≤
-      scheduled (configAt c g) e.toNat * rsv pid c g (poolAt c k).target / FULL := by
+      budget (configAt c g) e.toNat * rsv pid c g (poolAt c k).target / FULL := by
     intro k listed
     obtain ⟨pool, mine, epoch⟩ := here k listed
     by_cases zero : (poolAt c k).epochMintCap.toNat = 0
     · rw [zero]
       exact Nat.zero_le _
     have backed := (pools k pool).backed (by rw [epoch, mine]; exact now) (Nat.pos_of_ne_zero zero)
-    obtain ⟨is, tcfg, cap⟩ := backed
+    obtain ⟨is, tcfg, cap, -⟩ := backed
     rw [mine] at tcfg cap
     rw [epoch] at cap
     refine Nat.le_trans cap (Nat.div_le_div_right (Nat.mul_le_mul_left _ ?_))
@@ -189,5 +196,35 @@ theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (_ : Active
   refine Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ weights)) ?_
   rw [Nat.mul_div_cancel _ (by decide : 0 < FULL)]
   exact Nat.le_refl _
+
+/-- And so no more than the schedule: an epoch with a pool that may mint has a rate of at most `FULL`. -/
+theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (cfg : Active pid c g)
+    (now : e.toNat = epochNow c g)
+    (pools : ∀ k, IsPool pid c k → PoolFine pid c k)
+    (reserve : (∀ L : List Pubkey, L.Nodup → (L.map (rsv pid c g)).sum ≤ wr c g) ∧ wr c g ≤ FULL)
+    (one : ∀ a b, IsPool pid c a → IsPool pid c b → (poolAt c a).target = (poolAt c b).target →
+      (poolAt c a).epoch = (poolAt c b).epoch → a = b)
+    (L : List Pubkey) (nodup : L.Nodup)
+    (here : ∀ k ∈ L, IsPool pid c k ∧ (poolAt c k).cfg = g ∧ (poolAt c k).epoch = e) :
+    (L.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ scheduled (configAt c g) e.toNat := by
+  by_cases some_ : ∃ k ∈ L, 0 < (poolAt c k).epochMintCap.toNat
+  · obtain ⟨k, listed, positive⟩ := some_
+    obtain ⟨pool, mine, epoch⟩ := here k listed
+    have backed := (pools k pool).backed (by rw [epoch, mine]; exact now) positive
+    have rate := backed.2.2.2
+    rw [mine, epoch] at rate
+    refine Nat.le_trans (running_rate g e cfg now pools reserve one L nodup here) ?_
+    unfold budget
+    refine Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ rate)) ?_
+    rw [Nat.mul_div_cancel _ (by decide : 0 < FULL)]
+    exact Nat.le_refl _
+  · refine Nat.le_trans (sum_le_sum (g := fun _ => 0) L fun k listed => ?_) ?_
+    · exact Nat.le_of_not_lt fun h => some_ ⟨k, listed, h⟩
+    have zeros : ∀ M : List Pubkey, (M.map fun _ => 0).sum = 0 := fun M => by
+      induction M with
+      | nil => rfl
+      | cons _ _ ih => simpa using ih
+    rw [zeros]
+    exact Nat.zero_le _
 
 end Percolator.Incentives
