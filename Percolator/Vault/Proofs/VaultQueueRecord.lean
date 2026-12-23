@@ -1,6 +1,7 @@
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.TransactionBetween
+import LeanSVM.Verify.ExactAccounts
 
 /-!
 # Percolator.Vault.Proofs.VaultQueueRecord
@@ -78,13 +79,18 @@ theorem request_bounded (now : UInt64) : (request now).toUpdate2.Bounded := by
   svm_query_bounds [request, ownReceipt, exactSize]
   exact (legs 3).allSlots_bounded _ x (fun i => freshLeg_bounded now i x (by assumption))
 
-/-- A successful cancel had the owner's signature on their own receipt of this vault, and left exactly these
-    words. Nothing else of the two records, and no other account, was written. -/
+theorem cancelEntry_eq :
+    cancelEntry = CheckedDispatch.exactly 3 (cancel.entry getClockSlot PErr.aliasedAccounts) :=
+  funext fun input =>
+    congrFun (congrArg (CheckedDispatch.exactly 3) (funext fun _ => DslEvent.verifiedBody_eq ..)) input
+
+/-- A successful cancel passed exactly three accounts, had the owner's signature on their own receipt of this
+    vault, and left exactly these words. Nothing else of the two records, and no other account, was written. -/
 theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (bounds : AgaveTxBounds c ms sg ix) {st post : SvmState}
     (same : st.mem = (serializeTx c ms sg ix pid).mem) (stack : st.stackSp = STACK_MEM_HI) (now : st.slot = c.slot)
-    (run : cancel.entry getClockSlot PErr.aliasedAccounts ACC_MEM_LO st = .ok () post) :
-    ∃ count : 3 ≤ ms.length,
+    (run : cancelEntry ACC_MEM_LO st = .ok () post) :
+    ms.length = 3 ∧ ∃ count : 3 ≤ ms.length,
       let x := Query.inputs c ms sg ix pid (prefixIndex 3 count)
       let pending := byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat
       let queued := byteArrayReadU64 (x.acct 0).data PvOff.totalPendingShares.toNat
@@ -103,9 +109,11 @@ theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
               (PvRecOff.exitCapPayout, 0), (PvRecOff.startSlot, c.slot)]).apply
             ((Contract.words (x.key 0) [(PvOff.totalPendingShares, queued - pending)]).apply c.acctOrEmpty)) k)
         else c.accts k := by
+  rw [cancelEntry_eq] at run
+  obtain ⟨three, run⟩ := CheckedDispatch.exactly_ok bounds same run
   obtain ⟨count, v, new, sat, read, compute, distinct, accts⟩ :=
     cancel.ran cancel_safe cancel_bounded _ bounds same stack now run
-  refine ⟨count, ?_⟩
+  refine ⟨three, count, ?_⟩
   dsimp only
   have signed := (sat (2, { signer := true }) (by simp [cancel])).signer rfl
   dsl_unpack cancel at read compute

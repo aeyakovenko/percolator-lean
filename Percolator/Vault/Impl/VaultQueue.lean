@@ -176,6 +176,6 @@ def requestEntry (input : Ptr) : SolanaM Unit := do
       (request now).run (Pure.pure now) cur)
 
 def cancelEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry cancel getClockSlot PErr.aliasedAccounts input
+  dsl_entry exactly cancel getClockSlot PErr.aliasedAccounts input
 
 end Percolator.PercolatorVault.Queue

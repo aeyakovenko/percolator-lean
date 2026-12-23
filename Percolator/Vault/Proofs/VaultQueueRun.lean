@@ -67,6 +67,11 @@ private def requested : Chain :=
 private def cancelled : Chain :=
   executeChainTxn requested prog (fun p s => cancelEntry p s) cancelAccounts [owner] ⟨#[6]⟩
 
+private def cancelError (accounts : List TxAccMeta) : Option UInt64 :=
+  match cancelEntry ACC_MEM_LO (serializeTx requested accounts [owner] ⟨#[6]⟩ prog) with
+  | .ok _ _ => none
+  | .err e _ => some e
+
 private def word (c : Chain) (k : Pubkey) (off : UInt64) : UInt64 :=
   byteArrayReadU64 (c.acctOrEmpty k).data off.toNat
 
@@ -88,5 +93,7 @@ private def word (c : Chain) (k : Pubkey) (off : UInt64) : UInt64 :=
 #guard error (chain 99) [market] = some PErr.stalePortfolioLeg
 #guard error chain [market] [] = some Err.missingRequiredSignature
 #guard error requested [market] = some VErr.withdrawAlreadyPending
+#guard cancelError cancelAccounts = none
+#guard cancelError (cancelAccounts ++ [⟨market, false⟩]) = some Err.invalidArgument
 
 end Percolator.PercolatorVault.Queue.Run
