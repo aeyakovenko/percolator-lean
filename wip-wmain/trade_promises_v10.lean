@@ -22,7 +22,7 @@ for each passed market `[only reduce, taker buys, largest quantity : u64, limit 
 market is not traded.
 A traded market needs a limit price, also for a seller; who accepts anything signs an extreme number.
 Price 0 in Op 11 is the mark price. It is the one way to get out that a moving mark cannot spoil: with a stated price
-the mark can move before the call lands, then one side pays a difference, and a payer needs margin (4).
+the mark can move before the call lands, then one side pays a difference, and a payer needs more than that (4).
 
 Not repeated here, but they have to follow: the headline page's 1b (what opening asks), 2 (isolation) and 4a, 4c. -/
 namespace Percolator.Core.Audit.TradeText
@@ -89,6 +89,8 @@ def priceDiff : Int := if f.price = 0 then 0 else
   let d : Int := divUp (f.qty * f.far c) POS_SCALE.toNat
   if f.mark c ≤ f.price then d else -d
 def cost (p : Pubkey) : Int := (if p = f.buyer then f.priceDiff c else -f.priceDiff c) + f.fee c p
+/-- The price is outside the band: further from the mark than initial minus maintenance margin. -/
+def Outside : Prop := f.price ≠ 0 ∧ f.mark c * ((f.m c).imBps.toNat - (f.m c).mmBps.toNat) / BPS_DEN.toNat < f.far c
 /-- What the price did to `p` since the last settling. The buyer is booked first. -/
 def result (p : Pubkey) : Int :=
   let owed := (f.m c).totalPosPnl.toNat
@@ -213,17 +215,25 @@ def ExactCost : Prop := ∀ d, Happened d →
   ∀ f ∈ d.fills, (f.m d.after).rewardAccrued.toNat =
     (f.m d.before).rewardAccrued.toNat + f.fee d.before f.buyer + f.fee d.before f.seller
 
-/-- 4. **At the mark you can always get out. For everything else your whole portfolio must be priced and not short**:
-    if you open or take over anything, or the call costs you money, then every active market where you have a position,
-    before or after, has a young price, every position has its maintenance margin locked, and your cash and `credit`
-    together cover all initial margins (both as they are after the call, the traded markets included). Credit never
-    counts for a loss, a maintenance margin that has to be locked, or a withdrawal. A portfolio has eight places: a
-    ninth market is refused.
+/-- `p` needs initial margin for these trades: they open or take over something, or pay a price outside the band. -/
+def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
+  ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
+
+/-- 4. **At the mark you can always get out.** Otherwise:
+    - if the call costs you money, or you open or take over anything: every active market where you have a position,
+      before or after, has a young price, and every position has its maintenance margin locked;
+    - if you open or take over anything, or pay a price outside the band around the mark: your cash and `credit`
+      together also cover all initial margins (both as they are after the call, the traded markets included).
+
+    So who only reduces at a price inside the band needs no initial margin: the price costs at most the initial margin
+    that it frees (`close_in_band`; a position whose rest stays at the minimum margin frees less, at most once). Credit
+    never counts for a loss, a maintenance margin that has to be locked, or a withdrawal. A portfolio has eight places:
+    a ninth market is refused.
     WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
 def MoreNeedsAll : Prop := ∀ d, Happened d → ∀ p ∈ [d.a, d.b],
-  (∃ f ∈ d.fills, 0 < f.adds d.before p) ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
-  Priced d.before p ∧ Priced d.after p ∧ (∀ l ∈ positions d.after p, l.cachedMm ≤ l.lockedMm) ∧
-  (initialMargins d.after p : Int) ≤ cash d.after p + credit d.after p
+  (NeedsInitial d.before p d.fills ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
+    Priced d.before p ∧ Priced d.after p ∧ ∀ l ∈ positions d.after p, l.cachedMm ≤ l.lockedMm) ∧
+  (NeedsInitial d.before p d.fills → (initialMargins d.after p : Int) ≤ cash d.after p + credit d.after p)
 
 /-- 5. **No trade with a hidden loss.** Both were `Ready`: the call settles the traded markets by itself, but if a price
     moved elsewhere, refresh both in the same transaction. Afterwards both are settled everywhere. Who cannot pay the
@@ -432,10 +442,11 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed 
 
 /-- What `p` needs to pay for these trades and to carry the positions that they leave: the losses, the costs, and the
     margins of all positions, the traded ones at their new size. Unpaid gains help with initial margins only, as
-    `credit` does. `a` and `b` are the two traders. Nothing, if `p` adds nothing and pays nothing. -/
+    `credit` does, and are asked only if `p` needs them (`NeedsInitial`). `a` and `b` are the two traders. Nothing, if
+    `p` adds nothing and pays nothing. -/
 def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
   let cost := (fills.map (·.cost c p)).sum
-  (∃ f ∈ fills, 0 < f.adds c p) ∨ 0 < cost →
+  NeedsInitial c p fills ∨ 0 < cost →
     let others := (positions c p).filter (·.market ∉ fills.map (·.market))
     let here := (positions c p).filter (·.market ∈ fills.map (·.market))
     let new : List Rec.Leg := fills.map fun f =>
@@ -451,7 +462,7 @@ def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
       share (marketAt c l.market) l.posPnl.toNat (marketAt c l.market).totalPosPnl.toNat).sum
     let tradedCredit : Nat := (fills.map fun f => share (f.m c) (f.gain c p)
       ((f.m c).totalPosPnl.toNat - unpaid c a f.market - unpaid c b f.market + f.gain c a + f.gain c b).toNat).sum
-    lost + margins im others + margins im new ≤ cash c p + otherCredit + tradedCredit ∧
+    (NeedsInitial c p fills → lost + margins im others + margins im new ≤ cash c p + otherCredit + tradedCredit) ∧
     lost + margins mm new ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
 
 /-- **Both traders can do these trades.** More may be possible than this says. Markets that a
