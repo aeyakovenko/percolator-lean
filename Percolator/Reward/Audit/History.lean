@@ -43,6 +43,8 @@ def share (c : Chain) (r : Pubkey) : Nat :=
   let epoch := epochAt c bid.epochAcc
   epoch.pot.toNat * bid.amount.toNat / (epoch.totalBids.toNat + epoch.virtBids.toNat)
 
+/- TODO before the switch: prove this for the program's own instructions from `CpiPolicyNested` (lean-svm's
+   `GivenZero`), and use plain `EntryStep`. `.other` instructions already obey it. -/
 /-- An account that was not the program's and now is holds only zeros. -/
 def AssignsZeroed (pid : Pubkey) (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner ≠ pid →
   (c'.acctOrEmpty k).owner = pid → ∀ i, byteArrayRead (c'.acctOrEmpty k).data i = 0
