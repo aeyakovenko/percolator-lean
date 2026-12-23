@@ -10,4 +10,8 @@ The switch lands only when all of these hold. All open on 2026-12-23.
 6. **Full build green** on the commit of the switch, with all programs certified.
 
 Point 4 is w143's (branch w143-runner). What becomes of each of the 109 old tests: `w143-notes/old-tests.md`; each line is compared with its test before the test goes. The new stories stand on `svm-runner/src/world.rs`. 15 of them pass on a trial build with wsteps' trade, without `--certify`; they have to pass again on the certified program with the real trade row. Still missing there: tests 1, 4 and 5 (takeover) and 7 (Op 23).
-The section "Still needed" of that list must be empty: until Op 12 mode 1 has its row, nothing there covers the real bugs #265, #338, #107 and the "in time" half of #336.
+In that list, before the switch: the section "Still needed" is empty, and no line of the table of real bugs says "NOT YET" or "IT IS BACK". Open there on 2026-12-23:
+- #56 item 10 is back in the new Core: closing a dead position ends a healthy market. Waits for the decision about `Portfolio.OthersInTheMarket`.
+- #336: if the losers have not paid yet, others still pay for a loss that the owner's gains cover. The user decides.
+- Not covered until Op 12 mode 1 has its row: #265, #338, #107 and the "in time" half of #336.
+- Stories of Op 23 and of a full close against dust: #56 item 8, #236, #237.
