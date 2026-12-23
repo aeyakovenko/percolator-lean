@@ -22,3 +22,8 @@ The old trade, liquidation and refresh still read them, so the new refresh canno
 
 - `Percolator/Core/Impl/TradeDsl.lean` lines 125
 - `Percolator/Core/Kernels.lean` lines 278, 283, 370, 373, 477, 527, 644, 757, 758, 760
+
+## ClearDeadLeg (`Impl/ClearPositionDsl.lean`)
+
+It does not touch the totals, but it needs the new refresh and mode 0: it refuses a position that is not settled, so a
+broke position in a market that winds down must be closed by mode 0. Today's mode 0 may not do that. Land them together.
