@@ -124,8 +124,8 @@ private theorem sum_filter {α : Type} (p : α → Bool) (g : α → Int) :
   | x :: l => by
     rw [List.map_cons, List.sum_cons, ← sum_filter p g l]
     by_cases yes : p x
-    · rw [List.filter_cons_of_pos yes, List.map_cons, List.sum_cons, if_pos yes]
-    · rw [List.filter_cons_of_neg yes, if_neg yes, Int.zero_add]
+    · rw [List.filter_cons_of_pos yes, List.map_cons, List.sum_cons, ite_eq_left yes]
+    · rw [List.filter_cons_of_neg yes, ite_eq_right yes, Int.zero_add]
 
 /-- `due`, place by place. -/
 theorem due_places (c : Chain) (a k : Pubkey) : due c a k =
@@ -147,10 +147,10 @@ theorem due_of_worth {c c' : Chain} {a k : Pubkey}
   rw [index_]
 
 theorem worth_flat (m : Rec.Market) (k : Pubkey) {l : Rec.Leg} (flat : l.side = SIDE_FLAT) : worth m k l = 0 :=
-  if_neg fun h => h.2.1 flat
+  ite_eq_right fun h => h.2.1 flat
 
 theorem worth_free (m : Rec.Market) (k : Pubkey) {l : Rec.Leg} (free : l.active = 0) : worth m k l = 0 :=
-  if_neg fun h => h.1 free
+  ite_eq_right fun h => h.1 free
 
 /-! ## Accounts that have nothing to change -/
 
@@ -504,7 +504,8 @@ theorem newPfl_owes (d : NewPfl) (ok : d.ok) (dex k : Pubkey) (owes : Owes d.c d
       decide
     exact .out (rest k (by simp [mine]))
   obtain rfl := List.mem_singleton.mp m
-  refine ⟨fun is => absurd (is.2.2.1.symm.trans unused) (by decide), fun _ full => absurd (due_free fun j within => ?_) full⟩
+  refine ⟨fun is => absurd (is.2.2.1.symm.trans unused) (by decide), fun _ full => absurd (due_free fun j
+    within => ?_) full⟩
   have zero : positionIn (d.after.acctOrEmpty d.pfl.key).data j = noPosition := empty j within
   rw [zero]
   decide

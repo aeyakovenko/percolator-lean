@@ -43,7 +43,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
         simp [units, side, two.symm]
       rw [one.1, one.2, Nat.zero_add]
       unfold open_ index
-      rw [if_pos side, if_pos side]
+      rw [ite_eq_left side, ite_eq_left side]
       push_cast
       simp only [Int.mul_sub, Int.sub_mul, Int.add_mul]
       omega
@@ -52,7 +52,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
       have not : l.side ≠ SIDE_LONG := side ▸ two
       rw [one.1, one.2, Nat.zero_add]
       unfold open_ index
-      rw [if_neg not, if_neg not]
+      rw [ite_eq_right not, ite_eq_right not]
       push_cast
       simp only [Int.mul_sub, Int.sub_mul, Int.add_mul]
       omega

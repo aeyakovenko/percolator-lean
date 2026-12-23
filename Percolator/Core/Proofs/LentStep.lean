@@ -158,20 +158,78 @@ theorem Balanced.fresh {c : Chain} {pid dex k : Pubkey} (none : ∀ p, Portfolio
 
 /-- One for each `IxOp`. -/
 def LentOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
-  dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → ExactCounts c dep.progId dex →
+  dep.entrypoint = Percolator.Core.program → (∀ x, Sane c dep.progId x) → (∀ x, Sane c' dep.progId x) →
+  ExactCounts c dep.progId dex →
   LossesFit c dep.progId dex k → byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
   Owes c dep.progId dex k → Owes c' dep.progId dex k
 
+/-- The end of a transaction removes accounts without SOL; `Sane` says no record is one. -/
+theorem owes_committed {c c' : Chain} {pid dex k : Pubkey} (sane : Sane c' pid dex)
+    (was : Owes (removeEmptied c c') pid dex k) : Owes c' pid dex k := by
+  have each : ∀ a, (removeEmptied c c').acctOrEmpty a = c'.acctOrEmpty a ∨
+      ((removeEmptied c c').acctOrEmpty a).data.size = 0 ∧ (c'.acctOrEmpty a).lamports = 0 := by
+    intro a
+    cases get : c'.accts a with
+    | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
+    | some x =>
+      by_cases gone : x.lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty a) (c.acctOrEmpty a)
+      · have removed : (removeEmptied c c').accts a = none := by
+          simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
+        refine .inr ⟨by simp only [Chain.acctOrEmpty, removed]; rfl, ?_⟩
+        have now : c'.acctOrEmpty a = x := by simp only [Chain.acctOrEmpty, get]
+        rw [now]
+        exact gone.1
+      · have found : (removeEmptied c c').accts a = some x := by
+          simp only [removeEmptied, get, gone, ↓reduceIte]
+        exact .inl (by simp only [Chain.acctOrEmpty, found, get])
+  have same : ∀ a, MarketOf c' pid dex a ∨ PortfolioOf c' pid dex a ∨ MarketOf (removeEmptied c c') pid dex a ∨
+      PortfolioOf (removeEmptied c c') pid dex a → c'.acctOrEmpty a = (removeEmptied c c').acctOrEmpty a := by
+    intro a is
+    rcases each a with eq | ⟨empty, broke⟩
+    · exact eq.symm
+    have none : ∀ n : Nat, ((removeEmptied c c').acctOrEmpty a).data.size = n → n = 0 := fun n h => h.symm.trans empty
+    rcases is with h | h | h | h
+    · exact absurd broke (sane.2.2.2 a (.inl h))
+    · exact absurd broke (sane.2.2.2 a (.inr h))
+    · exact absurd (none _ h.2.1) (by decide)
+    · exact absurd (none _ h.2.1) (by decide)
+  intro is active
+  have eq := same k (.inl is)
+  have market : marketAt c' k = marketAt (removeEmptied c c') k := by
+    unfold marketAt
+    rw [eq]
+  have before : MarketOf (removeEmptied c c') pid dex k := by
+    unfold MarketOf at is ⊢
+    rwa [eq, market] at is
+  have records : ∀ a, PortfolioOf c' pid dex a ∨ PortfolioOf (removeEmptied c c') pid dex a →
+      (PortfolioOf c' pid dex a ∧ PortfolioOf (removeEmptied c c') pid dex a) ∧
+      due c' a k = due (removeEmptied c c') a k := by
+    intro a either
+    have eq := same a (either.elim (fun h => .inr (.inl h)) (fun h => .inr (.inr (.inr h))))
+    have iff : PortfolioOf c' pid dex a ↔ PortfolioOf (removeEmptied c c') pid dex a := by
+      unfold PortfolioOf portfolioAt
+      rw [eq]
+    refine ⟨either.elim (fun h => ⟨h, iff.mp h⟩) (fun h => ⟨iff.mpr h, h⟩), ?_⟩
+    unfold due held sided positions
+    rw [eq, market]
+  refine (was before (market ▸ active)).frame (Int.le_of_eq (by rw [market])) (fun a is_ _ => ?_) fun a is_ _ => ?_
+  · have both := records a (.inr is_)
+    exact ⟨both.1.1, both.2⟩
+  · have both := records a (.inl is_)
+    exact ⟨both.1.2, both.2⟩
+
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
-    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, Sane d.c d.pid dex → ExactCounts d.c d.pid dex →
-      LossesFit d.c d.pid dex k → Owes d.c d.pid dex k → Owes d.committed d.pid dex k) :
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) → ExactCounts d.c d.pid dex →
+      LossesFit d.c d.pid dex k → Owes d.c d.pid dex k → Owes d.after d.pid dex k) :
     LentOpStep op := by
-  intro dep dex k c c' metas sg data calls entry sane exact_ fits byte step owes
-  refine Pays.of_call routed (Q := fun b => Owes b dep.progId dex k) entry byte step (fun d ok pid same _ _ => ?_)
-  have := each d ok dex k (by rw [pid, same]; exact sane) (by rw [pid, same]; exact exact_)
+  intro dep dex k c c' metas sg data calls entry sane sane' exact_ fits byte step owes
+  refine Pays.of_call routed (Q := fun b => (∀ x, Sane b dep.progId x) → Owes b dep.progId dex k) entry byte step
+    (fun d ok pid same _ _ saneAfter => ?_) sane'
+  have := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (by rw [pid, same]; exact exact_)
     (by rw [pid, same]; exact fits) (by rw [pid, same]; exact owes)
-  rwa [pid] at this
+  rw [d.after_eq ok, pid] at this
+  exact owes_committed (saneAfter dex) this
 
 /-- A step without a call of this program. -/
 theorem owes_quiet {pid dex k : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Sane c pid dex)
@@ -223,7 +281,11 @@ theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.
     | @entry a b _ e rest one _ ih =>
       intro reached owes
       obtain ⟨fits, one⟩ := one
+      have after : Reached Percolator.Core.program dep b := by
+        obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
+        exact ⟨e1, ne1, c1, _, fresh1, path_append before (.entry one (.nil _))⟩
       have sane := (Never.reached_sane Never.opsStep reached).2
+      have sane' := (Never.reached_sane Never.opsStep after).2
       have exact_ := Exact.reached_exact_of Never.opsStep reached
       have now : Owes b dep.progId dex k := by
         cases e with
@@ -231,10 +293,10 @@ theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.
           obtain ⟨bounds, ran⟩ := one.ran
           rw [entry] at ran
           have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-          exact each _ listed dep dex k a b metas sg data calls entry (sane dex) (exact_ dex) fits rfl one owes
+          exact each _ listed dep dex k a b metas sg data calls entry sane sane' (exact_ dex) fits rfl one
+            owes
         | other p => exact owes_quiet (quiet_other ours one) (sane dex) owes
-      obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
-      exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.entry one (.nil _))⟩ now
+      exact ih after now
     | reap _ ih =>
       intro reached owes
       have sane := (Never.reached_sane Never.opsStep reached).2

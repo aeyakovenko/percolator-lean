@@ -63,7 +63,7 @@ theorem due_one {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
     change x.marketId = l.marketId
     rw [(clause.2 x x_in).2.1, (clause.2 l inside).2.1, there, at_]
   by_cases flat : l.side = SIDE_FLAT
-  · rw [if_pos flat]
+  · rw [ite_eq_left flat]
     have none : held c p k = [] := by
       refine List.eq_nil_iff_forall_not_mem.mpr fun x member => ?_
       have open' := (both x member).2.1
@@ -72,7 +72,7 @@ theorem due_one {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
     unfold due
     rw [none]
     rfl
-  · rw [if_neg flat]
+  · rw [ite_eq_right flat]
     have base : (positions c p).Nodup := nodup_of_map (fun y : Rec.Leg => y.marketId) clause.1
     have once : (held c p k).Nodup := by
       unfold held sided
