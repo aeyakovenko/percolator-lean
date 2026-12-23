@@ -49,8 +49,9 @@ structure Tally where
   freed : UInt64
   /-- Price difference and fee. -/
   (gets pays : UInt64)
-  /-- The trader opens or takes over contracts. -/
-  adds : Bool
+  /-- The trader needs initial margin: they open or take over contracts, or they pay a price outside the band around
+      the mark (only two traders who both only close can trade out there). -/
+  needsInitial : Bool
 
 /-- A trader over all markets: free money, locked money, both margins of all positions, and the tallies so far. -/
 structure Purse where
@@ -87,7 +88,8 @@ structure Purse where
   Scalar.require (0 < o.qty && allowed o.mode o.qty heldShort heldLong) PErr.invalidParams
   let s := split o.qty heldShort heldLong
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
-  Scalar.require (s.closes = o.qty || excess price t.mark + excess t.mark price ≤ maxGap) PErr.execPriceClamp
+  let far : Bool := maxGap < excess price t.mark + excess t.mark price
+  Scalar.require (s.closes = o.qty || !far) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
   -- Both losses are booked first, then both gains.
   let (pool, x, y, debtA, debtB) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k)
@@ -106,8 +108,8 @@ structure Purse where
   let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
   let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
   let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
-  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
-    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩))
+  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0 || (far && z.buyerGets < z.buyerPays)⟩),
+    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 || (far && z.sellerGets < z.sellerPays)⟩))
 
 /-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
     records. -/
@@ -117,7 +119,7 @@ structure Purse where
 
 @[inline] def pickTally (b : UInt64) (x y : Tally) : Tally :=
   ⟨pick b x.debt y.debt, pick b x.freed y.freed, pick b x.gets y.gets, pick b x.pays y.pays,
-    (b != 0 && x.adds) || (b == 0 && y.adds)⟩
+    (b != 0 && x.needsInitial) || (b == 0 && y.needsInitial)⟩
 
 /-- Op 23: the same fill seen from the taker `x` and the LP `y`. The taker buys if `buys`. -/
 @[inline] def fillTaker (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
@@ -135,7 +137,8 @@ structure Purse where
   let freed ← checkedAdd p.sum.freed n.freed
   let gets ← checkedAdd p.sum.gets n.gets
   let pays ← checkedAdd p.sum.pays n.pays
-  return { free := p.free, locked, allMm, allIm, sum := ⟨debt, freed, gets, pays, p.sum.adds || n.adds⟩ }
+  let need := p.sum.needsInitial || n.needsInitial
+  return { free := p.free, locked, allMm, allIm, sum := ⟨debt, freed, gets, pays, need⟩ }
 
 /-- After all fills: the free money. Who cannot pay all his losses from what he had before cannot trade. -/
 @[inline] def Purse.settled (p : Purse) : Scalar Purse := do
@@ -150,15 +153,18 @@ structure Purse where
   let more := least (x.mm - x.lock) p.free
   ({ p with free := p.free - more, locked := p.locked + more }, { x with lock := x.lock + more })
 
-/-- **At the mark one can always get out. For everything else the whole portfolio must be priced and not short.** So who
-    added contracts, or paid for the trade, needs a young price in every active market where he has a position, full
-    locks, and money for the initial margin of all positions. Towards the initial margin unpaid gains count as `credit`
-    says (`Settle.credit`, added up over all positions); they never count for a loss or a maintenance margin. -/
+/-- **At the mark one can always get out.** Who pays for the trade needs a young price in every active market where
+    they have a position, and full maintenance locks. Who `needsInitial` (added contracts, or paid a price outside the
+    band) needs money for the initial margin of all positions too. A close inside the band costs at most `im - mm` of
+    what it closes and frees `im` of it, so it never leaves anybody shorter of initial margin.
+    Towards the initial margin unpaid gains count as `credit` says (`Settle.credit`, added up over all positions); they
+    never count for a loss or a maintenance margin. -/
 @[inline] def Purse.check (p : Purse) (young : Bool) (credit : UInt64) : Scalar Unit := do
-  let free := !(p.sum.adds || p.sum.gets < p.sum.pays)
+  let free := !(p.sum.needsInitial || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked
   Scalar.require (free || young) PErr.oracleStale
-  Scalar.require (free || (p.locked = p.allMm && excess p.allIm money ≤ credit)) PErr.insufficientMargin
+  Scalar.require (free || (p.locked = p.allMm && (!p.sum.needsInitial || excess p.allIm money ≤ credit)))
+    PErr.insufficientMargin
 
 /-- Op 11: one fill. `otherA` and `otherB` are the credit of the two in all other markets. -/
 @[inline] def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
