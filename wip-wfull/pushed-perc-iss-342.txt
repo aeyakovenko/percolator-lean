@@ -82,3 +82,6 @@ core-op7
 integrate
 wpin-never
 wrip-table
+ewma-oracle
+fill-no-mode
+wsteps-op11-trade
