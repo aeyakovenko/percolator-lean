@@ -41,7 +41,8 @@ theorem share_falls {mark mm fee short n n' q : Nat} {cut : Bool} (few : n' + q 
   have unit := Nat.div_add_mod mark (10 ^ 6)
   have unit' := Nat.mod_lt mark six
   -- the values
-  have values : valueUp mark n' + valueUp mark q + 5 ≤ valueUp mark n + roundingNat mark cut + if cut then 2 else 0 := by
+  have values : valueUp mark n' + valueUp mark q + 5 ≤
+      valueUp mark n + roundingNat mark cut + if cut then 2 else 0 := by
     have scaled := Nat.mul_le_mul_right mark few
     rw [Nat.add_mul, Nat.add_mul] at scaled
     unfold valueUp roundingNat
@@ -187,7 +188,8 @@ theorem rounding_eq (mark : UInt64) (s : Side) :
   · rw [ite_eq_left c, decide_eq_false (UInt64.not_lt.mpr c)]
     rfl
   · rw [ite_eq_right c, decide_eq_true (UInt64.not_le.mp c)]
-    rw [UInt64.toNat_add, UInt64.toNat_mul, d, show (6 : UInt64).toNat = 6 from rfl, show (2 : UInt64).toNat = 2 from rfl]
+    rw [UInt64.toNat_add, UInt64.toNat_mul, d, show (6 : UInt64).toNat = 6 from rfl,
+      show (2 : UInt64).toNat = 2 from rfl]
     simp only [↓reduceIte]
     omega
 
