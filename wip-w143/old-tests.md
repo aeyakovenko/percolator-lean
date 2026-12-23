@@ -3,7 +3,7 @@
 109 tests in boring_tests.rs on core-landing. Nothing is deleted before the push of the switch.
 
 How this list was made: from the description at the top of each test, the names of its checks and the names of the promises.
-The 38 tests of the first table have since been read against their lines, and the nine tests of core_market_tests.rs came out of it. The other tables have not been read line by line: before a test there is deleted, compare it.
+The 38 tests of the first table have since been read against their lines, and the nine tests of core_market_tests.rs came out of it. So have the seven tests of the takeover table. The other tables have not been read line by line: before a test there is deleted, compare it.
 
 Found by that reading: item 10 of #56 is back in the new Core (test 72). See the story a_broke_side_without_the_other.
 
@@ -126,15 +126,18 @@ Parts of the 38 tests, and of the real bugs, that no proved promise and no story
 
 ## Go when the takeover stories run (Op 12, mode 1)
 
-| test | covered by, or what stays |
-|---|---|
-| boring_08_partial_and_full_liquidation | the takeover text; story a_takeover_in_two_parts |
-| boring_09_liquidation_takeover_vault_style | the takeover text; story a_takeover_in_two_parts |
-| boring_21_issue107_partial_liq_post_fee_solvency | the takeover text: what is left is healthy |
-| boring_24_issue113_windowed_ins_draw_and_5slot_censorship | CreateMarket.MarginCoversFiveMoves, Headline.Outlasts; the takeover part: the takeover text |
-| boring_101_issue265_cross_portfolio_liquidation_health | real bug #265: tests 4 and 5 of tests-at-the-switch.md |
-| boring_102_issue336_near_bankrupt_leg_is_taken_over_in_time | real bug #336: a position with too little of its own is taken over in time |
-| boring_103_issue338_rejects_healthy_hedge_takeover | real bug #338: the healthy side of a hedge is not taken over |
+Read line by line. Of the takeover only the calculation exists (Core/Impl/Takeover.lean on core-386-wmain); there is no row and no text on
+main yet, so no promise is named for that part. The other parts are covered.
+
+| test | what the takeover stories must show | covered already |
+|---|---|---|
+| boring_08_partial_and_full_liquidation | half is taken, the lock is full again, a second call is refused; after another fall the rest goes; the short gets its whole gain and the vault is empty at the end | who can pay is not closed by mode 0: Portfolio.ClosesExactlyTheBroke |
+| boring_09_liquidation_takeover_vault_style | a whole position changes hands: contracts and units of the market stay, the taker gets the fee and wins when the price comes back | - |
+| boring_21_issue107_partial_liq_post_fee_solvency | the fee of a part never takes more of the lock than the part's share. CHANGED: a small piece is allowed now, where the old Core refused it | the fee may not be above the maintenance margin: CreateMarket.Sound. Insurance does not pay: Headline.InsuranceFallsOnlyByItsKey |
+| boring_24_issue113_windowed_ins_draw_and_5slot_censorship | after the moves without a keeper the position can be taken over, and no pot pays | half a step in the next slot: Price.Allowed (budget). The moves: CreateMarket.MarginCoversFiveMoves, story five_moves_without_a_keeper. Ten small broke pairs: Headline.InsuranceFallsOnlyByItsKey |
+| boring_101_issue265_cross_portfolio_liquidation_health | refused with 116 if the whole portfolio covers its margins; a gain at an old price does not hold it off; allowed if the whole does not cover them (tests 4, 5 of tests-at-the-switch.md) | - |
+| boring_102_issue336_near_bankrupt_leg_is_taken_over_in_time | taken in time: the buffer pays nothing and the lock of the other position stays. CHANGED: the limit is three fifths of the margin, it was half | nobody came in time, the buffer pays only what is missing: Portfolio.MarketMoney, Portfolio.HealthyKeepsItsLock |
+| boring_103_issue338_rejects_healthy_hedge_takeover | the healthy side is refused with 116, the losing side is taken | - |
 
 ## Open, the user is asked: the test stays
 
