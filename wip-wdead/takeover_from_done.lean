@@ -18,8 +18,8 @@ theorem s1 (does : ∀ r : Call, r.Happened → TakeoverDone.Done r.hit) (r : Ca
 /-- An allowed call names one of the passed markets, and two different portfolios. -/
 theorem named (r : Call) (a : r.TheseAccounts) (one : r.asked.length = 1) :
     MarketOf r.c r.pid r.dex.key r.hit.market ∧ r.hit.loser ≠ r.hit.taker := by
-  obtain ⟨-, distinct, -, -, -, -, -, -, all, -⟩ := a
-  constructor
+  obtain ⟨-, -, two, -, -, -, -, -, -, all, -⟩ := a
+  refine ⟨?_, two⟩
   · obtain ⟨x, e⟩ := List.length_eq_one_iff.mp one
     have m : r.hit.market = x.1 := by
       unfold Call.hit
@@ -30,18 +30,6 @@ theorem named (r : Call) (a : r.TheseAccounts) (one : r.asked.length = 1) :
     obtain ⟨⟨k, i⟩, hk, rfl⟩ := List.mem_map.mp (List.mem_filter.mp mem).1
     rw [m]
     exact all _ (List.mem_map.mpr ⟨k, List.fst_mem_of_mem_zipIdx hk, rfl⟩)
-  · intro e
-    change r.loser.key = r.taker.key at e
-    have d : (r.metas.map (·.key)).Nodup := distinct
-    have long : 4 ≤ r.metas.length := r.enough
-    have k1 : r.loser.key = (r.metas.map (·.key))[1]'(by simp; omega) := by
-      rw [List.getElem_map]
-      rfl
-    have k2 : r.taker.key = (r.metas.map (·.key))[2]'(by simp; omega) := by
-      rw [List.getElem_map]
-      rfl
-    rw [k1, k2] at e
-    exact absurd ((List.Nodup.getElem_inj d).mp e) (by decide)
 
 /-- The numbers of sentence 2: in a call as sentence 2 describes it, the calculation accepts. -/
 theorem s2 (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
@@ -53,7 +41,7 @@ theorem s2 (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
       (TradeDone.read r.c r.hit.taker r.hit.market)
       (TradeDone.purseOf r.c r.hit.loser) (TradeDone.purseOf r.c r.hit.taker)).eval = .ok x := by
   obtain ⟨isM, two⟩ := named r a.1 a.2.2.1
-  obtain ⟨⟨-, -, -, -, -, -, is1, is2, -⟩, -, -, -, -, up1, up2, -, young, -, can, contract, -, rule⟩ := a
+  obtain ⟨⟨-, -, -, -, -, -, -, is1, is2, -⟩, -, -, -, -, up1, up2, -, young, -, can, contract, -, rule⟩ := a
   exact TakeoverDone.neverRefused (h := r.hit) sane covers two is1 is2 isM up1 young.1 up2 can.1 can.2.1 can.2.2
     contract rule ⟨t.1, t.2.2.1, t.2.2.2⟩ legs gainsAre
 #print axioms s2

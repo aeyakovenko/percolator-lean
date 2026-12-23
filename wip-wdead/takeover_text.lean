@@ -3,16 +3,16 @@ import Percolator.Core.Audit.TakeoverWords
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerTransfer
 /-! # Takeover (Op 15)
-DRAFT. Sentences 3 to 8 and 11 and the numbers of 1 are proved from `TakeoverDone.Done`. Not proved yet: that the
-program does what `Done` says, and 2, 9, 10 and 12.
+DRAFT. Sentences 3 to 11 and the numbers of 1 and 2 are proved from `TakeoverDone.Done`. Not proved yet: that the
+program does what `Done` says, the accounts in 1 and 2, and 12 as it is written here.
 
 Whoever finds a position whose lock is not full may take over a part of it, or all of it, at the last price, and gets a
 fee out of that lock. A takeover settles nothing: both portfolios are up to date before, so the two refreshes and the
 takeover go into one transaction.
 Accounts: dex, loser, taker, the taker's owner (signs), then every market in which one of the two has a position, in
-ascending market number. Data: `[15]`, then for each passed market 8 bytes: 0 in all but one, and there the contracts
-asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed: for everything needed, ask
-for the largest number.
+ascending market number, at most 16. Data: `[15]`, then for each passed market 8 bytes: 0 in all but one, and there
+the contracts asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed: for
+everything needed, ask for the largest number.
 
 WHO TAKES OVER MUST NOT HOLD THE OPPOSITE SIDE IN THIS MARKET. Use a portfolio without that position.
 A position worth less than one contract cannot be taken over. Anybody closes it with ClearDeadLeg (Op 13), which needs
@@ -50,16 +50,17 @@ def Happened : Prop := r.ok ∧ Sane r.c r.pid r.dex.key
 
 /-! ## When it works -/
 
-/-- The accounts: exactly the four and all markets of both portfolios. The markets have to be writable only because the
-    framework asks it; just one of them is written. -/
+/-- The accounts: the four, then all markets of both portfolios, each once. A market in which neither has a position may
+    be passed too; it is only read. The markets have to be writable only because the framework asks it; just one of them
+    is written. -/
 def TheseAccounts : Prop :=
-  r.metas.length = Accounts.count + r.markets.length ∧ r.Distinct ∧
+  r.metas.length = Accounts.count + r.markets.length ∧ r.markets.length ≤ 16 ∧ r.loser.key ≠ r.taker.key ∧
   r.loser.writable ∧ r.taker.writable ∧ (∀ m ∈ r.markets, m.writable) ∧
   DexOf r.c r.pid r.dex.key ∧
   PortfolioOf r.c r.pid r.dex.key r.loser.key ∧ PortfolioOf r.c r.pid r.dex.key r.taker.key ∧
   (∀ k ∈ r.markets.map (·.key), MarketOf r.c r.pid r.dex.key k) ∧
   (r.markets.map (·.before.marketId.toNat)).Pairwise (· < ·) ∧
-  ∀ k, k ∈ r.markets.map (·.key) ↔ ∃ p ∈ [r.loser.key, r.taker.key], ∃ l ∈ positions r.c p, l.market = k
+  ∀ p ∈ [r.loser.key, r.taker.key], ∀ l ∈ positions r.c p, l.market ∈ r.markets.map (·.key)
 
 /-- Who can be taken over: the lock of this position is not full, and one of these two holds.
     - All your money and all your unpaid gains, in full, in active markets with a young price, are less than your
@@ -103,7 +104,8 @@ def OnlyIf : Prop := ∀ r : Call, r.Happened → r.Allowed
     size and whatever its owner does. The number of positions in the market has 64 bits: it never gets near 2^63,
     because each one needs an account that somebody pays for. -/
 def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key → VaultCovers r.c r.pid r.dex.key vault →
-  r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 → LocalTxSetup r.c r.metas r.sg r.ix r.pid → r.ok
+  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 →
+  LocalTxSetup r.c r.metas r.sg r.ix r.pid → r.ok
 
 /-! ## What it does to the one who is taken over -/
 
