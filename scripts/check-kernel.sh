@@ -7,7 +7,7 @@
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
-  MODS=("Percolator.Core.Check")
+  MODS=("Percolator.Core.Proofs.Program")
 else
   MODS=("$@")
 fi
