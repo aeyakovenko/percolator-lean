@@ -1,4 +1,5 @@
 import WdMeetS
+import LongS
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs.WithdrawPromises
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanSVM.Verify.VerifiedHandler
@@ -58,7 +59,7 @@ theorem did (ok : d.ok) : d.Allowed ∧ d.CallMade { withdraw kind d.c.slot with
     (fun _ _ _ => true) (view d) (outOf (view d)) := by
   obtain ⟨met, gate, made⟩ := d.met_signed (withdraw kind) table (row kind) (safe kind _) (bounded kind _) (sized kind)
     ok (room := room kind)
-  have long : 17 ≤ d.ix.size := sorry
+  have long : 17 ≤ d.ix.size := d.signed_long (withdraw kind) table (row kind) ok
   have may := (allowed_iff d).mp ⟨met, gate, long⟩
   refine ⟨may, ?_⟩
   obtain ⟨_, _, _, v, new, read, computed⟩ := met

@@ -12,7 +12,9 @@ variable {kind : PoolKind} (d : Audit.Withdraw kind)
 
 theorem onlyAndAlways : Withdraw.OnlyAndAlwaysIfAllowed := by
   refine ⟨?_, fun d => ⟨fun ok => (did d ok).1, works_if d⟩⟩
-  sorry
+  exact fun {kind} => Attempt.exactlyOf (inner := Handler.signedEntry (withdrawGate kind) (withdraw kind)
+    (withdrawCpi kind) (dupErr := PErr.aliasedAccounts)) (tooMany := Err.invalidArgument) fun d ok =>
+    d.row table (row kind) ok (by decide)
 
 theorem pays : Withdraw.PaysThePayout := fun d ok => by
   obtain ⟨may, made⟩ := did d ok

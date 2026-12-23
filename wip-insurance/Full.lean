@@ -1,6 +1,6 @@
 import LeanSVM.Compiler.CertifyDriver
 import Percolator.InsuranceModule
-import Percolator.Insurance.Impl.WithdrawDsl
+import WithdrawDsl
 namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input
 def dispatchNew (input : Ptr) : SolanaM Unit := do

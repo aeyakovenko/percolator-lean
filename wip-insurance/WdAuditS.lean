@@ -1,4 +1,4 @@
-import Percolator.Insurance.Impl.WithdrawDsl
+import WithdrawDsl
 import Percolator.Insurance.Audit.InsuranceForfeit
 import Percolator.Insurance.Audit.InsuranceClose
 import LeanSVM.Verify.HandlerMeets
