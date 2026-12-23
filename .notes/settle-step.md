@@ -27,3 +27,29 @@ The old trade, liquidation and refresh still read them, so the new refresh canno
 
 It does not touch the totals, but it needs the new refresh and mode 0: it refuses a position that is not settled, so a
 broke position in a market that winds down must be closed by mode 0. Today's mode 0 may not do that. Land them together.
+
+## Who still owes `Sane` (`Audit/Positions.lean`)
+
+Every sentence assumes `Sane` before the call, so every instruction must keep it. Proved so far: 13 ClearDeadLeg only.
+The reasons below come from reading the code. None of them is proved. Parts: S sums of a market, P portfolios
+(totals, free places zero, real markets, no empty position), L limits of a market.
+
+| Op | What it changes | Why `Sane` should stay, or what is missing |
+|---|---|---|
+| 0 InitDex | nothing in S, P, L | the new account was no market and no portfolio |
+| 2 CreateMarket | a new market | its key is in no position (P: positions name real markets); L is checked |
+| 4 UpdateOracle | price, indices | L: checks the new value against `MAX_MKT_NOTIONAL` |
+| 5 InitPortfolio | a new portfolio | writes zeros over the whole account |
+| 6, 7 deposit, withdraw | free money | not in S, P, L |
+| 8, 9, 21, 24, 25 pots | insurance, buffer, fees | not in S, P, L |
+| 10 refresh, 12 mode 0 | S, P, L | new handler; a flat position without a gain must become zeros |
+| 11, 23 trades | S, P, L | new handler; also what the matcher call leaves |
+| 12 mode 1 | S, P, L | new handler |
+| 14 StartWindDown | status | S, P stay; L asks less |
+| 16 ResolveMarket | status, pots | needs both sides and the count of open positions at 0, so by S only flat positions are left |
+| 17 ClaimResolved | gain owed, one position | the paid position becomes zeros (`freeLegIfEmpty`); wpin's port must keep that |
+| 19 CloseAccount | a market or portfolio ends | market: count of positions and gains owed are 0, so by S no position names it |
+| 22 SetPortfolioMatcher | the matcher's key | not in S, P, L |
+
+`Sane` still lacks what 13b needs: price and `maxMoveBps` within the limits of CreateMarket, and the premium average
+within 10^6 of `PREM_ZERO`. And `minMm <= MAX_MKT_NOTIONAL`, if CreateMarket may check it (asked).
