@@ -16,6 +16,7 @@ import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.InitPortfolio
 import Percolator.Core.Audit.Pots
 import Percolator.Core.Audit.PotsExact
+import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Audit.LiquidateDsl
@@ -30,6 +31,7 @@ import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Core.Proofs.AdminAndOracle
 import Percolator.Core.Proofs.InitPortfolio
 import Percolator.Core.Proofs.Pots
+import Percolator.Core.Proofs.Money
 import Percolator.Core.Proofs.WindDown
 import Percolator.Core.Proofs.TradeAndLiq
 import Percolator.Core.Proofs.LiquidateDslNV
