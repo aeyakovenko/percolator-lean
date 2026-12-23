@@ -122,7 +122,7 @@ theorem newPfl_kept (d : Audit.Cranks.NewPfl) (ok : d.ok) : Kept d.pid d.dex.key
   · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
 
 /-- A token account of a payment, after it: still one, and it lost tokens only as `spent` says. -/
-private theorem paid_token {pid dex vault k src dst auth mint : Pubkey} {sg : List Pubkey} {c c' : Chain}
+theorem paid_token {pid dex vault k src dst auth mint : Pubkey} {sg : List Pubkey} {c c' : Chain}
     {amount : UInt64} (moved : Transferred c c' mint src dst auth amount) (which : k = src ∨ k = dst)
     (may : k = src → k = vault ∨ ∃ s ∈ sg, MaySpend (c.acctOrEmpty k) s) :
     Changed pid dex sg vault k (c.acctOrEmpty k) (c'.acctOrEmpty k) := by

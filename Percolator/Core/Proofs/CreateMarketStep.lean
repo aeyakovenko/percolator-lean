@@ -1,0 +1,120 @@
+import Percolator.Core.Proofs.CreateMarketSane
+import Percolator.Core.Proofs.History
+
+/-! # Op 2: a new market gets a new number, and every DEX and every other market stays -/
+set_option autoImplicit false
+
+namespace Percolator.Core.Proofs.CreateMarket
+open LeanSVM LeanSVM.Verify
+open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Never
+open Percolator.Core.Audit.CreateMarket Percolator.Core.Impl.CreateMarket Percolator.Core.Proofs.Never
+
+/-- The call closes no account. -/
+theorem committed_is (d : Call) (ok : d.ok) (k : Pubkey) :
+    d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
+  have only := (effect d ok).1
+  by_cases listed : k ∈ [d.dex.key, d.market.key]
+  · have funded : (d.after.acctOrEmpty k).lamports ≠ 0 := by
+      obtain ⟨-, -, dexIs, marketIs, -⟩ := effect d ok
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+      rcases listed with rfl | rfl
+      · change d.dex.new.lamports ≠ 0
+        rw [dexIs.2.1]
+        exact dexIs.1
+      · change d.market.new.lamports ≠ 0
+        rw [marketIs.2.1]
+        exact marketIs.1
+    exact (d.after_survivor ok funded).symm
+  · rw [d.after_of_onlyChanges ok only listed, only k listed]
+
+theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed := by
+  obtain ⟨-, -, -, -, -, -, isDex, -, isNew, -, room, -⟩ := (works d).mp ok
+  obtain ⟨-, -, dexIs, -, dexData, -⟩ := effect d ok
+  have was : LiveDex d.c d.pid d.dex.key := ⟨isDex.2, isDex.1⟩
+  have counted : dexNow d.committed d.dex.key =
+      { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 } := by
+    unfold dexNow
+    rw [committed_is d ok]
+    exact dex_is d ok
+  have up : (d.dex.before.nextMarketId + 1).toNat = d.dex.before.nextMarketId.toNat + 1 := by
+    rw [UInt64.toNat_add]
+    exact Nat.mod_eq_of_lt room
+  have rest : ∀ k, k ≠ d.dex.key → k ≠ d.market.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k :=
+    fun k a b => (committed_is d ok k).trans (other d ok a b)
+  constructor
+  · intro x live
+    by_cases dex : x = d.dex.key
+    · subst dex
+      refine ⟨⟨⟨?_, ?_, ?_⟩, ?_⟩, ?_⟩
+      · rw [committed_is d ok]
+        change d.dex.new.owner = d.pid
+        rw [dexIs.2.1]
+        exact isDex.2.1
+      · rw [committed_is d ok]
+        exact dexIs.2.2.trans isDex.2.2.1
+      · rw [committed_is d ok]
+        change byteArrayReadU32 d.dex.new.data 0 = _
+        rw [dexData, ← Words.put_eq]
+        refine (Words.u32_other (fun w hw => ?_) _).trans isDex.2.2.2
+        rcases List.mem_singleton.mp hw with rfl
+        exact .inl (show 0 + 4 ≤ (72 : UInt64).toNat by decide)
+      · rw [committed_is d ok]
+        change d.dex.new.lamports ≠ 0
+        rw [dexIs.2.1]
+        exact dexIs.1
+      · rw [counted]
+        refine UInt64.le_iff_toNat_le.mpr ?_
+        change d.dex.before.nextMarketId.toNat ≤ (d.dex.before.nextMarketId + 1).toNat
+        omega
+    · have market : x ≠ d.market.key := fun e => by
+        have size := live.1.2.1
+        rw [e] at size
+        exact absurd (isNew.2.2.1.symm.trans size) (by decide)
+      unfold LiveDex DexOf dexNow at *
+      rw [rest x dex market]
+      exact ⟨live, UInt64.le_refl _⟩
+  · intro x k is
+    obtain ⟨-, -, -, -, dexSize⟩ := accounts d ok x
+    by_cases market : k = d.market.key
+    · subst market
+      have record : marketAt d.committed d.market.key = marketOf (seen d) d.c.slot := by
+        unfold marketAt
+        rw [committed_is d ok]
+        exact market_is d ok
+      have mine : d.dex.key = x := by
+        have named := is.2.2.2
+        rw [record] at named
+        exact named
+      subst mine
+      refine .inr ⟨was, ?_, ?_⟩
+      · change _ ≤ (marketAt d.committed d.market.key).marketId
+        rw [record]
+        exact UInt64.le_refl _
+      · change (marketAt d.committed d.market.key).marketId < _
+        rw [record, counted]
+        refine UInt64.lt_iff_toNat_lt.mpr ?_
+        change d.dex.before.nextMarketId.toNat < (d.dex.before.nextMarketId + 1).toNat
+        omega
+    · have dex : k ≠ d.dex.key := fun e => by
+        have size := is.2.1
+        rw [e, committed_is d ok] at size
+        exact absurd (dexSize.symm.trans size) (by decide)
+      unfold MarketOf marketAt marketNow at *
+      rw [rest k dex market] at is ⊢
+      exact .inl ⟨is, counters_refl _⟩
+  · intro x k is
+    obtain ⟨-, -, none_, -, dexSize⟩ := accounts d ok x
+    have dex : k ≠ d.dex.key := fun e => by
+      have size := is.2.1
+      rw [e, committed_is d ok] at size
+      exact absurd (dexSize.symm.trans size) (by decide)
+    have market : k ≠ d.market.key := fun e => by
+      subst e
+      unfold PortfolioOf portfolioAt at is none_
+      rw [committed_is d ok] at is
+      exact none_ is
+    unfold PortfolioOf portfolioAt at *
+    rw [rest k dex market] at is
+    exact .inl is
+
+end Percolator.Core.Proofs.CreateMarket
