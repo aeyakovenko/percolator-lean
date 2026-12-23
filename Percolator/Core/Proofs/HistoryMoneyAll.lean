@@ -106,8 +106,9 @@ theorem initDex : OpMoney IxOp.initDex := by
     exact is
   have fresh : ¬ DexOf d.c d.pid d.dex.key := fun is =>
     absurd ((wasBlank d ok).symm.trans is.2.2) (by decide)
-  refine ⟨fun x was onlyIts old => ?_, fun x is new onlyIts => ?_⟩
-  · rw [← pid] at was old ⊢
+  have both : ∀ x, DexOf d.c d.pid x → OnlyItSigns dep (vaultOf d.c x) → Safe d.c d.pid x →
+      Safe d.committed d.pid x ∧ Booked d.pid x (vaultOf d.c x) d.c d.committed := by
+    intro x was onlyIts old
     have init : (d.c.acctOrEmpty (vaultOf d.c x)).isInitSplTokenV1 := old.1.1
     have notVault : vaultOf d.c x ≠ d.vault.key := fun same =>
       sizes.1 (unused.symm.trans (same ▸ init.2.1))
@@ -126,75 +127,78 @@ theorem initDex : OpMoney IxOp.initDex := by
       only _ (by simp [notDex, notPayer, notVault])
     have same : SameVault (d.c.acctOrEmpty (vaultOf d.c x)) (d.committed.acctOrEmpty (vaultOf d.c x)) :=
       sameVault_refl kept
-    refine safe_of step numbered was old same (Booked.covers ?_ old.2.2)
-    refine ⟨[], List.nodup_nil, Nat.le_of_eq ?_, fun k _ => Nat.le_of_eq (owed x k), same⟩
-    unfold tokens
-    rw [kept]
-    rfl
-  · rw [← pid] at is new ⊢
-    have isDex : x = d.dex.key := Decidable.byContradiction fun ne => new (news x is ne)
-    subst isDex
-    have keys : (dexNow d.committed d.dex.key).vaultPda = d.vault.key ∧
-        (dexNow d.committed d.dex.key).quoteMint = d.mint.key := by
-      have view : dexNow d.committed d.dex.key = d.dex.after := by
-        unfold dexNow
-        rw [dexThere]
-        rfl
-      rw [view, asked]
-      exact ⟨rfl, rfl⟩
-    have vaultIs : vaultOf d.committed d.dex.key = d.vault.key := keys.1
-    have usable : VaultUsable d.committed d.dex.key := by
-      change (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).isInitSplTokenV1 ∧
-        (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splMint =
-          (dexNow d.committed d.dex.key).quoteMint ∧
-        (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splOwner = vaultOf d.committed d.dex.key ∧
-        (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splDelegateOpt = 0 ∧
-        (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splCloseAuthOpt = 0 ∧
-        (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splIsNative = 0
-      rw [vaultIs, keys.2, vaultNow]
-      refine ⟨⟨rfl, rfl, rfl⟩, mint_back d.start _ _, authority_back d.start _ _, (tokenOptions _ _).1, ?_,
-        (tokenOptions _ _).2⟩
-      change byteArrayReadU32 (tokenAccountData d.mint.key d.vault.key) 129 = 0
-      have zero : ∀ i < 4, byteArrayRead (tokenAccountData d.mint.key d.vault.key) (129 + i) = 0 :=
-        fun i small => match i, small with
-          | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-      unfold byteArrayReadU32
-      rw [show byteArrayRead (tokenAccountData d.mint.key d.vault.key) 129 = 0 from zero 0 (by decide),
-        zero 1 (by decide), zero 2 (by decide), zero 3 (by decide)]
+    have booked : Booked d.pid x (vaultOf d.c x) d.c d.committed := by
+      refine ⟨[], List.nodup_nil, Nat.le_of_eq ?_, fun k _ => Nat.le_of_eq (owed x k), same⟩
+      unfold tokens
+      rw [kept]
       rfl
-    have nothing : ∀ k, owedBy d.committed d.pid d.dex.key k = 0 := fun k => by
-      rw [owed]
-      have noMarket : ¬ MarketOf d.c d.pid d.dex.key k := fun m => fresh (numbered.markets _ _ m).1.1
-      have noPortfolio : ¬ PortfolioOf d.c d.pid d.dex.key k := fun p => fresh (numbered.portfolios _ _ p).1
-      exact (ite_eq_right noMarket).trans (ite_eq_right noPortfolio)
-    refine ⟨⟨usable, ?_, fun ks unique => ?_⟩, fun e isE same => ?_⟩
-    · rw [vaultIs]
-      exact made.stays
-    · have zero : owedByAll d.committed d.pid d.dex.key ks = 0 := by
-        unfold owedByAll
-        clear unique
-        induction ks with
-        | nil => rfl
-        | cons k rest ih => rw [List.map_cons, List.sum_cons, nothing k, ih]
-      omega
-    · refine Decidable.byContradiction fun ne => ?_
-      have was := news e isE ne
-      have live : LiveDex d.c d.pid e := ⟨was, (numbered.dexes e was).1⟩
-      have before : vaultOf d.committed e = vaultOf d.c e := by
-        have kept : (dexNow d.committed e).vaultPda = (dexNow d.c e).vaultPda := by
-          have keys : dexNow d.committed e =
-              { dexNow d.c e with nextMarketId := (dexNow d.committed e).nextMarketId } := step.keys e live
-          rw [keys]
-        exact kept
-      have eVault : vaultOf d.c e = d.vault.key := before.symm.trans (same.trans vaultIs)
-      have onlyE : OnlyItSigns dep (vaultOf d.c e) := by
-        rw [eVault, ← vaultIs]
-        exact onlyIts
-      have safe := money.safe e (pid ▸ was) onlyE
-      have long := safe.1.1.2.1
-      change (d.c.acctOrEmpty (vaultOf d.c e)).data.size = 165 at long
-      rw [eVault] at long
-      exact sizes.1 (unused.symm.trans long)
+    exact ⟨safe_of step numbered was old same (booked.covers old.2.2), booked⟩
+  refine ⟨fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).1, fun x is new onlyIts => ?_,
+    fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2⟩
+  rw [← pid] at is new ⊢
+  have isDex : x = d.dex.key := Decidable.byContradiction fun ne => new (news x is ne)
+  subst isDex
+  have keys : (dexNow d.committed d.dex.key).vaultPda = d.vault.key ∧
+      (dexNow d.committed d.dex.key).quoteMint = d.mint.key := by
+    have view : dexNow d.committed d.dex.key = d.dex.after := by
+      unfold dexNow
+      rw [dexThere]
+      rfl
+    rw [view, asked]
+    exact ⟨rfl, rfl⟩
+  have vaultIs : vaultOf d.committed d.dex.key = d.vault.key := keys.1
+  have usable : VaultUsable d.committed d.dex.key := by
+    change (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).isInitSplTokenV1 ∧
+      (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splMint =
+        (dexNow d.committed d.dex.key).quoteMint ∧
+      (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splOwner = vaultOf d.committed d.dex.key ∧
+      (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splDelegateOpt = 0 ∧
+      (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splCloseAuthOpt = 0 ∧
+      (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splIsNative = 0
+    rw [vaultIs, keys.2, vaultNow]
+    refine ⟨⟨rfl, rfl, rfl⟩, mint_back d.start _ _, authority_back d.start _ _, (tokenOptions _ _).1, ?_,
+      (tokenOptions _ _).2⟩
+    change byteArrayReadU32 (tokenAccountData d.mint.key d.vault.key) 129 = 0
+    have zero : ∀ i < 4, byteArrayRead (tokenAccountData d.mint.key d.vault.key) (129 + i) = 0 :=
+      fun i small => match i, small with
+        | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+    unfold byteArrayReadU32
+    rw [show byteArrayRead (tokenAccountData d.mint.key d.vault.key) 129 = 0 from zero 0 (by decide),
+      zero 1 (by decide), zero 2 (by decide), zero 3 (by decide)]
+    rfl
+  have nothing : ∀ k, owedBy d.committed d.pid d.dex.key k = 0 := fun k => by
+    rw [owed]
+    have noMarket : ¬ MarketOf d.c d.pid d.dex.key k := fun m => fresh (numbered.markets _ _ m).1.1
+    have noPortfolio : ¬ PortfolioOf d.c d.pid d.dex.key k := fun p => fresh (numbered.portfolios _ _ p).1
+    exact (ite_eq_right noMarket).trans (ite_eq_right noPortfolio)
+  refine ⟨⟨usable, ?_, fun ks unique => ?_⟩, fun e isE same => ?_⟩
+  · rw [vaultIs]
+    exact made.stays
+  · have zero : owedByAll d.committed d.pid d.dex.key ks = 0 := by
+      unfold owedByAll
+      clear unique
+      induction ks with
+      | nil => rfl
+      | cons k rest ih => rw [List.map_cons, List.sum_cons, nothing k, ih]
+    omega
+  · refine Decidable.byContradiction fun ne => ?_
+    have was := news e isE ne
+    have live : LiveDex d.c d.pid e := ⟨was, (numbered.dexes e was).1⟩
+    have before : vaultOf d.committed e = vaultOf d.c e := by
+      have kept : (dexNow d.committed e).vaultPda = (dexNow d.c e).vaultPda := by
+        have keys : dexNow d.committed e =
+            { dexNow d.c e with nextMarketId := (dexNow d.committed e).nextMarketId } := step.keys e live
+        rw [keys]
+      exact kept
+    have eVault : vaultOf d.c e = d.vault.key := before.symm.trans (same.trans vaultIs)
+    have onlyE : OnlyItSigns dep (vaultOf d.c e) := by
+      rw [eVault, ← vaultIs]
+      exact onlyIts
+    have safe := money.safe e (pid ▸ was) onlyE
+    have long := safe.1.1.2.1
+    change (d.c.acctOrEmpty (vaultOf d.c e)).data.size = 165 at long
+    rw [eVault] at long
+    exact sizes.1 (unused.symm.trans long)
 
 /-! ### All operations -/
 

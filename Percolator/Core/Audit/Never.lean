@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Accounts
 
 /-! # What never happens (nothing here is proved yet)
 
-Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1 and 4:
+Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1, 4 and 5:
 a vault is an address that only the program signs for (`OnlyItSigns`). Core creates each vault as such an address,
 but which addresses are such is part of `dep`, which the reader chooses, so this is a condition on `dep`. -/
 set_option autoImplicit false
@@ -99,5 +99,14 @@ def DexesAreApart : Prop := ∀ (dep : Deployment) (a b k j : Pubkey) (c c' : Ch
   (OfDex c dep.progId a k ∨ OfDex c' dep.progId a k) → (c'.acctOrEmpty k).data ≠ (c.acctOrEmpty k).data →
   OfDex c dep.progId b j →
   (c'.acctOrEmpty j).data = (c.acctOrEmpty j).data ∧ tokens c (vaultOf c b) ≤ tokens c' (vaultOf c b)
+
+/-- **5. What the program records rises by at most the tokens that arrived, and falls by at least the tokens that
+    left.** `mine` are the records that the step is about; no other record gains. This is about the total: that each
+    owner keeps their own capital is sentence 3 and `Headline.Untouched`. -/
+def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → OnlyItSigns dep (vaultOf c dex) → ∃ mine : List Pubkey, mine.Nodup ∧
+  owedByAll c' dep.progId dex mine + tokens c (vaultOf c dex) ≤
+    owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
+  ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k
 
 end Percolator.Core.Audit.Never
