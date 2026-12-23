@@ -212,8 +212,10 @@ def InsuranceStays (sg : List Pubkey) (m m' : Market) : Prop :=
   ((m'.status = STATUS_RESOLVED → m.status = STATUS_RESOLVED) → insurers m ≤ insurers m') ∧
   (m'.status = STATUS_RESOLVED → m.status ≠ STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat)
 
-/-- **4e.** That holds in every call, so over every history. A market can only be closed with nothing in it. (A market
-    without an insurance key is left out: its insurance is nobody's and goes to the rewards at the end.) -/
+/-- **4e.** That holds in every call. So over every history without the key's signature and without the market being
+    resolved on the way, lying and lent insurance together do not fall. A history with a resolving in it compares nothing:
+    what was still lent is written off there. A market can only be closed with nothing in it. (A market without an
+    insurance key is left out: its insurance is nobody's and goes to the rewards at the end.) -/
 def InsuranceFallsOnlyByItsKey : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → IsMarket c dep.progId dex k → InsuranceStays sg (marketRec c k) (marketRec c' k)
 
