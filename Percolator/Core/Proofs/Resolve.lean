@@ -142,7 +142,7 @@ theorem handOn_ok (m : Rec.Market) (h : Home) :
       ↓reduceIte, Bool.false_eq_true]
   all_goals simp only [ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte, and_assoc,
     exists_and_left, exists_eq_left, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero, zero,
-    Nat.add_zero, forall_const, false_implies, true_and, ins, done, buf]
+    Nat.add_zero, forall_const, false_implies, true_and, ins]
   all_goals
     have b1 := UInt64.toNat_lt m.realizedPool
     have b2 := UInt64.toNat_lt m.insurance
