@@ -113,7 +113,7 @@ def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok 
     nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and
     is not the receiving account (then it only gets more tokens). -/
 def TheMoneyIsThere : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.ok →
-  FundedTransfer d.vault.old d.dest.old d.amount → Live d.c d.metas →
+  FundedTransfer d.vault.old d.dest.old d.amount →
   Balanced d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
   ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
     Balanced d.pid dex vault [] d.c d.after
@@ -129,7 +129,7 @@ def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChang
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=
   signed.RealToken ∧ signed.Allowed ∧ signed.TokensReady ∧ FundedTransfer signed.vault.old signed.dest.old signed.amount ∧
-  Live signed.c signed.metas ∧ signed.sg = [signed.auth.key] ∧ signed.ok ∧ unsigned.RealToken ∧
+  signed.sg = [signed.auth.key] ∧ signed.ok ∧ unsigned.RealToken ∧
   unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧ unsigned.ix = signed.ix ∧
   unsigned.sg = [] ∧ ¬ unsigned.ok
 
