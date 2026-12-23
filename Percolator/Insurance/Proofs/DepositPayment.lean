@@ -11,7 +11,7 @@ set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.DepositPayment
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.FrameAuto LeanSVM.Verify.TxCommitFrame
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslCpiBind
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Deposit
@@ -239,30 +239,6 @@ theorem core_key (M : Mid N a b mid) (hSize : InsPoolOff.size.toNat ≤ ((named 
   have h1 : (AccountView.keyPtr (addr hB pid core)).toNat ≤ x.toNat := hx.1
   have h2 : x.toNat < (AccountView.keyPtr (addr hB pid core)).toNat + 32 := hx.2
   exact mid_same M (i := core) ⟨by omega, by omega⟩ (Or.inl (by omega))
-
-theorem deposit_safe : deposit.toCpiUpdate2.Safe := by dsl_safe deposit
-
-/-- The one call of a successful deposit, as it was when it was made. -/
-theorem one_call {linked : List (List UInt8)} (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = 1) (hOk : dispatch ACC_MEM_LO (start c ms sg ix pid cpi linked) = .ok () post) :
-    ∃ (N : Named hB pid) (a : DepositRead) (made : CpiCall), depositRead.eval (named N) = .ok a ∧
-      post.cpiCalls = [made] ∧ made.Is ((named N).key core)
-        [((named N).key dex, true, false), ((named N).key mkt, true, false), ((named N).key owner, false, true),
-          ((named N).key src, true, false), ((named N).key mint, false, false), ((named N).key vault, true, false),
-          ((named N).key token, false, false)] (a.op :: u64ToLeBytes a.amount) := by
-  have hRun := (dispatch_eq_at (pid := pid) (st := start c ms sg ix pid cpi linked) hB rfl hPos hOp).symm.trans hOk
-  rw [handleDeposit_eq] at hRun
-  obtain ⟨_, hRun⟩ := CheckedDispatch.exactly_ok (pid := pid) hB (by exact rfl) hRun
-  have N : Named hB pid := named_of_ok hB (by exact rfl) hRun
-  obtain ⟨_, a, _, made, _, hRead, _, hOne, hIs⟩ := VerifiedCpiHandler2.call_of_entry deposit (spec := depositCpi)
-    (rest := fun a _ b => log64 EVT_INS_DEPOSIT a.amount b.minted b.newTotal a.nav) (fun _ _ _ _ => rfl)
-    (fun _ _ _ _ _ _ run => by
-      cases run
-      rfl) deposit_bounded deposit_safe (by decide) (fun _ _ _ => show 9 ≤ 72 by decide) (by decide)
-    (fun _ _ _ => show 40 + 72 * 7 ≤ 544 by decide) (fun _ _ _ => show STACK_MEM_LO.toNat + (72 : UInt64).toNat +
-      (0 : UInt64).toNat + (544 : UInt64).toNat ≤ (STACK_MEM_HI - 40).toNat by decide) PErr.aliasedAccounts hB
-    (returns := (serializeTxWithCpi c ms sg ix pid cpi).cpiReturnDataHandler) hRun
-  exact ⟨N, a, made, hRead, hOne, hIs⟩
 
 theorem split_ten (h : 10 ≤ ms.length) : ∃ m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 rest,
     ms = m0 :: m1 :: m2 :: m3 :: m4 :: m5 :: m6 :: m7 :: m8 :: m9 :: rest := by

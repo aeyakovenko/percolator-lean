@@ -1,6 +1,7 @@
 import Percolator.Insurance.Audit.InsuranceStart
-import Percolator.Insurance.Proofs.CancelPromises
-import Percolator.Insurance.Proofs.ForfeitPromises
+import Percolator.Insurance.Proofs.CancelRun
+import Percolator.Insurance.Proofs.ForfeitRun
+import Percolator.Insurance.Proofs.RequestRun
 import Percolator.Insurance.Proofs.InsuranceLedgerKit
 
 /-!
@@ -66,103 +67,196 @@ def Exit (c c' : Chain) (pid : Pubkey) (sg : List Pubkey) : Prop := ∃ k r r', 
 theorem of_empty {c : Chain} {k : Pubkey} {a : ChainAcct} (get : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp [Chain.acctOrEmpty, get]
 
+/-! ### What the three handlers write, seen as fields -/
+
+/-- The four words that a request writes. -/
+abbrev requestWords (a : RequestRead) (slot : UInt64) (b : RequestPlan) : Contract.Words :=
+  [(InsRecOff.pendingWithdrawShares, a.amount), (InsRecOff.withdrawRequestSlot, slot),
+    (InsRecOff.withdrawUnlockSlot, b.unlock), (InsRecOff.exitCapPayout, b.limit)]
+
+/-- The four writes, seen as fields of the receipt. -/
+theorem request_after (r : ChainAcct) (size : r.data.size = 136) (a : RequestRead) (slot : UInt64) (b : RequestPlan) :
+    InsReceiptView.readBytes (afterWrites r (requestWords a slot b)) = { InsReceiptView.readBytes r.data with
+      pending := a.amount, requestSlot := slot, unlock := b.unlock, exitCap := b.limit } ∧
+    (afterWrites r (requestWords a slot b)).size = r.data.size := by
+  constructor
+  · simp (disch := first | omega | (simp [patch_size, size])) [InsReceiptView.readBytes, afterWrites,
+      Contract.words, Contract.apply,
+      InsRecOff.pendingWithdrawShares, InsRecOff.withdrawRequestSlot, InsRecOff.withdrawUnlockSlot,
+      InsRecOff.exitCapPayout, InsReceiptView.magicOff, InsReceiptView.sharesOff,
+      InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff, InsReceiptView.pendingOff,
+      InsReceiptView.unlockOff, InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff,
+      InsReceiptView.exitCapOff, InsReceiptView.minSharesOff, patch_pk_disjoint, patch_u32_disjoint,
+      HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
+  · simp [afterWrites, Contract.words, Contract.apply, patch_size]
+
+/-- The five writes, seen as fields of the receipt. -/
+theorem cancel_after (a : ChainAcct) (size : a.data.size = 136) (slot : UInt64) :
+    InsReceiptView.readBytes (afterWrites a (cancelWords slot)) = { InsReceiptView.readBytes a.data with
+      pending := 0, requestSlot := 0, unlock := 0, exitCap := 0, startSlot := slot } ∧
+    (afterWrites a (cancelWords slot)).size = a.data.size := by
+  constructor
+  · simp (disch := first | omega | (simp [patch_size, size])) [InsReceiptView.readBytes, afterWrites,
+      Contract.words, Contract.apply,
+      InsRecOff.pendingWithdrawShares, InsRecOff.withdrawRequestSlot, InsRecOff.withdrawUnlockSlot,
+      InsRecOff.exitCapPayout, InsRecOff.startSlot, InsReceiptView.magicOff, InsReceiptView.sharesOff,
+      InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff, InsReceiptView.pendingOff,
+      InsReceiptView.unlockOff, InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff,
+      InsReceiptView.exitCapOff, InsReceiptView.minSharesOff, patch_pk_disjoint, patch_u32_disjoint,
+      HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
+  · simp [afterWrites, Contract.words, Contract.apply, patch_size]
+
+abbrev poolWords (total : UInt64) : Contract.Words := [(InsPoolOff.totalShares, total)]
+
+/-- The six words that empty the receipt. -/
+abbrev receiptWords : Contract.Words :=
+  [(InsRecOff.shares, 0), (InsRecOff.minShares, 0), (InsRecOff.pendingWithdrawShares, 0),
+    (InsRecOff.withdrawRequestSlot, 0), (InsRecOff.withdrawUnlockSlot, 0), (InsRecOff.exitCapPayout, 0)]
+
+/-- The six writes, seen as fields of the receipt. -/
+theorem receipt_after (r : ChainAcct) (size : r.data.size = 136) :
+    InsReceiptView.readBytes (afterWrites r receiptWords) = { InsReceiptView.readBytes r.data with
+      shares := 0, minShares := 0, pending := 0, requestSlot := 0, unlock := 0, exitCap := 0 } ∧
+    (afterWrites r receiptWords).size = r.data.size := by
+  constructor
+  · simp (disch := first | omega | (simp [patch_size, size])) [InsReceiptView.readBytes, afterWrites,
+      Contract.words, Contract.apply, InsRecOff.shares, InsRecOff.minShares,
+      InsRecOff.pendingWithdrawShares, InsRecOff.withdrawRequestSlot, InsRecOff.withdrawUnlockSlot,
+      InsRecOff.exitCapPayout, InsReceiptView.magicOff, InsReceiptView.sharesOff,
+      InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff, InsReceiptView.pendingOff,
+      InsReceiptView.unlockOff, InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff,
+      InsReceiptView.exitCapOff, InsReceiptView.minSharesOff, patch_pk_disjoint, patch_u32_disjoint,
+      HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
+  · simp [afterWrites, Contract.words, Contract.apply, patch_size]
+
+/-- The one write, seen as a field of the pool. -/
+theorem pool_after (r : ChainAcct) (size : 168 ≤ r.data.size) (total : UInt64) :
+    InsPoolView.readBytes (afterWrites r (poolWords total)) =
+      { InsPoolView.readBytes r.data with totalShares := total } ∧
+    (afterWrites r (poolWords total)).size = r.data.size := by
+  constructor
+  · simp (disch := omega) [InsPoolView.readBytes, afterWrites,
+      Contract.words, Contract.apply, InsPoolOff.totalShares, InsPoolView.magicOff, InsPoolView.bumpOff,
+      InsPoolView.kindOff, InsPoolView.cooldownOff, InsPoolView.totalSharesOff, InsPoolView.coreOff,
+      InsPoolView.dexOff, InsPoolView.marketOff, InsPoolView.quoteMintOff, InsPoolView.delayOff,
+      InsPoolView.marketIdOff, patch_u8_disjoint, patch_pk_disjoint, patch_u32_disjoint,
+      HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
+  · simp [afterWrites, Contract.words, Contract.apply, patch_size]
+
+/-! ### The accounts that they saw -/
+
+theorem small {n : Nat} {x : Query.Inputs (Fin n)} (bounds : AgaveTxBounds c ms sg ix) (saw : Saw x c ms sg ix pid)
+    (i : Fin n) : (x.acct i).data.size < 2 ^ 64 := by
+  have listed : x.key i ∈ (ms.take n).map TxAccMeta.key := saw.keys ▸ List.mem_ofFn.mpr ⟨i, rfl⟩
+  obtain ⟨m, member, same⟩ := List.mem_map.mp listed
+  rw [saw.acct i, ← same]
+  have := bounds.2.1 m (List.mem_of_mem_take member)
+  omega
+
+theorem receipt_seen {n : Nat} {x : Query.Inputs (Fin n)} {i : Fin n} (bounds : AgaveTxBounds c ms sg ix)
+    (saw : Saw x c ms sg ix pid) (sat : (Rec.Receipt.account { writable := true }).Sat x i) :
+    ∃ r, c.accts (x.key i) = some r ∧ x.acct i = r ∧ r.owner = pid ∧ r.lamports ≠ 0 ∧
+      r.data.size = InsRecOff.size.toNat ∧ (InsReceiptView.readBytes r.data).magic = MAGIC_INS_RECPT := by
+  obtain ⟨r, get, same, owned, funded⟩ := saw.account sat rfl
+  have size := congrArg UInt64.toNat (sat.exactSize _ rfl)
+  have tag := sat.tag _ _ rfl
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (small bounds saw i)] at size
+  rw [same] at size tag
+  exact ⟨r, get, same, owned, funded, size, tag⟩
+
+/-! ### The three opcodes -/
+
 theorem request_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (op : byteArrayRead ix 0 = 4) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
     Exit c (runInsCpiL c pid ms sg ix cpi linked) pid sg := by
-  have four := (RequestPromises.nothing_left_out c pid ms sg ix cpi linked bounds long op ok).1
-  match ms, four with
-  | [pool, receipt, owner, mkt], _ =>
-    let d : Request := ⟨c, pid, sg, ix, cpi, linked, pool, receipt, owner, mkt, bounds, long, op⟩
-    obtain ⟨signed, bound, r, a, b, _, get, _, now⟩ := RequestPromises.facts d ok
-    obtain ⟨⟨owned, size, tag, _, named⟩, _⟩ := bound
-    rw [of_empty get] at owned size tag named
-    obtain ⟨seen, same⟩ := RequestPromises.read_after r size a c.slot b
-    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, same, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
-    · rw [seen]
-    · rw [seen]
-    · refine .inr ⟨by rw [seen], ?_⟩
-      rw [seen]
-      have none_ := (RequestPromises.one_request_at_a_time d ok).2.2.2
-      unfold Request.receiptAt at none_
-      rw [of_empty get] at none_
-      simp only [InsReceiptView.earning, none_]
-      exact Nat.sub_le_sub_left (Nat.zero_le _) _
-    · rw [seen]
-    · obtain ⟨c', ran, rest⟩ := rest_of_ok bounds long (entry := requestEntry) (by
-        rw [op]
-        rfl) ok live
-      obtain ⟨_, _, x, _, _, saw, _, _, _, wrote⟩ := RequestRun.did bounds ran
-      intro j other
-      refine rest _ wrote j ?_
-      rw [← (RequestPromises.keys (d := d) saw).2.1] at other
-      simpa using other
+  obtain ⟨c', ran, kept, rest⟩ := ran_of_ok bounds long (entry := requestEntry) (by
+    rw [op]
+    rfl) ok
+  obtain ⟨_, x, a, b, saw, sat, read, _, wrote⟩ := RequestRun.did bounds ran
+  obtain ⟨r, get, same, owned, funded, size, tag⟩ := receipt_seen bounds saw (sat _ (.tail _ (.head _)))
+  have now := after_one wrote kept _ r get funded
+  rw [ite_eq_left rfl] at now
+  have signed : x.key 2 ∈ sg := saw.signed (sat _ (.tail _ (.tail _ (.head _)))) rfl
+  obtain ⟨seen, stay⟩ := request_after r size a c.slot b
+  have named := read.owner
+  have none_ := read.pending
+  unfold RequestRun.receiptOf at named none_
+  rw [same] at named none_
+  refine ⟨x.key 1, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
+  · rw [seen]
+  · rw [seen]
+  · refine .inr ⟨by rw [seen], ?_⟩
+    rw [seen]
+    simp only [InsReceiptView.earning, none_]
+    exact Nat.sub_le_sub_left (Nat.zero_le _) _
+  · rw [seen]
+  · exact fun j other => rest live _ wrote j (by simpa using other)
 
 theorem cancel_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (op : byteArrayRead ix 0 = 5) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
     Exit c (runInsCpiL c pid ms sg ix cpi linked) pid sg := by
-  have two := CancelPromises.nothing_left_out c pid ms sg ix cpi linked bounds long op ok
-  match ms, two with
-  | [receipt, owner], _ =>
-    let d : Cancel := ⟨c, pid, sg, ix, cpi, linked, receipt, owner, bounds, long, op⟩
-    obtain ⟨signed, ⟨owned, size, tag, _, named⟩, _, r, get, _, now⟩ := CancelPromises.facts d ok
-    have view := (CancelPromises.request_is_gone d ok).2
-    have stay := (CancelPromises.receipt_stays d ok).2.1
-    unfold Cancel.receiptAt at view
-    rw [of_empty now, of_empty get] at view stay
-    rw [of_empty get] at owned size tag named
-    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
-    · rw [view]
-    · rw [view]
-    · exact .inl (by rw [view])
-    · rw [view]
-    · obtain ⟨c', ran, rest⟩ := rest_of_ok bounds long (entry := cancelEntry) (by
-        rw [op]
-        rfl) ok live
-      obtain ⟨_, x, saw, _, _, _, wrote⟩ := CancelRun.did bounds ran
-      intro j other
-      refine rest _ wrote j ?_
-      rw [← (CancelPromises.keys (d := d) saw).1] at other
-      simpa using other
+  obtain ⟨c', ran, kept, rest⟩ := ran_of_ok bounds long (entry := cancelEntry) (by
+    rw [op]
+    rfl) ok
+  obtain ⟨_, x, saw, sat, named, _, wrote⟩ := CancelRun.did bounds ran
+  obtain ⟨r, get, same, owned, funded, size, tag⟩ := receipt_seen bounds saw (sat _ (.head _))
+  have now := after_one wrote kept _ r get funded
+  rw [ite_eq_left rfl] at now
+  have signed : x.key 1 ∈ sg := saw.signed (sat _ (.tail _ (.head _))) rfl
+  obtain ⟨seen, stay⟩ := cancel_after r size c.slot
+  rw [same] at named
+  refine ⟨x.key 0, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
+  · rw [seen]
+  · rw [seen]
+  · exact .inl (by rw [seen])
+  · rw [seen]
+  · exact fun j other => rest live _ wrote j (by simpa using other)
 
 theorem forfeit_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (op : byteArrayRead ix 0 = 6) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
     Exit c (runInsCpiL c pid ms sg ix cpi linked) pid sg := by
-  have four := ForfeitPromises.nothing_left_out c pid ms sg ix cpi linked bounds long op ok
-  match ms, four with
-  | [pool, receipt, owner, mkt], _ =>
-    let d : Forfeit := ⟨c, pid, sg, ix, cpi, linked, pool, receipt, owner, mkt, bounds, long, op⟩
-    obtain ⟨signed, ⟨rb, pb⟩, _, _, _, p, r, total, getP, _, getR, _, sum, nowP, nowR⟩ := ForfeitPromises.facts d ok
-    obtain ⟨owned, size, tag, inPool, named⟩ := rb
-    obtain ⟨ownedP, sizeP, tagP, _⟩ := pb
-    unfold Forfeit.receiptAt Forfeit.poolAt at sum
-    rw [of_empty getR, of_empty getP] at sum
-    rw [of_empty getR] at owned size tag inPool named
-    rw [of_empty getP] at ownedP sizeP tagP
-    obtain ⟨seenR, sameR⟩ := ForfeitPromises.receipt_after r size
-    obtain ⟨seenP, sameP⟩ := ForfeitPromises.pool_after p sizeP total
-    generalize afterWrites p (ForfeitPromises.poolWords total) = data at nowP seenP sameP
-    refine ⟨receipt.key, r, _, ⟨getR, nowR, owned, size, tag, named ▸ signed, rfl, sameR, ?_, ?_, ?_⟩, .inr ⟨p, _,
-      ⟨inPool ▸ getP, inPool ▸ nowP, ownedP, sizeP, tagP, rfl, sameP, ?_, ?_⟩, ?_, ?_⟩⟩
-    · rw [seenR]
-    · rw [seenR]
-    · refine .inr ⟨by rw [seenR], ?_⟩
-      rw [seenR]
-      simp [InsReceiptView.earning]
-    · rw [seenP]
-    · rw [seenP]
-      exact sum
-    · rw [seenR]
-    · obtain ⟨c', ran, rest⟩ := rest_of_ok bounds long (entry := forfeitEntry) (by
-        rw [op]
-        rfl) ok live
-      obtain ⟨_, x, _, _, saw, _, _, _, _, wrote⟩ := ForfeitRun.did bounds ran
-      intro j other apart
-      refine rest _ wrote j ?_
-      rw [inPool] at apart
-      obtain ⟨k0, k1, _⟩ := ForfeitPromises.keys (d := d) saw
-      rw [← k1] at other
-      rw [show pool.key = x.key 0 from k0.symm] at apart
-      simpa using ⟨apart, other⟩
+  obtain ⟨c', ran, kept, rest⟩ := ran_of_ok bounds long (entry := forfeitEntry) (by
+    rw [op]
+    rfl) ok
+  obtain ⟨_, x, a, total, saw, sat, read, plan, apart, wrote⟩ := ForfeitRun.did bounds ran
+  obtain ⟨r, getR, sameR, owned, fundedR, size, tag⟩ := receipt_seen bounds saw (sat _ (.tail _ (.head _)))
+  have pool := sat _ (.head _)
+  obtain ⟨p, getP, samePool, ownedP, fundedP⟩ := saw.account pool rfl
+  have sizeP := pool.minSize_le
+  have tagP := pool.tag _ _ rfl
+  rw [samePool] at sizeP tagP
+  have nowP := after_two wrote apart kept _ p getP fundedP
+  have nowR := after_two wrote apart kept _ r getR fundedR
+  rw [ite_eq_left rfl] at nowP
+  rw [ite_eq_right apart.symm, ite_eq_left rfl] at nowR
+  have signed : x.key 2 ∈ sg := saw.signed (sat _ (.tail _ (.tail _ (.head _)))) rfl
+  obtain ⟨_, _, sum⟩ := ForfeitRun.plan_iff.mp plan
+  have inPool := read.pool
+  have named := read.owner
+  rw [read.value] at sum
+  unfold ForfeitRun.receiptOf at inPool named sum
+  unfold ForfeitRun.poolOf at sum
+  rw [sameR] at inPool named sum
+  rw [samePool] at sum
+  obtain ⟨seenR, stayR⟩ := receipt_after r size
+  obtain ⟨seenP, stayP⟩ := pool_after p sizeP total
+  refine ⟨x.key 1, r, _, ⟨getR, nowR, owned, size, tag, named ▸ signed, rfl, stayR, ?_, ?_, ?_⟩, .inr ⟨p, _,
+    ⟨inPool ▸ getP, inPool ▸ nowP, ownedP, sizeP, tagP, rfl, stayP, ?_, ?_⟩, ?_, ?_⟩⟩
+  · exact congrArg InsReceiptView.magic seenR
+  · exact congrArg InsReceiptView.pool seenR
+  · refine .inr ⟨congrArg InsReceiptView.startSlot seenR, ?_⟩
+    refine Nat.le_trans (Nat.le_of_eq (congrArg InsReceiptView.earning seenR)) ?_
+    simp [InsReceiptView.earning]
+  · refine seenP.trans ?_
+    rw [show (InsPoolView.readBytes (afterWrites p (poolWords total))).totalShares = total from
+      congrArg InsPoolView.totalShares seenP]
+  · rw [show (InsPoolView.readBytes (afterWrites p (poolWords total))).totalShares = total from
+      congrArg InsPoolView.totalShares seenP]
+    exact sum
+  · exact congrArg InsReceiptView.shares seenR
+  · intro j other notPool
+    rw [inPool] at notPool
+    exact rest live _ wrote j (by simpa using ⟨notPool, other⟩)
 
 /-- Every account is as before, or the program owns it and only its data changed, not the length. -/
 theorem Exit.owned (did : Exit c c' pid sg) (j : Pubkey) : c'.accts j = c.accts j ∨ ∃ a b, c.accts j = some a ∧
