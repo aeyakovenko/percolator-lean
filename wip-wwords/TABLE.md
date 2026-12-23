@@ -28,6 +28,18 @@ Read on main 85566425, core-landing 0aa54050, core-386-wmain b84f0158, wrip-cran
   (`op13_anySigners`). A call where the market's or portfolio's own key signs is not covered. The program reads no signer
   flag, so `ClearPosition.ItWorks` can be stated for every `sg`.
 
+## Trade rows against trade_promises_wmain_v9 (these win over the trade rows below; derived in OldFromNewTrade.lean)
+
+- The four NOTHING rows about initial margin now follow (`opens_adds`, `handOff_adds`, `adds_needs_im`).
+- Dead market by unpinned activeLegs/units: fixed by `NothingElseChanges`.
+- Follow, derived: both sign; matcher choice; only valid quotes; only-reduce never turns around (exact when uncut,
+  1 atom when cut); credit <= gain; no credit in a stopped market; close at the mark (`bilateral_close`).
+- PARTLY, bilateral reduce: new premises `Sane`, `VaultCovers`, both up to date in every OTHER market. Off the mark only
+  through `TradingWorks`: a payer needs young prices and full locks everywhere, old call took any price.
+- PARTLY, smaller: "matcher program is executable" not said; credit counts a gain at an old price and can exceed the pool
+  (lendable insurance); in a cut market a bystander can grow by 2 atoms.
+- v9 still needs a real `AfterCall` (stand-in `True` here), so 18 `AnsweredTradesWork` says nothing yet.
+
 ---- trade ----
 # Old trade/liquidation/ADL promises vs the new sentences (by reading only, no build)
 
