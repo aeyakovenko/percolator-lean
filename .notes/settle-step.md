@@ -1,6 +1,6 @@
 # Notes of this branch. Remove this file in the landing commit.
 
-## Places where program code uses the five totals of the DEX (at 9c6c8f7a)
+## Places where program code uses the five totals of the DEX (line numbers at 9c6c8f7a)
 
 All of them go in ONE commit, together with refresh, mode 0 and trade. The check: `Balanced` for each opcode, and no hit
 for `git grep -E "Dex(Off)?\.(get_|set_|add_|sub_)?total(Capital|Insurance|Residual|Rewards|Buffer)"`.
