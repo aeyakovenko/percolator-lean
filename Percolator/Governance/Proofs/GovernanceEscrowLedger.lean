@@ -607,24 +607,22 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         have hLen := hMin.2.2.2.2.2.1 hOp
         rcases ms with _ | ⟨prop, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩
         all_goals try (simp at hLen)
-        have hFin := finalizeProposalIff_proved c pid prop realm mint rest sg ix hB hPos hOp
-        have hG := hFin.1.mp hOk
-        have hFr := finalize_step_frame hB hPos hOp hOk
+        have hFr := finalize_step_facts hB hPos hOp hOk
         have hNePR : realmKey ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := hFr.propSz
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNePV : vaultKey ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := hFr.propSz
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         refine realmEscrowSolvent_of_nonIncreasing hInv'
-          ⟨rA, acct_eq_of_frame (hFr.2 realmKey hNePR) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
-          ⟨vA, acct_eq_of_frame (hFr.2 vaultKey hNePV) hV hVLam,
+          ⟨rA, acct_eq_of_frame (hFr.frame realmKey hNePR) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
+          ⟨vA, acct_eq_of_frame (hFr.frame vaultKey hNePV) hV hVLam,
             hVO, hVSz, hVSplO, hVDel, hVNat, hVSt, hVLam, Nat.le_of_eq hVBalPre⟩
           (fun k => ?_)
         by_cases hkP : k = prop.key
@@ -632,9 +630,9 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
           cases hAt : (runGov c pid (prop :: realm :: mint :: rest) sg ix).accts prop.key with
           | none => exact Nat.zero_le _
           | some p' =>
-            rw [contrib_zero_of_sizeProp (hFr.1 p' hAt)]
+            rw [contrib_zero_of_sizeProp (hFr.propPostSz p' hAt)]
             exact Nat.zero_le _
-        · exact escrowContrib_le_of_frame (hFr.2 k hkP)
+        · exact escrowContrib_le_of_frame (hFr.frame k hkP)
       · -- Op 6: AllocVoteRecord
         have hLen := hMin.2.2.2.2.2.2.1 hOp
         rcases ms with _ | ⟨payer, _ | ⟨voteRec, _ | ⟨sysProg, rest⟩⟩⟩
@@ -824,36 +822,34 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         have hLen := hMin.2.2.2.2.2.2.2.2.2.2 hOp
         rcases ms with _ | ⟨vetoProp, _ | ⟨origProp, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩⟩
         all_goals try (simp at hLen)
-        have hVeto := vetoProposalIff_proved c pid vetoProp origProp realm mint rest sg ix hB hPos hOp
-        have hG := hVeto.1.mp hOk
-        have hFr := veto_step_frame hB hPos hOp hOk
+        have hFr := veto_step_facts hB hPos hOp hOk
         have hNe0R : realmKey ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.1
+          have hS := hFr.vetoSz
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNe1R : realmKey ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.2.2.1
+          have hS := hFr.propSz
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNe0V : vaultKey ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.1
+          have hS := hFr.vetoSz
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         have hNe1V : vaultKey ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.2.2.1
+          have hS := hFr.propSz
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         refine realmEscrowSolvent_of_nonIncreasing hInv'
-          ⟨rA, acct_eq_of_frame (hFr.2.2 realmKey hNe0R hNe1R) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
-          ⟨vA, acct_eq_of_frame (hFr.2.2 vaultKey hNe0V hNe1V) hV hVLam,
+          ⟨rA, acct_eq_of_frame (hFr.frame realmKey hNe0R hNe1R) hR hRLam, hRO, hRSz, hRMag, hRV, hRLam⟩
+          ⟨vA, acct_eq_of_frame (hFr.frame vaultKey hNe0V hNe1V) hV hVLam,
             hVO, hVSz, hVSplO, hVDel, hVNat, hVSt, hVLam, Nat.le_of_eq hVBalPre⟩
           (fun k => ?_)
         by_cases hk0 : k = vetoProp.key
@@ -861,16 +857,16 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
           cases hAt : (runGov c pid (vetoProp :: origProp :: realm :: mint :: rest) sg ix).accts vetoProp.key with
           | none => exact Nat.zero_le _
           | some p' =>
-            rw [contrib_zero_of_sizeProp (hFr.1 p' hAt)]
+            rw [contrib_zero_of_sizeProp (hFr.vetoPostSz p' hAt)]
             exact Nat.zero_le _
         · by_cases hk1 : k = origProp.key
           · subst hk1
             cases hAt : (runGov c pid (vetoProp :: origProp :: realm :: mint :: rest) sg ix).accts origProp.key with
             | none => exact Nat.zero_le _
             | some p' =>
-              rw [contrib_zero_of_sizeProp (hFr.2.1 p' hAt)]
+              rw [contrib_zero_of_sizeProp (hFr.propPostSz p' hAt)]
               exact Nat.zero_le _
-          · exact escrowContrib_le_of_frame (hFr.2.2 k hk0 hk1)
+          · exact escrowContrib_le_of_frame (hFr.frame k hk0 hk1)
 
 private theorem closeKept {o : Option ChainAcct} {v vA : ChainAcct} (h : o = some v)
     (he : v.splCloseAuthOpt = vA.splCloseAuthOpt) :
@@ -1024,15 +1020,14 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
     have hLen := hMin.2.2.2.2.2.1 hOp
     rcases ms with _ | ⟨prop, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩
     all_goals try (simp at hLen)
-    have hG := (finalizeProposalIff_proved c pid prop realm mint rest sg ix hB hPos hOp).1.mp hOk
-    have hFr := finalize_step_frame hB hPos hOp hOk
+    have hFr := finalize_step_facts hB hPos hOp hOk
     have hNePV : vaultKey ≠ prop.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.2.1
+      have hS := hFr.propSz
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
-    exact closeKept (acct_eq_of_frame (hFr.2 vaultKey hNePV) hV hVLam) rfl
+    exact closeKept (acct_eq_of_frame (hFr.frame vaultKey hNePV) hV hVLam) rfl
   · -- Op 6: AllocVoteRecord
     have hLen := hMin.2.2.2.2.2.2.1 hOp
     rcases ms with _ | ⟨payer, _ | ⟨voteRec, _ | ⟨sysProg, rest⟩⟩⟩
@@ -1091,21 +1086,20 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
     have hLen := hMin.2.2.2.2.2.2.2.2.2.2 hOp
     rcases ms with _ | ⟨vetoProp, _ | ⟨origProp, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩⟩
     all_goals try (simp at hLen)
-    have hG := (vetoProposalIff_proved c pid vetoProp origProp realm mint rest sg ix hB hPos hOp).1.mp hOk
-    have hFr := veto_step_frame hB hPos hOp hOk
+    have hFr := veto_step_facts hB hPos hOp hOk
     have hNe0V : vaultKey ≠ vetoProp.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.2.2.1
+      have hS := hFr.vetoSz
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
     have hNe1V : vaultKey ≠ origProp.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.2.2.2.2.2.2.1
+      have hS := hFr.propSz
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
-    exact closeKept (acct_eq_of_frame (hFr.2.2 vaultKey hNe0V hNe1V) hV hVLam) rfl
+    exact closeKept (acct_eq_of_frame (hFr.frame vaultKey hNe0V hNe1V) hV hVLam) rfl
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 

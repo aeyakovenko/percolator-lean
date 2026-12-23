@@ -1214,12 +1214,13 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
     `gov_no_mint_authority_or_treasury`, `incentives_only_cpi_is_capped_mint`), every voter's stake stays
     locked in full-reserve non-custodial escrow until `votingEndSlot` (`gov_participation_risk_free`,
     `gov_escrow_solvency_trace`), and any pending proposal can be vetoed before activation by a strict
-    `50% + 1 + ε` counter-vote (`gov_veto_requires_strict_veto_majority_and_window`,
+    `50% + 1 + ε` counter-vote (`Veto.WhoCan` and `Veto.Effect`,
     `incentives_vetoPendingActivation_spec`, `effValue_veto_pending`). -/
 story_theorem gov_51pct_bounded_to_future_emissions_and_locked_stake :=
   gov_at_best_future_tail_emissions_only ∧ gov_no_mint_authority_or_treasury ∧
   incentives_only_cpi_is_capped_mint ∧ gov_participation_risk_free ∧ gov_escrow_solvency_trace ∧
-  gov_veto_requires_strict_veto_majority_and_window ∧ incentives_vetoPendingActivation_spec ∧ effValue_veto_pending
+  Percolator.Governance.Proofs.Decide.veto_whoCan ∧ Percolator.Governance.Proofs.Decide.veto_effect ∧
+  incentives_vetoPendingActivation_spec ∧ effValue_veto_pending
 /-- Smooth warm-up: epoch 0 starts at `init` (when `init ≤ terminal`) and each epoch rises by at most `ramp`,
     both in `Nat` and in the compiled `baseEpochMint`. -/
 theorem incentives_warmup_epoch0_and_step_bound (init ramp terminal : Nat) (hInit : init ≤ terminal) :

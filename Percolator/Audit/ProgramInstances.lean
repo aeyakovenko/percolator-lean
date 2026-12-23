@@ -15,7 +15,7 @@ import LeanSVM.Verify.ProgramTrace
 - `Env`: `govOutsideStep`, one instruction of any other program under the runtime rules, with one
   SPL Token assumption (`splTokenVaultRule`).
 - `footprint`: claimed for ops 5 (`FinalizeProposal`) and 10 (`VetoProposal`) only.
-Ops 5 and 10 also get `ExitStepIff` instances, and Op 5 a liveness stage through it.
+That Ops 5 and 10 work is `Finalize.WhoCan` and `Veto.WhoCan` in `Percolator/Governance/Audit/Decide.lean`.
 Op 2 gets a forward wait-then-unlock liveness.
 -/
 
@@ -72,53 +72,7 @@ theorem gov_route (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pu
   rw [govProgram_exec]
   exact dispatch_eq_of_tag (pid := pid) hB hPos
 
-/-! ### 1. `ExitStepIff` instances: Op 5 and Op 10 -/
-
-/-- Op 5 (`FinalizeProposal`) as an `ExitStepIff` over the real dispatcher. -/
-theorem gov_finalize_exitStep : ExitStepIff govProgram 5 (fun _ : Fin 3 => .distinct)
-    (fun _ _ _ => True)
-    (fun x s c => (finalizeProposalHandler.model x c.slot).Enabled (fun _ _ => False) s c.acctOrEmpty)
-    none (fun x s c => (finalizeProposalHandler.model x c.slot).commit s c) := by
-  refine exitStep_iff_strictParse govProgram 5 GErr.aliased (finalizeProposalHandler.run getClockSlot)
-    (fun x c => finalizeProposalHandler.model x c.slot) (by decide)
-    (fun c pid ms sg ix hB hPos hOp => ?_) (fun c pid ms sg ix S hLen hPos hOp => ?_)
-  · rw [gov_route c pid ms sg ix hB hPos, hOp, show govProgram.cpiHandler = defaultCpiHandler from rfl,
-      serializeTxWithCpi_default]
-    change handleFinalizeProposal ACC_MEM_LO _ = _
-    rw [handleFinalizeProposal_eq]
-    rfl
-  · obtain ⟨w, hClk⟩ := clock_exec (pid := pid) S.bounds
-    have hv := (finalizeProposalHandler.verify_prefix finalizeProposalHandler_safe
-      finalizeProposalHandler_bounded S GErr.aliased STACK_MEM_HI c.slot hLen hClk).valid
-    have hEq := dispatch_eq_op5 (pid := pid) S.bounds hPos hOp
-    have hPre : { S.slots.sPre with stackSp := STACK_MEM_HI } = S.slots.sPre := rfl
-    rw [hPre, ← hEq] at hv
-    rw [govProgram_ok, govProgram_run]
-    exact Contract.refines (prog := GovernanceModule.dispatch) (ix := ix) hv
-
-/-- Op 10 (`VetoProposal`) as an `ExitStepIff` over the real dispatcher. -/
-theorem gov_veto_exitStep : ExitStepIff govProgram 10 (fun _ : Fin 4 => .distinct)
-    (fun _ _ _ => True)
-    (fun x s c => (vetoProposalHandler.model x c.slot).Enabled (fun _ _ => False) s c.acctOrEmpty)
-    none (fun x s c => (vetoProposalHandler.model x c.slot).commit s c) := by
-  refine exitStep_iff_strictParse govProgram 10 GErr.aliased (vetoProposalHandler.run getClockSlot)
-    (fun x c => vetoProposalHandler.model x c.slot) (by decide)
-    (fun c pid ms sg ix hB hPos hOp => ?_) (fun c pid ms sg ix S hLen hPos hOp => ?_)
-  · rw [gov_route c pid ms sg ix hB hPos, hOp, show govProgram.cpiHandler = defaultCpiHandler from rfl,
-      serializeTxWithCpi_default]
-    change handleVetoProposal ACC_MEM_LO _ = _
-    rw [handleVetoProposal_eq]
-    rfl
-  · obtain ⟨w, hClk⟩ := clock_exec (pid := pid) S.bounds
-    have hv := (vetoProposalHandler.verify_prefix vetoProposalHandler_safe
-      vetoProposalHandler_bounded S GErr.aliased STACK_MEM_HI c.slot hLen hClk).valid
-    have hEq := dispatch_eq_op10 (pid := pid) S.bounds hPos hOp
-    have hPre : { S.slots.sPre with stackSp := STACK_MEM_HI } = S.slots.sPre := rfl
-    rw [hPre, ← hEq] at hv
-    rw [govProgram_ok, govProgram_run]
-    exact Contract.refines (prog := GovernanceModule.dispatch) (ix := ix) hv
-
-/-! ### 2. The Governance `ProgramContract` -/
+/-! ### 1. The Governance `ProgramContract` -/
 
 /-- A live vote escrow whose owner did not sign keeps its program owner and its bytes. -/
 def GovOwnerFrame (pid : Pubkey) (c : Chain) (sg : List Pubkey)
@@ -351,7 +305,7 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
       rcases ms with _ | ⟨prop, _ | ⟨r, _ | ⟨mint, rest⟩⟩⟩
       all_goals simp only [List.length_nil, List.length_cons] at h3
       all_goals try omega
-      exact keep _ ((finalize_step_frame adm.1 hPos hOp ok).2 k (by simpa using hk))
+      exact keep _ ((finalize_step_facts adm.1 hPos hOp ok).frame k (by simpa using hk))
     · by_cases h10 : op = 10
       · subst h10
         cases hFp
@@ -360,7 +314,7 @@ def govContract (pid realm vault auth : Pubkey) : ProgramContract govProgram pid
         all_goals simp only [List.length_nil, List.length_cons] at h4
         all_goals try omega
         have hk' : k ≠ vp.key ∧ k ≠ orig.key := by simpa using hk
-        exact keep _ ((veto_step_frame adm.1 hPos hOp ok).2.2 k hk'.1 hk'.2)
+        exact keep _ ((veto_step_facts adm.1 hPos hOp ok).frame k hk'.1 hk'.2)
       · simp [h5, h10] at hFp
 
 /-- Every `govOutsideStep` is a step of the contract's traces, at the signer parameters under which
@@ -407,23 +361,6 @@ theorem gov_finalize_frame {pid realm vault auth k : Pubkey} {c : Chain} {prop :
     (govProgram.run c pid (prop :: rest) sg ix).accts k = c.accts k :=
   (govContract pid realm vault auth).frame (op := 5) (fp := [prop.key])
     (show (5 : UInt8) ∈ govOps by decide) rfl adm hPos hOp (by simpa using hk) live
-
-/-- Liveness stage through the Op 5 `ExitStepIff`: an enabled `FinalizeProposal` is a contract step
-    that commits exactly the handler model. -/
-theorem gov_finalize_liveness (pid realm vault auth : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) (hLen : 3 ≤ ms.length) {isOffCurve : IsOffCurvePda}
-    {isProgPda allowed : Pubkey → Prop} (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 5) :
-    let K := govContract pid realm vault auth
-    let model := fun c : Chain =>
-      finalizeProposalHandler.model (Query.inputs c ms sg ix pid (prefixIndex 3 hLen)) c.slot
-    LivenessStage (K.Step isOffCurve isProgPda allowed)
-      (fun c => K.Adm c ms sg ix ∧ (model c).Enabled (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty)
-      (fun _ => True) (fun c c' => c'.accts = (model c).commit ⟨pid, ms, sg⟩ c) := by
-  intro K model
-  refine K.exitStage gov_finalize_exitStep (fun _ => ms) (fun _ => sg) (fun _ => ix) fun c h => ?_
-  exact ⟨h.1, hSign, PrefixWithDup.ofStrict (strictPrefix h.1.1) hLen, hPos, hOp, trivial, h.2, trivial,
-    fun _ hAccts _ => ⟨trivial, hAccts⟩⟩
 
 end Percolator.Audit
 

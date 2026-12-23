@@ -12,8 +12,8 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.GovernanceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Governance.Audit Percolator.Governance.Proofs
 open Percolator.Verify.AbstractGovernanceSpecs (gov_castVote_no_double_vote_and_locks_past_end)
-def expectedElfSize : Nat := 31192
-def expectedSha256Hex : String := "49699283189b493a3f52c0b4319082b1f50d8fd70f739ded7e5ac138aaa6a346"
+def expectedElfSize : Nat := 30920
+def expectedSha256Hex : String := "bfe8857b7683ca36f6f790c1e06ac2b7d0668f23748845bc641c8d8434c1e614"
 def rows : OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins),
     (2, handleUnlockVoteCoins), (3, handleCreateProposal),

@@ -10,7 +10,8 @@ namespace Percolator.Verify.PromiseGovernanceAndIncentives
 open Percolator.Verify.AbstractExitGame Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Verify.AbstractIncentivesSpecs
 open Percolator.Governance.Proofs (Close.escrow_whoCan Close.escrow_effect Close.proposal_whoCan
-  Close.proposal_effect Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works)
+  Close.proposal_effect Decide.finalize_whoCan Decide.finalize_effect Decide.veto_whoCan Decide.veto_effect
+  Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works)
 
 /-! ## 1. Governance escrow as an exit game -/
 
@@ -150,8 +151,8 @@ story_theorem gov_lock_vote_unlock_promise := govExit_contract ∧ govExit_value
 /-- A vote consumes its record once and extends the lock. The veto and tally
     conjuncts specify the authorities and proposal states accepted by the handlers. -/
 story_theorem gov_vote_weight_and_veto_sound := gov_castVote_no_double_vote_and_locks_past_end ∧
-  canonicalPda_unique ∧ gov_finalize_requires_strict_majority_and_window ∧ strictMajority_iff ∧
-  gov_veto_requires_strict_veto_majority_and_window ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
+  canonicalPda_unique ∧ Decide.finalize_whoCan ∧ Decide.finalize_effect ∧ strictMajority_iff ∧
+  Decide.veto_whoCan ∧ Decide.veto_effect ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
 
 /-- Allocation and closure rules for vote records, proposals and escrows.
     These are single-call checks. The model exit theorem above addresses progress. -/

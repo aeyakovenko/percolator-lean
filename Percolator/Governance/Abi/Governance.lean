@@ -53,13 +53,15 @@ def mkRealmAcct (period : UInt64) (bump : UInt8 := abiEscBump) (nextId : UInt64 
   ⟨abiRealmKey, abiGovPid, 1_000_000, data, false⟩
 
 def mkProposalAcct (key : Pubkey) (passed actionKind targetKind : UInt8)
-    (propId : UInt64) (targetKey : Pubkey) (endSlot snapSupply yesVotes : UInt64) : ChainAcct :=
+    (propId : UInt64) (targetKey : Pubkey) (endSlot snapSupply yesVotes : UInt64) (newValue : UInt64 := 0) :
+    ChainAcct :=
   let data := patchFieldList GovProposal.size.toNat
     [ (GovProposal.magicOff.toNat, u32ToLeBytes GOV_PROP_MAGIC)
     , (GovProposal.passedOff.toNat, [passed, actionKind, targetKind])
     , (GovProposal.realmOff.toNat, pubkeyToBytes abiRealmKey)
     , (GovProposal.proposalIdOff.toNat, u64ToLeBytes propId)
     , (GovProposal.targetKeyOff.toNat, pubkeyToBytes targetKey)
+    , (GovProposal.newValueOff.toNat, u64ToLeBytes newValue)
     , (GovProposal.votingEndSlotOff.toNat, u64ToLeBytes endSlot)
     , (GovProposal.snapshotSupplyOff.toNat, u64ToLeBytes snapSupply)
     , (GovProposal.yesVotesOff.toNat, u64ToLeBytes yesVotes) ]
@@ -157,7 +159,7 @@ def finalizeVetoKindChain : Chain :=
 
 def vetoPassChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 1)
     , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000)
@@ -166,15 +168,24 @@ def vetoPassChain : Chain :=
 
 def vetoLowVotesChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 600)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 600 1)
     , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000) ]
     130
 
+/-- A veto against proposal `number`, at an address that holds proposal 5 now. -/
+def vetoNumberChain (number : UInt64) : Chain :=
+  mkChain
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 number)
+    , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 5 abiOtherKey 100 1000 600)
+    , (abiRealmKey, mkRealmAcct 50 abiEscBump 6)
+    , (abiMintKey, mkMintAcct 1000) ]
+    130
+
 def vetoUnpassedOrigChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 1)
     , (abiPropKey, mkProposalAcct abiPropKey 0 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000) ]
@@ -245,10 +256,12 @@ def lockMs : List TxAccMeta :=
 #guard runGovEntry finalizeLateChain finMs [] finalizeProposalIx == GErr.votingClosed
 #guard runGovEntry finalizeVetoKindChain finMs [] finalizeProposalIx == GErr.badParams
 
--- Op 10 (`VetoProposal`): happy path + 2 distinct rejection paths
+-- Op 10 (`VetoProposal`): happy path + 3 distinct rejection paths
 #guard runGovEntry vetoPassChain vetoMs [] vetoProposalIx == 0
 #guard runGovEntry vetoLowVotesChain vetoMs [] vetoProposalIx == GErr.noMajority
 #guard runGovEntry vetoUnpassedOrigChain vetoMs [] vetoProposalIx == GErr.badParams
+#guard runGovEntry (vetoNumberChain 1) vetoMs [] vetoProposalIx == GErr.badParams
+#guard runGovEntry (vetoNumberChain 5) vetoMs [] vetoProposalIx == 0
 
 -- Op 2 (`UnlockVoteCoins`): real off-curve PDA SPL TransferChecked happy path + 5 rejections
 #guard runGovEntry unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 200) == 0

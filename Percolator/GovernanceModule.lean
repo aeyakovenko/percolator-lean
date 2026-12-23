@@ -35,6 +35,7 @@
 -/
 import LeanSVM.Token2022
 import Percolator.Governance.Impl.Close
+import Percolator.Governance.Impl.Decide
 import Percolator.Governance.Impl.GovDsl
 import Percolator.Governance.Impl.Handlers
 import Percolator.Governance.Impl.Lock
@@ -195,10 +196,10 @@ def handleCastVote (input : Ptr) : SolanaM Unit := do
   (Dsl.voteEscrowWrites args).emit (AccountView.dataPtr escrow) (pure ())
   (Dsl.votePropWrites newYes).emit pData (pure ())
 
-/-- Op 5 (`FinalizeProposal`). Accounts: `prop` (writable), `realm`, `mint`. Data: `[5]`. Permissionless.
-    Compiled directly from `#128` DSL `Percolator.Governance.Impl.finalizeProposalHandler`. -/
+/-- Op 5 (`FinalizeProposal`), see `finalizeHandler`. -/
 def handleFinalizeProposal (input : Ptr) : SolanaM Unit :=
-  dsl_entry Percolator.Governance.Impl.finalizeProposalHandler getClockSlot GErr.aliased input
+  unroll_entry (CheckedDispatch.exactly Finalize.count
+    (fun i => Handler.entry finalizeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 7 (`CloseVoteEscrow`), see `closeEscrowHandler`. -/
 def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit :=
@@ -254,11 +255,10 @@ def handleAllocVoteRecord (input : Ptr) : SolanaM Unit := do
   let (payer, voteRec, sysProg, progId, lamports, buf) ← allocVotePrefix input
   allocTail payer voteRec sysProg progId VoteRecord.size lamports buf
 
-/-- Op 10 (`VetoProposal`). Accounts: `vetoProp` (writable), `origProp` (writable), `realm`, `mint`.
-    Data: `[10]`. Permissionless, CPI-free, compiled directly from `#128` DSL
-    `Percolator.Governance.Impl.vetoProposalHandler`. -/
+/-- Op 10 (`VetoProposal`), see `vetoHandler`. -/
 def handleVetoProposal (input : Ptr) : SolanaM Unit :=
-  dsl_entry Percolator.Governance.Impl.vetoProposalHandler getClockSlot GErr.aliased input
+  unroll_entry (CheckedDispatch.exactly Veto.count
+    (fun i => Handler.entry vetoHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- One handler per opcode, the first byte of the data. -/
 def rows : LeanSVM.Verify.CheckedDispatch.OpcodeRows :=

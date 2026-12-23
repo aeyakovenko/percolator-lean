@@ -1,4 +1,5 @@
 import Percolator.Governance.Audit.Close
+import Percolator.Governance.Audit.Decide
 import Percolator.Governance.Audit.Lock
 import Percolator.Governance.Audit.OpenRealm
 import Percolator.Governance.Audit.Propose
@@ -54,64 +55,7 @@ def RealmEscrowSolvent (pid realmKey vaultKey escAuth : Pubkey) (accts : Pubkey 
     (∀ k, escrowContrib pid realmKey k (accts k) ≠ 0 → k ∈ ks) ∧
     (escrowLedger pid realmKey ks hNd).Solvent vaultKey accts)
 
-/-! ### 1. Op 5 (`FinalizeProposal`) & Op 10 (`VetoProposal`) — Exact `↔` Specs -/
-
-/-- Exact `↔` specification for Op 5 (`FinalizeProposal`) over REAL `GovernanceModule.dispatch`. -/
-def FinalizeProposalIff : Prop :=
-  ∀ c pid prop realm mint rest sg ix,
-    let ms := prop :: realm :: mint :: rest
-    GovTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = 5 →
-    let pA := c.acctOrEmpty prop.key
-    let rA := c.acctOrEmpty realm.key
-    let p0 := GovProposal.readBytes pA.data
-    let r0 := GovRealm.readBytes rA.data
-    (govOk c pid ms sg ix = true ↔
-      prop.isWritable = true ∧ pA.owner = pid ∧ pA.lamports ≠ 0 ∧ pA.data.size = GovProposal.size.toNat ∧
-      p0.magic = GOV_PROP_MAGIC ∧ rA.owner = pid ∧ rA.lamports ≠ 0 ∧ rA.data.size = GovRealm.size.toNat ∧
-      r0.magic = GOV_REALM_MAGIC ∧ 82 ≤ (c.acctOrEmpty mint.key).data.size ∧ p0.realm = realm.key ∧
-      r0.mint = mint.key ∧ p0.actionKind ≠ 3 ∧ p0.passed = 0 ∧
-      p0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat < 2 ^ 64 ∧
-      c.slot.toNat < p0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat ∧
-      max p0.snapshotSupply.toNat (byteArrayReadU64 (c.acctOrEmpty mint.key).data 36).toNat < 2 * p0.yesVotes.toNat) ∧
-    (govOk c pid ms sg ix = false → (runGov c pid ms sg ix).accts = c.accts) ∧
-    (govOk c pid ms sg ix = true → pA.lamports ≠ 0 →
-      (∃ p', (runGov c pid ms sg ix).accts prop.key = some p' ∧
-        ProposalPassedContract pid realm.key p' ∧ GovProposal.readBytes p'.data = { p0 with passed := 1 }) ∧
-      (∀ k a, k ≠ prop.key → c.accts k = some a → a.lamports ≠ 0 → (runGov c pid ms sg ix).accts k = some a))
-
-/-- Exact `↔` specification for Op 10 (`VetoProposal`) over REAL `GovernanceModule.dispatch`. -/
-def VetoProposalIff : Prop :=
-  ∀ c pid vetoProp origProp realm mint rest sg ix,
-    let ms := vetoProp :: origProp :: realm :: mint :: rest
-    GovTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = 10 →
-    let vpA := c.acctOrEmpty vetoProp.key
-    let opA := c.acctOrEmpty origProp.key
-    let rA := c.acctOrEmpty realm.key
-    let vp0 := GovProposal.readBytes vpA.data
-    let op0 := GovProposal.readBytes opA.data
-    let r0 := GovRealm.readBytes rA.data
-    (govOk c pid ms sg ix = true ↔
-      vetoProp.isWritable = true ∧ origProp.isWritable = true ∧
-      vpA.owner = pid ∧ vpA.lamports ≠ 0 ∧ vpA.data.size = GovProposal.size.toNat ∧ vp0.magic = GOV_PROP_MAGIC ∧
-      opA.owner = pid ∧ opA.lamports ≠ 0 ∧ opA.data.size = GovProposal.size.toNat ∧ op0.magic = GOV_PROP_MAGIC ∧
-      rA.owner = pid ∧ rA.lamports ≠ 0 ∧ rA.data.size = GovRealm.size.toNat ∧ r0.magic = GOV_REALM_MAGIC ∧
-      82 ≤ (c.acctOrEmpty mint.key).data.size ∧ vp0.realm = realm.key ∧ op0.realm = realm.key ∧
-      r0.mint = mint.key ∧ vp0.targetKey = origProp.key ∧ vp0.actionKind = 3 ∧ op0.actionKind ≠ 3 ∧
-      vp0.passed = 0 ∧ op0.passed = 1 ∧ vp0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat < 2 ^ 64 ∧
-      c.slot.toNat < vp0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat ∧
-      strictVetoMajority vp0.yesVotes vp0.snapshotSupply
-        (byteArrayReadU64 (c.acctOrEmpty mint.key).data 36) op0.yesVotes = true) ∧
-    (govOk c pid ms sg ix = false → (runGov c pid ms sg ix).accts = c.accts) ∧
-    (govOk c pid ms sg ix = true → vpA.lamports ≠ 0 → opA.lamports ≠ 0 →
-      (∃ vp' op', (runGov c pid ms sg ix).accts vetoProp.key = some vp' ∧
-        (runGov c pid ms sg ix).accts origProp.key = some op' ∧
-        ProposalPassedContract pid realm.key vp' ∧ ProposalVetoedContract pid realm.key op' ∧
-        GovProposal.readBytes vp'.data = { vp0 with passed := 1 } ∧
-        GovProposal.readBytes op'.data = { op0 with passed := 2 }) ∧
-      (∀ k a, k ≠ vetoProp.key → k ≠ origProp.key → c.accts k = some a → a.lamports ≠ 0 →
-        (runGov c pid ms sg ix).accts k = some a))
-
-/-! ### 2. Dispatch Completeness, Escrow Exclusivity & Full-Op Reachable Genesis Solvency -/
+/-! ### 1. Dispatch Completeness, Escrow Exclusivity & Full-Op Reachable Genesis Solvency -/
 
 /-- REAL `GovernanceModule.dispatch` rejects empty ix data and any opcode `≥ 11` with zero mutation. -/
 def GovernanceRejectsUnknownOpcode : Prop :=
@@ -152,31 +96,7 @@ def EscrowGenesisAndPreservation : Prop :=
     RealmEscrowSolvent pid realmKey vaultKey escAuth c.accts →
     RealmEscrowSolvent pid realmKey vaultKey escAuth (runGov c pid ms sg ix).accts)
 
-/-! ### 3. Paired 1-to-1 Outer-Existential Non-Vacuity Witnesses (`*NV`) -/
-
-def FinalizeProposalIffNV : Prop :=
-  ∃ cBad cGood pid prop realm mint other p0 p' o0, let ms := finalizeProposalMetas prop realm mint
-    GovTxBounds cBad ms [] finalizeProposalIx ∧ GovTxBounds cGood ms [] finalizeProposalIx ∧
-    cGood.accts prop = some p0 ∧ cGood.accts other = some o0 ∧ other ≠ prop ∧ o0.lamports ≠ 0 ∧
-    (GovProposal.readBytes p0.data).passed = 0 ∧ govOk cBad pid ms [] finalizeProposalIx = false ∧
-    (runGov cBad pid ms [] finalizeProposalIx).accts = cBad.accts ∧
-    govOk cGood pid ms [] finalizeProposalIx = true ∧
-    (runGov cGood pid ms [] finalizeProposalIx).accts prop = some p' ∧
-    ProposalPassedContract pid realm p' ∧ (runGov cGood pid ms [] finalizeProposalIx).accts other = some o0
-
-def VetoProposalIffNV : Prop :=
-  ∃ cBad cGood pid vetoProp origProp realm mint other vp0 op0 vp' op' o0,
-    let ms := vetoProposalMetas vetoProp origProp realm mint
-    GovTxBounds cBad ms [] vetoProposalIx ∧ GovTxBounds cGood ms [] vetoProposalIx ∧
-    cGood.accts vetoProp = some vp0 ∧ cGood.accts origProp = some op0 ∧ cGood.accts other = some o0 ∧
-    other ≠ vetoProp ∧ other ≠ origProp ∧ o0.lamports ≠ 0 ∧ (GovProposal.readBytes vp0.data).passed = 0 ∧
-    ProposalPassedContract pid realm op0 ∧ govOk cBad pid ms [] vetoProposalIx = false ∧
-    (runGov cBad pid ms [] vetoProposalIx).accts = cBad.accts ∧
-    govOk cGood pid ms [] vetoProposalIx = true ∧
-    (runGov cGood pid ms [] vetoProposalIx).accts vetoProp = some vp' ∧
-    (runGov cGood pid ms [] vetoProposalIx).accts origProp = some op' ∧
-    ProposalPassedContract pid realm vp' ∧ ProposalVetoedContract pid realm op' ∧
-    (runGov cGood pid ms [] vetoProposalIx).accts other = some o0
+/-! ### 2. Paired 1-to-1 Outer-Existential Non-Vacuity Witnesses (`*NV`) -/
 
 def GovernanceRejectsUnknownOpcodeNV : Prop :=
   ∃ c pid prop realm mint, let ms := finalizeProposalMetas prop realm mint
@@ -206,16 +126,16 @@ def EscrowGenesisAndPreservationNV : Prop :=
     RealmEscrowSolvent pid realm vault escAuth c1.accts ∧
     RealmEscrowSolvent pid realm vault escAuth (runGov c1 pid ms5 [] finalizeProposalIx).accts
 
-/-! ### 4. Master Audited Promise Bundle -/
+/-! ### 3. Master Audited Promise Bundle -/
 
 @[irreducible] def AllPromises : Prop :=
-  FinalizeProposalIff ∧ FinalizeProposalIffNV ∧ VetoProposalIff ∧ VetoProposalIffNV ∧
   GovernanceRejectsUnknownOpcode ∧ GovernanceRejectsUnknownOpcodeNV ∧
   EscrowBytesOnlyOwnerOrVoteLock ∧ EscrowBytesOnlyOwnerOrVoteLockNV ∧
   EscrowGenesisAndPreservation ∧ EscrowGenesisAndPreservationNV ∧
   OpenRealmPromises ∧ OpenRealmPromisesNV ∧
   LockPromises ∧ LockPromisesNV ∧
   ProposePromises ∧ ProposePromisesNV ∧
+  DecidePromises ∧ DecidePromisesNV ∧
   ClosePromises ∧ ClosePromisesNV
 
 end Percolator.Governance.Audit

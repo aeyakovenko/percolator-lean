@@ -117,8 +117,9 @@ theorem escrow_whoCan : CloseEscrow.WhoCan := by
   · intro allowed
     exact d.meets_closes emptyEscrow 0 1 dispatch_eq escrow_member (escrow_safe _) (escrow_bounded _)
       ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩ (escrow_apart _)
-      (fun _ _ _ => rfl) (escrow_owned _) nofun d.opcode.1 ((escrow_meets_iff d).mpr ⟨allowed.accounts, allowed.owner, allowed.escrow,
-        allowed.empty, allowed.over⟩) allowed.fits
+      (fun _ _ _ => rfl) (escrow_owned _) nofun d.opcode.1
+      ((escrow_meets_iff d).mpr ⟨allowed.accounts, allowed.owner, allowed.escrow, allowed.empty, allowed.over⟩)
+      allowed.fits
 
 theorem escrow_effect : CloseEscrow.Effect := by
   intro d ok
@@ -227,8 +228,9 @@ theorem proposal_whoCan : CloseProposal.WhoCan := by
   · intro allowed
     exact d.meets_closes failedProposal 0 2 dispatch_eq proposal_member (proposal_safe _) (proposal_bounded _)
       ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl⟩
-      (proposal_apart _) (fun _ _ _ => rfl) (proposal_owned _) nofun d.opcode.1 ((proposal_meets_iff d).mpr ⟨allowed.accounts,
-        allowed.proposal, allowed.realm, allowed.failed, allowed.over, allowed.receiver⟩) allowed.fits
+      (proposal_apart _) (fun _ _ _ => rfl) (proposal_owned _) nofun d.opcode.1
+      ((proposal_meets_iff d).mpr ⟨allowed.accounts, allowed.proposal, allowed.realm, allowed.failed, allowed.over,
+        allowed.receiver⟩) allowed.fits
 
 theorem proposal_effect : CloseProposal.Effect := by
   intro d ok

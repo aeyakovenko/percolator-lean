@@ -17833,6 +17833,8 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                        new_val: u64,
                        target_key: &Address|
      -> Address {
+        // A veto names the number of its proposal. Its `new_val` here is the distance from the right one.
+        let new_val = if action_kind == 3 { read_u64(svm, target_key, 40) + new_val } else { new_val };
         let pkp = create_prog_acc_kp(svm, &gov_id, GOV_PROP_SIZE);
         let mut data = vec![0u8; 75];
         data[0] = 3;
@@ -17962,6 +17964,11 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
         ],
     );
     send_err_custom(&mut svm, fin_veto_ix, &payer, &[&payer], 709, "finalize on VetoProposal");
+
+    // A veto with the votes, but for another number at this address, fails badParams (709)
+    let v_other = create_prop(&mut svm, 3, 0, 1, &p_pre);
+    cast_votes(&mut svm, &v_other, &[0, 1, 2, 3, 4]);
+    send_err_custom(&mut svm, veto_ix(&v_other, &p_pre), &payer, &[&payer], 709, "veto of another number");
 
     // Cast +1 vote (total 61 > 60) -> VetoProposal succeeds INSTANTLY before votingEndSlot
     cast_votes(&mut svm, &v_pre, &[4]);

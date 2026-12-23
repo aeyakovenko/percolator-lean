@@ -26,7 +26,7 @@ theorem bit_mod (x : BitVec 64) (i : Nat) (h : i < 64) : (x % 4294967296#64)[i] 
   exact Nat.testBit_mod_two_pow x.toNat 32 i
 
 /-- One bit at a time. -/
-local macro "bits" : tactic => `(tactic| (
+scoped macro "bits" : tactic => `(tactic| (
   refine byte_ext ?_
   change ∀ i ∈ [0, 1, 2, 3, 4, 5, 6, 7], _
   dsl_each simp [BitVec.getLsbD_of_ge, bit_mod]))

@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**9 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
@@ -65,12 +65,12 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
 | Governance 4 | CastVote | no | - | before | only the escrow ledger |
-| Governance 5 | FinalizeProposal | yes | - | before | all |
+| Governance 5 | FinalizeProposal | yes | - | not yet | all |
 | Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
 | Governance 7 | CloseVoteEscrow | yes | - | not yet | all |
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
 | Governance 9 | CloseProposal | yes | - | not yet | all |
-| Governance 10 | VetoProposal | yes | - | before | all |
+| Governance 10 | VetoProposal | yes | - | not yet | all |
 | Incentives 0 | InitIncentives | no | in main | before | no Works |
 | Incentives 1 | InitEpochPool | no | in main | before | no Works |
 | Incentives 2 | SubmitReceipt | no | in main | before | no Works |

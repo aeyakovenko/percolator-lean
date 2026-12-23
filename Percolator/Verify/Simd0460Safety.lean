@@ -3,6 +3,7 @@ import Percolator.Core.Impl.Cash
 import Percolator.Core.Impl.VaultPayoutsDsl
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Proofs.SimpleOpsDsl
+import Percolator.Governance.Proofs.Decide
 import Percolator.Governance.Proofs.Helpers
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.ClaimResolvedDslSpec
@@ -336,14 +337,23 @@ theorem claimReward_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
       (by decide) (by decide) (by decide) _ hLen)
     k hkNd noise
 
-theorem vetoProposal_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
+theorem finalizeProposal_growthReserve_invariant (now : UInt64) {c : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 3 → Fin ms.length)
+    (full : ∀ j, b.nonDup (index j) = true) (hLen : 1 ≤ ix.size)
+    (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
+    TxPoisonInvariant (Percolator.GovernanceModule.finalizeHandler now).toUpdateN.read b index k noise :=
+  growthReserve_poison_invariant (Percolator.GovernanceModule.finalizeHandler now).toUpdateN.read b index full hLen
+    (Percolator.Governance.Proofs.Decide.finalize_bounded now _ hLen) k hkNd noise
+
+theorem vetoProposal_growthReserve_invariant (now : UInt64) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 4 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 1 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant vetoProposalHandler.toUpdateNEv.read b index k noise :=
-  growthReserve_poison_invariant vetoProposalHandler.toUpdateNEv.read b index full hLen
-    (Percolator.Governance.Proofs.vetoProposalHandler_bounded _ hLen) k hkNd noise
+    TxPoisonInvariant (Percolator.GovernanceModule.vetoHandler now).toUpdateN.read b index k noise :=
+  growthReserve_poison_invariant (Percolator.GovernanceModule.vetoHandler now).toUpdateN.read b index full hLen
+    (Percolator.Governance.Proofs.Decide.veto_bounded now _ hLen) k hkNd noise
 
 theorem insuranceWithdraw_growthReserve_invariant (kind : UInt8) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

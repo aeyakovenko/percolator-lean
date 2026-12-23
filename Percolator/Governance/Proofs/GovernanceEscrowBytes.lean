@@ -1,4 +1,5 @@
 import Percolator.Governance.Proofs.OldCloseFacts
+import Percolator.Governance.Proofs.OldDecideFacts
 import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Governance
@@ -295,14 +296,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       rw [hN, hS1] at hT
       obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
       exact min_accts_of_req hB.1 (k := 4) (by decide) of_decide_eq_true hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleFinalizeProposal at hDisp
-      obtain ⟨n, s1, hL, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := loadU64_numAcc_eq hB.1 hL
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 3) (by decide) of_decide_eq_true hReq
+    · exact finalize_min hB.1 hPos hOk
     · intro hOp
       rw [hOp] at hDisp
       unfold handleAllocVoteRecord at hDisp
@@ -327,14 +321,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
       exact min_accts_of_req hB.1 (k := 4) (by decide) of_decide_eq_true hReq
     · exact closeProp_min hB.1 hPos hOk
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleVetoProposal at hDisp
-      obtain ⟨n, s1, hL, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := loadU64_numAcc_eq hB.1 hL
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 4) (by decide) of_decide_eq_true hReq
+    · exact veto_min hB.1 hPos hOk
 
 /-! ### 3. Main Theorem: `EscrowBytesOnlyOwnerOrVoteLock` (All Ops 0–10 + Unknown) -/
 
@@ -493,16 +480,14 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
         have hLen := hMin.2.2.2.2.2.1 hOp
         rcases ms with _ | ⟨prop, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩
         all_goals try (simp at hLen)
-        have hFin := finalizeProposalIff_proved c pid prop realm mint rest sg ix hB hPos hOp
-        have hG := hFin.1.mp hOk
+        have F := finalize_step_facts hB hPos hOp hOk
         have hNeP : k ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := F.propSz
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
-        have hFr := (finalize_step_frame hB hPos hOp hOk).2 k hNeP
-        exact .inl ⟨a, acct_eq_of_frame hFr hOld hLam, hOwn, rfl, hLam⟩
+        exact .inl ⟨a, acct_eq_of_frame (F.frame k hNeP) hOld hLam, hOwn, rfl, hLam⟩
       · -- Op 6: AllocVoteRecord
         have hLen := hMin.2.2.2.2.2.2.1 hOp
         rcases ms with _ | ⟨payer, _ | ⟨voteRec, _ | ⟨sysProg, rest⟩⟩⟩
@@ -570,22 +555,20 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
         have hLen := hMin.2.2.2.2.2.2.2.2.2.2 hOp
         rcases ms with _ | ⟨vetoProp, _ | ⟨origProp, _ | ⟨realm, _ | ⟨mint, rest⟩⟩⟩⟩
         all_goals try (simp at hLen)
-        have hVeto := vetoProposalIff_proved c pid vetoProp origProp realm mint rest sg ix hB hPos hOp
-        have hG := hVeto.1.mp hOk
+        have F := veto_step_facts hB hPos hOp hOk
         have hNe0 : k ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.1
+          have hS := F.vetoSz
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
         have hNe1 : k ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.2.2.1
+          have hS := F.propSz
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
-        have hFr := (veto_step_frame hB hPos hOp hOk).2.2 k hNe0 hNe1
-        exact .inl ⟨a, acct_eq_of_frame hFr hOld hLam, hOwn, rfl, hLam⟩
+        exact .inl ⟨a, acct_eq_of_frame (F.frame k hNe0 hNe1) hOld hLam, hOwn, rfl, hLam⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 
