@@ -133,7 +133,8 @@ theorem init_epoch (d : Init) (h : d.ok) (inv : EpochInv d.pid d.c) : EpochInv d
     unfold configAt
     rw [now_data h data]
     rfl
-  refine keeps_new (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using ne)) (rec_before record)
+  refine keeps_new (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using
+    ne)) (rec_before record)
     written.1 written.2 ?_ inv
   unfold wr
   rw [now, weight]
@@ -192,7 +193,8 @@ theorem vetoRate_epoch (d : VetoRate) (h : d.ok) (inv : EpochInv d.pid d.c) : Ep
     rw [now_data h data]
     rfl
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
-  refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using ne)) (rec_before record)
+  refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => quiet_rest only (by simpa using
+    ne)) (rec_before record)
     written.1 written.2 ?_ ?_ inv
   · rw [now, was, after]
     exact SameSchedule.refl _
@@ -210,7 +212,8 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     rw [now_data h data]
     rfl
   have was : configAt d.c d.cfg.key = d.cfg.before := rfl
-  refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => ?_) (rec_before record) written.1 written.2 ?_ ?_ inv
+  refine keeps_rate (c := d.c) (g := d.cfg.key) (committed_slot d) (fun k ne => ?_) (rec_before record)
+    written.1 written.2 ?_ ?_ inv
   · by_cases mark : k = d.applied.key
     · subst mark
       exact quiet_new program new (by decide)
@@ -320,7 +323,8 @@ theorem submit_epoch (d : Submit) (h : d.ok) (one : OnePool d.pid d.committed) (
     rfl
   have was : poolAt d.c d.pool.key = d.pool.before := rfl
   have paid := (inv.pool d.pool.key (rec_before poolRecord)).paid
-  refine keeps_written (c := d.c) (p := d.pool.key) (committed_slot d) (fun k ne => ?_) (rec_before poolRecord) written.1 one ?_ ?_ inv
+  refine keeps_written (c := d.c) (p := d.pool.key) (committed_slot d) (fun k ne => ?_) (rec_before poolRecord)
+    written.1 one ?_ ?_ inv
   · by_cases chk : k = d.chk.key
     · subst chk
       refine quiet_sizes ready.1.2.2.1 ?_ (m := ReceiptCheckpoint.size.toNat) (by decide) (by decide)
@@ -343,7 +347,8 @@ theorem claim_epoch (d : Claim) (h : d.ok) (one : OnePool d.pid d.committed) (in
     rw [now_data h poolData]
     rfl
   have was : poolAt d.c d.pool.key = d.pool.before := rfl
-  refine keeps_written (c := d.c) (p := d.pool.key) (committed_slot d) (fun k ne => ?_) (rec_before poolRecord) written.1 one ?_ ?_ inv
+  refine keeps_written (c := d.c) (p := d.pool.key) (committed_slot d) (fun k ne => ?_) (rec_before poolRecord)
+    written.1 one ?_ ?_ inv
   · by_cases chk : k = d.chk.key
     · subst chk
       refine quiet_sizes chkRecord.2.2.1 ?_ (m := ReceiptCheckpoint.size.toNat) (by decide) (by decide)
@@ -454,7 +459,8 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
   have old_rsv : rsv d.pid d.c d.cfg.key d.target.key = 0 := rsv_none apart.2.1
   refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
   refine
-    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1, lamports := written.2,
+    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
+      lamports := written.2,
       active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases payer : k = d.payer.key
@@ -501,7 +507,8 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
   rw [tnow] at new_rsv
   refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
   refine
-    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1, lamports := written.2,
+    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
+      lamports := written.2,
       active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases mark : k = d.applied.key
@@ -572,7 +579,8 @@ theorem vetoWeight_epoch (d : VetoWeight) (h : d.ok) (inv : EpochInv d.pid d.c) 
   rw [was] at most
   refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
   refine
-    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1, lamports := written.2,
+    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
+      lamports := written.2,
       active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     exact quiet_rest only (by simp [kg, kt])
@@ -619,7 +627,8 @@ theorem vetoAdd_epoch (d : VetoAdd) (program : d.pid ≠ systemProgId) (h : d.ok
   rw [was] at most
   refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
   refine
-    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1, lamports := written.2,
+    { slot := committed_slot d, others := ?_, was := .inl (rec_before record), is := .inl written.1,
+      lamports := written.2,
       active := fun _ => ⟨written.1, ?_⟩, apart := ?_, target := ?_, book := ?_ }
   · intro k kg kt
     by_cases payer : k = d.payer.key

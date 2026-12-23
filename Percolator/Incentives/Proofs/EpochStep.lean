@@ -559,7 +559,8 @@ theorem keeps_pool {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot = 
     unfold rsv
     by_cases there : IsTarget pid c' k ∧ (targetAt c' k).cfg = x
     · obtain ⟨was, target⟩ := targetBack k there.1
-      rw [ite_eq_left there, ite_eq_left (c := IsTarget pid c k ∧ (targetAt c k).cfg = x) ⟨was, target ▸ there.2⟩, target]
+      rw [ite_eq_left there, ite_eq_left (c := IsTarget pid c k ∧ (targetAt c k).cfg = x) ⟨was, target ▸
+        there.2⟩, target]
       exact Nat.le_refl _
     · rw [ite_eq_right there]
       exact Nat.zero_le _

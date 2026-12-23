@@ -15,7 +15,8 @@ set_option autoImplicit false
 
 namespace Percolator.Incentives
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslPdaExt
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
+  LeanSVM.Verify.DslPdaExt
 
 section
 variable {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) {k : Nat} {len : UInt64}
@@ -67,9 +68,11 @@ theorem applyWeight_payer (d : ApplyWeight) (ok : d.ok) (short : 0 < missing d.c
     (fun i => by
       match i with
       | 0 => exact ⟨show (0 : Fin 6) ≠ 3 by decide, show (0 : Fin 6) ≠ 2 by decide⟩
-      | 1 => exact ⟨show (5 : Fin 6) ≠ 3 by decide, show (5 : Fin 6) ≠ 2 by decide⟩) ok id id (by decide) (by decide) short
+      | 1 => exact ⟨show (5 : Fin 6) ≠ 3 by decide, show (5 : Fin 6) ≠ 2 by decide⟩) ok id id (by decide) (by
+        decide) short
 
-theorem openCheckpoint_payer (d : OpenCheckpoint) (ok : d.ok) (short : 0 < missing d.c.rent d.chk ReceiptCheckpoint.size) :
+theorem openCheckpoint_payer (d : OpenCheckpoint) (ok : d.ok) (short : 0 < missing d.c.rent d.chk
+    ReceiptCheckpoint.size) :
     d.owner.old.data.size = 0 :=
   payer_empty d openCheckpoint (create := newCheckpoint) (rows := rows) entry_rows
     (show ((13 : UInt8), openCheckpointEntry) ∈ rows by simp [rows]) (open_safe _) (open_bounded _)
