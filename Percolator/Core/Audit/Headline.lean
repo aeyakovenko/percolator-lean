@@ -33,6 +33,11 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
    the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
    winds down with debts beyond its buffer.
+   WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
+   money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
+   the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
+   resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
+   paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
 A PORTFOLIO WITH A MATCHER: 2 and 4 hold for it too. Only its own matcher can trade for it, so 1 is left to that
 matcher.
