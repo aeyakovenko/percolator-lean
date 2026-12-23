@@ -355,6 +355,7 @@ import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.PriceExamples
 import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.PayStep
 import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.StaysSaneExample
