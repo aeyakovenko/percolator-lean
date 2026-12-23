@@ -38,7 +38,8 @@ def Call.allowFreeze (d : Call) : UInt8 := byteArrayRead d.ix 1
 /-- The money of a dex: an initialised mint of the classic SPL Token program, not the one of wrapped SOL.
 Token-2022 and wrapped SOL are refused here, and nowhere else. -/
 def Money (mint : ChainAcct) (key : Pubkey) : Prop :=
-  mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧ key ≠ nativeMintPubkey
+  mint.lamports ≠ 0 ∧ mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧
+  key ≠ nativeMintPubkey
 
 /-- What is true of every call on Solana and that no caller chooses. -/
 structure Call.OnChain (d : Call) : Prop where

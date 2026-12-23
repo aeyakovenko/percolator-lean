@@ -1,4 +1,6 @@
+import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.PromiseHandler
+import LeanSVM.Verify.TransactionHandlerCreateWorks
 import LeanSVM.Verify.TransactionHandlerCreateToken
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.Records
@@ -358,5 +360,311 @@ theorem startsBacked : StartsBacked := by
     | nil => rfl
     | cons k rest ih => rw [List.map_cons, List.sum_cons, none_ k, ih]
   omega
+
+/-! ### Exactly these calls succeed -/
+
+/-- A guard that the computation passed. -/
+theorem passed_ (b : Bool) (err : UInt64) (rest : Unit → Scalar Unit) (r : Unit)
+    (run : (Scalar.require b err >>= rest).eval = .ok r) : b = true ∧ (rest ()).eval = .ok r := by
+  cases b
+  · cases run
+  · exact ⟨rfl, run⟩
+
+/-- Different positions hold different accounts. -/
+theorem distinct_at (d : Call) (distinct : d.Distinct) {i j : Fin InitDexAcc.count} (same : d.key i = d.key j) :
+    i = j := by
+  have hi : i.val < d.metas.length := Nat.lt_of_lt_of_le i.isLt d.enough
+  have hj : j.val < d.metas.length := Nat.lt_of_lt_of_le j.isLt d.enough
+  have apart := List.pairwise_iff_getElem.mp (List.nodup_iff_pairwise_ne.mp distinct)
+  have at_ : ∀ (k : Fin InitDexAcc.count) (h : k.val < (d.metas.map (·.key)).length),
+      (d.metas.map (·.key))[k.val] = d.key k := fun k _ => List.getElem_map ..
+  have longI : i.val < (d.metas.map (·.key)).length := by rwa [List.length_map]
+  have longJ : j.val < (d.metas.map (·.key)).length := by rwa [List.length_map]
+  rcases Nat.lt_trichotomy i.val j.val with less | equal | more
+  · exact absurd ((at_ i longI).trans (same.trans (at_ j longJ).symm)) (apart _ _ longI longJ less)
+  · exact Fin.ext equal
+  · exact absurd ((at_ j longJ).trans (same.symm.trans (at_ i longI).symm)) (apart _ _ longJ longI more)
+
+theorem onlyIfAllowed (d : Call) (ok : d.ok) : d.Allowed := by
+  obtain ⟨length, v, new, -, saw, apart, pda, signs, sys, token, plain, specs, read, computed, -, -, -⟩ := did d ok
+  obtain ⟨made, -⟩ := vaultIsNew d ok
+  obtain ⟨-, -, -, -, -, -⟩ := dexWritten d ok
+  have values := readValues d ok v read
+  have dex := specs (InitDexAcc.dex, blankDex) (by simp [initDex])
+  have payer := specs (InitDexAcc.payer, { writable := true, signer := true }) (by simp [initDex])
+  have vault := specs (InitDexAcc.vault, { writable := true }) (by simp [initDex])
+  have mint := specs (InitDexAcc.mint, mintSpec) (by simp [initDex])
+  have small : ∀ i : Fin InitDexAcc.count, ((seen d).acct i).data.size < 2 ^ 64 := fun i => by
+    have room := d.fits.2.1 _ (List.getElem_mem (Nat.lt_of_lt_of_le i.isLt d.enough))
+    rw [saw.acct, ← keys d ok]
+    exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room
+  have at_ : ∀ i : Fin InitDexAcc.count, (seen d).acct i = d.c.acctOrEmpty (d.key i) := fun i => by
+    rw [saw.acct, ← keys d ok]
+  have sized : ∀ (i : Fin InitDexAcc.count) (n : UInt64), UInt64.ofNat ((seen d).acct i).data.size = n →
+      (d.c.acctOrEmpty (d.key i)).data.size = n.toNat := fun i n eq => by
+    have := congrArg UInt64.toNat eq
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (small i), at_] at this
+    exact this
+  have writable : ∀ i : Fin InitDexAcc.count, (seen d).writable i = true →
+      metaIsWritable d.metas (d.key i) = true := fun i w => by
+    rw [keys d ok, ← saw.writable]
+    exact w
+  have signed : ∀ i : Fin InitDexAcc.count, (seen d).signer i = true → d.key i ∈ d.sg := fun i h => by
+    rw [keys d ok]
+    exact of_decide_eq_true ((saw.signer i).symm.trans h)
+  have fine : (v.ixLen == 2) = true ∧ decide (v.allowFreeze ≤ 1) = true ∧ (v.ready == 1) = true ∧
+      (v.allowFreeze != 0 || v.freezeTag == 0) = true := by
+    obtain ⟨a, computed⟩ := passed_ _ _ _ _ computed
+    obtain ⟨b, computed⟩ := passed_ _ _ _ _ computed
+    obtain ⟨c, computed⟩ := passed_ _ _ _ _ computed
+    refine ⟨a, b, c, ?_⟩
+    generalize (v.allowFreeze != 0 || v.freezeTag == 0) = e at computed ⊢
+    cases e
+    · cases computed
+    · rfl
+  rw [values] at fine
+  obtain ⟨two, atMost, ready, freeze⟩ := fine
+  have two : d.ix.size = 2 := by
+    have bytes : d.ix.size < 2 ^ 64 := by
+      have room := d.fits.2.2
+      omega
+    have := congrArg UInt64.toNat (eq_of_beq two)
+    rwa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt bytes] at this
+  have ready : byteArrayRead d.mint.old.data 45 = 1 := eq_of_beq ready
+  have freeze : d.allowFreeze = 0 → byteArrayReadU32 d.mint.old.data 46 = 0 := fun none_ => by
+    change (d.allowFreeze != 0 || byteArrayReadU32 d.mint.old.data 46 == 0) = true at freeze
+    rw [none_] at freeze
+    exact eq_of_beq freeze
+  have mintOwner : d.mint.old.owner = splTokenProgId := by
+    change (d.c.acctOrEmpty (d.key InitDexAcc.mint)).owner = _
+    rw [← at_, ← token]
+    exact mint.owner
+  have mintLamports : d.mint.old.lamports ≠ 0 := by
+    change (d.c.acctOrEmpty (d.key InitDexAcc.mint)).lamports ≠ 0
+    rw [← at_]
+    exact mint.lamports rfl
+  have mintSize : d.mint.old.data.size = 82 := sized InitDexAcc.mint 82 (mint.exactSize 82 rfl)
+  have mintKey : d.mint.key ≠ nativeMintPubkey := by
+    change d.key InitDexAcc.mint ≠ _
+    rw [keys d ok]
+    exact plain
+  have distinct : d.Distinct := by
+    have all : d.metas.take InitDexAcc.count = d.metas := List.take_of_length_le (Nat.le_of_eq length)
+    unfold Attempt.Distinct
+    rw [← all, saw.keys]
+    refine List.nodup_iff_pairwise_ne.mpr (List.pairwise_iff_getElem.mpr fun i j hi hj less => ?_)
+    rw [List.length_ofFn] at hi hj
+    rw [List.getElem_ofFn, List.getElem_ofFn]
+    exact apart _ _ fun same => Nat.ne_of_lt less (congrArg Fin.val same)
+  have record : IsRecord d.dex.old d.pid Rec.Dex.size 0 := by
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · change (d.c.acctOrEmpty (d.key InitDexAcc.dex)).lamports ≠ 0
+      rw [← at_]
+      exact dex.lamports rfl
+    · change (d.c.acctOrEmpty (d.key InitDexAcc.dex)).owner = d.pid
+      rw [← at_, ← saw.program]
+      exact dex.owner
+    · exact sized InitDexAcc.dex _ (dex.exactSize _ rfl)
+    · change byteArrayReadU32 (d.c.acctOrEmpty (d.key InitDexAcc.dex)).data 0 = 0
+      rw [← at_]
+      exact dex.tag 0 0 rfl
+  have canPay : CanPay d.payer (missing d.c.rent d.vault 165) := by
+    refine ⟨signed _ (payer.signer rfl), writable _ (payer.writable rfl), fun short => ?_⟩
+    have less : (d.c.acctOrEmpty d.vault.key).lamports.toNat < rentExemptMinBalance d.c.rent 165 := by
+      change 0 < rentExemptMinBalance d.c.rent 165 - (d.c.acctOrEmpty d.vault.key).lamports.toNat at short
+      omega
+    refine ⟨⟨made.payerSystem less, made.payerEmpty less⟩, ?_⟩
+    change rentExemptMinBalance d.c.rent 165 - (d.c.acctOrEmpty d.vault.key).lamports.toNat ≤
+      (d.c.acctOrEmpty d.payer.key).lamports.toNat
+    have rent : (d.committed.acctOrEmpty d.vault.key).lamports.toNat =
+        max (d.c.acctOrEmpty d.vault.key).lamports.toNat (rentExemptMinBalance d.c.rent 165) := made.rent
+    have paid : (d.committed.acctOrEmpty d.vault.key).lamports.toNat +
+          (d.committed.acctOrEmpty d.payer.key).lamports.toNat =
+        (d.c.acctOrEmpty d.vault.key).lamports.toNat + (d.c.acctOrEmpty d.payer.key).lamports.toNat := made.paid
+    omega
+  have atCanonical : AtCanonical (vaultSeeds d.dex.key) d.pid d.vault.key := by
+    have at_ : dexVault.address.matchesPda (seen d) = true := pda
+    rw [PdaCheck.matchesPda_iff, canonical_eq d ok] at at_
+    refine ⟨dexVault.address.bump (seen d), ?_⟩
+    change tryFindPda (vaultSeeds d.dex.key) (pubkeyToBytes d.pid) = some (pubkeyToBytes d.vault.key, _)
+    rw [show d.vault.key = (seen d).key dexVault.address.account from keys d ok _]
+    exact at_
+  refine ⟨length, distinct, two, writable _ (dex.writable rfl), signed _ (dex.signer rfl), record,
+    writable _ (payer.writable rfl), signed _ (payer.signer rfl), canPay, ?_, ?_,
+    ⟨mintLamports, mintOwner, mintSize, ready, mintKey⟩, of_decide_eq_true atMost,
+    fun none_ => ⟨mintOwner, mintSize, ready, freeze none_⟩, atCanonical, writable _ (vault.writable rfl), made.unused⟩
+  · change d.key InitDexAcc.token = _
+    rw [keys d ok]
+    exact token
+  · change d.key InitDexAcc.sys = _
+    rw [keys d ok]
+    exact sys
+
+theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok := by
+  obtain ⟨length, distinct, two, dexW, dexS, record, payerW, payerS, canPay, tokenKey, sysKey, money, atMost,
+    freeze, atCanonical, vaultW, unused⟩ := allowed
+  obtain ⟨mintLamports, mintOwner, mintSize, ready, mintKey⟩ := money
+  have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
+  change ∃ post, CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO d.start =
+    .ok () post
+  rw [CheckedDispatch.exactly_run d.fits same, length, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _), body_eq]
+  have unique : ((d.metas.take InitDexAcc.count).map TxAccMeta.key).Nodup := by
+    rw [List.take_of_length_le (Nat.le_of_eq length)]
+    exact distinct
+  have saw : Saw (seen d) d.c d.metas d.sg d.ix d.pid := by
+    have s := Saw.of_inputs (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) (pid := d.pid) d.enough
+    exact ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
+  have key : ∀ i : Fin InitDexAcc.count, (seen d).key i = d.key i := fun i => rfl
+  have at_ : ∀ i : Fin InitDexAcc.count, (seen d).acct i = d.c.acctOrEmpty (d.key i) := fun i => saw.acct i
+  have writable : ∀ i : Fin InitDexAcc.count, metaIsWritable d.metas (d.key i) = true → (seen d).writable i = true :=
+    fun i w => (saw.writable i).trans w
+  have signed : ∀ i : Fin InitDexAcc.count, d.key i ∈ d.sg → (seen d).signer i = true :=
+    fun i h => (saw.signer i).trans (decide_eq_true h)
+  have size : ∀ (i : Fin InitDexAcc.count) (n : UInt64), (d.c.acctOrEmpty (d.key i)).data.size = n.toNat →
+      UInt64.ofNat ((seen d).acct i).data.size = n := fun i n h => by
+    rw [at_, h]
+    exact UInt64.ofNat_toNat
+  have atSeeds : dexVault.address.matchesPda (seen d) = true := by
+    obtain ⟨bump, found⟩ := atCanonical
+    have canonical : dexVault.address.canonical (seen d) = some (pubkeyToBytes d.vault.key, bump) := by
+      refine Eq.trans ?_ found
+      unfold PdaSeeds.canonical
+      exact congrArg (tryFindPda · _) ((List.append_nil _).trans (List.append_nil _))
+    have same : dexVault.address.bump (seen d) = bump := by
+      unfold PdaCheck.bump
+      rw [canonical]
+      rfl
+    rw [PdaCheck.matchesPda_iff, canonical, same]
+    rfl
+  let g := initDex (dexVault.address.gate.signer (seen d)) d.c.slot
+  have blank : blankDex.Sat (seen d) InitDexAcc.dex := by
+    refine ⟨fun _ => writable _ dexW, fun _ => signed _ dexS, ?_, fun _ => ?_, nofun, fun off expected found => ?_,
+      fun _ => ?_, fun n found => ?_⟩
+    · change ((seen d).acct InitDexAcc.dex).owner = (seen d).pid
+      rw [at_]
+      exact record.2.1
+    · change Rec.Dex.size ≤ _
+      rw [size InitDexAcc.dex Rec.Dex.size record.2.2.1]
+      decide
+    · cases found
+      rw [at_]
+      exact record.2.2.2
+    · rw [at_]
+      exact record.1
+    · cases found
+      exact size InitDexAcc.dex Rec.Dex.size record.2.2.1
+  have payer : ({ writable := true, signer := true } : AccountSpec (Fin InitDexAcc.count)).Sat (seen d)
+      InitDexAcc.payer :=
+    ⟨fun _ => writable _ payerW, fun _ => signed _ payerS, trivial, fun h => absurd h (by decide), nofun, nofun,
+      nofun, nofun⟩
+  have vault : ({ writable := true } : AccountSpec (Fin InitDexAcc.count)).Sat (seen d) InitDexAcc.vault :=
+    ⟨fun _ => writable _ vaultW, nofun, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
+  have mint : mintSpec.Sat (seen d) InitDexAcc.mint := by
+    have length82 : (d.c.acctOrEmpty (d.key InitDexAcc.mint)).data.size = (82 : UInt64).toNat := mintSize
+    refine ⟨nofun, nofun, ?_, fun _ => ?_, nofun, nofun, fun _ => ?_, fun n found => ?_⟩
+    · change ((seen d).acct InitDexAcc.mint).owner = (seen d).key InitDexAcc.token
+      rw [at_, key, show d.key InitDexAcc.token = splTokenProgId from tokenKey]
+      exact mintOwner
+    · change (82 : UInt64) ≤ _
+      rw [size InitDexAcc.mint 82 length82]
+      decide
+    · rw [at_]
+      exact mintLamports
+    · cases found
+      exact size InitDexAcc.mint 82 length82
+  have can : dexVault.CanCreate (seen d) d.sg d.c.rent :=
+    { atItsAddress := atSeeds
+      seedsInside := ⟨trivial, trivial, trivial, trivial⟩
+      system := sysKey
+      signs := payerS
+      different := fun eq => by
+        have := distinct_at d distinct (i := InitDexAcc.payer) (j := InitDexAcc.vault) eq
+        exact absurd this (by decide)
+      writable := ⟨writable _ payerW, writable _ vaultW⟩
+      unused := by
+        change (d.c.acctOrEmpty d.vault.key).owner = systemProgId ∧ _
+        exact ⟨unused.1, unused.2, chain.vaultNoProgram⟩
+      pays := fun short => by
+        have short : (d.c.acctOrEmpty d.vault.key).lamports.toNat < rentExemptMinBalance d.c.rent 165 := by
+          have short : ((seen d).acct InitDexAcc.vault).lamports.toNat < rentExemptMinBalance d.c.rent 165 := short
+          rwa [at_] at short
+        have owes : 0 < missing d.c.rent d.vault 165 := by
+          change 0 < rentExemptMinBalance d.c.rent 165 - (d.c.acctOrEmpty d.vault.key).lamports.toNat
+          omega
+        obtain ⟨⟨system, empty⟩, enough⟩ := canPay.2.2 owes
+        have enough : rentExemptMinBalance d.c.rent 165 - (d.c.acctOrEmpty d.vault.key).lamports.toNat ≤
+            (d.c.acctOrEmpty d.payer.key).lamports.toNat := enough
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · change ((seen d).acct InitDexAcc.payer).owner = systemProgId
+          rw [at_]
+          exact system
+        · change ((seen d).acct InitDexAcc.payer).data.size = 0
+          rw [at_]
+          exact empty
+        · change ((seen d).acct InitDexAcc.payer).executable = false
+          rw [at_]
+          exact chain.payerNoProgram
+        · change rentExemptMinBalance d.c.rent 165 ≤ ((seen d).acct InitDexAcc.vault).lamports.toNat +
+            ((seen d).acct InitDexAcc.payer).lamports.toNat
+          rw [at_, at_]
+          change _ ≤ (d.c.acctOrEmpty d.vault.key).lamports.toNat + (d.c.acctOrEmpty d.payer.key).lamports.toNat
+          omega
+      rent := chain.usualRent
+      tokenProgram := tokenKey
+      mintOwned := by
+        change ((seen d).acct InitDexAcc.mint).owner = splTokenProgId
+        rw [at_]
+        exact mintOwner
+      mintSize := by
+        change ((seen d).acct InitDexAcc.mint).data.size = 82
+        rw [at_]
+        exact mintSize
+      mintReady := by
+        change byteArrayRead ((seen d).acct InitDexAcc.mint).data 45 = 1
+        rw [at_]
+        exact ready
+      plain := mintKey }
+  refine Handler.createTokenEntry_runs dexVault initDex (dupErr := _) (returns := d.returns) d.policy d.unlinked
+    chain.notToken d.fits d.enough unique (by
+      rw [two]
+      decide) (x := seen d) rfl (safe _ _) (bounded _ _)
+    (v := ⟨UInt64.ofNat d.ix.size, d.allowFreeze, byteArrayRead d.mint.old.data 44, byteArrayRead d.mint.old.data 45,
+      byteArrayReadU32 d.mint.old.data 46, d.mint.key, d.vault.key⟩) (new := ()) (fun p member => ?_)
+    (fun p member => by cases member) ?_ ?_ can (by seeds_apart)
+  · simp only [initDex, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact blank
+    · exact payer
+    · exact vault
+    · exact mint
+  · have mintData : (seen d).acct InitDexAcc.mint = d.mint.old := at_ InitDexAcc.mint
+    change Except.ok _ = Except.ok _
+    refine congrArg Except.ok ?_
+    change InitDexRead.mk (UInt64.ofNat (seen d).ix.size) (byteArrayRead (seen d).ix 1)
+      (byteArrayRead ((seen d).acct InitDexAcc.mint).data 44) (byteArrayRead ((seen d).acct InitDexAcc.mint).data 45)
+      (byteArrayReadU32 ((seen d).acct InitDexAcc.mint).data 46) ((seen d).key InitDexAcc.mint)
+      ((seen d).key InitDexAcc.vault) = _
+    rw [mintData, saw.data]
+    rfl
+  · have first : (UInt64.ofNat d.ix.size == 2) = true := by
+      rw [two]
+      rfl
+    have third : (byteArrayRead d.mint.old.data 45 == 1) = true := by
+      rw [ready]
+      rfl
+    have last : (d.allowFreeze != 0 || byteArrayReadU32 d.mint.old.data 46 == 0) = true := by
+      by_cases none_ : d.allowFreeze = 0
+      · rw [(freeze none_).2.2.2, Bool.or_eq_true]
+        exact .inr rfl
+      · rw [Bool.or_eq_true]
+        exact .inl (bne_iff_ne.mpr none_)
+    change (Scalar.require (UInt64.ofNat d.ix.size == 2) _ >>= fun _ =>
+      Scalar.require (decide (d.allowFreeze ≤ 1)) _ >>= fun _ =>
+      Scalar.require (byteArrayRead d.mint.old.data 45 == 1) _ >>= fun _ =>
+      Scalar.require (d.allowFreeze != 0 || byteArrayReadU32 d.mint.old.data 46 == 0) _).eval = .ok ()
+    rw [first, decide_eq_true atMost, third, last]
+    rfl
+
+theorem works : Works := fun d chain => ⟨onlyIfAllowed d, ifAllowed d chain⟩
 
 end Percolator.Core.Proofs.InitDex
