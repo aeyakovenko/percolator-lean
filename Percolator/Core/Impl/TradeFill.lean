@@ -159,24 +159,8 @@ structure Purse where
   let free := !(p.sum.needsInitial || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked
   Scalar.require (free || young) PErr.oracleStale
-  Scalar.require (free || (p.locked = p.allMm && (!p.sum.needsInitial || excess p.allIm money ≤ credit)))
-    PErr.insufficientMargin
-
-/-- Op 11: one fill. `otherA` and `otherB` are the credit of the two in all other markets. -/
-@[inline] def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
-    (a b : Position) (p q : Purse) :
-    Scalar (Book × (Position × Purse) × (Position × Purse)) := do
-  let (m, (x, n), (y, k)) ← fill t o m a b
-  let p ← p.add a x n
-  let q ← q.add b y k
-  let p ← p.settled
-  let q ← q.settled
-  let (p, x) := topUp p x
-  let (q, y) := topUp q y
-  let creditA ← Settle.credit t.toTerms m.pool x.unpaid
-  let creditB ← Settle.credit t.toTerms m.pool y.unpaid
-  p.check youngA (plus otherA creditA)
-  q.check youngB (plus otherB creditB)
-  return (m, (x, p), (y, q))
+  -- one condition per `require`: the certifier refuses them as one
+  Scalar.require (free || p.locked = p.allMm) PErr.insufficientMargin
+  Scalar.require (!p.sum.needsInitial || excess p.allIm money ≤ credit) PErr.insufficientMargin
 
 end Percolator.Core.Impl.TradeFill
