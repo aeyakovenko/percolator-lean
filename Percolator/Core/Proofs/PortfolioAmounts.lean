@@ -94,8 +94,8 @@ theorem payGains_exact {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains 
     x' = { x with cash := x'.cash, unpaid := x'.unpaid } ∧ x'.cash.toNat = x.cash.toNat + paid ∧
     x'.unpaid.toNat = x.unpaid.toNat - paid ∧ Flows p p' 0 paid ∧ p'.owed.toNat + paid = p.owed.toNat := by
   intro paid
-  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨limit, h1, funds, h2, ins, h3, owed, h4, cash, h5, rfl, rfl⟩ := h
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨funds, ⟨limit, h1, h2⟩, ins, h3, owed, h4, cash, h5, rfl, rfl⟩ := h
   have b := p.insurance.toNat_lt
   have m := sub_toNat (a := most) (b := p.insurance) (by rw [most_toNat]; omega)
   rw [most_toNat] at m

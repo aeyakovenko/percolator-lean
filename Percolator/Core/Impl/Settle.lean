@@ -79,13 +79,27 @@ structure Trader where
   return (p, { x with cash := x.cash - fromCash, entryK := k, unpaid := gains - fromGains },
           lost - fromGains - fromCash)
 
+/-- What the pool can pay winners: the money that losers paid, and insurance that may still be lent, up to the
+    market's limit. -/
+@[inline] def poolFunds (t : Terms) (p : Pool) : Scalar UInt64 := do
+  let all := p.insurance + least p.lent (most - p.insurance)
+  let limit ← bpsFloor all t.lendBps
+  checkedAdd p.cash (least p.insurance (excess limit p.lent))
+
+/-- `a + b`, or `most`. -/
+@[inline] def plus (a b : UInt64) : UInt64 := a + least b (most - a)
+
+/-- What an unpaid gain counts towards initial margins: of everything that the market owes it can pay `funds` now, and
+    each gain counts in that share. A market that is not active counts nothing. -/
+@[inline] def credit (t : Terms) (p : Pool) (unpaid : UInt64) : Scalar UInt64 := do
+  let money ← poolFunds t p
+  Scalar.ite (!t.active || p.owed = 0) (Scalar.pure 0) (shareDown unpaid (least money p.owed) p.owed)
+
 /-- Pay the trader's gains if the pool can pay everything it owes. Insurance may be lent for this, up to the
     market's limit. Otherwise nothing is paid now. -/
 @[inline] def payGains (t : Terms) (p : Pool) (x : Trader) : Scalar (Pool × Trader) := do
-  let all := p.insurance + least p.lent (most - p.insurance)
-  let limit ← bpsFloor all t.lendBps
-  let funds ← checkedAdd p.cash (least p.insurance (excess limit p.lent))
-  let paid := if t.active && p.owed ≤ funds then x.unpaid else 0
+  let money ← poolFunds t p
+  let paid := if t.active && p.owed ≤ money then x.unpaid else 0
   let fromPool := least paid p.cash
   let lent := paid - fromPool
   let insurance ← checkedSub p.insurance lent

@@ -60,8 +60,8 @@ theorem payGains_all {t : Terms} {p p' : Pool} {x x' : Trader}
     (h : (payGains t p x).eval = .ok (p', x')) :
     x'.entryK = x.entryK ∧ x'.units = x.units ∧ x'.mm = x.mm ∧ x'.im = x.im ∧
     (x'.unpaid = 0 ∨ (p' = p ∧ ¬ CanPay t p)) := by
-  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨limit, h1, funds, h2, ins, h3, owed, h4, cash, h5, rfl, rfl⟩ := h
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨funds, ⟨limit, h1, h2⟩, ins, h3, owed, h4, cash, h5, rfl, rfl⟩ := h
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   dsimp only
   by_cases c : (t.active && decide (p.owed ≤ funds)) = true
@@ -110,8 +110,8 @@ theorem payGains_none {t : Terms} {p : Pool} {x : Trader} (big : p.cash.toNat + 
   have e4 := excess_toNat limit p.lent
   have e2 := add_ok (x := p.cash) (y := least p.insurance (excess limit p.lent)) (by omega)
   have e5 := (checkedAdd_exact e2).2.2
-  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
-  refine ⟨limit, hl, _, e2, ?_⟩
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
+  refine ⟨_, ⟨limit, hl, e2⟩, ?_⟩
   have none : (if (t.active && decide (p.owed ≤ p.cash + least p.insurance (excess limit p.lent))) = true
       then x.unpaid else 0) = 0 := by
     split

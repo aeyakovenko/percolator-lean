@@ -42,9 +42,9 @@ theorem payGains_iff (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
     omega
   have usable (limit : UInt64) : (least p.insurance (excess limit p.lent)).toNat =
       min p.insurance.toNat (limit.toNat - p.lent.toNat) := by rw [least_toNat, excess_toNat]
-  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   constructor
-  · rintro ⟨limit, h2, funds, h3, ins, h4, owed, h5, cash, h6, h⟩
+  · rintro ⟨funds, ⟨limit, h2, h3⟩, ins, h4, owed, h5, cash, h6, h⟩
     have e3 := (checkedAdd_exact h3).2.2
     obtain ⟨l4, e4, -⟩ := checkedSub_exact h4
     obtain ⟨l5, e5, -⟩ := checkedSub_exact h5
@@ -56,7 +56,7 @@ theorem payGains_iff (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
   · rintro ⟨limit, funds, paid, h2, e3, rfl, l4, l5, l6, rfl⟩
     have u := usable limit
     have f := funds.toNat_lt
-    refine ⟨limit, h2, funds, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, ?_, by omega⟩, _,
+    refine ⟨funds, ⟨limit, h2, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, ?_, by omega⟩⟩, _,
       (checkedSub_eval_ok_iff ..).mpr ⟨by rw [rest]; exact l4, rfl, sub_toNat (by rw [rest]; exact l4)⟩, _,
       (checkedSub_eval_ok_iff ..).mpr ⟨l5, rfl, sub_toNat l5⟩, _,
       (checkedAdd_eval_ok_iff ..).mpr ⟨l6, rfl, add_toNat l6⟩, rfl⟩

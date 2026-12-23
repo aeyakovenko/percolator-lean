@@ -253,7 +253,7 @@ theorem settleOne_ok {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval 
   have w1 := m1.worth
   have w2 := m2.worth
   have hm : x3.mm = x2.mm := by
-    simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h3
+    simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h3
     obtain ⟨_, _, _, _, _, _, _, _, _, _, -, rfl⟩ := h3
     rfl
   have l1 := least_toNat x2.cash x2.mm
