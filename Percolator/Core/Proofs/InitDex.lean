@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CpiPolicyNested
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.PromiseHandler
 import LeanSVM.Verify.TransactionHandlerCreateWorks
@@ -762,6 +763,134 @@ theorem vaultIsLocked : VaultIsLocked := by
   unfold Percolator.Core.Audit.Locked
   rw [vault]
   exact ⟨fun eq => chain.notToken eq.symm, authority_back d.start _ _, (tokenOptions _ _).1, chain.vaultNoKey⟩
+
+/-! ### A call that succeeds -/
+
+/-- The three accounts of the example that are there: a blank dex, a payer with SOL and a mint that nobody can
+freeze. -/
+def dexAccount : ChainAcct :=
+  { key := exampleDex, owner := exampleProgram, lamports := 1000000, data := ⟨(List.replicate 88 0).toArray⟩ }
+
+def payerAccount : ChainAcct :=
+  { key := examplePayer, owner := systemProgId, lamports := 1000000000, data := ByteArray.empty }
+
+def mintAccount : ChainAcct :=
+  { key := exampleMint, owner := splTokenProgId, lamports := 1000000,
+    data := ⟨((List.replicate 82 0).set 45 1).toArray⟩ }
+
+def chain : Chain where
+  accts k := if k = exampleDex then some dexAccount else if k = examplePayer then some payerAccount
+    else if k = exampleMint then some mintAccount else none
+  keysConsistent k a found := by
+    split at found
+    · next same =>
+      cases found
+      exact same.symm
+    split at found
+    · next same =>
+      cases found
+      exact same.symm
+    split at found
+    · next same =>
+      cases found
+      exact same.symm
+    cases found
+
+def metas (vault : Pubkey) : List TxAccMeta :=
+  [⟨exampleDex, true⟩, ⟨examplePayer, true⟩, ⟨exampleMint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩,
+    ⟨systemProgId, false⟩]
+
+def signers : List Pubkey := [exampleDex, examplePayer]
+
+def data : ByteArray := ⟨#[IxOp.initDex, 0]⟩
+
+theorem exampleExists : Example := by
+  intro vault atSeeds apart
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at apart
+  obtain ⟨notDex, notPayer, notMint, notToken, notSystem⟩ := apart
+  have absent : chain.acctOrEmpty vault = emptyChainAcct vault := by
+    simp only [Chain.acctOrEmpty, chain, notDex, notPayer, notMint, ↓reduceIte]
+    rfl
+  have bounds : AgaveTxBounds chain (metas vault) signers data := by
+    refine ⟨show 6 ≤ 255 by decide, fun m member => ?_, ?_⟩
+    · simp only [metas, List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · change (chain.acctOrEmpty vault).data.size + _ < _
+        rw [absent]
+        change 0 + ABI.accStrideRoundAdd.toNat < 2 ^ 64
+        decide +kernel
+      all_goals decide +kernel
+    · have dexIs : chain.acctOrEmpty exampleDex = dexAccount := rfl
+      have payerIs : chain.acctOrEmpty examplePayer = payerAccount := rfl
+      have mintIs : chain.acctOrEmpty exampleMint = mintAccount := rfl
+      simp +decide [txAccSpecs, txAccSpecsAux, findKeyIdx, metaIsWritable, metas, signers, dexIs, payerIs, mintIs,
+        absent, totalAccsBytes, accOffsetNat, SerializedAccSpec.stride, show exampleDex ≠ vault from Ne.symm notDex,
+        show examplePayer ≠ vault from Ne.symm notPayer, show exampleMint ≠ vault from Ne.symm notMint,
+        show vault ≠ splTokenProgId from notToken, show vault ≠ systemProgId from notSystem]
+      simp only [show chain.acctOrEmpty splTokenProgId = emptyChainAcct splTokenProgId from rfl,
+        show chain.acctOrEmpty systemProgId = emptyChainAcct systemProgId from rfl, emptyChainAcct, dexAccount,
+        payerAccount, mintAccount]
+      decide +kernel
+  let d : Audit.InitDex.Call :=
+    { c := chain, pid := exampleProgram, sg := signers, ix := data, metas := metas vault, cpi := defaultCpiHandler
+      linked := [], returns := fun _ _ => none, enough := Nat.le_refl _, fits := bounds
+      opcode := ⟨by decide, rfl⟩, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
+  have vaultIs : d.vault.old = emptyChainAcct vault := absent
+  have onChain : d.OnChain :=
+    { usualRent := show UsualRent chain.rent from ⟨by decide, by decide, .inr rfl⟩
+      notToken := show exampleProgram ≠ splTokenProgId by decide
+      payerNoProgram := rfl
+      vaultNoProgram := by
+        rw [vaultIs]
+        rfl
+      vaultNoKey := fun member => by
+        change vault ∈ [exampleDex, examplePayer] at member
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+        rcases member with same | same
+        · exact notDex same
+        · exact notPayer same }
+  have writableVault : metaIsWritable (metas vault) vault = true := by
+    simp [metaIsWritable, metas]
+  have writableDex : metaIsWritable (metas vault) exampleDex = true := by
+    simp [metaIsWritable, metas]
+  have writablePayer : metaIsWritable (metas vault) examplePayer = true := by
+    simp [metaIsWritable, metas]
+  have allowed : d.Allowed := by
+    refine ⟨rfl, ?_, rfl, writableDex, show exampleDex ∈ signers by decide, ?_, writablePayer,
+      show examplePayer ∈ signers by decide, ?_, rfl, rfl, ?_, show (0 : UInt8) ≤ 1 by decide, fun _ => ?_,
+        atSeeds, writableVault, ?_⟩
+    · change [exampleDex, examplePayer, exampleMint, vault, splTokenProgId, systemProgId].Nodup
+      simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, List.nodup_nil,
+        not_false_eq_true, and_true]
+      exact ⟨⟨by decide, by decide, Ne.symm notDex, by decide, by decide⟩,
+        ⟨by decide, Ne.symm notPayer, by decide, by decide⟩, ⟨Ne.symm notMint, by decide, by decide⟩,
+        ⟨notToken, notSystem⟩, by decide⟩
+    · exact ⟨show (1000000 : UInt64) ≠ 0 by decide, rfl, rfl, by
+        change byteArrayReadU32 dexAccount.data 0 = 0
+        decide +kernel⟩
+    · refine ⟨show examplePayer ∈ signers by decide, writablePayer, fun _ => ⟨⟨rfl, rfl⟩, ?_⟩⟩
+      change rentExemptMinBalance chain.rent 165 - d.vault.old.lamports.toNat ≤ 1000000000
+      rw [vaultIs]
+      change rentExemptMinBalance chain.rent 165 - 0 ≤ 1000000000
+      decide +kernel
+    · refine ⟨show (1000000 : UInt64) ≠ 0 by decide, rfl, rfl, ?_, show exampleMint ≠ nativeMintPubkey by decide⟩
+      change byteArrayRead mintAccount.data 45 = 1
+      decide +kernel
+    · refine ⟨rfl, rfl, ?_, ?_⟩
+      · change byteArrayRead mintAccount.data 45 = 1
+        decide +kernel
+      · change byteArrayReadU32 mintAccount.data 46 = 0
+        decide +kernel
+    · change d.vault.old.owner = systemProgId ∧ d.vault.old.data.size = 0
+      rw [vaultIs]
+      exact ⟨rfl, rfl⟩
+  exact ⟨d, onChain, ifAllowed d onChain allowed, rfl⟩
+
+theorem promises : Promises :=
+  ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩
 
 end Percolator.Core.Proofs.InitDex
 
