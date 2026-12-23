@@ -36,13 +36,13 @@ byte is refused. For each row read the promises, then the code.
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 240, [Never](Percolator/Core/Audit/Never.lean) 146.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 245, [Never](Percolator/Core/Audit/Never.lean) 146.
 
 Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 58, [Layout](Percolator/Layout.lean) 469, [Records](Percolator/Records.lean) 99.
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 111, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 136, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,484 lines, code 2,472 lines, each file counted once.**
+**In all: promises 2,489 lines, code 2,472 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).
