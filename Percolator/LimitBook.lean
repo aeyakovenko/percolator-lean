@@ -1,3 +1,4 @@
+import Percolator.Records
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
@@ -24,8 +25,8 @@ open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslIxSysvar LeanSVM.Verify.Ste
     tag := some (0, 0), errTag := Err.accountAlreadyInitialized }
 
 @[inline] def dexSpec : AccountSpec (Fin 4) :=
-  { owner := .account 2, minSize := Percolator.DexOff.size, exactSize := some Percolator.DexOff.size,
-    tag := some (0, Percolator.MAGIC_DEX), errOwner := LErr.badMarket,
+  { owner := .account 2, minSize := Rec.Dex.size, exactSize := some Rec.Dex.size,
+    tag := some (0, Rec.Dex.marker), errOwner := LErr.badMarket,
     errSize := LErr.badMarket,
     errTag := LErr.badMarket }
 
@@ -201,8 +202,8 @@ The request is `MatcherRequest.bytes`. -/
 def instructionsKey : Pubkey := ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57556218fc624c1, 0x000000085fcbbadb⟩
 
 @[inline] def portfolioSpec : AccountSpec (Fin 3) :=
-  { minSize := Percolator.PflOff.size, exactSize := some Percolator.PflOff.size,
-    tag := some (Percolator.PflOff.magic, Percolator.MAGIC_PORTFOLIO), errSize := Err.invalidAccountData,
+  { minSize := Rec.Portfolio.accountSize, exactSize := some Rec.Portfolio.accountSize,
+    tag := some (0, Rec.Portfolio.marker), errSize := Err.invalidAccountData,
     errTag := PErr.invalidMagic }
 
 /-- The running top-level instruction is `TradeWithMatcher` of the book's Percolator program, and names the book's
@@ -243,9 +244,9 @@ structure Batch where
       Err.invalidInstructionData
     Query.requireLamports 1 LErr.wrongCaller
     Query.check (← Query.same (.owner 1) (Head.q.percolatorProg 0)) LErr.wrongCaller
-    Query.check (← Query.same (.field 1 Percolator.PflOff.dex) (Head.q.dex 0)) PErr.dexMismatch
-    Query.check (← Query.same (.field 1 Percolator.PflOff.owner) (Head.q.owner 0)) PErr.ownerMismatch
-    Query.check (← Query.same (.field 1 Percolator.PflOff.matcherCtx) (.account 0))
+    Query.check (← Query.same (.field 1 Rec.Portfolio.dexOff) (Head.q.dex 0)) PErr.dexMismatch
+    Query.check (← Query.same (.field 1 Rec.Portfolio.ownerOff) (Head.q.owner 0)) PErr.ownerMismatch
+    Query.check (← Query.same (.field 1 Rec.Portfolio.matcherCtxOff) (.account 0))
       LErr.wrongCaller
     fromPercolator
     return ⟨now, seq, count⟩
@@ -261,8 +262,8 @@ structure Batch where
 /-! ### Op 5 `CrankTrailing`: `book` (writable), `market` -/
 
 @[inline] def marketSpec : AccountSpec (Fin 2) :=
-  { minSize := Percolator.MktOff.size, exactSize := some Percolator.MktOff.size,
-    tag := some (Percolator.MktOff.magic, Percolator.MAGIC_MARKET), errSize := LErr.badMarket,
+  { minSize := Rec.Market.size, exactSize := some Rec.Market.size,
+    tag := some (0, Rec.Market.marker), errSize := LErr.badMarket,
     errTag := LErr.badMarket }
 
 structure Seen where
@@ -276,8 +277,8 @@ structure Seen where
   read := do
     Query.requireLamports 1 LErr.badMarket
     Query.check (← Query.same (.owner 1) (Head.q.percolatorProg 0)) LErr.badMarket
-    Query.check (← Query.same (.field 1 Percolator.MktOff.dex) (Head.q.dex 0)) LErr.badMarket
-    Query.check ((← Query.byte 1 Percolator.MktOff.status) == Percolator.STATUS_ACTIVE) PErr.invalidStatus
+    Query.check (← Query.same (.field 1 Rec.Market.dexOff) (Head.q.dex 0)) LErr.badMarket
+    Query.check ((← Query.byte 1 Rec.Market.statusOff) == Percolator.STATUS_ACTIVE) PErr.invalidStatus
     let slot := (← Query.argByteAt 1).toUInt64
     Query.check (slot < 8) LErr.badSlot
     let base := orderAt slot
@@ -285,11 +286,11 @@ structure Seen where
     let kind ← Order.qAt.kind 0 base
     Query.check (active != 0 && kind == TRAILING) LErr.badOrderType
     let market ← Order.qAt.market 0 base
-    Query.check (market == (← Query.word 1 Percolator.MktOff.marketId)) LErr.badMarket
+    Query.check (market == (← Query.word 1 Rec.Market.marketIdOff)) LErr.badMarket
     let flags ← Order.qAt.flags 0 base
     Query.check ((flags &&& FIRED) == 0) LErr.badOrderType
-    return ⟨base, ← Order.qAt.buys 0 base, ← Order.qAt.trigger 0 base, ← Query.word 1 Percolator.MktOff.markPrice,
-      ← Query.word 1 Percolator.MktOff.lastOracleSlot, ← Query.word 1 Percolator.MktOff.maxStaleness⟩
+    return ⟨base, ← Order.qAt.buys 0 base, ← Order.qAt.trigger 0 base, ← Query.word 1 Rec.Market.markPriceOff,
+      ← Query.word 1 Rec.Market.lastOracleSlotOff, ← Query.word 1 Rec.Market.maxStalenessOff⟩
   -- a buy follows the lowest price seen, a sell the highest
   compute := fun r now => do
     Scalar.require (r.priced <= now && now - r.priced <= r.stale && r.mark != 0) PErr.oracleStale

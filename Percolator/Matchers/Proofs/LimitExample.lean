@@ -21,13 +21,13 @@ def patch (buf : List UInt8) (off : Nat) (val : List UInt8) : List UInt8 :=
 def bookAcct (who : Pubkey) : ChainAcct := ⟨book, who, 1, ⟨⟨List.replicate 896 0⟩⟩, false⟩
 
 def dexAcct : ChainAcct :=
-  ⟨dex, percolator, 1, ⟨⟨patch (List.replicate DexOff.size.toNat 0) 0 (u32ToLeBytes MAGIC_DEX)⟩⟩, false⟩
+  ⟨dex, percolator, 1, ⟨⟨patch (List.replicate Rec.Dex.size.toNat 0) 0 (u32ToLeBytes Rec.Dex.marker)⟩⟩, false⟩
 
 def portfolioAcct : ChainAcct :=
-  let b := patch (List.replicate PflOff.size.toNat 0) 0 (u32ToLeBytes MAGIC_PORTFOLIO)
-  let b := patch b PflOff.dex.toNat (pubkeyToBytes dex)
-  let b := patch b PflOff.owner.toNat (pubkeyToBytes owner)
-  ⟨portfolio, percolator, 1, ⟨⟨patch b PflOff.matcherCtx.toNat (pubkeyToBytes book)⟩⟩, false⟩
+  let b := patch (List.replicate Rec.Portfolio.accountSize.toNat 0) 0 (u32ToLeBytes Rec.Portfolio.marker)
+  let b := patch b Rec.Portfolio.dexOff.toNat (pubkeyToBytes dex)
+  let b := patch b Rec.Portfolio.ownerOff.toNat (pubkeyToBytes owner)
+  ⟨portfolio, percolator, 1, ⟨⟨patch b Rec.Portfolio.matcherCtxOff.toNat (pubkeyToBytes book)⟩⟩, false⟩
 
 /-- The instructions account while Percolator's `TradeWithMatcher` runs, naming this DEX, portfolio and book. -/
 def sysvarAcct : ChainAcct :=

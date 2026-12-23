@@ -176,9 +176,9 @@ abbrev countOf (ix : ByteArray) : UInt64 := (byteArrayRead ix 1).toUInt64
 /-- The portfolio is the owner's, of the book's DEX and Percolator, and names this book. -/
 def PortfolioFits (x : Inputs (Fin 3)) : Prop :=
   (x.acct 1).lamports ≠ 0 ∧ (x.acct 1).owner = (Audit.view (x.acct 0).data).head.percolatorProg ∧
-    byteArrayReadPubkey (x.acct 1).data PflOff.dex.toNat = (Audit.view (x.acct 0).data).head.dex ∧
-    byteArrayReadPubkey (x.acct 1).data PflOff.owner.toNat = (Audit.view (x.acct 0).data).head.owner ∧
-    byteArrayReadPubkey (x.acct 1).data PflOff.matcherCtx.toNat = x.key 0
+    byteArrayReadPubkey (x.acct 1).data Rec.Portfolio.dexOff.toNat = (Audit.view (x.acct 0).data).head.dex ∧
+    byteArrayReadPubkey (x.acct 1).data Rec.Portfolio.ownerOff.toNat = (Audit.view (x.acct 0).data).head.owner ∧
+    byteArrayReadPubkey (x.acct 1).data Rec.Portfolio.matcherCtxOff.toNat = x.key 0
 
 /-- What the handler keeps of the request. -/
 def batchOf (now : UInt64) (ix : ByteArray) : Batch := ⟨now, byteArrayReadU64 ix 8, countOf ix⟩
@@ -252,9 +252,9 @@ theorem quote_bounded (now : UInt64) : (quoteHandler now).toUpdateN.Bounded := b
   · simp only [quoteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ (896 : UInt64).toNat by decide⟩
-    · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ Percolator.PflOff.size.toNat by decide⟩
+    · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ Rec.Portfolio.accountSize.toNat by decide⟩
   · have book : UInt64.ofNat (x.acct 0).data.size = 896 := (sat _ (List.Mem.head _)).exactSize 896 rfl
-    have pfl : UInt64.ofNat (x.acct 1).data.size = Percolator.PflOff.size :=
+    have pfl : UInt64.ofNat (x.acct 1).data.size = Rec.Portfolio.accountSize :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize _ rfl
     have sixtyFour : 64 ≤ x.ix.size := long
     unfold quoteHandler
@@ -339,23 +339,23 @@ theorem quote_specs (now : UInt64) (d : Audit.Quoting) :
     (∀ p ∈ (quoteHandler now).specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker) ∧
-      (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size.toNat ∧
-      byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = MAGIC_PORTFOLIO := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize.toNat ∧
+      byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Portfolio.marker := by
   have book : (Head.accountOf bookSize { writable := true }).Sat d.inputs (0 : Fin 3) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker := by
     refine (d.sat_record 0 (Head.accountOf bookSize { writable := true }) rfl rfl rfl rfl
       (UInt64.le_refl _)).trans ⟨fun h => ⟨h.1 rfl, h.2.2⟩, fun h => ⟨fun _ => h.1, fun s => ?_, h.2⟩⟩
     cases s
-  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size.toNat := by
+  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize ↔
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize.toNat := by
     constructor
     · intro e
       rw [← e, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (data_small d 1)]
     · intro e
       rw [e, UInt64.ofNat_toNat]
   have portfolio : portfolioSpec.Sat d.inputs (1 : Fin 3) ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size.toNat ∧
-        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = MAGIC_PORTFOLIO := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize.toNat ∧
+        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Portfolio.marker := by
     constructor
     · intro s
       exact ⟨sized.mp (s.exactSize _ rfl), s.tag 0 _ rfl⟩
@@ -364,7 +364,7 @@ theorem quote_specs (now : UInt64) (d : Audit.Quoting) :
         fun need => ?_, fun m e => ?_⟩
       · cases w
       · cases w
-      · change PflOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
+      · change Rec.Portfolio.accountSize ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
         rw [sized.mpr len]
         exact UInt64.le_refl _
       · cases e

@@ -58,28 +58,28 @@ def mkLimitCtxWithSlot (slot : Nat) (otype makerIsBuy flags oco : UInt8)
   ⟨lCtxKey, lPid, 1, ⟨⟨b7⟩⟩, false⟩
 
 def mkLimitDexAcct : ChainAcct :=
-  let b0 := List.replicate DexOff.size.toNat 0
-  let b1 := patchBytes b0 DexOff.magic.toNat (u32ToLeBytes MAGIC_DEX)
+  let b0 := List.replicate Rec.Dex.size.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Dex.marker)
   ⟨lDexKey, lPercKey, 1, ⟨⟨b1⟩⟩, false⟩
 
 def mkLimitPflAcct : ChainAcct :=
-  let b0 := List.replicate PflOff.size.toNat 0
-  let b1 := patchBytes b0 PflOff.magic.toNat (u32ToLeBytes MAGIC_PORTFOLIO)
-  let b2 := patchBytes b1 PflOff.dex.toNat (pubkeyToBytes lDexKey)
-  let b3 := patchBytes b2 PflOff.owner.toNat (pubkeyToBytes lOwnerKey)
-  let b4 := patchBytes b3 PflOff.matcherCtx.toNat (pubkeyToBytes lCtxKey)
+  let b0 := List.replicate Rec.Portfolio.accountSize.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Portfolio.marker)
+  let b2 := patchBytes b1 Rec.Portfolio.dexOff.toNat (pubkeyToBytes lDexKey)
+  let b3 := patchBytes b2 Rec.Portfolio.ownerOff.toNat (pubkeyToBytes lOwnerKey)
+  let b4 := patchBytes b3 Rec.Portfolio.matcherCtxOff.toNat (pubkeyToBytes lCtxKey)
   ⟨lPflKey, lPercKey, 1, ⟨⟨b4⟩⟩, false⟩
 
 def mkLimitMktAcct (status : UInt8 := STATUS_ACTIVE) (mid markP lastOrac maxStale : UInt64 := 1) :
     ChainAcct :=
-  let b0 := List.replicate MktOff.size.toNat 0
-  let b1 := patchBytes b0 MktOff.magic.toNat (u32ToLeBytes MAGIC_MARKET)
-  let b2 := patchBytes b1 MktOff.status.toNat [status]
-  let b3 := patchBytes b2 MktOff.dex.toNat (pubkeyToBytes lDexKey)
-  let b4 := patchBytes b3 MktOff.marketId.toNat (u64ToLeBytes mid)
-  let b5 := patchBytes b4 MktOff.lastOracleSlot.toNat (u64ToLeBytes lastOrac)
-  let b6 := patchBytes b5 MktOff.markPrice.toNat (u64ToLeBytes markP)
-  let b7 := patchBytes b6 MktOff.maxStaleness.toNat (u64ToLeBytes maxStale)
+  let b0 := List.replicate Rec.Market.size.toNat 0
+  let b1 := patchBytes b0 0 (u32ToLeBytes Rec.Market.marker)
+  let b2 := patchBytes b1 Rec.Market.statusOff.toNat [status]
+  let b3 := patchBytes b2 Rec.Market.dexOff.toNat (pubkeyToBytes lDexKey)
+  let b4 := patchBytes b3 Rec.Market.marketIdOff.toNat (u64ToLeBytes mid)
+  let b5 := patchBytes b4 Rec.Market.lastOracleSlotOff.toNat (u64ToLeBytes lastOrac)
+  let b6 := patchBytes b5 Rec.Market.markPriceOff.toNat (u64ToLeBytes markP)
+  let b7 := patchBytes b6 Rec.Market.maxStalenessOff.toNat (u64ToLeBytes maxStale)
   ⟨lMktKey, lPercKey, 1, ⟨⟨b7⟩⟩, false⟩
 
 /-- Canonical `Sysvar1nstructions` account authorizing top-level `Percolator::TradeWithMatcher`

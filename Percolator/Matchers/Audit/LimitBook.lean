@@ -74,7 +74,7 @@ svm_call Crank accounts CrankAcc entry entry opcode 5
 def Init.Allowed (d : Init) : Prop :=
   d.metas.length = InitAcc.count ∧ d.Distinct ∧ d.book.signed ∧ d.owner.signed ∧ d.book.writable ∧
   IsRecord d.book.old d.pid 896 0 ∧
-  IsRecord d.dex.old d.percolator.key Dex.size MAGIC_DEX
+  IsRecord d.dex.old d.percolator.key Rec.Dex.size Rec.Dex.marker
 
 def Init.Effect (d : Init) : Prop :=
   let b := view d.book.new.data
@@ -158,14 +158,14 @@ def Place.Effect (d : Place) : Prop :=
 /-! ### Crank -/
 
 def Crank.slot (d : Crank) : Nat := (byteArrayRead d.ix 1).toNat
-def Crank.mkt (d : Crank) : Market := Market.readBytes d.market.old.data
+def Crank.mkt (d : Crank) : Rec.Market := Rec.Market.readBytes d.market.old.data
 
 def Crank.Allowed (d : Crank) : Prop :=
   let h := (view d.book.old.data).head
   let o := (view d.book.old.data).order d.slot
   let m := d.mkt
   d.metas.length = CrankAcc.count ∧ d.Distinct ∧ 2 ≤ d.ix.size ∧ d.book.writable ∧ IsBook d.book.old d.pid ∧
-  IsRecord d.market.old h.percolatorProg Market.size MAGIC_MARKET ∧ m.dex = h.dex ∧ m.status = STATUS_ACTIVE ∧
+  IsRecord d.market.old h.percolatorProg Rec.Market.size Rec.Market.marker ∧ m.dex = h.dex ∧ m.status = STATUS_ACTIVE ∧
   -- there is a price, and it is fresh
   m.markPrice ≠ 0 ∧ m.lastOracleSlot ≤ d.c.slot ∧ d.c.slot - m.lastOracleSlot ≤ m.maxStaleness ∧
   d.slot < 8 ∧ o.active ≠ 0 ∧ o.kind = TRAILING ∧ o.market = m.marketId ∧ o.flags &&& FIRED = 0
@@ -208,8 +208,8 @@ def instructionsAccount : Pubkey :=
 /-- Who may ask: Percolator, in a trade against the owner's portfolio that names this book. -/
 def Quoting.FromPercolator (d : Quoting) : Prop :=
   let h := (view d.book.old.data).head
-  let p := PortfolioHeader.readBytes d.portfolio.old.data
-  IsRecord d.portfolio.old h.percolatorProg PflOff.size MAGIC_PORTFOLIO ∧
+  let p := Rec.Portfolio.readBytes d.portfolio.old.data
+  IsRecord d.portfolio.old h.percolatorProg Rec.Portfolio.accountSize Rec.Portfolio.marker ∧
   p.dex = h.dex ∧ p.owner = h.owner ∧ p.matcherCtx = d.book.key ∧
   d.sysvar.key = instructionsAccount ∧
   CallerIs d.sysvar.old.data h.percolatorProg h.dex d.portfolio.key d.book.key

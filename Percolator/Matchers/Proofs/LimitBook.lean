@@ -638,7 +638,7 @@ theorem init_bounded : initHandler.toUpdateN.Bounded := by
     rcases listed with rfl | rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 896 by decide⟩
     · exact ⟨trivial, trivial⟩
-    · exact ⟨trivial, show 0 + 4 ≤ (Percolator.DexOff.size).toNat by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ (Rec.Dex.size).toNat by decide⟩
   · exact ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩⟩
 
 /-- The words of the quotes, split at quote `j`. -/
@@ -722,12 +722,12 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
 /-- The check of the DEX account, in the words of the promise. -/
 theorem dex_sat (d : Audit.Init) :
     dexSpec.Sat d.inputs (3 : Fin 4) ↔
-      IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Percolator.DexOff.size Percolator.MAGIC_DEX := by
+      IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Rec.Dex.size Rec.Dex.marker := by
   have small : (d.c.acctOrEmpty (d.key 3)).data.size < 2 ^ 64 := by
     have := d.fits.2.1 (d.metas[3]'(Nat.lt_of_lt_of_le (by decide) d.enough)) (List.getElem_mem _)
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
-  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size = Percolator.DexOff.size ↔
-      (d.c.acctOrEmpty (d.key 3)).data.size = Percolator.DexOff.size.toNat := by
+  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size = Rec.Dex.size ↔
+      (d.c.acctOrEmpty (d.key 3)).data.size = Rec.Dex.size.toNat := by
     constructor
     · intro e
       rw [← e, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
@@ -742,7 +742,7 @@ theorem dex_sat (d : Audit.Init) :
       fun m e => ?_⟩
     · cases w
     · cases f
-    · change Percolator.DexOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size
+    · change Rec.Dex.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 3)).data.size
       rw [sized.mpr len]
       exact UInt64.le_refl _
     · cases e
@@ -755,7 +755,7 @@ theorem init_specs (d : Audit.Init) :
     (∀ p ∈ initHandler.specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧ d.key 0 ∈ d.sg ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize 0) ∧ d.key 1 ∈ d.sg ∧
-        IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Percolator.DexOff.size Percolator.MAGIC_DEX := by
+        IsRecord (d.c.acctOrEmpty (d.key 3)) (d.key 2) Rec.Dex.size Rec.Dex.marker := by
   have zero : freshSpec.Sat d.inputs (0 : Fin 4) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ d.key 0 ∈ d.sg ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize 0 := by
@@ -843,19 +843,19 @@ def seenOf (x : Inputs (Fin 2)) : Seen :=
   let base := orderAt (byteArrayRead x.ix 1).toUInt64
   { base := base, buys := byteArrayRead (x.acct 0).data (base + 2).toNat,
     trigger := byteArrayReadU64 (x.acct 0).data (base + 24).toNat,
-    mark := byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat,
-    priced := byteArrayReadU64 (x.acct 1).data MktOff.lastOracleSlot.toNat,
-    stale := byteArrayReadU64 (x.acct 1).data MktOff.maxStaleness.toNat }
+    mark := byteArrayReadU64 (x.acct 1).data Rec.Market.markPriceOff.toNat,
+    priced := byteArrayReadU64 (x.acct 1).data Rec.Market.lastOracleSlotOff.toNat,
+    stale := byteArrayReadU64 (x.acct 1).data Rec.Market.maxStalenessOff.toNat }
 
 /-- The checks of the crank's read. -/
 def Crankable (x : Inputs (Fin 2)) : Prop :=
   let slot := (byteArrayRead x.ix 1).toUInt64
   let base := orderAt slot
   (x.acct 1).lamports ≠ 0 ∧ (x.acct 1).owner = byteArrayReadPubkey (x.acct 0).data 176 ∧
-  byteArrayReadPubkey (x.acct 1).data MktOff.dex.toNat = byteArrayReadPubkey (x.acct 0).data 208 ∧
-  byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE ∧ slot < 8 ∧
+  byteArrayReadPubkey (x.acct 1).data Rec.Market.dexOff.toNat = byteArrayReadPubkey (x.acct 0).data 208 ∧
+  byteArrayRead (x.acct 1).data Rec.Market.statusOff.toNat = STATUS_ACTIVE ∧ slot < 8 ∧
   (byteArrayRead (x.acct 0).data base.toNat ≠ 0 ∧ byteArrayRead (x.acct 0).data (base + 1).toNat = TRAILING) ∧
-  byteArrayReadU64 (x.acct 0).data (base + 8).toNat = byteArrayReadU64 (x.acct 1).data MktOff.marketId.toNat ∧
+  byteArrayReadU64 (x.acct 0).data (base + 8).toNat = byteArrayReadU64 (x.acct 1).data Rec.Market.marketIdOff.toNat ∧
   byteArrayRead (x.acct 0).data (base + 3).toNat &&& FIRED = 0
 
 theorem crank_read {x : Inputs (Fin 2)} {v : Seen} (h : crankHandler.read.eval x = .ok v) :
@@ -917,10 +917,10 @@ theorem crank_bounded : crankHandler.toUpdateN.Bounded := by
   · simp only [crankHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 896 by decide⟩
-    · exact ⟨trivial, show MktOff.magic.toNat + 4 ≤ MktOff.size.toNat by decide⟩
+    · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ Rec.Market.size.toNat by decide⟩
   · have size : UInt64.ofNat (x.acct 0).data.size = 896 :=
       (sat _ (List.Mem.head _)).exactSize 896 rfl
-    have msize : UInt64.ofNat (x.acct 1).data.size = MktOff.size :=
+    have msize : UInt64.ofNat (x.acct 1).data.size = Rec.Market.size :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize _ rfl
     unfold crankHandler
     dsimp only
@@ -979,39 +979,39 @@ theorem crank_effect (data : ByteArray) (size : data.size = 896) (slot : UInt64)
 /-- The check of the market account, in the words of the promise. -/
 theorem market_sat (d : Audit.Crank) :
     marketSpec.Sat d.inputs (1 : Fin 2) ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat ∧
-        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Percolator.MAGIC_MARKET := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Market.marker := by
   have small : (d.c.acctOrEmpty (d.key 1)).data.size < 2 ^ 64 := by
     have := d.fits.2.1 (d.metas[1]'(Nat.lt_of_lt_of_le (by decide) d.enough)) (List.getElem_mem _)
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
-  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat := by
+  have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size ↔
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat := by
     constructor
     · intro e
       rw [← e, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
     · intro e
       rw [e, UInt64.ofNat_toNat]
-  have at0 : Percolator.MktOff.magic.toNat = 0 := by decide
+  have at0 : (0 : UInt64).toNat = 0 := by decide
   constructor
   · intro s
-    have tagged := s.tag Percolator.MktOff.magic Percolator.MAGIC_MARKET rfl
+    have tagged := s.tag 0 Rec.Market.marker rfl
     rw [at0] at tagged
-    exact ⟨sized.mp (s.exactSize Percolator.MktOff.size rfl), tagged⟩
+    exact ⟨sized.mp (s.exactSize Rec.Market.size rfl), tagged⟩
   · rintro ⟨len, tagged⟩
     refine ⟨fun w => ?_, fun f => ?_, trivial, fun _ => ?_, fun off v e => ?_, fun off v e => ?_, fun need => ?_,
       fun m e => ?_⟩
     · cases w
     · cases f
-    · change Percolator.MktOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
+    · change Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
       rw [sized.mpr len]
       exact UInt64.le_refl _
     · cases e
-    · have e : (Percolator.MktOff.magic, Percolator.MAGIC_MARKET) = (off, v) := Option.some.inj e
+    · have e : ((0 : UInt64), Rec.Market.marker) = (off, v) := Option.some.inj e
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
       rw [at0]
       exact tagged
     · exact absurd need (by decide)
-    · have e : Percolator.MktOff.size = m := Option.some.inj e
+    · have e : Rec.Market.size = m := Option.some.inj e
       subst e
       exact sized.mpr len
 
@@ -1019,8 +1019,8 @@ theorem crank_specs (d : Audit.Crank) :
     (∀ p ∈ crankHandler.specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker) ∧
-      (d.c.acctOrEmpty (d.key 1)).data.size = Percolator.MktOff.size.toNat ∧
-        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Percolator.MAGIC_MARKET := by
+      (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Market.size.toNat ∧
+        byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Rec.Market.marker := by
   have two : bookSpec.Sat d.inputs (0 : Fin 2) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker := by
     refine (d.sat_record 0 bookSpec rfl rfl rfl rfl (UInt64.le_refl _)).trans
