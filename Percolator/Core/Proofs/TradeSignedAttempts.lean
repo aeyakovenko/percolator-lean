@@ -23,13 +23,14 @@ theorem trades (d : Attempt Percolator.Core.Impl.Trade.entry IxOp.trade 0) (ok :
   obtain ⟨_, -, admits, -⟩ := (OfferCall.Join.before_iff call _ _ _).mp did
   have records : ∀ p ∈ out, MarketOf d.c d.pid r.dex.key p.1 ∨ PortfolioOf d.c d.pid r.dex.key p.1 := by
     intro p mem
-    rcases TradeKeys.written call after p mem with is | is | ⟨e, he, is⟩
+    rcases TradeKeys.written call after p mem with is | is | ⟨q, hq, -, is⟩
     · rw [is]
       exact .inr (TradeSignedDone.portfolio_ok r count read 1 (.inl rfl))
     · rw [is]
       exact .inr (TradeSignedDone.portfolio_ok r count read 2 (.inr rfl))
     · rw [← is]
-      exact .inl (TradeSignedDone.passed_ok r count he (admits e he)).market
+      exact .inl (TradeSignedDone.passed_ok r count (List.fst_mem_of_mem_zipIdx hq)
+        (admits _ (List.fst_mem_of_mem_zipIdx hq))).market
   refine ⟨r.dex.key, fun y k other is => ?_, fun sane => ?_⟩
   · have out_ : k ∉ out.map Prod.fst := fun mem => by
       obtain ⟨p, at_, rfl⟩ := List.mem_map.mp mem

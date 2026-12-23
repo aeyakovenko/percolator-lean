@@ -2,6 +2,7 @@ import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.LockRows
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 
 /-!
 # Five tables of all operations, and the sentences from them
@@ -31,7 +32,7 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
     rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
       | exact initDex_market
       | exact createMarket_market
@@ -52,6 +53,7 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact closePortfolio_market
       | exact claimReward_market
       | exact matcher_market
+      | exact TradeWithMatcherAttempts.laterRows.market
       | exact deposit_market .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
       | exact potPayout_market .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
       | exact closeMarket_market
@@ -91,7 +93,7 @@ theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep o
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_pays
     | exact createMarket_pays
@@ -112,6 +114,7 @@ theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep o
     | exact closePortfolio_pays
     | exact claimReward_pays
     | exact matcher_pays
+    | exact TradeWithMatcherAttempts.laterRows.pays
     | exact deposit_pays .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
     | exact potPayout_pays .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket_pays
@@ -133,7 +136,7 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_same.untouched
     | exact createMarket_same.untouched
@@ -154,6 +157,7 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
     | exact closePortfolio_left
     | exact claimReward_same.untouched
     | exact matcher_left
+    | exact TradeWithMatcherAttempts.laterRows.untouched
     | exact (deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)).untouched
     | exact (potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)).untouched
     | exact closeMarket_same.untouched
@@ -175,7 +179,7 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact of_same Untouch.initDex_same
     | exact of_same Untouch.createMarket_same
@@ -196,6 +200,7 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact closePortfolio_lock
     | exact of_same Untouch.claimReward_same
     | exact matcher_lock
+    | exact TradeWithMatcherAttempts.laterRows.lock
     | exact of_same (Untouch.deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry))
     | exact of_same (Untouch.potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry))
     | exact of_same Untouch.closeMarket_same
@@ -218,7 +223,7 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_lend
     | exact createMarket_lend
@@ -239,6 +244,7 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
     | exact closePortfolio_lend
     | exact claimReward_lend
     | exact matcher_lend
+    | exact ⟨_, TradeWithMatcherAttempts.routed, TradeWithMatcherAttempts.laterRows.lend⟩
     | exact deposit_lend .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
     | exact potPayout_lend .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket_lend

@@ -50,6 +50,7 @@ def rows : OpcodeRows :=
    (IxOp.claimReward, ClaimReward.claimEntry),
    (IxOp.setPortfolioMatcher, SetMatcher.setMatcherEntry),
    -- to come: tradeWithMatcher (23)
+   (IxOp.tradeWithMatcher, TradeWithMatcher.entry),
    (IxOp.depositBuffer, Deposit.bufferEntry),
    (IxOp.withdrawBuffer, PotPayout.bufferEntry),
    (IxOp.closeMarket, CloseMarket.closeMarketEntry)]

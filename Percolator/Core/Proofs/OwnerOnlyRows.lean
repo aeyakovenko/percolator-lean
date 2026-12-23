@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.OwnerOnlyStep
 import Percolator.Core.Proofs.HistorySentences
 
@@ -341,7 +342,7 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -362,6 +363,7 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.ownerOnly
     | exact deposit .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
     | exact potPayout .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket

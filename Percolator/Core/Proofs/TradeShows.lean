@@ -248,7 +248,8 @@ theorem Trades.quiet {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (sane
       rcases long with h | h
       · exact sizes.2.2.2 (h.symm.trans (e ▸ was.2.1))
       · exact sizes.2.2.2 (h.symm.trans (e ▸ now.2.1))
-    refine TradeDone.kept done (is.imp (·.1) fun h => ⟨h.1, no_answer (.inl h.2.2)⟩) (no _ (.inl rfl)) (no _ (.inr rfl)) fun traded => ?_
+    refine TradeDone.kept done (is.imp (·.1) fun h => ⟨h.1, no_answer (.inl h.2.2)⟩) (no _ (.inl rfl))
+      (no _ (.inr rfl)) fun traded => ?_
     obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     have was := (done.markets f mem).1.2.1
     rcases long with h | h
@@ -269,7 +270,8 @@ theorem Trades.quiet {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (sane
     · obtain ⟨was, now, -⟩ := TradeDone.trader done one
       exact (now.2.2.2.symm.trans is.2.2.2 : t.dex = x) ▸ was
     · have same : d.committed.acctOrEmpty k = d.c.acctOrEmpty k :=
-        TradeDone.kept done (.inr ⟨is.1, no_answer (.inr (.inr is.2.2.1))⟩) (fun e => one (.inl e)) (fun e => one (.inr e)) fun traded => by
+        TradeDone.kept done (.inr ⟨is.1, no_answer (.inr (.inr is.2.2.1))⟩) (fun e => one (.inl e))
+            (fun e => one (.inr e)) fun traded => by
           obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
           have long := (TradeDone.market_after done mem).1.2.2.1.trans (done.markets f mem).1.2.1
           exact absurd (is.2.1.symm.trans long) (by decide)

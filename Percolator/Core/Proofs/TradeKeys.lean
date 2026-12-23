@@ -17,8 +17,8 @@ variable {n : Nat} {len : UInt64} {la lr lm ll : Nat} {α M P L A γ σ o ρ τ 
   (h : OfferCall n len la lr lm ll α M P L A γ σ o ρ τ φ π μ κ)
 
 theorem step_keys {x y : Query.Inputs (Fin n)} {g : γ} : ∀ {l : List (TrailEntry × Nat)} {d d' : OfferCall.Done σ},
-    (∀ a ∈ l, a.1 ∈ x.rest) → (∀ p ∈ d.markets, ∃ e ∈ x.rest, e.key = p.1) →
-    l.foldlM (h.stepOne x y g) d = .ok d' → ∀ p ∈ d'.markets, ∃ e ∈ x.rest, e.key = p.1
+    (∀ a ∈ l, a ∈ x.rest.zipIdx) → (∀ p ∈ d.markets, ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1) →
+    l.foldlM (h.stepOne x y g) d = .ok d' → ∀ p ∈ d'.markets, ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1
   | [], _, _, _, had, ran => by
     cases ran
     exact had
@@ -31,7 +31,8 @@ theorem step_keys {x y : Query.Inputs (Fin n)} {g : γ} : ∀ {l : List (TrailEn
     split at one
     · cases one
       exact had
-    · obtain ⟨_, -, one⟩ := ok_bind one
+    · rename_i asked
+      obtain ⟨_, -, one⟩ := ok_bind one
       obtain ⟨_, -, one⟩ := ok_bind one
       obtain ⟨_, -, one⟩ := ok_bind one
       cases one
@@ -39,7 +40,7 @@ theorem step_keys {x y : Query.Inputs (Fin n)} {g : γ} : ∀ {l : List (TrailEn
       rcases List.mem_append.mp mem with old | new
       · exact had p old
       · rw [List.mem_singleton.mp new]
-        exact ⟨e, all (e, i) List.mem_cons_self, rfl⟩
+        exact ⟨(e, i), all (e, i) List.mem_cons_self, by simpa using asked, rfl⟩
 
 theorem top_keys {u : TopUp lr σ π τ} {x : Query.Inputs (Fin n)} :
     ∀ {l : List (TrailEntry × Nat)} {d d' : OfferCall.Done σ},
@@ -61,17 +62,17 @@ theorem top_keys {u : TopUp lr σ π τ} {x : Query.Inputs (Fin n)} :
       cases one
       rfl
 
-/-- Everything that is written is one of the two portfolios or a passed market. -/
+/-- Everything that is written is one of the two portfolios or a traded market. -/
 theorem written {x y : Query.Inputs (Fin n)} {b : OfferCall.Asked α σ} {g : γ} {out : List (Pubkey × ByteArray)}
     (ran : h.after x y b g = .ok out) : ∀ p ∈ out,
-      p.1 = x.key h.reads.taker.acc ∨ p.1 = x.key h.reads.maker.acc ∨ ∃ e ∈ x.rest, e.key = p.1 := by
-  have tail : ∀ d : OfferCall.Done σ, (∀ p ∈ d.markets, ∃ e ∈ x.rest, e.key = p.1) → (do
+      p.1 = x.key h.reads.taker.acc ∨ p.1 = x.key h.reads.maker.acc ∨ ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1 := by
+  have tail : ∀ d : OfferCall.Done σ, (∀ p ∈ d.markets, ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1) → (do
       let takerSums ← h.atEnd.takerSums.mapM (OfferCall.sumOf h.reads.taker d.taker)
       let makerSums ← h.atEnd.makerSums.mapM (OfferCall.sumOf h.reads.maker d.maker)
       let v ← (h.atEnd.check d.state b.read g takerSums makerSums).eval
       return d.markets ++ [(x.key h.reads.taker.acc, OfferCall.put d.taker 0 (h.atEnd.takerHead v)),
         (x.key h.reads.maker.acc, OfferCall.put d.maker 0 (h.atEnd.makerHead v))]) = Except.ok out →
-      ∀ p ∈ out, p.1 = x.key h.reads.taker.acc ∨ p.1 = x.key h.reads.maker.acc ∨ ∃ e ∈ x.rest, e.key = p.1 := by
+      ∀ p ∈ out, p.1 = x.key h.reads.taker.acc ∨ p.1 = x.key h.reads.maker.acc ∨ ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1 := by
     intro d first ran p mem
     obtain ⟨_, -, ran⟩ := ok_bind ran
     obtain ⟨_, -, ran⟩ := ok_bind ran
@@ -87,7 +88,7 @@ theorem written {x y : Query.Inputs (Fin n)} {b : OfferCall.Asked α σ} {g : γ
   dsimp only at ran
   obtain ⟨d1, stepped, ran⟩ := ok_bind ran
   obtain ⟨s, -, ran⟩ := ok_bind ran
-  have first := step_keys h (fun a mem => List.fst_mem_of_mem_zipIdx mem) (by
+  have first := step_keys h (fun a mem => mem) (by
     intro _ no
     cases no) stepped
   split at ran

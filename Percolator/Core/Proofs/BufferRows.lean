@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.BufferStep
 import Percolator.Core.Proofs.InsurersRows
 
@@ -344,7 +345,7 @@ theorem bufferOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, BufferO
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -365,6 +366,7 @@ theorem bufferOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, BufferO
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.buffer
     | exact deposit .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
     | exact potPayout .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket

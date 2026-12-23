@@ -134,16 +134,17 @@ theorem read_ok {a : Impl.TradeRecords.Read}
     revert p5
     decide
 
-/-- After the call, the matcher's account holds an answer to this very request. -/
+/-- After the call, the matcher's account holds an answer to this very request, and it has lamports. -/
 theorem answer_ok {a : Impl.TradeRecords.Read} (ok : (call.asks.answer a).eval x = .ok ()) :
     byteArrayReadU64 (x.acct 5).data 0 = MAGIC_MRET.toUInt64 ∧
-      byteArrayReadU64 (x.acct 5).data MatcherAnswerAt.number = a.seq + 1 := by
+      byteArrayReadU64 (x.acct 5).data MatcherAnswerAt.number = a.seq + 1 ∧ (x.acct 5).lamports ≠ 0 := by
   change (Impl.TradeWithMatcher.asks.answer a).eval x = .ok () at ok
   unfold Impl.TradeWithMatcher.asks at ok
   dsimp only at ok
   obtain ⟨w, i0, ok⟩ := query_bind.mp ok
   obtain ⟨_, c0, ok⟩ := query_bind.mp ok
-  obtain ⟨w', i1, c1⟩ := query_bind.mp ok
+  obtain ⟨w', i1, ok⟩ := query_bind.mp ok
+  obtain ⟨_, c1, live⟩ := query_bind.mp ok
   cases i0
   cases i1
   have checked {c : Bool} {e : UInt64} (ok : (if c then Except.ok () else Except.error e) = Except.ok ()) :
@@ -153,6 +154,6 @@ theorem answer_ok {a : Impl.TradeRecords.Read} (ok : (call.asks.answer a).eval x
     · rfl
   have p0 := checked c0
   have p1 := checked c1
-  exact ⟨beq_iff_eq.mp p0, beq_iff_eq.mp p1⟩
+  exact ⟨beq_iff_eq.mp p0, beq_iff_eq.mp p1, (Query.requireLamports_eval_ok_iff ..).mp live⟩
 
 end Percolator.Core.Proofs.TradeWithMatcherRead
