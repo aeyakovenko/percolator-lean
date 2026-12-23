@@ -107,46 +107,45 @@ theorem Balanced.frame {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid
     (fun p m _ => (List.mem_filter.mp m).1)).symm
   exact List.mem_filter.mpr ⟨m, decide_eq_true (there p (all p m) some).1⟩
 
-/-- One portfolio books all it had: the market's room falls by no more than that. -/
-theorem Balanced.booked {c c' : Chain} {pid dex k p0 : Pubkey} (bal : Balanced c pid dex k)
-    (was : PortfolioOf c pid dex p0) (is : PortfolioOf c' pid dex p0) (gone : due c' p0 k = 0)
-    (money : room (marketAt c k) - due c p0 k ≤ room (marketAt c' k))
-    (others : ∀ p, p ≠ p0 → (PortfolioOf c pid dex p ↔ PortfolioOf c' pid dex p) ∧
-      (PortfolioOf c pid dex p → due c' p k = due c p k)) :
-    Balanced c' pid dex k := by
+/-- Some portfolios book all they had: the market's room falls by no more than that. -/
+theorem Balanced.booked {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid dex k) (bs : List Pubkey)
+    (bs_nodup : bs.Nodup) (was : ∀ p ∈ bs, PortfolioOf c pid dex p) (is : ∀ p ∈ bs, PortfolioOf c' pid dex p)
+    (gone : ∀ p ∈ bs, due c' p k = 0) (money : room (marketAt c k) - dues c bs k ≤ room (marketAt c' k))
+    (others : ∀ p, p ∉ bs → (PortfolioOf c pid dex p ↔ PortfolioOf c' pid dex p) ∧
+      (PortfolioOf c pid dex p → due c' p k = due c p k)) : Balanced c' pid dex k := by
   obtain ⟨ps, nodup, all, complete, le⟩ := bal
-  have qs_nodup : (p0 :: ps.filter (· ≠ p0)).Nodup :=
-    List.nodup_cons.mpr ⟨fun m => of_decide_eq_true (List.mem_filter.mp m).2 rfl,
-      nodup.sublist List.filter_sublist⟩
-  have rest : ∀ p ∈ ps.filter (· ≠ p0), p ≠ p0 ∧ p ∈ ps := fun p m =>
+  have rest : ∀ p ∈ ps.filter (· ∉ bs), p ∉ bs ∧ p ∈ ps := fun p m =>
     ⟨of_decide_eq_true (List.mem_filter.mp m).2, (List.mem_filter.mp m).1⟩
-  have same : dues c ps k = dues c (p0 :: ps.filter (· ≠ p0)) k := by
+  have qs_nodup : (bs ++ ps.filter (· ∉ bs)).Nodup :=
+    List.nodup_append.mpr ⟨bs_nodup, nodup.sublist List.filter_sublist, fun a m b n e => (rest b n).1 (e ▸ m)⟩
+  have same : dues c ps k = dues c (bs ++ ps.filter (· ∉ bs)) k := by
     refine sums_agree nodup qs_nodup (fun p m _ => ?_) (fun p m some => ?_)
-    · by_cases one : p = p0
-      · exact List.mem_cons.mpr (.inl one)
-      · exact List.mem_cons_of_mem _ (List.mem_filter.mpr ⟨m, decide_eq_true one⟩)
-    · rcases List.mem_cons.mp m with one | m
-      · rw [one] at some ⊢
-        exact complete p0 was some
+    · by_cases one : p ∈ bs
+      · exact List.mem_append_left _ one
+      · exact List.mem_append_right _ (List.mem_filter.mpr ⟨m, decide_eq_true one⟩)
+    · rcases List.mem_append.mp m with one | m
+      · exact complete p (was p one) some
       · exact (rest p m).2
-  have after : dues c' (p0 :: ps.filter (· ≠ p0)) k = dues c (p0 :: ps.filter (· ≠ p0)) k - due c p0 k := by
+  have split_ : ∀ (x : Chain) (l r : List Pubkey), dues x (l ++ r) k = dues x l k + dues x r k := fun x l r => by
     unfold dues
-    rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, gone]
-    have eq : ((ps.filter (· ≠ p0)).map fun p => due c' p k) = (ps.filter (· ≠ p0)).map fun p => due c p k :=
-      List.map_congr_left fun p m => (others p (rest p m).1).2 (all p (rest p m).2)
-    rw [eq]
-    omega
-  refine ⟨p0 :: ps.filter (· ≠ p0), qs_nodup, fun p m => ?_, fun p isP some => ?_, ?_⟩
-  · rcases List.mem_cons.mp m with one | m
-    · exact one ▸ is
+    rw [List.map_append, List.sum_append]
+  have zero : dues c' bs k = 0 := sum_zero _ _ gone
+  have after : dues c' (ps.filter (· ∉ bs)) k = dues c (ps.filter (· ∉ bs)) k := by
+    unfold dues
+    exact congrArg List.sum
+      (List.map_congr_left fun p m => (others p (rest p m).1).2 (all p (rest p m).2))
+  refine ⟨bs ++ ps.filter (· ∉ bs), qs_nodup, fun p m => ?_, fun p isP some => ?_, ?_⟩
+  · rcases List.mem_append.mp m with one | m
+    · exact is p one
     · exact (others p (rest p m).1).1.mp (all p (rest p m).2)
-  · by_cases one : p = p0
-    · exact List.mem_cons.mpr (.inl one)
+  · by_cases one : p ∈ bs
+    · exact List.mem_append_left _ one
     · obtain ⟨iff, eq⟩ := others p one
       have before := iff.mpr isP
-      exact List.mem_cons_of_mem _ (List.mem_filter.mpr
+      exact List.mem_append_right _ (List.mem_filter.mpr
         ⟨complete p before (eq before ▸ some), decide_eq_true one⟩)
-  · rw [after, ← same]
+  · rw [split_, zero, after]
+    rw [split_] at same
     omega
 
 /-- A market in which nobody has anything unbooked and whose money is not short. -/

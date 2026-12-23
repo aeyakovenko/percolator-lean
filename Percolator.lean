@@ -411,6 +411,7 @@ import Percolator.Core.Proofs.LentRows
 import Percolator.Core.Proofs.LentPrice
 import Percolator.Core.Proofs.LentPortfolio
 import Percolator.Core.Proofs.LentSteps
+import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.LentArith

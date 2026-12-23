@@ -192,8 +192,10 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       rwa [eq, market] at is
     have nothing : due r.c r.portfolio.key k = 0 :=
       due_none fun l inside at_ => mine ((keys k).mpr ⟨l, inside, at_⟩)
-    refine (owes was (market ▸ active)).booked isP isP' gone ?_ (others fun s => by rw [market])
-    rw [market, nothing]
+    refine (owes was (market ▸ active)).booked [r.portfolio.key] (by simp) (by simpa using isP)
+      (by simpa using isP') (by simpa using gone) ?_ fun a out => others (fun s => by rw [market]) a
+      (by simpa using out)
+    rw [market, show dues r.c [r.portfolio.key] k = 0 by simp [dues, nothing]]
     omega
   obtain ⟨l, inside, rfl⟩ := (keys k).mp mine
   have clause := (sane.2.1 _ isP).2.2.2 l inside
@@ -250,7 +252,9 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     refine Int.le_trans (Int.mul_le_mul_of_nonneg_right ?_ (Int.le_of_lt positive)) down
     change max _ (min _ _) ≤ _
     exact Int.max_le.mpr ⟨fit, Int.min_le_left _ _⟩
-  refine (owes was live).booked isP isP' gone ?_ (others index_)
+  refine (owes was live).booked [r.portfolio.key] (by simp) (by simpa using isP) (by simpa using isP')
+    (by simpa using gone) ?_ fun a out => others index_ a (by simpa using out)
+  rw [show dues r.c [r.portfolio.key] l.market = due r.c r.portfolio.key l.market by simp [dues]]
   have paidAll : r.paid l ≤ r.gain l := by
     unfold Call.paid
     dsimp only
