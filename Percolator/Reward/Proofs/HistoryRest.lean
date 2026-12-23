@@ -22,11 +22,22 @@ theorem not_token {pid k : Pubkey} {c : Chain} (program : pid ≠ splTokenProgId
     (token : (c.acctOrEmpty k).owner = splTokenProgId) : False :=
   program (own.symm.trans token)
 
+theorem bid_rest (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
+    (own : (d.c.acctOrEmpty k).owner = d.pid) (isEpoch : k ≠ d.epoch.key) (isReceipt : k ≠ d.receipt.key) :
+    Only d.c d.committed k := by
+  have moved := SubmitBid.tokensArrive d ok
+  refine .same (SubmitBid.nothingElseChanges d ok k fun listed => ?_)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with h | h | h | h
+  · exact isEpoch h
+  · exact isReceipt h
+  · exact not_token program own (h ▸ moved.source.1)
+  · exact not_token program own (h ▸ moved.destination.1)
+
 theorem bid_fine (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
     (own : (d.c.acctOrEmpty k).owner = d.pid) : Fine d.pid d.c d.committed k := by
   have allowed := SubmitBid.onlyIf.1 d ok
   have counts := SubmitBid.countsTheBid d ok
-  have moved := SubmitBid.tokensArrive d ok
   by_cases isEpoch : k = d.epoch.key
   · subst isEpoch
     have new := counts.2.2.2.2.2
@@ -53,13 +64,26 @@ theorem bid_fine (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ spl
       decide
     · rw [now, new.2.2.2]
       decide
-  refine fine_same (SubmitBid.nothingElseChanges d ok k fun listed => ?_)
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with h | h | h | h
-  · exact isEpoch h
-  · exact isReceipt h
-  · exact not_token program own (h ▸ moved.source.1)
-  · exact not_token program own (h ▸ moved.destination.1)
+  exact (bid_rest d ok program k own isEpoch isReceipt).fine
+
+theorem settle_rest (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
+    (own : (d.c.acctOrEmpty k).owner = d.pid) (isConfig : k ≠ d.config.key) (isEpoch : k ≠ d.epoch.key) :
+    Only d.c d.committed k := by
+  have changes := SettleEpoch.nothingElseChanges d ok
+  refine .same (changes.2.2.2 k fun listed => ?_)
+  rcases List.mem_append.mp listed with h | h
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h
+    · exact isConfig h
+    · exact isEpoch h
+  split at h
+  · exact nomatch h
+  next bids =>
+    have burned := SettleEpoch.tokensAreBurned d ok bids
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h
+    · exact not_token program own (h ▸ burned.source.1)
+    · exact not_token program own (h ▸ burned.mintAccount.1)
 
 theorem settle_fine (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
     (own : (d.c.acctOrEmpty k).owner = d.pid) : Fine d.pid d.c d.committed k := by
@@ -92,20 +116,41 @@ theorem settle_fine (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       decide
     · rw [now, new.2.2.2]
       decide
-  refine fine_same (changes.2.2.2 k fun listed => ?_)
+  exact (settle_rest d ok program k own isConfig isEpoch).fine
+
+theorem claim_rest (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
+    (own : (d.c.acctOrEmpty k).owner = d.pid) (isConfig : k ≠ d.config.key) (isReceipt : k ≠ d.receipt.key) :
+    Only d.c d.committed k := by
+  have allowed := ClaimQuote.onlyIf.1 d ok
+  have closes := ClaimQuote.closesTheReceipt d ok
+  by_cases isBidder : k = d.bidder.key
+  · subst isBidder
+    have more := closes.2.1
+    have funded : d.receipt.old.lamports ≠ 0 := allowed.receipt.1.1
+    have positive : d.receipt.old.lamports.toNat ≠ 0 := fun zero => funded (UInt64.toNat_inj.mp zero)
+    have alive : d.bidder.new.lamports ≠ 0 := fun zero => by
+      rw [zero] at more
+      change 0 = _ at more
+      omega
+    have now : d.committed.acctOrEmpty d.bidder.key = d.bidder.new := (d.after_survivor ok alive).symm
+    refine ⟨d.bidder.new.lamports, ?_, now.trans closes.2.2⟩
+    change d.bidder.old.lamports.toNat ≤ _
+    omega
+  refine .same (ClaimQuote.nothingElseChanges d ok k fun listed => ?_)
   rcases List.mem_append.mp listed with h | h
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h
+    rcases h with h | h | h
     · exact isConfig h
-    · exact isEpoch h
+    · exact isReceipt h
+    · exact isBidder h
   split at h
   · exact nomatch h
-  next bids =>
-    have burned := SettleEpoch.tokensAreBurned d ok bids
+  next some_ =>
+    have moved := ClaimQuote.tokensArrive d ok some_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with h | h
-    · exact not_token program own (h ▸ burned.source.1)
-    · exact not_token program own (h ▸ burned.mintAccount.1)
+    · exact not_token program own (h ▸ moved.source.1)
+    · exact not_token program own (h ▸ moved.destination.1)
 
 theorem claim_fine (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
     (notSystem : d.pid ≠ systemProgId) (k : Pubkey) (own : (d.c.acctOrEmpty k).owner = d.pid) :
@@ -137,33 +182,6 @@ theorem claim_fine (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ 
     · rw [show (d.committed.acctOrEmpty d.receipt.key).data.size = 0 from closed.2.1]
       decide
     · exact absurd (still.symm.trans closed.2.2) notSystem
-  by_cases isBidder : k = d.bidder.key
-  · subst isBidder
-    have more := closes.2.1
-    have funded : d.receipt.old.lamports ≠ 0 := allowed.receipt.1.1
-    have positive : d.receipt.old.lamports.toNat ≠ 0 := fun zero => funded (UInt64.toNat_inj.mp zero)
-    have alive : d.bidder.new.lamports ≠ 0 := fun zero => by
-      rw [zero] at more
-      change 0 = _ at more
-      omega
-    have now : d.committed.acctOrEmpty d.bidder.key = d.bidder.new := (d.after_survivor ok alive).symm
-    refine fine_lamports (l := d.bidder.new.lamports) (now.trans closes.2.2) ?_
-    change d.bidder.old.lamports.toNat ≤ _
-    omega
-  refine fine_same (ClaimQuote.nothingElseChanges d ok k fun listed => ?_)
-  rcases List.mem_append.mp listed with h | h
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h
-    · exact isConfig h
-    · exact isReceipt h
-    · exact isBidder h
-  split at h
-  · exact nomatch h
-  next some_ =>
-    have moved := ClaimQuote.tokensArrive d ok some_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h
-    · exact not_token program own (h ▸ moved.source.1)
-    · exact not_token program own (h ▸ moved.destination.1)
+  exact (claim_rest d ok program k own isConfig isReceipt).fine
 
 end Percolator.Reward.Proofs.History

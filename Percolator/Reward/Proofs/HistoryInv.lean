@@ -104,14 +104,25 @@ theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (zeroed : Assign
   · rw [zero own]
     decide
 
+/-- Nothing but lamports changed, and they did not fall. -/
+def Only (c c' : Chain) (k : Pubkey) : Prop := ∃ l : UInt64, (c.acctOrEmpty k).lamports.toNat ≤ l.toNat ∧
+  c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := l }
+
+theorem Only.same (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Only c c' k :=
+  ⟨(c.acctOrEmpty k).lamports, Nat.le_refl _, same⟩
+
+theorem Only.fine (only : Only c c' k) : Fine pid c c' k := by
+  obtain ⟨l, more, same⟩ := only
+  exact fine_lamports same more
+
 /-- The handler did not write the account, and its call took nothing from the program's accounts. -/
-theorem fine_untouched {c₁ : Chain} {writes : List (Pubkey × HandlerContract.Contract.Words)}
+theorem Only.of_untouched {c₁ : Chain} {writes : List (Pubkey × HandlerContract.Contract.Words)}
     (wrote : Wrote c c₁ pid writes) (kept : OursKept pid c₁ c') (out : k ∉ writes.map Prod.fst)
-    (own : (c.acctOrEmpty k).owner = pid) : Fine pid c c' k := by
+    (own : (c.acctOrEmpty k).owner = pid) : Only c c' k := by
   have same : c₁.acctOrEmpty k = c.acctOrEmpty k := wrote.others k out
   obtain ⟨is, more⟩ := kept k (by rw [same, own])
   rw [same] at is more
-  exact fine_lamports is (UInt64.le_iff_toNat_le.mp more)
+  exact ⟨_, UInt64.le_iff_toNat_le.mp more, is⟩
 
 /-- The account is no config before or after, and what it holds after is no DEX of Core. -/
 theorem fine_other (before : (c.acctOrEmpty k).data.size ≠ Reward.Rec.Reward.size.toNat)

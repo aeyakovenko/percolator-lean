@@ -15,14 +15,43 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
 open Percolator.Reward.Audit.StartEpoch
 
+/-- Apart from the config and the epoch it takes nothing from an account of the program. -/
+theorem start_rest (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (own : (d.c.acctOrEmpty k).owner = d.pid)
+    (isConfig : k ≠ d.config.key) (isEpoch : k ≠ d.epoch.key) : Only d.c d.committed k := by
+  have allowed := StartEpoch.onlyIf.1 d ok
+  have other : d.core.key ≠ d.pid := by
+    rw [allowed.accounts.1]
+    exact ((inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩).core
+  obtain ⟨x, a, b, r⟩ := StartEpoch.ran d ok
+  have routed : RanCalling startEpochEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩ := d.ran ok
+    rw [StartEpoch.dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
+    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩
+  obtain ⟨-, inner⟩ := RanCalling.exactly d.fits routed (by decide)
+  have called : RanCalling StartEpoch.startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    rw [← show handleStartEpoch = StartEpoch.startEntry from funext StartEpoch.handle_eq]
+    exact inner
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => startEpoch) (fun _ => StartEpoch.start_safe _)
+    (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
+  have inputs := r.isInputs count
+  have program : x.key claimCall.progSlot = d.core.key := r.named.core
+  obtain ⟨c₁, wrote, ours⟩ := kept (inputs ▸ program.symm ▸ other)
+  refine Only.of_untouched wrote ours (fun listed => ?_) own
+  obtain ⟨p, member, is⟩ := List.mem_map.mp listed
+  obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member
+  rw [← inputs] at is
+  revert is
+  match i with
+  | 0 => exact fun h => isConfig (h.symm.trans r.named.config)
+  | 1 => exact fun h => isEpoch (h.symm.trans r.named.epoch)
+
 theorem start_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (own : (d.c.acctOrEmpty k).owner = d.pid) :
     Fine d.pid d.c d.committed k := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have changes := StartEpoch.nothingElseChanges d ok
   have opened := StartEpoch.opensTheNextEpoch d ok
-  have other : d.core.key ≠ d.pid := by
-    rw [allowed.accounts.1]
-    exact ((inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩).core
   have config : d.committed.acctOrEmpty d.config.key = d.config.new :=
     (d.after_survivor ok changes.2.2.1.1).symm
   have epoch : d.committed.acctOrEmpty d.epoch.key = d.epoch.new :=
@@ -51,29 +80,6 @@ theorem start_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (ow
       decide
     · rw [epoch, new.2.2.2]
       decide
-  obtain ⟨x, a, b, r⟩ := StartEpoch.ran d ok
-  have routed : RanCalling startEpochEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
-      recorded⟩ := d.ran ok
-    rw [StartEpoch.dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
-    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
-      recorded⟩
-  obtain ⟨-, inner⟩ := RanCalling.exactly d.fits routed (by decide)
-  have called : RanCalling StartEpoch.startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    rw [← show handleStartEpoch = StartEpoch.startEntry from funext StartEpoch.handle_eq]
-    exact inner
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => startEpoch) (fun _ => StartEpoch.start_safe _)
-    (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
-  have inputs := r.isInputs count
-  have program : x.key claimCall.progSlot = d.core.key := r.named.core
-  obtain ⟨c₁, wrote, ours⟩ := kept (inputs ▸ program.symm ▸ other)
-  refine fine_untouched wrote ours (fun listed => ?_) own
-  obtain ⟨p, member, is⟩ := List.mem_map.mp listed
-  obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member
-  rw [← inputs] at is
-  revert is
-  match i with
-  | 0 => exact fun h => isConfig (h.symm.trans r.named.config)
-  | 1 => exact fun h => isEpoch (h.symm.trans r.named.epoch)
+  exact (start_rest d ok inv k own isConfig isEpoch).fine
 
 end Percolator.Reward.Proofs.History
