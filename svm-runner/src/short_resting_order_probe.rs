@@ -149,3 +149,12 @@ fn short_resting_order_that_closes_enough_fills() {
     assert!(o.lena.0 < o.lena_need);
     assert_eq!((o.result.as_str(), o.lena.0 - o.lena.1), ("ok", 12 * U));
 }
+
+/// The same order one step dearer for Lena: selling all 6 B at 86 costs 24, leaving 16 of cash, under the 20.8 of
+/// initial margin on A. Refused today: the payer check counts cash only.
+#[test]
+fn short_resting_order_that_leaves_too_little_cash() {
+    let o = fill_order(true, false, true, (1, 6 * U, 86 * U));
+    println!("RESULT q3 {}: Lena {} -> {}", o.result, o.lena.0, o.lena.1);
+    assert!(o.result != "ok" && o.lena.0 == o.lena.1);
+}
