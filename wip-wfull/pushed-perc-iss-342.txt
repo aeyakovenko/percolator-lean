@@ -88,3 +88,5 @@ wsteps-op11-trade
 takeover-program
 wrip-takeover
 core-386-wwalk-4a
+core-386-wwalk-rows-merge
+wwords-sane-margin
