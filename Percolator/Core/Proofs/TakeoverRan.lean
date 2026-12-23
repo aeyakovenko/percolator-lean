@@ -483,6 +483,10 @@ theorem flags_add : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool,
     flagsOf n.val k.val s + 1 = flagsOf n.val (k.val + 1) s := by
   decide
 
+theorem flags_len : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool,
+    flagsOf n.val k.val s >>> 16 &&& 65535 = UInt64.ofNat n.val := by
+  decide
+
 /-! ### After the call -/
 
 theorem fold_filter {α β ε : Type} {f : β → α → Except ε β} {p : α → Bool}
@@ -608,7 +612,8 @@ theorem top_one {x : Query.Inputs (Fin 4)} {d d' : OfferCall.Done St} {e : Trail
 
 /-- A call that was accepted asked for exactly one passed market. -/
 structure After (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) (out : List (Pubkey × ByteArray))
-    (e : TrailEntry) (i : Nat) : Prop where
+    (n : Nat) (e : TrailEntry) (i : Nat) : Prop where
+  len : b.read.len = 1 + 8 * UInt64.ofNat n
   at_ : (e, i) ∈ x.rest.zipIdx
   asked : call.legOf x i ≠ 0
   only : x.rest.zipIdx.filter (fun a => call.traded x a.2) = [(e, i)]
@@ -629,7 +634,7 @@ structure After (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) (out : 
 
 theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out : List (Pubkey × ByteArray)}
     {n : Nat} {stale : Bool} (short : x.rest.length ≤ 16) (hn : n ≤ 16) (flags : b.state.flags = flagsOf n 0 stale)
-    (ran : call.after x x b () = .ok out) : ∃ e i, After x b out e i := by
+    (ran : call.after x x b () = .ok out) : ∃ e i, After x b out n e i := by
   unfold OfferCall.after at ran
   dsimp only at ran
   obtain ⟨d1, stepped, ran⟩ := Join.bind_ok.mp ran
@@ -698,7 +703,7 @@ theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out :
     (show List.mapM (OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker) [88, 72, 80] =
       .ok makerSums from maker)
   simp only [call, atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at checked
-  obtain ⟨_, one, _, -, value⟩ := checked
+  obtain ⟨_, one, _, length, value⟩ := checked
   have low := (flags_read ⟨n, by omega⟩ ⟨F.length, by omega⟩ stale).1
   dsimp only at low
   rw [← count_, ← same, beq_iff_eq.mp one] at low
@@ -713,7 +718,14 @@ theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out :
   cases rest
   obtain ⟨m2', top_, rest⟩ := Join.bind_ok.mp topped
   cases rest
-  refine ⟨e, i, ?_, ?_, found, d1, d3, lockT, mmT, imT, lockL, mmL, imL, step_one asked step_, top_one asked top_,
+  have len : b.read.len = 1 + 8 * UInt64.ofNat n := by
+    have passed_ := flags_len ⟨n, by omega⟩ 1 stale
+    have one_ : d1.state.flags = flagsOf n 1 stale := count_
+    dsimp only at passed_
+    rw [show ((1 : Fin 16).val) = 1 from rfl, ← one_, ← same] at passed_
+    rw [← passed_]
+    exact beq_iff_eq.mp length
+  refine ⟨e, i, len, ?_, ?_, found, d1, d3, lockT, mmT, imT, lockL, mmL, imL, step_one asked step_, top_one asked top_,
     (congrArg St.capT same).symm, t1, t2, t3, m1, m2, m3, ?_⟩
   · have : (e, i) ∈ x.rest.zipIdx.filter fun a => call.traded x a.2 := by
       rw [found]

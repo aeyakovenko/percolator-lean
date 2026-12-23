@@ -496,6 +496,15 @@ theorem same_ite {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) (a b : N
   · rw [ite_eq_left hp, ite_eq_left (h.mp hp)]
   · rw [ite_eq_right hp, ite_eq_right (fun hq => hp (h.mpr hq))]
 
+/-- What is asked: at one passed market, and the data has 8 bytes for each. -/
+structure Asked (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (count : 4 ≤ ms.length) (b : OfferCall.Asked Read St) (e : TrailEntry) (i : Nat) : Prop where
+  at_ : (e, i) ∈ (inp c ms sg ix pid count).rest.zipIdx
+  asked : call.legOf (inp c ms sg ix pid count) i ≠ 0
+  only : (inp c ms sg ix pid count).rest.zipIdx.filter (fun a => call.traded (inp c ms sg ix pid count) a.2) =
+    [(e, i)]
+  len : b.read.len = 1 + 8 * UInt64.ofNat (inp c ms sg ix pid count).rest.length
+
 open Classical in
 /-- **An accepted `call` is a takeover.** `c'` is the chain with the replies of the call written. -/
 theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read St}
@@ -504,9 +513,9 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
     (did : call.before (inp c ms sg ix pid count) c.slot = .ok b)
     (done : call.after (inp c ms sg ix pid count) (inp c ms sg ix pid count) b () = .ok out)
     (replied : OfferCall.Replied c c c' pid out) :
-    ∃ (market : Pubkey) (asks : UInt64),
-      let h : TakeoverText.Hit := ⟨c, c', pid, (inp c ms sg ix pid count).key 0, market,
-        (inp c ms sg ix pid count).key 1, (inp c ms sg ix pid count).key 2, asks⟩
+    ∃ (e : TrailEntry) (i : Nat), Asked c ms sg ix pid count b e i ∧
+      let h : TakeoverText.Hit := ⟨c, c', pid, (inp c ms sg ix pid count).key 0, e.key,
+        (inp c ms sg ix pid count).key 1, (inp c ms sg ix pid count).key 2, call.legOf (inp c ms sg ix pid count) i⟩
       TakeoverDone.Done h ∧ TakeoverDone.Signed h (.ours ms sg ix []) := by
   have B := before_facts count bounds sane did
   generalize hx : inp c ms sg ix pid count = x at *
@@ -896,7 +905,9 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
       exact sumM2
     · rw [← eqQ.2.2]
       exact sumM3
-  refine ⟨e.key, call.legOf x i, ?_, ?_⟩
+  refine ⟨e, i, ?_, ?_, ?_⟩
+  · rw [← hx] at A
+    exact ⟨A.at_, A.asked, A.only, A.len⟩
   · refine
       { two := B.two
         slot := replied.slot
@@ -964,7 +975,7 @@ theorem ran_accepted {entry : Ptr → SolanaM Unit} (ran : call.RanDirect entry 
   have saneHere := sane (ms[0]'(Nat.lt_of_lt_of_le (by decide) count)) (by
     rw [List.head?_eq_getElem?, List.getElem?_eq_getElem]
     rfl)
-  obtain ⟨market, asks, done_⟩ := accepted count bounds (dex ▸ saneHere) did done replied
+  obtain ⟨e, i, -, done_⟩ := accepted count bounds (dex ▸ saneHere) did done replied
   exact ⟨none_, _, rfl, rfl, rfl, done_⟩
 
 end Percolator.Core.Proofs.TakeoverRan
