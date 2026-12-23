@@ -382,4 +382,46 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     rw [jNat] at at_
     exact at_
 
+/-- The rows of one request, one after the other. -/
+theorem answers_from (now : UInt64) (ix : ByteArray) : ∀ (count start : Nat) (book new : ByteArray),
+    start + count ≤ 8 → book.size = 896 → ∀ s : Orders, (∀ n < 8, (view book).order n = s n) →
+    (List.range' start count).foldlM
+      (fun t j => answerQ now (MatcherRequest.row ix j) (16 + 16 * UInt64.ofNat j) t) book = .ok new →
+    ∃ quotes s', Answers now s ((List.range' start count).map (MatcherRequest.row ix)) quotes s' ∧
+      (∀ n < 8, (view new).order n = s' n) ∧
+      (∀ j < count, quotes[j]? = some ((view new).quote (start + j))) ∧
+      (∀ j < 8, j < start ∨ start + count ≤ j → (view new).quote j = (view book).quote j) ∧
+      byteArrayReadU32 new 0 = byteArrayReadU32 book 0 ∧ (view new).head = (view book).head ∧ new.size = 896 := by
+  intro count
+  induction count with
+  | zero =>
+    intro start book new _ size s agree ran
+    injection ran with ran
+    subst ran
+    exact ⟨[], s, rfl, agree, fun j h => absurd h (by omega), fun _ _ _ => rfl, rfl, rfl, size⟩
+  | succ count ih =>
+    intro start book new inside size s agree ran
+    rw [List.range'_succ, List.foldlM_cons] at ran
+    cases one : answerQ now (MatcherRequest.row ix start) (16 + 16 * UInt64.ofNat start) book with
+    | error e => rw [one] at ran; cases ran
+    | ok mid =>
+    rw [one] at ran
+    obtain ⟨a, s1, first, midSize, orders, quotes, marker, head⟩ :=
+      answer_quote now _ book mid start (by omega) size s agree one
+    obtain ⟨rest, s', more, orders', quotes', kept, marker', head', size'⟩ :=
+      ih (start + 1) mid new (by omega) midSize s1 orders ran
+    refine ⟨a :: rest, s', ?_, orders', fun j hj => ?_, fun j hj away => ?_, marker'.trans marker,
+      head'.trans head, size'⟩
+    · rw [List.range'_succ, List.map_cons]
+      exact ⟨s1, first, more⟩
+    · cases j with
+      | zero =>
+        have here := kept start (by omega) (.inl (by omega))
+        rw [quotes start (by omega), ite_eq_left rfl] at here
+        rw [Nat.add_zero, here]
+        rfl
+      | succ j =>
+        rw [List.getElem?_cons_succ, quotes' j (by omega), show start + 1 + j = start + (j + 1) by omega]
+    · rw [kept j hj (by omega), quotes j hj, ite_eq_right (by omega)]
+
 end Percolator.LimitBook

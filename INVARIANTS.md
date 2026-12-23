@@ -241,7 +241,7 @@ Scope notes:
 - **Incentives issuance.** What the program promises about issuance is in the row above. The older registry statements
   in [`AbstractIncentivesSpecs`](Percolator/Verify/AbstractIncentivesSpecs.lean) about registration and claim histories
   are arithmetic only, and marked so.
-- **LimitMatcher OCO.** [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L205)
+- **LimitMatcher OCO.** [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L208)
   relates the returned fill to the partner’s remaining quantity and proves deactivation on a covering fill.
   [`limitMatcher_oco_fill_cancels_sibling`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L192) only shows that an inactive slot does not fill.
 - **OracleAdapter hybrid horizon** ([`oracleAdapter_hybrid_ah_horizon_bounded`](Percolator/Verify/TypedCompanionFixes.lean#L110)) is

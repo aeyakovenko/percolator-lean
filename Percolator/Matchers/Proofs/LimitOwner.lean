@@ -143,7 +143,7 @@ theorem Change.grows {sg : List Pubkey} {old new : ByteArray} (change : Change s
   | cancelAll d allowed _ olds _ signersIs =>
     obtain ⟨-, -, byOwner⟩ := allowed
     exact (owned d _ _ byOwner olds signersIs).elim
-  | fill d effect olds news =>
+  | quoted d effect olds news =>
     obtain ⟨answers, s', promised, -, -, orders, -⟩ := effect
     subst olds news
     obtain ⟨-, -, -, shrinks, -⟩ := answers_take _ _ _ _ _ promised
@@ -198,7 +198,7 @@ theorem neverGrows : Audit.NeverGrows := by
   exact (unsigned_path dep reached.1 _ k path book rfl).2.2 i small
 
 /-- What one fill of the row takes comes off the order, also if it is read on the chain after it. -/
-theorem fill_taken (dep : Deployment) (entryIs : dep.entrypoint = entry) (k : Pubkey) (d : Fill) (slot : Nat → Nat)
+theorem quote_taken (dep : Deployment) (entryIs : dep.entrypoint = entry) (k : Pubkey) (d : Quoting) (slot : Nat → Nat)
     (book : IsBook (d.c.acctOrEmpty k) dep.progId) (stepped : Stepped dep d) (key : d.book.key = k)
     (attributed : Attributes d slot) :
     IsBook (d.committed.acctOrEmpty k) dep.progId ∧
@@ -213,7 +213,7 @@ theorem fill_taken (dep : Deployment) (entryIs : dep.entrypoint = entry) (k : Pu
   rw [olds] at sums
   have news : (d.committed.acctOrEmpty k).data = d.book.new.data ∨ d.committed = d.c ∧ d.after = d.c := by
     by_cases ok : d.ok
-    · obtain ⟨-, -, only, others⟩ := fill_both d ok
+    · obtain ⟨-, -, only, others⟩ := quote_both d ok
       rcases on_key d ok 0 k only others with ⟨no, -⟩ | ⟨-, is, -⟩
       · exact absurd key.symm no
       · exact .inl (by rw [is])
@@ -247,7 +247,7 @@ theorem neverBeyondSize : Audit.NeverBeyondSize := by
     obtain ⟨d, slot⟩ := f
     obtain ⟨⟨between, path⟩, stepped, key, attributed, more⟩ := row
     obtain ⟨there, owner, grows⟩ := unsigned_path dep entryIs w k path book who
-    obtain ⟨after, same, sums⟩ := fill_taken dep entryIs k d slot there stepped key attributed
+    obtain ⟨after, same, sums⟩ := quote_taken dep entryIs k d slot there stepped key attributed
     intro i small
     have tail := ih d.committed after (same.trans owner) more i small
     have head := sums i small

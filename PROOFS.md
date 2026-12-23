@@ -386,7 +386,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 - **OracleAdapter hybrid horizon** ([`oracleAdapter_hybrid_ah_horizon_bounded`](Percolator/Verify/TypedCompanionFixes.lean#L110)) is
   helper-level: it is not linked to Core's `lastOracleSlot` or to wind-down.
 - **LimitMatcher OCO.** [`limitMatcher_oco_fill_cancels_sibling`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L192) only shows that an
-  inactive slot does not fill. For the linked write, see [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L205).
+  inactive slot does not fill. For the linked write, see [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L208).
 
 The insurance ledger refinement
 [`combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L94) interleaves the compiled
@@ -1290,7 +1290,7 @@ Scope notes that the bundles themselves state:
   `quoteBody_risk_and_header` is not a conjunct of the bundle.
 - **Incentives "conservation" is an issuance cap.** Rewards are minted against a schedule, not paid from a
   pre-funded pool.
-- **OCO partner decrement.** [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L205)
+- **OCO partner decrement.** [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L208)
   derives the exact saturating subtraction from the final quote, for every offer that a successful
   `FillOrders` call answers. The linked order must be another live order of the same market. A partner
   that is used up is deactivated and both links are cleared.

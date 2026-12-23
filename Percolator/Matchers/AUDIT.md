@@ -41,7 +41,7 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 | `Percolator.OracleAmmMatcher` | 1,342L | 305L | 274L (11 `#guard`s) |
 | Shared Callee Contract & Master Bundle | +344L (`Impl/Common.lean`) | +232L | — |
 
-`Percolator.LimitBook` is `LimitBook.lean` and `LimitBook/{Words,Records,Fill,FillStep}.lean`.
+`Percolator.LimitBook` is `LimitBook.lean` and `LimitBook/{Words,Records,Fill,QuoteStep}.lean`.
 
 ---
 
@@ -72,10 +72,10 @@ Defined once in [`Percolator/Matchers/Audit/Common.lean`](Audit/Common.lean) and
   request sequence `byteArrayReadU64 ix 24 = preSeq + 1`:
   - `matcher_returns_ok`: M3 implies `MatcherReturnOk` under `PropAskHeadroom ix` (`offerIsBuying = false ∨ markP + markP * maxMove / BPS_DEN ≤ MAX_PRICE` — see Boundary #1 below).
   - `oracleAmm_returns_ok`: A2 implies `MatcherReturnOk` with zero extra headroom premise.
-  - The Limit book: [`Proofs/LimitReturn.lean`](Proofs/LimitReturn.lean) proves `MatcherReturnOk` for every successful
-    `FillOrders`. **Open ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)):** Core checks the reply
-    itself, so a wrong answer cannot cost money, but that Core's call of the Limit book goes through is shown by tests
-    only. Tests are not a promise.
+  - The Limit book: `QuoteGoodAnswer` of [`Audit/LimitBook.lean`](Audit/LimitBook.lean) says that every successful
+    quote leaves a good answer to Percolator's request (`MatcherRequest.GoodAnswer`).
+    **Open ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)):** that Core's call of the Limit book
+    goes through is shown by tests only. Tests are not a promise.
 - **Generic CPI bridge (`cpi_of_dispatch`):** Given any `calleeProg : SvmProgram` and
   `ExtraPre : (UInt64 → UInt8) → CpiInvocation → Prop` satisfying `MatcherDispatchSvmSpec calleeProg ExtraPre`,
   any invocation with matching callee program identity (`isProgInv calleeProgId mem inv`),
@@ -126,7 +126,7 @@ promises (M4, A4) hold unconditionally without `Live c ms`.
   (`OracleAmmQuote`) are **permissionless** (0 signers required — anyone may invoke Op 2 directly
   or via Core Op 23 CPI to refresh the quote return buffer in `ctx`). Core Op 23 authenticates
   the CPI return via `reqSeq = preSeq + 1` and the pinned `lpPfl.matcherCtx`.
-- `FillOrders` of the Limit book mutates resting orders, so it is **not** permissionless: it reads Solana's
+- `Quote` of the Limit book uses up resting orders, so it is **not** permissionless: it reads Solana's
   `Sysvar1nstructions` and requires that the running top-level instruction is Percolator's `TradeWithMatcher` on the
   book's `percolatorProg`, naming the book's DEX, the book and a portfolio of the book's owner that names it.
 
@@ -149,9 +149,10 @@ The list of promises in plain English is the header of [`Audit/LimitBook.lean`](
 |---|---|---|
 | `OnlySixCalls`, `AccountCounts` | Only opcodes 0 to 5, with exactly their accounts | `LimitSentences`, `LimitPromises` |
 | `OnlyIf`, `Effects` | Success means allowed, and changes exactly the book as written | `LimitPromises` |
-| `Works`, `FillWorks` | Every allowed call goes through (a fill: of a book the program made, offers with a band in range) | `LimitPromises`, `LimitHistory` |
-| `SomeFill` | A book made by `InitBook` and `PlaceOrder` takes a fill that gets a size | `LimitExample` |
-| `LimitAndSize`, `NeverBeyondSize` | Never a worse price than the limit, never more than the order has, over all fills | `LimitSentences`, `LimitOwner` |
+| `Works`, `QuoteWorks` | Every allowed call goes through (a quote: of a book the program made, rows with a band in range) | `LimitPromises`, `LimitHistory` |
+| `SomeQuote` | A book made by `InitBook` and `PlaceOrder` quotes a size | `LimitExample` |
+| `QuoteGoodAnswer` | The answer carries the request's number and, for every row, a price and a quantity Core accepts | `LimitSentences` |
+| `LimitAndSize`, `NeverBeyondSize` | Never a worse price than the limit, never more than the order has, over all quotes | `LimitSentences`, `LimitOwner` |
 | `NeverGrows`, `LinksAreMutual`, `OwnerStays` | Without the owner no order grows; links stay mutual; the book's keys never change | `LimitOwner`, `LimitLinks` |
 | `MarketOrderPrice` | Orders without a limit trade within their slippage of the mark and the market's band | `LimitPromises` |
 
@@ -184,8 +185,7 @@ lake build --wfail \
   Percolator.Matchers.Abi.LimitMatcher \
   Percolator.Matchers.Abi.OracleAmmMatcher \
   Percolator.Matchers.Proofs.MatchersAll \
-  Percolator.Matchers.Proofs.LimitExample \
-  Percolator.Matchers.Proofs.LimitReturn
+  Percolator.Matchers.Proofs.LimitExample
 ```
 
 Verified outputs from `Percolator/Matchers/Proofs/MatchersAll.lean`:
@@ -204,7 +204,7 @@ Verified outputs from `Percolator/Matchers/Proofs/MatchersAll.lean`:
 1. **Lean 4 Kernel & Standard Axioms:** Strictly `[propext, Classical.choice, Quot.sound]` (zero `sorry`, `admit`, `native_decide`, `bv_decide`, or custom axioms).
 2. **`LeanSVM` Execution Semantics & `AgaveTxBounds`:** Faithfulness of `LeanSVM`'s `SvmState`, `serializeTx`, `commitTx`, `calleeLinkedProgramCpiHandler`, and `AgaveTxBounds` to the Agave Solana runtime, plus Lean-to-sBPF lowering.
 3. **`Live c ms` Premise:** The successful-execution promises of the quote matchers assume writable transaction accounts have non-zero lamports (`Live c ms`), matching rent-exempt Solana accounts in production.
-4. **Solana Sysvars (`Clock`, `Instructions`):** The runtime faithfully supplies `c.slot` and `c.unixTimestamp` via `Clock` (Limit book `CrankTrailing`, `OracleAmmMatcher` Ops 0/2/3/4) and genuine instruction introspection data under the `Instructions` sysvar key (Limit book `FillOrders`).
+4. **Solana Sysvars (`Clock`, `Instructions`):** The runtime faithfully supplies `c.slot` and `c.unixTimestamp` via `Clock` (Limit book `CrankTrailing`, `OracleAmmMatcher` Ops 0/2/3/4) and genuine instruction introspection data under the `Instructions` sysvar key (Limit book `Quote`).
 5. **Explicit Counterparty & Operator Trust Model:**
    - **EOA LP / Matcher Owner (`PropAMM`, Limit book):** The LP `owner` chooses spreads, `maxFillQty`, pause state, and resting orders. Takers do **not** trust the matcher owner for custody (matchers are zero-custody / zero-CPI) or for price safety beyond the taker's own `takerLim` / `maxMove` checks enforced by `Percolator.Core` Op 23. Conversely, an LP binding `lpPfl.matcherCtx` trusts the matcher program and its configured `owner` (or, for `OracleAmmMatcher`, its zero-owner immutable config chosen at Op 0 `InitOracleAmm`) to quote quotes that the LP is willing to take.
    - **Oracle Feed Operators (`OracleAmmMatcher`):** `OracleAmmMatcher` binds each allowlisted market slot to a PDA-authenticated `OracleAdapter` feed account and enforces freshness (`FeedFreshOk`) and confidence bounds (`maxConfBps`), but trusts the underlying Pyth / Chainlink / Switchboard / custom feed publisher not to report a manipulated fresh price within `maxConfBps`.

@@ -11,7 +11,7 @@ inductive Change (sg : List Pubkey) (old new : ByteArray) : Prop
   | same (is : new = old)
   | place (d : Place) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
       (news : d.book.new.data = new) (signers : d.sg = sg)
-  | fill (d : Fill) (effect : d.Effect) (olds : d.book.old.data = old) (news : d.book.new.data = new)
+  | quoted (d : Quoting) (effect : d.Effect) (olds : d.book.old.data = old) (news : d.book.new.data = new)
   | cancel (d : Cancel) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
       (news : d.book.new.data = new) (signers : d.sg = sg)
   | cancelAll (d : CancelAll) (allowed : d.Allowed) (effect : d.Effect) (olds : d.book.old.data = old)
@@ -25,7 +25,7 @@ theorem Change.head {sg : List Pubkey} {old new : ByteArray} (change : Change sg
   cases change with
   | same is => exact .inl (is ▸ rfl)
   | place d _ effect olds news _ => exact .inl (olds ▸ news ▸ effect.1)
-  | fill d effect _ news =>
+  | quoted d effect _ news =>
     obtain ⟨_, _, _, marked, _⟩ := effect
     exact .inr (news ▸ marked)
   | cancel d _ effect olds news _ => exact .inl (olds ▸ news ▸ effect.1)
@@ -41,7 +41,7 @@ theorem Change.keys {sg : List Pubkey} {old new : ByteArray} (change : Change sg
   cases change with
   | same is => subst is; exact ⟨rfl, rfl, rfl⟩
   | place d _ effect olds news _ => subst olds news; exact same effect.2.1
-  | fill d effect olds news =>
+  | quoted d effect olds news =>
     obtain ⟨_, _, _, _, headIs, _⟩ := effect
     subst olds news
     rw [headIs]
@@ -119,10 +119,10 @@ theorem book_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c' : 
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is
       · exact keep _ is (olds ▸ only.2.2) (.place d allowed effect olds rfl rfl)
-    · obtain ⟨-, effect, only, others⟩ := fill_both d ok
+    · obtain ⟨-, effect, only, others⟩ := quote_both d ok
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is
-      · exact keep _ is (olds ▸ only.2.2) (.fill d effect olds rfl)
+      · exact keep _ is (olds ▸ only.2.2) (.quoted d effect olds rfl)
     · obtain ⟨allowed, effect, only, others⟩ := cancel_both d ok
       rcases on_key d ok 0 k only others with ⟨-, is⟩ | ⟨-, is, olds⟩
       · exact other is

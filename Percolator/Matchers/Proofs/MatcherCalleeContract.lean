@@ -9,7 +9,7 @@ import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 Unified Op 23 (`TradeWithMatcher`) callee contract proofs:
 1. Chain-level `MatcherReturnOk` corollaries for both quote matchers
    (`matcher_returns_ok`, `oracleAmm_returns_ok`). The Limit book's is
-   `Percolator.LimitBook.Proofs.limitMatcher_returns_ok` (`Proofs.LimitReturn`).
+   `QuoteGoodAnswer` of `Percolator.Matchers.Audit.LimitBook`.
 2. Generic `cpi_of_dispatch` bridge lifting ANY `MatcherDispatchSvmSpec`-certified
    matcher `dispatch` to `MatcherCpiReturnOk` over `calleeLinkedProgramCpiHandler`
    so Core Op 23 can consume `MatcherCpiReturnOk` directly with zero assumed CPI laws.

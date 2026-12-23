@@ -1,7 +1,7 @@
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Matchers.Proofs.LimitPromises
 
-/-! # One history with a fill: `InitBook`, `PlaceOrder`, `FillOrders` -/
+/-! # One history with a quote: `InitBook`, `PlaceOrder`, `Quote` -/
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs.Example
@@ -43,11 +43,11 @@ def chain (who : Pubkey) : Chain := WitnessAuto.mkChain 10 [bookAcct who, dexAcc
 
 def dep : Deployment := Deployment.anyone pid entry (fun _ => False) (fun _ => False)
 
-/-- Offer: take up to 300 of market 1, buying, mark 1_000_000, band 5 percent. -/
-def fillData : ByteArray :=
-  ⟨#[2, 1] ++ (List.replicate 14 0).toArray ++ (u64ToLeBytes 10).toArray ++ (u64ToLeBytes 77).toArray ++
-    #[0, 1, 0, 0, 0, 0, 0, 0] ++ (u64ToLeBytes 1).toArray ++ (u64ToLeBytes 300).toArray ++
-    (u64ToLeBytes 0).toArray ++ (u64ToLeBytes 1000000).toArray ++ (u64ToLeBytes 500).toArray⟩
+/-- Percolator's request: the taker buys up to 300 of market 1, mark 1_000_000, band 5 percent. -/
+def quoteData : ByteArray :=
+  ⟨#[2, 1] ++ (List.replicate 6 0).toArray ++ (u64ToLeBytes 77).toArray ++ #[1, 0, 0, 0, 0, 0, 0, 0] ++
+    (u64ToLeBytes 1).toArray ++ (u64ToLeBytes 300).toArray ++ (u64ToLeBytes 1000000).toArray ++
+    (u64ToLeBytes 500).toArray ++ (u64ToLeBytes 0).toArray⟩
 
 /-- A limit order: sell 500 of market 1 at 1_000_000. -/
 def placeData : ByteArray :=
@@ -191,7 +191,7 @@ theorem init_allowed : initCall.Allowed := by
   · exact ⟨by decide +kernel, rfl, List.length_replicate .., by decide +kernel⟩
   · exact ⟨by decide +kernel, rfl, by decide +kernel, by decide +kernel⟩
 
-theorem someFill : Audit.SomeFill := by
+theorem someQuote : Audit.SomeQuote := by
   have ok1 : initCall.ok := works.1 _ init_allowed
   obtain ⟨effect1, data1, only1⟩ := effects.1 _ ok1
   obtain ⟨same1, book1⟩ := same_after initCall ok1 initCall.book rfl rfl rfl data1 only1
@@ -229,10 +229,10 @@ theorem someFill : Audit.SomeFill := by
   obtain ⟨effect2, data2, only2⟩ := effects.2.1 _ ok2
   obtain ⟨same2, book3⟩ := same_after placeCall ok2 placeCall.book rfl rfl rfl data2 only2
   obtain ⟨marker2, head2, _, orders2⟩ := effect2
-  -- `FillOrders`
-  let fillCall : Fill :=
-    { c := placeCall.committed, pid := pid, sg := [], ix := fillData,
-      metas := [⟨book, true⟩, ⟨instructionsAccount, false⟩, ⟨portfolio, false⟩], cpi := defaultCpiHandler,
+  -- `Quote`
+  let quoteCall : Quoting :=
+    { c := placeCall.committed, pid := pid, sg := [], ix := quoteData,
+      metas := [⟨book, true⟩, ⟨portfolio, false⟩, ⟨instructionsAccount, false⟩], cpi := defaultCpiHandler,
       linked := [], returns := fun _ _ => none, enough := Nat.le_refl 3
       fits := bounds_same same2 (bounds_same same1 (bounds_of (by decide) (fun m hm => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -240,78 +240,105 @@ theorem someFill : Audit.SomeFill := by
       opcode := by decide
       policy := defaultCpiHandler_satisfies_cpiPolicyNested _
       unlinked := unlinked_nil }
-  have old3 : fillCall.book.old = placeCall.book.new := book3
-  have book4 : IsBook fillCall.book.old pid := by
+  have old3 : quoteCall.book.old = placeCall.book.new := book3
+  have book4 : IsBook quoteCall.book.old pid := by
     rw [old3]
     obtain ⟨live, eq, size⟩ := data2
     refine ⟨?_, ?_, ?_, marker2.trans book2.2.2.2⟩
     · rw [eq]; exact live
     · rw [eq]; exact book2.2.1
     · rw [size]; exact book2.2.2.1
-  have head3 : (view fillCall.book.old.data).head = (view initCall.book.new.data).head := by
+  have head3 : (view quoteCall.book.old.data).head = (view initCall.book.new.data).head := by
     rw [old3, head2, old2]
-  have others : ∀ k, k ≠ book → fillCall.c.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h => by
+  have others : ∀ k, k ≠ book → quoteCall.c.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h => by
     have one : k ∉ [initCall.book.key] := fun m => h (List.mem_singleton.1 m)
     have two : k ∉ [placeCall.book.key] := fun m => h (List.mem_singleton.1 m)
     exact (only2 k two).trans (only1 k one)
-  have pfl : fillCall.portfolio.old = portfolioAcct := others portfolio (by decide)
-  have sys : fillCall.sysvar.old = sysvarAcct := others instructionsAccount (by decide)
-  have band : ∀ o ∈ fillCall.offers, o.band ≤ BPS_DEN := by
-    change ∀ o ∈ [Offer.readBytesAt fillData 32], o.band ≤ BPS_DEN
-    intro o ho
-    rw [List.mem_singleton.1 ho]
+  have pfl : quoteCall.portfolio.old = portfolioAcct := others portfolio (by decide)
+  have sys : quoteCall.sysvar.old = sysvarAcct := others instructionsAccount (by decide)
+  have rows : quoteCall.rows = [MatcherRequest.row quoteData 0] := rfl
+  have band : ∀ a ∈ quoteCall.rows, a.bandBps ≤ BPS_DEN := by
+    rw [rows]
+    intro a ha
+    rw [List.mem_singleton.1 ha]
     decide +kernel
-  have first : (view fillCall.book.old.data).order 0 = Place.order placeCall.req := by
+  have slot : placeCall.req.slot.toNat = 0 := by
+    change (Request.readBytes placeData).slot.toNat = 0; decide +kernel
+  have link : placeCall.req.link = NONE := by
+    change (Request.readBytes placeData).link = NONE; decide +kernel
+  have first : (view quoteCall.book.old.data).order 0 = Place.order placeCall.req := by
     rw [old3, orders2 0 (by decide)]
-    have slot : placeCall.req.slot.toNat = 0 := by
-      change (Request.readBytes placeData).slot.toNat = 0; decide +kernel
-    have link : placeCall.req.link = NONE := by
-      change (Request.readBytes placeData).link = NONE; decide +kernel
     simp only [link, ite_true, slot, Audit.set]
-  have allowed3 : fillCall.Allowed := by
-    refine ⟨rfl, by change [book, instructionsAccount, portfolio].Nodup; decide,
-      by change 80 ≤ fillData.size; decide, by change 32 + 1 * 48 ≤ fillData.size; decide,
-      by change 1 ≤ 1; decide, by change 1 ≤ 8; decide, ?_, book4, ?_, ?_⟩
-    · change metaIsWritable [⟨book, true⟩, ⟨instructionsAccount, false⟩, ⟨portfolio, false⟩] book = true; decide
-    · have h : (view fillCall.book.old.data).head.owner = owner ∧
-          (view fillCall.book.old.data).head.percolatorProg = percolator ∧
-          (view fillCall.book.old.data).head.dex = dex := by
+  have rest : ∀ k < 8, k ≠ 0 → ((view quoteCall.book.old.data).order k).active = 0 := by
+    intro k small other
+    rw [old3, orders2 k small]
+    have was : ∀ n < 8, (view placeCall.book.old.data).order n = empty := fun n h => by
+      rw [old2]; exact empty1 n h
+    have none_ : linkedBack (view placeCall.book.old.data).order 0 = none := by
+      unfold linkedBack
+      refine ite_eq_right fun c => c.1 ?_
+      rw [was 0 (by decide)]
+      decide +kernel
+    simp only [link, ite_true, slot, Audit.set, other, ite_false, removed, none_]
+    rw [was k small]
+    decide +kernel
+  have can : CanAnswer quoteCall.c.slot (Place.order (Request.readBytes placeData))
+      (MatcherRequest.row quoteData 0) 1000000 := by
+    unfold CanAnswer
+    refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel),
+      by decide +kernel, fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
+      fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel, by decide +kernel,
+      fun h => absurd (by decide +kernel) h, fun h => absurd h (by decide +kernel)⟩
+    unfold Price
+    rw [ite_eq_left (by decide +kernel)]
+    exact ⟨by decide +kernel, by decide +kernel⟩
+  have only_ : ∀ p, CanAnswer quoteCall.c.slot (Place.order (Request.readBytes placeData))
+      (MatcherRequest.row quoteData 0) p → p = 1000000 := by
+    intro p other
+    have price := other.2.2.2.2.2.2.2.2.1
+    unfold Price at price
+    rw [ite_eq_left (by decide +kernel)] at price
+    exact price.2.trans (by decide +kernel)
+  have allowed3 : quoteCall.Allowed := by
+    refine ⟨rfl, by change [book, portfolio, instructionsAccount].Nodup; decide,
+      by change 1 ≤ 1; decide, by change 1 ≤ 8; decide, by change 16 + 1 * 48 ≤ quoteData.size; decide,
+      ?_, book4, ?_, ?_⟩
+    · change metaIsWritable [⟨book, true⟩, ⟨portfolio, false⟩, ⟨instructionsAccount, false⟩] book = true; decide
+    · have h : (view quoteCall.book.old.data).head.owner = owner ∧
+          (view quoteCall.book.old.data).head.percolatorProg = percolator ∧
+          (view quoteCall.book.old.data).head.dex = dex := by
         rw [head3, head1]
         exact ⟨rfl, rfl, rfl⟩
-      unfold Fill.FromPercolator
+      unfold Quoting.FromPercolator
       simp only [h.1, h.2.1, h.2.2, pfl, sys]
       refine ⟨⟨by decide +kernel, rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel,
         by decide +kernel, by change _ = book; decide +kernel, rfl, ?_⟩
       change CallerIs sysvarAcct.data percolator dex portfolio book
       unfold CallerIs
       decide +kernel
-    · refine ⟨[⟨1000000, 300⟩], filled fillCall.now (view fillCall.book.old.data).order 0 300, ?_⟩
-      change Answers fillCall.now _ [Offer.readBytesAt fillData 32] _ _
-      refine ⟨_, ⟨by decide +kernel, by decide +kernel, by decide +kernel, 0, by decide, ?_,
-        fun k hk => absurd hk (Nat.not_lt_zero k), ?_, by decide, rfl⟩, rfl⟩
+    · refine ⟨[⟨1000000, 300⟩], filled quoteCall.c.slot (view quoteCall.book.old.data).order 0 300, ?_⟩
+      rw [rows]
+      refine ⟨_, ⟨by decide +kernel, by decide +kernel, by decide +kernel, 0, by decide, ?_, ?_, ?_,
+        by decide, rfl⟩, rfl⟩
       · rw [first]
-        change Eligible (byteArrayReadU64 fillData 16) (Place.order (Request.readBytes placeData))
-          (Offer.readBytesAt fillData 32) 1000000
-        unfold Eligible
-        refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel), ?_,
-          fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
-          fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel,
-          fun _ => by decide +kernel, fun h => absurd (by decide +kernel) h, ?_⟩
-        · decide +kernel
-        · unfold Price
-          rw [ite_eq_left (by decide +kernel)]
-          exact ⟨by decide +kernel, by decide +kernel⟩
-        · exact fun h => absurd h (by decide +kernel)
+        exact can
+      · intro k small p answers
+        by_cases zero : k = 0
+        · subst zero
+          rw [first] at answers
+          rw [only_ p answers]
+          exact ⟨by unfold Better; split <;> exact Nat.lt_irrefl _, fun _ => Nat.le_refl _⟩
+        · exact absurd (rest k small zero) answers.1
       · rw [first]
-        change (300 : UInt64) = min (Offer.readBytesAt fillData 32).maxQty
-          (cap (Place.order (Request.readBytes placeData)))
+        change (300 : UInt64) = min (MatcherRequest.row quoteData 0).qty
+          (mostFor (Place.order (Request.readBytes placeData)) (MatcherRequest.row quoteData 0))
         decide +kernel
-  have reached : Reached entry dep fillCall.c :=
+  have reached : Reached entry dep quoteCall.c :=
     ⟨rfl, by decide, chain systemProgId, _, fresh,
       .entry assigned (.entry (stepped initCall rfl ok1) (.entry (stepped placeCall rfl ok2) (.nil _)))⟩
-  have ok3 : fillCall.ok := fillWorks dep fillCall reached rfl band allowed3
-  obtain ⟨slot, attributed, _⟩ := limitAndSize fillCall ok3
-  exact ⟨dep, fillCall, reached, rfl, band, allowed3, ok3, 0, by change 0 < 1; decide,
+  have ok3 : quoteCall.ok := quoteWorks dep quoteCall reached rfl band allowed3
+  obtain ⟨slot_, attributed, _⟩ := limitAndSize quoteCall ok3
+  exact ⟨dep, quoteCall, reached, rfl, band, allowed3, ok3, 0, by change 0 < 1; decide,
     (attributed 0 (by change 0 < 1; decide)).2.2.1⟩
 
 end Percolator.LimitBook.Proofs.Example

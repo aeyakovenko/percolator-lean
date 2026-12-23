@@ -1,10 +1,10 @@
 import Percolator.Matchers.Proofs.LimitPromises
 
 /-!
-# The Limit book: what one offer of a successful fill did
+# The Limit book: what one row of a successful quote did
 
 For the older named promises (`AbstractCompanionSuite`, `TypedEwmaAndOcoSpecs`). `Answered` picks, inside a
-successful `FillOrders`, the offer `j`, the orders as they were when it was answered and the order that answered it.
+successful quote, the row `j`, the orders as they were when it was answered and the order that answered it.
 -/
 set_option autoImplicit false
 
@@ -12,55 +12,58 @@ namespace Percolator.Verify.PromiseLimitBook
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook Percolator.LimitBook.Audit
 open Percolator.LimitBook.Proofs (onlyIf effects)
 
-/-- Offer `j` of the fill `d` was answered by order `i`: `before` are the orders after the offers before it, and the
-answer is what the book says after the fill. -/
-def Answered (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer) : Prop :=
+/-- Row `j` of the quote `d` was answered by order `i`: `before` are the orders after the rows before it, and the
+answer is what the book says after the quote. -/
+def Answered (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow) : Prop :=
   let q := (view d.book.new.data).quote j
-  (∃ answers, Answers d.now (view d.book.old.data).order (d.offers.take j) answers before) ∧
-  d.offers[j]? = some o ∧ i < 8 ∧ Eligible d.now (before i) o q.price.toNat ∧
-  (∀ k < i, ∀ p, ¬ Eligible d.now (before k) o p) ∧ q.qty = min o.maxQty (cap (before i)) ∧ q.qty ≠ 0 ∧
-  ∃ rest after, Answers d.now (filled d.now before i q.qty) (d.offers.drop (j + 1)) rest after ∧
+  (∃ quotes, Answers d.c.slot (view d.book.old.data).order (d.rows.take j) quotes before) ∧
+  d.rows[j]? = some a ∧ i < 8 ∧ CanAnswer d.c.slot (before i) a q.price.toNat ∧
+  (∀ k < 8, ∀ p, CanAnswer d.c.slot (before k) a p →
+    ¬ Better a.takerBuys p q.price.toNat ∧ (p = q.price.toNat → i ≤ k)) ∧
+  q.qty = min a.qty (mostFor (before i) a) ∧ q.qty ≠ 0 ∧
+  ∃ rest after, Answers d.c.slot (filled d.c.slot before i q.qty) (d.rows.drop (j + 1)) rest after ∧
     ∀ k < 8, (view d.book.new.data).order k = after k
 
-theorem answers_split (now : UInt64) (offers : List Offer) :
-    ∀ (s s' : Orders) (answers : List Quote) (j : Nat) (o : Offer), Answers now s offers answers s' →
-      offers[j]? = some o → ∃ before mid a, Answers now s (offers.take j) (answers.take j) before ∧
-        answers[j]? = some a ∧ Answer now before o a mid ∧
-        Answers now mid (offers.drop (j + 1)) (answers.drop (j + 1)) s' := by
-  induction offers with
+theorem answers_split (now : UInt64) (rows : List MatcherRow) :
+    ∀ (s s' : Orders) (quotes : List LimitBook.Quote) (j : Nat) (a : MatcherRow), Answers now s rows quotes s' →
+      rows[j]? = some a → ∃ before mid q, Answers now s (rows.take j) (quotes.take j) before ∧
+        quotes[j]? = some q ∧ Answer now before a q mid ∧
+        Answers now mid (rows.drop (j + 1)) (quotes.drop (j + 1)) s' := by
+  induction rows with
   | nil => intro _ _ _ j _ _ found; simp at found
   | cons first others ih =>
-    intro s s' answers j o run found
-    cases answers with
+    intro s s' quotes j a run found
+    cases quotes with
     | nil => exact absurd run (by simp [Answers])
-    | cons a more =>
+    | cons q more =>
       simp only [Answers] at run
       obtain ⟨mid, one, rest⟩ := run
       cases j with
       | zero =>
         cases Option.some.inj found
-        exact ⟨s, mid, a, by simp [Answers], rfl, one, rest⟩
+        exact ⟨s, mid, q, by simp [Answers], rfl, one, rest⟩
       | succ n =>
-        obtain ⟨before, mid', a', start, at_, answer, after⟩ := ih mid s' more n o rest found
-        exact ⟨before, mid', a', ⟨mid, one, start⟩, at_, answer, after⟩
+        obtain ⟨before, mid', q', start, at_, answer, after⟩ := ih mid s' more n a rest found
+        exact ⟨before, mid', q', ⟨mid, one, start⟩, at_, answer, after⟩
 
-/-- Every offer of a successful fill was answered. -/
-theorem answered (d : Fill) (ok : d.ok) (j : Nat) (small : j < d.count) : ∃ before i o, Answered d j before i o := by
+/-- Every row of a successful quote was answered. -/
+theorem answered (d : Quoting) (ok : d.ok) (j : Nat) (small : j < d.count) :
+    ∃ before i a, Answered d j before i a := by
   obtain ⟨effect, -, -⟩ := effects.2.2.1 d ok
-  unfold Fill.Effect at effect
-  obtain ⟨answers, after, run, -, -, orders, quotes, -⟩ := effect
-  have found : d.offers[j]? = some (Offer.readBytesAt d.ix (32 + 48 * UInt64.ofNat j)) := by
-    unfold Fill.offers
+  unfold Quoting.Effect at effect
+  obtain ⟨quotes, after, run, -, -, orders, told, -⟩ := effect
+  have found : d.rows[j]? = some (MatcherRequest.row d.ix j) := by
+    unfold Quoting.rows
     rw [List.getElem?_map, List.getElem?_range small]
     rfl
-  obtain ⟨before, mid, a, start, at_, answer, rest⟩ := answers_split d.now d.offers _ _ _ j _ run found
-  obtain ⟨-, -, -, i, isSmall, eligible, first, size, some_, next⟩ := answer
-  have isQuote : (view d.book.new.data).quote j = a := by
-    have := quotes j small
+  obtain ⟨before, mid, q, start, at_, answer, rest⟩ := answers_split d.c.slot d.rows _ _ _ j _ run found
+  obtain ⟨-, -, -, i, isSmall, eligible, best, size, some_, next⟩ := answer
+  have isQuote : (view d.book.new.data).quote j = q := by
+    have := told j small
     rw [at_] at this
     exact (Option.some.inj this).symm
   subst isQuote next
-  exact ⟨before, i, _, ⟨_, start⟩, found, isSmall, eligible, first, size, some_, _, after, rest, orders⟩
+  exact ⟨before, i, _, ⟨_, start⟩, found, isSmall, eligible, best, size, some_, _, after, rest, orders⟩
 
 theorem filled_inactive (now : UInt64) (s : Orders) (i k : Nat) (q : UInt64) (empty : (s k).active = 0) :
     (filled now s i q k).active = 0 := by
@@ -88,49 +91,49 @@ theorem filled_unchanged (now : UInt64) (s : Orders) (i k : Nat) (q : UInt64) (e
     exact empty
   · simp only [set_other _ _ _ _ same, set_other _ _ _ _ other, ite_self]
 
-theorem answers_unchanged (now : UInt64) (k : Nat) (offers : List Offer) :
-    ∀ (s s' : Orders) (answers : List Quote), Answers now s offers answers s' → (s k).active = 0 → s' k = s k := by
-  induction offers with
+theorem answers_unchanged (now : UInt64) (k : Nat) (rows : List MatcherRow) :
+    ∀ (s s' : Orders) (quotes : List LimitBook.Quote), Answers now s rows quotes s' → (s k).active = 0 → s' k = s k := by
+  induction rows with
   | nil =>
-    intro s s' answers run _
-    cases answers with
+    intro s s' quotes run _
+    cases quotes with
     | nil => simp only [Answers] at run; rw [run]
     | cons => exact absurd run (by simp [Answers])
-  | cons o others ih =>
-    intro s s' answers run empty
-    cases answers with
+  | cons row others ih =>
+    intro s s' quotes run empty
+    cases quotes with
     | nil => exact absurd run (by simp [Answers])
-    | cons a more =>
+    | cons q more =>
       simp only [Answers] at run
       obtain ⟨mid, ⟨-, -, -, i, -, eligible, -, -, -, next⟩, rest⟩ := run
       have other : k ≠ i := fun same => eligible.1 (same ▸ empty)
-      have still : mid k = s k := next ▸ filled_unchanged now s i k a.qty empty other
+      have still : mid k = s k := next ▸ filled_unchanged now s i k q.qty empty other
       rw [ih mid s' more rest (still ▸ empty), still]
 
-theorem answers_inactive (now : UInt64) (k : Nat) (offers : List Offer) :
-    ∀ (s s' : Orders) (answers : List Quote), Answers now s offers answers s' → (s k).active = 0 →
+theorem answers_inactive (now : UInt64) (k : Nat) (rows : List MatcherRow) :
+    ∀ (s s' : Orders) (quotes : List LimitBook.Quote), Answers now s rows quotes s' → (s k).active = 0 →
       (s' k).active = 0 := by
-  induction offers with
+  induction rows with
   | nil =>
-    intro s s' answers run empty
-    cases answers with
+    intro s s' quotes run empty
+    cases quotes with
     | nil => simp only [Answers] at run; rw [run]; exact empty
     | cons => exact absurd run (by simp [Answers])
-  | cons o others ih =>
-    intro s s' answers run empty
-    cases answers with
+  | cons row others ih =>
+    intro s s' quotes run empty
+    cases quotes with
     | nil => exact absurd run (by simp [Answers])
-    | cons a more =>
+    | cons q more =>
       simp only [Answers] at run
       obtain ⟨mid, ⟨-, -, -, i, -, -, -, -, -, next⟩, rest⟩ := run
-      exact ih mid s' more rest (next ▸ filled_inactive now s i k a.qty empty)
+      exact ih mid s' more rest (next ▸ filled_inactive now s i k q.qty empty)
 
 /-- An untriggered stop or take-profit order answers an offer only at a mark on its side of the trigger. -/
-theorem eligible_stop (now : UInt64) (r : Order) (o : Offer) (p : Nat)
-    (eligible : Eligible now r o p) (untriggered : r.flags &&& FIRED = 0) :
-    (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ o.mark) ∧ (¬r.buys ≠ 0 → o.mark ≤ r.trigger)) ∧
-    (r.kind = TAKE → (r.buys ≠ 0 → o.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ o.mark)) := by
-  have price : Price now r o p := eligible.2.2.2.2.2.2.2.2.1
+theorem eligible_stop (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat)
+    (eligible : CanAnswer now r a p) (untriggered : r.flags &&& FIRED = 0) :
+    (r.kind = STOP → (r.buys ≠ 0 → r.trigger ≤ a.mark) ∧ (¬r.buys ≠ 0 → a.mark ≤ r.trigger)) ∧
+    (r.kind = TAKE → (r.buys ≠ 0 → a.mark ≤ r.trigger) ∧ (¬r.buys ≠ 0 → r.trigger ≤ a.mark)) := by
+  have price : Price now r a.mark a.bandBps p := eligible.2.2.2.2.2.2.2.2.1
   constructor
   all_goals
     intro kind
@@ -150,12 +153,12 @@ theorem eligible_stop (now : UInt64) (r : Order) (o : Offer) (p : Nat)
     · rwa [ite_eq_right sells] at now
 
 /-- An untriggered trailing order answers an offer only after the mark moved back by its share of the watermark. -/
-theorem eligible_trailing (now : UInt64) (r : Order) (o : Offer) (p : Nat)
-    (eligible : Eligible now r o p) (untriggered : r.flags &&& FIRED = 0) (kind : r.kind = TRAILING) :
+theorem eligible_trailing (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat)
+    (eligible : CanAnswer now r a p) (untriggered : r.flags &&& FIRED = 0) (kind : r.kind = TRAILING) :
     let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
-    (r.buys ≠ 0 → r.trigger.toNat + step ≤ o.mark.toNat) ∧
-      (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ o.mark.toNat ≤ r.trigger.toNat - step) := by
-  have price : Price now r o p := eligible.2.2.2.2.2.2.2.2.1
+    (r.buys ≠ 0 → r.trigger.toNat + step ≤ a.mark.toNat) ∧
+      (¬r.buys ≠ 0 → step < r.trigger.toNat ∧ a.mark.toNat ≤ r.trigger.toNat - step) := by
+  have price : Price now r a.mark a.bandBps p := eligible.2.2.2.2.2.2.2.2.1
   have notLimit : r.kind ≠ LIMIT := by rw [kind]; decide
   have notMarket : ¬(r.kind = STOP ∨ r.kind = TAKE) := by rw [kind]; decide
   unfold Price at price
@@ -202,22 +205,22 @@ theorem filled_partner (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) :
 
 /-- A fill takes the same amount off the live linked order of the same market; a partner that is used up is
 deactivated and both links are cleared. -/
-theorem limitMatcher_oco_fill_decrement (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (_ : Answered d j before i o) :
+theorem limitMatcher_oco_fill_decrement (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (_ : Answered d j before i a) :
     let k := (before i).link.toNat
     let q := ((view d.book.new.data).quote j).qty
-    let next := filled d.now before i q
+    let next := filled d.c.slot before i q
     k < 8 → k ≠ i → (before k).active ≠ 0 → (before k).market = (before i).market →
       (next k).remaining = (before k).remaining - min q (before k).remaining ∧
       ((before k).remaining - min q (before k).remaining = 0 →
         (next k).active = 0 ∧ (next k).link = NONE ∧ (next i).link = NONE) :=
-  fun inBook other live market => filled_partner d.now before i _ inBook other live market
+  fun inBook other live market => filled_partner d.c.slot before i _ inBook other live market
 
 /-- A linked order that the fill covers (its size is at most the amount filled) is not live after the fill.
 
 A LARGER partner stays live with what is left, without a link: the fill takes only the amount filled off it. -/
-theorem oco_fill_covering_cancels_partner (d : Fill) (j : Nat) (before : Orders) (i : Nat) (o : Offer)
-    (is : Answered d j before i o) :
+theorem oco_fill_covering_cancels_partner (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) :
     let k := (before i).link.toNat
     k < 8 → k ≠ i → (before k).active ≠ 0 → (before k).market = (before i).market →
       (before k).remaining ≤ ((view d.book.new.data).quote j).qty → ((view d.book.new.data).order k).active = 0 := by
@@ -230,13 +233,13 @@ theorem oco_fill_covering_cancels_partner (d : Fill) (j : Nat) (before : Orders)
       · next le => exact UInt64.le_antisymm le covered
       · rfl
     rw [this, UInt64.sub_self]
-  have gone := ((filled_partner d.now before i _ inBook other live market).2 used).1
+  have gone := ((filled_partner d.c.slot before i _ inBook other live market).2 used).1
   rw [orders _ inBook]
-  exact answers_inactive d.now _ _ _ _ _ run gone
+  exact answers_inactive d.c.slot _ _ _ _ _ run gone
 
 end Percolator.Verify.PromiseLimitBook
 
 -- `answered`: the lists and the orders it names are fixed by `Answers`, which the check cannot follow: it is a
--- recursion over the offers (lean-svm#223).
+-- recursion over the rows (lean-svm#223).
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseLimitBook."
   (reviewed := [`Percolator.Verify.PromiseLimitBook.answered])

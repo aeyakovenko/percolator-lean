@@ -58,12 +58,12 @@ def IsBook (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid 896 Head.mark
 
 accounts InitAcc := book, owner, percolator, dex
 accounts OwnerAcc := book, owner
-accounts QuoteAcc := book, portfolio, sysvar
+accounts QuotingAcc := book, portfolio, sysvar
 accounts CrankAcc := book, market
 
 svm_call Init accounts InitAcc entry entry opcode 0
 svm_call Place accounts OwnerAcc entry entry opcode 1
-svm_call Quote accounts QuoteAcc entry entry opcode 2
+svm_call Quoting accounts QuotingAcc entry entry opcode 2
 svm_call Cancel accounts OwnerAcc entry entry opcode 3
 svm_call CancelAll accounts OwnerAcc entry entry opcode 4
 svm_call Crank accounts CrankAcc entry entry opcode 5
@@ -180,10 +180,10 @@ def Crank.Effect (d : Crank) : Prop :=
 
 /-! ### Quote -/
 
-def Quote.count (d : Quote) : Nat := (byteArrayRead d.ix MatcherHead.count.toNat).toNat
-def Quote.number (d : Quote) : UInt64 := byteArrayReadU64 d.ix MatcherHead.number.toNat
+def Quoting.count (d : Quoting) : Nat := (byteArrayRead d.ix MatcherHead.count.toNat).toNat
+def Quoting.number (d : Quoting) : UInt64 := byteArrayReadU64 d.ix MatcherHead.number.toNat
 /-- The rows that Percolator asks. -/
-def Quote.rows (d : Quote) : List MatcherRow := (List.range d.count).map (MatcherRequest.row d.ix)
+def Quoting.rows (d : Quoting) : List MatcherRow := (List.range d.count).map (MatcherRequest.row d.ix)
 
 /-- What the instructions account says about the transaction's running TOP-LEVEL instruction: the program is
 `prog`, it is `TradeWithMatcher`, and it names `dex`, the maker's `portfolio` and `bookKey` at accounts 0, 3 and 5. -/
@@ -205,7 +205,7 @@ def instructionsAccount : Pubkey :=
   ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57556218fc624c1, 0x000000085fcbbadb⟩
 
 /-- Who may ask: Percolator, in a trade against the owner's portfolio that names this book. -/
-def Quote.FromPercolator (d : Quote) : Prop :=
+def Quoting.FromPercolator (d : Quoting) : Prop :=
   let h := (view d.book.old.data).head
   let p := PortfolioHeader.readBytes d.portfolio.old.data
   IsRecord d.portfolio.old h.percolatorProg PflOff.size MAGIC_PORTFOLIO ∧
@@ -213,12 +213,12 @@ def Quote.FromPercolator (d : Quote) : Prop :=
   d.sysvar.key = instructionsAccount ∧
   CallerIs d.sysvar.old.data h.percolatorProg h.dex d.portfolio.key d.book.key
 
-def Quote.Allowed (d : Quote) : Prop :=
-  d.metas.length = QuoteAcc.count ∧ d.Distinct ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
+def Quoting.Allowed (d : Quoting) : Prop :=
+  d.metas.length = QuotingAcc.count ∧ d.Distinct ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
   d.book.writable ∧ IsBook d.book.old d.pid ∧ d.FromPercolator ∧
   ∃ quotes s', Answers d.c.slot (view d.book.old.data).order d.rows quotes s'
 
-def Quote.Effect (d : Quote) : Prop :=
+def Quoting.Effect (d : Quoting) : Prop :=
   let old := view d.book.old.data
   let new := view d.book.new.data
   ∃ quotes s', Answers d.c.slot old.order d.rows quotes s' ∧
@@ -234,19 +234,19 @@ def OnlySixCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 6 ≤ op.t
 
 /-- A call with any other number of accounts is refused. -/
 def AccountCounts : Prop :=
-  Init.ExactlyThisManyAccounts ∧ Place.ExactlyThisManyAccounts ∧ Quote.ExactlyThisManyAccounts ∧
+  Init.ExactlyThisManyAccounts ∧ Place.ExactlyThisManyAccounts ∧ Quoting.ExactlyThisManyAccounts ∧
   Cancel.ExactlyThisManyAccounts ∧ CancelAll.ExactlyThisManyAccounts ∧ Crank.ExactlyThisManyAccounts
 
 /-- Success means allowed, allowed means success, and success has exactly this effect on the book and no effect on
 any other account. -/
 def OnlyIf : Prop :=
-  (∀ d : Init, d.ok → d.Allowed) ∧ (∀ d : Place, d.ok → d.Allowed) ∧ (∀ d : Quote, d.ok → d.Allowed) ∧
+  (∀ d : Init, d.ok → d.Allowed) ∧ (∀ d : Place, d.ok → d.Allowed) ∧ (∀ d : Quoting, d.ok → d.Allowed) ∧
   (∀ d : Cancel, d.ok → d.Allowed) ∧ (∀ d : CancelAll, d.ok → d.Allowed) ∧ (∀ d : Crank, d.ok → d.Allowed)
 
 def Effects : Prop :=
   (∀ d : Init, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Place, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
-  (∀ d : Quote, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
+  (∀ d : Quoting, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Cancel, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : CancelAll, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Crank, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key])
@@ -258,16 +258,16 @@ def Works : Prop :=
 
 /-- A quote that is allowed goes through, if the book comes from the program and each row's band is one that
 Percolator sends: within its limit. -/
-def QuoteWorks : Prop := ∀ (dep : Deployment) (d : Quote), Reached entry dep d.c → d.pid = dep.progId →
+def QuoteWorks : Prop := ∀ (dep : Deployment) (d : Quoting), Reached entry dep d.c → d.pid = dep.progId →
   (∀ a ∈ d.rows, a.bandBps ≤ BPS_DEN) → d.Allowed → d.ok
 
 /-- The answer is what Percolator accepts: the number asked for, and for every row a price that is not 0 and a
 quantity from 1 to the one asked. -/
-def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
+def QuoteGoodAnswer : Prop := ∀ d : Quoting, d.ok →
   MatcherRequest.GoodAnswer d.book.new.data d.number d.count (MatcherRequest.row d.ix)
 
 /-- The sentences are not about nothing: a book that the program made (`InitBook`, `PlaceOrder`) quotes a size. -/
-def SomeQuote : Prop := ∃ (dep : Deployment) (d : Quote), Reached entry dep d.c ∧ d.pid = dep.progId ∧
+def SomeQuote : Prop := ∃ (dep : Deployment) (d : Quoting), Reached entry dep d.c ∧ d.pid = dep.progId ∧
   (∀ a ∈ d.rows, a.bandBps ≤ BPS_DEN) ∧ d.Allowed ∧ d.ok ∧ ∃ j < d.count, 0 < ((view d.book.new.data).quote j).qty
 
 /-! ### The maker's price and size, whatever the request says
@@ -276,19 +276,19 @@ A quote uses up the order at once: the trade of the same Percolator instruction 
 fails and nothing is used up. That is read in Percolator's code, not proved here. -/
 
 /-- What the quote `d` took from slot `i`, if row `j` was answered by slot `slot j`. -/
-def taken (d : Quote) (slot : Nat → Nat) (i : Nat) : Nat :=
+def taken (d : Quoting) (slot : Nat → Nat) (i : Nat) : Nat :=
   (((List.range d.count).filter (slot · = i)).map fun j => ((view d.book.new.data).quote j).qty.toNat).sum
 
 /-- Row `j` was answered by order `slot j`: each quoted price is within that order's limit, and what is taken from
 an order comes off it. -/
-def Attributes (d : Quote) (slot : Nat → Nat) : Prop :=
+def Attributes (d : Quoting) (slot : Nat → Nat) : Prop :=
   let old := (view d.book.old.data).order
   let new := view d.book.new.data
   (∀ j < d.count, slot j < 8 ∧ let r := old (slot j); let q := new.quote j
     r.active ≠ 0 ∧ 0 < q.qty ∧ (r.limit ≠ 0 → if r.buys ≠ 0 then q.price ≤ r.limit else r.limit ≤ q.price)) ∧
   ∀ i < 8, taken d slot i + (new.order i).remaining.toNat ≤ (old i).remaining.toNat
 
-def LimitAndSize : Prop := ∀ d : Quote, d.ok → ∃ slot, Attributes d slot
+def LimitAndSize : Prop := ∀ d : Quoting, d.ok → ∃ slot, Attributes d slot
 
 /-- Links are mutual: a linked order names a different live order of the same market that names it back. So a fill
 of a linked order can only cut its partner. -/
@@ -323,7 +323,7 @@ def NeverGrows : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey) hist
     else r'.trigger = r.trigger)
 
 /-- Quotes of the book `k`, one after the other, with anything in between that the key `who` did not sign. -/
-def QuoteRow (dep : Deployment) (who k : Pubkey) : Chain → List (Quote × (Nat → Nat)) → Chain → Prop
+def QuoteRow (dep : Deployment) (who k : Pubkey) : Chain → List (Quoting × (Nat → Nat)) → Chain → Prop
   | c, [], c' => ∃ between, HistoryPath (Unsigned dep who) c between c'
   | c, (d, slot) :: rest, c' =>
       (∃ between, HistoryPath (Unsigned dep who) c between d.c) ∧ Stepped dep d ∧ d.book.key = k ∧
