@@ -188,6 +188,7 @@ import Percolator.Core.Proofs.PortfolioAttempt
 import Percolator.Core.Proofs.PortfolioBooked
 import Percolator.Core.Proofs.PortfolioMarkets
 import Percolator.Core.Proofs.PortfolioAfter
+import Percolator.Core.Proofs.PortfolioKeeps
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
