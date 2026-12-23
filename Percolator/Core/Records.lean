@@ -14,7 +14,7 @@ namespace Percolator.Core.Rec
 
 open LeanSVM
 
-/-- One market. -/
+/-- One market. Bytes 120 to 127 are unused, as in `Percolator.Market`. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
