@@ -21,7 +21,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   if op == 0 then handleInitReward input
   else if op == 1 then startEpochEntry input
   else if op == 2 then handleSubmitBid input
-  else if op == 3 then handleSettleEpoch input
+  else if op == 3 then settleEpochEntry input
   else if op == 4 then claimQuoteEntry input
   else SolanaM.fail PErr.invalidInstruction
 
