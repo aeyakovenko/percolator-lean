@@ -22,7 +22,7 @@ open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
 private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
   obtain ⟨own, cfgSize, magic, idle, _, epochOwner, epochSize, blank, core, dex, market, mint, vault, token,
-    vaultProgram, vaultOwner⟩ := accountsChecked d ok
+    vaultProgram, vaultOwner, notEscrow⟩ := accountsChecked d ok
   have pot := potChecked d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
   have keys : (d.metas.take 10).map TxAccMeta.key = List.ofFn x.key := r.saw.keys
@@ -66,6 +66,7 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
       config := ⟨record _ _ r.configSat rfl _ r.named.config _ _ own cfgSize magic, idle⟩
       blank := record _ _ r.epochSat rfl _ r.named.epoch _ _ epochOwner epochSize blank
       accounts := ⟨core, dex, market, mint, vault, token⟩
+      notEscrow := notEscrow
       vault := ⟨?_, vaultProgram, ?_, vaultOwner⟩
       authority := ?_
       pot := ⟨fits, pot.1, pot.2.1, pot.2.2.1, floor⟩
@@ -177,11 +178,15 @@ theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 10)} (saw : Sa
   have held : byteArrayReadPubkey (x.acct Start.quoteVault).data 32 = x.key Start.authority := by
     rw [saw.acct, named.quoteVault, named.authority]
     exact vaultOwner
+  have apart : x.key Start.dexVault ≠
+      byteArrayReadPubkey (d.cfgData d.c) Rec.Reward.targetEscrowOff.toNat := by
+    rw [named.dexVault]
+    exact A.notEscrow
   unfold startRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField, hm]
   simp only [cfg, named.core, named.dex, named.market, named.quoteMint, named.token, named.config, named.epoch]
   refine ⟨idle, decide_eq_true core, decide_eq_true dex, decide_eq_true mkt, decide_eq_true mint,
-    decide_eq_true (named.quoteVault.trans vault), ?_, decide_eq_true held, rfl⟩
+    decide_eq_true (named.quoteVault.trans vault), ?_, decide_eq_true held, by simpa using apart, rfl⟩
   rw [token]
   exact (DslArith.pubkeyEq4_eq_true_iff _ _).mpr rfl
 

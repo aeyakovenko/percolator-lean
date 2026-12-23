@@ -221,6 +221,8 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : StartRead) : Prop where
   quoteVault : x.key Start.quoteVault = rewQuoteVault (x.acct Start.config).data
   token : x.key Start.token = splTokenProgId
   vaultOwner : byteArrayReadPubkey (x.acct Start.quoteVault).data 32 = x.key Start.authority
+  notEscrow : x.key Start.dexVault ≠
+    byteArrayReadPubkey (x.acct Start.config).data Rec.Reward.targetEscrowOff.toNat
   claim : a.claim = if Live x then byteArrayReadU64 (x.acct Start.market).data MktOff.rewardAccrued.toNat else 0
   over : a.over = true ↔ ¬ Live x ∨ byteArrayRead (x.acct Start.market).data MktOff.status.toNat = STATUS_RESOLVED
   rollover : a.rollover = rewRollover (x.acct Start.config).data
@@ -234,9 +236,9 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : StartRead) : Prop where
 theorem checked {x : Query.Inputs (Fin 10)} {a : StartRead} (h : startRead.eval x = .ok a)
     (size : (x.acct Start.market).data.size < 2 ^ 64) : Checked x a := by
   dsl_unpack startRead at h
-  obtain ⟨active, core, dex, market, quoteMint, quoteVault, token, vaultOwner, m, hm, rfl⟩ := h
+  obtain ⟨active, core, dex, market, quoteMint, quoteVault, token, vaultOwner, notEscrow, m, hm, rfl⟩ := h
   have hM := market_ok hm size
   exact ⟨active, core, dex, market, quoteMint, quoteVault, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token,
-    vaultOwner, hM.1, hM.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    vaultOwner, by simpa using notEscrow, hM.1, hM.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Percolator.Reward.Proofs.StartEpoch

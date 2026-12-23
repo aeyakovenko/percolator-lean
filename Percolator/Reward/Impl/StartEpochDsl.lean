@@ -76,6 +76,8 @@ open Start LeanSVM.Verify.Query in
   check (← same (.account quoteVault) (.field config Rec.Reward.quoteVaultOff)) RErr.vaultMismatch
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
   check (← same (.field quoteVault 32) (.account authority)) RErr.recipientBad
+  -- the Core gets the authority's signature, and the authority owns the escrow: the Core must not get the escrow
+  check (!(← same (.account dexVault) (.field config Rec.Reward.targetEscrowOff))) RErr.vaultMismatch
   let m ← marketRead
   return { claim := m.accrued, over := m.over
            rollover := ← word config Rec.Reward.rolloverOff

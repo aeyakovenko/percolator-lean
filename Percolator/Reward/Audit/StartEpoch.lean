@@ -71,6 +71,9 @@ structure Call.Allowed (d : Call) : Prop where
     d.quoteVault.key = d.config.before.quoteVault ∧ d.token.key = splTokenProgId
   vault : d.quoteVault.old.lamports ≠ 0 ∧ d.quoteVault.old.owner = splTokenProgId ∧
     165 ≤ d.quoteVault.old.data.size ∧ d.quoteVault.old.splOwner = d.authority.key
+  /-- The account given as the DEX's vault is not the reward's escrow: the Core gets the authority's signature with
+      these accounts, and the authority owns the escrow. -/
+  notEscrow : d.dexVault.key ≠ d.config.before.targetEscrow
   /-- `["rewm", config]` at the bump the config stores. -/
   authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩,
     ⟨⟨pubkeyToBytes d.config.key⟩⟩, ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true

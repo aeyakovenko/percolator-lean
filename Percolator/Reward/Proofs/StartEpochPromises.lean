@@ -114,7 +114,7 @@ theorem accountsChecked (d : Call) (ok : d.ok) :
   d.core.key = rewPercProg cfg ∧ d.dex.key = rewDex cfg ∧ d.market.key = rewMarket cfg ∧
   d.quoteMint.key = rewQuoteMint cfg ∧ d.quoteVault.key = rewQuoteVault cfg ∧ d.token.key = splTokenProgId ∧
   (d.c.acctOrEmpty d.quoteVault.key).owner = splTokenProgId ∧
-  (d.c.acctOrEmpty d.quoteVault.key).splOwner = d.authority.key := by
+  (d.c.acctOrEmpty d.quoteVault.key).splOwner = d.authority.key ∧ d.dexVault.key ≠ rewTargetEscrow cfg := by
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨_, _, _, owner, _⟩ := r.saw.account r.configSat rfl
   obtain ⟨_, _, _, epochOwner, _⟩ := r.saw.account r.epochSat rfl
@@ -126,7 +126,7 @@ theorem accountsChecked (d : Call) (ok : d.ok) :
     rw [r.data] at exact_
     rw [← named]
     exact (ofNat_eq_iff (r.small i)).mp exact_
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← r.named.config, ← r.saw.acct]
     exact cfg
   · exact size _ _ r.named.config Rec.Reward.size (r.configSat.exactSize _ rfl)
@@ -160,6 +160,8 @@ theorem accountsChecked (d : Call) (ok : d.ok) :
     unfold ChainAcct.splOwner
     rw [← r.data]
     exact r.read.vaultOwner
+  · rw [← r.named.dexVault, ← r.configData]
+    exact r.read.notEscrow
 
 theorem claimsWhatAccrued : ClaimsWhatAccrued := by
   intro d ok
