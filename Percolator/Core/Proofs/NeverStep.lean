@@ -5,6 +5,7 @@ import Percolator.Core.Proofs.Deposit
 import Percolator.Core.Proofs.Pots
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.PortfolioSane
+import Percolator.Core.Proofs.ClearPositionSane
 
 /-!
 # What each operation does to the records
@@ -461,5 +462,57 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
         · have other : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
           exact absurd (winding.symm.trans now) other
   · exact .same same
+
+/-- Op 13. -/
+theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r.after := by
+  intro k
+  obtain ⟨⟨l, only, free, others⟩, -, market, portfolio, lamports, rest, -⟩ := ClearPosition.closesOnePosition r
+  have wasMarket : IsMarket r.c r.pid r.dex r.mkt.key := only.2.1
+  have funded := r.sane.2.2.2
+  have same (p : Pubkey) (m : p ∈ [r.mkt.key, r.pfl.key]) := lamports p m
+  by_cases mkt : k = r.mkt.key
+  · subst mkt
+    have lives := funded _ (.inl wasMarket)
+    have now := same r.mkt.key (List.mem_cons_self ..)
+    have recOf : ∀ c, Audit.marketRec c r.mkt.key = Rec.Market.toLayout
+        (byteArrayReadU32 (c.acctOrEmpty r.mkt.key).data 0) (Rec.Market.readBytes (c.acctOrEmpty r.mkt.key).data) :=
+      fun c => Rec.Market.layout_readBytes _
+    have moved : Audit.marketRec r.after r.mkt.key = { Audit.marketRec r.c r.mkt.key with
+        oiLong := (Audit.marketRec r.after r.mkt.key).oiLong,
+        oiShort := (Audit.marketRec r.after r.mkt.key).oiShort,
+        rawBasisLong := (Audit.marketRec r.after r.mkt.key).rawBasisLong,
+        rawBasisShort := (Audit.marketRec r.after r.mkt.key).rawBasisShort,
+        adlLong := (Audit.marketRec r.after r.mkt.key).adlLong,
+        adlShort := (Audit.marketRec r.after r.mkt.key).adlShort,
+        activeLegs := (Audit.marketRec r.after r.mkt.key).activeLegs } := others.1
+    refine .market ⟨lives, wasMarket.1, wasMarket.2.1, wasMarket.2.2.1⟩
+      ⟨by rwa [now], market.1, market.2.1, market.2.2.1⟩ ?_ (sides_keep_rules
+        (u := byteArrayReadU32 (r.c.acctOrEmpty r.mkt.key).data 0)
+        (v := byteArrayReadU32 (r.after.acctOrEmpty r.mkt.key).data 0) ?_) ?_
+    · have d := wasMarket.2.2.2
+      rw [recOf] at d
+      exact d
+    · rw [← recOf, ← recOf]
+      unfold Audit.Positions.OnlyMoneyAndSides
+      rw [moved]
+    · change Audit.Headline.InsuranceStays r.sg (Audit.marketRec r.c r.mkt.key) (Audit.marketRec r.after r.mkt.key)
+      rw [moved]
+      intro _ _
+      exact ⟨fun _ => Nat.le_refl _, fun now notYet => absurd now notYet⟩
+  by_cases pfl : k = r.pfl.key
+  · subst pfl
+    have lives := funded _ (.inr r.ours)
+    have now := same r.pfl.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have dexOf : ∀ c, (Rec.Portfolio.readBytes (c.acctOrEmpty r.pfl.key).data).dex =
+        (Audit.portfolioRec c r.pfl.key).dex := fun c => by
+      unfold Audit.portfolioRec
+      rw [Rec.Portfolio.layout_readBytes]
+      rfl
+    exact .portfolio ⟨lives, r.ours.1, r.ours.2.1, r.ours.2.2.1⟩
+      ⟨by rwa [now], portfolio.1, portfolio.2.1, portfolio.2.2.1⟩
+      ((dexOf r.c).trans r.ours.2.2.2) ((dexOf r.after).trans portfolio.2.2.2)
+  refine .same ?_
+  unfold Chain.acctOrEmpty
+  rw [rest k (by simp [mkt, pfl])]
 
 end Percolator.Core.Proofs.Never

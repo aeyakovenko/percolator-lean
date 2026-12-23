@@ -16,7 +16,7 @@
 | 11 | trade | calculation only | waits |
 | 12 mode 0 | close broke positions | core-landing | proved (`portfolio_kept`) |
 | 12 mode 1 | takeover | calculation only (`Impl/Takeover.lean`) | waits |
-| 13 | clear a dead position | core-landing (`ClearPosition`, own entry) | HANDLER READY, lemma missing: next |
+| 13 | clear a dead position | core-landing (`ClearPosition`, own entry) | proved (`clear_kept`) |
 | 14 | start the wind-down | wrip-cranks (`WindDown`, not wired) | ready, lemma missing |
 | 16 | resolve | core-landing | proved |
 | 17 | claim | core-landing | proved |
