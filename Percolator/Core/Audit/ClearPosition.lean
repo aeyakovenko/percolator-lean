@@ -1,4 +1,3 @@
-import Percolator.Core.Audit.InitPortfolio
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.ClearPositionDsl
 

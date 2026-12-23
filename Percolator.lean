@@ -1,5 +1,6 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
+import Percolator.Core.Proofs.Program
 import Percolator.Matcher
 import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher

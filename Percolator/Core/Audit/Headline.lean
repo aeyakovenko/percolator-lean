@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHistory
 import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Portfolio
-import Percolator.Core.Dispatch
+import Percolator.Core.Program
 
 /-! # Read this first: what Core promises
 
@@ -73,7 +73,7 @@ open Percolator.Core.Audit.PortfolioText (resultOf)
 /-- One instruction of Core that succeeded, in a sane DEX. Any accounts, signers and data, matchers included. -/
 def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) (sg : List Pubkey) (c' : Chain) :
     Prop :=
-  dep.entrypoint = Percolator.Core.dispatch ∧ Sane c dep.progId dex ∧
+  dep.entrypoint = Percolator.Core.program ∧ Sane c dep.progId dex ∧
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
 
 /-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
@@ -88,7 +88,7 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
 /-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
     usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
     (no private key), so that is so on the real chain. -/
-def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.dispatch dep c →
+def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
   Sane c dep.progId dex ∧ Backed c dep.progId dex vault ∧
@@ -163,7 +163,7 @@ def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c
 
 /-- **4b.** Lent insurance is back once every position of an active market is settled. -/
 def LentInsuranceComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  Reached Percolator.Core.dispatch dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
     l.entryK = index (marketAt c k) l.side) →
   (marketAt c k).insFronted = 0

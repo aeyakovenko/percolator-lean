@@ -30,7 +30,8 @@ def claimSeen (x : Query.Inputs (Fin Claim.count)) (j : UInt8) : Claim.Seen :=
   let leg := Rec.Leg.readBytesAt (x.acct Claim.pfl).data (Rec.Portfolio.size + Rec.Leg.size * j.toUInt64)
   ⟨Rec.Portfolio.size + Rec.Leg.size * j.toUInt64, leg.posPnl, m.resolvedNum, m.resolvedDen, m.realizedPool,
     m.totalPosPnl, p.capital, m.insurance, m.buffer, m.rewardAccrued,
-    decide (m.insuranceAuth = Pubkey.zero), decide (m.bufferAuth = Pubkey.zero)⟩
+    decide (m.insuranceAuth = Pubkey.zero), decide (m.bufferAuth = Pubkey.zero),
+    decide (m.rewardRecipient = Pubkey.zero)⟩
 
 /-- The checks of Op 17 on the place `j`. -/
 def ClaimChecks (x : Query.Inputs (Fin Claim.count)) (j : UInt8) : Prop :=
@@ -48,7 +49,8 @@ private theorem claim_reads_iff (now : UInt64) (x : Query.Inputs (Fin Claim.coun
     Rec.Leg.qAt.side, Rec.Leg.qAt.rawBasis, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.posPnl, Rec.Market.q.resolvedNum,
     Rec.Market.q.resolvedDen, Rec.Market.q.realizedPool, Rec.Market.q.totalPosPnl, Rec.Portfolio.q.capital,
     Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.insuranceAuth,
-    Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, Rec.Portfolio.placeOff]
+    Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
+    DslPubkeyQuery.keyIsZero, Rec.Portfolio.placeOff]
   constructor
   · rintro ⟨len, bound, status, dex, active, market, ⟨⟨side, basis⟩, locked⟩, value⟩
     obtain ⟨_, _, _, _, _, _, _, value⟩ := value
@@ -212,7 +214,8 @@ theorem claim_compute (d : ClaimCall) (n : Impl.Claim.Paid) (slot : UInt64) :
     ∃ capital, (Scalar.add d.pfl.before.capital pay).eval = .ok capital ∧
     ∃ home, (Impl.handOn gains (d.mkt.before.realizedPool - pay) d.mkt.before.insurance d.mkt.before.buffer
       d.mkt.before.rewardAccrued (!decide (d.mkt.before.insuranceAuth = Pubkey.zero))
-      (decide (d.mkt.before.bufferAuth = Pubkey.zero))).eval = .ok home ∧
+      (decide (d.mkt.before.bufferAuth = Pubkey.zero))
+      (!decide (d.mkt.before.rewardRecipient = Pubkey.zero))).eval = .ok home ∧
     (⟨gains, capital, home⟩ : Impl.Claim.Paid) = n) ↔ _
   rw [positionIn]
   have fits : d.pay ≤ d.mkt.before.realizedPool.toNat → d.pay < 2 ^ 64 := fun le => Nat.lt_of_le_of_lt le small
@@ -223,7 +226,8 @@ theorem claim_compute (d : ClaimCall) (n : Impl.Claim.Paid) (slot : UInt64) :
   have paid : ∀ home, (Impl.handOn (d.mkt.before.totalPosPnl - d.leg.posPnl)
       (d.mkt.before.realizedPool - UInt64.ofNat d.pay) d.mkt.before.insurance d.mkt.before.buffer
       d.mkt.before.rewardAccrued (!decide (d.mkt.before.insuranceAuth = Pubkey.zero))
-      (decide (d.mkt.before.bufferAuth = Pubkey.zero))).eval = .ok home ↔
+      (decide (d.mkt.before.bufferAuth = Pubkey.zero))
+      (!decide (d.mkt.before.rewardRecipient = Pubkey.zero))).eval = .ok home ↔
       (d.paid.totalPosPnl = 0 → Room d.paid) ∧ home = ⟨(settled d.paid).realizedPool, (settled d.paid).insurance,
         (settled d.paid).buffer, (settled d.paid).rewardAccrued⟩ := fun home => handOn_ok d.paid home
   constructor

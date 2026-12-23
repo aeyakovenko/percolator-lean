@@ -34,19 +34,24 @@ key, and an insurance that has no key. (Op 2 will refuse a market with neither a
 recipient.) -/
 def looseBuffer (m : Rec.Market) : UInt64 := if m.bufferAuth = Pubkey.zero then m.buffer else 0
 
+/-- The part of the loose buffer that goes to the insurance: all of it if there is no reward recipient to take it. -/
+def looseToInsurance (m : Rec.Market) : UInt64 := if m.rewardRecipient = Pubkey.zero then looseBuffer m else 0
+
 def handOn (m : Rec.Market) : Rec.Market :=
   if m.insuranceAuth ≠ Pubkey.zero then
     { m with realizedPool := 0, buffer := m.buffer - looseBuffer m,
-             insurance := m.insurance + m.realizedPool + looseBuffer m }
+             insurance := m.insurance + (m.realizedPool + looseToInsurance m),
+             rewardAccrued := m.rewardAccrued + (looseBuffer m - looseToInsurance m) }
   else
     { m with realizedPool := 0, buffer := m.buffer - looseBuffer m, insurance := 0,
-             rewardAccrued := m.rewardAccrued + m.realizedPool + m.insurance + looseBuffer m }
+             rewardAccrued := m.rewardAccrued + (m.realizedPool + looseBuffer m + m.insurance) }
 
 /-- The market's own sums stay within 64 bits. -/
 def Room (m : Rec.Market) : Prop :=
   if m.insuranceAuth ≠ Pubkey.zero then
-    Fits (m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat)
-  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + m.insurance.toNat + (looseBuffer m).toNat)
+    Fits (m.insurance.toNat + m.realizedPool.toNat + (looseToInsurance m).toNat) ∧
+      Fits (m.rewardAccrued.toNat + (looseBuffer m - looseToInsurance m).toNat)
+  else Fits (m.rewardAccrued.toNat + m.realizedPool.toNat + (looseBuffer m).toNat + m.insurance.toNat)
 
 /-- The market after a step that leaves `m`. -/
 def settled (m : Rec.Market) : Rec.Market := if m.totalPosPnl = 0 then handOn m else m

@@ -128,36 +128,64 @@ theorem toNat_sum (a b : UInt64) (fits : a.toNat + b.toNat < 1844674407370955161
     (a + b).toNat = a.toNat + b.toNat := by
   rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt fits
 
+/-- The kernel, amount by amount: five sums have to fit. -/
+theorem handOn_eval (gains pool insurance buffer rewards : UInt64) (hasInsurance noBufferKey hasRecipient : Bool)
+    (h : Home) :
+    let fromPool := if gains == 0 then pool else 0
+    let loose := if (gains == 0) && noBufferKey then buffer else 0
+    let orphan := if (gains == 0) && !hasInsurance then insurance else 0
+    let poolIn := if hasInsurance then fromPool else 0
+    let looseIn := if hasInsurance && !hasRecipient then loose else 0
+    let poolOut := if hasInsurance then 0 else fromPool
+    (Percolator.Core.Impl.handOn gains pool insurance buffer rewards hasInsurance noBufferKey hasRecipient).eval =
+        Except.ok h ↔
+      poolIn.toNat + looseIn.toNat < 2 ^ 64 ∧ (insurance - orphan).toNat + (poolIn + looseIn).toNat < 2 ^ 64 ∧
+      poolOut.toNat + (loose - looseIn).toNat < 2 ^ 64 ∧
+      (poolOut + (loose - looseIn)).toNat + orphan.toNat < 2 ^ 64 ∧
+      rewards.toNat + (poolOut + (loose - looseIn) + orphan).toNat < 2 ^ 64 ∧
+      h = ⟨pool - fromPool, insurance - orphan + (poolIn + looseIn), buffer - loose,
+        rewards + (poolOut + (loose - looseIn) + orphan)⟩ := by
+  intro fromPool loose orphan poolIn looseIn poolOut
+  change (do
+    let toInsurance ← Scalar.add poolIn looseIn
+    let insurance' ← Scalar.add (insurance - orphan) toInsurance
+    let some_ ← Scalar.add poolOut (loose - looseIn)
+    let toRewards ← Scalar.add some_ orphan
+    let rewards' ← Scalar.add rewards toRewards
+    pure (⟨pool - fromPool, insurance', buffer - loose, rewards'⟩ : Home)).eval = Except.ok h ↔ _
+  simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure, add_ok, and_assoc, exists_and_left, exists_eq_left]
+  exact ⟨fun ⟨a, b, c, d, e, f⟩ => ⟨a, b, c, d, e, f.symm⟩, fun ⟨a, b, c, d, e, f⟩ => ⟨a, b, c, d, e, f.symm⟩⟩
+
 theorem handOn_ok (m : Rec.Market) (h : Home) :
     (Percolator.Core.Impl.handOn m.totalPosPnl m.realizedPool m.insurance m.buffer m.rewardAccrued
-      (!decide (m.insuranceAuth = Pubkey.zero)) (decide (m.bufferAuth = Pubkey.zero))).eval = Except.ok h ↔
+      (!decide (m.insuranceAuth = Pubkey.zero)) (decide (m.bufferAuth = Pubkey.zero))
+      (!decide (m.rewardRecipient = Pubkey.zero))).eval = Except.ok h ↔
     (m.totalPosPnl = 0 → Room m) ∧ h = ⟨(settled m).realizedPool, (settled m).insurance, (settled m).buffer,
       (settled m).rewardAccrued⟩ := by
+  refine (handOn_eval _ _ _ _ _ _ _ _ h).trans ?_
   have zero : (0 : UInt64).toNat = 0 := rfl
+  have b1 := UInt64.toNat_lt m.realizedPool
+  have b2 := UInt64.toNat_lt m.insurance
+  have b3 := UInt64.toNat_lt m.buffer
+  have b4 := UInt64.toNat_lt m.rewardAccrued
   by_cases done : m.totalPosPnl = 0 <;> by_cases ins : m.insuranceAuth = Pubkey.zero <;>
-    by_cases buf : m.bufferAuth = Pubkey.zero <;>
-    simp only [Percolator.Core.Impl.handOn, Room, settled, Percolator.Core.Audit.Resolve.handOn, looseBuffer, Fits,
-      done, ins, buf, Scalar.eval_ok_bind, Scalar.eval_ok_pure, add_ok, decide_true, decide_false, Bool.not_true,
-      Bool.not_false, Bool.and_true, Bool.and_false, beq_self_eq_true, beq_iff_eq,
-      ↓reduceIte, Bool.false_eq_true]
-  all_goals simp only [ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte, and_assoc,
-    exists_and_left, exists_eq_left, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero, zero,
-    Nat.add_zero, forall_const, false_implies, true_and, ins]
-  all_goals
-    have b1 := UInt64.toNat_lt m.realizedPool
-    have b2 := UInt64.toNat_lt m.insurance
-    have b3 := UInt64.toNat_lt m.buffer
-    have b4 := UInt64.toNat_lt m.rewardAccrued
-  iterate 4
-    · constructor
-      · rintro ⟨h1, h2, h3, h4, rfl⟩
-        refine ⟨by (try simp only [UInt64.toNat_add] at h1 h2 h3 h4); omega, ?_⟩
-        congr 1 <;> ac_rfl
-      · rintro ⟨h1, rfl⟩
-        refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> first | omega | (simp only [UInt64.toNat_add]; omega) | (congr 1 <;> ac_rfl)
-  all_goals
-    have zero' : (0 : Nat) < 2 ^ 64 := by decide
-    simp only [zero', b2, b4, true_and, eq_comm]
+    by_cases buf : m.bufferAuth = Pubkey.zero <;> by_cases rec : m.rewardRecipient = Pubkey.zero <;>
+    simp only [Room, settled, Percolator.Core.Audit.Resolve.handOn, looseBuffer, looseToInsurance, Fits,
+      done, ins, buf, rec, ne_eq, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_true,
+      Bool.and_false, Bool.true_and, Bool.false_and, beq_self_eq_true, beq_iff_eq, not_true_eq_false,
+      not_false_eq_true, ↓reduceIte, Bool.false_eq_true, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero,
+      UInt64.zero_add, zero, Nat.add_zero, Nat.zero_add, forall_const, false_implies, true_and]
+  all_goals constructor
+  all_goals first
+    | (rintro ⟨h1, h2, h3, h4, h5, rfl⟩
+       first
+         | rfl
+         | (refine ⟨by (try simp only [UInt64.toNat_add] at h1 h2 h3 h4 h5 ⊢); omega, ?_⟩
+            first | rfl | (congr 1 <;> ac_rfl)))
+    | (intro side
+       first | subst side | (obtain ⟨side, rfl⟩ := side)
+       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+         first | omega | rfl | (simp only [UInt64.toNat_add]; omega) | (congr 1 <;> ac_rfl))
 
 /-! ### Op 16 -/
 
@@ -198,7 +226,8 @@ theorem resolve_bounded (now : UInt64) : (resolve now).toUpdateN.Bounded := by
 def seen (d : ResolveCall) : Impl.Resolve.Seen :=
   ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
     d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-    decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero)⟩
+    decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+    decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩
 
 private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
     (read : (resolve d.c.slot).read.eval d.inputs = .ok v) : v = seen d := by
@@ -206,7 +235,8 @@ private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
   reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
     Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
-    Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word] at read
+    Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
+    DslPubkeyQuery.keyIsZero, word] at read
   obtain ⟨_, _, _, value⟩ := read.2.2.2
   exact value.symm
 
@@ -223,7 +253,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
   have reads : (∃ v, (resolve d.c.slot).read.eval d.inputs = .ok v ∧ v =
         ⟨d.mkt.before.reserved, (byteArrayReadU64 d.mkt.old.data 0 >>> 48).toUInt16, d.mkt.before.totalPosPnl,
           d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
-          decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero)⟩) ↔
+          decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero),
+          decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩) ↔
       UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
       (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
         d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) := by
@@ -233,7 +264,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
-        Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word] at read
+        Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
+    DslPubkeyQuery.keyIsZero, word] at read
       obtain ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, -⟩ := read
       exact ⟨len, status, a, b, c, e, f⟩
     · rintro ⟨len, status, a, b, c, e, f⟩
@@ -241,7 +273,8 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
-        Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word]
+        Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, Rec.Market.q.rewardRecipient,
+        DslPubkeyQuery.keyIsZero, word]
       exact ⟨_, ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, default, default, default, rfl⟩, rfl⟩
   constructor
   · rintro ⟨count, distinct, sat, v, w, read, done⟩
@@ -324,22 +357,30 @@ theorem settled_sum (m : Rec.Market) (room : m.totalPosPnl = 0 → Room m) :
     have loose : looseBuffer m ≤ m.buffer := by
       unfold looseBuffer
       split <;> simp
+    have part : looseToInsurance m ≤ looseBuffer m := by
+      unfold looseToInsurance
+      split <;> simp
     have rest : (m.buffer - looseBuffer m).toNat = m.buffer.toNat - (looseBuffer m).toNat :=
       UInt64.toNat_sub_of_le _ _ loose
+    have other : (looseBuffer m - looseToInsurance m).toNat = (looseBuffer m).toNat - (looseToInsurance m).toNat :=
+      UInt64.toNat_sub_of_le _ _ part
     have le := UInt64.le_iff_toNat_le.mp loose
+    have le' := UInt64.le_iff_toNat_le.mp part
     have none : (0 : UInt64).toNat = 0 := rfl
+    have bound := UInt64.toNat_lt m.buffer
     unfold Percolator.Core.Audit.Resolve.handOn
     by_cases ins : m.insuranceAuth ≠ Pubkey.zero
     · simp only [Room, Fits, ite_eq_left ins] at room ⊢
-      have one : (m.insurance + m.realizedPool).toNat = m.insurance.toNat + m.realizedPool.toNat :=
-        toNat_add_of _ _ (by omega)
-      rw [toNat_add_of _ _ (by omega), one, rest, none]
+      obtain ⟨into, out⟩ := room
+      have one : (m.realizedPool + looseToInsurance m).toNat =
+          m.realizedPool.toNat + (looseToInsurance m).toNat := toNat_add_of _ _ (by omega)
+      rw [toNat_add_of _ _ (by omega), one, toNat_add_of _ _ out, other, rest]
       omega
     · simp only [Room, Fits, ite_eq_right ins] at room ⊢
-      have one : (m.rewardAccrued + m.realizedPool).toNat = m.rewardAccrued.toNat + m.realizedPool.toNat :=
+      have one : (m.realizedPool + looseBuffer m).toNat = m.realizedPool.toNat + (looseBuffer m).toNat :=
         toNat_add_of _ _ (by omega)
-      have two : (m.rewardAccrued + m.realizedPool + m.insurance).toNat =
-          m.rewardAccrued.toNat + m.realizedPool.toNat + m.insurance.toNat := by
+      have two : (m.realizedPool + looseBuffer m + m.insurance).toNat =
+          m.realizedPool.toNat + (looseBuffer m).toNat + m.insurance.toNat := by
         rw [toNat_add_of _ _ (by omega), one]
       rw [toNat_add_of _ _ (by omega), two, rest, none]
       omega

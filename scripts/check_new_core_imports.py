@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""The new Core table and its statements and proofs must not import the old Core, directly or through other files.
+
+The new modules are `Percolator.Core.Program` and every `Core.Audit` and `Core.Proofs` file that speaks of the new
+records or imports one of the handlers the table names. Run from the repository root; exit code 1 on a path."""
+import pathlib
+import re
+import sys
+
+OLD = {"Percolator.Core." + name for name in [
+    "Dispatch", "SimpleOps", "VaultOps", "TradeAndLiqOps", "Impl.SimpleOpsDsl", "Impl.AdminOpsDsl",
+    "Impl.InitOpsDsl", "Impl.VaultPayoutsDsl", "Impl.Cash", "Impl.Core", "Impl.LiquidateDsl", "Impl.TradeDsl",
+    "Impl.TradeMatcherDsl", "Impl.Withdraw"]}
+TABLE = "Percolator.Core.Program"
+
+
+def imports(module):
+    path = pathlib.Path(module.replace(".", "/") + ".lean")
+    if not module.startswith("Percolator") or not path.exists():
+        return []
+    return re.findall(r"^import\s+(Percolator[\w.]*)", path.read_text(), re.M)
+
+
+def reach(root):
+    """Every module `root` imports, each with the module that leads to it."""
+    parent = {root: None}
+    queue = [root]
+    for module in queue:
+        for imported in imports(module):
+            if imported not in parent:
+                parent[imported] = module
+                queue.append(imported)
+    return parent
+
+
+# what a file says when it is written against the new records
+NEW_WORDS = re.compile(r"Percolator\.Records|\bRec\.(Market|Portfolio|Dex|Leg)\b|^svm_call", re.M)
+
+
+def new_modules():
+    handlers = {m for m in imports(TABLE) if m.startswith("Percolator.Core.Impl.")}
+    files = [p for d in ("Audit", "Proofs") for p in pathlib.Path("Percolator/Core", d).rglob("*.lean")]
+    new = [TABLE] + sorted(
+        m for p in files for m in [".".join(p.with_suffix("").parts)]
+        if NEW_WORDS.search(p.read_text()) or handlers & set(imports(m)) or TABLE in imports(m))
+    return new
+
+
+def main():
+    new = new_modules()
+    bad = 0
+    for root in new:
+        parent = reach(root)
+        for old in sorted(OLD & set(parent)):
+            path = [old]
+            while parent[path[-1]]:
+                path.append(parent[path[-1]])
+            print(" -> ".join(reversed(path)))
+            bad += 1
+            break
+    print(f"{len(new)} new modules, {bad} of them reach the old Core")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
