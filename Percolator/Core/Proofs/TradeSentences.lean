@@ -1935,7 +1935,8 @@ theorem runs {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : 
   obtain ⟨oA, oB, rs, a, b, hoA, hoB, calc_, written⟩ := done.calculation
   simp only [whole, Scalar.eval_ok_bind] at calc_
   obtain ⟨⟨rs0, u0, v0⟩, hf, cA, hcA, cB, hcB, run⟩ := calc_
-  obtain ⟨offers, each, ⟨p1, p2, add1, settled1, top1, check1⟩, q1, q2, add2, settled2, top2, check2⟩ := batch_iff.mp run
+  obtain ⟨offers, each, ⟨p1, p2, add1, settled1, top1, check1⟩, q1, q2, add2, settled2, top2, check2⟩ :=
+    batch_iff.mp run
   have same : rs0 = rs := by
     obtain ⟨first0, each0, -⟩ := Proofs.TradeBatch.fills_iff.mp hf
     have firsts : rs0.map (·.1) = rs.map (·.1) := first0.trans offers.symm
@@ -2190,7 +2191,9 @@ theorem runs {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : 
   rcases List.mem_cons.mp hp with rfl | hp
   · have new := news (fun r => ⟨r.1.x, r.2.x, r.2.taker⟩) (·.2.x) fun _ => rfl
     refine one d.a (fun r => ⟨r.1.x, r.2.x, r.2.taker⟩) (credit := cA) add1 settled1
-      (ys := a.2) ?_ ?_ ?_ (bound d.a done.records.1 written.first (·.x) oA cA hoA hcA (congrArg Prod.snd top1) fun r hr => (short r hr).1) fun n h h' => ?_
+      (ys := a.2) ?_ ?_ ?_
+      (bound d.a done.records.1 written.first (·.x) oA cA hoA hcA (congrArg Prod.snd top1) fun r hr => (short r hr).1)
+      fun n h h' => ?_
     · rw [new, top1]
       exact written.first
     · rw [new, top1]
@@ -2202,7 +2205,9 @@ theorem runs {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : 
   · rw [List.mem_singleton.mp hp]
     have new := news (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) (·.2.y) fun _ => rfl
     refine one d.b (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) (credit := cB) add2 settled2
-      (ys := b.2) ?_ ?_ ?_ (bound d.b done.records.2 written.second (·.y) oB cB hoB hcB (congrArg Prod.snd top2) fun r hr => (short r hr).2) fun n h h' => ?_
+      (ys := b.2) ?_ ?_ ?_
+      (bound d.b done.records.2 written.second (·.y) oB cB hoB hcB (congrArg Prod.snd top2) fun r hr => (short r hr).2)
+      fun n h h' => ?_
     · rw [new, top2]
       exact written.second
     · rw [new, top2]
