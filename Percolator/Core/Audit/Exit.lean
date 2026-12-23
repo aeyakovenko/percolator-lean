@@ -2,7 +2,10 @@ import Percolator.Core.Audit.ExactCounts
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Program
 
-/-! # Nobody's money gets stuck (NOT YET PROVED) -/
+/-! # Nobody's money gets stuck
+
+PROVED in `Proofs/ExitRelease.lean` (`nobodyStuck_of`), given that the refresh and mode 0 keep `ExactCounts`
+(`KeepsCounts`), which is not yet proved. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Exit
@@ -30,8 +33,8 @@ inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
     can open one.
 
     WARNING: a holder with a position in a second market whose price is too old needs that market wound down first
-    (anybody can, one more call for each such market). So it is assumed here: every other active market of a holder
-    has a young price.
+    (anybody can, one more call for each such market). So it is assumed here: every other market of a holder winds
+    down, is resolved, or is active with a young price.
 
     ASSUMED: the vault holds what the DEX's records say (`VaultCovers`) and fewer than 2^64 - 1 tokens, the chain is
     one the program made (`Sane`, `ExactCounts`, no market has the number 0, the DEX account holds SOL), and no account
@@ -47,8 +50,9 @@ def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders 
     (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
   holders.Nodup → (∀ p ∈ holders, PortfolioOf c pid dex p) →
   (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
-  (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt → (marketAt c l.market).status = STATUS_ACTIVE →
-    Young c (marketAt c l.market)) →
+  (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt →
+    (marketAt c l.market).status = STATUS_WINDDOWN ∨ (marketAt c l.market).status = STATUS_RESOLVED ∨
+    ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))) →
   ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned pid c calls c' ∧
     MarketOf c' pid dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     ∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt
