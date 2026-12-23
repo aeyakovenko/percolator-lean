@@ -153,7 +153,7 @@ structure Settled (q : Position) : Prop where
 theorem settleOne_settled {w w' : Purse} {q q' : Position} (big : q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64)
     (h : (settleOne w q).eval = .ok (w', q')) : Settled q' := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, -, f2, -, d2, -, -, rfl⟩ := h
+  obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, -, f2, -, -, rfl⟩ := h
   dsimp only at *
   obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps h1
   obtain ⟨e, -, -⟩ := setMargins_ok h2
@@ -260,7 +260,7 @@ theorem refreshAll_upToDate {free free' : UInt64} {l r : List Position}
   simp only [refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨w, s⟩, h1, u, h2, ⟨f, t⟩, h3, h4⟩ := h
   have hd := settleAll_debts h1
-  have hw := UInt64.le_iff_toNat_le.mp (require_ok h2)
+  have hw := covered h2
   have z := zero_toNat
   have := fillLocks_full (free := f)
     (payAll_current (by dsimp only at *; omega) (settleAll_settled big h1) h3)
@@ -275,9 +275,10 @@ theorem settleOne_same {w : Purse} {q : Position} (f : Fits q) (c : Current q) :
   have pay := payGains_none (x := { q.trader with cash := 0 }) f.1 f.2.1 f.2.2 c.gain
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
   refine ⟨(q.pool, q.trader, 0), by rw [← c.index]; exact settle_same, q.trader, c.margins,
-    (q.pool, { q.trader with cash := 0 }), pay, w.free, ?_, w.free, add_zero_ok _, w.debt, add_zero_ok _, rfl, ?_⟩
+    (q.pool, { q.trader with cash := 0 }), pay, w.free, ?_, w.free, add_zero_ok _, ?_, ?_⟩
   · rw [lk, UInt64.sub_self]
     exact add_zero_ok _
+  · rw [capped, least_zero, UInt64.add_zero]
   · rw [lk, ← c.debt]
 
 theorem settleAll_same {w : Purse} {l : List Position} (f : ∀ q ∈ l, Fits q) (c : ∀ q ∈ l, Current q) :
@@ -316,7 +317,7 @@ theorem fillLocks_same {free : UInt64} {l : List Position}
 theorem upToDate_same {free : UInt64} {l : List Position} (f : ∀ q ∈ l, Fits q) (h : UpToDate free l) :
     (refreshAll free l).eval = .ok (free, l) := by
   simp only [refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-  exact ⟨_, settleAll_same f h.1, (), by simp [Scalar.require, UInt64.le_iff_toNat_le], _, payAll_same h.1,
+  exact ⟨_, settleAll_same f h.1, (), rfl, _, payAll_same h.1,
     fillLocks_same h.2⟩
 
 /-- **Up to date means exactly: a refresh now would change nothing.** -/

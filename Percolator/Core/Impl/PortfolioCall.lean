@@ -256,7 +256,7 @@ def handle (input : Ptr) : SolanaM Unit := do
   let free ← Run.get_free run
   let debt ← Run.get_debt run
   if forBroke then SolanaM.require (free < debt) PErr.positionHealthy
-  else SolanaM.require (debt ≤ free) PErr.insufficientMargin
+  else SolanaM.require (debt ≤ free && debt != most) PErr.insufficientMargin
   Run.set_spare run (excess free debt)
   secondWalk first f run (n - 2) 0
   -- `spare` is 0 if something was broke: then all free money went into debts
