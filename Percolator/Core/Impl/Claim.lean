@@ -19,7 +19,7 @@ accounts Claim := mkt, pfl
 /-- What Op 17 reads. -/
 structure Seen where
   (base gain num den pool gains capital insurance buffer rewards : UInt64)
-  (noInsuranceKey noBufferKey : Bool)
+  (noInsuranceKey noBufferKey noRecipient : Bool)
 
 /-- What it computes. -/
 structure Paid where
@@ -50,13 +50,14 @@ The position holds no locked margin: a flat position never does (`pflMarginHeade
     return ⟨base, ← Rec.Leg.qAt.posPnl pfl base, ← Rec.Market.q.resolvedNum mkt, ← Rec.Market.q.resolvedDen mkt,
       ← Rec.Market.q.realizedPool mkt, ← Rec.Market.q.totalPosPnl mkt, ← Rec.Portfolio.q.capital pfl,
       ← Rec.Market.q.insurance mkt, ← Rec.Market.q.buffer mkt, ← Rec.Market.q.rewardAccrued mkt,
-      ← keyIsZero (Rec.Market.q.insuranceAuth mkt), ← keyIsZero (Rec.Market.q.bufferAuth mkt)⟩
+      ← keyIsZero (Rec.Market.q.insuranceAuth mkt), ← keyIsZero (Rec.Market.q.bufferAuth mkt),
+      ← keyIsZero (Rec.Market.q.rewardRecipient mkt)⟩
   compute := fun v _ => do
     let pay ← Scalar.mulDiv v.gain (if v.den == 0 then 0 else v.num) (if v.den == 0 then 1 else v.den)
     Scalar.require (pay <= v.pool) PErr.insufficientFunds
     let gains ← Scalar.sub v.gains v.gain
     let capital ← Scalar.add v.capital pay
-    let home ← handOn gains (v.pool - pay) v.insurance v.buffer v.rewards (!v.noInsuranceKey) v.noBufferKey
+    let home ← handOn gains (v.pool - pay) v.insurance v.buffer v.rewards (!v.noInsuranceKey) v.noBufferKey (!v.noRecipient)
     return ⟨gains, capital, home⟩
   fields := fun i v _ n =>
     if i = 0 then
