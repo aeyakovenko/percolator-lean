@@ -1,7 +1,8 @@
 import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.PaySane
 
 /-!
-# The history step of the payments: ops 6, 8, 24, 9, 25 and 21
+# The history step of the payments: ops 6, 8, 24 and 21
 
 `Kept` speaks of the chain right after the instruction, where a token account that was emptied of lamports (wrapped SOL,
 drained) still stands. A token account holds no record, so `Step` does not see whether it stays.
@@ -154,41 +155,121 @@ private theorem payIn_step (kind : Audit.PayIn.Goal) (d : Audit.PayIn.Call kind)
   exact step_of_committed (payIn_kept d ok)
     (drained_of (record := d.goal.key) d ok only (by simp) (by cases kind <;> exact after.1.1) moved) named
 
-theorem opStep_depositCollateral : OpStep IxOp.depositCollateral :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.depositCollateral, Impl.Deposit.collateralEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
+/-- A token account before and after a transfer. -/
+private theorem transfer_tokens {c c' : Chain} {mint src dst auth k : Pubkey} {amount : UInt64}
+    (moved : Transferred c c' mint src dst auth amount) (which : k = src ∨ k = dst) :
+    (c.acctOrEmpty k).data.size = 165 ∧ (c'.acctOrEmpty k).data.size = 165 := by
+  rcases which with rfl | rfl
+  · exact ⟨moved.source.2.1, moved.sourceBytes.2.1.trans moved.source.2.1⟩
+  · exact ⟨moved.destination.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1⟩
+
+private theorem payIn_sane (kind : Audit.PayIn.Goal) (d : Audit.PayIn.Call kind) (ok : d.ok) (dex : Pubkey)
+    (sane : Percolator.Core.Audit.Positions.Sane d.c d.pid dex) :
+    Percolator.Core.Audit.Positions.Sane d.committed d.pid dex := by
+  obtain ⟨got, data, after, legs⟩ := Audit.PayIn.goalGetsIt kind d ok
+  obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
+  obtain ⟨-, -, -, moved⟩ := Audit.PayIn.tokensArrive kind d ok
+  have allowed := Audit.PayIn.onlyIf.1 kind d ok
+  obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := allowed
+  refine sane_money sane fun k => ?_
+  by_cases goal : k = d.goal.key
+  · subst goal
+    have new : d.committed.acctOrEmpty d.goal.key = d.goal.new :=
+      (d.after_survivor ok (show (d.after.acctOrEmpty d.goal.key).lamports ≠ 0 by cases kind <;> exact after.1.1)).symm
+    have old : d.c.acctOrEmpty d.goal.key = d.goal.old := rfl
+    have size : d.goal.new.data.size = d.goal.old.data.size := data.2.2
+    have owner : d.goal.new.owner = d.goal.old.owner := by rw [data.2.1]
+    have lamports : d.goal.new.lamports = d.goal.old.lamports := by rw [data.2.1]
+    refine .inl ⟨by rw [new, old, owner], by rw [new, old, lamports], by rw [new, old, size], ?_, ?_, ?_⟩
+    · rw [new, old]
+      cases kind <;> exact after.1.2.2.2.trans takes.1.2.2.2.symm
+    · intro is
+      rw [old] at is
+      unfold Audit.marketAt
+      rw [new, old]
+      cases kind with
+      | portfolio => exact absurd (is.symm.trans takes.1.2.2.1) (by decide)
+      | insurance => exact ⟨_, _, _, got⟩
+      | buffer => exact ⟨_, _, _, got⟩
+    · intro is
+      rw [old] at is
+      unfold Audit.portfolioAt
+      rw [new, old]
+      cases kind with
+      | portfolio => exact ⟨⟨_, got⟩, fun j hj => legs rfl j hj⟩
+      | insurance => exact absurd (is.symm.trans takes.1.2.2.1) (by decide)
+      | buffer => exact absurd (is.symm.trans takes.1.2.2.1) (by decide)
+  by_cases source : k = d.source.key
+  · exact .inr (transfer_tokens moved (.inl source))
+  by_cases vault : k = d.vault.key
+  · exact .inr (transfer_tokens moved (.inr vault))
+  exact .inl (money_same (only k (by simp [goal, source, vault])))
+
+private theorem claimReward_sane (d : Audit.ClaimReward.Call) (ok : d.ok) (dex : Pubkey)
+    (sane : Percolator.Core.Audit.Positions.Sane d.c d.pid dex) :
+    Percolator.Core.Audit.Positions.Sane d.committed d.pid dex := by
+  obtain ⟨money, data, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
+  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
+  have moved := (Audit.ClaimReward.tokensArrive d ok).2.2
+  have allowed := Audit.ClaimReward.onlyIf.1 d ok
+  obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := allowed
+  refine sane_money sane fun k => ?_
+  by_cases mkt : k = d.mkt.key
+  · subst mkt
+    have new : d.committed.acctOrEmpty d.mkt.key = d.mkt.new := (d.after_survivor ok after.1).symm
+    have old : d.c.acctOrEmpty d.mkt.key = d.mkt.old := rfl
+    have owner : d.mkt.new.owner = d.mkt.old.owner := by rw [data.2.1]
+    have lamports : d.mkt.new.lamports = d.mkt.old.lamports := by rw [data.2.1]
+    refine .inl ⟨by rw [new, old, owner], by rw [new, old, lamports], by rw [new, old, data.2.2],
+      by rw [new, old]; exact after.2.2.2.trans isMkt.2.2.2.symm, fun _ => ?_, fun is => ?_⟩
+    · unfold Audit.marketAt
+      rw [new, old]
+      exact ⟨_, _, _, money⟩
+    rw [old] at is
+    exact absurd (is.symm.trans isMkt.2.2.1) (by decide)
+  by_cases vault : k = d.vault.key
+  · exact .inr (transfer_tokens moved (.inl vault))
+  by_cases dest : k = d.dest.key
+  · exact .inr (transfer_tokens moved (.inr dest))
+  exact .inl (money_same (only k (by simp [mkt, vault, dest])))
+
+private theorem claimReward_step (d : Audit.ClaimReward.Call) (ok : d.ok) (numbered : Numbered d.c d.pid) :
+    Step d.pid d.c d.committed := by
+  have allowed := Audit.ClaimReward.onlyIf.1 d ok
+  obtain ⟨-, -, -, -, -, -, -, isMkt, mine, -⟩ := allowed
+  have named : LiveDex d.c d.pid d.dex.key :=
+    (numbered.markets _ d.mkt.key ⟨isMkt.2.1, isMkt.2.2.1, isMkt.2.2.2, mine⟩).1
+  obtain ⟨-, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
+  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
+  exact step_of_committed (claimReward_kept d ok)
+    (drained_of (record := d.mkt.key) d ok only (by simp) after.1 (Audit.ClaimReward.tokensArrive d ok).2.2) named
+
+theorem saneOpStep_depositCollateral : SaneOpStep IxOp.depositCollateral :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositCollateral, Impl.Deposit.collateralEntry) ∈ rows))
+    fun _ run ran _ _ numbered sane => by
       let d : Audit.PayIn.Call .portfolio :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .portfolio run ran).symm }
-      exact payIn_step .portfolio d ran numbered
+      exact ⟨payIn_step .portfolio d ran numbered, fun dex => payIn_sane .portfolio d ran dex (sane dex)⟩
 
-theorem opStep_depositInsurance : OpStep IxOp.depositInsurance :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.depositInsurance, Impl.Deposit.insuranceEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
+theorem saneOpStep_depositInsurance : SaneOpStep IxOp.depositInsurance :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositInsurance, Impl.Deposit.insuranceEntry) ∈ rows))
+    fun _ run ran _ _ numbered sane => by
       let d : Audit.PayIn.Call .insurance :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .insurance run ran).symm }
-      exact payIn_step .insurance d ran numbered
+      exact ⟨payIn_step .insurance d ran numbered, fun dex => payIn_sane .insurance d ran dex (sane dex)⟩
 
-theorem opStep_depositBuffer : OpStep IxOp.depositBuffer :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.depositBuffer, Impl.Deposit.bufferEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
+theorem saneOpStep_depositBuffer : SaneOpStep IxOp.depositBuffer :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositBuffer, Impl.Deposit.bufferEntry) ∈ rows))
+    fun _ run ran _ _ numbered sane => by
       let d : Audit.PayIn.Call .buffer :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .buffer run ran).symm }
-      exact payIn_step .buffer d ran numbered
+      exact ⟨payIn_step .buffer d ran numbered, fun dex => payIn_sane .buffer d ran dex (sane dex)⟩
 
-theorem opStep_claimReward : OpStep IxOp.claimReward :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.claimReward, Impl.ClaimReward.claimEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
+theorem saneOpStep_claimReward : SaneOpStep IxOp.claimReward :=
+  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.claimReward, Impl.ClaimReward.claimEntry) ∈ rows))
+    fun _ run ran _ _ numbered sane => by
       let d : Audit.ClaimReward.Call :=
         { run with enough := Nat.le_of_eq (Audit.ClaimReward.onlyIf.2 run ran).symm }
-      have ok : d.ok := ran
-      change Step d.pid d.c d.committed
-      have allowed := Audit.ClaimReward.onlyIf.1 d ok
-      obtain ⟨-, -, -, -, -, -, -, isMkt, mine, -⟩ := allowed
-      have named : LiveDex d.c d.pid d.dex.key :=
-        (numbered.markets _ d.mkt.key ⟨isMkt.2.1, isMkt.2.2.1, isMkt.2.2.2, mine⟩).1
-      obtain ⟨-, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
-      obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-      exact step_of_committed (claimReward_kept d ok)
-        (drained_of (record := d.mkt.key) d ok only (by simp) after.1 (Audit.ClaimReward.tokensArrive d ok).2.2) named
+      exact ⟨claimReward_step d ran numbered, fun dex => claimReward_sane d ran dex (sane dex)⟩
 
 end Percolator.Core.Proofs.Never
