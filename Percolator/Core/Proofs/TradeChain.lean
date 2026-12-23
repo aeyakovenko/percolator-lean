@@ -30,7 +30,8 @@ structure FromChain (c : Chain) (x : Query.Inputs (Fin n)) : Prop where
   apart : (∀ e ∈ x.rest, e.dup = false) → (x.rest.map (·.key)).Nodup ∧ ∀ e ∈ x.rest, ∀ i, e.key ≠ x.key i
 
 theorem from_inputs {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} (pid : Pubkey)
-    (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length) : FromChain c (trailingInputs c ms sg ix pid (prefixIndex n count) n) := by
+    (bounds : AgaveTxBounds c ms sg ix) (count : n ≤ ms.length) :
+    FromChain c (trailingInputs c ms sg ix pid (prefixIndex n count) n) := by
   have first (j : Fin ms.length) (once : (trailingEntry c ms sg j).dup = false) (i : Nat) (lt : i < j.val) :
       ms[i].key ≠ ms[j].key := fun same => by
     refine of_decide_eq_false once (List.mem_map.mpr ⟨ms[i], ?_, same⟩)
