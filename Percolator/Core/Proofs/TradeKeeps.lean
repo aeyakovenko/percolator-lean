@@ -106,7 +106,7 @@ theorem lending_after_fill {d : Deal} {matcher : List Pubkey} (done : Done d mat
   obtain ⟨either, limit, ratio⟩ := old
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
-  obtain ⟨heldShort, heldLong, x, y, -, -, -, -, -, -, -, -, -, -, -, -, book, -⟩ :=
+  obtain ⟨heldShort, heldLong, x, y, -, -, -, -, -, -, -, -, -, -, -, book, -⟩ :=
     (Proofs.TradeFill.fill_ok fd.run).parts
   have empty := (bookBoth_kept book).1.empty either
   have most := (limits_after done sane mem fd.run).2.2

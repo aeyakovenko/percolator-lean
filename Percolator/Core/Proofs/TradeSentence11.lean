@@ -219,7 +219,7 @@ theorem held_le_contracts {U C u : Nat} (cut : C ≤ U) (le : u ≤ U) : Proofs.
 /-- A fill keeps the limits of its market. -/
 theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
     {f : Fill} (mem : f ∈ d.fills) {m' : Book} {a' b' : Position} {ta tb : Tally}
-    (run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
+    (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
       (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))) :
     Limits (marketWith (f.m d.before) m') ∧
     (marketWith (f.m d.before) m').insurance.toNat + (marketWith (f.m d.before) m').insFronted.toNat =
@@ -236,7 +236,7 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   obtain ⟨balanced, oiL, oiS, cutL, cutS, -, -, notional, mmim, imb, fee, front, minm, move_, price_, prem1, prem2,
     -, -, share, auth, lend1, lend2, ratio⟩ := limits
   have filled := Proofs.TradeFill.fill_ok run
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, book, mvL, mvS,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, book, mvL, mvS,
     paid, -, prem, cap, -, -, -, -, -, -, -, -⟩ := filled.parts
   obtain ⟨closes, opens, -, isCloses, isOpens, longs, shorts, -⟩ := Proofs.TradeEffects.moves run so
   have so1 := so.cut.1

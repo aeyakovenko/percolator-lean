@@ -284,7 +284,7 @@ theorem sides_moved {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (∃ removes adds taken added : UInt64, Moved m.long m'.long b.long removes adds taken added) ∧
     ∃ removes adds taken added : UInt64, Moved m.short m'.short a.short removes adds taken added := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
     -, -, -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
   have bf := split_parts o.qty heldShort heldLong false
@@ -715,7 +715,7 @@ theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
         Percolator.Core.Proofs.TradeStep.Pulled t (s.over + s.opens)
           (Impl.Settle.greatest m'.long.contracts m'.short.contracts) (pick o.price o.price t.mark) m.premium
           m'.premium) := by
-  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, paid, -, prem, -⟩ :=
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, paid, -, prem, -⟩ :=
     (fill_ok h).parts
   have es : (heldOf m.short a.short).toUInt64 = heldShort := by
     unfold heldOf
@@ -740,7 +740,7 @@ theorem fill_needs {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
         (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (ta.gets < ta.pays))) ∧
       tb.needsInitial = (s.charged false != 0 ||
         (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (tb.gets < tb.pays))) := by
-  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, -, -, -, -, -, -, ga, pa, na,
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, -, -, -, -, -, ga, pa, na,
     gb, pb, nb⟩ := (fill_ok h).parts
   have es : (heldOf m.short a.short).toUInt64 = heldShort := by
     unfold heldOf
@@ -763,7 +763,7 @@ theorem fill_placed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
       (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.mmBps ∧
     y.im.toNat = Percolator.Core.Proofs.Settle.marginNat t.toTerms
       (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.imBps := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   intro w hw
   rcases List.mem_cons.mp hw with rfl | hw
