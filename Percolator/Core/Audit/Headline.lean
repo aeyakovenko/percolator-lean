@@ -56,6 +56,8 @@ WHAT IS LEFT, and is not a bug:
   until that position has less than three fifths of its margin. Traders of that other market carry this.
 * The first time somebody else's closed position cuts my side of a market, my maintenance margin there can rise, by at
   most a millionth of a dollar per started 2 contracts. Covered to the last unit, I am short at the next call.
+* If a closed broke position held every contract of its side, the other side is out too: its units are worth nothing,
+  and the market takes no new position until every one of them is cleared. Anybody may clear them, after a refresh.
 * A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
 * At most 8 positions. -/
 set_option autoImplicit false

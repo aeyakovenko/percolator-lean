@@ -216,7 +216,10 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 /-- 14. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
     missing when the market pays its winners. The other side keeps its units, but in an active market its contracts
     fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
-    down, for no other reason, and then only my side falls. Prices and the market's rules stay. -/
+    down, for no other reason, and then only my side falls. Prices and the market's rules stay.
+    WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
+    units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
+    anybody may; `Proofs/DeadSide.lean`). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
   let m := r.m l; let m' := marketRec r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort
