@@ -17,7 +17,7 @@ open Percolator.Core.Proofs.TradeEffects (Sound)
 
 /-- A margin of a position whose contracts are within the limits. -/
 theorem margin_le {t : Impl.Settle.Terms} {s : Impl.Settle.Side} {units bps : UInt64}
-    (cut : s.contracts ≤ s.units) (within : units.toNat ≤ s.units.toNat) (minimum : t.minMargin.toNat ≤ 10 ^ 17)
+    (_cut : s.contracts ≤ s.units) (within : units.toNat ≤ s.units.toNat) (minimum : t.minMargin.toNat ≤ 10 ^ 17)
     (rate : bps.toNat ≤ 10000) (notional : s.contracts.toNat * t.mark.toNat ≤ 10 ^ 23)
     (most : s.contracts.toNat ≤ 10 ^ 13) : Proofs.Settle.marginNat t s units bps ≤ 2 ^ 57 := by
   have held : Proofs.Settle.contractsNat s units ≤ s.contracts.toNat := by

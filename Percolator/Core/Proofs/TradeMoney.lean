@@ -50,7 +50,7 @@ theorem charged_of_not_closing {qty short long : UInt64} (more : (split qty shor
   intro zero
   have z := congrArg UInt64.toNat zero
   unfold Split.charged at z
-  rw [if_pos rfl, add_toNat (by omega)] at z
+  rw [ite_eq_left rfl, add_toNat (by omega)] at z
   rw [UInt64.lt_iff_toNat_lt] at more
   change _ = 0 at z
   omega
