@@ -38,7 +38,7 @@ The reasons below come from reading the code. None of them is proved. Parts: S s
 |---|---|---|
 | 0 InitDex | nothing in S, P, L | the new account was no market and no portfolio |
 | 2 CreateMarket | a new market | its key is in no position (P: positions name real markets); L is checked, but `minMm <= MAX_MKT_NOTIONAL` is still MISSING (wpin) |
-| 4 UpdateOracle | price, indices | L: checks the new price (`0 < p <= MAX_PRICE`) and value; the premium average only decays towards `PREM_ZERO`. The oracle programs do not own the market, and their only call is this instruction (`OracleAdapter.lean`, `EwmaDsl.lean`), wrepro's crank included. No instruction named `UpdateMark` found: if one is planned in Core, it needs its own row |
+| 4 UpdateOracle | price, indices | L: checks the new price (`0 < p <= MAX_PRICE`) and value; the premium average only decays towards `PREM_ZERO`. The oracle programs do not own the market, and their only call is this instruction (`OracleAdapter.lean`, `EwmaDsl.lean`), wrepro's crank included. |
 | 5 InitPortfolio | a new portfolio | writes zeros over the whole account |
 | 6, 7 deposit, withdraw | free money | not in S, P, L |
 | 8, 9, 21, 24, 25 pots | insurance, buffer, fees | not in S, P, L |
