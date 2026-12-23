@@ -1,3 +1,4 @@
+import Percolator.Records
 import LeanSVM.Verify.PassedWalk
 import Percolator.Core.Impl.Portfolio
 
@@ -27,9 +28,9 @@ open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 structure Place where
   (side : UInt8) (units entryK unpaid lock : UInt64)
 
-def place : View Leg.size.toNat Place := do
-  return ⟨← View.u8 Leg.sideOff, ← View.u64 Leg.rawBasisOff, ← View.u64 Leg.entryKOff, ← View.u64 Leg.posPnlOff,
-    ← View.u64 Leg.lockedMmOff⟩
+def place : View Rec.Leg.size.toNat Place := do
+  return ⟨← View.u8 Rec.Leg.sideOff, ← View.u64 Rec.Leg.rawBasisOff, ← View.u64 Rec.Leg.entryKOff,
+    ← View.u64 Rec.Leg.posPnlOff, ← View.u64 Rec.Leg.lockedMmOff⟩
 
 /-- A position together with its market. -/
 structure Seen where
@@ -43,33 +44,33 @@ structure Seen where
   (ownCut otherCut : UInt64)
 
 /-- In a market, every number of the short side stands 8 bytes behind the same number of the long side. -/
-def seen (l : Place) : View Market.size.toNat Seen := do
+def seen (l : Place) : View Rec.Market.size.toNat Seen := do
   let short := l.side != SIDE_LONG
-  let status ← View.u8 Market.statusOff
-  let k ← View.pair short Market.kLongOff
+  let status ← View.u8 Rec.Market.statusOff
+  let k ← View.pair short Rec.Market.kLongOff
   return {
     status
-    last := ← View.u64 Market.lastOracleSlotOff
-    maxAge := ← View.u64 Market.maxStalenessOff
-    word0 := ← View.u64 Market.magicOff
-    ownCut := ← View.pair short Market.adlLongOff
-    otherCut := ← View.pair (!short) Market.adlLongOff
+    last := ← View.u64 Rec.Market.lastOracleSlotOff
+    maxAge := ← View.u64 Rec.Market.maxStalenessOff
+    word0 := ← View.u64 0
+    ownCut := ← View.pair short Rec.Market.adlLongOff
+    otherCut := ← View.pair (!short) Rec.Market.adlLongOff
     p := {
       terms := {
-        mark := ← View.u64 Market.markPriceOff, imBps := ← View.u64 Market.imBpsOff
-        mmBps := ← View.u64 Market.mmBpsOff, minMargin := ← View.u64 Market.minMmOff
-        lendBps := (← View.u16 Market.maxFrontBpsOff).toUInt64, active := status == STATUS_ACTIVE }
+        mark := ← View.u64 Rec.Market.markPriceOff, imBps := ← View.u64 Rec.Market.imBpsOff
+        mmBps := ← View.u64 Rec.Market.mmBpsOff, minMargin := ← View.u64 Rec.Market.minMmOff
+        lendBps := (← View.u16 Rec.Market.maxFrontBpsOff).toUInt64, active := status == STATUS_ACTIVE }
       side := {
         k := if l.side == SIDE_FLAT then l.entryK else k
-        contracts := ← View.pair short Market.oiLongOff, units := ← View.pair short Market.rawBasisLongOff }
+        contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.rawBasisLongOff }
       pool := {
-        cash := ← View.u64 Market.realizedPoolOff, insurance := ← View.u64 Market.insuranceOff
-        owed := ← View.u64 Market.totalPosPnlOff, lent := ← View.u64 Market.insFrontedOff
-        lentEver := ← View.u64 Market.cumFrontedOff, repaidEver := ← View.u64 Market.cumRepaidOff }
+        cash := ← View.u64 Rec.Market.realizedPoolOff, insurance := ← View.u64 Rec.Market.insuranceOff
+        owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.insFrontedOff
+        lentEver := ← View.u64 Rec.Market.cumFrontedOff, repaidEver := ← View.u64 Rec.Market.cumRepaidOff }
       rest := {
-        contracts := ← View.pair (!short) Market.oiLongOff, units := ← View.pair (!short) Market.rawBasisLongOff
-        buffer := ← View.u64 Market.bufferOff, bufferPaidEver := ← View.u64 Market.cumBadDebtPaidOff
-        openPositions := ← View.u64 Market.activeLegsOff, mayClose := false }
+        contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.rawBasisLongOff
+        buffer := ← View.u64 Rec.Market.bufferOff, bufferPaidEver := ← View.u64 Rec.Market.cumBadDebtPaidOff
+        openPositions := ← View.u64 Rec.Market.activeLegsOff, mayClose := false }
       trader := { cash := l.lock, units := l.units, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
       debt := 0 } }
 
@@ -111,7 +112,8 @@ def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
 def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
   let (free, spare, q) ← settleAndPayOne s.a s.c m.p
   Scalar.ite (q.debt = 0) (Scalar.pure (paid s m l free spare q)) (do
-    let mayClose := m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && young s.d m.last m.maxAge)
+    let mayClose := m.status == STATUS_WINDDOWN ||
+      (m.status == STATUS_ACTIVE && young m.p.terms.mark s.d m.last m.maxAge)
     let c ← close { q with rest := { q.rest with mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN
@@ -124,52 +126,53 @@ def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
 /-! ### What is written -/
 
 def poolWords (w : Written) (next : Writes) : Writes :=
-  .put Market.realizedPoolOff w.cash <| .put Market.insuranceOff w.insurance <| .put Market.totalPosPnlOff w.owed <|
-  .put Market.insFrontedOff w.lent <| .put Market.cumFrontedOff w.lentEver <|
-  .put Market.cumRepaidOff w.repaidEver next
+  .put Rec.Market.realizedPoolOff w.cash <| .put Rec.Market.insuranceOff w.insurance <|
+  .put Rec.Market.totalPosPnlOff w.owed <| .put Rec.Market.insFrontedOff w.lent <|
+  .put Rec.Market.cumFrontedOff w.lentEver <| .put Rec.Market.cumRepaidOff w.repaidEver next
 
 def sideWords (w : Written) : Writes :=
   let own : UInt64 := if w.side == SIDE_LONG then 0 else 8
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
-  .put Market.magicOff w.word0 <| .put Market.bufferOff w.buffer <| .put Market.cumBadDebtPaidOff w.bufferPaidEver <|
-  .put Market.activeLegsOff w.openPositions <| .put (Market.oiLongOff + own) w.ownContracts <|
-  .put (Market.rawBasisLongOff + own) w.ownUnits <| .put (Market.adlLongOff + own) w.ownCut <|
-  .put (Market.oiLongOff + other) w.otherContracts <| .put (Market.adlLongOff + other) w.otherCut .nil
+  .put 0 w.word0 <| .put Rec.Market.bufferOff w.buffer <| .put Rec.Market.cumBadDebtPaidOff w.bufferPaidEver <|
+  .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
+  .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.adlLongOff + own) w.ownCut <|
+  .put (Rec.Market.oiLongOff + other) w.otherContracts <| .put (Rec.Market.adlLongOff + other) w.otherCut .nil
 
 def placeWords (w : Written) : Writes :=
-  .put Leg.entryKOff w.entryK <| .put Leg.posPnlOff w.unpaid <| .put Leg.cachedMmOff w.mm <|
-  .put Leg.cachedImOff w.im <| .put Leg.lockedMmOff w.lock .nil
+  .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|
+  .put Rec.Leg.cachedImOff w.im <| .put Rec.Leg.lockedMmOff w.lock .nil
 
 /-! ### The two calls -/
 
 /-- The part that both calls share. `bytes` is the length of the data. -/
 @[reducible, inline] def walk (len : UInt64) (check_ : Query (Fin 2) len.toNat Unit) (decide_ : State → Scalar State)
     (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes) :
-    Walk 2 len Market.size.toNat Leg.size.toNat UInt64 Seen Place Written where
+    Walk 2 len Rec.Market.size.toNat Rec.Leg.size.toNat UInt64 Seen Place Written where
   specs := [(0, { owner := .program, minSize := Dex.size, exactSize := some Dex.size,
                   tag := some (Dex.magicOff, MAGIC_DEX), errTag := PErr.invalidMagic }),
-            (1, { writable := true, owner := .program, minSize := PflOff.size, exactSize := some PflOff.size,
-                  tag := some (PortfolioHeader.magicOff, MAGIC_PORTFOLIO), errTag := PErr.invalidMagic })]
-  passed := { writable := true, owner := .program, minSize := Market.size, exactSize := some Market.size,
-              tag := some (Market.magicOff, MAGIC_MARKET), errTag := PErr.invalidMagic }
-  backRefs := [(Market.dexOff, 0)]
-  table := { acc := 1, first := PortfolioHeader.size, size := Leg.size, count := MAX_LEGS, used := Leg.activeOff
-             id := Leg.marketIdOff, key := Leg.marketOff, accId := Market.marketIdOff }
+            (1, { writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
+                  exactSize := some Rec.Portfolio.accountSize,
+                  tag := some (0, Rec.Portfolio.marker), errTag := PErr.invalidMagic })]
+  passed := { writable := true, owner := .program, minSize := Rec.Market.size, exactSize := some Rec.Market.size,
+              tag := some (0, Rec.Market.marker), errTag := PErr.invalidMagic }
+  backRefs := [(Rec.Market.dexOff, 0)]
+  table := { acc := 1, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff
+             id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }
   max := MAX_LEGS
   read := do
-    check (← same (.field 1 PortfolioHeader.dexOff) (.account 0)) PErr.dexMismatch
+    check (← same (.field 1 Rec.Portfolio.dexOff) (.account 0)) PErr.dexMismatch
     check_
-    word 1 PortfolioHeader.capitalOff
+    word 1 Rec.Portfolio.capitalOff
   start free slot := ⟨free, 0, 0, slot⟩
   look := { row := place, acc := seen, compute := add }
   decide _ := decide_
   step := { row := place, acc := seen, compute, next := fun w => ⟨w.free, w.debt, w.spare, w.slot⟩
             accWords := marketWords, recWords := placeWords, clear := (·.gone) }
-  sums := [Leg.lockedMmOff, Leg.cachedMmOff, Leg.cachedImOff]
+  sums := [Rec.Leg.lockedMmOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff]
   finish
     -- If something was broke, all free money went into debts: then `c` is 0.
-    | _, s, [locked, mm, im] => .put PortfolioHeader.capitalOff s.c <| .put PortfolioHeader.totalLockedMmOff locked <|
-        .put PortfolioHeader.totalMmOff mm <| .put PortfolioHeader.totalImOff im .nil
+    | _, s, [locked, mm, im] => .put Rec.Portfolio.capitalOff s.c <| .put Rec.Portfolio.totalLockedMmOff locked <|
+        .put Rec.Portfolio.totalMmOff mm <| .put Rec.Portfolio.totalImOff im .nil
     | _, _, _ => .nil
   errRecord := PErr.legNotFound
   errKey := PErr.marketMismatch

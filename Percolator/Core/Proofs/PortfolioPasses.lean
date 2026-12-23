@@ -13,7 +13,7 @@ namespace Percolator.Core.Proofs.PortfolioPasses
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk
 open Percolator Percolator.Core.Impl Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.Settle
-open Percolator.Core.Audit.Positions (noPosition)
+open Percolator.Core.Audit (noPosition positionIn)
 open Percolator.Core.Proofs.PortfolioWritten (whole)
 open Percolator.Core.Proofs.PortfolioAttempt Percolator.Core.Proofs.PortfolioBooked
 open Percolator.Core.Proofs.PortfolioLegs Percolator.Core.Proofs.PortfolioTable Percolator.Core.Proofs.PortfolioRoom
@@ -25,19 +25,19 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
 /-! ### Every passed market finds its record -/
 
 /-- No market is held twice, neither its number nor its address. -/
-def Once (t : ByteArray) : Prop := ∀ i < 8, ∀ k < 8, (legAt t i).active ≠ 0 → (legAt t k).active ≠ 0 →
-  (legAt t i).marketId = (legAt t k).marketId ∨ (legAt t i).market = (legAt t k).market → i = k
+def Once (t : ByteArray) : Prop := ∀ i < 8, ∀ k < 8, (positionIn t i).active ≠ 0 → (positionIn t k).active ≠ 0 →
+  (positionIn t i).marketId = (positionIn t k).marketId ∨ (positionIn t i).market = (positionIn t k).market → i = k
 
 /-- The record `j` is the position in the market of `e`. -/
 structure Names (t : ByteArray) (e : TrailEntry) (j : Nat) : Prop where
   inside : j < 8
-  used : (legAt t j).active ≠ 0
-  id : (legAt t j).marketId = byteArrayReadU64 e.acct.data Market.marketIdOff.toNat
-  market : (legAt t j).market = e.key
+  used : (positionIn t j).active ≠ 0
+  id : (positionIn t j).marketId = byteArrayReadU64 e.acct.data Rec.Market.marketIdOff.toNat
+  market : (positionIn t j).market = e.key
 
-theorem legAt_id (t : ByteArray) (j : Nat) : byteArrayReadU64 t ((walk len chk dec comp words).recAt j +
-    (walk len chk dec comp words).table.id.toNat) = (legAt t j).marketId := by
-  rw [Percolator.Core.Proofs.Words.legAt_eq]
+theorem recId_eq (t : ByteArray) (j : Nat) : byteArrayReadU64 t ((walk len chk dec comp words).recAt j +
+    (walk len chk dec comp words).table.id.toNat) = (positionIn t j).marketId := by
+  rw [Percolator.Core.Proofs.Words.positionIn_eq]
   rfl
 
 theorem place_works {t : ByteArray} {e : TrailEntry} {j : Nat} (once : Once t) (n : Names t e j) :
@@ -47,9 +47,9 @@ theorem place_works {t : ByteArray} {e : TrailEntry} {j : Nat} (once : Once t) (
         (walk len chk dec comp words).table.id.toNat) == (walk len chk dec comp words).idOf e) = some j := by
     have holds (i : Nat) : ((walk len chk dec comp words).inUse t i && byteArrayReadU64 t
         ((walk len chk dec comp words).recAt i + (walk len chk dec comp words).table.id.toNat) ==
-          (walk len chk dec comp words).idOf e) = true ↔ (legAt t i).active ≠ 0 ∧ (legAt t i).marketId =
-            byteArrayReadU64 e.acct.data Market.marketIdOff.toNat := by
-      rw [legAt_used, legAt_id, Bool.and_eq_true, bne_iff_ne, beq_iff_eq]
+          (walk len chk dec comp words).idOf e) = true ↔ (positionIn t i).active ≠ 0 ∧ (positionIn t i).marketId =
+            byteArrayReadU64 e.acct.data Rec.Market.marketIdOff.toNat := by
+      rw [inUse_eq, recId_eq, Bool.and_eq_true, bne_iff_ne, beq_iff_eq]
       exact Iff.rfl
     refine List.find?_eq_some_iff_getElem.mpr ⟨(holds j).mpr ⟨n.used, n.id⟩, j, ?_, List.getElem_range _,
       fun i lt => ?_⟩
@@ -62,17 +62,17 @@ theorem place_works {t : ByteArray} {e : TrailEntry} {j : Nat} (once : Once t) (
   unfold Walk.place
   rw [found]
   dsimp only
-  rw [legAt_market, n.market, beq_self_eq_true]
+  rw [recMarket_eq, n.market, beq_self_eq_true]
   rfl
 
 /-- The position of the passed market `e` as the call reads it. -/
-abbrev positionIn (t : ByteArray) (slot : UInt64) (e : TrailEntry) : Position := positionAt t slot e.key e.acct
+abbrev entryPosition (t : ByteArray) (slot : UInt64) (e : TrailEntry) : Position := positionAt t slot e.key e.acct
 
 /-! ### First pass -/
 
 theorem looks_fit {t : ByteArray} {slot : UInt64} : ∀ {es : List TrailEntry} {s : State}, s.d = slot →
-    (∀ e ∈ es, (walk len chk dec comp words).place t e = .ok (recordOf t e.key) ∧ Room (positionIn t slot e)) →
-    s.a.toNat + total freedOf (es.map (positionIn t slot)) < 2 ^ 64 →
+    (∀ e ∈ es, (walk len chk dec comp words).place t e = .ok (recordOf t e.key) ∧ Room (entryPosition t slot e)) →
+    s.a.toNat + total freedOf (es.map (entryPosition t slot)) < 2 ^ 64 →
     ∃ s', es.foldlM ((walk len chk dec comp words).lookOne t) s = .ok s'
   | [], s, _, _, _ => ⟨s, rfl⟩
   | e :: es, s, now, each, small => by
@@ -80,11 +80,11 @@ theorem looks_fit {t : ByteArray} {slot : UInt64} : ∀ {es : List TrailEntry} {
     rw [List.map_cons, total_cons] at small
     subst now
     obtain ⟨s1, one⟩ := add_fits (s := s) (m := seenAt t e.key e.acct) (l := placeAt t (recordOf t e.key)) room (by
-      change _ + freedOf (positionIn t s.d e) < _
+      change _ + freedOf (entryPosition t s.d e) < _
       omega)
     obtain ⟨-, same, q, settled⟩ := PortfolioWritten.add_ok one
     have more := (settleOne_exact settled).1
-    change _ = _ + freedOf (positionIn t s.d e) at more
+    change _ = _ + freedOf (entryPosition t s.d e) at more
     dsimp only at more
     obtain ⟨s', rest⟩ := looks_fit (es := es) (s := s1) same (fun a m => each a (List.mem_cons_of_mem _ m))
       (by omega)
@@ -124,15 +124,15 @@ theorem turn_free {last : Position → Scalar Position} {closed : Position → B
   omega
 
 /-- A table in which some records were already settled: they keep their number and their market, or are free. -/
-def Kept (t u : ByteArray) : Prop := ∀ k < 8, (legAt u k).active ≠ 0 → (legAt t k).active ≠ 0 ∧
-  (legAt u k).marketId = (legAt t k).marketId ∧ (legAt u k).market = (legAt t k).market
+def Kept (t u : ByteArray) : Prop := ∀ k < 8, (positionIn u k).active ≠ 0 → (positionIn t k).active ≠ 0 ∧
+  (positionIn u k).marketId = (positionIn t k).marketId ∧ (positionIn u k).market = (positionIn t k).market
 
 theorem Kept.once {t u : ByteArray} (h : Kept t u) (once : Once t) : Once u := fun i hi k hk ui uk same => by
   obtain ⟨a, b, b'⟩ := h i hi ui
   obtain ⟨c, d, d'⟩ := h k hk uk
   exact once i hi k hk a c (same.imp (fun s => b.symm.trans (s.trans d)) fun s => b'.symm.trans (s.trans d'))
 
-theorem written_kept {l : Leg} {v : Written} (used : (written l v).active ≠ 0) :
+theorem written_kept {l : Rec.Leg} {v : Written} (used : (written l v).active ≠ 0) :
     l.active ≠ 0 ∧ (written l v).marketId = l.marketId ∧ (written l v).market = l.market := by
   unfold written at used ⊢
   split at used
@@ -152,7 +152,7 @@ theorem writeStep_ok {n : Nat} {len : UInt64} {la lr : Nat} {α γ δ ρ : Type}
 
 /-- One turn that can be computed. -/
 theorem step_ok {t : ByteArray} {e : TrailEntry} {g : Walk.Done} {v : Written} {i : Nat} (once : Once t)
-    (kept : Kept t g.table) (names : Names t e i) (same : legAt g.table i = legAt t i)
+    (kept : Kept t g.table) (names : Names t e i) (same : positionIn g.table i = positionIn t i)
     (computed : (comp g.state ((seen (placeAt t i)).eval e.acct.data) (placeAt t i)).eval = .ok v) :
     ∃ g1, (walk len chk dec comp words).writeStep g e = .ok g1 := by
   have here : placeAt g.table i = placeAt t i := by rw [placeAt_leg, placeAt_leg, same]
@@ -166,11 +166,11 @@ theorem step_ok {t : ByteArray} {e : TrailEntry} {g : Walk.Done} {v : Written} {
 /-- What that turn leaves. -/
 theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Written} {i : Nat} (once : Once t)
     (size : g.table.size = 976) (kept : Kept t g.table) (names : Names t e i)
-    (same : legAt g.table i = legAt t i)
+    (same : positionIn g.table i = positionIn t i)
     (computed : (comp g.state ((seen (placeAt t i)).eval e.acct.data) (placeAt t i)).eval = .ok v)
     (step : (walk len chk dec comp words).writeStep g e = .ok g1) :
     g1.table.size = 976 ∧ g1.state = stateAfter v ∧ Kept t g1.table ∧
-      ∀ k ≠ i, legAt g1.table k = legAt g.table k := by
+      ∀ k ≠ i, positionIn g1.table k = positionIn g.table k := by
   obtain ⟨j, w, turned, next, table, -, legJ, legK⟩ := turn size step
   have isI : j = i := by
     obtain ⟨a, -, c⟩ := kept j turned.inside turned.used
@@ -194,9 +194,9 @@ theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Writte
 theorem writes_fit {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     {t : ByteArray} {slot : UInt64} (once : Once t) (es : List TrailEntry) : ∀ (g : Walk.Done),
     g.table.size = 976 → g.state.d = slot → Kept t g.table → (es.map (·.key)).Nodup →
-    (∀ e ∈ es, Names t e (recordOf t e.key) ∧ legAt g.table (recordOf t e.key) = legAt t (recordOf t e.key)) →
+    (∀ e ∈ es, Names t e (recordOf t e.key) ∧ positionIn g.table (recordOf t e.key) = positionIn t (recordOf t e.key)) →
     (∀ pre e post, es = pre ++ e :: post → ∀ s : State, s.d = slot →
-      s.a.toNat = g.state.a.toNat - total debtOf (pre.map (positionIn t slot)) →
+      s.a.toNat = g.state.a.toNat - total debtOf (pre.map (entryPosition t slot)) →
       ∃ v, (comp s (seenAt t e.key e.acct) (placeAt t (recordOf t e.key))).eval = .ok v) →
     ∃ g', es.foldlM (walk len chk dec comp words).writeStep g = .ok g' := by
   induction es with
@@ -209,7 +209,7 @@ theorem writes_fit {last : Position → Scalar Position} {closed : Position → 
     obtain ⟨g1, step⟩ := step_ok (len := len) (chk := chk) (dec := dec) (words := words) once kept names same computed
     obtain ⟨size1, next, kept1, legK⟩ := step_did once size kept names same computed step
     obtain ⟨left, isSlot, -⟩ := turn_free one computed
-    have free1 : g1.state.a.toNat = g.state.a.toNat - debtOf (positionIn t slot e) := by
+    have free1 : g1.state.a.toNat = g.state.a.toNat - debtOf (entryPosition t slot e) := by
       rw [next, ← now]
       exact left
     have rest := ih g1 size1 (by rw [next]; exact isSlot.trans now) kept1 distinct.2 (fun a m => by
@@ -248,7 +248,7 @@ theorem close_shrinks : Shrinks closeIfBroke := fun {q q'} h => by
     exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
 
 /-- Three small numbers. -/
-def Small (l : Leg) : Prop := l.lockedMm.toNat ≤ marginMost ∧ l.cachedMm.toNat ≤ marginMost ∧
+def Small (l : Rec.Leg) : Prop := l.lockedMm.toNat ≤ marginMost ∧ l.cachedMm.toNat ≤ marginMost ∧
   l.cachedIm.toNat ≤ marginMost
 
 theorem none_small : Small noPosition := ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
@@ -257,10 +257,10 @@ theorem none_small : Small noPosition := ⟨Nat.zero_le _, Nat.zero_le _, Nat.ze
 theorem sums_fit {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     (shrinks : Shrinks last) {t : ByteArray} (once : Once t) {es : List TrailEntry} {g g' : Walk.Done}
     (table : g.table = t) (size : t.size = 976) (distinct : (es.map (·.key)).Nodup)
-    (free : ∀ k < 8, (legAt t k).active = 0 → legAt t k = noPosition)
-    (each : ∀ e ∈ es, Names t e (recordOf t e.key) ∧ ∀ slot, Room (positionIn t slot e))
-    (all : ∀ k < 8, (legAt t k).active ≠ 0 → ∃ e ∈ es, (legAt t k).market = e.key)
-    (h : es.foldlM (walk len chk dec comp words).writeStep g = .ok g') : ∀ k < 8, Small (legAt g'.table k) := by
+    (free : ∀ k < 8, (positionIn t k).active = 0 → positionIn t k = noPosition)
+    (each : ∀ e ∈ es, Names t e (recordOf t e.key) ∧ ∀ slot, Room (entryPosition t slot e))
+    (all : ∀ k < 8, (positionIn t k).active ≠ 0 → ∃ e ∈ es, (positionIn t k).market = e.key)
+    (h : es.foldlM (walk len chk dec comp words).writeStep g = .ok g') : ∀ k < 8, Small (positionIn g'.table k) := by
   subst table
   obtain ⟨state, js, w⟩ := turned es size distinct h
   have named (p : Nat) (lt : p < es.length) : js p = recordOf g.table es[p].key := by
@@ -278,9 +278,9 @@ theorem sums_fit {last : Position → Scalar Position} {closed : Position → Bo
       turn_free one (m := seenAt g.table es[p].key es[p].acct) computed
     obtain ⟨m1, m2⟩ := margins_small room
     obtain ⟨s1, s2, s3⟩ := shrinks done
-    change _ ≤ needOf (positionIn g.table (state p).d es[p]) at lock
-    change _ = needOf (positionIn g.table (state p).d es[p]) at mm
-    change _ = openOf (positionIn g.table (state p).d es[p]) at im
+    change _ ≤ needOf (entryPosition g.table (state p).d es[p]) at lock
+    change _ = needOf (entryPosition g.table (state p).d es[p]) at mm
+    change _ = openOf (entryPosition g.table (state p).d es[p]) at im
     rw [leg]
     unfold written
     split
@@ -297,7 +297,7 @@ theorem sums_fit {last : Position → Scalar Position} {closed : Position → Bo
         omega
   · have no : ∀ p < es.length, js p ≠ k := fun p lt eq => found ⟨p, lt, eq⟩
     rw [w.others k no]
-    by_cases used : (legAt g.table k).active = 0
+    by_cases used : (positionIn g.table k).active = 0
     · rw [free k hk used]
       exact none_small
     · obtain ⟨e, m, market⟩ := all k hk used
@@ -305,7 +305,7 @@ theorem sums_fit {last : Position → Scalar Position} {closed : Position → Bo
       have n := (each _ m).1
       exact absurd ((named p lt).trans (once _ n.inside k hk n.used used (.inr (n.market.trans market.symm)))) (no p lt)
 
-theorem summed_fits {t : ByteArray} {f : Leg → UInt64} (h : ∀ k < 8, (f (legAt t k)).toNat ≤ marginMost) :
+theorem summed_fits {t : ByteArray} {f : Rec.Leg → UInt64} (h : ∀ k < 8, (f (positionIn t k)).toNat ≤ marginMost) :
     summed t f < 2 ^ 64 := by
   have a := h 0 (by decide)
   have b := h 1 (by decide)

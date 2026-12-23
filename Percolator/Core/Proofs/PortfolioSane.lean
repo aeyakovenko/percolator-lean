@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.SaneStep
 namespace Percolator.Core.Proofs.PortfolioSane
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legAt legOi legRaw)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits)
 open Percolator.Core.Proofs.SaneStep (own held_le side_after)
 open Percolator.Core.Proofs.PortfolioBooked (same_of_map)
 open Percolator.Core.Audit.PortfolioText.Call (sum)
@@ -15,7 +15,7 @@ variable {op : UInt8} {r : Call op}
 
 /-! ### Which accounts are markets and portfolios -/
 
-theorem market_account (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg} (m : l ∈ r.mine) :
+theorem market_account (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (m : l ∈ r.mine) :
     (r.after.acctOrEmpty l.market).owner = (r.c.acctOrEmpty l.market).owner ∧
     (r.after.acctOrEmpty l.market).data.size = (r.c.acctOrEmpty l.market).data.size ∧
     (r.after.acctOrEmpty l.market).lamports = (r.c.acctOrEmpty l.market).lamports := by
@@ -28,6 +28,15 @@ theorem market_account (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l :
   have now : r.after.acctOrEmpty l.market = a.new := by rw [← is, isAt]; rfl
   rw [old, now]
   exact ⟨by rw [data], size, by rw [data]⟩
+
+theorem market_marker (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (m : l ∈ r.mine) :
+    byteArrayReadU32 (r.after.acctOrEmpty l.market).data 0 = byteArrayReadU32 (r.c.acctOrEmpty l.market).data 0 := by
+  obtain ⟨-, -, perm, -⟩ := PortfolioRan.wholePortfolio r which h
+  obtain ⟨a, member, is⟩ := List.mem_map.mp (perm.mem_iff.mpr (List.mem_map.mpr ⟨l, m, rfl⟩))
+  obtain ⟨_, -, -, isAt⟩ := Percolator.Core.Proofs.PortfolioAttempt.mem_passed member
+  have now : r.after.acctOrEmpty l.market = a.new := by rw [← is, isAt]; rfl
+  rw [now, (markers which h).2 a member]
+  exact ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).1.2.2.1.symm
 
 /-- An account is the portfolio, the market of a position, or as before. -/
 theorem kinds (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey) :
@@ -43,7 +52,7 @@ theorem kinds (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey) 
       exact fun g => g.elim isMine listed)))
 
 theorem market_iff (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey) :
-    IsMarket r.after r.pid r.dex.key k ↔ IsMarket r.c r.pid r.dex.key k := by
+    MarketOf r.after r.pid r.dex.key k ↔ MarketOf r.c r.pid r.dex.key k := by
   obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
   have isP := is_portfolio which h
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
@@ -51,33 +60,32 @@ theorem market_iff (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pub
     exact ⟨fun x => absurd ((size.trans isP.2.1).symm.trans x.2.1) (by decide),
       fun x => absurd (isP.2.1.symm.trans x.2.1) (by decide)⟩
   · obtain ⟨owner, size, -⟩ := market_account which h m
-    unfold IsMarket
-    rw [owner, size, only_sides which h m]
+    unfold MarketOf
+    rw [owner, size, market_marker which h m, only_sides which h m]
     exact Iff.rfl
-  · unfold IsMarket marketRec
+  · unfold MarketOf marketAt
     rw [same]
 
 theorem portfolio_iff (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey) :
-    IsPortfolio r.after r.pid r.dex.key k ↔ IsPortfolio r.c r.pid r.dex.key k := by
+    PortfolioOf r.after r.pid r.dex.key k ↔ PortfolioOf r.c r.pid r.dex.key k := by
   obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
   have isP := is_portfolio which h
   obtain ⟨L, A, t⟩ := table which h
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
-  · have header : portfolioRec r.after r.portfolio.key = r.h' := rfl
-    refine ⟨fun _ => isP, fun _ => ⟨(congrArg ChainAcct.owner mine_.2.1).trans isP.1, mine_.2.2.trans isP.2.1, ?_, ?_⟩⟩
-    · rw [header, t.header]
-      exact isP.2.2.1
+  · have header : portfolioAt r.after r.portfolio.key = r.h' := rfl
+    refine ⟨fun _ => isP, fun _ => ⟨(congrArg ChainAcct.owner mine_.2.1).trans isP.1, mine_.2.2.trans isP.2.1,
+      (markers which h).1.trans isP.2.2.1, ?_⟩⟩
     · rw [header, t.header]
       exact isP.2.2.2
   · have isM := ((h.2.2.1 _ isP).2.2.2 l m).1
     obtain ⟨-, size, -⟩ := market_account which h m
     exact ⟨fun x => absurd ((size.trans isM.2.1).symm.trans x.2.1) (by decide),
       fun x => absurd (isM.2.1.symm.trans x.2.1) (by decide)⟩
-  · unfold IsPortfolio portfolioRec
+  · unfold PortfolioOf portfolioAt
     rw [same]
 
 theorem other_portfolio (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {p : Pubkey}
-    (isP : IsPortfolio r.c r.pid r.dex.key p) (ne : p ≠ r.portfolio.key) :
+    (isP : PortfolioOf r.c r.pid r.dex.key p) (ne : p ≠ r.portfolio.key) :
     r.after.acctOrEmpty p = r.c.acctOrEmpty p := by
   rcases kinds which h p with e | ⟨l, m, rfl⟩ | same
   · exact absurd e ne
@@ -87,9 +95,9 @@ theorem other_portfolio (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {p 
 
 /-- A market keeps its number, and its status or it winds down. -/
 theorem rules (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {k : Pubkey}
-    (isM : IsMarket r.c r.pid r.dex.key k) :
-    (marketRec r.after k).marketId = (marketRec r.c k).marketId ∧
-    ((marketRec r.after k).status = (marketRec r.c k).status ∨ (marketRec r.after k).status = STATUS_WINDDOWN) := by
+    (isM : MarketOf r.c r.pid r.dex.key k) :
+    (marketAt r.after k).marketId = (marketAt r.c k).marketId ∧
+    ((marketAt r.after k).status = (marketAt r.c k).status ∨ (marketAt r.after k).status = STATUS_WINDDOWN) := by
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · exact absurd (isM.2.1.symm.trans (is_portfolio which h).2.1) (by decide)
   · refine ⟨by rw [only_sides which h m]; rfl, ?_⟩
@@ -98,13 +106,14 @@ theorem rules (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {k : Pubkey}
       · exact absurd broke (brokeIsRefused r isR h l m)
       · exact (othersInTheMarket r isC h l m broke).2.2.1
     · exact .inl (by rw [onlyMoneyMoves which h m broke]; rfl)
-  · unfold marketRec
+  · unfold marketAt
     rw [same]
     exact ⟨rfl, .inl rfl⟩
 
 /-! ### What the portfolio holds in one market -/
 
-theorem filter_one {xs : List Leg} {l : Leg} {p : Leg → Bool} (g : Leg → Nat) (once : xs.Nodup) (member : l ∈ xs)
+theorem filter_one {xs : List Rec.Leg} {l : Rec.Leg} {p : Rec.Leg → Bool} (g : Rec.Leg → Nat) (once : xs.Nodup)
+    (member : l ∈ xs)
     (only : ∀ x ∈ xs, p x = true ↔ x = l) : ((xs.filter p).map g).sum = g l := by
   have one : (xs.filter p).Perm [l] := by
     refine Percolator.Core.Proofs.PortfolioAttempt.perm_of_subset (by simp) (fun x m => ?_) ?_
@@ -126,24 +135,25 @@ theorem filter_one {xs : List Leg} {l : Leg} {p : Leg → Bool} (g : Leg → Nat
       exact Nat.le_antisymm few some
   exact (one.map g).sum_nat
 
-theorem once_of {xs : List Leg} (h : (xs.map (·.marketId)).Nodup) : xs.Nodup :=
+theorem once_of {xs : List Rec.Leg} (h : (xs.map (·.marketId)).Nodup) : xs.Nodup :=
   List.Pairwise.of_map _ (fun _ _ ne e => ne (congrArg _ e)) h
 
 /-- Two positions in the same market are the same. -/
-theorem by_market (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {a b : Leg} (ha : a ∈ r.mine) (hb : b ∈ r.mine)
+theorem by_market (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {a b : Rec.Leg} (ha : a ∈ r.mine) (hb : b ∈ r.mine)
     (same : a.market = b.market) : a = b := by
   have each := (h.2.2.1 _ (is_portfolio which h)).2.2.2
   refine one_market h (is_portfolio which h) ha hb ?_
   rw [(each a ha).2.1, (each b hb).2.1, same]
 
-theorem own_before (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg} (m : l ∈ r.mine) (g : Leg → Nat) :
+theorem own_before (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (m : l ∈ r.mine) (g :
+    Rec.Leg → Nat) :
     own r.c r.portfolio.key l.market g = g l :=
   filter_one g (once_of (h.2.2.1 _ (is_portfolio which h)).2.2.1) m fun x mx => by
     rw [decide_eq_true_eq]
     exact ⟨fun e => by_market which h mx m e, fun e => by rw [e]⟩
 
 /-- Every position afterwards is in another market. -/
-theorem ids_after {L A : List Leg} (t : Table r L A) : (r.mine'.map (·.marketId)).Nodup := by
+theorem ids_after {L A : List Rec.Leg} (t : Table r L A) : (r.mine'.map (·.marketId)).Nodup := by
   refine ((t.now.map _).nodup_iff).mpr ?_
   rw [List.Nodup, List.pairwise_map, List.pairwise_filter, List.pairwise_iff_getElem]
   intro i j hi hj lt ai aj same
@@ -160,8 +170,9 @@ theorem ids_after {L A : List Leg} (t : Table r L A) : (r.mine'.map (·.marketId
   rw [same] at up
   exact absurd (UInt64.lt_iff_toNat_lt.mp up) (Nat.lt_irrefl _)
 
-theorem own_stays (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Leg} (t : Table r L A) {l l' : Leg}
-    (m : l ∈ r.mine) (m' : l' ∈ r.mine') (n : Now r l l') (g : Leg → Nat) :
+theorem own_stays (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Rec.Leg} (t : Table r L A) {l l' :
+    Rec.Leg}
+    (m : l ∈ r.mine) (m' : l' ∈ r.mine') (n : Now r l l') (g : Rec.Leg → Nat) :
     own r.after r.portfolio.key l.market g = g l' :=
   filter_one g (once_of (ids_after t)) m' fun x mx => by
     rw [decide_eq_true_eq]
@@ -170,8 +181,8 @@ theorem own_stays (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : Li
     have same := by_market which h my m (ny.id.2.1.trans e)
     exact same_of_map (ids_after t) x mx l' m' (ny.id.1.symm.trans ((congrArg _ same).trans n.id.1))
 
-theorem own_gone (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Leg} (t : Table r L A) {l : Leg}
-    (m : l ∈ r.mine) (gone : r.Broke l ∨ r.Done l) (g : Leg → Nat) :
+theorem own_gone (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Rec.Leg} (t : Table r L A) {l : Rec.Leg}
+    (m : l ∈ r.mine) (gone : r.Broke l ∨ r.Done l) (g : Rec.Leg → Nat) :
     own r.after r.portfolio.key l.market g = 0 := by
   have none : (positions r.after r.portfolio.key).filter (·.market = l.market) = [] := by
     refine List.filter_eq_nil_iff.mpr fun x mx => ?_
@@ -184,8 +195,8 @@ theorem own_gone (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : Lis
   rw [none]
   rfl
 
-theorem own_none {L A : List Leg} (t : Table r L A) {k : Pubkey} (no : ∀ l ∈ r.mine, l.market ≠ k)
-    (g : Leg → Nat) : own r.after r.portfolio.key k g = 0 := by
+theorem own_none {L A : List Rec.Leg} (t : Table r L A) {k : Pubkey} (no : ∀ l ∈ r.mine, l.market ≠ k)
+    (g : Rec.Leg → Nat) : own r.after r.portfolio.key k g = 0 := by
   have none : (positions r.after r.portfolio.key).filter (·.market = k) = [] := by
     refine List.filter_eq_nil_iff.mpr fun x mx => ?_
     rw [decide_eq_true_eq]
@@ -198,22 +209,22 @@ theorem own_none {L A : List Leg} (t : Table r L A) {k : Pubkey} (no : ∀ l ∈
 
 /-! ### The sums over all portfolios -/
 
-theorem one_sum (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {k : Pubkey} {g : Leg → Nat} {T T' : Nat}
-    (before : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, IsPortfolio r.c r.pid r.dex.key p) → heldIn r.c ps k g ≤ T)
+theorem one_sum (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {k : Pubkey} {g : Rec.Leg → Nat} {T T' : Nat}
+    (before : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf r.c r.pid r.dex.key p) → heldIn r.c ps k g ≤ T)
     (change : own r.after r.portfolio.key k g + T ≤ own r.c r.portfolio.key k g + T') (ps : List Pubkey)
-    (once : ps.Nodup) (all : ∀ p ∈ ps, IsPortfolio r.after r.pid r.dex.key p) : heldIn r.after ps k g ≤ T' :=
+    (once : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf r.after r.pid r.dex.key p) : heldIn r.after ps k g ≤ T' :=
   held_le (is_portfolio which h) before (fun q ne isQ => by simp only [positions, other_portfolio which h isQ ne])
     change ps once fun p m => (portfolio_iff which h p).mp (all p m)
 
-theorem broke_open {l : Leg} (broke : r.Broke l) : l.side ≠ SIDE_FLAT := fun flat => by
+theorem broke_open {l : Rec.Leg} (broke : r.Broke l) : l.side ≠ SIDE_FLAT := fun flat => by
   have none : r.result l = 0 := ite_eq_left flat
   unfold Call.Broke Call.missing Call.debt Call.loss at broke
   rw [none] at broke
   omega
 
 theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : List Pubkey) (once : ps.Nodup)
-    (all : ∀ p ∈ ps, IsPortfolio r.after r.pid r.dex.key p) (k : Pubkey) (isM : IsMarket r.after r.pid r.dex.key k) :
-    let m := marketRec r.after k
+    (all : ∀ p ∈ ps, PortfolioOf r.after r.pid r.dex.key p) (k : Pubkey) (isM : MarketOf r.after r.pid r.dex.key k) :
+    let m := marketAt r.after k
     heldIn r.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
     heldIn r.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
     heldIn r.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
@@ -223,16 +234,16 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
   obtain ⟨L, A, t⟩ := table which h
   dsimp only
   suffices change :
-      own r.after r.portfolio.key k (units SIDE_LONG) + (marketRec r.c k).rawBasisLong.toNat ≤
-        own r.c r.portfolio.key k (units SIDE_LONG) + (marketRec r.after k).rawBasisLong.toNat ∧
-      own r.after r.portfolio.key k (units SIDE_SHORT) + (marketRec r.c k).rawBasisShort.toNat ≤
-        own r.c r.portfolio.key k (units SIDE_SHORT) + (marketRec r.after k).rawBasisShort.toNat ∧
-      own r.after r.portfolio.key k (·.posPnl.toNat) + (marketRec r.c k).totalPosPnl.toNat ≤
-        own r.c r.portfolio.key k (·.posPnl.toNat) + (marketRec r.after k).totalPosPnl.toNat ∧
+      own r.after r.portfolio.key k (units SIDE_LONG) + (marketAt r.c k).rawBasisLong.toNat ≤
+        own r.c r.portfolio.key k (units SIDE_LONG) + (marketAt r.after k).rawBasisLong.toNat ∧
+      own r.after r.portfolio.key k (units SIDE_SHORT) + (marketAt r.c k).rawBasisShort.toNat ≤
+        own r.c r.portfolio.key k (units SIDE_SHORT) + (marketAt r.after k).rawBasisShort.toNat ∧
+      own r.after r.portfolio.key k (·.posPnl.toNat) + (marketAt r.c k).totalPosPnl.toNat ≤
+        own r.c r.portfolio.key k (·.posPnl.toNat) + (marketAt r.after k).totalPosPnl.toNat ∧
       own r.after r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) +
-        (marketRec r.c k).activeLegs.toNat ≤
+        (marketAt r.c k).activeLegs.toNat ≤
         own r.c r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) +
-          (marketRec r.after k).activeLegs.toNat from
+          (marketAt r.after k).activeLegs.toNat from
     ⟨one_sum which h (fun ps a b => (old ps a b).1) change.1 ps once all,
       one_sum which h (fun ps a b => (old ps a b).2.1) change.2.1 ps once all,
       one_sum which h (fun ps a b => (old ps a b).2.2.1) change.2.2.1 ps once all,
@@ -240,16 +251,16 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
   by_cases mineIs : ∃ l ∈ r.mine, l.market = k
   · obtain ⟨l, m, rfl⟩ := mineIs
     have owed := (marketMoney r which h l m).2.2.2.2.1
-    change _ = (marketRec r.c l.market).totalPosPnl.toNat + _ at owed
+    change _ = (marketAt r.c l.market).totalPosPnl.toNat + _ at owed
     have sides := ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).2.2.2.1
     simp only [own_before which h m]
     by_cases broke : r.Broke l
     · simp only [own_gone which h t m (.inl broke)]
       have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
       obtain ⟨-, legs, -, -, long, short, -⟩ := othersInTheMarket r isC h l m broke
-      change _ + 1 = (marketRec r.c l.market).activeLegs.toNat at legs
-      change _ = (marketRec r.c l.market).rawBasisLong.toNat - _ at long
-      change _ = (marketRec r.c l.market).rawBasisShort.toNat - _ at short
+      change _ + 1 = (marketAt r.c l.market).activeLegs.toNat at legs
+      change _ = (marketAt r.c l.market).rawBasisLong.toNat - _ at long
+      change _ = (marketAt r.c l.market).rawBasisShort.toNat - _ at short
       have open_ := broke_open broke
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
       unfold units
@@ -262,9 +273,9 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
       · simp only [s, differ, ↓reduceIte] at long short ⊢
         omega
     · have moved := onlyMoneyMoves which h m broke
-      have a : (marketRec r.after l.market).rawBasisLong = (marketRec r.c l.market).rawBasisLong := by rw [moved]; rfl
-      have b : (marketRec r.after l.market).rawBasisShort = (marketRec r.c l.market).rawBasisShort := by rw [moved]; rfl
-      have c : (marketRec r.after l.market).activeLegs = (marketRec r.c l.market).activeLegs := by rw [moved]; rfl
+      have a : (marketAt r.after l.market).rawBasisLong = (marketAt r.c l.market).rawBasisLong := by rw [moved]; rfl
+      have b : (marketAt r.after l.market).rawBasisShort = (marketAt r.c l.market).rawBasisShort := by rw [moved]; rfl
+      have c : (marketAt r.after l.market).activeLegs = (marketAt r.c l.market).activeLegs := by rw [moved]; rfl
       rw [a, b, c]
       by_cases done : r.Done l
       · simp only [own_gone which h t m (.inr done)]
@@ -278,18 +289,18 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
         rw [← side, ← raw]
         omega
   · have no : ∀ l ∈ r.mine, l.market ≠ k := fun l m e => mineIs ⟨l, m, e⟩
-    have same : marketRec r.after k = marketRec r.c k := by
+    have same : marketAt r.after k = marketAt r.c k := by
       rcases kinds which h k with rfl | some | same
       · exact absurd (isM.2.1.symm.trans (is_portfolio which h).2.1) (by decide)
       · exact absurd some mineIs
-      · unfold marketRec
+      · unfold marketAt
         rw [same]
     simp only [own_none t no, same, Nat.zero_add]
     exact ⟨Nat.le_add_left .., Nat.le_add_left .., Nat.le_add_left .., Nat.le_add_left ..⟩
 
 /-! ### The portfolios -/
 
-theorem flat_zero {l l' : Leg} (n : Now r l l') (empty : l.rawBasis = 0) :
+theorem flat_zero {l l' : Rec.Leg} (n : Now r l l') (empty : l.rawBasis = 0) :
     l'.lockedMm = 0 ∧ l'.cachedMm = 0 ∧ l'.cachedIm = 0 := by
   have none : mm l (r.m l) = 0 := flat_mm empty _
   refine ⟨UInt64.toNat_inj.mp (n.lock.trans ?_), UInt64.toNat_inj.mp (n.mm.trans none),
@@ -299,19 +310,19 @@ theorem flat_zero {l l' : Leg} (n : Now r l l') (empty : l.rawBasis = 0) :
   rfl
 
 theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p : Pubkey)
-    (hp : IsPortfolio r.after r.pid r.dex.key p) :
-    pflTotalsExact (r.after.acctOrEmpty p).data ∧
-    (∀ j < 8, (legAt (r.after.acctOrEmpty p).data j).active = 0 →
-      legAt (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
-    ∀ x ∈ positions r.after p, IsMarket r.after r.pid r.dex.key x.market ∧
-      x.marketId = (marketRec r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
+    (hp : PortfolioOf r.after r.pid r.dex.key p) :
+    SumsExact (r.after.acctOrEmpty p).data ∧
+    (∀ j < 8, (positionIn (r.after.acctOrEmpty p).data j).active = 0 →
+      positionIn (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
+    ∀ x ∈ positions r.after p, MarketOf r.after r.pid r.dex.key x.market ∧
+      x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
       (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
-      (x.side ≠ SIDE_FLAT → (marketRec r.after x.market).status ≠ STATUS_RESOLVED) := by
+      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) := by
   have hp := (portfolio_iff which h p).mp hp
   obtain ⟨totals, free, once, each⟩ := h.2.2.1 p hp
   have differ : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
-  have rule {k : Pubkey} (isM : IsMarket r.c r.pid r.dex.key k) (live : (marketRec r.c k).status ≠ STATUS_RESOLVED) :
-      (marketRec r.after k).status ≠ STATUS_RESOLVED := by
+  have rule {k : Pubkey} (isM : MarketOf r.c r.pid r.dex.key k) (live : (marketAt r.c k).status ≠ STATUS_RESOLVED) :
+      (marketAt r.after k).status ≠ STATUS_RESOLVED := by
     rcases (rules which h isM).2 with s | s
     · rw [s]
       exact live
@@ -371,28 +382,30 @@ theorem side_left {oi raw mine : UInt64} (h : oi ≤ raw) (inside : mine.toNat �
   · exact side_after h inside
 
 theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey)
-    (isM : IsMarket r.after r.pid r.dex.key k) : Limits (marketRec r.after k) := by
+    (isM : MarketOf r.after r.pid r.dex.key k) : Limits (marketAt r.after k) := by
   have isM := (market_iff which h k).mp isM
   have old := h.2.2.2.1 k isM
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · exact absurd (isM.2.1.symm.trans (is_portfolio which h).2.1) (by decide)
-  · by_cases broke : r.Broke l
+  · have hasPrice : (marketAt r.c l.market).markPrice ≠ 0 :=
+      Percolator.Core.Proofs.SaneStep.priced h.2 (is_portfolio which h) m
+    by_cases broke : r.Broke l
     · have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
       have age := closedAtAYoungPrice r isC h l m broke
       obtain ⟨only, -, status, -, rawL, rawS, -, -, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l m broke
       have sides := ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).2.2.2.1
       have open_ := broke_open broke
       obtain ⟨inL, inS, -⟩ := h.2.1 [r.portfolio.key] (by simp) (by simpa using is_portfolio which h) l.market isM
-      have one (g : Leg → Nat) : heldIn r.c [r.portfolio.key] l.market g = g l := by
+      have one (g : Rec.Leg → Nat) : heldIn r.c [r.portfolio.key] l.market g = g l := by
         rw [Percolator.Core.Proofs.SaneStep.heldIn_eq, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
           Nat.add_zero, own_before which h m]
       rw [one] at inL inS
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
       have apart : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
       unfold Call.m at age status rawL rawS downL downS keepS keepL only
-      generalize marketRec r.after l.market = m' at *
-      generalize marketRec r.c l.market = m0 at *
-      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, rest⟩ := old
+      generalize marketAt r.after l.market = m' at *
+      generalize marketAt r.c l.market = m0 at *
+      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
       have ends : m'.status = STATUS_ACTIVE ∨ m'.status = STATUS_WINDDOWN := by
         rcases status with s | s
         · rw [s]
@@ -415,7 +428,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           have left := side_left wholeL inL
           have is : contracts l m0 = if m0.rawBasisLong ≤ m0.oiLong then l.rawBasis.toNat else
               l.rawBasis.toNat * m0.oiLong.toNat / m0.rawBasisLong.toNat := by
-            unfold contracts Percolator.Core.Impl.legRaw Percolator.Core.Impl.legOi
+            unfold contracts Percolator.Core.Audit.sideUnits Percolator.Core.Audit.sideContracts
             rw [s]
             rfl
           rw [is] at sideL downS
@@ -434,7 +447,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           have left := side_left wholeS inS
           have is : contracts l m0 = if m0.rawBasisShort ≤ m0.oiShort then l.rawBasis.toNat else
               l.rawBasis.toNat * m0.oiShort.toNat / m0.rawBasisShort.toNat := by
-            unfold contracts Percolator.Core.Impl.legRaw Percolator.Core.Impl.legOi
+            unfold contracts Percolator.Core.Audit.sideUnits Percolator.Core.Audit.sideContracts
             rw [s]
             rfl
           rw [is] at sideS downL
@@ -455,10 +468,11 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         rw [mark]
         exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) value
       · rw [only]
-        exact rest
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
     · rw [onlyMoneyMoves which h m broke]
-      exact old
-  · unfold marketRec at old ⊢
+      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
+      exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
+  · unfold marketAt at old ⊢
     rw [same]
     exact old
 

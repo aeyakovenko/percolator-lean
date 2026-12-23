@@ -51,8 +51,8 @@ theorem term_le {a : Nat → Nat} {i n : Nat} (hi : i < n) : a i ≤ ((List.rang
 
 /-- The one place of a position, as the handler finds it. -/
 theorem find_it {c : Chain} {p : Pubkey} {j : Nat} {mid : UInt64} (once : ((positions c p).map (·.marketId)).Nodup)
-    (hj : j < 8) (used : (legAt (c.acctOrEmpty p).data j).active ≠ 0)
-    (number : (legAt (c.acctOrEmpty p).data j).marketId = mid) :
+    (hj : j < 8) (used : (positionIn (c.acctOrEmpty p).data j).active ≠ 0)
+    (number : (positionIn (c.acctOrEmpty p).data j).marketId = mid) :
     [0, 1, 2, 3, 4, 5, 6, 7].find? (hit (c.acctOrEmpty p).data mid) = some (UInt64.ofNat j) := by
   have all : ∀ j, (hj : j < 8) → [(0 : UInt64), 1, 2, 3, 4, 5, 6, 7][j] = UInt64.ofNat j := by decide
   have nat {a : Nat} (ha : a < 8) : (UInt64.ofNat a).toNat = a :=
@@ -75,38 +75,38 @@ theorem names_itself {T : Type} {word : T → UInt64} (F : UInt64 → T) {w : UI
 /-- What the handler reads passes its checks if the position is as sentence 6 says. -/
 theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (data : x.ix.size = 1)
     (sa : (x.acct 0).data.size = 464) (sb : (x.acct 1).data.size = 976)
-    (status : (Market.readBytes (x.acct 0).data).status = STATUS_ACTIVE ∨
-      (Market.readBytes (x.acct 0).data).status = STATUS_WINDDOWN)
+    (status : (Rec.Market.readBytes (x.acct 0).data).status = STATUS_ACTIVE ∨
+      (Rec.Market.readBytes (x.acct 0).data).status = STATUS_WINDDOWN)
     (first : [0, 1, 2, 3, 4, 5, 6, 7].find?
-      (hit (x.acct 1).data (Market.readBytes (x.acct 0).data).marketId) = some i)
-    (market : (legAt (x.acct 1).data i.toNat).market = x.key 0)
-    (open_ : (legAt (x.acct 1).data i.toNat).side ≠ SIDE_FLAT)
-    (settled : (legAt (x.acct 1).data i.toNat).entryK =
-      Positions.index (Market.readBytes (x.acct 0).data) (legAt (x.acct 1).data i.toNat).side) :
+      (hit (x.acct 1).data (Rec.Market.readBytes (x.acct 0).data).marketId) = some i)
+    (market : (positionIn (x.acct 1).data i.toNat).market = x.key 0)
+    (open_ : (positionIn (x.acct 1).data i.toNat).side ≠ SIDE_FLAT)
+    (settled : (positionIn (x.acct 1).data i.toNat).entryK =
+      Positions.index (Rec.Market.readBytes (x.acct 0).data) (positionIn (x.acct 1).data i.toNat).side) :
     ∃ v, Read x i v := by
   have off (o : UInt64) (h : o.toNat ≤ 104) := legOff (i := i) hi h
-  have off0 : (PflOff.headerSize + i * Leg.size).toNat = 144 + i.toNat * 104 := by
+  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 144 + i.toNat * 104 := by
     have := off 0 (by decide)
     rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
   have side := second_byte (x.acct 1).data (144 + i.toNat * 104)
-  rw [legAt_eq] at market open_ settled
+  rw [positionIn_eq] at market open_ settled
   obtain ⟨v, value, word⟩ := names_itself (word := fun v : Place × Mine × Numbers => v.2.1.word0)
-    (w := byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size).toNat)
-    (fun u => (⟨PflOff.headerSize + i * Leg.size, shift u,
-        byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.posPnlOff).toNat == 0⟩,
-      ⟨byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size).toNat,
-        byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.rawBasisOff).toNat,
-        byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.lockedMmOff).toNat,
-        byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.cachedMmOff).toNat,
-        byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.cachedImOff).toNat,
-        byteArrayRead (x.acct 0).data Market.statusOff.toNat == STATUS_WINDDOWN⟩,
-      ⟨byteArrayReadU64 (x.acct 0).data (Market.oiLongOff + shift u).toNat,
-        byteArrayReadU64 (x.acct 0).data (Market.rawBasisLongOff + shift u).toNat,
-        byteArrayReadU64 (x.acct 0).data Market.activeLegsOff.toNat,
-        byteArrayReadU64 (x.acct 1).data PortfolioHeader.capitalOff.toNat,
-        byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalLockedMmOff.toNat,
-        byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalMmOff.toNat,
-        byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalImOff.toNat⟩)) fun _ => rfl
+    (w := byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size).toNat)
+    (fun u => (⟨Rec.Portfolio.size + i * Rec.Leg.size, shift u,
+        byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.posPnlOff).toNat == 0⟩,
+      ⟨byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size).toNat,
+        byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.rawBasisOff).toNat,
+        byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.lockedMmOff).toNat,
+        byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.cachedMmOff).toNat,
+        byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.cachedImOff).toNat,
+        byteArrayRead (x.acct 0).data Rec.Market.statusOff.toNat == STATUS_WINDDOWN⟩,
+      ⟨byteArrayReadU64 (x.acct 0).data (Rec.Market.oiLongOff + shift u).toNat,
+        byteArrayReadU64 (x.acct 0).data (Rec.Market.rawBasisLongOff + shift u).toNat,
+        byteArrayReadU64 (x.acct 0).data Rec.Market.activeLegsOff.toNat,
+        byteArrayReadU64 (x.acct 1).data Rec.Portfolio.capitalOff.toNat,
+        byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalLockedMmOff.toNat,
+        byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalMmOff.toNat,
+        byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalImOff.toNat⟩)) fun _ => rfl
   rw [off0] at word
   refine ⟨v, ?_, ?_, ?_, status, first, ?_, ?_, ?_, value⟩
   · rw [data]
@@ -121,8 +121,8 @@ theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (dat
     exact fun h => open_ (UInt8.toUInt64_inj.mp h)
   · rw [word, shift_eq side, off _ (by decide)]
     refine settled.trans (Eq.symm ?_)
-    exact side_word (o := Market.kLongOff) (Market.readBytes (x.acct 0).data).kLong
-      (Market.readBytes (x.acct 0).data).kShort rfl rfl
+    exact side_word (o := Rec.Market.kLongOff) (Rec.Market.readBytes (x.acct 0).data).kLong
+      (Rec.Market.readBytes (x.acct 0).data).kShort rfl rfl
 
 /-- Sentence 6. -/
 theorem itWorks : ItWorks := by
@@ -165,7 +165,7 @@ theorem itWorks : ItWorks := by
     · rw [a0]
       exact allowed.elim .inr fun h => .inl h.1
     · rw [a0, a1]
-      exact find_it once hj (here ▸ used) ((congrArg Leg.marketId here).trans number)
+      exact find_it once hj (here ▸ used) ((congrArg Rec.Leg.marketId here).trans number)
     · rw [a1, k0, nat, here]
       exact market
     · rw [a1, nat, here]
@@ -175,7 +175,7 @@ theorem itWorks : ItWorks := by
   obtain ⟨-, ex, en⟩ := read_value read
   rw [a0, a1, nat, here] at ex en
   -- the sums hold the position
-  have inOwn (g : Leg → Nat) : g l ≤ heldIn c [pfl.key] mkt.key g := by
+  have inOwn (g : Rec.Leg → Nat) : g l ≤ heldIn c [pfl.key] mkt.key g := by
     have h := term_le (a := part (c.acctOrEmpty pfl.key).data mkt.key g) hj
     rw [← own_eq] at h
     have e : part (c.acctOrEmpty pfl.key).data mkt.key g j = g l := by
@@ -183,30 +183,30 @@ theorem itWorks : ItWorks := by
       rw [here, ite_eq_left ⟨used, market⟩]
     rw [e] at h
     simpa [heldIn_eq] using h
-  have inHeader (g : Leg → UInt64) : (g l).toNat ≤ sumActiveLegField g (c.acctOrEmpty pfl.key).data := by
+  have inHeader (g : Rec.Leg → UInt64) : (g l).toNat ≤ sumOf g (c.acctOrEmpty pfl.key).data := by
     have h := term_le (a := active (c.acctOrEmpty pfl.key).data g) hj
     rw [← header_sum, active_used g (here ▸ used), here] at h
     exact h
-  have room : (portfolioRec c pfl.key).capital.toNat + l.lockedMm.toNat < 2 ^ 64 := by
+  have room : (portfolioAt c pfl.key).capital.toNat + l.lockedMm.toNat < 2 ^ 64 := by
     have paid := backed [pfl.key] (by simp)
-    simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at paid
-    rw [Money.recorded_portfolio isPfl, ite_eq_left rfl] at paid
+    simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at paid
+    rw [Booked.owedBy_portfolio isPfl, ite_eq_left rfl] at paid
     have small : tokens c vault < 2 ^ 64 := by
       unfold tokens
       dsimp only
       split
       · exact UInt64.toNat_lt _
       · decide
-    have mine : l.lockedMm.toNat ≤ (portfolioRec c pfl.key).totalLockedMm.toNat :=
-      Nat.le_trans (inHeader Leg.lockedMm) (Nat.le_of_eq totals.1.symm)
+    have mine : l.lockedMm.toNat ≤ (portfolioAt c pfl.key).totalLockedMm.toNat :=
+      Nat.le_trans (inHeader Rec.Leg.lockedMm) (Nat.le_of_eq totals.1.symm)
     omega
   obtain ⟨sL, sS, -, sN⟩ := sane.1 [pfl.key] (by simp) (by simpa using isPfl) mkt.key isMkt
   have nL := inOwn (units SIDE_LONG)
   have nS := inOwn (units SIDE_SHORT)
   have nN := inOwn (fun l => if l.side = SIDE_FLAT then 0 else 1)
   rw [ite_eq_right open_] at nN
-  have mine : l.rawBasis.toNat ≤ (legRaw l m).toNat := by
-    unfold legRaw
+  have mine : l.rawBasis.toNat ≤ (sideUnits l m).toNat := by
+    unfold sideUnits
     rcases sides.resolve_left open_ with s | s
     · simp only [units, s, ↓reduceIte] at nL
       simp only [s, beq_self_eq_true, ↓reduceIte]
@@ -219,9 +219,9 @@ theorem itWorks : ItWorks := by
     exact allowed.imp (fun h => beq_iff_eq.mpr h) fun h => h.2
   obtain ⟨new, compute⟩ := closeOne_works (p := v.1) c.slot ok (by rw [ex, en]; exact mine)
     (by rw [en]; exact Nat.le_trans nN sN) (by rw [ex, en]; exact room)
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Leg.lockedMm) (Nat.le_of_eq totals.1.symm))
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Leg.cachedMm) (Nat.le_of_eq totals.2.1.symm))
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Leg.cachedIm) (Nat.le_of_eq totals.2.2.1.symm))
+    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.lockedMm) (Nat.le_of_eq totals.1.symm))
+    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.cachedMm) (Nat.le_of_eq totals.2.1.symm))
+    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.cachedIm) (Nat.le_of_eq totals.2.2.1.symm))
   have specs : ∀ p ∈ handler.specs, p.2.Sat x p.1 := by
     intro p hp
     simp only [handler, DslMultiWrite.VerifiedHandlerNEv.mk2, List.mem_cons, List.not_mem_nil, or_false] at hp

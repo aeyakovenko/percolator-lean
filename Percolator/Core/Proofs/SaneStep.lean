@@ -1,5 +1,4 @@
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Audit.Withdraw
 
 /-! # When one portfolio changes: what the sums over all portfolios do -/
 namespace Percolator.Core.Proofs.SaneStep
@@ -7,9 +6,9 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Perc
 open Percolator.Core.Audit.Positions
 
 /-- What one portfolio holds in a market. -/
-def own (c : Chain) (p k : Pubkey) (f : Leg → Nat) : Nat := (((positions c p).filter (·.market = k)).map f).sum
+def own (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) : Nat := (((positions c p).filter (·.market = k)).map f).sum
 
-theorem heldIn_eq (c : Chain) (ps : List Pubkey) (k : Pubkey) (f : Leg → Nat) :
+theorem heldIn_eq (c : Chain) (ps : List Pubkey) (k : Pubkey) (f : Rec.Leg → Nat) :
     heldIn c ps k f = (ps.map (own c · k f)).sum := rfl
 
 theorem sum_erase {α : Type} [BEq α] [LawfulBEq α] (f : α → Nat) (p : α) (ps : List α) :
@@ -26,7 +25,7 @@ theorem sum_erase {α : Type} [BEq α] [LawfulBEq α] (f : α → Nat) (p : α) 
 
 /-- A bound on what portfolios hold together stays true if only portfolio `p` changed, and what it holds grew by no
     more than the bound did. -/
-theorem held_le {c c' : Chain} {P : Pubkey → Prop} {p k : Pubkey} {f : Leg → Nat} {T T' : Nat} (isP : P p)
+theorem held_le {c c' : Chain} {P : Pubkey → Prop} {p k : Pubkey} {f : Rec.Leg → Nat} {T T' : Nat} (isP : P p)
     (before : ∀ ps : List Pubkey, ps.Nodup → (∀ q ∈ ps, P q) → heldIn c ps k f ≤ T)
     (rest : ∀ q, q ≠ p → P q → positions c' q = positions c q) (change : own c' p k f + T ≤ own c p k f + T')
     (ps : List Pubkey) (once : ps.Nodup) (all : ∀ q ∈ ps, P q) : heldIn c' ps k f ≤ T' := by
@@ -55,10 +54,10 @@ theorem sum_filter {α β : Type} (g : α → β) (p : β → Bool) (f : β → 
     · simp only [ih, Nat.zero_add]
 
 /-- What place `j` adds to a sum over the positions in a market. -/
-def part (d : ByteArray) (k : Pubkey) (f : Leg → Nat) (j : Nat) : Nat :=
-  if (legAt d j).active ≠ 0 ∧ (legAt d j).market = k then f (legAt d j) else 0
+def part (d : ByteArray) (k : Pubkey) (f : Rec.Leg → Nat) (j : Nat) : Nat :=
+  if (positionIn d j).active ≠ 0 ∧ (positionIn d j).market = k then f (positionIn d j) else 0
 
-theorem own_eq (c : Chain) (p k : Pubkey) (f : Leg → Nat) :
+theorem own_eq (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) :
     own c p k f = ((List.range 8).map (part (c.acctOrEmpty p).data k f)).sum := by
   unfold own positions
   rw [List.filter_filter, sum_filter]
@@ -67,27 +66,11 @@ theorem own_eq (c : Chain) (p k : Pubkey) (f : Leg → Nat) :
   simp only [Bool.and_eq_true, decide_eq_true_eq, and_comm]
 
 /-- What place `j` adds to a sum in the portfolio's header. -/
-def active (d : ByteArray) (f : Leg → UInt64) (j : Nat) : Nat :=
-  if (legAt d j).active = 0 then 0 else (f (legAt d j)).toNat
+def active (d : ByteArray) (f : Rec.Leg → UInt64) (j : Nat) : Nat :=
+  if (positionIn d j).active = 0 then 0 else (f (positionIn d j)).toNat
 
-theorem header_sum (f : Leg → UInt64) (d : ByteArray) :
-    sumActiveLegField f d = ((List.range 8).map (active d f)).sum := by
-  have h (xs : List Nat) (a : Nat) : xs.foldl (fun acc j =>
-      let l := legAt d j
-      if l.active = 0 then acc else acc + (f l).toNat) a = a + (xs.map (active d f)).sum := by
-    induction xs generalizing a with
-    | nil => rfl
-    | cons j xs ih =>
-      simp only [List.foldl_cons, List.map_cons, List.sum_cons]
-      rw [ih]
-      unfold active
-      split
-      · omega
-      · omega
-  have eight : MAX_LEGS.toNat = 8 := by decide
-  unfold sumActiveLegField
-  rw [eight]
-  exact (h _ 0).trans (Nat.zero_add _)
+theorem header_sum (f : Rec.Leg → UInt64) (d : ByteArray) :
+    sumOf f d = ((List.range 8).map (active d f)).sum := rfl
 
 /-- If only place `i` changed, the sum changed by what this place adds. -/
 theorem sum_change {a b : Nat → Nat} {i n : Nat} (hi : i < n) (rest : ∀ j, j ≠ i → b j = a j) :
@@ -107,12 +90,50 @@ theorem sum_change {a b : Nat → Nat} {i n : Nat} (hi : i < n) (rest : ∀ j, j
       have := rest n (Ne.symm e)
       omega
 
+theorem le_sum {α : Type} (f : α → Nat) {x : α} {xs : List α} (h : x ∈ xs) : f x ≤ (xs.map f).sum := by
+  induction xs with
+  | nil => cases h
+  | cons y ys ih =>
+    rw [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih h) (Nat.le_add_left _ _)
+
+/-- **A market where somebody has a position has a price.** -/
+theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {l : Rec.Leg}
+    (mine : l ∈ positions c p) : (marketAt c l.market).markPrice ≠ 0 := fun none_ => by
+  obtain ⟨isM, -, some, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l mine
+  obtain ⟨long, short, gains, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
+  obtain ⟨-, -, rawL, rawS, -, owed⟩ := (sane.2.2.1 l.market isM).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 none_
+  have least (f : Rec.Leg → Nat) : f l ≤ heldIn c [p] l.market f := by
+    rw [heldIn_eq, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact le_sum f (List.mem_filter.mpr ⟨mine, by simp⟩)
+  rw [rawL] at long
+  rw [rawS] at short
+  rw [owed] at gains
+  have a := least (units SIDE_LONG)
+  have b := least (units SIDE_SHORT)
+  have g := least (·.posPnl.toNat)
+  have zero : (0 : UInt64).toNat = 0 := rfl
+  have empty : l.rawBasis = 0 := by
+    apply UInt64.toNat_inj.mp
+    rcases sides with s | s | s
+    · rw [flat.mp s]
+    · rw [units, ite_eq_left s] at a
+      omega
+    · rw [units, ite_eq_left s] at b
+      omega
+  rcases some with open_ | gain
+  · exact open_ (flat.mpr empty)
+  · have := UInt64.lt_iff_toNat_lt.mp gain
+    omega
+
 /-- An account that is as before is the same market, portfolio, and holds the same. -/
 theorem same_account {c c' : Chain} {pid dex q : Pubkey} (h : c'.accts q = c.accts q) :
-    c'.acctOrEmpty q = c.acctOrEmpty q ∧ positions c' q = positions c q ∧ marketRec c' q = marketRec c q ∧
-    (IsMarket c' pid dex q ↔ IsMarket c pid dex q) ∧ (IsPortfolio c' pid dex q ↔ IsPortfolio c pid dex q) := by
+    c'.acctOrEmpty q = c.acctOrEmpty q ∧ positions c' q = positions c q ∧ marketAt c' q = marketAt c q ∧
+    (MarketOf c' pid dex q ↔ MarketOf c pid dex q) ∧ (PortfolioOf c' pid dex q ↔ PortfolioOf c pid dex q) := by
   have e : c'.acctOrEmpty q = c.acctOrEmpty q := by simp only [Chain.acctOrEmpty, h]
-  simp only [positions, marketRec, IsMarket, IsPortfolio, portfolioRec, e, and_self]
+  simp only [positions, marketAt, MarketOf, PortfolioOf, portfolioAt, e, and_self]
 
 /-- A side that loses a position's units and the contracts they stand for, rounded down, keeps at least as many units
     as contracts. -/

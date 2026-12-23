@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.PortfolioTotals
 namespace Percolator.Core.Proofs.PortfolioAgain
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legAt legOi legRaw legMarginNat)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
 open Percolator.Core.Proofs.Portfolio
 open Percolator.Core.Proofs.PortfolioLegs Percolator.Core.Proofs.PortfolioMarkets
 open Percolator.Core.Proofs.PortfolioAttempt (facts)
@@ -14,7 +14,7 @@ open Percolator.Core.Proofs.PortfolioMoney Percolator.Core.Proofs.PortfolioThen
 /-! ### Sentence 1a: a refresh of a portfolio that is up to date -/
 
 /-- The numbers of a position that is up to date. -/
-structure Quiet {op : UInt8} (r : Call op) (l : Leg) : Prop where
+structure Quiet {op : UInt8} (r : Call op) (l : Rec.Leg) : Prop where
   loss : r.loss l = 0
   gain : r.gain l = l.posPnl.toNat
   paid : r.paid l = 0
@@ -24,7 +24,7 @@ structure Quiet {op : UInt8} (r : Call op) (l : Leg) : Prop where
   index : (at_ r l).side.k = l.entryK
 
 theorem quiet {op : UInt8} {r : Call op} (h : Sane r.c r.pid r.dex.key)
-    (isP : IsPortfolio r.c r.pid r.dex.key r.portfolio.key) (up : UpToDate r.c r.portfolio.key) {l : Leg}
+    (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) (up : UpToDate r.c r.portfolio.key) {l : Rec.Leg}
     (member : l ∈ r.mine) : Quiet r l := by
   obtain ⟨settled, each, -⟩ := up
   obtain ⟨waits, small⟩ := each l member
@@ -123,14 +123,14 @@ theorem same_data {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose)
     rcases full with none | all
     · rw [none, Nat.zero_sub, Nat.min_zero, Nat.add_zero]
     · rw [all l m, Nat.zero_min, Nat.add_zero]
-  have same (l) (m : l ∈ r.mine) (l' : Leg) (n : Now r l l') : l' = l := by
+  have same (l) (m : l ∈ r.mine) (l' : Rec.Leg) (n : Now r l l') : l' = l := by
     have a := n.index.trans (q l m).index
     have b := UInt64.toNat_inj.mp (n.unpaid.trans (by rw [(q l m).gain, (q l m).paid, Nat.sub_zero]))
     have c := UInt64.toNat_inj.mp (n.lock.trans (lock l m))
     have d := UInt64.toNat_inj.mp (n.mm.trans (q l m).mm)
     have e := UInt64.toNat_inj.mp (n.im.trans (q l m).im)
     rw [n.same, a, b, c, d, e]
-  have sums {f : Leg → Nat} (zero : f noPosition = 0) : sum f r.mine' = sum f r.mine :=
+  have sums {f : Rec.Leg → Nat} (zero : f noPosition = 0) : sum f r.mine' = sum f r.mine :=
     t.sum_now zero (fun l m g => (g.elim (fine l m) (some l m)).elim) fun l m l' n => by rw [same l m l' n]
   obtain ⟨a, b, c, -⟩ := (h.2.2.1 _ isP).1
   rw [active_sum] at a b c
@@ -145,7 +145,7 @@ theorem same_data {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose)
     have margin : r.h'.totalMm = r.h.totalMm := UInt64.toNat_inj.mp (t.sums.2.1.trans ((sums rfl).trans b.symm))
     have opens : r.h'.totalIm = r.h.totalIm := UInt64.toNat_inj.mp (t.sums.2.2.trans ((sums rfl).trans c.symm))
     rw [t.header, capital, locked, margin, opens]
-  · by_cases none : (legAt (r.c.acctOrEmpty r.portfolio.key).data j).active = 0
+  · by_cases none : (positionIn (r.c.acctOrEmpty r.portfolio.key).data j).active = 0
     · exact t.free j small none
     · obtain ⟨i, hi, ha, was, now⟩ := t.records j small none
       have m : L[i] ∈ r.mine := t.perm.mem_iff.mp (List.getElem_mem hi)
@@ -153,8 +153,8 @@ theorem same_data {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose)
       exact same _ m _ (t.stays i hi ha (fine _ m) (some _ m))
 
 /-- In the markets nothing moves either. -/
-theorem same_market {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate r.c r.portfolio.key) {l : Leg}
-    (member : l ∈ r.mine) : marketRec r.after l.market = r.m l := by
+theorem same_market {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate r.c r.portfolio.key) {l : Rec.Leg}
+    (member : l ∈ r.mine) : marketAt r.after l.market = r.m l := by
   have isP := is_portfolio (.inl rfl) h
   have q := quiet h.2 isP up member
   have moved := onlyMoneyMoves (.inl rfl) h member (brokeIsRefused r rfl h l member)
@@ -167,7 +167,7 @@ theorem same_market {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate r
   obtain ⟨pool, insurance, lent, -, owed, ever, repaid, -⟩ := money
   have zero : UInt64.ofNat 0 = 0 := rfl
   rw [zero, UInt64.add_zero] at ever repaid
-  have owed : (marketRec r.after l.market).totalPosPnl.toNat = (r.m l).totalPosPnl.toNat := by omega
+  have owed : (marketAt r.after l.market).totalPosPnl.toNat = (r.m l).totalPosPnl.toNat := by omega
   rw [moved, UInt64.toNat_inj.mp pool, UInt64.toNat_inj.mp insurance, UInt64.toNat_inj.mp lent,
     UInt64.toNat_inj.mp owed, ever, repaid]
 
@@ -188,7 +188,8 @@ theorem nothing_to_do {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate
     have same := same_market h up inMine
     have ran := PortfolioRan.refresh_ran h.1
     have wf := Impl.PortfolioProgram.refresh.wellFormed
-    obtain ⟨v, new, -⟩ := Percolator.Core.Impl.PortfolioWalk.refresh.attempt_passed wf r ran h.1 Market.readBytes member
+    obtain ⟨v, new, -⟩ := Percolator.Core.Impl.PortfolioWalk.refresh.attempt_passed wf r ran h.1 Rec.Market.readBytes
+      member
     have size := ((facts wf r ran).1.market a member).1.2.1
     obtain ⟨m, -, -, isAt⟩ := Percolator.Core.Proofs.PortfolioAttempt.mem_passed member
     have old : r.c.acctOrEmpty a.key = a.old := by rw [isAt]; rfl
@@ -196,7 +197,7 @@ theorem nothing_to_do {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate
     rw [is] at same
     unfold Call.m at same
     rw [is] at same
-    unfold marketRec at same
+    unfold marketAt at same
     rw [old] at same size
     rw [old, now]
     rw [now, new] at same
@@ -213,8 +214,8 @@ theorem nothing_to_do {r : Call IxOp.refreshLeg} (h : r.Happened) (up : UpToDate
 
 theorem upToDate_same {c c' : Chain} (same : SameAccounts c' c) {p : Pubkey} (h : UpToDate c' p) : UpToDate c p := by
   have a : positions c p = positions c' p := by unfold positions; rw [same]
-  have b (k : Pubkey) : marketRec c k = marketRec c' k := by unfold marketRec; rw [same]
-  have d : portfolioRec c p = portfolioRec c' p := by unfold portfolioRec; rw [same]
+  have b (k : Pubkey) : marketAt c k = marketAt c' k := by unfold marketAt; rw [same]
+  have d : portfolioAt c p = portfolioAt c' p := by unfold portfolioAt; rw [same]
   unfold Positions.UpToDate Positions.Settled at h ⊢
   simp only [a, b, d]
   exact h
@@ -232,8 +233,8 @@ theorem secondRefreshDoesNothing : SecondRefreshDoesNothing := by
 
 /-! ### Sentence 9 -/
 
-theorem only_sides {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg}
-    (member : l ∈ r.mine) : OnlyMoneyAndSides (r.m l) (marketRec r.after l.market) := by
+theorem only_sides {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
+    (member : l ∈ r.mine) : OnlyMoneyAndSides (r.m l) (marketAt r.after l.market) := by
   by_cases broke : r.Broke l
   · rcases which with isR | isC
     · exact absurd broke (brokeIsRefused r isR h l member)
@@ -242,14 +243,31 @@ theorem only_sides {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose
     unfold OnlyMoneyAndSides
     rw [moved]
 
-/-- What the market of a position records together with its trading fees. -/
-def held_ (m : Market) : Nat := m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat
+/-- The portfolio and every passed market are still marked as what they are. -/
+theorem markers {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) :
+    byteArrayReadU32 (r.after.acctOrEmpty r.portfolio.key).data 0 =
+      byteArrayReadU32 (r.c.acctOrEmpty r.portfolio.key).data 0 ∧
+    ∀ a ∈ r.markets, byteArrayReadU32 a.new.data 0 = Rec.Market.marker := by
+  rcases which with isR | isC
+  · cases isR
+    have wf := Impl.PortfolioProgram.refresh.wellFormed
+    have ran := PortfolioRan.refresh_ran h.1
+    obtain ⟨_, _, _, _, _, _, did, -⟩ := PortfolioKeeps.refresh_did wf r ran h.1 h.2
+    exact ⟨did.marker, PortfolioKeeps.refresh_marker wf r ran h.1 h.2⟩
+  · obtain ⟨rfl, -⟩ := id isC
+    have wf := Impl.PortfolioProgram.closeBroken.wellFormed
+    have ran := PortfolioRan.close_ran h.1
+    obtain ⟨_, _, _, _, _, _, did, -⟩ := PortfolioKeeps.close_did wf r ran h.1 h.2
+    exact ⟨did.marker, PortfolioKeeps.close_marker wf r ran h.1 h.2⟩
 
-theorem market_balance {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg}
+/-- What the market of a position records together with its trading fees. -/
+def held_ (m : Rec.Market) : Nat := m.realizedPool.toNat + m.insurance.toNat + m.rewardAccrued.toNat + m.buffer.toNat
+
+theorem market_balance {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
     (member : l ∈ r.mine) :
-    held_ (marketRec r.after l.market) + (r.paid l + r.missing l) = held_ (r.m l) + r.loss l := by
+    held_ (marketAt r.after l.market) + (r.paid l + r.missing l) = held_ (r.m l) + r.loss l := by
   have money := marketMoney r which h l member
-  have fees : (marketRec r.after l.market).rewardAccrued = (r.m l).rewardAccrued := by rw [only_sides which h member]
+  have fees : (marketAt r.after l.market).rewardAccrued = (r.m l).rewardAccrued := by rw [only_sides which h member]
   have part : r.missing l ≤ r.loss l := Nat.le_trans (Nat.sub_le ..) (Nat.sub_le ..)
   dsimp only at money
   obtain ⟨pool, insurance, -, buffer, -⟩ := money
@@ -257,7 +275,7 @@ theorem market_balance {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isC
   rw [fees]
   omega
 
-theorem sum_of_keys {f : Pubkey → Nat} {ks : List Pubkey} {ls : List Leg} (perm : ks.Perm (ls.map (·.market))) :
+theorem sum_of_keys {f : Pubkey → Nat} {ks : List Pubkey} {ls : List Rec.Leg} (perm : ks.Perm (ls.map (·.market))) :
     (ks.map f).sum = sum (fun l => f l.market) ls := by
   rw [(perm.map f).sum_nat, List.map_map]
   rfl
@@ -277,43 +295,42 @@ theorem moneyIsThere : MoneyIsThere := by
   refine ⟨?_, fun k no => ?_⟩
   · rw [tokens_]
     refine congrArg (· + _) ?_
-    unfold recordedIn
+    unfold owedByAll
     rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, sum_of_keys perm, sum_of_keys perm]
     -- the portfolio
-    have size' : (r.after.acctOrEmpty r.portfolio.key).data.size = PflOff.size.toNat := mine_.2.2.trans isP.2.1
+    have size' : (r.after.acctOrEmpty r.portfolio.key).data.size = Rec.Portfolio.accountSize.toNat := mine_.2.2.trans
+      isP.2.1
     have owner' : (r.after.acctOrEmpty r.portfolio.key).owner = r.pid :=
       (congrArg ChainAcct.owner mine_.2.1).trans isP.1
-    have header : portfolioRec r.after r.portfolio.key = r.h' := rfl
-    have isP' : IsPortfolio r.after r.pid r.dex.key r.portfolio.key := by
-      refine ⟨owner', size', ?_, ?_⟩
-      · rw [header, t.header]
-        exact isP.2.2.1
+    have header : portfolioAt r.after r.portfolio.key = r.h' := rfl
+    have isP' : PortfolioOf r.after r.pid r.dex.key r.portfolio.key := by
+      refine ⟨owner', size', (markers which h).1.trans isP.2.2.1, ?_⟩
       · rw [header, t.header]
         exact isP.2.2.2
-    have pfl {c : Chain} (is : IsPortfolio c r.pid r.dex.key r.portfolio.key) :
-        recorded c r.pid dex r.portfolio.key = if dex = r.dex.key then
-          (portfolioRec c r.portfolio.key).capital.toNat + (portfolioRec c r.portfolio.key).totalLockedMm.toNat
+    have pfl {c : Chain} (is : PortfolioOf c r.pid r.dex.key r.portfolio.key) :
+        owedBy c r.pid dex r.portfolio.key = if dex = r.dex.key then
+          (portfolioAt c r.portfolio.key).capital.toNat + (portfolioAt c r.portfolio.key).totalLockedMm.toNat
           else 0 := by
-      have no : ¬ IsMarket c r.pid dex r.portfolio.key := fun m =>
+      have no : ¬ MarketOf c r.pid dex r.portfolio.key := fun m =>
         absurd (is.2.1.symm.trans m.2.1) (by decide)
-      unfold recorded
+      unfold owedBy
       dsimp only
       rw [ite_eq_right no]
       by_cases same : dex = r.dex.key
       · rw [ite_eq_left same, same, ite_eq_left is]
       · rw [ite_eq_right same, ite_eq_right fun x => same (x.2.2.2.symm.trans is.2.2.2)]
     -- the markets
-    have mkt {c : Chain} {k : Pubkey} (is : IsMarket c r.pid r.dex.key k) :
-        recorded c r.pid dex k = if dex = r.dex.key then held_ (marketRec c k) else 0 := by
-      unfold recorded
+    have mkt {c : Chain} {k : Pubkey} (is : MarketOf c r.pid r.dex.key k) :
+        owedBy c r.pid dex k = if dex = r.dex.key then held_ (marketAt c k) else 0 := by
+      unfold owedBy
       dsimp only
       by_cases same : dex = r.dex.key
       · rw [ite_eq_left same, same, ite_eq_left is]
         rfl
-      · have noP : ¬ IsPortfolio c r.pid dex k := fun p => absurd (is.2.1.symm.trans p.2.1) (by decide)
+      · have noP : ¬ PortfolioOf c r.pid dex k := fun p => absurd (is.2.1.symm.trans p.2.1) (by decide)
         rw [ite_eq_right same, ite_eq_right fun x => same (x.2.2.2.symm.trans is.2.2.2), ite_eq_right noP]
-    have each (l : Leg) (m : l ∈ r.mine) : IsMarket r.c r.pid r.dex.key l.market ∧
-        IsMarket r.after r.pid r.dex.key l.market := by
+    have each (l : Rec.Leg) (m : l ∈ r.mine) : MarketOf r.c r.pid r.dex.key l.market ∧
+        MarketOf r.after r.pid r.dex.key l.market := by
       have before := ((h.2.2.1 _ isP).2.2.2 l m).1
       obtain ⟨a, member, is⟩ := List.mem_map.mp (perm.mem_iff.mpr (List.mem_map.mpr ⟨l, m, rfl⟩))
       obtain ⟨-, data, size⟩ := markets a member
@@ -326,27 +343,27 @@ theorem moneyIsThere : MoneyIsThere := by
         exact before.1
       · rw [now, size, ← old]
         exact before.2.1
-      · rw [moved]
-        exact before.2.2.1
+      · rw [now]
+        exact (markers which h).2 a member
       · rw [moved]
         exact before.2.2.2
     rw [pfl isP, pfl isP', sum_same fun l m => mkt (each l m).1, sum_same fun l m => mkt (each l m).2]
     by_cases same : dex = r.dex.key
     · simp only [ite_eq_left same]
       obtain ⟨-, -, money⟩ := t.money which h
-      have all : sum (fun l => held_ (marketRec r.after l.market)) r.mine + (sum r.paid r.mine + sum r.missing r.mine) =
-          sum (fun l => held_ (marketRec r.c l.market)) r.mine + sum r.loss r.mine := by
+      have all : sum (fun l => held_ (marketAt r.after l.market)) r.mine + (sum r.paid r.mine + sum r.missing r.mine) =
+          sum (fun l => held_ (marketAt r.c l.market)) r.mine + sum r.loss r.mine := by
         rw [← sum_add, ← sum_add, ← sum_add]
         exact sum_same fun l m => market_balance which h m
       change r.h'.capital.toNat + r.h'.totalLockedMm.toNat + _ = r.h.capital.toNat + r.h.totalLockedMm.toNat + _
       omega
     · simp only [ite_eq_right same]
   · have e := other k no
-    have m : IsMarket r.after r.pid dex k = IsMarket r.c r.pid dex k := by unfold IsMarket marketRec; rw [e]
-    have p : IsPortfolio r.after r.pid dex k = IsPortfolio r.c r.pid dex k := by
-      unfold IsPortfolio portfolioRec
+    have m : MarketOf r.after r.pid dex k = MarketOf r.c r.pid dex k := by unfold MarketOf marketAt; rw [e]
+    have p : PortfolioOf r.after r.pid dex k = PortfolioOf r.c r.pid dex k := by
+      unfold PortfolioOf portfolioAt
       rw [e]
-    unfold recorded
-    simp only [marketRec, portfolioRec, e, m, p]
+    unfold owedBy
+    simp only [marketAt, portfolioAt, e, m, p]
 
 end Percolator.Core.Proofs.PortfolioAgain

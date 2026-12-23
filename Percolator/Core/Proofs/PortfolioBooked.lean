@@ -23,9 +23,11 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
 /-- No call writes into the used byte, the number or the address of a position's market. -/
 theorem recordsKept : (walk len chk dec comp words).RecordsKept := by
   intro v f member
-  have here : ∃ o ∈ [Leg.entryKOff, Leg.posPnlOff, Leg.cachedMmOff, Leg.cachedImOff, Leg.lockedMmOff], f.1 = o := by
-    change f ∈ [(Leg.entryKOff, v.entryK), (Leg.posPnlOff, v.unpaid), (Leg.cachedMmOff, v.mm), (Leg.cachedImOff, v.im),
-      (Leg.lockedMmOff, v.lock)] at member
+  have here : ∃ o ∈ [Rec.Leg.entryKOff, Rec.Leg.posPnlOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff,
+    Rec.Leg.lockedMmOff], f.1 = o := by
+    change f ∈ [(Rec.Leg.entryKOff, v.entryK), (Rec.Leg.posPnlOff, v.unpaid), (Rec.Leg.cachedMmOff, v.mm),
+      (Rec.Leg.cachedImOff, v.im),
+      (Rec.Leg.lockedMmOff, v.lock)] at member
     exact ⟨f.1, List.mem_map.mpr ⟨f, member, rfl⟩, rfl⟩
   obtain ⟨o, listed, eq⟩ := here
   rw [eq]
@@ -41,13 +43,13 @@ theorem recordsKept : (walk len chk dec comp words).RecordsKept := by
 
 /-- The position in the record `j` of the portfolio data `t`. -/
 def placeAt (t : ByteArray) (j : Nat) : Place :=
-  place.eval (t.extract (PortfolioHeader.size.toNat + j * Leg.size.toNat)
-    (PortfolioHeader.size.toNat + j * Leg.size.toNat + Leg.size.toNat))
+  place.eval (t.extract (Rec.Portfolio.size.toNat + j * Rec.Leg.size.toNat)
+    (Rec.Portfolio.size.toNat + j * Rec.Leg.size.toNat + Rec.Leg.size.toNat))
 
 /-- The record that holds the address `k`. -/
 def recordOf (t : ByteArray) (k : Pubkey) : Nat :=
   ((List.range MAX_LEGS.toNat).find? fun j =>
-    (Impl.legAt t j).active != 0 && (Impl.legAt t j).market == k).getD 0
+    (Audit.positionIn t j).active != 0 && (Audit.positionIn t j).market == k).getD 0
 
 /-- What the call reads for one market. -/
 def seenAt (t : ByteArray) (k : Pubkey) (a : ChainAcct) : Seen := (seen (placeAt t (recordOf t k))).eval a.data
@@ -68,13 +70,13 @@ theorem same_of_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f
 
 /-- If no market is held twice, the record is the only one that holds the address. -/
 theorem recordOf_eq {t : ByteArray}
-    (once : ((((List.range MAX_LEGS.toNat).filter fun j => (Impl.legAt t j).active != 0).map
-      fun j => (Impl.legAt t j).market)).Nodup) {j : Nat} (inside : j < MAX_LEGS.toNat)
-    (used : ((Impl.legAt t j).active != 0) = true) {k : Pubkey} (key : (Impl.legAt t j).market = k) :
+    (once : ((((List.range MAX_LEGS.toNat).filter fun j => (Audit.positionIn t j).active != 0).map
+      fun j => (Audit.positionIn t j).market)).Nodup) {j : Nat} (inside : j < MAX_LEGS.toNat)
+    (used : ((Audit.positionIn t j).active != 0) = true) {k : Pubkey} (key : (Audit.positionIn t j).market = k) :
     recordOf t k = j := by
   unfold recordOf
   cases found : (List.range MAX_LEGS.toNat).find? fun j =>
-      (Impl.legAt t j).active != 0 && (Impl.legAt t j).market == k with
+      (Audit.positionIn t j).active != 0 && (Audit.positionIn t j).market == k with
   | none =>
     have := List.find?_eq_none.mp found j (List.mem_range.mpr inside)
     simp [used, key] at this
@@ -168,17 +170,17 @@ abbrev tableOf (d : Attempt entry op 2) : ByteArray := (d.c.acctOrEmpty (d.key 1
 
 /-- One position for each passed market, as the call reads them. -/
 def mine (d : Attempt entry op 2) : List Position :=
-  (d.passed Market.readBytes).map fun a => positionAt (tableOf d) d.c.slot a.key a.old
+  (d.passed Rec.Market.readBytes).map fun a => positionAt (tableOf d) d.c.slot a.key a.old
 
 theorem used_markets (t : ByteArray) :
     (((List.range (walk len chk dec comp words).table.count.toNat).filter ((walk len chk dec comp words).inUse t)).map
       fun j => byteArrayReadPubkey t ((walk len chk dec comp words).recAt j +
         (walk len chk dec comp words).table.key.toNat)) =
-    ((List.range MAX_LEGS.toNat).filter fun j => (Impl.legAt t j).active != 0).map
-      fun j => (Impl.legAt t j).market :=
-  (List.map_congr_left fun j _ => legAt_market t j).trans
-    (congrArg (fun p => ((List.range MAX_LEGS.toNat).filter p).map fun j => (Impl.legAt t j).market)
-      (funext fun j => legAt_used t j))
+    ((List.range MAX_LEGS.toNat).filter fun j => (Audit.positionIn t j).active != 0).map
+      fun j => (Audit.positionIn t j).market :=
+  (List.map_congr_left fun j _ => recMarket_eq t j).trans
+    (congrArg (fun p => ((List.range MAX_LEGS.toNat).filter p).map fun j => (Audit.positionIn t j).market)
+      (funext fun j => inUse_eq t j))
 
 /-- Both passes of a successful call. The `p`-th passed market gets the numbers of `r[p]`, which
     `last` made of `u[p]`. -/
@@ -188,23 +190,23 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) :
     ∃ (s1 : State) (state : Nat → State), ∃ settled free spare u r,
-      (settleAll ⟨byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat, 0⟩ (mine d)).eval =
+      (settleAll ⟨byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat, 0⟩ (mine d)).eval =
         .ok (⟨s1.a, s1.b⟩, settled) ∧ (seenBy d).rest.foldlM ((walk len chk dec comp words).lookOne (tableOf d))
-        ((walk len chk dec comp words).start (byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat) d.c.slot) =
+        ((walk len chk dec comp words).start (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) d.c.slot) =
           .ok s1 ∧ (dec s1).eval = .ok (state 0) ∧
       (Portfolio.walk Scalar.pure (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, u) ∧
       (Portfolio.walk last (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, r) ∧
-      spare = (state (d.passed Market.readBytes).length).c ∧
-      u.length = (d.passed Market.readBytes).length ∧ r.length = (d.passed Market.readBytes).length ∧
-      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ v,
-        let a := (d.passed Market.readBytes)[p]
+      spare = (state (d.passed Rec.Market.readBytes).length).c ∧
+      u.length = (d.passed Rec.Market.readBytes).length ∧ r.length = (d.passed Rec.Market.readBytes).length ∧
+      ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ v,
+        let a := (d.passed Rec.Market.readBytes)[p]
         Booked comp last closed (tableOf d) a.key a.old (state p) u[p] r[p] v ∧
         state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩ ∧
         a.new = { a.old with data := afterWrites a.old (words v).words } := by
-  have named := (walk len chk dec comp words).attempt_named wf d ran Market.readBytes
-  obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Market.readBytes
+  have named := (walk len chk dec comp words).attempt_named wf d ran Rec.Market.readBytes
+  obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Rec.Market.readBytes
   obtain ⟨a, s1, state, read, looked, decided, each⟩ :=
-    (walk len chk dec comp words).attempt_settles wf recordsKept d ran ok Market.readBytes
+    (walk len chk dec comp words).attempt_settles wf recordsKept d ran ok Rec.Market.readBytes
   obtain ⟨_, saw, -⟩ := (walk len chk dec comp words).attempt wf d ran
   obtain ⟨-, rfl⟩ := read_ok read
   have distinct := used_markets (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (tableOf d) ▸
@@ -213,21 +215,22 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
       (used : (walk len chk dec comp words).inUse (tableOf d) j = true)
       (key : byteArrayReadPubkey (tableOf d) ((walk len chk dec comp words).recAt j +
         (walk len chk dec comp words).table.key.toNat) = k) : recordOf (tableOf d) k = j :=
-    recordOf_eq distinct inside ((legAt_used _ j).symm.trans used) ((legAt_market _ j).symm.trans key)
+    recordOf_eq distinct inside ((inUse_eq _ j).symm.trans used) ((recMarket_eq _ j).symm.trans key)
   obtain ⟨-, now, settled, all⟩ := looks (fun e _ j placed => by
     obtain ⟨inside, used, -, key, -⟩ := Walk.place_ok placed
     exact record inside used key) looked
   have rows := congrArg (List.map fun p : Pubkey × ChainAcct => positionAt (tableOf d) d.c.slot p.1 p.2)
-    (d.trailing_passed Market.readBytes)
+    (d.trailing_passed Rec.Market.readBytes)
   rw [List.map_map, List.map_map] at rows
   have numbers : (seenBy d).rest.map (fun e => positionAt (tableOf d) d.c.slot e.key e.acct) = mine d := rows
-  have capital : byteArrayReadU64 ((seenBy d).acct 1).data PortfolioHeader.capitalOff.toNat =
-      byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat := by
+  have capital : byteArrayReadU64 ((seenBy d).acct 1).data Rec.Portfolio.capitalOff.toNat =
+      byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat := by
     rw [saw.acct, ← d.key_eq saw]
-  let es := (d.passed Market.readBytes).map fun a => (a.key, a.old)
-  have length : es.length = (d.passed Market.readBytes).length := List.length_map ..
+  let es := (d.passed Rec.Market.readBytes).map fun a => (a.key, a.old)
+  have length : es.length = (d.passed Rec.Market.readBytes).length := List.length_map ..
   have at_ (p : Nat) (lt : p < es.length) : es[p] =
-      ((d.passed Market.readBytes)[p]'(length ▸ lt) |>.key, ((d.passed Market.readBytes)[p]'(length ▸ lt)).old) :=
+      ((d.passed Rec.Market.readBytes)[p]'(length ▸ lt) |>.key, ((d.passed Rec.Market.readBytes)[p]'(length ▸
+        lt)).old) :=
     List.getElem_map ..
   obtain ⟨u, r, before, walked, sizes, size, turned⟩ := turns one (t := tableOf d) es state fun p lt => by
     obtain ⟨j, v, inside, used, -, key, computed, next, -⟩ := each p (length ▸ lt)

@@ -22,56 +22,56 @@ open Percolator.Core.Impl.PortfolioProgram
     A result that does not fit is cut: a loss to 18 trillion dollars, a gain so that neither the unpaid gain nor `owed`,
     all that the market owes, gets larger than that. What is above is dropped. So however large the numbers of one
     market are, they never keep a broke position in another market from being closed (16). -/
-def resultOf (m : Market) (owed : Nat) (l : Leg) : Int := if l.side = SIDE_FLAT then 0 else
+def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
   let x := (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
 
 accounts Accounts := dex, portfolio
 -- One attempted call: any chain, program id, signers and data. After the dex and the portfolio come the markets.
 svm_call Call (op : UInt8) accounts Accounts entry Program.entry opcode op
-  records dex : Dex, portfolio : PortfolioHeader passed markets : Market
+  records dex : Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
 variable {op : UInt8} (r : Call op)
 def isRefresh (_ : Call op) : Prop := op = IxOp.refreshLeg
 def isClose : Prop := op = IxOp.liquidate ∧ byteArrayRead r.ix 1 = 0
-def h : PortfolioHeader := r.portfolio.before
-def h' : PortfolioHeader := r.portfolio.after
-def mine : List Leg := positions r.c r.portfolio.key
-def mine' : List Leg := positions r.after r.portfolio.key
+def h : Rec.Portfolio := r.portfolio.before
+def h' : Rec.Portfolio := r.portfolio.after
+def mine : List Rec.Leg := positions r.c r.portfolio.key
+def mine' : List Rec.Leg := positions r.after r.portfolio.key
 /-- The market of a position, before the call. -/
-def m (l : Leg) : Market := marketRec r.c l.market
+def m (l : Rec.Leg) : Rec.Market := marketAt r.c l.market
 
 /-! What my positions owe and are owed, from the state before the call. -/
 
-def result (l : Leg) : Int := resultOf (r.m l) (r.m l).totalPosPnl.toNat l
+def result (l : Rec.Leg) : Int := resultOf (r.m l) (r.m l).totalPosPnl.toNat l
 /-- My unpaid gain with the result booked. -/
-def gain (l : Leg) : Nat := (l.posPnl.toNat + r.result l).toNat
+def gain (l : Rec.Leg) : Nat := (l.posPnl.toNat + r.result l).toNat
 /-- The loss that the unpaid gain does not cover. -/
-def loss (l : Leg) : Nat := (-(l.posPnl.toNat + r.result l)).toNat
+def loss (l : Rec.Leg) : Nat := (-(l.posPnl.toNat + r.result l)).toNat
 /-- Of the position's own locked money: what the loss leaves, and what stays locked for the new margin. -/
-def left (l : Leg) : Nat := l.lockedMm.toNat - r.loss l
-def kept (l : Leg) : Nat := min (r.left l) (mm l (r.m l))
+def left (l : Rec.Leg) : Nat := l.lockedMm.toNat - r.loss l
+def kept (l : Rec.Leg) : Nat := min (r.left l) (mm l (r.m l))
 /-- What the position needs from my free money. -/
-def debt (l : Leg) : Nat := r.loss l - l.lockedMm.toNat
+def debt (l : Rec.Leg) : Nat := r.loss l - l.lockedMm.toNat
 /-- The gain that is paid now: all of it if the market is active and can pay everything it owes, otherwise nothing. -/
-def paid (l : Leg) : Nat := let m := r.m l
+def paid (l : Rec.Leg) : Nat := let m := r.m l
   if m.status = STATUS_ACTIVE ∧ m.totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ funds m then r.gain l else 0
-def sum (f : Leg → Nat) (ls : List Leg) : Nat := (ls.map f).sum
+def sum (f : Rec.Leg → Nat) (ls : List Rec.Leg) : Nat := (ls.map f).sum
 /-- All my free money: what was free, what no position needs any more, and the gains paid now. -/
 def free : Nat := r.h.capital.toNat + sum (fun l => r.left l - r.kept l + r.paid l) r.mine
 /-- My positions in older markets: those with a smaller number. -/
-def older (l : Leg) : List Leg := r.mine.filter (·.marketId < l.marketId)
+def older (l : Rec.Leg) : List Rec.Leg := r.mine.filter (·.marketId < l.marketId)
 /-- The part of a loss that cannot be paid. Free money goes to the debts in ascending market number. -/
-def missing (l : Leg) : Nat := r.debt l - (r.free - sum r.debt (r.older l))
+def missing (l : Rec.Leg) : Nat := r.debt l - (r.free - sum r.debt (r.older l))
 /-- **Broke**: see the top of this file. -/
-def Broke (l : Leg) : Prop := 0 < r.missing l
+def Broke (l : Rec.Leg) : Prop := 0 < r.missing l
 /-- Free money that is left when all debts are paid, and what the locks lack then. -/
 def spare : Nat := r.free - sum r.debt r.mine
-def lacks (l : Leg) : Nat := mm l (r.m l) - r.kept l
+def lacks (l : Rec.Leg) : Nat := mm l (r.m l) - r.kept l
 
 /-- A flat position whose gain is paid now. Nothing is left of it. -/
-def Done (l : Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
+def Done (l : Rec.Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
 
 /-- A call that succeeded, in a sane DEX. -/
 def Happened : Prop := r.ok ∧ Sane r.c r.pid r.dex.key
@@ -116,10 +116,10 @@ def UpToDateMeansNothingToDo : Prop := ∀ {op : UInt8} (r : Call op), r.isRefre
     refresh: it settles at the last value that the market has. In a resolved market I can only hold a claim, never a
     loss; the claim stays as it is until I collect it. -/
 def WholePortfolio : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  IsDex r.c r.pid r.dex.key ∧ IsPortfolio r.c r.pid r.dex.key r.portfolio.key ∧
+  DexOf r.c r.pid r.dex.key ∧ PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
   (r.markets.map (·.key)).Perm (r.mine.map (·.market)) ∧
-  (r.markets.map fun k => (marketRec r.c k.key).marketId.toNat).Pairwise (· < ·) ∧
-  (∀ k ∈ r.markets, (r.c.acctOrEmpty k.key).owner = r.pid ∧ (marketRec r.c k.key).dex = r.dex.key)
+  (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·) ∧
+  (∀ k ∈ r.markets, (r.c.acctOrEmpty k.key).owner = r.pid ∧ (marketAt r.c k.key).dex = r.dex.key)
 
 /-- 2a. Afterwards everything is up to date. -/
 def UpToDateAfterwards : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
@@ -128,7 +128,7 @@ def UpToDateAfterwards : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨
 /-- 3. My money changes by exactly what the prices did already, plus the losses that I could not pay. Rounding is
     against me, by less than 0.000001 for each position. -/
 def BooksOnlyTheResults : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  let worth (h : PortfolioHeader) (ls : List Leg) : Int :=
+  let worth (h : Rec.Portfolio) (ls : List Rec.Leg) : Int :=
     h.capital.toNat + h.totalLockedMm.toNat + sum (·.posPnl.toNat) ls
   worth r.h' r.mine' = worth r.h r.mine + (r.mine.map r.result).sum + sum r.missing r.mine
 
@@ -160,7 +160,7 @@ def OnlyTheseAccounts : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ 
     part that I could not pay, first gives back lent insurance. The rest goes to the pool. (b) If my gain is paid, the
     pool pays it. Insurance is lent only for what the pool lacks. Nothing else moves. -/
 def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened → ∀ l ∈ r.mine,
-  let m := r.m l; let m' := marketRec r.after l.market; let fromBuffer := min (r.missing l) m.buffer.toNat
+  let m := r.m l; let m' := marketAt r.after l.market; let fromBuffer := min (r.missing l) m.buffer.toNat
   let paidIn := r.loss l - r.missing l + fromBuffer
   let givenBack := min paidIn m.insFronted.toNat
   let pool := m.realizedPool.toNat + (paidIn - givenBack)
@@ -178,13 +178,13 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
     same, no tokens move, and nothing else that the program records changes. The same holds for every other dex. -/
 def MoneyIsThere : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   let mine := r.portfolio.key :: r.markets.map (·.key)
-  ∀ dex vault, vault ∉ mine → Balanced r.pid dex vault mine r.c r.after
+  ∀ dex vault, vault ∉ mine → MoneyBooked r.pid dex vault mine r.c r.after
 
 /-- 10. A position that is not broke stays, in both calls: its market, its side and its units. Only its money, its
     margins and its settled index change. In its market only money moves, so prices, rules, contracts and status stay.
     Only a flat position whose gain is paid now disappears. No position is new. -/
 def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  (∀ l ∈ r.mine, ¬ r.Broke l → OnlyMoneyMoved (r.m l) (marketRec r.after l.market) ∧
+  (∀ l ∈ r.mine, ¬ r.Broke l → OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
     (¬ r.Done l → ∃ l' ∈ r.mine', l' = { l with entryK := l'.entryK, posPnl := l'.posPnl, lockedMm := l'.lockedMm,
                                                 cachedMm := l'.cachedMm, cachedIm := l'.cachedIm })) ∧
   ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ ¬ r.Broke l ∧ ¬ r.Done l
@@ -218,7 +218,7 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
     down, for no other reason, and then only my side falls. Prices and the market's rules stay. -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
-  let m := r.m l; let m' := marketRec r.after l.market; let long := l.side = SIDE_LONG
+  let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort
   let other := if long then m'.rawBasisShort else m'.rawBasisLong
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
@@ -249,15 +249,15 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     broke, mode 0 if something is and every broke position meets sentence 15. Old prices, markets that wind down, claims
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
-    What it needs from the accounts is all listed here. `Sane` and `Backed` are meant to be true of everything the
+    What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
     program made. So is the rest, but no definition says it yet: the DEX account holds SOL, and no market has the
     number 0. The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
 def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sane r.c r.pid r.dex.key →
-  Backed r.c r.pid r.dex.key vault → tokens r.c vault < most →
-  IsDex r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →
-  IsPortfolio r.c r.pid r.dex.key r.portfolio.key → (r.markets.map (·.key)).Perm (r.mine.map (·.market)) →
-  (r.markets.map fun k => (marketRec r.c k.key).marketId.toNat).Pairwise (· < ·) →
-  r.portfolio.writable → (∀ m ∈ r.markets, m.writable ∧ (marketRec r.c m.key).marketId ≠ 0) →
+  VaultCovers r.c r.pid r.dex.key vault → tokens r.c vault < most →
+  DexOf r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →
+  PortfolioOf r.c r.pid r.dex.key r.portfolio.key → (r.markets.map (·.key)).Perm (r.mine.map (·.market)) →
+  (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·) →
+  r.portfolio.writable → (∀ m ∈ r.markets, m.writable ∧ (marketAt r.c m.key).marketId ≠ 0) →
   (r.ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ r.mine, ¬ r.Broke l) → r.ok) ∧
   (r.ix = ⟨#[IxOp.liquidate, 0]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
     (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok)

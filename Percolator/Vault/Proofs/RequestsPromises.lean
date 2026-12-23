@@ -12,7 +12,7 @@ namespace Percolator.Vault.Audit.Requests
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.PercolatorVault Percolator.PercolatorVault.Queue
-open Percolator.Vault Percolator.Core
+open Percolator.Vault
 open Percolator.PercolatorVault.V3 (entry rows)
 
 /-! ## Only if -/

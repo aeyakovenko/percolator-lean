@@ -40,14 +40,14 @@ theorem ok_pure {a y : α} : (Pure.pure a : Query ι l α).eval x = .ok y ↔ a 
 
 /-- Position `i` is in use and has the market's number. -/
 def hit (d : ByteArray) (mid i : UInt64) : Bool :=
-  byteArrayRead d (PflOff.headerSize + i * Leg.size + Leg.activeOff).toNat != 0 &&
-    byteArrayReadU64 d (PflOff.headerSize + i * Leg.size + Leg.marketIdOff).toNat == mid
+  byteArrayRead d (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.activeOff).toNat != 0 &&
+    byteArrayReadU64 d (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.marketIdOff).toNat == mid
 
 theorem matchLeg {x : Inputs (Fin 2)} (mid i : UInt64) :
     (matchLegAt2 mid i).eval x = .ok (hit (x.acct 1).data mid i) := by
   change (if (byteArrayRead (x.acct 1).data _ != 0) = true then Except.ok _ else Except.ok false) = _
   unfold hit
-  cases byteArrayRead (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.activeOff).toNat != 0 <;> rfl
+  cases byteArrayRead (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.activeOff).toNat != 0 <;> rfl
 
 theorem found {x : Inputs (Fin 2)} {mid i : UInt64} :
     (findLegIdx2 mid).eval x = .ok i ↔ [0, 1, 2, 3, 4, 5, 6, 7].find? (hit (x.acct 1).data mid) = some i := by
@@ -68,10 +68,10 @@ theorem below {d : ByteArray} {mid i : UInt64} (h : [0, 1, 2, 3, 4, 5, 6, 7].fin
   all_goals decide
 
 theorem legOff {i o : UInt64} (hi : i.toNat < 8) (ho : o.toNat ≤ 104) :
-    (PflOff.headerSize + i * Leg.size + o).toNat = 144 + i.toNat * 104 + o.toNat := by
-  have h : PflOff.headerSize.toNat = 144 := by decide
-  have s : Leg.size.toNat = 104 := by decide
-  have m : (i * Leg.size).toNat = i.toNat * 104 := by
+    (Rec.Portfolio.size + i * Rec.Leg.size + o).toNat = 144 + i.toNat * 104 + o.toNat := by
+  have h : Rec.Portfolio.size.toNat = 144 := by decide
+  have s : Rec.Leg.size.toNat = 104 := by decide
+  have m : (i * Rec.Leg.size).toNat = i.toNat * 104 := by
     rw [UInt64.toNat_mul, s, Nat.mod_eq_of_lt (by omega)]
   rw [UInt64.toNat_add, UInt64.toNat_add, h, m, Nat.mod_eq_of_lt (by omega : 144 + i.toNat * 104 < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega)]
@@ -96,31 +96,32 @@ def shift (word0 : UInt64) : UInt64 := if (word0 >>> 8) &&& 0xFF = SIDE_LONG.toU
 /-- What the handler read. `m` and `p` are the data of the market and of the portfolio. -/
 structure Read (x : Inputs (Fin 2)) (i : UInt64) (v : Place × Mine × Numbers) : Prop where
   ix : UInt64.ofNat x.ix.size = 1
-  size0 : UInt64.ofNat (x.acct 0).data.size = Market.size
-  size1 : UInt64.ofNat (x.acct 1).data.size = PflOff.size
-  status : byteArrayRead (x.acct 0).data Market.statusOff.toNat = STATUS_ACTIVE ∨
-    byteArrayRead (x.acct 0).data Market.statusOff.toNat = STATUS_WINDDOWN
+  size0 : UInt64.ofNat (x.acct 0).data.size = Rec.Market.size
+  size1 : UInt64.ofNat (x.acct 1).data.size = Rec.Portfolio.accountSize
+  status : byteArrayRead (x.acct 0).data Rec.Market.statusOff.toNat = STATUS_ACTIVE ∨
+    byteArrayRead (x.acct 0).data Rec.Market.statusOff.toNat = STATUS_WINDDOWN
   first : [0, 1, 2, 3, 4, 5, 6, 7].find?
-    (hit (x.acct 1).data (byteArrayReadU64 (x.acct 0).data Market.marketIdOff.toNat)) = some i
-  market : byteArrayReadPubkey (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.marketOff).toNat = x.key 0
+    (hit (x.acct 1).data (byteArrayReadU64 (x.acct 0).data Rec.Market.marketIdOff.toNat)) = some i
+  market : byteArrayReadPubkey (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.marketOff).toNat =
+    x.key 0
   open_ : (v.2.1.word0 >>> 8) &&& 0xFF ≠ SIDE_FLAT.toUInt64
-  settled : byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.entryKOff).toNat =
-    byteArrayReadU64 (x.acct 0).data (Market.kLongOff + shift v.2.1.word0).toNat
-  value : v = (⟨PflOff.headerSize + i * Leg.size, shift v.2.1.word0,
-      byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.posPnlOff).toNat == 0⟩,
-    ⟨byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size).toNat,
-      byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.rawBasisOff).toNat,
-      byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.lockedMmOff).toNat,
-      byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.cachedMmOff).toNat,
-      byteArrayReadU64 (x.acct 1).data (PflOff.headerSize + i * Leg.size + Leg.cachedImOff).toNat,
-      byteArrayRead (x.acct 0).data Market.statusOff.toNat == STATUS_WINDDOWN⟩,
-    ⟨byteArrayReadU64 (x.acct 0).data (Market.oiLongOff + shift v.2.1.word0).toNat,
-      byteArrayReadU64 (x.acct 0).data (Market.rawBasisLongOff + shift v.2.1.word0).toNat,
-      byteArrayReadU64 (x.acct 0).data Market.activeLegsOff.toNat,
-      byteArrayReadU64 (x.acct 1).data PortfolioHeader.capitalOff.toNat,
-      byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalLockedMmOff.toNat,
-      byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalMmOff.toNat,
-      byteArrayReadU64 (x.acct 1).data PortfolioHeader.totalImOff.toNat⟩)
+  settled : byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.entryKOff).toNat =
+    byteArrayReadU64 (x.acct 0).data (Rec.Market.kLongOff + shift v.2.1.word0).toNat
+  value : v = (⟨Rec.Portfolio.size + i * Rec.Leg.size, shift v.2.1.word0,
+      byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.posPnlOff).toNat == 0⟩,
+    ⟨byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size).toNat,
+      byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.rawBasisOff).toNat,
+      byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.lockedMmOff).toNat,
+      byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.cachedMmOff).toNat,
+      byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size + Rec.Leg.cachedImOff).toNat,
+      byteArrayRead (x.acct 0).data Rec.Market.statusOff.toNat == STATUS_WINDDOWN⟩,
+    ⟨byteArrayReadU64 (x.acct 0).data (Rec.Market.oiLongOff + shift v.2.1.word0).toNat,
+      byteArrayReadU64 (x.acct 0).data (Rec.Market.rawBasisLongOff + shift v.2.1.word0).toNat,
+      byteArrayReadU64 (x.acct 0).data Rec.Market.activeLegsOff.toNat,
+      byteArrayReadU64 (x.acct 1).data Rec.Portfolio.capitalOff.toNat,
+      byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalLockedMmOff.toNat,
+      byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalMmOff.toNat,
+      byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalImOff.toNat⟩)
 
 theorem read_iff {x : Inputs (Fin 2)} {v : Place × Mine × Numbers} :
     handler.read.eval x = .ok v ↔ ∃ i, Read x i v := by
@@ -165,7 +166,7 @@ theorem bounded : handler.toUpdateNEv.Bounded := by
   have m (o : UInt64) (w : Nat) (hw : 0 < w) (h : o.toNat + w ≤ 464) : Query.Fits x 0 o w := s0.fits hw h
   have p (o : UInt64) (w : Nat) (hw : 0 < w) (h : o.toNat + w ≤ 976) : Query.Fits x 1 o w := s1.fits hw h
   have leg (i o : UInt64) (w : Nat) (hi : i.toNat < 8) (hw : 0 < w) (h : o.toNat + w ≤ 104) :
-      Query.Fits x 1 (PflOff.headerSize + i * Leg.size + o) w :=
+      Query.Fits x 1 (Rec.Portfolio.size + i * Rec.Leg.size + o) w :=
     p _ w hw (by
       rw [legOff hi (by omega)]
       omega)
@@ -180,7 +181,7 @@ theorem bounded : handler.toUpdateNEv.Bounded := by
     split
     · exact ⟨leg i _ 8 hi (by decide) (by decide), fun _ _ => trivial⟩
     · trivial
-  have side (o : UInt64) (h : o = Market.kLongOff ∨ o = Market.oiLongOff ∨ o = Market.rawBasisLongOff)
+  have side (o : UInt64) (h : o = Rec.Market.kLongOff ∨ o = Rec.Market.oiLongOff ∨ o = Rec.Market.rawBasisLongOff)
       (w : UInt64) : Query.Fits x 0 (o + shift w) 8 := by
     rcases shift_cases w with e | e
     all_goals
@@ -191,7 +192,7 @@ theorem bounded : handler.toUpdateNEv.Bounded := by
     ⟨trivial, fun _ _ => ⟨m _ 1 (by decide) (by decide), fun _ _ => ⟨trivial, fun _ _ =>
     ⟨m _ 8 (by decide) (by decide), fun mid _ => ⟨look mid, fun i hi => ?_⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   have hi := below (found.mp hi)
-  have leg0 : Query.Fits x 1 (PflOff.headerSize + i * Leg.size) 8 := by
+  have leg0 : Query.Fits x 1 (Rec.Portfolio.size + i * Rec.Leg.size) 8 := by
     have := leg i 0 8 hi (by decide) (by decide)
     rwa [UInt64.add_zero] at this
   refine ⟨⟨leg i _ 32 hi (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ => ⟨leg0, fun w _ =>
@@ -210,20 +211,21 @@ theorem bounded : handler.toUpdateNEv.Bounded := by
 
 /-- The words written into the market. -/
 def marketWords (side : UInt64) (n : Numbers) (index : UInt64) : Contract.Words :=
-  [(Market.activeLegsOff, n.openPositions), (Market.adlLongOff + side, index),
-    (Market.rawBasisLongOff + side, n.units), (Market.oiLongOff + side, n.contracts)]
+  [(Rec.Market.activeLegsOff, n.openPositions), (Rec.Market.adlLongOff + side, index),
+    (Rec.Market.rawBasisLongOff + side, n.units), (Rec.Market.oiLongOff + side, n.contracts)]
 
 /-- The words written into the portfolio in both cases. -/
 def sumWords (leg : UInt64) (n : Numbers) : Contract.Words :=
-  [(leg + Leg.lockedMmOff, 0), (leg + Leg.cachedImOff, 0), (leg + Leg.cachedMmOff, 0), (leg + Leg.rawBasisOff, 0),
-    (PortfolioHeader.totalImOff, n.im), (PortfolioHeader.totalMmOff, n.mm),
-    (PortfolioHeader.totalLockedMmOff, n.locked), (PortfolioHeader.capitalOff, n.free)]
+  [(leg + Rec.Leg.lockedMmOff, 0), (leg + Rec.Leg.cachedImOff, 0), (leg + Rec.Leg.cachedMmOff, 0),
+    (leg + Rec.Leg.rawBasisOff, 0),
+    (Rec.Portfolio.totalImOff, n.im), (Rec.Portfolio.totalMmOff, n.mm),
+    (Rec.Portfolio.totalLockedMmOff, n.locked), (Rec.Portfolio.capitalOff, n.free)]
 
 /-- The other words of a position from which nothing is left. -/
 def freeWords (leg : UInt64) : Contract.Words :=
-  [(leg + Leg.lastRefreshSlotOff, 0), (leg + Leg.entryKOff, 0), (leg + Leg.marketOff + 24, 0),
-    (leg + Leg.marketOff + 16, 0), (leg + Leg.marketOff + 8, 0), (leg + Leg.marketOff, 0),
-    (leg + Leg.marketIdOff, 0), (leg, 0)]
+  [(leg + Rec.Leg.lastRefreshSlotOff, 0), (leg + Rec.Leg.entryKOff, 0), (leg + Rec.Leg.marketOff + 24, 0),
+    (leg + Rec.Leg.marketOff + 16, 0), (leg + Rec.Leg.marketOff + 8, 0), (leg + Rec.Leg.marketOff, 0),
+    (leg + Rec.Leg.marketIdOff, 0), (leg, 0)]
 
 def portfolioWords (p : Place) (word0 : UInt64) (n : Numbers) : Contract.Words :=
   (if p.empty then freeWords p.leg else [(p.leg, word0 &&& ~~~((0xFF : UInt64) <<< 8))]) ++ sumWords p.leg n
@@ -254,16 +256,16 @@ theorem safe : handler.toUpdateNEv.Safe := by
   intro x v slot b _ _ _ hr _ i
   obtain ⟨j, r⟩ := read_iff.mp hr
   have hj := below r.first
-  have off (o : UInt64) (ho : o.toNat ≤ 96) : (PflOff.headerSize + j * Leg.size + o).toNat + 8 ≤ 976 := by
+  have off (o : UInt64) (ho : o.toNat ≤ 96) : (Rec.Portfolio.size + j * Rec.Leg.size + o).toNat + 8 ≤ 976 := by
     rw [legOff hj (by omega)]
     omega
-  have off0 : (PflOff.headerSize + j * Leg.size).toNat + 8 ≤ 976 := by simpa using off 0 (by decide)
-  have off2 (a : UInt64) (h : (Leg.marketOff + a).toNat ≤ 96) :
-      (PflOff.headerSize + j * Leg.size + Leg.marketOff + a).toNat + 8 ≤ 976 := by
+  have off0 : (Rec.Portfolio.size + j * Rec.Leg.size).toNat + 8 ≤ 976 := by simpa using off 0 (by decide)
+  have off2 (a : UInt64) (h : (Rec.Leg.marketOff + a).toNat ≤ 96) :
+      (Rec.Portfolio.size + j * Rec.Leg.size + Rec.Leg.marketOff + a).toNat + 8 ≤ 976 := by
     rw [UInt64.add_assoc]
     exact off _ h
   have side : v.1.side = shift v.2.1.word0 := congrArg (·.1.side) r.value
-  have leg : v.1.leg = PflOff.headerSize + j * Leg.size := congrArg (·.1.leg) r.value
+  have leg : v.1.leg = Rec.Portfolio.size + j * Rec.Leg.size := congrArg (·.1.leg) r.value
   match i with
   | 0 =>
     rw [fields0, side]

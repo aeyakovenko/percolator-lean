@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.PortfolioThen
 namespace Percolator.Core.Proofs.PortfolioThen
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legAt legOi legRaw legMarginNat)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine recordOf tableOf)
@@ -18,7 +18,8 @@ variable {op : UInt8}
 
 /-! ### Sentence 3 -/
 
-theorem fill_sum {f : Leg → Nat} : ∀ {L : List Leg} {s : Nat} {g : Leg → Nat}, (∀ (i : Nat) (hi : i < L.length),
+theorem fill_sum {f : Rec.Leg → Nat} : ∀ {L : List Rec.Leg} {s : Nat} {g : Rec.Leg → Nat}, (∀ (i : Nat) (hi :
+    i < L.length),
     g L[i] = min (f L[i]) (s - ((L.take i).map f).sum)) → (L.map g).sum = min s (L.map f).sum
   | [], s, g, _ => (Nat.min_zero s).symm
   | a :: L, s, g, h => by
@@ -32,7 +33,8 @@ theorem fill_sum {f : Leg → Nat} : ∀ {L : List Leg} {s : Nat} {g : Leg → N
     rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, rest, first]
     omega
 
-theorem miss_sum {f : Leg → Nat} : ∀ {L : List Leg} {s : Nat} {g : Leg → Nat}, (∀ (i : Nat) (hi : i < L.length),
+theorem miss_sum {f : Rec.Leg → Nat} : ∀ {L : List Rec.Leg} {s : Nat} {g : Rec.Leg → Nat}, (∀ (i : Nat) (hi :
+    i < L.length),
     g L[i] = f L[i] - (s - ((L.take i).map f).sum)) → (L.map g).sum = (L.map f).sum - s
   | [], s, g, _ => (Nat.zero_sub s).symm
   | a :: L, s, g, h => by
@@ -46,7 +48,7 @@ theorem miss_sum {f : Leg → Nat} : ∀ {L : List Leg} {s : Nat} {g : Leg → N
     rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, rest, first]
     omega
 
-theorem sum_add (f g : Leg → Nat) (ls : List Leg) : sum (fun l => f l + g l) ls = sum f ls + sum g ls := by
+theorem sum_add (f g : Rec.Leg → Nat) (ls : List Rec.Leg) : sum (fun l => f l + g l) ls = sum f ls + sum g ls := by
   unfold sum
   induction ls with
   | nil => rfl
@@ -54,25 +56,26 @@ theorem sum_add (f g : Leg → Nat) (ls : List Leg) : sum (fun l => f l + g l) l
     simp only [List.map_cons, List.sum_cons] at ih ⊢
     omega
 
-theorem sum_same {f g : Leg → Nat} {ls : List Leg} (h : ∀ l ∈ ls, f l = g l) : sum f ls = sum g ls :=
+theorem sum_same {f g : Rec.Leg → Nat} {ls : List Rec.Leg} (h : ∀ l ∈ ls, f l = g l) : sum f ls = sum g ls :=
   congrArg List.sum (List.map_congr_left h)
 
-theorem sum_perm {f : Leg → Nat} {a b : List Leg} (h : a.Perm b) : sum f a = sum f b := (h.map f).sum_nat
+theorem sum_perm {f : Rec.Leg → Nat} {a b : List Rec.Leg} (h : a.Perm b) : sum f a = sum f b := (h.map f).sum_nat
 
 /-- `older` in the list `L`. -/
-theorem Table.before {r : Call op} {L A : List Leg} (t : Table r L A) (f : Leg → Nat) (i : Nat) (hi : i < L.length) :
+theorem Table.before {r : Call op} {L A : List Rec.Leg} (t : Table r L A) (f : Rec.Leg → Nat) (i : Nat) (hi :
+    i < L.length) :
     sum f (r.older L[i]) = ((L.take i).map f).sum := older_sum t.perm t.up f i hi
 
-theorem Table.missing {r : Call op} {L A : List Leg} (t : Table r L A) :
+theorem Table.missing {r : Call op} {L A : List Rec.Leg} (t : Table r L A) :
     sum r.missing r.mine = sum r.debt r.mine - r.free := by
   rw [← sum_perm t.perm, ← sum_perm t.perm]
   refine miss_sum fun i hi => ?_
   unfold Call.missing
   rw [t.before]
 
-theorem Table.locks {r : Call op} {L A : List Leg} (t : Table r L A) :
+theorem Table.locks {r : Call op} {L A : List Rec.Leg} (t : Table r L A) :
     sum (lockOf r) r.mine = sum r.kept r.mine + min r.spare (sum r.lacks r.mine) := by
-  obtain ⟨fill, isFill⟩ : ∃ g : Leg → Nat, ∀ l, g l = min (r.lacks l) (r.spare - sum r.lacks (r.older l)) :=
+  obtain ⟨fill, isFill⟩ : ∃ g : Rec.Leg → Nat, ∀ l, g l = min (r.lacks l) (r.spare - sum r.lacks (r.older l)) :=
     ⟨_, fun _ => rfl⟩
   have filled : sum fill L = min r.spare (sum r.lacks L) :=
     fill_sum (f := r.lacks) (g := fill) fun i hi => by rw [isFill, t.before]
@@ -81,7 +84,7 @@ theorem Table.locks {r : Call op} {L A : List Leg} (t : Table r L A) :
     exact sum_same fun l _ => by rw [isFill]; rfl
   rw [both, ← sum_perm (f := fill) t.perm, filled, sum_perm (f := r.lacks) t.perm]
 
-theorem broke_short {r : Call op} {L A : List Leg} (t : Table r L A) {l : Leg} (member : l ∈ r.mine)
+theorem broke_short {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {l : Rec.Leg} (member : l ∈ r.mine)
     (broke : r.Broke l) : r.spare = 0 := by
   have all := t.missing
   have one : r.missing l ≤ sum r.missing r.mine := le_sum (f := r.missing) member
@@ -90,8 +93,8 @@ theorem broke_short {r : Call op} {L A : List Leg} (t : Table r L A) {l : Leg} (
   omega
 
 /-- What is gone held no lock and no gain. -/
-theorem gone_nothing {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Leg}
-    (t : Table r L A) {l : Leg} (member : l ∈ r.mine) (gone : r.Broke l ∨ r.Done l) :
+theorem gone_nothing {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Rec.Leg}
+    (t : Table r L A) {l : Rec.Leg} (member : l ∈ r.mine) (gone : r.Broke l ∨ r.Done l) :
     lockOf r l = 0 ∧ r.gain l - r.paid l = 0 := by
   rcases gone with broke | done
   · obtain ⟨gain, left⟩ := broke_empty broke
@@ -104,7 +107,8 @@ theorem gone_nothing {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
     rw [none, done.2]
     omega
 
-theorem Table.sum_now {r : Call op} {L A : List Leg} (t : Table r L A) {f g : Leg → Nat} (zero : f noPosition = 0)
+theorem Table.sum_now {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {f g : Rec.Leg → Nat} (zero : f noPosition =
+    0)
     (gone : ∀ l ∈ r.mine, r.Broke l ∨ r.Done l → g l = 0) (stay : ∀ l ∈ r.mine, ∀ l', Now r l l' → f l' = g l) :
     sum f r.mine' = sum g r.mine := by
   have each (i : Nat) (hi : i < L.length) (ha : i < A.length) :
@@ -119,7 +123,7 @@ theorem Table.sum_now {r : Call op} {L A : List Leg} (t : Table r L A) {f g : Le
       have used := (List.mem_filter.mp member).2
       rw [now.same] at none
       exact absurd none (of_decide_eq_true used)
-  have drop : ∀ (A : List Leg), (∀ l ∈ A, l.active = 0 → f l = 0) → sum f (A.filter (·.active ≠ 0)) = sum f A := by
+  have drop : ∀ (A : List Rec.Leg), (∀ l ∈ A, l.active = 0 → f l = 0) → sum f (A.filter (·.active ≠ 0)) = sum f A := by
     intro A
     unfold sum
     induction A with
@@ -141,26 +145,21 @@ theorem Table.sum_now {r : Call op} {L A : List Leg} (t : Table r L A) {f g : Le
   exact (each i (by simpa using b) (by simpa using a)).1
 
 /-- The sums that a header must show are the sums over the positions. -/
-theorem active_sum (f : Leg → UInt64) (d : ByteArray) : sumActiveLegField f d =
-    sum (fun l => (f l).toNat) (((List.range 8).map (legAt d)).filter (·.active ≠ 0)) := by
-  have all : ∀ (js : List Nat) (acc : Nat), js.foldl (fun acc j =>
-      if (legAt d j).active = 0 then acc else acc + (f (legAt d j)).toNat) acc =
-        acc + sum (fun l => (f l).toNat) ((js.map (legAt d)).filter (·.active ≠ 0)) := by
-    intro js
-    induction js with
-    | nil => exact fun _ => rfl
-    | cons j js ih =>
-      intro acc
-      rw [List.foldl_cons, ih, List.map_cons, List.filter_cons]
-      by_cases none : (legAt d j).active = 0
-      · rw [ite_eq_left none, ite_eq_right (by simp [none])]
-      · rw [ite_eq_right none, ite_eq_left (by simp [none])]
-        unfold sum
-        rw [List.map_cons, List.sum_cons, Nat.add_assoc]
-  exact (all _ 0).trans (Nat.zero_add _)
+theorem active_sum (f : Rec.Leg → UInt64) (d : ByteArray) : sumOf f d =
+    sum (fun l => (f l).toNat) (((List.range 8).map (positionIn d)).filter (·.active ≠ 0)) := by
+  change ((List.range 8).map _).sum = _
+  unfold sum
+  dsimp only
+  induction List.range 8 with
+  | nil => rfl
+  | cons j js ih =>
+    rw [List.map_cons, List.sum_cons, ih, List.map_cons, List.filter_cons]
+    by_cases none : (positionIn d j).active = 0
+    · rw [ite_eq_left none, ite_eq_right (by simp [none]), Nat.zero_add]
+    · rw [ite_eq_right none, ite_eq_left (by simp [none]), List.map_cons, List.sum_cons]
 
 /-- All my money after the call, from the numbers before it. -/
-theorem Table.money {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Leg}
+theorem Table.money {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {L A : List Rec.Leg}
     (t : Table r L A) :
     r.h'.totalLockedMm.toNat = sum r.kept r.mine + min r.spare (sum r.lacks r.mine) ∧
     sum (·.posPnl.toNat) r.mine' = sum (fun l => r.gain l - r.paid l) r.mine ∧
@@ -198,7 +197,7 @@ theorem booksOnlyTheResults : BooksOnlyTheResults := by
   have a3 : sum (fun l => r.gain l - r.paid l) r.mine + sum r.paid r.mine = sum r.gain r.mine := by
     rw [← sum_add]
     exact sum_same fun l _ => Nat.sub_add_cancel (paid_le_gain r l)
-  have a4 : ∀ ls : List Leg, (sum r.gain ls : Int) - sum r.loss ls =
+  have a4 : ∀ ls : List Rec.Leg, (sum r.gain ls : Int) - sum r.loss ls =
       sum (·.posPnl.toNat) ls + (ls.map r.result).sum := by
     intro ls
     unfold sum
@@ -216,21 +215,21 @@ theorem booksOnlyTheResults : BooksOnlyTheResults := by
 
 /-! ### Sentence 2a -/
 
-theorem index_side (r : Call op) (l : Leg) : (at_ r l).side.k =
+theorem index_side (r : Call op) (l : Rec.Leg) : (at_ r l).side.k =
     if l.side = SIDE_FLAT then l.entryK else index (r.m l) l.side := rfl
 
-theorem margin_moved {l l' : Leg} {m m' : Market} (moved : OnlyMoneyMoved m m') (side : l.side = l'.side)
+theorem margin_moved {l l' : Rec.Leg} {m m' : Rec.Market} (moved : OnlyMoneyMoved m m') (side : l.side = l'.side)
     (units : l.rawBasis = l'.rawBasis) :
     mm l' m' = mm l m ∧ im l' m' = im l m ∧ index m' l'.side = index m l.side := by
   rw [moved]
-  unfold mm im legMarginNat Percolator.Core.Impl.legOi Percolator.Core.Impl.legRaw
+  unfold mm im marginNeeded contractsUp sideContracts sideUnits
   rw [← side, ← units]
   exact ⟨rfl, rfl, rfl⟩
 
 /-- In the market of a position that is not broke and has a gain that is not paid, nothing moves but the gain. -/
-theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg}
+theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
     (member : l ∈ r.mine) (fine : ¬ r.Broke l) (waits : r.paid l < r.gain l) :
-    ¬ CanPay (marketRec r.after l.market) := by
+    ¬ CanPay (marketAt r.after l.market) := by
   have money := marketMoney r which h l member
   have moved := onlyMoneyMoves which h member fine
   have loss : r.loss l = 0 := by
@@ -252,9 +251,9 @@ theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : 
   rw [loss, missing, none.1] at money
   simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
   obtain ⟨pool, insurance, lent, -, owed, -⟩ := money
-  have status : (marketRec r.after l.market).status = (r.m l).status := by rw [moved]
-  have front : (marketRec r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
-  have same : funds (marketRec r.after l.market) = funds (r.m l) := by
+  have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
+  have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
+  have same : funds (marketAt r.after l.market) = funds (r.m l) := by
     unfold funds
     rw [pool, insurance, lent, front]
   rintro ⟨active, enough⟩
@@ -266,7 +265,7 @@ theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : 
 theorem upToDateAfterwards : UpToDateAfterwards := by
   intro op r which h
   obtain ⟨L, A, t⟩ := table which h
-  have locks (l' : Leg) (l : Leg) (n : Now r l l') : l'.lockedMm.toNat ≤ l'.cachedMm.toNat := by
+  have locks (l' : Rec.Leg) (l : Rec.Leg) (n : Now r l l') : l'.lockedMm.toNat ≤ l'.cachedMm.toNat := by
     rw [n.lock, n.mm]
     unfold lockOf Call.lacks Call.kept
     omega

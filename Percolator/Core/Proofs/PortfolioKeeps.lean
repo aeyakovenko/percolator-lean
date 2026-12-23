@@ -12,7 +12,7 @@ namespace Percolator.Core.Proofs.PortfolioKeeps
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Impl (legAt)
+open Percolator.Core.Audit (positionIn)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioAttempt Percolator.Core.Proofs.PortfolioBooked
 open Percolator.Core.Proofs.PortfolioLegs Percolator.Core.Proofs.PortfolioTable Percolator.Core.Proofs.PortfolioAfter
@@ -21,7 +21,7 @@ open Percolator.Core.Impl.PortfolioWalk (walk Seen Place Written refresh closeBr
 
 /-! ### A flat position -/
 
-theorem flat_amounts {l : Leg} {m : Market} {slot : UInt64} (flat : l.side = SIDE_FLAT) :
+theorem flat_amounts {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} (flat : l.side = SIDE_FLAT) :
     gainOf (positionOf l m slot) = l.posPnl.toNat ∧ lossOf (positionOf l m slot) = 0 := by
   unfold gainOf lossOf gain loss
   rw [booked_same, ite_eq_left flat]
@@ -29,7 +29,7 @@ theorem flat_amounts {l : Leg} {m : Market} {slot : UInt64} (flat : l.side = SID
   omega
 
 /-- In a resolved market nothing is booked or paid for a flat position. -/
-theorem resolved_owed {l : Leg} {m : Market} {slot : UInt64} {q : Position} {paidIn lock : Nat}
+theorem resolved_owed {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {q : Position} {paidIn lock : Nat}
     (flat : l.side = SIDE_FLAT) (resolved : m.status = STATUS_RESOLVED)
     (b : BookedTo (positionOf l m slot) q paidIn lock) : q.pool.owed = m.totalPosPnl := by
   have none : paidOf (positionOf l m slot) = 0 := by
@@ -45,7 +45,7 @@ theorem resolved_owed {l : Leg} {m : Market} {slot : UInt64} {q : Position} {pai
   omega
 
 /-- A flat position owes nothing, so no part of a debt is missing. -/
-theorem flat_missing {l : Leg} {m : Market} {slot : UInt64} (flat : l.side = SIDE_FLAT) {free : UInt64}
+theorem flat_missing {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} (flat : l.side = SIDE_FLAT) {free : UInt64}
     {ps : List Position} {i : Nat} {hi : i < ps.length} (here : ps[i] = positionOf l m slot) :
     missingOf free ps i hi = 0 := by
   have none : debtOf ps[i] = 0 := by
@@ -59,27 +59,7 @@ theorem not_broke {q q' : Position} (h : (Portfolio.closeIfBroke q).eval = .ok q
   rw [paid] at h
   exact (Except.ok.inj h).symm
 
-/-- `keepsFlatUnlocked` reads a record as `legAt` does. -/
-theorem record_leg (t : ByteArray) {j : Nat} (small : j < 8) :
-    let l := Rec.Leg.readBytesAt t (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j)
-    l.side = (legAt t j).side ∧ l.lockedMm = (legAt t j).lockedMm := by
-  have at_ : (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j).toNat = 144 + j * 104 := by
-    revert j
-    decide
-  rw [Words.legAt_eq]
-  generalize Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j = o at *
-  have a1 : (o + 1).toNat = 144 + j * 104 + 1 := by
-    rw [UInt64.toNat_add, at_]
-    exact Nat.mod_eq_of_lt (show 144 + j * 104 + 1 < 2 ^ 64 by omega)
-  have a96 : (o + 96).toNat = 144 + j * 104 + 96 := by
-    rw [UInt64.toNat_add, at_]
-    exact Nat.mod_eq_of_lt (show 144 + j * 104 + 96 < 2 ^ 64 by omega)
-  change byteArrayRead t (o + 1).toNat = byteArrayRead t (144 + j * 104 + 1) ∧
-    byteArrayReadU64 t (o + 96).toNat = byteArrayReadU64 t (144 + j * 104 + 96)
-  rw [a1, a96]
-  exact ⟨rfl, rfl⟩
-
-theorem flat_need {l : Leg} {m : Market} {slot : UInt64} (empty : l.rawBasis = 0) :
+theorem flat_need {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} (empty : l.rawBasis = 0) :
     needOf (positionOf l m slot) = 0 := by
   unfold needOf Proofs.Settle.marginNat
   exact ite_eq_left empty
@@ -92,8 +72,8 @@ theorem refresh_did (wf : refresh.WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling (refresh.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)
     (sane : Sane d.c d.pid (d.key 0)) : ∃ s1 s2 settled u r after,
       Did pay (refresh.decide 0) refresh.step.accWords Scalar.pure (fun _ => false) d s1 s2 settled u r after ∧
-      (refreshAll (portfolioRec d.c (d.key 1)).capital (mine d)).eval =
-        .ok ((portfolioRec d.after (d.key 1)).capital, r) := by
+      (refreshAll (portfolioAt d.c (d.key 1)).capital (mine d)).eval =
+        .ok ((portfolioAt d.after (d.key 1)).capital, r) := by
   obtain ⟨s1, s2, settled, u, r, after, h⟩ := did pay_turn (fun h => by
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
     obtain ⟨_, -, rfl⟩ := h
@@ -107,13 +87,29 @@ theorem refresh_did (wf : refresh.WellFormed) (d : Attempt entry op 2)
   simp only [Portfolio.refreshWalk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   exact ⟨_, h.first, _, covers, _, second, rfl⟩
 
+/-- The markets are still markets. -/
+theorem refresh_marker (wf : refresh.WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling (refresh.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)
+    (sane : Sane d.c d.pid (d.key 0)) : ∀ a ∈ d.passed Rec.Market.readBytes,
+      byteArrayReadU32 a.new.data 0 = Rec.Market.marker := by
+  intro a member
+  obtain ⟨_, _, _, _, _, _, h, -⟩ := refresh_did wf d ran ok sane
+  obtain ⟨p, lt, rfl⟩ := List.mem_iff_getElem.mp member
+  obtain ⟨_, v, -, new, -⟩ := h.each p lt (h.lengths.1.symm ▸ lt) (h.lengths.2.1.symm ▸ lt) (h.lengths.2.2.symm ▸ lt)
+  have facts := ((facts wf d ran).1.market _ member).1
+  obtain ⟨_, -, -, isAt⟩ := mem_passed member
+  rw [new, Words.afterWrites_eq]
+  rw [isAt] at facts ⊢
+  exact Words.set_marker facts.2.1 facts.2.2.1 [.realizedPool v.cash, .insurance v.insurance, .totalPosPnl v.owed,
+    .insFronted v.lent, .cumFronted v.lentEver, .cumRepaid v.repaidEver] rfl
+
 theorem close_did (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling (closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)
     (sane : Sane d.c d.pid (d.key 0)) : ∃ s1 s2 settled u r after,
       Did payOrClose (closeBroken.decide 0) closeBroken.step.accWords Portfolio.closeIfBroke
         (fun q => decide (q.debt ≠ 0)) d s1 s2 settled u r after ∧
-      (closeAll (portfolioRec d.c (d.key 1)).capital (mine d)).eval =
-        .ok ((portfolioRec d.after (d.key 1)).capital, r) ∧ ∃ left, (payAll s1.a settled).eval = .ok (left, u) := by
+      (closeAll (portfolioAt d.c (d.key 1)).capital (mine d)).eval =
+        .ok ((portfolioAt d.after (d.key 1)).capital, r) ∧ ∃ left, (payAll s1.a settled).eval = .ok (left, u) := by
   obtain ⟨s1, s2, settled, u, r, after, h⟩ := did payOrClose_turn (fun h => by
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
     obtain ⟨_, -, rfl⟩ := h
@@ -137,6 +133,33 @@ theorem close_did (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     obtain rfl : t = u := Except.ok.inj same
     exact ⟨_, paid⟩
 
+theorem close_marker (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling (closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls) (ok : d.ok)
+    (sane : Sane d.c d.pid (d.key 0)) : ∀ a ∈ d.passed Rec.Market.readBytes,
+      byteArrayReadU32 a.new.data 0 = Rec.Market.marker := by
+  intro a member
+  obtain ⟨_, _, _, _, _, _, h, -⟩ := close_did wf d ran ok sane
+  obtain ⟨p, lt, rfl⟩ := List.mem_iff_getElem.mp member
+  obtain ⟨_, v, ⟨-, -, _, _, w⟩, new, -⟩ :=
+    h.each p lt (h.lengths.1.symm ▸ lt) (h.lengths.2.1.symm ▸ lt) (h.lengths.2.2.symm ▸ lt)
+  have facts := ((facts wf d ran).1.market _ member).1
+  obtain ⟨_, -, -, isAt⟩ := mem_passed member
+  have size : (d.passed Rec.Market.readBytes)[p].old.data.size = Rec.Market.size.toNat := by
+    rw [isAt] at facts ⊢
+    exact facts.2.1
+  have tag : byteArrayReadU32 (d.passed Rec.Market.readBytes)[p].old.data 0 = Rec.Market.marker := by
+    rw [isAt] at facts ⊢
+    exact facts.2.2.1
+  rw [new, Words.afterWrites_eq]
+  generalize (d.passed Rec.Market.readBytes)[p] = a at *
+  have word : ∃ st, v.word0 = setByte (byteArrayReadU64 a.old.data 0) 4 st := by
+    have word := w.status
+    split at word
+    · exact ⟨_, word⟩
+    · exact ⟨_, word.trans (setByte_same _).symm⟩
+  obtain ⟨_, word⟩ := word
+  exact Words.set_marker size tag _ (words_eq tag word)
+
 /-! ### The `i`-th passed market and its position -/
 
 section
@@ -145,17 +168,17 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
 
 theorem leg_of (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
-      d.calls) (sane : Sane d.c d.pid (d.key 0)) (i : Nat) (hi : i < (d.passed Market.readBytes).length) :
-    let l := legAt (tableOf d) (recordOf (tableOf d) (d.passed Market.readBytes)[i].key)
-    l ∈ positions d.c (d.key 1) ∧ l.market = (d.passed Market.readBytes)[i].key ∧
-    ∃ hm : i < (mine d).length, (mine d)[i] = positionOf l (marketRec d.c l.market) d.c.slot := by
+      d.calls) (sane : Sane d.c d.pid (d.key 0)) (i : Nat) (hi : i < (d.passed Rec.Market.readBytes).length) :
+    let l := positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[i].key)
+    l ∈ positions d.c (d.key 1) ∧ l.market = (d.passed Rec.Market.readBytes)[i].key ∧
+    ∃ hm : i < (mine d).length, (mine d)[i] = positionOf l (marketAt d.c l.market) d.c.slot := by
   obtain ⟨list, perm, -, markets⟩ := mine_legs wf d ran sane
   have hl : i < (legs d).length := by
     unfold legs
     rwa [List.length_map]
-  have at_ : (legs d)[i] = legAt (tableOf d) (recordOf (tableOf d) (d.passed Market.readBytes)[i].key) := by
+  have at_ : (legs d)[i] = positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[i].key) := by
     simp only [legs, List.getElem_map]
-  have key : (legs d)[i].market = (d.passed Market.readBytes)[i].key := by
+  have key : (legs d)[i].market = (d.passed Rec.Market.readBytes)[i].key := by
     have := congrArg (fun l => l[i]?) markets
     simpa [hi, hl] using this
   rw [at_] at key
@@ -166,7 +189,7 @@ theorem leg_of (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entr
 theorem elsewhere (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) {k : Pubkey} (other : k ≠ d.key 1)
-    (absent : k ∉ (d.passed Market.readBytes).map (·.key)) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
+    (absent : k ∉ (d.passed Rec.Market.readBytes).map (·.key)) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
   d.after_of_onlyChanges ok (only_these wf d ran ok).1 (by
     rw [List.mem_cons]
     exact fun h => h.elim other absent)
@@ -175,18 +198,18 @@ theorem elsewhere (wf : (walk len chk dec comp words).WellFormed) (d : Attempt e
 theorem resolved_of (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) (sane : Sane d.c d.pid (d.key 0))
-    (passed : ∀ (i : Nat) (hi : i < (d.passed Market.readBytes).length),
-      let k := (d.passed Market.readBytes)[i].key
-      let l := legAt (tableOf d) (recordOf (tableOf d) k)
-      (marketRec d.c k).status = STATUS_RESOLVED → l.side = SIDE_FLAT →
-      (marketRec d.after k).status = STATUS_RESOLVED ∧ (marketRec d.after k).activeLegs = (marketRec d.c k).activeLegs ∧
-      (marketRec d.after k).totalPosPnl = (marketRec d.c k).totalPosPnl) : keepsResolved d.pid d.c d.after := by
+    (passed : ∀ (i : Nat) (hi : i < (d.passed Rec.Market.readBytes).length),
+      let k := (d.passed Rec.Market.readBytes)[i].key
+      let l := positionIn (tableOf d) (recordOf (tableOf d) k)
+      (marketAt d.c k).status = STATUS_RESOLVED → l.side = SIDE_FLAT →
+      (marketAt d.after k).status = STATUS_RESOLVED ∧ (marketAt d.after k).activeLegs = (marketAt d.c k).activeLegs ∧
+      (marketAt d.after k).totalPosPnl = (marketAt d.c k).totalPosPnl) : keepsResolved d.pid d.c d.after := by
   obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
   intro k market
   dsimp only
   intro resolved
   right
-  by_cases listed : k ∈ (d.passed Market.readBytes).map (·.key)
+  by_cases listed : k ∈ (d.passed Rec.Market.readBytes).map (·.key)
   · obtain ⟨a, member, rfl⟩ := List.mem_map.mp listed
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp member
     obtain ⟨mine_, name, -⟩ := leg_of wf d ran sane i hi
@@ -207,9 +230,9 @@ theorem unlocked_of {last : Position → Scalar Position} {closed : Position →
     (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) (sane : Sane d.c d.pid (d.key 0)) {s1 s2 : State} {settled u r : List Position}
-    {after : List Leg} (h : Did comp dec words last closed d s1 s2 settled u r after)
-    (passed : ∀ (i : Nat) (hi : i < (d.passed Market.readBytes).length) (hr : i < r.length),
-      let l := legAt (tableOf d) (recordOf (tableOf d) (d.passed Market.readBytes)[i].key)
+    {after : List Rec.Leg} (h : Did comp dec words last closed d s1 s2 settled u r after)
+    (passed : ∀ (i : Nat) (hi : i < (d.passed Rec.Market.readBytes).length) (hr : i < r.length),
+      let l := positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[i].key)
       l.side = SIDE_FLAT → l.rawBasis = 0 → r[i].trader.cash = 0) : keepsFlatUnlocked d.pid d.c d.after := by
   obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
   intro k record before
@@ -219,8 +242,7 @@ theorem unlocked_of {last : Position → Scalar Position} {closed : Position →
     have small : j < 8 := small
     have was := before j small
     dsimp only at was ⊢
-    rw [(record_leg _ small).1, (record_leg _ small).2] at was ⊢
-    by_cases used : (legAt (tableOf d) j).active = 0
+    by_cases used : (positionIn (tableOf d) j).active = 0
     · rw [h.free j small used]
       exact was
     · obtain ⟨p, lt, hp, -, is⟩ := h.records j small used
@@ -234,10 +256,10 @@ theorem unlocked_of {last : Position → Scalar Position} {closed : Position →
         obtain ⟨member, -⟩ := leg_of wf d ran sane p lt
         have zero := passed p lt hr
         have lock := w.trader.2.2.2.2
-        generalize legAt (tableOf d) (recordOf (tableOf d) (d.passed Market.readBytes)[p].key) = l at *
+        generalize positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[p].key) = l at *
         have empty := ((sane.2.1 _ facts.pfl).2.2.2 l member).2.2.2.2.1.mp flat
         exact lock.trans (zero flat empty)
-  · have absent : k ∉ (d.passed Market.readBytes).map (·.key) := fun listed => by
+  · have absent : k ∉ (d.passed Rec.Market.readBytes).map (·.key) := fun listed => by
       obtain ⟨a, member, rfl⟩ := List.mem_map.mp listed
       obtain ⟨v, new, -⟩ := (walk len chk dec comp words).attempt_passed wf d ran ok _ member
       obtain ⟨m, -, -, isAt⟩ := mem_passed member
@@ -286,7 +308,7 @@ theorem refresh_keepsFlatUnlocked (wf : refresh.WellFormed) (d : Attempt entry o
   have b := (booked i hm).2
   rw [here] at b
   refine UInt64.toNat_inj.mp (b.lock.trans ?_)
-  have need := flat_need (m := marketRec d.c l.market) (slot := d.c.slot) empty
+  have need := flat_need (m := marketAt d.c l.market) (slot := d.c.slot) empty
   unfold keptOf lacksOf
   rw [need]
   simp only [Nat.min_zero, Nat.zero_sub, Nat.zero_min]
@@ -308,11 +330,11 @@ theorem close_keepsResolved (wf : closeBroken.WellFormed) (d : Attempt entry op 
   rw [not_broke last none] at leaves
   unfold Left at leaves
   rw [ite_eq_left none] at leaves
-  have legs : u[i].rest.openPositions = (marketRec d.c k).activeLegs := by
+  have legs : u[i].rest.openPositions = (marketAt d.c k).activeLegs := by
     rw [b.same.2.2.1]
     rfl
   have owed := resolved_owed flat resolved b
-  change marketRec d.after k = _ at leaves
+  change marketAt d.after k = _ at leaves
   rw [leaves]
   unfold withSides withPool
   dsimp only

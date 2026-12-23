@@ -7,8 +7,8 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Impl.ClearP
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.ClearPosition
 
-theorem mem_positions {c : Chain} {p : Pubkey} {x : Leg} :
-    x ∈ positions c p ↔ ∃ j < 8, legAt (c.acctOrEmpty p).data j = x ∧ x.active ≠ 0 := by
+theorem mem_positions {c : Chain} {p : Pubkey} {x : Rec.Leg} :
+    x ∈ positions c p ↔ ∃ j < 8, positionIn (c.acctOrEmpty p).data j = x ∧ x.active ≠ 0 := by
   unfold positions
   simp only [List.mem_filter, List.mem_map, List.mem_range, decide_eq_true_eq]
   constructor
@@ -19,9 +19,9 @@ theorem mem_positions {c : Chain} {p : Pubkey} {x : Leg} :
 
 /-- Two places in use with the same market number are the same place. -/
 theorem one_place {c : Chain} {p : Pubkey} (once : ((positions c p).map (·.marketId)).Nodup) {i j : Nat}
-    (hi : i < 8) (hj : j < 8) (ai : (legAt (c.acctOrEmpty p).data i).active ≠ 0)
-    (aj : (legAt (c.acctOrEmpty p).data j).active ≠ 0)
-    (e : (legAt (c.acctOrEmpty p).data i).marketId = (legAt (c.acctOrEmpty p).data j).marketId) : i = j := by
+    (hi : i < 8) (hj : j < 8) (ai : (positionIn (c.acctOrEmpty p).data i).active ≠ 0)
+    (aj : (positionIn (c.acctOrEmpty p).data j).active ≠ 0)
+    (e : (positionIn (c.acctOrEmpty p).data i).marketId = (positionIn (c.acctOrEmpty p).data j).marketId) : i = j := by
   unfold positions at once
   rw [List.Nodup, List.pairwise_map, List.pairwise_filter, List.pairwise_map, List.pairwise_iff_getElem] at once
   simp only [List.length_range, List.getElem_range, decide_eq_true_eq] at once
@@ -30,12 +30,12 @@ theorem one_place {c : Chain} {p : Pubkey} (once : ((positions c p).map (·.mark
   · exact h
   · exact absurd e.symm (once j i hj hi h aj ai)
 
-variable {r : Clear} {i : Nat} {l : Leg} {n' : Numbers} {k : UInt64}
+variable {r : Clear} {i : Nat} {l : Rec.Leg} {n' : Numbers} {k : UInt64}
 
 theorem Facts.member (f : Facts r i l n' k) : l ∈ positions r.c r.pfl.key :=
   mem_positions.mpr ⟨i, f.small, f.here, f.used⟩
 
-theorem Facts.isMarket (f : Facts r i l n' k) : IsMarket r.c r.pid r.dex r.mkt.key := by
+theorem Facts.isMarket (f : Facts r i l n' k) : MarketOf r.c r.pid r.dex r.mkt.key := by
   have := ((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).1
   rwa [f.market] at this
 
@@ -63,18 +63,18 @@ theorem header_eq (f : Facts r i l n' k) : r.h' = { r.h with
     capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im } := by
   obtain ⟨p, at_, -, now⟩ := f.portfolioAfter
   have small := f.small
-  change PortfolioHeader.readBytes (r.after.acctOrEmpty r.pfl.key).data = _
+  change Rec.Portfolio.readBytes (r.after.acctOrEmpty r.pfl.key).data = _
   rw [now]
   exact header_after f.portfolioSize (by omega) (by omega) _ _
 
 /-- The position with nothing but its unpaid gain. -/
-abbrev flatOf (l : Leg) : Leg :=
+abbrev flatOf (l : Rec.Leg) : Rec.Leg :=
   { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
 
 theorem places_after (f : Facts r i l n' k) :
-    (∀ j, j ≠ i → legAt (r.after.acctOrEmpty r.pfl.key).data j = legAt (r.c.acctOrEmpty r.pfl.key).data j) ∧
-    (l.posPnl ≠ 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
-    (l.posPnl = 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = noPosition) := by
+    (∀ j, j ≠ i → positionIn (r.after.acctOrEmpty r.pfl.key).data j = positionIn (r.c.acctOrEmpty r.pfl.key).data j) ∧
+    (l.posPnl ≠ 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
+    (l.posPnl = 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = noPosition) := by
   obtain ⟨p, at_, empty, now⟩ := f.portfolioAfter
   have small := f.small
   rw [now]
@@ -83,16 +83,16 @@ theorem places_after (f : Facts r i l n' k) :
       rw [empty]
       exact beq_false_of_ne gain
     have := kept_after f.portfolioSize (by omega) (by omega) e n'
-    rw [at_, ← legAt_eq, ← legAt_eq, f.here] at this
+    rw [at_, ← positionIn_eq, ← positionIn_eq, f.here] at this
     exact this
   · have e : p.empty = true := by
       rw [empty, none_]
       rfl
     have paid : byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104 + 64) = 0 :=
-      (congrArg Leg.posPnl ((legAt_eq _ _).symm.trans f.here)).trans none_
+      (congrArg Rec.Leg.posPnl ((positionIn_eq _ _).symm.trans f.here)).trans none_
     have := gone_place f.portfolioSize (by omega) (by omega) e
       (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n' (at_ ▸ paid)
-    rw [at_, ← legAt_eq] at this
+    rw [at_, ← positionIn_eq] at this
     exact this
 
 /-- Sentence 2. -/
@@ -129,7 +129,7 @@ theorem market_eq (f : Facts r i l n' k) : r.m' = if l.side = SIDE_LONG
     then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, adlLong := k, activeLegs := n'.openPositions }
     else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, adlShort := k,
                     activeLegs := n'.openPositions } := by
-  change Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
+  change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
   rw [f.marketAfter]
   unfold sideOf
   split
@@ -152,10 +152,10 @@ theorem others_keep (f : Facts r i l n' k) : OthersKeepTheirs r l := by
   have h4 := c.index
   unfold OthersKeepTheirs
   by_cases s : l.side = SIDE_LONG
-  · simp only [numbersOf, mineOf, legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at h1 h2 h3 h4 m ⊢
+  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_self_eq_true, ↓reduceIte] at h1 h2 h3 h4 m ⊢
     rw [m]
     exact ⟨rfl, h3, h1, h2, h4, rfl, rfl, rfl⟩
-  · simp only [numbersOf, mineOf, legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at h1 h2 h3 h4 m ⊢
+  · simp only [numbersOf, mineOf, sideContracts, sideUnits, s, beq_iff_eq, ↓reduceIte] at h1 h2 h3 h4 m ⊢
     rw [m]
     exact ⟨rfl, h3, h1, h2, h4, rfl, rfl, rfl⟩
 

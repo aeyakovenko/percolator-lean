@@ -447,7 +447,7 @@ theorem balanced_market {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
       let b := Rec.Market.readBytes (d.c.acctOrEmpty k).data
       a.realizedPool.toNat + a.insurance.toNat + a.rewardAccrued.toNat + a.buffer.toNat =
         b.realizedPool.toNat + b.insurance.toNat + b.rewardAccrued.toNat + b.buffer.toNat)
-    (dex vault : Pubkey) : Balanced d.pid dex vault [k] d.c d.after := by
+    (dex vault : Pubkey) : MoneyBooked d.pid dex vault [k] d.c d.after := by
   have other : ∀ j, j ≠ k → d.after.acctOrEmpty j = d.c.acctOrEmpty j := fun j ne =>
     d.after_of_onlyChanges ok only (by simp [ne])
   have token : tokens d.after vault = tokens d.c vault := by
@@ -457,36 +457,34 @@ theorem balanced_market {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
       simp only [owner, amount]
     · unfold tokens
       rw [other vault same]
-  have mine : recorded d.after d.pid dex k = recorded d.c d.pid dex k := by
-    have is : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by
-      unfold IsMarket marketRec
-      simp only [Percolator.Core.Rec.Market.layout_readBytes, Percolator.Core.Rec.Market.toLayout, owner, size,
-        marker, market.2.2, dexSame]
-    have not_portfolio : ∀ c', (c'.acctOrEmpty k).data.size = 464 → ¬ IsPortfolio c' d.pid dex k := by
+  have mine : owedBy d.after d.pid dex k = owedBy d.c d.pid dex k := by
+    have is : MarketOf d.after d.pid dex k ↔ MarketOf d.c d.pid dex k := by
+      unfold MarketOf marketAt
+      simp only [owner, size, marker, market.2.2, dexSame]
+    have not_portfolio : ∀ c', (c'.acctOrEmpty k).data.size = 464 → ¬ PortfolioOf c' d.pid dex k := by
       intro c' s p
       exact absurd (p.2.1.symm.trans s) (by decide)
-    have money : (marketRec d.after k).realizedPool.toNat + (marketRec d.after k).insurance.toNat +
-          (marketRec d.after k).rewardAccrued.toNat + (marketRec d.after k).buffer.toNat =
-        (marketRec d.c k).realizedPool.toNat + (marketRec d.c k).insurance.toNat +
-          (marketRec d.c k).rewardAccrued.toNat + (marketRec d.c k).buffer.toNat := by
-      unfold marketRec
-      simp only [Percolator.Core.Rec.Market.layout_readBytes, Percolator.Core.Rec.Market.toLayout]
+    have money : (marketAt d.after k).realizedPool.toNat + (marketAt d.after k).insurance.toNat +
+          (marketAt d.after k).rewardAccrued.toNat + (marketAt d.after k).buffer.toNat =
+        (marketAt d.c k).realizedPool.toNat + (marketAt d.c k).insurance.toNat +
+          (marketAt d.c k).rewardAccrued.toNat + (marketAt d.c k).buffer.toNat := by
+      unfold marketAt
       exact sum
-    unfold recorded
+    unfold owedBy
     simp only [ite_eq_right (not_portfolio _ market.2.1), ite_eq_right (not_portfolio _ (size.trans market.2.1)), is,
       money]
   refine ⟨?_, fun j out => ?_⟩
-  · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, mine, token]
+  · simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, mine, token]
   · have ne : j ≠ k := by simpa using out
     have h := other j ne
-    have m : IsMarket d.after d.pid dex j = IsMarket d.c d.pid dex j := by
-      unfold IsMarket marketRec
+    have m : MarketOf d.after d.pid dex j = MarketOf d.c d.pid dex j := by
+      unfold MarketOf marketAt
       rw [h]
-    have p : IsPortfolio d.after d.pid dex j = IsPortfolio d.c d.pid dex j := by
-      unfold IsPortfolio portfolioRec
+    have p : PortfolioOf d.after d.pid dex j = PortfolioOf d.c d.pid dex j := by
+      unfold PortfolioOf portfolioAt
       rw [h]
-    unfold recorded
-    simp only [marketRec, portfolioRec, h, m, p]
+    unfold owedBy
+    simp only [marketAt, portfolioAt, h, m, p]
 
 theorem resolve_money : ResolveCall.TheMoneyIsThere := by
   intro d ok dex vault

@@ -180,6 +180,7 @@ import Percolator.Core.Proofs.Settle
 import Percolator.Core.Proofs.Portfolio
 import Percolator.Core.Proofs.PortfolioClose
 import Percolator.Core.Proofs.PortfolioUpToDate
+import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.MoneyFits
 import Percolator.Core.Proofs.PortfolioWalk
 import Percolator.Core.Impl.PortfolioWalk
@@ -215,9 +216,9 @@ import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
-import Percolator.Core.Proofs.CrankSane
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
+import Percolator.Core.Proofs.MarketWrites
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.ClearPositionRecords
 import Percolator.Core.Proofs.ClearPositionFacts

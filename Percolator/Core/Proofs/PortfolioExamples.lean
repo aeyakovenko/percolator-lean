@@ -126,9 +126,9 @@ theorem works :
     rw [passed_eq, mine_eq h, List.map_map]
     exact .refl _)
   (by
-    have : (call ix opcode fits).markets.map (fun k => (marketRec (chain w) k.key).marketId.toNat) =
+    have : (call ix opcode fits).markets.map (fun k => (marketAt (chain w) k.key).marketId.toNat) =
         w.specs.map (·.id.toNat) := by
-      have := congrArg (List.map fun k => (marketRec (chain w) k).marketId.toNat)
+      have := congrArg (List.map fun k => (marketAt (chain w) k).marketId.toNat)
         (passed_eq (opcode := opcode) (fits := fits))
       rw [List.map_map, List.map_map] at this
       refine this.trans (List.map_congr_left fun s m => ?_)
@@ -147,9 +147,9 @@ theorem works :
     · change metaIsWritable (metas w) (place s) = true
       unfold metaIsWritable
       exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩
-    · change (marketRec (chain w) (place s)).marketId ≠ 0
+    · change (marketAt (chain w) (place s)).marketId ≠ 0
       rw [market_rec h ms]
-      exact (h.each s ms).2.2.1)
+      exact (h.each s ms).2.2.2.1)
 end
 
 theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.refreshLeg]⟩)
@@ -164,8 +164,8 @@ theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) 
 
 theorem close_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.liquidate, 0]⟩)
     (some : ∃ s ∈ w.specs, 0 < missing w s)
-    (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧ s.last ≠ 0 ∧
-      100 ≤ s.last.toNat + 10)) :
+    (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧
+      (1000000 : UInt64) ≠ 0 ∧ 100 ≤ s.last.toNat + 10)) :
     (call (w := w) (op := IxOp.liquidate) ⟨#[IxOp.liquidate, 0]⟩ (by decide) fits).Happened := by
   refine ⟨(works h).2 rfl ?_ fun l m _ => ?_, sane h⟩
   · obtain ⟨s, m, broke⟩ := some
@@ -198,25 +198,28 @@ def newerBroke : World := ⟨4, [lost 1 9, lost 2 9]⟩
 
 /-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
 
-open Percolator.Core.Proofs.ClearPosition.Examples (word leg) in
+open Percolator.Core.Proofs.ClearPosition.Examples (word half) in
 theorem word_fast (size : Nat) (ws : List (Nat × UInt64)) (o : Nat) :
     byteArrayReadU64 (bytes size ws) o = word (byte size ws) o := by
-  simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word]
+  simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word, half]
 
-open Percolator.Core.Proofs.ClearPosition.Examples (word leg) in
+open Percolator.Core.Proofs.ClearPosition.Examples (word half leg) in
 theorem leg_fast (size : Nat) (ws : List (Nat × UInt64)) (j : Nat) :
-    legAt (bytes size ws) j = leg (byte size ws) (144 + j * 104) := by
-  rw [Percolator.Core.Proofs.Words.legAt_eq]
-  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, word_fast, read_byte, Nat.add_assoc]
+    positionIn (bytes size ws) j = leg (byte size ws) (144 + j * 104) := by
+  have h (o : Nat) : byteArrayReadU32 (bytes size ws) o = half (byte size ws) o := by
+    simp only [byteArrayReadU32, read_byte, half]
+  rw [Percolator.Core.Proofs.Words.positionIn_eq]
+  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, h, word_fast, read_byte,
+    Nat.add_assoc]
 
 instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (metas w) [] ix) := by
   unfold AgaveTxBounds
   infer_instance
 
 local macro "holds!" : term => `(⟨by decide +kernel, by
-    simp only [marketHolds, Limits, Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
+    simp only [marketHolds, Limits, Rec.Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
       byteArrayReadU16, read_byte]
-    decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by
+    decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by
     simp only [leg_fast]
     decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩)
 
@@ -270,7 +273,7 @@ theorem examples : Examples := by
   · rw [loss_eq oldPrice_ here]
     decide +kernel
   · rw [m_eq oldPrice_ here]
-    exact ⟨by decide, by unfold Young; exact (by decide : ¬ ((50 : UInt64) ≠ 0 ∧ 100 ≤ 50 + 10))⟩
+    exact ⟨by decide, by unfold Young; exact (by decide : ¬ ((1000000 : UInt64) ≠ 0 ∧ 100 ≤ 50 + 10))⟩
   · rw [m_eq nextToClaim_ here]
     decide +kernel
   · rw [loss_eq nextToClaim_ here]

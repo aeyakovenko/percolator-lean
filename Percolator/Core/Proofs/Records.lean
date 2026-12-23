@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TypedRecord
-import Percolator.Core.Records
+import Percolator.Records
 
 /-!
 # Percolator.Core.Proofs.Records
@@ -10,7 +10,7 @@ old struct is read at the same byte by the record.
 -/
 set_option autoImplicit false
 
-namespace Percolator.Core.Rec
+namespace Percolator.Rec
 
 open LeanSVM LeanSVM.Verify
 
@@ -101,7 +101,8 @@ def Portfolio.toLayout (marker : UInt32) (r : Portfolio) : Percolator.PortfolioH
 
 /-- Every field of `Percolator.PortfolioHeader` is read at the same byte by the record. -/
 theorem Portfolio.layout_readBytes (data : ByteArray) :
-    Percolator.PortfolioHeader.readBytes data = Portfolio.toLayout (byteArrayReadU32 data 0) (Portfolio.readBytes data) := rfl
+    Percolator.PortfolioHeader.readBytes data = Portfolio.toLayout (byteArrayReadU32 data 0) (Portfolio.readBytes
+      data) := rfl
 
 theorem Portfolio.layout_size : Portfolio.size = Percolator.PortfolioHeader.size := rfl
 
@@ -129,4 +130,4 @@ theorem Leg.layout_readBytes (data : ByteArray) :
 
 theorem Leg.layout_size : Leg.size = Percolator.Leg.size := rfl
 
-end Percolator.Core.Rec
+end Percolator.Rec

@@ -2,18 +2,15 @@ import LeanSVM.Verify.TypedRecordForm
 import Percolator.Layout
 
 /-!
-# Percolator.Core.Records
+# The accounts of Core
 
-The DEX here is the new one of #386: it no longer records the money in its vault, nor the five sums over markets and
-portfolios. Those are the last 48 bytes of `Layout`'s DEX, which the handlers still use until all of them have changed.
-
-Core's market, portfolio header and position as records (`lean-svm#213`): the fields of the `Layout` structs, at the
-same bytes (proved in `Percolator.Core.Proofs.Records`). `reserved` names bytes with no meaning that share a stored
-word with a narrow field, so a store of that word has to say what they become.
+What the bytes of a DEX, a market and a portfolio mean. Every program reads these accounts through this file. `reserved`
+names bytes with no meaning that share a stored word with a narrow field, so a store of that word has to say what they
+become.
 -/
 set_option autoImplicit false
 
-namespace Percolator.Core.Rec
+namespace Percolator.Rec
 
 open LeanSVM
 
@@ -28,8 +25,7 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | nextMarketId    : u64    @ 72
   | nextPortfolioId : u64    @ 80
 
-/-- One market. `unused` has no meaning and `Percolator.Market` has no field there; it is named so that a new
-market has every byte written by name. -/
+/-- One market. `unused` has no meaning; it is named so that a new market has every byte written by name. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -77,7 +73,7 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | cumRepaid       : u64    @ 448
   | cumBadDebtPaid  : u64    @ 456
 
-/-- The header of a portfolio. The positions follow it: position `i` starts at byte `size + Leg.size * i`. -/
+/-- The header of a portfolio. The places for positions follow it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where
   | legCount        : u8     @ 4
   | reserved        : u8     @ 5
@@ -108,4 +104,10 @@ svm_struct Leg unmarked where
   | lastRefreshSlot : u64    @ 88
   | lockedMm        : u64    @ 96
 
-end Percolator.Core.Rec
+/-- Where place `j` of a portfolio starts. -/
+@[inline] def Portfolio.placeOff (j : UInt64) : UInt64 := Portfolio.size + Leg.size * j
+
+/-- The size of a portfolio account: the header and all places. -/
+@[reducible] def Portfolio.accountSize : UInt64 := Portfolio.size + Leg.size * MAX_LEGS
+
+end Percolator.Rec

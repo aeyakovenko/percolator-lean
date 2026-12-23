@@ -1,9 +1,9 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Resolved
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Core.Impl.Resolve
 import Percolator.Core.Impl.Claim
-import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.Accounts
 
 /-!
 # The end of a market (Core Ops 16 and 17)
@@ -25,14 +25,8 @@ svm_call ClaimCall accounts Claim entry claimEntry opcode IxOp.claimResolved rec
   pfl : Rec.Portfolio
 
 def Fits (n : Nat) : Prop := n < 2 ^ 64
-def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid PflOff.size Rec.Portfolio.marker
+def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Portfolio.accountSize Rec.Portfolio.marker
 def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
-/-- Place `j` of a portfolio. The places follow the header. -/
-def place (data : ByteArray) (j : Nat) : Rec.Leg :=
-  Rec.Leg.readBytesAt data (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j)
-/-- An empty place. -/
-def noPosition : Rec.Leg := ⟨0, 0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩
-
 /-! ### Shared by ops 16 and 17: when no gain is left, what is left in the market goes home
 
 Home is the insurance if the market has an insurance key, else the rewards. What goes: the pool, a buffer that has no
@@ -79,12 +73,12 @@ def ResolveCall.Effect : Prop := ∀ d : ResolveCall, d.ok →
   d.mkt.after = settled d.resolved ∧ d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
 def ResolveCall.Covers : Prop := ∀ d : ResolveCall, d.ok → Covered d.mkt.after
 def ResolveCall.TheMoneyIsThere : Prop := ∀ d : ResolveCall, d.ok →
-  ∀ dex vault, Balanced d.pid dex vault [d.mkt.key] d.c d.after
+  ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
 
 /-! ### Op 17: pay the gain of one position of a resolved market. Data: `[17, place : u8]`. -/
 
 def ClaimCall.index (d : ClaimCall) : Nat := (byteArrayRead d.ix 1).toNat
-def ClaimCall.leg (d : ClaimCall) : Rec.Leg := place d.pfl.old.data d.index
+def ClaimCall.leg (d : ClaimCall) : Rec.Leg := positionIn d.pfl.old.data d.index
 /-- The gain at the fixed ratio, rounded down. -/
 def ClaimCall.pay (d : ClaimCall) : Nat :=
   if d.mkt.before.resolvedDen = 0 then 0
@@ -108,8 +102,8 @@ def ClaimCall.Works : Prop := ∀ d : ClaimCall, d.Allowed → d.ok
 def ClaimCall.Effect : Prop := ∀ d : ClaimCall, d.ok →
   d.pfl.after = { d.pfl.before with capital := d.pfl.before.capital + UInt64.ofNat d.pay } ∧
   d.mkt.after = settled d.paid ∧
-  place d.pfl.new.data d.index = noPosition ∧
-  (∀ j < MAX_LEGS.toNat, j ≠ d.index → place d.pfl.new.data j = place d.pfl.old.data j) ∧
+  positionIn d.pfl.new.data d.index = noPosition ∧
+  (∀ j < MAX_LEGS.toNat, j ≠ d.index → positionIn d.pfl.new.data j = positionIn d.pfl.old.data j) ∧
   d.mkt.OnlyDataChanges ∧ d.pfl.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ PortfolioAt d.pfl.new d.pid ∧
   d.OnlyChanges [d.mkt.key, d.pfl.key]
 /-- A gain is paid once: after a claim, a claim on the same place of the same portfolio is refused. -/
@@ -120,6 +114,6 @@ def ClaimCall.KeepsCovered : Prop := ∀ d : ClaimCall, d.ok → Covered d.mkt.b
 def PoolCoversEveryPay : Prop := ∀ (m : Rec.Market) (gain : UInt64), Covered m → gain ≤ m.totalPosPnl →
   m.resolvedDen ≠ 0 → gain.toNat * m.resolvedNum.toNat / m.resolvedDen.toNat ≤ m.realizedPool.toNat
 def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
-  ∀ vault, Balanced d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
+  ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
 
 end Percolator.Core.Audit.Resolve

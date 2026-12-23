@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
-import Percolator.Core.Records
-import Percolator.Core.Audit.Money
+import Percolator.Records
+import Percolator.Core.Audit.Accounts
 
 /-!
 # Two facts about the past that each operation keeps
@@ -24,12 +24,12 @@ def keepsResolved (pid : Pubkey) (c c' : Chain) : Prop :=
 /-- A flat position of the portfolio with this data holds no locked margin. -/
 def FlatUnlocked (data : ByteArray) : Prop :=
   ∀ j < MAX_LEGS.toNat,
-    let leg := Rec.Leg.readBytesAt data (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j)
+    let leg := positionIn data j
     leg.side = SIDE_FLAT → leg.lockedMm = 0
 
 /-- A portfolio whose flat positions held no locked margin still is one. -/
 def keepsFlatUnlocked (pid : Pubkey) (c c' : Chain) : Prop :=
-  ∀ k, IsRecord (c'.acctOrEmpty k) pid PflOff.size Rec.Portfolio.marker →
+  ∀ k, IsRecord (c'.acctOrEmpty k) pid Rec.Portfolio.accountSize Rec.Portfolio.marker →
     FlatUnlocked (c.acctOrEmpty k).data → FlatUnlocked (c'.acctOrEmpty k).data
 
 end Percolator.Core.Audit
