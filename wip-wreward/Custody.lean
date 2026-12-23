@@ -481,6 +481,101 @@ theorem deployed (program : Pubkey) :
         exact (copied cs k hk).trans (ixBytes k hk)
       rw [chain, back, bytes]
 
+/-! `deployed` is not empty: one call that `handler` answers with success, and the account changes. -/
+namespace Call
+
+def program : Pubkey := ⟨7, 7, 7, 7⟩
+def caller : Pubkey := ⟨8, 8, 8, 8⟩
+def account : Pubkey := ⟨9, 9, 9, 9⟩
+def data : List UInt8 := [1, 2, 3, 4, 5, 6, 7, 8]
+
+def held : ChainAcct :=
+  { key := account, owner := program, lamports := 1000, data := ByteArray.mk (List.replicate 8 0).toArray }
+
+def chain : Chain :=
+  { accts := fun k => if k = account then some held else none
+    keysConsistent := fun k a h => by
+      split at h
+      · next same =>
+        obtain rfl := Option.some.inj h
+        exact same.symm
+      · cases h }
+
+/-- The caller's input region, with the account at `lamports - 72`, and the call on its stack. -/
+def input : SvmState := serializeTx chain [{ key := account, isWritable := true }] [] ByteArray.empty caller
+def stack : UInt64 := 0x200000000
+def lamports : UInt64 := ACC_MEM_LO + 80
+
+def mem : UInt64 → UInt8 :=
+  let m := memWritePubkey input.mem stack program
+  let m := memWriteU64 m (stack + 64) (lamports - 64)
+  let m := memWriteU64 m (stack + 72) 1
+  let m := memWriteU64 m (stack + 128) 0x0807060504030201
+  memWriteU64 m (stack + 208) 8
+
+def info : CpiAccountInfo :=
+  { infoPtr := stack + 192, keyPtr := lamports - 64, lamportsPtr := lamports, dataLen := 8,
+    dataPtr := lamports + 16, ownerPtr := lamports - 32, isSigner := false, isWritable := true }
+
+def inv : CpiInvocation :=
+  { progKeyPtr := stack, metasPtr := stack + 64, metasLen := 1, dataPtr := stack + 128, dataLen := 8,
+    infos := [info], seedsPtr := 0, seedsLen := 0, callerProgramId := pubkeyToBytes caller,
+    callerSlotPrivileges := input.callerSlotPrivileges, rent := chain.rent, slot := chain.slot,
+    unixTimestamp := chain.unixTimestamp, epoch := chain.epoch,
+    epochStartTimestamp := chain.epochStartTimestamp, leaderScheduleEpoch := chain.leaderScheduleEpoch }
+
+theorem shown : Shown mem inv program data [(account, true, false)] chain := by
+  constructor
+  case toPresents =>
+    constructor
+    case program => decide +kernel
+    case data => decide +kernel
+    case metas => decide +kernel
+    case infos =>
+      refine congrArg (fun x => [x]) ?_
+      simp only [cpiSnapshot, CpiAccountSnapshot.of, CpiAccountSnapshot.mk.injEq]
+      decide +kernel
+    case pinned => decide +kernel
+    case lengths => decide +kernel
+    case stored => decide +kernel
+    case privileges =>
+      intro i a i' h h'
+      match i, h, h' with
+      | 0, h, h' =>
+        obtain rfl := Option.some.inj h
+        obtain rfl := Option.some.inj h'
+        decide +kernel
+    case slots =>
+      intro i' member
+      obtain rfl := List.mem_singleton.mp member
+      exact ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
+    case executable =>
+      intro i a i' h h' _
+      match i, h, h' with
+      | 0, _, h' =>
+        obtain rfl := Option.some.inj h'
+        decide +kernel
+    case apart =>
+      intro x hx y hy ne
+      obtain rfl := List.mem_singleton.mp hx
+      obtain rfl := List.mem_singleton.mp hy
+      exact absurd rfl ne
+  case programs =>
+    intro i a i' h h'
+    match i, h, h' with
+    | 0, h, h' =>
+      obtain rfl := Option.some.inj h
+      obtain rfl := Option.some.inj h'
+      decide +kernel
+  all_goals rfl
+
+theorem succeeds : (Witness.handler program mem inv).1 = 0 ∧
+    memReadBytes (Witness.handler program mem inv).2 (lamports + 16) 8 = data ∧
+    memReadBytes mem (lamports + 16) 8 ≠ data := by
+  decide +kernel
+
+end Call
+
 end Witness
 
 end LeanSVM.Verify.CalleeDraft
