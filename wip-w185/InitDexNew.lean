@@ -1,0 +1,84 @@
+/-!
+# Core Op 0 `InitDex` (TEXT ONLY, not compiled)
+
+Anybody can make a dex: a place where one token is the money. The program creates the vault for that token.
+Nobody has to agree, and nobody administers a dex afterwards.
+Accounts: dex (writable, signs), payer (writable, signs), mint, vault (writable), token program, System program.
+Data: `[0, allowFreeze]`.
+The dex account exists already: it belongs to this program, has the size of a dex, and is all zero. It signs, so
+nobody else can use the account that you prepared. The vault does not exist yet: it is at the one address of
+"dvlt" and the dex.
+
+**WARNING (`allowFreeze = 1`).** The mint may have a freeze authority, as USDC has. Its holder can freeze the vault at
+any time. Then nobody can move any money of this dex, and nothing in this program can undo it. With `allowFreeze = 0`
+the program takes only a mint that nobody can freeze. The dex keeps the choice, so read it before you deposit.
+-/
+namespace Percolator.Core.Audit.InitDex
+
+accounts Init := dex, payer, mint, vault, token, sys
+svm_call Call accounts Init entry createEntry opcode IxOp.initDex records dex : Rec.Dex
+
+/-- What the address of the vault is made of. -/
+def vaultSeeds (dex : Pubkey) : List UInt8 := u32ToLeBytes TAG_DEX_VAULT ++ pubkeyToBytes dex
+
+def Call.allowFreeze (d : Call) : UInt8 := byteArrayRead d.ix 1
+
+/-- The money of a dex: an initialised mint of the classic SPL Token program, not the one of wrapped SOL.
+Token-2022 and wrapped SOL are refused here, and nowhere else. -/
+def Money (mint : ChainAcct) (key : Pubkey) : Prop :=
+  mint.owner = splTokenProgId ∧ mint.data.size = 82 ∧ byteArrayRead mint.data 45 = 1 ∧ key ≠ nativeMintPubkey
+
+def Call.Allowed (d : Call) : Prop :=
+  d.metas.length = Init.count ∧ d.Distinct ∧ d.ix.size = 2 ∧ d.pid ≠ splTokenProgId ∧
+  -- the dex account is this program's, was never used, and signs
+  d.dex.writable ∧ d.dex.signed ∧ IsRecord d.dex.old d.pid Rec.Dex.size 0 ∧
+  d.dex.old.data = ⟨⟨List.replicate Rec.Dex.size.toNat 0⟩⟩ ∧
+  -- the payer can give the vault its rent
+  d.payer.writable ∧ d.payer.signed ∧ CanPay d.payer (missing d.c.rent d.vault 165) ∧
+  d.payer.old.executable = false ∧ UsualRent d.c.rent ∧
+  d.token.key = splTokenProgId ∧ d.sys.key = systemProgId ∧
+  Money d.mint.old d.mint.key ∧
+  d.allowFreeze ≤ 1 ∧ (d.allowFreeze = 0 → NobodyCanFreeze d.mint.old) ∧
+  -- nothing is at the address of the vault yet; SOL sent there before does not stand in the way
+  AtCanonical (vaultSeeds d.dex.key) d.pid d.vault.key ∧ d.vault.writable ∧ Unused d.vault ∧
+  d.vault.old.executable = false
+
+/-- 1. Exactly these calls succeed. -/
+def Works : Prop := (∀ d : Call, d.ok ↔ d.Allowed) ∧ Call.ExactlyThisManyAccounts
+
+/-- 2. The new dex, every field. The decimals are the mint's, the bump is that of the vault's one address. -/
+def ExactlyThisDex : Prop := ∀ d : Call, d.ok → d.dex.OnlyDataChanges ∧
+  IsRecord d.dex.new d.pid Rec.Dex.size Rec.Dex.marker ∧
+  ∃ bump, CanonicalBump (vaultSeeds d.dex.key) d.pid d.vault.key bump ∧
+    d.dex.after = { Rec.Dex.readBytes ByteArray.empty with
+      vaultBump := bump, decimals := byteArrayRead d.mint.old.data 44, allowFreeze := d.allowFreeze
+      quoteMint := d.mint.key, vaultPda := d.vault.key, nextMarketId := 1 }
+
+/-- 3. The vault is a new token account of the mint, and these are all of its bytes: it is empty, its owner is its own
+    address (so only this program can sign for it), and it has no delegate and no close authority. The payer paid what
+    was missing for its rent. -/
+def ExactlyAnEmptyVault : Prop := ∀ d : Call, d.ok →
+  CreatedToken d.c d.after d.payer.key d.vault.key d.mint.key d.vault.key
+
+/-- 4. No other account changes, and the only programs called are the System program and SPL Token. -/
+def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] ∧
+  (∀ call ∈ d.calls, call.programIs systemProgId ∨ call.programIs splTokenProgId)
+
+/-- 5. What is true in a dex stays true, in every dex. A dex that no account named before is sane and backed: it
+    records no money, and its vault holds none. -/
+def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
+
+def StartsBacked : Prop := ∀ d : Call, d.ok →
+  (∀ k, ¬ IsMarket d.c d.pid d.dex.key k ∧ ¬ IsPortfolio d.c d.pid d.dex.key k) →
+  Positions.Sane d.after d.pid d.dex.key ∧ Backed d.after d.pid d.dex.key d.vault.key
+
+/-- 6. The vault is locked from the start. -/
+def VaultIsLocked : Prop := ∀ d : Call, d.ok → Locked d.after d.pid d.sg d.vault.key
+
+/-- 7. An example that must exist. -/
+def Example : Prop := ∃ d : Call, d.ok
+
+def Promises : Prop := Works ∧ ExactlyThisDex ∧ ExactlyAnEmptyVault ∧ NothingElseChanges ∧ KeepsSane ∧
+  StartsBacked ∧ VaultIsLocked ∧ Example
+
+end Percolator.Core.Audit.InitDex
