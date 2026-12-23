@@ -77,6 +77,8 @@ open Percolator.Core.Impl.TradeFill
     (p q : Purse) : Scalar (Book × (Position × Purse) × (Position × Purse)) := do
   Scalar.require young PErr.oracleStale
   Scalar.require (← allowed p x gains) PErr.positionHealthy
+  -- The taker holds nothing on the opposite side.
+  Scalar.require ((x.long = 0 || y.short = 0) && (x.short = 0 || y.long = 0)) PErr.invalidParams
   let long := x.long != 0
   let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩
   let held ← worth side (x.long + x.short)
@@ -86,12 +88,13 @@ open Percolator.Core.Impl.TradeFill
   let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
-  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨if long then 2 else 3, qty, 0⟩ m y paid
+  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ m y paid
   let gets ← checkedAdd taker.2.gets fee
   let p ← (← p.add x loser.1 loser.2).settled
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled
   let (p, x) := topUp p loser.1
   let (q, y) := topUp q taker.1
+  -- Unpaid gains do not count for the taker.
   q.check young 0
   return (m, (x, p), (y, q))
 

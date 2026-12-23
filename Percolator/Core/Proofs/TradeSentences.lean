@@ -51,7 +51,7 @@ theorem topped {α : Type} {p : Purse} {l : List Position} (short : ∀ x ∈ l,
 /-- What the calculation did in the market of fill `f`, and where it stands afterwards. -/
 structure Filled (d : Deal) (f : Fill) (m' : Book) (a' b' : Position) (ta tb : Tally) (lockB lockS : UInt64) :
     Prop where
-  run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
+  run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
     (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))
   market : marketAt d.after f.market = marketWith (f.m d.before) m'
   buyer : Stored d.after f.buyer f.market (f.m d.before).marketId { a' with lock := lockB }
@@ -423,7 +423,7 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have price : (UInt64.ofNat f.price).toNat = f.price := by
     rw [UInt64.toNat_ofNat']
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt header.sizes.2 maxPrice)
-  obtain ⟨short, long, hs, hl, pos, -, near, active, limits⟩ := Proofs.TradeEffects.fill_fits fd.run
+  obtain ⟨short, long, hs, hl, pos, near, active, limits⟩ := Proofs.TradeEffects.fill_fits fd.run
   dsimp only at near active limits pos
   have so := sound done sane mem
   have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
@@ -1055,7 +1055,7 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
 /-- The debts that the purse adds up are the losses that the positions' own locks do not cover. -/
 theorem debt_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) {m' : Book} {a' b' : Position} {ta tb : Tally}
-    (run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
+    (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
       (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))) :
     ta.debt.toNat = f.debt d.before f.buyer ∧ tb.debt.toNat = f.debt d.before f.seller := by
   have words := result_in_words done sane mem
@@ -1355,7 +1355,7 @@ theorem settled_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
 /-- What one fill took from the two traders for the price and the fees, and what it gave the market. -/
 theorem cost_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) {m' : Book} {a' b' : Position} {ta tb : Tally}
-    (run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
+    (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
       (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))) :
     (ta.pays.toNat : Int) - ta.gets.toNat = f.cost d.before f.buyer ∧
     (tb.pays.toNat : Int) - tb.gets.toNat = f.cost d.before f.seller ∧
@@ -2080,7 +2080,7 @@ theorem runs {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : 
     subst e1
     rw [← e2]
     dsimp only [offerOf] at run_ ⊢
-    have pair : (run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩
+    have pair : (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩
         (bookOf (f.m d.before)) (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval =
           .ok (m', u, v)) →
         one f.buyer (read d.before f.buyer f.market) u.1 u.2 ∧
@@ -2670,7 +2670,7 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     have top : MAX_OI.toNat = 10 ^ 13 := rfl
     have a := UInt64.le_iff_toNat_le.mp maxL
     have b := UInt64.le_iff_toNat_le.mp maxS
-    obtain ⟨short2, long2, hs2, hl2, -, -, -, -, limits2⟩ := Proofs.TradeEffects.fill_fits fd.run
+    obtain ⟨short2, long2, hs2, hl2, -, -, -, limits2⟩ := Proofs.TradeEffects.fill_fits fd.run
     dsimp only at limits2
     have o : f.handedOver d.before = min (f.qty - f.bothClose d.before)
         (max short.toNat long.toNat - f.bothClose d.before) := by
@@ -2686,7 +2686,7 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     have same2 : short2 = short ∧ long2 = long :=
       ⟨UInt64.toNat_inj.mp (by rw [hs2, hs]), UInt64.toNat_inj.mp (by rw [hl2, hl])⟩
     rw [same2.1, same2.2] at limits2
-    have o2 : (Impl.TradeMoney.split (⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ : Order).qty short long).opens ≠
+    have o2 : (Impl.TradeMoney.split (⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ : Order).qty short long).opens ≠
         0 := fun z => none_ (by
       rw [← opens]
       exact congrArg UInt64.toNat z)

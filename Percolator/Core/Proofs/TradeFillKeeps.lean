@@ -76,7 +76,7 @@ theorem fill_keeps {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
     -- no money appears from nowhere
     ta.freed.toNat + a'.lock.toNat + tb.freed.toNat + b'.lock.toNat ≤ m.pool.insurance.toNat +
       m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat + tb.debt.toNat := by
-  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ := h.parts
+  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ := h.parts
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := bookBoth_ok book
   obtain ⟨d1, k1, e1⟩ := book_ok h1
   obtain ⟨d2, k2, e2⟩ := book_ok h2

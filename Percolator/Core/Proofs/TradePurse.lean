@@ -276,28 +276,25 @@ theorem check_iff {p : Purse} {young : Bool} {credit : UInt64} : (p.check young 
     rw [Bool.not_eq_true', ← Bool.not_eq_true, Bool.or_eq_true, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
   simp only [Purse.check, Scalar.eval_ok_bind, Scalar.eval_ok_require, NotShort]
   constructor
-  · rintro ⟨money, h1, _, h2, h3⟩
+  · rintro ⟨money, h1, _, h2, _, h3, h4⟩
     obtain ⟨l, -, e⟩ := checkedAdd_exact h1
-    rw [Bool.or_eq_true, free] at h2 h3
+    rw [Bool.or_eq_true, free] at h2
     refine ⟨l, fun more => ⟨h2.resolve_left (absurd more), ?_⟩⟩
-    have h := h3.resolve_left (absurd more)
-    rw [Bool.and_eq_true, decide_eq_true_eq] at h
-    refine ⟨h.1, fun need => ?_⟩
-    have := h.2
+    rw [Bool.or_eq_true, free] at h3
+    have locked := h3.resolve_left (absurd more)
+    refine ⟨of_decide_eq_true locked, fun need => ?_⟩
     rw [need, Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-      Proofs.Settle.excess_toNat, e] at this
+      Proofs.Settle.excess_toNat, e] at h4
     omega
   · rintro ⟨l, h⟩
-    refine ⟨_, (checkedAdd_eval_ok_iff ..).mpr ⟨l, rfl, add_toNat l⟩, (), ?_, ?_⟩
+    refine ⟨_, (checkedAdd_eval_ok_iff ..).mpr ⟨l, rfl, add_toNat l⟩, (), ?_, (), ?_, ?_⟩
     · rw [Bool.or_eq_true, free]
       exact (Classical.em _).symm.imp_right fun more => (h more).1
-    · rw [Bool.or_eq_true, free, Bool.and_eq_true, decide_eq_true_eq]
-      refine (Classical.em _).symm.imp_right fun more => ?_
-      have short := (h more).2
-      refine ⟨short.1, ?_⟩
-      cases need : p.sum.needsInitial
+    · rw [Bool.or_eq_true, free]
+      exact (Classical.em _).symm.imp_right fun more => decide_eq_true (h more).2.1
+    · cases need : p.sum.needsInitial
       · rfl
-      · have := short.2 need
+      · have := (h (.inl need)).2.2 need
         rw [Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le, Proofs.Settle.excess_toNat,
           add_toNat l]
         omega

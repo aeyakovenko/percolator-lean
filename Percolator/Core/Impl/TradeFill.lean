@@ -25,7 +25,7 @@ open Percolator.Core.Impl.TradeBook (bookBoth)
 
 /-- What the traders agreed on. Price 0 means the mark price. -/
 structure Order where
-  (mode qty price : UInt64)
+  (qty price : UInt64)
 
 /-- Numbers of the market that a fill changes. `openLegs` counts the positions with units. -/
 structure Book where
@@ -62,13 +62,6 @@ structure Purse where
 @[inline] def worth (s : Side) (units : UInt64) : Scalar UInt64 :=
   Scalar.ite (s.units ≤ s.contracts) (Scalar.pure units) (mulDivFloor units s.contracts s.units)
 
-/-- 0: both open. 1: both reduce. 2: the seller hands over a long. 3: the buyer hands over a short. 4: anything.
-    The buyer is `short` contracts short and the seller `long` contracts long. -/
-@[inline] def allowed (mode qty short long : UInt64) : Bool :=
-  mode = 4 || (mode ≤ 3 &&
-    (if mode = 1 || mode = 3 then qty ≤ short else short = 0) &&
-    (if mode = 1 || mode = 2 then qty ≤ long else long = 0))
-
 /-- The position after the fill, with `long` or `short` units. `money` is what is left of its lock, and the gain that
     the market paid. As much of the lock stays as the maintenance margin needs; the second result is the rest. -/
 @[inline] def place (t : Terms) (b : Book) (lock money unpaid long short : UInt64) :
@@ -85,11 +78,11 @@ structure Purse where
   let price := pick o.price o.price t.mark
   let heldShort ← worth m.short a.short
   let heldLong ← worth m.long b.long
-  Scalar.require (0 < o.qty && allowed o.mode o.qty heldShort heldLong) PErr.invalidParams
+  Scalar.require (0 < o.qty) PErr.invalidParams
   let s := split o.qty heldShort heldLong
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
-  let far : Bool := maxGap < excess price t.mark + excess t.mark price
-  Scalar.require (s.closes = o.qty || !far) PErr.execPriceClamp
+  let near : Bool := excess price t.mark + excess t.mark price ≤ maxGap
+  Scalar.require (s.closes = o.qty || near) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
   -- Both losses are booked first, then both gains.
   let (pool, x, y, debtA, debtB) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k)
@@ -108,8 +101,10 @@ structure Purse where
   let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
   let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
   let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
-  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0 || (far && z.buyerGets < z.buyerPays)⟩),
-    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 || (far && z.sellerGets < z.sellerPays)⟩))
+  let needsA := s.charged true != 0 || !(near || z.buyerPays ≤ z.buyerGets)
+  let needsB := s.charged false != 0 || !(near || z.sellerPays ≤ z.sellerGets)
+  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, needsA⟩),
+    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, needsB⟩))
 
 /-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
     records. -/
@@ -164,24 +159,8 @@ structure Purse where
   let free := !(p.sum.needsInitial || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked
   Scalar.require (free || young) PErr.oracleStale
-  Scalar.require (free || (p.locked = p.allMm && (!p.sum.needsInitial || excess p.allIm money ≤ credit)))
-    PErr.insufficientMargin
-
-/-- Op 11: one fill. `otherA` and `otherB` are the credit of the two in all other markets. -/
-@[inline] def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
-    (a b : Position) (p q : Purse) :
-    Scalar (Book × (Position × Purse) × (Position × Purse)) := do
-  let (m, (x, n), (y, k)) ← fill t o m a b
-  let p ← p.add a x n
-  let q ← q.add b y k
-  let p ← p.settled
-  let q ← q.settled
-  let (p, x) := topUp p x
-  let (q, y) := topUp q y
-  let creditA ← Settle.credit t.toTerms m.pool x.unpaid
-  let creditB ← Settle.credit t.toTerms m.pool y.unpaid
-  p.check youngA (plus otherA creditA)
-  q.check youngB (plus otherB creditB)
-  return (m, (x, p), (y, q))
+  -- one condition per `require`: the certifier refuses them as one
+  Scalar.require (free || p.locked = p.allMm) PErr.insufficientMargin
+  Scalar.require (!p.sum.needsInitial || excess p.allIm money ≤ credit) PErr.insufficientMargin
 
 end Percolator.Core.Impl.TradeFill

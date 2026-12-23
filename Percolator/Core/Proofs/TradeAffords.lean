@@ -5,9 +5,7 @@ import Percolator.Core.Proofs.TradeCredit
 `single_works`: the fill and both money checks succeed for every order that the market allows and that both traders can
 afford, in a market that no liquidation has cut. Unpaid gains count towards initial margins in the share that the
 market had money for BEFORE the trade, which is at most what the program counts after it. What is assumed is what the
-promise's `CanTrade` and `Sane` say, as numbers; nothing about the program that calls the calculation is said here.
-
-The order's `mode` is fixed to 4, "whatever the positions give". The hypothesis goes when `fill` loses its mode. -/
+promise's `CanTrade` and `Sane` say, as numbers; nothing about the program that calls the calculation is said here. -/
 namespace Percolator.Core.Proofs.TradeAffords
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
@@ -146,7 +144,6 @@ theorem marginNat_uncut {t : Terms} {s : Side} (uncut : s.contracts = s.units) (
 
 /-- What the market and the order must allow, on a market that no liquidation has cut (`Fits` of the promise). -/
 structure Allowed (t : Terms) (o : Order) (m : Book) (a b : Position) : Prop where
-  mode : o.mode = 4
   some : 0 < o.qty
   high : o.price.toNat ≤ 10 ^ 12
   /-- One side of a position at most. -/
@@ -306,7 +303,7 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
     (hp : pick o.price o.price t.mark = price)
     (h1 : (Impl.TradeFill.worth m.short a.short).eval = .ok heldShort)
     (h2 : (Impl.TradeFill.worth m.long b.long).eval = .ok heldLong)
-    (c1 : (decide (0 < o.qty) && allowed o.mode o.qty heldShort heldLong) = true)
+    (c1 : decide (0 < o.qty) = true)
     (hg : (bpsFloor t.mark (t.imBps - t.mmBps)).eval = .ok maxGap)
     (c2 : (decide (s.closes = o.qty) || !decide (maxGap < excess price t.mark + excess t.mark price)) = true)
     (c3 : (decide (s.opens = 0) || t.active) = true)
@@ -334,7 +331,7 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
       (b', ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 ||
         (decide (maxGap < excess price t.mark + excess t.mark price) && decide (z.sellerGets < z.sellerPays))⟩)) := by
   subst hs hp
-  simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   exact ⟨_, h1, _, h2, (), c1, _, hg, (), c2, (), c3, _, hb, _, hl, _, hr, _, hv, (), c4, _, hm, _, hf, _, ho,
     _, pa, _, pb, rfl⟩
 
@@ -363,7 +360,6 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
         m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat + tb.debt.toNat := by
   obtain ⟨bps, order, minimum, mark, ⟨-, -, l3, l4⟩, ⟨-, -, s3, s4⟩⟩ := limits
   -- `omega` splits on every "or" that it sees, so those stay inside `ok` until they are used
-  have mode := ok.mode
   have some := ok.some
   have longs := ok.longs
   have shorts := ok.shorts
@@ -553,10 +549,7 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
       (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))⟩, ?_, ?_, ?_, gB, gS, ?_⟩
   · unfold costA costB
     rw [hs, ← needA, ← needB, ← far]
-    have c1 : (decide (0 < o.qty) && allowed o.mode o.qty a.short b.long) = true := by
-      rw [mode, decide_eq_true some, Bool.true_and, allowed_iff]
-      exact ⟨by decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-        fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+    have c1 : decide (0 < o.qty) = true := decide_eq_true some
     have c2 : (decide (s.closes = o.qty) || !decide (maxGap < excess (pick o.price o.price t.mark) t.mark +
         excess t.mark (pick o.price o.price t.mark))) = true := by
       have h' := ok.near
