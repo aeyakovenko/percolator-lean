@@ -14,9 +14,9 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Audit.History
 open Percolator.Reward.Audit.InitReward LeanSVM.Verify.DslCalleeCompRouterInv
 
-/-- No account of the program looks like a DEX of Core, and no config of it names it as its Core. -/
+/-- No account of the program looks like a DEX of Core, and every config of it is `Sound`. -/
 def Inv (pid : Pubkey) (c : Chain) : Prop :=
-  ∀ k, NoDex c pid k ∧ (Looks c pid k → (rewardAt c k).percProg ≠ pid)
+  ∀ k, NoDex c pid k ∧ (Looks c pid k → Sound pid k (rewardAt c k))
 
 theorem read_middle (pre mid post : List UInt8) (i : Nat) (hi : i < mid.length) :
     byteArrayRead ⟨(pre ++ mid ++ post).toArray⟩ (pre.length + i) = mid[i] := by
@@ -62,14 +62,40 @@ theorem readPubkey_middle (pre post : List UInt8) (p : Pubkey) :
   unfold byteArrayReadPubkey
   rw [first, second, third, fourth]
 
-/-- The Core that the record names is the one that `InitReward` wrote. -/
-theorem percProg_record (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
-    (epochSlots minBatch rate marketId : UInt64) :
-    byteArrayReadPubkey ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint targetEscrow
-      token epochSlots minBatch rate marketId).toArray⟩ 8 = core := by
-  unfold Audit.InitReward.record
-  simp only [List.append_assoc (_ ++ pubkeyToBytes core)]
-  exact readPubkey_middle (u32ToLeBytes MAGIC_REWARD ++ [bump, 0, q, t]) _ core
+theorem read_list (l : List UInt8) (i : Nat) : byteArrayRead ⟨l.toArray⟩ i = l.getD i 0 := by
+  have size : (⟨l.toArray⟩ : ByteArray).size = l.length := rfl
+  unfold byteArrayRead
+  rw [List.getD_eq_getElem?_getD]
+  split
+  next h =>
+    rw [List.getElem?_eq_getElem (size ▸ h)]
+    rfl
+  next h =>
+    rw [List.getElem?_eq_none (Nat.le_of_not_lt (size ▸ h))]
+    rfl
+
+/-- A field behind `a` is read in the rest. -/
+theorem readPubkey_skip (a rest : List UInt8) (off : Nat) (past : a.length ≤ off) :
+    byteArrayReadPubkey ⟨(a ++ rest).toArray⟩ off = byteArrayReadPubkey ⟨rest.toArray⟩ (off - a.length) := by
+  refine LeanSVM.Verify.MemBytes.byteArrayReadPubkey_eq_of_bytes (off1 := off) (off2 := off - a.length) fun i _ => ?_
+  rw [read_list, read_list, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+    List.getElem?_append_right (by omega), show off + i - a.length = off - a.length + i by omega]
+
+theorem readPubkey_head (p : Pubkey) (rest : List UInt8) :
+    byteArrayReadPubkey ⟨(pubkeyToBytes p ++ rest).toArray⟩ 0 = p :=
+  readPubkey_middle [] rest p
+
+theorem keys_apart {d : Call} (distinct : d.Distinct) (i j : Fin 10) (ne : i ≠ j) :
+    d.inputs.key i ≠ d.inputs.key j := by
+  intro same
+  have short : ∀ k : Fin 10, k.val < (d.metas.map (·.key)).length := fun k => by
+    rw [List.length_map]
+    exact Nat.lt_of_lt_of_le k.isLt d.enough
+  have at_ : ∀ k : Fin 10, (d.metas.map (·.key))[k.val]'(short k) = d.inputs.key k := fun k => by
+    rw [List.getElem_map, InitReward.key_eq]
+  have := (List.Nodup.getElem_inj distinct (hi := short i) (hj := short j)).mp
+    ((at_ i).trans (same.trans (at_ j).symm))
+  exact ne (Fin.ext this)
 
 theorem record_head (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
     (epochSlots minBatch rate marketId : UInt64) :
@@ -102,6 +128,56 @@ theorem record_head (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   rw [at_ 0 (by decide), at_ (0 + 1) (by decide), at_ (0 + 2) (by decide), at_ (0 + 3) (by decide)]
   decide
 
+theorem record_long (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+    (epochSlots minBatch rate marketId : UInt64) : 200 ≤ (Audit.InitReward.record bump q t core dex market quoteMint
+      quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId).length := by
+  have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
+  have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
+  have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
+  unfold Audit.InitReward.record
+  simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
+  omega
+
+theorem record_bump (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+    (epochSlots minBatch rate marketId : UInt64) : byteArrayRead ⟨(Audit.InitReward.record bump q t core dex market
+      quoteMint quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId).toArray⟩ 4 = bump := by
+  obtain ⟨rest, split⟩ : ∃ rest, Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
+      targetEscrow token epochSlots minBatch rate marketId = u32ToLeBytes MAGIC_REWARD ++ [bump] ++ rest := by
+    unfold Audit.InitReward.record
+    refine ⟨?_, ?_⟩
+    case refine_2 =>
+      simp only [List.append_assoc, List.cons_append, List.nil_append]
+      rfl
+  rw [split]
+  exact read_middle (u32ToLeBytes MAGIC_REWARD) [bump] rest 0 Nat.one_pos
+
+/-- The fields of the new record that `Sound` reads. -/
+theorem record_fields (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+    (epochSlots minBatch rate marketId : UInt64) :
+    let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault
+      targetMint targetEscrow token epochSlots minBatch rate marketId).toArray⟩
+    r.percProg = core ∧ r.dex = dex ∧ r.market = market ∧ r.quoteMint = quoteMint ∧ r.quoteVault = quoteVault ∧
+      r.targetEscrow = targetEscrow := by
+  intro r
+  have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
+  have l8 : ([bump, 0, q, t] : List UInt8).length = 4 := rfl
+  have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
+  have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
+      r.percProg = byteArrayReadPubkey b 8 ∧ r.dex = byteArrayReadPubkey b 40 ∧
+      r.market = byteArrayReadPubkey b 72 ∧ r.quoteMint = byteArrayReadPubkey b 104 ∧
+      r.quoteVault = byteArrayReadPubkey b 136 ∧ r.targetEscrow = byteArrayReadPubkey b 200 :=
+    fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨a, b, c, d, e, f⟩ := each ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
+    targetEscrow token epochSlots minBatch rate marketId).toArray⟩
+  dsimp only [r]
+  rw [a, b, c, d, e, f]
+  unfold Audit.InitReward.record
+  simp only [List.append_assoc]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals
+    simp (discharger := simp only [l32, l8, lpk, Nat.reduceSub, Nat.reduceLeDiff]) only
+      [readPubkey_skip, l32, l8, lpk, Nat.reduceSub, readPubkey_head]
+
 theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fine d.pid d.c d.committed k := by
   have only := InitReward.nothingElseChanges d ok
   by_cases is : k = d.config.key
@@ -111,7 +187,7 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have market := InitReward.marketPaysThisReward d ok
   have other : d.core.key ≠ d.pid := fun self =>
     (inv d.dex.key).1 (market.1.trans self) market.2.2.1
-  obtain ⟨bump, -, bytes⟩ := InitReward.configRecords d ok
+  obtain ⟨bump, canonical, bytes⟩ := InitReward.configRecords d ok
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := by
     obtain ⟨a, r⟩ := InitReward.ran d ok
     exact (r.sat _ (List.mem_cons_self ..)).lamports rfl
@@ -152,10 +228,47 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have marker : byteArrayReadU32 (d.committed.acctOrEmpty d.config.key).data 0 = Reward.Rec.Reward.marker := by
     rw [data]
     exact (record_head ..).2
-  have core : (rewardAt d.committed d.config.key).percProg = d.core.key := by
-    have field : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).percProg = byteArrayReadPubkey b 8 := fun _ => rfl
-    unfold rewardAt
-    rw [field, data, percProg_record]
-  exact fine_new once.2.2.2.2 ⟨lamports, owner, size, marker⟩ (core ▸ other)
+  have fields : let r := Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data
+      r.percProg = d.core.key ∧ r.dex = d.dex.key ∧ r.market = d.market.key ∧ r.quoteMint = d.quoteMint.key ∧
+        r.quoteVault = d.quoteVault.key ∧ r.targetEscrow = d.targetEscrow.key := by
+    rw [data]
+    exact record_fields ..
+  obtain ⟨core, dex, market', quoteMint, quoteVault, escrow⟩ := fields
+  have bumpIs : (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data).pdaBump =
+      byteArrayRead (d.committed.acctOrEmpty d.config.key).data 4 := rfl
+  have stored : byteArrayRead (d.committed.acctOrEmpty d.config.key).data 4 = bump := by
+    rw [data]
+    exact record_bump ..
+  rw [stored] at bumpIs
+  refine fine_new once.2.2.2.2 ⟨lamports, owner, size, marker⟩ ?_
+  have vaults := InitReward.vaultsAreEmpty d ok
+  have token : d.token.key = splTokenProgId := vaults.1
+  have apart : ∀ i j : Fin 10, i ≠ j → d.inputs.key i ≠ d.inputs.key j := by
+    obtain ⟨a, r⟩ := InitReward.ran d ok
+    exact keys_apart r.distinct
+  have escrowIs : d.inputs.key (8 : Fin 10) = d.targetEscrow.key := InitReward.key_eq d 8
+  have other_ : ∀ (i : Fin 10) (p : Pubkey), (8 : Fin 10) ≠ i → d.inputs.key i = p → d.targetEscrow.key ≠ p :=
+    fun i p ne is same => apart _ _ ne (escrowIs.trans (same.trans is.symm))
+  unfold rewardAt
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [core]
+    exact other
+  · rw [escrow, dex]
+    exact other_ 2 _ (by decide) (InitReward.key_eq d 2)
+  · rw [escrow, market']
+    exact other_ 3 _ (by decide) (InitReward.key_eq d 3)
+  · rw [escrow, quoteMint]
+    exact other_ 5 _ (by decide) (InitReward.key_eq d 5)
+  · rw [escrow, quoteVault]
+    exact other_ 6 _ (by decide) (InitReward.key_eq d 6)
+  · rw [escrow]
+    exact other_ 9 _ (by decide) ((InitReward.key_eq d 9).trans token)
+  · rw [escrow, bumpIs]
+    refine Bool.eq_false_iff.mpr fun matched => ?_
+    refine other_ 4 d.authority.key (by decide) (InitReward.key_eq d 4) (pubkeyToBytes_injective ?_)
+    have hash := (LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp matched
+    have found := (tryFindPda_some_spec _ _ canonical).2.2.1
+    rw [← hash.1, found]
+    congr 1
 
 end Percolator.Reward.Proofs.History

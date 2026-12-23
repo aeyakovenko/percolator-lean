@@ -47,4 +47,13 @@ def RewardFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List 
     rollover := (rewardAt c' cfg).rollover, pendingClaims := (rewardAt c' cfg).pendingClaims,
     totalQuoteSpent := (rewardAt c' cfg).totalQuoteSpent, totalTargetBurned := (rewardAt c' cfg).totalTargetBurned }
 
+/-- 2. The Core never gets the escrow: in no position of a claiming `StartEpoch` is one of the accounts the reward's
+    escrow. So the reward authority's signature, which goes with the call, cannot move the bids. -/
+def EscrowNeverHanded : Prop := ∀ (dep : Deployment) (d : StartEpoch.Call), Began dep d.c → d.pid = dep.progId →
+  IsReward d.c dep.progId d.config.key → d.ok →
+  ∀ call ∈ d.calls, ∀ writable signer : Bool,
+    ¬ call.hasAccount (rewardAt d.c d.config.key).targetEscrow writable signer
+
+def Promises : Prop := RewardFixed ∧ EscrowNeverHanded
+
 end Percolator.Reward.Audit.History

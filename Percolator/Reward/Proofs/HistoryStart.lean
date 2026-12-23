@@ -22,7 +22,7 @@ theorem start_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (ow
   have opened := StartEpoch.opensTheNextEpoch d ok
   have other : d.core.key ≠ d.pid := by
     rw [allowed.accounts.1]
-    exact (inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩
+    exact ((inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩).core
   have config : d.committed.acctOrEmpty d.config.key = d.config.new :=
     (d.after_survivor ok changes.2.2.1.1).symm
   have epoch : d.committed.acctOrEmpty d.epoch.key = d.epoch.new :=

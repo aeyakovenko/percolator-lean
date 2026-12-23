@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.HistoryStart
+import Percolator.Reward.Proofs.StartEpochWorks
 import Percolator.Reward.Proofs.HistoryRest
 
 /-!
@@ -13,11 +14,6 @@ namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
-
-theorem SameReward.trans {a b c : Reward.Rec.Reward} (first : SameReward a b) (then_ : SameReward b c) :
-    SameReward a c := by
-  unfold SameReward at *
-  rw [then_, first]
 
 /-- One instruction of the history treats every account as `Fine` says. -/
 theorem step_fine {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
@@ -81,10 +77,9 @@ theorem reap_fine {pid : Pubkey} (notSystem : pid ≠ systemProgId) (c : Chain) 
 theorem inv_of_fine {pid : Pubkey} {c c' : Chain} (inv : Inv pid c) (fine : ∀ k, Fine pid c c' k) : Inv pid c' := by
   intro k
   refine ⟨(fine k).dex (inv k).1, fun looks => ?_⟩
-  rcases (fine k).new looks with ⟨before, same⟩ | other
-  · rw [same]
-    exact (inv k).2 before
-  · exact other
+  rcases (fine k).new looks with ⟨before, same⟩ | sound
+  · exact ((inv k).2 before).same same
+  · exact sound
 
 /-- What holds at both ends of a stretch of history: the invariant, and each reward of the start as it was. -/
 structure Kept (pid : Pubkey) (c c' : Chain) : Prop where
@@ -121,6 +116,40 @@ theorem rewardFixed : RewardFixed := by
   have inv := inv_of_began began
   obtain ⟨same, notSystem, program, -⟩ := began
   exact (kept_of_history same notSystem program path (a := c) ⟨inv, fun _ is => ⟨is, .refl _⟩⟩).rewards cfg is
+
+theorem escrowNeverHanded : EscrowNeverHanded := by
+  intro dep d began program is ok call member writable signer has
+  have allowed := StartEpoch.onlyIf.1 d ok
+  have sound : Sound d.pid d.config.key d.config.before := by
+    rw [program]
+    exact (inv_of_began began d.config.key).2 ⟨is.2.1, is.2.2.1, is.2.2.2⟩
+  have escrow : (rewardAt d.c d.config.key).targetEscrow = d.config.before.targetEscrow := rfl
+  rw [escrow] at has
+  have claims := StartEpoch.claimsWhatAccrued d ok
+  split at claims
+  · rw [claims] at member
+    exact nomatch member
+  obtain ⟨made, calls, -, accounts, -⟩ := claims
+  rw [calls, List.mem_singleton] at member
+  subst member
+  unfold CpiCall.hasAccount at has
+  rw [accounts] at has
+  obtain ⟨a, listed, same⟩ := List.mem_map.mp has
+  have key : a.1 = d.config.before.targetEscrow := pubkeyToBytes_injective (congrArg Prod.fst same)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  obtain ⟨-, dex, market, quoteMint, quoteVault, token⟩ := allowed.accounts
+  rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact sound.dex (key.symm.trans dex)
+  · exact sound.market (key.symm.trans market)
+  · have matched := allowed.authority
+    rw [show d.authority.key = d.config.before.targetEscrow from key, sound.authority] at matched
+    exact Bool.false_ne_true matched
+  · exact sound.quoteMint (key.symm.trans quoteMint)
+  · exact allowed.notEscrow key
+  · exact sound.quoteVault (key.symm.trans quoteVault)
+  · exact sound.token (key.symm.trans token)
+
+theorem all : Promises := ⟨rewardFixed, escrowNeverHanded⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 
