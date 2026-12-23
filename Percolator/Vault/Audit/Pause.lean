@@ -124,8 +124,8 @@ def ShutsAtOnce : Prop := ∀ p : Pause, ¬ NeverQuotes p.c p.ammContext →
     ∀ later, p.c.slot ≤ later → Shut context.data later
 
 /-- After a pause the AMM takes no new positions, whether it was told to stop or never quotes: every quote such an AMM
-    accepts, on any chain, reduces the vault's position. The AMM never changes the byte of `NeverQuotes` after it created
-    the context. -/
+    accepts, on any chain, reduces the vault's position. The AMM never changes the byte of `NeverQuotes` after it
+    created the context. -/
 def ShutOnlyReduces : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
   AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 2 → oracleAmmOk c pid ms sg ix = true →
