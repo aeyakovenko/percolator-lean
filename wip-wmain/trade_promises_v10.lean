@@ -227,10 +227,9 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 
     So who only reduces at a price inside the band needs no initial margin: the price costs at most the initial margin
     that it frees (`close_in_band`). Not quite so in three cases: a position whose rest stays at the minimum margin
-    frees
-    less, at most once; a fill worth less than a few millionths of a unit of money can cost two millionths more than it
-    frees; and cut sides are not covered. Credit never counts for a loss, a maintenance margin that has to be locked, or
-    a withdrawal. A portfolio has eight places: a ninth market is refused.
+    frees less, at most once; a fill worth less than a few millionths of a unit of money can cost two millionths more
+    than it frees; and cut sides are not covered. Credit never counts for a loss, a maintenance margin that has to be
+    locked, or a withdrawal. A portfolio has eight places: a ninth market is refused.
     WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
 def MoreNeedsAll : Prop := ∀ d, Happened d → ∀ p ∈ [d.a, d.b],
   (NeedsInitial d.before p d.fills ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
