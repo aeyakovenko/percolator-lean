@@ -19,6 +19,7 @@ private def receipt : Pubkey := ⟨4, 0, 0, 0⟩
 private def owner : Pubkey := ⟨5, 0, 0, 0⟩
 private def pfl : Pubkey := ⟨6, 0, 0, 0⟩
 private def market : Pubkey := ⟨7, 0, 0, 0⟩
+private def stranger : Pubkey := ⟨8, 0, 0, 0⟩
 
 private def bytes (size : UInt64) (fields : List (UInt64 × List UInt8)) : ByteArray :=
   fields.foldl (fun b f => (f.2.zipIdx).foldl (fun b v => b.set! (f.1.toNat + v.2) v.1) b)
@@ -95,5 +96,17 @@ private def word (c : Chain) (k : Pubkey) (off : UInt64) : UInt64 :=
 #guard error requested [market] = some VErr.withdrawAlreadyPending
 #guard cancelError cancelAccounts = none
 #guard cancelError (cancelAccounts ++ [⟨market, false⟩]) = some Err.invalidArgument
+
+/-! The best attacks: a stranger signs for themselves and names your receipt, to queue your shares or to cancel
+    your request. -/
+private def asStranger (accounts : List TxAccMeta) : List TxAccMeta :=
+  accounts.map fun m => if m.key == owner then ⟨stranger, false⟩ else m
+#guard (match requestEntry ACC_MEM_LO (serializeTx chain (asStranger (requestAccounts [market])) [stranger]
+    requestIx prog) with
+  | .ok _ _ => none
+  | .err e _ => some e) = some PErr.ownerMismatch
+#guard (match cancelEntry ACC_MEM_LO (serializeTx requested (asStranger cancelAccounts) [stranger] ⟨#[6]⟩ prog) with
+  | .ok _ _ => none
+  | .err e _ => some e) = some PErr.ownerMismatch
 
 end Percolator.PercolatorVault.Queue.Run

@@ -98,7 +98,8 @@ theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
       let cum := accrued (byteArrayReadU64 (x.acct 1).data PvRecOff.cumShareSlots.toNat)
         (byteArrayReadU64 (x.acct 1).data PvRecOff.shares.toNat) pending c.slot
         (byteArrayReadU64 (x.acct 1).data PvRecOff.lastAccrualSlot.toNat)
-      x.signer 2 = true ∧
+      (∀ p ∈ cancel.specs, p.2.Sat x p.1) ∧ x.signer 2 = true ∧
+      UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.vault.toNat = x.key 0 ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.owner.toNat = x.key 2 ∧
       pending ≤ queued ∧ x.key 0 ≠ x.key 1 ∧
@@ -121,7 +122,8 @@ theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
   obtain ⟨owned, rfl⟩ := read
   obtain ⟨_, ⟨enough, rfl⟩, rfl⟩ := compute
   dsl_unpack ownReceipt at owned
-  exact ⟨signed, owned.2.2.1, owned.2.2.2, enough, distinct, fun k => accts k⟩
+  exact ⟨sat, signed, exactSize_ok owned.1, exactSize_ok owned.2.1, owned.2.2.1, owned.2.2.2, enough, distinct,
+    fun k => accts k⟩
 
 theorem requestEntry_eq : requestEntry = VerifiedHandler2.entryTrailingAt request getClockSlot
     PErr.aliasedAccounts := funext fun _ => DslEvent.verifiedBody_eq ..
@@ -165,12 +167,14 @@ theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
       x.key 4 = byteArrayReadPubkey (x.acct 0).data PvOff.percProg.toNat ∧
       x.key 3 = byteArrayReadPubkey (x.acct 0).data PvOff.vaultPortfolio.toNat ∧
       UInt64.ofNat (x.acct 3).data.size = PflOff.size ∧
+      UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       0 < asked ∧ asked ≤ shares ∧
       byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat = 0 ∧
       (∀ i : Fin 8, (freshLeg (l := 17) c.slot i).eval x = .ok ()) ∧
       (byteArrayReadU64 (x.acct 3).data PflOff.capital.toNat).toNat +
         (byteArrayReadU64 (x.acct 3).data PflOff.totalLockedMm.toNat).toNat < 2 ^ 64 ∧
       cap < 2 ^ 64 ∧ minCap.toNat ≤ cap ∧ c.slot.toNat + delay.toNat < 2 ^ 64 ∧
+      queued.toNat + asked.toNat < 2 ^ 64 ∧
       x.key 0 ≠ x.key 1 ∧
       ∀ k, (commitIx c ms sg post).accts k =
         if metaIsWritable ms k then
@@ -193,14 +197,15 @@ theorem request_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
   obtain ⟨unlockFits, rfl⟩ := add_ok unlocks
   obtain ⟨valueFits, rfl⟩ := add_ok values
   obtain ⟨capFits, rfl⟩ := mulDiv_ok caps
-  obtain ⟨_, rfl⟩ := add_ok queues
+  obtain ⟨queuedFits, rfl⟩ := add_ok queues
   simp only [Bool.and_eq_true, decide_eq_true_eq] at amount
   have minimum := UInt64.le_iff_toNat_le.mp enough
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt capFits] at minimum
   have each := (DslLoop.SlotTable.allSlots_eval_ok_iff (legs 3) _ _).mp fresh
   have words := fun k => accts k
   simp only [request, pending] at words
-  exact ⟨sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized, amount.1.1.1, amount.1.1.2,
-    pending, each, valueFits, capFits, minimum, unlockFits, distinct, words⟩
+  exact ⟨sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized,
+    exactSize_ok owned.1, exactSize_ok owned.2.1, amount.1.1.1, amount.1.1.2,
+    pending, each, valueFits, capFits, minimum, unlockFits, queuedFits, distinct, words⟩
 
 end Percolator.PercolatorVault.Queue
