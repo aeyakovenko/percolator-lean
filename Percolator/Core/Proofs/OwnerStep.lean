@@ -167,7 +167,8 @@ theorem sane_committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d 
 
 theorem price_saneOpStep : SaneOpStep IxOp.updateOracle :=
   saneOpStep_of price_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
         have count := (exactly_ok d.fits mem ran).1
@@ -186,7 +187,8 @@ theorem price_saneOpStep : SaneOpStep IxOp.updateOracle :=
 
 theorem newPfl_saneOpStep : SaneOpStep IxOp.initPortfolio :=
   saneOpStep_of newPfl_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.initPortfolio, Impl.NewPortfolio.initEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.initPortfolio, Impl.NewPortfolio.initEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
         have count := (exactly_ok d.fits mem ran).1
@@ -205,7 +207,8 @@ theorem newPfl_saneOpStep : SaneOpStep IxOp.initPortfolio :=
 
 theorem windDown_saneOpStep : SaneOpStep IxOp.startWindDown :=
   saneOpStep_of windDown_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.startWindDown, Impl.StartWindDown.windDownEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.startWindDown, Impl.StartWindDown.windDownEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
         have count := (exactly_ok d.fits mem ran).1
@@ -224,7 +227,8 @@ theorem windDown_saneOpStep : SaneOpStep IxOp.startWindDown :=
 
 theorem matcher_saneOpStep : SaneOpStep IxOp.setPortfolioMatcher :=
   saneOpStep_of matcher_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
         have count := (exactly_ok d.fits mem ran).1
@@ -243,7 +247,8 @@ theorem matcher_saneOpStep : SaneOpStep IxOp.setPortfolioMatcher :=
 
 theorem closePortfolio_saneOpStep : SaneOpStep IxOp.closeAccount :=
   saneOpStep_of closePortfolio_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
         have count := (exactly_ok d.fits mem ran).1
@@ -259,7 +264,8 @@ theorem closePortfolio_saneOpStep : SaneOpStep IxOp.closeAccount :=
 open Percolator.Core.Audit.Resolve in
 theorem resolve_saneOpStep : SaneOpStep IxOp.resolveMarket :=
   saneOpStep_of Resolve.resolve_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.resolveMarket, Impl.Resolve.resolveEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.resolveMarket, Impl.Resolve.resolveEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Audit.Resolve.routes_resolve ok
         have count : d.metas.length = 1 := (CheckedDispatch.exactly_ok d.fits mem ran).1
@@ -279,7 +285,8 @@ theorem resolve_saneOpStep : SaneOpStep IxOp.resolveMarket :=
 open Percolator.Core.Audit.Resolve in
 theorem claim_saneOpStep : SaneOpStep IxOp.claimResolved :=
   saneOpStep_of Resolve.claim_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
-    of_handler (routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+    of_handler (routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
       reached byte step fun d ok pid same => by
         obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Audit.Resolve.routes_claim ok
         have count : d.metas.length = 2 := (CheckedDispatch.exactly_ok d.fits mem ran).1
