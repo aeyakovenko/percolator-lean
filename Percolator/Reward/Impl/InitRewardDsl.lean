@@ -44,8 +44,9 @@ structure SetupRead where
 
 open Setup LeanSVM.Verify.Query in
 /-- An empty SPL Token account of `mint` that the reward authority alone controls, and not of wrapped SOL: anybody can
-    change what a wrapped SOL account says it holds. -/
+    change what a wrapped SOL account says it holds. It has lamports, so it stays: the record stores its address. -/
 @[inline] def emptyVault (vault mint : Fin 10) : Query (Fin 10) 25 Unit := do
+  requireLamports vault RErr.vaultMismatch
   check (← same (.field vault 0) (.account mint)) RErr.vaultMismatch
   check (← same (.field vault 32) (.account authority)) RErr.vaultMismatch
   check ((← word vault 64) == 0) RErr.vaultMismatch

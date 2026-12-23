@@ -37,7 +37,7 @@ theorem start_rest (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (ow
     (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
   have inputs := r.isInputs count
   have program : x.key claimCall.progSlot = d.core.key := r.named.core
-  obtain ⟨c₁, wrote, ours⟩ := kept (inputs ▸ program.symm ▸ other)
+  obtain ⟨c₁, wrote, ours, -⟩ := kept (inputs ▸ program.symm ▸ other)
   refine Only.of_untouched wrote ours (fun listed => ?_) own
   obtain ⟨p, member, is⟩ := List.mem_map.mp listed
   obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member

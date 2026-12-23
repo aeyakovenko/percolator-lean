@@ -122,12 +122,14 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
   quote : x.key Setup.quoteMint = byteArrayReadPubkey (x.acct Setup.dex).data Percolator.Rec.Dex.quoteMintOff.toNat
   recipient : x.key Setup.authority =
     byteArrayReadPubkey (x.acct Setup.market).data Percolator.Rec.Market.rewardRecipientOff.toNat
-  vault : byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
+  vault : (Query.requireLamports Setup.quoteVault RErr.vaultMismatch : Query (Fin 10) 25 Unit).eval x = .ok () ∧
+    byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.quoteVault).data 64 = 0 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 72 = 0 ∧
     byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0 ∧
     byteArrayReadU32 (x.acct Setup.quoteVault).data 109 = 0
-  escrow : byteArrayReadPubkey (x.acct Setup.targetEscrow).data 0 = x.key Setup.targetMint ∧
+  escrow : (Query.requireLamports Setup.targetEscrow RErr.vaultMismatch : Query (Fin 10) 25 Unit).eval x = .ok () ∧
+    byteArrayReadPubkey (x.acct Setup.targetEscrow).data 0 = x.key Setup.targetMint ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.targetEscrow).data 64 = 0 ∧
     byteArrayReadU32 (x.acct Setup.targetEscrow).data 72 = 0 ∧ byteArrayRead (x.acct Setup.targetEscrow).data 108 = 1 ∧
@@ -147,6 +149,18 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
                quoteMintKey := x.key Setup.quoteMint, quoteVaultKey := x.key Setup.quoteVault,
                targetMintKey := x.key Setup.targetMint, targetEscrowKey := x.key Setup.targetEscrow,
                tokenKey := x.key Setup.token }
+
+theorem lamports_ok {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64} (live : (x.acct i).lamports ≠ 0) :
+    (Query.requireLamports i err : Query (Fin 10) 25 Unit).eval x = .ok () := by
+  simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test, bne_iff_ne]
+  exact ⟨_, rfl, live, trivial⟩
+
+theorem has_lamports {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64}
+    (passed : (Query.requireLamports i err : Query (Fin 10) 25 Unit).eval x = .ok ()) : (x.acct i).lamports ≠ 0 := by
+  simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test, bne_iff_ne] at passed
+  obtain ⟨_, is, live, -⟩ := passed
+  cases is
+  exact live
 
 theorem checked {x : Query.Inputs (Fin 10)} {a : SetupRead} (hRead : setupRead.eval x = .ok a) : Checked x a := by
   dsl_unpack setupRead at hRead
@@ -247,10 +261,10 @@ theorem vaultsAreEmpty : VaultsAreEmpty := by
     (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))
   have target := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))))
-  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := facts.vault
-  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := facts.escrow
-  refine ⟨token, ?_, ⟨quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint, qOwner, qAmount,
-    qDelegate, qState, qClose, qNative⟩, ⟨target.owner.trans token,
+  obtain ⟨qLive, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := facts.vault
+  obtain ⟨tLive, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := facts.escrow
+  refine ⟨token, ?_, ⟨has_lamports qLive, quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint, qOwner, qAmount,
+    qDelegate, qState, qClose, qNative⟩, ⟨has_lamports tLive, target.owner.trans token,
     size_of_exact d 8 (target.exactSize _ rfl), tMint, tOwner,
     tAmount, tDelegate, tState, tClose, tNative⟩⟩
   exact d.apart_of_distinct r.count r.distinct (i := 6) (j := 8) (by decide)
@@ -452,13 +466,13 @@ def readOf (d : Call) : SetupRead :=
     tokenKey := d.inputs.key Setup.token }
 
 theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf d) := by
-  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.1.2.2
-  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2.2.2
+  obtain ⟨qLive, -, -, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.1
+  obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
-    decide_eq_true R.market.2.2.2.2, ⟨decide_eq_true qMint, decide_eq_true qOwner, qAmount, qDelegate,
-    qState, qClose, qNative⟩, ⟨decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose,
+    decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner, qAmount, qDelegate,
+    qState, qClose, qNative⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose,
     tNative⟩,
     R.mints.1.2.2, R.mints.2.1.2.2, R.mints.2.2.1, rfl⟩
 
@@ -511,9 +525,9 @@ theorem setUpWorks : SetUpWorks := by
   have dexSize := sizes 2 Percolator.Rec.Dex.size R.dex.2.1
   have marketSize := sizes 3 Percolator.Rec.Market.size R.market.2.1
   have quoteSize := sizes 5 82 R.mints.1.2.1
-  have vaultSize := sizes 6 165 R.vaults.2.1.2.1
+  have vaultSize := sizes 6 165 R.vaults.2.1.2.2.1
   have targetSize := sizes 7 82 R.mints.2.1.2.1
-  have escrowSize := sizes 8 165 R.vaults.2.2.2.1
+  have escrowSize := sizes 8 165 R.vaults.2.2.2.2.1
   have token : d.inputs.key Setup.token = splTokenProgId := R.vaults.1
   have program : d.inputs.pid = d.pid := (saw d).program
   have spl : ∀ i : Fin 10, (d.inputs.acct i).owner = splTokenProgId →
@@ -567,7 +581,7 @@ theorem setUpWorks : SetUpWorks := by
       List.forall_mem_cons.2 ⟨
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
-        owner := spl 6 R.vaults.2.1.1
+        owner := spl 6 R.vaults.2.1.2.1
         lamports := fun _ => R.funded _ (by
           iterate 3 apply List.mem_cons_of_mem
           exact List.mem_cons_self ..)
@@ -589,7 +603,7 @@ theorem setUpWorks : SetUpWorks := by
       List.forall_mem_cons.2 ⟨
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
-        owner := spl 8 R.vaults.2.2.1
+        owner := spl 8 R.vaults.2.2.2.1
         lamports := fun _ => R.funded _ (by
           iterate 5 apply List.mem_cons_of_mem
           exact List.mem_cons_self ..)
