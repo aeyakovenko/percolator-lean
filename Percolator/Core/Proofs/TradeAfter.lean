@@ -24,7 +24,8 @@ open Percolator.Core.Proofs.TradeFolds Percolator.Core.Proofs.TradeTops
 
 /-! ### What different markets hold is part of the sum -/
 
-theorem sum_le {g g' : Nat → Nat} (le : ∀ k, g k ≤ g' k) : ∀ n, ((List.range n).map g).sum ≤ ((List.range n).map g').sum
+theorem sum_le {g g' : Nat → Nat} (le : ∀ k, g k ≤ g' k) : ∀ n,
+    ((List.range n).map g).sum ≤ ((List.range n).map g').sum
   | 0 => Nat.le_refl _
   | n + 1 => by
     have := sum_le le n
@@ -84,7 +85,8 @@ theorem held_le {d : ByteArray} (good : TradeRows.Good d) {f : Rec.Leg → UInt6
 /-! ### A fill leaves fine positions -/
 
 /-- What the market says of two positions, whichever of the two buys. -/
-def SoundFor (f : Offer) : Prop := if f.buys then TradeEffects.Sound f.book f.x f.y else TradeEffects.Sound f.book f.y f.x
+def SoundFor (f : Offer) : Prop :=
+  if f.buys then TradeEffects.Sound f.book f.x f.y else TradeEffects.Sound f.book f.y f.x
 
 theorem placed_fine {t : Impl.TradeStep.Terms} {b : Impl.TradeFill.Book} {lock money unpaid long short : UInt64}
     {x : Position} {freed : UInt64} (p : TradeFill.Placed t b lock money unpaid long short x freed)
@@ -200,5 +202,282 @@ theorem side_records {p : Purse} {free t lock mm im : UInt64} {T T₁ T₂ : Byt
     omega
   · simp only [total]
     omega
+
+section After
+variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la L A Unit o} {a b : Fin n}
+  {Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
+  {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer}
+
+/-- What each operation knows of its fills: `offer` is the fill as the calculation takes it. -/
+structure Runs (Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop)
+    (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer) : Prop where
+  sides : ∀ l q w x y, (offer l q w x y).x = x ∧ (offer l q w x y).y = y
+  run : ∀ l q w x y v, Good l q w x y v → (offer l q w x y).run.eval = .ok (resultOf v) ∧
+    ((resultOf v).credit (offer l q w x y) v.a).eval = .ok v.creditA ∧
+    ((resultOf v).credit (offer l q w x y) v.b).eval = .ok v.creditB
+
+/-- Answer record `j`. -/
+def answerAt (h : Trade n len la L A Unit o) (y : Query.Inputs (Fin n)) (j : Nat) : A :=
+  h.asks.record.eval ((y.acct h.asks.answers).data.extract (h.asks.answerFirst + j * la)
+    (h.asks.answerFirst + j * la + la))
+
+/-- The fill in a passed market, `p.2` its number among the traded ones. -/
+def offerAt (h : Trade n len la L A Unit o) (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer)
+    (x y : Query.Inputs (Fin n)) (T M : ByteArray) (p : One × Nat) : Offer :=
+  offer (h.legOf x p.1.i) (answerAt h y p.2) (Impl.TradeRecords.market.eval p.1.e.acct.data) (held T (idAt p.1.e))
+    (held M (idAt p.1.e))
+
+/-- What the premises say of a passed market: its sides hold both positions, and new margins are small. -/
+structure MarketFine (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer) (T M : ByteArray)
+    (e : TrailEntry) : Prop where
+  sound : ∀ l q, SoundFor (offer l q (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e)) (held M (idAt e)))
+  small : ∀ l q r, (offer l q (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e))
+    (held M (idAt e))).run.eval = .ok r →
+    (r.x.mm.toNat ≤ 2 ^ 57 ∧ r.x.im.toNat ≤ 2 ^ 57) ∧ r.y.mm.toNat ≤ 2 ^ 57 ∧ r.y.im.toNat ≤ 2 ^ 57
+
+theorem total_le {l : List TradePurse.Fill} {f : TradePurse.Fill → UInt64} {k : Nat} (each : ∀ x ∈ l, (f x).toNat ≤ k) :
+    total l f ≤ l.length * k := by
+  induction l with
+  | nil => exact Nat.zero_le _
+  | cons x l ih =>
+    have := each x List.mem_cons_self
+    have := ih fun y hy => each y (List.mem_cons_of_mem _ hy)
+    rw [TradePurse.total_cons, List.length_cons, Nat.succ_mul]
+    omega
+
+/-- What came out. `X` and `Y` are the purses and the positions of both sides after the trade. -/
+structure Came (h : Trade n len la L A Unit o) (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer)
+    (Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop) (a b : Fin n)
+    (x y : Query.Inputs (Fin n)) (s : Impl.TradeRecords.St) (oldT oldM : Bool) (T M : ByteArray) (p q : Purse)
+    (out : List (Pubkey × ByteArray)) (done : List One) (X Y : Purse × List Position) (T' M' : ByteArray) : Prop where
+  which : (done.map fun z => (z.e, z.i)) = x.rest.zipIdx.filter fun p => h.traded x p.2
+  good : ∀ p ∈ done.zipIdx, Good (h.legOf x p.1.i) (answerAt h y p.2)
+    (Impl.TradeRecords.market.eval p.1.e.acct.data) (held T (idAt p.1.e)) (held M (idAt p.1.e)) p.1.v
+  whole : (whole (!oldT) (!oldM) s.credT s.credM p q (done.zipIdx.map (offerAt h offer x y T M))).eval =
+    .ok (done.zipIdx.map fun p => (offerAt h offer x y T M p, resultOf p.1.v), X, Y)
+  lengths : X.2.length = done.length ∧ Y.2.length = done.length
+  rowsA : Rows T T' (rowsTop done X.2)
+  rowsB : Rows M M' (rowsTop done Y.2)
+  sumsA : SumsOf X.1 T'
+  sumsB : SumsOf Y.1 M'
+  out : out = (done.map fun z => (z.e.key, OfferCall.put z.e.acct.data 0 (bookWords z.v.book))) ++
+    [(x.key a, OfferCall.put T' 0 (.put Rec.Portfolio.capitalOff X.1.free <|
+        .put Rec.Portfolio.totalLockedMmOff X.1.locked <| .put Rec.Portfolio.totalMmOff X.1.allMm <|
+        .put Rec.Portfolio.totalImOff X.1.allIm .nil)),
+      (x.key b, OfferCall.put M' 0 (.put Rec.Portfolio.capitalOff Y.1.free <|
+        .put Rec.Portfolio.totalLockedMmOff Y.1.locked <| .put Rec.Portfolio.totalMmOff Y.1.allMm <|
+        .put Rec.Portfolio.totalImOff Y.1.allIm .nil))]
+
+theorem map_zipIdx {α β : Type} (f : α → β) (l : List α) (k : Nat) : (l.zipIdx k).map (fun p => f p.1) = l.map f := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons x l ih => rw [List.zipIdx_cons, List.map_cons, List.map_cons, ih]
+
+/-- The purse holds the traded positions, and the new margins fit. -/
+theorem within_ok {p : Purse} {free : UInt64} {T : ByteArray} {l : List TradePurse.Fill} {ids : List UInt64}
+    (purse : PurseOf p free T) (good : TradeRows.Good T) (nodup : ids.Nodup) (few : l.length ≤ 8)
+    (olds : ∀ f : Position → UInt64, (l.map fun w => (f w.old).toNat) = ids.map fun id => (f (held T id)).toNat)
+    (lock : ∀ w ∈ l, w.new.lock.toNat ≤ w.old.lock.toNat)
+    (small : ∀ w ∈ l, w.new.mm.toNat ≤ 2 ^ 57 ∧ w.new.im.toNat ≤ 2 ^ 57) : Within p l := by
+  have hl := held_le good reads_lock nodup
+  have hm := held_le good reads_mm nodup
+  have hi := held_le good reads_im nodup
+  rw [← olds] at hl hm hi
+  have m := total_le (f := (·.new.mm)) fun w hw => (small w hw).1
+  have i := total_le (f := (·.new.im)) fun w hw => (small w hw).2
+  have pl := purse.locked
+  have pm := purse.mm
+  have pi := purse.im
+  refine ⟨?_, ?_, ?_, lock, ?_, ?_⟩
+  · simp only [total]
+    omega
+  · simp only [total]
+    omega
+  · simp only [total]
+    omega
+  · omega
+  · omega
+
+/-- **Everything after the call.** `s` is the state after the first pass, with the credits of the markets that are not
+traded, and the two flags of a market without a young price. -/
+theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.atEnd) (runs : Runs Good offer)
+    {x y : Query.Inputs (Fin n)} {asked : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St} {g : Unit}
+    {out : List (Pubkey × ByteArray)} {p q : Purse} {oldT oldM : Bool} (goodT : TradeRows.Good (x.acct a).data)
+    (goodM : TradeRows.Good (x.acct b).data) (nodup : (x.rest.map idAt).Nodup)
+    (few : (x.rest.zipIdx.filter fun p => h.traded x p.2).length ≤ 8)
+    (markets : ∀ e ∈ x.rest, MarketFine offer (x.acct a).data (x.acct b).data e)
+    (purseT : PurseOf p asked.read.capT (x.acct a).data) (purseM : PurseOf q asked.read.capM (x.acct b).data)
+    (zero : asked.state.dT = 0 ∧ asked.state.fT = 0 ∧ asked.state.gT = 0 ∧ asked.state.pT = 0 ∧ asked.state.dM = 0 ∧
+      asked.state.fM = 0 ∧ asked.state.gM = 0 ∧ asked.state.pM = 0)
+    (counts : asked.state.counts.toNat = 2 ^ 32 * ofBool oldT + 2 ^ 33 * ofBool oldM)
+    (ok : h.after x y asked g = .ok out) :
+    ∃ done X Y T' M', Came h offer Good a b x y asked.state oldT oldM (x.acct a).data (x.acct b).data p q out done X Y
+      T' M' := by
+  unfold OfferCall.after at ok
+  simp only [is.taker, is.maker, atEnd] at ok
+  obtain ⟨d, steps, ok⟩ := ok_bind ok
+  obtain ⟨s', settled_, ok⟩ := ok_bind ok
+  obtain ⟨d', tops, ok⟩ := ok_bind ok
+  obtain ⟨vs, sumsA, ok⟩ := ok_bind ok
+  obtain ⟨ws, sumsB, ok⟩ := ok_bind ok
+  obtain ⟨v, checked, ok⟩ := ok_bind ok
+  have ids : (x.rest.zipIdx.map fun p => idAt p.1) = x.rest.map idAt := map_zipIdx ..
+  obtain ⟨done, which, good, af⟩ := steps_ok is goodT goodM (Rows.nil goodT) (Rows.nil goodM) (by rwa [ids])
+    (fun _ _ => ⟨List.not_mem_nil, List.not_mem_nil⟩) steps
+  have small : done.length ≤ 8 := by
+    have := congrArg List.length which
+    rw [List.length_map] at this
+    omega
+  have member : ∀ z ∈ done, z.e ∈ x.rest := fun z hz => by
+    have : (z.e, z.i) ∈ x.rest.zipIdx := (List.mem_filter.mp (which ▸ List.mem_map_of_mem hz)).1
+    exact List.fst_mem_of_mem_zipIdx this
+  have doneIds : (done.map (idAt ·.e)).Nodup := by
+    have sub : (done.map (idAt ·.e)).Sublist (x.rest.map idAt) := by
+      have := (List.filter_sublist (l := x.rest.zipIdx) (p := fun p => h.traded x p.2)).map fun p => idAt p.1
+      rw [ids, ← which, List.map_map] at this
+      exact this
+    exact nodup.sublist sub
+  have fills : ∀ p ∈ done.zipIdx, (offerAt h offer x y (x.acct a).data (x.acct b).data p).run.eval =
+      .ok (resultOf p.1.v) ∧
+      ((resultOf p.1.v).credit (offerAt h offer x y (x.acct a).data (x.acct b).data p) p.1.v.a).eval =
+        .ok p.1.v.creditA ∧
+      ((resultOf p.1.v).credit (offerAt h offer x y (x.acct a).data (x.acct b).data p) p.1.v.b).eval =
+        .ok p.1.v.creditB := fun p hp => runs.run _ _ _ _ _ _ (good p hp)
+  have fine : ∀ z ∈ done, Fine z.v.a ∧ Fine z.v.b := fun z hz => by
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hz
+    have hp : (done[i], i) ∈ done.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hi)
+    exact run_fine (fills _ hp).1 ((markets _ (member _ hz)).sound _ _)
+  -- the fills as the calculation has them
+  generalize hO : offerAt h offer x y (x.acct a).data (x.acct b).data = O at fills
+  have sides : ∀ p, (O p).x = held (x.acct a).data (idAt p.1.e) ∧ (O p).y = held (x.acct b).data (idAt p.1.e) :=
+    fun p => hO ▸ runs.sides ..
+  generalize hv : (done.zipIdx.map fun p => (O p, p.1.v)) = vs'
+  have res : results vs' = done.zipIdx.map fun p => (O p, resultOf p.1.v) := by
+    rw [← hv, results, List.map_map]
+    rfl
+  have oldA (f : Position → UInt64) : ((takers (results vs')).map fun w => (f w.old).toNat) =
+      (done.map (idAt ·.e)).map fun id => (f (held (x.acct a).data id)).toNat := by
+    simp only [res, takers, List.map_map, Function.comp_def, sides]
+    exact map_zipIdx (fun z : One => (f (held (x.acct a).data (idAt z.e))).toNat) done 0
+  have oldB (f : Position → UInt64) : ((lps (results vs')).map fun w => (f w.old).toNat) =
+      (done.map (idAt ·.e)).map fun id => (f (held (x.acct b).data id)).toNat := by
+    simp only [res, lps, List.map_map, Function.comp_def, sides]
+    exact map_zipIdx (fun z : One => (f (held (x.acct b).data (idAt z.e))).toNat) done 0
+  have newA : (takers (results vs')).map (·.new) = done.map (·.v.a) := by
+    simp only [res, takers, List.map_map, Function.comp_def, resultOf]
+    exact map_zipIdx (fun z : One => z.v.a) done 0
+  have newB : (lps (results vs')).map (·.new) = done.map (·.v.b) := by
+    simp only [res, lps, List.map_map, Function.comp_def, resultOf]
+    exact map_zipIdx (fun z : One => z.v.b) done 0
+  have resA : (results vs').map (·.2.x) = done.map (·.v.a) := by
+    simp only [res, List.map_map, Function.comp_def, resultOf]
+    exact map_zipIdx (fun z : One => z.v.a) done 0
+  have resB : (results vs').map (·.2.y) = done.map (·.v.b) := by
+    simp only [res, List.map_map, Function.comp_def, resultOf]
+    exact map_zipIdx (fun z : One => z.v.b) done 0
+  have long : (takers (results vs')).length = done.length ∧ (lps (results vs')).length = done.length := by
+    simp only [res, takers, lps, List.length_map, List.length_zipIdx, and_self]
+  have only : vs'.map (·.2) = done.map (·.v) := by
+    rw [← hv, List.map_map]
+    exact map_zipIdx (fun z : One => z.v) done 0
+  have margins : ∀ p ∈ done.zipIdx, (p.1.v.a.mm.toNat ≤ 2 ^ 57 ∧ p.1.v.a.im.toNat ≤ 2 ^ 57) ∧
+      p.1.v.b.mm.toNat ≤ 2 ^ 57 ∧ p.1.v.b.im.toNat ≤ 2 ^ 57 := fun p hp => by
+    have run := (fills p hp).1
+    rw [← hO] at run
+    exact (markets _ (member _ (List.fst_mem_of_mem_zipIdx hp))).small _ _ _ run
+  have inT : Within p (takers (results vs')) := by
+    refine within_ok purseT goodT doneIds (by omega) oldA (fun w hw => ?_) fun w hw => ?_
+    all_goals
+      rw [res, takers, List.map_map] at hw
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
+    · exact (run_keeps (fills p hp).1).1.lock.1
+    · exact (margins p hp).1
+  have inM : Within q (lps (results vs')) := by
+    refine within_ok purseM goodM doneIds (by omega) oldB (fun w hw => ?_) fun w hw => ?_
+    all_goals
+      rw [res, lps, List.map_map] at hw
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
+    · exact (run_keeps (fills p hp).1).2.1.lock.1
+    · exact (margins p hp).2
+  -- the settlement
+  change (Scalar.eval _) = _ at settled_
+  simp only [Impl.TradeRecords.atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at settled_
+  obtain ⟨t, setT, u, setM, rfl⟩ := settled_
+  -- the top-up
+  have rowIds (f : One → Row) (id_ : ∀ z, (f z).id = idAt z.e) :
+      ((([] : List Row) ++ done.map f).map (·.id)).Nodup := by
+    rw [List.nil_append, List.map_map]
+    simpa only [Function.comp_def, id_] using doneIds
+  have top := tops_ok is (d := { d with state := { d.state with fT := t, fM := u } })
+    (T := (x.acct a).data)
+    (M := (x.acct b).data) (rowsA := []) (rowsB := []) which af.taker af.maker (rowIds rowA fun _ => rfl) (rowIds rowB fun _ => rfl) fine tops
+  dsimp only at top
+  -- the sums and the checks
+  obtain ⟨lockT, mmT, imT, rfl, la_, ma_, ia_⟩ := sums_ok sumsA
+  obtain ⟨lockM, mmM, imM, rfl, lb_, mb_, ib_⟩ := sums_ok sumsB
+  rw [top.state] at checked
+  simp only [Impl.TradeRecords.atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at checked
+  obtain ⟨_, checkT, _, checkM, rfl⟩ := checked
+  have recT := side_records (l := takers (results vs')) (t := t) purseT (fun f g rd => by
+      have := af.sumA f g rd
+      have e := oldA g
+      have e' : ((takers (results vs')).map fun w => (g w.new).toNat) = done.map fun z => (g z.v.a).toNat := by
+        have := congrArg (List.map fun y => (g y).toNat) newA
+        simpa only [List.map_map, Function.comp_def] using this
+      rw [e, e', List.map_map]
+      exact this) (fun f g rd => by
+      have := top.sumA f g rd
+      have e' : ((takers (results vs')).map fun w => (g w.new).toNat) = done.map fun z => (g z.v.a).toNat := by
+        have := congrArg (List.map fun y => (g y).toNat) newA
+        simpa only [List.map_map, Function.comp_def] using this
+      rw [e', newA]
+      exact this) la_ ma_ ia_
+  have recM := side_records (l := lps (results vs')) (t := u) purseM (fun f g rd => by
+      have := af.sumB f g rd
+      have e := oldB g
+      have e' : ((lps (results vs')).map fun w => (g w.new).toNat) = done.map fun z => (g z.v.b).toNat := by
+        have := congrArg (List.map fun y => (g y).toNat) newB
+        simpa only [List.map_map, Function.comp_def] using this
+      rw [e, e', List.map_map]
+      exact this) (fun f g rd => by
+      have := top.sumB f g rd
+      have e' : ((lps (results vs')).map fun w => (g w.new).toNat) = done.map fun z => (g z.v.b).toNat := by
+        have := congrArg (List.map fun y => (g y).toNat) newB
+        simpa only [List.map_map, Function.comp_def] using this
+      rw [e', newB]
+      exact this) lb_ mb_ ib_
+  obtain ⟨X, Y, ran, ⟨x1, x2, x3, x4, x5⟩, y1, y2, y3, y4, y5⟩ := whole_ok (p := p) (q := q) (vs := vs')
+    (s₀ := asked.state) (s := d.state) (by
+      have := congrArg List.length only
+      simp only [List.length_map] at this
+      omega) (fun v hv' => by
+      rw [← hv] at hv'
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hv'
+      exact fills p hp) (only ▸ af.added) zero counts purseT.start purseM.start inT inM (purseT.free ▸ setT)
+    (purseM.free ▸ setM) recT recM (by rw [resA]; exact checkT) (by rw [resB]; exact checkM)
+  rw [resA] at x1 x5
+  rw [resB] at y1 y5
+  have offers : vs'.map (·.1) = done.zipIdx.map O := by
+    rw [← hv, List.map_map]
+    rfl
+  rw [res, offers] at ran
+  refine ⟨done, X, Y, d'.taker, d'.maker, which, good, ?_, ⟨?_, ?_⟩, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_⟩
+  · rw [hO]
+    exact ran
+  · rw [x5, topAll_length, List.length_map]
+  · rw [y5, topAll_length, List.length_map]
+  · rw [x5]
+    exact top.taker
+  · rw [y5]
+    exact top.maker
+  · rw [x2, la_]
+  · rw [x3, ma_]
+  · rw [x4, ia_]
+  · rw [y2, lb_]
+  · rw [y3, mb_]
+  · rw [y4, ib_]
+  · rw [x1, x2, x3, x4, y1, y2, y3, y4, ← Except.ok.inj ok, top.markets, af.markets, List.nil_append]
+    rfl
+end After
 
 end Percolator.Core.Proofs.TradeAfter

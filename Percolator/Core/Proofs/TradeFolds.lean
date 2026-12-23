@@ -28,8 +28,8 @@ abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall 
 
 variable {n : Nat} {len : UInt64} {la : Nat} {L A γ o : Type}
 
-/-- What Op 11 and Op 23 have in common. `Good` is what each of them knows of a fill: the leg, the answer, the market and
-both positions, and the result. -/
+/-- What Op 11 and Op 23 have in common. `Good` is what each of them knows of a fill: the leg, the answer, the market
+and both positions, and the result. -/
 structure IsTrade (h : Trade n len la L A γ o) (a b : Fin n)
     (Good : L → A → TradeRecords.Market → Position → Position → TradeRecords.Filled → Prop) : Prop where
   taker : h.reads.taker = holdings a
