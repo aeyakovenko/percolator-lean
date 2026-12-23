@@ -10,6 +10,8 @@ mod core_money_tests;
 mod core_trade_tests;
 #[cfg(test)]
 mod core_runtime_tests;
+#[cfg(test)]
+mod core_market_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;
