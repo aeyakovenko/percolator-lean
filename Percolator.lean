@@ -388,3 +388,4 @@ import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
 import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TakeoverCallWorks
