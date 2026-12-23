@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslFeeds
 import LeanSVM.Verify.DslArithU128
+import Percolator.Oracle.Impl.Scale
 import Percolator.Layout
 import Percolator.OracleAdapter
 
@@ -69,8 +70,8 @@ no later than now. -/
   Query.check (!fresh || (if (expo &&& 0x80000000) != 0 then 0 - expo <= 18 else expo <= 6))
     OErr.badFeedFormat
   -- A stale quote is scaled as zero, so that it cannot overflow.
-  let p ← (DslArithU128.scaleE6 (if fresh then price else 0) expo false).query
-  let c ← (DslArithU128.scaleE6 (if fresh then conf else 0) expo true).query
+  let p ← (scaleE6Shared (if fresh then price else 0) expo false).query
+  let c ← (scaleE6Shared (if fresh then conf else 0) expo true).query
   priced fresh p c
 
 /-- The latest transmission of the Chainlink ring buffer. -/
@@ -93,7 +94,7 @@ no later than now. -/
   Query.check ((hi >>> 63) == 0 && (hi != 0 || lo != 0)) OErr.badFeedFormat
   let fresh := freshBySlot slot pub maxAge
   Query.check (!fresh || dec <= 18) OErr.badFeedFormat
-  let p ← (DslArithU128.scaleU128ToE6 (if fresh then hi else 0) (if fresh then lo else 0)
+  let p ← (scaleU128Shared (if fresh then hi else 0) (if fresh then lo else 0)
     (0 - dec.toUInt32) false).query
   priced fresh p 0
 
@@ -110,9 +111,9 @@ no later than now. -/
   Query.check ((valHi >>> 63) == 0 && (valHi != 0 || valLo != 0)) OErr.badFeedFormat
   Query.check ((stdHi >>> 63) == 0) OErr.badFeedFormat
   let fresh := freshBySlot slot pub maxAge
-  let p ← (DslArithU128.scaleU128ToE6 (if fresh then valHi else 0) (if fresh then valLo else 0)
+  let p ← (scaleU128Shared (if fresh then valHi else 0) (if fresh then valLo else 0)
     (0 - 18) false).query
-  let c ← (DslArithU128.scaleU128ToE6 (if fresh then stdHi else 0) (if fresh then stdLo else 0)
+  let c ← (scaleU128Shared (if fresh then stdHi else 0) (if fresh then stdLo else 0)
     (0 - 18) true).query
   priced fresh p c
 
