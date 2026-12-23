@@ -3,8 +3,7 @@
   across all 7 companion programs (ZERO `CoreRely` premise, #220 Stage 2 / #176 M10).
 -/
 import Percolator.Verify.Promise6ProgCompanionSteps
-import Percolator.Verify.Promise6ProgGovIncSteps
-import Percolator.Verify.Promise6ProgGovIncExtra
+import Percolator.Governance.Proofs.CoreRely
 import Percolator.Incentives.Proofs.CoreRely
 
 set_option autoImplicit false
@@ -13,8 +12,7 @@ namespace Percolator.Verify.Promise6ProgCompanionCpi
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Input
 open LeanSVM.Verify.ExitViewAuto Percolator.Verify.TypedChainComposition
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.Promise6ProgCompanionKit
-open Percolator.Verify.Promise6ProgCompanionSteps Percolator.Verify.Promise6ProgGovIncSteps
-open Percolator.Verify.Promise6ProgGovIncExtra
+open Percolator.Verify.Promise6ProgCompanionSteps
 open Percolator.Incentives
 
 /-! ## 4. Generic `dispatch` non-Core-CPI `CoreRely` lifter across all 7 companions -/
@@ -175,35 +173,14 @@ theorem reward_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
       hNeK 4 (by decide), Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
     cases h3
 
-/-- `GovernanceModule.dispatch` satisfies `CoreRely` on Ops 0, 3, 4, 5, 10, empty `ix`, and invalid ops (`≥ 11`). -/
-theorem governance_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
+/-- `GovernanceModule.dispatch` satisfies `CoreRely` on every instruction, refusals included, when the CPI handler is
+    nested-policy conforming. -/
+theorem governance_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
-    (hOp : ix.size = 0 ∨ byteArrayRead ix 0 = 0 ∨ byteArrayRead ix 0 = 3 ∨
-      byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 10 ∨
-      11 ≤ (byteArrayRead ix 0).toNat) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.dispatch ms sg ix hCpi) := by
-  refine dispatch_coreRely_of_cases fun sPost hRun => ?_
-  rw [Percolator.Governance.Proofs.Lock.dispatch_eq] at hRun
-  obtain ⟨hPos, h, row, h3⟩ := dispatchRows_row (st := serializeTxWithCpi c ms sg ix pid hCpi) (pid := pid) hB rfl hRun
-  refine ⟨hPos, h, h3, ?_⟩
-  replace hOp := hOp.resolve_left (Nat.ne_of_gt hPos)
-  generalize byteArrayRead ix 0 = op at row hOp
-  simp only [Percolator.GovernanceModule.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at row
-  rcases row with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact gov_op0_coreRely hNe hSys hSpl hB live
-  · exact absurd hOp (by decide)
-  · exact absurd hOp (by decide)
-  · exact gov_op3_coreRely hNe hSys hSpl hB live
-  · exact gov_op4_coreRely hNe hSys hSpl hB live
-  · exact gov_op5_coreRely hNe hSys hSpl hB live
-  · exact absurd hOp (by decide)
-  · exact absurd hOp (by decide)
-  · exact absurd hOp (by decide)
-  · exact absurd hOp (by decide)
-  · exact gov_op10_coreRely hNe hSys hSpl hB live
+    (ids : HandlerExternal.ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi)
+    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
+    CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.dispatch ms sg ix hCpi) :=
+  Governance.Proofs.CoreRely.coreRely ids policy hB live
 
 /-- `IncentivesModule.dispatch` satisfies `CoreRely` on every instruction, refusals included, when the CPI handler is
     nested-policy conforming. -/
@@ -219,9 +196,6 @@ def CompanionNonCpiOp (p : Prog) (ix : ByteArray) : Prop := match p with
   | .insurance => ix.size = 0 ∨ (byteArrayRead ix 0 ≠ 0 ∧ byteArrayRead ix 0 ≠ 1 ∧ byteArrayRead ix 0 ≠ 2)
   | .vault => ix.size = 0 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 6 ∨ 10 ≤ (byteArrayRead ix 0).toNat
   | .reward => ix.size = 0 ∨ byteArrayRead ix 0 = 0 ∨ 5 ≤ (byteArrayRead ix 0).toNat
-  | .governance => ix.size = 0 ∨ byteArrayRead ix 0 = 0 ∨ byteArrayRead ix 0 = 3 ∨
-      byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 10 ∨
-      11 ≤ (byteArrayRead ix 0).toNat
   | _ => True
 
 /-- **Unified non-Core-CPI companion `CoreRely` discharge** (ZERO `CoreRely` premise!):
@@ -231,18 +205,21 @@ theorem companion_nonCpi_coreRely {w : TypedWorld} {extId : Prog → Pubkey} {p 
     {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hp : p ≠ .core) (hNe : extId p ≠ w.progId) (hSys : extId p ≠ Pubkey.zero) (hSpl : extId p ≠ splTokenProgId)
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) (hOp : CompanionNonCpiOp p ix)
-    (hInc : p = .incentives → HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi) :
+    (declared : p = .governance ∨ p = .incentives →
+      HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi) :
     CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi) := by
   cases p
   case core => exact absurd rfl hp
-  case limitMatcher => exact coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)
+  case limitMatcher => exact coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)
   case oracleAmm => exact coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)
   case insurance => exact insurance_nonCpi_coreRely hNe hSpl hB live hOp
   case vault => exact vault_nonCpi_coreRely hNe hSys hSpl hB live hOp
   case reward => exact reward_nonCpi_coreRely hNe hSys hSpl hB live hOp
-  case governance => exact governance_nonCpi_coreRely hNe hSys hSpl hB live hOp
+  case governance =>
+    obtain ⟨ids, policy⟩ := declared (.inl rfl)
+    exact governance_coreRely ids policy hB live
   case incentives =>
-    obtain ⟨ids, policy⟩ := hInc rfl
+    obtain ⟨ids, policy⟩ := declared (.inr rfl)
     exact incentives_coreRely ids policy hB live
 
 open Lean Elab Command in

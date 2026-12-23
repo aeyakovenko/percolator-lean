@@ -32,6 +32,26 @@ collect() {
   done
 }
 
+# Hygiene audit of the changed proof files that were built. The full audit imports a root: only the full build runs it.
+audit() {
+  local m ns names reviewed file ns_line='^namespace (Percolator\.(Verify|Core\.Kernels\.Specs)[A-Za-z0-9_.]*) *$'
+  # names that a person has checked
+  reviewed=$(sed -n '/def reviewedFor/,/filter/p' Percolator/Verify/TypedHygieneCheck.lean 2>/dev/null)
+  file=$(mktemp --suffix=.lean)
+  for m in $(git diff --name-only --diff-filter=d "$base" -- 'Percolator/Verify/*.lean' | modules); do
+    [[ " ${build[*]} " = *" $m "* ]] || continue
+    { printf 'import %s\n' "$m" LeanSVM.Verify.Hygiene
+      for ns in $(sed -nE "s/$ns_line/\1/p" "${m//.//}.lean" | sort -u); do
+        names=$(grep -oE "\`${ns//./\\.}\.[A-Za-z0-9_.]+" <<<"$reviewed" | paste -sd, || true)
+        echo "#eval LeanSVM.Verify.Hygiene.auditNamespace \"$ns.\" (allowEmpty := true) (reviewed := [$names])"
+      done; } >"$file"
+    if ! grep -q '^#eval' "$file"; then echo "NOTE $m: no namespace that the audit knows"; continue; fi
+    nice -n 10 lake build LeanSVM.Verify.Hygiene && nice -n 10 lake env lean "$file" ||
+      { echo "the hygiene audit refuses $m"; rm -f "$file"; exit 1; }
+  done
+  rm -f "$file"
+}
+
 while :; do
   if [ $list = 0 ]; then
     [ -z "$(git status --porcelain -uno)" ] || { echo "commit your changes first"; exit 2; }
@@ -45,6 +65,11 @@ while :; do
     if [ -f scripts/check_new_core_imports.py ]; then
       python3 -B scripts/check_new_core_imports.py || { echo "the new Core imports the old one"; exit 1; }
     fi
+    if [ -f scripts/ops_table.py ]; then
+      python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
+    fi
+    ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
+      { echo "main takes no wip commits: reword the titles above"; exit 1; }
   fi
   collect
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"
@@ -58,6 +83,7 @@ while :; do
   [ $list = 0 ] || exit 0
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
   [ ${#build[@]} = 0 ] || nice -n 10 lake build --wfail "${build[@]}"
+  audit
   git fetch -q origin
   [ "$(git rev-parse origin/main)" != "$main" ] || break
   echo "origin/main has moved: once more"

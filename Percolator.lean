@@ -6,8 +6,6 @@ import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.Matchers.Impl.OracleAmmDsl
-import Percolator.LimitMatcher
-import Percolator.Matchers.Impl.LimitMatcherDsl
 import Percolator.OracleAdapter
 import Percolator.Oracle.Impl.AdapterDsl
 import Percolator.RewardModule
@@ -23,8 +21,6 @@ import Percolator.Vault.Proofs.SetVaultMatcher
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule
-import Percolator.Governance.Impl.GovDsl
-import Percolator.Governance.Proofs.GovDslEq
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
@@ -199,10 +195,10 @@ import Percolator.Reward.Proofs.SubmitBidWorks
 import Percolator.Reward.Proofs.SubmitBidWrites
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Abi.Governance
-import Percolator.Governance.Proofs.GovernanceNV
+import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.Insurance
 import Percolator.Insurance.Audit.InsuranceCpi
-import Percolator.Insurance.Audit.InsuranceDeposit
+import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.CrossAudit
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Insurance.Abi.InsuranceCpi
@@ -231,6 +227,8 @@ import Percolator.Matchers.Abi.OracleAmmMatcher
 import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Matchers.Proofs.OracleAmmAdd
 import Percolator.Matchers.Proofs.OracleAmmParams
+import Percolator.Matchers.Proofs.LimitExample
+import Percolator.Matchers.Proofs.LimitReturn
 import Percolator.Audit.CrossProgramCustody
 import Percolator.Audit.ExitStep
 import Percolator.Audit.ExitStepShort
@@ -248,7 +246,6 @@ import Percolator.Audit.ExitStepChain
 import Percolator.Audit.ExitStepQueueChains
 import Percolator.Audit.Program
 import Percolator.Audit.ProgramInstancesOracle
-import Percolator.Audit.ProgramInstances
 import Percolator.Audit.ProgramInstancesMatchers
 import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsFirstDeposit
@@ -257,7 +254,6 @@ import Percolator.Verify.VaultAmmExitTrigger
 import Percolator.Verify.OracleAmmExit
 import Percolator.Audit.ExitStepWitnesses
 import Percolator.Audit.ProgramInstancesOracleAmm
-import Percolator.Audit.ProgramInstancesGovWitness
 import Percolator.Core.Audit.Risk
 import Percolator.Verify.RiskArith
 import Percolator.Core.Proofs.RiskInstances

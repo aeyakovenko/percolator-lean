@@ -160,7 +160,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
   let op ← loadU8 ix.ptr 0
   if op == 0 then handleInitPool input
-  else if op == 1 then handleDeposit input
+  else if op == 1 then depositEntry input
   else if op == 2 then handleWithdraw input
   else if op == 3 then closeReceiptEntry input
   else if op == 4 then requestEntry input

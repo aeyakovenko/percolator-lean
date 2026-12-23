@@ -12,7 +12,7 @@ open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate comp
 def expectedElfSize : Nat := 32688
 def expectedSha256Hex : String := "8cd7bab33405fcfbc71cbb5a0ec7a85eeeb576443b6ebacef0a43771b0c40044"
 def rows : OpcodeRows :=
-  [(0, handleInitPool), (1, handleDeposit),
+  [(0, handleInitPool), (1, depositEntry),
     (2, handleWithdraw), (3, closeReceiptEntry),
     (4, requestEntry), (5, cancelEntry), (6, forfeitEntry)]
 checked_dispatch dispatch_eq_of_opcode for InsuranceModule.dispatch with rows else PErr.invalidInstruction

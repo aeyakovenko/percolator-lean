@@ -1,6 +1,5 @@
 import Percolator.Matchers.Audit.Common
 import Percolator.Matchers.Proofs.Matcher
-import Percolator.Matchers.Proofs.LimitMatcherSvm
 import Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
 import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 
@@ -8,13 +7,14 @@ import Percolator.Matchers.Proofs.OracleAmmMatcherDslEq
 # Percolator.Matchers.Proofs.MatcherCalleeContract
 
 Unified Op 23 (`TradeWithMatcher`) callee contract proofs:
-1. Chain-level `MatcherReturnOk` corollaries for ALL 3 companion matchers
-   (`matcher_returns_ok`, `limitMatcher_returns_ok`, `oracleAmm_returns_ok`).
+1. Chain-level `MatcherReturnOk` corollaries for both quote matchers
+   (`matcher_returns_ok`, `oracleAmm_returns_ok`). The Limit book's is
+   `Percolator.LimitBook.Proofs.limitMatcher_returns_ok` (`Proofs.LimitReturn`).
 2. Generic `cpi_of_dispatch` bridge lifting ANY `MatcherDispatchSvmSpec`-certified
    matcher `dispatch` to `MatcherCpiReturnOk` over `calleeLinkedProgramCpiHandler`
    so Core Op 23 can consume `MatcherCpiReturnOk` directly with zero assumed CPI laws.
-3. Concrete `cpi_of_dispatch` instantiations for all 3 companion matchers
-   (`matcher_cpi_returns_ok`, `limitMatcher_cpi_returns_ok`, `oracleAmm_cpi_returns_ok`).
+3. Concrete `cpi_of_dispatch` instantiations for both
+   (`matcher_cpi_returns_ok`, `oracleAmm_cpi_returns_ok`).
 -/
 namespace Percolator.Matchers.Proofs
 
@@ -23,7 +23,7 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator Percolator.Matchers.Impl Percolator.Matchers.Audit
 
-/-! ### 1. Chain-Level Unified `MatcherReturnOk` Corollaries (M3, L3, A2) -/
+/-! ### 1. Chain-Level Unified `MatcherReturnOk` Corollaries (M3, A2) -/
 
 /-- PropAMM (M3) implies the unified Op 23 `MatcherReturnOk` contract whenever
     `ix[24..32) = preSeq + 1` and buying legs have Ask headroom (`PropAskHeadroom ix`). -/
@@ -52,30 +52,6 @@ theorem matcher_returns_ok
         (byteArrayRead ix (32 + j * 48 + 1)) with
     | false => exact Or.inl rfl
     | true => exact Or.inr (hHead j hj hSide)
-
-/-- LimitMatcher (L3) unconditionally implies the unified Op 23 `MatcherReturnOk` contract
-    whenever `ix[24..32) = preSeq + 1`. -/
-theorem limitMatcher_returns_ok
-    (hL3 : LimitFillCallerAuthReturnAndFrame)
-    {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {preSeq : UInt64}
-    (hB : AgaveTxBounds c ms sg ix) (hLive : Live c ms)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 2)
-    (hOk : limitMatcherOk c pid ms sg ix = true)
-    (hSeq : byteArrayReadU64 ix 24 = preSeq + 1) :
-    ∃ ctx sysvarIx lpPfl rest, ms = ctx :: sysvarIx :: lpPfl :: rest ∧
-      MatcherReturnOk c (runLimitMatcher c pid ms sg ix) ctx.key ix preSeq := by
-  obtain ⟨ctx, sysvarIx, lpPfl, rest, ctx', _, hMs, _, _, _, _, _, _, _, _, _, _, _, _,
-    hK1, hK8, hFits, hLook, _, hRet, hLegs, _, _, _, _, _, hFrame⟩ :=
-    hL3 c pid ms sg ix hB hLive hPos hOp hOk
-  refine ⟨ctx, sysvarIx, lpPfl, rest, hMs, ctx', hLook, hK1, hK8, hFits, ?_, ?_, hFrame⟩
-  · rw [← hSeq]
-    exact hRet
-  · intro j hj
-    have hL := hLegs j hj
-    unfold LimitFillLegBound at hL
-    obtain ⟨_, _, _, hExecPos, hExecLe, _, hFLe, _, _⟩ := hL
-    exact ⟨hExecPos, hExecLe, hFLe⟩
 
 /-- OracleAmmMatcher (A2) unconditionally implies the unified Op 23 `MatcherReturnOk` contract
     whenever `ix[24..32) = preSeq + 1`. -/
@@ -363,7 +339,7 @@ theorem cpi_of_dispatch
         subst hEq
         assumption
 
-/-! ### 3. Concrete `MatcherDispatchSvmSpec` & `cpi_of_dispatch` Instantiations (All 3 Matchers) -/
+/-! ### 3. Concrete `MatcherDispatchSvmSpec` & `cpi_of_dispatch` Instantiations (Both Quote Matchers) -/
 
 /-- `Percolator.Matcher.dispatch` satisfies `MatcherDispatchSvmSpec` under `PropCpiAskHeadroom`
     (with `0 < inv.dataLen ∧ mem inv.dataPtr = 2 ∧ inv.dataPtr + inv.dataLen ≤ 2^64`). -/
@@ -621,167 +597,6 @@ theorem matcher_cpi_returns_ok
     MatcherCpiReturnOk mem proposedMem inv ctxInfo preSeq := by
   have ⟨_, _, _, _, _, _, _, _, _, hInvNW, hPos, hOp, _, _⟩ := hPre
   exact cpi_of_dispatch matcher_dispatch_svm_spec hProg hPre ⟨hPos, hOp, hInvNW, hHead⟩ hOk
-
-/-- `Percolator.LimitMatcher.dispatch` unconditionally satisfies `MatcherDispatchSvmSpec` on Op 2. -/
-theorem limitMatcher_dispatch_svm_spec :
-    MatcherDispatchSvmSpec Percolator.LimitMatcher.dispatch
-      (fun mem inv => 0 < inv.dataLen.toNat ∧ mem inv.dataPtr = 2) := by
-  intro calleeProgId mem inv cs cs' _ ⟨hPos, hOp⟩ hM hv hRun
-  have hP := hv.parseIxOnly_valid
-  have hB0 : cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8) = 2 := by
-    have h := marshalCpiCalleeState_ix_byte hM (off := 0) hPos
-    simpa [u64_add_0, SvmState.readU8, hOp] using h
-  have hSp : cs.stackSp = STACK_MEM_HI := (marshalCpiCalleeState_fields hM).2.2.1
-  have hDisp : Percolator.LimitMatcher.handleFillOrders ACC_MEM_LO cs = .ok () cs' := by
-    unfold Percolator.LimitMatcher.dispatch at hRun
-    obtain ⟨r, s1, hp, hRun⟩ := step_bind hRun
-    cases hP.symm.trans hp
-    obtain ⟨_, s2, hReq, hRun⟩ := step_bind hRun
-    rw [ReadOnly.require _ _ hReq] at hRun
-    obtain ⟨op, s3, hL, hRun⟩ := step_bind hRun
-    cases hL
-    have hZ : afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 0 =
-        afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 := UInt64.add_zero _
-    rw [hZ, hB0] at hRun
-    simpa using hRun
-  have hParse3 : ∃ ctx sys lp ix progId,
-      Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts cs = .ok (ctx, sys, lp, ix, progId) cs := by
-    rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
-    unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
-    obtain ⟨⟨ctx, sys, lp, ix, progId⟩, s1, hp, _⟩ := step_bind hDisp
-    exact ⟨ctx, sys, lp, ix, progId, by rwa [(Input.parseStrict3_sound _ _ _ _ _ _ _ _ _ hp).1] at hp⟩
-  obtain ⟨ctxV, sysV, lpV, ixS, progV, hParse3⟩ := hParse3
-  obtain ⟨_, hLen3, hA0, _, _, hIxEq, _, hNd0, _, _⟩ := hv.parseStrict3_ok hParse3
-  have hNPos : 0 < (cpiCalleeAccSpecs mem inv).length := by omega
-  have hSlot0 := hv.slotsValid 0 hNPos
-  unfold ValidAccSlot at hSlot0
-  simp only [hNd0, Bool.false_eq_true, ↓reduceIte] at hSlot0
-  have hNoWrap := hv.noWrap
-  have hAcc0 := hv.accPtr_toNat (k := 0) (by omega)
-  have hAcc1 := hv.accPtr_toNat (k := 1) (by omega)
-  have hAfter := afterAccsPtr_toNat hv
-  have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hIxPtr : (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat =
-      ACC_MEM_LO.toNat + 8 + totalAccsBytes (cpiCalleeAccSpecs mem inv) + 8 := by
-    rw [u64_add_toNat_noWrap (by
-      rw [hAfter, h8]
-      omega), hAfter, h8]
-  have hCtxSz : ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen = LimitMatcher.BookOff.size := by
-    rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp
-    unfold Percolator.LimitMatcher.Ref.handleFillOrders at hDisp
-    svm_symexec hDisp
-    cases hParse3.symm.trans hparse
-    rw [hA0] at hreq_3
-    exact hSlot0.2.2.2.2.2.2.2.1.symm.trans hreq_3
-  have hCtxOff : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 + 896 ≤
-      (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat := by
-    have hStep0 : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 +
-        ((cpiCalleeAccSpecs mem inv)[0]'hNPos).dataLen.toNat ≤
-        (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat :=
-      accPtr_nondup_step hv (k := 0) hNPos hNd0
-    have hLe := accPtr_le_afterAccs hv (k := 1) (by omega)
-    rw [hCtxSz] at hStep0
-    have : LimitMatcher.BookOff.size.toNat = 896 := rfl
-    omega
-  have hD088 : (dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0)).toNat =
-      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0).toNat + 88 := by
-    change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0 + 88).toNat = _
-    have h88 : (88 : UInt64).toNat = 88 := rfl
-    rw [u64_add_toNat_noWrap (by omega), h88]
-  have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hK1, hK8, hKFits, hMag, hSt, hSeq, hLegs, _, hFrame⟩ :=
-    fillOrders_svm hParse3 hDisp (by
-      rw [hA0]
-      omega) (by
-      rw [hA0]
-      omega) (by
-      rw [hIxEq]
-      dsimp only
-      omega) (by
-      rw [hIxEq]
-      dsimp only
-      omega) (by
-      rw [hA0, hIxEq]
-      dsimp only
-      omega) (by
-      rw [hSp]
-      show 1536 ≤ STACK_MEM_HI.toNat
-      decide) (by
-      rw [hSp]
-      exact Nat.le_refl _)
-  simp only [hA0, hIxEq] at hK1 hK8 hKFits hMag hSt hSeq hLegs hFrame
-  have hKeq : (cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 1)).toUInt64.toNat =
-      (cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 1)).toNat := rfl
-  have hSz0Opt : ((cpiCalleeAccSpecs mem inv)[0]?.map (·.dataLen.toNat) |>.getD 0) = 896 := by
-    rw [List.getElem?_eq_getElem hNPos]
-    simp [hCtxSz, LimitMatcher.BookOff.size]
-  rw [hKeq] at hK1 hK8 hKFits
-  refine ⟨hK1, hK8, hKFits, by
-    rw [hSz0Opt]
-    omega, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [LimitMatcher.BookOff.magic, u64_add_0] using hMag
-  · exact hSt
-  · exact hSeq
-  · intro j hj
-    have hLeg := hLegs (UInt64.ofNat j) (UInt64.lt_iff_toNat_lt.mpr (by
-      rw [u64_ofNat_small_toNat (by omega), hKeq]
-      exact hj))
-    have h16 : (16 : UInt64).toNat = 16 := rfl
-    have h8n : (8 : UInt64).toNat = 8 := rfl
-    have h48 : (48 : UInt64).toNat = 48 := rfl
-    have h32 : (32 : UInt64).toNat = 32 := rfl
-    have hB16 : LimitMatcher.BookOff.quotesBase.toNat = 16 := rfl
-    have hQ1 : LimitMatcher.BookOff.quotesBase + UInt64.ofNat j * 16 = UInt64.ofNat (16 + j * 16) := by
-      apply UInt64.toNat_inj.mp
-      have hM : (UInt64.ofNat j * 16).toNat = j * 16 := by
-        rw [MathAuto.toNat_mul_eq (by
-          rw [u64_ofNat_small_toNat (by omega), h16]
-          omega), u64_ofNat_small_toNat (by omega), h16]
-      rw [u64_add_toNat_noWrap (by omega), hB16, hM, u64_ofNat_small_toNat (by omega)]
-    have hQ2 : LimitMatcher.BookOff.quotesBase + UInt64.ofNat j * 16 + 8 = UInt64.ofNat (16 + j * 16 + 8) := by
-      apply UInt64.toNat_inj.mp
-      rw [hQ1, u64_add_toNat_noWrap (by
-        rw [u64_ofNat_small_toNat (by omega), h8n]
-        omega), u64_ofNat_small_toNat (by omega), h8n, u64_ofNat_small_toNat (by omega)]
-    have hO16 : afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 32 + UInt64.ofNat j * 48 + 16 =
-        afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + UInt64.ofNat (32 + j * 48 + 16) := by
-      have hFitsJ : (j + 1) * 48 ≤
-          (cs.readU8 (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 1)).toNat * 48 :=
-        Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hj)
-      apply UInt64.toNat_inj.mp
-      have hM : (UInt64.ofNat j * 48).toNat = j * 48 := by
-        rw [MathAuto.toNat_mul_eq (by
-          rw [u64_ofNat_small_toNat (by omega), h48]
-          omega), u64_ofNat_small_toNat (by omega), h48]
-      have hA32 : (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 32).toNat =
-          (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat + 32 :=
-        u64_add_toNat_noWrap (by
-          rw [h32]
-          omega)
-      have hA48 : (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + 32 + UInt64.ofNat j * 48).toNat =
-          (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8).toNat + 32 + j * 48 := by
-        rw [u64_add_toNat_noWrap (by omega), hA32, hM]
-      rw [u64_add_toNat_noWrap (by omega), hA48, h16, u64_add_ofNat_toNat_noWrap (by omega)]
-      omega
-    dsimp only at hLeg ⊢
-    rw [hQ2, hQ1, hO16] at hLeg
-    exact ⟨hLeg.2.2.2.1, hLeg.2.2.2.2.1, hLeg.2.2.2.2.2.2.1⟩
-  · rw [hSz0Opt]
-    exact hFrame
-
-/-- LimitMatcher (`Percolator.LimitMatcher.dispatch`) unconditionally satisfies
-    `MatcherCpiReturnOk` via `cpi_of_dispatch`. -/
-theorem limitMatcher_cpi_returns_ok
-    {calleeProgId : Pubkey} {fallback : VerifyCpiHandler}
-    {mem proposedMem : UInt64 → UInt8} {inv : CpiInvocation}
-    {ctxInfo : CpiAccountInfo} {preSeq : UInt64}
-    (hProg : isProgInv calleeProgId mem inv)
-    (hPre : MatcherCpiCallPre mem inv ctxInfo preSeq)
-    (hOk : calleeLinkedProgramCpiHandler calleeProgId Percolator.LimitMatcher.dispatch fallback mem inv =
-      (0, proposedMem)) :
-    MatcherCpiReturnOk mem proposedMem inv ctxInfo preSeq := by
-  have ⟨_, _, _, _, _, _, _, _, _, _, hPos, hOp, _, _⟩ := hPre
-  exact cpi_of_dispatch limitMatcher_dispatch_svm_spec hProg hPre ⟨hPos, hOp⟩ hOk
 
 /-- `Percolator.OracleAmmMatcher.dispatch` unconditionally satisfies `MatcherDispatchSvmSpec` on Op 2. -/
 theorem oracleAmm_dispatch_svm_spec :

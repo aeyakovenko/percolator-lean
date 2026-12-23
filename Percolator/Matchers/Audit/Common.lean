@@ -4,8 +4,8 @@ import LeanSVM.Verify.CalleeLink
 /-!
 # Percolator.Matchers.Audit.Common
 
-Unified Op 23 (`TradeWithMatcher`) callee contract shared across all three companion matcher
-programs (`Percolator.Matcher`, `Percolator.LimitMatcher`, `Percolator.OracleAmmMatcher`):
+Unified Op 23 (`TradeWithMatcher`) callee contract shared across the matcher programs
+(`Percolator.Matcher`, `Percolator.LimitBook`, `Percolator.OracleAmmMatcher`):
 
 1. `MatcherReturnOk`: Chain-level return header (`magic = MAGIC_MRET`, `status = 0`,
    `seq = preSeq + 1`), per-leg price/fill bounds (`0 < execP ≤ MAX_PRICE`, `fillQ ≤ maxQty`),

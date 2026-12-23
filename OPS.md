@@ -3,9 +3,9 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 86 operations are done.**
+**11 of 85 operations are done.**
 5 more are declared from the input on, but in an older handler form.
-17 more run a declared handler that still gets its accounts from code by hand.
+14 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -19,7 +19,7 @@ holds old and new code side by side, so it gets no number.
 |---|---:|---:|---:|
 | Core | 0 of 21 | in transition | in transition |
 | Insurance | 0 of 7 | in transition | in transition |
-| Governance | 8 of 11 | in transition | in transition |
+| Governance | 8 of 10 | in transition | in transition |
 | Incentives | 0 of 14 | in transition | in transition |
 | Vault | 0 of 10 | in transition | in transition |
 | Reward | 0 of 5 | in transition | in transition |
@@ -90,13 +90,12 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
-| Governance 4 | CastVote | no | - | before | only the escrow ledger |
+| Governance 4 | CastVote | yes | - | not yet | all |
 | Governance 5 | FinalizeProposal | yes | - | 6a6eb3ff | all |
-| Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
-| Governance 7 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
-| Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
-| Governance 9 | CloseProposal | yes | - | 6a6eb3ff | all |
-| Governance 10 | VetoProposal | yes | - | 6a6eb3ff | all |
+| Governance 6 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
+| Governance 7 | CloseVoteRecord | yes | - | not yet | all |
+| Governance 8 | CloseProposal | yes | - | 6a6eb3ff | all |
+| Governance 9 | VetoProposal | yes | - | 6a6eb3ff | all |
 | Incentives 0 | Init | yes | - | not yet | all |
 | Incentives 1 | OpenPool | yes | - | not yet | all |
 | Incentives 2 | Submit | yes | - | not yet | all |
@@ -138,9 +137,9 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | OracleAmm 2 | Quote | no | - | before | no Works |
 | OracleAmm 3 | RequestExit | accounts by hand | - | before | no Works |
 | OracleAmm 4 | CancelExit | accounts by hand | - | before | no Works |
-| LimitMatcher 0 | InitBook | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 1 | PlaceOrder | no | limit-277 | before | no Works |
-| LimitMatcher 2 | FillOrders | no | limit-277 | before | no Works |
-| LimitMatcher 3 | CancelOrder | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 4 | CancelAll | accounts by hand | limit-277 | before | no Works |
-| LimitMatcher 5 | CrankTrailing | no | limit-277 | before | no Works |
+| LimitMatcher 0 | InitBook | yes | - | not yet | all |
+| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
+| LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |
+| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
+| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
+| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |

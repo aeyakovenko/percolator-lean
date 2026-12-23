@@ -1,7 +1,7 @@
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Governance.Audit.Close
-import Percolator.Governance.Proofs.LockPromises
+import Percolator.Governance.Proofs.Lock
 
 /-!
 # Proofs of `Governance/Audit/Close.lean`
@@ -43,7 +43,7 @@ theorem silent {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler
     run fits
   exact made.symm.trans silent
 
-/-! ### Op 7 -/
+/-! ### Op 6 -/
 
 section Escrow
 variable (d : Audit.CloseEscrow)
@@ -55,12 +55,12 @@ theorem escrow_eq : handleCloseVoteEscrow = exactly 2
     (Handler.entry (fun now => (emptyEscrow now).closes 0 (1 : Fin 2)) getClockSlot GErr.aliased) Err.invalidArgument :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem escrow_member : ((7 : UInt8), exactly 2
+theorem escrow_member : ((6 : UInt8), exactly 2
     (Handler.entry (fun now => (emptyEscrow now).closes 0 (1 : Fin 2)) getClockSlot GErr.aliased)
     Err.invalidArgument) ∈ rows := by
   rw [← escrow_eq]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _
-    (List.Mem.tail _ (List.Mem.head _)))))))
+    (List.Mem.head _))))))
 
 theorem signer_iff : ({ signer := true, writable := true } : AccountSpec (Fin 2)).Sat d.inputs 1 ↔
     d.owner.writable ∧ d.owner.signed := by
@@ -134,7 +134,7 @@ theorem escrow_effect : CloseEscrow.Effect := by
 
 end Escrow
 
-/-! ### Op 9 -/
+/-! ### Op 8 -/
 
 section Proposal
 variable (d : Audit.CloseProposal)
@@ -148,12 +148,12 @@ theorem proposal_eq : handleCloseProposal = exactly 3
     Err.invalidArgument :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem proposal_member : ((9 : UInt8), exactly 3
+theorem proposal_member : ((8 : UInt8), exactly 3
     (Handler.entry (fun now => (failedProposal now).closes 0 (2 : Fin 3)) getClockSlot GErr.aliased)
     Err.invalidArgument) ∈ rows := by
   rw [← proposal_eq]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _
-    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))))
+    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))
 
 theorem receiver_iff : ({ writable := true } : AccountSpec (Fin 3)).Sat d.inputs 2 ↔ d.receiver.writable := by
   refine ⟨fun sat => sat.writable rfl, fun is => ?_⟩

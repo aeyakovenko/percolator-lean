@@ -529,7 +529,7 @@ theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (h
   | core => exact absurd rfl hp
   | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
-      (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
+      (coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
   | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
       (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)), .refl s⟩
@@ -566,7 +566,7 @@ def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .cor
       → SPL v1 via `linkedCore`),
     - `.vault` / `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
       discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). For
-      `.incentives` these are all its ops, under a nested-policy conforming CPI handler. -/
+      `.governance` and `.incentives` these are all their ops, under a nested-policy conforming CPI handler. -/
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
   | .limitMatcher | .oracleAmm =>
@@ -581,7 +581,7 @@ def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := ma
       extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
       ExitViewAuto.ExistingFunded c ms ∧
       Promise6ProgCompanionCpi.CompanionNonCpiOp p ix ∧ linked = [] ∧
-      (p = .incentives →
+      (p = .governance ∨ p = .incentives →
         Percolator.Verify.HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi)
 private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
     OpContract (progIdOf w extId p) p.dispatch op where
@@ -622,14 +622,14 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     case core => exact absurd rfl hp
     case limitMatcher =>
       exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
-        (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
+        (LimitBook.Proofs.limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
     case oracleAmm =>
       exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
         (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
     case insurance =>
       rcases hAdm with ⟨hNe, hSys, hSpl, live, hOp, hL⟩ | hLink
       · exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
-          (extId := extId) hp hNe hSys hSpl hB live hOp (fun h => nomatch h)))
+          (extId := extId) hp hNe hSys hSpl hB live hOp (fun h => h.elim nofun nofun)))
       · rw [hpId] at hRun
         exact Or.inr fun hInv => Promise6ProgLinkedCpi.linkedInsWithdraw_preserves_inv_and_buckets hLink hRun hInv
     all_goals
@@ -788,7 +788,7 @@ theorem compiled_6prog_refinement_witness :
   obtain ⟨s₁', hR₁, hOp₁⟩ := core_compiled_refines_opStep concreteTypedWorld S.bounds hPol h22 hSig hScp hR₀
   have hR₂ : Percolator6ChainRel concreteTypedWorld witC₂ s₁' := rely_preserves_rel hR₁
     (executeChainTxnWithCpi_slot ..) (coreRely_of_external (by decide)
-      (limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) (.nil _) _ _ _))
+      (LimitBook.Proofs.limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) (.nil _) _ _ _))
   have hNeC : witC₁ ≠ wChain := fun hEq => by
     have h100 : (dexOf (wChain.acctOrEmpty concreteTypedWorld.dexKey)).vaultBalance.toNat = 100 :=
       hR₀.coreVaultEq.symm
@@ -1016,7 +1016,7 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid} {q : QueueShape
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
   refine local_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner q, sg⟩)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ core token funds
-  exact fun _ ne => ⟨ne, InsuranceModule.cancel.toUpdateEv.foreign _ _ ne⟩
+  exact fun _ ne => ⟨ne, cancelAs.toUpdateEv.foreign _ _ ne⟩
 
 /-- Both queueing and rejection preserve custody on any opcode 4 instruction. -/
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : QueueShape}
@@ -1027,7 +1027,7 @@ theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : 
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
   refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt q, sg⟩)
     (w := w) (c := c) .insurance rfl (request_refines S tag) ?_ core token funds
-  exact fun _ ne => ⟨ne, InsuranceModule.request.toUpdateEv.foreign _ _ ne⟩
+  exact fun _ ne => ⟨ne, requestAs.toUpdateEv.foreign _ _ ne⟩
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
 def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=

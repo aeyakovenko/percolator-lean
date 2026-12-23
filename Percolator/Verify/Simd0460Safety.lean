@@ -4,7 +4,6 @@ import Percolator.Core.Impl.VaultPayoutsDsl
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Proofs.SimpleOpsDsl
 import Percolator.Governance.Proofs.Decide
-import Percolator.Governance.Proofs.Helpers
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.ClaimResolvedDslSpec
 import Percolator.Verify.InsuranceContract
@@ -21,7 +20,7 @@ read safety and growth-reserve poisoning invariance across Percolator (imports
 `Percolator.Verify.Simd0460DslSafety` for all `VerifiedHandlerEv` proofs):
 1. `GrowthReserveIndependent` over `serializeTx` (`poisonSlotGrowthReserve`) for the enumerated Core
    `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `VerifiedCloseHandlerSilent`
-   handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 10, Insurance Ops 2, 3, 4
+   handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 9, Insurance Ops 2, 3, 4
    (`Withdraw`, `CloseReceipt`, `RequestWithdraw`), and PercolatorVault Ops 3, 5, 6
    (`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`).
 2. Standalone `Simd0460.StrictM` guard-pattern models mirroring each `#235` guarded site's exact
@@ -42,7 +41,7 @@ namespace Percolator.Verify.Simd0460Safety
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.Simd0460
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.Core.Impl Percolator.Governance.Impl Percolator.GovernanceModule
+open Percolator Percolator.Core.Impl Percolator.GovernanceModule
 
 /-! ### 1. Growth-Reserve Poisoning Invariance & Guarded `StrictM` Combinators -/
 
@@ -370,9 +369,9 @@ theorem insuranceRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMet
     (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 4 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant Percolator.InsuranceModule.request.toUpdateEv.read b index k noise :=
-  growthReserve_poison_invariant Percolator.InsuranceModule.request.toUpdateEv.read b index full hLen
-    (Percolator.Insurance.Proofs.RequestRun.request_bounded _ hLen) k hkNd noise
+    TxPoisonInvariant (Percolator.InsuranceModule.request 0).toUpdateN.read b index k noise :=
+  growthReserve_poison_invariant (Percolator.InsuranceModule.request 0).toUpdateN.read b index full hLen
+    (Percolator.Insurance.Proofs.RequestRun.request_bounded 0 _ hLen) k hkNd noise
 
 theorem insuranceClose_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

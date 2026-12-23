@@ -31,7 +31,7 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .oracleAmmMatcher => OracleAmmMatcher.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
   | .matcher => Matcher.dispatch
-  | .limitMatcher => LimitMatcher.dispatch
+  | .limitMatcher => LimitBook.entry
   | .evilMatcher => EvilMatcher.handleEvil
 
 /-- Opcode rows `(opcode, handler)` of the ten companion programs that dispatch on the first data byte.
@@ -94,9 +94,9 @@ theorem routes_dispatch_ok {t : CertifiedTarget} {input : Ptr} {s post : SvmStat
     (hR : Routes t input s h) (hRun : h input s = .ok () post) : dispatchOf t input s = .ok () post :=
   dispatch_iff_routes.mpr ⟨h, hR, hRun⟩
 
-/-- The 65 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
+/-- The 64 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
 theorem table_row_count :
-    (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 7, 5, 11, 14, 2, 4, 3, 3, 6, 0] := rfl
+    (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 7, 5, 10, 14, 2, 4, 3, 3, 6, 0] := rfl
 
 /-! ## 2. Handler success implies the certified ELF halts with the same post-state -/
 

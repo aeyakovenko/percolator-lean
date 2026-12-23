@@ -13,7 +13,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler 
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Audit
 open Percolator.Governance.Proofs.Lock (u32_low dispatch_eq)
-open Percolator.Governance.Proofs.Propose (byte4 byte5)
+open Percolator.Governance.Proofs.Propose (byte4)
 open GovernanceModule.OpenRealm (handler vaultAuthority)
 
 /-! ### The address of the vault authority -/
@@ -175,11 +175,7 @@ theorem head_magic (bump : UInt8) : (GovernanceModule.OpenRealm.headWord bump).t
   ext i hi
   simp
 
-theorem head_version (bump : UInt8) : (GovernanceModule.OpenRealm.headWord bump >>> 32).toUInt8 = 1 := by
-  revert bump
-  decide +kernel
-
-theorem head_bump (bump : UInt8) : (GovernanceModule.OpenRealm.headWord bump >>> 40).toUInt8 = bump := by
+theorem head_bump (bump : UInt8) : (GovernanceModule.OpenRealm.headWord bump >>> 32).toUInt8 = bump := by
   revert bump
   decide +kernel
 
@@ -193,15 +189,15 @@ abbrev realmWords (bump : UInt8) (mint vault : Pubkey) (period : UInt64) : Contr
 /-- They are all the fields of a realm. -/
 theorem realm_all (a : ChainAcct) (size : a.data.size = 88) (bump : UInt8) (mint vault : Pubkey) (period : UInt64) :
     GovRealm.readBytes (afterWrites a (realmWords bump mint vault period)) =
-      { magic := GOV_REALM_MAGIC, version := 1, escAuthBump := bump, mint, votingPeriodSlots := period
+      { magic := GOV_REALM_MAGIC, escAuthBump := bump, mint, votingPeriodSlots := period
         nextProposalId := 0, escrowVault := vault } := by
   change GovRealm.readBytes (patch (patch (patch (patch (patch (patch (patch (patch (patch (patch (patch a.data
     0 _) 8 _) 16 _) 24 _) 32 _) 40 _) 48 _) 56 _) 64 _) 72 _) 80 _) = _
-  simp only [GovRealm.readBytes, u32_low, byte4 _ 0, byte5 _ 0, GovRealm.magicOff, GovRealm.versionOff,
+  simp only [GovRealm.readBytes, u32_low, byte4 _ 0, GovRealm.magicOff,
     GovRealm.escAuthBumpOff, GovRealm.mintOff, GovRealm.votingPeriodSlotsOff, GovRealm.nextProposalIdOff,
     GovRealm.escrowVaultOff, UInt64.reduceToNat]
   dsl_read_back
-  simp only [head_magic, head_version, head_bump]
+  simp only [head_magic, head_bump]
 
 theorem wrote (d : Audit.OpenRealm) (ok : d.ok) :
     WroteBut d.c d.committed d.pid

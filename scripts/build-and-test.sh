@@ -10,12 +10,14 @@ python3 -B scripts/check_certified_artifacts.py --no-build-dir
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
 lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.OracleAdapter \
   Percolator.RewardModule Percolator.InsuranceModule Percolator.PercolatorVault \
-  Percolator.EvilMatcher Percolator.LimitMatcher Percolator.OracleAmmMatcher \
+  Percolator.EvilMatcher Percolator.LimitBook Percolator.OracleAmmMatcher \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
   Examples.Noop Percolator.Core.Check Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
 lake env lean -DwarningAsError=true Percolator/Core/Check.lean
 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean
 lake build lean-svm:lean-svm
+# comes with the new Core: none of its sentences may read an old record
+if [ -f scripts/check_new_core_words.py ]; then python3 -B scripts/check_new_core_words.py; fi
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
 LEAN_SVM_BIN="${LEAN_SVM_DIR}/.lake/build/bin/lean-svm"
@@ -52,7 +54,7 @@ build Percolator.RewardModule Percolator.RewardModule.entrypoint -o build/reward
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
 build Percolator.PercolatorVault Percolator.PercolatorVault.entrypoint -o build/percolator_vault.so --certify
 build Percolator.EvilMatcher Percolator.EvilMatcher.entrypoint -o build/evil_matcher.so --certify
-build Percolator.LimitMatcher Percolator.LimitMatcher.entrypoint -o build/limit_matcher.so --certify
+build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_matcher.so --certify
 build Percolator.OracleAmmMatcher Percolator.OracleAmmMatcher.entrypoint -o build/oracle_amm_matcher.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify

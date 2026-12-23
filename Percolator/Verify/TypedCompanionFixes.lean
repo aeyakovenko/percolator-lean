@@ -1,3 +1,4 @@
+import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractKernelSpecs
 import Percolator.Matcher
 import Percolator.OracleAdapter
@@ -5,12 +6,10 @@ import Percolator.PercolatorVault
 import Percolator.RewardModule
 import Percolator.EwmaOracle
 import LeanSVM.Verify.Token2022Specs
-import Percolator.LimitMatcher
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
 import Percolator.Oracles.Proofs.EwmaSettle
 import Percolator.Vault.Proofs.VaultDslEq
-import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
@@ -213,14 +212,6 @@ theorem rewardModule_startEpoch_never_belowMinBatch_at_maxRate
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes : ¬
     (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧ ¬ (0xFFFFFFFFFFFFFFFF ≤ OracleAdapter.MAX_ORACLE_STALENESS)
     := by decide
-theorem limitMatcher_crankTrailing_requires_active (input : Ptr) (s s' : SvmState) (h :
-    LimitMatcher.handleCrankTrailing input s = .ok () s') : ∃ (ctx mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId
-    : Ptr) (s1 : SvmState), parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, mkt, ix, progId) s1 ∧ s1.readU8
-    (dataPtr mkt + MktOff.status) = STATUS_ACTIVE := by
-  rw [Percolator.LimitMatcher.DslEq.handleCrankTrailing_eq] at h
-  unfold Percolator.LimitMatcher.Ref.handleCrankTrailing at h
-  svm_symexec h 20
-  exact ⟨_, _, _, _, _, hparse, by assumption⟩
 theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt64) (s s' : SvmState) (h :
     PercolatorVault.checkAmmNoCustomFeedLoop mcData i mcCount s = .ok () s') (hi : i < mcCount) :
     let sPtr := mcData + OracleAmmMatcher.AmmOff.slotsBase + i * OracleAmmMatcher.AmmOff.slotStride
@@ -311,4 +302,13 @@ theorem percolatorVault_depositVault_rejects_truncated_minShares {input : Ptr} {
   rw [hp]
   dsimp only
   simp only [SolanaM.require, hCond, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
+section Limit
+open Percolator.LimitBook Percolator.LimitBook.Audit Percolator.Verify.PromiseLimitBook
+open Percolator.LimitBook.Proofs (onlyIf effects)
+
+/-- `CrankTrailing` moves a watermark only with the price of an active market. -/
+theorem limitMatcher_crankTrailing_requires_active (d : Crank) (ok : d.ok) : d.mkt.status = STATUS_ACTIVE :=
+  (onlyIf.2.2.2.2.2 d ok).2.2.2.2.2.2.2.1
+end Limit
+
 end Percolator.Verify.TypedCompanionFixes
