@@ -128,6 +128,8 @@ import Percolator.Core.Proofs.ClearPositionFacts
 import Percolator.Core.Proofs.ClearPositionPromises
 import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.ClearPositionSane
+import Percolator.Core.Proofs.EntryWorks
+import Percolator.Core.Proofs.ClearPositionWorks
 import Percolator.Core.Proofs.TradeRounding
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck

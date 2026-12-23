@@ -285,7 +285,8 @@ theorem gone_numbers {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.l
       (there : (p.leg + o, (0 : UInt64)) ∈ sumWords p.leg n) :
       byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + o.toNat) = 0 := by
     have same := at_ o (by omega)
-    refine (u64_put (fun x hx => ?_) (by omega)).trans (last_zero (fun x hx h => ?_) _ (.inr ⟨(p.leg + o, 0), ?_, same⟩))
+    refine (u64_put (fun x hx => ?_) (by omega)).trans
+      (last_zero (fun x hx h => ?_) _ (.inr ⟨(p.leg + o, 0), ?_, same⟩))
     · rcases each hx with h | ⟨-, a, ha, h⟩
       · omega
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha

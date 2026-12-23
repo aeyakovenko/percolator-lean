@@ -101,6 +101,42 @@ theorem shift_eq {w : UInt64} {b : UInt8} (h : (w >>> 8) &&& 0xFF = b.toUInt64) 
 theorem acctOrEmpty_of {c : Chain} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp only [Chain.acctOrEmpty, h]
 
+/-- A number of the position's side, read at the place that the handler computes. -/
+theorem side_word {d : ByteArray} {o : UInt64} {s : UInt8} (long short : UInt64)
+    (e0 : byteArrayReadU64 d (o + 0).toNat = long) (e8 : byteArrayReadU64 d (o + 8).toNat = short) :
+    byteArrayReadU64 d (o + if s = SIDE_LONG then 0 else 8).toNat = if s = SIDE_LONG then long else short := by
+  split
+  · exact e0
+  · exact e8
+
+/-- The numbers that the handler read, in the words of the text. -/
+theorem read_value {x : Query.Inputs (Fin 2)} {i : UInt64} {v : Place × Mine × Numbers} (r : Read x i v) :
+    let m := Market.readBytes (x.acct 0).data
+    let l := legAt (x.acct 1).data i.toNat
+    let w := byteArrayReadU64 (x.acct 1).data (144 + i.toNat * 104)
+    v.1 = ⟨PflOff.headerSize + i * Leg.size, sideOf l, l.posPnl == 0⟩ ∧ v.2.1 = mineOf l m w ∧
+      v.2.2 = numbersOf l m (PortfolioHeader.readBytes (x.acct 1).data) := by
+  have hi := below r.first
+  have off (o : UInt64) (h : o.toNat ≤ 104) := legOff (i := i) hi h
+  have off0 : (PflOff.headerSize + i * Leg.size).toNat = 144 + i.toNat * 104 := by
+    have := off 0 (by decide)
+    rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
+  have rv := r.value
+  have w0 : v.2.1.word0 = byteArrayReadU64 (x.acct 1).data (144 + i.toNat * 104) := by rw [rv, off0]
+  rw [w0, shift_eq (second_byte _ _), off0] at rv
+  simp only [off Leg.posPnlOff (by decide), off Leg.rawBasisOff (by decide), off Leg.lockedMmOff (by decide),
+    off Leg.cachedMmOff (by decide), off Leg.cachedImOff (by decide)] at rv
+  dsimp only
+  rw [legAt_eq, rv]
+  refine ⟨rfl, rfl, ?_⟩
+  unfold numbersOf legOi legRaw
+  simp only [beq_iff_eq]
+  generalize (x.acct 0).data = d
+  svm_struct_congr
+    [side_word (o := Market.oiLongOff) (Market.readBytes d).oiLong (Market.readBytes d).oiShort rfl rfl,
+      side_word (o := Market.rawBasisLongOff) (Market.readBytes d).rawBasisLong (Market.readBytes d).rawBasisShort rfl
+        rfl, rfl, rfl, rfl, rfl, rfl]
+
 /-- The first place found: no earlier one is in use with the same number. -/
 theorem before_first {d : ByteArray} {mid i : UInt64} (h : [0, 1, 2, 3, 4, 5, 6, 7].find? (hit d mid) = some i) :
     hit d mid i = true ∧ ∀ j < i.toNat, hit d mid (UInt64.ofNat j) = false := by
@@ -180,12 +216,6 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   have here := legAt_eq b.data i.toNat
   have slotEq : c1.slot = r.c.slot := wrote.slot
   refine ⟨i.toNat, legAt b.data i.toNat, new.1, new.2, ?_⟩
-  have words {o : UInt64} {s : UInt8} (long short : UInt64) (e0 : byteArrayReadU64 a.data (o + 0).toNat = long)
-      (e8 : byteArrayReadU64 a.data (o + 8).toNat = short) :
-      byteArrayReadU64 a.data (o + if s = SIDE_LONG then 0 else 8).toNat = if s = SIDE_LONG then long else short := by
-    split
-    · exact e0
-    · exact e8
   have m : marketRec r.c r.mkt.key = Market.readBytes a.data := by rw [marketRec, ea]
   have h : portfolioRec r.c r.pfl.key = PortfolioHeader.readBytes b.data := by rw [portfolioRec, eb]
   constructor
@@ -215,7 +245,7 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
     exact fun e => ro (congrArg UInt8.toUInt64 e)
   case settled =>
     rw [here]
-    refine re.trans ((words _ _ rfl rfl).trans ?_)
+    refine re.trans ((side_word _ _ rfl rfl).trans ?_)
     change _ = Positions.index (marketRec r.c r.mkt.key) _
     rw [m]
     rfl
@@ -235,18 +265,10 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   case portfolioSize => rw [eb, sb]
   case closed =>
     have c := closeOne_ok (p := v.1) (x := v.2.1) (n := v.2.2) (n' := new.1) (index := new.2) compute
-    have ex : v.2.1 = mineOf (legAt b.data i.toNat) (marketRec r.c r.mkt.key)
-        (byteArrayReadU64 b.data (144 + i.toNat * 104)) := by
-      rw [rv, m, here]
-      rfl
-    have en : v.2.2 = numbersOf (legAt b.data i.toNat) (marketRec r.c r.mkt.key) (portfolioRec r.c r.pfl.key) := by
-      rw [rv, m, h, here]
-      unfold numbersOf legOi legRaw
-      simp only [beq_iff_eq]
-      svm_struct_congr
-        [words (o := Market.oiLongOff) (Market.readBytes a.data).oiLong (Market.readBytes a.data).oiShort rfl rfl,
-          words (o := Market.rawBasisLongOff) (Market.readBytes a.data).rawBasisLong
-            (Market.readBytes a.data).rawBasisShort rfl rfl, rfl, rfl, rfl, rfl, rfl]
+    obtain ⟨-, ex, en⟩ := read_value read
+    rw [isa, isb] at ex en
+    rw [← m] at ex en
+    rw [← h] at en
     rw [ex, en] at c
     rw [eb]
     exact c
