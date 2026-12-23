@@ -14,3 +14,4 @@ w272-pin-trial
 w272-pool
 adapter-init
 w272-ours
+w272-query-ok

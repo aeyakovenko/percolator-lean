@@ -12,6 +12,10 @@ Accepted losses:
 - Incentives b: a withdrawal request no longer stops the whole receipt from earning. Only the queued shares stop, the rest goes on.
 - Incentives g: operations call the System program to create their records (old: "apply calls nothing"). A closed record is emptied and given to the System program instead of being marked as dead.
 
+Reported as accepted by the user on 2026-12-23, only these two (told to me by wwords as relayed by the team lead; **the team lead has not confirmed it to me yet**, so they do not count as accepted until then):
+- Core: the counter of bad debt paid so far (`cumBadDebtPaid`) is no longer stored.
+- Core Op 19 `CloseAccount`: the rent goes only to the owner, no other recipient can be named.
+
 Any NEW loss goes to the user before the landing.
 
 The four points that were not accepted are all proved on main (24d7cf01): c (a veto checks the target, `VetoAdd.Allowed`), d (one proposal adds one target, `OneTargetPerProposal`), e (`TargetsWithinMax`), f (`ReserveHeld`).
