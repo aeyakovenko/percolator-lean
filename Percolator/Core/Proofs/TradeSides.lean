@@ -10,7 +10,9 @@ This is the arithmetic of the trade sentences 1, 8, 10 and 14. Why they hold, fo
 * 14, nobody else shrinks: `adds` contracts bring at most their share of units, and `removes` contracts take at least
   their share. So a unit is never worth less afterwards.
 * 14, nobody else grows by more than 2: each of the two roundings is less than one unit or one contract. All that they
-  leave over is less than two contracts, for all others together.
+  leave over is less than two contracts, for all others together. So it is also true for the units of all others taken
+  together. It is NOT true for the sum of their positions: each is rounded down for itself, so many small ones can
+  reach their next contract at once (`many_others`).
 * 1: the others do not shrink, and the contracts are exact. So the two traders cannot get more than that leaves, and
   they lose less than one contract by the rounding: each is at most 1 off.
 * 8: if nobody adds, there is no rounding of `adds`. Then whoever takes off never keeps too much.
@@ -74,7 +76,8 @@ structure Moved (s s' : Side) (had removes adds taken added : UInt64) : Prop whe
   adder : ∀ u, u + had.toNat ≤ s.units.toNat → let old := worth s.units.toNat s.contracts.toNat u
     let new := worth s'.units.toNat s'.contracts.toNat (u + added.toNat)
     old + adds.toNat ≤ new + 1 ∧ new ≤ old + adds.toNat + 1
-  /-- Everybody else: nobody shrinks, and nobody grows by more than 2 (14). -/
+  /-- Everybody else: nobody shrinks, and nobody grows by more than 2 (14). `w` can be the units of one, or of all
+      others together. -/
   others : ∀ w, w + had.toNat ≤ s.units.toNat → let old := worth s.units.toNat s.contracts.toNat w
     let new := worth s'.units.toNat s'.contracts.toNat w
     old ≤ new ∧ new ≤ old + 2
@@ -313,5 +316,13 @@ theorem move_ok {s s' : Side} {had held removes adds taken added : UInt64} (hC :
       · dsimp only
         rw [worth_eq hC hU, worth_eq less pos]
         exact n3 w hw
+
+/-- 999 others hold 2 units each, worth less than one contract each. Somebody closes 1 contract, and now each of them
+    has one. All their units together grow by 1 contract only, from 998 to 999. -/
+theorem many_others : let s : Side := ⟨0, 1000, 2001⟩; let s' : Side := ⟨0, 999, 1998⟩
+    worth 2001 1000 3 = 1 ∧ (move s 3 1 1 0).eval = .ok (s', 3, 0) ∧
+    worth 2001 1000 2 = 0 ∧ worth 1998 999 2 = 1 ∧
+    worth 2001 1000 (999 * 2) = 998 ∧ worth 1998 999 (999 * 2) = 999 :=
+  ⟨by decide, rfl, by decide, by decide, by decide, by decide⟩
 
 end Percolator.Core.Proofs.TradeSides

@@ -68,6 +68,11 @@ def CutTooFar (n own other : Nat) : Prop :=
   (n = 0 ∧ 0 < own) ∨ (0 < n ∧ (n * ADL_ONE.toNat < ADL_MIN.toNat * own ∨ n * ADL_ONE.toNat < ADL_MIN.toNat * other))
 /-- The price is young enough for this market. -/
 def Young (c : Chain) (m : Market) : Prop := c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
+/-- **Priced**: every active market where the portfolio has a position has a young price. A market that winds down needs
+    none: its last price stays. -/
+def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side ≠ SIDE_FLAT →
+  let m := marketRec c l.market
+  m.status = STATUS_ACTIVE → Young c m
 
 /-! ### What is always true in a DEX -/
 

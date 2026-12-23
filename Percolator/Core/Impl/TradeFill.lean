@@ -52,9 +52,11 @@ structure Trader where
     (if mode = 1 || mode = 2 then qty ≤ long else long = 0))
 
 /-- The trader after the fill, with `cash` for this market and `long` or `short` units. Unpaid gains do not count.
-    `full`: all locks must be full, and all money must cover the initial margin. -/
-@[inline] def close (t : Terms) (b : Book) (x : Trader) (cash unpaid long short : UInt64) (full : Bool) :
+    `more`: the trader added contracts or paid for the fill. Then all prices must be young, all locks full, and all
+    money must cover the initial margin. -/
+@[inline] def close (t : Terms) (b : Book) (x : Trader) (cash unpaid long short : UInt64) (more young : Bool) :
     Scalar Trader := do
+  Scalar.require (!more || young) PErr.oracleStale
   let side : Side := ⟨pick long b.long.k (pick short b.short.k 0), pick long b.long.contracts b.short.contracts,
     pick long b.long.units b.short.units⟩
   let y ← setMargins t.toTerms side ⟨0, long + short, 0, 0, 0, 0⟩
@@ -63,12 +65,13 @@ structure Trader where
   let allIm ← checkedAdd (x.allIm - x.im) y.im
   let locked ← checkedAdd (x.locked - x.lock) lock
   let money ← checkedAdd (cash - lock) locked
-  Scalar.require (!full || (locked = allMm && allIm ≤ money)) PErr.insufficientMargin
+  Scalar.require (!more || (locked = allMm && allIm ≤ money)) PErr.insufficientMargin
   return { long, short, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock
            free := cash - lock, locked, allMm, allIm }
 
-/-- The buyer `a` buys from the seller `b`. `young`: the price is young enough. -/
-@[inline] def fill (t : Terms) (young : Bool) (o : Order) (m : Book) (a b : Trader) :
+/-- The buyer `a` buys from the seller `b`. `youngA`, `youngB`: the price is young enough in this market and in every
+    other one where the trader has a position; a market that winds down needs no young price. -/
+@[inline] def fill (t : Terms) (youngA youngB : Bool) (o : Order) (m : Book) (a b : Trader) :
     Scalar (Book × Trader × Trader) := do
   let price := pick o.price o.price t.mark
   let heldShort ← worth m.short a.short
@@ -78,7 +81,6 @@ structure Trader where
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
   Scalar.require (s.closes = o.qty || excess price t.mark + excess t.mark price ≤ maxGap) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
-  Scalar.require (s.closes = o.qty || !t.active || young) PErr.oracleStale
   -- Both losses are booked first, then both gains.
   let cashA ← checkedAdd a.free a.lock
   let cashB ← checkedAdd b.free b.lock
@@ -96,11 +98,11 @@ structure Trader where
   let openLegs ← checkedAdd fewer
     (count (a.long + bought + (a.short - covered)) + count (b.long - sold + (b.short + shorted)))
   let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
-  -- Who added contracts, or paid for the fill, must not be short.
+  -- At the mark one can always get out. For everything else the whole portfolio must be priced and not short.
   let a ← close t m a z.buyer x.unpaid (a.long + bought) (a.short - covered)
-    (s.charged true != 0 || z.buyer < x.cash)
+    (s.charged true != 0 || z.buyer < x.cash) youngA
   let b ← close t m b z.seller y.unpaid (b.long - sold) (b.short + shorted)
-    (s.charged false != 0 || z.seller < y.cash)
+    (s.charged false != 0 || z.seller < y.cash) youngB
   return (m, a, b)
 
 end Percolator.Core.Impl.TradeFill

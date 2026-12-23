@@ -203,6 +203,18 @@ theorem setMargins_works {t : Terms} {s : Side} {x : Trader} (bps : t.mmBps.toNa
   simp only [setMargins, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   exact ⟨_, ⟨n, hn, mm, h1, im, h2, rfl⟩, b1, b2⟩
 
+/-- Nobody holds more contracts than the side has. -/
+theorem move_few {s : Side} {had held : UInt64} (hC : s.contracts.toNat ≤ s.units.toNat)
+    (hHad : had.toNat ≤ s.units.toNat)
+    (hHeld : held.toNat = TradeSides.worth s.units.toNat s.contracts.toNat had.toNat) :
+    held.toNat ≤ s.contracts.toNat := by
+  rw [hHeld]
+  by_cases u : s.units.toNat = 0
+  · simp only [u, TradeSides.worth, Nat.zero_le, ite_true]
+    omega
+  · rw [TradeSides.worth_eq hC (by omega)]
+    exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ hHad)
+
 /-- Taking contracts off a side always works. -/
 theorem move_works {s : Side} {had held removes : UInt64} (hC : s.contracts.toNat ≤ s.units.toNat)
     (raw : s.units ≤ MAX_RAW) (hHad : had.toNat ≤ s.units.toNat)
@@ -243,5 +255,102 @@ theorem move_works {s : Side} {had held removes : UInt64} (hC : s.contracts.toNa
     rfl
   · rw [decide_eq_true_eq, UInt64.le_iff_toNat_le, add_toNat (by omega)]
     omega
+
+/-- More to divide, or a larger share of it, never makes the rounded quotient smaller. -/
+theorem ceilDiv_le {a b d e : Nat} (hd : 0 < d) (he : 0 < e) (h : a * e ≤ b * d) : ceilDiv a d ≤ ceilDiv b e := by
+  unfold ceilDiv
+  refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hd).mpr ?_)
+  have f := Nat.lt_div_mul_add (a := b + e - 1) he
+  generalize (b + e - 1) / e = q at *
+  have g : b * d ≤ q * e * d := Nat.mul_le_mul_right d (by omega)
+  have : a ≤ q * d := by
+    refine Nat.le_of_mul_le_mul_right (c := e) (Nat.le_trans h (Nat.le_trans g (Nat.le_of_eq ?_))) he
+    grind
+  rw [Nat.succ_mul]
+  omega
+
+/-- **Reducing never raises a margin**, although each remaining unit can be worth a little more afterwards. `had`
+    units, of which `taken` are gone for `removes` contracts. -/
+theorem margin_falls {t : Terms} {s s' : Side} {had held removes taken added bps : UInt64}
+    (hC : s.contracts.toNat ≤ s.units.toNat) (hHad : had.toNat ≤ s.units.toNat) (some : 0 < removes.toNat)
+    (h : (move s had held removes 0).eval = .ok (s', taken, added))
+    (m : TradeSides.Moved s s' had removes 0 taken added) :
+    marginNat t s' (had - taken) bps ≤ marginNat t s had bps := by
+  have z : (0 : UInt64).toNat = 0 := rfl
+  have left := sub_toNat m.enough
+  by_cases none_ : had - taken = 0
+  · unfold marginNat
+    rw [ite_eq_left none_]
+    exact Nat.zero_le _
+  have pos : 0 < (had - taken).toNat := Nat.pos_of_ne_zero fun e => none_ (UInt64.toNat_inj.mp e)
+  have enough := m.enough
+  have some' : had ≠ 0 := fun e => by
+    have := congrArg UInt64.toNat e
+    rw [z] at this
+    omega
+  have less := UInt64.le_iff_toNat_le.mp m.less
+  have cs := m.contracts
+  have us := m.units
+  -- what is taken off is worth at least the contracts, and less than one contract more
+  have worthIt : (removes.toNat * s.units.toNat ≤ taken.toNat * s.contracts.toNat ∧
+      taken.toNat * s.contracts.toNat < removes.toNat * s.units.toNat + s.units.toNat) ∧ added = 0 := by
+    simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+    obtain ⟨added', h1, taken', h2, -, -, -, -, -, -, -, rfl, rfl⟩ := h
+    rw [Scalar.eval_ite, decide_eq_true (by simp)] at h1
+    refine ⟨?_, (Except.ok.inj h1).symm⟩
+    rw [Scalar.eval_ite] at h2
+    split at h2
+    · have := congrArg UInt64.toNat (Except.ok.inj h2)
+      omega
+    · obtain ⟨-, -, -, q1, q2⟩ := mulDivCeil_exact h2
+      omega
+  obtain ⟨⟨t1, t2⟩, rfl⟩ := worthIt
+  rw [z] at cs us
+  generalize hu : (had - taken).toNat = u at *
+  -- so the units that are left are worth no more than all were before
+  have key : u * s'.contracts.toNat * s.units.toNat ≤ had.toNat * s.contracts.toNat * s'.units.toNat := by
+    have e1 : s'.contracts.toNat * s.units.toNat + removes.toNat * s.units.toNat =
+        s.contracts.toNat * s'.units.toNat + taken.toNat * s.contracts.toNat := by
+      rw [← Nat.add_mul, cs, Nat.add_zero, Nat.mul_comm taken.toNat, ← Nat.mul_add, us, Nat.add_zero]
+    have h1 := Nat.mul_le_mul_left u (show s'.contracts.toNat * s.units.toNat ≤
+      s.contracts.toNat * s'.units.toNat + s.units.toNat by omega)
+    have h2 := Nat.mul_le_mul (show u ≤ s'.units.toNat by omega)
+      (Nat.le_trans (Nat.le_mul_of_pos_left s.units.toNat some) t1)
+    rw [show had.toNat = u + taken.toNat by omega]
+    have e2 : (u + taken.toNat) * s.contracts.toNat * s'.units.toNat =
+        u * (s.contracts.toNat * s'.units.toNat) + s'.units.toNat * (taken.toNat * s.contracts.toNat) := by grind
+    rw [Nat.mul_add] at h1
+    rw [Nat.mul_assoc, e2]
+    omega
+  have rounded {q : Side} {x : UInt64} (hq : q.contracts.toNat ≤ q.units.toNat) (h0 : 0 < q.units.toNat) :
+      contractsNat q x = ceilDiv (x.toNat * q.contracts.toNat) q.units.toNat := by
+    unfold contractsNat
+    split
+    · rename_i c
+      rw [UInt64.le_iff_toNat_le] at c
+      rw [show q.contracts.toNat = q.units.toNat by omega]
+      unfold ceilDiv
+      rw [Nat.add_sub_assoc h0, Nat.mul_comm, Nat.mul_add_div h0, Nat.div_eq_of_lt (by omega), Nat.add_zero]
+    · rfl
+  have fewer : contractsNat s' (had - taken) ≤ contractsNat s had := by
+    rw [rounded less (by omega), rounded hC (by omega), hu]
+    exact ceilDiv_le (by omega) (by omega) key
+  have mono {a b d : Nat} (hd : 0 < d) (h : a ≤ b) : ceilDiv a d ≤ ceilDiv b d :=
+    ceilDiv_le hd hd (Nat.mul_le_mul_right d h)
+  have extra : (if s'.units ≤ s'.contracts then 0 else ceilDiv (contractsNat s' (had - taken)) 2000000) ≤
+      if s.units ≤ s.contracts then 0 else ceilDiv (contractsNat s had) 2000000 := by
+    by_cases c : s.units ≤ s.contracts
+    · have e := (m.uncut (UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr hC) c)).1
+      rw [ite_eq_left c, ite_eq_left (by rw [e]; exact UInt64.le_refl _)]
+      exact Nat.le_refl _
+    · rw [ite_eq_right c]
+      split
+      · exact Nat.zero_le _
+      · exact mono (by decide) fewer
+  have value := mono (d := BPS_DEN.toNat) (by decide) (Nat.mul_le_mul_right bps.toNat
+    (mono (d := POS_SCALE.toNat) (by decide) (Nat.mul_le_mul_right t.mark.toNat fewer)))
+  unfold marginNat
+  rw [ite_eq_right none_, ite_eq_right some']
+  omega
 
 end Percolator.Core.Proofs.TradeWorks
