@@ -233,8 +233,7 @@ def Small (n : Nat) : Prop := n = 0 ∨ n = 165 ∨ n = Rec.Dex.size.toNat
 
 /-- No record of a market or a portfolio has such a size. -/
 theorem Small.not_record {n : Nat} (small : Small n) :
-    n ≠ Rec.Market.size.toNat ∧ n ≠ Rec.Portfolio.accountSize.toNat ∧
-    n ≠ Market.size.toNat ∧ n ≠ PflOff.size.toNat := by
+    n ≠ Rec.Market.size.toNat ∧ n ≠ Rec.Portfolio.accountSize.toNat := by
   rcases small with rfl | rfl | rfl <;> decide
 
 open Percolator.Core.Audit Percolator.Core.Audit.Positions in
@@ -253,7 +252,7 @@ theorem sane_of_same {c c' : Chain} {pid dex : Pubkey}
     intro k is
     rcases same k with eq | ⟨-, new⟩
     · exact ⟨by simpa only [PortfolioOf, portfolioAt, eq] using is, eq⟩
-    · exact absurd is.2.1 new.not_record.2.1
+    · exact absurd is.2.1 new.not_record.2
   have rec_ : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k → marketAt c' k = marketAt c k := fun k eq => by
     simp only [marketAt, eq]
   have held : ∀ p, c'.acctOrEmpty p = c.acctOrEmpty p → positions c' p = positions c p := fun p eq => by
@@ -362,27 +361,27 @@ theorem keepsSane : KeepsSane :=
 open Percolator.Core.Audit Percolator.Core.Audit.Positions in
 theorem startsBacked : StartsBacked := by
   intro d ok fresh
-  have noMarket : ∀ k, ¬ IsMarket d.after d.pid d.dex.key k := by
+  have noMarket : ∀ k, ¬ MarketOf d.after d.pid d.dex.key k := by
     intro k is
     rcases untouched d ok k with eq | ⟨-, new⟩
-    · exact (fresh k).2.2.1 (by simpa only [IsMarket, marketRec, eq] using is)
-    · exact new.not_record.2.2.1 is.2.1
-  have noPortfolio : ∀ k, ¬ IsPortfolio d.after d.pid d.dex.key k := by
+    · exact (fresh k).1 (by simpa only [MarketOf, marketAt, eq] using is)
+    · exact new.not_record.1 is.2.1
+  have noPortfolio : ∀ k, ¬ PortfolioOf d.after d.pid d.dex.key k := by
     intro k is
     rcases untouched d ok k with eq | ⟨-, new⟩
-    · exact (fresh k).2.2.2 (by simpa only [IsPortfolio, portfolioRec, eq] using is)
-    · exact new.not_record.2.2.2 is.2.1
+    · exact (fresh k).2 (by simpa only [PortfolioOf, portfolioAt, eq] using is)
+    · exact new.not_record.2 is.2.1
   have sane : Sane d.c d.pid d.dex.key := by
-    refine ⟨fun _ _ _ k is => absurd is (fresh k).1, fun p is => absurd is (fresh p).2.1,
+    refine ⟨fun _ _ _ k is => absurd is (fresh k).1, fun p is => absurd is (fresh p).2,
       fun k is => absurd is (fresh k).1, fun k is => ?_⟩
     rcases is with is | is
     · exact absurd is (fresh k).1
-    · exact absurd is (fresh k).2.1
+    · exact absurd is (fresh k).2
   refine ⟨keepsSane d ok _ sane, fun ks unique => ?_⟩
-  have none_ : ∀ k, recorded d.after d.pid d.dex.key k = 0 := fun k => by
-    simp only [recorded, noMarket k, noPortfolio k, ↓reduceIte]
-  have zero : recordedIn d.after d.pid d.dex.key ks = 0 := by
-    unfold recordedIn
+  have none_ : ∀ k, owedBy d.after d.pid d.dex.key k = 0 := fun k => by
+    simp only [owedBy, noMarket k, noPortfolio k, ↓reduceIte]
+  have zero : owedByAll d.after d.pid d.dex.key ks = 0 := by
+    unfold owedByAll
     clear unique
     induction ks with
     | nil => rfl
