@@ -59,7 +59,11 @@ def Passed (c : Chain) (pid dex a b : Pubkey) (ms : List Pubkey) : Prop :=
   (ms.map fun k => (marketAt c k).marketId.toNat).Pairwise (· < ·) ∧
   ∀ p ∈ [a, b], ∀ l ∈ positions c p, l.market ∈ ms
 
-/-- A portfolio has eight places, counted before any position of the call is closed. -/
+/-- A portfolio has eight places, counted before any position of the call is closed.
+WARNING: a position that a call closes gives its place back only at the end of the call. With eight positions, close
+first and open in a second call of the same transaction. The place stays taken while the market still owes a gain on the
+closed position; and who had no free money before the first call has to refresh their other positions between the two
+calls, because money that came free leaves their locks short. -/
 def EightPlaces (c : Chain) (p : Pubkey) (markets : List Pubkey) : Prop :=
   ((positions c p).map (·.market) ++ markets).eraseDups.length ≤ 8
 
