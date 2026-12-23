@@ -511,9 +511,21 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           have nS := downS (.inr act)
           rw [← equal (was act), ← nL] at nS
           have whole : m0.oiLong.toNat - contracts l m0 = m'.oiLong.toNat := nL.symm
-          have no (c) := apart (act.symm.trans (winds.mpr (.inr (.inr c))))
-          rw [whole] at no
           rw [nS]
+          by_cases none : (if l.side = SIDE_LONG then m0.oiLong else m0.oiShort) = 0
+          · have zero : m'.oiLong.toNat = 0 := by
+              have same := equal (was act)
+              have z : (0 : UInt64).toNat = 0 := rfl
+              by_cases long : l.side = SIDE_LONG
+              · simp only [long, ↓reduceIte] at none
+                rw [← whole, none, z]
+                omega
+              · simp only [long, ↓reduceIte] at none
+                rw [← whole, same, none, z]
+                omega
+            exact ⟨.inl zero, .inl zero⟩
+          have no (c) := apart (act.symm.trans (winds.mpr (.inr (.inr ⟨none, c⟩))))
+          rw [whole] at no
           by_cases long : l.side = SIDE_LONG
           · simp only [long, ↓reduceIte] at no
             exact shareKept_of_not_cut no
