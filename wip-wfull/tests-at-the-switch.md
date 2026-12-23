@@ -7,3 +7,5 @@
 4. An unpaid gain holds off a takeover: lock not full, money + unpaid gains cover all margins, own part at 3/5 or more.
 5. The same just below 3/5: the takeover works, although money + unpaid gains still cover all margins.
 6. The cut side in contracts and units; one order over 8 markets with its CU; constants RECORDS and POSITION.
+7. Limit order expiry: an expired order does not fill, tested through the real Core. Today's version with a stand-in
+   caller: origin/propamm 80628d88, `wip-wrecord/expiry/`. Until the switch only the `#guard` covers it (wrecord).
