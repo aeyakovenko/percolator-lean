@@ -113,9 +113,6 @@ theorem position_at (d : ByteArray) {i : UInt64} (hi : i.toNat < 8) :
     positionIn d i.toNat = Rec.Leg.readBytesAt d (Rec.Portfolio.placeOff i) := by
   rw [positionIn_at d (j := i.toNat) (Nat.lt_trans hi (by decide)), UInt64.ofNat_toNat]
 
-theorem acctOrEmpty_of {c : Chain} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
-  simp only [Chain.acctOrEmpty, h]
-
 private theorem among {d : ByteArray} {mid j : UInt64} (h : [0, 1, 2, 3, 4, 5, 6, 7].find? (hit d mid) = some j) :
     hit d mid j = true ∧ ∀ k : Nat, k < j.toNat → hit d mid (UInt64.ofNat k) = false := by
   refine ⟨List.find?_some h, fun k hk => ?_⟩

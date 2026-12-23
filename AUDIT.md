@@ -28,7 +28,7 @@ byte is refused. For each row read the promises, then the code.
 | 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 306 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 184, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 18 |
 | 11, 23 trade: two signers, or a matcher | lands with the switch | lands with the switch |
 | 12: take a position over | lands with the switch | lands with the switch |
-| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 112 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
+| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 97 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
 | 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 159 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 40 |
 | 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 130 | [Resolve](Percolator/Core/Impl/Resolve.lean) 53, [Claim](Percolator/Core/Impl/Claim.lean) 72 |
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 52 |
@@ -42,7 +42,7 @@ Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolat
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 112, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 139, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,554 lines, code 2,472 lines, each file counted once.**
+**In all: promises 2,539 lines, code 2,472 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).
