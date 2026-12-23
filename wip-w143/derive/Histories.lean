@@ -4,9 +4,8 @@ import Percolator.Core.Audit.Never
 import Percolator.Core.Audit.Program
 
 /-! Old promises over whole histories (`TypedChainComposition`, `PromiseCoreCompiledBridge`,
-`PromiseCoreWaveHandlersLiq`, `PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Checked on `core-landing` 592cc254. Every new
-sentence is a hypothesis; nothing of `Core/Proofs` is used. `VaultFallsOnlyForSigners` and `InsuranceFallsOnlyByItsKey`
-have no theorem there yet, so `no_unauthorized_outflow` and `insurance_law` rest on unproved sentences. New premises are named at each theorem. -/
+`PromiseCoreWaveHandlersLiq`, `PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Every new
+sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are named at each theorem. -/
 set_option autoImplicit false
 
 namespace OldFromNewHistories
@@ -381,7 +380,7 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
   have books := market_books sane reached isDex was
   have books' := market_books sane reached' isDex' is
   have money := falls dep dex k c c' metas sg
-    ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was keyed unsigned
+    ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was fun _ => unsigned
   have cap : (marketNow c' k).maxFrontBps = (marketNow c k).maxFrontBps := by
     rcases rules dep dex k c c' _ ⟨reached, isDex, step⟩ was with ⟨-, kept, -⟩ | ⟨-, gone⟩
     · exact congrArg (·.2.2.2.2.2.2.2.2.2) (market_frozen kept).2
@@ -400,12 +399,7 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
     · refine .inl ?_
       change ¬ (marketAt c k).insFronted.toNat < (marketAt c' k).insFronted.toNat at more
       omega
-  · by_cases before : (marketAt c k).status = STATUS_RESOLVED
-    · have sum := money.1 fun _ => before
-      unfold insurers at sum
-      rw [books.2.2.2.2 before, books'.2.2.2.2 resolved] at sum
-      simpa using sum
-    · exact money.2 resolved before
+  · exact money.2 resolved keyed
 
 /-- A resolved market stays resolved (`Never` 2d: a status only rises, and never past resolved). -/
 theorem resolved_stays (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}

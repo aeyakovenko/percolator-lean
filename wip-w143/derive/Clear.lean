@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.ClearPosition
 
 /-! Old sentence of Op 13 (`PromiseCoreCranksFwd.op13_clearDeadLeg_constructive`), restated over the new call, from the
-new promises alone. Checked on `core-landing` 592cc254. New premises: `Sane`, `VaultCovers`. -/
+new promises alone. New premises: `Sane`, `VaultCovers`. -/
 set_option autoImplicit false
 
 namespace OldFromNewClear

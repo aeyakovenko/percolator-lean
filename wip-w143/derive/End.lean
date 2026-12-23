@@ -3,7 +3,7 @@ import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.Positions
 
 /-! Old sentences of Ops 16 and 17 (`PromiseCoreWindDownFwd`, `PromiseCoreCranksFwd`), restated over the new calls,
-from the new promises alone. Read on `core-landing` 6c7e96c2. -/
+from the new promises alone. -/
 set_option autoImplicit false
 
 namespace OldFromNewEnd

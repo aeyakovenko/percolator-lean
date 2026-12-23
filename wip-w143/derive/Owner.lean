@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Resolve
 
 /-! Old sentences of `AbstractSimpleSpecs` about Op 22 (`setPortfolioMatcher_effect`), Op 19 for portfolios
 (`closeAccount_effect`) and the money left in a market that resolves (`resolveMarket_effect`, `totalPosPnl = 0`).
-Read on `wrip-table` 8652b2c8 (build it there). -/
+ -/
 set_option autoImplicit false
 
 namespace OldFromNewOwner
@@ -33,6 +33,25 @@ theorem closePortfolio_effect (only : ClosePfl.OnlyIf) (d : ClosePfl) (ok : d.ok
   have keys : (d.metas.map (·.key))[0] = (d.metas.map (·.key))[1] := by
     rw [List.getElem_map, List.getElem_map]; exact same
   exact absurd ((List.getElem_inj distinct).mp keys) (by decide)
+
+/-- `op19_closeAccount_constructive` and `close_reaped`: the owner of an empty portfolio can always close it, the account
+is gone, and all its SOL arrives. New: it goes to the owner, not to an account of their choice (accepted by the user),
+and the call has exactly two accounts and one byte. -/
+theorem op19_closeAccount (works : ClosePfl.Works) (effect : ClosePfl.Effect) (d : ClosePfl)
+    (two : d.metas.length = 2) (distinct : d.Distinct) (data : d.ix.size = 1)
+    (writable : d.pfl.writable ∧ d.owner.writable) (signed : d.owner.signed)
+    (genuine : OwnerOps.PortfolioAt d.pfl.old d.pid) (owner : d.pfl.before.owner = d.owner.key)
+    (empty : d.pfl.before.capital = 0 ∧ d.pfl.before.totalLockedMm = 0 ∧ d.pfl.before.totalMm = 0 ∧
+      d.pfl.before.totalIm = 0)
+    (flat : ∀ j < 8, (positionIn d.pfl.old.data j).active = 0)
+    (fits : d.pfl.old.lamports.toNat + d.owner.old.lamports.toNat < 2 ^ 64) :
+    d.ok ∧ d.pfl.Closed ∧
+      d.owner.new.lamports.toNat = d.pfl.old.lamports.toNat + d.owner.old.lamports.toNat ∧
+      ∀ k, k ∉ [d.pfl.key, d.owner.key] → d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+  have ok : d.ok := works d ⟨two, distinct, data, writable.1, writable.2, signed, genuine, owner, empty.1, empty.2.1,
+    empty.2.2.1, empty.2.2.2, flat, (Nat.add_comm _ _ ▸ fits :)⟩
+  obtain ⟨closed, paid, -, only⟩ := effect d ok
+  exact ⟨ok, closed, paid.trans (Nat.add_comm _ _), fun k out => d.after_of_onlyChanges ok only out⟩
 
 /-- The old sweep of a market with no gain left (`resolveDustSweepPure`, its market half). -/
 def oldSweep (m : Rec.Market) : Rec.Market :=

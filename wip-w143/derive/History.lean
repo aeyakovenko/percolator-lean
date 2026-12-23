@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Resolve
 
 /-! Old history laws about the buffer and the insurance (`PromiseCoreMktInsLaw`:
 `core_dispatch_nonbankrupt_preserves_buffer_21`, the insurance part of `mktInsStepLaw`) and the solvency sentences, from
-`Headline` 0, 4a, 4e. Checked on `core-landing` 592cc254. New premise of the solvency sentence: `OnlyItSigns`. -/
+`Headline` 0, 4a, 4e. New premise of the solvency sentence: `OnlyItSigns`. -/
 set_option autoImplicit false
 
 namespace OldFromNewHistory
@@ -56,7 +56,7 @@ theorem insurance_stays (keeps : InsuranceFallsOnlyByItsKey) (dep : Deployment) 
     (market : MarketOf c dep.progId dex k) (keyed : (marketAt c k).insuranceAuth ≠ Pubkey.zero)
     (unsigned : (marketAt c k).insuranceAuth ∉ sg) (open_ : (marketAt c' k).status ≠ STATUS_RESOLVED) :
     insurers (marketAt c k) ≤ insurers (marketAt c' k) :=
-  (keeps dep dex k c c' metas sg call market keyed unsigned).1 fun h => absurd h open_
+  (keeps dep dex k c c' metas sg call market fun _ => unsigned).1 fun h => absurd h open_
 
 /-- The same for the two operations that end a market: a buffer that has a key stays to the last unit, from their own
 pages. -/

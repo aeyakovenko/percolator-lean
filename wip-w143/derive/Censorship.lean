@@ -1,6 +1,6 @@
 import Percolator.Core.Audit.Headline
 /-! The old censorship theorems (AbstractCensorshipBounds, PromiseCoreOutageWindDown) from the new 4d alone.
-wfull's file, with the exact windows (`_tight`) added. Checked on `core-landing` 592cc254. -/
+wfull's file, with the exact windows (`_tight`) added. -/
 set_option autoImplicit false
 open Percolator Percolator.Core.Audit.Headline
 namespace DeriveCensorship

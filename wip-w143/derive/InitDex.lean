@@ -39,5 +39,23 @@ theorem old_rejects (works : Works) (d : Call)
   obtain ⟨-, -, -, -, -, fresh, -, paySigned, -⟩ := (works d).1 ok
   exact bad.elim (· fresh) (· paySigned)
 
+/-- `initDex_establishes_globalInv`: a DEX that nothing names yet starts in order, covered by its vault, which is locked
+and holds nothing. The old premise that its account has SOL is not needed. -/
+theorem old_genesis (starts : StartsBacked) (vault : ExactlyAnEmptyVault) (locked : VaultIsLocked) (d : Call)
+    (ok : d.ok) (onChain : d.OnChain) (noMarket : ∀ k, ¬ Percolator.Core.Audit.MarketOf d.c d.pid d.dex.key k)
+    (noPortfolio : ∀ k, ¬ Percolator.Core.Audit.PortfolioOf d.c d.pid d.dex.key k) :
+    Percolator.Core.Audit.Positions.Sane d.after d.pid d.dex.key ∧
+    Percolator.Core.Audit.VaultCovers d.after d.pid d.dex.key d.vault.key ∧
+    Percolator.Core.Audit.Locked d.after d.pid d.sg d.vault.key ∧ d.vault.new.data = tokenAccountData d.mint.key d.vault.key := by
+  obtain ⟨sane, covers⟩ := starts d ok fun k => ⟨noMarket k, noPortfolio k⟩
+  obtain ⟨made, same, -⟩ := vault d ok
+  refine ⟨sane, covers, locked d ok onChain, ?_⟩
+  rw [same]
+  change (d.committed.acctOrEmpty d.vault.key).data = _
+  have there := made.there
+  unfold Chain.acctOrEmpty
+  rw [there]
+
+#print axioms old_genesis
 #print axioms old_success
 #print axioms old_rejects

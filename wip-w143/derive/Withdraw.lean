@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.WithdrawCollateral
 
 /-! Old sentence of the flat withdrawal (`PromiseCoreFlatWithdrawFwd.op7_flat_withdraw_exists`), restated over the new
-call, from the new promises alone. Read on `core-landing` 6c7e96c2. The old DEX totals are no longer kept. -/
+call, from the new promises alone. The old DEX totals are no longer kept. -/
 set_option autoImplicit false
 
 namespace OldFromNewWithdraw

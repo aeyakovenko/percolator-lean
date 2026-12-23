@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.CreateMarket
 
 /-! Old sentence of Op 2 (`AbstractSimpleSpecs.createMarket_effect`), restated over the new call, from the new promises
-alone. Read on `core-op2` 448b570b (not yet on `core-landing`: build it there). ADL factors are gone. -/
+alone. ADL factors are gone. -/
 set_option autoImplicit false
 
 namespace OldFromNewCreate

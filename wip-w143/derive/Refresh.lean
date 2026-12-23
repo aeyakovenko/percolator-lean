@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.Portfolio
 
 /-! Old sentence of Op 10 (`PromiseCoreCranksFwd.op10_refreshLeg_constructive`: a settled position can be refreshed),
-restated over the new call, from `OneOfThemWorks` alone. Read on `core-landing` 6c7e96c2.
+restated over the new call, from `OneOfThemWorks` alone.
 The new call takes the whole portfolio, so the old premise "settled" is needed for every position, and `Sane` and
 `VaultCovers` are new. -/
 set_option autoImplicit false

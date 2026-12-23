@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Portfolio
 
 /-! Old sentences of `PromiseCoreLiqAndAdl` (sections 2 and 3) and the arithmetic of `TypedAdlSafety`, for the new
 refresh and the closing of broke positions. From the page `Audit/Portfolio` and the words of `Audit/Cranks` alone.
-Checked on `core-landing` 592cc254. The takeover is not in here. -/
+ The takeover is not in here. -/
 set_option autoImplicit false
 
 namespace OldFromNewLosses

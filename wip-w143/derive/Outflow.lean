@@ -7,13 +7,15 @@ import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Audit.CreateMarket
+import Percolator.Core.Audit.Takeover
+import Percolator.Core.Audit.TradeOp11
+import Percolator.Core.Audit.TradeOp23
 
 /-! Old list "the vault falls only in operations 7, 9, 12, 21, 25" (`core_outflow_ops_exhaustive`,
 `typedChainTrace_no_unauthorized_outflow`): every OTHER row of the table does not lower the vault's tokens, from its own
-page. Checked on `core-landing` 592cc254. Which rows there are: `Program.OnlyListed`; that the program does
-what a row's entry does: `Core.routes`. 12 (the takeover pays no tokens) has no page on that branch: its mode 0 is
-`Portfolio`. The paying rows are 7, 9, 21, 25. Not in the table yet: 11, 15
-(takeover), 23. -/
+page. Which rows there are: `Program.OnlyListed`; that the program does
+what a row's entry does: `Core.routes`. The paying rows are 7, 9, 21, 25. The old
+liquidation paid its fee in tokens; the new takeover (15) and Op 12 pay none. -/
 set_option autoImplicit false
 
 namespace OldFromNewOutflow
@@ -92,6 +94,25 @@ theorem op13 (closes : ClearPosition.ClosesOnePosition) (r : ClearPosition.Clear
   have frame := (closes r).2.2.2.2.2.1
   unfold tokens Chain.acctOrEmpty
   rw [frame v out]
+
+/-- The takeover. -/
+theorem op15 (frame : TakeoverText.OnlyTheseAccounts) (r : TakeoverText.Call) (h : r.Happened) (v : Pubkey)
+    (out : v ∉ [r.hit.market, r.loser.key, r.taker.key]) : tokens r.after v = tokens r.c v :=
+  same_tokens (fun _ k => r.after_of_onlyChanges h.1 (frame r h).1 k) out
+
+/-- Both trades. `written` is the matcher's account in Op 23, none in Op 11. -/
+theorem deal_tokens (d : TradeText.Deal) (written : List Pubkey) (frame : TradeText.NothingElseChanges d written)
+    (v : Pubkey) (out : v ∉ d.a :: d.b :: written ++ d.fills.map (·.market)) : tokens d.after v = tokens d.before v :=
+  same_tokens frame.1 out
+
+theorem op11 (does : TradeOp11.WhatItDoes) (t : TradeOp11.Call) (h : t.Happened) (v : Pubkey)
+    (out : v ∉ t.buyer.key :: t.seller.key :: t.fills.map (·.market)) : tokens t.after v = tokens t.c v :=
+  deal_tokens t.deal [] (does t h).1.2.2.2.2.2.2.2.2.2.2.1 v out
+
+theorem op23 (does : TradeOp23.WhatItDoes) (t : TradeOp23.Call) (h : t.Happened) (v : Pubkey)
+    (out : v ∉ t.deal.a :: t.deal.b :: [t.ctx.key] ++ t.deal.fills.map (·.market)) :
+    tokens t.after v = tokens t.c v :=
+  deal_tokens t.deal [t.ctx.key] (does t h).1.2.2.2.2.2.2.2.2.2.2.1 v out
 
 /-- Deposits (6, 8, 24): the vault only gains (of the chain right after the instruction). -/
 theorem op6_8_24 (arrive : PayIn.TokensArrive) (kind : PayIn.Goal) (d : PayIn.Call kind) (ok : d.ok) :
