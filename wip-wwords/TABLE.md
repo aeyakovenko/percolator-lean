@@ -39,6 +39,9 @@ Read on main 85566425, core-landing 0aa54050, core-386-wmain b84f0158, wrip-cran
 - PARTLY, smaller: "matcher program is executable" not said; credit counts a gain at an old price and can exceed the pool
   (lendable insurance); in a cut market a bystander can grow by 2 atoms.
 - v9 still needs a real `AfterCall` (stand-in `True` here), so 18 `AnsweredTradesWork` says nothing yet.
+- wpin derived old Ops 2 and 7 too (B/wpin-cert/Op2OldNow.lean, Op7OldNow.lean, from each page's `Promises`), and Op 7
+  with open positions is covered (`unsigned`, `marks`, `books`).
+- Outflow list: every non-paying row keeps the vault (OldFromNewOutflow.lean).
 
 ---- trade ----
 # Old trade/liquidation/ADL promises vs the new sentences (by reading only, no build)
