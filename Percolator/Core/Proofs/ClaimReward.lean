@@ -26,7 +26,7 @@ open Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Payment
 
 theorem entry_eq : claimEntry =
-    exactly PotPayout.count (Handler.entry claim LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
+    exactly Claim.count (Handler.entry claim LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
   funext fun input => congrFun (congrArg (fun entry => exactly 7 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
@@ -44,9 +44,9 @@ theorem bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
       · exact ⟨trivial, trivial⟩
       · exact ⟨trivial, show 0 + 4 ≤ 88 by decide⟩
       · exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
-    · have dexSize : UInt64.ofNat (x.acct PotPayout.dex).data.size = 88 :=
+    · have dexSize : UInt64.ofNat (x.acct Claim.dex).data.size = 88 :=
         (sat _ (.tail _ (.head _))).exactSize 88 rfl
-      have mktSize : UInt64.ofNat (x.acct PotPayout.mkt).data.size = 464 :=
+      have mktSize : UInt64.ofNat (x.acct Claim.mkt).data.size = 464 :=
         (sat _ (.tail _ (.tail _ (.head _)))).exactSize 464 rfl
       simp only [claim]
       repeat' first
@@ -55,44 +55,44 @@ theorem bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
         | intro _ _
       all_goals
         first
-          | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct PotPayout.mkt).data.size).toNat
+          | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct Claim.mkt).data.size).toNat
              rw [mktSize]
              decide)
-          | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct PotPayout.dex).data.size).toNat
+          | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct Claim.dex).data.size).toNat
              rw [dexSize]
              decide)
 
 /-! ### What the handler reads and computes -/
 
 /-- What a successful read returns. -/
-def seen (x : Inputs (Fin PotPayout.count)) : Seen :=
-  ⟨if byteArrayReadU64 x.ix 1 = 0 then (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardAccrued
-    else byteArrayReadU64 x.ix 1, (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardAccrued,
-    (Rec.Dex.readBytes (x.acct PotPayout.dex).data).decimals,
-    (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultBump⟩
+def seen (x : Inputs (Fin Claim.count)) : Seen :=
+  ⟨if byteArrayReadU64 x.ix 1 = 0 then (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardAccrued
+    else byteArrayReadU64 x.ix 1, (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardAccrued,
+    (Rec.Dex.readBytes (x.acct Claim.dex).data).decimals,
+    (Rec.Dex.readBytes (x.acct Claim.dex).data).vaultBump⟩
 
 /-- What the program checks about the accounts, apart from the specs. -/
-structure Linked (x : Inputs (Fin PotPayout.count)) : Prop where
-  dexIs : (Rec.Market.readBytes (x.acct PotPayout.mkt).data).dex = x.key PotPayout.dex
-  keyIs : (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardRecipient = x.key PotPayout.auth
-  named : (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardRecipient ≠ Pubkey.zero
-  mintIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key PotPayout.mint
-  vaultIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key PotPayout.vault
-  destLives : (x.acct PotPayout.dest).lamports ≠ 0
-  vaultLives : (x.acct PotPayout.vault).lamports ≠ 0
+structure Linked (x : Inputs (Fin Claim.count)) : Prop where
+  dexIs : (Rec.Market.readBytes (x.acct Claim.mkt).data).dex = x.key Claim.dex
+  keyIs : (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardRecipient = x.key Claim.auth
+  named : (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardRecipient ≠ Pubkey.zero
+  mintIs : (Rec.Dex.readBytes (x.acct Claim.dex).data).quoteMint = x.key Claim.mint
+  vaultIs : (Rec.Dex.readBytes (x.acct Claim.dex).data).vaultPda = x.key Claim.vault
+  destLives : (x.acct Claim.dest).lamports ≠ 0
+  vaultLives : (x.acct Claim.vault).lamports ≠ 0
   amount : 0 < (seen x).amount
 
 private theorem exists_unit_ok {p : Prop} : (∃ _ : Unit, p) ↔ p := ⟨fun ⟨_, h⟩ => h, fun h => ⟨(), h⟩⟩
 
-theorem read_iff (now : UInt64) (x : Inputs (Fin PotPayout.count)) (v : Seen) :
+theorem read_iff (now : UInt64) (x : Inputs (Fin Claim.count)) (v : Seen) :
     (claim now).read.eval x = .ok v ↔ v = seen x ∧ Linked x := by
   have collect : (claim now).read.eval x = .ok v ↔
-      (Rec.Market.readBytes (x.acct PotPayout.mkt).data).dex = x.key PotPayout.dex ∧
-      (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardRecipient = x.key PotPayout.auth ∧
-      (Rec.Market.readBytes (x.acct PotPayout.mkt).data).rewardRecipient ≠ Pubkey.zero ∧
-      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key PotPayout.mint ∧
-      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key PotPayout.vault ∧
-      (x.acct PotPayout.dest).lamports ≠ 0 ∧ (x.acct PotPayout.vault).lamports ≠ 0 ∧
+      (Rec.Market.readBytes (x.acct Claim.mkt).data).dex = x.key Claim.dex ∧
+      (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardRecipient = x.key Claim.auth ∧
+      (Rec.Market.readBytes (x.acct Claim.mkt).data).rewardRecipient ≠ Pubkey.zero ∧
+      (Rec.Dex.readBytes (x.acct Claim.dex).data).quoteMint = x.key Claim.mint ∧
+      (Rec.Dex.readBytes (x.acct Claim.dex).data).vaultPda = x.key Claim.vault ∧
+      (x.acct Claim.dest).lamports ≠ 0 ∧ (x.acct Claim.vault).lamports ≠ 0 ∧
       0 < (seen x).amount ∧ seen x = v := by
       simp only [claim, Query.query_bind,
         Query.query_pure, Query.check_ok, Query.same, Query.byte, Query.word, Query.arg, Query.lamports,
@@ -126,8 +126,8 @@ theorem compute_iff (now slot : UInt64) (v : Seen) (rest : UInt64) :
 def written (v : UInt64) : LeanSVM.Writes := Rec.Market.set [.rewardAccrued v]
 
 /-- What a successful call did. -/
-structure Did (d : Call) (x : Inputs (Fin PotPayout.count)) : Prop where
-  count : d.metas.length = PotPayout.count
+structure Did (d : Call) (x : Inputs (Fin Claim.count)) : Prop where
+  count : d.metas.length = Claim.count
   distinct : d.Distinct
   long : 9 ≤ d.ix.size
   same : ∀ i, d.key i = x.key i
@@ -135,16 +135,16 @@ structure Did (d : Call) (x : Inputs (Fin PotPayout.count)) : Prop where
   specs : ∀ p ∈ (claim d.c.slot).specs, p.2.Sat x p.1
   linked : Linked x
   enough : (seen x).amount ≤ (seen x).held
-  classic : x.key PotPayout.token = splTokenProgId
+  classic : x.key Claim.token = splTokenProgId
   called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-    [(x.key PotPayout.vault, true, false), (x.key PotPayout.mint, false, false), (x.key PotPayout.dest, true, false),
-      (x.key PotPayout.vault, false, true)]
+    [(x.key Claim.vault, true, false), (x.key Claim.mint, false, false), (x.key Claim.dest, true, false),
+      (x.key Claim.vault, false, true)]
     (CallRecord.transferCheckedData (seen x).amount (seen x).decimals)
-  paid : Transferred d.c d.committed (x.key PotPayout.mint) (x.key PotPayout.vault) (x.key PotPayout.dest)
-    (x.key PotPayout.vault) (seen x).amount
+  paid : Transferred d.c d.committed (x.key Claim.mint) (x.key Claim.vault) (x.key Claim.dest)
+    (x.key Claim.vault) (seen x).amount
   wrote : WroteBut d.c d.committed d.pid
-    [(x.key PotPayout.mkt, (written ((seen x).held - (seen x).amount)).words)]
-    [x.key PotPayout.vault, x.key PotPayout.dest]
+    [(x.key Claim.mkt, (written ((seen x).held - (seen x).amount)).words)]
+    [x.key Claim.vault, x.key Claim.dest]
 
 theorem did (d : Call) (ok : d.ok) : Did d d.inputs := by
   have success := ok
@@ -157,18 +157,18 @@ theorem did (d : Call) (ok : d.ok) : Did d d.inputs := by
   have ran := (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) entry_eq).mp
     (d.ran ok)
   obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
-    claim (safe _) (bounded _) (spl := payment) (when_ := fun _ _ _ => true)
+    claim (safe _) (bounded _) (spl := claimPayment) (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2 (by decide)
-    (fun _ => ⟨show PotPayout.mkt ≠ PotPayout.vault by decide,
-      show PotPayout.mkt ≠ PotPayout.dest by decide⟩)
+    (fun _ => ⟨show Claim.mkt ≠ Claim.vault by decide,
+      show Claim.mkt ≠ Claim.dest by decide⟩)
   obtain ⟨rfl, linked⟩ := (read_iff _ _ _).mp read
   obtain ⟨enough, rfl⟩ := (compute_iff _ _ _ _).mp computed
   obtain ⟨allowed, ⟨made, one, is⟩, token⟩ := done
-  have classic : TokenProgramAllowed (d.inputs.key PotPayout.token) := beq_iff_eq.mp allowed
+  have classic : TokenProgramAllowed (d.inputs.key Claim.token) := beq_iff_eq.mp allowed
   obtain ⟨-, paid, wrote⟩ := token classic
   have called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-      [(d.inputs.key PotPayout.vault, true, false), (d.inputs.key PotPayout.mint, false, false),
-        (d.inputs.key PotPayout.dest, true, false), (d.inputs.key PotPayout.vault, false, true)]
+      [(d.inputs.key Claim.vault, true, false), (d.inputs.key Claim.mint, false, false),
+        (d.inputs.key Claim.dest, true, false), (d.inputs.key Claim.vault, false, true)]
       (CallRecord.transferCheckedData (seen d.inputs).amount (seen d.inputs).decimals) :=
     ⟨made, one, classic ▸ is⟩
   have distinct : d.Distinct := by
@@ -190,8 +190,8 @@ private theorem readOnly (d : Call) (ok : d.ok) {k : Pubkey}
   rw [committed, Proofs.Committed.readOnly no]
 
 private theorem vaultWritable {d : Call} (ok : d.ok) (p : Did d d.inputs) :
-    metaIsWritable d.metas (d.inputs.key PotPayout.vault) = true ∧
-      metaIsWritable d.metas (d.inputs.key PotPayout.dest) = true := by
+    metaIsWritable d.metas (d.inputs.key Claim.vault) = true ∧
+      metaIsWritable d.metas (d.inputs.key Claim.dest) = true := by
   have positive := UInt64.lt_iff_toNat_lt.mp p.linked.amount
   change 0 < d.amount.toNat at positive
   have left := p.paid.left
@@ -240,16 +240,16 @@ theorem onlyIf : OnlyIf := ⟨allowedOfOk, exactCount⟩
 
 /-- The token accounts are no record. -/
 private theorem tokenSizes {d : Call} (p : Did d d.inputs) :
-    (d.c.acctOrEmpty (d.key PotPayout.vault)).data.size = 165 ∧
-      (d.c.acctOrEmpty (d.key PotPayout.dest)).data.size = 165 := by
+    (d.c.acctOrEmpty (d.key Claim.vault)).data.size = 165 ∧
+      (d.c.acctOrEmpty (d.key Claim.dest)).data.size = 165 := by
   have v := p.paid.source.2.1
   have t := p.paid.destination.2.1
   rw [← p.same] at v t
   exact ⟨v, t⟩
 
 private theorem mktFree {d : Call} (p : Did d d.inputs) :
-    d.key PotPayout.mkt ∉ [d.inputs.key PotPayout.vault, d.inputs.key PotPayout.dest] := by
-  have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = 464 := (records p).1.2.2.2.1
+    d.key Claim.mkt ∉ [d.inputs.key Claim.vault, d.inputs.key Claim.dest] := by
+  have size : (d.c.acctOrEmpty (d.key Claim.mkt)).data.size = 464 := (records p).1.2.2.2.1
   obtain ⟨v, t⟩ := tokenSizes p
   rw [← p.same, ← p.same]
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -263,9 +263,9 @@ theorem onlyTheRewardPays : OnlyTheRewardPays := by
   have listed := p.wrote
   rw [← p.same] at listed
   have free := mktFree p
-  have there : (d.c.acctOrEmpty (d.key PotPayout.mkt)).lamports ≠ 0 := record.1
-  have new := d.newData ok listed (i := PotPayout.mkt) (List.mem_singleton_self _) free there Rec.Market.readBytes
-  have data := d.onlyData ok listed (i := PotPayout.mkt) (List.mem_singleton_self _) free there Rec.Market.readBytes
+  have there : (d.c.acctOrEmpty (d.key Claim.mkt)).lamports ≠ 0 := record.1
+  have new := d.newData ok listed (i := Claim.mkt) (List.mem_singleton_self _) free there Rec.Market.readBytes
+  have data := d.onlyData ok listed (i := Claim.mkt) (List.mem_singleton_self _) free there Rec.Market.readBytes
   have size : Rec.Market.size.toNat ≤ d.mkt.old.data.size := Nat.le_of_eq record.2.2.1.symm
   have stored : d.mkt.new.data = DslLifecycle.applyWordsBytes d.mkt.old.data
       (written ((seen d.inputs).held - (seen d.inputs).amount)).words := by
@@ -549,8 +549,8 @@ private theorem pays {d : Call} (allowed : d.Allowed) (ready : d.TokensReady)
     {targets : List (Fin d.metas.length)} (only : targets = [⟨1, by omega⟩])
     (at_ : Handler.AtCall (canonical d.fits d.pid) targets writes defaultCpiHandler linked returns s) :
     accKey s (S.slots.slotPtr 6) = splTokenProgId ∧ ∃ done, CPI.tokenTransferCheckedSigned
-      (S.slots.slotPtr 6) (S.slots.slotPtr 5) (S.slots.slotPtr 4) (S.slots.slotPtr 3)
-      (S.slots.slotPtr 5) d.amount d.dex.before.decimals
+      (S.slots.slotPtr 6) (S.slots.slotPtr 4) (S.slots.slotPtr 3) (S.slots.slotPtr 5)
+      (S.slots.slotPtr 4) d.amount d.dex.before.decimals
       TAG_DEX_VAULT (AccountView.keyPtr (S.slots.slotPtr 0)) d.dex.before.vaultBump s = .ok () done := by
   have long (i : Nat) (h : i < 7) : i < d.metas.length := by omega
   subst only
@@ -561,8 +561,8 @@ private theorem pays {d : Call} (allowed : d.Allowed) (ready : d.TokensReady)
     exact ⟨i, mem, S.nonDup i, within⟩
   obtain ⟨_, _, _, _, destW, vaultW, _, _, _, _, _, _, _, _, token, _⟩ := allowed
   obtain ⟨transfer, curve, derived⟩ := ready
-  have I := pdaTransferInputs S (tok := ⟨6, long 6 (by decide)⟩) (src := ⟨5, long 5 (by decide)⟩)
-    (mint := ⟨4, long 4 (by decide)⟩) (dst := ⟨3, long 3 (by decide)⟩) (auth := ⟨5, long 5 (by decide)⟩)
+  have I := pdaTransferInputs S (tok := ⟨6, long 6 (by decide)⟩) (src := ⟨4, long 4 (by decide)⟩)
+    (mint := ⟨3, long 3 (by decide)⟩) (dst := ⟨5, long 5 (by decide)⟩) (auth := ⟨4, long 4 (by decide)⟩)
     (by simp) vaultW destW transfer token
   have J := transferInputs_after S (t := { S.slots.sPre with mem := s.mem, stackSp := s.stackSp }) I
     transfer.srcNonExec transfer.dstNonExec rfl (dirty := dirty) memory (by simp [dirty])
@@ -576,8 +576,8 @@ private theorem pays {d : Call} (allowed : d.Allowed) (ready : d.TokensReady)
     ((S.slots.hdr_unchanged_of_inDirtyDataSlots memory (S.nonDup ⟨0, long 0 (by decide)⟩)).readPubkey
       (AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup ⟨0, long 0 (by decide)⟩)) (off := ABI.accKeyOffset)
       (by decide)).symm.trans (S.facts 0 (long 0 (by decide))).key
-  have auth : accKey s (S.slots.slotPtr 5) = d.vault.key :=
-    key_after S memory (i := ⟨5, long 5 (by decide)⟩) (by simp [dirty])
+  have auth : accKey s (S.slots.slotPtr 4) = d.vault.key :=
+    key_after S memory (i := ⟨4, long 4 (by decide)⟩) (by simp [dirty])
   have room : MathSpecs.StackRoom s 449 := by
     unfold MathSpecs.StackRoom
     rw [at_.stack]
@@ -622,13 +622,13 @@ theorem works : Works := by
       have slot (i : Fin 7) : (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot i =
           S.slots.slotPtr i.val := rfl
       have named' : accKey s ((trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot
-          payment.tokProg) = splTokenProgId :=
-        (congrArg (accKey s) (slot PotPayout.token)).trans key
+          claimPayment.tokProg) = splTokenProgId :=
+        (congrArg (accKey s) (slot Claim.token)).trans key
       refine ⟨done, ?_⟩
-      have run : payment.run (seen d.inputs) ((seen d.inputs).held - (seen d.inputs).amount)
+      have run : claimPayment.run (seen d.inputs) ((seen d.inputs).held - (seen d.inputs).amount)
           (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7) s = .ok () done := by
         refine (SplTransferCall.run_token _ named').trans ?_
-        dsimp only [SplTransferCall.send, payment]
+        dsimp only [SplTransferCall.send, claimPayment]
         simp only [slot]
         exact sent
       exact run)

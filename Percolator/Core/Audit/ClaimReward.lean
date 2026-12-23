@@ -7,7 +7,7 @@ import Percolator.Core.Impl.ClaimReward
 The part of the trading fees that a market keeps for its reward recipient. The recipient that was chosen when the market
 was created takes it out, alone and at any time; it is a program in the usual case, which signs for itself
 (Reward `StartEpoch`). Nobody else has a claim on this money.
-Accounts, exactly these: dex, market, reward recipient (signs), receiving token account, mint, vault, token program.
+Accounts, exactly these: dex, market, reward recipient (signs), mint, vault, receiving token account, token program.
 Data: `[21, amount : u64]`, where amount 0 means all that is there. What is taken is `d.amount`: with 0, what the pot
 held before the call. The dex is only read, so it need not be writable.
 
@@ -25,7 +25,7 @@ open Percolator.Core.Audit.Payment
 open Percolator.Core.Impl.PotPayout
 open Percolator.Core.Impl.ClaimReward
 
-svm_call Call accounts PotPayout entry claimEntry opcode IxOp.claimReward records dex : Rec.Dex, mkt : Rec.Market
+svm_call Call accounts Claim entry claimEntry opcode IxOp.claimReward records dex : Rec.Dex, mkt : Rec.Market
 
 /-- The amount in the data: 0 asks for all. -/
 def Call.asked (d : Call) : UInt64 := byteArrayReadU64 d.ix 1
@@ -39,7 +39,7 @@ def Call.RealToken (d : Call) : Prop := d.cpi = defaultCpiHandler ∧ d.linked =
 
 def Call.Allowed (d : Call) : Prop :=
   let m := d.mkt.before
-  d.metas.length = PotPayout.count ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
+  d.metas.length = Claim.count ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
   d.mkt.writable ∧ d.dest.writable ∧ d.vault.writable ∧
   IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧ IsRecord d.mkt.old d.pid Rec.Market.size Rec.Market.marker ∧
   m.dex = d.dex.key ∧

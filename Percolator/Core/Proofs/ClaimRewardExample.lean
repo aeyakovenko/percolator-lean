@@ -24,8 +24,8 @@ def example_ (asked : UInt64) (asks : asked = 40_000 ∨ asked = 0) (signed : Bo
   pid := abiVaultPid
   sg := if signed then [abiWOwnerKey] else []
   ix := amountIx IxOp.claimReward asked
-  metas := [⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWDestKey, true⟩,
-    ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩, ⟨splTokenProgId, false⟩]
+  metas := [⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWMintKey, false⟩,
+    ⟨abiVaultKey, true⟩, ⟨abiWDestKey, true⟩, ⟨splTokenProgId, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
