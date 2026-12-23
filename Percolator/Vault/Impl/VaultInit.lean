@@ -6,9 +6,10 @@ import LeanSVM.Verify.SignedHandlerForm
 # Percolator.Vault.Impl.VaultInit
 
 Op 0 creates a vault in a new account, which signs. Core opens a portfolio, in a new account that signs too, for the
-vault's authority, the canonical address of `"pvlt"` and the vault. Accounts: vault, DEX, portfolio, authority, fee token account, Core, matcher
-program, oracle adapter program. The creator picks the adapter program as they pick Core, and the vault keeps both for
-good: a depositor has to look at both. Instruction: `[0, _, markets:u8, _, lockup:u64, cap:u64, minDeposit:u64, market:u64 …, delay:u64]`.
+vault's authority, the canonical address of `"pvlt"` and the vault. Accounts: vault, DEX, portfolio, authority, fee
+token account, Core, matcher program, oracle adapter program. The creator picks the adapter program as they pick
+Core, and the vault keeps both for good: a depositor has to look at both. Instruction: `[0, _, markets:u8, _,
+lockup:u64, cap:u64, minDeposit:u64, market:u64 …, delay:u64]`.
 
 The bump that the address check finds is stored in the vault, and the call to Core is signed with it. Nothing
 dispatches to this file.
