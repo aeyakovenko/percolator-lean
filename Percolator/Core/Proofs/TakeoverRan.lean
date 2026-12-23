@@ -900,4 +900,103 @@ theorem up_to_date {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
   · exact .inl zero
   · exact .inr fun l mem => (each l mem).1.2.2 (capIs ▸ zero)
 
+/-! ### The sums over the positions, and the age of the prices -/
+
+-- Otherwise Lean compares two records by reading their bytes.
+attribute [local irreducible] TradeDone.read TradeDone.purseOf marketAt portfolioAt
+
+/-- A sum over the positions is the sum over the passed markets. -/
+theorem sum_passed {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
+    {x : Query.Inputs (Fin 4)} {a : Fin 4} (accts : ∀ e ∈ x.rest, e.acct = c.acctOrEmpty e.key)
+    (once : (x.rest.map (·.key)).Nodup)
+    (covered : ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active ≠ 0 →
+      ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j))
+    (F : Pubkey → UInt64 → Nat) (none_ : ∀ k, F k 0 = 0) :
+    (x.rest.map fun e => F e.key (TradeDone.read c p e.key).unpaid).sum =
+      ((Positions.positions c p).map fun l => F l.market l.posPnl).sum := by
+  have outside : (Positions.positions c p).filter (·.market ∉ x.rest.map (·.key)) = [] := by
+    refine List.filter_eq_nil_iff.mpr fun l mem out => ?_
+    obtain ⟨e, at_, key, -⟩ := covered_position accts covered mem
+    exact of_decide_eq_true out (key ▸ List.mem_map_of_mem at_)
+  rw [TradeDone.sum_split (fun l => F l.market l.posPnl) _ once, outside, List.map_nil, List.sum_nil, Nat.add_zero,
+    List.map_map]
+  refine congrArg List.sum (List.map_congr_left fun e _ => ?_)
+  dsimp only [Function.comp]
+  rcases TradeDone.one_record (k := e.key) sane is with h | ⟨l, h, -, key⟩
+  · have none' : (Positions.positions c p).filter (fun l => decide (l.market = e.key)) = [] := h
+    have zero : (TradeDone.read c p e.key).unpaid = 0 := by
+      unfold TradeDone.read
+      rw [h]
+    rw [none', zero, none_]
+    rfl
+  · have one' : (Positions.positions c p).filter (fun l => decide (l.market = e.key)) = [l] := h
+    have is_ : (TradeDone.read c p e.key).unpaid = l.posPnl := by
+      unfold TradeDone.read
+      rw [h]
+      rfl
+    rw [one', is_, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, key]
+
+theorem young_iff (m : Rec.Market) : youngM c m = true ↔ Positions.Young c m := by
+  have gap : (Impl.Settle.excess c.slot m.lastOracleSlot).toNat = c.slot.toNat - m.lastOracleSlot.toNat := by
+    unfold Impl.Settle.excess
+    split
+    · next h => exact UInt64.toNat_sub_of_le _ _ h
+    · next h =>
+      rw [UInt64.le_iff_toNat_le] at h
+      change 0 = _
+      omega
+  unfold youngM Impl.Portfolio.young Positions.Young
+  rw [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le, gap]
+  exact and_congr_right fun _ => by omega
+
+theorem priced_iff {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
+    {x : Query.Inputs (Fin 4)} {a : Fin 4} (accts : ∀ e ∈ x.rest, e.acct = c.acctOrEmpty e.key)
+    (covered : ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active ≠ 0 →
+      ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j)) :
+    x.rest.any (staleAt c p) = false ↔ Positions.Priced c p := by
+  have d : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
+  -- a position that is not flat has contracts, and the other way round
+  have open_ : ∀ l ∈ Positions.positions c p,
+      (l.side ≠ SIDE_FLAT ↔ (TradeDone.positionOf l).long ||| (TradeDone.positionOf l).short ≠ 0) := by
+    intro l mem
+    have rules := (sane.2.1 p is).2.2.2 l mem
+    have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.rawBasis :=
+      TakeoverDone.units_of ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+    constructor
+    · intro notFlat zero
+      have z := or_zero zero
+      rw [z.1, z.2] at sum
+      exact notFlat (rules.2.2.2.2.1.mpr (sum.symm.trans (UInt64.add_zero 0)))
+    · intro some_ flat
+      apply some_
+      have raw := rules.2.2.2.2.1.mp flat
+      rcases rules.2.2.2.1 with f | long | short
+      · have flat_ne : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT := by decide
+        simp [TradeDone.positionOf, f, flat_ne.1, flat_ne.2]
+      · simp [TradeDone.positionOf, long, d.1, raw]
+      · simp [TradeDone.positionOf, short, d.2, raw]
+  rw [List.any_eq_false]
+  constructor
+  · intro fresh l mem notFlat m active
+    obtain ⟨e, at_, key, -⟩ := covered_position accts covered mem
+    have y : TradeDone.read c p e.key = TradeDone.positionOf l := key ▸ (read_one sane is mem).2
+    have no := fresh e at_
+    unfold staleAt mkt at no
+    rw [y, key, beq_iff_eq.mpr active, bne_iff_ne.mpr ((open_ l mem).mp notFlat)] at no
+    refine (young_iff _).mp ?_
+    simpa using no
+  · intro priced e at_ stale
+    unfold staleAt mkt at stale
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', bne_iff_ne] at stale
+    obtain ⟨⟨active, old⟩, units⟩ := stale
+    unfold TradeDone.read at units
+    rcases TradeDone.one_record (k := e.key) sane is with h | ⟨l, h, mem, key⟩
+    · rw [h] at units
+      exact units rfl
+    · rw [h] at units
+      have young := priced l mem ((open_ l mem).mpr units)
+      rw [key] at young
+      rw [(young_iff _).mpr (young active)] at old
+      exact Bool.noConfusion old
+
 end Percolator.Core.Proofs.TakeoverRan
