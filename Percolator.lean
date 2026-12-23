@@ -391,4 +391,6 @@ import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.GrowthRows
 import Percolator.Core.Proofs.TradeCounts
+import Percolator.Core.Proofs.PaysStep
+import Percolator.Core.Proofs.PaysRows
 import Percolator.Verify.HygieneCheck

@@ -135,7 +135,7 @@ def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data
      call.programIs (c.acctOrEmpty ctx).owner)
 
 /-- **6. Your positions grow only with your consent.** If after a step a portfolio has a position that is new, has
-    turned its side, or has more units than before, then the owner recorded before the step signed, or the matcher
+    turned its side, or has more units than before (a flat one that only holds an unpaid gain is not counted), then the owner recorded before the step signed, or the matcher
     recorded before the step was called and Core accepted its answer (the step succeeded). In a takeover it is the
     taker who signs; whoever is taken over can only lose units, never get new ones or a turned side. -/
 def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
