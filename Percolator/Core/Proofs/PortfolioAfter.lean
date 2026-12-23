@@ -59,11 +59,16 @@ structure Did (comp : State → Seen → Place → Scalar Written) (dec : State 
   size : (d.after.acctOrEmpty (d.key 1)).data.size = 976
   free : ∀ j < 8, (legAt (tableOf d) j).active = 0 →
     legAt (d.after.acctOrEmpty (d.key 1)).data j = legAt (tableOf d) j
-  records : ∀ j < 8, (legAt (tableOf d) j).active ≠ 0 → legAt (d.after.acctOrEmpty (d.key 1)).data j ∈ after
+  records : ∀ j < 8, (legAt (tableOf d) j).active ≠ 0 → ∃ (p : Nat) (lt : p < (d.passed Market.readBytes).length)
+    (la : p < after.length), recordOf (tableOf d) (d.passed Market.readBytes)[p].key = j ∧
+      after[p] = legAt (d.after.acctOrEmpty (d.key 1)).data j
   header : let t' := (d.after.acctOrEmpty (d.key 1)).data
     ∃ free locked mm im : UInt64, portfolioRec d.after (d.key 1) = { portfolioRec d.c (d.key 1) with
       capital := free, totalLockedMm := locked, totalMm := mm, totalIm := im } ∧
     locked.toNat = summed t' (·.lockedMm) ∧ mm.toNat = summed t' (·.cachedMm) ∧ im.toNat = summed t' (·.cachedIm)
+  still : portfolioRec d.after (d.key 1) = portfolioRec d.c (d.key 1) →
+    (∀ j < 8, legAt (d.after.acctOrEmpty (d.key 1)).data j = legAt (tableOf d) j) →
+    (d.after.acctOrEmpty (d.key 1)).data = tableOf d
 
 theorem did {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     (slot : ∀ {s s'}, (dec s).eval = .ok s' → s'.d = s.d)
@@ -116,7 +121,7 @@ theorem did {last : Position → Scalar Position} {closed : Position → Bool} (
     rwa [List.map_map, List.map_map] at this
   refine ⟨s1, state 0, settled, u, r, after, first, decided, ⟨_, capital ▸ before⟩, ⟨_, capital ▸ second⟩,
     ⟨lu, lr, List.length_map ..⟩, fun p lt lu lr la => ?_, ?_, now.size, others, fun j lt used => ?_,
-    ⟨_, locked, mm, im, header, sums⟩⟩
+    ⟨_, locked, mm, im, header, sums⟩, now.still⟩
   · obtain ⟨v, b, -, new⟩ := each p lt lu lr
     obtain ⟨-, -, -, v', computed, -, leg⟩ := now.each p lt
     have c := b.computed
@@ -139,7 +144,13 @@ theorem did {last : Position → Scalar Position} {closed : Position → Bool} (
       rw [this]
       simp [none]
     · simp [none, t']
-  · refine places'.mem_iff.mpr (List.mem_map.mpr ⟨j,
-      List.mem_filter.mpr ⟨List.mem_range.mpr lt, by simpa using used⟩, rfl⟩)
+  · have listed := places.mem_iff.mpr (List.mem_filter.mpr ⟨List.mem_range.mpr lt, by simpa using used⟩)
+    obtain ⟨k, isKey, is⟩ := List.mem_map.mp listed
+    obtain ⟨a, member, rfl⟩ := List.mem_map.mp isKey
+    obtain ⟨p, lp, at_⟩ := List.mem_iff_getElem.mp member
+    have la : p < after.length := (List.length_map (as := d.passed Market.readBytes) _).symm ▸ lp
+    have there : after[p] = legAt t' (recordOf (tableOf d) (d.passed Market.readBytes)[p].key) := List.getElem_map ..
+    rw [at_] at there
+    exact ⟨p, lp, la, at_ ▸ is, there.trans (congrArg (legAt t') is)⟩
 
 end Percolator.Core.Proofs.PortfolioAfter

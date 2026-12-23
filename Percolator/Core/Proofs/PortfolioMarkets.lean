@@ -37,6 +37,23 @@ theorem market_pool {d : ByteArray} (size : d.size = 464) (w : Written) :
       k 312 (by decide), u 344 (by decide), u 352 (by decide), v 360 (by decide), k 368 (by decide),
       u 400 (by decide), k 408 (by decide), v 440 (by decide), v 448 (by decide), u 456 (by decide)]
 
+/-- If the market reads the same afterwards, not a single byte has changed. -/
+theorem market_still {d : ByteArray} (size : d.size = 464) {w : Written}
+    (same : Market.readBytes (put d (poolWords w .nil).words) = Market.readBytes d) :
+    put d (poolWords w .nil).words = d := by
+  rw [market_pool size] at same
+  refine put_still fun x m => ?_
+  change x ∈ [(Market.realizedPoolOff, w.cash), (Market.insuranceOff, w.insurance), (Market.totalPosPnlOff, w.owed),
+    (Market.insFrontedOff, w.lent), (Market.cumFrontedOff, w.lentEver), (Market.cumRepaidOff, w.repaidEver)] at m
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact congrArg Market.realizedPool same
+  · exact congrArg Market.insurance same
+  · exact congrArg Market.totalPosPnl same
+  · exact congrArg Market.insFronted same
+  · exact congrArg Market.cumFronted same
+  · exact congrArg Market.cumRepaid same
+
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 
 /-- **What a successful refresh computes and what the markets then hold.** The call reads one position for each passed

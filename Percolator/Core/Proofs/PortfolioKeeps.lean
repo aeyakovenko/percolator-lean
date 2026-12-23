@@ -223,8 +223,7 @@ theorem unlocked_of {last : Position → Scalar Position} {closed : Position →
     by_cases used : (legAt (tableOf d) j).active = 0
     · rw [h.free j small used]
       exact was
-    · obtain ⟨p, hp, is⟩ := List.mem_iff_getElem.mp (h.records j small used)
-      have lt : p < (d.passed Market.readBytes).length := h.lengths.2.2 ▸ hp
+    · obtain ⟨p, lt, hp, -, is⟩ := h.records j small used
       have hr : p < r.length := h.lengths.2.1.symm ▸ lt
       obtain ⟨s, v, ⟨-, -, _, _, w⟩, -, now⟩ := h.each p lt (h.lengths.1.symm ▸ lt) hr hp
       rw [← is, now]

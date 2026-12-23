@@ -189,6 +189,31 @@ theorem applyWords_eq (d : ByteArray) (ws : Contract.Words) : DslLifecycle.apply
   | nil => rfl
   | cons w ws ih => exact ih _
 
+/-- If a record in use reads the same after its turn, not a single byte has changed. -/
+theorem row_still {d : ByteArray} {j : Nat} (hj : j < 8) (used : (legAt d j).active ≠ 0) {v : Written}
+    (same : written (legAt d j) v = legAt d j) : put d (row (144 + j * 104) v) = d := by
+  unfold written at same
+  split at same
+  · rw [← same] at used
+    exact absurd rfl used
+  · next kept =>
+    unfold row
+    rw [ite_eq_right kept, List.append_nil]
+    rw [legAt_eq] at same
+    refine put_still fun w m => ?_
+    have small : 144 + j * 104 < 2 ^ 32 := by omega
+    generalize 144 + j * 104 = o at *
+    have at_ (k : UInt64) (hk : k.toNat < 2 ^ 32) : (k + UInt64.ofNat o).toNat = o + k.toNat := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat_of_lt' (show _ < 2 ^ 64 by omega), Nat.mod_eq_of_lt (by omega),
+        Nat.add_comm]
+    simp only [five, Walk.shift, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    · exact (congrArg Leg.entryK same).trans (congrArg (byteArrayReadU64 d) (at_ 56 (by decide)).symm)
+    · exact (congrArg Leg.posPnl same).trans (congrArg (byteArrayReadU64 d) (at_ 64 (by decide)).symm)
+    · exact (congrArg Leg.cachedMm same).trans (congrArg (byteArrayReadU64 d) (at_ 72 (by decide)).symm)
+    · exact (congrArg Leg.cachedIm same).trans (congrArg (byteArrayReadU64 d) (at_ 80 (by decide)).symm)
+    · exact (congrArg Leg.lockedMm same).trans (congrArg (byteArrayReadU64 d) (at_ 96 (by decide)).symm)
+
 /-! ### One turn, and all turns -/
 
 /-- What one turn does: the record `j` names the account, and `v` is computed from it as it stands in `t`. -/
@@ -257,20 +282,22 @@ structure Turned (comp : State → Seen → Place → Scalar Written) (g g' : Wa
   each : ∀ (p : Nat) (lt : p < es.length), ∃ v, TurnOf comp g.table es[p] (state p) (js p) v ∧
     state (p + 1) = stateAfter v ∧ legAt g'.table (js p) = written (legAt g.table (js p)) v
   others : ∀ k, (∀ p < es.length, js p ≠ k) → legAt g'.table k = legAt g.table k
+  still : (∀ p < es.length, legAt g'.table (js p) = legAt g.table (js p)) → g'.table = g.table
 
 theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 976 → (es.map (·.key)).Nodup →
     es.foldlM (walk len chk dec comp words).writeStep g = .ok g' → ∃ state js, Turned comp g g' es state js
   | [], g, _, size, _, h => by
     cases h
     exact ⟨fun _ => g.state, fun _ => 0, rfl, rfl, size, ⟨[], by simp, rfl, fun _ m => nomatch m⟩,
-      fun _ lt => absurd lt (Nat.not_lt_zero _), fun _ _ => rfl⟩
+      fun _ lt => absurd lt (Nat.not_lt_zero _), fun _ _ => rfl, fun _ => rfl⟩
   | e :: es, g, g', size, once, h => by
     rw [List.foldlM_cons] at h
     obtain ⟨g1, one, rest⟩ := ok_bind h
     rw [List.map_cons, List.nodup_cons] at once
     obtain ⟨j, v, here, next, table, head, legJ, legK⟩ := turn size one
     have size1 : g1.table.size = 976 := by rw [table, put_size, size]
-    obtain ⟨state, js, first, last, size', ⟨ws, isHead, isTable, clear⟩, each, others⟩ := turned es size1 once.2 rest
+    obtain ⟨state, js, first, last, size', ⟨ws, isHead, isTable, clear⟩, each, others, still⟩ :=
+      turned es size1 once.2 rest
     have apart (p : Nat) (lt : p < es.length) : js p ≠ j := fun same => by
       obtain ⟨w, later, -, -⟩ := each p lt
       have used := later.used
@@ -278,7 +305,7 @@ theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 9
       rw [same, legJ] at used market
       exact once.1 (here.market.symm.trans (not_again used market) ▸ List.mem_map.mpr ⟨_, List.getElem_mem lt, rfl⟩)
     refine ⟨fun n => n.casesOn g.state state, fun n => n.casesOn j js, rfl, last, size', ?_, fun p lt => ?_,
-      fun k no => ?_⟩
+      fun k no => ?_, fun same => ?_⟩
     · refine ⟨row (144 + j * 104) v ++ ws, by rw [isHead, head, List.append_assoc], by rw [isTable, table, put_append],
         fun w m => ?_⟩
       rcases List.mem_append.mp m with m | m
@@ -293,6 +320,11 @@ theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 9
         exact ⟨w, later.same same, then_, leg.trans (congrArg (written · w) same)⟩
     · have ne : k ≠ j := fun eq => no 0 (Nat.zero_lt_succ _) eq.symm
       exact (others k fun p lt => no (p + 1) (Nat.succ_lt_succ lt)).trans (legK k ne)
+    · have first : legAt g1.table j = legAt g.table j := (others j apart).symm.trans (same 0 (Nat.zero_lt_succ _))
+      have now : g1.table = g.table := table.trans (row_still here.inside here.used (legJ.symm.trans first))
+      refine (still fun p lt => ?_).trans now
+      rw [now]
+      exact same (p + 1) (Nat.succ_lt_succ lt)
 
 /-! ### The whole call -/
 
@@ -343,6 +375,8 @@ structure After (comp : State → Seen → Place → Scalar Written) (passed : L
   header : ∃ locked mm im : UInt64, PortfolioHeader.readBytes t' = { PortfolioHeader.readBytes t with
       capital := (state passed.length).c, totalLockedMm := locked, totalMm := mm, totalIm := im } ∧
     locked.toNat = summed t' (·.lockedMm) ∧ mm.toNat = summed t' (·.cachedMm) ∧ im.toNat = summed t' (·.cachedIm)
+  /-- If header and records read the same, not a single byte has changed. -/
+  still : PortfolioHeader.readBytes t' = PortfolioHeader.readBytes t → (∀ j < 8, legAt t' j = legAt t j) → t' = t
 
 theorem table_after (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
@@ -362,8 +396,8 @@ theorem table_after (wf : (walk len chk dec comp words).WellFormed) (d : Attempt
   obtain ⟨s2, decided, after⟩ := ok_bind after
   obtain ⟨g, folded, after⟩ := ok_bind after
   obtain ⟨sums, summedUp, after⟩ := ok_bind after
-  obtain ⟨state, js, first, last, size', ⟨ws, head, table, clear⟩, each, others⟩ := turned _ size once folded
-  dsimp only at first head table each others
+  obtain ⟨state, js, first, last, size', ⟨ws, head, table, clear⟩, each, others, still⟩ := turned _ size once folded
+  dsimp only at first head table each others still
   rw [List.nil_append] at head
   -- the three sums
   obtain ⟨locked, mm, im, rfl, isLocked, isMm, isIm⟩ : ∃ locked mm im : UInt64, sums = [locked, mm, im] ∧
@@ -426,8 +460,8 @@ theorem table_after (wf : (walk len chk dec comp words).WellFormed) (d : Attempt
   rw [List.length_map, List.length_map] at length
   refine ⟨s1, state, js, looked, first ▸ decided, ?_⟩
   rw [data]
-  refine ⟨by rw [put_size, size'], fun p lt => ?_, fun k _ no => ?_, locked, mm, im, ?_, by rw [sum, isLocked],
-    by rw [sum, isMm], by rw [sum, isIm]⟩
+  refine ⟨by rw [put_size, size'], fun p lt => ?_, fun k _ no => ?_, ⟨locked, mm, im, ?_, by rw [sum, isLocked],
+    by rw [sum, isMm], by rw [sum, isIm]⟩, fun sameHeader sameLegs => ?_⟩
   · have ltRest : p < (seenBy d).rest.length := length ▸ lt
     have keyIs : (d.passed Market.readBytes)[p].key = (seenBy d).rest[p].key := by
       have h := congrArg (fun l => l[p]?) (keys Market.readBytes)
@@ -439,5 +473,17 @@ theorem table_after (wf : (walk len chk dec comp words).WellFormed) (d : Attempt
     exact ⟨here.inside, here.used, here.market.trans keyIs.symm, v, oldIs ▸ here.computed, next, (leg _).trans leg'⟩
   · exact (leg k).trans (others k (length ▸ no))
   · rw [header_words size', length, last, table, header_other clear]
+  · have now : g.table = tableOf d := still fun p lt => (leg _).symm.trans (sameLegs _ (by
+      obtain ⟨_, here, -⟩ := each p lt
+      exact here.inside))
+    rw [header_words size', now] at sameHeader
+    rw [now]
+    refine put_still fun w m => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl
+    · exact congrArg PortfolioHeader.capital sameHeader
+    · exact congrArg PortfolioHeader.totalLockedMm sameHeader
+    · exact congrArg PortfolioHeader.totalMm sameHeader
+    · exact congrArg PortfolioHeader.totalIm sameHeader
 
 end Percolator.Core.Proofs.PortfolioTable

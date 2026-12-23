@@ -27,13 +27,8 @@ theorem setByte_bytes (w : UInt64) (b : UInt8) : u64ToLeBytes (setByte w 4 b) =
 
 theorem read_bytes (d : ByteArray) : u64ToLeBytes (byteArrayReadU64 d 0) =
     [byteArrayRead d 0, byteArrayRead d 1, byteArrayRead d 2, byteArrayRead d 3, byteArrayRead d 4, byteArrayRead d 5,
-      byteArrayRead d 6, byteArrayRead d 7] := by
-  unfold byteArrayReadU64 byteArrayReadU32 u64ToLeBytes
-  simp only [List.cons.injEq, and_true]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-  · refine UInt8.toBitVec_inj.mp (BitVec.eq_of_getLsbD_eq fun i hi => ?_)
-    rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i
-    all_goals first | (exfalso; omega) | simp [-UInt32.toUInt64_shiftLeft]
+      byteArrayRead d 6, byteArrayRead d 7] :=
+  u64_bytes d 0
 
 theorem setByte_read (d : ByteArray) (b : UInt8) : u64ToLeBytes (setByte (byteArrayReadU64 d 0) 4 b) =
     [byteArrayRead d 0, byteArrayRead d 1, byteArrayRead d 2, byteArrayRead d 3, b, byteArrayRead d 5,

@@ -145,4 +145,43 @@ theorem leg_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 104) (d : Byte
     u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
     u64_other (h.sub (by omega) (by omega))]
 
+/-! ### Writing what is there already -/
+
+theorem u64_bytes (d : ByteArray) (o : Nat) : u64ToLeBytes (byteArrayReadU64 d o) =
+    [byteArrayRead d o, byteArrayRead d (o + 1), byteArrayRead d (o + 2), byteArrayRead d (o + 3),
+      byteArrayRead d (o + 4), byteArrayRead d (o + 5), byteArrayRead d (o + 6), byteArrayRead d (o + 7)] := by
+  unfold byteArrayReadU64 byteArrayReadU32 u64ToLeBytes
+  simp only [List.cons.injEq, and_true, Nat.add_assoc, Nat.reduceAdd]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  · refine UInt8.toBitVec_inj.mp (BitVec.eq_of_getLsbD_eq fun i hi => ?_)
+    rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i
+    all_goals first | (exfalso; omega) | simp [-UInt32.toUInt64_shiftLeft]
+
+theorem bytes_eq {a b : ByteArray} (size : a.size = b.size)
+    (each : ∀ i < b.size, byteArrayRead a i = byteArrayRead b i) : a = b := by
+  refine ByteArray.ext (Array.ext size fun i h h' => ?_)
+  have := each i h'
+  unfold byteArrayRead at this
+  rw [dite_eq_left (show i < a.size from h), dite_eq_left (show i < b.size from h')] at this
+  exact this
+
+theorem patch_still (d : ByteArray) (o : Nat) : patch d o (u64ToLeBytes (byteArrayReadU64 d o)) = d := by
+  refine bytes_eq (patch_size ..) fun i lt => ?_
+  by_cases inside : o ≤ i ∧ i < o + 8
+  · rw [patch_byte lt, ite_eq_left inside.1, u64_bytes]
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le inside.1
+    rw [Nat.add_sub_cancel_left]
+    have : k < 8 := by omega
+    rcases k with _ | _ | _ | _ | _ | _ | _ | _ | k
+    all_goals first | rfl | (exfalso; omega)
+  · exact patch_other (by omega)
+
+theorem put_still {d : ByteArray} : ∀ {ws : Contract.Words}, (∀ w ∈ ws, w.2 = byteArrayReadU64 d w.1.toNat) →
+    put d ws = d
+  | [], _ => rfl
+  | w :: ws, h => by
+    change put (patch d w.1.toNat (u64ToLeBytes w.2)) ws = d
+    rw [h w List.mem_cons_self, patch_still]
+    exact put_still fun x m => h x (List.mem_cons_of_mem _ m)
+
 end Percolator.Core.Proofs.Words
