@@ -40,17 +40,20 @@ def marketSpec : AccountSpec (Option (Fin 5)) :=
   .mk' acct PflOff.headerSize.toNat PflOff.legStride.toNat 8
 
 /-- An open position was refreshed in this slot against its market, and an active market has this slot's
-    price. The market is looked up among the accounts after the fifth. -/
-@[inline] def freshLeg {l : Nat} (now : UInt64) (i : Fin 8) : Query (Fin 5) l Unit := do
-  let active ← (legs (3 : Fin 5)).byte i LegOff.active.toNat
-  let side ← (legs (3 : Fin 5)).byte i LegOff.side.toNat
-  if active != 0 && side != SIDE_FLAT then
-    check ((← (legs (3 : Fin 5)).word i LegOff.lastRefreshSlot.toNat) == now) PErr.stalePortfolioLeg
-    check ((← (legs (3 : Fin 5)).byte i LegOff.bankruptMark.toNat) == 0) PErr.insufficientMargin
-    findTrailing ((legs 3).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
-      marketSpec do
+    price. The portfolio is account `pfl`; the market is looked up among the accounts after the fifth, checked against
+    `spec`, and `owned` asks what `spec` cannot. With `on` false nothing is asked. -/
+@[inline] def freshLeg {l : Nat} (on : Bool) (pfl : Fin 5) (spec : AccountSpec (Option (Fin 5)))
+    (owned : Query (Option (Fin 5)) l Unit) (now : UInt64) (i : Fin 8) : Query (Fin 5) l Unit := do
+  let active ← (legs pfl).byte i LegOff.active.toNat
+  let side ← (legs pfl).byte i LegOff.side.toNat
+  if on && active != 0 && side != SIDE_FLAT then
+    check ((← (legs pfl).word i LegOff.lastRefreshSlot.toNat) == now) PErr.stalePortfolioLeg
+    check ((← (legs pfl).byte i LegOff.bankruptMark.toNat) == 0) PErr.insufficientMargin
+    findTrailing ((legs pfl).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
+      spec do
+      owned
       exactSize none Market.size
-      let leg := legs (some (3 : Fin 5))
+      let leg := legs (some pfl)
       let kSide ← word none (if side == SIDE_LONG then MktOff.kLong else MktOff.kShort)
       check ((← leg.word i LegOff.entryK.toNat) == kSide) PErr.stalePortfolioLeg
       let oracle ← word none MktOff.lastOracleSlot
@@ -99,7 +102,7 @@ def request (now : UInt64) : Handler 2 (Fin 5) 17 Request Queued where
       PErr.insufficientFunds
     let pending ← word 1 PvRecOff.pendingWithdrawShares
     check (pending == 0) VErr.withdrawAlreadyPending
-    (legs (3 : Fin 5)).allSlots (freshLeg now)
+    (legs (3 : Fin 5)).allSlots (freshLeg true 3 marketSpec (Pure.pure ()) now)
     let delay ← word 0 PvOff.withdrawDelaySlots
     let queued ← word 0 PvOff.totalPendingShares
     let last ← word 1 PvRecOff.lastAccrualSlot

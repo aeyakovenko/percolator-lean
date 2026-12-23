@@ -41,19 +41,20 @@ private def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
 private def u32 (v : UInt32) : List UInt8 := (u64ToLeBytes v.toUInt64).take 4
 private def key (k : Pubkey) : List UInt8 := u64 k.w0 ++ u64 k.w1 ++ u64 k.w2 ++ u64 k.w3
 
-/-- One open long position, booked at index 7. -/
-private def position : List (UInt64 × List UInt8) :=
+/-- One open long position, booked at index 7, refreshed in slot `slot`. -/
+private def position (slot : UInt64) : List (UInt64 × List UInt8) :=
   let leg := PflOff.headerSize
   [(leg + LegOff.active, [1]), (leg + LegOff.side, [SIDE_LONG]), (leg + LegOff.market, key market),
-    (leg + LegOff.entryK, u64 7)]
+    (leg + LegOff.entryK, u64 7), (leg + LegOff.lastRefreshSlot, u64 slot), (leg + LegOff.postOracle, [1])]
 
 /-- 5000 of 10000 shares are queued; the vault is worth 10000, of which `free` is cash. With `held`, its portfolio has
     a position in `market`, whose index is `index`. The vault was paused in slot `since` (0: not paused), requests are
-    due after `delay` slots, and the AMM's exit was asked in slot `exit` (0: none pending). -/
+    due after `delay` slots, and the AMM's exit was asked in slot `exit` (0: none pending). The position was refreshed
+    in slot `now`; the market has this slot's price unless `cranked` is false. -/
 private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending : UInt64 := 5000)
     (held : Bool := false) (index : UInt64 := 7) (status : UInt8 := STATUS_ACTIVE) (owner : Pubkey := core)
     (since : UInt64 := 0) (now : UInt64 := 100) (delay : UInt64 := 0) (exit : UInt64 := 0)
-    (total : UInt64 := 10000) : Chain :=
+    (total : UInt64 := 10000) (cranked : Bool := true) : Chain :=
   let acct (k o : Pubkey) (data : ByteArray) : ChainAcct := { key := k, lamports := 1, owner := o, data }
   let accounts : List ChainAcct :=
     [acct vault prog (bytes PvOff.size [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.pdaBump, [bump]),
@@ -62,9 +63,9 @@ private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending
       (PvOff.allowedMatcherProg, key amm), (PvOff.totalPendingShares, u64 pending)]),
     acct pfl core (bytes PflOff.size ([(PflOff.magic, u32 MAGIC_PORTFOLIO), (PflOff.owner, key authority),
       (PflOff.matcherCtx, key ctx), (PflOff.capital, u64 free), (PflOff.totalLockedMm, u64 (10000 - free))] ++
-      if held then position else [])),
+      if held then position now else [])),
     acct market owner (bytes Market.size [(MktOff.magic, u32 MAGIC_MARKET), (MktOff.status, [status]),
-      (MktOff.kLong, u64 index)]),
+      (MktOff.kLong, u64 index), (MktOff.lastOracleSlot, u64 (if cranked then now else now - 1))]),
     acct ctx amm (bytes AmmOff.size [(AmmOff.magic, u32 MAGIC_MRET), (AmmOff.lpPfl, key pfl),
       (AmmOff.percolatorProg, key core), (AmmOff.paused, [if liquidation then 1 else 0]),
       (AmmOff.exitRequestSlot, u64 exit)])]
@@ -155,11 +156,16 @@ private def reopened (c : Chain) : Option (UInt64 × List (List UInt8 × List UI
   some PErr.insufficientFunds
 /-! A vault that is not paused is not reopened. -/
 #guard refusal (chain 9000) = some VErr.capExceeded
-/-! A loss not booked holds a vault closed until the day is over, a gain does not. -/
+/-! With an open position, before the day is over: the portfolio must be up to date. An unbooked loss or gain holds
+    the vault closed, and so does a market without this slot's price, whose loss may not be in its index yet. -/
 #guard refusal (chain 9000 (held := true) (since := 100) (now := 850)) withMarket = none
-#guard refusal (chain 9000 (held := true) (index := 9) (since := 100) (now := 850)) withMarket = none
 #guard refusal (chain 9000 (held := true) (index := 5) (since := 100) (now := 850)) withMarket =
   some PErr.stalePortfolioLeg
+#guard refusal (chain 9000 (held := true) (index := 9) (since := 100) (now := 850)) withMarket =
+  some PErr.stalePortfolioLeg
+#guard refusal (chain 9000 (held := true) (since := 100) (now := 850) (cranked := false)) withMarket =
+  some PErr.oracleStale
+#guard refusal (chain 9000 (held := true) (since := 100) (now := 216100) (cranked := false)) withMarket = none
 #guard refusal (chain 9000 (held := true) (since := 100) (now := 850)) = some PErr.stalePortfolioLeg
 
 end Percolator.PercolatorVault.Queue.PauseRun

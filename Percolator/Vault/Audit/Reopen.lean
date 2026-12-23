@@ -8,10 +8,11 @@ What reopening a paused vault (Op 8) does. Anyone can ask; no signature is neede
 any more; or a while after the pause, if by its stored numbers the vault can pay everybody who is waiting; or about a
 day after the pause, whatever the numbers say. The vault's AMM is told to go on, if it was told to stop. No money moves.
 
-"Can pay" is by the numbers stored in the portfolio. A reopen is refused while a market has booked a loss that the
-portfolio has not; anyone can refresh in the same transaction. No price feed is read here. A market's index moves only
-when somebody updates its price, so a vault can be reopened on a price that lags; once the market has booked the move it
-can be paused again. A vault that is still short can be paused again at once, and the day starts anew.
+"Can pay" is by the numbers stored in the portfolio, and the portfolio must be up to date in the sense Request uses:
+every open position refreshed in this slot, and every active market priced in this slot. Anyone can refresh in the same
+transaction. So a price that lags cannot reopen the vault early: in the moments before a price update a market may have
+moved while its index has not, and then the second way is refused. The third way does not ask. A vault that is still
+short can be paused again at once, and the day starts anew.
 
 Accounts: vault, portfolio, authority, matcher program, matcher context. The second way also needs each market of an
 open position, once; the first and third need the five alone.
@@ -22,8 +23,8 @@ namespace Percolator.Vault.Audit.Reopen
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
-open Percolator.Vault.Audit.Queue (word keyAt IsVault IsVaultPortfolio)
-open Percolator.Vault.Audit.Pause (Short EveryPosition)
+open Percolator.Vault.Audit.Queue (word keyAt IsVault IsVaultPortfolio PositionReady)
+open Percolator.Vault.Audit.Pause (Short)
 open Percolator.PercolatorVault.Queue (reopenEntry)
 
 /-- One successful reopen, as `Pause` is one successful pause. -/
@@ -54,10 +55,9 @@ def Waited (c : Chain) (vault : Pubkey) (extra : Nat) : Prop :=
 
 def NobodyWaits (c : Chain) (vault : Pubkey) : Prop := word c vault PvOff.totalPendingShares = 0
 
-/-- No market has booked a loss the portfolio has not. The mirror of `NoUnbookedGain` of a pause; here every market
-    counts, also a resolved one: where a loss cannot be booked, the vault waits for the third way. -/
-def NoUnbookedLoss (c : Chain) (core portfolio : Pubkey) (passed : List Pubkey) : Prop :=
-  EveryPosition c core portfolio passed fun _ now booked => booked ≤ now
+/-- The portfolio is up to date, in the word of Request. -/
+def UpToDate (c : Chain) (core portfolio : Pubkey) (passed : List Pubkey) : Prop :=
+  ∀ i < 8, PositionReady c core portfolio passed i
 
 /-! ## What a successful reopen promises -/
 
@@ -68,14 +68,14 @@ def OnlyYourOwnAmm : Prop := ∀ r : Reopen,
   keyAt r.c r.portfolio PflOff.owner = r.authority
 
 /-- 1. A paused vault reopens only: if nobody is waiting; or 750 slots (about 5 minutes) after every earlier request is
-    due, if it can pay everybody and no loss is left unbooked; or 216000 slots (about a day) after that. So a
+    due, if the portfolio is up to date and it can pay everybody; or 216000 slots (about a day) after that. So a
     vault that cannot pay stays paused for about a day, unless everybody waiting has been paid or has cancelled. -/
 def ReopenOnlyThen : Prop := ∀ r : Reopen,
   IsVault r.c r.pid r.vault ∧ IsVaultPortfolio r.c r.vault (keyAt r.c r.vault PvOff.percProg) r.portfolio ∧
   word r.c r.vault PvOff.ammExitEpoch ≠ 0 ∧
   (NobodyWaits r.c r.vault ∨
    (Waited r.c r.vault 750 ∧ ¬ Short r.c r.vault r.portfolio ∧
-     NoUnbookedLoss r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
+     UpToDate r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
    Waited r.c r.vault 216000)
 
 /-- 2. The vault is not paused afterwards. -/

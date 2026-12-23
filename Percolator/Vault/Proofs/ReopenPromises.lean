@@ -1,5 +1,7 @@
 import Percolator.Vault.Audit.Reopen
 import Percolator.Vault.Proofs.PausePromises
+import Percolator.Vault.Proofs.VaultQueueRecord
+import Percolator.Vault.Proofs.QueueFresh
 import LeanSVM.Verify.TransactionHandler
 
 /-!
@@ -14,7 +16,7 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslBoundCpiExt LeanSVM.
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
 open Percolator.PercolatorVault.Queue LeanSVM.Verify.DslLoop
 open Percolator.Vault.Audit.Queue
-open Percolator.Vault.Audit.Pause (Short NoUnbookedGain everyBooked stopCall_sized)
+open Percolator.Vault.Audit.Pause (Short stopCall_sized)
 
 theorem reopenEntry_eq : reopenEntry = Handler.entry Queue.reopen getClockSlot PErr.aliasedAccounts :=
   funext fun _ => DslEvent.verifiedBody_eq ..
@@ -32,7 +34,15 @@ attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem reopen_bounded (now : UInt64) : (Queue.reopen now).toUpdateN.Bounded := by
   refine (Queue.reopen now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [Queue.reopen, reopenRead, ownAmm, Queue.exactSize]
-  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded _ false i x (by assumption) (by assumption))
+  have vault : UInt64.ofNat (x.acct 0).data.size = PvOff.size := by assumption
+  refine (legs 1).allSlots_bounded _ x (fun i => freshLeg_bounded _ 1 positionMarketSpec _ now i x (by assumption)
+    (fun _ => AccountSpec.check_bounded none positionMarketSpec (by decide) _) (fun e => ?_))
+  have vaultFits : Query.Fits (x.extend e) (some 0) PvOff.percProg 32 := by
+    unfold Query.Fits AccountRegion.fits
+    change _ ≤ (UInt64.ofNat (x.acct 0).data.size).toNat
+    rw [vault]
+    decide
+  exact ⟨⟨⟨trivial, vaultFits⟩, fun _ _ => trivial⟩, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩
 
 theorem resumeCall_sized : Handler.WellSized resumeCall := by
   refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
@@ -55,6 +65,36 @@ theorem done (r : Reopen) : ∃ count : 5 ≤ r.metas.length,
     r.bounds success
   exact ⟨count, v, new, saw, sat, read, compute, called, wrote⟩
 
+private theorem except_bind {α β : Type} {m : Except UInt64 α} {f : α → Except UInt64 β} {b : β}
+    (ok : (m >>= f) = .ok b) : ∃ a, m = .ok a ∧ f a = .ok b := by
+  cases m with
+  | error e => cases ok
+  | ok a => exact ⟨a, rfl, ok⟩
+
+/-- What a reopen asks of a market is what the promises call a record of the vault's Core. -/
+private theorem market {r : Reopen} (count : 5 ≤ r.metas.length)
+    (at0 : (Query.trailingInputs r.c r.metas r.sg r.ix r.pid (prefixIndex 5 count) 5).acct 0 =
+      r.c.acctOrEmpty r.vault) (e : TrailEntry)
+    (sat : AccountSpec.Sat ((Query.trailingInputs r.c r.metas r.sg r.ix r.pid (prefixIndex 5 count) 5).extend e) none
+      positionMarketSpec)
+    (asked : (do
+        ownedByCore
+        requireLamports none : Query (Option (Fin 5)) 1 Unit).eval
+      ((Query.trailingInputs r.c r.metas r.sg r.ix r.pid (prefixIndex 5 count) 5).extend e) = .ok ()) :
+    e.acct.owner = keyAt r.c r.vault PvOff.percProg ∧
+      byteArrayReadU32 e.acct.data MktOff.magic.toNat = MAGIC_MARKET ∧ e.acct.lamports ≠ 0 := by
+  obtain ⟨_, owned, lamports⟩ := except_bind asked
+  have owner := ownedByCore_ok owned
+  change e.acct.owner = byteArrayReadPubkey
+    ((Query.trailingInputs r.c r.metas r.sg r.ix r.pid (prefixIndex 5 count) 5).acct 0).data
+      PvOff.percProg.toNat at owner
+  rw [at0] at owner
+  refine ⟨owner, sat.tag _ _ rfl, ?_⟩
+  change (if (e.acct.lamports != 0) = true then _ else _) = _ at lamports
+  split at lamports
+  next holds => simpa using holds
+  next => cases lamports
+
 private def stops (r : Reopen) : Bool :=
   byteArrayReadU64 (r.c.acctOrEmpty r.ammContext).data AmmOff.exitRequestSlot.toNat != 0
 
@@ -71,7 +111,7 @@ private structure Facts (r : Reopen) : Prop where
   paused : word r.c r.vault PvOff.ammExitEpoch ≠ 0
   when_ : NobodyWaits r.c r.vault ∨
     (Waited r.c r.vault 750 ∧ ¬ Short r.c r.vault r.portfolio ∧
-      NoUnbookedLoss r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
+      UpToDate r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
     Waited r.c r.vault 216000
   live : (r.c.acctOrEmpty r.vault).lamports ≠ 0
   called : if stops r then ∃ made, r.calls = [made] ∧
@@ -190,7 +230,7 @@ private theorem facts (r : Reopen) : Facts r := by
     omega
   have when_ : NobodyWaits r.c r.vault ∨
       (Waited r.c r.vault 750 ∧ ¬ Short r.c r.vault r.portfolio ∧
-        NoUnbookedLoss r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
+        UpToDate r.c (keyAt r.c r.vault PvOff.percProg) r.portfolio r.passed) ∨
       Waited r.c r.vault 216000 := by
     by_cases nobody : byteArrayReadU64 (r.c.acctOrEmpty r.vault).data PvOff.totalPendingShares.toNat = 0
     · exact .inl nobody
@@ -207,7 +247,9 @@ private theorem facts (r : Reopen) : Facts r := by
       exact ⟨nobody, Decidable.not_and_iff_not_or_not.mp over⟩
     rw [must] at timing losses
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at timing
-    refine .inr (.inl ⟨waited REOPEN_AFTER timing.1 timing.2, ?_, everyBooked r.bounds count losses at0 at1⟩)
+    refine .inr (.inl ⟨waited REOPEN_AFTER timing.1 timing.2, ?_, fun i below =>
+      ready_of_passes r.bounds below ((SlotTable.allSlots_eval_ok_iff (legs 1) _ _).mp losses ⟨i, below⟩) at1
+        fun e sat asked => market count at0 e sat asked⟩)
     change (reopenCompute _ _).eval = _ at compute
     unfold reopenCompute at compute
     rw [ite_eq_left must] at compute

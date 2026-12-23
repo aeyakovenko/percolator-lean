@@ -53,22 +53,25 @@ def pauseSpecs : List (Fin 5 × AccountSpec (Fin 5)) :=
 def positionMarketSpec : AccountSpec (Option (Fin 5)) :=
   { minSize := Market.size, tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic }
 
-/-- Position `i` of the portfolio holds nothing unbooked of one sign: with `gains`, no gain of a market that is not
-    resolved; otherwise no loss. A market books by moving its index K; a position is booked at the K it records.
-    With `on` false nothing is asked. -/
-@[inline] def booked {l : Nat} (on gains : Bool) (i : Fin 8) : Query (Fin 5) l Unit := do
+/-- The market's owner is the vault's Core. -/
+@[inline] def ownedByCore {l : Nat} : Query (Option (Fin 5)) l Unit := do
+  check (← same (.owner none) (.field (some 0) PvOff.percProg)) VErr.progMismatch
+
+/-- Position `i` of the portfolio holds no unbooked gain of a market that is not resolved. A market books by moving its
+    index K; a position is booked at the K it records. -/
+@[inline] def booked {l : Nat} (i : Fin 8) : Query (Fin 5) l Unit := do
   let active ← (legs (1 : Fin 5)).byte i LegOff.active.toNat
   let side ← (legs (1 : Fin 5)).byte i LegOff.side.toNat
-  if on && active != 0 && side != SIDE_FLAT then
+  if active != 0 && side != SIDE_FLAT then
     findTrailing ((legs 1).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
       positionMarketSpec do
-      check (← same (.owner none) (.field (some 0) PvOff.percProg)) VErr.progMismatch
+      ownedByCore
       requireLamports none
       exactSize none Market.size
       let k ← word none (if side == SIDE_LONG then MktOff.kLong else MktOff.kShort)
       let entry ← (legs (some (1 : Fin 5))).word i LegOff.entryK.toNat
       let resolved := (← byte none MktOff.status) == STATUS_RESOLVED
-      check (if gains then resolved || k <= entry else entry <= k) PErr.stalePortfolioLeg
+      check (resolved || k <= entry) PErr.stalePortfolioLeg
   else
     Pure.pure ()
 
@@ -77,7 +80,7 @@ def pauseRead : Query (Fin 5) 1 Pause := do
   let pending ← word 0 PvOff.totalPendingShares
   check (pending != 0) PErr.insufficientFunds
   check ((← word 0 PvOff.ammExitEpoch) == 0) VErr.capExceeded
-  (legs (1 : Fin 5)).allSlots (booked true true)
+  (legs (1 : Fin 5)).allSlots booked
   let total ← word 0 PvOff.totalShares
   let free ← word 1 PflOff.capital
   let locked ← word 1 PflOff.totalLockedMm
@@ -134,6 +137,12 @@ structure Reopen where
 def REOPEN_AFTER : UInt64 := 750
 def PAUSE_MAX : UInt64 := 216000
 
+/-- `freshLeg` of a reopen, where the portfolio is account 1. -/
+@[inline] def reopenLeg {l : Nat} (on : Bool) (now : UInt64) (i : Fin 8) : Query (Fin 5) l Unit :=
+  freshLeg on 1 positionMarketSpec (do
+    ownedByCore
+    requireLamports none) now i
+
 def reopenRead (now : UInt64) : Query (Fin 5) 1 Reopen := do
   ownAmm
   let since ← word 0 PvOff.ammExitEpoch
@@ -146,7 +155,7 @@ def reopenRead (now : UInt64) : Query (Fin 5) 1 Reopen := do
   let over := wait <= past && PAUSE_MAX <= past - wait
   let mustPay := pending != 0 && !over
   check (!mustPay || (wait <= past && REOPEN_AFTER <= past - wait)) PErr.insufficientFunds
-  (legs (1 : Fin 5)).allSlots (booked mustPay false)
+  (legs (1 : Fin 5)).allSlots (reopenLeg mustPay now)
   let total ← word 0 PvOff.totalShares
   let free ← word 1 PflOff.capital
   let locked ← word 1 PflOff.totalLockedMm

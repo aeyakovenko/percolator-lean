@@ -32,7 +32,7 @@ attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem pause_bounded (now : UInt64) : (Queue.pause now).toUpdateN.Bounded := by
   refine (Queue.pause now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [Queue.pause, pauseRead, ownAmm, Queue.exactSize]
-  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded true true i x (by assumption) (by assumption))
+  exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded i x (by assumption) (by assumption))
 
 theorem stopCall_sized : Handler.WellSized stopCall := by
   refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
@@ -59,13 +59,13 @@ private def stops (p : Pause) : Bool := byteArrayRead (p.c.acctOrEmpty p.ammCont
 
 /-- Open positions that all passed `booked` hold nothing unbooked of the sign asked about. -/
 theorem everyBooked {c : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {vault portfolio : Pubkey} {gains : Bool} (bounds : AgaveTxBounds c metas sg ix) (count : 5 ≤ metas.length)
-    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1) true gains)).eval
+    {vault portfolio : Pubkey} (bounds : AgaveTxBounds c metas sg ix) (count : 5 ≤ metas.length)
+    (passes : ((legs (1 : Fin 5)).allSlots (booked (l := 1))).eval
       (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5) = .ok ())
     (at0 : (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5).acct 0 = c.acctOrEmpty vault)
     (at1 : (Query.trailingInputs c metas sg ix pid (prefixIndex 5 count) 5).acct 1 = c.acctOrEmpty portfolio) :
     EveryPosition c (keyAt c vault PvOff.percProg) portfolio ((metas.drop 5).map (·.key))
-      (fun status now booked => if gains then status = STATUS_RESOLVED ∨ now ≤ booked else booked ≤ now) := by
+      (fun status now booked => status = STATUS_RESOLVED ∨ now ≤ booked) := by
   intro i below live open_ market long
   have offset (off : UInt64) (small : off.toNat < 104) : legOff ⟨i, below⟩ off = (positionAt i off).toNat :=
     legOff_eq ⟨i, below⟩ off small
@@ -87,13 +87,10 @@ theorem everyBooked {c : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {ix 
   replace owner : e.acct.owner = keyAt c vault PvOff.percProg := owner.trans (by rw [at0]; rfl)
   rw [at1] at order
   let inOrder := fun sideAt entryOff : Nat =>
-    if gains then byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨
+    byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨
       byteArrayReadU64 e.acct.data (if byteArrayRead (c.acctOrEmpty portfolio).data sideAt = SIDE_LONG
         then MktOff.kLong else MktOff.kShort).toNat ≤
       byteArrayReadU64 (c.acctOrEmpty portfolio).data entryOff
-    else byteArrayReadU64 (c.acctOrEmpty portfolio).data entryOff ≤
-      byteArrayReadU64 e.acct.data (if byteArrayRead (c.acctOrEmpty portfolio).data sideAt = SIDE_LONG
-        then MktOff.kLong else MktOff.kShort).toNat
   replace order : inOrder (positionAt i LegOff.side).toNat (positionAt i LegOff.entryK).toNat :=
     Eq.mp (congr (congrArg inOrder side) entryAt) order
   dsimp only [inOrder] at order

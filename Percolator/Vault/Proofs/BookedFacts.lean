@@ -19,20 +19,16 @@ private theorem except_bind {α β : Type} {m : Except UInt64 α} {f : α → Ex
   | error e => cases ok
   | ok a => exact ⟨a, rfl, ok⟩
 
-/-- What the last check of `booked` passed. -/
-private theorem inOrder_of {gains : Bool} {status : UInt8} {k entry : UInt64} (b : Bool)
-    (is : (if gains then status == STATUS_RESOLVED || decide (k ≤ entry) else decide (entry ≤ k)) = b)
-    (holds : b = true) : if gains then status = STATUS_RESOLVED ∨ k ≤ entry else entry ≤ k := by
-  subst holds
-  cases gains
-  · exact of_decide_eq_true is
-  · simp only [↓reduceIte, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at is ⊢
-    exact is
+/-- A market that passed `ownedByCore` is owned by the vault's Core. -/
+theorem ownedByCore_ok {l : Nat} {y : Inputs (Option (Fin 5))} (ok : (ownedByCore (l := l)).eval y = .ok ()) :
+    (y.acct none).owner = byteArrayReadPubkey (y.acct (some 0)).data PvOff.percProg.toNat := by
+  dsl_unpack ownedByCore at ok
+  exact ok
 
 /-- An open position that passed `booked` has its market among the trailing accounts, of the vault's Core, and the two
     indexes are in the order asked for. -/
-theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
-    (ok : (booked (l := 1) true gains i).eval x = .ok ())
+theorem booked_open {x : Inputs (Fin 5)} {i : Fin 8}
+    (ok : (booked (l := 1) i).eval x = .ok ())
     (live : (byteArrayRead (x.acct 1).data (legOff i LegOff.active) != 0 &&
       byteArrayRead (x.acct 1).data (legOff i LegOff.side) != SIDE_FLAT) = true) :
     ∃ e ∈ x.rest, e.key = byteArrayReadPubkey (x.acct 1).data (legOff i LegOff.market) ∧
@@ -43,20 +39,17 @@ theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
           (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then MktOff.kLong
             else MktOff.kShort).toNat
        let entry := byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK)
-       if gains then byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨ k ≤ entry
-       else entry ≤ k) := by
+       byteArrayRead e.acct.data MktOff.status.toNat = STATUS_RESOLVED ∨ k ≤ entry) := by
   dsl_unpack booked at ok
   obtain ⟨a, active, side, isSide, ok⟩ := ok
   obtain rfl : byteArrayRead (x.acct 1).data (legOff i LegOff.active) = a := Except.ok.inj active
   obtain rfl : byteArrayRead (x.acct 1).data (legOff i LegOff.side) = side := Except.ok.inj isSide
-  simp only [Bool.true_and] at ok
   rw [ite_eq_left live] at ok
   dsl_unpack findTrailing at ok
   dsl_unpack withTrailing at ok
   obtain ⟨e, found, ok⟩ := except_bind ok
   obtain ⟨_, checked, ok⟩ := except_bind ok
-  obtain ⟨owned, ownedRead, ok⟩ := except_bind ok
-  obtain ⟨_, ownerCheck, ok⟩ := except_bind ok
+  obtain ⟨_, owned, ok⟩ := except_bind ok
   obtain ⟨_, lamports, ok⟩ := except_bind ok
   obtain ⟨_, sized, ok⟩ := except_bind ok
   obtain ⟨k, kRead, ok⟩ := except_bind ok
@@ -69,42 +62,31 @@ theorem booked_open {x : Inputs (Fin 5)} {gains : Bool} {i : Fin 8}
         else MktOff.kShort).toNat = k := Except.ok.inj kRead
   obtain rfl : byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK) = entry := Except.ok.inj entryRead
   obtain rfl : byteArrayRead e.acct.data MktOff.status.toNat = status := Except.ok.inj statusRead
-  obtain rfl : decide (e.acct.owner = byteArrayReadPubkey (x.acct 0).data PvOff.percProg.toNat) = owned :=
-    Except.ok.inj ownedRead
-  refine ⟨e, member, key, ?_, ?_, exactSize_ok sized, sat.tag _ _ rfl, ?_⟩
-  · change (if _ then _ else _) = _ at ownerCheck
-    split at ownerCheck
-    next holds => exact of_decide_eq_true holds
-    next => cases ownerCheck
+  refine ⟨e, member, key, ownedByCore_ok owned, ?_, exactSize_ok sized, sat.tag _ _ rfl, ?_⟩
   · change (if (e.acct.lamports != 0) = true then _ else _) = _ at lamports
     split at lamports
     next holds => simpa using holds
     next => cases lamports
-  · generalize is : (if gains = true then
-        byteArrayRead e.acct.data MktOff.status.toNat == STATUS_RESOLVED ||
-          decide (byteArrayReadU64 e.acct.data (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
-            MktOff.kLong else MktOff.kShort).toNat ≤ byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK))
-      else decide (byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK) ≤ byteArrayReadU64 e.acct.data
-        (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
-          MktOff.kLong else MktOff.kShort).toNat)) = b
-    change (if (if gains = true then
-        byteArrayRead e.acct.data MktOff.status.toNat == STATUS_RESOLVED ||
-          decide (byteArrayReadU64 e.acct.data (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
-            MktOff.kLong else MktOff.kShort).toNat ≤ byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK))
-      else decide (byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK) ≤ byteArrayReadU64 e.acct.data
-        (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
-          MktOff.kLong else MktOff.kShort).toNat)) = true
+  · generalize is : (byteArrayRead e.acct.data MktOff.status.toNat == STATUS_RESOLVED ||
+      decide (byteArrayReadU64 e.acct.data (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
+        MktOff.kLong else MktOff.kShort).toNat ≤ byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK))) = b
+    change (if (byteArrayRead e.acct.data MktOff.status.toNat == STATUS_RESOLVED ||
+      decide (byteArrayReadU64 e.acct.data (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
+        MktOff.kLong else MktOff.kShort).toNat ≤ byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK))) = true
       then (Except.ok () : Except UInt64 Unit) else .error PErr.stalePortfolioLeg) = .ok () at last
     rw [is] at last
-    refine inOrder_of b is ?_
-    cases b
-    · cases last
-    · rfl
+    subst is
+    cases h : (byteArrayRead e.acct.data MktOff.status.toNat == STATUS_RESOLVED ||
+        decide (byteArrayReadU64 e.acct.data (if byteArrayRead (x.acct 1).data (legOff i LegOff.side) = SIDE_LONG then
+          MktOff.kLong else MktOff.kShort).toNat ≤ byteArrayReadU64 (x.acct 1).data (legOff i LegOff.entryK)))
+    · rw [h] at last
+      cases last
+    · simpa only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] using h
 
 /-- A position's check reads only the vault, the eight positions and the market it looks up. -/
-theorem booked_bounded (on gains : Bool) (i : Fin 8) (x : Inputs (Fin 5))
+theorem booked_bounded (i : Fin 8) (x : Inputs (Fin 5))
     (vault : UInt64.ofNat (x.acct 0).data.size = PvOff.size)
-    (size : UInt64.ofNat (x.acct 1).data.size = PflOff.size) : (booked (l := 1) on gains i).bounded x := by
+    (size : UInt64.ofNat (x.acct 1).data.size = PflOff.size) : (booked (l := 1) i).bounded x := by
   unfold booked
   refine ⟨legFits size i _ 1 (by decide), fun active _ => ⟨legFits size i _ 1 (by decide), fun side _ => ?_⟩⟩
   dsimp only
@@ -124,8 +106,8 @@ theorem booked_bounded (on gains : Bool) (i : Fin 8) (x : Inputs (Fin 5))
     unfold Query.Fits AccountRegion.fits
     rw [sized]
     exact h
-  refine ⟨⟨trivial, vaultFits⟩, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨⟨trivial, fun _ _ => trivial⟩, fun _ _ => ⟨⟨trivial, fun _ _ => trivial⟩, fun _ sized => ?_⟩⟩⟩⟩
+  refine ⟨⟨⟨trivial, vaultFits⟩, fun _ _ => trivial⟩, fun _ _ =>
+    ⟨⟨trivial, fun _ _ => trivial⟩, fun _ _ => ⟨⟨trivial, fun _ _ => trivial⟩, fun _ sized => ?_⟩⟩⟩
   have market := exactSize_ok sized
   refine ⟨fits _ _ market (by split <;> decide), fun _ _ => ⟨legFits leg i _ 8 (by decide), fun _ _ =>
     ⟨fits _ _ market (by decide), fun _ _ => trivial⟩⟩⟩

@@ -93,8 +93,11 @@ theorem legFits {ι : Type} {x : Inputs ι} {a : ι} (size : UInt64.ofNat (x.acc
   exact (legs a).fieldOffNat_add_le_totalSize i.isLt field
 
 /-- A position's check reads only the eight positions and the market it looks up. -/
-theorem freshLeg_bounded (now : UInt64) (i : Fin 8) (x : Inputs (Fin 5))
-    (size : UInt64.ofNat (x.acct 3).data.size = PflOff.size) : (freshLeg (l := 17) now i).bounded x := by
+theorem freshLeg_bounded {l : Nat} (on : Bool) (pfl : Fin 5) (spec : AccountSpec (Option (Fin 5)))
+    (owned : Query (Option (Fin 5)) l Unit) (now : UInt64) (i : Fin 8) (x : Inputs (Fin 5))
+    (size : UInt64.ofNat (x.acct pfl).data.size = PflOff.size)
+    (specBounded : ∀ y, (AccountSpec.check (l := l) none spec).bounded y)
+    (ownedBounded : ∀ e, owned.bounded (x.extend e)) : (freshLeg on pfl spec owned now i).bounded x := by
   unfold freshLeg
   refine ⟨legFits size i _ 1 (by decide), fun active _ =>
     ⟨legFits size i _ 1 (by decide), fun side _ => ?_⟩⟩
@@ -104,10 +107,10 @@ theorem freshLeg_bounded (now : UInt64) (i : Fin 8) (x : Inputs (Fin 5))
   refine ⟨legFits size i _ 8 (by decide), fun _ _ => ⟨trivial, fun _ _ =>
     ⟨legFits size i _ 1 (by decide), fun _ _ => ⟨trivial, fun _ _ =>
       ⟨legFits size i _ 32 (by decide), fun e _ =>
-        ⟨AccountSpec.check_bounded none marketSpec (by decide) _, fun _ _ => ?_⟩⟩⟩⟩⟩⟩
+        ⟨specBounded _, fun _ _ => ⟨ownedBounded _, fun _ _ => ?_⟩⟩⟩⟩⟩⟩⟩
   refine ⟨⟨trivial, fun _ _ => trivial⟩, fun _ sized => ?_⟩
   have market := exactSize_ok sized
-  have leg : UInt64.ofNat ((x.extend e).acct (some 3)).data.size = PflOff.size := size
+  have leg : UInt64.ofNat ((x.extend e).acct (some pfl)).data.size = PflOff.size := size
   have fits : ∀ off : UInt64, ∀ w, off.toNat + w ≤ Market.size.toNat → Query.Fits (x.extend e) none off w := by
     intro off w h
     unfold Query.Fits AccountRegion.fits
@@ -121,7 +124,8 @@ attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem request_bounded (now : UInt64) : (request now).toUpdateN.Bounded := by
   refine (request now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [request, ownReceipt, exactSize]
-  exact (legs 3).allSlots_bounded _ x (fun i => freshLeg_bounded now i x (by assumption))
+  exact (legs 3).allSlots_bounded _ x (fun i => freshLeg_bounded true 3 marketSpec _ now i x (by assumption)
+    (fun _ => AccountSpec.check_bounded none marketSpec (by decide) _) (fun _ => trivial))
 
 theorem cancelEntry_eq :
     cancelEntry = CheckedDispatch.exactly 3 (Handler.entry cancel getClockSlot PErr.aliasedAccounts) :=
@@ -235,7 +239,7 @@ theorem request_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix 
       UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       0 < asked ∧ asked ≤ shares ∧
       byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat = 0 ∧
-      (∀ i : Fin 8, (freshLeg (l := 17) c.slot i).eval x = .ok ()) ∧
+      (∀ i : Fin 8, (freshLeg (l := 17) true 3 marketSpec (Pure.pure ()) c.slot i).eval x = .ok ()) ∧
       (byteArrayReadU64 (x.acct 3).data PflOff.capital.toNat).toNat +
         (byteArrayReadU64 (x.acct 3).data PflOff.totalLockedMm.toNat).toNat < 2 ^ 64 ∧
       cap < 2 ^ 64 ∧ minCap.toNat ≤ cap ∧ c.slot.toNat + delay.toNat < 2 ^ 64 ∧

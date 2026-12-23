@@ -71,7 +71,7 @@ private theorem freshLeg_ready {x : Inputs (Fin 5)} {c : Chain} {core portfolio 
     {i : Fin 8} (ready : PositionReady c core portfolio passed i.val) (own : x.acct 3 = c.acctOrEmpty portfolio)
     (named : x.key 4 = core)
     (rest : ∀ market ∈ passed, ∀ m d, ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market) :
-    (freshLeg (l := 17) c.slot i).eval x = .ok () := by
+    (freshLeg (l := 17) true 3 marketSpec (Pure.pure ()) c.slot i).eval x = .ok () := by
   have active := legOff_eq i LegOff.active (by decide +kernel)
   have side := legOff_eq i LegOff.side (by decide +kernel)
   have refreshed := legOff_eq i LegOff.lastRefreshSlot (by decide +kernel)
@@ -134,6 +134,7 @@ private theorem freshLeg_ready {x : Inputs (Fin 5)} {c : Chain} {core portfolio 
           rw [data]
           exact live }
     refine ok_then (a := ()) ((AccountSpec.check_eval_ok_iff (l := 17) none marketSpec _).mpr sat) ?_
+    refine ok_then (a := ()) rfl ?_
     refine ok_then (a := ()) (exactSize_pass (by rw [data]; exact size)) ?_
     refine ok_then rfl (ok_then rfl (ok_then (a := ()) (ite_eq_left ?_) (ok_then rfl (ok_then rfl
       (ok_then (a := ()) (ite_eq_left ?_) (ok_then rfl (ite_eq_left ?_)))))))
