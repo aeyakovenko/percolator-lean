@@ -240,4 +240,10 @@ import Percolator.Core.Proofs.TradePurse
 import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
 import Percolator.Core.Proofs.TradeStep
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Proofs.Headline
+import Percolator.Core.Proofs.Margin
+import Percolator.Core.Proofs.CrossMargin
+import Percolator.Core.Proofs.DeadSide
+import Percolator.Core.Proofs.VaultStays
 import Percolator.Verify.HygieneCheck
