@@ -71,4 +71,16 @@ def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Li
   InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
   (ds.map Claim.payout).sum ≤ (poolAt c' pool).totalMinted.toNat
 
+/-- What an active distributor was started with never changes: only the rate fields and the two target counts do. So
+`scheduled (configAt c k)` is one function for all time. -/
+def ScheduleFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
+  Reached entry dep c → HistoryPath (EntryStep dep) c history c' →
+  IsRecord (c.acctOrEmpty k) dep.progId IncentiveConfig.size CONFIG →
+  let a := configAt c k
+  let b := configAt c' k
+  IsRecord (c'.acctOrEmpty k) dep.progId IncentiveConfig.size CONFIG ∧
+  b = { a with activeMintBps := b.activeMintBps, pendingMintBps := b.pendingMintBps,
+               pendingMintActivateEpoch := b.pendingMintActivateEpoch, pendingMintPropId := b.pendingMintPropId,
+               targetCount := b.targetCount, weightReserve := b.weightReserve }
+
 end Percolator.Incentives
