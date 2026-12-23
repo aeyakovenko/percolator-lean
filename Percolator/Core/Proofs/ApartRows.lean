@@ -224,18 +224,14 @@ theorem portfolio_kinds {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     exact market was.2.1 now.2.1 was.2.2.2 now.2.2.2
 
 theorem refresh : ApartOpStep IxOp.refreshLeg :=
-  of_each (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane
-    rw [← c, ← after]
-    exact of_kinds (portfolio_kinds r (.inl rfl) fine sane)
+  of_each Proofs.PortfolioRan.refresh_row fun d ok sane => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact of_kinds (portfolio_kinds r (.inl rfl) ok sane)
 
 theorem liquidate : ApartOpStep IxOp.liquidate :=
-  of_each (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane
-    rw [← c, ← after]
-    exact of_kinds (portfolio_kinds r (.inr close) fine sane)
+  of_each Proofs.PortfolioRan.close_row fun d ok sane => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact of_kinds (portfolio_kinds r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane)
 
 theorem clear : ApartOpStep IxOp.clearDeadLeg :=
   of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun dep d g => by

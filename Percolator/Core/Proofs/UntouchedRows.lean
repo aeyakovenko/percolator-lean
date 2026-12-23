@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.PaysRows
-import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.PortfolioTotals
 import Percolator.Core.Proofs.PortfolioThen
 
@@ -357,20 +357,14 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   · exact Nat.le_of_eq kept.symm
 
 theorem refresh_left : UntouchedOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex p sane is stranger => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← metas, ← sg] at stranger
-    rw [← c, ← committed]
-    exact portfolio_left r (.inl rfl) fine dex p sane is stranger
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is stranger => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_left r (.inl rfl) ok dex p sane is stranger
 
 theorem liquidate_left : UntouchedOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex p sane is stranger => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← metas, ← sg] at stranger
-    rw [← c, ← committed]
-    exact portfolio_left r (.inr close) fine dex p sane is stranger
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is stranger => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_left r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok dex p sane is stranger
 
 /-! ### Every row -/
 

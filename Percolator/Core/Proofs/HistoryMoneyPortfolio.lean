@@ -65,23 +65,16 @@ theorem portfolio_money {dep : Deployment} {op : UInt8} (r : PortfolioText.Call 
   exact booked_out r ok once only out (PortfolioAgain.moneyIsThere r which h x vault out)
 
 theorem refresh : OpMoney IxOp.refreshLeg := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.refreshLeg, PortfolioProgram.refresh.entry) ∈ rows)) ?_
+  refine opMoney_of_handler Proofs.PortfolioRan.refresh_row ?_
   intro dep d ok pid _ numbered sane _ _ step
-  obtain ⟨r, fine, c, pid', -, committed⟩ := Never.refresh_call d ok
-  rw [← c, ← pid', ← committed] at step
-  rw [← c, ← committed]
-  rw [← c, ← pid'] at numbered sane
-  exact portfolio_money r (.inl rfl) fine (pid'.trans pid) numbered sane step
+  let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+  exact portfolio_money r (.inl rfl) ok pid numbered sane step
 
 theorem liquidate : OpMoney IxOp.liquidate := by
-  refine opMoney_of_handler
-    (routes (by simp [rows] : (IxOp.liquidate, PortfolioProgram.closeBroken.entry) ∈ rows)) ?_
+  refine opMoney_of_handler Proofs.PortfolioRan.close_row ?_
   intro dep d ok pid _ numbered sane _ _ step
-  obtain ⟨r, isClose, fine, c, pid', -, committed⟩ := Never.closeBroken_call d ok
-  rw [← c, ← pid', ← committed] at step
-  rw [← c, ← committed]
-  rw [← c, ← pid'] at numbered sane
-  exact portfolio_money r (.inr isClose) fine (pid'.trans pid) numbered sane step
+  let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+  exact portfolio_money r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok pid numbered sane step
 
 theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   refine opMoney_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows)) ?_

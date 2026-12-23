@@ -131,66 +131,18 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   rw [same k]
   exact (records k member).2
 
-/-- The call that the promises speak of, from a successful attempt of one handler alone. -/
-theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run op 0) (ok : d.ok)
-    (count : PortfolioText.Accounts.count ≤ d.metas.length)
-    (table : ∀ r : PortfolioText.Call op, PortfolioProgram.Program.entry ACC_MEM_LO r.start =
-      run ACC_MEM_LO r.start) :
-    ∃ r : PortfolioText.Call op,
-      r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
-  let r : PortfolioText.Call op :=
-    ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, count, d.fits, d.opcode, d.policy, d.unlinked⟩
-  have entry : PortfolioProgram.Program.entry ACC_MEM_LO r.start = run ACC_MEM_LO d.start := table r
-  obtain ⟨end_, done⟩ := ok
-  have fine : r.ok := ⟨end_, entry.trans done⟩
-  have committed : r.committed = d.committed := by
-    unfold Attempt.committed
-    rw [entry, done]
-  refine ⟨r, fine, rfl, rfl, ?_, committed⟩
-  rw [r.after_eq fine, d.after_eq ⟨end_, done⟩, committed]
-
-/-- A successful Op 10 is a call that the promises speak of. -/
-theorem refresh_call (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok) :
-    ∃ r : PortfolioText.Call IxOp.refreshLeg,
-      r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
-  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    PortfolioProgram.refresh.entry_eq (d.ran ok)
-  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-  obtain ⟨count, -⟩ := PortfolioWalk.refresh.ran PortfolioProgram.refresh.wellFormed d.fits
-    ⟨st, post, same, stack, now, run, done⟩
-  exact lift d ok count fun _ => PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
-
-/-- A successful Op 12 by the handler of mode 0 is a call that the promises speak of. -/
-theorem closeBroken_call (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok) :
-    ∃ r : PortfolioText.Call IxOp.liquidate,
-      r.isClose ∧ r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
-  have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    PortfolioProgram.closeBroken.entry_eq (d.ran ok)
-  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-  obtain ⟨count, -⟩ := PortfolioWalk.closeBroken.ran PortfolioProgram.closeBroken.wellFormed d.fits
-    ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid, after, committed⟩ := lift d ok count fun _ =>
-    PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
-  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
-  exact ⟨r, ⟨rfl, mode⟩, fine, c, pid, after, committed⟩
-
 /-- Op 10, over a history. -/
-theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok)
+theorem refresh_step (d : Attempt PortfolioProgram.Program.entry IxOp.refreshLeg 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
-    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
-  obtain ⟨r, fine, c, pid, -, committed⟩ := refresh_call d ok
-  rw [← c, ← pid, ← committed]
-  rw [← c, ← pid] at numbered sane
-  exact portfolio_step r (.inl rfl) fine numbered sane
+    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
+  portfolio_step { d with enough := PortfolioRan.refresh_count ok } (.inl rfl) ok numbered sane
 
 /-- Op 12, mode 0, over a history. -/
-theorem closeBroken_step (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok)
+theorem closeBroken_step (d : Attempt PortfolioProgram.Program.entry IxOp.liquidate 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
-    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
-  obtain ⟨r, isClose, fine, c, pid, -, committed⟩ := closeBroken_call d ok
-  rw [← c, ← pid, ← committed]
-  rw [← c, ← pid] at numbered sane
-  exact portfolio_step r (.inr isClose) fine numbered sane
+    Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
+  let r : PortfolioText.Call IxOp.liquidate := { d with enough := PortfolioRan.close_count ok }
+  portfolio_step r (.inr (PortfolioRan.is_close (r := r) ok)) ok numbered sane
 
 /-! ### Op 13 -/
 
@@ -227,11 +179,11 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
 /-! ### The three, as the induction over histories takes them -/
 
 theorem saneOpStep_refresh : SaneOpStep IxOp.refreshLeg :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.refreshLeg, PortfolioProgram.refresh.entry) ∈ rows))
+  saneOpStep_of_handler PortfolioRan.refresh_row
     fun _ d ok _ _ numbered sane => refresh_step d ok numbered sane
 
 theorem saneOpStep_liquidate : SaneOpStep IxOp.liquidate :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.liquidate, PortfolioProgram.closeBroken.entry) ∈ rows))
+  saneOpStep_of_handler PortfolioRan.close_row
     fun _ d ok _ _ numbered sane => closeBroken_step d ok numbered sane
 
 theorem saneOpStep_clearDeadLeg : SaneOpStep IxOp.clearDeadLeg :=

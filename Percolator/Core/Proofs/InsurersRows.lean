@@ -177,18 +177,14 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     sane.2.2.2 x (portfolio_records r which happ x member).1) sane is)
 
 theorem refresh : InsurersOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is => by
-    obtain ⟨r, fine, c, pid, -, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← sg, ← committed]
-    exact portfolio r (.inl rfl) fine sane is
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio r (.inl rfl) ok sane is
 
 theorem liquidate : InsurersOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is => by
-    obtain ⟨r, fine, c, pid, -, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← sg, ← committed]
-    exact portfolio r (.inr close) fine sane is
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
 
 /-! ### Clearing a dead position -/
 

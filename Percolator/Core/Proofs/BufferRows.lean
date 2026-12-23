@@ -286,18 +286,14 @@ theorem closeMarket : BufferOpStep IxOp.closeMarket :=
 /-! ### The refresh and mode 0 -/
 
 theorem refresh : BufferOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is _ => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← metas, ← committed]
-    exact portfolio r (.inl rfl) fine sane is
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is _ => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio r (.inl rfl) ok sane is
 
 theorem liquidate : BufferOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is _ => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← metas, ← committed]
-    exact portfolio r (.inr close) fine sane is
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is _ => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
 
 /-! ### Clearing a dead position -/
 

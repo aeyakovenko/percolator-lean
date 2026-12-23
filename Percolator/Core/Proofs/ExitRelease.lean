@@ -18,7 +18,6 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact Percolator.Core.Audit.Exit Percolator.Core.Audit.PortfolioText ConstructiveChainAuto
-open Percolator.Core.Impl (PortfolioProgram.Program.entry)
 
 /-- A call keeps the price of a market, and it can only start to wind it down. -/
 def Calm (m m' : Rec.Market) : Prop :=
@@ -377,49 +376,13 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
         change byteArrayRead ⟨#[IxOp.liquidate, 0]⟩ 1 = 0
         decide⟩) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2
-    let d : Attempt Impl.PortfolioProgram.closeBroken.entry IxOp.liquidate 0 :=
-      { c := c, pid := pid, sg := [], ix := r1.ix, metas := r1.metas, cpi := r1.cpi, linked := r1.linked,
-        returns := r1.returns, enough := Nat.zero_le _, fits := r1.fits, opcode := r1.opcode, policy := r1.policy,
-        unlinked := r1.unlinked }
-    have table : Impl.PortfolioProgram.closeBroken.entry ACC_MEM_LO r1.start =
-        Impl.PortfolioProgram.Program.entry ACC_MEM_LO r1.start := by
-      rw [Proofs.PortfolioRan.close_start, Impl.PortfolioProgram.closeBroken.entry_eq]
-    have same : Impl.PortfolioProgram.closeBroken.entry ACC_MEM_LO d.start =
-        Impl.PortfolioProgram.Program.entry ACC_MEM_LO r1.start := table
-    have dOk : d.ok := by
-      obtain ⟨post, run⟩ := ok
-      exact ⟨post, same.trans run⟩
-    have after : d.after = r1.after := by
-      unfold Attempt.after Attempt.committed
-      rw [same]
-      rfl
-    refine ⟨r1.after, fun m c'' rest => ?_, ready, move, legs⟩
-    exact of_call (routes (by simp [rows] : (IxOp.liquidate, Impl.PortfolioProgram.closeBroken.entry) ∈ rows)) d
-      rfl dOk (after ▸ rest)
+    exact ⟨r1.after, fun _ _ rest => of_call Proofs.PortfolioRan.close_row r1 rfl ok rest, ready, move, legs⟩
   · have ok : r0.ok := by
       refine (works _ _ (by decide) (by decide) (by decide)).1 rfl fun l inside isBroke => ?_
       exact broke ⟨l, inside, (broke_same r0 r1 rfl rfl l).mp isBroke⟩
     obtain ⟨ready, move, legs⟩ := moved keeps h r0 (.inl rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2
-    let d : Attempt Impl.PortfolioProgram.refresh.entry IxOp.refreshLeg 0 :=
-      { c := c, pid := pid, sg := [], ix := r0.ix, metas := r0.metas, cpi := r0.cpi, linked := r0.linked,
-        returns := r0.returns, enough := Nat.zero_le _, fits := r0.fits, opcode := r0.opcode, policy := r0.policy,
-        unlinked := r0.unlinked }
-    have table : Impl.PortfolioProgram.refresh.entry ACC_MEM_LO r0.start =
-        Impl.PortfolioProgram.Program.entry ACC_MEM_LO r0.start := by
-      rw [Proofs.PortfolioRan.refresh_start, Impl.PortfolioProgram.refresh.entry_eq]
-    have same : Impl.PortfolioProgram.refresh.entry ACC_MEM_LO d.start =
-        Impl.PortfolioProgram.Program.entry ACC_MEM_LO r0.start := table
-    have dOk : d.ok := by
-      obtain ⟨post, run⟩ := ok
-      exact ⟨post, same.trans run⟩
-    have after : d.after = r0.after := by
-      unfold Attempt.after Attempt.committed
-      rw [same]
-      rfl
-    refine ⟨r0.after, fun m c'' rest => ?_, ready, move, legs⟩
-    exact of_call (routes (by simp [rows] : (IxOp.refreshLeg, Impl.PortfolioProgram.refresh.entry) ∈ rows)) d
-      rfl dOk (after ▸ rest)
+    exact ⟨r0.after, fun _ _ rest => of_call Proofs.PortfolioRan.refresh_row r0 rfl ok rest, ready, move, legs⟩
 
 /-! ### Then ClearPosition, if a position is still open in the market -/
 

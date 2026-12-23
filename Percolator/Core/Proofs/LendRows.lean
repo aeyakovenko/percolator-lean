@@ -409,18 +409,14 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   omega
 
 theorem refresh_lend : LendStep IxOp.refreshLeg :=
-  of_within (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane dex k is => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← after]
-    exact portfolio_within r (.inl rfl) fine sane is
+  of_within Proofs.PortfolioRan.refresh_row fun d ok sane dex k is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_within r (.inl rfl) ok sane is
 
 theorem liquidate_lend : LendStep IxOp.liquidate :=
-  of_within (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane dex k is => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← after]
-    exact portfolio_within r (.inr close) fine sane is
+  of_within Proofs.PortfolioRan.close_row fun d ok sane dex k is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_within r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
 
 /-! ### Every row, and every history -/
 

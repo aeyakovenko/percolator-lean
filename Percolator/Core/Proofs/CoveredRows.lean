@@ -222,20 +222,14 @@ theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
       exact .data (congrArg (·.data) paid)⟩
 
 theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
-  ⟨_, row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry, fun d ok dex p sane is _ free covered => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c] at free covered
-    rw [← c, ← after]
-    exact portfolio_stays r (.inl rfl) fine sane is free covered⟩
+  ⟨_, Proofs.PortfolioRan.refresh_row, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_stays r (.inl rfl) ok sane is free covered⟩
 
 theorem liquidate_covered : CoveredStep IxOp.liquidate :=
-  ⟨_, row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry, fun d ok dex p sane is _ free covered => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c] at free covered
-    rw [← c, ← after]
-    exact portfolio_stays r (.inr close) fine sane is free covered⟩
+  ⟨_, Proofs.PortfolioRan.close_row, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_stays r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is free covered⟩
 
 /-! ### Clearing a dead position, and a claim -/
 

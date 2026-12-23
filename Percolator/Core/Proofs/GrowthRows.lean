@@ -302,18 +302,14 @@ theorem portfolio_shrinks {op : UInt8} (r : PortfolioText.Call op) (which : r.is
   exact .none (not_portfolio (.inr (.inr (.inr now.2.1))))
 
 theorem refresh_growth : GrowthOpStep IxOp.refreshLeg :=
-  of_each (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    exact portfolio_shrinks r (.inl rfl) fine sane
+  of_each Proofs.PortfolioRan.refresh_row fun d ok sane => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_shrinks r (.inl rfl) ok sane
 
 theorem liquidate_growth : GrowthOpStep IxOp.liquidate :=
-  of_each (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    exact portfolio_shrinks r (.inr close) fine sane
+  of_each Proofs.PortfolioRan.close_row fun d ok sane => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_shrinks r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane
 
 /-! ### Clearing a dead position, and a claim -/
 

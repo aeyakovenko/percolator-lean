@@ -105,18 +105,14 @@ theorem clear_lent : LentOpStep IxOp.clearDeadLeg :=
     clear_owes { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm } ⟨ok, sane _⟩ dex k owes
 
 theorem refresh_lent : LentOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane _ fits owes => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane fits owes
-    rw [← pid, ← after]
-    exact portfolio_owes r (.inl rfl) ⟨fine, sane _⟩ dex k (sane dex) fits owes
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane _ fits owes => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_owes r (.inl rfl) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 theorem liquidate_lent : LentOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane _ fits owes => by
-    obtain ⟨r, isClose, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane fits owes
-    rw [← pid, ← after]
-    exact portfolio_owes r (.inr isClose) ⟨fine, sane _⟩ dex k (sane dex) fits owes
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane _ fits owes => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_owes r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 /-- One for each row of the table. A new row makes this fail until it has its own. -/
 theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op := by

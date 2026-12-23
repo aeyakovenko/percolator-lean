@@ -255,20 +255,14 @@ theorem portfolio_last {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       (.inl (congrArg (·.status) money))
 
 theorem refresh_market : MarketOpStep IxOp.refreshLeg :=
-  of_each (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane statuses => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    rw [← c, ← pid] at statuses
-    exact portfolio_last r (.inl rfl) fine sane statuses
+  of_each Proofs.PortfolioRan.refresh_row fun d ok sane statuses => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_last r (.inl rfl) ok sane statuses
 
 theorem liquidate_market : MarketOpStep IxOp.liquidate :=
-  of_each (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane statuses => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    rw [← c, ← pid] at statuses
-    exact portfolio_last r (.inr close) fine sane statuses
+  of_each Proofs.PortfolioRan.close_row fun d ok sane statuses => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_last r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane statuses
 
 /-! ### Clearing a dead position -/
 

@@ -250,18 +250,14 @@ theorem portfolio_lock {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) scaled, Nat.min_le_right _ _⟩
 
 theorem refresh_lock : LockOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex p sane is => by
-    obtain ⟨r, fine, c, pid, -, -, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← committed]
-    exact portfolio_lock r (.inl rfl) fine dex p sane is
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_lock r (.inl rfl) ok dex p sane is
 
 theorem liquidate_lock : LockOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex p sane is => by
-    obtain ⟨r, fine, c, pid, -, -, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← committed]
-    exact portfolio_lock r (.inr close) fine dex p sane is
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_lock r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok dex p sane is
 
 /-! ### Every row -/
 

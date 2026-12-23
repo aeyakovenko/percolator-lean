@@ -3,7 +3,7 @@ import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.PortfolioRan
 import Percolator.Core.Proofs.ClearPositionFacts
 import Percolator.Core.Proofs.HistoryOps
-import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.PortfolioSteps
 
 /-! # Every row of the table pays only its own (`PaysOpStep`) -/
 set_option autoImplicit false
@@ -435,20 +435,14 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   exact .inl ⟨r.metas[1], List.getElem_mem long, same ▸ facts.1, held⟩
 
 theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inl rfl) fine dex k sane is falls
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_payee r (.inl rfl) ok dex k sane is falls
 
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inr close) fine dex k sane is falls
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_payee r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok dex k sane is falls
 
 /-! ### Every row -/
 
