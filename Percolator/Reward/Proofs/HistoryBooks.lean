@@ -53,6 +53,8 @@ structure Books (pid : Pubkey) (c : Chain) : Prop where
     (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64
   current : ∀ g, IsReward c pid g → (rewardAt c g).activeQuote ≠ 0 → IsEpoch c pid (rewardAt c g).activeEpochAcc ∧
     (epochAt c (rewardAt c g).activeEpochAcc).cfg = g ∧ (epochAt c (rewardAt c g).activeEpochAcc).settled = 0
+  fits : ∀ e, IsEpoch c pid e → (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64
+  stamped : ∀ r, IsBid c pid r → (bidAt c r).epochId = (epochAt c (bidAt c r).epochAcc).epochId
 
 variable {pid : Pubkey} {c c' : Chain} {k : Pubkey}
 
@@ -198,7 +200,8 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
       unfold rewardAt
       rw [at_.2 is]⟩
   refine ⟨fun k is => ((calm k).stays ((calm k).back is)).2.2, fun r is => ?_, fun e is => ?_, fun e is => ?_,
-    fun g is => ?_, fun e is open_ => ?_, fun g is running => ?_⟩
+    fun g is => ?_, fun e is open_ => ?_, fun g is running => ?_,
+    fun e is => ?_, fun r is => ?_⟩
   · obtain ⟨before, same⟩ := bid r is
     obtain ⟨home, cfg⟩ := books.home r before
     rw [same, (epoch _ home).2]
@@ -243,5 +246,11 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
     obtain ⟨isE, cfg, open_⟩ := books.current g was running
     rw [(epoch _ isE).2]
     exact ⟨(epoch _ isE).1, cfg, open_⟩
+  · have before := epochBack e is
+    rw [(epoch e before).2]
+    exact books.fits e before
+  · obtain ⟨before, same⟩ := bid r is
+    rw [same, (epoch _ (books.home r before).1).2]
+    exact books.stamped r before
 
 end Percolator.Reward.Proofs.History

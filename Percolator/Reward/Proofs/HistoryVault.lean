@@ -1,6 +1,7 @@
 import Percolator.Reward.Proofs.HistoryMoney
 import Percolator.Reward.Proofs.HistoryMoneyClaim
 import Percolator.Reward.Proofs.SettleEpochWorks
+import Percolator.Reward.Proofs.ClaimQuoteWorks
 
 /-!
 # Percolator.Reward.Proofs.HistoryVault
@@ -217,7 +218,8 @@ theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg 
   have books : Books dep.progId c₀ :=
     ⟨fun k is => absurd is (none k), fun r is => absurd is.2.1 (fresh r), fun e is => absurd is.2.1 (fresh e),
       fun e is => absurd is.2.1 (fresh e), fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
-      fun g is => absurd is.2.1 (fresh g)⟩
+      fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
+      fun r is => absurd is.2.1 (fresh r)⟩
   have way := way_of_history same notSystem program addresses path alone
     ⟨inv, books, fun is => absurd is.2.1 (fresh cfg)⟩
   exact ⟨way.funds reward, way.books, way.inv⟩
@@ -261,8 +263,49 @@ theorem neverStuck : NeverStuck := by
     ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, mintLive, authority,
     ⟨room, by omega, by omega⟩⟩ grants ready
 
+theorem claimNeverStuck : ClaimNeverStuck := by
+  intro dep d backed addresses self reward alone epoch settled receipt bidder count distinct signed writable vaultAt
+    mintAt token room grants ready
+  obtain ⟨funds, books, -⟩ := funds_of_backed backed addresses reward alone
+  rw [← self] at books epoch receipt
+  have rewardD : IsReward d.c d.pid d.config.key := self.symm ▸ reward
+  have open_ : IsBid d.c d.pid d.receipt.key := receipt.1
+  have mine : Payable d.c d.pid d.config.key d.receipt.key := by
+    have at_ : (bidAt d.c d.receipt.key).epochAcc = d.epoch.key := receipt.2.2
+    refine ⟨open_, receipt.2.1, ?_, ?_⟩
+    · rw [at_]
+      exact epoch.1
+    · rw [at_]
+      exact settled
+  have covered := books.owed _ rewardD [d.receipt.key] ⟨List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩,
+    fun r member => List.mem_singleton.mp member ▸ mine⟩
+  have part : d.pay ≤ share d.c d.receipt.key := by
+    have is : share d.c d.receipt.key = d.share := by
+      unfold share Audit.ClaimQuote.Call.share
+      dsimp only
+      rw [show (bidAt d.c d.receipt.key).epochAcc = d.epoch.key from receipt.2.2]
+      rfl
+    unfold Audit.ClaimQuote.Call.pay
+    rw [is]
+    split
+    · exact Nat.zero_le _
+    · exact Nat.le_refl _
+  change share d.c d.receipt.key + 0 ≤ d.config.before.pendingClaims.toNat at covered
+  obtain ⟨auth, -, held, -⟩ := funds.accounts
+  change Held (d.c.acctOrEmpty d.config.before.quoteVault) d.config.before.quoteMint auth at held
+  have vault : Held d.vault.old d.config.before.quoteMint auth := by
+    rw [← vaultAt] at held
+    exact held
+  have stamped := books.stamped _ open_
+  rw [show (bidAt d.c d.receipt.key).epochAcc = d.epoch.key from receipt.2.2] at stamped
+  refine Percolator.Reward.Proofs.ClaimQuote.works d ⟨count, distinct, signed, writable, rewardD,
+    ⟨epoch.1, epoch.2, settled⟩, ⟨open_, receipt.2.1, receipt.2.2, bidder, stamped⟩, ⟨vaultAt, mintAt, token⟩,
+    ⟨vault.live, token ▸ vault.token.1, Nat.le_of_eq vault.token.2.1.symm⟩,
+    ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants ready
+
 theorem all : Promises :=
-  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck⟩
+  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck,
+    claimNeverStuck⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

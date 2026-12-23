@@ -114,7 +114,7 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
     unfold Audit.SubmitBid.Call.bidSoFar
     exact ite_eq_right fun zero => absurd (h.1.2.2.2.symm.trans zero) (by decide)
   refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
-    fun g is running => ?_⟩
+    fun g is running => ?_, fun e is => ?_, fun r is => ?_⟩
   · by_cases isEpoch : k = d.epoch.key
     · subst isEpoch
       exact epochNew.1
@@ -245,6 +245,25 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
       exact allowed.epoch.2.2.1
     rw [(epochs _ isEpoch).2 isE]
     exact ⟨(epochs _ isEpoch).1.mpr isE, cfg, open_⟩
+  · by_cases isEpoch : e = d.epoch.key
+    · subst isEpoch
+      rw [total.1, total.2]
+      exact allowed.room.1
+    have was := (epochsAll e).mp is
+    rw [(epochs e isEpoch).2 was]
+    exact books.fits e was
+  · by_cases isReceipt : r = d.receipt.key
+    · subst isReceipt
+      rw [here.1, epochIs, receiptIs, receiptAfter, epochAfter]
+    have was := (bids r isReceipt).1.mp is
+    have stamped := books.stamped r was
+    rw [(bids r isReceipt).2 was]
+    by_cases isEpoch : (bidAt d.c r).epochAcc = d.epoch.key
+    · rw [isEpoch] at stamped ⊢
+      rw [epochIs, epochAfter]
+      exact stamped
+    rw [(epochs _ isEpoch).2 (books.home r was).1]
+    exact stamped
 
 /-- `ClaimQuote`: a receipt of a settled epoch is closed. -/
 theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
@@ -309,7 +328,7 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
     have at_ := out.reward (free g isConfig isReceipt)
     refine ⟨at_.1.mpr is, ?_, ?_⟩ <;> rw [at_.2 is]
   refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
-    fun g is running => ?_⟩
+    fun g is running => ?_, fun e is => ?_, fun r is => ?_⟩
   · by_cases isReceipt : k = d.receipt.key
     · subst isReceipt
       exact absurd is gone
@@ -433,5 +452,11 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
     obtain ⟨isE, cfg, open_⟩ := books.current g was running
     rw [(epochs _).2 isE]
     exact ⟨(epochs _).1.mpr isE, cfg, open_⟩
+  · have was := (epochs e).1.mp is
+    rw [(epochs e).2 was]
+    exact books.fits e was
+  · have was := (bids r).1.mp is
+    rw [(bids r).2 was.1 was.2, (epochs _).2 (books.home r was.1).1]
+    exact books.stamped r was.1
 
 end Percolator.Reward.Proofs.History

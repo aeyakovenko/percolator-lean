@@ -206,7 +206,8 @@ theorem kept_of_began {dep : Deployment} {c : Chain} (began : Began dep c) :
   have books : Books dep.progId c₀ :=
     ⟨fun k is => absurd is (none k), fun r is => absurd is.2.1 (fresh r), fun e is => absurd is.2.1 (fresh e),
       fun e is => absurd is.2.1 (fresh e), fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
-      fun g is => absurd is.2.1 (fresh g)⟩
+      fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
+      fun r is => absurd is.2.1 (fresh r)⟩
   have kept := kept_of_history same notSystem program path (a := c₀) ⟨inv, books, fun k is => absurd is.2.1 (fresh k)⟩
   exact ⟨kept.inv, kept.books⟩
 

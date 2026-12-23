@@ -1,5 +1,6 @@
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Audit.SettleEpoch
+import Percolator.Reward.Audit.ClaimQuote
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.CallTokens
 import LeanSVM.Verify.TransactionStepWhere
@@ -154,7 +155,20 @@ def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed d
     ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true →
   (d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
 
+/-- 8. A bidder can always collect: `ClaimQuote` of an open receipt of a settled epoch, signed by its bidder, with the
+    reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts. -/
+def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Backed dep d.config.key d.c →
+  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  OwnAuthority d.c dep.progId d.config.key → IsEpochOf d.c dep.progId d.config.key d.epoch.key →
+  d.epoch.before.settled = 1 → IsReceiptOf d.c dep.progId d.config.key d.epoch.key d.receipt.key →
+  d.receipt.before.bidder = d.bidder.key → d.metas.length = Claim.count → d.Distinct → d.bidder.signed →
+  d.config.writable ∧ d.receipt.writable ∧ d.bidder.writable ∧ d.vault.writable →
+  d.vault.key = d.config.before.quoteVault → d.quoteMint.key = d.config.before.quoteMint →
+  d.token.key = splTokenProgId → d.bidder.old.lamports.toNat + d.receipt.old.lamports.toNat < 2 ^ 64 →
+  d.Grants → d.TokensReady → d.ok
+
 def Promises : Prop :=
-  RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck
+  RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
+    ClaimNeverStuck
 
 end Percolator.Reward.Audit.History
