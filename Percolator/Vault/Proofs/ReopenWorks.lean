@@ -108,7 +108,7 @@ private theorem works (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : Lis
     subst xIs
     exact is
   have rest : ∀ market ∈ (ms.drop 5).map (·.key), ∀ m d,
-      ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market := xIs ▸ trailing_found S count
+      ∃ e, findEval market m d x.rest = .ok e ∧ e.acct = c.acctOrEmpty market := xIs ▸ trailing_found S.keys count
   have noExit : byteArrayReadU64 (x.acct 4).data AmmOff.exitRequestSlot.toNat = 0 := by
     rw [a4]
     exact Classical.byContradiction quiet
