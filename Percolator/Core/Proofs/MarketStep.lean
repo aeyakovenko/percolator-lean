@@ -14,11 +14,6 @@ namespace Percolator.Core.Proofs.Never
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never
 
-/-- Resolved, with no open position and nothing left in any pot. -/
-def Ended (m : Rec.Market) : Prop :=
-  m.status = STATUS_RESOLVED ∧ m.activeLegs = 0 ∧ m.totalPosPnl = 0 ∧ m.realizedPool = 0 ∧ m.insurance = 0 ∧
-  m.buffer = 0 ∧ m.rewardAccrued = 0
-
 structure MarketsLast (pid : Pubkey) (c c' : Chain) : Prop where
   stays : ∀ dex k, MarketOf c pid dex k →
     (MarketOf c' pid dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧

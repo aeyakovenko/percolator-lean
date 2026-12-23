@@ -40,11 +40,20 @@ structure Money (dep : Deployment) (c : Chain) : Prop where
   apart : ∀ d e, DexOf c dep.progId d → DexOf c dep.progId e → vaultOf c d = vaultOf c e →
     OnlyItSigns dep (vaultOf c e) → d = e
 
+/-- What a proof about one call gives: the records that it changes gain at most the tokens that arrive in the vault, no
+    other record gains, and the vault is the same token account. -/
+def Booked (pid x v : Pubkey) (c c' : Chain) : Prop :=
+  ∃ mine : List Pubkey, mine.Nodup ∧ owedByAll c' pid x mine + tokens c v ≤ owedByAll c pid x mine + tokens c' v ∧
+    (∀ k ∉ mine, owedBy c' pid x k ≤ owedBy c pid x k) ∧ SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v)
+
 /-- What one step owes: the DEXes that were there stay safe, and a new one starts safe with a vault of its own. -/
 structure MoneyStep (dep : Deployment) (c c' : Chain) : Prop where
   keeps : ∀ d, DexOf c dep.progId d → OnlyItSigns dep (vaultOf c d) → Safe c dep.progId d → Safe c' dep.progId d
   starts : ∀ d, DexOf c' dep.progId d → ¬ DexOf c dep.progId d → OnlyItSigns dep (vaultOf c' d) →
     Safe c' dep.progId d ∧ ∀ e, DexOf c' dep.progId e → vaultOf c' e = vaultOf c' d → e = d
+  /-- What the records of a DEX gain has arrived in its vault. -/
+  books : ∀ d, DexOf c dep.progId d → OnlyItSigns dep (vaultOf c d) → Safe c dep.progId d →
+    Booked dep.progId d (vaultOf c d) c c'
 
 theorem vault_step {pid d : Pubkey} {c c' : Chain} (step : Step pid c c') (numbered : Numbered c pid)
     (was : DexOf c pid d) : DexOf c' pid d ∧ vaultOf c' d = vaultOf c d ∧
@@ -134,7 +143,14 @@ theorem moneyStep_outside {dep : Deployment} {c c' : Chain} (step : Step dep.pro
       (c.acctOrEmpty v).splDelegateOpt = 0 → (c.acctOrEmpty v).splCloseAuthOpt = 0 → (c.acctOrEmpty v).splOwner = v →
       SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v) ∧
       (c.acctOrEmpty v).splAmount.toNat ≤ (c'.acctOrEmpty v).splAmount.toNat) : MoneyStep dep c c' := by
-  refine ⟨fun d was only old => ?_, fun d is new => absurd (news d is) new⟩
+  refine ⟨fun d was only old => ?_, fun d is new => absurd (news d is) new, fun d _ only old => ?_⟩
+  rotate_left
+  · have usable := old.1
+    obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1
+    refine ⟨[], List.nodup_nil, ?_, fun k _ => owed d k, same⟩
+    unfold tokens
+    rw [ite_eq_left (Or.inl (vault_init old).1), ite_eq_left (Or.inl (same.init (vault_init old)).1)]
+    simpa [owedByAll] using more
   have usable := old.1
   obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1
   refine safe_of step numbered was old same (covers_le old.2.2 (owed d) ?_)
@@ -229,12 +245,6 @@ theorem moneyStep_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : d
 
 /-! ### A call that books its money -/
 
-/-- What a proof about one call gives: the records that it changes gain at most the tokens that arrive in the vault, no
-    other record gains, and the vault is the same token account. -/
-def Booked (pid x v : Pubkey) (c c' : Chain) : Prop :=
-  ∃ mine : List Pubkey, mine.Nodup ∧ owedByAll c' pid x mine + tokens c v ≤ owedByAll c pid x mine + tokens c' v ∧
-    (∀ k ∉ mine, owedBy c' pid x k ≤ owedBy c pid x k) ∧ SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v)
-
 /-- From the sentence of an operation. -/
 theorem booked_of {pid x v : Pubkey} {c c' : Chain} {mine : List Pubkey} (once : mine.Nodup)
     (money : MoneyBooked pid x v mine c c') (same : SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v)) :
@@ -276,8 +286,12 @@ theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
     (news : ∀ x, DexOf d.committed d.pid x → DexOf d.c d.pid x)
     (booked : ∀ x, DexOf d.c d.pid x → OnlyItSigns dep (vaultOf d.c x) → Safe d.c d.pid x →
       Booked d.pid x (vaultOf d.c x) d.c d.after) : MoneyStep dep d.c d.committed := by
-  refine ⟨fun x was only old => ?_, fun x is new => absurd (news x (pid ▸ is)) (pid ▸ new)⟩
-  rw [← pid] at was old ⊢
+  suffices both : ∀ x, DexOf d.c d.pid x → OnlyItSigns dep (vaultOf d.c x) → Safe d.c d.pid x →
+      Safe d.committed d.pid x ∧ Booked d.pid x (vaultOf d.c x) d.c d.committed by
+    exact ⟨fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).1,
+      fun x is new => absurd (news x (pid ▸ is)) (pid ▸ new),
+      fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2⟩
+  intro x was only old
   have money := booked x was only old
   generalize vaultIs : vaultOf d.c x = v at money
   have same : SameVault (d.c.acctOrEmpty v) (d.after.acctOrEmpty v) := by
@@ -293,18 +307,23 @@ theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
   have funded : (d.after.acctOrEmpty v).lamports ≠ 0 := same.funded (vaultIs ▸ old.2.1)
   have vault : d.committed.acctOrEmpty v = d.after.acctOrEmpty v :=
     ((either v).resolve_right fun gone => funded gone.1).symm
-  refine safe_of step numbered was old (by rw [vaultIs, vault]; exact same) ?_
-  rw [vaultIs]
-  have covers : VaultCovers d.after d.pid x v := money.covers (vaultIs ▸ old.2.2)
-  refine covers_le covers (fun k => ?_) (Nat.le_of_eq ?_)
-  · rcases either k with eq | ⟨-, -, empty⟩
+  have less : ∀ k, owedBy d.committed d.pid x k ≤ owedBy d.after d.pid x k := by
+    intro k
+    rcases either k with eq | ⟨-, -, empty⟩
     · rw [owedBy_same eq.symm]
       exact Nat.le_refl _
     · rw [owedBy_size (by rcases empty with e | e <;> rw [e] <;> decide)
         (by rcases empty with e | e <;> rw [e] <;> decide)]
       exact Nat.zero_le _
-  · unfold tokens
+  have held : tokens d.committed v = tokens d.after v := by
+    unfold tokens
     rw [vault]
+  refine ⟨safe_of step numbered was old (by rw [vaultIs, vault]; exact same) ?_, ?_⟩
+  · rw [vaultIs]
+    exact covers_le (money.covers (vaultIs ▸ old.2.2)) less (Nat.le_of_eq held.symm)
+  · obtain ⟨mine, once, gained, others, -⟩ := money
+    refine ⟨mine, once, ?_, fun k out => Nat.le_trans (less k) (others k out), vault ▸ same⟩
+    exact Nat.le_trans (Nat.add_le_add_right (sum_le _ fun k _ => less k) _) (held ▸ gained)
 
 /-! ### The history -/
 
@@ -345,6 +364,19 @@ theorem opMoney_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     rw [after] at result
     exact result
 
+/-- What one step of any kind does with the money. -/
+theorem money_entry (ops : OpsStep) (each : ∀ op, OpMoney op) {dep : Deployment} {a b : Chain} {e : TxEntry}
+    (start : Reached Percolator.Core.program dep a) (money : Money dep a) (one : EntryStep dep a e b) :
+    Step dep.progId a b ∧ MoneyStep dep a b := by
+  have numbered := reached_numbered ops start
+  have sane := (reached_sane ops start).2
+  have ours : dep.progId ≠ Pubkey.zero := start.2.1
+  cases e with
+  | ours metas sg data calls =>
+    have step := (ops dep a b metas sg data calls start numbered sane one).1
+    exact ⟨step, each _ dep a b metas sg data calls start numbered sane money rfl one step⟩
+  | other p => exact ⟨other_step ours one, moneyStep_other ours numbered one⟩
+
 theorem money_reached (ops : OpsStep) (each : ∀ op, OpMoney op) {dep : Deployment} {c : Chain}
     (reached : Reached Percolator.Core.program dep c) : Money dep c := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
@@ -357,12 +389,7 @@ theorem money_reached (ops : OpsStep) (each : ∀ op, OpMoney op) {dep : Deploym
     have numbered := reached_numbered ops start
     have sane := (reached_sane ops start).2
     have ours : dep.progId ≠ Pubkey.zero := start.2.1
-    have both : Step dep.progId a b ∧ MoneyStep dep a b := by
-      cases e with
-      | ours metas sg data calls =>
-        have step := (ops dep a b metas sg data calls start numbered sane one).1
-        exact ⟨step, each _ dep a b metas sg data calls start numbered sane money rfl one step⟩
-      | other p => exact ⟨other_step ours one, moneyStep_other ours numbered one⟩
+    have both := money_entry ops each start money one
     refine ih ?_ (money_step money both.1 numbered both.2)
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := start
     exact ⟨entry, ne, c₀, _, fresh, path_append before (.entry one (.nil _))⟩

@@ -209,7 +209,7 @@ theorem step_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
       exact ⟨rfl, rfl⟩
     · exact absurd ((is.elim (·.1) (·.1)).symm.trans gone) ours
 
-private theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') : ∀ k, (c.acctOrEmpty k).owner = dep.progId →
     (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧
     (c.acctOrEmpty k).lamports.toNat ≤ (c'.acctOrEmpty k).lamports.toNat := by

@@ -67,4 +67,13 @@ theorem staysSane : Audit.Headline.StaysSane := HistoryMoneyAll.staysSane opsSte
 
 theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver := Proofs.Exit.nobodyStuckEver opsStep
 
+/-- **Sentence 5 of the never page.** -/
+theorem recordsFollowTheVault : Audit.Never.RecordsFollowTheVault := by
+  intro dep dex c c' e next only
+  obtain ⟨reached, is, one⟩ := next
+  have money := HistoryMoneyAll.vaults_cover opsStep reached
+  have does := (money_entry opsStep HistoryMoneyAll.opMoney_all reached money one).2
+  obtain ⟨mine, once, gained, others, -⟩ := does.books dex is only (money.safe dex is only)
+  exact ⟨mine, once, gained, others⟩
+
 end Percolator.Core.Proofs.Never
