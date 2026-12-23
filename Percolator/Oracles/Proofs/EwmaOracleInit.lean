@@ -242,6 +242,28 @@ private theorem ewo_init_sf_step
         hI5.2.2.2.1, hI5.2.2.2.2.1, hSF⟩
     · cases hReq
 
+/-- A band that the margins carry is at most 100%. -/
+private theorem band_le_bps {b : UInt16} {mm im : UInt64} (hb : b.toNat < 2 ^ 16)
+    (hmm : mm ≤ im) (him : im ≤ BPS_DEN)
+    (h : b.toUInt64 * (BPS_DEN + mm) ≤ (im - mm) * BPS_DEN) : b.toUInt64 ≤ BPS_DEN := by
+  have bps : BPS_DEN.toNat = 10000 := rfl
+  have h1 := UInt64.le_iff_toNat_le.mp hmm
+  have h2 := UInt64.le_iff_toNat_le.mp him
+  rw [UInt64.le_iff_toNat_le] at h ⊢
+  have sum : (BPS_DEN + mm).toNat = 10000 + mm.toNat := by
+    rw [UInt64.toNat_add, bps, Nat.mod_eq_of_lt (by omega)]
+  have dif : (im - mm).toNat = im.toNat - mm.toNat := UInt64.toNat_sub_of_le _ _ hmm
+  have wide : b.toUInt64.toNat = b.toNat := UInt16.toNat_toUInt64 b
+  have small : b.toNat * (10000 + mm.toNat) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_of_lt hb) (show 10000 + mm.toNat ≤ 20000 by omega))
+      (by decide)
+  have right : (im.toNat - mm.toNat) * 10000 ≤ 10000 * 10000 :=
+    Nat.mul_le_mul_right _ (by omega)
+  rw [UInt64.toNat_mul, UInt64.toNat_mul, sum, dif, wide, bps, Nat.mod_eq_of_lt small,
+    Nat.mod_eq_of_lt (by omega)] at h
+  have low : b.toNat * 10000 ≤ b.toNat * (10000 + mm.toNat) := Nat.mul_le_mul_left _ (by omega)
+  omega
+
 private theorem initEwma_ok_preconds
     {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {post : SvmState}
@@ -257,7 +279,7 @@ private theorem initEwma_ok_preconds
       (c.acctOrEmpty percProg.key).executable = true ∧
       percProg.key ≠ pid ∧
       ewoPda.key ∉ sg ∧
-      Sha256.hash ([0x65, 0x77, 0x6F] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
+      Sha256.hash ([0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
         pubkeyToBytes pid ++ pdaMarkerBytes) = pubkeyToBytes ewoPda.key ∧
       (c.acctOrEmpty mkt.key).owner = percProg.key ∧
       byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET ∧
@@ -447,8 +469,6 @@ private theorem initEwma_ok_preconds
       byteArrayReadU64 ix 56 := ix_readU64 (pid := pid) hB (off := 56) (by omega)
   have hAgeLe : byteArrayReadU64 ix 8 ≤ 9000 := hAgeEq ▸ hreq_12
   have hSAgeLe : byteArrayReadU64 ix 56 ≤ 9000 := hSAgeEq ▸ hreq_13
-  have hBandLe : (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toUInt64 ≤ BPS_DEN :=
-    hBandEq ▸ hreq_14
   -- Step over `verifyEwoPda`
   have hBumpEq : (serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest)
       sg ix pid).readU8 (afterAccsPtr ACC_MEM_LO
@@ -517,7 +537,7 @@ private theorem initEwma_ok_preconds
        by have := hI1.2.1
           rw [hK1]
           omega⟩ hPda
-  have hShaPda : Sha256.hash ([0x65, 0x77, 0x6F] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
+  have hShaPda : Sha256.hash ([0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
       pubkeyToBytes pid ++ pdaMarkerBytes) = pubkeyToBytes ewoPda.key := by
     rw [hI0.2.2.2.1, hBumpEq, serializeTx_progId_eq c _ sg ix pid hB, hI1.2.2.2.1] at hShaPdaRaw
     exact hShaPdaRaw
@@ -565,8 +585,8 @@ private theorem initEwma_ok_preconds
     have h2 := hS1Pk _ (by rw [hK2]
                            omega) (by rw [hK2]
                                       omega)
-    rw [h1, h2, hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_15
-    exact hreq_15
+    rw [h1, h2, hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_14
+    exact hreq_14
   have hMktSz : (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat := by
     have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
     have hP80 : (accPtr ACC_MEM_LO
@@ -578,8 +598,8 @@ private theorem initEwma_ok_preconds
     have h1 := hS1U64 (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3 +
         ABI.accDataLenOffset) (by omega) (by omega)
-    rw [h1, hI3.2.2.2.2.2.2.1] at hreq_16
-    have hT := congrArg UInt64.toNat hreq_16
+    rw [h1, hI3.2.2.2.2.2.2.1] at hreq_15
+    have hT := congrArg UInt64.toNat hreq_15
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := hI3.2.1
                                                   omega)] at hT
     exact hT
@@ -606,7 +626,7 @@ private theorem initEwma_ok_preconds
         simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
         decide)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
-    simpa [MktOff.magic] using (h1.trans h2).symm.trans hreq_17
+    simpa [MktOff.magic] using (h1.trans h2).symm.trans hreq_16
   have hMktStat : byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat =
       STATUS_ACTIVE := by
     have h1 := hS1U8 _ (by rw [hMktOff 4 (by decide)]
@@ -618,7 +638,7 @@ private theorem initEwma_ok_preconds
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
     have hSt4 : MktOff.status.toNat = 4 := rfl
     rw [hSt4]
-    exact (h1.trans h2).symm.trans hreq_18
+    exact (h1.trans h2).symm.trans hreq_17
   have hMktOa : byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.oracleAuth.toNat =
       ewoPda.key := by
     have h464 : MktOff.size.toNat = 464 := rfl
@@ -637,14 +657,19 @@ private theorem initEwma_ok_preconds
         decide)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hR
     rw [show MktOff.oracleAuth = UInt64.ofNat MktOff.oracleAuth.toNat from rfl,
-      h1, h2, hR, hI1.2.2.2.1] at hreq_19
-    exact hreq_19
+      h1, h2, hR, hI1.2.2.2.1] at hreq_18
+    exact hreq_18
+  have hBandLe : (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toUInt64 ≤ BPS_DEN := by
+    have margins := hreq_19
+    have carried := hreq_20
+    try rw [Bool.and_eq_true, decide_eq_true_eq] at carried
+    exact hBandEq ▸ band_le_bps (UInt16.toNat_lt _) margins.1 margins.2 carried.2
   have hModeOk : byteArrayRead ix 2 = MODE_AFTER_HOURS ∨ byteArrayRead ix 2 = MODE_TERMINAL :=
-    hModeEq ▸ hreq_20
-  have hFkLe : byteArrayRead ix 3 ≤ FEED_SWITCHBOARD := hFkEq ▸ hreq_21
-  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 8 := hAgeEq ▸ hreq_22.1.1.1
-  have hHorGe1 : 1 ≤ byteArrayReadU64 ix 24 := hHorEq ▸ hreq_22.1.2
-  have hHorLe : byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS := hHorEq ▸ hreq_22.2
+    hModeEq ▸ hreq_21
+  have hFkLe : byteArrayRead ix 3 ≤ FEED_SWITCHBOARD := hFkEq ▸ hreq_22
+  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 8 := hAgeEq ▸ hreq_23.1.1.1
+  have hHorGe1 : 1 ≤ byteArrayReadU64 ix 24 := hHorEq ▸ hreq_23.1.2
+  have hHorLe : byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS := hHorEq ▸ hreq_23.2
   -- Step past optional `if mode == MODE_TERMINAL` check (join-point in `do`, preserves `s1`)
   have hAfterTerm : (do
       let initMark ← loadU64 (dataPtr (accPtr ACC_MEM_LO
@@ -842,8 +867,8 @@ private theorem initEwma_ok_preconds
       ((byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.fundingCfg.toNat >>> 48) &&& 0xFFFF)
       (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.tradeFeeBps.toNat)
       (byteArrayReadU64 ix 24) = true := by
-    rw [hMoveEq, hFCfgEq, hFeeEq, hHorEq] at hreq_25
-    exact hreq_25
+    rw [hMoveEq, hFCfgEq, hFeeEq, hHorEq] at hreq_26
+    exact hreq_26
   have hDisjSlot : ∀ (j : Nat) (hj : j < (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest).length)
       (hne : 0 ≠ j)
       (hndj : ((txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg)[j]'(hSpLen ▸ hj)).isDup = false)

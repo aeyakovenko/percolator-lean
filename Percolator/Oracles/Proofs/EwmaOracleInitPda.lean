@@ -142,7 +142,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
     (hPdaK : ACC_MEM_LO.toNat ≤ (keyPtr ewoPda).toNat ∧ (keyPtr ewoPda).toNat + 32 ≤ 2 ^ 64)
     (h : verifyEwoPda cfg ewoPda pdaBump progId s = .ok () u) :
     s.mem (ewoPda + ABI.accIsSignerOffset) = 0 ∧
-    Sha256.hash ([0x65, 0x77, 0x6F] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++ [pdaBump] ++
+    Sha256.hash ([0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++ [pdaBump] ++
       pubkeyToBytes (readPubkey s progId) ++ pdaMarkerBytes) =
       pubkeyToBytes (readPubkey s (keyPtr ewoPda)) ∧
     u.stackSp = STACK_MEM_HI - 144 ∧
@@ -180,9 +180,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
       | ok a st1 => simp [Bind.bind, SolanaM.bind, hM]
       | err e st1 => simp [Bind.bind, SolanaM.bind, hM]
     let mData : SolanaM Unit := do
-      storeU8  b0 0  0x65
-      storeU8  b0 1  0x77
-      storeU8  b0 2  0x6F
+      storeU32 b0 0  TAG_EWMA_AUTH
       storeU8  b0 4  pdaBump
       storeU64 b0 8  0x446d6172676f7250
       storeU64 b0 16 0x6441646576697265
@@ -190,7 +188,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
       storeU8  b0 28 0x73
     let mVec1 : SolanaM Unit := do
       storeU64 vec 0  b0
-      storeU64 vec 8  3
+      storeU64 vec 8  4
       storeU64 vec 16 (AccountView.keyPtr cfg)
       storeU64 vec 24 32
       storeU64 vec 32 (b0 + 4)
@@ -208,16 +206,14 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
         (withStackSp s b0) = .ok () u := by
       have hEq : (((mData >>= fun _ => mVec1) >>= fun _ => mVec2) >>= fun _ => mTail) =
           (do
-            storeU8  b0 0  0x65
-            storeU8  b0 1  0x77
-            storeU8  b0 2  0x6F
+            storeU32 b0 0  TAG_EWMA_AUTH
             storeU8  b0 4  pdaBump
             storeU64 b0 8  0x446d6172676f7250
             storeU64 b0 16 0x6441646576697265
             storeU32 b0 24 0x73657264
             storeU8  b0 28 0x73
             storeU64 vec 0  b0
-            storeU64 vec 8  3
+            storeU64 vec 8  4
             storeU64 vec 16 (AccountView.keyPtr cfg)
             storeU64 vec 24 32
             storeU64 vec 32 (b0 + 4)
@@ -237,9 +233,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
     obtain ⟨_, sV1, hAV1, hV2⟩ := step_bind hAB
     obtain ⟨_, sA, hA, hV1⟩ := step_bind hAV1
     have hDataSO : StackOnly mData :=
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
+      StackOnly.bind (StackOnly.storeU32 _ (by decide)) fun _ =>
       StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
       StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
       StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
@@ -266,14 +260,14 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
     obtain ⟨hSpB, hSlB, hMemB⟩ := hVec2SO sV1 () sB (hSpV1 ▸ hSpA ▸ hB0Lt) hV2
     have hSpAEq : sA.stackSp = b0 := hSpA.trans (withStackSp_stackSp s b0)
     have hSpV1Eq : sV1.stackSp = b0 := hSpV1.trans hSpAEq
-    have hABytes : sA.readU8 (b0 + 0) = 0x65 ∧ sA.readU8 (b0 + 1) = 0x77 ∧ sA.readU8 (b0 + 2) = 0x6F ∧
+    have hABytes : sA.readU32 (b0 + 0) = TAG_EWMA_AUTH ∧
         sA.readU8 (b0 + 4) = pdaBump ∧
         sA.readU64 (b0 + 8) = 0x446d6172676f7250 ∧
         sA.readU64 (b0 + 16) = 0x6441646576697265 ∧
         sA.readU32 (b0 + 24) = 0x73657264 ∧ sA.readU8 (b0 + 28) = 0x73 := by
       dsimp only [mData] at hA
       svm_symexec hA
-      exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close,
+      exact ⟨by svm_frame_close, by svm_frame_close,
         by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
     have hV1Pres : ∀ x : UInt64, b0.toNat ≤ x.toNat → x.toNat < vec.toNat → sV1.mem x = sA.mem x := by
       dsimp only [mVec1] at hV1
@@ -377,7 +371,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
               (hm1 x (by
                 rw [hSpV1Eq]
                 exact hGe) hx))))
-    have hV1R : sV1.readU64 (vec + 0) = b0 ∧ sV1.readU64 (vec + 8) = 3 ∧
+    have hV1R : sV1.readU64 (vec + 0) = b0 ∧ sV1.readU64 (vec + 8) = 4 ∧
         sV1.readU64 (vec + 16) = keyPtr cfg ∧ sV1.readU64 (vec + 24) = 32 ∧
         sV1.readU64 (vec + 32) = b0 + 4 :=
       storeU64_5_reads (by decide) hV1
@@ -425,16 +419,20 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
     have hB0 : sB.readU64 vec = b0 := by
       have h1 := (hBReadV1 0 (by decide) (by decide)).trans hV1R.1
       simpa [UInt64.add_zero] using h1
-    have hB8 : sB.readU64 (vec + 8) = 3 := (hBReadV1 8 (by decide) (by decide)).trans hV1R.2.1
+    have hB8 : sB.readU64 (vec + 8) = 4 := (hBReadV1 8 (by decide) (by decide)).trans hV1R.2.1
     have hB16 : sB.readU64 (vec + 16) = keyPtr cfg := (hBReadV1 16 (by decide) (by decide)).trans hV1R.2.2.1
     have hB24 : sB.readU64 (vec + 24) = 32 := (hBReadV1 24 (by decide) (by decide)).trans hV1R.2.2.2.1
     have hB32 : sB.readU64 (vec + 32) = b0 + 4 := (hBReadV1 32 (by decide) (by decide)).trans hV1R.2.2.2.2
-    have hBM0 : sB.mem b0 = 0x65 := by
-      have h0 : sA.mem b0 = 0x65 := by simpa [SvmState.readU8, UInt64.add_zero] using hABytes.1
-      exact (hBPresA b0 (by decide) (by decide)).trans h0
-    have hBM1 : sB.mem (b0 + 1) = 0x77 := (hBPresA (b0 + 1) (by decide) (by decide)).trans hABytes.2.1
-    have hBM2 : sB.mem (b0 + 2) = 0x6F := (hBPresA (b0 + 2) (by decide) (by decide)).trans hABytes.2.2.1
-    have hBM4 : sB.mem (b0 + 4) = pdaBump := (hBPresA (b0 + 4) (by decide) (by decide)).trans hABytes.2.2.2.1
+    have hBTag : sB.readU32 b0 = TAG_EWMA_AUTH := by
+      have h0 : sA.readU32 b0 = TAG_EWMA_AUTH := by
+        simpa [UInt64.add_zero] using hABytes.1
+      exact (readU32_eq_of_inSpanNat (by decide) fun x hx =>
+        hBPresA x (by unfold inSpanNat at hx
+                      omega)
+          (by unfold inSpanNat at hx
+              have h1 : b0.toNat + 4 ≤ vec.toNat := by decide
+              omega)).trans h0
+    have hBM4 : sB.mem (b0 + 4) = pdaBump := (hBPresA (b0 + 4) (by decide) (by decide)).trans hABytes.2.1
     have hBMarker : sB.readBytes (b0 + 8) 21 = pdaMarkerBytes := by
       have h8 : sB.readU64 (b0 + 8) = 0x446d6172676f7250 :=
         (readU64_eq_of_inSpanNat (by decide) fun x hx =>
@@ -443,7 +441,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
                         omega)
             (by unfold inSpanNat at hx
                 have h1 : (b0 + 8).toNat + 8 ≤ vec.toNat := by decide
-                omega)).trans hABytes.2.2.2.2.1
+                omega)).trans hABytes.2.2.1
       have h16 : sB.readU64 (b0 + 16) = 0x6441646576697265 :=
         (readU64_eq_of_inSpanNat (by decide) fun x hx =>
           hBPresA x (by unfold inSpanNat at hx
@@ -451,7 +449,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
                         omega)
             (by unfold inSpanNat at hx
                 have h1 : (b0 + 16).toNat + 8 ≤ vec.toNat := by decide
-                omega)).trans hABytes.2.2.2.2.2.1
+                omega)).trans hABytes.2.2.2.1
       have h24 : sB.readU32 (b0 + 24) = 0x73657264 :=
         (readU32_eq_of_inSpanNat (by decide) fun x hx =>
           hBPresA x (by unfold inSpanNat at hx
@@ -459,9 +457,9 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
                         omega)
             (by unfold inSpanNat at hx
                 have h1 : (b0 + 24).toNat + 4 ≤ vec.toNat := by decide
-                omega)).trans hABytes.2.2.2.2.2.2.1
+                omega)).trans hABytes.2.2.2.2.1
       have h28 : sB.mem (b0 + 28) = 0x73 :=
-        (hBPresA (b0 + 28) (by decide) (by decide)).trans hABytes.2.2.2.2.2.2.2
+        (hBPresA (b0 + 28) (by decide) (by decide)).trans hABytes.2.2.2.2.2
       rw [show (21 : Nat) = 8 + (8 + (4 + 1)) from rfl,
         readBytes_add, readBytes_add, readBytes_add,
         show b0 + 8 + UInt64.ofNat 8 = b0 + 16 from by decide,
@@ -487,14 +485,13 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
       exact congrArg pubkeyToBytes (readPubkey_eq_of_inSpanNat hPidK.2 fun x hx =>
         hBMAcc x (by unfold inSpanNat at hx
                      omega))
-    have hB3 : sB.readBytes b0 3 = [0x65, 0x77, 0x6F] := by
-      show sB.mem b0 :: sB.mem (b0 + 1) :: sB.mem (b0 + 1 + 1) :: [] = [0x65, 0x77, 0x6F]
-      rw [show b0 + 1 + 1 = b0 + 2 from by decide, hBM0, hBM1, hBM2]
+    have hB3 : sB.readBytes b0 4 = [0x65, 0x77, 0x6D, 0x61] :=
+      (readBytes_4_of_readU32 sB _ _ hBTag).trans (by decide)
     have hB1 : sB.readBytes (b0 + 4) 1 = [pdaBump] := by
       show sB.mem (b0 + 4) :: [] = [pdaBump]
       rw [hBM4]
     have hSliceVec : sB.readSliceVec vec 5 =
-        [0x65, 0x77, 0x6F] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++ [pdaBump] ++
+        [0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++ [pdaBump] ++
           pubkeyToBytes (readPubkey s progId) ++ pdaMarkerBytes := by
       simp only [SvmState.readSliceVec,
         show vec + 16 + 8 = vec + 24 from by decide,
@@ -505,7 +502,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
         show vec + 48 + 16 = vec + 64 from by decide,
         show vec + 64 + 8 = vec + 72 from by decide,
         hB0, hB8, hB16, hB24, hB32, hV2R.1, hV2R.2.1, hV2R.2.2.1, hV2R.2.2.2.1, hV2R.2.2.2.2,
-        show (3 : UInt64).toNat = 3 from rfl, show (32 : UInt64).toNat = 32 from rfl,
+        show (4 : UInt64).toNat = 4 from rfl, show (32 : UInt64).toNat = 32 from rfl,
         show (1 : UInt64).toNat = 1 from rfl, show (21 : UInt64).toNat = 21 from rfl,
         hB3, hB1, hBCfg, hBPid, hBMarker, List.append_nil, List.append_assoc]
     dsimp only [mTail] at hTail
@@ -544,7 +541,7 @@ theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
       readPubkey_eq_of_inSpanNat hPdaK.2 fun x hx =>
         hCMAcc x (by unfold inSpanNat at hx
                      omega)
-    have hShaEq : Sha256.hash ([0x65, 0x77, 0x6F] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++
+    have hShaEq : Sha256.hash ([0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes (readPubkey s (keyPtr cfg)) ++
         [pdaBump] ++ pubkeyToBytes (readPubkey s progId) ++ pdaMarkerBytes) =
         pubkeyToBytes (readPubkey s (keyPtr ewoPda)) := by
       rw [← hSliceVec, show (5 : Nat) = (5 : UInt64).toNat from rfl, ← hDig,

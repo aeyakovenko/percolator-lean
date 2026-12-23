@@ -5,7 +5,7 @@ import Percolator.Oracles.Proofs.OracleAdapterCommon
 # Percolator.Oracles.Proofs.OraclesCpiHelper
 
 Shared, fast, disjoint-chunk CPI payload extraction helpers for both
-`Percolator.OracleAdapter.invokeOracleUpdate` and `Percolator.EwmaOracle.cpiUpdateOracle`
+`Percolator.OracleAdapter.invokeOracleUpdate`
 over ANY `cpiH : VerifyCpiHandler`.
 -/
 namespace Percolator.Oracles.Proofs
@@ -268,8 +268,8 @@ theorem payload4_ok_and_span {data : Ptr} {op fundSign : UInt8} {newP fundE6 : U
   exact ⟨hTr, hFr, by simpa [UInt64.add_zero] using (by svm_frame_close : u.readU8 (data + 0) = op),
     by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 
-/-- Generic 2-account `UpdateOracle(mkt[W], pda[S])` CPI payload extractor shared by BOTH
-    `OracleAdapter.invokeOracleUpdate` and `EwmaOracle.cpiUpdateOracle`! -/
+/-- Generic 2-account `UpdateOracle(mkt[W], pda[S])` CPI payload extractor used for
+    `OracleAdapter.invokeOracleUpdate`. -/
 theorem updateOracleCpi_generic_ok_payload
     {mkt pda percProg : AccountView} {newP fundE6 : UInt64} {fundSign : UInt8}
     {seedsFn : Ptr → SolanaM Ptr} {s u : SvmState}
@@ -515,78 +515,6 @@ theorem updateOracleCpi_generic_ok_payload
           omega⟩
       hCall rfl
   exact ⟨inv, hTr, hMl, hDl, hDp, hBufHi, hOp, hNP, hFS, hFE⟩
-
-theorem ewo_cpiUpdateOracle_ok_payload
-    {cfg mkt ewoPda percProg : AccountView} {nextMark : UInt64} {bump : UInt8}
-    {s u : SvmState}
-    (hSpLo : 280 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (hTr0 : s.cpiTrace = [])
-    (hMktAcc : ACC_MEM_LO.toNat ≤ mkt.toNat)
-    (hMktNW : mkt.toNat + 88 + (s.readU64 (mkt + ABI.accDataLenOffset)).toNat +
-      MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64)
-    (hPdaAcc : ACC_MEM_LO.toNat ≤ ewoPda.toNat)
-    (hPdaNW : ewoPda.toNat + 88 + (s.readU64 (ewoPda + ABI.accDataLenOffset)).toNat +
-      MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64)
-    (hOk : cpiUpdateOracle cfg mkt ewoPda percProg nextMark bump s = .ok () u) :
-    ∃ inv,
-      u.cpiTrace = [inv] ∧ inv.metasLen = 2 ∧ inv.dataLen = 18 ∧
-      inv.dataPtr = (s.stackSp - 280) + 184 ∧
-      (s.stackSp - 280).toNat + 280 ≤ ACC_MEM_LO.toNat ∧
-      u.readU8 inv.dataPtr = IxOp.updateOracle ∧
-      u.readU64 (inv.dataPtr + 1) = nextMark ∧
-      u.readU8 (inv.dataPtr + 9) = 0 ∧
-      u.readU64 (inv.dataPtr + 10) = 0 := by
-  have hBufN : (s.stackSp - 280).toNat = s.stackSp.toNat - 280 :=
-    UInt64.toNat_sub_of_le s.stackSp 280 (UInt64.le_iff_toNat_le.mpr hSpLo)
-  have hStAcc : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-  have hSbuf : ((s.stackSp - 280) + 208).toNat = (s.stackSp - 280).toNat + 208 :=
-    u64_add_toNat_noWrap (by have : (208 : UInt64).toNat = 208 := rfl
-                             omega)
-  have hA : (((s.stackSp - 280) + 208) + 8).toNat = (s.stackSp - 280).toNat + 216 := by
-    rw [u64_add_toNat_noWrap (by have : (8 : UInt64).toNat = 8 := rfl
-                                 omega), hSbuf]
-    rfl
-  have hB : (((s.stackSp - 280) + 208) + 56).toNat = (s.stackSp - 280).toNat + 264 := by
-    rw [u64_add_toNat_noWrap (by have : (56 : UInt64).toNat = 56 := rfl
-                                 omega), hSbuf]
-    rfl
-  have hSeeds : WritesStackSpan ((s.stackSp - 280).toNat + 208) ((s.stackSp - 280).toNat + 280)
-      (writeEwoPdaSeeds ((s.stackSp - 280) + 208) (keyPtr cfg) bump) := by
-    unfold writeEwoPdaSeeds
-    have h0 : (0 : UInt64).toNat = 0 := rfl
-    have h1 : (1 : UInt64).toNat = 1 := rfl
-    have h2 : (2 : UInt64).toNat = 2 := rfl
-    have h4 : (4 : UInt64).toNat = 4 := rfl
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    have h16 : (16 : UInt64).toNat = 16 := rfl
-    have h24 : (24 : UInt64).toNat = 24 := rfl
-    have h32 : (32 : UInt64).toNat = 32 := rfl
-    have h40 : (40 : UInt64).toNat = 40 := rfl
-    exact WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.pure _
-  have hAssoc : ∀ {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
-      ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
-    intro _ _ _ m f g
-    funext st
-    cases hM : m st with
-    | ok a st1 => simp [Bind.bind, SolanaM.bind, hM]
-    | err e st1 => simp [Bind.bind, SolanaM.bind, hM]
-  unfold cpiUpdateOracle at hOk
-  exact updateOracleCpi_generic_ok_payload
-    (seedsFn := fun sbuf => writeEwoPdaSeeds sbuf (keyPtr cfg) bump)
-    hSpLo hSpHi hTr0 hMktAcc hMktNW hPdaAcc hPdaNW hSeeds (by simpa only [hAssoc] using hOk)
 
 theorem oa_invokeOracleUpdate_ok_payload
     {adp mkt oracPda percProg : AccountView} {newP fundE6 : UInt64} {fundSign : UInt8}

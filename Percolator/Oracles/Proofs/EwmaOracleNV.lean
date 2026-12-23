@@ -1,16 +1,18 @@
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Proofs.OracleAdapterNV
 import Percolator.Oracles.Proofs.EwmaOracleInit
-import Percolator.Oracles.Proofs.EwmaOracleCrankPost
-import Percolator.Oracles.Proofs.EwmaOracleSettle
+import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.EwmaCrankProgram
+import Percolator.Oracles.Proofs.EwmaCrankPlan
+import Percolator.Oracles.Proofs.EwmaSettle
+import Percolator.Oracles.Proofs.EwmaLatch
 import Percolator.Oracles.Proofs.EwmaPythNV
 import Percolator.Oracles.Abi.EwmaOracle
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleNV
 
-Concrete 1-to-1 non-vacuity witnesses (`*NV`) for all 7 `EwmaOracle` promises
-(using `decide +kernel` + universal promises), plus `ewmaOracle_complete`,
+Concrete 1-to-1 non-vacuity witnesses (`*NV`) for the `EwmaOracle` promises, plus `ewmaOracle_complete`,
 combined `oracles_all_complete`, and strict namespace hygiene/axiom verification.
 -/
 namespace Percolator.Oracles.Proofs
@@ -126,7 +128,7 @@ private def ewoCrankLiveChain : Chain :=
 private def ewoCrankTermChain : Chain :=
   ewoCrankChain 600 2 MODE_TERMINAL 500 105_000 105_000 105_000
 
-private theorem ewoCrankLiveBounds (ix : ByteArray) (hSz : ix.size ≤ 1) :
+private theorem ewoCrankLiveBounds (ix : ByteArray) (hSz : ix.size ≤ 2) :
     AgaveTxBounds ewoCrankLiveChain ewoCrankMetas [] ix := by
   refine ⟨by decide, ?_, ?_⟩
   · intro m hm
@@ -134,7 +136,7 @@ private theorem ewoCrankLiveBounds (ix : ByteArray) (hSz : ix.size ≤ 1) :
     rcases hm with rfl | rfl | rfl | rfl | rfl
     all_goals decide +kernel
   · have hTot : ACC_MEM_LO.toNat + 8 +
-        totalAccsBytes (txAccSpecs ewoCrankLiveChain ewoCrankMetas []) + 8 + 1 + 32 < 2 ^ 64 := by
+        totalAccsBytes (txAccSpecs ewoCrankLiveChain ewoCrankMetas []) + 8 + 2 + 32 < 2 ^ 64 := by
       decide +kernel
     omega
 
@@ -159,20 +161,41 @@ theorem ewmaCrankGuardAndBoundsNV_proved : EwmaCrankGuardAndBoundsNV := by
     acceptOracleCpi, post, ewoCrankLiveBounds ewoCrankIx (by decide), by decide, rfl,
     by decide +kernel, hOk⟩
 
+private theorem ewoCrankTerm_err :
+    (match ewmaDispatchWith ewoCrankTermChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+      | .err _ t => t.cpiTrace.isEmpty
+      | .ok _ _ => false) = true := by
+  decide +kernel
+
+/-- A refused instruction leaves the chain's accounts alone. -/
+theorem ewo_refused {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (no : ewmaOk c ewoPid ms sg ix = false) : (runEwma c ewoPid ms sg ix).accts = c.accts := by
+  cases run : Percolator.EwmaOracle.dispatch ACC_MEM_LO (serializeTx c ms sg ix ewoPid) with
+  | err e t => exact (ewo_exec_err_accts run).2
+  | ok u t =>
+    simp [ewmaOk, Contract.succeeded, run] at no
+
 theorem ewmaCrankRejectsTerminatedOrSpoofedNV_proved : EwmaCrankRejectsTerminatedOrSpoofedNV := by
   obtain ⟨post, hLiveOk⟩ := ewoCrankLive_ok
   have hTermSt : (readEwma (ewoCrankTermChain.acctOrEmpty ewoCfgKey).data).state =
       STATE_TERMINATED := by decide +kernel
   have hLiveSt : (readEwma (ewoCrankLiveChain.acctOrEmpty ewoCfgKey).data).state =
       STATE_LIVE := by decide +kernel
-  obtain ⟨⟨e, t, hErr, hTr⟩, hFalse, hAccts⟩ :=
-    ewmaCrankRejectsTerminatedOrSpoofed_proved ewoCrankTermChain ewoPid
-      ⟨ewoCfgKey, true⟩ ⟨ewoMktKey, true⟩ ⟨ewoLiveKey, false⟩ ⟨ewoPdaKey, false⟩
-      ⟨ewoPercKey, false⟩ [] [] ewoCrankIx acceptOracleCpi ewoCrankTermBounds (by decide) rfl
-      (Or.inl ⟨by rw [hTermSt]
-                  decide,
-               by rw [hTermSt]
-                  decide⟩)
+  have hRefused : ∃ e t, ewmaDispatchWith ewoCrankTermChain ewoPid ewoCrankMetas [] ewoCrankIx
+      acceptOracleCpi = .err e t ∧ t.cpiTrace = [] := by
+    have ran := ewoCrankTerm_err
+    cases run : ewmaDispatchWith ewoCrankTermChain ewoPid ewoCrankMetas [] ewoCrankIx
+        acceptOracleCpi with
+    | ok u t =>
+      rw [run] at ran
+      cases ran
+    | err e t =>
+      rw [run] at ran
+      exact ⟨e, t, rfl, List.isEmpty_iff.mp ran⟩
+  obtain ⟨e, t, hErr, hTr⟩ := hRefused
+  have hFalse : ewmaOk ewoCrankTermChain ewoPid ewoCrankMetas [] ewoCrankIx = false := by
+    decide +kernel
+  have hAccts := ewo_refused hFalse
   exact ⟨ewoCrankTermChain, ewoCrankLiveChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey,
     ewoPdaKey, ewoPercKey, acceptOracleCpi, e, t, post, ewoCrankTermBounds,
     ewoCrankLiveBounds ewoCrankIx (by decide), by decide, rfl, hTermSt, hLiveSt,
@@ -218,21 +241,18 @@ private theorem ewoSettleTerm_ok :
     ewmaOk ewoSettleTermChain ewoPid ewoSettleMetas [] ewoSettleIx = true := by
   decide +kernel
 
+set_option maxHeartbeats 1000000 in
 theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonicAndFrameNV := by
-  obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hAccts, hImm, _, _, _, _, _, _, hCust, _, _⟩ :=
-    ewmaTriggerSettleMonotonicAndFrame_proved ewoSettleTermChain ewoPid ewoSettleMetas []
-      ewoSettleIx ewoSettleTermBounds ewoSettleTermLive (by decide) rfl ewoSettleTerm_ok
-  simp only [ewoSettleMetas, triggerSettleMetas, List.cons.injEq] at hMs
-  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  have hCustK : (readEwma (ewoSettleTermChain.acctOrEmpty ewoCfgKey).data).settleFeedKind =
-      FEED_CUSTOM := by decide +kernel
-  have hStSettling : (readEwma a'.data).state = STATE_SETTLING := by
-    rw [(hCust hCustK).2.2.2]
+  have committed : ((runEwma ewoSettleTermChain ewoPid ewoSettleMetas [] ewoSettleIx).accts
+      ewoCfgKey).any (fun a => decide (EwmaImmutableEq (readEwma a.data)
+        (readEwma (ewoSettleTermChain.acctOrEmpty ewoCfgKey).data)) &&
+        (readEwma a.data).state == STATE_SETTLING) = true := by
     decide +kernel
+  obtain ⟨a', hAccts, holds⟩ := (Option.any_eq_true _ _).mp committed
+  rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at holds
   exact ⟨ewoSettleTermChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
     ewoSettleTermBounds, ewoSettleTermLive, by decide, rfl,
-    by decide +kernel, by decide +kernel, ewoSettleTerm_ok, hAccts, hImm, hStSettling⟩
+    by decide +kernel, by decide +kernel, ewoSettleTerm_ok, hAccts, holds.1, holds.2⟩
 
 theorem ewmaTriggerSettleRejectsAfterHoursOrPrematureNV_proved :
     EwmaTriggerSettleRejectsAfterHoursOrPrematureNV := by
@@ -240,14 +260,11 @@ theorem ewmaTriggerSettleRejectsAfterHoursOrPrematureNV_proved :
       MODE_AFTER_HOURS := by decide +kernel
   have hTermMode : (readEwma (ewoSettleTermChain.acctOrEmpty ewoCfgKey).data).mode =
       MODE_TERMINAL := by decide +kernel
-  have ⟨hFalse, hAccts⟩ := ewmaTriggerSettleRejectsAfterHoursOrPremature_proved ewoSettleAhChain
-    ewoPid ⟨ewoCfgKey, true⟩ ⟨ewoMktKey, false⟩ ⟨ewoLiveKey, false⟩ ⟨ewoPercKey, false⟩
-    [] [] ewoSettleIx ewoSettleAhBounds (by decide) rfl
-    (Or.inl (by rw [hAhMode]
-                decide))
+  have hFalse : ewmaOk ewoSettleAhChain ewoPid ewoSettleMetas [] ewoSettleIx = false := by
+    decide +kernel
   exact ⟨ewoSettleAhChain, ewoSettleTermChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey,
     ewoPercKey, ewoSettleAhBounds, ewoSettleTermBounds, by decide, rfl, hAhMode, hTermMode,
-    hFalse, hAccts, ewoSettleTerm_ok⟩
+    hFalse, ewo_refused hFalse, ewoSettleTerm_ok⟩
 
 theorem ewmaUnknownOpRejectsNV_proved : EwmaUnknownOpRejectsNV := by
   obtain ⟨post, hGood⟩ := ewoCrankLive_ok
@@ -260,15 +277,15 @@ theorem ewmaUnknownOpRejectsNV_proved : EwmaUnknownOpRejectsNV := by
     ewoCrankLiveBounds ewoCrankIx (by decide), by decide, by decide,
     hErr, hTr, hFalse, hAccts, hGood⟩
 
-/-- Complete Half 2 `EwmaOracle` master bundle: all 7 universal promises + 11 `*NV` witnesses. -/
+/-- Complete Half 2 `EwmaOracle` master bundle: the universal promises and the `*NV` witnesses. -/
 theorem ewmaOracle_complete : EwmaOraclePromises := by
   unfold EwmaOraclePromises
   exact ⟨ewmaInitAuthAndBudget_proved,
     ewmaInitRejectsBadAuthOrBudget_proved,
-    ewmaCrankGuardAndBounds_proved,
-    ewmaCrankRejectsTerminatedOrSpoofed_proved,
-    ewmaTriggerSettleMonotonicAndFrame_proved,
-    ewmaTriggerSettleRejectsAfterHoursOrPremature_proved,
+    EwmaCrankProgram.crankProgram,
+    EwmaCrankPlan.crankPromises,
+    EwmaSettle.settlePromises,
+    EwmaLatch.settlePriceIsFinal,
     ewmaUnknownOpRejects_proved,
     ewmaInitAuthAndBudgetNV_proved,
     ewmaInitRejectsBadAuthOrBudgetNV_proved,

@@ -41,8 +41,7 @@ story_theorem oracle_adapter_clamp_promises := core_op4_oracle_auth_and_clamp �
   oracleAdapter_carry_preserves_base_clock ∧ core_dispatch_funding_cap
 
 /-- EWMA price clamp, settlement guards and after-hours band.
-    Init checks pre-state pins. The terminal result compares the final fields with the CPI output
-    under the stated config span bound. -/
+    Init checks pre-state pins. A settle price is final over every history. -/
 story_theorem ewma_oracle_clamp_promises := ewmaOracle_crank_price_clamp_and_horizon ∧
   ewmaOracle_init_pins_authorities ∧ ewmaOracle_terminal_monotonic ∧
   ewmaOracle_triggerSettle_requires_active_and_fresh_pyth ∧ clampAfterHoursBandU64_within_band ∧
@@ -332,7 +331,7 @@ theorem companion_kernels_witness :
     EwmaOracle.computeSettleStepU64 1000 2000 50 false = 1050 ∧
     EwmaOracle.computeSettleStepU64 1000 1020 50 false = 1020 ∧
     EwmaOracle.computeSettleStepU64 1000 2000 50 true = 2000 ∧
-    EwmaOracle.clampAfterHoursBandU64 1_000_000 1_200_000 1_000_000 50_000 500 true = 1_050_000 ∧
+    EwmaOracle.clampToBand 1_000_000 1_200_000 1_000_000 50_000 true = 1_050_000 ∧
     Matcher.notionalDiscountNat 100 3 10 = 15 ∧ Matcher.notionalDiscountNat 100 10 10 = 50 := by
   decide
 

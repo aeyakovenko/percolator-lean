@@ -6168,6 +6168,8 @@ fn main() {
 }
 
 #[cfg(test)]
+mod ewma_port_tests;
+#[cfg(test)]
 mod canonical_address_tests;
 
 #[cfg(test)]

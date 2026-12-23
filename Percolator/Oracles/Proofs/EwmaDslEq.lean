@@ -4,10 +4,9 @@ import LeanSVM.Verify.Hygiene
 /-!
 # Percolator.Oracles.Proofs.EwmaDslEq
 
-Exact refinement of the DSL-backed `ewma_oracle.so` handlers. Each of `handleInitEwmaOracle`,
-`handleCrank` and `handleTriggerSettle` is equal, as a function on every input pointer and every
-`SvmState`, to the straight-line form kept here (`initRef`, `crankRef`, `settleRef`). The proofs
-of the handler promises rewrite with these equalities.
+`handleInitEwmaOracle` is equal, as a function on every input pointer and every `SvmState`, to the
+straight-line form kept here (`initRef`). The proofs of the Init promises rewrite with this
+equality. Crank and settle are declared handlers and need no such form.
 -/
 
 set_option autoImplicit false
@@ -325,7 +324,6 @@ def initRef (input : Ptr) : SolanaM Unit := do
   -- Grok R18 M2: cap ages at `OracleAdapter`'s `MAX_ORACLE_STALENESS` (blocks `u64::MAX` forever-fresh).
   SolanaM.require (maxFeedAge <= 9000) PErr.invalidParams
   SolanaM.require (settleMaxAge <= 9000) PErr.invalidParams
-  SolanaM.require (ahBandBps.toUInt64 <= BPS_DEN) PErr.invalidParams
 
   -- Verify `ewoPda` is non-signer SHA-256 PDA `["ewo", cfg.key, pdaBump]`!
   verifyEwoPda cfg ewoPda pdaBump progId
@@ -337,6 +335,12 @@ def initRef (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
   SolanaM.require ((← loadU8  mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
   SolanaM.require (← pubkeyEq (mData + MktOff.oracleAuth) (AccountView.keyPtr ewoPda)) PErr.unauthorized
+
+  let imBps ← loadU64 (AccountView.dataPtr mkt) MktOff.imBps
+  let mmBps ← loadU64 (AccountView.dataPtr mkt) MktOff.mmBps
+  SolanaM.require (mmBps <= imBps && imBps <= BPS_DEN) PErr.invalidParams
+  SolanaM.require (ahBandBps != 0 &&
+    ahBandBps.toUInt64 * (BPS_DEN + mmBps) <= (imBps - mmBps) * BPS_DEN) PErr.invalidParams
 
   -- Validate mode, feed kinds & bounds!
   SolanaM.require (mode == MODE_AFTER_HOURS || mode == MODE_TERMINAL) PErr.invalidParams
@@ -418,213 +422,6 @@ def initRef (input : Ptr) : SolanaM Unit := do
   storeU64 d EwoOff.lastCrankSlot    curSlot
   storeU64 d EwoOff.decaySlots       decaySlots
   storeU64 d EwoOff.lastLivePrice    initMark
-
-/-- Op 1 as straight-line loads and stores. -/
-def crankRef (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 5) Err.notEnoughAccountKeys
-  let mkt      ← AccountView.nextCursor cfg
-  let liveFeed ← AccountView.nextCursor mkt
-  let ewoPda   ← AccountView.nextCursor liveFeed
-  let percProg ← AccountView.nextCursor ewoPda
-
-  SolanaM.require ((← rawLoadU8 cfg) == ABI.nonDupMarker &&
-                   (← rawLoadU8 mkt) == ABI.nonDupMarker &&
-                   (← rawLoadU8 liveFeed) == ABI.nonDupMarker &&
-                   (← rawLoadU8 ewoPda) == ABI.nonDupMarker &&
-                   (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen cfg) == EwoOff.size) Err.invalidAccountData
-  let d := AccountView.dataPtr cfg
-  SolanaM.require ((← loadU32 d EwoOff.magic) == MAGIC_EWMA_ORACLE) PErr.invalidMagic
-  let st ← loadU8 d EwoOff.state
-  SolanaM.require (st == STATE_LIVE || st == STATE_SETTLING) EErr.terminated
-
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (d + EwoOff.percProg)) OErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt) (d + EwoOff.market)) PErr.marketMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-
-  let (curSlot, curTs) ← getClockSlotAndTs
-  let curMark    ← loadU64 mData MktOff.markPrice
-  let lastSlot   ← loadU64 mData MktOff.lastOracleSlot
-  let rawMaxMove ← loadU64 mData MktOff.maxMoveBps
-  let oiL        ← loadU64 mData MktOff.oiLong
-  let oiS        ← loadU64 mData MktOff.oiShort
-  let rL         ← loadU64 mData MktOff.rawBasisLong
-  let rS         ← loadU64 mData MktOff.rawBasisShort
-  let isEmpty    := oiL == 0 && oiS == 0 && rL == 0 && rS == 0
-  let effMaxMove := if curSlot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
-  let maxAllowed ← mulDiv64 curMark effMaxMove BPS_DEN
-  let bump       ← loadU8 d EwoOff.pdaBump
-
-  if st == STATE_SETTLING then
-    let target ← loadU64 d EwoOff.settledPrice
-    let nextMark := computeSettleStepU64 curMark target maxAllowed isEmpty
-    cpiUpdateOracle cfg mkt ewoPda percProg nextMark bump
-    storeU64 d EwoOff.ewmaPrice     nextMark
-    storeU64 d EwoOff.lastCrankSlot curSlot
-    if nextMark == target then
-      storeU8 d EwoOff.state STATE_TERMINATED
-  else
-    -- `STATE_LIVE (0)`: check live birth-pinned feed first, fall back to EV≤0 after-hours EWMA drift!
-    let feedKind   ← loadU8  d EwoOff.feedKind
-    let flags      ← loadU8  d EwoOff.flags
-    let maxAge     ← loadU64 d EwoOff.maxFeedAge
-    let maxConfBps ← loadU64 d EwoOff.maxConfBps
-    let (rawP, rawC) ← parseOracleFeed liveFeed
-      (d + EwoOff.liveFeed) (d + EwoOff.liveFeedOwner) (d + EwoOff.liveFeedId)
-      feedKind ((flags &&& FLAG_PIN_LIVE_FID) != 0) true maxAge curSlot curTs
-    let liveConfOk : Bool ← if rawP > 0 then do
-        let maxC ← mulDiv64 rawP maxConfBps BPS_DEN
-        pure (rawC <= maxC)
-      else pure false
-    let nextMark ← if rawP > 0 && liveConfOk then do
-        let flooredP := if rawP < BPS_DEN then BPS_DEN else rawP
-        pure (computeSettleStepU64 curMark flooredP maxAllowed isEmpty)
-      else if isEmpty then
-        SolanaM.fail OErr.feedStale
-      else do
-        -- After-hours EWMA takeover from `mkt.premiumEwma`!
-        let premBiased ← loadU64 mData MktOff.premiumEwma
-        if premBiased == 0 || premBiased == PREM_ZERO then
-          pure curMark
-        else
-          let premUp  := premBiased > PREM_ZERO
-          let premMag := if premUp then premBiased - PREM_ZERO else PREM_ZERO - premBiased
-          let maxPremE6 := rawMaxMove * 100
-          let premClamped := if premMag < maxPremE6 then premMag else maxPremE6
-          let decaySlots  ← loadU64 d EwoOff.decaySlots
-          let horizon     ← loadU64 d EwoOff.markHorizonSlots
-          let dtRaw := if curSlot > lastSlot then curSlot - lastSlot else 0
-          let dt    := if dtRaw < decaySlots then dtRaw else decaySlots
-          let step1    ← mulDiv64 curMark premClamped POS_SCALE
-          let rawNudge ← mulDiv64 step1 dt horizon
-          let nudge    := if rawNudge < maxAllowed then rawNudge else maxAllowed
-          let cand     := if premUp then
-              let up := curMark + nudge
-              if up <= MAX_PRICE then up else MAX_PRICE
-            else
-              if curMark > nudge + BPS_DEN then curMark - nudge else BPS_DEN
-          let ahBandBps ← loadU16 d EwoOff.ahBandBps
-          if ahBandBps == 0 then
-            pure cand
-          else
-            let lastLive ← loadU64 d EwoOff.lastLivePrice
-            let bandDelta ← mulDiv64 lastLive ahBandBps.toUInt64 BPS_DEN
-            pure (clampAfterHoursBandU64 curMark cand lastLive bandDelta ahBandBps premUp)
-    -- C-1 fix: a dead / wide-conf feed with a zero-drift step must NOT CPI a no-op `UpdateOracle`
-    -- (it would refresh `lastOracleSlot` forever and permanently block `Op 14 StartWindDown`).
-    if !(rawP > 0 && liveConfOk) && !isEmpty then
-      SolanaM.require (nextMark != curMark) OErr.feedStale
-    cpiUpdateOracle cfg mkt ewoPda percProg nextMark bump
-    storeU64 d EwoOff.ewmaPrice     nextMark
-    storeU64 d EwoOff.lastCrankSlot curSlot
-    if rawP > 0 && liveConfOk then
-      let flooredP := if rawP < BPS_DEN then BPS_DEN else rawP
-      storeU64 d EwoOff.lastLivePrice flooredP
-
-/-- Op 2 as straight-line loads and stores. -/
-def settleRef (input : Ptr) : SolanaM Unit := do
-  let (n, cfg, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-  let mkt        ← AccountView.nextCursor cfg
-  let settleFeed ← AccountView.nextCursor mkt
-  let percProg   ← AccountView.nextCursor settleFeed
-
-  SolanaM.require ((← rawLoadU8 cfg) == ABI.nonDupMarker &&
-                   (← rawLoadU8 mkt) == ABI.nonDupMarker &&
-                   (← rawLoadU8 settleFeed) == ABI.nonDupMarker &&
-                   (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen cfg) == EwoOff.size) Err.invalidAccountData
-  let d := AccountView.dataPtr cfg
-  SolanaM.require ((← loadU32 d EwoOff.magic) == MAGIC_EWMA_ORACLE) PErr.invalidMagic
-  SolanaM.require ((← loadU8  d EwoOff.mode) == MODE_TERMINAL) EErr.notTerminalMode
-  SolanaM.require ((← loadU8  d EwoOff.state) == STATE_LIVE) EErr.alreadySettling
-
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (d + EwoOff.percProg)) OErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt) (d + EwoOff.market)) PErr.marketMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-  -- F2: only an ACTIVE market may latch settlement (blocks `WINDDOWN` / `RESOLVED`).
-  SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
-
-  let (curSlot, curTs) ← getClockSlotAndTs
-  let expirySlot ← loadU64 d EwoOff.expirySlot
-  SolanaM.require (curSlot >= expirySlot) EErr.notExpired
-
-  let sFeedKind  ← loadU8  d EwoOff.settleFeedKind
-  let flags      ← loadU8  d EwoOff.flags
-  let sMaxAgeCfg ← loadU64 d EwoOff.settleMaxAge
-  let maxFeedAge ← loadU64 d EwoOff.maxFeedAge
-  let liveKind   ← loadU8  d EwoOff.feedKind
-  -- F1: when both feeds share a kind (same age unit) freshness is bounded by BOTH `settleMaxAge`
-  -- and `maxFeedAge`, across kinds (Pyth seconds vs Chainlink/Switchboard slots) `min` would mix
-  -- units, so the settle feed uses its own `settleMaxAge` only (#56 #17).
-  let sMaxAge    := if sFeedKind != liveKind || sMaxAgeCfg < maxFeedAge then sMaxAgeCfg else maxFeedAge
-  let sMaxConf   ← loadU64 d EwoOff.settleMaxConfBps
-  let (sPrice, sConf) ← parseOracleFeed settleFeed
-    (d + EwoOff.settleFeed) (d + EwoOff.settleFeedOwner) (d + EwoOff.settleFeedId)
-    sFeedKind ((flags &&& FLAG_PIN_SETTLE_FID) != 0) false sMaxAge curSlot curTs
-  -- Require the terminating feed's on-chain publish/posted slot to be `>= expirySlot`
-  -- (prevents settling at `expirySlot` using a stale pre-expiry quote still inside `sMaxAge`!).
-  let sfData := AccountView.dataPtr settleFeed
-  let pubSlot ←
-    if sFeedKind == FEED_CUSTOM then loadU64 sfData FeedOff.publishSlot
-    else if sFeedKind == FEED_PYTH_V2 then loadU64 sfData PythOff.postedSlot
-    else if sFeedKind == FEED_CHAINLINK then do
-      let liveLen := (← loadU32 sfData ChainlinkOff.liveLength).toUInt64
-      let liveCur := (← loadU32 sfData ChainlinkOff.liveCursor).toUInt64
-      let idx := (liveCur + liveLen - 1) % liveLen
-      let entryOff := ChainlinkOff.headerTotal + idx * ChainlinkOff.entrySize
-      loadU64 sfData (entryOff + ChainlinkOff.entrySlot)
-    else loadU64 sfData SwitchboardOff.resSlot
-  SolanaM.require (pubSlot >= expirySlot) EErr.notExpired
-  -- #50 #1: `postedSlot` is keeper-chosen, so also bound the Pyth `publishTime` age by the slots
-  -- elapsed since expiry (<= 3 slots/s): the quote was published at/after `expirySlot`.
-  -- (A future-dated `publishTime` within the parser's 30s tolerance is age 0.)
-  if sFeedKind == FEED_PYTH_V2 then
-    let pubTime ← loadU64 sfData PythOff.publishTime
-    SolanaM.require (pubTime > curTs || curTs - pubTime <= (curSlot - expirySlot) / 3) EErr.notExpired
-  let maxSC ← mulDiv64 sPrice sMaxConf BPS_DEN
-  SolanaM.require (sConf <= maxSC) OErr.feedWideConf
-
-  let minP ← loadU64 d EwoOff.minSettlePrice
-  let maxP ← loadU64 d EwoOff.maxSettlePrice
-  SolanaM.require (sPrice >= minP && sPrice <= maxP) EErr.badSettlePrice
-
-  let curMark ← loadU64 mData MktOff.markPrice
-  storeU64 d EwoOff.settledPrice sPrice
-  if curMark == sPrice then
-    storeU8 d EwoOff.state STATE_TERMINATED
-  else
-    storeU8 d EwoOff.state STATE_SETTLING
-
-/-! ### Equalities -/
-
-theorem handleTriggerSettle_eq_ref : handleTriggerSettle = settleRef := by
-  funext input s
-  unfold handleTriggerSettle settleRef
-  simp only [settlePrefix, settleHead, feedPubSlot, requirePythPublishFresh,
-    LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Verify.DslEvent.slot4_0,
-    LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2,
-    LeanSVM.Verify.DslEvent.slot4_3, settle_commit, ite_bind_dsl, require_len_dsl, bind_done,
-    bind_assoc, pure_bind]
-
-theorem handleCrank_eq_ref : handleCrank = crankRef := by
-  funext input s
-  unfold handleCrank crankRef
-  simp only [settlingPrefix, livePrefix, crankHead, LeanSVM.Verify.DslEvent.verifiedBody,
-    LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2,
-    LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, ite_bind_dsl, require_len_dsl,
-    settling_commit, live_commit, bind_done, bind_assoc, pure_bind]
 
 theorem handleInitEwmaOracle_eq_ref : handleInitEwmaOracle = initRef := by
   funext input
