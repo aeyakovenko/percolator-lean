@@ -2,8 +2,8 @@ import LeanSVM.Verify.PromiseHistory
 
 /-! # Other programs cannot make a vault unusable
 
-A token account that owns itself, with no allowance and no close authority, at an address that no outsider can sign for,
-keeps all of that under every step of another program, and its tokens do not fall. This is the other programs' half of
+A token account that owns itself, with no allowance and no close authority, at an address that no outsider can sign
+for, keeps all of that under every step of another program, and its tokens do not fall. This is the other programs' half of
 `Headline.VaultUsable` and of "the vault covers the records" over a history. MISSING: its lamports (lean-svm says it from
 46de285 on), and each of Core's own calls. -/
 set_option autoImplicit false
