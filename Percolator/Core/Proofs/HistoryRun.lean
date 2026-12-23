@@ -180,6 +180,6 @@ theorem aDexStays (ops : OpsStep) : ADexStays := by
       exact (ops dep c c' metas sg data calls reached numbered (reached_sane ops reached).2 step).1
     | other p => exact other_step reached.2.1 step
   obtain ⟨now, up⟩ := both.dexes d live
-  exact ⟨now.1, both.keys d live, up⟩
+  exact ⟨now.1, now.2, both.keys d live, up⟩
 
 end Percolator.Core.Proofs.Never

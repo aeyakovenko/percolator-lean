@@ -61,9 +61,9 @@ def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : C
   (marketNow c' k).marketId = (marketNow c k).marketId → OnlyMarketCounters (marketNow c k) (marketNow c' k)
 
 /-- **2b. A DEX stays what it is.** Its vault and its mint never change. Only the number for the next market does, and
-    it never goes down. -/
+    it never goes down. The account keeps its SOL, so it stays alive. -/
 def ADexStays : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry), Next dep dex c e c' →
-  DexOf c' dep.progId dex ∧
+  DexOf c' dep.progId dex ∧ (c'.acctOrEmpty dex).lamports ≠ 0 ∧
   dexNow c' dex = { dexNow c dex with nextMarketId := (dexNow c' dex).nextMarketId } ∧
   (dexNow c dex).nextMarketId ≤ (dexNow c' dex).nextMarketId
 
