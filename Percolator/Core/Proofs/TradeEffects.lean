@@ -279,6 +279,22 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
     omega
   · exact ⟨eu u.1 u.2, by rw [fu u.2 u.1]; rfl⟩
 
+/-- How the two sides of the market moved: each had one of the two take off and the other add. -/
+theorem sides_moved {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
+    (∃ removes adds taken added : UInt64, Moved m.long m'.long b.long removes adds taken added) ∧
+    ∃ removes adds taken added : UInt64, Moved m.short m'.short a.short removes adds taken added := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+    -, -, -⟩ := (fill_ok h).parts
+  have bt := split_parts o.qty heldShort heldLong true
+  have bf := split_parts o.qty heldShort heldLong false
+  dsimp only at bt bf
+  simp only [ite_true, Bool.false_eq_true, ite_false] at bt bf
+  exact ⟨⟨_, _, _, _, move_ok sound.cut.1 (UInt64.le_iff_toNat_le.mpr (by have := sound.within.1; omega)) hl
+      (UInt64.le_iff_toNat_le.mpr bf.2.1) mvL⟩,
+    _, _, _, _, move_ok sound.cut.2 (UInt64.le_iff_toNat_le.mpr (by have := sound.within.2; omega)) hs
+      (UInt64.le_iff_toNat_le.mpr bt.2.1) mvS⟩
+
 /-- Each of the two stands on at most one side afterwards. -/
 theorem one_side_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :

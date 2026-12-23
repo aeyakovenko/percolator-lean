@@ -821,4 +821,229 @@ theorem gains_both_or_none {d : Deal} {matcher : List Pubkey} (done : Done d mat
     rw [market, ← beforeB, ← beforeS, afterB, afterS]
     omega
 
+/-! ### Sentence 10: nobody else loses a contract -/
+
+/-- A portfolio of the DEX that is not one of the two is not written. -/
+theorem stranger_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {rs : List (Offer × Result)}
+    {a b : Purse × List Position} (written : Written d matcher rs a b) {p : Pubkey}
+    (is : PortfolioOf d.before d.pid d.dex p) (other : p ≠ d.a ∧ p ≠ d.b) :
+    d.after.acctOrEmpty p = d.before.acctOrEmpty p := by
+  refine written.only p fun h => ?_
+  rcases List.mem_append.mp h with h | h
+  · rcases List.mem_cons.mp h with h | h
+    · exact other.1 h
+    rcases List.mem_cons.mp h with h | h
+    · exact other.2 h
+    exact (written.stranger p h).1 is.1
+  · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp h
+    have isM := (done.markets f hf).1
+    have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+    exact sizes (is.2.1.symm.trans isM.2.1)
+
+/-- 10. In a cut market another's position may grow by at most 2 of the smallest units, never above its units. -/
+theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
+    (sane : Sane d.before d.pid d.dex) : ∀ ps : List Pubkey, ps.Nodup →
+    (∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p ∧ p ≠ d.a ∧ p ≠ d.b) → ∀ f ∈ d.fills,
+    (∀ p ∈ ps, let old := (position d.before p f.market).natAbs; let new := (position d.after p f.market).natAbs
+      old ≤ new ∧ new ≤ old + 2 ∧
+      new ≤ onSide d.before SIDE_LONG f.market p + onSide d.before SIDE_SHORT f.market p ∧
+      (f.Uncut d.before → new = old)) ∧
+    ∀ side ∈ [SIDE_LONG, SIDE_SHORT],
+      let all := (ps.map (onSide d.before side f.market)).sum
+      let worth (m : Rec.Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
+      worth (f.m d.after) ≤ worth (f.m d.before) + 2 := by
+  intro ps once others f mem
+  obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have so := sound done sane mem
+  obtain ⟨⟨r1, a1, t1, d1, long⟩, r2, a2, t2, d2, short⟩ := Proofs.TradeEffects.sides_moved fd.run so
+  have isM := (done.markets f mem).1
+  have who := (done.markets f mem).2
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller ∧
+      f.buyer ≠ f.seller ∧ (∀ p ∈ ps, p ≠ f.buyer ∧ p ≠ f.seller) := by
+    rcases who with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact ⟨done.records.1, done.records.2, done.two, fun p hp => (others p hp).2⟩
+    · exact ⟨done.records.2, done.records.1, done.two.symm, fun p hp => (others p hp).2.symm⟩
+  have after : f.m d.after = marketWith (f.m d.before) m' := fd.market
+  -- units of one side held by `q`, together with those that `who` holds there
+  have room (side : UInt8) (q : List Pubkey) (nodup : q.Nodup) (all : ∀ p ∈ q, PortfolioOf d.before d.pid d.dex p) :
+      (q.map (onSide d.before side f.market)).sum = heldIn d.before q f.market (Positions.units side) := rfl
+  have bound (side : UInt8) (one : Pubkey) (isOne : PortfolioOf d.before d.pid d.dex one)
+      (apart : ∀ p ∈ ps, p ≠ one) (w : Pubkey → Nat) (hw : w = onSide d.before side f.market)
+      (hs : side = SIDE_LONG ∨ side = SIDE_SHORT) :
+      (ps.map w).sum + onSide d.before side f.market one ≤
+        (if side = SIDE_LONG then (f.m d.before).rawBasisLong else (f.m d.before).rawBasisShort).toNat := by
+    have sums := sane.1 (one :: ps) (List.nodup_cons.mpr ⟨fun h => apart one h rfl, once⟩) (fun p hp => by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact isOne
+      · exact (others p hp).1) f.market isM
+    have e : heldIn d.before (one :: ps) f.market (Positions.units side) =
+        onSide d.before side f.market one + (ps.map (onSide d.before side f.market)).sum := rfl
+    rw [hw]
+    have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
+    have market : marketAt d.before f.market = f.m d.before := rfl
+    rcases hs with rfl | rfl
+    · have l := sums.1
+      rw [e, market] at l
+      rw [ite_eq_left rfl]
+      omega
+    · have s := sums.2.1
+      rw [e, market] at s
+      rw [ite_eq_right ne]
+      omega
+  -- what each of the two holds on a side is what the calculation reads
+  have units (p : Pubkey) (is : PortfolioOf d.before d.pid d.dex p) :
+      onSide d.before SIDE_LONG f.market p = (read d.before p f.market).long.toNat ∧
+      onSide d.before SIDE_SHORT f.market p = (read d.before p f.market).short.toNat := by
+    unfold onSide read
+    rcases one_record (k := f.market) sane is with h | ⟨l, h, -, -⟩
+    · simp only [h, List.map_nil, List.sum_nil]
+      exact ⟨rfl, rfl⟩
+    · simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, Positions.units,
+        positionOf]
+      exact ⟨by split <;> rfl, by split <;> rfl⟩
+  have longRoom (ps_ : Pubkey → Nat) (h : ps_ = onSide d.before SIDE_LONG f.market) :
+      (ps.map ps_).sum + (read d.before f.seller f.market).long.toNat ≤ (bookOf (f.m d.before)).long.units.toNat := by
+    have := bound SIDE_LONG f.seller isB.2.1 (fun p hp => (isB.2.2.2 p hp).2) ps_ h (.inl rfl)
+    rw [ite_eq_left rfl, (units f.seller isB.2.1).1] at this
+    exact this
+  have shortRoom (ps_ : Pubkey → Nat) (h : ps_ = onSide d.before SIDE_SHORT f.market) :
+      (ps.map ps_).sum + (read d.before f.buyer f.market).short.toNat ≤
+        (bookOf (f.m d.before)).short.units.toNat := by
+    have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
+    have := bound SIDE_SHORT f.buyer isB.1 (fun p hp => (isB.2.2.2 p hp).1) ps_ h (.inr rfl)
+    rw [ite_eq_right ne, (units f.buyer isB.1).2] at this
+    exact this
+  have one_of_all (w : Pubkey → Nat) (p : Pubkey) (hp : p ∈ ps) : w p ≤ (ps.map w).sum := by
+    have (l : List Pubkey) (mem : p ∈ l) : w p ≤ (l.map w).sum := by
+      induction l with
+      | nil => cases mem
+      | cons q l ih =>
+        rw [List.map_cons, List.sum_cons]
+        rcases List.mem_cons.mp mem with rfl | mem
+        · omega
+        · have := ih mem
+          omega
+    exact this ps hp
+  refine ⟨fun p hp => ?_, fun side hs => ?_⟩
+  · dsimp only
+    have is := (others p hp).1
+    have same := stranger_kept done written is (others p hp).2
+    have legs : legsIn d.after p f.market = legsIn d.before p f.market := by
+      unfold legsIn positions
+      rw [same]
+    have wl := Nat.le_trans (Nat.add_le_add_right (one_of_all (onSide d.before SIDE_LONG f.market) p hp) _)
+      (longRoom _ rfl)
+    have ws := Nat.le_trans (Nat.add_le_add_right (one_of_all (onSide d.before SIDE_SHORT f.market) p hp) _)
+      (shortRoom _ rfl)
+    have ol := long.others _ wl
+    have os := short.others _ ws
+    have ul := long.uncut
+    have us := short.uncut
+    dsimp only at ol os
+    unfold position onSide at *
+    rw [legs]
+    rcases one_record (k := f.market) sane is with h | ⟨l, h, mem_, -⟩
+    · simp [h]
+    have flat := ((sane.2.1 p is).2.2.2 l mem_).2.2.2.1
+    have d_ : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
+      decide
+    have market : marketAt d.before f.market = f.m d.before := rfl
+    have market' : marketAt d.after f.market = marketWith (f.m d.before) m' := fd.market
+    simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, Int.add_zero,
+      Positions.units, market, market'] at ol os ⊢
+    rcases flat with side | side | side
+    · simp only [side, d_.1, d_.2.1, ite_false]
+      exact ⟨Nat.le_refl _, by omega, Nat.zero_le _, fun _ => trivial⟩
+    · have c (m : Rec.Market) := contracts_eq l m (.inl side)
+      simp only [side, d_.2.2.2, ite_true, ite_false, Nat.add_zero] at ol c ⊢
+      rw [c, c]
+      simp only [Int.natAbs_natCast]
+      have below := Proofs.TradeSides.worth
+      refine ⟨ol.1, ol.2, ?_, fun u => ?_⟩
+      · have less := long.less
+        unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.rawBasis.toNat
+          else l.rawBasis.toNat * m'.long.contracts.toNat / m'.long.units.toNat) ≤ l.rawBasis.toNat
+        split
+        · exact Nat.le_refl _
+        · rename_i cut
+          exact Nat.div_le_of_le_mul (by
+            rw [Nat.mul_comm m'.long.units.toNat]
+            exact Nat.mul_le_mul_left _ (by omega))
+      · have same_ : (bookOf (f.m d.before)).long.contracts = (bookOf (f.m d.before)).long.units :=
+          UInt64.toNat_inj.mp (by
+            have := congrArg UInt64.toNat u.1
+            exact this)
+        have now := (ul same_).1
+        have n := congrArg UInt64.toNat now
+        have o := congrArg UInt64.toNat same_
+        unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.rawBasis.toNat
+            else l.rawBasis.toNat * m'.long.contracts.toNat / m'.long.units.toNat) =
+          if (bookOf (f.m d.before)).long.units.toNat ≤ (bookOf (f.m d.before)).long.contracts.toNat
+          then l.rawBasis.toNat else l.rawBasis.toNat * (bookOf (f.m d.before)).long.contracts.toNat /
+            (bookOf (f.m d.before)).long.units.toNat
+        rw [ite_eq_left (Nat.le_of_eq n.symm), ite_eq_left (Nat.le_of_eq o.symm)]
+    · have c (m : Rec.Market) := contracts_eq l m (.inr side)
+      simp only [side, d_.2.2.1, ite_true, ite_false, Nat.zero_add] at os c ⊢
+      rw [c, c]
+      simp only [Int.natAbs_neg, Int.natAbs_natCast]
+      refine ⟨os.1, os.2, ?_, fun u => ?_⟩
+      · have less := short.less
+        unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.rawBasis.toNat
+          else l.rawBasis.toNat * m'.short.contracts.toNat / m'.short.units.toNat) ≤ l.rawBasis.toNat
+        split
+        · exact Nat.le_refl _
+        · rename_i cut
+          exact Nat.div_le_of_le_mul (by
+            rw [Nat.mul_comm m'.short.units.toNat]
+            exact Nat.mul_le_mul_left _ (by omega))
+      · have same_ : (bookOf (f.m d.before)).short.contracts = (bookOf (f.m d.before)).short.units :=
+          UInt64.toNat_inj.mp (by
+            have := congrArg UInt64.toNat u.2
+            exact this)
+        have now := (us same_).1
+        have n := congrArg UInt64.toNat now
+        have o := congrArg UInt64.toNat same_
+        unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.rawBasis.toNat
+            else l.rawBasis.toNat * m'.short.contracts.toNat / m'.short.units.toNat) =
+          if (bookOf (f.m d.before)).short.units.toNat ≤ (bookOf (f.m d.before)).short.contracts.toNat
+          then l.rawBasis.toNat else l.rawBasis.toNat * (bookOf (f.m d.before)).short.contracts.toNat /
+            (bookOf (f.m d.before)).short.units.toNat
+        rw [ite_eq_left (Nat.le_of_eq n.symm), ite_eq_left (Nat.le_of_eq o.symm)]
+  · dsimp only
+    have d_ : SIDE_SHORT ≠ SIDE_LONG := by decide
+    have after' : f.m d.after = marketWith (f.m d.before) m' := after
+    have small (w : Nat) (s : Impl.Settle.Side) (h : w ≤ s.units.toNat) : (UInt64.ofNat w).toNat = w := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h s.units.toNat_lt)
+    rw [after']
+    rcases List.mem_cons.mp hs with rfl | hs
+    · have fits := longRoom (onSide d.before SIDE_LONG f.market) rfl
+      have o := (long.others (ps.map (onSide d.before SIDE_LONG f.market)).sum fits).2
+      rw [contracts_eq _ _ (.inl rfl), contracts_eq _ _ (.inl rfl)]
+      change (if SIDE_LONG = SIDE_LONG then _ else _) ≤ (if SIDE_LONG = SIDE_LONG then _ else _) + 2
+      rw [ite_eq_left rfl, ite_eq_left rfl]
+      unfold Proofs.TradeEffects.heldOf
+      change Proofs.TradeSides.worth m'.long.units.toNat m'.long.contracts.toNat (UInt64.ofNat _).toNat ≤
+        Proofs.TradeSides.worth (bookOf (f.m d.before)).long.units.toNat
+          (bookOf (f.m d.before)).long.contracts.toNat (UInt64.ofNat _).toNat + 2
+      rw [small _ (bookOf (f.m d.before)).long (by omega)]
+      exact o
+    · rw [List.mem_singleton.mp hs]
+      have fits := shortRoom (onSide d.before SIDE_SHORT f.market) rfl
+      have o := (short.others (ps.map (onSide d.before SIDE_SHORT f.market)).sum fits).2
+      rw [contracts_eq _ _ (.inr rfl), contracts_eq _ _ (.inr rfl)]
+      change (if SIDE_SHORT = SIDE_LONG then _ else _) ≤ (if SIDE_SHORT = SIDE_LONG then _ else _) + 2
+      rw [ite_eq_right d_, ite_eq_right d_]
+      unfold Proofs.TradeEffects.heldOf
+      change Proofs.TradeSides.worth m'.short.units.toNat m'.short.contracts.toNat (UInt64.ofNat _).toNat ≤
+        Proofs.TradeSides.worth (bookOf (f.m d.before)).short.units.toNat
+          (bookOf (f.m d.before)).short.contracts.toNat (UInt64.ofNat _).toNat + 2
+      rw [small _ (bookOf (f.m d.before)).short (by omega)]
+      exact o
+
 end Percolator.Core.Proofs.TradeDone
