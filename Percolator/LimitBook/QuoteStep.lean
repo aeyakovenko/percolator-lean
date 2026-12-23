@@ -118,7 +118,7 @@ decreasing_by
   omega
 
 /-- Fill order `i` and store the answer at `quote`. The price is found again: five arguments at most. -/
-@[noinline] def fillAt (d item quote : Ptr) (now i : UInt64) : SolanaM Unit := do
+@[noinline] def fillAt (d item quote : Ptr) (now i : UInt64) : SolanaM Bool := do
   let price ← gate (d + orderAt i) item now
   let ord := d + orderAt i
   let capped ← capFor ord item
@@ -153,6 +153,7 @@ decreasing_by
     storeU64 other 32 rest
   storeU64 quote 0 price
   storeU64 quote 8 qty
+  return true
 
 @[noinline] def answerRow (d ix : Ptr) (now j : UInt64) : SolanaM Unit := do
   let item := ix + MatcherHead.size + j * MatcherAt.size
@@ -163,7 +164,7 @@ decreasing_by
   SolanaM.require (found != 0) noMatchingOrder
   let i := 8 - ((found - 1) &&& 15)
   SolanaM.require (i < 8) Percolator.PErr.invalidParams
-  fillAt d item (d + 16 + j * 16) now i
+  let _ ← fillAt d item (d + 16 + j * 16) now i
 
 /-- The book is account `book`; step `j` answers row `j`. -/
 @[inline, dsl_unroll] def quoteLoop {n : Nat} {α : Type} (book : Fin n) (now count : α → UInt64) : Loop n α where
