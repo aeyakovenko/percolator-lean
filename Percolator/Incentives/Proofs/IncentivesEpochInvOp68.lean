@@ -315,7 +315,7 @@ private theorem op7_meta {input : Ptr} {s s' : SvmState}
   have h4 : (4 : UInt64).toNat = 4 := rfl
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-    ?_, hreq_8, hreq_10, Nat.le_trans hframe.spLe hHi,
+    ?_, hreq_10, hreq_12, Nat.le_trans hframe.spLe hHi,
     fun valid => by close_writes_only hframe, h⟩
   rw [← h4]
   exact UInt64.le_iff_toNat_le.mp hreq

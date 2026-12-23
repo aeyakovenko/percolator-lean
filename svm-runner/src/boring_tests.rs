@@ -22269,3 +22269,7 @@ mod tests {
         e.check("boring-103-issue338-post");
     }
 }
+
+#[cfg(test)]
+#[path = "unfunded_companion_tests.rs"]
+mod unfunded_companion_tests;

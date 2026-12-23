@@ -629,19 +629,19 @@ theorem limitRejectsBadAuthOrPausedOrUnknown_proved : LimitRejectsBadAuthOrPause
         rw [Percolator.LimitMatcher.DslEq.handlePlaceOrder_eq] at hDisp
         unfold Percolator.LimitMatcher.Ref.handlePlaceOrder at hDisp
         svm_symexec hDisp
-        exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_4, hreq_6⟩
+        exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_5, hreq_7⟩
       · rw [hOp3] at hDisp
         simp only [beq_self_eq_true, ↓reduceIte] at hDisp
         rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at hDisp
         unfold Percolator.LimitMatcher.Ref.handleCancelOrder at hDisp
         svm_symexec hDisp
-        exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_4, hreq_6⟩
+        exact hAuthContra ⟨_, _, _, _, hparse, hreq_1, hreq_5, hreq_7⟩
       · rw [hOp4] at hDisp
         simp only [beq_self_eq_true, ↓reduceIte] at hDisp
         rw [Percolator.LimitMatcher.DslEq.handleCancelAll_eq] at hDisp
         unfold Percolator.LimitMatcher.Ref.handleCancelAll at hDisp
         svm_symexec hDisp
-        exact hAuthContra ⟨_, _, _, _, hparse, hreq, hreq_3, hreq_5⟩
+        exact hAuthContra ⟨_, _, _, _, hparse, hreq, hreq_4, hreq_6⟩
     · rw [hOp2] at hDisp
       simp only [beq_self_eq_true, ↓reduceIte] at hDisp
       rw [Percolator.LimitMatcher.DslEq.handleFillOrders_eq] at hDisp

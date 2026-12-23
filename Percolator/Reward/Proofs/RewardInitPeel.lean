@@ -1039,6 +1039,9 @@ theorem initReward_peel_prePda {s0 sPost : SvmState} {nAccs ixLen : Nat}
   obtain ⟨_, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
+  obtain ⟨_, hRun⟩ := peelReq hRun
+  rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
+  cases hL
   obtain ⟨hLen0B, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL

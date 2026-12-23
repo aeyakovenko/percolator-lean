@@ -87,13 +87,13 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
   obtain ⟨_, _, _, hPdaSpHi, hPdaMem⟩ := derivePda_ok hLo hHi hPda
   svm_symexec hTail
   have hMag0 : s.readU32 (AccountView.dataPtr realm) = 0 := by
-    simpa [UInt64.add_zero] using hreq_3
+    simpa [UInt64.add_zero] using hreq_4
   have hAccDataOff : ABI.accDataOffset.toNat = 88 := rfl
   have hAccOwnOff : ABI.accOwnerOffset.toNat = 40 := rfl
   have hAccLenOff : ABI.accDataLenOffset.toNat = 80 := rfl
   have hGRSz : GovRealm.size.toNat = 88 := rfl
-  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_1, hreq_2, hMag0,
-    hreq_5, htokProg, ?_, ?_, ?_⟩
+  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_1, hreq_3, hMag0,
+    hreq_6, htokProg, ?_, ?_, ?_⟩
   · intro hVLo hVFit hTLo hTFit
     have hVMem : ∀ x : Ptr, vault.toNat ≤ x.toNat → x.toNat < vault.toNat + 88 + 165 →
         sPda.mem x = s.mem x := fun x hx1 _ => hPdaMem x (Nat.le_trans hVLo hx1)
@@ -127,9 +127,9 @@ private theorem initRealm_sym (input : Ptr) (s sPost : SvmState)
         rfl
       rw [hA]
       exact slot_u32_eq (sz := 165) (off := 217) hVFit (by decide) hVMem
-    exact ⟨hVOwnEq.symm.trans (hreq_11.trans (hTokKeyEq.trans htokProg)),
-      hVLenEq.symm.trans hreq_12, hStEq.symm.trans hreq_14, hDelEq.symm.trans hreq_16,
-      hClsEq.symm.trans hreq_17⟩
+    exact ⟨hVOwnEq.symm.trans (hreq_12.trans (hTokKeyEq.trans htokProg)),
+      hVLenEq.symm.trans hreq_13, hStEq.symm.trans hreq_15, hDelEq.symm.trans hreq_17,
+      hClsEq.symm.trans hreq_18⟩
   · intro hFit x hxLo hNotIn
     have h1 : sPost.mem x = sPda.mem x := hframe.mem x (by
       intro hW
@@ -558,8 +558,8 @@ private theorem createProposal_sym (input : Ptr) (s sPost : SvmState)
   unfold checkRec checkSized at hOk
   svm_symexec hOk
   have hRMag : s.readU32 (AccountView.dataPtr realm) = GOV_REALM_MAGIC := by
-    simpa [UInt64.add_zero] using hreq_3
-  refine ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hreq_1, hreq_2, hRMag, hreq_8, hreq_6, hreq_4, ?_⟩
+    simpa [UInt64.add_zero] using hreq_4
+  refine ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hreq_1, hreq_3, hRMag, hreq_10, hreq_8, hreq_5, ?_⟩
   intro hPFit x hxLo hNotR hNotP
   refine hframe.mem x (by
     intro hW

@@ -288,7 +288,7 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
         rw [LeanSVM.Verify.DslEvent.UpdateEv.eval_ok_iff]
         exact ⟨hIx1, a, (VerifiedHandler.guardedRead_eval_ok_iff ..).mpr ⟨hSat, hDist, hRd⟩,
           w0', hCp, rfl, rfl⟩
-      obtain ⟨_, hWr, hOwn, hSz, hMag, hAct, hStale, hFsEq, _⟩ :=
+      obtain ⟨_, hWr, hOwn, _, hSz, hMag, hAct, hStale, hFsEq, _⟩ :=
         (Percolator.Verify.WindDown.allowed x tx.sPre.slot _ _).mp hEv
       have hW0'Eq := (Prod.mk.inj (List.cons.inj hFsEq).1).2
       have hDec := Query.decodeSlots tx idx hNdIdx (MemStackOr.refl _ _) hIx1

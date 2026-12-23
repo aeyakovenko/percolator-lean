@@ -630,7 +630,7 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
     (S : LocalTxSetup c (initPortfolioMetas dex pfl owner) [owner] ix pid)
     (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.initPortfolio)
     (hd : c.accts dex = some d) (hdo : d.owner = pid) (hds : d.data.size = Dex.size.toNat)
-    (hdm : byteArrayReadU32 d.data 0 = MAGIC_DEX)
+    (hdm : byteArrayReadU32 d.data 0 = MAGIC_DEX) (hdl : d.lamports ≠ 0) (hpl : p.lamports ≠ 0)
     (hp : c.accts pfl = some p) (hpo : p.owner = pid) (hps : p.data.size = PflOff.size.toNat)
     (hpm : byteArrayReadU32 p.data 0 = 0) :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
@@ -651,7 +651,7 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
     · intro sp hSp
       simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
       rcases hSp with rfl | rfl | rfl
-      · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_⟩
+      · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
         · dsimp only [simpleDexSpec]
           simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hd, hdo]
         · intro _
@@ -661,8 +661,9 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
           cases hEq
           rw [hDexData]
           exact hdm
+        · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hd] using hdl
       · refine ⟨(fun _ => S.metaWritable ⟨1, by simp [initPortfolioMetas]⟩ rfl), (fun h => by cases h),
-          ?_, ?_, (fun _ _ h => by cases h), ?_⟩
+          ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
         · dsimp only [freshPflSpec]
           simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hp, hpo]
         · intro _
@@ -672,9 +673,11 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
           cases hEq
           rw [hPflData]
           exact hpm
+        · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hp] using hpl
       · exact ⟨(fun h => by cases h),
           (fun _ => by simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas]),
-          trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+          trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+          (fun h => by cases h)⟩
     · intro pair hPair
       simp [initPortfolioHandler] at hPair
     · have hSz0 : UInt64.ofNat (x.acct 0).data.size = Dex.size := by
@@ -730,7 +733,8 @@ private theorem initPfl_dispatch_ok :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx initPflChain initPflMs [abiWOwnerKey] initPortfolioIx abiVaultPid) = .ok () t :=
   op5_initPortfolio_fwd (initPfl_setup [abiWOwnerKey]) ⟨by decide, by decide⟩
-    rfl rfl (by decide +kernel) (by decide +kernel) rfl rfl freshPfl_size freshPfl_magic0
+    rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    rfl rfl freshPfl_size freshPfl_magic0
 
 theorem initPortfolio_example : ∃ c pid dex pfl owner p0 p',
     let ms := initPortfolioMetas dex pfl owner
@@ -1132,7 +1136,7 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
     (hIxLen : 18 ≤ ix.size) (hP1 : byteArrayReadU64 ix 1 = 5_000_000)
     (hP9 : byteArrayReadU64 ix 9 = 0) (hP10 : byteArrayReadU64 ix 10 = 0)
     (hSlotC : c.slot = 2) (hAcc0 : c.acctOrEmpty mkt = m) (hOwn : m.owner = pid)
-    (hSzM : m.data.size = Market.size.toNat)
+    (hLamM : m.lamports ≠ 0) (hSzM : m.data.size = Market.size.toNat)
     (hMagM : (Market.readBytes m.data).magic = MAGIC_MARKET)
     (hStM : (Market.readBytes m.data).status = STATUS_ACTIVE)
     (hAuthM : (Market.readBytes m.data).oracleAuth = oracleAuth)
@@ -1196,7 +1200,7 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
       · intro q hq
         simp only [updateOracleHandler, List.mem_cons, List.not_mem_nil, or_false] at hq
         rcases hq with rfl | rfl
-        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · intro _
             simp [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, metaIsWritable]
           · intro hF
@@ -1213,7 +1217,9 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
             rcases hT with ⟨rfl, rfl⟩
             simpa [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, hAcc0,
               Market.readBytes] using hMagM
-        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+          · intro _
+            simpa [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, hAcc0] using hLamM
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · intro hF
             simp [signerSpec] at hF
           · intro _
@@ -1225,6 +1231,8 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
             simp [signerSpec] at hM
           · intro _ _ hT
             simp [signerSpec] at hT
+          · intro hL
+            simp [signerSpec, VerifiedHandler.OwnerReq.needsLamports] at hL
       · intro q hq
         simp [updateOracleHandler] at hq
     exact ⟨_, _, (updateOracleHandler.toUpdateEv.eval_ok_iff ..).mpr
@@ -1238,7 +1246,7 @@ private theorem oracle_dispatch_ok :
     emptyOracleMkt_props
   exact op4_updateOracle_empty_fwd (oracle_setup [abiWOwnerKey]) ⟨by decide, by decide⟩
     (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    rfl (by decide +kernel)
+    rfl (by decide +kernel) (by decide +kernel)
     hSzM hMagM hStM hAuthM hMarkM hSlotM hOiLM hOiSM hRLM hRSM hKLM hKSM
 
 theorem updateOracleAuthAndBudgetNV_proved : UpdateOracleAuthAndBudgetNV := by
@@ -1582,7 +1590,7 @@ private theorem close_dispatch_ok :
     (c := closeChain) (pfl := abiWPflKey) (owner := abiWOwnerKey) (dest := abiWDestKey)
     (ix := closeAccountIx) (pid := abiVaultPid) (a := emptyClosePflAcct)
     (close_setup [abiWOwnerKey]) (fun _ _ => ⟨trivial, id⟩) ⟨by decide, by decide⟩
-    rfl rfl sz mag own cap lock mm im flat (by decide +kernel)
+    rfl rfl (by decide +kernel) sz mag own cap lock mm im flat (by decide +kernel)
   exact ⟨t, hRun, hCommit⟩
 
 theorem closeAccountAuthAndRentReturnNV_proved : CloseAccountAuthAndRentReturnNV := by

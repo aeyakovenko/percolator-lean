@@ -98,10 +98,12 @@ theorem initCfgQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountView)
       SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
       SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
       SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) pid) Err.illegalOwner
+      SolanaM.require ((← AccountView.lamports cfg) != 0) Err.accountNotRentExempt
       SolanaM.require ((← AccountView.dataLen cfg) == RewOff.size) Err.invalidAccountData
       SolanaM.require ((← loadU32 (AccountView.dataPtr cfg) 0) == 0) Err.accountAlreadyInitialized
       f ()) := by
-  simp only [Dsl.initCfgQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+  simp only [Dsl.initCfgQ, run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer, tag,
+    word, byte,
     bind_assoc, pure_bind,
     DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3, DslEvent.slot5_4]
 
@@ -124,7 +126,8 @@ theorem initMarketQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountVi
         (← pubkeyEq (AccountView.keyPtr quoteMint) (AccountView.dataPtr dex + DexOff.quoteMint))
         RErr.mintMismatch
       f ()) := by
-  simp only [Dsl.initMarketQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+  simp only [Dsl.initMarketQ, run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer, tag,
+    word, byte,
     bind_assoc, pure_bind,
     DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3, DslEvent.slot5_4]
 
@@ -171,6 +174,7 @@ theorem handleInitReward_eq (input : Ptr) : handleInitReward input = (do
     SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
     SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
+    SolanaM.require ((← AccountView.lamports cfg) != 0) Err.accountNotRentExempt
     SolanaM.require ((← AccountView.dataLen cfg) == RewOff.size) Err.invalidAccountData
     SolanaM.require ((← loadU32 (AccountView.dataPtr cfg) 0) == 0) Err.accountAlreadyInitialized
 
@@ -417,6 +421,7 @@ theorem handleStartEpoch_eq (input : Ptr) : handleStartEpoch input = (do
     SolanaM.require (← AccountView.isWritable epochAcc) Err.invalidAccountData
     checkRewardCfg cfg progId
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr epochAcc) progId) Err.illegalOwner
+    SolanaM.require ((← AccountView.lamports epochAcc) != 0) Err.accountNotRentExempt
     SolanaM.require ((← AccountView.dataLen epochAcc) == EpochOff.size) Err.invalidAccountData
     SolanaM.require ((← loadU32 (AccountView.dataPtr epochAcc) 0) == 0) Err.accountAlreadyInitialized
 
@@ -437,7 +442,8 @@ theorem handleStartEpoch_eq (input : Ptr) : handleStartEpoch input = (do
   simp only [DslEvent.verifiedBody, startAccounts, parseIxOnly, requireNonDup, requireNonDup_nextCursor_comm,
     nextCursor_discard, Dsl.startCursor,
     Dsl.startGuardQ, Dsl.startVaultQ, Dsl.rewardCfgQ,
-    run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte, bind_assoc, pure_bind]
+    run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer, tag, word, byte, bind_assoc,
+      pure_bind]
 
 set_option linter.unusedSimpArgs false in
 /-- Op 3 (`SettleEpoch`) as straight-line `SolanaM`. -/
@@ -536,7 +542,7 @@ theorem handleSettleEpoch_eq (input : Ptr) : handleSettleEpoch input = (do
     nextCursor_discard, hPaidRun, Dsl.settleSinkQ, Dsl.settlePostQ, vec3,
     Dsl.settleOpenQ, DslEvent.slot5_0, DslEvent.slot5_1, DslEvent.slot5_2, DslEvent.slot5_3,
     DslEvent.slot5_4, Dsl.settleArgsQ, Dsl.rewardCfgQ,
-    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer, tag, word, byte,
     Scalar.query, Scalar.sub, Query.sub, noClock,
     emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit, DeclEvent.of,
     Event.emit, Fin.val_zero, hReq, bind_assoc, pure_bind, hIte, UInt64.zero_le, ge_iff_le, decide_true]
@@ -944,7 +950,7 @@ private theorem claimRun_eq
     Dsl.claimQuoteStage, Dsl.claimPendStage, Dsl.claimDustQ, Dsl.claimDustCommit, Dsl.claimCpiMetaQ,
     Dsl.claimCommit, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
     DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.rewardCfgQ,
-    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word, byte,
+    Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer, tag, word, byte,
     Scalar.query, Scalar.add, Scalar.sub, Query.add, Query.sub, noClock,
     emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit,
     DeclEvent.of, Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one,
@@ -1105,6 +1111,7 @@ theorem handleSubmitBid_eq (input : Ptr) : handleSubmitBid input = (do
 
     -- Validate or fresh-initialize `BidReceipt` (zero-init on first use!)
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr bidReceipt) progId) Err.illegalOwner
+    SolanaM.require ((← AccountView.lamports bidReceipt) != 0) Err.accountNotRentExempt
     SolanaM.require ((← AccountView.dataLen bidReceipt) == BidOff.size) Err.invalidAccountData
     let rData := AccountView.dataPtr bidReceipt
     let epId ← loadU64 eData EpochOff.epochId
@@ -1154,7 +1161,8 @@ theorem handleSubmitBid_eq (input : Ptr) : handleSubmitBid input = (do
     Dsl.bidOpenQ, DslSpecN.slot8_0, DslSpecN.slot8_1, DslSpecN.slot8_2, DslSpecN.slot8_3,
     DslSpecN.slot8_4, DslSpecN.slot8_5, DslSpecN.slot8_6, DslSpecN.slot8_7, Dsl.bidArgsQ, Dsl.bidReceiptQ,
     Dsl.bidReceiptSignerQ, Dsl.bidPreTransferQ,
-    Dsl.rewardCfgQ, Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, writable, signer, tag, word,
+    Dsl.rewardCfgQ, Dsl.epochAccQ, run_bind, run_pure, check, same, Key.ptr, size, Query.lamports, writable, signer,
+      tag, word,
     byte, arg, noClock, emitTargets, LeanSVM.Writes.emit, LeanSVM.Writes.put, LeanSVM.Writes.nil, DeclEvent.emit,
     DeclEvent.of, Event.emit, Fin.val_zero, Fin.val_succ, Fin.succ_zero_eq_one, Fin.val_one,
     hReq, bind_assoc, pure_bind, hIte,

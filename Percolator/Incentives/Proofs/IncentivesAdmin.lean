@@ -52,10 +52,10 @@ private theorem init_extra {input : Ptr} {s s' : SvmState}
   unfold checkRec checkSplMint at h
   simp only [bind_assoc] at h
   svm_symexec h
-  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, hparse, hreq_2, hreq_3, hreq_4, hreq_5,
-    UInt64.lt_iff_toNat_lt.mp hreq_10.1, UInt64.le_iff_toNat_le.mp hreq_10.2,
-    UInt64.le_iff_toNat_le.mp hreq_11.1, UInt64.le_iff_toNat_le.mp hreq_11.2,
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, hparse, hreq_3, hreq_4, hreq_5, hreq_6,
+    UInt64.lt_iff_toNat_lt.mp hreq_11.1, UInt64.le_iff_toNat_le.mp hreq_11.2,
     UInt64.le_iff_toNat_le.mp hreq_12.1, UInt64.le_iff_toNat_le.mp hreq_12.2,
+    UInt64.le_iff_toNat_le.mp hreq_13.1, UInt64.le_iff_toNat_le.mp hreq_13.2,
     fun valid => ⟨by close_writes_only hframe, by svm_struct_update⟩⟩
 
 private theorem accOffsetNat_zero (accs : List SerializedAccSpec) : accOffsetNat accs 0 = 0 := by
@@ -279,10 +279,10 @@ private theorem initPool_extra {input : Ptr} {s s' : SvmState}
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
   simp only [bind_assoc, Percolator.Incentives.Impl.initEpochPoolStage_run] at h
   svm_symexec h
-  rw [hF₁.slotEq] at hreq_13
+  rw [hF₁.slotEq] at hreq_16
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
-    hreq_2, hreq_5, hreq_9, hreq_7, hreq_12,
-    UInt64.lt_iff_toNat_lt.mp hreq_13.1, UInt64.le_iff_toNat_le.mp hreq_13.2,
+    hreq_3, hreq_7, hreq_12, hreq_9, hreq_15,
+    UInt64.lt_iff_toNat_lt.mp hreq_16.1, UInt64.le_iff_toNat_le.mp hreq_16.2,
     fun valid => ⟨by close_writes_only hframe, ?_⟩⟩
   refine (by svm_struct_update : (EpochPool.read s' (AccountView.dataPtr pool)).magic =
     (EpochPool.read s₅ (AccountView.dataPtr pool)).magic).trans ?_
@@ -305,7 +305,7 @@ private theorem applyGov_extra {input : Ptr} {s s' : SvmState}
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
-    hreq_2, hreq_4, hreq_9, hreq_7, hreq_5⟩
+    hreq_3, hreq_5, hreq_11, hreq_9, hreq_6⟩
 
 private theorem applyGov_proposalId {input : Ptr} {s s' : SvmState}
     (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -368,10 +368,10 @@ private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
       svm_struct_update
     have hWr : s₈.readU8 (target + ABI.accIsWritableOffset) = s.readU8 (target + ABI.accIsWritableOffset) := by
       svm_struct_update
-    rw [keptR] at hadd_3 hreq_25
-    have h1 := UInt64.le_iff_toNat_le.mp hreq_25
+    rw [keptR] at hadd_3 hreq_28
+    have h1 := UInt64.le_iff_toNat_le.mp hreq_28
     rw [MathAuto.toNat_add_eq hadd_3] at h1
-    exact ⟨hDL.symm.trans hreq_21, hWr ▸ hreq_19, h1⟩
+    exact ⟨hDL.symm.trans hreq_24, hWr ▸ hreq_21, h1⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ hTHdr hDTH =>
         ⟨fun h0 => absurd h0 hc, fun _ => ?_, fun h2 => absurd (hc_1.symm.trans h2) (by decide)⟩⟩
@@ -379,7 +379,7 @@ private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
       svm_struct_update
     have hWr : s₇.readU8 (target + ABI.accIsWritableOffset) = s.readU8 (target + ABI.accIsWritableOffset) := by
       svm_struct_update
-    exact ⟨hDL.symm.trans hreq_19, hWr ▸ hreq_21⟩
+    exact ⟨hDL.symm.trans hreq_22, hWr ▸ hreq_24⟩
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       fun ⟨validCfg, validApplied, _, _, _, _⟩ _ _ =>
         ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1,

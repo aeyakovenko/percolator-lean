@@ -521,7 +521,10 @@ theorem op10_refreshLeg_with_rest
     have e := q.exit S funded (wPolicy_signed signers) hi wd (tag.1 ▸ Nat.one_pos)
       ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans
         ((Percolator.Verify.TypedRefreshDslBridge.handleRefreshLegDsl_iff_old
-          S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr run))
+          S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr
+          ⟨run, Percolator.Verify.TypedRefreshDslBridge.lamports_live S funded ⟨0, by simp [crankMetas]⟩ rfl,
+            Percolator.Verify.TypedRefreshDslBridge.lamports_live S funded ⟨1, by simp [crankMetas]⟩ rfl,
+            Percolator.Verify.TypedRefreshDslBridge.lamports_live S funded ⟨2, by simp [crankMetas]⟩ rfl⟩))
     have hOk : coreOk ch pid (crankMetas dex mkt pfl) signers ix = true := by
       change Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre) = true
       rw [e.1.run]

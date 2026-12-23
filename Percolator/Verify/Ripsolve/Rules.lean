@@ -171,6 +171,16 @@ theorem rd_size (h : At S hl ws room t) (i : Fin n) :
   change SvmStep.ok (t.readU64 _) _ = _
   rw [e]; exact congrArg (SvmStep.ok · t) d
 
+theorem rd_lamports (h : At S hl ws room t) (i : Fin n) :
+    AccountView.lamports (slotp S i) t = .ok ((inp c ms sg ix pid hl).acct i).lamports t := by
+  have d := (dec S hl).lamports i
+  have f := h.hdr i ABI.accLamportsOffset 8 (by decide)
+  have e := readU64_eq_of_mem_agree f.1 f.2
+  change SvmStep.ok (S.slots.sPre.readU64 _) _ = _ at d
+  injection d with d
+  change SvmStep.ok (t.readU64 _) _ = _
+  rw [e]; exact congrArg (SvmStep.ok · t) d
+
 theorem rd_nonDup (h : At S hl ws room t) (i : Fin n) (e : UInt64) :
     AccountView.requireNonDup (slotp S i) e t = .ok () t := by
   have f := h.hdr i 0 1 (by decide)

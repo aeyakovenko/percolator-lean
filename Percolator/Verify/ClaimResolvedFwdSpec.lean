@@ -37,6 +37,7 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
     (cur : Query.Cursor ι) (s : SvmState)
     (hWr : s.readU8 (cur.slot i + ABI.accIsWritableOffset) ≠ 0)
     (hOwn : readPubkey s (cur.slot i).ownerPtr = readPubkey s cur.pid)
+    (hLam : s.readU64 (cur.slot i + ABI.accLamportsOffset) ≠ 0)
     (hSz : s.readU64 (cur.slot i + ABI.accDataLenOffset) ≥ sz)
     (hMag : s.readU32 (cur.slot i).dataPtr = mg)
     (hSzPos : sz > 0 := by decide) :
@@ -46,6 +47,7 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
       ((Query.writable (l := l) i >>= fun b => Query.check b Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
        (Query.same (l := l) (.owner i) .program >>= fun b => Query.check b Err.illegalOwner) >>= fun _ =>
+       (Query.requireLamports (l := l) i Err.accountNotRentExempt) >>= fun _ =>
        (Query.size (l := l) i >>= fun v => Query.check (v >= sz) Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
        (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT)).run cur s =
@@ -57,6 +59,9 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
         let _ ← (do
           let eq ← pubkeyEq (cur.slot i).ownerPtr cur.pid
           SolanaM.require eq Err.illegalOwner)
+        let _ ← (do
+          let lam ← AccountView.lamports (cur.slot i)
+          SolanaM.require (lam != 0) Err.accountNotRentExempt)
         let _ ← (do
           let len ← AccountView.dataLen (cur.slot i)
           SolanaM.require (len >= sz) Err.invalidAccountData)
@@ -71,6 +76,8 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
   refine bind_eq rfl ?_
   refine bind_eq (bind_eq ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩)
     (req_ok (decide_eq_true hOwn))) ?_
+  refine bind_eq (bind_eq (a := s.readU64 (cur.slot i + ABI.accLamportsOffset)) rfl
+    (req_ok (bne_iff_ne.mpr hLam))) ?_
   refine bind_eq (bind_eq (a := s.readU64 (cur.slot i + ABI.accDataLenOffset)) rfl
     (req_ok (decide_eq_true hSz))) ?_
   refine bind_eq rfl ?_
@@ -170,6 +177,9 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
     (hOwnD : readPubkey s dex.ownerPtr = readPubkey s pid)
     (hOwnM : readPubkey s mkt.ownerPtr = readPubkey s pid)
     (hOwnP : readPubkey s pfl.ownerPtr = readPubkey s pid)
+    (hLamD : s.readU64 (dex + ABI.accLamportsOffset) ≠ 0)
+    (hLamM : s.readU64 (mkt + ABI.accLamportsOffset) ≠ 0)
+    (hLamP : s.readU64 (pfl + ABI.accLamportsOffset) ≠ 0)
     (hSzD : s.readU64 (dex + ABI.accDataLenOffset) = Dex.size)
     (hSzM : s.readU64 (mkt + ABI.accDataLenOffset) = Market.size)
     (hSzP : s.readU64 (pfl + ABI.accDataLenOffset) = PflOff.size)
@@ -228,11 +238,11 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
           let _ ← (portfolioSpec.check (l := 1) 2).run cur
           SolanaM.pure ()) s := rfl
     rw [hU]
-    refine bind_eq (progSpec_fwd (l := 1) 0 Dex.size MAGIC_DEX PErr.invalidMagic cur s hWrD hOwnD
+    refine bind_eq (progSpec_fwd (l := 1) 0 Dex.size MAGIC_DEX PErr.invalidMagic cur s hWrD hOwnD hLamD
       (hSzD ▸ UInt64.le_refl _) (by simpa [cur, slot3, Dex.read] using hMagD)) ?_
-    refine bind_eq (progSpec_fwd (l := 1) 1 Market.size MAGIC_MARKET PErr.invalidMagic cur s hWrM hOwnM
+    refine bind_eq (progSpec_fwd (l := 1) 1 Market.size MAGIC_MARKET PErr.invalidMagic cur s hWrM hOwnM hLamM
       (hSzM ▸ UInt64.le_refl _) (by simpa [cur, slot3, Market.read] using hMagM)) ?_
-    refine bind_eq (progSpec_fwd (l := 1) 2 PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic cur s hWrP hOwnP
+    refine bind_eq (progSpec_fwd (l := 1) 2 PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic cur s hWrP hOwnP hLamP
       (hSzP ▸ UInt64.le_refl _) (by simpa [cur, slot3, PortfolioHeader.read] using hMagP)) rfl
   have hDist : (checkDistinct (l := 1) claimPayoutHandler.errAlias claimPayoutHandler.distinct).run cur s =
       .ok () s :=

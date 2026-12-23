@@ -168,7 +168,7 @@ theorem feeFundedLifecycleViaCoreNV_proved : FeeFundedLifecycleViaCoreNV := by
       (by
         rw [hC2Slot, hEp2End150]
         decide)
-      rfl hRec1Sz hRec1Mag0 (hCfg2TDecV.symm ▸ hSplFacts3)
+      rfl (by decide) hRec1Sz hRec1Mag0 (hCfg2TDecV.symm ▸ hSplFacts3)
       (by
         rw [rb2.hEpTb]
         decide)

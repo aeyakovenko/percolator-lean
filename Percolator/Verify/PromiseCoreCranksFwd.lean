@@ -563,7 +563,10 @@ theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (cra
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
     have e := q.exit S funded signed hi wd (tag.1 ▸ Nat.one_pos)
       ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans
-        ((TypedRefreshDslBridge.handleRefreshLegDsl_iff_old S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr run))
+        ((TypedRefreshDslBridge.handleRefreshLegDsl_iff_old S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr
+          ⟨run, TypedRefreshDslBridge.lamports_live S funded ⟨0, slot!⟩ rfl,
+          TypedRefreshDslBridge.lamports_live S funded ⟨1, slot!⟩ rfl,
+          TypedRefreshDslBridge.lamports_live S funded ⟨2, slot!⟩ rfl⟩))
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
   have c := wd.ctx
   have room := S.room (k := 256) (by decide)
@@ -692,7 +695,11 @@ theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch (
     · simp [resolvedPayout, hDen0]
   obtain ⟨pay, sMid, hPayRun, hPayNat, cMid, hFind2⟩ :=
     ClaimResolvedFwdSpec.claimPayout_run_forward
-      hIx1 w₀ w₁ w₂ o₀ o₁ o₂ l₀ l₁ l₂
+      hIx1 w₀ w₁ w₂ o₀ o₁ o₂
+      (TypedRefreshDslBridge.lamports_live S funded ⟨0, slot!⟩ rfl)
+      (TypedRefreshDslBridge.lamports_live S funded ⟨1, slot!⟩ rfl)
+      (TypedRefreshDslBridge.lamports_live S funded ⟨2, slot!⟩ rfl)
+      l₀ l₁ l₂
       (hRd.symm ▸ w.magic.1) (hRm.symm ▸ w.magic.2.1) (hRh.symm ▸ w.magic.2.2)
       hNe01 hNe02 hNe12
       ((congrArg Market.dex hRm).trans (w.link.1.trans (S.facts 0 slot!).key.symm))

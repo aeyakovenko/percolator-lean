@@ -476,6 +476,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == AmmOff.size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr ctx) 0) == 0) Err.accountAlreadyInitialized
   SolanaM.require (!(← ammPubkeyIsZero (AccountView.keyPtr lpPflAcc))) PErr.invalidParams

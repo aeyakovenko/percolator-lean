@@ -380,6 +380,7 @@ def handleOracleAmmQuoteRef (input : Ptr) : SolanaM Unit := do
 @[noinline] def checkAmmExitAuth (ctx lpPfl lpOwner : AccountView) (progId : Ptr) : SolanaM Ptr := do
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == AmmOff.size) Err.invalidAccountData
   let d := AccountView.dataPtr ctx
   SolanaM.require ((← loadU32 d AmmOff.magic) == MAGIC_MRET) PErr.invalidMagic

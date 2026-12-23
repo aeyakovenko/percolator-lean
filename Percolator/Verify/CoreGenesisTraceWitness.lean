@@ -122,8 +122,8 @@ private theorem gw_step2_initPortfolio {c1 c2 : Chain} {log1 : List StepRec} {d2
     rw [Option.some.inj (ha.symm.trans st2.hPfl)]
     decide
   have hD2Mag0 : byteArrayReadU32 d2.data 0 = MAGIC_DEX := congrArg Dex.magic st2.hDStruct
-  obtain ⟨t2, hDisp2⟩ := nv_initPortfolio_fwd hS2 st2.hd st2.hDOwn st2.hDSz hD2Mag0 st2.hPfl rfl
-    (by decide +kernel) (by decide +kernel)
+  obtain ⟨t2, hDisp2⟩ := nv_initPortfolio_fwd hS2 st2.hd st2.hDOwn st2.hDSz hD2Mag0
+    (by simp [st2.hDLam]) (by decide +kernel) st2.hPfl rfl (by decide +kernel) (by decide +kernel)
   have hRun2 : handleInitPortfolio ACC_MEM_LO
       (serializeTx c2 nvMs1 [abiWOwnerKey] nvIx1 abiVaultPid) = .ok () t2 :=
     (Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route hS2 (by decide)).symm.trans hDisp2

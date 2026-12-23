@@ -267,9 +267,9 @@ private theorem closeEscrow_sym (input : Ptr) (s sPost : SvmState)
   have hResEq := resolveDrainDest_state_eq hRes
   subst hResEq
   have hMag : s.readU32 (AccountView.dataPtr escrow) = GOV_ESCROW_MAGIC := by
-    simpa [UInt64.add_zero] using hreq_3
-  refine ⟨_, _, _, _, _, _, target, _, hparse, hcursor, hcursor_1, hreq_1, hreq_2, hMag,
-    hreq_4, hreq_5, hkey, hreq_6, hreq_7, hRes, hDrain, fun x hx hN1 hN2 => ?_⟩
+    simpa [UInt64.add_zero] using hreq_4
+  refine ⟨_, _, _, _, _, _, target, _, hparse, hcursor, hcursor_1, hreq_1, hreq_3, hMag,
+    hreq_5, hreq_6, hkey, hreq_7, hreq_8, hRes, hDrain, fun x hx hN1 hN2 => ?_⟩
   refine hframe.mem x (by
     intro hBad
     rcases hBad with hLt | hW1 | hW2
@@ -803,11 +803,11 @@ private theorem closeVoteRec_sym (input : Ptr) (s sPost : SvmState)
     obtain ⟨target, sT, hRes, hDrain⟩ := (bind_ok_iff ..).mp hTail
     have hResEq := resolveDrainDest_state_eq hRes
     subst hResEq
-    refine ⟨_, _, _, _, _, _, _, target, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_2,
+    refine ⟨_, _, _, _, _, _, _, target, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_3,
       fun hLoW => by
         have hM := hPdaMem (voteRec + ABI.accIsWritableOffset) hLoW
-        change sPda.mem (voteRec + ABI.accIsWritableOffset) ≠ 0 at hreq_5
-        rwa [hM] at hreq_5,
+        change sPda.mem (voteRec + ABI.accIsWritableOffset) ≠ 0 at hreq_6
+        rwa [hM] at hreq_6,
       hRes, hDrain, fun x hx hNW => ?_⟩
     have h1 := hframe.mem x (by
       intro hBad
@@ -944,7 +944,7 @@ private theorem closeProp_sym (input : Ptr) (s sPost : SvmState)
   rw [handleCloseProposal_eq] at hOk
   unfold checkRec finalizeEndSlot at hOk
   svm_symexec hOk
-  refine ⟨_, _, _, _, _, _, s₁, hparse, hcursor, hcursor_1, hreq_2, hreq_7, hOk, fun x hx => ?_⟩
+  refine ⟨_, _, _, _, _, _, s₁, hparse, hcursor, hcursor_1, hreq_3, hreq_9, hOk, fun x hx => ?_⟩
   refine hframe.mem x (by
     intro hBad
     rcases hBad with hLt | hF

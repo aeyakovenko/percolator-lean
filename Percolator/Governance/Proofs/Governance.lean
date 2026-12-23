@@ -74,8 +74,8 @@ private theorem finalize_eval_extra {c : Chain} {pid : Pubkey} {prop realm mint 
       (Query.inputs c (prop :: realm :: mint :: rest) sg ix pid
         (prefixIndex 3 (by simp : 3 ≤ (prop :: realm :: mint :: rest).length))) c.slot =
       .ok (fs, ev)) :
-    prop.isWritable = true ∧
-    (c.acctOrEmpty realm.key).owner = pid ∧
+    prop.isWritable = true ∧ (c.acctOrEmpty prop.key).lamports ≠ 0 ∧
+    (c.acctOrEmpty realm.key).owner = pid ∧ (c.acctOrEmpty realm.key).lamports ≠ 0 ∧
     (c.acctOrEmpty realm.key).data.size = GovRealm.size.toNat ∧
     (GovRealm.readBytes (c.acctOrEmpty realm.key).data).magic = GOV_REALM_MAGIC ∧
     82 ≤ (c.acctOrEmpty mint.key).data.size := by
@@ -105,8 +105,10 @@ private theorem finalize_eval_extra {c : Chain} {pid : Pubkey} {prop realm mint 
     simpa [mintMinSpec, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
       UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt] using hNat
   refine ⟨hWr,
+    by simpa [Query.inputs, prefixIndex, List.getElem_cons_zero] using hSat0.lamports rfl,
     by simpa [realmReadSpec, Query.inputs, prefixIndex, List.getElem_cons_zero,
       List.getElem_cons_succ] using hSat1.owner,
+    by simpa [Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ] using hSat1.lamports rfl,
     hSz1,
     by simpa [realmReadSpec, Query.inputs, prefixIndex, List.getElem_cons_zero,
       List.getElem_cons_succ, GovRealm.readBytes, GovRealm.magicOff] using hSat1.tag _ _ rfl,
@@ -117,9 +119,11 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
     (hB : GovTxBounds c (prop :: realm :: mint :: rest) sg ix) (hPos : 0 < ix.size)
     (hWr : prop.isWritable = true)
     (hPOwn : (c.acctOrEmpty prop.key).owner = pid)
+    (hPLam : (c.acctOrEmpty prop.key).lamports ≠ 0)
     (hPSz : (c.acctOrEmpty prop.key).data.size = GovProposal.size.toNat)
     (hPMag : (GovProposal.readBytes (c.acctOrEmpty prop.key).data).magic = GOV_PROP_MAGIC)
     (hROwn : (c.acctOrEmpty realm.key).owner = pid)
+    (hRLam : (c.acctOrEmpty realm.key).lamports ≠ 0)
     (hRSz : (c.acctOrEmpty realm.key).data.size = GovRealm.size.toNat)
     (hRMag : (GovRealm.readBytes (c.acctOrEmpty realm.key).data).magic = GOV_REALM_MAGIC)
     (hMSz : 82 ≤ (c.acctOrEmpty mint.key).data.size)
@@ -168,7 +172,9 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
             simp only [propWritableSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms,
-              GovProposal.magicOff, GovProposal.readBytes] using hPMag⟩
+              GovProposal.magicOff, GovProposal.readBytes] using hPMag,
+          fun _ => by
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hPLam⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
           by simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, realmReadSpec] using hROwn,
@@ -180,14 +186,17 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
             simp only [realmReadSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
-              ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag⟩
+              ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag,
+          fun _ => by
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, trivial,
           fun _ => by
             have hLt := acct_size_lt_pow64 hB.1 (m := mint) (by simp)
             rw [UInt64.le_iff_toNat_le]
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               ms, mintMinSpec, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt] using hMSz,
-          fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
+          fun _ _ h => (by cases h), fun _ _ h => (by cases h),
+          fun h => Bool.noConfusion h⟩
     · intro p hp
       have hNd := hB.2
       simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
@@ -233,16 +242,16 @@ theorem finalizeProposalIff_proved : FinalizeProposalIff := by
     | ok res =>
       rcases res with ⟨fs, ev⟩
       obtain ⟨F, _, _⟩ := finalize_eval_extract hB hEv
-      obtain ⟨hWr, hROwn, hRSz, hRMag, hMSz⟩ := finalize_eval_extra hB hEv
-      exact ⟨hWr, F.propOwn, F.propSz,
+      obtain ⟨hWr, hPLam, hROwn, hRLam, hRSz, hRMag, hMSz⟩ := finalize_eval_extra hB hEv
+      exact ⟨hWr, F.propOwn, hPLam, F.propSz,
         by simpa [GovProposal.readBytes, GovProposal.magicOff] using F.propMag,
-        hROwn, hRSz, hRMag, hMSz, F.realmEq, F.mintEq, F.actNe, F.passed0, F.addOk, F.slotLt,
+        hROwn, hRLam, hRSz, hRMag, hMSz, F.realmEq, F.mintEq, F.actNe, F.passed0, F.addOk, F.slotLt,
         (strictMajority_iff_nat _ _ _).mp F.majOk⟩
   · intro hG
-    obtain ⟨hWr, hPOwn, hPSz, hPMag, hROwn, hRSz, hRMag, hMSz, hRealm, hMint,
+    obtain ⟨hWr, hPOwn, hPLam, hPSz, hPMag, hROwn, hRLam, hRSz, hRMag, hMSz, hRealm, hMint,
       hKind, hPass, hAdd, hSlot, hMaj⟩ := hG
-    obtain ⟨⟨fs, ev⟩, hEv⟩ := finalize_eval_of_guard hB hPos hWr hPOwn hPSz hPMag
-      hROwn hRSz hRMag hMSz hRealm hMint hKind hPass hAdd hSlot hMaj
+    obtain ⟨⟨fs, ev⟩, hEv⟩ := finalize_eval_of_guard hB hPos hWr hPOwn hPLam hPSz hPMag
+      hROwn hRLam hRSz hRMag hMSz hRealm hMint hKind hPass hAdd hSlot hMaj
     apply hOut.1.mpr
     rw [finalize_model_eq hEv]
     obtain ⟨_, hWrM, hFs⟩ := finalize_eval_extract hB hEv
@@ -303,7 +312,8 @@ private theorem veto_eval_extra {c : Chain} {pid : Pubkey}
         (prefixIndex 4 (by simp : 4 ≤ (vetoProp :: origProp :: realm :: mint :: rest).length)))
       c.slot = .ok (fs, ev)) :
     vetoProp.isWritable = true ∧ origProp.isWritable = true ∧
-    (c.acctOrEmpty realm.key).owner = pid ∧
+    (c.acctOrEmpty vetoProp.key).lamports ≠ 0 ∧ (c.acctOrEmpty origProp.key).lamports ≠ 0 ∧
+    (c.acctOrEmpty realm.key).owner = pid ∧ (c.acctOrEmpty realm.key).lamports ≠ 0 ∧
     (c.acctOrEmpty realm.key).data.size = GovRealm.size.toNat ∧
     (GovRealm.readBytes (c.acctOrEmpty realm.key).data).magic = GOV_REALM_MAGIC ∧
     82 ≤ (c.acctOrEmpty mint.key).data.size := by
@@ -340,8 +350,11 @@ private theorem veto_eval_extra {c : Chain} {pid : Pubkey}
     simpa [mintMinSpec, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
       show (3 : Fin 4).val = 3 from rfl, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt] using hNat
   refine ⟨hWr0, hWr1,
+    by simpa [Query.inputs, prefixIndex, List.getElem_cons_zero] using hSat0.lamports rfl,
+    by simpa [Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ] using hSat1.lamports rfl,
     by simpa [realmReadSpec, Query.inputs, prefixIndex, List.getElem_cons_zero,
       List.getElem_cons_succ] using hSat2.owner,
+    by simpa [Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ] using hSat2.lamports rfl,
     hSz2,
     by simpa [realmReadSpec, Query.inputs, prefixIndex, List.getElem_cons_zero,
       List.getElem_cons_succ, GovRealm.readBytes, GovRealm.magicOff] using hSat2.tag _ _ rfl,
@@ -353,12 +366,15 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
     (hB : GovTxBounds c (vetoProp :: origProp :: realm :: mint :: rest) sg ix) (hPos : 0 < ix.size)
     (hWr0 : vetoProp.isWritable = true) (hWr1 : origProp.isWritable = true)
     (hVpOwn : (c.acctOrEmpty vetoProp.key).owner = pid)
+    (hVpLam : (c.acctOrEmpty vetoProp.key).lamports ≠ 0)
     (hVpSz : (c.acctOrEmpty vetoProp.key).data.size = GovProposal.size.toNat)
     (hVpMag : (GovProposal.readBytes (c.acctOrEmpty vetoProp.key).data).magic = GOV_PROP_MAGIC)
     (hOpOwn : (c.acctOrEmpty origProp.key).owner = pid)
+    (hOpLam : (c.acctOrEmpty origProp.key).lamports ≠ 0)
     (hOpSz : (c.acctOrEmpty origProp.key).data.size = GovProposal.size.toNat)
     (hOpMag : (GovProposal.readBytes (c.acctOrEmpty origProp.key).data).magic = GOV_PROP_MAGIC)
     (hROwn : (c.acctOrEmpty realm.key).owner = pid)
+    (hRLam : (c.acctOrEmpty realm.key).lamports ≠ 0)
     (hRSz : (c.acctOrEmpty realm.key).data.size = GovRealm.size.toNat)
     (hRMag : (GovRealm.readBytes (c.acctOrEmpty realm.key).data).magic = GOV_REALM_MAGIC)
     (hMSz : 82 ≤ (c.acctOrEmpty mint.key).data.size)
@@ -417,7 +433,9 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simp only [propWritableSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms,
-              GovProposal.magicOff, GovProposal.readBytes] using hVpMag⟩
+              GovProposal.magicOff, GovProposal.readBytes] using hVpMag,
+          fun _ => by
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hVpLam⟩
       · refine ⟨fun _ => by
           simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, metaIsWritable_second hB.2] using hWr1,
@@ -432,7 +450,9 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simp only [propWritableSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
-              ms, GovProposal.magicOff, GovProposal.readBytes] using hOpMag⟩
+              ms, GovProposal.magicOff, GovProposal.readBytes] using hOpMag,
+          fun _ => by
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hOpLam⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
           by simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, realmReadSpec] using hROwn,
@@ -444,7 +464,9 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simp only [realmReadSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
-              ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag⟩
+              ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag,
+          fun _ => by
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, trivial,
           fun _ => by
             have hLt := acct_size_lt_pow64 hB.1 (m := mint) (by simp)
@@ -452,7 +474,8 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               show (3 : Fin 4).val = 3 from rfl, ms, mintMinSpec, UInt64.toNat_ofNat',
               Nat.mod_eq_of_lt hLt] using hMSz,
-          fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
+          fun _ _ h => (by cases h), fun _ _ h => (by cases h),
+          fun h => Bool.noConfusion h⟩
     · intro p hp
       have hNd := hB.2
       simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
@@ -510,18 +533,19 @@ theorem vetoProposalIff_proved : VetoProposalIff := by
     | ok res =>
       rcases res with ⟨fs, ev⟩
       obtain ⟨F, _, _, _, _⟩ := veto_eval_extract hB hEv
-      obtain ⟨hWr0, hWr1, hROwn, hRSz, hRMag, hMSz⟩ := veto_eval_extra hB hEv
-      exact ⟨hWr0, hWr1, F.vpOwn, F.vpSz,
+      obtain ⟨hWr0, hWr1, hVpLam, hOpLam, hROwn, hRLam, hRSz, hRMag, hMSz⟩ := veto_eval_extra hB hEv
+      exact ⟨hWr0, hWr1, F.vpOwn, hVpLam, F.vpSz,
         by simpa [GovProposal.readBytes, GovProposal.magicOff] using F.vpMag,
-        F.opOwn, F.opSz,
+        F.opOwn, hOpLam, F.opSz,
         by simpa [GovProposal.readBytes, GovProposal.magicOff] using F.opMag,
-        hROwn, hRSz, hRMag, hMSz, F.vpRealm, F.opRealm, F.mintEq, F.tgtEq,
+        hROwn, hRLam, hRSz, hRMag, hMSz, F.vpRealm, F.opRealm, F.mintEq, F.tgtEq,
         F.vpKind, F.opKind, F.vpPassed, F.opPassed, F.addOk, F.slotLt, F.majOk⟩
   · intro hG
-    obtain ⟨hWr0, hWr1, hVpOwn, hVpSz, hVpMag, hOpOwn, hOpSz, hOpMag, hROwn, hRSz, hRMag,
+    obtain ⟨hWr0, hWr1, hVpOwn, hVpLam, hVpSz, hVpMag, hOpOwn, hOpLam, hOpSz,
+      hOpMag, hROwn, hRLam, hRSz, hRMag,
       hMSz, hVpR, hOpR, hMint, hTgt, hVpK, hOpK, hVpP, hOpP, hAdd, hSlot, hMaj⟩ := hG
-    obtain ⟨⟨fs, ev⟩, hEv⟩ := veto_eval_of_guard hB hPos hWr0 hWr1 hVpOwn hVpSz hVpMag
-      hOpOwn hOpSz hOpMag hROwn hRSz hRMag hMSz hVpR hOpR hMint hTgt
+    obtain ⟨⟨fs, ev⟩, hEv⟩ := veto_eval_of_guard hB hPos hWr0 hWr1 hVpOwn hVpLam hVpSz hVpMag
+      hOpOwn hOpLam hOpSz hOpMag hROwn hRLam hRSz hRMag hMSz hVpR hOpR hMint hTgt
       hVpK hOpK hVpP hOpP hAdd hSlot hMaj
     apply hOut.1.mpr
     rw [veto_model_eq hEv]
@@ -730,6 +754,9 @@ private theorem checkRec_state_eq {acc : AccountView} {progId : Ptr} {sz : UInt6
     svm_symexec h2
     exact hpost
   rw [hu2] at h
+  obtain ⟨_, h⟩ := require_ok_elim h
+  obtain ⟨_, _, hLam, h⟩ := read_only_bind_elim h
+  cases hLam
   obtain ⟨_, h⟩ := require_ok_elim h
   obtain ⟨dlen, u3, h3, h⟩ := read_only_bind_elim h
   have hLenEq : AccountView.dataLen acc s = .ok (s.readU64 (acc + ABI.accDataLenOffset)) s := rfl

@@ -127,7 +127,8 @@ theorem handleCancelOrder_eq : handleCancelOrder = Ref.handleCancelOrder := by
   funext input s
   unfold handleCancelOrder Ref.handleCancelOrder
   simp only [LeanSVM.Verify.DslEvent.verifiedBody, unlinkQuery_run, Query.argByteAt, Query.byte, Query.word,
-    Query.tag, Query.size, Query.same, Query.writable, Query.signer, Query.check, Query.branch,
+    Query.tag, Query.size, Query.lamports,
+    Query.requireLamports, Query.same, Query.writable, Query.signer, Query.check, Query.branch,
     Key.ptr, LeanSVM.Verify.DslEvent.slot2]
   cases hP : parseStrict2 input PErr.aliasedAccounts s with
   | err e t => simp only [Bind.bind, SolanaM.bind, hP]
@@ -239,7 +240,8 @@ theorem handlePlaceOrder_eq : handlePlaceOrder = Ref.handlePlaceOrder := by
   funext input s
   unfold handlePlaceOrder Ref.handlePlaceOrder
   simp only [LeanSVM.Verify.DslEvent.verifiedBody, unlinkQuery_run, LeanSVM.Verify.VerifiedHandler.AccountSpec.check,
-    Query.argByteAt, Query.argAt, Query.byte, Query.word, Query.tag, Query.size, Query.same, Query.writable,
+    Query.argByteAt, Query.argAt, Query.byte, Query.word, Query.tag, Query.size, Query.lamports,
+    Query.requireLamports, Query.same, Query.writable,
     Query.signer, Query.check, Query.branch, Key.ptr, LeanSVM.Verify.DslEvent.slot2]
   cases hP : parseStrict2 input PErr.aliasedAccounts s with
   | err e t => simp only [Bind.bind, SolanaM.bind, hP]

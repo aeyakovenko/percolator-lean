@@ -23,6 +23,7 @@ open Percolator.GovernanceModule
 /-- A program-owned record: owner, exact size, magic. -/
 @[inline] def recQ {ι : Type} {l : Nat} (acc : ι) (size : UInt64) (magic : UInt32) : Query ι l Unit := do
   Query.check (← Query.same (.owner acc) .program) Err.illegalOwner
+  Query.check ((← Query.lamports acc) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size acc) == size) Err.invalidAccountData
   Query.check ((← Query.tag acc 0) == magic) GErr.badMagic
 
@@ -30,6 +31,7 @@ open Percolator.GovernanceModule
 @[inline] def sizedQ {ι : Type} {l : Nat} (acc : ι) (size : UInt64) : Query ι l Unit := do
   Query.check (← Query.writable acc) Err.invalidAccountData
   Query.check (← Query.same (.owner acc) .program) Err.illegalOwner
+  Query.check ((← Query.lamports acc) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size acc) == size) Err.invalidAccountData
 
 /-- `Query.add`, stated here so that `port.sh` can unfold it to `checkedAdd64`. -/

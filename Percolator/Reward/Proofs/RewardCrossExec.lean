@@ -23,6 +23,14 @@ open Percolator Percolator.RewardModule Percolator.Reward.Audit
 open Percolator.Reward.CrossAudit Percolator.Core Percolator.Core.Audit Percolator.Core.Impl
 open Percolator.Verify.TypedRewardModuleSpecs
 
+theorem startEpoch_epoch_live {c : Chain} {rewPid cfgKey epKey dex mkt rewAuth qMint dexVault qVault corePid : Pubkey}
+    {cfg0 ep0 dex0 mkt0 dv0 qv0 : ChainAcct}
+    (hLive : RewardLive c
+      (startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault splTokenProgId corePid))
+    (hPre : FeeFundedStartPreReady c rewPid corePid cfgKey epKey dex mkt rewAuth qMint dexVault qVault
+      cfg0 ep0 dex0 mkt0 dv0 qv0) : ep0.lamports ≠ 0 :=
+  hLive epKey (by simp [metaIsWritable, startEpochMetas]) ep0 hPre.2.2.1
+
 theorem startEpoch_linked_prefix {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewAuth
     qMint dexVault qVault : Pubkey} {cfg0 ep0 dex0 mkt0 dv0 qv0 : ChainAcct}
     {s0 : SvmState}
@@ -31,7 +39,7 @@ theorem startEpoch_linked_prefix {c : Chain} {rewPid corePid cfgKey epKey dex mk
       [] startEpochIx rewPid)
     (hPre : FeeFundedStartPreReady c rewPid corePid cfgKey epKey dex mkt rewAuth qMint dexVault qVault
       cfg0 ep0 dex0 mkt0 dv0 qv0)
-    (hMemEq : S.slots.sPre.mem = s0.mem) :
+    (hEpLam : ep0.lamports ≠ 0) (hMemEq : S.slots.sPre.mem = s0.mem) :
     Percolator.RewardModule.dispatch ACC_MEM_LO s0 =
       startEpochPullAndTail (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2)
         (S.slots.slotPtr 3) (S.slots.slotPtr 4) (S.slots.slotPtr 5) (S.slots.slotPtr 6)
@@ -162,6 +170,10 @@ theorem startEpoch_linked_prefix {c : Chain} {rewPid corePid cfgKey epKey dex mk
     bind_ok hCfgChk,
     bind_ok (pubkeyEq_fwd ((hOwn 1 (by omega)).trans ((hA1 ▸ hEpOwn).trans hPid.symm))),
     bind_ok (require_succeeds _ _ _ rfl),
+    bind_ok (show AccountView.lamports (S.slots.slotPtr 1) s0 = .ok ep0.lamports s0 by
+      change SvmStep.ok (s0.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset)) s0 = _
+      rw [hRd64Eq, (S.facts 1 (by omega)).lamports, hA1]),
+    bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr hEpLam)),
     bind_ok (hDL 1 (by omega)),
     bind_ok (require_succeeds _ _ _ (by
       rw [hA1, hEpSz]

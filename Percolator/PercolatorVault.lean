@@ -1065,6 +1065,11 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
     - NEVER allows revoking (`n < 6` fails!).
     - NEVER pauses deposits or withdrawals.
     - Rejects `272 B` mutable `PropAMM`, rejects `FEED_CUSTOM`, enforces safe spread/conf/util bounds!
+    - Requires lamports in the context. No `OracleAmmMatcher` instruction (init, quote, request exit, cancel exit)
+      closes a context, takes its lamports or changes its parameters, and only the owner program can take lamports,
+      so a context with lamports stays the same account. If `OracleAmmMatcher` ever gets an instruction that closes
+      a context or changes its parameters, this check is no longer enough.
+    - The vault trusts the matcher program named at its creation. That program can be any program.
     Accounts (6): `0. vault (W, S)`, `1. payer (unused)`, `2. vaultPfl (W)`, `3. vaultAuthPda`,
     `4. percProg`, `5. matcherCtx`. -/
 def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
@@ -1094,6 +1099,7 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
   SolanaM.require (mcCount >= 1 && mcCount <= MAX_LEGS && vCount >= 1 && vCount <= MAX_LEGS) VErr.marketNotAllowed
   checkSubsetMarketsLoop vData (mcData + OracleAmmMatcher.AmmOff.allowedMarkets) vCount 0 mcCount
   checkAmmNoCustomFeedLoop mcData 0 mcCount
+  SolanaM.require ((← AccountView.lamports mc) != 0) Err.accountNotRentExempt
   let baseSp  ← loadU64 mcData OracleAmmMatcher.AmmOff.baseSpreadBps
   let confM   ← loadU64 mcData OracleAmmMatcher.AmmOff.confMultBps
   let maxUtil ← loadU64 mcData OracleAmmMatcher.AmmOff.maxUtilBps

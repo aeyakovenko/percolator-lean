@@ -516,8 +516,8 @@ private theorem nv_step1_run {c1 : Chain} {d1 v1 : ChainAcct} (st0 : Step0State 
       simp only [nvMs1, initPortfolioMetas, List.getElem?_cons_zero, Option.some.injEq] at hm
       exact congrArg TxAccMeta.key hm.symm
   have hD1Mag0 : byteArrayReadU32 d1.data 0 = MAGIC_DEX := congrArg Dex.magic st0.hD1Struct
-  obtain ⟨t1, hDisp1⟩ := nv_initPortfolio_fwd hS1 st0.hd1 st0.hD1Own st0.hD1Sz hD1Mag0 st0.hc1Pfl rfl
-    (by decide +kernel) (by decide +kernel)
+  obtain ⟨t1, hDisp1⟩ := nv_initPortfolio_fwd hS1 st0.hd1 st0.hD1Own st0.hD1Sz hD1Mag0
+    (by simp [st0.hD1Lam]) (by decide +kernel) st0.hc1Pfl rfl (by decide +kernel) (by decide +kernel)
   have hOk1 : coreOk c1 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1 = true := coreOk_of_ok hDisp1
   have hInv2 : coreChainLedgerInv c2 abiVaultPid abiDexKey abiVaultKey :=
     (core_step_preserves_ledger st0.hInv1 hS1 hL1 hNe22 hNoSg hSc1).1

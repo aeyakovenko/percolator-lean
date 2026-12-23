@@ -55,6 +55,7 @@ open InitPos in
   check (← signer vault) Err.missingRequiredSignature
   check (← writable vault) Err.invalidAccountData
   check (← same (.owner vault) .program) Err.illegalOwner
+  check ((← lamports vault) != 0) Err.accountNotRentExempt
   check ((← size vault) == PvOff.size) Err.invalidAccountData
   check ((← tag vault 0) == 0) Err.accountAlreadyInitialized
 
@@ -125,6 +126,7 @@ open DepositPos in
   let amount ← arg 1
   check (amount > 0) PErr.invalidParams
   check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← lamports receipt) != 0) Err.accountNotRentExempt
   check ((← size receipt) == PvRecOff.size) Err.invalidAccountData
   return amount
 

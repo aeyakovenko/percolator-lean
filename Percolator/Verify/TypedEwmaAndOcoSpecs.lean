@@ -44,7 +44,7 @@ theorem limitMatcher_oco_cancel_clears_slot (input : Ptr) (s s' : SvmState)
   rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at h
   unfold Percolator.LimitMatcher.Ref.handleCancelOrder at h
   svm_symexec h
-  refine ⟨_, _, _, _, _, hparse, hreq_1, hreq_6, rfl, hreq_7, fun hNW => ?_⟩
+  refine ⟨_, _, _, _, _, hparse, hreq_1, hreq_7, rfl, hreq_8, fun hNW => ?_⟩
   unfold clearOrderSlot at h
   svm_symexec +split h
   all_goals exact zeroed hNW hzero
@@ -297,8 +297,8 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
   obtain ⟨_, s1, hV, h⟩ := step_bind h
   svm_symexec h
   exact ⟨_, _, _, _, _, _, _, s1, ⟨_, hparse⟩, hcursor, hcursor_1, hcursor_2,
-    hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_13,
-    hreq_14, hreq_15, hreq_16, hreq_17, by simpa using hreq_18⟩
+    hreq_3, hreq_4, hreq_5, hreq_8, hreq_9, hreq_10, hreq_11, rfl, hV, hreq_15,
+    hreq_16, hreq_17, hreq_18, hreq_19, by simpa using hreq_20⟩
 theorem ewmaOracle_terminal_monotonic (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :
     ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (mkt live ewo perc : AccountView)

@@ -395,6 +395,7 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
       ((Query.writable (l := l) i >>= fun b => Query.check b Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
        (Query.same (l := l) (.owner i) .program >>= fun b => Query.check b Err.illegalOwner) >>= fun _ =>
+       (Query.requireLamports (l := l) i) >>= fun _ =>
        (Query.size (l := l) i >>= fun v => Query.check (v >= sz) Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
        (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT)).run cur s =
@@ -404,6 +405,8 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
         let _ ← SolanaM.pure ()
         let _ ← (do let b ← pubkeyEq (cur.slot i).ownerPtr cur.pid
                     SolanaM.require b Err.illegalOwner)
+        let _ ← (do let lam ← AccountView.lamports (cur.slot i)
+                    SolanaM.require (lam != 0) Err.accountNotRentExempt)
         let _ ← (do let v ← AccountView.dataLen (cur.slot i)
                     SolanaM.require (v >= sz) Err.invalidAccountData)
         let _ ← SolanaM.pure ()
@@ -428,6 +431,10 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
   rw [hBO, hS3a] at h3
   obtain ⟨hOOk, hS3⟩ := check_run_iff.mp h3
   rw [hS3] at h
+  obtain ⟨_, sL, hL, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, hLam, hL⟩ := (bind_ok_iff ..).mp hL
+  cases hLam
+  rw [(check_run_iff.mp hL).2] at h
   obtain ⟨_, s4, h4, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨szR, s4a, hSz, h4⟩ := (bind_ok_iff ..).mp h4
   simp only [AccountView.dataLen, rawLoadU64, SvmStep.ok.injEq] at hSz

@@ -636,13 +636,13 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         have hNePR : realmKey ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.1
+          have hS := hG.2.2.2.1
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNePV : vaultKey ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.1
+          have hS := hG.2.2.2.1
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         refine realmEscrowSolvent_of_nonIncreasing hInv'
@@ -853,25 +853,25 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
         have hNe0R : realmKey ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := hG.2.2.2.2.1
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNe1R : realmKey ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.1
+          have hS := hG.2.2.2.2.2.2.2.2.1
           simp [Chain.acctOrEmpty, hR, hRSz] at hS
           exact absurd hS (by decide)
         have hNe0V : vaultKey ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := hG.2.2.2.2.1
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         have hNe1V : vaultKey ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.1
+          have hS := hG.2.2.2.2.2.2.2.2.1
           simp [Chain.acctOrEmpty, hV, hVSz] at hS
           exact absurd hS (by decide)
         refine realmEscrowSolvent_of_nonIncreasing hInv'
@@ -1046,7 +1046,7 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
     have hNePV : vaultKey ≠ prop.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.1
+      have hS := hG.2.2.2.1
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
     exact closeKept (acct_eq_of_frame (hFr.2 vaultKey hNePV) hV hVLam) rfl
@@ -1113,13 +1113,13 @@ theorem vaultCloseAuth_preserved (c : Chain) (pid vaultKey escAuth : Pubkey) (ms
     have hNe0V : vaultKey ≠ vetoProp.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.2.1
+      have hS := hG.2.2.2.2.1
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
     have hNe1V : vaultKey ≠ origProp.key := by
       intro hEq
       subst hEq
-      have hS := hG.2.2.2.2.2.2.1
+      have hS := hG.2.2.2.2.2.2.2.2.1
       simp [Chain.acctOrEmpty, hV, hVSz] at hS
       exact absurd hS (by decide)
     exact closeKept (acct_eq_of_frame (hFr.2.2 vaultKey hNe0V hNe1V) hV hVLam) rfl

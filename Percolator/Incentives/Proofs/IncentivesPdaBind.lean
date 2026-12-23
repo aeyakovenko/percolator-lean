@@ -192,7 +192,7 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
       (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).receiptKey).trans (hC.trans (by svm_struct_update))
   · intro validRec djRec
     by_cases hIsV : s.readU8 (AccountView.dataPtr target + IncentiveTarget.targetKindOff) = 0
-    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_22
+    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_26
       have hC := (copyPubkeyAt_spec validChk (by decide)
         (spansDisjoint_sub_left validRec (by decide)
           (spansDisjoint_sub_left validChk (by decide) djRec).symm).symm
@@ -200,8 +200,8 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
       exact (by svm_struct_update : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
         (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).owner).trans
         (hC.trans ((by svm_struct_update : readPubkey _ (AccountView.dataPtr receipt + 40) =
-          readPubkey s (AccountView.dataPtr receipt + 40)).trans hreq_22.symm))
-    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_22
+          readPubkey s (AccountView.dataPtr receipt + 40)).trans hreq_26.symm))
+    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_26
       have hC := (copyPubkeyAt_spec validChk (by decide)
         (spansDisjoint_sub_left validRec (by decide)
           (spansDisjoint_sub_left validChk (by decide) djRec).symm).symm
@@ -209,7 +209,7 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
       exact (by svm_struct_update : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
         (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).owner).trans
         (hC.trans ((by svm_struct_update : readPubkey _ (AccountView.dataPtr receipt + 48) =
-          readPubkey s (AccountView.dataPtr receipt + 48)).trans hreq_22.symm))
+          readPubkey s (AccountView.dataPtr receipt + 48)).trans hreq_26.symm))
 
 theorem applyGov_kind0_cfg_targetKey {input : Ptr} {s s' : SvmState}
     (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -308,7 +308,7 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
       svm_struct_update
     have hP : readPubkey s₈ v.2.2.2 = readPubkey s v.2.2.2 := by svm_struct_update
     rw [← hO, ← hP]
-    exact hreq_20
+    exact hreq_22
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       hreq_1, fun ⟨_, validApplied, validTarget, _, djAT, _⟩ =>
         ⟨fun h0 => absurd (hc_1.symm.trans h0) (by decide), ?_⟩⟩
@@ -330,11 +330,11 @@ theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
         GovProposal.read s (AccountView.dataPtr prop) := by svm_struct_update
     refine ⟨?_, ?_, ?_⟩
     · rw [← hO, ← hP]
-      exact hreq_18
+      exact hreq_20
     · rw [← hT, ← hCK]
       exact hkey
     · rw [← hTK, ← hPr]
-      exact hreq_22
+      exact hreq_25
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       hreq_1, fun _ => ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1⟩⟩
 
@@ -367,7 +367,7 @@ theorem veto_owners_cfg {input : Ptr} {s s' : SvmState}
     have hT := IncentiveTarget.read_congr validTarget fun x hx =>
       input_mem_kept hF₁ hHi x (Nat.not_lt_of_ge (Nat.le_trans validTarget.1 hx.1))
     rw [← hO, ← hP, ← hT, ← hCK]
-    exact ⟨hreq_11, hkey⟩
+    exact ⟨hreq_12, hkey⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1, hreq_1,
       fun _ abOwn abPid abCfg validTarget => ?_⟩
     have hO := input_pubkey_kept hF₁ hHi abOwn
@@ -376,7 +376,7 @@ theorem veto_owners_cfg {input : Ptr} {s s' : SvmState}
     have hT := IncentiveTarget.read_congr validTarget fun x hx =>
       input_mem_kept hF₁ hHi x (Nat.not_lt_of_ge (Nat.le_trans validTarget.1 hx.1))
     rw [← hO, ← hP, ← hT, ← hCK]
-    exact ⟨hreq_11, hkey⟩
+    exact ⟨hreq_12, hkey⟩
 
 theorem claimPrefix_owners {input : Ptr} {s mid : SvmState}
     {args : AccountView × AccountView × AccountView × AccountView × UInt64 × Ptr × UInt8}
@@ -392,7 +392,7 @@ theorem claimPrefix_owners {input : Ptr} {s mid : SvmState}
   unfold claimOpenSlot checkRec checkTokenProg at h
   simp only [bind_assoc] at h
   svm_symexec h
-  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, hparse, hcursor, hcursor_1, hreq_1, hreq_4, hreq_7⟩
+  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, hparse, hcursor, hcursor_1, hreq_1, hreq_5, hreq_9⟩
 
 theorem splV1_mintTo_auth_checks {mem mem' : UInt64 → UInt8} {inv : CpiInvocation}
     {mint tok auth : CpiAccountInfo} {rest : List CpiAccountInfo}

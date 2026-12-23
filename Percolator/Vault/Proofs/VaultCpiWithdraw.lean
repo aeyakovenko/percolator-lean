@@ -695,6 +695,12 @@ private theorem withdraw_eval_route {c : Chain} {ms : List TxAccMeta} {sg : List
     (PercolatorVault.withdrawClock (UInt64.ofNat ms.length)
       (S.slots.slotPtr 0) (S.slots.slotPtr 5) (S.slots.slotPtr 10)) p (sPreCpi S cpiH)) hCur
 
+private theorem lamports_sPreCpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler) {a : AccountView} {v : UInt64}
+    (h : AccountView.lamports a S.slots.sPre = .ok v S.slots.sPre) :
+    AccountView.lamports a (sPreCpi S cpiH) = .ok v (sPreCpi S cpiH) :=
+  congrArg (SvmStep.ok · (sPreCpi S cpiH)) (SvmStep.ok.inj h).1
+
 private theorem withdrawQuery_run_sPreCpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler)
     (h11 : 11 ≤ ms.length) (h9 : 9 ≤ ix.size) :
@@ -754,7 +760,8 @@ private theorem withdrawQuery_run_sPreCpi {c : Chain} {ms : List TxAccMeta} {sg 
         have h := hDec0.argByteAt o hf
         unfold loadU8 at h ⊢
         change SvmStep.ok _ (sPreCpi S cpiH) = _
-        exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) (SvmStep.ok.inj h).1 }
+        exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) (SvmStep.ok.inj h).1
+      lamports := fun i => lamports_sPreCpi S cpiH (hDec0.lamports i) }
   exact PercolatorVault.withdrawQuery.valid hDec
     (withdrawVault_bounded (UInt64.ofNat ms.length) _ h9)
 

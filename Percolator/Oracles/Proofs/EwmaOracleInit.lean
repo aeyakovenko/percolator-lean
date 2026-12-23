@@ -31,6 +31,7 @@ private theorem ewo_init_sf_step
         let sf ← AccountView.nextCursor (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 4)
         SolanaM.require ((← rawLoadU8 sf) == ABI.nonDupMarker) PErr.aliasedAccounts
+        SolanaM.require ((← AccountView.lamports sf) != 0) Err.accountNotRentExempt
         let settleFeed ← pure sf
         k settleFeed
       else do
@@ -196,6 +197,10 @@ private theorem ewo_init_sf_step
     split at hReq
     · rename_i hMk5
       cases hReq
+      obtain ⟨_, _, hLam, hSF⟩ := step_bind hSF
+      cases hLam
+      obtain ⟨_, _, hLive, hSF⟩ := step_bind hSF
+      cases ((require_ok_iff ..).mp hLive).2
       obtain ⟨_, _, hP, hSF⟩ := step_bind hSF
       cases hP
       have hP5Acc : ACC_MEM_LO.toNat ≤ (accPtr ACC_MEM_LO
@@ -373,8 +378,8 @@ private theorem initEwma_ok_preconds
     rw [hI0.2.2.2.2.1, serializeTx_progId_eq c _ sg ix pid hB] at hreq_5
     exact hreq_5
   have hCfgSz : (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat := by
-    rw [hI0.2.2.2.2.2.2.1] at hreq_6
-    have hT := congrArg UInt64.toNat hreq_6
+    rw [hI0.2.2.2.2.2.2.1] at hreq_8
+    have hT := congrArg UInt64.toNat hreq_8
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := hI0.2.1
                                                   omega)] at hT
     exact hT
@@ -383,7 +388,7 @@ private theorem initEwma_ok_preconds
       sg ix pid hB (j := 0) (by simp) hnd0 0 (by
         simp only [List.getElem_cons_zero, hCfgSz]
         decide)
-    simpa [readEwma, EwoOff.magic] using hR.symm.trans hreq_7
+    simpa [readEwma, EwoOff.magic] using hR.symm.trans hreq_9
   have hPercExec : (c.acctOrEmpty percProg.key).executable = true := by
     have hSlot2 := hv.slotsValid 2 (by simp [hSpLen])
     unfold ValidAccSlot at hSlot2
@@ -395,14 +400,14 @@ private theorem initEwma_ok_preconds
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hF2
     change (serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg ix pid).readU8
       (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 2 +
-        ABI.accIsExecutableOffset) ≠ 0 at hreq_8
-    rw [hEx3, hF2] at hreq_8
+        ABI.accIsExecutableOffset) ≠ 0 at hreq_10
+    rw [hEx3, hF2] at hreq_10
     cases hEx : (c.acctOrEmpty percProg.key).executable
-    · simp [hEx] at hreq_8
+    · simp [hEx] at hreq_10
     · rfl
   have hPercNePid : percProg.key ≠ pid := by
-    rw [hI2.2.2.2.1, serializeTx_progId_eq c _ sg ix pid hB] at hreq_9
-    exact hreq_9
+    rw [hI2.2.2.2.1, serializeTx_progId_eq c _ sg ix pid hB] at hreq_11
+    exact hreq_11
   have hModeEq : (serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest)
       sg ix pid).readU8 (afterAccsPtr ACC_MEM_LO
       (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) + 8 + 2) =
@@ -440,10 +445,10 @@ private theorem initEwma_ok_preconds
       sg ix pid).readU64 (afterAccsPtr ACC_MEM_LO
       (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) + 8 + 56) =
       byteArrayReadU64 ix 56 := ix_readU64 (pid := pid) hB (off := 56) (by omega)
-  have hAgeLe : byteArrayReadU64 ix 8 ≤ 9000 := hAgeEq ▸ hreq_10
-  have hSAgeLe : byteArrayReadU64 ix 56 ≤ 9000 := hSAgeEq ▸ hreq_11
+  have hAgeLe : byteArrayReadU64 ix 8 ≤ 9000 := hAgeEq ▸ hreq_12
+  have hSAgeLe : byteArrayReadU64 ix 56 ≤ 9000 := hSAgeEq ▸ hreq_13
   have hBandLe : (Percolator.Oracles.Audit.byteArrayReadU16 ix 5).toUInt64 ≤ BPS_DEN :=
-    hBandEq ▸ hreq_12
+    hBandEq ▸ hreq_14
   -- Step over `verifyEwoPda`
   have hBumpEq : (serializeTx c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest)
       sg ix pid).readU8 (afterAccsPtr ACC_MEM_LO
@@ -560,8 +565,8 @@ private theorem initEwma_ok_preconds
     have h2 := hS1Pk _ (by rw [hK2]
                            omega) (by rw [hK2]
                                       omega)
-    rw [h1, h2, hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_13
-    exact hreq_13
+    rw [h1, h2, hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_15
+    exact hreq_15
   have hMktSz : (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat := by
     have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
     have hP80 : (accPtr ACC_MEM_LO
@@ -573,8 +578,8 @@ private theorem initEwma_ok_preconds
     have h1 := hS1U64 (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3 +
         ABI.accDataLenOffset) (by omega) (by omega)
-    rw [h1, hI3.2.2.2.2.2.2.1] at hreq_14
-    have hT := congrArg UInt64.toNat hreq_14
+    rw [h1, hI3.2.2.2.2.2.2.1] at hreq_16
+    have hT := congrArg UInt64.toNat hreq_16
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := hI3.2.1
                                                   omega)] at hT
     exact hT
@@ -601,7 +606,7 @@ private theorem initEwma_ok_preconds
         simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
         decide)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
-    simpa [MktOff.magic] using (h1.trans h2).symm.trans hreq_15
+    simpa [MktOff.magic] using (h1.trans h2).symm.trans hreq_17
   have hMktStat : byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat =
       STATUS_ACTIVE := by
     have h1 := hS1U8 _ (by rw [hMktOff 4 (by decide)]
@@ -613,7 +618,7 @@ private theorem initEwma_ok_preconds
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
     have hSt4 : MktOff.status.toNat = 4 := rfl
     rw [hSt4]
-    exact (h1.trans h2).symm.trans hreq_16
+    exact (h1.trans h2).symm.trans hreq_18
   have hMktOa : byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.oracleAuth.toNat =
       ewoPda.key := by
     have h464 : MktOff.size.toNat = 464 := rfl
@@ -632,14 +637,14 @@ private theorem initEwma_ok_preconds
         decide)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hR
     rw [show MktOff.oracleAuth = UInt64.ofNat MktOff.oracleAuth.toNat from rfl,
-      h1, h2, hR, hI1.2.2.2.1] at hreq_17
-    exact hreq_17
+      h1, h2, hR, hI1.2.2.2.1] at hreq_19
+    exact hreq_19
   have hModeOk : byteArrayRead ix 2 = MODE_AFTER_HOURS ∨ byteArrayRead ix 2 = MODE_TERMINAL :=
-    hModeEq ▸ hreq_18
-  have hFkLe : byteArrayRead ix 3 ≤ FEED_SWITCHBOARD := hFkEq ▸ hreq_19
-  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 8 := hAgeEq ▸ hreq_20.1.1.1
-  have hHorGe1 : 1 ≤ byteArrayReadU64 ix 24 := hHorEq ▸ hreq_20.1.2
-  have hHorLe : byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS := hHorEq ▸ hreq_20.2
+    hModeEq ▸ hreq_20
+  have hFkLe : byteArrayRead ix 3 ≤ FEED_SWITCHBOARD := hFkEq ▸ hreq_21
+  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 8 := hAgeEq ▸ hreq_22.1.1.1
+  have hHorGe1 : 1 ≤ byteArrayReadU64 ix 24 := hHorEq ▸ hreq_22.1.2
+  have hHorLe : byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS := hHorEq ▸ hreq_22.2
   -- Step past optional `if mode == MODE_TERMINAL` check (join-point in `do`, preserves `s1`)
   have hAfterTerm : (do
       let initMark ← loadU64 (dataPtr (accPtr ACC_MEM_LO
@@ -668,6 +673,7 @@ private theorem initEwma_ok_preconds
           let sf ← AccountView.nextCursor (accPtr ACC_MEM_LO
             (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 4)
           SolanaM.require ((← rawLoadU8 sf) == ABI.nonDupMarker) PErr.aliasedAccounts
+          SolanaM.require ((← AccountView.lamports sf) != 0) Err.accountNotRentExempt
           pure sf
         else pure (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 4)
@@ -836,8 +842,8 @@ private theorem initEwma_ok_preconds
       ((byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.fundingCfg.toNat >>> 48) &&& 0xFFFF)
       (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.tradeFeeBps.toNat)
       (byteArrayReadU64 ix 24) = true := by
-    rw [hMoveEq, hFCfgEq, hFeeEq, hHorEq] at hreq_23
-    exact hreq_23
+    rw [hMoveEq, hFCfgEq, hFeeEq, hHorEq] at hreq_25
+    exact hreq_25
   have hDisjSlot : ∀ (j : Nat) (hj : j < (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest).length)
       (hne : 0 ≠ j)
       (hndj : ((txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg)[j]'(hSpLen ▸ hj)).isDup = false)

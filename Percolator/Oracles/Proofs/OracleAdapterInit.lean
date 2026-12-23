@@ -75,6 +75,12 @@ private theorem WritesInSpan.loadU64 {base : Ptr} {len : Nat} (p o : Ptr) :
     cases h
     rfl
 
+private theorem WritesInSpan.lamports {base : Ptr} {len : Nat} (v : AccountView) :
+    WritesInSpan base len (AccountView.lamports v) :=
+  WritesInSpan.of_state_eq fun _ _ _ h => by
+    cases h
+    rfl
+
 private theorem WritesInSpan.nextCursor {base : Ptr} {len : Nat} (v : AccountView) :
     WritesInSpan base len (AccountView.nextCursor v) :=
   WritesInSpan.of_state_eq fun s _ u h => ((nextCursor_ok_iff v _ s u).mp h).1
@@ -223,6 +229,7 @@ private theorem initAdapter_writes_and_post
         SolanaM.require (qFeedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
         let qFeed ← AccountView.nextCursor feed
         SolanaM.require ((← rawLoadU8 qFeed) == ABI.nonDupMarker) PErr.aliasedAccounts
+        SolanaM.require ((← AccountView.lamports qFeed) != 0) Err.accountNotRentExempt
         pubkeyCopy (aData + AdpOff.quoteFeed)      (AccountView.keyPtr qFeed)
         pubkeyCopy (aData + AdpOff.quoteFeedOwner) (AccountView.ownerPtr qFeed)
         flags := flags ||| FLAG_HAS_QUOTE
@@ -301,6 +308,7 @@ private theorem initAdapter_writes_and_post
         SolanaM.require (qFeedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
         let qFeed ← AccountView.nextCursor feed
         SolanaM.require ((← rawLoadU8 qFeed) == ABI.nonDupMarker) PErr.aliasedAccounts
+        SolanaM.require ((← AccountView.lamports qFeed) != 0) Err.accountNotRentExempt
         pubkeyCopy (aData + AdpOff.quoteFeed)      (AccountView.keyPtr qFeed)
         pubkeyCopy (aData + AdpOff.quoteFeedOwner) (AccountView.ownerPtr qFeed)
         flags := flags ||| FLAG_HAS_QUOTE
@@ -395,6 +403,8 @@ private theorem initAdapter_writes_and_post
         AccountView.nextCursor feed >>= fun qFeed =>
         rawLoadU8 qFeed >>= fun d =>
         SolanaM.require (d == ABI.nonDupMarker) PErr.aliasedAccounts >>= fun _ =>
+        AccountView.lamports qFeed >>= fun live =>
+        SolanaM.require (live != 0) Err.accountNotRentExempt >>= fun _ =>
         pubkeyCopy (aData + AdpOff.quoteFeed) (AccountView.keyPtr qFeed) >>= fun _ =>
         pubkeyCopy (aData + AdpOff.quoteFeedOwner) (AccountView.ownerPtr qFeed) >>= fun _ =>
         (if ix.len ≥ 92 then
@@ -412,6 +422,8 @@ private theorem initAdapter_writes_and_post
         (ReachFin.bind (WritesInSpan.require _ _) fun _ =>
          ReachFin.bind (WritesInSpan.nextCursor _) fun qFeed =>
          ReachFin.bind (WritesInSpan.rawLoadU8 _) fun _ =>
+         ReachFin.bind (WritesInSpan.require _ _) fun _ =>
+         ReachFin.bind (WritesInSpan.lamports _) fun _ =>
          ReachFin.bind (WritesInSpan.require _ _) fun _ =>
          ReachFin.bind (WritesInSpan.pubkeyCopy hNW _ (by
              change 192 + 32 ≤ _
@@ -638,24 +650,24 @@ private theorem initAdapter_ok_preconds
       (accPtr ACC_MEM_LO (txAccSpecs c (adp :: admin :: percProg :: mkt :: feed :: rest) sg) 0 + ABI.accDataLenOffset) =
       UInt64.ofNat (c.acctOrEmpty adp.key).data.size := hI0.2.2.2.2.2.2.1
   have hAdpValidSz : validAdapterSize (c.acctOrEmpty adp.key).data.size.toUInt64 = true := by
-    simpa [hAdpSzEq, Nat.toUInt64] using hreq_6
+    simpa [hAdpSzEq, Nat.toUInt64] using hreq_8
   have hAdpSzCases : (c.acctOrEmpty adp.key).data.size = 312 ∨
       (c.acctOrEmpty adp.key).data.size = 328 :=
     validAdapterSize_cases (by
         have := hI0.2.1
-        omega) (by simpa [hAdpSzEq] using hreq_6)
+        omega) (by simpa [hAdpSzEq] using hreq_8)
   have hAdpMagic0 : (readAdapter (c.acctOrEmpty adp.key).data).magic = 0 := by
     have hR := serializeTx_slot_readU32 c (adp :: admin :: percProg :: mkt :: feed :: rest)
       sg ix pid hB (j := 0) (by simp) hnd0 0 (by
         simp only [List.getElem_cons_zero]
         omega)
-    simpa [readAdapter, AdpOff.magic] using hR.symm.trans hreq_7
+    simpa [readAdapter, AdpOff.magic] using hR.symm.trans hreq_9
   have hMktOwn : (c.acctOrEmpty mkt.key).owner = percProg.key := by
-    rw [hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_8
-    exact hreq_8
+    rw [hI3.2.2.2.2.1, hI2.2.2.2.1] at hreq_10
+    exact hreq_10
   have hMktSz : (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat := by
-    rw [hI3.2.2.2.2.2.2.1] at hreq_9
-    have hT := congrArg UInt64.toNat hreq_9
+    rw [hI3.2.2.2.2.2.2.1] at hreq_11
+    have hT := congrArg UInt64.toNat hreq_11
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
         have := hI3.2.1
         omega)] at hT
@@ -665,14 +677,14 @@ private theorem initAdapter_ok_preconds
       sg ix pid hB (j := 3) (by simp) hnd3 MktOff.magic.toNat (by
         simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
         decide)
-    simpa only [List.getElem_cons_succ, List.getElem_cons_zero] using hR.symm.trans hreq_10
+    simpa only [List.getElem_cons_succ, List.getElem_cons_zero] using hR.symm.trans hreq_12
   have hMktStat : byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat ≠ STATUS_TOMBSTONED := by
     have hR := serializeTx_slot_readU8 c (adp :: admin :: percProg :: mkt :: feed :: rest)
       sg ix pid hB (j := 3) (by simp) hnd3 MktOff.status.toNat (by
         simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
         decide)
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hR
-    exact fun hc => hreq_11 (hR.trans hc)
+    exact fun hc => hreq_13 (hR.trans hc)
   have hMktOa : byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.oracleAuth.toNat ≠ Pubkey.zero := by
     have hR := serializeTx_slot_readPubkey c (adp :: admin :: percProg :: mkt :: feed :: rest)
       sg ix pid hB (j := 3) (by simp) hnd3 MktOff.oracleAuth.toNat (by
@@ -682,7 +694,7 @@ private theorem initAdapter_ok_preconds
     rw [← hR]
     unfold readPubkey
     exact (u64_or4_ne_zero_iff _ _ _ _).mp (by
-      simpa [MktOff.oracleAuth, UInt64.add_assoc] using hreq_12)
+      simpa [MktOff.oracleAuth, UInt64.add_assoc] using hreq_14)
   have hFtEq : (serializeTx c (adp :: admin :: percProg :: mkt :: feed :: rest) sg ix pid).readU8
       (afterAccsPtr ACC_MEM_LO (txAccSpecs c (adp :: admin :: percProg :: mkt :: feed :: rest) sg) + 8 + 2) =
       byteArrayRead ix 2 := ix_readU8 (pid := pid) hB (off := 2) (by omega)
@@ -695,11 +707,11 @@ private theorem initAdapter_ok_preconds
   have hFundEq : (serializeTx c (adp :: admin :: percProg :: mkt :: feed :: rest) sg ix pid).readU64
       (afterAccsPtr ACC_MEM_LO (txAccSpecs c (adp :: admin :: percProg :: mkt :: feed :: rest) sg) + 8 + 20) =
       byteArrayReadU64 ix 20 := ix_readU64 (pid := pid) hB (off := 20) (by omega)
-  have hFtLe : byteArrayRead ix 2 ≤ FEED_SWITCHBOARD := hFtEq ▸ hreq_13
-  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 4 := hAgeEq ▸ hreq_14.1.1.1
-  have hAgeLe : byteArrayReadU64 ix 4 ≤ MAX_ORACLE_STALENESS := hAgeEq ▸ hreq_14.1.1.2
-  have hConfLe : byteArrayReadU64 ix 12 ≤ BPS_DEN := hConfEq ▸ hreq_14.1.2
-  have hFundLe : byteArrayReadU64 ix 20 ≤ BPS_DEN := hFundEq ▸ hreq_14.2
+  have hFtLe : byteArrayRead ix 2 ≤ FEED_SWITCHBOARD := hFtEq ▸ hreq_15
+  have hAgeGe1 : 1 ≤ byteArrayReadU64 ix 4 := hAgeEq ▸ hreq_16.1.1.1
+  have hAgeLe : byteArrayReadU64 ix 4 ≤ MAX_ORACLE_STALENESS := hAgeEq ▸ hreq_16.1.1.2
+  have hConfLe : byteArrayReadU64 ix 12 ≤ BPS_DEN := hConfEq ▸ hreq_16.1.2
+  have hFundLe : byteArrayReadU64 ix 20 ≤ BPS_DEN := hFundEq ▸ hreq_16.2
   have hPythAndSuffix :
       (60 ≤ ix.size → byteArrayRead ix 2 = FEED_PYTH_V2 → byteArrayReadPubkey ix 28 ≠ Pubkey.zero) ∧
       (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
@@ -804,6 +816,7 @@ private theorem initAdapter_ok_preconds
             let qFeed ← AccountView.nextCursor (accPtr ACC_MEM_LO (txAccSpecs c
                 (adp :: admin :: percProg :: mkt :: feed :: rest) sg) 4)
             SolanaM.require ((← rawLoadU8 qFeed) == ABI.nonDupMarker) PErr.aliasedAccounts
+            SolanaM.require ((← AccountView.lamports qFeed) != 0) Err.accountNotRentExempt
             pubkeyCopy (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c
                 (adp :: admin :: percProg :: mkt :: feed :: rest) sg) 0) + AdpOff.quoteFeed)
               (AccountView.keyPtr qFeed)
@@ -964,17 +977,14 @@ private theorem initAdapter_ok_preconds
       obtain ⟨_, _, hf3, hOk⟩ := step_bind hOk
       cases hf3
       obtain ⟨_, wMid, hFidReq, hOk⟩ := step_bind hOk
-      unfold SolanaM.require at hFidReq
-      split at hFidReq
-      · rename_i hFidNz
-        cases hFidReq
-        refine ⟨fun h60 _ => ?_, hSuffixOf rfl hOk⟩
-        have hR := ix_readPubkey (pid := pid) hB (off := 28) (by omega)
-        rw [← hR]
-        unfold readPubkey
-        exact (u64_or4_ne_zero_iff _ _ _ _).mp (by
-          simpa [UInt64.add_assoc, bne_iff_ne] using hFidNz)
-      · cases hFidReq
+      obtain ⟨hFidNz, hMid⟩ := (require_ok_iff ..).mp hFidReq
+      cases hMid
+      refine ⟨fun h60 _ => ?_, hSuffixOf rfl hOk⟩
+      have hR := ix_readPubkey (pid := pid) hB (off := 28) (by omega)
+      rw [← hR]
+      unfold readPubkey
+      exact (u64_or4_ne_zero_iff _ _ _ _).mp (by
+        simpa [UInt64.add_assoc, bne_iff_ne] using hFidNz)
     · rename_i hCond
       refine ⟨fun h60 hPy => False.elim (hCond ?_), hSuffixOf rfl hOk⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]

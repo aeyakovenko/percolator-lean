@@ -305,6 +305,10 @@ theorem oracleAmmInitPinsPortfolioMarketsAndFrame_proved :
           rw [ReadOnly.pubkeyEq' _ _ h9] at hCopy
           obtain ⟨_, _, hR5, hCopy⟩ := step_bind hCopy
           rw [ReadOnly.require _ _ hR5] at hCopy
+          obtain ⟨_, _, hLm, hCopy⟩ := step_bind hCopy
+          rw [ReadOnly.lamports _ hLm] at hCopy
+          obtain ⟨_, _, hRL, hCopy⟩ := step_bind hCopy
+          rw [ReadOnly.require _ _ hRL] at hCopy
           obtain ⟨_, _, h10, hCopy⟩ := step_bind hCopy
           rw [(SvmStep.ok.inj h10).2.symm] at hCopy
           obtain ⟨_, _, hR6, _⟩ := step_bind hCopy

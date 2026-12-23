@@ -152,7 +152,7 @@ theorem startWindDownRejectsFresh_proved : StartWindDownRejectsFresh := by
       (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
     rw [hEnH]
     rintro ⟨fs, ev, hEval⟩
-    obtain ⟨_, _, _, _, _, hAct, hStale, _, _⟩ := (Percolator.Verify.WindDown.allowed ..).mp hEval
+    obtain ⟨_, _, _, _, _, _, hAct, hStale, _, _⟩ := (Percolator.Verify.WindDown.allowed ..).mp hEval
     have hEq : (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))).acct 0 =
         c.acctOrEmpty mkt.key := rfl
     rw [hEq] at hAct hStale
@@ -180,7 +180,7 @@ private theorem dispatch_op22 {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
   dispatch_op22_slots S.slots hIx hOp
 
 private theorem mkPortfolioSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
-    (hWr : x.writable i = true) (hOwn : (x.acct i).owner = x.pid)
+    (hWr : x.writable i = true) (hOwn : (x.acct i).owner = x.pid) (hLam : (x.acct i).lamports ≠ 0)
     (hSz : UInt64.ofNat (x.acct i).data.size = PflOff.size)
     (hMag : byteArrayReadU32 (x.acct i).data 0 = MAGIC_PORTFOLIO) :
     portfolioSpec.Sat x i :=
@@ -194,7 +194,8 @@ private theorem mkPortfolioSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
     tag      := fun off exp h => by
       simp only [portfolioSpec, Option.some.injEq, Prod.mk.injEq] at h
       rcases h with ⟨rfl, rfl⟩
-      exact hMag }
+      exact hMag
+    lamports := fun _ => hLam }
 
 private theorem mkSignerSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
     (hSig : x.signer i = true) : signerSpec.Sat x i :=
@@ -203,11 +204,12 @@ private theorem mkSignerSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
     owner    := trivial
     minSize  := fun h => by cases h
     magic    := fun _ _ h => by cases h
-    tag      := fun _ _ h => by cases h }
+    tag      := fun _ _ h => by cases h
+    lamports := fun h => by cases h }
 
 private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contract.Words) (ev : DeclEvent) :
     clearMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) ↔
-      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
+      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ (x.acct 0).lamports ≠ 0 ∧
       UInt64.ofNat (x.acct 0).data.size = PflOff.size ∧
       byteArrayReadU32 (x.acct 0).data 0 = MAGIC_PORTFOLIO ∧
       x.signer 1 = true ∧
@@ -224,17 +226,17 @@ private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contra
   · rintro ⟨hIx, _, ⟨⟨hP, hS, _⟩, hRead⟩, _, _, rfl, rfl⟩
     svm_query_ok [PortfolioHeader.ownerOff] at hRead
     obtain ⟨_, hSz, hOwnEq⟩ := hRead
-    exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
+    exact ⟨hIx, hP.writable rfl, hP.owner, hP.lamports rfl, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
       hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl, rfl⟩
-  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
-    refine ⟨hIx, (), ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
+  · rintro ⟨hIx, hWr, hOwn, hLam, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
+    refine ⟨hIx, (), ⟨⟨mkPortfolioSpecSat hWr hOwn hLam hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
       (), rfl, rfl, rfl⟩
     svm_query_ok [PortfolioHeader.ownerOff]
     exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
 private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contract.Words) (ev : DeclEvent) :
     bindMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) ↔
-      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
+      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ (x.acct 0).lamports ≠ 0 ∧
       UInt64.ofNat (x.acct 0).data.size = PflOff.size ∧
       byteArrayReadU32 (x.acct 0).data 0 = MAGIC_PORTFOLIO ∧
       x.signer 1 = true ∧
@@ -254,10 +256,10 @@ private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contrac
     have hKeq : k = k' := Except.ok.inj hComp
     subst hKeq
     subst hK
-    exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
+    exact ⟨hIx, hP.writable rfl, hP.owner, hP.lamports rfl, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
       hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl, rfl⟩
-  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
-    refine ⟨hIx, x.key 2, ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
+  · rintro ⟨hIx, hWr, hOwn, hLam, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
+    refine ⟨hIx, x.key 2, ⟨⟨mkPortfolioSpecSat hWr hOwn hLam hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
       x.key 2, rfl, rfl, rfl⟩
     svm_query_ok [readKey, PortfolioHeader.ownerOff]
     exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
@@ -391,7 +393,7 @@ theorem setMatcherRejectsUnsigned_proved : SetMatcherRejectsUnsigned := by
         (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
       rw [hEn]
       rintro ⟨fs, ev, hEv⟩
-      obtain ⟨_, _, _, _, _, hSig, _, _, _⟩ := (bindMatcher_eval_ok_iff ..).mp hEv
+      obtain ⟨_, _, _, _, _, _, hSig, _, _, _⟩ := (bindMatcher_eval_ok_iff ..).mp hEv
       exact hNotSig (decide_eq_true_eq.mp hSig)
     exact Query.Update.outcome_rollback_of_disabled hDis hRef
   · have hLen2 : ms.length = 2 := by
@@ -406,7 +408,7 @@ theorem setMatcherRejectsUnsigned_proved : SetMatcherRejectsUnsigned := by
         (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
       rw [hEn]
       rintro ⟨fs, ev, hEv⟩
-      obtain ⟨_, _, _, _, _, hSig, _, _, _⟩ := (clearMatcher_eval_ok_iff ..).mp hEv
+      obtain ⟨_, _, _, _, _, _, hSig, _, _, _⟩ := (clearMatcher_eval_ok_iff ..).mp hEv
       exact hNotSig (decide_eq_true_eq.mp hSig)
     exact Query.Update.outcome_rollback_of_disabled hDis hRef
 
@@ -484,7 +486,7 @@ theorem setMatcher_forward_proved :
         (PortfolioHeader.matcherCtxOff + 24, (x.key 2).w3)], DeclEvent.silent) := by
     apply (bindMatcher_eval_ok_iff x _ _).mpr
     refine ⟨hIx, by simp [x, Query.inputs, prefixIndex, ms, bindMatcherMetas, metaIsWritable],
-      hX0 ▸ hOwn, ?_, hX0 ▸ hMag,
+      hX0 ▸ hOwn, hX0 ▸ hLam, ?_, hX0 ▸ hMag,
       by simp [x, Query.inputs, prefixIndex, ms, bindMatcherMetas],
       hX0 ▸ hX1 ▸ hPflOwn, rfl, rfl⟩
     rw [hX0, hSz]

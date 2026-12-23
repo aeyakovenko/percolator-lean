@@ -233,6 +233,8 @@ theorem ewmaOracle_layout_sizes_valid :
   Query.check (← Query.signer 0) Err.missingRequiredSignature
   Query.check (← Query.writable 0) Err.invalidAccountData
   Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  Query.check ((← Query.lamports 0) != 0) Err.accountNotRentExempt
+  Query.check ((← Query.lamports 4) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size 0) == EwoOff.size) Err.invalidAccountData
   Query.check ((← Query.tag 0 EwoOff.magic) == 0) Err.accountAlreadyInitialized
 
@@ -333,6 +335,7 @@ structure InitOut where
   let settleFeed ← if n >= 6 then do
       let sf ← AccountView.nextCursor liveFeed
       SolanaM.require ((← rawLoadU8 sf) == ABI.nonDupMarker) PErr.aliasedAccounts
+      SolanaM.require ((← AccountView.lamports sf) != 0) Err.accountNotRentExempt
       pure sf
     else pure liveFeed
 

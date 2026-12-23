@@ -284,6 +284,8 @@ private theorem handleDeposit_peel_prefix {c : Chain} {pid : Pubkey} {ms : List 
   obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   obtain ⟨_, hRun⟩ := pure_bind_peel PureOp.pureM hRun
   obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
+  obtain ⟨_, hRun⟩ := pure_bind_peel PureOp.pureM hRun
+  obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   replace hRun := SvmPeel.bind_loadU32_ok hRun
   have hAmtEq : (sPreCpi S cpiH).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1) =
       byteArrayReadU64 ix 1 := by

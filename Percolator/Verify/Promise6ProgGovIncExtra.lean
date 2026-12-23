@@ -188,11 +188,15 @@ private theorem pure_query_writable {ι : Type} {l : Nat} {i : ι} {cur : Query.
 private theorem pure_query_signer {ι : Type} {l : Nat} {i : ι} {cur : Query.Cursor ι} :
     PureM ((Query.signer (l := l) i).run cur) := pure_isSigner
 
+private theorem pure_query_requireLamports {ι : Type} {l : Nat} {i : ι} {err : UInt64} {cur : Query.Cursor ι} :
+    PureM ((Query.requireLamports (l := l) i err).run cur) :=
+  PureM.bind (fun _ _ _ h => PureM.lamports _ _ _ _ h) fun _ => fun _ _ _ h => PureM.require _ _ _ _ _ h
+
 private theorem pure_spec_check {ι : Type} {n : Nat} {spec : AccountSpec ι} {i : ι}
     {cur : Query.Cursor ι} : PureM ((spec.check (l := n) i).run cur) := by
   unfold AccountSpec.check
   refine pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ =>
-    pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => ?_
+    pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => ?_
   · cases spec.writable
     · exact pure_query_pure
     · exact pure_query_bind pure_query_writable fun _ => pure_query_check
@@ -204,6 +208,9 @@ private theorem pure_spec_check {ι : Type} {n : Nat} {spec : AccountSpec ι} {i
     · exact pure_query_bind pure_query_same fun _ => pure_query_check
     · exact pure_query_bind pure_query_same fun _ => pure_query_check
     · exact pure_query_bind pure_query_same fun _ => pure_query_check
+  · cases spec.owner
+    · exact pure_query_pure
+    all_goals exact pure_query_requireLamports
   · split
     · exact pure_query_bind pure_query_size fun _ => pure_query_check
     · exact pure_query_pure
@@ -251,6 +258,8 @@ private theorem propWritableSpec_ok {ι : Type} {n : Nat} {i : ι} {cur : Query.
   have hOwn : readPubkey s (AccountView.ownerPtr (cur.slot i)) = readPubkey s cur.pid := by
     have hPe := (pubkeyEq_ok_iff (AccountView.ownerPtr (cur.slot i)) cur.pid eqB s s3a).mp hEq
     exact of_decide_eq_true (hPe.1.symm.trans hEqTrue)
+  obtain ⟨_, sL, hL, h4⟩ := (bind_ok_iff ..).mp h4
+  rw [show sL = s from pure_query_requireLamports _ _ _ hL] at h4
   obtain ⟨_, s4, h4a, _⟩ := (bind_ok_iff ..).mp h4
   have hPos : GovProposal.size > 0 := by decide
   simp only [hPos, ↓reduceIte] at h4a

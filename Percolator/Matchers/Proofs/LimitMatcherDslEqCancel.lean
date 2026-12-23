@@ -19,7 +19,8 @@ theorem handleCancelAll_eq : handleCancelAll = Ref.handleCancelAll := by
   unfold handleCancelAll Ref.handleCancelAll
   simp only [clearAllOrdersLoop_fun, LeanSVM.Verify.DslEvent.verifiedBody,
     LeanSVM.Verify.VerifiedHandler.AccountSpec.check, Query.argByteAt, Query.argAt, Query.byte, Query.word,
-    Query.tag, Query.size, Query.same, Query.writable, Query.signer, Query.check, Query.branch, Key.ptr,
+    Query.tag, Query.size, Query.lamports,
+    Query.requireLamports, Query.same, Query.writable, Query.signer, Query.check, Query.branch, Key.ptr,
     LeanSVM.Verify.DslEvent.slot2, Dsl.signerSpec, Dsl.bookSpec, Dsl.bookChecks]
   refine bind_congr_fun _ _ _ fun r => ?_
   obtain ⟨ctx, owner, ix, progId⟩ := r

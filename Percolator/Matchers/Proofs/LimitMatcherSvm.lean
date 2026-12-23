@@ -446,7 +446,7 @@ theorem initBook_svm
     rw [u64_add_toNat_noWrap (by
       rw [h88]
       omega), h88]
-  exact ⟨hreq, hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8,
+  exact ⟨hreq, hreq_1, hreq_2, hreq_3, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9,
     initBook_tail_svm (by omega) hOwnFit hProgFit hDexFit hOwnDisj hProgDisj hDexDisj
       hzero hs₂ hs₃ hcopy hcopy_1 hcopy_2⟩
 
@@ -611,7 +611,7 @@ theorem placeOrder_svm
     · rename_i hEq
       simpa only [hEq, Bool.false_eq_true, ↓reduceIte] using hAfterOtype
   obtain ⟨_, s3, hClr, hOk⟩ := step_bind hClearAndRest
-  have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_7
+  have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_8
   obtain ⟨_, _, _, hOutClr⟩ := clearOrderSlot_spec (by omega) hSlot8 hClr
   have hOp : (orderPtrAt d (s.readU8 (ix.ptr + 1)).toUInt64).toNat =
       d.toNat + 256 + (s.readU8 (ix.ptr + 1)).toUInt64.toNat * 80 :=
@@ -733,8 +733,8 @@ theorem placeOrder_svm
     intro k hk
     have hX := u64_add_ofNat_toNat_noWrap (a := op + offR) (k := k) (by omega)
     exact writeU64_mem_outside (by omega) (by omega)
-  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, UInt64.le_iff_toNat_le.mp hreq,
-    hSlot8, hreq_8, hreq_9.1.1, hreq_9.1.2, hreq_9.2, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, hOutPost⟩
+  refine ⟨hreq_1, hreq_2, hreq_3, hreq_5, hreq_6, hreq_7, UInt64.le_iff_toNat_le.mp hreq,
+    hSlot8, hreq_9, hreq_10.1.1, hreq_10.1.2, hreq_10.2, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, hOutPost⟩
   · rw [hRead8 OrdOff.active (by decide)]
     dsimp only [sMid]
     rw [hW64Skip8 _ _ _ _ (by decide) (by decide), hW64Skip8 _ _ _ _ (by decide) (by decide),
@@ -1049,9 +1049,9 @@ theorem cancelOrder_svm
   unfold Percolator.LimitMatcher.Ref.handleCancelOrder at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
-  have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_7
+  have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_8
   obtain ⟨_, hAct0, _, hOut⟩ := clearOrderSlot_spec (by omega) hSlot8 hOk
-  exact ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, UInt64.le_iff_toNat_le.mp hreq,
+  exact ⟨hreq_1, hreq_2, hreq_3, hreq_5, hreq_6, hreq_7, UInt64.le_iff_toNat_le.mp hreq,
     hSlot8, hAct0, hOut⟩
 
 theorem cancelAll_svm
@@ -1078,7 +1078,7 @@ theorem cancelAll_svm
   svm_symexec hOk
   cases hParse.symm.trans hparse
   obtain ⟨_, _, hAll0, hOut⟩ := clearAllOrdersLoop_spec (by omega) hOk
-  exact ⟨hreq, hreq_1, hreq_2, hreq_3, hreq_4, hreq_5,
+  exact ⟨hreq, hreq_1, hreq_2, hreq_4, hreq_5, hreq_6,
     fun i hi => hAll0 i UInt64.zero_le hi, hOut⟩
 
 theorem crankTrailing_svm

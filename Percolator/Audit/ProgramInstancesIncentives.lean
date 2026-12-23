@@ -367,6 +367,7 @@ structure ClaimReady (pid : Pubkey) (cfg pool chk owner mint destTok incAuth tok
     metaIsWritable [cfg, pool, chk, owner, mint, destTok, incAuth, tokProg] m.key = true
   cfgAcct : (c.acctOrEmpty cfg.key).owner = pid ∧ (c.acctOrEmpty cfg.key).data.size = 208 ∧
     (cfgOf c cfg.key).magic = INC_CFG_MAGIC ∧ (cfgOf c cfg.key).mint = mint.key
+  cfgLive : (c.acctOrEmpty cfg.key).lamports ≠ 0
   poolAcct : (c.acctOrEmpty pool.key).owner = pid ∧ (c.acctOrEmpty pool.key).data.size = 104 ∧
     (poolOf c pool.key).magic = INC_POOL_MAGIC ∧ (poolOf c pool.key).cfg = cfg.key ∧
     (poolOf c pool.key).target = (chkOf c chk.key).target
@@ -446,7 +447,7 @@ theorem inc_wait_claim_liveness (pid cfgKey : Pubkey) (epoch : UInt64)
       (reached c r).2⟩
   · obtain ⟨r, hOpen⟩ := h
     have hFwd := op3_claimEpochForward_proved c pid cfg pool chk owner mint destTok incAuth tokProg []
-      sg ⟨#[3]⟩ r.setup r.live (by decide) rfl r.cfgAcct.1 r.cfgAcct.2.1 r.cfgAcct.2.2.1
+      sg ⟨#[3]⟩ r.setup r.live (by decide) rfl r.cfgAcct.1 r.cfgLive r.cfgAcct.2.1 r.cfgAcct.2.2.1
       r.poolAcct.1 r.poolAcct.2.1 r.poolAcct.2.2.1 (r.writable pool (by simp)) r.chkAcct.1
       r.chkAcct.2.1 r.chkAcct.2.2.1 (r.writable chk (by simp)) r.signed r.token r.poolAcct.2.2.2.1
       r.poolAcct.2.2.2.2 r.chkAcct.2.2.2.1 r.chkAcct.2.2.2.2.1 r.cfgAcct.2.2.2 r.noOverflow.1
@@ -609,6 +610,7 @@ private theorem claim_ready :
     live := live_of_mkChain _ _ _ (by decide)
     writable := by decide +kernel
     cfgAcct := by decide +kernel
+    cfgLive := by decide +kernel
     poolAcct := by decide +kernel
     chkAcct := by decide +kernel
     signed := by decide

@@ -62,8 +62,8 @@ def FinalizeProposalIff : Prop :=
     let p0 := GovProposal.readBytes pA.data
     let r0 := GovRealm.readBytes rA.data
     (govOk c pid ms sg ix = true ↔
-      prop.isWritable = true ∧ pA.owner = pid ∧ pA.data.size = GovProposal.size.toNat ∧
-      p0.magic = GOV_PROP_MAGIC ∧ rA.owner = pid ∧ rA.data.size = GovRealm.size.toNat ∧
+      prop.isWritable = true ∧ pA.owner = pid ∧ pA.lamports ≠ 0 ∧ pA.data.size = GovProposal.size.toNat ∧
+      p0.magic = GOV_PROP_MAGIC ∧ rA.owner = pid ∧ rA.lamports ≠ 0 ∧ rA.data.size = GovRealm.size.toNat ∧
       r0.magic = GOV_REALM_MAGIC ∧ 82 ≤ (c.acctOrEmpty mint.key).data.size ∧ p0.realm = realm.key ∧
       r0.mint = mint.key ∧ p0.actionKind ≠ 3 ∧ p0.passed = 0 ∧
       p0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat < 2 ^ 64 ∧
@@ -88,9 +88,9 @@ def VetoProposalIff : Prop :=
     let r0 := GovRealm.readBytes rA.data
     (govOk c pid ms sg ix = true ↔
       vetoProp.isWritable = true ∧ origProp.isWritable = true ∧
-      vpA.owner = pid ∧ vpA.data.size = GovProposal.size.toNat ∧ vp0.magic = GOV_PROP_MAGIC ∧
-      opA.owner = pid ∧ opA.data.size = GovProposal.size.toNat ∧ op0.magic = GOV_PROP_MAGIC ∧
-      rA.owner = pid ∧ rA.data.size = GovRealm.size.toNat ∧ r0.magic = GOV_REALM_MAGIC ∧
+      vpA.owner = pid ∧ vpA.lamports ≠ 0 ∧ vpA.data.size = GovProposal.size.toNat ∧ vp0.magic = GOV_PROP_MAGIC ∧
+      opA.owner = pid ∧ opA.lamports ≠ 0 ∧ opA.data.size = GovProposal.size.toNat ∧ op0.magic = GOV_PROP_MAGIC ∧
+      rA.owner = pid ∧ rA.lamports ≠ 0 ∧ rA.data.size = GovRealm.size.toNat ∧ r0.magic = GOV_REALM_MAGIC ∧
       82 ≤ (c.acctOrEmpty mint.key).data.size ∧ vp0.realm = realm.key ∧ op0.realm = realm.key ∧
       r0.mint = mint.key ∧ vp0.targetKey = origProp.key ∧ vp0.actionKind = 3 ∧ op0.actionKind ≠ 3 ∧
       vp0.passed = 0 ∧ op0.passed = 1 ∧ vp0.votingEndSlot.toNat + r0.votingPeriodSlots.toNat < 2 ^ 64 ∧
@@ -171,7 +171,8 @@ def UnlockVoteCoinsForward : Prop :=
     let vA := c.acctOrEmpty vault
     let tA := c.acctOrEmpty ownerTok
     LocalTxSetup c ms sg ix pid → owner ∈ sg →
-    rA.owner = pid → rA.data.size = GovRealm.size.toNat → (GovRealm.readBytes rA.data).magic = GOV_REALM_MAGIC →
+    rA.owner = pid → rA.lamports ≠ 0 → rA.data.size = GovRealm.size.toNat →
+    (GovRealm.readBytes rA.data).magic = GOV_REALM_MAGIC →
     (GovRealm.readBytes rA.data).mint = mint → (GovRealm.readBytes rA.data).escrowVault = vault →
     eA.owner = pid → eA.data.size = VoteEscrow.size.toNat → eA.lamports ≠ 0 →
     (VoteEscrow.readBytes eA.data).magic = GOV_ESCROW_MAGIC → (VoteEscrow.readBytes eA.data).realm = realm →

@@ -1736,7 +1736,7 @@ theorem poolScoreLedger_proved : PoolScoreLedger :=
 
 theorem op3_claimEpochForwardFromLedger_proved : Op3ClaimEpochForwardFromLedger := by
   intro c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix chks
-    ms c0 p0 k0 m0 d0 payout hSt S hLive
+    ms c0 p0 k0 m0 d0 payout hSt hCfgLam S hLive
     hIx hTag hPoolWr hChkWr hChkOwn hChkSz hChkMag hOwnSg hTokKey hKCfg hKOwn hCMint
     hMulOv hOpenOv hSlotGe hKEp hKCl0 hKPos hSPos hCapPos hCapLe hMintWr hDestWr
     hMOwn hMSz hMEx hDOwn hDSz hDEx hMInit hMOpt hMAuth hDState hDMint hPda hOff hSupOv hDestOv
@@ -1746,7 +1746,7 @@ theorem op3_claimEpochForwardFromLedger_proved : Op3ClaimEpochForwardFromLedger 
     Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left ..) hCapBound)
       (poolOf c pool.key).epochMintCap.toNat_lt
   exact op3_claimEpochForward_proved c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix
-    S hLive hIx hTag hSt.2.2.1 hSt.2.2.2.1 hSt.2.2.2.2.1
+    S hLive hIx hTag hSt.2.2.1 hCfgLam hSt.2.2.2.1 hSt.2.2.2.2.1
     hSt.2.2.2.2.2.2.1 hSt.2.2.2.2.2.2.2.1 hSt.2.2.2.2.2.2.2.2.1 hPoolWr
     hChkOwn hChkSz hChkMag hChkWr hOwnSg hTokKey
     hSt.2.2.2.2.2.2.2.2.2.1 hSt.2.2.2.2.2.2.2.2.2.2.1 hKCfg hKOwn hCMint

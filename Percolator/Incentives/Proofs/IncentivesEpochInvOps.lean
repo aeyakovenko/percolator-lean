@@ -236,20 +236,20 @@ private theorem init_extra_full {input : Ptr} {s s' : SvmState}
     unfold MathSpecs.StackStep at *
     omega
   have hSpHi' : s'.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans hframe.spLe hHi
-  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, hparse, hN3, hIx113, hreq_1, hreq_2, hreq_3, hreq_5,
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, hparse, hN3, hIx113, hreq_1, hreq_3, hreq_4, hreq_6,
     hSpHi', hSpLo, fun valid => ?_⟩
   refine ⟨by close_writes_only hframe, by svm_struct_update, ?_, ?_, ?_, by svm_struct_update⟩
   · have hEp : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).epochLenSlots =
         s.readU64 (v.2.2.1.ptr + 25) := by svm_struct_update
     rw [hEp]
-    have h2 := UInt64.le_iff_toNat_le.mp hreq_11.1
+    have h2 := UInt64.le_iff_toNat_le.mp hreq_12.1
     exact Nat.lt_of_lt_of_le (by decide) h2
   · have hI : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).initEpochMint =
         s.readU64 (v.2.2.1.ptr + 1) := by svm_struct_update
     have hT : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).terminalEpochMint =
         s.readU64 (v.2.2.1.ptr + 17) := by svm_struct_update
     rw [hI, hT]
-    exact UInt64.le_iff_toNat_le.mp hreq_10.2
+    exact UInt64.le_iff_toNat_le.mp hreq_11.2
   · have hG : (IncentiveConfig.read s' (AccountView.dataPtr v.2.1)).genesisSlot = s₁.slot := by
       svm_struct_update
     exact hG.trans hF₁.slotEq
@@ -279,13 +279,13 @@ private theorem initGenesisTarget_spec {cfg target : AccountView} {progId ixEntr
   svm_symexec h
   have hNewLe : newSum.toNat ≤ BPS_DEN.toNat := by
     rw [hret]
-    exact UInt64.le_iff_toNat_le.mp hreq_6
+    exact UInt64.le_iff_toNat_le.mp hreq_7
   have hSpLo : s.stackSp.toNat - 112 ≤ s'.stackSp.toNat := by
     unfold MathSpecs.StackStep at *
     omega
   have hSpHi' : s'.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans hframe.spLe hHi
-  have hMag0 : (IncentiveTarget.read s (AccountView.dataPtr target)).magic = 0 := hreq_3
-  refine ⟨hreq_1, hreq_2, hreq, hMag0, hNewLe, hSpHi', hSpLo, fun valid hDisj => ?_⟩
+  have hMag0 : (IncentiveTarget.read s (AccountView.dataPtr target)).magic = 0 := hreq_4
+  refine ⟨hreq_1, hreq_3, hreq, hMag0, hNewLe, hSpHi', hSpLo, fun valid hDisj => ?_⟩
   have hWO : WritesOnly s s' [(AccountView.dataPtr target, IncentiveTarget.size)] := by
     close_writes_only hframe
   have hAct : (IncentiveTarget.read s' (AccountView.dataPtr target)).activeWeight =

@@ -346,9 +346,9 @@ theorem initPropAmm_svm
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
-  have hCnt : (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_7.1.2
+  have hCnt : (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_8.1.2
   have hLenN : 28 + (s.readU8 (ix.ptr + 2)).toUInt64.toNat * 8 ≤ ix.len.toNat := by
-    have h := UInt64.le_iff_toNat_le.mp hreq_7.2
+    have h := UInt64.le_iff_toNat_le.mp hreq_8.2
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat] at h
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
     exact h
@@ -365,8 +365,8 @@ theorem initPropAmm_svm
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   obtain ⟨hLF, hLV⟩ := copyAllowedMarketsLoop_spec
     (by omega) (by omega) (Or.inl (by omega)) hOk
-  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, UInt64.le_iff_toNat_le.mp hreq,
-    UInt64.le_iff_toNat_le.mp hreq_7.1.1, hCnt, hLenN, hreq_8.1, hreq_8.2,
+  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_6, hreq_7, UInt64.le_iff_toNat_le.mp hreq,
+    UInt64.le_iff_toNat_le.mp hreq_8.1.1, hCnt, hLenN, hreq_9.1, hreq_9.2,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have hEq : post.readU32 (dataPtr ctx + 0) = s₉.readU32 (dataPtr ctx + 0) := by svm_frame_close
     rw [hEq]

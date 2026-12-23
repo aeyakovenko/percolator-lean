@@ -85,12 +85,12 @@ theorem matcher_init_pins_authorities
   svm_symexec hOk
   cases hParse.symm.trans hparse
   have size : ctx.dataPtr.toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
-  have count : (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_7.1.2
+  have count : (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_8.1.2
   have start : (ctx.dataPtr + PropOff.allowedMarkets).toNat = ctx.dataPtr.toNat + 208 :=
     u64_add_toNat_noWrap (show _ + 208 < _ by omega)
   have tail := copyAllowedFrame (by omega) hOk
-  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq, hreq_7.1.1, count,
-    hreq_8.1, hreq_8.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_6, hreq_7, hreq, hreq_8.1.1, count,
+    hreq_9.1, hreq_9.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals first
     | svm_frame_close
     | exact (by svm_frame_close : _ = _).trans hreq_4

@@ -92,9 +92,9 @@ private theorem castVote_sym (input : Ptr) (s sPost : SvmState)
   obtain ⟨_, _, hPdaSpLo, hPdaSpHi, hPdaMem⟩ := derivePda_ok (by omega) hHi hPda
   svm_symexec hTail
   have hEMag : s.readU32 (AccountView.dataPtr escrow) = GOV_ESCROW_MAGIC := by
-    simpa [UInt64.add_zero] using hreq_6
+    simpa [UInt64.add_zero] using hreq_8
   refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2,
-    hreq_2, hreq_8, hreq_4, hreq_5, hEMag, hreq_9, hkey, hreq_12, hreq_10, hreq_7, ?_, ?_⟩
+    hreq_3, hreq_10, hreq_5, hreq_7, hEMag, hreq_11, hkey, hreq_15, hreq_12, hreq_9, ?_, ?_⟩
   · intro hVFit x hxLo hNotV hNotE hNotP
     have h1 : sPost.mem x = sPda.mem x := hframe.mem x (by
       intro hW
