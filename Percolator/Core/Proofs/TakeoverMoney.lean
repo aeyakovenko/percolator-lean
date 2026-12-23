@@ -150,10 +150,9 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
   obtain ⟨s', took, added, hand⟩ := hand (t := { i.t with feeBps := 0 })
     (x := { i.x with lock := i.x.lock - b.fee }) rfl one qx fine.taker.now.quiet s.sameSide held le' fill
   have some : 0 < b.qty := by
-    have := hand.needs
     simp only [TradeFill.fillTaker_eq, Scalar.eval_ok_bind] at fill
-    obtain ⟨_, h, -⟩ := fill
-    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, some, -⟩ := (TradeFill.fill_ok (Prod.eta _ ▸ h)).parts
+    obtain ⟨⟨_, ⟨_, _⟩, _, _⟩, h, -⟩ := fill
+    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, some, -⟩ := (TradeFill.fill_ok h).parts
     exact some
   have moved_ := TradeSides.move_ok (UInt64.le_iff_toNat_le.mpr sides.1) fine.loser.part held le' hand.moved
   have fits : b.fee.toNat ≤ i.x.lock.toNat := by
