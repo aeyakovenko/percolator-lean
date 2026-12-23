@@ -21,7 +21,7 @@ Literal numeric offsets are NOT caught by that or by this list: each owner check
 | PercolatorVault, Vault/** | PercolatorVault | - | do not port: user has not said whether the Vault leaves main for now |
 | Matchers/**/OracleAmm* | OracleAmmMatcher, Vault | - | do not port: user has not said whether OracleAmm goes |
 | Matchers/Impl/Common | OracleAmm matchers | - | with OracleAmm (check what else imports it) |
-| LimitBook.lean, Matchers/Audit/LimitBook (old LimitMatcher files deleted by 48694c17) | LimitBook | wrecord | open |
+| LimitBook.lean, Matchers/Audit/LimitBook (old LimitMatcher files deleted by 48694c17) | LimitBook | wrecord | done, propamm d3ca447e |
 | TypedAccounts | not in a program | wrip (with the 303 users) | goes with the old Core: only SimpleOps and TradeAndLiqOps import it; nothing to port |
 
 Also: svm-runner/src/core_tests.rs names Percolator/Core/Records.lean; offsets in svm-runner tests and scripts
