@@ -175,7 +175,7 @@ theorem requestOnlyUpToDate : RequestOnlyUpToDate := fun q i below => by
   intro field live open_ market
   obtain ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩ := q
   obtain ⟨-, count, facts⟩ := request_ran bounds ran
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, fresh, -⟩ := facts
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, fresh, -⟩ := facts
   have key (j : Fin 5) : (ms.getD j.val ⟨default, false⟩).key =
       (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key j := by
     have le : j.val < ms.length := Nat.lt_of_lt_of_le j.isLt count

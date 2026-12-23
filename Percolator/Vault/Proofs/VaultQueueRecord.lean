@@ -237,7 +237,7 @@ theorem request_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix 
       x.key 3 = byteArrayReadPubkey (x.acct 0).data PvOff.vaultPortfolio.toNat ∧
       UInt64.ofNat (x.acct 3).data.size = PflOff.size ∧
       UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
-      0 < asked ∧ asked ≤ shares ∧
+      0 < asked ∧ asked ≤ shares ∧ shares ≤ total ∧ DEAD_PV_SHARES ≤ total - asked ∧
       byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat = 0 ∧
       (∀ i : Fin 8, (freshLeg (l := 17) true 3 marketSpec (Pure.pure ()) c.slot i).eval x = .ok ()) ∧
       (byteArrayReadU64 (x.acct 3).data PflOff.capital.toNat).toNat +
@@ -271,7 +271,7 @@ theorem request_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix 
   have words : Wrote c c' pid _ := wrote
   simp only [request, pending] at words
   exact ⟨saw, sat, signed, owned.2.2.1, owned.2.2.2, core, portfolio, exactSize_ok sized,
-    exactSize_ok owned.1, exactSize_ok owned.2.1, amount.1.1.1, amount.1.1.2,
+    exactSize_ok owned.1, exactSize_ok owned.2.1, amount.1.1.1, amount.1.1.2, amount.1.2, amount.2,
     pending, each, valueFits, capFits, minimum, unlockFits, queuedFits, distinct 0 1 (by decide), words⟩
 
 end Percolator.PercolatorVault.Queue

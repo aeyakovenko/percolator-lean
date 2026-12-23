@@ -131,7 +131,7 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
   obtain ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩ := a
   let a : Request := ⟨c, pid, ms, sg, ix, after, calls, bounds, ran⟩
   obtain ⟨quiet, count, _, sat, signed, ofVault, ownedBy, core, portfolio, size3, size0, size1, positive, atMost,
-    pending, _, valueFits, capFits, minimum, unlockFits, queuedFits, distinct, wrote⟩ := request_ran bounds ran
+    _, _, pending, _, valueFits, capFits, minimum, unlockFits, queuedFits, distinct, wrote⟩ := request_ran bounds ran
   have key : ∀ i : Fin 5, (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).key i = a.key i.val :=
     fun i => (key_eq a (Nat.lt_of_lt_of_le i.isLt count)).symm
   have at_ : ∀ i : Fin 5, (Query.trailingInputs c ms sg ix pid (prefixIndex 5 count) 5).acct i =
