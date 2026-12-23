@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.CloseCheckpoint
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 6 (`CloseReceiptCheckpoint`).
 -/
 set_option autoImplicit false

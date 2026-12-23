@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.AddFirst
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 5: while a distributor is being built, its config's key adds the first targets. The last one starts
 it.
 -/

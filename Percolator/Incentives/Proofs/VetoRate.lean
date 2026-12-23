@@ -4,8 +4,6 @@ import Percolator.Incentives.Audit.Veto
 /-!
 # Percolator.Incentives.Proofs.VetoRate
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 8: success means the vetoed rate was pending.
 -/
 set_option autoImplicit false

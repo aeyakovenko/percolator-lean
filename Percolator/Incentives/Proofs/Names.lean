@@ -7,8 +7,6 @@ import Percolator.Incentives.Proofs.VetoAddEffect
 /-!
 # Percolator.Incentives.Proofs.Names
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The step of each op toward `RecordsAtTheirAddress`: no record is renamed.
 -/
 set_option autoImplicit false

@@ -14,8 +14,6 @@ import Percolator.Incentives.Audit.Veto
 /-!
 # Percolator.Incentives.Audit.Calls
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Which other programs an instruction calls.
 -/
 set_option autoImplicit false

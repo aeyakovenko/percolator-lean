@@ -8,21 +8,16 @@
 //! directly, at the point of use. The control is the same instruction with only the address changed to the
 //! canonical one, which succeeds.
 use super::*;
+use crate::incentives_kit::*;
 
 /// `GErr.pdaMismatch`, returned only by the canonical address check. Incentives uses the same helpers.
 const PDA_MISMATCH: u32 = 708;
 const ALREADY_VOTED: u32 = 714;
-const ALREADY_APPLIED: u32 = 814;
 
 const REALM_SIZE: usize = 88;
 const ESCROW_SIZE: usize = 88;
 const PROPOSAL_SIZE: usize = 144;
 const VOTE_RECORD_SIZE: usize = 80;
-const CFG_SIZE: usize = 208;
-const TARGET_SIZE: usize = 144;
-const POOL_SIZE: usize = 104;
-const CHECKPOINT_SIZE: usize = 160;
-const APPLIED_SIZE: usize = 80;
 
 const PROP_YES_VOTES: usize = 136;
 const ESCROW_UNLOCK_SLOT: usize = 80;
@@ -126,28 +121,16 @@ impl World {
             AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
         ]), &payer, &[&payer, &voter, &escrow]);
 
-        // InitIncentives with one genesis target
-        let target_key = Keypair::new().pubkey();
-        let receipt_program = Keypair::new().pubkey();
-        let (target, _) = Address::find_program_address(
-            &[b"inct", cfg.pubkey().as_ref(), target_key.as_ref()], &inc);
-        create_prog_acc_at(&mut svm, target, &inc, TARGET_SIZE);
-        let mut data = vec![0u8; 187];
-        for (off, value) in [(1, 1_000_000u64), (17, 1_000_000), (25, EPOCH_LEN), (33, 2), (41, 4)] {
-            data[off..off + 8].copy_from_slice(&value.to_le_bytes());
-        }
-        data[49..81].copy_from_slice(gov.as_ref());
-        data[81..113].copy_from_slice(realm.pubkey().as_ref());
-        data[113] = 1;
-        data[115..147].copy_from_slice(target_key.as_ref());
-        data[147..179].copy_from_slice(receipt_program.as_ref());
-        data[179..187].copy_from_slice(&5_000u64.to_le_bytes());
-        send_ok(&mut svm, Instruction::new_with_bytes(inc, &data, vec![
-            AccountMeta::new(cfg.pubkey(), true),
-            AccountMeta::new_readonly(mint, false),
-            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
-            AccountMeta::new(target, false),
-        ]), &payer, &[&payer, &cfg]);
+        // Ops 0 and 5: a config with one target
+        let first = First {
+            key: Keypair::new().pubkey(), kind: 0, program: Keypair::new().pubkey(), weight: 5_000,
+        };
+        let schedule = Schedule {
+            init_mint: 1_000_000, ramp: 0, terminal: 1_000_000, epoch_len: EPOCH_LEN, delay: 2, max_targets: 4,
+        };
+        init_with_targets(&mut svm, inc, &payer, &cfg, mint, &schedule, gov, realm.pubkey(), &[first]);
+        let (target_key, receipt_program) = (first.key, first.program);
+        let target = target_of(inc, cfg.pubkey(), target_key);
 
         World {
             svm, payer, funder, gov, inc, mint, realm: realm.pubkey(), voter, escrow: escrow.pubkey(),
@@ -186,7 +169,7 @@ impl World {
         ])
     }
 
-    /// `head` is `[6]` for a vote record and `[5, kind]` for an incentives record.
+    /// Governance's own allocation; `head` is `[6]` for a vote record.
     fn alloc_ix(&self, program: Address, head: &[u8], k1: Address, k2: Address, record: Address) -> Instruction {
         let mut data = head.to_vec();
         data.extend_from_slice(&RECORD_RENT.to_le_bytes());
@@ -252,62 +235,49 @@ fn second_vote_record_address_is_rejected() {
     assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), VOTES);
 }
 
-/// `(cfg, receipt)` has one checkpoint: AllocRecord kind 1 (op 5) and SubmitReceipt (op 2).
+/// `ix` with the account at `index` replaced by `key`.
+fn with_account(mut ix: Instruction, index: usize, key: Address) -> Instruction {
+    ix.accounts[index].pubkey = key;
+    ix
+}
+
+/// `(cfg, receipt)` has one checkpoint: op 13 creates it at the canonical address only. Only the program gives an
+/// account the checkpoint tag, so op 2 does not search for the address again.
 #[test]
 fn second_receipt_checkpoint_address_is_rejected() {
     const SHARES: u64 = 1_000;
     let mut w = World::new();
     let owner = Keypair::new();
+    w.svm.airdrop(&owner.pubkey(), 1_000_000_000).unwrap();
     let genesis = read_u64(&w.svm, &w.cfg, CFG_GENESIS_SLOT);
+    let (inc, cfg, target) = (w.inc, w.cfg, w.target);
 
-    // InitEpochPool for epoch 0
-    let (pool, _) = Address::find_program_address(&[b"incp", w.target.as_ref(), &0u64.to_le_bytes()], &w.inc);
-    create_prog_acc_at(&mut w.svm, pool, &w.inc, POOL_SIZE);
-    send_ok(&mut w.svm, Instruction::new_with_bytes(w.inc, &[1, 0, 0, 0, 0, 0, 0, 0, 0], vec![
-        AccountMeta::new_readonly(w.cfg, false),
-        AccountMeta::new_readonly(w.target, false),
-        AccountMeta::new(pool, false),
-    ]), &w.payer, &[&w.payer]);
+    let pool = pool_of(inc, target, 0);
+    send_ok(&mut w.svm, ix_open_pool(inc, cfg, target, w.payer.pubkey(), 0), &w.payer, &[&w.payer]);
 
     // A vault receipt that has existed since genesis
     let receipt = Keypair::new().pubkey();
-    let mut data = vec![0u8; 152];
-    data[0..4].copy_from_slice(&0x524C5650u32.to_le_bytes());
-    data[8..40].copy_from_slice(w.target_key.as_ref());
-    data[40..72].copy_from_slice(owner.pubkey().as_ref());
-    data[72..80].copy_from_slice(&SHARES.to_le_bytes());
-    data[104..112].copy_from_slice(&genesis.to_le_bytes());
-    w.svm.set_account(receipt, Account {
-        lamports: 10_000_000, data, owner: w.receipt_program, executable: false, rent_epoch: 0,
-    }).unwrap();
+    set_vault_receipt(&mut w.svm, receipt, w.receipt_program, w.target_key, owner.pubkey(), SHARES, 0, genesis);
 
-    let (canonical, second) = canonical_and_second(&[b"incc", w.cfg.as_ref(), receipt.as_ref()], &w.inc);
-    w.alloc_then_copy(w.inc, &[5, 1], w.cfg, receipt, canonical, second, CHECKPOINT_SIZE);
+    let (canonical, second) = canonical_and_second(&[b"incc", cfg.as_ref(), receipt.as_ref()], &inc);
+    let open = ix_open_checkpoint(inc, cfg, target, receipt, owner.pubkey());
+    assert!(send_ixs_try(&mut w.svm, &[with_account(open.clone(), 2, second)], &w.payer, &[&w.payer, &owner])
+        .is_err(), "creation at the second address");
+    assert!(w.svm.get_account(&second).is_none());
+    w.accepts(open.clone(), &owner);
+    assert!(send_ixs_try(&mut w.svm, &[open], &w.payer, &[&w.payer, &owner]).is_err(), "created once");
 
-    let (inc, cfg, target) = (w.inc, w.cfg, w.target);
-    let submit = |chk: Address| Instruction::new_with_bytes(inc, &[2, 0], vec![
-        AccountMeta::new_readonly(cfg, false),
-        AccountMeta::new_readonly(target, false),
-        AccountMeta::new(pool, false),
-        AccountMeta::new(chk, false),
-        AccountMeta::new_readonly(receipt, false),
-        AccountMeta::new_readonly(owner.pubkey(), true),
-    ]);
+    let submit = ix_submit(inc, cfg, target, pool, canonical, receipt, owner.pubkey(), true);
     set_slot(&mut w.svm, genesis + EPOCH_LEN / 2);
-    w.rejects(submit(second), &owner, PDA_MISMATCH, "first submission through the second address");
-    w.accepts(submit(canonical), &owner);
+    w.accepts(submit.clone(), &owner);
     assert_eq!(read_u64(&w.svm, &canonical, CHK_SCORE), SHARES / 2);
-    assert_eq!(read_u64(&w.svm, &pool, POOL_TOTAL_SCORE), SHARES / 2);
-
-    // The attack: count the same slots of the same receipt again in an empty checkpoint.
-    w.rejects(submit(second), &owner, PDA_MISMATCH, "double score through the second address");
-    // A repeated submission is allowed, and the canonical checkpoint remembers that these slots are counted.
-    w.accepts(submit(canonical), &owner);
+    // A repeated submission is allowed, and the checkpoint remembers that these slots are counted.
+    w.accepts(submit, &owner);
     assert_eq!(read_u64(&w.svm, &canonical, CHK_SCORE), SHARES / 2);
     assert_eq!(read_u64(&w.svm, &pool, POOL_TOTAL_SCORE), SHARES / 2);
 }
 
-/// `(cfg, proposal)` has one applied marker: AllocRecord kind 2 (op 5) and ApplyGovProposal (op 4).
+/// `(cfg, proposal)` has one applied mark: op 4 creates it, at the canonical address only.
 #[test]
 fn second_applied_proposal_address_is_rejected() {
     let mut w = World::new();
@@ -325,23 +295,20 @@ fn second_applied_proposal_address_is_rejected() {
     ]), &payer, &[&payer]);
 
     let (canonical, second) = canonical_and_second(&[b"inca", w.cfg.as_ref(), prop.as_ref()], &w.inc);
-    w.alloc_then_copy(w.inc, &[5, 2], w.cfg, prop, canonical, second, APPLIED_SIZE);
-
-    let (inc, cfg, target) = (w.inc, w.cfg, w.target);
-    let apply = |applied: Address| Instruction::new_with_bytes(inc, &[4], vec![
-        AccountMeta::new(cfg, false),
-        AccountMeta::new_readonly(prop, false),
-        AccountMeta::new(applied, false),
-        AccountMeta::new(target, false),
-    ]);
-    w.rejects(apply(second), &payer, PDA_MISMATCH, "first application through the second address");
+    let (inc, cfg) = (w.inc, w.cfg);
+    let apply = ix_apply_rate(inc, cfg, prop, payer.pubkey());
+    assert!(send_ixs_try(&mut w.svm, &[with_account(apply.clone(), 2, second)], &payer, &[&payer]).is_err(),
+        "first application through the second address");
     assert_eq!(read_u64(&w.svm, &cfg, CFG_PENDING_MINT_BPS), 0);
-    w.accepts(apply(canonical), &payer);
+    send_ok(&mut w.svm, apply.clone(), &payer, &[&payer]);
     assert_eq!(read_u64(&w.svm, &cfg, CFG_PENDING_MINT_BPS), 200);
+    assert!(lamports(&w.svm, &canonical) > 0);
 
-    // The attack: the marker is set, and an empty one waits at the second address.
-    w.rejects(apply(second), &payer, PDA_MISMATCH, "second application through the second address");
-    w.rejects(apply(canonical), &payer, ALREADY_APPLIED, "second application through the canonical marker");
+    // The attack: the mark is set. Apply again, elsewhere or through the canonical address.
+    assert!(send_ixs_try(&mut w.svm, &[with_account(apply.clone(), 2, second)], &payer, &[&payer]).is_err(),
+        "second application through the second address");
+    assert!(send_ixs_try(&mut w.svm, &[apply], &payer, &[&payer]).is_err(),
+        "second application through the canonical mark");
 }
 
 #[path = "unfunded_record_tests.rs"]

@@ -77,6 +77,57 @@ theorem sameData {c c' : Chain} {k : Pubkey} (data : (c'.acctOrEmpty k).data = (
   rw [data]
   exact ⟨rfl, rfl, rfl⟩
 
+/-! ### The reserve is what the targets hold -/
+
+theorem rsv_mono {pid : Pubkey} {c c' : Chain} {g k : Pubkey}
+    (keep : IsTarget pid c k → IsTarget pid c' k ∧ targetAt c' k = targetAt c k) : rsv pid c g k ≤ rsv pid c' g k := by
+  unfold rsv
+  by_cases is : IsTarget pid c k ∧ (targetAt c k).cfg = g
+  · obtain ⟨now, same⟩ := keep is.1
+    rw [ite_eq_left is, ite_eq_left (c := IsTarget pid c' k ∧ (targetAt c' k).cfg = g) ⟨now, same ▸ is.2⟩, same]
+    exact Nat.le_refl _
+  · rw [ite_eq_right is]
+    exact Nat.zero_le _
+
+theorem cov_mono {pid : Pubkey} {c c' : Chain} {g : Pubkey} (width : wr c' g = wr c g)
+    (le : ∀ k, rsv pid c g k ≤ rsv pid c' g k)
+    (cov : ∃ L : List Pubkey, L.Nodup ∧ wr c g ≤ (L.map (rsv pid c g)).sum) :
+    ∃ L : List Pubkey, L.Nodup ∧ wr c' g ≤ (L.map (rsv pid c' g)).sum := by
+  obtain ⟨L, nodup, whole⟩ := cov
+  exact ⟨L, nodup, width ▸ Nat.le_trans whole (sum_le_sum L fun k _ => le k)⟩
+
+/-- A list with `t` in front of it covers what it covered, but for what `t` changed. -/
+theorem sum_front {f f' : Pubkey → Nat} {t : Pubkey} (le : ∀ k, k ≠ t → f k ≤ f' k) (L : List Pubkey)
+    (nodup : L.Nodup) : (L.map f).sum + f' t ≤ ((t :: L.filter (· != t)).map f').sum + f t := by
+  have out : ∀ M : List Pubkey, t ∉ M → (M.map f).sum ≤ ((M.filter (· != t)).map f').sum := by
+    intro M
+    induction M with
+    | nil => exact fun _ => Nat.le_refl _
+    | cons a M ih =>
+      intro no
+      have ne : t ≠ a := fun h => no (h ▸ List.mem_cons_self)
+      have rest : t ∉ M := fun h => no (List.mem_cons_of_mem _ h)
+      rw [List.filter_cons_of_pos (p := (· != t)) (bne_iff_ne.mpr (Ne.symm ne))]
+      exact Nat.add_le_add (le a (Ne.symm ne)) (ih rest)
+  have most : (L.map f).sum ≤ ((L.filter (· != t)).map f').sum + f t := by
+    induction L with
+    | nil => exact Nat.zero_le _
+    | cons a L ih =>
+      obtain ⟨first, rest⟩ := List.nodup_cons.mp nodup
+      by_cases here : a = t
+      · subst here
+        rw [List.filter_cons_of_neg (p := (· != a)) (by simp)]
+        have := out L first
+        show f a + (L.map f).sum ≤ _
+        omega
+      · rw [List.filter_cons_of_pos (p := (· != t)) (bne_iff_ne.mpr here)]
+        have := ih rest
+        have := le a here
+        show f a + (L.map f).sum ≤ f' a + ((L.filter (· != t)).map f').sum + f t
+        omega
+  show _ ≤ f' t + ((L.filter (· != t)).map f').sum + f t
+  omega
+
 /-- The records of `c'` are records of `c`, unchanged, and the configs and targets of `c` are all still there. -/
 theorem keeps_sub {pid : Pubkey} {c c' : Chain}
     (back : ∀ k size tag, Counted size tag → Rec pid c' k size tag →
@@ -161,6 +212,14 @@ theorem keeps_sub {pid : Pubkey} {c c' : Chain}
       rw [mine] at active
       rw [active]
       exact inv.within g e _ nodup old
+  · intro g a
+    obtain ⟨was, same⟩ := cfgBack g a
+    rw [same]
+    exact inv.bounds g was
+  · intro g a
+    obtain ⟨was, same⟩ := cfgBack g a
+    refine cov_mono (by unfold wr; rw [same]) (fun k => rsv_mono fun is => ?_) (inv.covered g was)
+    exact ⟨still _ _ _ (.inr is) is, (sameData (keep k (.inr is)).2.1).2.1⟩
 
 theorem keeps_quiet {pid : Pubkey} {c c' : Chain} (quiet : ∀ k, Quiet pid c c' k) (slot : c'.slot = c.slot)
     (inv : EpochInv pid c) : EpochInv pid c' := by
@@ -195,10 +254,12 @@ structure CfgChange (pid : Pubkey) (c c' : Chain) (g t : Pubkey) : Prop where
       (IsTarget pid c t → (targetAt c t).cfg = g ∧ weightAt c' t (epochNow c g) = weightAt c t (epochNow c g))) ∨
     (¬IsTarget pid c' t ∧ IsTarget pid c t ∧ (targetAt c t).cfg = g ∧ weightAt c t (epochNow c g) = 0)
   book : wr c' g + rsv pid c g t = wr c g + rsv pid c' g t ∧ wr c' g ≤ FULL
+  bounds : Bounded (configAt c g) → Bounded (configAt c' g)
 
 theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChange pid c c' g t)
     (inv : EpochInv pid c) : EpochInv pid c' := by
-  obtain ⟨slot, others, was, is, lamports, active, ⟨tCfg, tPool, tCfg', tPool'⟩, target, book, most⟩ := change
+  obtain ⟨slot, others, was, is, lamports, active, ⟨tCfg, tPool, tCfg', tPool'⟩, target, ⟨book, most⟩, bounded⟩ :=
+      change
   have gt : g ≠ t := fun same => tCfg (same ▸ was)
   have gPool : ¬IsPool pid c g := cfg_not_pool was
   have gPool' : ¬IsPool pid c' g := cfg_not_pool is
@@ -364,7 +425,58 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
       · rw [zero x c' k gone]
         exact Nat.zero_le _
     exact Nat.le_of_eq (rsvSame x k (others k kg kt))
-  refine ⟨alive, pools, targets, reserve, fun x e L nodup here => ?_⟩
+  have bounds : ∀ x, IsCfg pid c' x → Bounded (configAt c' x) := by
+    intro x a
+    by_cases xg : x = g
+    · subst xg
+      exact bounded (inv.bounds x was)
+    · have xt : x ≠ t := fun same => tCfg' (same ▸ a)
+      have old : configAt c' x = configAt c x ∧ IsCfg pid c x := by
+        have q := others x xg xt
+        rcases a with a | a
+        · have b := q.back counted_config a
+          exact ⟨(sameData b.2).1, .inl b.1⟩
+        · have b := q.back counted_building a
+          exact ⟨(sameData b.2).1, .inr b.1⟩
+      rw [old.1]
+      exact inv.bounds x old.2
+  have covered : ∀ x, IsCfg pid c' x → ∃ L : List Pubkey, L.Nodup ∧ wr c' x ≤ (L.map (rsv pid c' x)).sum := by
+    intro x a
+    have others' (k : Pubkey) (kt : k ≠ t) : rsv pid c x k ≤ rsv pid c' x k := by
+      by_cases kg : k = g
+      · have none : ¬IsTarget pid c k := kg ▸ gTarget
+        unfold rsv
+        rw [ite_eq_right fun h => none h.1]
+        exact Nat.zero_le _
+      exact rsv_mono fun is => ⟨((others k kg kt).keep counted_target is).1,
+        (sameData ((others k kg kt).keep counted_target is).2.1).2.1⟩
+    by_cases xg : x = g
+    · subst xg
+      obtain ⟨L, nodup, whole⟩ := inv.covered x was
+      refine ⟨t :: L.filter (· != t), List.nodup_cons.mpr ⟨by simp, nodup.filter _⟩, ?_⟩
+      have := sum_front others' L nodup
+      omega
+    have xt : x ≠ t := fun same => tCfg' (same ▸ a)
+    have old : configAt c' x = configAt c x ∧ IsCfg pid c x := by
+      have q := others x xg xt
+      rcases a with a | a
+      · have b := q.back counted_config a
+        exact ⟨(sameData b.2).1, .inl b.1⟩
+      · have b := q.back counted_building a
+        exact ⟨(sameData b.2).1, .inr b.1⟩
+    refine cov_mono (by unfold wr; rw [old.1]) (fun k => ?_) (inv.covered x old.2)
+    by_cases kt : k = t
+    · subst kt
+      rcases target with q | ⟨-, -, -, was'⟩ | ⟨-, -, cfg, -⟩
+      · exact rsv_mono fun is => ⟨(q.keep counted_target is).1, (sameData (q.keep counted_target is).2.1).2.1⟩
+      · unfold rsv
+        rw [ite_eq_right fun h => xg (h.2.symm.trans (was' h.1).1)]
+        exact Nat.zero_le _
+      · unfold rsv
+        rw [ite_eq_right fun h => xg (h.2.symm.trans cfg)]
+        exact Nat.zero_le _
+    exact others' k kt
+  refine ⟨alive, pools, targets, reserve, fun x e L nodup here => ?_, bounds, covered⟩
   have old : ∀ k ∈ L, IsPool pid c k ∧ (poolAt c k).cfg = x ∧ (poolAt c k).epoch = e := fun k listed => by
     obtain ⟨a, cfg, epoch⟩ := here k listed
     obtain ⟨b, same⟩ := poolBack k a
@@ -386,7 +498,7 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
 theorem keeps_new {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = c.slot)
     (others : ∀ k, k ≠ g → Quiet pid c c' k) (fresh : Rec pid c g IncentiveConfig.size 0)
     (is : Rec pid c' g IncentiveConfig.size BUILDING) (lamports : (c'.acctOrEmpty g).lamports ≠ 0)
-    (empty : wr c' g = 0) (inv : EpochInv pid c) : EpochInv pid c' := by
+    (empty : wr c' g = 0) (bounded : Bounded (configAt c' g)) (inv : EpochInv pid c) : EpochInv pid c' := by
   have gCfg : ¬IsCfg pid c g := fun a => by
     rcases a with a | a <;> exact absurd (a.2.2.symm.trans fresh.2.2) (by decide)
   have gCfg' : IsCfg pid c' g := .inr is
@@ -408,7 +520,36 @@ theorem keeps_new {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = c
     rcases a with a | a
     · exact .inl ((others x (ne x (.inl a))).keep counted_config a).1
     · exact .inr ((others x (ne x (.inr a))).keep counted_building a).1
-  refine ⟨fun k a => ?_, fun k a => ?_, fun k a => ?_, fun x a => ?_, fun x e L nodup here => ?_⟩
+  have bounds : ∀ x, IsCfg pid c' x → Bounded (configAt c' x) := by
+    intro x a
+    by_cases xg : x = g
+    · exact xg ▸ bounded
+    · have old : configAt c' x = configAt c x ∧ IsCfg pid c x := by
+        have q := others x xg
+        rcases a with a | a
+        · have b := q.back counted_config a
+          exact ⟨(sameData b.2).1, .inl b.1⟩
+        · have b := q.back counted_building a
+          exact ⟨(sameData b.2).1, .inr b.1⟩
+      rw [old.1]
+      exact inv.bounds x old.2
+  have covered : ∀ x, IsCfg pid c' x → ∃ L : List Pubkey, L.Nodup ∧ wr c' x ≤ (L.map (rsv pid c' x)).sum := by
+    intro x a
+    by_cases xg : x = g
+    · exact ⟨[], List.nodup_nil, by rw [xg, empty]; exact Nat.zero_le _⟩
+    have old : configAt c' x = configAt c x ∧ IsCfg pid c x := by
+      have q := others x xg
+      rcases a with a | a
+      · have b := q.back counted_config a
+        exact ⟨(sameData b.2).1, .inl b.1⟩
+      · have b := q.back counted_building a
+        exact ⟨(sameData b.2).1, .inr b.1⟩
+    refine cov_mono (by unfold wr; rw [old.1]) (fun k => rsv_mono fun is => ?_) (inv.covered x old.2)
+    have kg : k ≠ g := fun same => by
+      have r : Rec pid c g IncentiveTarget.size TARGET := same ▸ is
+      exact absurd (r.size_of fresh) (by decide)
+    exact ⟨((others k kg).keep counted_target is).1, (sameData ((others k kg).keep counted_target is).2.1).2.1⟩
+  refine ⟨fun k a => ?_, fun k a => ?_, fun k a => ?_, fun x a => ?_, fun x e L nodup here => ?_, bounds, covered⟩
   · by_cases kg : k = g
     · exact kg ▸ lamports
     have q := others k kg
@@ -568,7 +709,15 @@ theorem keeps_pool {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot = 
       exact Nat.le_refl _
     · rw [ite_eq_right there]
       exact Nat.zero_le _
-  refine ⟨fun k a => ?_, pools, fun k a => ?_, reserve, fun x e L nodup here => ?_⟩
+  have bounds : ∀ x, IsCfg pid c' x → Bounded (configAt c' x) := fun x a => by
+    obtain ⟨old, same⟩ := cfgBack x a
+    rw [same]
+    exact inv.bounds x old
+  have covered : ∀ x, IsCfg pid c' x → ∃ L : List Pubkey, L.Nodup ∧ wr c' x ≤ (L.map (rsv pid c' x)).sum := by
+    intro x a
+    obtain ⟨old, same⟩ := cfgBack x a
+    exact cov_mono (by unfold wr; rw [same]) (fun k => rsv_mono (targetKeep k)) (inv.covered x old)
+  refine ⟨fun k a => ?_, pools, fun k a => ?_, reserve, fun x e L nodup here => ?_, bounds, covered⟩
   · have kp : k ≠ p := fun same => a.elim (fun a => pCfg' (same ▸ a)) (fun a => pTarget' (same ▸ a))
     have q := others k kp
     have old : ∀ size tag, Counted size tag → Rec pid c' k size tag → (Rec pid c k size tag →
@@ -624,6 +773,7 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
     (lamports : (c'.acctOrEmpty g).lamports ≠ 0) (same : SameSchedule (configAt c g) (configAt c' g))
     (width : wr c' g = wr c g)
     (rate : rateIn (configAt c' g) (epochNow c g) = rateIn (configAt c g) (epochNow c g))
+    (bounded : Bounded (configAt c g) → Bounded (configAt c' g))
     (inv : EpochInv pid c) : EpochInv pid c' := by
   have gCfg : IsCfg pid c g := .inl was
   have gCfg' : IsCfg pid c' g := .inl is
@@ -661,7 +811,33 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
       exact Nat.le_refl _
     · rw [ite_eq_right there]
       exact Nat.zero_le _
-  refine ⟨fun k a => ?_, fun k a => ?_, fun k a => ?_, fun x a => ?_, fun x e L nodup here => ?_⟩
+  have bounds : ∀ x, IsCfg pid c' x → Bounded (configAt c' x) := by
+    intro x a
+    by_cases xg : x = g
+    · subst xg
+      exact bounded (inv.bounds x gCfg)
+    · have old : configAt c' x = configAt c x ∧ IsCfg pid c x := by
+        have q := others x xg
+        rcases a with a | a
+        · have b := q.back counted_config a
+          exact ⟨(sameData b.2).1, .inl b.1⟩
+        · have b := q.back counted_building a
+          exact ⟨(sameData b.2).1, .inr b.1⟩
+      rw [old.1]
+      exact inv.bounds x old.2
+  have covered : ∀ x, IsCfg pid c' x → ∃ L : List Pubkey, L.Nodup ∧ wr c' x ≤ (L.map (rsv pid c' x)).sum := by
+    intro x a
+    have old : IsCfg pid c x ∧ wr c' x = wr c x := by
+      by_cases xg : x = g
+      · exact xg ▸ ⟨gCfg, width⟩
+      have q := others x xg
+      rcases a with a | a
+      · have b := q.back counted_config a
+        exact ⟨.inl b.1, by unfold wr; rw [(sameData b.2).1]⟩
+      · have b := q.back counted_building a
+        exact ⟨.inr b.1, by unfold wr; rw [(sameData b.2).1]⟩
+    exact cov_mono old.2 (fun k => rsv_mono (targetKeep k)) (inv.covered x old.1)
+  refine ⟨fun k a => ?_, fun k a => ?_, fun k a => ?_, fun x a => ?_, fun x e L nodup here => ?_, bounds, covered⟩
   · by_cases kg : k = g
     · exact kg ▸ lamports
     have q := others k kg

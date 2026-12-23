@@ -25,24 +25,25 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
-/-- To show `P` for every instruction that the program runs, show it for each op. -/
-theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Chain} {ms : List TxAccMeta}
+/-- To show `P` for an instruction that the program runs with the accounts `ms`, show it for each op. -/
+theorem ours_cases_at {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {calls : List CpiCall} (program : dep.entrypoint = entry)
     (step : EntryStep dep c (.ours ms sg ix calls) c')
-    (init : ∀ d : Init, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (openPool : ∀ d : OpenPool, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (submit : ∀ d : Submit, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (claim : ∀ d : Claim, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (applyRate : ∀ d : ApplyRate, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (addFirst : ∀ d : AddFirst, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (closeCheckpoint : ∀ d : CloseCheckpoint, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (closeApplied : ∀ d : CloseApplied, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (vetoRate : ∀ d : VetoRate, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (addTarget : ∀ d : AddTarget, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (vetoWeight : ∀ d : VetoWeight, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (vetoAdd : ∀ d : VetoAdd, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (applyWeight : ∀ d : ApplyWeight, d.pid = dep.progId → d.ok → P d.c d.committed)
-    (openCheckpoint : ∀ d : OpenCheckpoint, d.pid = dep.progId → d.ok → P d.c d.committed) : P c c' := by
+    (init : ∀ d : Init, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (openPool : ∀ d : OpenPool, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (submit : ∀ d : Submit, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (claim : ∀ d : Claim, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (applyRate : ∀ d : ApplyRate, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (addFirst : ∀ d : AddFirst, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (closeCheckpoint : ∀ d : CloseCheckpoint, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (closeApplied : ∀ d : CloseApplied, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoRate : ∀ d : VetoRate, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (addTarget : ∀ d : AddTarget, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoWeight : ∀ d : VetoWeight, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoAdd : ∀ d : VetoAdd, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (applyWeight : ∀ d : ApplyWeight, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+    (openCheckpoint : ∀ d : OpenCheckpoint, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
+        : P c c' := by
   cases step with
   | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded =>
     rw [program] at run
@@ -54,7 +55,8 @@ theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Cha
     obtain ⟨long, handler, member, done⟩ := RanCalling.row bounds ran (by decide)
     have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit), byteArrayRead ix 0 = op →
         RanCalling (CheckedDispatch.exactly n one refused) c ms sg ix dep.progId (commitIx c ms sg post) calls →
-        n < 2 ^ 64 → (∀ d : Attempt entry op n, d.pid = dep.progId → d.ok → P d.c d.committed) →
+        n < 2 ^ 64 → (∀ d : Attempt entry op n, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c
+            d.committed) →
         P c (commitIx c ms sg post) := by
       intro op n one byte exact small holds
       obtain ⟨count, -⟩ := RanCalling.exactly bounds exact small
@@ -68,7 +70,7 @@ theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Cha
           | .ok _ post => commitIx d.c d.metas d.sg post
           | .err _ _ => d.c) = _
         rw [show entry ACC_MEM_LO d.start = .ok () post from run]
-      have := holds d rfl ok
+      have := holds d rfl rfl rfl ok
       rwa [after] at this
     simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
     rcases member with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ |
@@ -87,5 +89,29 @@ theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Cha
     · exact go 11 _ _ h done (by decide) vetoAdd
     · exact go 12 _ _ h done (by decide) applyWeight
     · exact go 13 _ _ h done (by decide) openCheckpoint
+
+/-- To show `P` for every instruction that the program runs, show it for each op. -/
+theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {calls : List CpiCall} (program : dep.entrypoint = entry)
+    (step : EntryStep dep c (.ours ms sg ix calls) c')
+    (init : ∀ d : Init, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (openPool : ∀ d : OpenPool, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (submit : ∀ d : Submit, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (claim : ∀ d : Claim, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (applyRate : ∀ d : ApplyRate, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (addFirst : ∀ d : AddFirst, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (closeCheckpoint : ∀ d : CloseCheckpoint, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (closeApplied : ∀ d : CloseApplied, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoRate : ∀ d : VetoRate, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (addTarget : ∀ d : AddTarget, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoWeight : ∀ d : VetoWeight, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (vetoAdd : ∀ d : VetoAdd, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (applyWeight : ∀ d : ApplyWeight, d.pid = dep.progId → d.ok → P d.c d.committed)
+    (openCheckpoint : ∀ d : OpenCheckpoint, d.pid = dep.progId → d.ok → P d.c d.committed) : P c c' :=
+  ours_cases_at program step
+    (fun d _ _ => init d) (fun d _ _ => openPool d) (fun d _ _ => submit d) (fun d _ _ => claim d)
+    (fun d _ _ => applyRate d) (fun d _ _ => addFirst d) (fun d _ _ => closeCheckpoint d) (fun d _ _ => closeApplied d)
+    (fun d _ _ => vetoRate d) (fun d _ _ => addTarget d) (fun d _ _ => vetoWeight d) (fun d _ _ => vetoAdd d)
+    (fun d _ _ => applyWeight d) (fun d _ _ => openCheckpoint d)
 
 end Percolator.Incentives

@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.VetoWeight
 /-!
 # Percolator.Incentives.Proofs.VetoWeightWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 10: an allowed veto of a weight succeeds.
 -/
 set_option autoImplicit false

@@ -7,8 +7,6 @@ import Percolator.Incentives.Proofs.Records
 /-!
 # Percolator.Incentives.Proofs.OpenCheckpoint
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The handler of op 13 in the words of its audit: what it checks, and the address it checks.
 -/
 set_option autoImplicit false

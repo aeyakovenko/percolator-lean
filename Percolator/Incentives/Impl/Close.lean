@@ -7,8 +7,6 @@ import Percolator.Incentives.Impl.Errors
 /-!
 # Percolator.Incentives.Impl.Close
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Ops 6 (`CloseReceiptCheckpoint`) and 7 (`CloseAppliedProposal`) as declared handlers. Both close a record and
 give its lamports back.
 -/

@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.VetoAdd
 /-!
 # Percolator.Incentives.Proofs.VetoAddWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 11: an allowed veto of an added target succeeds.
 -/
 set_option autoImplicit false
@@ -19,7 +17,7 @@ theorem add_onlyIf (d : VetoAdd) (h : d.ok) : AddAllowed d := (add_facts d h).1
 
 theorem add_works (d : VetoAdd) (allowed : AddAllowed d) : d.ok := by
   obtain ⟨distinct, four, one, wcfg, wtarget, wpayer, cfgRecord, targetRecord, govIs, propSize, lamports, magic,
-    realm, vetoed, adds, ofCfg, same, idle, payerIs, positive, started, early, part', some_, room⟩ := allowed
+    realm, vetoed, adds, ofCfg, ofKey, same, idle, payerIs, positive, started, early, part', some_, room⟩ := allowed
   have part : d.target.before.pendingWeight.toNat ≤ d.cfg.before.weightReserve.toNat := by
     rwa [reserved_eq early, idle_held _ idle] at part'
   have count : VetoAddAcc.count ≤ d.metas.length := d.enough
@@ -149,6 +147,11 @@ theorem add_works (d : VetoAdd) (allowed : AddAllowed d) : d.ok := by
       refine decide_eq_true ?_
       rw [targetData, ← key]
       exact payerIs.symm
+    have sk : (decide (byteArrayReadPubkey (x.acct VetoAddAcc.prop).data 48 =
+        byteArrayReadPubkey (x.acct VetoAddAcc.target).data 40)) = true := by
+      refine decide_eq_true ?_
+      rw [propData, targetData]
+      exact ofKey.symm
     have live : ((x.acct VetoAddAcc.prop).lamports != 0) = true := by
       rw [propData]
       exact bne_iff_ne.mpr lamports
@@ -186,7 +189,7 @@ theorem add_works (d : VetoAdd) (allowed : AddAllowed d) : d.ok := by
     exact ⟨1, congrArg Except.ok len, (), ok (show ((1 : UInt64) == 1) = true from rfl),
       true, congrArg Except.ok s1, (), ok rfl, _, rfl, (), ok live, true, congrArg Except.ok s3, (), ok rfl,
       _, rfl, (), ok passed, _, rfl, (), ok kind, true, congrArg Except.ok s6, (), ok rfl,
-      _, rfl, _, rfl, (), ok ids, _, rfl, (), ok still, true, congrArg Except.ok s9, (), ok rfl,
+      true, congrArg Except.ok sk, (), ok rfl, _, rfl, _, rfl, (), ok ids, _, rfl, (), ok still, true, congrArg Except.ok s9, (), ok rfl,
       _, congrArg Except.ok r1, _, congrArg Except.ok r2, _, congrArg Except.ok r3, _, congrArg Except.ok r4,
       _, congrArg Except.ok r5, _, congrArg Except.ok r6, rfl⟩
   let new : UInt64 × UInt64 := (v.reserve - v.pending, v.count - 1)

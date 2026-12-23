@@ -8,8 +8,6 @@ import Percolator.Incentives.Impl.Veto
 /-!
 # Percolator.Incentives.Impl.AddTarget
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 9 applies a passed proposal for a new target. Accounts `cfg (W), prop, payer (S, W), sys, target (W), rewarded`,
 data `[9]`. The key of `rewarded` is the proposal's target key. The target's record is its own mark: it is at the one
 address of the config and that key, and it is created only while the address is unused.

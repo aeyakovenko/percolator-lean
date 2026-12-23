@@ -63,115 +63,21 @@ fn vote_with_an_unfunded_record_is_refused() {
     w.rejects(vote, &voter, ALREADY_VOTED, "second vote");
 }
 
-/// Receipts and pools: a score counts in a pool only if both the checkpoint and the pool stay.
+/// The creating ops choose the rent themselves. An address that someone funded with one lamport beforehand neither
+/// blocks the creation nor leaves the record below rent.
 #[test]
-fn score_with_an_unfunded_checkpoint_or_pool_is_refused() {
+fn prefunded_record_address_still_gets_rent() {
     let mut w = World::new();
-    let (owner, funder) = (Keypair::new(), w.funder.insecure_clone());
-    let genesis = read_u64(&w.svm, &w.cfg, CFG_GENESIS_SLOT);
     let (inc, cfg, target) = (w.inc, w.cfg, w.target);
-
-    let epoch0 = Address::new_from_array([0; 32]);
-    let (pool, _) = Address::find_program_address(&[b"incp", target.as_ref(), &0u64.to_le_bytes()], &inc);
-    let init_pool = Instruction::new_with_bytes(inc, &[1, 0, 0, 0, 0, 0, 0, 0, 0], vec![
-        AccountMeta::new_readonly(cfg, false),
-        AccountMeta::new_readonly(target, false),
-        AccountMeta::new(pool, false),
-    ]);
-    let unfunded = alloc_unfunded(&w, inc, &[5, 0], target, epoch0, pool);
-    refused(&mut w, &[unfunded, init_pool.clone()], &[&funder], 1, &[pool]);
-    let funded = w.alloc_ix(inc, &[5, 0], target, epoch0, pool);
-    send(&mut w, &[funded, init_pool], &[&funder]).unwrap();
-
-    // A vault receipt of 1,000 shares that has existed since genesis
-    let receipt = Keypair::new().pubkey();
-    let mut data = vec![0u8; 152];
-    data[0..4].copy_from_slice(&0x524C5650u32.to_le_bytes());
-    data[8..40].copy_from_slice(w.target_key.as_ref());
-    data[40..72].copy_from_slice(owner.pubkey().as_ref());
-    data[72..80].copy_from_slice(&1_000u64.to_le_bytes());
-    data[104..112].copy_from_slice(&genesis.to_le_bytes());
-    w.svm.set_account(receipt, Account {
-        lamports: 10_000_000, data, owner: w.receipt_program, executable: false, rent_epoch: 0,
+    let pool = crate::incentives_kit::pool_of(inc, target, 0);
+    w.svm.set_account(pool, Account {
+        lamports: 1, data: vec![], owner: Address::new_from_array([0; 32]), executable: false, rent_epoch: 0,
     }).unwrap();
-    let (chk, _) = Address::find_program_address(&[b"incc", cfg.as_ref(), receipt.as_ref()], &inc);
-    let submit = Instruction::new_with_bytes(inc, &[2, 0], vec![
-        AccountMeta::new_readonly(cfg, false),
-        AccountMeta::new_readonly(target, false),
-        AccountMeta::new(pool, false),
-        AccountMeta::new(chk, false),
-        AccountMeta::new_readonly(receipt, false),
-        AccountMeta::new_readonly(owner.pubkey(), true),
-    ]);
-    set_slot(&mut w.svm, genesis + EPOCH_LEN / 2);
-
-    let unfunded = alloc_unfunded(&w, inc, &[5, 1], cfg, receipt, chk);
-    refused(&mut w, &[unfunded, submit.clone()], &[&funder, &owner], 1, &[pool, chk]);
-    let funded = w.alloc_ix(inc, &[5, 1], cfg, receipt, chk);
-    send(&mut w, &[funded, submit], &[&funder, &owner]).unwrap();
-    assert_eq!(read_u64(&w.svm, &pool, POOL_TOTAL_SCORE), 500);
-    assert_eq!(read_u64(&w.svm, &chk, CHK_SCORE), 500);
-}
-
-/// Proposals: the applied marker, and a target added by a proposal.
-#[test]
-fn apply_with_an_unfunded_marker_or_target_is_refused() {
-    for add_target in [false, true] {
-        let mut w = World::new();
-        let (voter, funder) = (w.voter.insecure_clone(), w.funder.insecure_clone());
-        let new_key = Keypair::new().pubkey();
-        let prop = if add_target { create_add_target(&mut w, new_key) } else { w.create_proposal() };
-        let (rec, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
-        let alloc = w.alloc_ix(w.gov, &[6], prop, voter.pubkey(), rec);
-        let vote = w.cast_vote_ix(prop, rec);
-        let finalize = Instruction::new_with_bytes(w.gov, &[5], vec![
-            AccountMeta::new(prop, false),
-            AccountMeta::new_readonly(w.realm, false),
-            AccountMeta::new_readonly(w.mint, false),
-        ]);
-        send(&mut w, &[alloc, vote, finalize], &[&funder, &voter]).unwrap();
-
-        let (inc, cfg) = (w.inc, w.cfg);
-        let (applied, _) = Address::find_program_address(&[b"inca", cfg.as_ref(), prop.as_ref()], &inc);
-        let (new_target, _) = Address::find_program_address(&[b"inct", cfg.as_ref(), new_key.as_ref()], &inc);
-        let target = if add_target { new_target } else { w.target };
-        let apply = Instruction::new_with_bytes(inc, &[4], vec![
-            AccountMeta::new(cfg, false),
-            AccountMeta::new_readonly(prop, false),
-            AccountMeta::new(applied, false),
-            AccountMeta::new(target, false),
-        ]);
-        let marker = w.alloc_ix(inc, &[5, 2], cfg, prop, applied);
-        let keys = [cfg, applied, target];
-        if add_target {
-            let unfunded = alloc_unfunded(&w, inc, &[5, 3], cfg, new_key, target);
-            refused(&mut w, &[marker.clone(), unfunded, apply.clone()], &[&funder], 2, &keys);
-            let funded = w.alloc_ix(inc, &[5, 3], cfg, new_key, target);
-            send(&mut w, &[marker, funded, apply], &[&funder]).unwrap();
-        } else {
-            let unfunded = alloc_unfunded(&w, inc, &[5, 2], cfg, prop, applied);
-            refused(&mut w, &[unfunded, apply.clone()], &[&funder], 1, &keys);
-            send(&mut w, &[marker, apply], &[&funder]).unwrap();
-            assert_eq!(read_u64(&w.svm, &cfg, CFG_PENDING_MINT_BPS), 200);
-        }
-    }
-}
-
-/// CreateProposal that adds the target `key` (`actionKind = 0`, vault receipts).
-fn create_add_target(w: &mut World, key: Address) -> Address {
-    let prop = create_prog_acc_kp(&mut w.svm, &w.gov, PROPOSAL_SIZE);
-    let mut data = vec![0u8; 75];
-    data[0] = 3;
-    data[3..11].copy_from_slice(&100u64.to_le_bytes());
-    data[11..43].copy_from_slice(key.as_ref());
-    data[43..75].copy_from_slice(w.receipt_program.as_ref());
-    let ix = Instruction::new_with_bytes(w.gov, &data, vec![
-        AccountMeta::new(w.realm, false),
-        AccountMeta::new(prop.pubkey(), true),
-        AccountMeta::new_readonly(w.mint, false),
-    ]);
-    send(w, &[ix], &[&prop]).unwrap();
-    prop.pubkey()
+    let open = crate::incentives_kit::ix_open_pool(inc, cfg, target, w.payer.pubkey(), 0);
+    send_ok(&mut w.svm, open, &w.payer, &[&w.payer]);
+    let made = w.svm.get_account(&pool).unwrap();
+    assert_eq!(made.owner, inc);
+    assert_eq!(made.lamports, w.svm.minimum_balance_for_rent_exemption(made.data.len()));
 }
 
 /// Realms and incentive configs: neither can be created for one transaction and created again later.
@@ -195,23 +101,16 @@ fn unfunded_realm_or_config_is_refused() {
     send(&mut w, &[init], &[&realm]).unwrap();
 
     let cfg = Keypair::new();
-    let (auth, _) = Address::find_program_address(&[b"incm", cfg.pubkey().as_ref()], &w.inc);
+    let auth = mint_auth(w.inc, cfg.pubkey());
     let mint = Keypair::new().pubkey();
     w.svm.set_account(mint, Account {
         lamports: SPL_TOKEN_RENT_MIN, data: make_spl_mint(0, 0, &auth), owner: TOKEN_PROGRAM_ID,
         executable: false, rent_epoch: 0,
     }).unwrap();
-    let mut data = vec![0u8; 113];
-    for (off, value) in [(1, 1_000_000u64), (17, 1_000_000), (25, EPOCH_LEN), (33, 2), (41, 4)] {
-        data[off..off + 8].copy_from_slice(&value.to_le_bytes());
-    }
-    data[49..81].copy_from_slice(w.gov.as_ref());
-    data[81..113].copy_from_slice(realm.pubkey().as_ref());
-    let init = Instruction::new_with_bytes(w.inc, &data, vec![
-        AccountMeta::new(cfg.pubkey(), true),
-        AccountMeta::new_readonly(mint, false),
-        AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
-    ]);
+    let schedule = Schedule {
+        init_mint: 1_000_000, ramp: 0, terminal: 1_000_000, epoch_len: EPOCH_LEN, delay: 2, max_targets: 4,
+    };
+    let init = ix_init(w.inc, cfg.pubkey(), mint, &schedule, w.gov, realm.pubkey());
     let [allocate, assign] = blank_unfunded(cfg.pubkey(), w.inc, CFG_SIZE);
     refused(&mut w, &[allocate, assign, init.clone()], &[&cfg], 2, &[cfg.pubkey()]);
     create_prog_acc_at(&mut w.svm, cfg.pubkey(), &w.inc, CFG_SIZE);

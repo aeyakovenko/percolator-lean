@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.CloseApplied
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 7 (`CloseAppliedProposal`).
 -/
 set_option autoImplicit false

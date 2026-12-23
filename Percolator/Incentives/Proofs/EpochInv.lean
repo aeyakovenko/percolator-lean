@@ -99,6 +99,12 @@ structure PoolFine (pid : Pubkey) (c : Chain) (k : Pubkey) : Prop where
   backed : (poolAt c k).epoch.toNat = epochNow c (poolAt c k).cfg → 0 < (poolAt c k).epochMintCap.toNat →
     Backed pid c (poolAt c k)
 
+def RatesWithin (a : IncentiveConfig) : Prop := a.activeMintBps.toNat ≤ FULL ∧ a.pendingMintBps.toNat ≤ FULL
+
+/-- The limits of a config: the rates, and the number of targets. -/
+def Bounded (a : IncentiveConfig) : Prop :=
+  RatesWithin a ∧ a.targetCount.toNat ≤ a.maxTargets.toNat ∧ a.maxTargets.toNat ≤ 1024
+
 structure EpochInv (pid : Pubkey) (c : Chain) : Prop where
   alive : ∀ k, IsCfg pid c k ∨ IsTarget pid c k → (c.acctOrEmpty k).lamports ≠ 0
   pool : ∀ k, IsPool pid c k → PoolFine pid c k
@@ -107,6 +113,8 @@ structure EpochInv (pid : Pubkey) (c : Chain) : Prop where
   within : ∀ (g : Pubkey) (e : UInt64) (L : List Pubkey), L.Nodup →
     (∀ k ∈ L, IsPool pid c k ∧ (poolAt c k).cfg = g ∧ (poolAt c k).epoch = e) →
     (L.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ scheduled (configAt c g) e.toNat
+  bounds : ∀ g, IsCfg pid c g → Bounded (configAt c g)
+  covered : ∀ g, IsCfg pid c g → ∃ L : List Pubkey, L.Nodup ∧ wr c g ≤ (L.map (rsv pid c g)).sum
 
 /-! ### Sums -/
 

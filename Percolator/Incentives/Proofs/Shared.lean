@@ -6,8 +6,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Proofs.Shared
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Steps used by the proofs of more than one op.
 -/
 set_option autoImplicit false

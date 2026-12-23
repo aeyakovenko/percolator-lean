@@ -9,8 +9,6 @@ import Percolator.Incentives.Impl.Dispatch
 /-!
 # Percolator.Incentives.Audit.Vocabulary
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The words the Incentives promises are written in.
 -/
 set_option autoImplicit false

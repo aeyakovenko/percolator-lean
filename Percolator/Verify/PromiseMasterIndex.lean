@@ -29,7 +29,6 @@ import Percolator.Verify.PromiseGovernanceAndIncentives
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseInsBufWithdrawCpi
 import Percolator.Verify.PromiseInsBufWithdrawFwd
-import Percolator.Verify.PromiseIncentiveClaim
 import Percolator.Verify.PromiseLinkedCoreCpi
 import Percolator.Verify.PromiseRewardAndOracles
 import Percolator.Verify.PromiseRewardClaimFwd
@@ -54,7 +53,8 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
   Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdraw_cpi_settled`).
   `PromiseVaultPayFwd.delayed_settlement_of_ledger` connects the queued vault request and wait to the
   7-effect Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdrawVault_cpi_settled`).
-  `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
+  `Claim.Works` with `Claim.Tokens` (`Percolator/Incentives/Audit/Claim.lean`) and `PromiseRewardClaimFwd` prove mint
+  and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
 * `Promise6ProgCompiledRefinement` maps Core operations to ledger changes with arbitrary
   `0 ≤ s.vNav ≤ s.userCash` (via `CoreStep.vaultTradePnl`), discharging `CoreRely` directly from

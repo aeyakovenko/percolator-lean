@@ -4,8 +4,6 @@ import Percolator.Incentives.Audit.Veto
 /-!
 # Percolator.Incentives.Proofs.VetoWeight
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 10: success means the vetoed weight was pending.
 -/
 set_option autoImplicit false

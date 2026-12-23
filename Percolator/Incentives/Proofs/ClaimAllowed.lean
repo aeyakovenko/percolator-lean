@@ -5,8 +5,6 @@ import Percolator.Incentives.Proofs.Records
 /-!
 # Percolator.Incentives.Proofs.ClaimAllowed
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The reads, checks and calculation of the claim handler as conditions on the attempt, and their equivalence with the
 audit's `Claim.Allowed`.
 -/

@@ -2,8 +2,6 @@ import LeanSVM.Verify.TypedRecord
 import Percolator.Incentives.Records
 
 /-! # Percolator.Incentives.Proofs.Records: reads and writes of the Incentives records.
-
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
 -/
 set_option autoImplicit false
 

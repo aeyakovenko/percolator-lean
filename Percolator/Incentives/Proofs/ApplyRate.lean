@@ -7,8 +7,6 @@ import Percolator.Incentives.Proofs.OpenPoolRun
 /-!
 # Percolator.Incentives.Proofs.ApplyRate
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The handler of op 4 in the words of its audit: what it checks, reads and calculates.
 -/
 set_option autoImplicit false

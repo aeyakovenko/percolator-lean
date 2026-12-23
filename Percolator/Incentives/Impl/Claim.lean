@@ -9,8 +9,6 @@ import Percolator.Incentives.Impl.Errors
 /-!
 # Percolator.Incentives.Impl.Claim
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 3 (`ClaimEpoch`) as one declared handler. Accounts `cfg, pool (W), chk (W), owner (S), mint (W), dest (W), auth,
 token`, data `[3]`. It marks the checkpoint claimed, adds the payout to the pool, and mints the payout into `dest`,
 signed by the mint authority `["incm", cfg]`.

@@ -8,8 +8,6 @@ import Percolator.Incentives.Records
 /-!
 # Percolator.Incentives.Impl.Init
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 0 makes a config that is being built. Accounts `cfg (S, W), mint, auth`. The client has made `cfg` with the System
 program, and it signs. `auth` is the one address of `("incm", cfg)`, which must be the only one that can mint.
 Data `[0, initMint, ramp, terminal, epochLen, delay, maxTargets : u64, govProgram, govRealm : 32]`.

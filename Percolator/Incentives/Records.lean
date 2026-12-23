@@ -6,8 +6,6 @@ import Percolator.Governance.Impl.Layout
 /-!
 # Percolator.Incentives.Records
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The records of the Incentives ops that are declared handlers. A `reserved` field names bytes with no meaning that
 share a stored word with a narrow field, so a store of that word has to say what they become.
 -/

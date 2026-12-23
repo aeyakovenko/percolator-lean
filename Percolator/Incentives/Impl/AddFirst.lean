@@ -7,8 +7,6 @@ import Percolator.Incentives.Impl.Errors
 /-!
 # Percolator.Incentives.Impl.AddFirst
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 5 adds one first target to a distributor that is being built. Accounts `cfg (S, W), target (W), payer (S, W), sys,
 rewarded`, data `[5, kind : u8, receiptProgram : 32, weight : u64, last : u8]`. The key of `rewarded` is the target's
 key. The last one gives the config its real tag (with version 1 in the same word) and starts the schedule.

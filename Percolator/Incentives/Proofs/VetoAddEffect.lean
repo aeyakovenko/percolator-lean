@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.VetoAddWorks
 /-!
 # Percolator.Incentives.Proofs.VetoAddEffect
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 11.
 -/
 set_option autoImplicit false
@@ -28,8 +26,8 @@ def AddEffect (d : VetoAdd) : Prop :=
 
 theorem add_full (d : VetoAdd) (h : d.ok) : AddEffect d ∧ byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
   obtain ⟨allowed, c₁, new, restIs, countIs, cfgNow, others, shut⟩ := add_facts d h
-  obtain ⟨distinct, four, _, _, _, _, cfgRecord, targetRecord, _, _, _, _, _, _, _, _, _, idle, _, _, _, early,
-    _⟩ := allowed
+  obtain ⟨distinct, four, _, _, _, _, cfgRecord, targetRecord, _, _, _, _, _, _, _, _, _, _, idle, _, _, _,
+    early, _⟩ := allowed
   have apart (i j : Fin VetoAddAcc.count) (ne : i.val ≠ j.val) : d.key i ≠ d.key j := by
     have dd := distinct
     unfold Attempt.Distinct at dd
@@ -119,16 +117,16 @@ theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := (add_full d h).1
 #print axioms add_effect
 
 theorem vetoAdd_onlyIf : VetoAdd.OnlyIf := fun d h => by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23,
-    a24⟩ := add_onlyIf d h
-  exact ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, a18, a24.1,
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, ak, a17, a18, a19, a20, a21, a22,
+    a23, a24⟩ := add_onlyIf d h
+  exact ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, ak, a18, a24.1,
     a19, a6, a24.2⟩
 
 theorem vetoAdd_works : VetoAdd.Works := fun d h => by
-  obtain ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, a18, count,
+  obtain ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, ak, a18, count,
     a19, a6, room⟩ := h
-  exact add_works d ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21,
-    a22, a23, count, room⟩
+  exact add_works d ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, ak, a17, a18, a19, a20,
+    a21, a22, a23, count, room⟩
 
 theorem vetoAdd_effect : VetoAdd.Effect := fun d h => add_effect d h
 

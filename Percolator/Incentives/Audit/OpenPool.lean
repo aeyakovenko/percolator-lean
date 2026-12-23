@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.OpenPool
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 1 (`InitEpochPool`): anybody can open the pool of the current epoch of a target with a weight, and
 pays for it.
 -/

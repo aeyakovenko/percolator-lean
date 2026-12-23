@@ -8,7 +8,6 @@ import Percolator.Verify.HandlerExternal
 import Percolator.Verify.Promise6ProgCompanionKit
 import LeanSVM.Verify.Footprint
 import Percolator.GovernanceModule
-import Percolator.IncentivesModule
 
 set_option autoImplicit false
 namespace Percolator.Verify.Promise6ProgGovIncSteps
@@ -426,58 +425,6 @@ theorem gov_op4_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.handleCastVote ms sg ix hCpi) :=
   coreRely_of_foot gov_op4_foot (by decide) hNe hSys hSpl hB live
-
-/-! ## 3. `IncentivesModule` pure op footprint & `CoreRely` (Op 1) -/
-
-theorem inc_op1_foot : HandlerFoot 200 Percolator.IncentivesModule.handleInitEpochPool := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.IncentivesModule.handleInitEpochPool at h
-  obtain ⟨⟨n, cfg, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
-  have hS1 := PureM.parseIxOnly _ _ _ _ hp
-  subst hS1
-  obtain ⟨_, s2, hReq, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨hReqB, hS2⟩ := (require_ok_iff ..).mp hReq
-  rw [hS2] at h2
-  have hGe3 : 3 ≤ n.toNat := by
-    have h3 := (Bool.and_eq_true ..).mp hReqB |>.1
-    have : (3 : UInt64).toNat = 3 := rfl
-    have := UInt64.le_iff_toNat_le.mp (by simpa only [ge_iff_le, decide_eq_true_eq] using h3)
-    omega
-  obtain ⟨target, s3, hNx1, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 := PureM.nextCursor _ _ _ _ hNx1
-  rw [hS3] at h3 hNx1
-  obtain ⟨pool, s4, hNx2, h4⟩ := (bind_ok_iff ..).mp h3
-  have hS4 := PureM.nextCursor _ _ _ _ hNx2
-  rw [hS4] at h4 hNx2
-  obtain ⟨_, s5, hRec0, h5⟩ := (bind_ok_iff ..).mp h4
-  obtain ⟨hS5, hNd0, _, _⟩ := checkRec_props hRec0
-  rw [hS5] at h5
-  obtain ⟨_, s6, hRec1, h6⟩ := (bind_ok_iff ..).mp h5
-  obtain ⟨hS6, _, _, _⟩ := checkRec_props hRec1
-  rw [hS6] at h6
-  obtain ⟨_, s7, hRec2, h7⟩ := (bind_ok_iff ..).mp h6
-  obtain ⟨hS7, hNd2, hOwn2, hSz2⟩ := checkSized_props hRec2
-  rw [hS7] at h7
-  obtain ⟨hlen, e0, ep, _⟩ := slot0_of_ge hv hp hGe3 hNd0
-  subst e0 ep
-  have e1 := slot_next_of 0 1 rfl hv (by omega) hNx1
-  subst e1
-  have e2 := slot_next_of 1 2 rfl hv (by omega) hNx2
-  subst e2
-  have nd2 : (accs[2]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) hNd2
-  refine own_of_act_c (k := 200) (by omega) nd2 hOwn2 hSz2 (by omega) h7 ?_
-  unfold Percolator.IncentivesModule.IncentiveTarget.require_cfg
-  simp only [Percolator.Incentives.Impl.initEpochPoolStage_run, loadPubkeyAt, bind_assoc]
-  apply ActFrame.start
-  case h => foot_go [govClock_act, checkPdaKey_act]
-  case hk => decide
-
-theorem inc_op1_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.IncentivesModule.handleInitEpochPool ms sg ix hCpi) :=
-  coreRely_of_foot inc_op1_foot (by decide) hNe hSys hSpl hB live
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from liftTermElabM

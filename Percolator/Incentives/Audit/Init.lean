@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.Init
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 0: anybody can start a distributor, in a config account of their own, over a mint that only the
 program can mint. Op 0 creates the config with the tag `BUILDING`, which no other instruction but op 5 accepts.
 -/

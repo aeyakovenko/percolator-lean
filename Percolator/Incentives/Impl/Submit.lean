@@ -7,8 +7,6 @@ import Percolator.Incentives.Impl.OpenCheckpoint
 /-!
 # Percolator.Incentives.Impl.Submit
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 2 (`SubmitReceipt`) as one declared handler. Accounts `cfg, target, pool (W), chk (W), receipt, owner (S)`, data
 `[2, forfeit : u8]`. It adds the slots of the pool's epoch that are not counted yet, weighted by the receipt's shares,
 to the checkpoint and to the pool.
@@ -53,6 +51,10 @@ structure SubmitOut where
 
 @[inline] def earlier (a b : UInt64) : UInt64 := if a <= b then a else b
 
+-- One read serves both kinds of receipt for these two words.
+example : Vault.Rec.Receipt.pendingWithdrawSharesOff = InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff ∧
+    Vault.Rec.Receipt.startSlotOff = InsuranceModule.Rec.Receipt.startSlotOff := by decide
+
 open SubmitAcc in
 @[inline] def submit (_ : UInt64) : Handler 2 (Fin SubmitAcc.count) 2 SubmitView SubmitOut where
   targets := fun i => if i = 0 then pool else chk
@@ -74,8 +76,9 @@ open SubmitAcc in
       ← EpochPool.q.epoch pool, ← EpochPool.q.epochMintCap pool, ← EpochPool.q.totalScore pool,
       ← ReceiptCheckpoint.q.hasClaimed chk, sameOwner, ← ReceiptCheckpoint.q.lastEpoch chk,
       ← ReceiptCheckpoint.q.lastCountedSlot chk, ← ReceiptCheckpoint.q.epochScore chk,
-      ← IncentiveTarget.q.targetKind target, ← word receipt 72, ← word receipt 8, ← word receipt 88,
-      ← word receipt 104, ← argByteAt 1, ← readKey owner⟩
+      ← IncentiveTarget.q.targetKind target, ← word receipt Vault.Rec.Receipt.sharesOff,
+      ← word receipt InsuranceModule.Rec.Receipt.sharesOff, ← word receipt Vault.Rec.Receipt.pendingWithdrawSharesOff,
+      ← word receipt Vault.Rec.Receipt.startSlotOff, ← argByteAt 1, ← readKey owner⟩
   compute := fun v slot => do
     Scalar.require (0 < v.len && 0 < v.cap) refused
     let span ← Scalar.mulDiv v.epoch v.len 1

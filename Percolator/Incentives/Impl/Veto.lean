@@ -7,8 +7,6 @@ import Percolator.Incentives.Impl.Errors
 /-!
 # Percolator.Incentives.Impl.Veto
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Ops 8, 10 and 11: a vetoed proposal cancels a pending rate, a pending weight or an added target.
 -/
 set_option autoImplicit false
@@ -128,6 +126,7 @@ open VetoAddAcc in
     check ((← GovProposal.q.passed prop) == 2) refused
     check ((← GovProposal.q.actionKind prop) == 0) refused
     check (← same (IncentiveTarget.q.cfg target) (.account cfg)) notOwner
+    check (← same (GovProposal.q.targetKey prop) (IncentiveTarget.q.targetKey target)) refused
     let id ← IncentiveTarget.q.pendingPropId target
     check (id == (← GovProposal.q.proposalId prop)) refused
     check ((← IncentiveTarget.q.activeWeight target) == 0) refused

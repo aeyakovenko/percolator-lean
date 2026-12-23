@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 /-!
 # Percolator.Incentives.Proofs.VetoWeightEffect
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 10.
 -/
 set_option autoImplicit false

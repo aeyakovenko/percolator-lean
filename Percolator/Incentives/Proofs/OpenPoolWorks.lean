@@ -5,8 +5,6 @@ import LeanSVM.Verify.PassedWalkAttempt
 /-!
 # Percolator.Incentives.Proofs.OpenPoolWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 1: what a success had and did, and that an allowed call succeeds.
 -/
 set_option autoImplicit false

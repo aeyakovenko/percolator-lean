@@ -7,8 +7,6 @@ import Percolator.Incentives.Impl.Errors
 /-!
 # Percolator.Incentives.Impl.OpenPool
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 1 (`InitEpochPool`) as one declared handler. Accounts `cfg, target, pool (W), payer (S, W), sys`, data
 `[1, epoch : u64]`. It creates the pool of the current epoch at `["incp", target, epoch]`, with its cap.
 -/

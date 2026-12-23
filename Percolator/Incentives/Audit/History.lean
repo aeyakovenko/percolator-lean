@@ -1,6 +1,7 @@
 import LeanSVM.Verify.PromiseHistory
 import Percolator.Incentives.Impl.Dispatch
 import Percolator.Incentives.Audit.Vocabulary
+import Percolator.Incentives.Audit.AddTarget
 import Percolator.Incentives.Audit.Claim
 import Percolator.Incentives.Audit.ApplyRate
 import Percolator.Incentives.Audit.ApplyWeight
@@ -8,8 +9,6 @@ import Percolator.Incentives.Audit.Submit
 
 /-!
 # Percolator.Incentives.Audit.History
-
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
 
 Sentences over whole histories of the program.
 -/
@@ -63,6 +62,27 @@ def WeightsWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubke
       reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum ≤ (configAt c cfg).weightReserve.toNat ∧
     (configAt c cfg).weightReserve.toNat ≤ FULL
 
+/-- A distributor's mint rate, the one in force and the one that waits, is never above the whole. -/
+def RatesWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  (configAt c cfg).activeMintBps.toNat ≤ FULL ∧ (configAt c cfg).pendingMintBps.toNat ≤ FULL
+
+/-- A distributor has at most as many targets as it was started for, and never more than 1,024. -/
+def TargetsWithinMax : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  (configAt c cfg).targetCount.toNat ≤ (configAt c cfg).maxTargets.toNat ∧ (configAt c cfg).maxTargets.toNat ≤ 1024
+
+/-- The reserve is exactly what the targets hold: nothing is set aside for a target that is not there. Some targets of
+the distributor add up to it, and by `WeightsWithinWhole` none add up to more. -/
+def ReserveHeld : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  ∃ targets : List Pubkey, targets.Nodup ∧
+    (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+      (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) ∧
+    (targets.map fun k =>
+      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum = (configAt c cfg).weightReserve.toNat
+
 /-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
 what the schedule gives that epoch. A voted rate lowers each pool's cap (`OpenPool.cap`); for the pools of the running
 epoch together see `RunningEpochAtItsRate`. With `PoolsKept` no minted amount leaves the sum. -/
@@ -112,6 +132,26 @@ def ScheduleFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : Lis
                pendingMintActivateEpoch := b.pendingMintActivateEpoch, pendingMintPropId := b.pendingMintPropId,
                targetCount := b.targetCount, weightReserve := b.weightReserve }
 
+def TargetIn (c : Chain) (pid k : Pubkey) : Prop := IsRecord (c.acctOrEmpty k) pid IncentiveTarget.size TARGET
+
+/-- `e` is a `VetoAdd` with `k` as its target account. -/
+def VetoesTarget (k : Pubkey) (e : TxEntry) : Prop :=
+  ∃ ms sg ix calls, e = .ours ms sg ix calls ∧ byteArrayRead ix 0 = 11 ∧ ms[2]?.map TxAccMeta.key = some k
+
+/-- Only `VetoAdd` closes a target. -/
+def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
+  Reached entry dep c → HistoryPath (EntryStep dep) c history c' → TargetIn c dep.progId k →
+  (∀ e ∈ history, ¬VetoesTarget k e) → TargetIn c' dep.progId k
+
+/-- One proposal makes at most one target of a distributor, unless a `VetoAdd` of that target ran in between. That
+takes a vetoed proposal with the key and the number of the record, and Governance never passes a vetoed proposal again.
+The premise on `targetKey` is there as `votingEndSlot` is in `NoApplyTwice`: the proposal is Governance's. -/
+def OneTargetPerProposal : Prop := ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
+  Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
+  HistoryPath (EntryStep dep) d₁.committed between d₂.c →
+  d₁.cfg.key = d₂.cfg.key → d₁.prop.key = d₂.prop.key →
+  d₂.prop.before.targetKey = d₁.prop.before.targetKey → ∃ e ∈ between, VetoesTarget d₁.target.key e
+
 /-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. `votingEndSlot` is a
 premise because the proposal belongs to the Governance program: this program cannot promise that another one never
 changes a proposal. -/
@@ -157,5 +197,21 @@ def ClaimNeverShort : Prop := ∀ (dep : Deployment) (c : Chain) (pool chk : Pub
 def UnknownRefused : Prop := ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
   (st post : SvmState), AgaveTxBounds c ms sg ix → st.mem = (serializeTx c ms sg ix pid).mem →
   ix.size = 0 ∨ 14 ≤ (byteArrayRead ix 0).toNat → entry ACC_MEM_LO st ≠ .ok () post
+
+/-- Waiting never costs a claim: whoever has points in a pool whose epoch is over gets the payout, if the token
+program accepts the mint and the destination. The premises name the accounts and the records of the request; of the
+amounts, only that the owner has points. -/
+def IncWaitClaimLiveness : Prop := ∀ (dep : Deployment) (d : Claim), Reached entry dep d.c → d.pid = dep.progId →
+  let c := d.cfg.before
+  let p := d.pool.before
+  let k := d.chk.before
+  d.Distinct → d.metas.length = 8 → d.ix.size = 1 → d.owner.signed → d.pool.writable → d.chk.writable →
+  d.mint.writable → d.dest.writable → d.token.key = splTokenProgId → d.mint.key = c.mint →
+  AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key →
+  IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG → IsRecord d.pool.old d.pid EpochPool.size POOL →
+  IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT →
+  p.cfg = d.cfg.key → k.cfg = d.cfg.key → p.target = k.target → k.owner = d.owner.key → k.lastEpoch = p.epoch →
+  k.hasClaimed = 0 → 0 < k.epochScore.toNat → claimOpen c p.epoch.toNat ≤ d.c.slot.toNat →
+  d.mint.old.executable = false → d.dest.old.executable = false → d.TokensReady → d.ok
 
 end Percolator.Incentives

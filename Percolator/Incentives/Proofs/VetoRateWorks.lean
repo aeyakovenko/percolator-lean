@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.VetoRate
 /-!
 # Percolator.Incentives.Proofs.VetoRateWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 8.
 -/
 set_option autoImplicit false

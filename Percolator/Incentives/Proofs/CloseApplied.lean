@@ -4,8 +4,6 @@ import Percolator.Incentives.Audit.CloseApplied
 /-!
 # Percolator.Incentives.Proofs.CloseApplied
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 What a successful op 7 had and did.
 -/
 set_option autoImplicit false

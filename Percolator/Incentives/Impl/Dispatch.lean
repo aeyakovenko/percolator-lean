@@ -13,10 +13,7 @@ import Percolator.Incentives.Impl.AddTarget
 /-!
 # Percolator.Incentives.Impl.Dispatch
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
-The rows of the ops that are declared handlers. The module's `dispatch` takes these rows over in one step, once every
-op is ported.
+The deployed operations: one declared handler for each opcode. `Percolator.IncentivesModule` runs this table.
 -/
 set_option autoImplicit false
 

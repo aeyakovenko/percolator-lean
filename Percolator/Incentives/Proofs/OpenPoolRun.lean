@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.OpenPool
 /-!
 # Percolator.Incentives.Proofs.OpenPoolRun
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 1.
 -/
 set_option autoImplicit false

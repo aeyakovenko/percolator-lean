@@ -6,8 +6,6 @@ import Percolator.Incentives.Audit.Veto
 /-!
 # Percolator.Incentives.Audit.Kinds
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Every kind of proposal that can be passed (new target, weight, rate) has exactly one op that applies it and exactly
 one that vetoes it, so a passed proposal is never stuck, and a veto of the wrong kind is refused. That there is no
 other kind is asked of Governance.

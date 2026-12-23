@@ -8,8 +8,6 @@ import Percolator.Incentives.Proofs.Shared
 /-!
 # Percolator.Incentives.Proofs.AddTarget
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The handler of op 9 in the words of its audit: what it checks, reads, calculates and the address it checks.
 -/
 set_option autoImplicit false

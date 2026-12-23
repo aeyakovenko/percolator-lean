@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.OpenCheckpoint
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 13: the owner of a receipt opens its checkpoint, and pays for it. `Submit` asks for an existing one.
 -/
 set_option autoImplicit false

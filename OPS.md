@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 81 operations are done.**
+**11 of 86 operations are done.**
 5 more are declared from the input on, but in an older handler form.
 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -20,7 +20,7 @@ holds old and new code side by side, so it gets no number.
 | Core | 0 of 21 | in transition | in transition |
 | Insurance | 0 of 7 | in transition | in transition |
 | Governance | 8 of 11 | in transition | in transition |
-| Incentives | 0 of 9 | in transition | in transition |
+| Incentives | 0 of 14 | in transition | in transition |
 | Vault | 0 of 10 | in transition | in transition |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
@@ -53,9 +53,7 @@ Columns:
 `python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
 the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
-Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
-(in main beside the deployed handlers). The new Incentives table gives some numbers a new meaning and has no operation
-like 5 AllocRecord.
+Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`).
 For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
@@ -99,15 +97,20 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
 | Governance 9 | CloseProposal | yes | - | 6a6eb3ff | all |
 | Governance 10 | VetoProposal | yes | - | 6a6eb3ff | all |
-| Incentives 0 | InitIncentives | no | in main | before | no Works |
-| Incentives 1 | InitEpochPool | no | in main | before | no Works |
-| Incentives 2 | SubmitReceipt | no | in main | before | no Works |
-| Incentives 3 | ClaimEpoch | no | in main | before | all |
-| Incentives 4 | ApplyGovProposal | no | in main | before | no Works |
-| Incentives 5 | AllocRecord | no | - | before | no Works |
-| Incentives 6 | CloseReceiptCheckpoint | yes, older form | in main | before | no Works |
-| Incentives 7 | CloseAppliedProposal | no | in main | before | no Works |
-| Incentives 8 | VetoPendingActivation | no | in main | before | no Works |
+| Incentives 0 | Init | yes | - | not yet | all |
+| Incentives 1 | OpenPool | yes | - | not yet | all |
+| Incentives 2 | Submit | yes | - | not yet | all |
+| Incentives 3 | Claim | yes | - | not yet | all |
+| Incentives 4 | ApplyRate | yes | - | not yet | all |
+| Incentives 5 | AddFirst | yes | - | not yet | all |
+| Incentives 6 | CloseCheckpoint | yes | - | not yet | all |
+| Incentives 7 | CloseApplied | yes | - | not yet | all |
+| Incentives 8 | VetoRate | yes | - | not yet | all |
+| Incentives 9 | AddTarget | yes | - | not yet | all |
+| Incentives 10 | VetoWeight | yes | - | not yet | all |
+| Incentives 11 | VetoAdd | yes | - | not yet | all |
+| Incentives 12 | ApplyWeight | yes | - | not yet | all |
+| Incentives 13 | OpenCheckpoint | yes | - | not yet | all |
 | Vault 0 | InitVault | no | - | before | none |
 | Vault 1 | SetVaultMatcher | no | in main | before | none |
 | Vault 2 | DepositVault | no | - | before | no Works |

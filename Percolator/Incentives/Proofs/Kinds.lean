@@ -9,8 +9,6 @@ import Percolator.Incentives.Proofs.VetoWeightEffect
 /-!
 # Percolator.Incentives.Proofs.Kinds
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 One op applies and one vetoes each kind of proposal, from what each of the six ops allows.
 -/
 set_option autoImplicit false

@@ -1,3 +1,5 @@
+import Percolator.Vault.Records
+import Percolator.Insurance.Impl.Records
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
@@ -6,8 +8,6 @@ import Percolator.Incentives.Impl.Errors
 
 /-!
 # Percolator.Incentives.Impl.OpenCheckpoint
-
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
 
 Op 13 opens the checkpoint of a receipt. Accounts `cfg, target, chk (W), receipt, owner (S, W), sys`, data `[13]`.
 The receipt belongs to another program: its layout is the one of a vault receipt (kind 0) or of an insurance or buffer
@@ -47,14 +47,14 @@ structure OpenChkView where
   check (← same (.owner receipt) (IncentiveTarget.q.receiptProgram target)) notOwner
   check ((← lamports receipt) != 0) notOwner
   let len ← size receipt
-  check (len == (if kind == 0 then 152 else 136)) badMagic
+  check (len == (if kind == 0 then Vault.Rec.Receipt.size else InsuranceModule.Rec.Receipt.size)) badMagic
   let magic ← tag receipt 0
-  check (magic == (if kind == 0 then 0x524C5650 else 0x52534E49)) badMagic
-  let vaultTarget ← same (.field receipt 8) (IncentiveTarget.q.targetKey target)
-  let otherTarget ← same (.field receipt 16) (IncentiveTarget.q.targetKey target)
+  check (magic == (if kind == 0 then 0x524C5650 else InsuranceModule.Rec.Receipt.marker)) badMagic
+  let vaultTarget ← same (.field receipt Vault.Rec.Receipt.vaultOff) (IncentiveTarget.q.targetKey target)
+  let otherTarget ← same (.field receipt InsuranceModule.Rec.Receipt.poolOff) (IncentiveTarget.q.targetKey target)
   check (if kind == 0 then vaultTarget else otherTarget) refused
-  let vaultOwner ← same (.field receipt 40) (.account signer)
-  let otherOwner ← same (.field receipt 48) (.account signer)
+  let vaultOwner ← same (.field receipt Vault.Rec.Receipt.ownerOff) (.account signer)
+  let otherOwner ← same (.field receipt InsuranceModule.Rec.Receipt.ownerOff) (.account signer)
   check (if kind == 0 then vaultOwner else otherOwner) notOwner
 
 open OpenChkAcc in

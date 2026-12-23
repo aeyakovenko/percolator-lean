@@ -4,8 +4,6 @@ import Percolator.Incentives.Audit.Veto
 /-!
 # Percolator.Incentives.Proofs.VetoAdd
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 11: what a successful veto of an added target had.
 -/
 set_option autoImplicit false
@@ -99,7 +97,7 @@ def AddAllowed (d : VetoAdd) : Prop :=
       IncentiveTarget.size IncentiveTarget.marker ∧
   d.prop.old.owner = c.govProgram ∧ d.prop.old.data.size = 144 ∧ d.prop.old.lamports ≠ 0 ∧
   p.magic = PROPOSAL ∧ p.realm = c.govRealm ∧ p.passed = VETOED ∧ p.actionKind = ADD_TARGET ∧
-  t.cfg = d.cfg.key ∧ t.pendingPropId = p.proposalId ∧ t.activeWeight = 0 ∧ d.payer.key = t.payer ∧
+  t.cfg = d.cfg.key ∧ t.targetKey = p.targetKey ∧ t.pendingPropId = p.proposalId ∧ t.activeWeight = 0 ∧ d.payer.key = t.payer ∧
   0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
   epochAt c d.c.slot < t.pendingActivateEpoch.toNat ∧
   reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch ≤ c.weightReserve.toNat ∧
@@ -170,7 +168,7 @@ theorem add_facts (d : VetoAdd) (h : d.ok) :
     rwa [data] at t
   simp only [vetoAddBase, query_bind, query_pure] at read
   obtain ⟨len, hlen, _, c0, s1, hs1, _, c1, lam, hlam, _, c2, s3, hs3, _, c3, passed, hpassed, _, c4,
-    kind, hkind, _, c5, s6, hs6, _, c6, id, hid, pid, hpid, _, c7, w, hw, _, c8, s9, hs9, _, c9,
+    kind, hkind, _, c5, s6, hs6, _, c6, sk, hsk, _, ck, id, hid, pid, hpid, _, c7, w, hw, _, c8, s9, hs9, _, c9,
     g, hg, l, hl, act, hact, p, hp, r, hr, n, hn, hv⟩ := read
   have one : d.ix.size = 1 := by
     refine ix_size d len 1 ?_ (eq_of_beq (check_true c0))
@@ -217,6 +215,13 @@ theorem add_facts (d : VetoAdd) (h : d.ok) :
       (prefixIndex VetoAddAcc.count count) VetoAddAcc.count).key VetoAddAcc.cfg at q'
     rw [data, ← key] at q'
     exact q'
+  have ofKey : d.target.before.targetKey = d.prop.before.targetKey := by
+    injection hsk with q
+    rw [check_true ck] at q
+    have q' := of_decide_eq_true q
+    change byteArrayReadPubkey (Inputs.acct _ _).data 48 = byteArrayReadPubkey (Inputs.acct _ _).data 40 at q'
+    rw [data, data] at q'
+    exact q'.symm
   have same : d.target.before.pendingPropId = d.prop.before.proposalId := by
     have b7 := eq_of_beq (check_true c7)
     injection hid with q
@@ -385,7 +390,7 @@ theorem add_facts (d : VetoAdd) (h : d.ok) :
     rw [reserved_eq less, idle_held _ idle]
     exact part
   refine ⟨⟨distinct, four, one, wcfg, wtarget, wpayer, cfgRecord, targetRecord, govIs, propSize, lamports, magic,
-    realm, vetoed, adds, ofCfg, same, idle, payerIs, positive, started, less, part', some_, room⟩,
+    realm, vetoed, adds, ofCfg, ofKey, same, idle, payerIs, positive, started, less, part', some_, room⟩,
     c₁, new, ?_, ?_, cfgNow, others, shut'⟩
   · rw [newIs, restIs, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr part)]
     exact Nat.sub_add_cancel part

@@ -5,6 +5,7 @@
 import Percolator.Verify.Promise6ProgCompanionSteps
 import Percolator.Verify.Promise6ProgGovIncSteps
 import Percolator.Verify.Promise6ProgGovIncExtra
+import Percolator.Incentives.Proofs.CoreRely
 
 set_option autoImplicit false
 namespace Percolator.Verify.Promise6ProgCompanionCpi
@@ -14,6 +15,7 @@ open LeanSVM.Verify.ExitViewAuto Percolator.Verify.TypedChainComposition
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.Promise6ProgCompanionKit
 open Percolator.Verify.Promise6ProgCompanionSteps Percolator.Verify.Promise6ProgGovIncSteps
 open Percolator.Verify.Promise6ProgGovIncExtra
+open Percolator.Incentives
 
 /-! ## 4. Generic `dispatch` non-Core-CPI `CoreRely` lifter across all 7 companions -/
 
@@ -202,46 +204,14 @@ theorem governance_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
   · exact absurd hOp (by decide)
   · exact gov_op10_coreRely hNe hSys hSpl hB live
 
-/-- `IncentivesModule.dispatch` satisfies `CoreRely` on Ops 1, 8, empty `ix`, and invalid ops (`≥ 9`). -/
-theorem incentives_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
+/-- `IncentivesModule.dispatch` satisfies `CoreRely` on every instruction, refusals included, when the CPI handler is
+    nested-policy conforming. -/
+theorem incentives_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
-    (hOp : ix.size = 0 ∨ byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 8 ∨
-      9 ≤ (byteArrayRead ix 0).toNat) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.IncentivesModule.dispatch ms sg ix hCpi) := by
-  refine dispatch_coreRely_of_cases fun sPost hRun => ?_
-  unfold Percolator.IncentivesModule.dispatch at hRun
-  obtain ⟨⟨n, a, ixS, pp⟩, s1, hP, h1⟩ := (bind_ok_iff ..).mp hRun
-  obtain ⟨_, s2, hLen, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨op, s3, hL, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 : s3 = s2 := PureM.loadU8 _ _ _ _ _ hL
-  subst hS3
-  obtain ⟨hPos, hOpEq, hS2⟩ := parseIx_op_eq hB hP hLen hL
-  rw [hS2] at h3
-  rcases hOp with hz | h1' | h8' | hGe9
-  · omega
-  · have : op = 1 := hOpEq.trans h1'
-    subst this
-    simp only [show ((1 : UInt8) == 0) = false from rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h3
-    exact ⟨hPos, _, h3, inc_op1_coreRely hNe hSys hSpl hB live⟩
-  · have : op = 8 := hOpEq.trans h8'
-    subst this
-    simp only [show ((8 : UInt8) == 0) = false from rfl, show ((8 : UInt8) == 1) = false from rfl,
-      show ((8 : UInt8) == 2) = false from rfl, show ((8 : UInt8) == 3) = false from rfl,
-      show ((8 : UInt8) == 4) = false from rfl, show ((8 : UInt8) == 5) = false from rfl,
-      show ((8 : UInt8) == 6) = false from rfl, show ((8 : UInt8) == 7) = false from rfl,
-      beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h3
-    exact ⟨hPos, _, h3, inc_op8_coreRely hNe hSpl hB live⟩
-  · have hGe : 9 ≤ op.toNat := hOpEq ▸ hGe9
-    have hNeK : ∀ k : UInt8, k.toNat < 9 → (op == k) = false := fun k hk =>
-      beq_false_of_ne fun e => by
-        subst e
-        omega
-    simp only [hNeK 0 (by decide), hNeK 1 (by decide), hNeK 2 (by decide), hNeK 3 (by decide),
-      hNeK 4 (by decide), hNeK 5 (by decide), hNeK 6 (by decide), hNeK 7 (by decide),
-      hNeK 8 (by decide), Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
-    cases h3
+    (ids : HandlerExternal.ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi)
+    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
+    CoreRely w c (executeChainTxnWithCpi c pid Percolator.IncentivesModule.dispatch ms sg ix hCpi) :=
+  CoreRelyProof.coreRely_incentives ids policy hB live
 
 /-- Unified non-Core-CPI opcode predicate across the five CPI-bearing programs in `Prog`. -/
 def CompanionNonCpiOp (p : Prog) (ix : ByteArray) : Prop := match p with
@@ -251,8 +221,6 @@ def CompanionNonCpiOp (p : Prog) (ix : ByteArray) : Prop := match p with
   | .governance => ix.size = 0 ∨ byteArrayRead ix 0 = 0 ∨ byteArrayRead ix 0 = 3 ∨
       byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 10 ∨
       11 ≤ (byteArrayRead ix 0).toNat
-  | .incentives => ix.size = 0 ∨ byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 8 ∨
-      9 ≤ (byteArrayRead ix 0).toNat
   | _ => True
 
 /-- **Unified non-Core-CPI companion `CoreRely` discharge** (ZERO `CoreRely` premise!):
@@ -261,7 +229,8 @@ def CompanionNonCpiOp (p : Prog) (ix : ByteArray) : Prop := match p with
 theorem companion_nonCpi_coreRely {w : TypedWorld} {extId : Prog → Pubkey} {p : Prog}
     {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hp : p ≠ .core) (hNe : extId p ≠ w.progId) (hSys : extId p ≠ Pubkey.zero) (hSpl : extId p ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) (hOp : CompanionNonCpiOp p ix) :
+    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) (hOp : CompanionNonCpiOp p ix)
+    (hInc : p = .incentives → HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi) :
     CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi) := by
   cases p
   case core => exact absurd rfl hp
@@ -271,7 +240,9 @@ theorem companion_nonCpi_coreRely {w : TypedWorld} {extId : Prog → Pubkey} {p 
   case vault => exact vault_nonCpi_coreRely hNe hSys hSpl hB live hOp
   case reward => exact reward_nonCpi_coreRely hNe hSys hSpl hB live hOp
   case governance => exact governance_nonCpi_coreRely hNe hSys hSpl hB live hOp
-  case incentives => exact incentives_nonCpi_coreRely hNe hSys hSpl hB live hOp
+  case incentives =>
+    obtain ⟨ids, policy⟩ := hInc rfl
+    exact incentives_coreRely ids policy hB live
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from liftTermElabM

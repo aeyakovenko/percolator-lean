@@ -7,8 +7,6 @@ import Percolator.Incentives.Proofs.Records
 /-!
 # Percolator.Incentives.Proofs.OpenPool
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The handler of op 1 in the words of its audit: what it reads, what it calculates, and the address it checks.
 -/
 set_option autoImplicit false

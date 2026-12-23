@@ -6174,3 +6174,5 @@ mod canonical_address_tests;
 
 #[cfg(test)]
 mod close_checkpoint_tests;
+
+mod incentives_kit;

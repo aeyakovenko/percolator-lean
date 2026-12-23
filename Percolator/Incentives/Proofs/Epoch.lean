@@ -56,7 +56,8 @@ theorem epochInv_start {pid : Pubkey} {c : Chain} (fresh : ∀ k, (c.acctOrEmpty
   have none : ∀ k size tag, ¬Rec pid c k size tag := fun k _ _ r => fresh k r.1
   have cfg : ∀ k, ¬IsCfg pid c k := fun k h => h.elim (none _ _ _) (none _ _ _)
   refine ⟨fun k a => a.elim (fun a => absurd a (cfg k)) (fun a => absurd a (none _ _ _)),
-    fun k a => absurd a (none _ _ _), fun k a => absurd a (none _ _ _), fun g a => absurd a (cfg g), ?_⟩
+    fun k a => absurd a (none _ _ _), fun k a => absurd a (none _ _ _), fun g a => absurd a (cfg g), ?_,
+    fun g a => absurd a (cfg g), fun g a => absurd a (cfg g)⟩
   intro g e L _ here
   cases L with
   | nil => exact Nat.zero_le _
@@ -206,6 +207,50 @@ theorem weightsWithinWhole : WeightsWithinWhole := by
     rfl
   exact ⟨same ▸ reserve.1 targets nodup, reserve.2⟩
 
+theorem ratesWithinWhole : RatesWithinWhole := by
+  intro dep c cfg reached config
+  exact ((epochInv_of_reached dep c reached).bounds cfg (.inl config.2)).1
+
+theorem targetsWithinMax : TargetsWithinMax := by
+  intro dep c cfg reached config
+  exact ((epochInv_of_reached dep c reached).bounds cfg (.inl config.2)).2
+
+theorem reserveHeld : ReserveHeld := by
+  intro dep c cfg reached config
+  obtain ⟨L, nodup, whole⟩ := (epochInv_of_reached dep c reached).covered cfg (.inl config.2)
+  have most := ((epochInv_of_reached dep c reached).reserve cfg (.inl config.2)).1
+  -- only targets of `cfg` take any of the reserve
+  let T := L.filter fun k => rsv dep.progId c cfg k != 0
+  have same : (T.map (rsv dep.progId c cfg)).sum = (L.map (rsv dep.progId c cfg)).sum := by
+    show ((L.filter _).map _).sum = _
+    clear nodup whole
+    induction L with
+    | nil => rfl
+    | cons a L ih =>
+      by_cases zero : rsv dep.progId c cfg a = 0
+      · rw [List.filter_cons_of_neg (p := fun k => rsv dep.progId c cfg k != 0) (by simp [zero])]
+        simpa [zero] using ih
+      · rw [List.filter_cons_of_pos (p := fun k => rsv dep.progId c cfg k != 0) (bne_iff_ne.mpr zero)]
+        simpa using ih
+  have mine : ∀ k ∈ T, IsTarget dep.progId c k ∧ (targetAt c k).cfg = cfg := fun k listed => by
+    have some_ := bne_iff_ne.mp (List.mem_filter.mp listed).2
+    unfold rsv at some_
+    by_cases is : IsTarget dep.progId c k ∧ (targetAt c k).cfg = cfg
+    · exact is
+    · exact absurd (ite_eq_right is) some_
+  refine ⟨T, nodup.filter _, fun k listed => ?_, ?_⟩
+  · obtain ⟨is, its⟩ := mine k listed
+    exact ⟨⟨(epochInv_of_reached dep c reached).alive k (.inr is), is⟩, its⟩
+  · have values : (T.map fun k => reserved (targetAt c k).activeWeight (targetAt c k).pendingWeight
+        (targetAt c k).pendingActivateEpoch) = T.map (rsv dep.progId c cfg) :=
+      List.map_congr_left fun k listed => (rsv_of (mine k listed).1 (mine k listed).2).symm
+    show _ = (configAt c cfg).weightReserve.toNat
+    rw [show (T.map fun k => reserved (IncentiveTarget.readBytes (c.acctOrEmpty k).data).activeWeight
+        (IncentiveTarget.readBytes (c.acctOrEmpty k).data).pendingWeight
+        (IncentiveTarget.readBytes (c.acctOrEmpty k).data).pendingActivateEpoch) =
+        T.map (rsv dep.progId c cfg) from values, same]
+    exact Nat.le_antisymm (most L nodup) whole
+
 theorem epochWithinSchedule : EpochWithinSchedule := by
   intro dep c cfg epoch pools reached nodup here
   have inv := epochInv_of_reached dep c reached
@@ -232,6 +277,9 @@ theorem runningEpochAtItsRate : RunningEpochAtItsRate := by
   exact ⟨caps, Nat.le_trans (sum_le_sum pools fun k listed => (inv.pool k (recs k listed).1).paid) caps⟩
 
 #print axioms weightsWithinWhole
+#print axioms ratesWithinWhole
+#print axioms targetsWithinMax
+#print axioms reserveHeld
 #print axioms epochWithinSchedule
 #print axioms runningEpochAtItsRate
 

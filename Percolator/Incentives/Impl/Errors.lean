@@ -6,8 +6,6 @@ import Percolator.Incentives.Records
 /-!
 # Percolator.Incentives.Impl.Errors
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The errors of the declared handlers.
 -/
 set_option autoImplicit false

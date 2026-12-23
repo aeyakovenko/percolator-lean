@@ -25,7 +25,9 @@ FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Vault': ['Vault'], 'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
     'Matchers': ['PropAmm', 'OracleAmm', 'LimitMatcher']}
-ENTRY = re.compile(r'\bdsl_entry\b|\.entry(?:Timed|Pda)?\b')
+# programs whose opcode table is not in the program's module
+TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
+ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
                  r'|BranchHandler\w+|CpiUpdate2?)(?![\w.])')
@@ -85,7 +87,7 @@ def declared(name, defs, depth=0):
     if ENTRY.search(body):
         return True
     # a choice between entries: `(KIND, entry)` in a table, or a plain call
-    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
+    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly \d+ (\w+)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
     return bool(calls) and all(c in defs and declared(c, defs, depth + 1) for c in calls)
 
 
@@ -108,7 +110,7 @@ def from_code():
     for program, module in PROGRAMS.items():
         files = sources(module)
         defs = definitions(files, module)
-        for op, handler in rows_of(files[module], codes).items():
+        for op, handler in rows_of(files[TABLES.get(program, module)], codes).items():
             out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
 

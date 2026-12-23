@@ -4,8 +4,6 @@ import Percolator.Incentives.Proofs.ClaimAllowed
 /-!
 # Percolator.Incentives.Proofs.ClaimRun
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 What a successful claim did, and that an allowed claim succeeds when the token program accepts.
 -/
 set_option autoImplicit false

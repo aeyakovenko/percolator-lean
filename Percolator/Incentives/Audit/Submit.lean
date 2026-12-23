@@ -3,12 +3,13 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.Submit
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 2 (`SubmitReceipt`): the owner of a receipt adds the slots of an epoch that are not counted yet.
 
 A receipt never changes its owner, except by closing and reopening it: neither Insurance nor Vault can give one to
 another key. The checkpoint's stored owner leans on this.
+
+For the owner of a receipt: an open withdrawal request does not stop the count. The shares that are not queued go on
+earning.
 -/
 set_option autoImplicit false
 

@@ -5,8 +5,6 @@ import Percolator.Incentives.Proofs.ClaimRun
 /-!
 # Percolator.Incentives.Proofs.Claim
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's claim promises.
 -/
 set_option autoImplicit false

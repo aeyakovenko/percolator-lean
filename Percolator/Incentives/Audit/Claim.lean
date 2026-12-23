@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.Claim
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 3 (`ClaimEpoch`). Success means `Claim.Allowed`; `Claim.Allowed` and a token program that accepts
 the mint and the destination mean success.
 -/

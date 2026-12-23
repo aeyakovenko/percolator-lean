@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.ApplyWeight
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 12: anybody can apply a passed proposal for a new weight of a target, once, before it expires. The
 payer pays for the mark that stops a second apply.
 -/
@@ -65,7 +63,9 @@ def ApplyWeight.Marks : Prop := ∀ d : ApplyWeight, d.ok →
   d.applied.after.closeSlot.toNat = applyDeadline d.cfg.before d.prop.before ∧
   d.applied.after.payer = d.payer.key
 
-/-- A new weight takes force `activationDelayEpochs ≥ 1` epochs from now, and the reserve follows it. -/
+/-- A new weight takes force `activationDelayEpochs ≥ 1` epochs from now, and the reserve follows it. The record may
+then give another weight for the previous epoch than was in force in it. Nothing reads that: a pool takes the weight of
+its own epoch when it opens. -/
 def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
   let c := d.cfg.before
   let t := d.target.before

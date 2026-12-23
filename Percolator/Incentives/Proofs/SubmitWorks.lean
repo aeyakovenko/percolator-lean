@@ -5,8 +5,6 @@ import Percolator.Incentives.Proofs.Submit
 /-!
 # Percolator.Incentives.Proofs.SubmitWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 2: what a success had and did, and that an allowed call succeeds.
 -/
 set_option autoImplicit false

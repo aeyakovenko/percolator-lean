@@ -3,8 +3,6 @@ import Percolator.Incentives.Impl.ApplyRate
 /-!
 # Percolator.Incentives.Impl.ApplyWeight
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 12 (`ApplyGovProposal`, a new weight) as one declared handler. Accounts `cfg (W), prop, applied (W), payer (S, W),
 sys, target (W)`, data `[12]`. It sets the weight that takes force after the delay, keeps the reserve of the config,
 and creates the mark of the proposal at `["inca", cfg, prop]`.

@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.Veto
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of ops 8, 10 and 11: what a vetoed proposal cancels.
 -/
 set_option autoImplicit false
@@ -71,13 +69,13 @@ def VetoWeight.Effect : Prop := ∀ d : VetoWeight, d.ok →
   d.cfg.after = { c with weightReserve := d.cfg.after.weightReserve } ∧
   d.cfg.OnlyDataChanges ∧ d.target.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key]
 
-/-- The record of an added target is named by its fields: the config, the proposal that added it, and that it has
-never had a weight in force. If a later passed proposal has already changed the target's weight, the target stays,
+/-- The record of an added target is named by its fields: the config, the key the proposal names, the number of the
+proposal that added it, and that it has never had a weight in force. If a later passed proposal has already changed the target's weight, the target stays,
 with that later weight; that proposal has its own veto. -/
 def VetoAdd.Allowed (d : VetoAdd) : Prop :=
   let t := d.target.before
   d.Distinct ∧ d.metas.length = 4 ∧ d.ix.size = 1 ∧ Vetoed d.cfg d.prop d.pid d.c.slot ADD_TARGET ∧
-  StillPending d.cfg d.prop d.target d.pid d.c.slot ∧
+  StillPending d.cfg d.prop d.target d.pid d.c.slot ∧ t.targetKey = d.prop.before.targetKey ∧
   t.activeWeight = 0 ∧ 0 < d.cfg.before.targetCount.toNat ∧ d.payer.key = t.payer ∧ d.payer.writable ∧
   d.payer.old.lamports.toNat + d.target.old.lamports.toNat < 2 ^ 64
 

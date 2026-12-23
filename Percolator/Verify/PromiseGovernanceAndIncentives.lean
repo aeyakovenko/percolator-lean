@@ -4,6 +4,8 @@ The handler conjuncts describe checks and writes on a successful execution.
 -/
 import Percolator.Verify.AbstractExitGame
 import Percolator.Verify.AbstractIncentivesSpecs
+import Percolator.Verify.AbstractGovernanceSpecs
+import Percolator.Governance.Proofs.Lock
 
 namespace Percolator.Verify.PromiseGovernanceAndIncentives
 

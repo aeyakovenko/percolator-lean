@@ -4,8 +4,6 @@ import Percolator.Incentives.Impl.Veto
 /-!
 # Percolator.Incentives.Impl.ApplyRate
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 Op 4 (`ApplyGovProposal`, a new rate) as one declared handler. Accounts `cfg (W), prop, applied (W), payer (S, W),
 sys`, data `[4]`. It sets the rate that takes force after the delay and creates the mark of the proposal at
 `["inca", cfg, prop]`.

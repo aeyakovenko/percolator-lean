@@ -3,8 +3,6 @@ import Percolator.Incentives.Audit.Vocabulary
 /-!
 # Percolator.Incentives.Audit.ApplyRate
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The promises of op 4: anybody can apply a passed proposal for a new rate, once, before it expires. The payer pays
 for the mark that stops a second apply.
 -/
@@ -57,7 +55,9 @@ def ApplyRate.Marks : Prop := ∀ d : ApplyRate, d.ok →
   d.applied.after.closeSlot.toNat = applyDeadline d.cfg.before d.prop.before ∧
   d.applied.after.payer = d.payer.key
 
-/-- A new rate takes force `activationDelayEpochs ≥ 1` epochs from now, never in a running epoch. -/
+/-- A new rate takes force `activationDelayEpochs ≥ 1` epochs from now, never in a running epoch. The record may then
+give another rate for the previous epoch than was in force in it. Nothing reads that: a pool takes the rate of its own
+epoch when it opens. -/
 def ApplyRate.Rate : Prop := ∀ d : ApplyRate, d.ok →
   let c := d.cfg.before
   let now := epochAt c d.c.slot

@@ -3,8 +3,6 @@ import Percolator.Incentives.Proofs.CloseCheckpoint
 /-!
 # Percolator.Incentives.Proofs.CloseCheckpointWorks
 
-Not yet part of the deployed program: the Incentives module still runs the old handlers.
-
 The audit's promises of op 6.
 -/
 set_option autoImplicit false

@@ -132,16 +132,6 @@ def allocTail (payer acc sysProg : AccountView) (progId : Ptr) (size lamports : 
   Token2022.systemAllocateWithSeeds sysProg acc size (buf + 8) 4
   Token2022.systemAssignWithSeeds sysProg acc progId (buf + 8) 4
 
-/-- A classic SPL mint: owned by the pinned token program, `82` bytes, initialized, and with
-    `freeze_authority == None`, so no token account of this mint can ever be frozen.
-    `IncentivesModule` uses this. -/
-def checkSplMint (mint tokProg : AccountView) : SolanaM Unit := do
-  AccountView.requireNonDup mint GErr.aliased
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mint) (AccountView.keyPtr tokProg)) GErr.mintMismatch
-  SolanaM.require ((← AccountView.dataLen mint) == 82) GErr.mintMismatch
-  SolanaM.require ((← loadU8 (AccountView.dataPtr mint) 45) == 1) GErr.mintMismatch
-  SolanaM.require ((← loadU32 (AccountView.dataPtr mint) 46) == 0) GErr.mintMismatch
-
 /-! ### Handlers -/
 
 /-- Op 0 (`InitGovRealm`), see `OpenRealm.handler`. -/

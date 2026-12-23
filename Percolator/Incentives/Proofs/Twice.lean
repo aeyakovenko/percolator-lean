@@ -1,4 +1,5 @@
 import Percolator.Incentives.Proofs.Ran
+import Percolator.Incentives.Proofs.TargetsKept
 import Percolator.Incentives.Proofs.Checkpoints
 
 /-!
