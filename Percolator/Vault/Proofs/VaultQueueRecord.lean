@@ -26,6 +26,58 @@ theorem request_safe (now : UInt64) : (request now).toUpdate2.Safe := by
     repeat (refine List.forall_mem_cons.2 ⟨by dsimp only; decide, ?_⟩)
     exact fun _ none => nomatch none
 
+theorem exactSize_ok {ι : Type} {l : Nat} {x : Inputs ι} {i : ι} {n : UInt64}
+    (ok : (exactSize (l := l) i n).eval x = .ok ()) : UInt64.ofNat (x.acct i).data.size = n := by
+  dsl_unpack exactSize at ok
+  exact ok
+
+/-- Every field of the eight positions lies inside a portfolio account. -/
+theorem legFits {ι : Type} {x : Inputs ι} {a : ι} (size : UInt64.ofNat (x.acct a).data.size = PflOff.size)
+    (i : Fin 8) (off width : Nat) (inside : off + width ≤ 104) :
+    Query.Fits x a ((legs a).fieldOff i.val off) width := by
+  have strideBytes : PflOff.legStride.toNat = 104 := by decide +kernel
+  have headerBytes : PflOff.headerSize.toNat = 144 := by decide +kernel
+  have stride : (legs a).stride = 104 := strideBytes
+  have total : (legs a).totalSize = 976 := by
+    change PflOff.headerSize.toNat + 8 * PflOff.legStride.toNat = 976
+    rw [strideBytes, headerBytes]
+  have bytes : PflOff.size.toNat = 976 := rfl
+  have field : off + width ≤ (legs a).stride := by omega
+  unfold Query.Fits AccountRegion.fits
+  rw [size, bytes, (legs a).fieldOff_toNat i.isLt field, ← total]
+  exact (legs a).fieldOffNat_add_le_totalSize i.isLt field
+
+/-- A position's check reads only the eight positions and the market it looks up. -/
+theorem freshLeg_bounded (now : UInt64) (i : Fin 8) (x : Inputs (Fin 5))
+    (size : UInt64.ofNat (x.acct 3).data.size = PflOff.size) : (freshLeg (l := 17) now i).bounded x := by
+  unfold freshLeg
+  refine ⟨legFits size i _ 1 (by decide), fun active _ =>
+    ⟨legFits size i _ 1 (by decide), fun side _ => ?_⟩⟩
+  dsimp only
+  split
+  case isFalse => trivial
+  refine ⟨legFits size i _ 8 (by decide), fun _ _ => ⟨trivial, fun _ _ =>
+    ⟨legFits size i _ 1 (by decide), fun _ _ => ⟨trivial, fun _ _ =>
+      ⟨legFits size i _ 32 (by decide), fun e _ =>
+        ⟨AccountSpec.check_bounded none marketSpec (by decide) _, fun _ _ => ?_⟩⟩⟩⟩⟩⟩
+  refine ⟨⟨trivial, fun _ _ => trivial⟩, fun _ sized => ?_⟩
+  have market := exactSize_ok sized
+  have leg : UInt64.ofNat ((x.extend e).acct (some 3)).data.size = PflOff.size := size
+  have fits : ∀ off : UInt64, ∀ w, off.toNat + w ≤ Market.size.toNat → Query.Fits (x.extend e) none off w := by
+    intro off w h
+    unfold Query.Fits AccountRegion.fits
+    rw [market]
+    exact h
+  refine ⟨fits _ _ (by split <;> decide), fun _ _ => ⟨legFits leg i _ 8 (by decide), fun _ _ =>
+    ⟨trivial, fun _ _ => ⟨fits _ _ (by decide), fun _ _ => ⟨fits _ _ (by decide), fun _ _ =>
+      ⟨trivial, fun _ _ => ⟨legFits leg i _ 1 (by decide), fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩
+
+attribute [local irreducible] DslLoop.SlotTable.allSlots in
+theorem request_bounded (now : UInt64) : (request now).toUpdate2.Bounded := by
+  refine (request now).bounded (by dsl_each decide) (fun x long sat _ => ?_)
+  svm_query_bounds [request, ownReceipt, exactSize]
+  exact (legs 3).allSlots_bounded _ x (fun i => freshLeg_bounded now i x (by assumption))
+
 /-- A successful cancel had the owner's signature on their own receipt of this vault, and left exactly these
     words. Nothing else of the two records, and no other account, was written. -/
 theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
