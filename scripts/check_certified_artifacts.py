@@ -12,8 +12,10 @@ Checks (stdlib only):
      symbol, and `abiMode` (`cursorScratch` vs `directAbi`), and no unindexed leaf
      defines `expectedElfSize` / `expectedSha256Hex`.
   4. `scripts/build-and-test.sh` compiles every indexed target with `--certify`.
-  5. When `--check-build-dir <dir>` is passed, every `.so` ELF in `<dir>` exists and
-     matches its pinned byte size and FIPS 180-4 SHA-256 digest.
+  5. Compiled `.so` ELFs match their pinned byte size and FIPS 180-4 SHA-256 digest.
+     By default `build/` is scanned: ELFs present there are checked, and ones absent are
+     reported as not checked (not a failure). `--check-build-dir <dir>` instead requires
+     every target to be present in `<dir>` and match; `--no-build-dir` skips the scan.
 """
 import argparse
 from bisect import bisect_right
@@ -387,15 +389,36 @@ def check_build_script(targets: dict[str, dict[str, object]], errors: list[str])
             )
 
 
-def check_build_dir(build_dir: Path, targets: dict[str, dict[str, object]], errors: list[str]) -> None:
-    """Verify every compiled `.so` ELF in `build_dir` matches pinned size and SHA-256."""
+def check_build_dir(
+    build_dir: Path,
+    targets: dict[str, dict[str, object]],
+    errors: list[str],
+    notes: list[str],
+    *,
+    strict: bool,
+) -> int:
+    """Verify compiled `.so` ELFs in `build_dir` match the pinned size and SHA-256.
+
+    An ELF that is present but wrong is always an error. A missing ELF (or a missing
+    `build_dir`) is an error only when `strict` (an explicit `--check-build-dir`); in the
+    default scan it is recorded in `notes` as "not checked". Returns the number of ELFs
+    actually checked.
+    """
     if not build_dir.is_dir():
-        errors.append(f"build directory not found: {build_dir}")
-        return
+        if strict:
+            errors.append(f"build directory not found: {build_dir}")
+        else:
+            notes.append(f"{build_dir} not present; compiled ELFs not checked")
+        return 0
+    checked = 0
+    missing: list[str] = []
     for ctor, info in targets.items():
         elf_path = build_dir / str(info["elfFile"])
         if not elf_path.is_file():
-            errors.append(f"missing compiled ELF for .{ctor}: {elf_path}")
+            if strict:
+                errors.append(f"missing compiled ELF for .{ctor}: {elf_path}")
+            else:
+                missing.append(str(info["elfFile"]))
             continue
         data = elf_path.read_bytes()
         actual_size = len(data)
@@ -408,6 +431,13 @@ def check_build_dir(build_dir: Path, targets: dict[str, dict[str, object]], erro
             errors.append(
                 f"{elf_path}: sha256 {actual_sha} != expected {info['digest']} (.{ctor})"
             )
+        checked += 1
+    if not strict and missing:
+        notes.append(
+            f"{len(missing)}/{len(targets)} compiled ELF(s) not present in {build_dir} "
+            f"and not checked: {', '.join(sorted(missing))}"
+        )
+    return checked
 
 
 def main() -> int:
@@ -418,7 +448,13 @@ def main() -> int:
         "--check-build-dir",
         type=Path,
         default=None,
-        help="Optional directory containing compiled .so ELFs (e.g. build/) to verify size and SHA-256.",
+        help="Directory of compiled .so ELFs to verify strictly (every target must be present "
+        "and match). Overrides the default scan of build/.",
+    )
+    parser.add_argument(
+        "--no-build-dir",
+        action="store_true",
+        help="Skip the default scan of build/ (does not apply when --check-build-dir is given).",
     )
     args = parser.parse_args()
 
@@ -438,8 +474,21 @@ def main() -> int:
 
     check_leaves(targets, errors)
     check_build_script(targets, errors)
+
+    notes: list[str] = []
     if args.check_build_dir is not None:
-        check_build_dir(args.check_build_dir, targets, errors)
+        checked_dir = args.check_build_dir
+        checked_elves = check_build_dir(checked_dir, targets, errors, notes, strict=True)
+    elif args.no_build_dir:
+        checked_dir = None
+        checked_elves = 0
+        notes.append("default build/ scan skipped (--no-build-dir)")
+    else:
+        checked_dir = ROOT / "build"
+        checked_elves = check_build_dir(checked_dir, targets, errors, notes, strict=False)
+
+    for note in notes:
+        print(f"NOTE: {note}", file=sys.stderr)
 
     if errors:
         for err in errors:
@@ -451,9 +500,9 @@ def main() -> int:
         return 1
 
     elf_status = (
-        f", checked_elves={len(targets)} ({args.check_build_dir})"
-        if args.check_build_dir is not None
-        else ""
+        f", checked_elves={checked_elves}/{len(targets)} ({checked_dir})"
+        if checked_elves
+        else ", checked_elves=0"
     )
     print(
         f"CERTIFIED_ARTIFACTS=OK (targets={len(targets)}/12, pin={pin[:7]}{elf_status})"
