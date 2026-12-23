@@ -15,6 +15,7 @@ import Percolator.Core.Impl.Claim
 import Percolator.Core.Impl.ClosePortfolio
 import Percolator.Core.Impl.SetMatcher
 import Percolator.Core.Impl.CloseMarket
+import Percolator.Core.Impl.TradeWithMatcherPointers
 
 /-!
 # The Core program: one row for each operation
@@ -36,7 +37,7 @@ def rows : OpcodeRows :=
    (IxOp.depositInsurance, Deposit.insuranceEntry),
    (IxOp.withdrawInsurance, PotPayout.insuranceEntry),
    (IxOp.refreshLeg, PortfolioProgram.refresh.entry),
-   -- to come: trade (11)
+   (IxOp.trade, Trade.entry),
    (IxOp.liquidate, PortfolioProgram.closeBroken.entry),
    (IxOp.clearDeadLeg, ClearPosition.clearEntry),
    (IxOp.startWindDown, StartWindDown.windDownEntry),
@@ -45,7 +46,7 @@ def rows : OpcodeRows :=
    (IxOp.closeAccount, ClosePortfolio.closePortfolioEntry),
    (IxOp.claimReward, ClaimReward.claimEntry),
    (IxOp.setPortfolioMatcher, SetMatcher.setMatcherEntry),
-   -- to come: tradeWithMatcher (23)
+   (IxOp.tradeWithMatcher, TradeWithMatcher.entry),
    (IxOp.depositBuffer, Deposit.bufferEntry),
    (IxOp.withdrawBuffer, PotPayout.bufferEntry),
    (IxOp.closeMarket, CloseMarket.closeMarketEntry)]
