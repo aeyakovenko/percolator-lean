@@ -41,7 +41,7 @@ private structure Facts (a : Accepted) where
   isUsed : used = if a.s.pending = 0 then 0 else taken a.s * a.s.cap.toNat / a.s.pending.toNat
   paid : a.p.payout.toNat = if a.s.delay = 0 then part else min part used
   free : a.p.payout.toNat ≤ a.s.free.toNat
-  margin : a.s.margin.toNat * 5 ≤ value a.s - a.p.payout.toNat
+  margin : a.p.payout ≠ 0 → a.s.margin.toNat * 5 ≤ value a.s - a.p.payout.toNat
   least : a.s.least.toNat ≤ a.p.payout.toNat
   closing : 0 < a.s.least.toNat ∨ a.s.burn = a.s.shares
   queued : taken a.s ≤ a.s.queued.toNat
@@ -106,8 +106,9 @@ private theorem facts (a : Accepted) : Nonempty (Facts a) := by
     rw [value_]
     unfold value
     omega
-  have margin : s.margin.toNat * 5 ≤ value s - payout.toNat := by
-    have := UInt64.le_iff_toNat_le.mp c5
+  have margin : payout ≠ 0 → s.margin.toNat * 5 ≤ value s - payout.toNat := by
+    intro some_
+    have := UInt64.le_iff_toNat_le.mp (c5.resolve_left some_)
     rw [UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr valueFree), value_] at this
     change _ ≤ _ / 5 at this
     omega
@@ -205,7 +206,7 @@ theorem queuedRefusedOnlyWhenShort : QueuedRefusedOnlyWhenShort := by
   have more : s.burn.toNat * value s / s.total.toNat ≤ waiting :=
     Nat.div_le_div_right (Nat.mul_le_mul_right _
       (Nat.le_trans (UInt64.le_iff_toNat_le.mp due) (UInt64.le_iff_toNat_le.mp queued)))
-  rcases refused with cash | margin
+  rcases refused with cash | ⟨-, margin⟩
   · exact .inl (by omega)
   · exact .inr (by omega)
 
@@ -309,7 +310,13 @@ theorem works : Works := by
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
   · exact decide_eq_true (UInt64.le_iff_toNat_le.mpr (by change pay_.toNat ≤ s.free.toNat; omega))
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
-  · refine decide_eq_true (UInt64.le_iff_toNat_le.mpr ?_)
+  · rw [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
+    change pay_ = 0 ∨ s.margin ≤ (s.free + s.locked - pay_) / 5
+    by_cases none_ : pay_ = 0
+    · exact .inl none_
+    have some_ : payout s ≠ 0 := fun zero => none_ (UInt64.toNat_inj.mp (payNat.trans zero))
+    have := margin some_
+    refine .inr (UInt64.le_iff_toNat_le.mpr ?_)
     change _ ≤ ((s.free + s.locked - pay_) / 5).toNat
     rw [UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ valueFree, value_, payNat]
     change _ ≤ _ / 5

@@ -46,9 +46,10 @@ def PaysExactly : Prop := ∀ a : Accepted, a.p.payout.toNat = payout a.s
 def StayersKeep : Prop := ∀ a : Accepted,
   value a.s * a.p.total.toNat ≤ (value a.s - a.p.payout.toNat) * a.s.total.toNat
 
-/-- 3. Never more than the free cash, and the margin in use stays at most a fifth of what remains. -/
+/-- 3. Never more than the free cash, and if something is paid, the margin in use stays at most a fifth of what
+    remains. A burn that pays nothing is not held back by the margin, so a worthless receipt can be closed. -/
 def Affordable : Prop := ∀ a : Accepted,
-  a.p.payout ≤ a.s.free ∧ a.s.margin.toNat * 5 ≤ value a.s - a.p.payout.toNat
+  a.p.payout ≤ a.s.free ∧ (a.p.payout ≠ 0 → a.s.margin.toNat * 5 ≤ value a.s - a.p.payout.toNat)
 
 /-- 4. Never less than the owner named. Nothing is paid for shares only when they are the receipt's last, so that it can
     be closed. -/
@@ -67,7 +68,7 @@ def Books : Prop := ∀ a : Accepted,
     nothing of shares that were not asked for, on a vault without a delay. -/
 def QueuedRefusedOnlyWhenShort : Prop := ∀ s : Stored,
   s.burn ≤ s.pending → s.pending ≤ s.queued →
-  (s.free.toNat < payout s ∨ value s - payout s < s.margin.toNat * 5) →
+  (s.free.toNat < payout s ∨ (payout s ≠ 0 ∧ value s - payout s < s.margin.toNat * 5)) →
   let waiting := s.queued.toNat * value s / s.total.toNat
   s.free.toNat < waiting ∨ (value s - waiting) / 5 < s.margin.toNat
 
@@ -83,7 +84,7 @@ def Works : Prop := ∀ (s : Stored) (now : UInt64),
   s.deposited.toNat + s.lockup.toNat ≤ now.toNat → (s.positions = true → s.deposited < now) →
   (s.delay ≠ 0 → s.burn ≤ s.pending ∧ s.unlock ≤ now) →
   taken s ≤ s.queued.toNat → value s < 2 ^ 64 →
-  payout s ≤ s.free.toNat → s.margin.toNat * 5 ≤ value s - payout s → s.least.toNat ≤ payout s →
+  payout s ≤ s.free.toNat → (payout s ≠ 0 → s.margin.toNat * 5 ≤ value s - payout s) → s.least.toNat ≤ payout s →
   (0 < s.least ∨ s.burn = s.shares) → ∃ p, (pay s now).eval = .ok p
 
 end Percolator.Vault.Audit.Payout

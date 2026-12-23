@@ -41,7 +41,7 @@ structure Paid where
   let used ← Scalar.ite (s.pending == 0) (Pure.pure 0) (Scalar.mulDiv taken s.cap s.pending)
   let payout := if s.delay == 0 || part <= used then part else used
   Scalar.require (payout <= s.free) PErr.insufficientFunds
-  Scalar.require (s.margin <= (value - payout) / 5) PErr.insufficientMargin
+  Scalar.require (payout == 0 || s.margin <= (value - payout) / 5) PErr.insufficientMargin
   Scalar.require (s.least <= payout && (0 < s.least || s.burn == s.shares)) VErr.minSharesNotMet
   let queued ← Scalar.sub s.queued taken
   let cap ← Scalar.sub s.cap used
