@@ -26,9 +26,16 @@ and frame lemmas; `CoreAuditReachable` and its ledger predicates (replaced by `R
 simulation. It imports nothing that switches, so it can stay as it is; each program's own page says what is true of it.
 
 Differences:
-- the old "five buckets add up to the vault balance" was an equation; now what is recorded is covered (`≤`);
+- the old "five buckets add up to the vault balance" was an equation over totals that the DEX stored; the DEX stores no
+  totals now, and what the records hold is covered by the vault (`≤`);
 - 2 is per step, for any choice of accounts, not one total over all history;
+- 3: the old sentence also named the operations that can lower the vault; the new one names who signs and how much;
+- 4: the DEX's vault and mint are said per step;
 - 7: the old bound was on the keeper's rate (slots times move), now at most 1229 price updates between two settlings.
+`Proofs.Insurers.insuranceStays_ever` and `Never.portfolioStays_ever` are not used: none of these four speaks per owner.
+
+All hypotheses have theorems on the branch that are over `Core.program` once the table has all its rows
+(`RulesNeverChange` and `ADexStays` still take `ops`).
 -/
 set_option autoImplicit false
 
@@ -45,6 +52,7 @@ structure Promises : Prop where
   market : AMarketStaysUntilItHasEnded
   dex : ADexStays
   inTime : SettledInTimeLosesInFull
+  rules : RulesNeverChange
 
 variable (P : Promises) {dep : Deployment} {dex : Pubkey} {c c' : Chain} {e : TxEntry}
 include P
@@ -114,6 +122,13 @@ theorem rulesFrozen (next : Next dep dex c e c') {k : Pubkey} (is : MarketOf c d
   · exact .inl ⟨h.1, h.2.1⟩
   · exact .inr h.1
 
+/-- 4, over a history: the market with the same number has the rules and keys that it had. -/
+theorem rulesFrozenEver {k : Pubkey} (reached : Reached Percolator.Core.program dep c)
+    (is : MarketOf c dep.progId dex k) (history : ∃ between, HistoryPath (EntryStep dep) c between c')
+    (still : MarketOf c' dep.progId dex k) (same : (marketNow c' k).marketId = (marketNow c k).marketId) :
+    OnlyMarketCounters (marketNow c k) (marketNow c' k) :=
+  P.rules dep dex k c c' reached is history still same
+
 /-- 7. -/
 theorem nothingCutOff {p : Pubkey} {es : List TxEntry} (program : dep.entrypoint = Percolator.Core.program)
     (reached : Reached Percolator.Core.program dep c) (mine : PortfolioOf c dep.progId dex p) {l : Rec.Leg}
@@ -128,15 +143,55 @@ end Histories
 
 /-! ### 5. After a withdrawal -/
 
-open Percolator.Core.Audit.Withdraw in
-/-- The margins stored in the positions are those of the current prices, and what stays covers their sum. -/
-theorem withdrawalKeepsMargin (onlyIf : OnlyIf) (pays : YourFreeMoneyPays) (d : Call) (ok : d.ok) :
-    Settled d.c d.pfl.key ∧ Priced d.c d.pfl.key ∧
-    d.pfl.after.totalIm.toNat ≤ d.pfl.after.capital.toNat + d.pfl.after.totalLockedMm.toNat := by
-  obtain ⟨basic, covered, settled, priced, -⟩ := onlyIf.1 d ok
+theorem listed_le (keep keep' : Rec.Leg → Bool) (f g : Rec.Leg → Nat) (legs : List Rec.Leg)
+    (active : ∀ l ∈ legs, keep l → l.active ≠ 0) (same : ∀ l ∈ legs, keep l → keep' l → g l = f l) :
+    (((legs.filter keep).filter keep').map g).sum ≤ (legs.map fun l => if l.active = 0 then 0 else f l).sum := by
+  induction legs with
+  | nil => exact Nat.le_refl _
+  | cons a legs ih =>
+    have rest := ih (fun l h => active l (List.mem_cons_of_mem _ h)) fun l h => same l (List.mem_cons_of_mem _ h)
+    rw [List.map_cons, List.sum_cons, List.filter_cons]
+    by_cases k : keep a
+    · rw [ite_eq_left k, List.filter_cons, ite_eq_right (active a List.mem_cons_self k)]
+      by_cases k' : keep' a
+      · rw [ite_eq_left k', List.map_cons, List.sum_cons, same a List.mem_cons_self k k']
+        omega
+      · rw [ite_eq_right k']
+        omega
+    · rw [ite_eq_right k]
+      omega
+
+theorem stored_le (c : Chain) (p : Pubkey) (settled : Settled c p) :
+    (((Positions.positions c p).filter (·.side ≠ SIDE_FLAT)).map fun l => im l (marketAt c l.market)).sum ≤
+      sumOf Rec.Leg.cachedIm (c.acctOrEmpty p).data := by
+  have all : ∀ l ∈ Positions.positions c p, l.side ≠ SIDE_FLAT → l.cachedIm.toNat = im l (marketAt c l.market) :=
+    fun l h k => (settled l h k).2.2
+  unfold Positions.positions at all ⊢
+  unfold sumOf
+  rw [show MAX_LEGS.toNat = 8 from rfl]
+  generalize positionIn (c.acctOrEmpty p).data = at_ at all ⊢
+  have := listed_le (fun l => l.active ≠ 0) (fun l => l.side ≠ SIDE_FLAT) (fun l => l.cachedIm.toNat)
+    (fun l => im l (marketAt c l.market)) ((List.range 8).map at_) (fun l _ k => of_decide_eq_true k)
+    fun l h k k' => (all l (List.mem_filter.mpr ⟨h, k⟩) (of_decide_eq_true k')).symm
+  rw [List.map_map (g := fun l : Rec.Leg => if l.active = 0 then 0 else l.cachedIm.toNat)] at this
+  exact this
+
+open Percolator.Core.Audit.Withdraw Percolator.Core.Audit.Headline in
+/-- The old sentence: in every reached state, after a withdrawal, the initial margins of the open positions, at their
+    markets' current prices, are covered by the free money that is left plus the locked money. -/
+theorem withdrawalKeepsMargin (onlyIf : OnlyIf) (pays : YourFreeMoneyPays) (sane : StaysSane) {dep : Deployment}
+    {dex : Pubkey} (d : Call) (reached : Reached Percolator.Core.program dep d.c)
+    (isDex : DexOf d.c dep.progId dex) (mine : PortfolioOf d.c dep.progId dex d.pfl.key) (ok : d.ok) :
+    (d.positions.map fun l => im l (marketAt d.c l.market)).sum ≤
+      d.pfl.after.capital.toNat + d.pfl.after.totalLockedMm.toNat := by
+  obtain ⟨basic, covered, settled, -, -⟩ := onlyIf.1 d ok
   have after := (pays d ok).1
   have enough : d.amount ≤ d.pfl.before.capital := basic.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  refine ⟨settled, priced, ?_⟩
+  have exact_ := ((sane dep d.c dex reached isDex).1.2.1 _ mine).1.2.2.1
+  have stored : (d.positions.map fun l => im l (marketAt d.c l.market)).sum ≤
+      sumOf Rec.Leg.cachedIm (d.c.acctOrEmpty d.pfl.key).data :=
+    stored_le d.c d.pfl.key settled
+  have header : d.pfl.before.totalIm.toNat = sumOf Rec.Leg.cachedIm (d.c.acctOrEmpty d.pfl.key).data := exact_
   rw [after]
   have sub := UInt64.toNat_sub_of_le _ _ enough
   unfold Call.stays at covered
@@ -144,6 +199,34 @@ theorem withdrawalKeepsMargin (onlyIf : OnlyIf) (pays : YourFreeMoneyPays) (d : 
   omega
 
 /-! ### 6. Insurance deposits -/
+
+/-- The arithmetic of the old floor, as before. -/
+theorem floor_arith (I F S amt bps minted S' I' : Nat)
+    (hCap : F * 10_000 ≤ (I + F) * bps) (hS : 0 < S)
+    (hm : minted = mulDivNat amt S (I + F)) (hS' : S' = S + minted) (hI' : I' = I + amt) :
+    F * 10_000 ≤ (I' + F) * bps ∧ (I' + F) * (10_000 - bps) ≤ I' * 10_000 ∧
+    (I + F) * S' ≤ (I' + F) * S ∧ I * S' ≤ I' * S ∧
+    (minted * (I + F) * (10_000 - bps)) / (10_000 * S) ≤ (minted * I') / S' := by
+  subst hI' hS'
+  have hMul : (I + F) * minted ≤ amt * S := by simpa only [hm, Nat.mul_comm] using mulDivNat_mul_le amt S (I + F)
+  have hCap1 := Nat.le_trans hCap (Nat.mul_le_mul_right bps (by omega : I + F ≤ I + amt + F))
+  have hFloor : (I + amt + F) * (10_000 - bps) ≤ (I + amt) * 10_000 := by
+    rw [Nat.mul_sub]
+    omega
+  have hComb : (I + F) * (S + minted) ≤ (I + amt + F) * S := by
+    simpa only [← hm, show I + F + amt = I + amt + F by omega] using share_deposit_nav_monotone amt (I + F) S
+  have hCash : I * (S + minted) ≤ (I + amt) * S := by
+    have := Nat.mul_le_mul_right minted (by omega : I ≤ I + F)
+    rw [Nat.mul_add, Nat.add_mul]
+    omega
+  have h1 := Nat.mul_le_mul_left (minted * (10_000 - bps)) hComb
+  have h2 := Nat.mul_le_mul_left (minted * S) hFloor
+  have h3 := Nat.mul_le_mul_right (S + minted) (Nat.mul_div_le (minted * (I + F) * (10_000 - bps)) (10_000 * S))
+  refine ⟨hCap1, hFloor, hComb, hCash, (Nat.le_div_iff_mul_le (by omega)).mpr
+    (Nat.le_of_mul_le_mul_left ?_ (by omega : 0 < 10_000 * S))⟩
+  simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc] at h1 h2 h3 ⊢
+  omega
+
 
 open Percolator.Core.Audit.PayIn in
 /-- A deposit adds to the insurance that lies there and leaves what is lent. -/
@@ -156,18 +239,32 @@ theorem depositShape (gets : GoalGetsIt) (d : PayIn.Call .insurance) (ok : d.ok)
   rw [got]
   exact ⟨rfl, rfl, rfl⟩
 
-/-- So shares minted against lying and lent insurance together dilute nobody (arithmetic, as before). -/
-theorem notDiluted (I F S amt bps minted : Nat) (limit : F * 10_000 ≤ (I + F) * bps) (_some_ : 0 < S)
-    (mint : minted = mulDivNat amt S (I + F)) :
-    (I + F) * (S + minted) ≤ (I + amt + F) * S ∧ I * (S + minted) ≤ (I + amt) * S ∧
-    F * 10_000 ≤ (I + amt + F) * bps := by
-  have nav : (I + F) * (S + minted) ≤ (I + amt + F) * S := by
-    simpa only [← mint, show I + F + amt = I + amt + F by omega] using share_deposit_nav_monotone amt (I + F) S
-  refine ⟨nav, ?_, Nat.le_trans limit (Nat.mul_le_mul_right bps (by omega))⟩
-  have := Nat.mul_le_mul_right minted (by omega : I ≤ I + F)
-  have le : (I + F) * minted ≤ amt * S := by
-    simpa only [mint, Nat.mul_comm] using mulDivNat_mul_le amt S (I + F)
-  rw [Nat.mul_add, Nat.add_mul]
-  omega
+open Percolator.Core.Audit.PayIn in
+/-- The old floor, word for word, for every successful insurance deposit: what the market had (`I`, lying; `F`, lent)
+    and has (`I'`), for any number `S` of shares, with shares minted for what was added. -/
+theorem lateDepositorFloor (onlyIf : PayIn.OnlyIf) (gets : GoalGetsIt) (d : PayIn.Call .insurance) (ok : d.ok)
+    (S : Nat) (some_ : 0 < S) :
+    let m := Rec.Market.readBytes d.goal.old.data; let m' := Rec.Market.readBytes d.goal.new.data
+    m.insFronted.toNat * 10_000 ≤ (m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat →
+    ∀ minted S' : Nat,
+      minted = mulDivNat (m'.insurance.toNat - m.insurance.toNat) S (m.insurance.toNat + m.insFronted.toNat) →
+      S' = S + minted →
+      let I := m.insurance.toNat; let F := m.insFronted.toNat; let I' := m'.insurance.toNat
+      let bps := m.maxFrontBps.toNat
+      F * 10_000 ≤ (I' + F) * bps ∧ (I' + F) * (10_000 - bps) ≤ I' * 10_000 ∧
+      (I + F) * S' ≤ (I' + F) * S ∧ I * S' ≤ I' * S ∧
+      (minted * (I + F) * (10_000 - bps)) / (10_000 * S) ≤ (minted * I') / S' := by
+  intro m m' limit minted S' mint sum I F I' bps
+  have room : m.insurance.toNat + d.amount.toNat < 2 ^ 64 := (onlyIf.1 _ d ok).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have got := (depositShape gets d ok).1
+  have added : I' = I + d.amount.toNat := by
+    show m'.insurance.toNat = m.insurance.toNat + d.amount.toNat
+    rw [show m'.insurance = m.insurance + d.amount from got, UInt64.toNat_add, Nat.mod_eq_of_lt room]
+  rw [show m'.insurance.toNat - m.insurance.toNat = d.amount.toNat by
+    change I' - I = _; omega] at mint
+  change minted = mulDivNat d.amount.toNat S (I + F) at mint
+  change F * 10_000 ≤ (I + F) * bps at limit
+  obtain ⟨limit', floor, nav, cash, last⟩ := floor_arith I F S _ bps minted S' I' limit some_ mint sum added
+  exact ⟨limit', floor, nav, cash, last⟩
 
 end OldHistory
