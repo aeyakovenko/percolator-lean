@@ -188,7 +188,7 @@ theorem potPayout_market (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_market : MarketOpStep IxOp.claimReward :=
-  of_each (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok _ statuses => by
+  of_each Percolator.Core.itself fun d ok _ statuses => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.ClaimReward.onlyIf.1 call done

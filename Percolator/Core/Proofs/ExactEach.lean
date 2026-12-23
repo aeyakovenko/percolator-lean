@@ -40,7 +40,7 @@ theorem potPayout_exact (pot : Audit.PotPayout.Pot)
       (sane dex) (was dex)
 
 theorem claimReward_exact : ExactStep IxOp.claimReward :=
-  exactStep_of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     claimReward_keeps { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm } ok dex
       (sane dex) (was dex)
 

@@ -92,7 +92,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) (routed : Attempt.Routes Percolato
     exact .of_kept (potPayout_kept call ok) sane is
 
 theorem claimReward : InsurersOpStep IxOp.claimReward :=
-  of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     exact .of_kept (claimReward_kept call ok) sane is
 

@@ -142,7 +142,7 @@ theorem potPayout_covered (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_covered : CoveredStep IxOp.claimReward :=
-  ⟨_, row IxOp.claimReward Impl.ClaimReward.claimEntry, fun d ok dex p _ is _ _ _ => by
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     have market := (Audit.ClaimReward.onlyIf.1 call done).2.2.2.2.2.2.2.1

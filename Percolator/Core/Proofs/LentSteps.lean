@@ -37,7 +37,7 @@ theorem potPayout_lent (pot : Audit.PotPayout.Pot)
       owes
 
 theorem claimReward_lent : LentOpStep IxOp.claimReward :=
-  of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex k _ _ _ owes =>
+  of_handler Percolator.Core.itself fun d ok dex k _ _ _ owes =>
     claimReward_owes { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm } ok dex k owes
 
 theorem withdraw_lent : LentOpStep IxOp.withdrawCollateral :=

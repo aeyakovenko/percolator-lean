@@ -129,7 +129,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) (routed : Attempt.Routes Percolato
     · exact not_sized is same moves.source.2.1 (by decide)
 
 theorem claimReward : OwnerOnlyOpStep IxOp.claimReward :=
-  of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex p _ is _ => by
+  of_handler Percolator.Core.itself fun d ok dex p _ is _ => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have market := Audit.ClaimReward.onlyIf.1 call ok
     obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call ok

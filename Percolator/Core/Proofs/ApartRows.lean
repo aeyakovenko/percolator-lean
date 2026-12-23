@@ -342,7 +342,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) (routed : Attempt.Routes Percolato
     · exact .inr (.inl ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩)
 
 theorem claimReward : ApartOpStep IxOp.claimReward :=
-  of_attempts (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun dep d g => by
+  of_attempts Percolator.Core.itself fun dep d g => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d g.ok).symm }
     have done : call.ok := g.ok
     obtain ⟨-, -, -, -, -, -, -, isMkt, mine, key, signs, -, vaultIs, -, -, -, -, -, enough⟩ :=

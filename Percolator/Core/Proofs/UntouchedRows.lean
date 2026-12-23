@@ -273,7 +273,7 @@ theorem potPayout_same (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_same : SameOpStep IxOp.claimReward :=
-  same_of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex p sane is => by
+  same_of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     have market := (Audit.ClaimReward.onlyIf.1 call done)

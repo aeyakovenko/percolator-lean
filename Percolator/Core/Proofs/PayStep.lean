@@ -85,7 +85,7 @@ private theorem claimReward_step (d : Audit.ClaimReward.Call) (ok : d.ok) : Step
     exact ⟨out.1, out.2.2, out.2.1⟩
 
 theorem saneOpStep_claimReward : SaneOpStep IxOp.claimReward :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.claimReward, Impl.ClaimReward.claimEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ run ran _ _ _ sane =>
       let d : Audit.ClaimReward.Call :=
         { run with enough := Nat.le_of_eq (Audit.ClaimReward.onlyIf.2 run ran).symm }

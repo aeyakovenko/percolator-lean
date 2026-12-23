@@ -247,8 +247,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) {op : UInt8} {run : Ptr → Solana
       ⟨vaultHas, destHas, fun native => absurd plain native⟩).1
 
 theorem claimReward : OpMoney IxOp.claimReward := by
-  refine opMoney_of_handler (run := Impl.ClaimReward.claimEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) ?_
+  refine opMoney_of_handler (op := IxOp.claimReward) Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ absent money step
   let call : Audit.ClaimReward.Call :=
     { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }

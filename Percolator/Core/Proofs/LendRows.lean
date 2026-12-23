@@ -298,7 +298,7 @@ theorem potPayout_lend (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_lend : LendStep IxOp.claimReward :=
-  of_within (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     obtain ⟨now, -⟩ := Audit.ClaimReward.onlyTheRewardPays call done
