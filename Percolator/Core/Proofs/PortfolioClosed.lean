@@ -215,13 +215,14 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
         (Portfolio.closeIfBroke u[p]).eval = .ok r[p] ∧
           Left ((placeAt (tableOf d) (recordOf (tableOf d) k)).side == SIDE_LONG) (marketRec d.c k) u[p] r[p]
             (marketRec d.after k) := by
-  obtain ⟨s1, s2, settled, free, spare, u, r, first, decided, before, second, lengths, length, each⟩ :=
+  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, lengths, length, each⟩ :=
     booked payOrClose_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
       rfl) wf d ran ok
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at decided
-  obtain ⟨_, broke, rfl⟩ := decided
+  obtain ⟨_, broke, is⟩ := decided
+  rw [← is] at before second
   have none : excess s1.a s1.b = 0 := Portfolio.eq_zero (by
     have := UInt64.lt_iff_toNat_lt.mp (Portfolio.require_ok broke)
     rw [Settle.excess_toNat]
@@ -234,7 +235,7 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     rw [none, Portfolio.fillLocks_zero, Portfolio.each_pure] at same
     obtain rfl : t = u := Except.ok.inj same
     exact ⟨_, paid⟩
-  · obtain ⟨s, v, ⟨-, last, _, _, written⟩, new⟩ := each p lt lu lr
+  · obtain ⟨v, ⟨-, last, _, _, written⟩, -, new⟩ := each p lt lu lr
     obtain ⟨facts, -⟩ := facts wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1

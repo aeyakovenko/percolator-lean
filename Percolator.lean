@@ -187,9 +187,11 @@ import Percolator.Core.Proofs.PortfolioWritten
 import Percolator.Core.Proofs.PortfolioAttempt
 import Percolator.Core.Proofs.PortfolioBooked
 import Percolator.Core.Proofs.PortfolioMarkets
+import Percolator.Core.Proofs.PortfolioAfter
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
+import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Impl.ClearPositionDsl

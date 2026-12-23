@@ -187,15 +187,19 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
     (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) :
-    ∃ s1 s2 : State, ∃ settled free spare u r,
+    ∃ (s1 : State) (state : Nat → State), ∃ settled free spare u r,
       (settleAll ⟨byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat, 0⟩ (mine d)).eval =
-        .ok (⟨s1.a, s1.b⟩, settled) ∧ (dec s1).eval = .ok s2 ∧
-      (Portfolio.walk Scalar.pure s2.a s2.c (mine d)).eval = .ok (free, spare, u) ∧
-      (Portfolio.walk last s2.a s2.c (mine d)).eval = .ok (free, spare, r) ∧
+        .ok (⟨s1.a, s1.b⟩, settled) ∧ (seenBy d).rest.foldlM ((walk len chk dec comp words).lookOne (tableOf d))
+        ((walk len chk dec comp words).start (byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat) d.c.slot) =
+          .ok s1 ∧ (dec s1).eval = .ok (state 0) ∧
+      (Portfolio.walk Scalar.pure (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, u) ∧
+      (Portfolio.walk last (state 0).a (state 0).c (mine d)).eval = .ok (free, spare, r) ∧
+      spare = (state (d.passed Market.readBytes).length).c ∧
       u.length = (d.passed Market.readBytes).length ∧ r.length = (d.passed Market.readBytes).length ∧
-      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ s v,
+      ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ v,
         let a := (d.passed Market.readBytes)[p]
-        Booked comp last closed (tableOf d) a.key a.old s u[p] r[p] v ∧
+        Booked comp last closed (tableOf d) a.key a.old (state p) u[p] r[p] v ∧
+        state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩ ∧
         a.new = { a.old with data := afterWrites a.old (words v).words } := by
   have named := (walk len chk dec comp words).attempt_named wf d ran Market.readBytes
   obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Market.readBytes
@@ -238,11 +242,12 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
   have listed : (es.map fun e => positionAt (tableOf d) (state 0).d e.1 e.2) = mine d := by
     rw [here, List.map_map]
     rfl
-  refine ⟨s1, state 0, settled, _, _, u, r, ?_, decided, listed ▸ before, listed ▸ walked, sizes.trans length,
-    size.trans length, fun p lt lu lr => ?_⟩
+  refine ⟨s1, state, settled, _, _, u, r, ?_, capital ▸ looked, decided,
+    listed ▸ before, listed ▸ walked, by rw [length],
+    sizes.trans length, size.trans length, fun p lt lu lr => ?_⟩
   · rw [← numbers, ← capital]
     exact all
-  · obtain ⟨v, booked, -⟩ := turned p (length ▸ lt) lu lr
+  · obtain ⟨v, booked, next⟩ := turned p (length ▸ lt) lu lr
     obtain ⟨j, w, inside, used, -, key, computed, -, new⟩ := each p lt
     rw [at_ p (length ▸ lt)] at booked
     have same : v = w := by
@@ -251,6 +256,6 @@ theorem booked {last : Position → Scalar Position} {closed : Position → Bool
       dsimp only at this
       rw [record inside used key] at this
       exact Except.ok.inj (this.symm.trans computed)
-    exact ⟨state p, v, booked, same ▸ new⟩
+    exact ⟨v, booked, next, same ▸ new⟩
 
 end Percolator.Core.Proofs.PortfolioBooked

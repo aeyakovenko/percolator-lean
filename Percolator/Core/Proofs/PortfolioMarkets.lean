@@ -49,17 +49,18 @@ theorem refresh_markets (wf : refresh.WellFormed) (d : Attempt entry op 2)
       ∀ (p : Nat) (lt : p < (d.passed Market.readBytes).length) (lt' : p < r.length),
         let k := (d.passed Market.readBytes)[p].key
         marketRec d.after k = withPool (marketRec d.c k) r[p].pool := by
-  obtain ⟨s1, s2, settled, free, spare, u, r, first, decided, before, second, _, length, each⟩ :=
+  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, _, length, each⟩ :=
     booked pay_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
       rfl) wf d ran ok
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at decided
-  obtain ⟨_, covers, rfl⟩ := decided
+  obtain ⟨_, covers, is⟩ := decided
+  rw [← is] at before second
   refine ⟨spare, r, Portfolio.refreshWalk_iff.mp ?_, length, fun p lt lt' => ?_⟩
   · simp only [Portfolio.refreshWalk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     exact ⟨_, first, _, covers, _, second, rfl⟩
-  · obtain ⟨s, v, ⟨-, -, _, _, written⟩, new⟩ := each p lt (by omega) lt'
+  · obtain ⟨v, ⟨-, -, _, _, written⟩, -, new⟩ := each p lt (by omega) lt'
     obtain ⟨facts, -⟩ := facts wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1
