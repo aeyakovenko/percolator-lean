@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.HistoryRun
 
 /-!
 # Insurance and portfolios over a history

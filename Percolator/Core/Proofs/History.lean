@@ -6,14 +6,14 @@ import Percolator.Core.Proofs.Program
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Kept
+import Percolator.Core.Proofs.WithdrawSane
 
 /-!
 # From one call to a history
 
-`Step` is what every step keeps of the DEX accounts and markets. Other programs keep it (`other_step`). The calls of
-this program are the list `OpsStep`, to be proved operation by operation. From it follow 2a, over any history
-(`rulesNeverChange`), 2c (`numbersAreNew`), and that whoever names
-a DEX names a real one (`namedDexIsReal`).
+`Step` is what every step keeps of the DEX accounts and markets. Other programs keep it (`other_step`), and they keep
+`Sane` (`sane_quiet`). The calls of this program are the list `OpsStep`, to be proved operation by operation
+(`SaneOpStep`). `HistoryRun.lean` follows it along a whole history.
 -/
 set_option autoImplicit false
 
@@ -42,17 +42,15 @@ structure Numbered (c : Chain) (pid : Pubkey) : Prop where
 
 /-- What remains to be proved, operation by operation. -/
 def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
-  Reached Percolator.Core.program dep c → Numbered c dep.progId →
-  EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
+  Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
+  EntryStep dep c (.ours metas sg data calls) c' →
+  Step dep.progId c c' ∧ ∀ dex, Positions.Sane c' dep.progId dex
 
 /-- The same for the calls whose first data byte is `op`: one gap to fill for each `IxOp`, and one for all bytes that
     name no operation. `step_of_kept` fills it from a lemma that says `Kept`. -/
 def OpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId → byteArrayRead data 0 = op →
   EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
-
-theorem opsStep_of (each : ∀ op, OpStep op) : OpsStep := fun dep c c' metas sg data calls reached numbered one =>
-  each _ dep c c' metas sg data calls reached numbered rfl one
 
 /-- A successful call of the program with first byte `op` is an attempt of the handler of that row. -/
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
@@ -92,6 +90,10 @@ def SaneOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) meta
   Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
   byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
   Step dep.progId c c' ∧ ∀ dex, Positions.Sane c' dep.progId dex
+
+theorem opsStep_of (each : ∀ op, SaneOpStep op) : OpsStep :=
+  fun dep c c' metas sg data calls reached numbered sane one =>
+    each _ dep c c' metas sg data calls reached numbered sane rfl one
 
 /-- From `OpStep` and the operation's own proof that `Sane` is kept. -/
 theorem saneOpStep_of {op : UInt8} (step : OpStep op)
@@ -158,7 +160,7 @@ private theorem step_of_data {pid : Pubkey} {c c' : Chain}
     obtain ⟨-, -, -, -, portfolio⟩ := kept_data owner data pid d
     exact .inl (portfolio.mp is)
 
-private theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Step pid c c' := by
+theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Step pid c c' := by
   have same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by
     unfold Chain.acctOrEmpty
     rw [accts]
@@ -168,7 +170,7 @@ private theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.ac
   · rw [same]
     exact ⟨rfl, rfl⟩
 
-private theorem step_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
+theorem step_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
     Step pid c (reapZeroLamportAccounts c) := by
   have either : ∀ k, (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k ∨
       ((reapZeroLamportAccounts c).acctOrEmpty k).owner = Pubkey.zero ∧ (c.acctOrEmpty k).lamports = 0 := by
@@ -210,6 +212,40 @@ private theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours 
       rw [now]
       exact ⟨rfl, rfl, more⟩
 
+private theorem other_records {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+    (step : EntryStep dep c (.other p) c') (d k : Pubkey)
+    (is : MarketOf c' dep.progId d k ∨ PortfolioOf c' dep.progId d k) :
+    (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
+  have kept := other_data ours step
+  cases step with
+  | other notOurs rules _ =>
+    by_cases before : (c.acctOrEmpty k).owner = dep.progId
+    · exact ⟨(kept k before).1, (kept k before).2.1⟩
+    -- an account that this program did not own before holds only zeros
+    exfalso
+    have facts : (c'.acctOrEmpty k).owner = dep.progId ∧ 4 ≤ (c'.acctOrEmpty k).data.size ∧
+        byteArrayReadU32 (c'.acctOrEmpty k).data 0 ≠ 0 := by
+      rcases is with ⟨owner, size, magic, -⟩ | ⟨owner, size, magic, -⟩
+      · exact ⟨owner, by rw [size]; decide, fun blank => absurd (magic.symm.trans blank) (by decide)⟩
+      · exact ⟨owner, by rw [size]; decide, fun blank => absurd (magic.symm.trans blank) (by decide)⟩
+    obtain ⟨owner, long, marked⟩ := facts
+    cases now : c'.accts k with
+    | none =>
+      simp only [Chain.acctOrEmpty, now] at owner
+      exact ours owner.symm
+    | some a' =>
+      simp only [Chain.acctOrEmpty, now] at owner long marked
+      have zeros := rules.assignZeroInit dep.progId k a' (Ne.symm notOurs) (by
+        cases get : c.accts k with
+        | none => exact .inl rfl
+        | some a =>
+          simp only [Chain.acctOrEmpty, get] at before
+          exact .inr ⟨a, rfl, before⟩) now owner
+      refine marked ?_
+      unfold byteArrayReadU32
+      rw [zeros 0 (by omega), zeros 1 (by omega), zeros 2 (by omega), zeros 3 (by omega)]
+      rfl
+
 /-- Another program changes no data of this program's accounts, and what it gives to this program is all zeros. -/
 theorem other_step {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') : Step dep.progId c c' := by
@@ -221,32 +257,7 @@ theorem other_step {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.pr
       refine ⟨owner, data, fun none => live.2 ?_⟩
       rw [none] at more
       exact UInt64.toNat_inj.mp (Nat.le_zero.mp more)
-    · by_cases before : (c.acctOrEmpty k).owner = dep.progId
-      · exact ⟨(kept k before).1, (kept k before).2.1⟩
-      -- an account that this program did not own before holds only zeros
-      exfalso
-      have facts : (c'.acctOrEmpty k).owner = dep.progId ∧ 4 ≤ (c'.acctOrEmpty k).data.size ∧
-          byteArrayReadU32 (c'.acctOrEmpty k).data 0 ≠ 0 := by
-        rcases is with ⟨owner, size, magic, -⟩ | ⟨owner, size, magic, -⟩
-        · exact ⟨owner, by rw [size]; decide, fun blank => absurd (magic.symm.trans blank) (by decide)⟩
-        · exact ⟨owner, by rw [size]; decide, fun blank => absurd (magic.symm.trans blank) (by decide)⟩
-      obtain ⟨owner, long, marked⟩ := facts
-      cases now : c'.accts k with
-      | none =>
-        simp only [Chain.acctOrEmpty, now] at owner
-        exact ours owner.symm
-      | some a' =>
-        simp only [Chain.acctOrEmpty, now] at owner long marked
-        have zeros := rules.assignZeroInit dep.progId k a' (Ne.symm notOurs) (by
-          cases get : c.accts k with
-          | none => exact .inl rfl
-          | some a =>
-            simp only [Chain.acctOrEmpty, get] at before
-            exact .inr ⟨a, rfl, before⟩) now owner
-        refine marked ?_
-        unfold byteArrayReadU32
-        rw [zeros 0 (by omega), zeros 1 (by omega), zeros 2 (by omega), zeros 3 (by omega)]
-        rfl
+    · exact other_records ours (.other notOurs rules ‹_›) d k is
 
 /-! ### Steps without a call of this program -/
 
@@ -258,25 +269,28 @@ structure Quiet (pid : Pubkey) (c c' : Chain) : Prop where
     (c'.acctOrEmpty k).lamports ≠ 0
   data : ∀ k, (c.acctOrEmpty k).owner = pid → (c'.acctOrEmpty k).owner = pid →
     (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data
+  /-- No market or portfolio is new. -/
+  records : ∀ d k, MarketOf c' pid d k ∨ PortfolioOf c' pid d k → (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner
 
-private theorem quiet_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+theorem quiet_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') : Quiet dep.progId c c' := by
   have kept := other_data ours step
-  refine ⟨fun k owned funded => ?_, fun k owned _ => (kept k owned).2.1⟩
+  refine ⟨fun k owned funded => ?_, fun k owned _ => (kept k owned).2.1,
+    fun d k is => (other_records ours step d k is).1⟩
   obtain ⟨owner, data, more⟩ := kept k owned
   refine ⟨owner.trans owned, data, fun none => funded ?_⟩
   rw [none] at more
   exact UInt64.toNat_inj.mp (Nat.le_zero.mp more)
 
-private theorem quiet_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Quiet pid c c' := by
+theorem quiet_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Quiet pid c c' := by
   have same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by
     unfold Chain.acctOrEmpty
     rw [accts]
-  refine ⟨fun k owned funded => ?_, fun k _ _ => by rw [same]⟩
+  refine ⟨fun k owned funded => ?_, fun k _ _ => by rw [same], fun _ k _ => by rw [same]⟩
   rw [same]
   exact ⟨owned, rfl, funded⟩
 
-private theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
+theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
     Quiet pid c (reapZeroLamportAccounts c) := by
   have either : ∀ k, (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k ∨
       ((reapZeroLamportAccounts c).acctOrEmpty k).owner = Pubkey.zero ∧ (c.acctOrEmpty k).lamports = 0 := by
@@ -288,7 +302,7 @@ private theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zer
       by_cases empty : a.lamports = 0
       · exact .inr (by simp [get, empty])
       · exact .inl (by simp [get, empty])
-  refine ⟨fun k owned funded => ?_, fun k _ owned => ?_⟩
+  refine ⟨fun k owned funded => ?_, fun k _ owned => ?_, fun d k is => ?_⟩
   · rcases either k with same | ⟨-, empty⟩
     · rw [same]
       exact ⟨owned, rfl, funded⟩
@@ -296,6 +310,62 @@ private theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zer
   · rcases either k with same | ⟨gone, -⟩
     · rw [same]
     · exact absurd (owned.symm.trans gone) ours
+
+  · rcases either k with same | ⟨gone, -⟩
+    · rw [same]
+    · exact absurd ((is.elim (·.1) (·.1)).symm.trans gone) ours
+
+/-- `Sane` holds after a step without a call of this program. -/
+theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Positions.Sane c pid dex) :
+    Positions.Sane c' pid dex := by
+  have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2
+  have same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
+      (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧
+      (c'.acctOrEmpty k).lamports ≠ 0 := by
+    intro k is
+    have old : MarketOf c pid dex k ∨ PortfolioOf c pid dex k := by
+      rcases is with h | h | h | h
+      · exact .inl h
+      · exact .inr h
+      all_goals
+        have owned : (c'.acctOrEmpty k).owner = pid := h.1
+        have owner : (c.acctOrEmpty k).owner = pid := by
+          rw [← quiet.records dex k (by first | exact .inl h | exact .inr h)]
+          exact owned
+        have data := quiet.data k owner owned
+      · left
+        unfold MarketOf marketAt at h ⊢
+        rw [← data, owner]
+        exact ⟨rfl, h.2⟩
+      · right
+        unfold PortfolioOf portfolioAt at h ⊢
+        rw [← data, owner]
+        exact ⟨rfl, h.2⟩
+    have owner : (c.acctOrEmpty k).owner = pid := old.elim (·.1) (·.1)
+    obtain ⟨owned, data, live⟩ := quiet.stays k owner (funded k old)
+    exact ⟨owned.trans owner.symm, data, live⟩
+  have market : ∀ k, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun k => by
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · obtain ⟨owner, data, -⟩ := same k (.inr (.inr (.inl h)))
+      unfold MarketOf marketAt at h ⊢
+      rwa [owner, data] at h
+    · obtain ⟨owner, data, -⟩ := same k (.inl h)
+      unfold MarketOf marketAt at h ⊢
+      rwa [owner, data]
+  have portfolio : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := fun k => by
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · obtain ⟨owner, data, -⟩ := same k (.inr (.inr (.inr h)))
+      unfold PortfolioOf portfolioAt at h ⊢
+      rwa [owner, data] at h
+    · obtain ⟨owner, data, -⟩ := same k (.inr (.inl h))
+      unfold PortfolioOf portfolioAt at h ⊢
+      rwa [owner, data]
+  refine Proofs.Withdraw.sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
+    fun k h _ => (same k (h.imp id .inl)).2.2
+  · unfold marketAt
+    rw [(same k (.inl h)).2.1]
+  · rw [(same p (.inr (.inl h))).2.1]
+  · rwa [(same p (.inr (.inl h))).2.1]
 
 /-! ### A call that keeps the records -/
 
@@ -458,126 +528,5 @@ theorem noRemains_of {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : 
     · exact gone.1
   · rw [only k member]
     exact .inl ⟨rfl, rfl, rfl, rfl, rfl⟩
-
-/-! ### Histories -/
-
-private theorem append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
-    (first : HistoryPath R a es b) (second : HistoryPath R b fs c) : HistoryPath R a (es ++ fs) c := by
-  induction first with
-  | nil => exact second
-  | entry step _ ih => exact .entry step (ih second)
-  | reap _ ih => exact .reap (ih second)
-  | time slot accts _ ih => exact .time slot accts (ih second)
-
-/-- What every step keeps holds at the end of a path that starts on a reached chain with numbered markets. A step is
-    a call of this program, or `Quiet`. -/
-theorem along (ops : OpsStep) {dep : Deployment} {Inv : Chain → Prop} {c c' : Chain} {es : List TxEntry}
-    (path : HistoryPath (EntryStep dep) c es c') (reached : Reached Percolator.Core.program dep c)
-    (numbered : Numbered c dep.progId) (start : Inv c)
-    (keeps : ∀ a b, Reached Percolator.Core.program dep a → Numbered a dep.progId → Step dep.progId a b →
-      (Quiet dep.progId a b ∨ ∃ metas sg data calls, TxEntry.ours metas sg data calls ∈ es ∧
-        EntryStep dep a (.ours metas sg data calls) b) → Inv a → Inv b) :
-    Numbered c' dep.progId ∧ Inv c' := by
-  have next : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Numbered b dep.progId := by
-    intro a b numbered step
-    refine ⟨fun d k is => ?_, fun d k is =>
-      (step.dexes d ((step.portfolios d k is).elim (numbered.portfolios d k) id)).1⟩
-    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, _, below⟩
-    · obtain ⟨live, below⟩ := numbered.markets d k was
-      obtain ⟨now, up⟩ := step.dexes d live
-      rw [counters_number rules]
-      exact ⟨now, UInt64.lt_of_lt_of_le below up⟩
-    · exact ⟨(step.dexes d live).1, below⟩
-  have ours : dep.progId ≠ Pubkey.zero := reached.2.1
-  induction path with
-  | nil => exact ⟨numbered, start⟩
-  | @entry a b _ e rest one _ ih =>
-    have step : Step dep.progId a b := by
-      cases e with
-      | ours metas sg data calls => exact ops dep a b metas sg data calls reached numbered one
-      | other p => exact other_step ours one
-    have what : Quiet dep.progId a b ∨ ∃ metas sg data calls,
-        TxEntry.ours metas sg data calls ∈ e :: rest ∧ EntryStep dep a (.ours metas sg data calls) b := by
-      cases e with
-      | ours metas sg data calls => exact .inr ⟨metas, sg, data, calls, List.mem_cons_self, one⟩
-      | other p => exact .inl (quiet_other ours one)
-    have now := keeps _ _ reached numbered step what start
-    obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.entry one (.nil _))⟩ (next _ _ numbered step) now
-      fun a b r n st q => keeps a b r n st (q.imp_right fun ⟨m, s, d, l, inside, x⟩ =>
-        ⟨m, s, d, l, List.mem_cons_of_mem _ inside, x⟩)
-  | @reap a _ _ _ ih =>
-    have step : Step dep.progId a (reapZeroLamportAccounts a) := step_reap ours
-    have now := keeps _ _ reached numbered step (.inl (quiet_reap ours)) start
-    obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.reap (.nil _))⟩ (next _ _ numbered step) now keeps
-  | @time a b _ _ slot accts _ ih =>
-    have step : Step dep.progId a b := step_time accts
-    have now := keeps _ _ reached numbered step (.inl (quiet_time accts)) start
-    obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.time slot accts (.nil _))⟩ (next _ _ numbered step) now keeps
-
-/-- Every market of a reached chain is numbered. -/
-theorem reached_numbered (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.program dep c) : Numbered c dep.progId := by
-  obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
-  have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have none : Numbered c₀ dep.progId :=
-    ⟨fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
-  exact (along ops (Inv := fun _ => True) path start none trivial fun _ _ _ _ _ _ _ => trivial).1
-
-/-- **2a**, from the list of operations. -/
-theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
-  intro dep d k c c' reached was ⟨between, path⟩ is same
-  have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered.markets d k was
-  let first := marketNow c k
-  have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexNow x d).nextMarketId ∧
-      (MarketOf x dep.progId d k → OnlyMarketCounters first (marketNow x k) ∨
-        first.marketId < (marketNow x k).marketId))
-    path reached numbered ⟨live, below, fun _ => .inl (counters_refl _)⟩ (by
-      intro a b _ numbered step _ ⟨live, below, market⟩
-      obtain ⟨now, up⟩ := step.dexes d live
-      refine ⟨now, UInt64.lt_of_lt_of_le below up, fun is => ?_⟩
-      rcases step.markets d k is with ⟨was, rules⟩ | ⟨_, fresh, _⟩
-      · rcases market was with kept | later
-        · exact .inl (counters_trans kept rules)
-        · rw [counters_number rules]
-          exact .inr later
-      · exact .inr (UInt64.lt_of_lt_of_le below fresh))
-  rcases end_.2.2.2 is with kept | later
-  · exact kept
-  · rw [same] at later
-    exact absurd later (UInt64.lt_irrefl _)
-
-/-- **2c**, from the list of operations. -/
-theorem numbersAreNew (ops : OpsStep) : NumbersAreNew := by
-  intro dep d k c c' e ⟨reached, _, one⟩ before after
-  have step : Step dep.progId c c' := by
-    cases e with
-    | ours metas sg data calls => exact ops dep c c' metas sg data calls reached (reached_numbered ops reached) one
-    | other p => exact other_step reached.2.1 one
-  rcases step.markets d k after with ⟨was, _⟩ | ⟨_, above, below⟩
-  · exact absurd was before
-  · exact ⟨above, below⟩
-
-/-- **Whoever names a DEX names a real one**, from the list of operations. -/
-theorem namedDexIsReal (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.program dep c) {dex k : Pubkey}
-    (names : MarketOf c dep.progId dex k ∨ PortfolioOf c dep.progId dex k) :
-    IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker := by
-  have numbered := reached_numbered ops reached
-  have live : LiveDex c dep.progId dex :=
-    names.elim (fun is => (numbered.markets _ _ is).1) (numbered.portfolios _ _)
-  obtain ⟨⟨owner, size, magic⟩, funded⟩ := live
-  exact ⟨funded, owner, size, magic.trans (by decide)⟩
-
-/-- So an address that is no DEX yet is named by nobody: the premise of `InitDex.StartsBacked`. `Rec.Dex.size` is the
-    size that `DexOf` has today; it becomes `Rec.Dex.size` together with `DexOf`. -/
-theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
-    (reached : Reached Percolator.Core.program dep c) {dex : Pubkey}
-    (new : ¬ IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker) (k : Pubkey) :
-    ¬ MarketOf c dep.progId dex k ∧ ¬ PortfolioOf c dep.progId dex k :=
-  ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩
 
 end Percolator.Core.Proofs.Never
