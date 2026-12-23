@@ -154,6 +154,8 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
     (f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
   header : ∀ f ∈ d.fills, Header d.before f
   fresh : Fresh d.before d.a (d.fills.map (·.market)) ∧ Fresh d.before d.b (d.fills.map (·.market))
+  /-- Op 23: the maker is up to date everywhere, the traded markets too. -/
+  maker : matcher ≠ [] → Fresh d.before d.b []
   calculation : ∃ (otherA otherB : UInt64) (rs : List (Offer × Result)) (a b : Purse × List Position),
     otherA.toNat = min (otherCredit d.before d.a (d.fills.map (·.market))) (2 ^ 64 - 1) ∧
     otherB.toNat = min (otherCredit d.before d.b (d.fills.map (·.market))) (2 ^ 64 - 1) ∧

@@ -306,4 +306,214 @@ theorem sound {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane :
   rw [← a.2, ← b.2] at s
   exact ⟨l, s⟩
 
+/-! ### The sentences about contracts: 1, 2 and 7 -/
+
+/-- What one fill did to the contracts, in the words of the sentences. -/
+structure Contracts (d : Deal) (f : Fill) : Prop where
+  moved : ∃ e g : Int, position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty + e ∧
+    position d.after f.seller f.market = position d.before f.seller f.market - f.qty + g ∧
+    e.natAbs ≤ 1 ∧ g.natAbs ≤ 1 ∧ (f.Uncut d.before → e = 0 ∧ g = 0)
+  interest : let m := f.m d.before; let m' := f.m d.after
+    m'.oiLong.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before ∧
+    m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before
+  reduces : (f.buyerOnlyReduces → position d.after f.buyer f.market ≤ 0) ∧
+    (f.sellerOnlyReduces → 0 ≤ position d.after f.seller f.market)
+
+theorem contracts_moved {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
+    (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) : Contracts d f := by
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have so := sound done sane mem
+  have header := done.header f mem
+  have who := (done.markets f mem).2
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases who with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have after := Proofs.TradeEffects.one_side_after fd.run so
+  have pb := position_after fd.buyer fd.market after.1
+  have ps := position_after fd.seller fd.market after.2
+  have eb := position_before (k := f.market) sane isB.1
+  have es := position_before (k := f.market) sane isB.2
+  have locked (y : Position) (lock : UInt64) :
+      Proofs.TradeEffects.position m' { y with lock } = Proofs.TradeEffects.position m' y := rfl
+  rw [locked] at pb ps
+  have qty : (UInt64.ofNat f.qty).toNat = f.qty := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt header.sizes.1
+  obtain ⟨closes, opens, -, isCloses, isOpens, longs, shorts, e, g, m1, m2, e1, e2, g1, g2, uncut⟩ :=
+    Proofs.TradeEffects.moves fd.run so
+  dsimp only at isCloses isOpens m1 m2 uncut
+  rw [qty] at isCloses isOpens m1 m2
+  have buyerShort : (-position d.before f.buyer f.market).toNat =
+      Proofs.TradeEffects.heldOf (bookOf (f.m d.before)).short (read d.before f.buyer f.market).short := by
+    have m : marketAt d.before f.market = f.m d.before := rfl
+    rw [eb, m]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.1 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have sellerLong : (position d.before f.seller f.market).toNat =
+      Proofs.TradeEffects.heldOf (bookOf (f.m d.before)).long (read d.before f.seller f.market).long := by
+    have m : marketAt d.before f.market = f.m d.before := rfl
+    rw [es, m]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.2 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have bc : f.bothClose d.before = closes := by
+    unfold Fill.bothClose
+    rw [buyerShort, sellerLong, isCloses]
+  have bo : f.bothOpen d.before = opens := by
+    unfold Fill.bothOpen Fill.handedOver
+    rw [bc, buyerShort, sellerLong, isOpens]
+  refine ⟨⟨e, g, ?_, ?_, by omega, by omega, fun u => uncut ?_⟩, ?_, ?_, ?_⟩
+  · rw [pb, eb]
+    exact m1
+  · rw [ps, es]
+    exact m2
+  · exact u
+  · dsimp only
+    have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
+    rw [now, bc, bo]
+    exact ⟨longs, shorts⟩
+  · intro only
+    have short := header.reduces.1 only
+    have only' := (Proofs.TradeEffects.only_reduce fd.run so).1 (by
+      rw [qty, ← buyerShort]
+      omega)
+    rw [pb]
+    unfold Proofs.TradeEffects.position
+    rw [only', heldOf_nothing]
+    omega
+  · intro only
+    have long := header.reduces.2 only
+    have only' := (Proofs.TradeEffects.only_reduce fd.run so).2 (by
+      rw [qty, ← sellerLong]
+      omega)
+    rw [ps]
+    unfold Proofs.TradeEffects.position
+    rw [only', heldOf_nothing]
+    omega
+
+/-! ### Sentence 1, whole -/
+
+theorem divUp_eq (a b : Nat) (hb : 0 < b) : divUp a b = Proofs.Settle.ceilDiv a b := by
+  unfold divUp Proofs.Settle.ceilDiv
+  split
+  · rename_i h
+    rcases h with h | h
+    · subst h
+      rw [Nat.zero_add, Nat.div_eq_of_lt (by omega)]
+    · omega
+  · rfl
+
+/-- 1. Only what order and market allow. -/
+theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ f ∈ d.fills, f.Fits d.before ∧ (f.buyerOnlyReduces → position d.after f.buyer f.market ≤ 0) ∧
+      (f.sellerOnlyReduces → 0 ≤ position d.after f.seller f.market) := by
+  intro f mem
+  obtain ⟨⟨e, g, -⟩, interest, reduces⟩ := contracts_moved done sane mem
+  refine ⟨?_, reduces⟩
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have header := done.header f mem
+  have qty : (UInt64.ofNat f.qty).toNat = f.qty := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt header.sizes.1
+  have maxPrice : MAX_PRICE.toNat < 2 ^ 64 := MAX_PRICE.toNat_lt
+  have price : (UInt64.ofNat f.price).toNat = f.price := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt header.sizes.2 maxPrice)
+  obtain ⟨short, long, hs, hl, pos, -, near, active, limits⟩ := Proofs.TradeEffects.fill_fits fd.run
+  dsimp only at near active limits pos
+  have so := sound done sane mem
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have market : marketAt d.before f.market = f.m d.before := rfl
+  have buyerShort : (-position d.before f.buyer f.market).toNat = short.toNat := by
+    rw [position_before sane isB.1, market, hs]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.1 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have sellerLong : (position d.before f.seller f.market).toNat = long.toNat := by
+    rw [position_before sane isB.2, market, hl]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.2 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have closes : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).closes.toNat = f.bothClose d.before := by
+    unfold Fill.bothClose
+    rw [(Proofs.TradeMoney.split_ok _ short long).1, qty, buyerShort, sellerLong]
+  have all : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).closes = UInt64.ofNat f.qty ↔
+      f.bothClose d.before = f.qty := by
+    rw [← UInt64.toNat_inj, closes, qty]
+  have sum := (Proofs.TradeMoney.split_ok (UInt64.ofNat f.qty) short long).2.2
+  have over := (Proofs.TradeMoney.split_ok (UInt64.ofNat f.qty) short long).2.1
+  have opens : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens.toNat = f.bothOpen d.before := by
+    unfold Fill.bothOpen Fill.handedOver
+    rw [← closes, buyerShort, sellerLong]
+    omega
+  have noOpens : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens = 0 ↔ f.bothOpen d.before = 0 := by
+    rw [← UInt64.toNat_inj, opens]
+    rfl
+  have active_ : 0 < f.bothOpen d.before → (f.m d.before).status = STATUS_ACTIVE := fun more => by
+    have a : (termsOf (f.m d.before)).active = true := active.resolve_left fun z => by
+      rw [noOpens] at z
+      omega
+    exact beq_iff_eq.mp a
+  have mark : (termsOf (f.m d.before)).mark = (f.m d.before).markPrice := rfl
+  have chosen : (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark).toNat =
+      if f.price = 0 then f.mark d.before else f.price := by
+    unfold pick
+    by_cases z : f.price = 0
+    · have : UInt64.ofNat f.price = 0 := by rw [z]; rfl
+      rw [this, ite_eq_left z]
+      rfl
+    · have : UInt64.ofNat f.price ≠ 0 := fun h => z (by rw [← price, h]; rfl)
+      rw [ite_eq_right z, show (UInt64.ofNat f.price != 0) = true by simpa using this, ite_eq_left rfl, price]
+  unfold Fill.Fits
+  refine ⟨?_, header.sizes.2, header.market.1, header.market.2, header.reduces.1, header.reduces.2, active_,
+    header.young, fun priced more => ?_, fun more oi mem_ => ?_⟩
+  · rw [UInt64.lt_iff_toNat_lt, qty] at pos
+    exact pos
+  · have h := near.resolve_left fun z => by
+      rw [all] at z
+      omega
+    rw [chosen, ite_eq_right priced] at h
+    have limits := sane.2.2.1 f.market (done.markets f mem).1
+    obtain ⟨-, -, -, -, -, -, -, -, bands, -⟩ := limits
+    have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
+        (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+    rw [width] at h
+    exact h
+  · have some : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens ≠ 0 := fun z => by
+      rw [noOpens] at z
+      omega
+    obtain ⟨l1, l2, l3, l4, value⟩ := limits.resolve_left some
+    have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
+    dsimp only at interest
+    rw [now] at interest
+    have longs : m'.long.contracts.toNat + f.bothClose d.before = (f.m d.before).oiLong.toNat + f.bothOpen d.before :=
+      interest.1
+    have shorts : m'.short.contracts.toNat + f.bothClose d.before =
+        (f.m d.before).oiShort.toNat + f.bothOpen d.before := interest.2
+    have most : (f.m d.before).maxOi = (termsOf (f.m d.before)).maxContracts := rfl
+    rw [UInt64.le_iff_toNat_le, ← most] at l1 l2
+    rw [UInt64.le_iff_toNat_le] at l3 l4
+    have scale : 0 < POS_SCALE.toNat := by decide
+    have priced : f.mark d.before = (termsOf (f.m d.before)).mark.toNat := rfl
+    have bound (n : Nat) (h : n ≤ max m'.long.contracts.toNat m'.short.contracts.toNat) :
+        divUp (n * f.mark d.before) POS_SCALE.toNat ≤ MAX_MKT_NOTIONAL.toNat := by
+      rw [divUp_eq _ _ scale, priced]
+      refine Nat.le_trans ?_ value
+      unfold Proofs.Settle.ceilDiv
+      exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.add_le_add_right (Nat.mul_le_mul_right _ h) _) _)
+    rcases List.mem_cons.mp mem_ with rfl | mem_
+    · have e : (f.m d.before).oiLong.toNat + f.bothOpen d.before - f.bothClose d.before =
+          m'.long.contracts.toNat := by omega
+      dsimp only
+      rw [e]
+      exact ⟨l1, l3, bound _ (Nat.le_max_left ..)⟩
+    · rw [List.mem_singleton.mp mem_]
+      have e : (f.m d.before).oiShort.toNat + f.bothOpen d.before - f.bothClose d.before =
+          m'.short.contracts.toNat := by omega
+      dsimp only
+      rw [e]
+      exact ⟨l2, l4, bound _ (Nat.le_max_right ..)⟩
+
 end Percolator.Core.Proofs.TradeDone

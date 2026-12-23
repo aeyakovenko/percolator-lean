@@ -203,6 +203,8 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     ∃ closes opens : Nat, closes + opens ≤ o.qty.toNat ∧
       closes = min o.qty.toNat (min (heldOf m.short a.short) (heldOf m.long b.long)) ∧
+      opens = o.qty.toNat - closes -
+        min (o.qty.toNat - closes) (max (heldOf m.short a.short) (heldOf m.long b.long) - closes) ∧
       m'.long.contracts.toNat + closes = m.long.contracts.toNat + opens ∧
       m'.short.contracts.toNat + closes = m.short.contracts.toNat + opens ∧
       ∃ e f : Int, position m' a' = position m a + o.qty.toNat + e ∧ position m' b' = position m b - o.qty.toNat + f ∧
@@ -251,7 +253,16 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
   have longs := movedL.contracts
   have shorts := movedS.contracts
   refine ⟨(split o.qty heldShort heldLong).closes.toNat, (split o.qty heldShort heldLong).opens.toNat, by omega,
-    by rw [c, hs, hl]; rfl, ?_, ?_, e, -f, ?_, ?_, e1, e2, by omega, by omega, fun u => ?_⟩
+    by rw [c, hs, hl]; rfl, ?_, ?_, ?_, e, -f, ?_, ?_, e1, e2, by omega, by omega, fun u => ?_⟩
+  · have ov' : (split o.qty heldShort heldLong).over.toNat =
+        min (o.qty.toNat - (split o.qty heldShort heldLong).closes.toNat)
+          (max heldShort.toNat heldLong.toNat - (split o.qty heldShort heldLong).closes.toNat) := ov
+    have hs' : heldOf m.short a.short = heldShort.toNat := by unfold heldOf; exact hs.symm
+    have hl' : heldOf m.long b.long = heldLong.toNat := by unfold heldOf; exact hl.symm
+    rw [hs', hl']
+    have opens : (split o.qty heldShort heldLong).opens.toNat = o.qty.toNat -
+        (split o.qty heldShort heldLong).closes.toNat - (split o.qty heldShort heldLong).over.toNat := by omega
+    rw [opens, ov']
   · have := split_cross o.qty heldShort heldLong true
     simp only [Bool.not_true] at this
     omega
@@ -267,6 +278,57 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
     rw [pb.units.1, pb.units.2]
     omega
   · exact ⟨eu u.1 u.2, by rw [fu u.2 u.1]; rfl⟩
+
+/-- Each of the two stands on at most one side afterwards. -/
+theorem one_side_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
+    (a'.long = 0 ∨ a'.short = 0) ∧ (b'.long = 0 ∨ b'.short = 0) := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+    pa, pb, -⟩ := (fill_ok h).parts
+  have bt := split_parts o.qty heldShort heldLong true
+  have bf := split_parts o.qty heldShort heldLong false
+  dsimp only at bt bf
+  simp only [ite_true, Bool.false_eq_true, ite_false] at bt bf
+  have movedL : Moved m.long m'.long b.long ((split o.qty heldShort heldLong).takenOff false)
+      ((split o.qty heldShort heldLong).charged true) sold bought :=
+    move_ok sound.cut.1 (UInt64.le_iff_toNat_le.mpr (by have := sound.within.1; omega)) hl
+      (UInt64.le_iff_toNat_le.mpr bf.2.1) mvL
+  have movedS : Moved m.short m'.short a.short ((split o.qty heldShort heldLong).takenOff true)
+      ((split o.qty heldShort heldLong).charged false) covered shorted :=
+    move_ok sound.cut.2 (UInt64.le_iff_toNat_le.mpr (by have := sound.within.2; omega)) hs
+      (UInt64.le_iff_toNat_le.mpr bt.2.1) mvS
+  have zero (x : UInt64) (e : x.toNat = 0) : x = 0 := UInt64.toNat_inj.mp e
+  have nothing (x : UInt64) (le : x.toNat ≤ (0 : UInt64).toNat) : (0 : UInt64) - x = 0 := by
+    have : x = 0 := zero x (Nat.le_zero.mp le)
+    rw [this]
+    rfl
+  have adds_none {s s' : Side} {had held removes adds taken added : UInt64}
+      (h : (move s had held removes adds).eval = .ok (s', taken, added)) (z : adds = 0) : added = 0 := by
+    subst z
+    exact adds_nothing h
+  constructor
+  · rw [pa.units.1, pa.units.2]
+    rcases sound.oneSide.1 with l | s
+    · by_cases adds : (split o.qty heldShort heldLong).charged true = 0
+      · exact .inl (by rw [l, adds_none mvL adds]; rfl)
+      · have whole := bt.2.2 (Nat.pos_of_ne_zero fun e => adds (zero _ e))
+        have gone := movedS.all (by rw [whole]; exact hs)
+        exact .inr (by rw [gone]; exact UInt64.sub_self _)
+    · refine .inr ?_
+      have enough := movedS.enough
+      rw [s] at enough ⊢
+      exact nothing _ enough
+  · rw [pb.units.1, pb.units.2]
+    rcases sound.oneSide.2 with l | s
+    · refine .inl ?_
+      have enough := movedL.enough
+      rw [l] at enough ⊢
+      exact nothing _ enough
+    · by_cases adds : (split o.qty heldShort heldLong).charged false = 0
+      · exact .inr (by rw [s, adds_none mvS adds]; rfl)
+      · have whole := bf.2.2 (Nat.pos_of_ne_zero fun e => adds (zero _ e))
+        have gone := movedL.all (by rw [whole]; exact hl)
+        exact .inl (by rw [gone]; exact UInt64.sub_self _)
 
 /-! ### The money (3) -/
 
