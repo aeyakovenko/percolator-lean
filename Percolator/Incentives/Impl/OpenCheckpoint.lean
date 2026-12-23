@@ -1,4 +1,4 @@
-import Percolator.Vault.Records
+import Percolator.Incentives.VaultReceipt
 import Percolator.Insurance.Impl.Records
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
@@ -47,13 +47,13 @@ structure OpenChkView where
   check (← same (.owner receipt) (IncentiveTarget.q.receiptProgram target)) notOwner
   check ((← lamports receipt) != 0) notOwner
   let len ← size receipt
-  check (len == (if kind == 0 then Vault.Rec.Receipt.size else InsuranceModule.Rec.Receipt.size)) badMagic
+  check (len == (if kind == 0 then VaultReceipt.size else InsuranceModule.Rec.Receipt.size)) badMagic
   let magic ← tag receipt 0
-  check (magic == (if kind == 0 then 0x524C5650 else InsuranceModule.Rec.Receipt.marker)) badMagic
-  let vaultTarget ← same (.field receipt Vault.Rec.Receipt.vaultOff) (IncentiveTarget.q.targetKey target)
+  check (magic == (if kind == 0 then VaultReceipt.marker else InsuranceModule.Rec.Receipt.marker)) badMagic
+  let vaultTarget ← same (.field receipt VaultReceipt.vaultOff) (IncentiveTarget.q.targetKey target)
   let otherTarget ← same (.field receipt InsuranceModule.Rec.Receipt.poolOff) (IncentiveTarget.q.targetKey target)
   check (if kind == 0 then vaultTarget else otherTarget) refused
-  let vaultOwner ← same (.field receipt Vault.Rec.Receipt.ownerOff) (.account signer)
+  let vaultOwner ← same (.field receipt VaultReceipt.ownerOff) (.account signer)
   let otherOwner ← same (.field receipt InsuranceModule.Rec.Receipt.ownerOff) (.account signer)
   check (if kind == 0 then vaultOwner else otherOwner) notOwner
 

@@ -202,52 +202,22 @@ theorem coreRely_incentives {w : TypedWorld} {ix : ByteArray} {hCpi : VerifyCpiH
     (ids : ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi) (bounds : AgaveTxBounds c ms sg ix)
     (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.Incentives.entry ms sg ix hCpi) := by
-  refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun post run => ?_
-  refine coreRely_of_changed ids.coreNotThis ids.coreNotSystem ids.coreNotToken ids.thisNotToken live ?_
-  rw [entry_rows] at run
-  have ran : RanCalling (CheckedDispatch.dispatchRows rows Err.invalidInstructionData) c ms sg ix pid
-      (commitIx c ms sg post) post.cpiCalls :=
-    ⟨serializeTxWithCpi c ms sg ix pid hCpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, policy, unlinked_nil,
-      run, rfl, rfl⟩
-  obtain ⟨long, handler, member, done⟩ := RanCalling.row bounds ran (by decide)
-  have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit), byteArrayRead ix 0 = op →
-      RanCalling (CheckedDispatch.exactly n one refused) c ms sg ix pid (commitIx c ms sg post) post.cpiCalls →
-      n < 2 ^ 64 → (∀ d : Attempt entry op n, d.c = c → d.metas = ms → d.ok → Changed d.pid d.c d.committed) →
-      Changed pid c (commitIx c ms sg post) := by
-    intro op n one byte exact small holds
-    obtain ⟨count, -⟩ := RanCalling.exactly bounds exact small
-    let d : Attempt entry op n :=
-      { c := c, pid := pid, sg := sg, ix := ix, metas := ms, cpi := hCpi,
-        linked := (serializeTxWithCpi c ms sg ix pid hCpi).linkedCalleeProgs,
-        returns := (serializeTxWithCpi c ms sg ix pid hCpi).cpiReturnDataHandler,
-        enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩, policy := policy,
-        unlinked := unlinked_nil }
-    have run' : entry ACC_MEM_LO d.start = .ok () post := by
-      exact (congrFun (congrFun entry_rows ACC_MEM_LO) d.start).trans run
-    have after : d.committed = commitIx c ms sg post := by
-      show (match entry ACC_MEM_LO d.start with
-        | .ok _ post => commitIx d.c d.metas d.sg post
-        | .err _ _ => d.c) = _
-      rw [run']
-    have := holds d rfl rfl ⟨post, run'⟩
-    rwa [after] at this
-  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-  rcases member with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ |
-    ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
-  · exact go 0 _ _ h done (by decide) fun d _ _ => init_changed d
-  · exact go 1 _ _ h done (by decide) fun d _ _ => openPool_changed d
-  · exact go 2 _ _ h done (by decide) fun d _ _ => submit_changed d
-  · exact go 3 _ _ h done (by decide) fun d same metas => claim_changed d (by rw [same, metas]; exact live)
-  · exact go 4 _ _ h done (by decide) fun d _ _ => applyRate_changed d
-  · exact go 5 _ _ h done (by decide) fun d _ _ => addFirst_changed d
-  · exact go 6 _ _ h done (by decide) fun d _ _ => closeCheckpoint_changed d
-  · exact go 7 _ _ h done (by decide) fun d _ _ => closeApplied_changed d
-  · exact go 8 _ _ h done (by decide) fun d _ _ => vetoRate_changed d
-  · exact go 9 _ _ h done (by decide) fun d _ _ => addTarget_changed d
-  · exact go 10 _ _ h done (by decide) fun d _ _ => vetoWeight_changed d
-  · exact go 11 _ _ h done (by decide) fun d _ _ => vetoAdd_changed d
-  · exact go 12 _ _ h done (by decide) fun d _ _ => applyWeight_changed d
-  · exact go 13 _ _ h done (by decide) fun d _ _ => openCheckpoint_changed d
+  refine coreRely_of_rows entry_rows ids policy bounds live ?_
+  simp only [rows, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+  exact ⟨⟨_, _, _, rfl, by decide, fun d _ => init_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => openPool_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => submit_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d live => claim_changed d live⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => applyRate_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => addFirst_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => closeCheckpoint_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => closeApplied_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => vetoRate_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => addTarget_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => vetoWeight_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => vetoAdd_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => applyWeight_changed d⟩,
+    ⟨_, _, _, rfl, by decide, fun d _ => openCheckpoint_changed d⟩⟩
 
 end Percolator.Incentives.CoreRelyProof
 

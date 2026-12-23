@@ -1,14 +1,12 @@
 import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractKernelSpecs
 import Percolator.OracleAdapter
-import Percolator.PercolatorVault
 import Percolator.RewardModule
 import Percolator.EwmaOracle
 import LeanSVM.Verify.Token2022Specs
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
 import Percolator.Oracles.Proofs.EwmaSettle
-import Percolator.Vault.Proofs.VaultDslEq
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
@@ -57,19 +55,6 @@ theorem commitBasePublication_preserves_config {aData : Ptr} {newId curSlot off 
   unfold commitBasePublication at committed
   svm_symexec +split committed
   all_goals svm_frame_close
-theorem percolatorVault_fresh_receipt_requires_signer {input : Ptr} {s s' : SvmState} {n : UInt64} {vault receipt :
-    AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr} (parsed : parseIxOnly input s = .ok (n, vault, ix, progId) s)
-    (cursor : nextCursor vault s = .ok receipt s) (fresh : s.readU32 (dataPtr receipt +
-    PercolatorVault.PvRecOff.magic) = 0) (success : PercolatorVault.handleDepositVault input s = .ok () s') :
-    AccountView.isSigner receipt s = .ok true s := by
-  rw [PercolatorVault.handleDepositVault_eq] at success
-  svm_symexec success using [PercolatorVault.checkPvVault, PercolatorVault.requireNonDup,
-    PercolatorVault.checkSplTokenProg]
-  cases hparse.symm.trans parsed
-  cases hcursor.symm.trans cursor
-  simp only [fresh, beq_self_eq_true, ↓reduceIte] at success
-  obtain ⟨signed, hs, run⟩ := SvmPeel.bind_pureM_ok success
-  simpa only [(SvmPeel.bind_require_ok run).1] using hs
 theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState)
     (h : RewardModule.computeVirtBidsU64 p r s = .ok v s') : v ≤ RewardModule.MAX_VIRT_BIDS := by
   unfold RewardModule.computeVirtBidsU64 at h
@@ -132,15 +117,6 @@ theorem rewardModule_startEpoch_never_belowMinBatch_at_maxRate
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes : ¬
     (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧ ¬ (0xFFFFFFFFFFFFFFFF ≤ OracleAdapter.MAX_ORACLE_STALENESS)
     := by decide
-theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt64) (s s' : SvmState) (h :
-    PercolatorVault.checkAmmNoCustomFeedLoop mcData i mcCount s = .ok () s') (hi : i < mcCount) :
-    let sPtr := mcData + OracleAmmMatcher.AmmOff.slotsBase + i * OracleAmmMatcher.AmmOff.slotStride
-    1 ≤ s.readU64 (sPtr + OracleAmmMatcher.AmmSlotOff.maxFeedAge) ∧ s.readU64 (sPtr +
-        OracleAmmMatcher.AmmSlotOff.maxFeedAge) ≤ 300 := by
-  rw [PercolatorVault.checkAmmNoCustomFeedLoop, dite_eq_left hi] at h
-  svm_peel_loop h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hreq
-  exact ⟨hreq.1.2, hreq.2⟩
 private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
     (h : getClockSlotAndTs s = .ok (slot, ts) s') : slot = s.slot ∧ ts = s.unixTimestamp := by
   unfold getClockSlotAndTs at h
@@ -177,51 +153,6 @@ theorem rewardModule_token2022_rejects_unsafe_extensions (tm len : UInt64) (s s'
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals assumption
-/-- Issue #98 Item 3: `InitVault` enforces `depositCap = 0 ∨ minDeposit ≤ depositCap`. -/
-theorem percolatorVault_initVault_enforces_minDeposit_le_depositCap {input : Ptr} {s s' : SvmState}
-    (h : PercolatorVault.handleInitVault input s = .ok () s') :
-    ∃ (vault payer dex vaultPfl vaultAuthPda vaultFeeTok percProg allowedMatcherProg : AccountView)
-      (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict8 input PErr.aliasedAccounts s =
-        .ok (vault, payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId) s ∧
-      (s.readU64 (ix.ptr + 12) = 0 ∨ s.readU64 (ix.ptr + 20) ≤ s.readU64 (ix.ptr + 12)) := by
-  rw [PercolatorVault.handleInitVault_eq] at h
-  svm_symexec +split h using [PercolatorVault.checkSplTokenOwnerPtr, OracleAmmMatcher.ammOptIxU64]
-  all_goals
-    refine ⟨vault, _payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId,
-      hparse, ?_⟩
-    rcases hreq_8.2 with hCap | hLe
-    · exact Or.inl hCap
-    · exact Or.inr hLe
-/-- Issue #98 Item 5a: `DepositVault` requires `ix.len = 9 ∨ 17 ≤ ix.len.toNat`. -/
-theorem percolatorVault_depositVault_enforces_ix_len {input : Ptr} {s s' : SvmState}
-    (h : PercolatorVault.handleDepositVault input s = .ok () s') :
-    ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseIxOnly input s = .ok (n, vault, ix, progId) s ∧ (ix.len = 9 ∨ 17 ≤ ix.len.toNat) := by
-  rw [PercolatorVault.handleDepositVault_eq] at h
-  svm_symexec h using [PercolatorVault.checkPvVault, PercolatorVault.requireNonDup,
-    PercolatorVault.checkSplTokenProg]
-  exact ⟨n, vault, ix, progId, hparse, hreq.2.elim Or.inl (fun h17 => Or.inr (UInt64.le_iff_toNat_le.mp h17))⟩
-/-- Issue #98 Item 5a (rejection): `DepositVault` rejects truncated `10 ≤ ix.len < 17` payloads. -/
-theorem percolatorVault_depositVault_rejects_truncated_minShares {input : Ptr} {s : SvmState}
-    {n : UInt64} {vault : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hp : parseIxOnly input s = .ok (n, vault, ix, progId) s)
-    (hTrunc : 10 ≤ ix.len.toNat ∧ ix.len.toNat < 17) :
-    PercolatorVault.handleDepositVault input s = .err Err.invalidInstructionData s := by
-  have hCond : (n >= 10 && (ix.len == 9 || ix.len >= 17)) = false := by
-    simp only [Bool.and_eq_false_imp, Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
-    intro _
-    refine ⟨fun h9 => ?_, fun h17 => ?_⟩
-    · have : ix.len.toNat = 9 := congrArg UInt64.toNat h9
-      omega
-    · have hLe := UInt64.le_iff_toNat_le.mp h17
-      have h17n : (17 : UInt64).toNat = 17 := rfl
-      omega
-  rw [PercolatorVault.handleDepositVault_eq]
-  simp only [Bind.bind, SolanaM.bind]
-  rw [hp]
-  dsimp only
-  simp only [SolanaM.require, hCond, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
 section Limit
 open Percolator.LimitBook Percolator.LimitBook.Audit Percolator.Verify.PromiseLimitBook
 open Percolator.LimitBook.Proofs (onlyIf effects)

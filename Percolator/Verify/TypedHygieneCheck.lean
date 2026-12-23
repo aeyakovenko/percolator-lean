@@ -3,16 +3,14 @@ import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
-import Percolator.Verify.VaultRedemptions
 import Percolator.Verify.ResolveWinnerHaircut
 import Percolator.Verify.ResolvedClaims
 import Percolator.Verify.AdlDustBoundary
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
-import Percolator.Verify.VaultAmmExitTrigger
-import Percolator.Verify.OracleAmmExit
 import Percolator.Verify.RiskArith
 import Percolator.Verify.RiskTradeArith
+import Percolator.Verify.IgnoresBehind
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -122,7 +120,7 @@ private def parsePassedCounts (stdout : String) : Except String (Nat × Nat) := 
   let mut thmSum := 0
   for line in stdout.splitOn "\n" do
     let trimmed := line.trimAscii.toString
-    if trimmed.isEmpty || trimmed.startsWith "[Hygiene] unconstrained-existential rule waived" then
+    if trimmed.isEmpty then
       continue
     if !trimmed.startsWith passedPfx then
       throw s!"Unexpected hygiene audit output line: {trimmed}"
@@ -134,15 +132,9 @@ private def parsePassedCounts (stdout : String) : Except String (Nat × Nat) := 
     thmSum := thmSum + cnt
   return (lineCount, thmSum)
 
-/-- Checked by a person: `Effects` and `Answers` tie the existentials of `answered`, one step at a time, and the scanner
-does not see through the recursive definition (lean-svm#223). Delete this when #223 is fixed. A listed name is passed
-only to the audits that cover it. -/
-private def reviewedFor (nsPrefix : String) : List Name :=
-  [`Percolator.Verify.PromiseLimitBook.answered].filter fun name => nsPrefix.isPrefixOf name.toString
-
 private def runSequentialAudit (nsPrefix : String) : TermElabM Bool := do
   try
-    LeanSVM.Verify.Hygiene.auditNamespace nsPrefix (reviewed := reviewedFor nsPrefix)
+    LeanSVM.Verify.Hygiene.auditNamespace nsPrefix
     return true
   catch ex =>
     let report ← ex.toMessageData.toString
@@ -172,7 +164,7 @@ private def spawnWorkQueueTask (work : Array (String × Nat)) (nextIdx : IO.Ref 
       if h : idx < work.size then
         let (pfx, expectedCnt) := work[idx]
         let (out, ()) ← IO.FS.withIsolatedStreams (isolateStderr := false) do
-          let ((), _, _) ← (LeanSVM.Verify.Hygiene.auditNamespaces [pfx] (reviewed := reviewedFor pfx)).toIO
+          let ((), _, _) ← (LeanSVM.Verify.Hygiene.auditNamespaces [pfx]).toIO
             coreCtx coreState metaCtx {}
           pure ()
         auditedPfxs := auditedPfxs + 1

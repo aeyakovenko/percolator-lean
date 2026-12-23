@@ -1,7 +1,7 @@
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Governance.Audit.Propose
-import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.Lock
 
 /-!
 # Proofs of `Governance/Audit/Propose.lean`
@@ -88,19 +88,10 @@ theorem proposal_all (a : ChainAcct) (size : a.data.size = 144) (kind target : U
   dsl_read_back
   simp only [open_magic, open_passed, open_action, open_target]
 
-theorem proposal_size (a : ChainAcct) (kind target : UInt8) (realm : Pubkey) (number : UInt64) (key program : Pubkey)
-    (value votingEnd supply : UInt64) :
-    (afterWrites a (proposalWords kind target realm number key program value votingEnd supply)).size =
-      a.data.size := by
-  change (patch (patch (patch (patch (patch (patch (patch (patch (patch (patch (patch (patch
-    (patch (patch (patch (patch (patch (patch a.data 0 _) 8 _) 16 _) 24 _) 32 _) 40 _) 48 _) 56 _) 64 _) 72 _) 80 _)
-    88 _) 96 _) 104 _) 112 _) 120 _) 128 _) 136 _).size = _
-  simp only [patch_size]
-
 /-- A new number for the next proposal of a realm. -/
 theorem realm_next (d : ByteArray) (size : d.size = 88) (v : UInt64) :
     GovRealm.readBytes (patch d 48 (u64ToLeBytes v)) = { GovRealm.readBytes d with nextProposalId := v } := by
-  simp only [GovRealm.readBytes, u32_low, byte4 _ 0, byte5 _ 0, GovRealm.magicOff, GovRealm.versionOff,
+  simp only [GovRealm.readBytes, u32_low, byte4 _ 0, GovRealm.magicOff,
     GovRealm.escAuthBumpOff, GovRealm.mintOff, GovRealm.votingPeriodSlotsOff, GovRealm.nextProposalIdOff,
     GovRealm.escrowVaultOff, UInt64.reduceToNat]
   dsl_read_back
