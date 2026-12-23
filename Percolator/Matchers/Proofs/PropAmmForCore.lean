@@ -71,6 +71,34 @@ theorem accepted (d : Quote) (ready : SetUp d) (asked : CoreRequest d) :
   intro limit
   exact ⟨fun _ _ => by omega, fun _ _ => by omega⟩
 
+/-- **The same in Percolator's words**, for the data that it sends: `r.bytes`. The answer is a good one for the number
+and the rows of `r`. -/
+theorem takes_request (d : Quote) (ready : SetUp d) (r : MatcherRequest) (sent : d.ix = ⟨r.bytes.toArray⟩)
+    (some_ : 1 ≤ r.asks.length) (few : r.asks.length ≤ 8) (served : ∀ a ∈ r.asks, CanServe d a.asRow) :
+    d.ok ∧ MatcherRequest.GoodAnswer d.context.new.data r.number r.asks.length
+      (MatcherRequest.row ⟨r.bytes.toArray⟩) := by
+  have count : d.count = r.asks.length := by
+    unfold Quote.count
+    rw [sent, r.count_bytes, UInt8.toNat_ofNat_of_lt' (show r.asks.length < UInt8.size by
+      simp only [UInt8.size]; omega)]
+  have number : d.number = r.number := by
+    unfold Quote.number
+    rw [sent, r.number_bytes]
+  have ask : d.ask = MatcherRequest.row ⟨r.bytes.toArray⟩ := by
+    funext j
+    unfold Quote.ask
+    rw [sent]
+  have asked : CoreRequest d := by
+    refine ⟨count ▸ some_, count ▸ few, ?_, fun j small => ?_⟩
+    · rw [sent, r.size_bytes, count]
+      omega
+    · rw [count] at small
+      rw [ask, r.row_bytes j small]
+      exact served _ (List.getElem_mem small)
+  obtain ⟨ok, good, -⟩ := accepted d ready asked
+  rw [number, count, ask] at good
+  exact ⟨ok, good⟩
+
 end Percolator.PropAmm.Proofs
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.PropAmm.Proofs."
