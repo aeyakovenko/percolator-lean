@@ -19,7 +19,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
 open Percolator.Vault.Audit.Queue (word keyAt byteAt positionAt Record IsVault IsVaultPortfolio)
 open Percolator.PercolatorVault.Queue (pauseEntry)
-open Percolator.Matchers.Impl (readAmmCtx readPflLeg findPflLegIdx runOracleAmm oracleAmmOk Live)
+open Percolator.Matchers.Impl (readAmmCtx readPflLeg findPflLegIdx readQuoteQty runOracleAmm oracleAmmOk Live)
 
 /-- One successful pause: any chain, program id, accounts, signers and data. `after` is the chain it left and `calls`
     the calls it made. Accounts: vault, portfolio, authority, matcher program, matcher context, then the markets of the
@@ -123,16 +123,25 @@ def ShutsAtOnce : Prop := ∀ p : Pause, ¬ NeverQuotes p.c p.ammContext →
   ∃ context, (runOracleAmm c pid ms sg ix).accts p.ammContext = some context ∧
     ∀ later, p.c.slot ≤ later → Shut context.data later
 
+/-- The units of the position the portfolio has in market `market`, 0 if it has none. They are the contracts held,
+    unless a liquidation has cut the market: then the contracts held are fewer. -/
+def Units (portfolio : ByteArray) (market : UInt64) : UInt64 :=
+  let i := findPflLegIdx portfolio market
+  if i < MAX_LEGS.toNat then (readPflLeg portfolio i).rawBasis else 0
+
 /-- After a pause the AMM takes no new positions, whether it was told to stop or never quotes: every quote such an AMM
-    accepts, on any chain, reduces the vault's position. The AMM never changes the byte of `NeverQuotes` after it
-    created the context. -/
+    accepts, on any chain, reduces the vault's position, by at most its units. On a cut market (bit 2 of byte 34 of the
+    request, which Core sets) it quotes only a plain close (mode 1), and Core closes no more than the contracts held.
+    The AMM never changes the byte of `NeverQuotes` after it created the context. -/
 def ShutOnlyReduces : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
   AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 2 → oracleAmmOk c pid ms sg ix = true →
-  Shut (c.acctOrEmpty (ms.getD 0 ⟨default, false⟩).key).data c.slot ∨
-    NeverQuotes c (ms.getD 0 ⟨default, false⟩).key →
-  Reduces (c.acctOrEmpty (ms.getD 2 ⟨default, false⟩).key).data (byteArrayReadU64 ix 40) (byteArrayRead ix 32)
-    (byteArrayRead ix 33)
+  let context := (ms.getD 0 ⟨default, false⟩).key
+  let portfolio := (c.acctOrEmpty (ms.getD 2 ⟨default, false⟩).key).data
+  Shut (c.acctOrEmpty context).data c.slot ∨ NeverQuotes c context →
+  Reduces portfolio (byteArrayReadU64 ix 40) (byteArrayRead ix 32) (byteArrayRead ix 33) ∧
+  readQuoteQty ((runOracleAmm c pid ms sg ix).acctOrEmpty context).data 0 ≤ Units portfolio (byteArrayReadU64 ix 40) ∧
+  (byteArrayRead ix 34 &&& 2 ≠ 0 → byteArrayRead ix 32 = 1)
 
 /-- Nothing else changes: in the vault only the word of the pause, and no other account except the AMM's context,
     which the AMM is given to write. -/

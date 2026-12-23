@@ -122,7 +122,8 @@ def Paused (c : Chain) (vault : Pubkey) : Prop :=
   word c vault PvOff.ammExitEpoch ≠ 0 ∧ (word c vault PvOff.ammExitEpoch).toNat ≤ c.slot.toNat
 
 /-- 5. A pause always ends: about a day after it (and the wait), or as soon as nobody is waiting, anyone reopens the
-    vault with the five accounts alone. No market, no price feed and no signature is needed. -/
+    vault with the five accounts alone. No market, no price feed and no signature is needed. Proved here for a vault
+    whose AMM never quotes, so that no pause told it to stop. -/
 def ReopenAlwaysWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray), LocalTxSetup c metas sg ix pid →
   let key := fun i => (metas.getD i ⟨default, false⟩).key
@@ -130,7 +131,8 @@ def ReopenAlwaysWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxA
   ¬ Stopping c (key 4) → ∃ after, RanCalling reopenEntry c metas sg ix pid after []
 
 /-- 6. When the vault can pay everybody, anyone reopens it 750 slots after every earlier request is due, by passing
-    the markets of its open positions, each once, on an up-to-date portfolio. -/
+    the markets of its open positions, each once, on an up-to-date portfolio. Proved here for a vault whose AMM never
+    quotes, so that no pause told it to stop. -/
 def ReopenWorksWhenItCanPay : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray), LocalTxSetup c metas sg ix pid →
   let key := fun i => (metas.getD i ⟨default, false⟩).key

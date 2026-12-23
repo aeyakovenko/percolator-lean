@@ -16,6 +16,7 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslBoundCpiExt LeanSVM.
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
 open Percolator.PercolatorVault.Queue LeanSVM.Verify.DslLoop
 open Percolator.Vault.Audit.Queue
+open Percolator.Matchers.Impl (readQuoteQty runOracleAmm)
 
 theorem pauseEntry_eq : pauseEntry = Handler.entry Queue.pause getClockSlot PErr.aliasedAccounts :=
   funext fun _ => DslEvent.verifiedBody_eq ..
@@ -326,22 +327,42 @@ theorem shutsAtOnce : ShutsAtOnce := fun p _ noCooldown c pid ms sg ix bounds li
   · rw [unlocks, slot]
     exact after
 
-theorem shutOnlyReduces : ShutOnlyReduces := fun c pid ms sg ix bounds live some_ op ok shut => by
+theorem shutOnlyReduces : ShutOnlyReduces := fun c pid ms sg ix bounds live some_ op ok => by
   obtain ⟨ctx, feed, lpPfl, rest, context, slot, shape, facts⟩ :=
     Percolator.Matchers.Proofs.oracleAmmQuoteAuthRiskReturnAndFrame_proved c pid ms sg ix bounds live some_ op ok
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, content, -⟩ := facts
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, written, -, -, -, -, -, -, content, -⟩ := facts
   subst shape
+  intro key portfolio shut
+  have key_ : key = ctx.key := rfl
+  have replied : (runOracleAmm c pid (ctx :: feed :: lpPfl :: rest) sg ix).acctOrEmpty key = context := by
+    rw [key_]
+    unfold Chain.acctOrEmpty
+    rw [written]
+  rw [replied]
   unfold Percolator.Matchers.Audit.OracleAmmQuoteContent at content
-  unfold Reduces
-  dsimp only at content ⊢
+  dsimp only at content
   obtain ⟨-, feedP, feedC, -, -, -, -, -, -, -, gate⟩ := content
   unfold NeverQuotes at shut
-  simp only [List.getD_cons_zero, List.getD_cons_succ] at shut ⊢
-  refine Classical.byContradiction fun no => ?_
-  rw [ite_eq_right no] at gate
-  rcases shut with shut | never
-  · exact absurd (gate.1 shut.1) (UInt64.not_lt.mpr shut.2)
-  · exact absurd (never.symm.trans gate.2.1) (by decide)
+  rw [key_] at shut
+  simp only [portfolio, List.getD_cons_zero, List.getD_cons_succ] at shut ⊢
+  have reducing : Reduces (c.acctOrEmpty lpPfl.key).data (byteArrayReadU64 ix 40) (byteArrayRead ix 32)
+      (byteArrayRead ix 33) := by
+    unfold Reduces
+    dsimp only
+    refine Classical.byContradiction fun no => ?_
+    rw [ite_eq_right no] at gate
+    rcases shut with shut | never
+    · exact absurd (gate.1 shut.1) (UInt64.not_lt.mpr shut.2)
+    · exact absurd (never.symm.trans gate.2.1) (by decide)
+  have yes := reducing
+  unfold Reduces at yes
+  dsimp only at yes
+  rw [ite_eq_left yes] at gate
+  obtain ⟨mode, uncut, -, -, atMost⟩ := gate
+  refine ⟨reducing, atMost, fun cut => ?_⟩
+  rcases uncut with close | uncut
+  · exact close
+  · exact absurd uncut cut
 
 theorem nothingElseChanges : NothingElseChanges := fun p => by
   have f := facts p
