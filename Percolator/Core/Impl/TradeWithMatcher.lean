@@ -92,6 +92,8 @@ def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
       ← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)⟩
   market := marketSpec
   backRefs := [(Rec.Market.dexOff, 0)]
+  takerAll := true
+  makerAll := true
   taker := holdings 1
   maker := holdings 3
   row := marketAsk
