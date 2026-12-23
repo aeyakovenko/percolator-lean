@@ -50,8 +50,8 @@ theorem fee_moves {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
   have all := facts done sane f
   have l := all.loser.cash
   have t := all.taker.cash
-  have p : (inputOf h gains other).p = purseOf h.before h.loser := by simp only [inputOf, Hit.tpos]
-  have q : (inputOf h gains other).q = purseOf h.before h.taker := by simp only [inputOf, Hit.pos, Hit.tpos]
+  have p : (inputOf h gains other).p = purseOf h.before h.loser := by simp only [inputOf]
+  have q : (inputOf h gains other).q = purseOf h.before h.taker := by simp only [inputOf]
   rw [p] at l
   rw [q] at t
   refine ⟨b.fee.toNat, ?_, ?_⟩
@@ -129,12 +129,14 @@ theorem booksNothing {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
 /-! ### 2a and 2b -/
 
 /-- **2b for a takeover**: no market's money falls. -/
-theorem paysOnlyItsOwn {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {dex k : Pubkey}
+theorem paysOnlyItsOwn {h : Hit} (done : Done h) {dex k : Pubkey} (sane : Sane h.before h.pid dex)
     (is : MarketOf h.before h.pid dex k)
     (falls : owedBy h.after h.pid dex k < owedBy h.before h.pid dex k) : False := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   by_cases traded : k = h.market
-  · rw [traded, market_money done sane dex] at falls
+  · have here : dex = h.dex := is.2.2.2.symm.trans (traded ▸ done.records.2.2.2.2.2)
+    rw [here] at sane
+    rw [traded, market_money done sane dex] at falls
     exact Nat.lt_irrefl _ falls
   have no (p : Pubkey) (was : PortfolioOf h.before h.pid h.dex p) : k ≠ p := fun e =>
     sizes (was.2.1.symm.trans (e ▸ is.2.1))
@@ -144,11 +146,13 @@ theorem paysOnlyItsOwn {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.d
 
 /-- **2a for a takeover**: whoever is not the taker and has nothing in this market is left as before. The one who is
     taken over has a position in it, and the call passes that market. -/
-theorem untouched {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {dex p : Pubkey}
+theorem untouched {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.before h.pid dex)
     (is : PortfolioOf h.before h.pid dex p) (taker : p ≠ h.taker) (out : h.market ∉ marketKeys h.before p) :
     Untouch.Left h.before h.after p := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   have loser : p ≠ h.loser := fun e => by
+    have here : dex = h.dex := Never.one_dex (.inr is) (.inr (e ▸ done.records.1))
+    rw [here] at sane
     obtain ⟨gains, other, o, b, f⟩ := filled done
     refine out (e ▸ ?_)
     have some : legsIn h.before h.loser h.market ≠ [] := fun none_ => by
@@ -160,7 +164,7 @@ theorem untouched {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {
       have held := all.held
       have pos := UInt64.lt_iff_toNat_lt.mp f.steps.held.2
       have z : (0 : UInt64).toNat = 0 := rfl
-      have x : (inputOf h gains other).x = h.pos := by simp only [inputOf, Hit.pos, Hit.tpos]
+      have x : (inputOf h gains other).x = h.pos := by simp only [inputOf, Hit.pos]
       rw [x, zero, z, TakeoverPiece.worth_zero] at held
       rw [held, z] at pos
       exact Nat.lt_irrefl 0 pos
@@ -173,7 +177,7 @@ theorem untouched {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {
 /-! ### 4c -/
 
 /-- Lock that stays is at least the share of the units that stay. -/
-theorem share_stays {lock had took fee new mm : Nat} (le : took ≤ had) (fee_ : fee ≤ lock * took / had)
+theorem share_stays {lock had took fee new mm : Nat} (_le : took ≤ had) (fee_ : fee ≤ lock * took / had)
     (stays : min (lock - fee) mm ≤ new) : min (lock * (had - took) / had) mm ≤ new := by
   have part : lock * (had - took) / had ≤ lock - fee := by
     have q : lock * took / had * had ≤ lock * took := Nat.div_mul_le_self _ _
@@ -249,22 +253,32 @@ theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine 
     have m := congrArg UInt64.toNat ymm
     omega
 
-/-- **4c for a takeover**: the loser and the taker (nothing else of a portfolio changes). -/
-theorem lockStaysWithUnits {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {p : Pubkey}
-    (party_ : p = h.loser ∨ p = h.taker) : Lock.Holds h.before h.after p := by
+/-- **4c for a takeover.** -/
+theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.before h.pid dex)
+    (is : PortfolioOf h.before h.pid dex p) : Lock.Holds h.before h.after p := by
   intro l first l' second market same
+  have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   have inBefore := (List.mem_filter.mp first).1
   have inAfter := (List.mem_filter.mp second).1
   -- a record that is as before keeps its lock
-  have keep (was : PortfolioOf h.before h.pid h.dex p) (held : l' ∈ positions h.before p) :
+  have keep (held : l' ∈ positions h.before p) :
       min ((l.lockedMm.toNat - (-(booked h.before l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat)
         l'.cachedMm.toNat ≤ l'.lockedMm.toNat := by
-    have eq := Lock.one_per_market sane was inBefore held market
+    have eq := Lock.one_per_market sane is inBefore held market
     subst eq
     refine Nat.le_trans (Nat.min_le_left _ _) (Nat.div_le_of_le_mul ?_)
     rw [Nat.mul_comm l'.rawBasis.toNat]
     exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
+  by_cases party_ : p = h.loser ∨ p = h.taker
+  rotate_left
+  · have notM : p ≠ h.market := fun e => sizes (is.2.1.symm.trans (e ▸ done.records.2.2.2.1))
+    have acct := stranger done (fun e => party_ (.inl e)) (fun e => party_ (.inr e)) notM
+    refine keep ?_
+    unfold positions at inAfter ⊢
+    rwa [acct] at inAfter
   obtain ⟨-, -, others, -, -, was⟩ := party done party_
+  have here : dex = h.dex := Never.one_dex (.inr is) (.inr was)
+  rw [here] at sane
   by_cases traded : l.market = h.market
   rotate_left
   · have legs := others l.market traded
@@ -272,7 +286,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) (sane : Sane h.before h.pid
       have : l' ∈ legsIn h.after p l.market := List.mem_filter.mpr ⟨inAfter, decide_eq_true market⟩
       rw [legs] at this
       exact (List.mem_filter.mp this).1
-    exact keep was held
+    exact keep held
   obtain ⟨gains, other, o, b, f⟩ := filled done
   have fine_ := fine done sane f
   have all := facts done sane f
@@ -311,7 +325,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) (sane : Sane h.before h.pid
   obtain ⟨raw, cmm, locked⟩ := record o.x f.first.here
   have ix : (inputOf h gains other).x = positionOf l := by
     rw [← readIs]
-    simp only [inputOf, Hit.pos]
+    simp only [inputOf]
   have key := both.1
   rw [ix] at key
   have oneSide : o.x.long = 0 ∨ o.x.short = 0 := by
