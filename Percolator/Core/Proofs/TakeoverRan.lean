@@ -1,6 +1,7 @@
 import Percolator.Core.Impl.TakeoverProgram
 import Percolator.Core.Proofs.TradeViews
 import Percolator.Core.Proofs.TakeoverSigned
+import Percolator.Core.Proofs.TradeSentences
 import LeanSVM.Verify.OfferCallModel
 
 /-!
@@ -201,5 +202,126 @@ theorem read_is {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : P
     unfold OfferCall.positionAt TradeDone.read
     rw [legs]
     exact TradeViews.position_zeros
+
+/-! ### The first pass -/
+
+/-- The market of a passed account, and whether its price is young. -/
+abbrev mkt (c : Chain) (e : TrailEntry) : Rec.Market := marketAt c e.key
+
+def youngM (c : Chain) (m : Rec.Market) : Bool :=
+  Impl.Portfolio.young m.markPrice c.slot m.lastOracleSlot m.maxStaleness
+
+/-- What one passed market adds to the loser's gains. -/
+def gainOf (c : Chain) (q : Pubkey) (e : TrailEntry) : Nat :=
+  if (mkt c e).status == STATUS_ACTIVE && youngM c (mkt c e) then (TradeDone.read c q e.key).unpaid.toNat else 0
+
+/-- What one passed market adds to the taker's credit, if nothing is asked for in it. -/
+noncomputable def creditAt (c : Chain) (p : Pubkey) (e : TrailEntry) : Nat :=
+  TradeText.share (mkt c e) (TradeDone.read c p e.key).unpaid.toNat (mkt c e).totalPosPnl.toNat
+
+/-- The taker holds contracts here, and there is no young price. -/
+def staleAt (c : Chain) (p : Pubkey) (e : TrailEntry) : Bool :=
+  (mkt c e).status == STATUS_ACTIVE && !youngM c (mkt c e) &&
+    ((TradeDone.read c p e.key).long ||| (TradeDone.read c p e.key).short) != 0
+
+/-- What the program checked in one passed market. -/
+structure Looked (c : Chain) (p q : Pubkey) (capT capL : UInt64) (e : TrailEntry) : Prop where
+  taker : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval e.acct.data) (TradeDone.read c p e.key)
+    capT).eval = .ok ()
+  loser : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval e.acct.data) (TradeDone.read c q e.key)
+    capL).eval = .ok ()
+  paid : (noPayableGain (Impl.TradeRecords.marketAsk.eval e.acct.data)
+    ((TradeDone.read c p e.key).unpaid ||| (TradeDone.read c q e.key).unpaid)).eval = .ok ()
+
+/-- What one entry does to what is carried. `asks` is what the data asks for here. -/
+structure Step (c : Chain) (p q : Pubkey) (a : Read) (asks : UInt64) (e : TrailEntry) (s s' : St) : Prop where
+  looked : Looked c p q a.capT a.capL e
+  same : s' = { s with gains := s'.gains, other := s'.other, flags := s'.flags }
+  gains : s'.gains.toNat = min (s.gains.toNat + gainOf c q e) (2 ^ 64 - 1)
+  other : s'.other.toNat = min (s.other.toNat + if asks = 0 then creditAt c p e else 0) (2 ^ 64 - 1)
+  flags : s'.flags = (s.flags + 65536) ||| (if staleAt c p e then 0x100000000 else 0)
+
+theorem plus_min (x y : UInt64) (n : Nat) (h : y.toNat = n) :
+    (Impl.Settle.plus x y).toNat = min (x.toNat + n) (2 ^ 64 - 1) := h ▸ TradeBatch.plus_toNat x y
+
+/-- `creditOf` gives the share that the promises count. -/
+theorem credit_is (d : ByteArray) {u cr : UInt64}
+    (ran : (Impl.TradeRecords.creditOf (Impl.TradeRecords.marketAsk.eval d) u).eval = .ok cr) :
+    cr.toNat = TradeText.share (Rec.Market.readBytes d) u.toNat (Rec.Market.readBytes d).totalPosPnl.toNat := by
+  have a := TradeViews.active_is d
+  have l := TradeViews.top_of d 0
+  have is : Impl.TradeRecords.creditOf (Impl.TradeRecords.marketAsk.eval d) u =
+      Impl.Settle.credit (TradeDone.termsOf (Rec.Market.readBytes d)).toTerms
+        (TradeDone.bookOf (Rec.Market.readBytes d)).pool u := by
+    change Impl.Settle.credit
+      { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := byteArrayReadU64 d 0 >>> 48,
+        active := Impl.TradeRecords.isActive (byteArrayReadU64 d 0) }
+      ⟨(Rec.Market.readBytes d).realizedPool, (Rec.Market.readBytes d).insurance,
+        (Rec.Market.readBytes d).totalPosPnl, (Rec.Market.readBytes d).insFronted⟩ u = _
+    rw [a, l]
+    rfl
+  rw [is] at ran
+  exact TradeDone.credit_share (m' := TradeDone.bookOf (Rec.Market.readBytes d)) ran
+
+theorem ask_step {pid' dex p q : Pubkey} (sane : Positions.Sane c pid' dex) (isP : PortfolioOf c pid' dex p)
+    (isQ : PortfolioOf c pid' dex q) (x : Query.Inputs (Fin 4)) (tp : (x.acct 2).data = (c.acctOrEmpty p).data)
+    (mq : (x.acct 1).data = (c.acctOrEmpty q).data) {e : TrailEntry} (acct : e.acct = c.acctOrEmpty e.key)
+    {b b' : OfferCall.Asked Read St} {i : Nat} (slot : b.state.slot = c.slot)
+    (ran : call.askOne x b (e, i) = .ok b') :
+    b'.read = b.read ∧ Step c p q b.read (call.legOf x i) e b.state b'.state := by
+  unfold OfferCall.askOne at ran
+  obtain ⟨r, found, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨rq, foundQ, ran⟩ := Join.bind_ok.mp ran
+  obtain ⟨s, looked, ran⟩ := Join.bind_ok.mp ran
+  have rest : b'.read = b.read ∧ b'.state = s := by
+    split at ran
+    · obtain ⟨w, -, ran⟩ := Join.bind_ok.mp ran
+      cases ran
+      exact ⟨rfl, rfl⟩
+    · cases ran
+      exact ⟨rfl, rfl⟩
+  obtain ⟨keep, rfl⟩ := rest
+  refine ⟨keep, ?_⟩
+  change call.find (Impl.TradeRecords.holdings 2) (x.acct 2).data (call.idOf e) e.key = .ok r at found
+  change call.find (Impl.TradeRecords.holdings 1) (x.acct 1).data (call.idOf e) e.key = .ok rq at foundQ
+  rw [tp] at found
+  rw [mq] at foundQ
+  have P := (read_is sane isP acct 2 found).1
+  have Q := (read_is sane isQ acct 1 foundQ).1
+  change (asks.look b.state b.read (call.legOf x i) (Impl.TradeRecords.marketAsk.eval e.acct.data)
+    (call.positionAt (Impl.TradeRecords.holdings 2) (x.acct 2).data r)
+    (call.positionAt (Impl.TradeRecords.holdings 1) (x.acct 1).data rq)).eval = .ok b'.state at looked
+  rw [tp, mq, P, Q] at looked
+  simp only [asks, lookCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at looked
+  obtain ⟨⟨g, o, f⟩, ⟨⟨⟩, upP, ⟨⟩, upQ, ⟨⟩, paid, cr, credit, value⟩, result⟩ := looked
+  simp only [Prod.mk.injEq] at value
+  obtain ⟨rfl, rfl, rfl⟩ := value
+  have act : Impl.TradeRecords.isActive (Impl.TradeRecords.marketAsk.eval e.acct.data).word0 =
+      ((mkt c e).status == STATUS_ACTIVE) := by
+    change Impl.TradeRecords.isActive (byteArrayReadU64 e.acct.data 0) = _
+    rw [TradeViews.active_is, acct]
+    rfl
+  have young : Impl.Portfolio.young (Impl.TradeRecords.marketAsk.eval e.acct.data).mark b.state.slot
+      (Impl.TradeRecords.marketAsk.eval e.acct.data).lastSlot
+      (Impl.TradeRecords.marketAsk.eval e.acct.data).maxStale = youngM c (mkt c e) := by
+    rw [slot]
+    unfold youngM mkt
+    rw [acct]
+    rfl
+  rw [← result]
+  refine ⟨⟨upP, upQ, paid⟩, rfl, ?_, ?_, ?_⟩
+  · refine plus_min _ _ _ ?_
+    unfold gainOf
+    rw [act, young]
+    split <;> rfl
+  · refine plus_min _ _ _ ?_
+    have share := credit_is e.acct.data credit
+    rw [acct] at share
+    simp only [beq_iff_eq]
+    split
+    · exact share
+    · rfl
+  · unfold staleAt
+    rw [act, young]
 
 end Percolator.Core.Proofs.TakeoverRan
