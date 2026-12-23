@@ -34,9 +34,10 @@ structure Call.OnChain (d : Call) : Prop where
   usualRent : UsualRent d.c.rent
   /-- This program is not SPL Token, which is deployed at its own address. -/
   notToken : d.pid ≠ splTokenProgId
-  /-- Who pays is no program: a program's account cannot sign. -/
+  /-- Who pays is no deployed program. A program's account belongs to a loader and pays no rent for anybody; that its
+  key signs for it without paying is left out. -/
   payerNoProgram : d.payer.old.executable = false
-  /-- The vault is no program: it does not exist yet. -/
+  /-- The vault is no deployed program: to deploy one, its key signs, and a derived address has no key. -/
   vaultNoProgram : d.vault.old.executable = false
 
 def Call.Allowed (d : Call) : Prop :=
