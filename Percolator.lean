@@ -119,5 +119,6 @@ import Percolator.Core.Proofs.PortfolioUpToDate
 import Percolator.Core.Proofs.PortfolioWalk
 import Percolator.Core.Impl.PortfolioCall
 import Percolator.Core.Impl.ClearPositionDsl
+import Percolator.Core.Proofs.TradeRounding
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck
