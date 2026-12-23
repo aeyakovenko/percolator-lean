@@ -33,7 +33,7 @@ theorem fill_lock {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Proofs.TradeEffects.Sound m a b) :
     LockKept (Proofs.TradeEffects.indexOf m a) m.pool a a' ta ∧
     LockKept (Proofs.TradeEffects.indexOf m b) m.pool b b' tb := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, h10, mvL, mvS, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, h10, mvL, mvS, -, -,
     -, -, pa, pb, -, -, na, -, -, nb⟩ := (Proofs.TradeFill.fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (Proofs.TradeEffects.indexOf m a) (Proofs.TradeEffects.indexOf m b) m.pool
     (Proofs.TradeReduces.asTrader a) (Proofs.TradeReduces.asTrader b)).eval = .ok (m'.pool, x, y, ta.debt, tb.debt)
