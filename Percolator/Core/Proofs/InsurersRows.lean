@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.InsurersStep
+import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.HistorySentences

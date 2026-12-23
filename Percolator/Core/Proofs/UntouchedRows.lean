@@ -381,39 +381,6 @@ theorem liquidate_left : UntouchedOpStep IxOp.liquidate :=
     rw [← c, ← committed]
     exact portfolio_left r (.inr close) fine dex p sane is stranger
 
-/-! ### Every row -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, UntouchedOpStep op := by
-  intro op listed
-  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
-  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-  all_goals first
-    | exact initDex_same.untouched
-    | exact createMarket_same.untouched
-    | exact price_same.untouched
-    | exact newPfl_same.untouched
-    | exact (deposit_same .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)).untouched
-    | exact withdraw_left
-    | exact (deposit_same .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)).untouched
-    | exact (potPayout_same .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)).untouched
-    | exact refresh_left
-    | exact liquidate_left
-    | exact clear_left
-    | exact windDown_same.untouched
-    | exact resolve_same.untouched
-    | exact claim_left
-    | exact closePortfolio_left
-    | exact claimReward_same.untouched
-    | exact matcher_left
-    | exact (deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)).untouched
-    | exact (potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)).untouched
-    | exact closeMarket_same.untouched
-
-/-- 2a of the headline page, for the table as it is. -/
-theorem untouched_holds : Untouched := untouched untouchedOpSteps
-
 end Percolator.Core.Proofs.Untouch
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Untouch."

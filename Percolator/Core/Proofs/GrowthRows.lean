@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.GrowthStep
+import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketRows
 
 /-! # No row of the table without trades grows a position (`GrowthOpStep`) -/
@@ -502,8 +503,19 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact potPayout_growth .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket_growth
 
-/-- Sentence 6, for the table as it is. -/
-theorem positionsGrowOnlyWithConsent : PositionsGrowOnlyWithConsent :=
-  Never.positionsGrowOnlyWithConsent growthOpSteps
+/-- **Sentence 6 of the never page.** -/
+theorem positionsGrowOnlyWithConsent : PositionsGrowOnlyWithConsent := by
+  intro dep dex p c c' e next is grew
+  obtain ⟨reached, -, one⟩ := next
+  have ours : dep.progId ≠ Pubkey.zero := reached.2.1
+  cases e with
+  | other prog => exact growth_other ours one dex p is grew
+  | ours metas sg data calls =>
+    have entry : dep.entrypoint = Percolator.Core.program := reached.1
+    obtain ⟨bounds, ran⟩ := one.ran
+    rw [entry] at ran
+    have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
+    exact growthOpSteps _ listed dep c c' metas sg data calls reached (reached_numbered opsStep reached)
+      (reached_sane opsStep reached).2 rfl one dex p is grew
 
 end Percolator.Core.Proofs.Growth

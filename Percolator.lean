@@ -340,6 +340,9 @@ import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CoveredTrade
 import Percolator.Core.Proofs.TradeAttempts
+import Percolator.Core.Proofs.TradeShows
+import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.TakeoverBooked
 import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
