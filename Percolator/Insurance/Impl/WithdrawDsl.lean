@@ -58,7 +58,7 @@ open Withdraw in
   .unsigned (.field pool Pool.percolatorProgOff) core 544 72
     (fun _ _ b => .u8 (poolWithdrawOp kind.byte) <| .u64 b.payout .nil)
     (fun _ _ _ =>
-      .cons dex true false <| .cons mkt true false <| .cons pool false true <|
+      .cons dex false false <| .cons mkt true false <| .cons pool false true <|
       .cons dest true false <| .cons mint false false <| .cons vault true false <|
       .cons token false false .nil)
     IErr.progMismatch
@@ -66,15 +66,15 @@ open Withdraw in
 open Withdraw in
 /-- `Withdraw`: give up shares for their part of the cash that is in the market now. In a pool with a waiting time, only
     requested shares, and at most the same part of the limit that the request fixed.
-    Accounts: `pool (W), receipt (W), owner (S), dex (W), mkt (W), dest (W), mint, vault (W), token, core`.
+    Accounts: `pool (W), receipt (W), owner (S), dex, mkt (W), dest (W), mint, vault (W), token, core`.
     Ix data: `[op, shares:u64, least:u64]`. -/
 @[inline] def withdraw (kind : PoolKind) (_ : UInt64) :
     VerifiedHandlerN 2 (Fin Withdraw.count) 17 WithdrawV WithdrawOut where
   targets := fun i => if i = 0 then pool else receipt
   specs := [(pool, Pool.account { writable := true }), (receipt, Receipt.account { writable := true }),
-    (owner, { signer := true }), (dex, { writable := true }),
-    (mkt, { writable := true, owner := .account core, minSize := Percolator.Rec.Market.size, tag := some (0, Percolator.Rec.Market.marker),
-            errTag := PErr.invalidMagic }),
+    (owner, { signer := true }),
+    (mkt, { writable := true, owner := .account core, minSize := Percolator.Rec.Market.size,
+            tag := some (0, Percolator.Rec.Market.marker), errTag := PErr.invalidMagic }),
     (dest, { writable := true }), (vault, { writable := true })]
   distinct := [(pool, receipt)]
   errAlias := PErr.aliasedAccounts
