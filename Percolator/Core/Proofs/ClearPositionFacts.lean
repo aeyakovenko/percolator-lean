@@ -169,6 +169,21 @@ private theorem among {d : ByteArray} {mid j : UInt64} (h : [0, 1, 2, 3, 4, 5, 6
   have := before _ (at_ k hk)
   simpa using this
 
+/-- What Op 13 reads, with the names of the text. -/
+theorem seen_eq {x : Query.Inputs (Fin Impl.ClearPosition.Clear.count)} {c : Chain} {k0 k1 : Pubkey} {j : UInt64}
+    (a0 : x.acct Impl.ClearPosition.Clear.mkt = c.acctOrEmpty k0)
+    (a1 : x.acct Impl.ClearPosition.Clear.pfl = c.acctOrEmpty k1) (hj : j.toNat < 8) :
+    mineSeen (seenOf x j) = mineOf (legAt (c.acctOrEmpty k1).data j.toNat) (marketRec c k0)
+        (byteArrayReadU64 (c.acctOrEmpty k1).data (144 + j.toNat * 104)) ∧
+      numbersSeen (seenOf x j) = numbersOf (legAt (c.acctOrEmpty k1).data j.toNat) (marketRec c k0)
+        (portfolioRec c k1) := by
+  rw [legAt_record _ hj, marketRec, portfolioRec, Rec.Market.layout_readBytes, Rec.Portfolio.layout_readBytes]
+  unfold mineSeen numbersSeen mineOf numbersOf seenOf legOi legRaw
+  rw [a0, a1, place_nat hj]
+  refine ⟨rfl, ?_⟩
+  simp only [beq_iff_eq]
+  rfl
+
 theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   obtain ⟨c1, calls, ran, writable, others, slotEq⟩ := ran_of_ok r.ok
   obtain ⟨mkt, pfl, x, j, new, ms, k0, k1, saw, sat, read, compute, apart, wrote⟩ := did r.bounds ran
@@ -228,14 +243,9 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
   have here := legAt_record b.data hj
   have seenClosed : mineSeen (seenOf x j) = mineOf (legAt b.data j.toNat) r.m
         (byteArrayReadU64 b.data (144 + j.toNat * 104)) ∧
-      numbersSeen (seenOf x j) = numbersOf (legAt b.data j.toNat) r.m
-        r.h := by
-    rw [here, show r.m = _ from m, show r.h = _ from h]
-    unfold mineSeen numbersSeen mineOf numbersOf seenOf legOi legRaw
-    rw [isa, isb, pj]
-    refine ⟨rfl, ?_⟩
-    simp only [beq_iff_eq]
-    rfl
+      numbersSeen (seenOf x j) = numbersOf (legAt b.data j.toNat) r.m r.h := by
+    have := seen_eq (c := r.c) (k0 := r.mkt.key) (k1 := r.pfl.key) (j := j) (isa.trans ea.symm) (isb.trans eb.symm) hj
+    rwa [eb] at this
   -- the words written
   have mine : (seenOf x j).side = (Rec.Leg.readBytesAt b.data (placeAt j)).side := by
     change (Rec.Leg.readBytesAt (x.acct Clear.pfl).data (placeAt j)).side = _

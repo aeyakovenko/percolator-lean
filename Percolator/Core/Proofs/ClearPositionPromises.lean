@@ -60,46 +60,13 @@ theorem only_dead (f : Facts r i l n' k) : OnlyDeadOrWindingDown r l := by
     · exact .inl s
 
 theorem header_eq (f : Facts r i l n' k) : r.h' = { r.h with
-    capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im } := by
-  obtain ⟨p, at_, -, now⟩ := f.portfolioAfter
-  have small := f.small
-  change PortfolioHeader.readBytes (r.after.acctOrEmpty r.pfl.key).data = _
-  rw [now]
-  exact header_after f.portfolioSize (by omega) (by omega) _ _
-
-/-- The position with nothing but its unpaid gain. -/
-abbrev flatOf (l : Leg) : Leg :=
-  { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
-
-theorem places_after (f : Facts r i l n' k) :
-    (∀ j, j ≠ i → legAt (r.after.acctOrEmpty r.pfl.key).data j = legAt (r.c.acctOrEmpty r.pfl.key).data j) ∧
-    (l.posPnl ≠ 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
-    (l.posPnl = 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = noPosition) := by
-  obtain ⟨p, at_, empty, now⟩ := f.portfolioAfter
-  have small := f.small
-  rw [now]
-  refine ⟨fun j ne => others_after at_ small ne _ _ _, fun gain => ?_, fun none_ => ?_⟩
-  · have e : p.empty = false := by
-      rw [empty]
-      exact beq_false_of_ne gain
-    have := kept_after f.portfolioSize (by omega) (by omega) e n'
-    rw [at_, ← legAt_eq, ← legAt_eq, f.here] at this
-    exact this
-  · have e : p.empty = true := by
-      rw [empty, none_]
-      rfl
-    have paid : byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104 + 64) = 0 :=
-      (congrArg Leg.posPnl ((legAt_eq _ _).symm.trans f.here)).trans none_
-    have := gone_place f.portfolioSize (by omega) (by omega) e
-      (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n' (at_ ▸ paid)
-    rw [at_, ← legAt_eq] at this
-    exact this
+    capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im } := f.newHeader
 
 /-- Sentence 2. -/
 theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
   have h := header_eq f
   have small := f.small
-  obtain ⟨others, stays, gone⟩ := places_after f
+  obtain ⟨others, stays, gone⟩ := f.places
   refine ⟨?_, ?_, fun x => ?_⟩
   · rw [h]
     exact f.closed.free
@@ -115,26 +82,20 @@ theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
         by_cases gain : l.posPnl = 0
         · exact absurd (e.symm.trans (gone gain) ▸ rfl) a
         · exact .inr ⟨e.symm.trans (stays gain), UInt64.pos_iff_ne_zero.mpr gain⟩
-      · rw [others j ne] at e
+      · rw [others j hj ne] at e
         refine .inl ⟨mem_positions.mpr ⟨j, hj, e, a⟩, fun same => ne ?_⟩
         refine one_place once hj small (e ▸ a) (f.here ▸ f.used) ?_
         rw [e, f.here, same]
     · rintro (⟨member, other⟩ | ⟨rfl, gain⟩)
       · obtain ⟨j, hj, e, a⟩ := mem_positions.mp member
         have ne : j ≠ i := fun same => other (by rw [← e, same, f.here])
-        exact mem_positions.mpr ⟨j, hj, (others j ne).trans e, a⟩
+        exact mem_positions.mpr ⟨j, hj, (others j hj ne).trans e, a⟩
       · exact mem_positions.mpr ⟨i, small, stays (UInt64.pos_iff_ne_zero.mp gain), f.used⟩
 
 theorem market_eq (f : Facts r i l n' k) : r.m' = if l.side = SIDE_LONG
     then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, adlLong := k, activeLegs := n'.openPositions }
     else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, adlShort := k,
-                    activeLegs := n'.openPositions } := by
-  change Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
-  rw [f.marketAfter]
-  unfold sideOf
-  split
-  · exact market_long f.marketSize _ _
-  · exact market_short f.marketSize _ _
+                    activeLegs := n'.openPositions } := f.newMarket
 
 /-- Sentence 3. -/
 theorem others_keep (f : Facts r i l n' k) : OthersKeepTheirs r l := by
