@@ -69,6 +69,12 @@ theorem header_marker (data : ByteArray) (rest : List Receipt.Put) (long : Recei
   rw [Receipt.writes_words, DslLifecycle.applyWordsBytes_append]
   exact Receipt.set_marker _ _ (by rw [DslLifecycle.applyWordsBytes_size]; exact long) (Receipt.header_marker _ long)
 
+theorem marked {a : ChainAcct} {pid : Pubkey} {rest : List Receipt.Put} (size : a.data.size = Receipt.size.toNat)
+    (live : a.lamports ≠ 0) (owned : a.owner = pid) :
+    IsRecord (withWords a (Receipt.set (.header :: rest)).words) pid Receipt.size Receipt.marker :=
+  ⟨live, owned, (DslLifecycle.applyWordsBytes_size _ _).trans size,
+    header_marker _ _ (Nat.le_of_eq size.symm)⟩
+
 theorem receipt_has_more : Deposit.ReceiptHasMore := fun d ok => by
   obtain ⟨⟨⟨_, _, _, _, ⟨live, owned, size⟩, _⟩, _, _, _, _, shares⟩, _⟩ := did d ok
   have new := (records d ok).2
@@ -89,8 +95,7 @@ theorem receipt_has_more : Deposit.ReceiptHasMore := fun d ok => by
   · rw [new]
     exact DslLifecycle.applyWordsBytes_size _ _
   · rw [new]
-    have marked := header_marker d.receipt.old.data (receiptFields d).tail long
-    exact And.intro live (And.intro owned (And.intro ((DslLifecycle.applyWordsBytes_size _ _).trans size) marked))
+    exact marked size live owned
 
 theorem only_rounding : Deposit.OnlyRoundingIsLost := fun d ok => by
   obtain ⟨⟨_, _, some_, _, total, _⟩, _⟩ := did d ok
