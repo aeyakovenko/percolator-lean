@@ -96,6 +96,13 @@ def FirstPrice : Prop :=
     ∃ b : UInt64, Base base basePyth a lim now b ∧ BPS_DEN ≤ u.mark ∧ u.fundSign = 0 ∧ u.fund = 0 ∧
       if hasQuote then u.mark.toNat = b.toNat * 1000000 / quote.price.toNat else u.mark = b
 
+/-- **No price before the feed's first publication:** with a smoothed or after-hours adapter there is
+none while the average is empty, otherwise none while nothing live has been stored for the feed. -/
+def NotBeforeFirstPublication : Prop :=
+  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u,
+    (if lim.hybrid || lim.smoothed then a.value = 0 else base.live = false) →
+    (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval ≠ .ok u
+
 /-- The publication's price, at most `dev` basis points (rounded up) from the average `a`. No limit
 with `dev = 0` or before the first average. -/
 def capped (a p dev : Nat) : Nat :=
@@ -155,5 +162,6 @@ structure CrankPromises : Prop where
   seenGrows     : SeenGrows
   possible : Possible
   firstPrice    : FirstPrice
+  notBefore     : NotBeforeFirstPublication
 
 end Percolator.Oracles.Audit.AdapterCrank

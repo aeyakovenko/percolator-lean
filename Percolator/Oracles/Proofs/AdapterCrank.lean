@@ -107,6 +107,30 @@ theorem source : PriceSource := by
   obtain ⟨b, target, hb, hs, t0, tm, _, hq⟩ := source_floor _ _ _ _ _ _ _ _ _ _ _ h
   exact ⟨b, target, hb, hs, t0, tm, hq⟩
 
+theorem notBefore : NotBeforeFirstPublication := by
+  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u none h
+  obtain ⟨b, target, hb, -, t0, -, hq⟩ := source _ _ _ _ _ _ _ _ _ _ _ h
+  have zero : b = 0 → False := by
+    intro z
+    have t : target.toNat = 0 := by
+      split at hq
+      · rw [hq.2, z]
+        simp
+      · rw [hq, z]
+        rfl
+    omega
+  unfold Base at hb
+  cases hy : lim.hybrid
+  · rw [hy] at hb none
+    rw [ite_eq_right Bool.false_ne_true] at hb
+    cases sm : lim.smoothed
+    · rw [sm] at none
+      exact Bool.false_ne_true (none.symm.trans hb.1.live)
+    · rw [sm] at none hb
+      exact zero (hb.2.trans none)
+  · rw [hy] at hb none
+    exact hb.2.2.1 none
+
 theorem liveIsNewest : LiveIsNewest := fun _ _ _ _ sound good => (sound.2 good.live).1
 
 theorem averageOnce : AverageOnlyMovesOnce := by
@@ -632,6 +656,7 @@ theorem firstPrice : FirstPrice := by
     exact hq.2
 
 theorem crankPromises : CrankPromises :=
-  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible, firstPrice }
+  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible, firstPrice,
+    notBefore }
 
 end Percolator.Oracles.Proofs.AdapterCrank
