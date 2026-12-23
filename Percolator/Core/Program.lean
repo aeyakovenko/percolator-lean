@@ -1,4 +1,5 @@
 import LeanSVM.Verify.DispatchRows
+import Percolator.Core.Impl.CreateMarket
 import Percolator.Core.Impl.NewPrice
 import Percolator.Core.Impl.NewPortfolio
 import Percolator.Core.Impl.Deposit
@@ -25,7 +26,8 @@ namespace Percolator.Core
 open LeanSVM LeanSVM.Verify.CheckedDispatch Percolator Percolator.Core.Impl
 
 def rows : OpcodeRows :=
-  [-- to come: initDex (0), needs a newer lean-svm; createMarket (2)
+  [-- to come: initDex (0), needs a newer lean-svm
+   (IxOp.createMarket, CreateMarket.createEntry),
    (IxOp.updateOracle, NewPrice.priceEntry),
    (IxOp.initPortfolio, NewPortfolio.initEntry),
    (IxOp.depositCollateral, Deposit.collateralEntry),
