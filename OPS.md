@@ -3,7 +3,8 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**16 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**16 of 81 operations are done, 11 of them in the final form**.
+18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
@@ -12,9 +13,14 @@ An operation is **done** when all of this holds:
 - no second handler for the operation is in the program sources;
 - the full build and the tests were green with it.
 
+It is done **in the final form** when the handler is also a lean-svm `Handler`, not one of the older types that
+lean-svm#210 removes. `yes, older form` marks the ones that still have to move. The entries of `Handler` that add a call
+or create an account take a `VerifiedHandlerN`; that is the final form too.
+
 Columns:
 
-- **Declared**: `yes`; `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
+- **Declared**: `yes`; `yes, older form`; `accounts by hand` (one declared handler, but code in front of it
+  unpacks the accounts); or `no`.
 - **New handler, not deployed**: where it is. `in main` means that it is in the sources beside the deployed one; any
   other entry is a branch.
 - **Green**: the commit of the first green round, `before` if it is older than this list, or `not yet`.
@@ -22,8 +28,8 @@ Columns:
   when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
   are there. This column is judged by reading. It does not say whether a sentence is strong enough.
 
-`python3 scripts/ops_table.py` checks the list of operations, `yes` in Declared, and the totals against the code;
-`--write` corrects them. The other entries are kept by hand after each green round.
+`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, and the totals
+against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
 Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
 (in main beside the deployed handlers). The new Incentives table gives some numbers a new meaning and has no operation
@@ -44,7 +50,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Core 11 | Trade | no | - | before | no Works |
 | Core 12 | Liquidate | no | - | before | no Works |
 | Core 13 | ClearDeadLeg | no | - | before | no Works |
-| Core 14 | StartWindDown | yes | - | before | all |
+| Core 14 | StartWindDown | yes, older form | - | before | all |
 | Core 16 | ResolveMarket | accounts by hand | - | before | all; Works only against the handler |
 | Core 17 | ClaimResolved | no | - | before | no Works |
 | Core 19 | CloseAccount | accounts by hand | wrip-ops16-22 | before | all; Works only against the handler |
@@ -54,12 +60,12 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Core 24 | DepositBuffer | accounts by hand | - | before | all |
 | Core 25 | WithdrawBuffer | accounts by hand | - | before | all |
 | Insurance 0 | InitPool | no | - | before | no Works |
-| Insurance 1 | Deposit | yes | - | 4e279ea0 | Works only by example |
+| Insurance 1 | Deposit | yes, older form | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
 | Insurance 3 | CloseReceipt | accounts by hand | - | before | all |
-| Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
-| Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
-| Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
+| Insurance 4 | RequestWithdraw | yes, older form | - | 6efaae3e | all |
+| Insurance 5 | CancelWithdraw | yes, older form | - | 6efaae3e | all |
+| Insurance 6 | Forfeit | yes, older form | - | 6efaae3e | all |
 | Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
@@ -77,7 +83,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Incentives 3 | ClaimEpoch | no | in main | before | all |
 | Incentives 4 | ApplyGovProposal | no | in main | before | no Works |
 | Incentives 5 | AllocRecord | no | - | before | no Works |
-| Incentives 6 | CloseReceiptCheckpoint | yes | in main | before | no Works |
+| Incentives 6 | CloseReceiptCheckpoint | yes, older form | in main | before | no Works |
 | Incentives 7 | CloseAppliedProposal | no | in main | before | no Works |
 | Incentives 8 | VetoPendingActivation | no | in main | before | no Works |
 | Vault 0 | InitVault | no | - | before | none |
