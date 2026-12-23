@@ -379,11 +379,12 @@ theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     rcases stranger_of done a b m with keep | ⟨o1, o2⟩
     · simp only [owedBy, MarketOf, PortfolioOf, marketAt, portfolioAt, keep]
       rfl
-    · have zero (c : Chain) (o : (c.acctOrEmpty k).owner ≠ d.pid) : owedBy c d.pid dex k = 0 := by
+    · have zero (c : Chain) (o : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k) :
+          owedBy c d.pid dex k = 0 := by
         unfold owedBy
         dsimp only
-        rw [ite_eq_right (fun h : MarketOf c d.pid dex k => o h.1),
-          ite_eq_right (fun h : PortfolioOf c d.pid dex k => o h.1)]
-      rw [zero _ o2, zero _ o1]
+        rw [ite_eq_right o.1,
+          ite_eq_right o.2]
+      rw [zero _ (o2 dex), zero _ ⟨fun h => o1 h.1, fun h => o1 h.1⟩]
 
 end Percolator.Core.Proofs.TradeDone
