@@ -235,7 +235,7 @@ theorem companion_nonCpi_coreRely {w : TypedWorld} {extId : Prog → Pubkey} {p 
     CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi) := by
   cases p
   case core => exact absurd rfl hp
-  case limitMatcher => exact coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)
+  case limitMatcher => exact coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)
   case oracleAmm => exact coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)
   case insurance => exact insurance_nonCpi_coreRely hNe hSpl hB live hOp
   case vault => exact vault_nonCpi_coreRely hNe hSys hSpl hB live hOp

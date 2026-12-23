@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Never
 import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Proofs.TradeBatchWorks
 
@@ -141,8 +142,6 @@ structure Written (d : Deal) (matcher : List Pubkey) (rs : List (Offer × Result
   only : ∀ k, k ∉ d.a :: d.b :: matcher ++ d.fills.map (·.market) → d.after.acctOrEmpty k = d.before.acctOrEmpty k
   /-- The matcher's account holds no record of this program. -/
   stranger : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧ (d.after.acctOrEmpty k).owner ≠ d.pid
-  /-- The call to the matcher moves no tokens of the matcher's own account. -/
-  coins : ∀ k ∈ matcher, tokens d.after k = tokens d.before k
 
 open Classical in
 /-- **What an accepted trade did.** `d.a` is the buyer (Op 11) or the taker (Op 23). The fills are in ascending market
@@ -156,10 +155,13 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
   records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b
   markets : ∀ f ∈ d.fills, MarketOf d.before d.pid d.dex f.market ∧
     (f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
-  /-- No market that one of the two holds has the number of another traded market. -/
-  numbers : ∀ p ∈ [d.a, d.b], ∀ f ∈ d.fills, ∀ l ∈ positions d.before p, l.market ≠ f.market →
-    l.marketId ≠ (f.m d.before).marketId
-  distinct : (d.fills.map fun f => (f.m d.before).marketId).Nodup
+  /-- Afterwards neither holds two positions with one market number: the passed markets are in strictly ascending
+      number and include all that are held. -/
+  once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup
+  token : NotATokenProgram d.pid
+  /-- The matcher's account is no token account. -/
+  plain : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧
+    (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId
   header : ∀ f ∈ d.fills, Header d.before f
   fresh : Fresh d.before d.a (d.fills.map (·.market)) ∧ Fresh d.before d.b (d.fills.map (·.market))
   /-- Op 23: the maker is up to date everywhere, the traded markets too. -/
@@ -170,5 +172,30 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
     (whole (decide (YoungFor d.before d.a d.fills)) (decide (YoungFor d.before d.b d.fills)) otherA otherB
       (purseOf d.before d.a) (purseOf d.before d.b) (d.fills.map (offerOf d))).eval = .ok (rs, a, b) ∧
     Written d matcher rs a b
+
+/-! ### What was asked (Op 23)
+
+`Done` is about the fills. These two are about the call, and are shown next to it by whoever shows `Done`. In Op 11
+the fills are what both signed, so only `Signed` says something there. -/
+
+/-- One traded market of the taker's request. -/
+structure Request where
+  market : Pubkey
+  (buys onlyReduce : Bool)
+  (qty limit : Nat)
+
+/-- **No more than asked, no worse than the limit, and "only reduce" opens nothing.** `d.a` is the taker. -/
+structure Asked (d : Deal) (asked : List Request) : Prop where
+  once : (asked.map (·.market)).Nodup
+  each : ∀ f ∈ d.fills, ∃ r ∈ asked, r.market = f.market ∧ (if r.buys then f.buyer = d.a else f.seller = d.a) ∧
+    0 < f.qty ∧ f.qty ≤ r.qty ∧ 0 < f.price ∧ f.price ≤ MAX_PRICE.toNat ∧
+    (if r.buys then f.price ≤ r.limit else r.limit ≤ f.price) ∧
+    (r.onlyReduce → (f.qty : Int) ≤
+      (if r.buys then -position d.before d.a f.market else position d.before d.a f.market))
+
+/-- Both gave their consent, and both portfolios are accounts of the call. -/
+structure Signed (d : Deal) (e : TxEntry) : Prop where
+  consent : Never.Consented d.before d.a e ∧ Never.Consented d.before d.b e
+  named : ∃ metas sg data calls, e = .ours metas sg data calls ∧ (∃ m ∈ metas, m.key = d.a) ∧ ∃ m ∈ metas, m.key = d.b
 
 end Percolator.Core.Proofs.TradeDone

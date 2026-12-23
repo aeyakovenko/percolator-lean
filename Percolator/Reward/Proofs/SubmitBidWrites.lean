@@ -1,4 +1,4 @@
-import LeanSVM.Verify.DslCalleeCompInvTest
+import LeanSVM.Verify.MemBytesCore
 import LeanSVM.Verify.HandlerCpiWriteback
 import Percolator.Reward.Proofs.SubmitBidRun
 
@@ -99,7 +99,7 @@ theorem byte_of_word {new old : ByteArray} {off : Nat} (fits : off + 8 ≤ old.s
   let view : ByteArray → SvmState := fun data => { mem := fun x => byteArrayRead data x.toNat }
   have word : ∀ data : ByteArray, data.size = old.size →
       (view data).readU64 (0 + UInt64.ofNat off) = byteArrayReadU64 data off := fun data len =>
-    DslCalleeCompInvTest.byteArrayReadU64_eq_of_readU64 (by omega) (by omega) fun i lt => by
+    MemBytes.byteArrayReadU64_eq_of_readU64 (by omega) (by omega) fun i lt => by
       change byteArrayRead data ((0 : UInt64) + UInt64.ofNat i).toNat = byteArrayRead data i
       rw [index i (by omega)]
   have bytes := byte_eq_of_memReadU64_eq (m1 := (view new).mem) (m2 := (view old).mem)

@@ -159,7 +159,6 @@ structure Purse where
   let free := !(p.sum.needsInitial || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked
   Scalar.require (free || young) PErr.oracleStale
-  -- one condition per `require`: the certifier refuses them as one
   Scalar.require (free || p.locked = p.allMm) PErr.insufficientMargin
   Scalar.require (!p.sum.needsInitial || excess p.allIm money ≤ credit) PErr.insufficientMargin
 

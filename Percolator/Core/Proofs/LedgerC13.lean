@@ -356,7 +356,7 @@ private theorem splToken_preserves {pid dexKey vaultKey : Pubkey} {c raw : Chain
   rcases hRule vaultKey vA hV ⟨hO, hS, hSt⟩ with
     ⟨a', hPost, hInit, hMint, hOwner, hDel, _, hCls, _, hGe⟩ | h | ⟨h, _⟩ | ⟨h, _⟩
   · exact ⟨a', reapLedger_some.mpr ⟨hPost, hSpl.1 vaultKey vA a' hV ⟨hO, hS, hSt⟩ hSO hD hC hPost⟩,
-      hInit.1, hInit.2.1, hInit.2.2, hMint, hOwner.trans hSO, hDel.trans hD, hCls.trans hC, hGe⟩
+      hInit.1, hInit.2.1, hInit.2.2, hMint, hOwner.trans hSO, hDel.trans hD, hCls.trans hC, hGe.1⟩
   · exact absurd (hSO ▸ h) hNot
   · exact absurd hD h
   · exact absurd hC h

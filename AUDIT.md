@@ -1,0 +1,103 @@
+# Auditing Percolator
+
+Read in this order. Everything else is proofs, which a reader does not have to read.
+
+## 1. What the program promises
+
+* [Headline](Percolator/Core/Audit/Headline.lean): what holds for capital, isolation, new markets and the pools.
+* [Never](Percolator/Core/Audit/Never.lean): what never happens.
+* [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck.
+
+The theorems are in `Percolator/Core/Proofs/`.
+
+## 2. One operation at a time
+
+The table of operations is [`Core/Program.lean`](Percolator/Core/Program.lean): the first data byte picks a row, any other
+byte is refused. For each row read the promises, then the code.
+
+<!-- guide -->
+| Operation | Promises, lines | Code, lines |
+|---|---|---|
+| 0 set up a DEX and its vault | [InitDex](Percolator/Core/Audit/InitDex.lean) 121 | [InitDex](Percolator/Core/Impl/InitDex.lean) 95 |
+| 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 165 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 110 |
+| 4 give a market its price | [Cranks](Percolator/Core/Audit/Cranks.lean) 159 | [NewPrice](Percolator/Core/Impl/NewPrice.lean) 119 |
+| 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 159 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 54 |
+| 6, 8, 24 pay in: collateral, insurance, buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 150 | [Deposit](Percolator/Core/Impl/Deposit.lean) 99 |
+| 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 138 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 70 |
+| 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 132 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91, [PotPayoutProgram](Percolator/Core/Impl/PotPayoutProgram.lean) 18 |
+| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 306 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 184, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 18 |
+| 11, 23 trade: two signers, or a matcher | lands with the switch | lands with the switch |
+| 12: take a position over | lands with the switch | lands with the switch |
+| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 112 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
+| 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 159 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 40 |
+| 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 130 | [Resolve](Percolator/Core/Impl/Resolve.lean) 53, [Claim](Percolator/Core/Impl/Claim.lean) 72 |
+| 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 52 |
+| 21 claim a reward | [ClaimReward](Percolator/Core/Audit/ClaimReward.lean) 113 | [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 60 |
+| 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
+| 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
+
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 259, [Never](Percolator/Core/Audit/Never.lean) 155.
+
+Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 58, [Layout](Percolator/Layout.lean) 469, [Records](Percolator/Records.lean) 99.
+
+Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 111, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 136, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
+
+**In all: promises 2,512 lines, code 2,472 lines, each file counted once.**
+<!-- end guide -->
+
+Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).
+
+## 3. What is assumed about Solana
+
+* Lean's kernel, with the axioms `propext`, `Classical.choice`, `Quot.sound` and no others.
+* [lean-svm](https://github.com/aeyakovenko/lean-svm) at the commit in `lakefile.toml`, as a model of the runtime:
+  account serialization, what a transaction may commit, calls between programs, program addresses, SPL Token.
+* A transaction and its accounts are within Agave's limits. No account is larger than Solana allows.
+* Only the program can sign for a vault ([`OnlyItSigns`](Percolator/Core/Audit/Headline.lean)): the vault's address has
+  no private key, only this program derives it, and no other program passes it on as a signer.
+* A vault holds fewer than 2^64 - 1 tokens.
+* The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
+  theorem that carries a promise over to the bytes still has premises ([what exactly](README.md#certification--tcb-boundary)).
+* Percolator is not itself SPL Token or Token-2022. Every real deployment has its own address.
+* Nobody can upgrade the deployed programs.
+* A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
+  defines it so (`committed`), so no program has a theorem for it.
+* Transactions reach a block. The code does not control their order or whether they are included.
+* Nothing here promises that the oracle is honest, that a price or a matcher's quote is good, that somebody will
+  trade with you, or what a token is worth.
+
+A matcher's page says what it assumes of its own.
+
+## 4. Warnings
+
+**A trader** should read:
+
+* [a stranger can choose the moment a refresh or a takeover happens](Percolator/Core/Audit/Portfolio.lean) (`OnlyTheStateDecides`)
+* [a market may not be able to pay its winners in full](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
+* [a refresh of somebody else can end it](Percolator/Core/Audit/Portfolio.lean) (`UpToDateMeansNothingToDo`)
+* [older markets are paid from your free money first, and a hedge can lose one side while your worth is positive](Percolator/Core/Audit/Portfolio.lean) (`ClosesExactlyTheBroke`)
+<!-- with the takeover's text: the floor of three fifths of the position's own margin -->
+* [how old a "young" price can be](Percolator/Core/Audit/Portfolio.lean) (`ClosedAtAYoungPrice`)
+* [a stranger may choose when a dead position ends](Percolator/Core/Audit/ClearPosition.lean) (`OnlyDeadOrWindingDown`)
+* [credit for unpaid gains is an estimate, not a reservation](Percolator/Core/Audit/TradeWords.lean) (`credit`)
+* [a second market with an old price can hold up your exit](Percolator/Core/Audit/Exit.lean) (`NobodyStuck`)
+* [what is left of cross margin](Percolator/Core/Audit/Headline.lean) ("WHAT IS LEFT" at the top)
+* [whether the collateral mint can freeze the vault](Percolator/Core/Audit/InitDex.lean) (`allowFreeze`)
+
+**A pool investor** (insurance or buffer) should read the trader's list and:
+
+* [the price key decides the price](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
+* [when insurance is lent and when it is lost](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
+* an insurance pool accepts any program as its Core: before you deposit, read `percolatorProg` in the pool and check
+  that it is the Core you mean ([Insurance](Percolator/Insurance/AUDIT.md), `InitPool`)
+<!-- with the sentences about the worth of a share: a loan counts in full although the losers are broke; what can be
+taken out now is less while money is lent -->
+
+**A market creator** should read:
+
+* [what your price key can do, and when the index runs out](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
+* [what the program does not judge: your settings, fees and capital](Percolator/Core/Audit/Headline.lean) ("NOT OURS")
+* [settings never change](Percolator/Core/Audit/Headline.lean) ("LEAVING")
+
+[Insurance](Percolator/Insurance/AUDIT.md), Governance, Incentives, Reward and the oracles are separate programs with
+their own `AUDIT.md`.

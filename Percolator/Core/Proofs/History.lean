@@ -36,6 +36,8 @@ structure Step (pid : Pubkey) (c c' : Chain) : Prop where
   portfolios : ∀ d k, PortfolioOf c' pid d k → PortfolioOf c pid d k ∨ LiveDex c pid d
   /-- A new DEX holds SOL, and its first market gets a number that is not 0. -/
   fresh : ∀ d, DexOf c' pid d → DexOf c pid d ∨ ((c'.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow c' d).nextMarketId ≠ 0)
+  /-- A DEX keeps all but the number of its next market, so also its mint and its vault. -/
+  keys : ∀ d, LiveDex c pid d → dexNow c' d = { dexNow c d with nextMarketId := (dexNow c' d).nextMarketId }
 
 /-- Every market and portfolio belongs to a DEX, and a market's number is below the DEX's next one. -/
 structure Numbered (c : Chain) (pid : Pubkey) : Prop where
@@ -45,7 +47,7 @@ structure Numbered (c : Chain) (pid : Pubkey) : Prop where
     (marketNow c k).marketId ≠ 0
   portfolios : ∀ d k, PortfolioOf c pid d k → LiveDex c pid d
 
-/-- What remains to be proved, operation by operation. -/
+/-- What every call of this program does; `HistoryOps.opsStep` proves it. -/
 def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
   EntryStep dep c (.ours metas sg data calls) c' →
@@ -170,6 +172,9 @@ private theorem step_of_data {pid : Pubkey} {c c' : Chain}
     obtain ⟨owner, data⟩ := news d is
     obtain ⟨-, dex, -⟩ := kept_data owner data pid d
     exact .inl (dex.mp is)
+  · intro d live
+    unfold dexNow
+    rw [(dexes d live).2.1]
 
 theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Step pid c c' := by
   have same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by
@@ -204,7 +209,7 @@ theorem step_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
       exact ⟨rfl, rfl⟩
     · exact absurd ((is.elim (·.1) (·.1)).symm.trans gone) ours
 
-private theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') : ∀ k, (c.acctOrEmpty k).owner = dep.progId →
     (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧
     (c.acctOrEmpty k).lamports.toNat ≤ (c'.acctOrEmpty k).lamports.toNat := by
@@ -224,7 +229,7 @@ private theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours 
       rw [now]
       exact ⟨rfl, rfl, more⟩
 
-private theorem other_records {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+theorem other_records {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') (d k : Pubkey)
     (is : MarketOf c' dep.progId d k ∨ PortfolioOf c' dep.progId d k ∨ DexOf c' dep.progId k) :
     (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
@@ -387,7 +392,7 @@ theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (s
 def NoRemains (c c' : Chain) : Prop := ∀ k, (c'.acctOrEmpty k).lamports = 0 →
   SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) ∨ (c'.acctOrEmpty k).data.size = 0
 
-private theorem removed (c c' : Chain) (k : Pubkey) :
+theorem removed (c c' : Chain) (k : Pubkey) :
     (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k ∨
     ((removeEmptied c c').acctOrEmpty k).lamports = 0 ∧ ((removeEmptied c c').acctOrEmpty k).data.size = 0 ∧
       (c'.acctOrEmpty k).lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) := by
@@ -540,6 +545,31 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
     | opened _ _ _ now _ => exact absurd (long.symm.trans now.2.2.1) dexPfl
     | dex was _ _ _ marker _ => exact ⟨was.1, was.2, marker ▸ magic⟩
     | token _ post _ => exact absurd (post.2.symm.trans long) tokenDex
+  · intro d live
+    have long : (c.acctOrEmpty d).data.size = Rec.Dex.size.toNat := live.1.2.1
+    have nonempty : Rec.Dex.size.toNat ≠ 0 := by decide
+    have eq : Rec.Dex.readBytes ((removeEmptied c c').acctOrEmpty d).data = Rec.Dex.readBytes (c.acctOrEmpty d).data ∧
+        ((removeEmptied c c').acctOrEmpty d).data.size = Rec.Dex.size.toNat := by
+      cases kept d with
+      | same eq => exact ⟨by rw [eq], by rw [eq]; exact long⟩
+      | paid eq _ => exact ⟨by rw [eq], by rw [eq]; exact long⟩
+      | removed empty _ => exact absurd empty live.2
+      | closedMarket was _ _ _ => exact absurd (long.symm.trans was.2.2.1) dexSize
+      | closedPortfolio was _ _ => exact absurd (long.symm.trans was.2.2.1) dexPfl
+      | market was _ _ _ _ => exact absurd (long.symm.trans was.2.2.1) dexSize
+      | portfolio was _ _ _ => exact absurd (long.symm.trans was.2.2.1) dexPfl
+      | opened _ size _ _ _ => exact absurd (long.symm.trans size) dexPfl
+      | dex _ now _ stays _ _ => exact ⟨stays, now.2⟩
+      | token was _ _ => exact absurd (was.2.symm.trans long) tokenDex
+    have there : (removeEmptied c c').acctOrEmpty d = c'.acctOrEmpty d := by
+      refine (removed c c' d).resolve_right fun gone => ?_
+      rcases clean d gone.2.2.1 with same | empty
+      · exact gone.2.2.2 same
+      · have zero : ((removeEmptied c c').acctOrEmpty d).data.size = 0 := gone.2.1
+        exact nonempty (eq.2.symm.trans zero)
+    rw [there] at eq
+    unfold dexNow
+    rw [eq.1]
 
 /-! ### From the chain after a call to the chain of the history
 

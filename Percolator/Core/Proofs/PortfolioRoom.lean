@@ -347,7 +347,7 @@ theorem close_fits {q : Position} (may : q.rest.mayClose = true)
   · next h =>
     unfold staysActive at h
     simp only [Bool.and_eq_true] at h
-    rw [both h.1.1.1]
+    rw [both h.1.1]
     exact le
   · exact Nat.zero_le _
 

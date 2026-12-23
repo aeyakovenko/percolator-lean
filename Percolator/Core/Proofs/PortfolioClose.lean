@@ -119,8 +119,9 @@ theorem cutTooFar_iff {n u : UInt64} (hn : n.toNat < 2 ^ 50) :
     rw [decide_eq_true_eq, UInt64.lt_iff_toNat_lt, m]
     omega
 
-theorem staysActive_iff {a : Bool} {b n u v : UInt64} (hn : n.toNat < 2 ^ 50) :
-    staysActive a b n u v = true ↔ a = true ∧ b.toNat ≠ 0 ∧ ¬ TooFar n.toNat u.toNat v.toNat := by
+theorem staysActive_iff {a : Bool} {b had n u v : UInt64} (hn : n.toNat < 2 ^ 50) :
+    staysActive a b had n u v = true ↔
+      a = true ∧ b.toNat ≠ 0 ∧ ¬ (had.toNat ≠ 0 ∧ TooFar n.toNat u.toNat v.toNat) := by
   have e (x : UInt64) : x = 0 ↔ x.toNat = 0 := UInt64.toNat_inj.symm
   simp only [staysActive, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq,
     ← Bool.not_eq_true, cutTooFar_iff hn, ne_eq, e, TooFar, and_assoc]
@@ -142,7 +143,7 @@ theorem close_ok {q q' : Position} (hn : q.side.contracts.toNat < 2 ^ 50) (h : (
     q'.side.units.toNat + q.trader.units.toNat = q.side.units.toNat ∧ q'.side.k = q.side.k ∧
     q'.rest.openPositions.toNat + 1 = q.rest.openPositions.toNat ∧ q'.rest.units = q.rest.units ∧
     (q'.terms.active = true ↔ q.terms.active = true ∧ q'.rest.buffer.toNat ≠ 0 ∧
-      ¬ TooFar left q'.side.units.toNat q.rest.units.toNat) ∧
+      ¬ (q.side.contracts.toNat ≠ 0 ∧ TooFar left q'.side.units.toNat q.rest.units.toNat)) ∧
     q'.rest.contracts.toNat + (if q'.terms.active then gone else 0) = q.rest.contracts.toNat := by
   simp only [close, collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨u, h1, p, ⟨ins, h2, cash, h3, rfl⟩, c, h4, own, h5, units, h6, open', h7, oth, h8, rfl⟩ := h
@@ -170,8 +171,8 @@ theorem close_ok {q q' : Position} (hn : q.side.contracts.toNat < 2 ^ 50) (h : (
   have one : (1 : UInt64).toNat = 1 := rfl
   have zero : (0 : UInt64).toNat = 0 := rfl
   have act := staysActive_iff (a := q.terms.active) (b := q.rest.buffer - least q.debt q.rest.buffer) (u := units)
-    (v := q.rest.units) (n := own) (by omega)
-  generalize staysActive _ _ _ _ _ = active at *
+    (had := q.side.contracts) (v := q.rest.units) (n := own) (by omega)
+  generalize staysActive _ _ _ _ _ _ = active at *
   intro gone left paid
   have hg : gone = c.toNat := hc.symm
   have hl : left = own.toNat := by omega
