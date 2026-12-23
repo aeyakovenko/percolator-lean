@@ -110,7 +110,8 @@ theorem onlyItSigns_holds (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds ex
         rw [ite_eq_left gone]
       · simp only [removeEmptied, Chain.acctOrEmpty, get] at gone ⊢
         rw [ite_eq_right gone]
-  refine ⟨dep, exampleDex, d.committed, ⟨rfl, show d.pid ≠ Pubkey.zero by rw [pidIs]; decide, before, _, ?_, .entry (handOver dep pidIs)
+  refine ⟨dep, exampleDex, d.committed, ⟨rfl, show d.pid ≠ Pubkey.zero by rw [pidIs]; decide, before, _, ?_,
+    .entry (handOver dep pidIs)
     (.entry create (.nil _))⟩, ?_, ?_⟩
   · intro k owned
     have pid : exampleProgram ≠ systemProgId := by decide
