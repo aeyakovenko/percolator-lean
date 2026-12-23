@@ -264,6 +264,211 @@ theorem accounts_of (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ 
       · rw [List.mem_singleton.mp mem] at hl
         exact held_passed s sane (.inr ⟨rfl, rfl⟩) ⟨rfl, rfl⟩ l hl
 
+/-! ### The orders -/
+
+theorem leg_of (x : Query.Inputs (Fin 7)) (i : Nat) : call.legOf x i =
+    ⟨byteArrayRead x.ix (1 + 18 * i), byteArrayRead x.ix (1 + 18 * i + 1), byteArrayReadU64 x.ix (1 + 18 * i + 2),
+      byteArrayReadU64 x.ix (1 + 18 * i + 10)⟩ := by
+  have at_ : 1 + i * 18 = 1 + 18 * i := by rw [Nat.mul_comm]
+  change Impl.TradeWithMatcher.order.eval (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) = _
+  change Impl.TradeWithMatcher.Order.mk (byteArrayRead (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 0)
+    (byteArrayRead (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 1)
+    (byteArrayReadU64 (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 2)
+    (byteArrayReadU64 (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 10) = _
+  rw [PortfolioLegs.extract_byte (by omega), PortfolioLegs.extract_byte (by omega),
+    PortfolioLegs.extract_u64 (by omega), PortfolioLegs.extract_u64 (by omega), at_, Nat.add_zero]
+
+/-- The order of the passed market in place `p.2`. -/
+def lineOf (x : Query.Inputs (Fin 7)) (p : TrailEntry × Nat) : OrderLine :=
+  let o := call.legOf x p.2
+  ⟨p.1.key, decide (o.onlyReduce ≠ 0), decide (o.buys ≠ 0), o.qty, o.limit⟩
+
+theorem orders_are (t : Call) (count : 7 ≤ t.metas.length) :
+    t.orders = ((seen t count).rest.zipIdx.filter fun p => call.traded (seen t count) p.2).map
+      (lineOf (seen t count)) := by
+  have data : t.ix = (seen t count).ix := rfl
+  have lines : TradeText.orders t.keys t.ix = (seen t count).rest.zipIdx.map (lineOf (seen t count)) := by
+    unfold TradeText.orders
+    rw [← rest_keys t count, List.zipIdx_map, List.map_map]
+    refine List.map_congr_left fun p _ => ?_
+    unfold lineOf
+    rw [leg_of, ← data]
+    rfl
+  have same : ((fun o : OrderLine => decide (o.qty ≠ 0)) ∘ lineOf (seen t count)) =
+      fun p => call.traded (seen t count) p.2 := by
+    funext p
+    unfold OfferCall.OfferCall.traded lineOf
+    change decide ((call.legOf (seen t count) p.2).qty ≠ 0) = ((call.legOf (seen t count) p.2).qty != 0)
+    exact (Bool.eq_iff_iff).mpr (by simp)
+  unfold TradeOp23.Call.orders traded
+  rw [lines, List.filter_map, same]
+
+theorem fills_markets (t : Call) : t.fills.map (·.market) = t.orders.map (·.market) := by
+  unfold TradeOp23.Call.fills TradeOp23.fillsAt
+  rw [List.map_map]
+  exact TradeAfter.map_zipIdx (fun o : OrderLine => o.market) t.orders 0
+
+/-- An offer is only made for an order with a limit. -/
+theorem limit_some (x : Query.Inputs (Fin 7)) : ∀ (l : List (TrailEntry × Nat))
+    (b b' : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St), l.foldlM (call.askOne x) b = .ok b' →
+    ∀ p ∈ l, call.traded x p.2 = true → (call.legOf x p.2).limit ≠ 0
+  | [], _, _, _, _, no, _ => absurd no List.not_mem_nil
+  | q :: l, b, b', ok, p, mem, yes => by
+    rw [List.foldlM_cons] at ok
+    obtain ⟨b₁, one, more⟩ := ok_bind ok
+    rcases List.mem_cons.mp mem with rfl | mem
+    · unfold OfferCall.OfferCall.askOne at one
+      obtain ⟨_, -, one⟩ := ok_bind one
+      obtain ⟨_, -, one⟩ := ok_bind one
+      obtain ⟨s, -, one⟩ := ok_bind one
+      rw [ite_eq_left yes] at one
+      obtain ⟨offer, made, -⟩ := ok_bind one
+      change (Impl.TradeWithMatcher.offerCalc _ _ _ _ _ _).eval = .ok offer at made
+      simp only [Impl.TradeWithMatcher.offerCalc, Scalar.eval_ok_bind, Scalar.eval_ok_require, bne_iff_ne] at made
+      obtain ⟨_, limit, -⟩ := made
+      exact limit
+    · exact limit_some x l b₁ b' more p mem yes
+
+/-! ### Eight places -/
+
+/-- **Eight places are enough**: one for each market that is held or traded. -/
+theorem eightPlaces {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane : Sane t.c t.pid t.dex.key)
+    {done : List TradeFolds.One} (markets : t.fills.map (·.market) = done.map (·.e.key))
+    (inRest : ∀ z ∈ done, z.e ∈ x.rest) {p : Pubkey} {i : Fin 7} (is : PortfolioOf t.c t.pid t.dex.key p)
+    (acct : x.acct i = t.c.acctOrEmpty p) (all : ∀ l ∈ positions t.c p, l.market ∈ x.rest.map (·.key))
+    {T₁ : ByteArray} (new : TradeFolds.One → Impl.TradeFill.Position)
+    (mid : Rows (x.acct i).data T₁ (done.map fun z => ⟨z.e.key, idAt z.e, some (new z)⟩)) :
+    EightPlaces t.c p (t.fills.map (·.market)) := by
+  unfold EightPlaces
+  generalize isU : ((positions t.c p).map (·.market) ++ t.fills.map (·.market)).eraseDups = U
+  let S : List UInt64 := (List.range 8).filterMap fun j =>
+    if (positionIn T₁ j).active = 0 then none else some (positionIn T₁ j).marketId
+  have short : S.length ≤ 8 := by
+    refine Nat.le_trans (List.length_filterMap_le _ _) ?_
+    rw [List.length_range]
+    exact Nat.le_refl _
+  have placed (id : UInt64) (j : Nat) (lt : j < 8) (used : (positionIn T₁ j).active ≠ 0)
+      (is : (positionIn T₁ j).marketId = id) : id ∈ S :=
+    List.mem_filterMap.mpr ⟨j, List.mem_range.mpr lt, by rw [ite_eq_right used, is]⟩
+  have passed : ∀ k ∈ U, k ∈ x.rest.map (·.key) := fun k mem => by
+    rw [← isU, List.mem_eraseDups, List.mem_append] at mem
+    rcases mem with mem | mem
+    · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp mem
+      exact all l hl
+    · rw [markets] at mem
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp mem
+      exact List.mem_map_of_mem (inRest z hz)
+  have traded : ∀ z ∈ done, (marketAt t.c z.e.key).marketId ∈ S := fun z hz => by
+    have here := mid.each ⟨z.e.key, idAt z.e, some (new z)⟩ (List.mem_map.mpr ⟨z, hz, rfl⟩)
+    obtain ⟨j, lt, at_⟩ : ∃ j < 8, positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) := here
+    rw [← s.idIs z.e (inRest z hz)]
+    exact placed _ j lt (by rw [at_]; exact TradeRows.recordOf_used _ _ _) (by rw [at_]; rfl)
+  have inside : ∀ k ∈ U, (marketAt t.c k).marketId ∈ S := fun k mem => by
+    by_cases isTraded : k ∈ t.fills.map (·.market)
+    · rw [markets] at isTraded
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp isTraded
+      exact traded z hz
+    · have inPassed := passed k mem
+      rw [← isU, List.mem_eraseDups, List.mem_append] at mem
+      obtain ⟨l, hl, market⟩ := List.mem_map.mp (mem.resolve_right isTraded)
+      obtain ⟨j, lt, leg, used⟩ := TradeBridge.mem_positions.mp hl
+      rw [← acct] at leg
+      have named : l.marketId = (marketAt t.c k).marketId := by
+        rw [← market]
+        exact ((sane.2.1 p is).2.2.2 l hl).2.1
+      have other : (positionIn (x.acct i).data j).marketId ∉
+          (done.map fun z => (⟨z.e.key, idAt z.e, some (new z)⟩ : TradeRows.Row)).map (·.id) := by
+        intro again
+        rw [leg, named, List.map_map] at again
+        obtain ⟨z, hz, same⟩ := List.mem_map.mp again
+        have zKey := inRest z hz
+        have same : (marketAt t.c z.e.key).marketId = (marketAt t.c k).marketId :=
+          (s.idIs z.e zKey).symm.trans same
+        have := s.apart _ (List.mem_map_of_mem zKey) k inPassed same
+        refine isTraded ?_
+        rw [markets]
+        exact List.mem_map.mpr ⟨z, hz, this⟩
+      have kept := mid.kept j lt (by rw [leg]; exact used) other
+      exact placed _ j lt (by rw [kept, leg]; exact used) (by rw [kept, leg, named])
+  have nodup : (U.map fun k => (marketAt t.c k).marketId).Nodup := by
+    have U_ : U.Nodup := isU ▸ TradeSignedDone.nodup_dups _
+    exact List.pairwise_map.mpr (List.Pairwise.imp_of_mem
+      (fun hk hk' ne same => ne (s.apart _ (passed _ hk) _ (passed _ hk') same)) U_)
+  have := TradeCalls.length_le_of_inside nodup fun id mem => by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+    exact inside k hk
+  rw [List.length_map] at this
+  exact Nat.le_trans this short
+
+/-- Both portfolios have room for every market that is held or traded. -/
+theorem places (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.metas.length)
+    {b : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St} (s : Seen t (seen t count) b)
+    {y : Query.Inputs (Fin 7)} {out} (after : call.after (seen t count) y b () = .ok out) :
+    EightPlaces t.c t.taker.key (t.fills.map (·.market)) ∧
+      EightPlaces t.c t.maker.key (t.fills.map (·.market)) := by
+  have at1 : (seen t count).acct 1 = t.c.acctOrEmpty t.taker.key := s.from_.acct 1
+  have at3 : (seen t count).acct 3 = t.c.acctOrEmpty t.maker.key := s.from_.acct 3
+  have goodT : Good ((seen t count).acct 1).data := at1 ▸ TradeBridge.good_of sane s.records.1
+  have goodM : Good ((seen t count).acct 3).data := at3 ▸ TradeBridge.good_of sane s.records.2
+  unfold OfferCall.OfferCall.after at after
+  simp only [TradeWithMatcherAfter.isTrade.taker, TradeWithMatcherAfter.isTrade.maker] at after
+  obtain ⟨d, steps, -⟩ := ok_bind after
+  have ids : ((seen t count).rest.zipIdx.map fun p => idAt p.1) = (seen t count).rest.map idAt :=
+    TradeAfter.map_zipIdx ..
+  have once : ((seen t count).rest.map idAt).Nodup :=
+    s.checked.numbers.2.imp fun {u v} lt (same : u = v) => Nat.lt_irrefl u.toNat (by rwa [← same] at lt)
+  obtain ⟨done, which, -, af⟩ := TradeFolds.steps_ok TradeWithMatcherAfter.isTrade goodT goodM (Rows.nil goodT)
+    (Rows.nil goodM) (by rwa [ids]) (fun _ _ => ⟨List.not_mem_nil, List.not_mem_nil⟩) steps
+  have rowsA := af.taker
+  have rowsB := af.maker
+  rw [List.nil_append] at rowsA rowsB
+  have inRest : ∀ z ∈ done, z.e ∈ (seen t count).rest := fun z hz => by
+    have : (z.e, z.i) ∈ (seen t count).rest.zipIdx.filter fun p => call.traded (seen t count) p.2 :=
+      which ▸ List.mem_map_of_mem (f := fun z : TradeFolds.One => (z.e, z.i)) hz
+    exact List.fst_mem_of_mem_zipIdx (List.mem_filter.mp this).1
+  have markets : t.fills.map (·.market) = done.map (·.e.key) := by
+    rw [fills_markets, orders_are t count, List.map_map]
+    have : ((fun o : OrderLine => o.market) ∘ lineOf (seen t count)) = fun p => p.1.key := rfl
+    rw [this, ← which, List.map_map]
+    rfl
+  have keys : (seen t count).key 1 = t.taker.key ∧ (seen t count).key 3 = t.maker.key := ⟨rfl, rfl⟩
+  exact ⟨eightPlaces s sane markets inRest s.records.1 at1 (held_passed s sane (.inl ⟨rfl, rfl⟩) keys) _ rowsA,
+    eightPlaces s sane markets inRest s.records.2 at3 (held_passed s sane (.inr ⟨rfl, rfl⟩) keys) _ rowsB⟩
+
+/-! ### Every successful call was allowed -/
+
+/-- `Audit/TradeOp23.OnlyIf`, from what the trade has been shown to be. -/
+theorem onlyIf (t : Call) (h : t.Happened) (done : TradeDone.Done t.deal [t.ctx.key]) : t.Allowed := by
+  obtain ⟨ok, sane, -⟩ := h
+  obtain ⟨count, b, c₂, out, before, other, -, -, -, -, after, -⟩ := ran t ok
+  have s := seen_of t sane count before
+  have traded := orders_are t count
+  have fills := fills_markets t
+  have places := places t sane count s after
+  have each : ∀ o ∈ t.orders, ∃ f ∈ t.fills, f.market = o.market := fun o mem => by
+    have : o.market ∈ t.fills.map (·.market) := fills ▸ List.mem_map_of_mem mem
+    obtain ⟨f, hf, same⟩ := List.mem_map.mp this
+    exact ⟨f, hf, same⟩
+  have few : t.orders.length ≤ 8 := by
+    have := congrArg List.length fills
+    rw [List.length_map, List.length_map] at this
+    exact this ▸ done.few
+  have fresh := done.fresh.1
+  have maker := done.maker (List.cons_ne_nil _ _)
+  change Fresh t.c t.taker.key (t.fills.map (·.market)) at fresh
+  change Fresh t.c t.maker.key [] at maker
+  rw [fills] at fresh places
+  refine ⟨accounts_of t sane count before other, few, fun o mem => ?_, fresh, maker, places.1, places.2⟩
+  refine ⟨?_, ?_⟩
+  · rw [traded] at mem
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨_, pre, -, -, -, -, fold, -⟩ := (OfferCall.Join.before_iff ..).mp before
+    exact limit_some _ _ _ _ fold p (List.mem_filter.mp hp).1 (List.mem_filter.mp hp).2
+  · obtain ⟨f, hf, same⟩ := each o mem
+    have := (done.header f hf).market
+    unfold Fill.m at this
+    rwa [same] at this
+
 end Percolator.Core.Proofs.TradeWithMatcherRun
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TradeWithMatcherRun."
