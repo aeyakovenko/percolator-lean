@@ -4,13 +4,14 @@ import Percolator.Oracles.Audit.EwmaCrank
 import Percolator.Oracles.Audit.EwmaCrankProgram
 import Percolator.Oracles.Audit.EwmaSettle
 import Percolator.Oracles.Audit.EwmaLatch
+import Percolator.Oracles.Audit.EwmaInit
 
 /-!
 # Percolator.Oracles.Audit.EwmaOracle
 
 User-facing audit promises over the compiled `Percolator.EwmaOracle.dispatch` under
 `AgaveTxBounds`, with `*NV` witnesses of runs that happen:
-- Op 0 (`InitEwmaOracle`): signer auth, SHA-256 PDA, active market, `evBudgetOkU64`, frame (here).
+- Op 0 (`Init`): `EwmaInit`.
 - Op 1 (`Crank`, `[1, kind]`): `EwmaCrankProgram` (what one crank did) and `EwmaCrank` (the price).
 - Op 2 (`TriggerSettle`, `[2, kind]`): `EwmaSettle`.
 - A settle price is final: `EwmaLatch`.
@@ -128,9 +129,6 @@ def EwmaImmutableEq (v1 v0 : EwmaView) : Prop :=
   v1.settleMaxAge = v0.settleMaxAge ∧ v1.settleMaxConfBps = v0.settleMaxConfBps ∧
   v1.decaySlots = v0.decaySlots
 
-abbrev initEwmaMetas (cfg ewoPda percProg mkt liveFeed : Pubkey) : List TxAccMeta :=
-  [ ⟨cfg, true⟩, ⟨ewoPda, false⟩, ⟨percProg, false⟩, ⟨mkt, false⟩, ⟨liveFeed, false⟩ ]
-
 abbrev crankEwmaMetas (cfg mkt liveFeed ewoPda percProg : Pubkey) : List TxAccMeta :=
   [ ⟨cfg, true⟩, ⟨mkt, true⟩, ⟨liveFeed, false⟩, ⟨ewoPda, false⟩, ⟨percProg, false⟩ ]
 
@@ -138,87 +136,6 @@ abbrev triggerSettleMetas (cfg mkt settleFeed percProg : Pubkey) : List TxAccMet
   [ ⟨cfg, true⟩, ⟨mkt, false⟩, ⟨settleFeed, false⟩, ⟨percProg, false⟩ ]
 
 /-! ### Universal Security Promises over `EwmaOracle.dispatch` -/
-
-/-- **Promise 1 (`EwmaInitAuthAndBudget`):** Op 0 enforces signer, SHA-256 PDA, active market,
-    staleness/band/mode/horizon caps, `evBudgetOkU64`, commits all 29 `EwoOff` fields, and frame. -/
-def EwmaInitAuthAndBudget : Prop :=
-  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
-    AgaveTxBounds c ms sg ix → EwmaLive c ms →
-    0 < ix.size → byteArrayRead ix 0 = 0 → ewmaOk c pid ms sg ix = true →
-    ∃ cfg ewoPda percProg mkt liveFeed rest a',
-      ms = cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest ∧ 72 ≤ ix.size ∧
-      cfg.key ∈ sg ∧ metaIsWritable ms cfg.key = true ∧
-      (c.acctOrEmpty cfg.key).owner = pid ∧
-      (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
-      (readEwma (c.acctOrEmpty cfg.key).data).magic = 0 ∧
-      (c.acctOrEmpty percProg.key).executable = true ∧ percProg.key ≠ pid ∧ ewoPda.key ∉ sg ∧
-      Sha256.hash ([0x65, 0x77, 0x6D, 0x61] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
-        pubkeyToBytes pid ++ pdaMarkerBytes) = pubkeyToBytes ewoPda.key ∧
-      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
-      byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET ∧
-      byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat = STATUS_ACTIVE ∧
-      byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.oracleAuth.toNat = ewoPda.key ∧
-      (byteArrayRead ix 2 = MODE_AFTER_HOURS ∨ byteArrayRead ix 2 = MODE_TERMINAL) ∧
-      byteArrayRead ix 3 ≤ FEED_SWITCHBOARD ∧
-      (byteArrayReadU16 ix 5).toUInt64 ≤ BPS_DEN ∧
-      1 ≤ byteArrayReadU64 ix 8 ∧ byteArrayReadU64 ix 8 ≤ 9000 ∧
-      byteArrayReadU64 ix 56 ≤ 9000 ∧
-      1 ≤ byteArrayReadU64 ix 24 ∧ byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS ∧
-      let mData := (c.acctOrEmpty mkt.key).data
-      let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
-      let tradeFeeBps := byteArrayReadU64 mData MktOff.tradeFeeBps.toNat
-      let fCfg := byteArrayReadU64 mData MktOff.fundingCfg.toNat
-      let maxFundBps := (fCfg >>> 32) &&& 0xFFFF
-      let decaySlots := (fCfg >>> 48) &&& 0xFFFF
-      evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps (byteArrayReadU64 ix 24) = true ∧
-      (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
-      let e' := readEwma a'.data
-      let sfKey := match rest with | sf :: _ => sf.key | [] => liveFeed.key
-      let pinLive : Bool := decide (104 ≤ ix.size) && (byteArrayReadPubkey ix 72 != Pubkey.zero)
-      let pinSettle : Bool := decide (136 ≤ ix.size) && (byteArrayReadPubkey ix 104 != Pubkey.zero)
-      e'.magic = MAGIC_EWMA_ORACLE ∧ e'.state = STATE_LIVE ∧
-      e'.pdaBump = byteArrayRead ix 1 ∧ e'.mode = byteArrayRead ix 2 ∧
-      e'.feedKind = byteArrayRead ix 3 ∧ e'.settleFeedKind = byteArrayRead ix 4 ∧
-      e'.flags = ((if pinLive then FLAG_PIN_LIVE_FID else 0) |||
-        (if pinSettle then FLAG_PIN_SETTLE_FID else 0)) ∧
-      e'.ahBandBps = byteArrayReadU16 ix 5 ∧
-      e'.percProg = percProg.key ∧ e'.market = mkt.key ∧
-      e'.liveFeed = liveFeed.key ∧ e'.liveFeedOwner = (c.acctOrEmpty liveFeed.key).owner ∧
-      e'.liveFeedId = (if pinLive then byteArrayReadPubkey ix 72 else Pubkey.zero) ∧
-      e'.settleFeed = sfKey ∧ e'.settleFeedOwner = (c.acctOrEmpty sfKey).owner ∧
-      e'.settleFeedId = (if pinSettle then byteArrayReadPubkey ix 104 else Pubkey.zero) ∧
-      e'.maxFeedAge = byteArrayReadU64 ix 8 ∧ e'.maxConfBps = byteArrayReadU64 ix 16 ∧
-      e'.markHorizonSlots = byteArrayReadU64 ix 24 ∧ e'.expirySlot = byteArrayReadU64 ix 32 ∧
-      e'.minSettlePrice = byteArrayReadU64 ix 40 ∧ e'.maxSettlePrice = byteArrayReadU64 ix 48 ∧
-      e'.settleMaxAge = byteArrayReadU64 ix 56 ∧ e'.settleMaxConfBps = byteArrayReadU64 ix 64 ∧
-      e'.settledPrice = 0 ∧
-      e'.ewmaPrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
-      e'.lastLivePrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
-      e'.lastCrankSlot = c.slot ∧ e'.decaySlots = decaySlots ∧
-      (∀ k, k ≠ cfg.key → (runEwma c pid ms sg ix).accts k = c.accts k)
-
-/-- **Promise 2 (`EwmaInitRejectsBadAuthOrBudget`):** Op 0 unconditionally rejects with zero
-    state mutation whenever `cfg` is unsigned, already initialized, `maxFeedAge > 9000`,
-    `mode ≥ 2`, or the EV<=0 fee-budget check `evBudgetOkU64` fails. -/
-def EwmaInitRejectsBadAuthOrBudget : Prop :=
-  ∀ (c : Chain) (pid : Pubkey) (cfg ewoPda percProg mkt liveFeed : TxAccMeta)
-    (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
-    let ms := cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest
-    AgaveTxBounds c ms sg ix →
-    72 ≤ ix.size →
-    byteArrayRead ix 0 = 0 →
-    (cfg.key ∉ sg ∨
-     (readEwma (c.acctOrEmpty cfg.key).data).magic ≠ 0 ∨
-     9000 < byteArrayReadU64 ix 8 ∨
-     (byteArrayRead ix 2 ≠ MODE_AFTER_HOURS ∧ byteArrayRead ix 2 ≠ MODE_TERMINAL) ∨
-     let mData := (c.acctOrEmpty mkt.key).data
-     let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
-     let tradeFeeBps := byteArrayReadU64 mData MktOff.tradeFeeBps.toNat
-     let fCfg := byteArrayReadU64 mData MktOff.fundingCfg.toNat
-     evBudgetOkU64 rawMaxMove ((fCfg >>> 32) &&& 0xFFFF) ((fCfg >>> 48) &&& 0xFFFF)
-       tradeFeeBps (byteArrayReadU64 ix 24) = false) →
-    ewmaOk c pid ms sg ix = false ∧
-    (runEwma c pid ms sg ix).accts = c.accts
 
 /-- **Promise 7 (`EwmaUnknownOpRejects`):** Empty instruction data or any opcode `≥ 3`
     fails pre-CPI with zero account state change. -/
@@ -232,26 +149,6 @@ def EwmaUnknownOpRejects : Prop :=
     (runEwma c pid ms sg ix).accts = c.accts
 
 /-! ### 1-to-1 Concrete Non-Vacuity Witnesses (`*NV`) -/
-
-def EwmaInitAuthAndBudgetNV : Prop :=
-  ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray) (a' : ChainAcct),
-    let ms := initEwmaMetas cfg ewoPda percProg mkt liveFeed
-    AgaveTxBounds c ms [cfg] ix ∧ EwmaLive c ms ∧ 136 ≤ ix.size ∧ byteArrayRead ix 0 = 0 ∧
-    (readEwma (c.acctOrEmpty cfg).data).magic = 0 ∧ ewmaOk c pid ms [cfg] ix = true ∧
-    (runEwma c pid ms [cfg] ix).accts cfg = some a' ∧
-    (readEwma a'.data).magic = MAGIC_EWMA_ORACLE ∧
-    (readEwma a'.data).state = STATE_LIVE ∧ (readEwma a'.data).market = mkt ∧
-    (readEwma a'.data).flags = (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) ∧
-    (readEwma a'.data).liveFeedId ≠ Pubkey.zero ∧
-    (readEwma a'.data).settleFeedId ≠ Pubkey.zero
-
-def EwmaInitRejectsBadAuthOrBudgetNV : Prop :=
-  ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray),
-    let ms := initEwmaMetas cfg ewoPda percProg mkt liveFeed
-    AgaveTxBounds c ms [] ix ∧ AgaveTxBounds c ms [cfg] ix ∧
-    72 ≤ ix.size ∧ byteArrayRead ix 0 = 0 ∧
-    ewmaOk c pid ms [] ix = false ∧ (runEwma c pid ms [] ix).accts = c.accts ∧
-    ewmaOk c pid ms [cfg] ix = true
 
 def EwmaCrankGuardAndBoundsNV : Prop :=
   ∃ (c : Chain) (pid cfg mkt liveFeed ewoPda percProg : Pubkey)
@@ -376,15 +273,12 @@ def EwmaUnknownOpRejectsNV : Prop :=
 /-! ### Master `EwmaOracle` Audit Promise Bundle -/
 
 @[irreducible] def EwmaOraclePromises : Prop :=
-  EwmaInitAuthAndBudget ∧
-  EwmaInitRejectsBadAuthOrBudget ∧
+  EwmaInit.InitPromises ∧
   EwmaCrankProgram.CrankProgram ∧
   EwmaCrank.CrankPromises ∧
   EwmaSettle.SettlePromises ∧
-  EwmaLatch.SettlePriceIsFinal ∧
+  EwmaLatch.SettlePriceIsFinal ∧ EwmaLatch.SettingsFixed ∧
   EwmaUnknownOpRejects ∧
-  EwmaInitAuthAndBudgetNV ∧
-  EwmaInitRejectsBadAuthOrBudgetNV ∧
   EwmaCrankGuardAndBoundsNV ∧
   EwmaCrankRejectsTerminatedOrSpoofedNV ∧
   EwmaCrankPythLoadedNV ∧

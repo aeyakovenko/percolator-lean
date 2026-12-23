@@ -52,8 +52,8 @@ structure SubmitOut where
 @[inline] def earlier (a b : UInt64) : UInt64 := if a <= b then a else b
 
 -- One read serves both kinds of receipt for these two words.
-example : Vault.Rec.Receipt.pendingWithdrawSharesOff = InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff ∧
-    Vault.Rec.Receipt.startSlotOff = InsuranceModule.Rec.Receipt.startSlotOff := by decide
+example : VaultReceipt.pendingWithdrawSharesOff = InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff ∧
+    VaultReceipt.startSlotOff = InsuranceModule.Rec.Receipt.startSlotOff := by decide
 
 open SubmitAcc in
 @[inline] def submit (_ : UInt64) : Handler 2 (Fin SubmitAcc.count) 2 SubmitView SubmitOut where
@@ -76,9 +76,9 @@ open SubmitAcc in
       ← EpochPool.q.epoch pool, ← EpochPool.q.epochMintCap pool, ← EpochPool.q.totalScore pool,
       ← ReceiptCheckpoint.q.hasClaimed chk, sameOwner, ← ReceiptCheckpoint.q.lastEpoch chk,
       ← ReceiptCheckpoint.q.lastCountedSlot chk, ← ReceiptCheckpoint.q.epochScore chk,
-      ← IncentiveTarget.q.targetKind target, ← word receipt Vault.Rec.Receipt.sharesOff,
-      ← word receipt InsuranceModule.Rec.Receipt.sharesOff, ← word receipt Vault.Rec.Receipt.pendingWithdrawSharesOff,
-      ← word receipt Vault.Rec.Receipt.startSlotOff, ← argByteAt 1, ← readKey owner⟩
+      ← IncentiveTarget.q.targetKind target, ← word receipt VaultReceipt.sharesOff,
+      ← word receipt InsuranceModule.Rec.Receipt.sharesOff, ← word receipt VaultReceipt.pendingWithdrawSharesOff,
+      ← word receipt VaultReceipt.startSlotOff, ← argByteAt 1, ← readKey owner⟩
   compute := fun v slot => do
     Scalar.require (0 < v.len && 0 < v.cap) refused
     let span ← Scalar.mulDiv v.epoch v.len 1

@@ -5,8 +5,8 @@
 
   Physical program-ID isolation: this program holds ZERO mint authority and ZERO treasury custody. Its only
   token CPI is SPL `TransferChecked` between a voter and the escrow vault (`LockVoteCoins`/`UnlockVoteCoins`).
-  `CreateProposal`, `CastVote` and `FinalizeProposal` are CPI-free. Consumers such as `IncentivesModule` read a
-  finalized `GovProposal` account read-only and never call into this program.
+  `CastVote` calls the System program to make the record of the vote. No other instruction makes a call. Consumers
+  such as `IncentivesModule` read a finalized `GovProposal` account read-only and never call into this program.
 
   Instructions (first instruction byte):
     0 `InitGovRealm`      opens a realm: a `mint` without freeze authority, the single `escrowVault` that only this
@@ -15,14 +15,15 @@
     2 `UnlockVoteCoins`   `escrow.owner`-signed exit once `nowSlot >= escrow.unlockSlot` (PDA-signed transfer out of
                           the pinned vault into any distinct initialized token account of the realm mint)
     3 `CreateProposal`    snapshots the live mint supply and opens a bounded voting window
-    4 `CastVote`          one vote per `(proposal, voter)` while `nowSlot < votingEndSlot`, extends the coin lock
+    4 `CastVote`          one vote per `(proposal, voter)` while `nowSlot < votingEndSlot`: makes the `VoteRecord`,
+                          whose rent the voter pays, and extends the coin lock
     5 `FinalizeProposal`  permissionless, through the bounded post-vote finalization window, needs a strict coin
                           majority
-    6 `AllocVoteRecord`   permissionless System-program allocation of the canonical `VoteRecord` address
-    7 `CloseVoteEscrow`   owner-signed close of an empty and unlocked escrow, its rent goes to the owner
-    8 `CloseVoteRecord`   voter-signed rent reclaim after the proposal voting window closes
-    9 `CloseProposal`     permissionless close of a proposal that can no longer pass, or of a veto
-    10 `VetoProposal`     permissionless instant veto with `50%+1` and `+ ε` over the original proposal
+    6 `CloseVoteEscrow`   owner-signed close of an empty and unlocked escrow, its rent goes to the owner
+    7 `CloseVoteRecord`   voter-signed close of a `VoteRecord` once nobody can vote any more, its rent goes to the
+                          voter
+    8 `CloseProposal`     permissionless close of a proposal that can no longer pass, or of a veto
+    9 `VetoProposal`      permissionless instant veto with `50%+1` and `+ ε` over the original proposal
 
   Record uniqueness: a `VoteRecord` lives at the canonical program address derived from
   `["govr", proposal.key, voter.key]`, so a voter cannot present a second fresh record for the same proposal.
@@ -33,14 +34,12 @@
   `GovRealm.escrowVault`, whose mint has no freeze authority, so the sum of all `VoteEscrow.amount` of a realm is
   backed by a single vault that nobody can freeze.
 -/
-import LeanSVM.Token2022
 import Percolator.Governance.Impl.Close
 import Percolator.Governance.Impl.Decide
-import Percolator.Governance.Impl.GovDsl
-import Percolator.Governance.Impl.Handlers
 import Percolator.Governance.Impl.Lock
 import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
+import Percolator.Governance.Impl.Vote
 import LeanSVM.Verify.CheckedDispatch
 
 namespace Percolator.GovernanceModule
@@ -51,86 +50,6 @@ open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify
 open LeanSVM.Verify.DslGenericEntry
-
-/-! ### Shared account checks and canonical record addresses -/
-
-/-- A distinct, initialized record owned by `progId` with the exact size and magic. -/
-def checkRec (acc : AccountView) (progId : Ptr) (size : UInt64) (magic : UInt32) : SolanaM Unit := do
-  AccountView.requireNonDup acc GErr.aliased
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.lamports acc) != 0) Err.accountNotRentExempt
-  SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
-  SolanaM.require ((← loadU32 (AccountView.dataPtr acc) 0) == magic) GErr.badMagic
-
-/-- A distinct, writable account owned by `progId` with the exact size (any magic). -/
-def checkSized (acc : AccountView) (progId : Ptr) (size : UInt64) : SolanaM Unit := do
-  AccountView.requireNonDup acc GErr.aliased
-  SolanaM.require (← AccountView.isWritable acc) Err.invalidAccountData
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.lamports acc) != 0) Err.accountNotRentExempt
-  SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
-
-@[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
-    SolanaM AccountView := do
-  let tag ← loadU8 dest 0
-  if tag == 0xFF then
-    pure dest
-  else do
-    SolanaM.require (tag == ownerIdx) err
-    pure owner
-
-/-- Drain all rent from a closed record into `dest`, then stamp the closed magic. -/
-def drainClosedAccount (acc dest : AccountView) : SolanaM Unit := do
-  AccountView.requireNonDup dest GErr.aliased
-  SolanaM.require (← AccountView.isWritable dest) Err.invalidAccountData
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr acc) (AccountView.keyPtr dest))) GErr.aliased
-  let accLamports ← AccountView.lamports acc
-  let destLamports ← AccountView.lamports dest
-  AccountView.setLamports dest (← checkedAdd64 destLamports accLamports)
-  AccountView.setLamports acc 0
-  storeU32 (AccountView.dataPtr acc) 0 DEAD_MAGIC
-
-/-- Derive the canonical program address of seeds `[tag, k1[0..32], k2[0..k2Len]]`.
-    Returns a `104`-byte stack buffer: bump at `+4`, a four-entry seed table at `+8` (the bump is the fourth
-    seed, ready for `invoke_signed`), and the address at `+72`. -/
-@[inline] def derivePda (tag : UInt32) (k1 k2 : Ptr) (k2Len : UInt64) (progId : Ptr) : SolanaM Ptr := do
-  let buf ← stackAlloc 104
-  storeU32 buf 0 tag
-  storeU64 buf 8 buf
-  storeU64 buf 16 4
-  storeU64 buf 24 k1
-  storeU64 buf 32 32
-  storeU64 buf 40 k2
-  storeU64 buf 48 k2Len
-  storeU64 buf 56 (buf + 4)
-  storeU64 buf 64 1
-  let rc ← tryFindProgramAddress (buf + 8) 3 progId (buf + 72) (buf + 4)
-  SolanaM.require (rc == 0) GErr.pdaMismatch
-  return buf
-
-/-- `acc` sits at the canonical program address of `[tag, k1, k2]`, so it is the unique record of that key. -/
-def checkPdaKey (acc : AccountView) (progId : Ptr) (tag : UInt32) (k1 k2 : Ptr) (k2Len : UInt64) :
-    SolanaM Unit := do
-  let buf ← derivePda tag k1 k2 k2Len progId
-  SolanaM.require (← pubkeyEq (buf + 72) (AccountView.keyPtr acc)) GErr.pdaMismatch
-
-/-- CPI-free part of a record allocation: pins the System program and requires `acc` at the canonical program
-    address of `[tag, k1, k2]`. Returns the derivation buffer, whose seed table at `+8` signs for that address. -/
-@[inline] def allocPrefix (acc sysProg : AccountView) (progId : Ptr) (tag : UInt32) (k1 k2 : Ptr) (k2Len : UInt64) :
-    SolanaM Ptr := do
-  checkSystemProg sysProg
-  let buf ← derivePda tag k1 k2 k2Len progId
-  SolanaM.require (← pubkeyEq (buf + 72) (AccountView.keyPtr acc)) GErr.pdaMismatch
-  return buf
-
-/-- CPI part of a record allocation, System-program CPIs only: the payer funds rent, then the program allocates
-    `size` zero bytes at the canonical address and assigns the account to itself. -/
-def allocTail (payer acc sysProg : AccountView) (progId : Ptr) (size lamports : UInt64) (buf : Ptr) :
-    SolanaM Unit := do
-  if lamports > 0 then
-    systemTransfer sysProg payer acc lamports
-  Token2022.systemAllocateWithSeeds sysProg acc size (buf + 8) 4
-  Token2022.systemAssignWithSeeds sysProg acc progId (buf + 8) 4
 
 /-! ### Handlers -/
 
@@ -155,97 +74,32 @@ def handleCreateProposal (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Propose.count
     (fun i => Handler.entry proposeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
-/-- Op 4 (`CastVote`). Accounts: `prop` (writable), `escrow` (writable), `voteRec` (writable, canonical address
-    of `["govr", prop.key, voter.key]`), `voter` (signer). Data: `[4]`. -/
-def handleCastVote (input : Ptr) : SolanaM Unit := do
-  let (n, prop, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-  let escrow ← AccountView.nextCursor prop
-  let voteRec ← AccountView.nextCursor escrow
-  let voter ← AccountView.nextCursor voteRec
-  let cur := Dsl.voteCursor prop escrow voteRec voter ix progId
-  AccountView.requireNonDup prop GErr.aliased
-  (Dsl.recQ .prop GovProposal.size GOV_PROP_MAGIC : Query Dsl.VoteSlot 0 Unit).run cur
-  AccountView.requireNonDup escrow GErr.aliased
-  (Dsl.recQ .escrow VoteEscrow.size GOV_ESCROW_MAGIC : Query Dsl.VoteSlot 0 Unit).run cur
-  AccountView.requireNonDup voter GErr.aliased
-  Dsl.voteSignerQ.run cur
-  AccountView.requireNonDup voteRec GErr.aliased
-  (Dsl.sizedQ .voteRec VoteRecord.size : Query Dsl.VoteSlot 0 Unit).run cur
-  let args ← Dsl.voteArgsQ.run cur
-  checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
-  let nowSlot ← getClockSlot
-  let newYes ← (Dsl.voteTallyS args nowSlot).run
-  let pData := AccountView.dataPtr prop
-  let vData := AccountView.dataPtr voteRec
-  VoteRecord.set_magic vData GOV_VOTE_MAGIC
-  VoteRecord.set_voted vData 1
-  VoteRecord.copy_realm vData (pData + GovProposal.realmOff)
-  VoteRecord.set_proposalId vData args.proposalId
-  VoteRecord.copy_voter vData (AccountView.keyPtr voter)
-  (Dsl.voteEscrowWrites args).emit (AccountView.dataPtr escrow) (pure ())
-  (Dsl.votePropWrites newYes).emit pData (pure ())
+/-- Op 4 (`CastVote`), see `voteHandler` and `voteRecord`. -/
+def handleCastVote (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly Vote.count
+    (fun i => Handler.createEntry voteRecord voteHandler GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 5 (`FinalizeProposal`), see `finalizeHandler`. -/
 def handleFinalizeProposal (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Finalize.count
     (fun i => Handler.entry finalizeHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
-/-- Op 7 (`CloseVoteEscrow`), see `closeEscrowHandler`. -/
+/-- Op 6 (`CloseVoteEscrow`), see `closeEscrowHandler`. -/
 def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly CloseEscrow.count
     (fun i => Handler.entry closeEscrowHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
-/-- Op 8 (`CloseVoteRecord`). Accounts: `voteRec` (writable), `prop`, `voter` (signer), `dest` (writable).
-    Data: `[8]`. -/
-def handleCloseVoteRecord (input : Ptr) : SolanaM Unit := do
-  let (n, voteRec, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-  let prop ← AccountView.nextCursor voteRec
-  let voter ← AccountView.nextCursor prop
-  let dest ← AccountView.nextCursor voter
-  let cur := Dsl.recordCloseCursor voteRec prop voter ix progId
-  AccountView.requireNonDup voteRec GErr.aliased
-  (Dsl.recQ .voteRec VoteRecord.size GOV_VOTE_MAGIC : Query Dsl.RecordCloseSlot 0 Unit).run cur
-  checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
-  AccountView.requireNonDup prop GErr.aliased
-  AccountView.requireNonDup voter GErr.aliased
-  Dsl.recordSignerQ.run cur
-  let ⟨propLive, propClosed⟩ ← Dsl.propStateQ.run cur
-  if propLive then
-    let lv ← Dsl.liveVoteQ.run cur
-    let nowSlot ← getClockSlot
-    (Dsl.recordCloseLiveS lv nowSlot).run
-  else
-    (Dsl.recordCloseDeadS propClosed).run
-  VoteRecord.set_voted (AccountView.dataPtr voteRec) 0
-  let target ← resolveDrainDest voter dest 2 GErr.aliased
-  drainClosedAccount voteRec target
+/-- Op 7 (`CloseVoteRecord`), see `closeRecordHandler`. -/
+def handleCloseVoteRecord (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly CloseRecord.count
+    (fun i => Handler.entry closeRecordHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
-/-- Op 9 (`CloseProposal`), see `closeProposalHandler`. -/
+/-- Op 8 (`CloseProposal`), see `closeProposalHandler`. -/
 def handleCloseProposal (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly CloseProposal.count
     (fun i => Handler.entry closeProposalHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
-/-- CPI-free part of `AllocVoteRecord`. Returns `(payer, voteRec, sysProg, progId, lamports, seedBuf)`. -/
-@[inline] def allocVotePrefix (input : Ptr) :
-    SolanaM (AccountView × AccountView × AccountView × Ptr × UInt64 × Ptr) := do
-  let (n, payer, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 3 && ix.len >= 73) Err.invalidInstructionData
-  unroll_entry_flat [Dsl.allocArgsQ] (parseSlotsFlat 3 payer GErr.aliased fun slots _ => do
-    let voteRec := slots 1
-    let sysProg := slots 2
-    let lamports ← Dsl.allocArgsQ.run (LeanSVM.Verify.Query.Cursor.fixed slots ix progId)
-    let buf ← allocPrefix voteRec sysProg progId TAG_GOV_VOTE (ix.ptr + 9) (ix.ptr + 41) 32
-    return (payer, voteRec, sysProg, progId, lamports, buf))
-
-/-- Op 6 (`AllocVoteRecord`). Accounts: `payer` (signer, writable), `voteRec` (writable), `sysProg`.
-    Data: `[6, lamports : u64, proposalKey : 32, voterKey : 32]`. System-program CPIs only. -/
-def handleAllocVoteRecord (input : Ptr) : SolanaM Unit := do
-  let (payer, voteRec, sysProg, progId, lamports, buf) ← allocVotePrefix input
-  allocTail payer voteRec sysProg progId VoteRecord.size lamports buf
-
-/-- Op 10 (`VetoProposal`), see `vetoHandler`. -/
+/-- Op 9 (`VetoProposal`), see `vetoHandler`. -/
 def handleVetoProposal (input : Ptr) : SolanaM Unit :=
   unroll_entry (CheckedDispatch.exactly Veto.count
     (fun i => Handler.entry vetoHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
@@ -253,8 +107,8 @@ def handleVetoProposal (input : Ptr) : SolanaM Unit :=
 /-- One handler per opcode, the first byte of the data. -/
 def rows : LeanSVM.Verify.CheckedDispatch.OpcodeRows :=
   [(0, handleInitGovRealm), (1, handleLockVoteCoins), (2, handleUnlockVoteCoins), (3, handleCreateProposal),
-    (4, handleCastVote), (5, handleFinalizeProposal), (6, handleAllocVoteRecord), (7, handleCloseVoteEscrow),
-    (8, handleCloseVoteRecord), (9, handleCloseProposal), (10, handleVetoProposal)]
+    (4, handleCastVote), (5, handleFinalizeProposal), (6, handleCloseVoteEscrow), (7, handleCloseVoteRecord),
+    (8, handleCloseProposal), (9, handleVetoProposal)]
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry (LeanSVM.Verify.CheckedDispatch.dispatchRows rows GErr.badOp input)

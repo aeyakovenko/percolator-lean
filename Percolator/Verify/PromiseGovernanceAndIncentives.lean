@@ -13,7 +13,8 @@ open Percolator.Verify.AbstractExitGame Percolator.Verify.AbstractGovernanceSpec
 open Percolator.Verify.AbstractIncentivesSpecs
 open Percolator.Governance.Proofs (Close.escrow_whoCan Close.escrow_effect Close.proposal_whoCan
   Close.proposal_effect Decide.finalize_whoCan Decide.finalize_effect Decide.veto_whoCan Decide.veto_effect
-  Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works)
+  Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works
+  Vote.vote_onlyIf Vote.vote_works Vote.vote_effect Vote.record_whoCan Vote.record_effect)
 
 /-! ## 1. Governance escrow as an exit game -/
 
@@ -22,9 +23,10 @@ open Percolator.Governance.Proofs (Close.escrow_whoCan Close.escrow_effect Close
 structure Escrow where
   (amount unlockSlot slot paid : Nat)
 
-/-- A vote by the owner (`VoteCast`): it is only accepted while the proposal is open (`slot < votingEnd`, the
-    compiled guard), principal and payouts are untouched, the slot does not move, and the lock moves to exactly
-    `max(unlockSlot, votingEnd)`. So right after a vote the escrow is LOCKED: `t.slot < t.unlockSlot`. -/
+/-- A vote by the owner (`Vote.Allowed`, `Vote.Effect`): it is only accepted while the proposal is open
+    (`slot < votingEnd`, the compiled guard), principal and payouts are untouched, the slot does not move,
+    and the lock moves to exactly `max(unlockSlot, votingEnd)`. So right after a vote the escrow is LOCKED:
+    `t.slot < t.unlockSlot`. -/
 def Voted (votingEnd : Nat) (s t : Escrow) : Prop :=
   s.slot < votingEnd ∧ t.amount = s.amount ∧ t.paid = s.paid ∧ t.slot = s.slot ∧
     t.unlockSlot = max s.unlockSlot votingEnd
@@ -35,8 +37,8 @@ def AdvanceSlot (t u : Escrow) : Prop :=
   u.amount = t.amount ∧ u.paid = t.paid ∧ u.unlockSlot = t.unlockSlot ∧ t.slot ≤ u.slot ∧ t.unlockSlot ≤ u.slot
 
 /-- Exit game of an escrow whose lock has expired.
-    - `env`: any transactions the owner did not sign. By `WritesOnly.escrow_kept` and the owner-signature checks
-      of `Locked`, `VoteCast` and `Unlocked` they change neither `amount` nor `unlockSlot`, so only time passes.
+    - `env`: any transactions the owner did not sign. By `OnlyTheOwnerChangesAnEscrow` they change neither
+      `amount` nor `unlockSlot`, so only time passes.
     - owner command: unlock the whole observed amount. `ready` is the guard of `Unlocked` (positive amount within
       the escrow, lock expired), `result` is the exact debit of `Exited`, and the fee is zero.
     - `goal`: the escrow is empty, which is the precondition of `CloseVoteEscrow`. -/
@@ -147,19 +149,19 @@ theorem inc_claim_ledger_witness : ∃ minted : Nat → Nat,
     The lock and unlock promises are those of `Governance/Audit/Lock.lean`. -/
 story_theorem gov_lock_vote_unlock_promise := govExit_contract ∧ govExit_value ∧ gov_vote_then_full_exit ∧
   gov_vote_lock_bounded ∧ Lock.lock_effect ∧ Lock.lock_works ∧
-  gov_castVote_no_double_vote_and_locks_past_end ∧ Lock.unlock_effect ∧ Lock.unlock_works ∧
+  Vote.vote_onlyIf ∧ Vote.vote_works ∧ Vote.vote_effect ∧ Lock.unlock_effect ∧ Lock.unlock_works ∧
   Close.escrow_whoCan ∧ Close.escrow_effect ∧ gov_escrow_solvency_trace ∧ gov_no_mint_authority_or_treasury
 
 /-- A vote consumes its record once and extends the lock. The veto and tally
     conjuncts specify the authorities and proposal states accepted by the handlers. -/
-story_theorem gov_vote_weight_and_veto_sound := gov_castVote_no_double_vote_and_locks_past_end ∧
-  canonicalPda_unique ∧ Decide.finalize_whoCan ∧ Decide.finalize_effect ∧ strictMajority_iff ∧
+story_theorem gov_vote_weight_and_veto_sound := Vote.vote_onlyIf ∧ Vote.vote_effect ∧
+  gov_vote_record_unique ∧ Decide.finalize_whoCan ∧ Decide.finalize_effect ∧ strictMajority_iff ∧
   Decide.veto_whoCan ∧ Decide.veto_effect ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
 
-/-- Allocation and closure rules for vote records, proposals and escrows.
+/-- Creation and closure rules for vote records, proposals and escrows.
     These are single-call checks. The model exit theorem above addresses progress. -/
-story_theorem gov_record_lifecycle_sound := gov_allocVoteRecord_system_only_and_canonical_pda ∧
-  gov_closeVoteRecord_owner_signed_and_drains ∧ gov_closeVoteRecord_later_slots_cannot_cast ∧
+story_theorem gov_record_lifecycle_sound := Vote.vote_onlyIf ∧ Vote.vote_effect ∧ Vote.record_whoCan ∧
+  Vote.record_effect ∧ gov_closeVoteRecord_later_slots_cannot_vote ∧
   Close.proposal_whoCan ∧ Close.proposal_effect ∧ gov_closeProposal_later_slots_cannot_finalize
 
 /-- Incentives mint against an issuance schedule. The ledger caps issuance per target.

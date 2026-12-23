@@ -1,7 +1,9 @@
 import LeanSVM.Verify.HandlerCpiWriteback
 import LeanSVM.Verify.HandlerCpiValidate
 import Percolator.Oracles.Audit.EwmaLatch
+import LeanSVM.Verify.DslSubWordAndSize
 import Percolator.Oracles.Proofs.EwmaCrankProgram
+import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Oracles.Proofs.EwmaSettle
 
 /-!
@@ -16,6 +18,8 @@ namespace Percolator.Oracles.Proofs.EwmaLatch
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracle HandlerContract
 open Percolator.Oracles.Audit.EwmaLatch
+open LeanSVM.Verify.DslSubWordAndSize (patchWordU8 putU8_read_other_byte byteArrayReadU16_congr byteArrayReadU32_congr
+  byteArrayReadU64_congr byteArrayReadPubkey_congr)
 open Percolator.Oracles.Audit.EwmaCrankProgram (Cranked CrankOfKind)
 
 theorem patched_magic (w : UInt64) (st : UInt8) : (patchStateWord0 w st).toUInt32 = w.toUInt32 := by
@@ -82,25 +86,108 @@ theorem crank_words {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
       LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
       LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega)]
 
-/-- One accepted instruction of the program, other than Init, keeps the latch. -/
+/-! ### What the writes of a crank and a settlement leave -/
+
+/-- The bytes of an oracle that only Init writes. -/
+def Fixed (i : Nat) : Prop := i < 376 ∧ i ≠ 4 ∧ ¬ (336 ≤ i ∧ i < 360) ∧ i < 368
+
+theorem settings_congr {a b : ByteArray} (h : ∀ i, Fixed i → byteArrayRead a i = byteArrayRead b i) :
+    settings a = settings b := by
+  have at_ : ∀ (o n : Nat), (o + n ≤ 4 ∨ (5 ≤ o ∧ o + n ≤ 336) ∨ (360 ≤ o ∧ o + n ≤ 368)) →
+      ∀ k < n, byteArrayRead a (o + k) = byteArrayRead b (o + k) :=
+    fun o n span k hk => h _ (by unfold Fixed; omega)
+  have one : ∀ o : Nat, (o + 1 ≤ 4 ∨ (5 ≤ o ∧ o + 1 ≤ 336) ∨ (360 ≤ o ∧ o + 1 ≤ 368)) →
+      byteArrayRead a o = byteArrayRead b o := fun o span => at_ o 1 span 0 (by decide)
+  dsimp only [settings, Percolator.EwmaOracle.Rec.Oracle.readBytes]
+  congr 1 <;> first
+    | (refine one _ ?_; decide)
+    | (refine byteArrayReadU16_congr (at_ _ 2 ?_); decide)
+    | (refine byteArrayReadU32_congr (at_ _ 4 ?_); decide)
+    | (refine byteArrayReadU64_congr (at_ _ 8 ?_); decide)
+    | (refine byteArrayReadPubkey_congr (at_ _ 32 ?_); decide)
+
+theorem settings_word {d : ByteArray} {off : Nat} {v : UInt64} (long : d.size = 376)
+    (changing : off = 336 ∨ off = 344 ∨ off = 352 ∨ off = 368) :
+    settings (patch d off (u64ToLeBytes v)) = settings d := by
+  refine settings_congr fun i fixed => ?_
+  unfold Fixed at fixed
+  have inside : i < d.size := by omega
+  have old : byteArrayRead d i = d[i] := by simp [byteArrayRead, inside]
+  rw [HandlerContract.patch_byte inside, old]
+  split
+  · have eight : (u64ToLeBytes v).length = 8 := rfl
+    rw [List.getElem?_eq_none (by omega)]
+    rfl
+  · rfl
+
+theorem settings_state {d : ByteArray} {st : UInt8} (long : d.size = 376) :
+    settings (patch d 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 d 0) st))) = settings d := by
+  refine settings_congr fun i fixed => ?_
+  have same : patchStateWord0 (byteArrayReadU64 d 0) st = patchWordU8 (byteArrayReadU64 d 0) (UInt64.ofNat 4) st := by
+    unfold patchStateWord0 patchWordU8
+    rfl
+  rw [same]
+  exact putU8_read_other_byte d 0 4 st (by omega) (by decide) (by simpa using fixed.2.1)
+
+theorem crank_settings {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
+    (size : a.data.size = EwoOff.size.toNat) :
+    settings (afterWrites a (Writes.nil
+      |>.put EwoOff.lastCrankSlot slot |>.put EwoOff.ewmaPrice mark |>.put EwoOff.lastLivePrice live
+      |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words) = settings a.data := by
+  have shape : afterWrites a (Writes.nil
+      |>.put EwoOff.lastCrankSlot slot |>.put EwoOff.ewmaPrice mark |>.put EwoOff.lastLivePrice live
+      |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words =
+      patch (patch (patch (patch a.data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 a.data 0) st)))
+        368 (u64ToLeBytes live)) 336 (u64ToLeBytes mark)) 352 (u64ToLeBytes slot) := by
+    simp only [afterWrites, Writes.put, Writes.nil, Contract.words, Contract.apply, ↓reduceIte]
+    rfl
+  have size' : a.data.size = 376 := size
+  rw [shape, settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega),
+    settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega),
+    settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega), settings_state size']
+
+theorem settle_settings {a : ChainAcct} {price : UInt64} {st : UInt8} (size : a.data.size = EwoOff.size.toNat) :
+    let data := afterWrites a (Writes.nil
+      |>.put EwoOff.settledPrice price
+      |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words
+    data.size = a.data.size ∧ byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧ settings data = settings a.data := by
+  intro data
+  have shape : data = patch (patch a.data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 a.data 0) st)))
+      344 (u64ToLeBytes price) := by
+    simp only [data, afterWrites, Writes.put, Writes.nil, Contract.words, Contract.apply, ↓reduceIte]
+    rfl
+  have size' : a.data.size = 376 := size
+  have word : byteArrayReadU64 data 0 = patchStateWord0 (byteArrayReadU64 a.data 0) st := by
+    rw [shape, LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      Contract.byteArrayReadU64_patch_u64 (by omega)]
+  refine ⟨by rw [shape]; simp only [HandlerContract.patch_size], ?_, ?_⟩
+  · rw [byteArrayReadU32_eq_u64_toUInt32, byteArrayReadU32_eq_u64_toUInt32 a.data, word, patched_magic]
+  · rw [shape, settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega), settings_state size']
+
+/-- One accepted instruction of the program, keeps the latch. -/
 theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
     {calls : List CpiCall} {price : UInt64} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling dispatch c ms sg ix pid c' calls) (op : byteArrayRead ix 0 ≠ 0)
+    (ran : RanCalling dispatch c ms sg ix pid c' calls)
     (latched : Latched pid key price c) : Latched pid key price c' := by
   obtain ⟨a, get, own, size, lam, magic, live, settled⟩ := latched
   have found : c.acctOrEmpty key = a := by
     unfold Chain.acctOrEmpty
     rw [get]
-  have opcode : byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 2 := by
+  have opcode : c'.accts key = some a ∨ byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 2 := by
     have r := ran
     rw [EwmaCrankProgram.dispatch_eq] at r
-    obtain ⟨_, h, member, _⟩ := RanCalling.row bounds r
+    obtain ⟨_, h, member, row⟩ := RanCalling.row bounds r
     simp only [EwmaCrankProgram.rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-    rcases member with ⟨e, _⟩ | ⟨e, _⟩ | ⟨e, _⟩
-    · exact absurd e op
-    · exact .inl e
-    · exact .inr e
-  rcases opcode with one | two
+    rcases member with ⟨_, rfl⟩ | ⟨e, _⟩ | ⟨e, _⟩
+    · refine .inl (EwmaInit.keeps_marked bounds row get ?_)
+      rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+      rw [magic]
+      decide
+    · exact .inr (.inl e)
+    · exact .inr (.inr e)
+  rcases opcode with kept | one | two
+  · exact ⟨a, kept, own, size, lam, magic, live, settled⟩
   · have crank : ∀ (kind st : UInt8) (quoted), CrankOfKind kind st quoted → byteArrayRead ix 1 = kind →
         (st = STATE_LIVE ∨ st = STATE_SETTLING) → Latched pid key price c' := by
       intro kind st quoted sentence is which
@@ -152,15 +239,86 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
     · exact settle _ _ EwmaSettle.chainlink k
     · exact settle _ _ EwmaSettle.switchboard k
 
-/-- One entry of a history, other than Init of this program, keeps the latch. -/
+/-- One accepted instruction of the program keeps an oracle and its settings. -/
+theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
+    {calls : List CpiCall} {a : ChainAcct} (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling dispatch c ms sg ix pid c' calls) (get : c.accts key = some a) (_own : a.owner = pid)
+    (size : a.data.size = EwoOff.size.toNat) (magic : byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE) :
+    ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
+      byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+  have found : c.acctOrEmpty key = a := by
+    unfold Chain.acctOrEmpty
+    rw [get]
+  have unchanged : c'.accts key = some a → ∃ data, c'.accts key = some { a with data := data } ∧
+      data.size = a.data.size ∧ byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
+      settings data = settings a.data := fun h => ⟨a.data, h, rfl, magic, rfl⟩
+  have r := ran
+  rw [EwmaCrankProgram.dispatch_eq] at r
+  obtain ⟨_, h, member, row⟩ := RanCalling.row bounds r
+  simp only [EwmaCrankProgram.rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+  rcases member with ⟨_, rfl⟩ | ⟨one, _⟩ | ⟨two, _⟩
+  · refine unchanged (EwmaInit.keeps_marked bounds row get ?_)
+    rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+    rw [magic]
+    decide
+  · have crank : ∀ (kind st : UInt8) (quoted), CrankOfKind kind st quoted → byteArrayRead ix 1 = kind →
+        ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
+          byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+      intro kind st quoted sentence is
+      obtain ⟨x, saw, rest⟩ := sentence c c' ms sg ix pid calls bounds ran one is
+      obtain ⟨_, _, _, _, _, _, _, _, _, mktMagic, q, o, made, _, _, _, _, wrote⟩ := rest
+      have notPassed : key ∉ [x.key 1] := by
+        intro m
+        rw [List.mem_singleton] at m
+        have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
+        rw [this, show MktOff.magic.toNat = 0 from rfl] at mktMagic
+        rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+        rw [magic] at mktMagic
+        exact absurd mktMagic (by decide)
+      by_cases target : x.key 0 = key
+      · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]
+        rw [acct] at wrote
+        have after := wrote.written _ (List.mem_singleton.mpr rfl) (target ▸ notPassed) a (target ▸ get)
+        rw [target] at after
+        obtain ⟨sized, magic', _, _⟩ := crank_words (slot := c.slot) (mark := o.mark)
+          (live := o.lastLive) (st := if o.done then STATE_TERMINATED else st) size
+        exact ⟨_, after, sized, magic'.trans magic, crank_settings size⟩
+      · exact unchanged (wrote.kept key a get (by simpa using Ne.symm target) notPassed)
+    rcases (EwmaCrankProgram.onlyKinds c c' ms sg ix pid calls bounds ran one).2 with k | k | k | k | k
+    · exact crank _ _ _ EwmaCrankProgram.custom k
+    · exact crank _ _ _ EwmaCrankProgram.pyth k
+    · exact crank _ _ _ EwmaCrankProgram.chainlink k
+    · exact crank _ _ _ EwmaCrankProgram.switchboard k
+    · exact crank _ _ _ EwmaCrankProgram.settling k
+  · have settle : ∀ (kind : UInt8) (quoted), Audit.EwmaSettle.SettleOfKind kind quoted →
+        byteArrayRead ix 1 = kind →
+        ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
+          byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+      intro kind quoted sentence is
+      obtain ⟨x, q, saw, allowed, _, wrote⟩ := sentence c c' ms sg ix pid calls bounds ran two is
+      by_cases target : x.key 0 = key
+      · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]
+        rw [acct] at wrote
+        have after := wrote.written _ (List.mem_singleton.mpr rfl) a (target ▸ get)
+        rw [target] at after
+        refine ⟨_, after, ?_⟩
+        exact ⟨(settle_settings size).1, (settle_settings size).2.1.trans magic, (settle_settings size).2.2⟩
+      · exact unchanged (wrote.kept key a get (by simpa using Ne.symm target))
+    rcases (EwmaSettle.onlyKinds c c' ms sg ix pid calls bounds ran two).2 with k | k | k | k
+    · exact settle _ _ EwmaSettle.custom k
+    · exact settle _ _ EwmaSettle.pyth k
+    · exact settle _ _ EwmaSettle.chainlink k
+    · exact settle _ _ EwmaSettle.switchboard k
+
+/-- One entry of a history keeps the latch. -/
 theorem one_entry {d : Deployment} (entry : d.entrypoint = dispatch) {c c' : Chain} {e : TxEntry} {key : Pubkey}
-    {price : UInt64} (step : EntryStep d c e c') (ok : e.Allowed fun _ _ ix => byteArrayRead ix 0 ≠ 0)
+    {price : UInt64} (step : EntryStep d c e c')
     (before : Latched d.progId key price c) : Latched d.progId key price c' := by
   cases e with
   | ours ms sg ix calls =>
     obtain ⟨bounds, ran⟩ := step.ranCalling
     rw [entry] at ran
-    exact ours bounds ran ok before
+    exact ours bounds ran before
   | other p =>
     cases step with
     | other notOurs rules _ =>
@@ -174,17 +332,64 @@ theorem one_entry {d : Deployment} (entry : d.entrypoint = dispatch) {c c' : Cha
       exact Nat.le_zero.mp more
 
 theorem settlePriceIsFinal : SettlePriceIsFinal := by
-  intro d entry c c' history key price run allowed start
+  intro d entry c c' history key price run start
   induction run with
   | nil _ => exact start
-  | entry step _ ih =>
-    exact ih (fun x member => allowed x (List.mem_cons_of_mem _ member))
-      (one_entry entry step (allowed _ List.mem_cons_self) start)
+  | entry step _ ih => exact ih (one_entry entry step start)
   | reap _ ih =>
     obtain ⟨a, get, own, size, lam, rest⟩ := start
-    exact ih allowed ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
+    exact ih ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
   | time _ accts _ ih =>
     obtain ⟨a, get, rest⟩ := start
-    exact ih allowed ⟨a, accts ▸ get, rest⟩
+    exact ih ⟨a, accts ▸ get, rest⟩
+
+/-- An oracle of `pid` at `key` whose settings are `s`. -/
+def Kept (pid key : Pubkey) (s : Percolator.EwmaOracle.Rec.Oracle) (c : Chain) : Prop :=
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings a.data = s
+
+theorem entry_kept {d : Deployment} (entry : d.entrypoint = dispatch) {c c' : Chain} {e : TxEntry} {key : Pubkey}
+    {s : Percolator.EwmaOracle.Rec.Oracle} (step : EntryStep d c e c') (before : Kept d.progId key s c) :
+    Kept d.progId key s c' := by
+  obtain ⟨a, get, own, size, lam, magic, same⟩ := before
+  cases e with
+  | ours ms sg ix calls =>
+    obtain ⟨bounds, ran⟩ := step.ranCalling
+    rw [entry] at ran
+    obtain ⟨data, after, sized, magic', settings'⟩ := ours_settings bounds ran get own size magic
+    exact ⟨_, after, own, sized.trans size, lam, magic', settings'.trans same⟩
+  | other p =>
+    cases step with
+    | other notOurs rules _ =>
+      obtain ⟨lam', more, get'⟩ := rules.ownerRule key a get (by
+        rw [own]
+        exact fun h => notOurs h.symm)
+      refine ⟨_, get', own, size, fun z => lam (UInt64.toNat_inj.mp ?_), magic, same⟩
+      change lam' = 0 at z
+      rw [z] at more
+      exact Nat.le_zero.mp more
+
+theorem settingsFixed : SettingsFixed := by
+  intro d entry c c' history key run ⟨a, get, own, size, lam, magic⟩
+  have start : Kept d.progId key (settings a.data) c := ⟨a, get, own, size, lam, magic, rfl⟩
+  have along : ∀ s, Kept d.progId key s c → Kept d.progId key s c' := by
+    clear start get own size lam magic a
+    intro s
+    induction run with
+    | nil _ => exact id
+    | entry step _ ih => exact fun h => ih (entry_kept entry step h)
+    | reap _ ih =>
+      intro ⟨a, get, own, size, lam, rest⟩
+      exact ih ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
+    | time _ accts _ ih =>
+      intro ⟨a, get, rest⟩
+      exact ih ⟨a, accts ▸ get, rest⟩
+  obtain ⟨b, get', own', size', lam', magic', same⟩ := along _ start
+  refine ⟨⟨b, get', own', size', lam', magic'⟩, ?_⟩
+  unfold Chain.acctOrEmpty
+  rw [get, get']
+  exact same
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.EwmaLatch."
 
 end Percolator.Oracles.Proofs.EwmaLatch

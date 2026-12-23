@@ -1,5 +1,6 @@
 import LeanSVM.Math
 import LeanSVM.Verify.TypedStruct
+import LeanSVM.Verify.TypedRecordForm
 import LeanSVM.Verify.TypedMath
 
 /-!
@@ -18,8 +19,6 @@ open LeanSVM.Verify
 abbrev GOV_REALM_MAGIC  : UInt32 := 0x4C525647 -- "GVRL"
 abbrev GOV_ESCROW_MAGIC : UInt32 := 0x53455647 -- "GVES"
 abbrev GOV_PROP_MAGIC   : UInt32 := 0x50525647 -- "GVRP"
-abbrev GOV_VOTE_MAGIC   : UInt32 := 0x54565647 -- "GVVT"
-abbrev DEAD_MAGIC       : UInt32 := 0x44414544 -- "DEAD"
 abbrev TAG_GOV_ESCROW   : UInt32 := 0x76766F67 -- "govv" (escrow authority seed)
 abbrev TAG_GOV_VOTE     : UInt32 := 0x72766F67 -- "govr" (vote record seed)
 
@@ -38,14 +37,12 @@ namespace GErr
   def notOwner      : UInt64 := 711
   def stillLocked   : UInt64 := 712
   def insufficient  : UInt64 := 713
-  def alreadyVoted  : UInt64 := 714
 end GErr
 
 /-- Realm root (`88` bytes). Every field except `nextProposalId` is frozen at `InitGovRealm`. -/
 svm_struct GovRealm where
   magic             : u32    @ 0
-  version           : u8     @ 4
-  escAuthBump       : u8     @ 5
+  escAuthBump       : u8     @ 4
   mint              : pubkey @ 8
   votingPeriodSlots : u64    @ 40
   nextProposalId    : u64    @ 48
@@ -84,13 +81,12 @@ svm_struct GovProposal where
   snapshotSupply : u64    @ 128
   yesVotes       : u64    @ 136
 
-/-- One-vote marker (`80` bytes) at the canonical address of `(proposal, voter)`. -/
-svm_struct VoteRecord where
-  magic      : u32    @ 0
-  voted      : u8     @ 4
-  realm      : pubkey @ 8
-  proposalId : u64    @ 40
-  voter      : pubkey @ 48
+/-- That it exists says that the vote was cast (`112` bytes), at the one address of proposal and voter. -/
+svm_struct VoteRecord marker "GVVT" error GErr.badMagic where
+  | proposalId : u64
+  | proposal   : pubkey
+  | voter      : pubkey
+  | realm      : pubkey
 
 /-- Strict coin-weighted majority `2 * yes > max(snapshot, live)`, evaluated as `yes > max / 2`
     so that no `u64` product can overflow. -/
@@ -105,9 +101,5 @@ svm_struct VoteRecord where
   let cap := if sup > 0 then sup - 1 else 0
   let floor := maxU64 (sup / 2) (minU64 origYes cap)
   sup > 0 && vetoYes > floor
-
-/-- Finalization stays open until the end of the bounded post-vote window. -/
-@[inline] def finalizeEndSlot (endSlot period : UInt64) : SolanaM UInt64 :=
-  checkedAdd64 endSlot period
 
 end Percolator.GovernanceModule

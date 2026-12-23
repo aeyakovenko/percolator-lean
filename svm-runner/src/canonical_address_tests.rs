@@ -12,12 +12,11 @@ use crate::incentives_kit::*;
 
 /// `GErr.pdaMismatch`, returned only by the canonical address check. Incentives uses the same helpers.
 const PDA_MISMATCH: u32 = 708;
-const ALREADY_VOTED: u32 = 714;
 
 const REALM_SIZE: usize = 88;
 const ESCROW_SIZE: usize = 88;
 const PROPOSAL_SIZE: usize = 144;
-const VOTE_RECORD_SIZE: usize = 80;
+const VOTE_RECORD_SIZE: usize = 112;
 
 const PROP_YES_VOTES: usize = 136;
 const ESCROW_UNLOCK_SLOT: usize = 80;
@@ -107,6 +106,7 @@ impl World {
 
         // LockVoteCoins
         let voter = Keypair::new();
+        svm.airdrop(&voter.pubkey(), 1_000_000_000).unwrap();
         let voter_tok = create_tok_acc(&mut svm, &mint, &voter.pubkey(), VOTES);
         let escrow = create_prog_acc_kp(&mut svm, &gov, ESCROW_SIZE);
         let mut data = vec![1u8];
@@ -160,16 +160,17 @@ impl World {
         prop.pubkey()
     }
 
+    /// CastVote: makes `record`, and the voter pays its rent.
     fn cast_vote_ix(&self, prop: Address, record: Address) -> Instruction {
         Instruction::new_with_bytes(self.gov, &[4], vec![
             AccountMeta::new(prop, false),
             AccountMeta::new(self.escrow, false),
             AccountMeta::new(record, false),
-            AccountMeta::new_readonly(self.voter.pubkey(), true),
+            AccountMeta::new(self.voter.pubkey(), true),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
         ])
     }
 
-    /// Governance's own allocation; `head` is `[6]` for a vote record.
     fn alloc_ix(&self, program: Address, head: &[u8], k1: Address, k2: Address, record: Address) -> Instruction {
         let mut data = head.to_vec();
         data.extend_from_slice(&RECORD_RENT.to_le_bytes());
@@ -189,6 +190,19 @@ impl World {
         let before = snapshot(&self.svm);
         send_err_custom(&mut self.svm, ix, &self.payer, &[&self.payer, signer], code, label);
         assert_eq!(snapshot(&self.svm), before, "{label}: a rejected instruction changed an account");
+    }
+
+    /// The same for an error of the runtime.
+    fn refuses(&mut self, ix: Instruction, signer: &Keypair, error: &str, label: &str) {
+        let keys: Vec<Address> = ix.accounts.iter().map(|m| m.pubkey).collect();
+        let snapshot = |svm: &LiteSVM| keys.iter().map(|k| svm.get_account(k)).collect::<Vec<_>>();
+        let before = snapshot(&self.svm);
+        self.svm.expire_blockhash();
+        let message = Message::new(&[ix], Some(&self.payer.pubkey()));
+        let tx = Transaction::new(&[&self.payer, signer], message, self.svm.latest_blockhash());
+        let err = self.svm.send_transaction(tx).expect_err(label).err;
+        assert_eq!(format!("{err:?}"), format!("InstructionError(0, {error})"), "{label}");
+        assert_eq!(snapshot(&self.svm), before, "{label}: a refused instruction changed an account");
     }
 
     fn accepts(&mut self, ix: Instruction, signer: &Keypair) {
@@ -214,7 +228,7 @@ impl World {
     }
 }
 
-/// `(proposal, voter)` has one vote record: AllocVoteRecord (op 6) and CastVote (op 4).
+/// `(proposal, voter)` has one vote record, which CastVote (op 4) makes.
 #[test]
 fn second_vote_record_address_is_rejected() {
     let mut w = World::new();
@@ -222,16 +236,17 @@ fn second_vote_record_address_is_rejected() {
     let prop = w.create_proposal();
     let (canonical, second) = canonical_and_second(
         &[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
-    w.alloc_then_copy(w.gov, &[6], prop, voter.pubkey(), canonical, second, VOTE_RECORD_SIZE);
 
-    w.rejects(w.cast_vote_ix(prop, second), &voter, PDA_MISMATCH, "first vote through the second address");
+    w.refuses(w.cast_vote_ix(prop, second), &voter, "InvalidSeeds", "first vote through the second address");
     w.accepts(w.cast_vote_ix(prop, canonical), &voter);
     assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), VOTES);
     assert!(read_u64(&w.svm, &w.escrow, ESCROW_UNLOCK_SLOT) > 0);
 
-    // The attack: the canonical record is used up, and an empty one waits at the second address.
-    w.rejects(w.cast_vote_ix(prop, second), &voter, PDA_MISMATCH, "double vote through the second address");
-    w.rejects(w.cast_vote_ix(prop, canonical), &voter, ALREADY_VOTED, "double vote through the canonical record");
+    // The canonical record is there now. The second address is unused, or holds an empty record.
+    w.refuses(w.cast_vote_ix(prop, canonical), &voter, "AccountAlreadyInitialized", "second vote");
+    w.refuses(w.cast_vote_ix(prop, second), &voter, "InvalidSeeds", "second vote through the second address");
+    create_prog_acc_at(&mut w.svm, second, &w.gov, VOTE_RECORD_SIZE);
+    w.refuses(w.cast_vote_ix(prop, second), &voter, "InvalidSeeds", "second vote with an empty record there");
     assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), VOTES);
 }
 
@@ -286,7 +301,6 @@ fn second_applied_proposal_address_is_rejected() {
     let prop = w.create_proposal();
     let (record, _) = Address::find_program_address(
         &[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
-    create_prog_acc_at(&mut w.svm, record, &w.gov, VOTE_RECORD_SIZE);
     w.accepts(w.cast_vote_ix(prop, record), &voter);
     send_ok(&mut w.svm, Instruction::new_with_bytes(w.gov, &[5], vec![
         AccountMeta::new(prop, false),
