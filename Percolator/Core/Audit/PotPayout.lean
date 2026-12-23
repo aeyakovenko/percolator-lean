@@ -97,12 +97,11 @@ def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   PaysOut d.calls d.vault.key d.mint.key d.dest.key d.amount d.dex.before.decimals
 
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
-    same in both token accounts. That
-    both are token accounts of this mint holds without `FundedTransfer`. -/
+    same in both token accounts, of the chain right after the instruction (`committed`), before Solana removes accounts
+    without lamports. -/
 def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
-  (FundedTransfer d.vault.old d.dest.old d.amount →
-    Transferred d.c d.after d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount)
+  Transferred d.c d.committed d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
 /-- 6. The money stays complete. What the market records goes down by exactly the tokens that leave the vault, and
     nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and

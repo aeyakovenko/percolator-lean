@@ -116,13 +116,13 @@ def NothingElseChanges : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
 
 /-- 5. Only from an account that the payer may spend: its owner, or its delegate with an allowance that covers the
     amount. Exactly the amount leaves it and arrives in the vault, in the token of the dex. `Transferred` also says what
-    stays the same in both accounts. -/
+    stays the same in both accounts, of the chain right after the instruction (`committed`), before Solana removes
+    accounts without lamports. -/
 def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.source.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧
   (d.source.old.splOwner = d.payer.key ∨ (d.source.old.splDelegateOpt = 1 ∧ d.source.old.splDelegateKey = d.payer.key ∧
     d.amount.toNat ≤ d.source.old.splAllowance.toNat)) ∧
-  (FundedTransfer d.source.old d.vault.old d.amount →
-    Transferred d.c d.after d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount)
+  Transferred d.c d.committed d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount
 
 /-- 6. The money stays complete. What the goal records grows by exactly the tokens that arrive in the vault, and nothing
     else that this program records changes. For every other dex nothing changes, if its own vault is locked. -/

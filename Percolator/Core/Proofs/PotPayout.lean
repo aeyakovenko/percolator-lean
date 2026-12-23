@@ -339,7 +339,7 @@ theorem tokensArrive : TokensArrive := by
   have mintIs := p.linked.mintIs
   rw [← p.same] at mintIs
   rw [← p.same, ← p.same, ← p.same, ← mintIs] at paid
-  exact ⟨paid.source, paid.destination, fun funded => d.transferredFunded ok paid funded⟩
+  exact ⟨paid.source, paid.destination, paid⟩
 
 /-! ### The money, and what stays true -/
 
@@ -353,7 +353,7 @@ private theorem tokenSizesAfter {pot : Pot} {d : Call pot} (ok : d.ok)
     (funded : FundedTransfer d.vault.old d.dest.old d.amount) :
     (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.after.acctOrEmpty d.dest.key).data.size = 165 ∧
     (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧ (d.c.acctOrEmpty d.dest.key).data.size = 165 := by
-  have moved := (tokensArrive pot d ok).2.2 funded
+  have moved := d.transferredFunded ok (tokensArrive pot d ok).2.2 funded
   exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
     moved.source.2.1, moved.destination.2.1⟩
 
@@ -388,7 +388,7 @@ private theorem marketAfter {pot : Pot} {d : Call pot} (ok : d.ok) :
 
 theorem theMoneyIsThere : TheMoneyIsThere := by
   intro pot d ok funded
-  have moved := (tokensArrive pot d ok).2.2 funded
+  have moved := d.transferredFunded ok (tokensArrive pot d ok).2.2 funded
   obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter ok funded
   obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have enough : d.amount ≤ pot.held d.mkt.before := by

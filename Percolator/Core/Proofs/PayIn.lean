@@ -424,7 +424,7 @@ theorem tokensArrive : TokensArrive := by
   have mintIs := p.linked.mintIs
   rw [← p.same] at mintIs
   rw [← p.same, ← p.same, ← p.same, ← p.same, ← mintIs] at paid
-  exact ⟨paid.source, paid.destination, paid.allowed, fun funded => d.transferredFunded ok paid funded⟩
+  exact ⟨paid.source, paid.destination, paid.allowed, paid⟩
 
 /-! ### The money, and what stays true -/
 
@@ -437,13 +437,13 @@ private theorem tokenSizesAfter {kind : Goal} {d : Call kind} (ok : d.ok)
     (funded : FundedTransfer d.source.old d.vault.old d.amount) :
     (d.after.acctOrEmpty d.source.key).data.size = 165 ∧ (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧
     (d.c.acctOrEmpty d.source.key).data.size = 165 ∧ (d.c.acctOrEmpty d.vault.key).data.size = 165 := by
-  have moved := (tokensArrive kind d ok).2.2.2 funded
+  have moved := d.transferredFunded ok (tokensArrive kind d ok).2.2.2 funded
   exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
     moved.source.2.1, moved.destination.2.1⟩
 
 theorem theMoneyIsThere : TheMoneyIsThere := by
   intro kind d ok funded
-  have moved := (tokensArrive kind d ok).2.2.2 funded
+  have moved := d.transferredFunded ok (tokensArrive kind d ok).2.2.2 funded
   obtain ⟨sourceNow, vaultNow, sourceOld, vaultOld⟩ := tokenSizesAfter ok funded
   have allowed := allowedOfOk kind d ok
   obtain ⟨_, _, _, _, _, _, _, takes, signed, -, -, -, -, -, -, room⟩ := allowed
