@@ -157,7 +157,8 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
     | insurance =>
       have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
           insurance := (Rec.Market.readBytes d.goal.old.data).insurance + d.amount } := got
-      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) (Rec.Market.readBytes d.goal.new.data) := by
+      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data)
+          (Rec.Market.readBytes d.goal.new.data) := by
         unfold OnlyMarketCounters
         rw [gained]
       have held : (Rec.Market.readBytes d.goal.old.data).insurance.toNat + d.amount.toNat < 2 ^ 64 := room
@@ -174,7 +175,8 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
     | buffer =>
       have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
           buffer := (Rec.Market.readBytes d.goal.old.data).buffer + d.amount } := got
-      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) (Rec.Market.readBytes d.goal.new.data) := by
+      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data)
+          (Rec.Market.readBytes d.goal.new.data) := by
         unfold OnlyMarketCounters
         rw [gained]
       have same : (Rec.Market.readBytes d.goal.new.data).insurance = (Rec.Market.readBytes d.goal.old.data).insurance ∧
@@ -217,7 +219,8 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
       have inside : d.auth.key ∈ d.sg := signed
       exact absurd (auth ▸ inside) stranger
     | buffer =>
-      have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted := by
+      have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧
+          d.mkt.after.insFronted = d.mkt.before.insFronted := by
         rw [moneyAfter]
         exact ⟨rfl, rfl⟩
       have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
