@@ -155,7 +155,7 @@ theorem clamp_down (m cand L d : UInt64) (hc : cand.toNat ≤ m.toNat ∨ m.toNa
 
 /-- Everything an accepted price decision computed. -/
 theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
-    (BPS_DEN ≤ i.mkt.mark ∧ i.mkt.mark ≤ MAX_PRICE ∧ 2 ≤ i.mkt.maxMove ∧
+    ((i.mkt.mark = 0 ∨ BPS_DEN ≤ i.mkt.mark) ∧ i.mkt.mark ≤ MAX_PRICE ∧ 2 ≤ i.mkt.maxMove ∧
       i.mkt.maxMove ≤ BPS_DEN ∧ i.mkt.lastSlot < i.slot) ∧
     ∃ a per raw d : UInt64,
       let m := i.mkt
@@ -174,10 +174,10 @@ theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
       raw.toNat = per.toNat * dt.toNat / i.cfg.horizon.toNat ∧
       d.toNat = halfBand i ∧
       ((i.state = STATE_SETTLING ∧
-          o = ⟨computeSettleStepU64 m.mark i.cfg.settled a m.empty, false, i.cfg.lastLive,
-            computeSettleStepU64 m.mark i.cfg.settled a m.empty == i.cfg.settled⟩) ∨
+          o = ⟨computeSettleStepU64 m.mark i.cfg.settled a (m.empty || m.mark == 0), false, i.cfg.lastLive,
+            computeSettleStepU64 m.mark i.cfg.settled a (m.empty || m.mark == 0) == i.cfg.settled⟩) ∨
        (i.state ≠ STATE_SETTLING ∧ Usable i ∧
-          o = ⟨computeSettleStepU64 m.mark (max i.feed.price BPS_DEN) a m.empty, true,
+          o = ⟨computeSettleStepU64 m.mark (max i.feed.price BPS_DEN) a (m.empty || m.mark == 0), true,
             max i.feed.price BPS_DEN, false⟩) ∨
        (i.state ≠ STATE_SETTLING ∧ ¬ Usable i ∧ m.empty = false ∧ i.cfg.lastLive ≠ 0 ∧
           drift ≠ m.mark ∧ o = ⟨drift, false, i.cfg.lastLive, false⟩)) := by
@@ -194,7 +194,7 @@ theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
   obtain ⟨_, hq, h⟩ := Scalar.eval_ok_bind.mp h
   have hq := Scalar.eval_ok_require.mp hq
   have h := Scalar.eval_ok_pure.mp h
-  simp only [Bool.and_eq_true, decide_eq_true_eq, ge_iff_le] at hr
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] at hr
   obtain ⟨⟨⟨r1, r2⟩, r3⟩, r4⟩ := hr
   refine ⟨⟨r1, r2, r3, r4, by simpa using hs⟩, a, per, raw, d, ?_⟩
   have e0 : a.toNat = allowedNat i := by
@@ -251,6 +251,7 @@ theorem settling : SettlingStepsToSettledPrice := by
     refine ⟨?_, by simp, rfl, rfl⟩
     unfold Steps
     rw [step_toNat, ha]
+    simp only [Bool.or_eq_true, beq_iff_eq]
   · exact absurd hs h.1
   · exact absurd hs h.1
 
@@ -263,6 +264,7 @@ theorem usable : UsableQuoteStepsToFeed := by
     refine ⟨rfl, rfl, rfl, ?_⟩
     unfold Steps
     rw [step_toNat, ha]
+    simp only [Bool.or_eq_true, beq_iff_eq]
   · exact absurd hu h.2.1
 
 theorem allowed_pos {i : CrankIn} (h1 : BPS_DEN ≤ i.mkt.mark) (h2 : 2 ≤ i.mkt.maxMove) :
@@ -279,12 +281,16 @@ theorem allowed_pos {i : CrankIn} (h1 : BPS_DEN ≤ i.mkt.mark) (h2 : 2 ≤ i.mk
 theorem neverStuck : NeverStuck := by
   intro i o h hne
   have hr := (plan_ok h).1
-  have hp := allowed_pos hr.1 hr.2.2.1
   have moves : ∀ t next : UInt64, Steps i t next → i.mkt.mark ≠ t → next ≠ i.mkt.mark := by
     intro t next hs hmt heq
     unfold Steps at hs
-    rw [hne, heq] at hs
-    simp only [Bool.false_eq_true, ite_false] at hs
+    rw [heq] at hs
+    have : i.mkt.mark.toNat ≠ t.toNat := fun c => hmt (UInt64.toNat_inj.mp c)
+    by_cases z : i.mkt.mark = 0
+    · rw [ite_eq_left (Or.inr z)] at hs
+      exact this hs
+    have hp := allowed_pos (hr.1.resolve_left z) hr.2.2.1
+    rw [ite_eq_right (by simp [hne, z])] at hs
     have : i.mkt.mark.toNat ≠ t.toNat := fun c => hmt (UInt64.toNat_inj.mp c)
     unfold toward at hs
     split at hs <;> omega
@@ -303,6 +309,14 @@ theorem noRepeat : FeedDownNeverRepeatsThePrice := by
   · obtain ⟨_, _, he, hl, hm, rfl⟩ := h
     exact ⟨he, hl, hm, rfl, rfl, rfl⟩
 
+/-- Without a price and with a step of zero, the drift with the feed down is no price. -/
+theorem clamp_zero (c : Prop) [Decidable c] (L d : UInt64) :
+    clampToBand 0 (if c then (if (0 : UInt64) <= MAX_PRICE - 0 then 0 + 0 else MAX_PRICE)
+      else (if decide ((0 : UInt64) > 0) && decide ((0 : UInt64) - 0 > BPS_DEN) then 0 - 0 else BPS_DEN))
+      L d (decide c) = 0 := by
+  have le : ∀ x : UInt64, (0 : UInt64) ≤ x := fun x => UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
+  by_cases h : c <;> simp [h, clampToBand, le]
+
 theorem drift : FeedDownDriftsWithPremium := by
   intro i o hd h
   have hne : i.state ≠ STATE_SETTLING := hd.1 ▸ live_ne_settling
@@ -311,6 +325,13 @@ theorem drift : FeedDownDriftsWithPremium := by
   · exact absurd h.2.1 hd.2
   obtain ⟨_, _, _, _, hm, rfl⟩ := h
   have hB := bps_nat
+  have nz : i.mkt.mark ≠ 0 := fun z => hm (by
+    have a0 : a.toNat = 0 := by rw [ha]; unfold allowedNat; rw [z]; simp
+    have n0 : (if raw < a then raw else a) = 0 := UInt64.toNat_inj.mp (by
+      rw [ite_min, a0, UInt64.toNat_zero, Nat.min_zero])
+    rw [z, n0]
+    exact clamp_zero _ _ _)
+  replace hlo := hlo.resolve_left nz
   have hmk := UInt64.le_iff_toNat_le.mp hlo
   have hmk' := UInt64.le_iff_toNat_le.mp hhi
   -- a premium of zero gives a nudge of zero, which the repeat check refuses
@@ -383,10 +404,37 @@ theorem drift : FeedDownDriftsWithPremium := by
     rw [clamp_down _ _ _ _ (.inl (by rw [hcand]; omega)) hlo, hcand, hnudge, hdd]
     omega
 
+theorem firstPrice : FirstPrice := by
+  intro i o z h
+  obtain ⟨_, a, _, _, _, _, _, _, _, h' | h' | h'⟩ := plan_ok h
+  · obtain ⟨hs, rfl⟩ := h'
+    refine .inl ⟨hs, UInt64.toNat_inj.mp ?_⟩
+    rw [step_toNat, ite_eq_left (by simp [z])]
+  · obtain ⟨hs, hu, rfl⟩ := h'
+    refine .inr ⟨hs, hu, UInt64.toNat_inj.mp ?_⟩
+    rw [step_toNat, ite_eq_left (by simp [z])]
+  · by_cases hs : i.state = STATE_SETTLING
+    · exact absurd hs h'.1
+    have live : FeedDown i ∨ i.state ≠ STATE_LIVE := by
+      by_cases l : i.state = STATE_LIVE
+      · exact .inl ⟨l, h'.2.1⟩
+      · exact .inr l
+    obtain ⟨_, a, _, raw, _, ha, _, _, _, k | k | k⟩ := plan_ok h
+    · exact absurd k.1 hs
+    · exact absurd k.2.1 h'.2.1
+    obtain ⟨_, _, _, _, hm, _⟩ := k
+    refine absurd (by
+      have a0 : a.toNat = 0 := by rw [ha]; unfold allowedNat; rw [z]; simp
+      have n0 : (if raw < a then raw else a) = 0 := UInt64.toNat_inj.mp (by
+        rw [ite_min, a0, UInt64.toNat_zero, Nat.min_zero])
+      rw [z, n0]
+      exact clamp_zero _ _ _) hm
+
 theorem inRange : MarkStaysInRange := by
   intro i o hs hset hfeed h
   have hr := (plan_ok h).1
-  have hlo := UInt64.le_iff_toNat_le.mp hr.1
+  have hlo : i.mkt.mark ≠ 0 → BPS_DEN.toNat ≤ i.mkt.mark.toNat := fun z =>
+    UInt64.le_iff_toNat_le.mp (hr.1.resolve_left z)
   have hhi := UInt64.le_iff_toNat_le.mp hr.2.1
   have hBM : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
   suffices BPS_DEN.toNat ≤ o.mark.toNat ∧ o.mark.toNat ≤ MAX_PRICE.toNat from
@@ -397,7 +445,9 @@ theorem inRange : MarkStaysInRange := by
     unfold Steps toward at ht
     split at ht
     · omega
-    · split at ht <;> omega
+    · rename_i z
+      have := hlo fun c => z (Or.inr c)
+      split at ht <;> omega
   by_cases hst : i.state = STATE_SETTLING
   · have hb := hset hst
     exact steps _ (settling i o hst h).1 (UInt64.le_iff_toNat_le.mp hb.1)
@@ -413,6 +463,11 @@ theorem inRange : MarkStaysInRange := by
       · have := mt UInt64.le_iff_toNat_le.mpr h1; omega
     rw [hl] at ht
     exact steps _ ht (by omega) (by omega)
+  have nz : i.mkt.mark ≠ 0 := fun z => by
+    rcases firstPrice i o z h with ⟨c, _⟩ | ⟨_, c, _⟩
+    · exact hst c
+    · exact hu c
+  have := hlo nz
   obtain ⟨h0, h1, hup, hdown⟩ := drift i o ⟨hlive, hu⟩ h
   by_cases hp : PREM_ZERO < i.mkt.premium
   · rw [hup hp]; omega
@@ -421,6 +476,6 @@ theorem inRange : MarkStaysInRange := by
     rw [hdown hp']; omega
 
 theorem crankPromises : CrankPromises :=
-  { refusals, settling, usable, neverStuck, noRepeat, drift, inRange }
+  { refusals, settling, usable, neverStuck, noRepeat, drift, inRange, firstPrice }
 
 end Percolator.Oracles.Proofs.EwmaCrankPlan

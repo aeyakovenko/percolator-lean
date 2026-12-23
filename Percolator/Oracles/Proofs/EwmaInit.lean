@@ -13,7 +13,7 @@ open Percolator.Oracles.Audit.EwmaInit
 
 /-- The accepted choices pass every check. -/
 theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).eval = .ok d) :
-    (BPS_DEN ≤ m.mark ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN) ∧
+    ((m.mark = 0 ∨ BPS_DEN ≤ m.mark) ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN) ∧
     (m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN) ∧
     (a.band ≠ 0 ∧ a.band.toUInt64 * (BPS_DEN + m.mmBps) ≤ (m.imBps - m.mmBps) * BPS_DEN) ∧
     (a.mode = MODE_AFTER_HOURS ∨ a.mode = MODE_TERMINAL) ∧ hasHandler a.feedKind = true ∧

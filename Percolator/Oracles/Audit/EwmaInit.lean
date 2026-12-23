@@ -17,7 +17,7 @@ largest price, one step can move it, the feed formats have handlers, and in a te
 settle prices are in the same range. -/
 def Crankable : Prop :=
   ∀ a m d, (initPlan a m).eval = .ok d →
-    BPS_DEN ≤ m.mark ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
+    (m.mark = 0 ∨ BPS_DEN ≤ m.mark) ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
     hasHandler a.feedKind = true ∧ 1 ≤ a.horizon ∧ 1 ≤ d ∧
     (a.mode = MODE_AFTER_HOURS ∨ a.mode = MODE_TERMINAL) ∧
     (a.mode = MODE_TERMINAL → hasHandler a.settleKind = true ∧

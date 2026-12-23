@@ -40,10 +40,10 @@ theorem limitMatcher_oco_cancel_clears_slot (input : Ptr) (s s' : SvmState)
 theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   split <;> rfl
-/-- One accepted price decision, in a market with open positions, moves the mark by at most
+/-- One accepted price decision, in a market with a price and open positions, moves the mark by at most
 `allowed`. -/
 def CrankStepBounded : Prop :=
-  ∀ i o, i.state = STATE_LIVE ∨ i.state = STATE_SETTLING → i.mkt.empty = false →
+  ∀ i o, i.state = STATE_LIVE ∨ i.state = STATE_SETTLING → i.mkt.empty = false → i.mkt.mark ≠ 0 →
     (crankPlan i).eval = .ok o →
     o.mark.toNat ≤ i.mkt.mark.toNat + EwmaCrank.allowedNat i ∧
       i.mkt.mark.toNat ≤ o.mark.toNat + EwmaCrank.allowedNat i
@@ -54,15 +54,14 @@ private theorem toward_near (mark target a : Nat) :
   split <;> omega
 
 private theorem crankStepBounded : CrankStepBounded := by
-  intro i o state open_ accepted
+  intro i o state open_ priced accepted
   have promises := Percolator.Oracles.Proofs.EwmaCrankPlan.crankPromises
   have stepped : ∀ target, EwmaCrank.Steps i target o.mark →
       o.mark.toNat ≤ i.mkt.mark.toNat + EwmaCrank.allowedNat i ∧
         i.mkt.mark.toNat ≤ o.mark.toNat + EwmaCrank.allowedNat i := by
     intro target steps
     unfold EwmaCrank.Steps at steps
-    rw [open_] at steps
-    simp only [Bool.false_eq_true, ↓reduceIte] at steps
+    rw [ite_eq_right (by simp [open_, priced])] at steps
     rw [steps]
     exact toward_near _ _ _
   rcases state with live | settling
