@@ -323,9 +323,11 @@ def check_leaves(targets: dict[str, dict[str, object]], errors: list[str]) -> No
             )
 
         expected_entry = str(info["entry"])
-        entries = set(re.findall(r"\b([A-Za-z0-9_.]+\.entrypoint)\b", stripped))
+        # A raw program names `<Module>.entrypoint`; a program of declared handlers names `<Module>.entry`.
+        symbol = expected_entry.rsplit(".", 1)[1]
+        entries = set(re.findall(rf"\b([A-Za-z0-9_.]+\.{symbol})\b", stripped))
         if not entries:
-            errors.append(f"{leaf.name}: missing `<Module>.entrypoint` reference")
+            errors.append(f"{leaf.name}: missing `<Module>.{symbol}` reference")
         else:
             for raw_entry in sorted(entries):
                 resolved = raw_entry if raw_entry.startswith("Percolator.") else f"Percolator.{raw_entry}"
@@ -337,9 +339,10 @@ def check_leaves(targets: dict[str, dict[str, object]], errors: list[str]) -> No
 
         has_cursor = "CheckedCursorRuntimeObligations" in stripped
         # The SDK command generates a FullCursorReplayCertificate theorem for this exact dispatch and pin.
-        module = expected_entry.removeprefix("Percolator.").removesuffix(".entrypoint")
+        short = expected_entry.removeprefix("Percolator.")
+        dispatch = short.removesuffix(".entrypoint") + ".dispatch" if symbol == "entrypoint" else short
         wrapper = re.search(
-            rf"^checked_dispatch\s+\w+\s+for\s+{re.escape(module)}\.dispatch\s+with\s+rows\s+else\s+[\w.]+"
+            rf"^checked_dispatch\s+\w+\s+for\s+{re.escape(dispatch)}\s+with\s+rows\s+else\s+[\w.]+"
             r"\s+cursor_replay\s+\w+\s+at\s+expectedElfSize\s+expectedSha256Hex\b",
             stripped,
             re.M,
