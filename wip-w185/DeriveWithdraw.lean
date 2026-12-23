@@ -11,7 +11,7 @@ namespace DeriveWithdraw
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
 
-variable {kind : PoolKind} (promises : Withdraw.Promises) (d : Audit.Withdraw kind) (ok : d.ok)
+variable {kind : PoolKind} (promises : Withdraw.Promises) (d : Percolator.Insurance.Audit.Withdraw kind) (ok : d.ok)
 include promises ok
 
 theorem allowed : d.Allowed := (promises.1.2 d).1 ok
@@ -43,9 +43,9 @@ theorem exact_payout :
     · exact Nat.min_le_left _ _
     · exact Nat.le_refl _
   · unfold Withdraw.payout
-    exact if_neg free
+    exact ite_eq_right free
   · unfold Withdraw.payout
-    simp only [if_pos waits]
+    simp only [ite_eq_left waits]
     exact Nat.min_le_right _ _
 
 /-- The shares are gone from the pool and the receipt, and from an open request. -/
@@ -55,15 +55,15 @@ theorem consumed :
     (d.waits → d.receipt.after.pendingWithdrawShares.toNat + d.shares = d.requested) := by
   have pool := promises.2.2.1 d ok
   have receipt := promises.2.2.2.1 d ok
-  exact ⟨pool.2.1, receipt.1, fun waits => (receipt.2.2.2.2.2 waits).1⟩
+  exact ⟨pool.2.1, receipt.1, fun waits => (receipt.2.2.2.2 waits).1⟩
 
 /-- With the real Core: the tokens arrive, the market has that much less, a covered vault stays covered, and nobody who
     stays has less for each share. -/
 theorem settled (deployed : d.CoreIsDeployed) :
     Transferred d.c d.committed d.pool.before.quoteMint d.vault.key d.dest.key d.vault.key (UInt64.ofNat d.payout) ∧
-    cashIn kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) + d.payout = d.cash ∧
+    cashIn kind d.mkt.after + d.payout = d.cash ∧
     (Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key →
-      Percolator.Core.Audit.VaultCovers d.committed d.core.key d.dex.key d.vault.key) ∧
+      Percolator.Core.Audit.VaultCovers d.after d.core.key d.dex.key d.vault.key) ∧
     d.cash * (d.total - d.shares) ≤ (d.cash - d.payout) * d.total := by
   have arrives := promises.2.2.2.2.2.2.2.1 d ok deployed
   exact ⟨arrives.1, arrives.2.1, arrives.2.2, (promises.2.2.2.2.1 d ok).2⟩
