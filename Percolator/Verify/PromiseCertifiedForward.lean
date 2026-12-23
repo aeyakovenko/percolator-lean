@@ -30,7 +30,7 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .oracleAdapter => OracleAdapter.dispatch
   | .oracleAmmMatcher => OracleAmmMatcher.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
-  | .matcher => Matcher.dispatch
+  | .matcher => PropAmm.entry
   | .limitMatcher => LimitBook.entry
   | .evilMatcher => EvilMatcher.handleEvil
 
@@ -45,7 +45,7 @@ def table : CertifiedTarget → OpcodeRows
   | .oracleAdapter => TypedCertifiedOracleAdapter.rows
   | .oracleAmmMatcher => TypedCertifiedOracleAmmMatcher.rows
   | .ewmaOracle => TypedCertifiedEwmaOracle.rows
-  | .matcher => TypedCertifiedMatcher.rows
+  | .matcher => TypedCertifiedPropAmm.rows
   | .limitMatcher => TypedCertifiedLimitMatcher.rows
   | _ => []
 

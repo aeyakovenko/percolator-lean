@@ -31,7 +31,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 | **IncentivesModule** | `incentives_module.so` | `66,976` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | All 14 ops whole, one declared handler each | Emission targets, epoch pools, incentive mint PDA |
 | **OracleAdapter** | `oracle_adapter.so` | `25,216` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `Audit/Impl = 0.82x`) | Adapter config & bound market oracle updates (no cash) |
 | **EwmaOracle** | `ewma_oracle.so` | `65,184` | [`Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | Real `dispatch` + `Abi/` (`#262` closed, `3,066` thms) | Smoothing/terminal state & bound market updates (no cash) |
-| **Matcher** | `matcher.so` | `12,152` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; quotes only for delegated LP portfolio |
+| **PropAMM** | `matcher.so` | `13,656` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Declared handlers with promises | Zero custody; anybody may ask for a quote |
 | **LimitMatcher** | `limit_matcher.so` | `22,296` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Ops 0/3/4 on `VerifiedHandlerEv`, Op 1 on `Query`/`DslPostStage`, Ops 2/5 final write on DSL | Zero custody; personal 8-slot orderbook for delegated LP |
 | **OracleAmmMatcher** | `oracle_amm_matcher.so` | `35,928` | [`Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | Real `dispatch` + `Abi/` | Zero custody; EV+ oracle AMM for delegated LP |
 | **EvilMatcher** *(test)* | `evil_matcher.so` | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | Direct-ABI test fixture | Test fixture only — **do not deploy** |

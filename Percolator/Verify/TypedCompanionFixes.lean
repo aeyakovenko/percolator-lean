@@ -1,6 +1,5 @@
 import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractKernelSpecs
-import Percolator.Matcher
 import Percolator.OracleAdapter
 import Percolator.PercolatorVault
 import Percolator.RewardModule
@@ -14,85 +13,6 @@ open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 namespace Percolator.Verify.TypedCompanionFixes
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
 open Percolator.OracleAdapter
-private theorem boundedDiscount (half matched side : Nat) (le : matched ≤ side) : half * matched / side ≤ half := by
-  rw [Nat.mul_comm half matched]
-  apply SharePoolMath.redeemAssets_le_assets .unoffset matched side half le
-  simp [SharePoolMath.PoolConfig.unoffset]
-theorem matcher_notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
-    let sideTotal := if isBuy then B else S
-    let discount := Matcher.notionalDiscountNat h (min B S) sideTotal
-    discount ≤ h / 2 ∧ (B = S → 0 < B → discount = h / 2) ∧ discount * sideTotal ≤ (h / 2) * min B S := by
-  dsimp only [Matcher.notionalDiscountNat]
-  cases isBuy
-  all_goals simp only [Bool.false_eq_true, ↓reduceIte]
-  all_goals refine ⟨boundedDiscount _ _ _ (by omega), fun eq pos => ?_, Nat.div_mul_le_self ..⟩
-  all_goals simp only [← eq, Nat.min_self, Nat.mul_div_cancel _ pos]
-theorem matcher_one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) : Matcher.notionalDiscountNat h (min 1_000_000 1)
-    1_000_000 = 0 := by
-  exact Nat.div_eq_of_lt (show (h / 2) * 1 < 1_000_000 by omega)
-private def notionalValue (n : Matcher.Notional) : Nat := n.hi.toNat * 2 ^ 64 + n.lo.toNat
-theorem notional_compare (a b : Matcher.Notional) : a.le b = true ↔ notionalValue a ≤ notionalValue b := by
-  unfold Matcher.Notional.le notionalValue
-  svm_u64_arith
-private theorem matcher_mulHi64_eq (a b : UInt64) : Matcher.mulHi64 a b = Core.Kernels.mulHi64 a b := rfl
-private theorem notional_scale (a : Matcher.Notional) (factor : UInt64) (fits : notionalValue a * factor.toNat < 2 ^
-    128) : notionalValue (a.scale factor) = notionalValue a * factor.toNat := by
-  unfold Matcher.Notional.scale notionalValue at *
-  rw [Nat.add_mul, Nat.mul_right_comm] at fits ⊢
-  simp only [UInt64.toNat_add, UInt64.toNat_mul, matcher_mulHi64_eq, Core.Kernels.Specs.mulHi64_spec]
-  have := Nat.div_add_mod (a.lo.toNat * factor.toNat) (2^64)
-  omega
-private theorem searchDiscount_correct (side numerator : Matcher.Notional) (limit : UInt64) (q : Nat) (limitBound :
-    limit.toNat ≤ 5000) (qBound : q ≤ limit.toNat) (accept : ∀ candidate : UInt64, candidate.toNat ≤ limit.toNat
-    → ((side.scale candidate).le numerator = true ↔ candidate.toNat ≤ q)) : ∀ (n : Nat) (d bit : UInt64),
-    bit.toNat = 2 ^ n / 2 → bit.toNat ≤ 4096 → d.toNat ≤ q → q < d.toNat + 2 ^ n → (Matcher.searchDiscount
-    side numerator limit d bit).toNat = q := by
-  intro n
-  induction n with
-  | zero =>
-    intro d bit hbit _ lo hi
-    have hz : bit = 0 := UInt64.toNat_inj.mp hbit
-    simp [hz, Matcher.searchDiscount, Nat.pow_zero] at hi ⊢
-    omega
-  | succ n ih =>
-    intro d bit hbit bound lo hi
-    rw [Nat.pow_succ, Nat.mul_div_cancel _ (by decide)] at hbit
-    have pos : bit > 0 := UInt64.lt_iff_toNat_lt.mpr (hbit ▸ Nat.two_pow_pos n)
-    have sum : (d + bit).toNat = d.toNat + bit.toNat := u64_add_toNat_noWrap (by omega)
-    have half : (bit / 2).toNat = 2 ^ n / 2 := by rw [UInt64.toNat_div, hbit, show (2 : UInt64).toNat = 2 by rfl]
-    have fits : (decide (d + bit ≤ limit) && (side.scale (d + bit)).le numerator) = true ↔ (d + bit).toNat ≤ q := by
-      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
-      refine ⟨fun ⟨h, ok⟩ => (accept _ h).1 ok, fun ok => ?_⟩
-      have h := Nat.le_trans ok qBound
-      exact ⟨h, (accept _ h).2 ok⟩
-    rw [Nat.pow_succ] at hi
-    rw [Matcher.searchDiscount, dite_eq_left pos]
-    dsimp only
-    split
-    all_goals rename_i choice
-    all_goals rw [fits] at choice
-    all_goals exact ih _ _ half (by omega) (by omega) (by omega)
-theorem matcher_searchDiscount_exact (side matched : Matcher.Notional) (halfSp : UInt64) (sidePositive : 0 <
-    notionalValue side) (matchedBound : notionalValue matched ≤ notionalValue side) (spreadBound : halfSp.toNat ≤
-    10_000) (wideBound : notionalValue side * 5000 < 2 ^ 128) : (Matcher.searchDiscount side (matched.scale (halfSp /
-    2)) (halfSp / 2) 0 4096).toNat = Matcher.notionalDiscountNat halfSp.toNat (notionalValue matched) (notionalValue
-    side) := by
-  let half := halfSp / 2
-  let q := Matcher.notionalDiscountNat halfSp.toNat (notionalValue matched) (notionalValue side)
-  have hHalf : half.toNat = halfSp.toNat / 2 := rfl
-  have hHalfBound : half.toNat ≤ 5000 := by omega
-  have hNumerator : notionalValue (matched.scale half) = half.toNat * notionalValue matched := by
-    rw [notional_scale, Nat.mul_comm]
-    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul matchedBound hHalfBound) wideBound
-  have hQ : q ≤ half.toNat := boundedDiscount _ _ _ matchedBound
-  have hAccept (candidate : UInt64) (bounded : candidate.toNat ≤ half.toNat) :
-      (side.scale candidate).le (matched.scale half) = true ↔ candidate.toNat ≤ q := by
-    rw [notional_compare, notional_scale side candidate, hNumerator]
-    · unfold q Matcher.notionalDiscountNat
-      rw [← hHalf, Nat.le_div_iff_mul_le sidePositive, Nat.mul_comm (notionalValue side)]
-    · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_trans bounded hHalfBound)) wideBound
-  exact searchDiscount_correct side (matched.scale half) half q hHalfBound hQ hAccept
-    13 0 4096 rfl (by decide) (Nat.zero_le q) (Nat.lt_of_le_of_lt (Nat.le_trans hQ hHalfBound) (by decide))
 /-! ### Hybrid carry gate -/
 theorem basePublicationId_pure (feed : AccountView) (feedType : UInt8) : PureM (basePublicationId feed feedType) := by
   unfold basePublicationId

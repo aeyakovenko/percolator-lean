@@ -1,15 +1,22 @@
-import Percolator.Matchers.Audit.Matcher
+import Percolator.Matchers.Audit.PropAmm
 import Percolator.Matchers.Audit.OracleAmmMatcher
 import Percolator.Matchers.Audit.LimitBook
 
 /-!
 # Percolator.Matchers.Audit.MatchersAll
 
-Audit bundle of the three companion matchers: the 8 universal promises and 8 concrete (`∃`) non-vacuity witnesses
-of the two quote matchers (`Percolator.Matcher`, `Percolator.OracleAmmMatcher`), and the sentences of the Limit
-order book (`Percolator.Matchers.Audit.LimitBook`). Zero transitive imports of `Percolator.Core.*`.
+Audit bundle of the three companion matchers: the 4 universal promises and 4 concrete (`∃`) non-vacuity witnesses
+of `Percolator.OracleAmmMatcher` and the sentences of the PropAMM (`Percolator.Matchers.Audit.PropAmm`) and of the
+Limit order book (`Percolator.Matchers.Audit.LimitBook`). Zero transitive imports of `Percolator.Core.*`.
 -/
 namespace Percolator.Matchers.Audit
+
+open Percolator.PropAmm.Audit in
+/-- Every sentence of the PropAMM. -/
+def PropAmmPromises : Prop :=
+  OnlyThreeCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ InitWorks ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
+  UpdateLeavesQuotable ∧ UpdateWorks ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
+  QuoteWorks ∧ OwnerStays
 
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/
@@ -19,6 +26,6 @@ def LimitBookPromises : Prop :=
 
 /-- Master security bundle across all three companion matchers. -/
 def MatchersAllPromises : Prop :=
-  MatcherPromises ∧ LimitBookPromises ∧ OracleAmmPromises
+  PropAmmPromises ∧ LimitBookPromises ∧ OracleAmmPromises
 
 end Percolator.Matchers.Audit

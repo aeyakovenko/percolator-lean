@@ -5,7 +5,7 @@ import LeanSVM.Verify.CalleeLink
 # Percolator.Matchers.Audit.Common
 
 Unified Op 23 (`TradeWithMatcher`) callee contract shared across the matcher programs
-(`Percolator.Matcher`, `Percolator.LimitBook`, `Percolator.OracleAmmMatcher`):
+(`Percolator.OracleAmmMatcher`):
 
 1. `MatcherReturnOk`: Chain-level return header (`magic = MAGIC_MRET`, `status = 0`,
    `seq = preSeq + 1`), per-leg price/fill bounds (`0 < execP ≤ MAX_PRICE`, `fillQ ≤ maxQty`),
@@ -123,25 +123,5 @@ def MatcherDispatchSvmSpec (prog : SvmProgram)
       let maxQ := cs.readU64 (ixPtr + UInt64.ofNat (32 + j * 48 + 16))
       0 < px ∧ px ≤ MAX_PRICE ∧ fq ≤ maxQ) ∧
     MemStackOr cs cs' (inSpanNat d0 (specs[0]?.map (·.dataLen.toNat) |>.getD 0))
-
-/-- PropAMM Ask headroom premise: because `Percolator.Matcher` does not itself clamp Ask prices
-    against `MAX_PRICE` (Core Op 23 rejects `execPrice > MAX_PRICE` independently), PropAMM's
-    `execP ≤ MAX_PRICE` holds whenever buying legs have `markP + markP * maxMove / BPS_DEN ≤ MAX_PRICE`. -/
-def PropAskHeadroom (ix : ByteArray) : Prop :=
-  ∀ j, j < (byteArrayRead ix 1).toNat →
-    let o := 32 + j * 48
-    Matcher.offerIsBuying (byteArrayRead ix o) (byteArrayRead ix (o + 1)) = true →
-    let markP := byteArrayReadU64 ix (o + 32)
-    let maxMove := byteArrayReadU64 ix (o + 40)
-    markP.toNat + markP.toNat * maxMove.toNat / BPS_DEN.toNat ≤ MAX_PRICE.toNat
-
-/-- Caller-memory counterpart of `PropAskHeadroom` for PropAMM CPI invocations. -/
-def PropCpiAskHeadroom (mem : UInt64 → UInt8) (inv : CpiInvocation) : Prop :=
-  ∀ j, j < (mem (inv.dataPtr + 1)).toNat →
-    let o := inv.dataPtr + UInt64.ofNat (32 + j * 48)
-    Matcher.offerIsBuying (mem o) (mem (o + 1)) = true →
-    let markP := memReadU64 mem (o + 32)
-    let maxMove := memReadU64 mem (o + 40)
-    markP.toNat + markP.toNat * maxMove.toNat / BPS_DEN.toNat ≤ MAX_PRICE.toNat
 
 end Percolator.Matchers.Audit

@@ -1,22 +1,23 @@
 import LeanSVM.Verify.WitnessAuto
+import LeanSVM.Verify.Hygiene
+import Percolator.Matchers.Proofs.PropAmmHistory
+import Percolator.Matchers.Proofs.PropAmmUpdate
 import Percolator.Matchers.Audit.PropAmm
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.Matchers.Proofs.PropAmmQuote
 
 /-!
-The promises of the old PropAMM (`Matchers/Audit/Matcher.lean`, `PropAmmInit.lean`, and the discount theorems of
-`Verify/TypedCompanionFixes.lean`), over the declared program's names, proved from its sentences.
+# The old promises of the passive matcher, from the sentences of the PropAMM
 
-Changed with Core's request, so restated on `MatcherRow`: the instruction is read at `16 + 48 j` (was `32 + 48 j`), the
-number at 8 (was 24); `takerBuys` replaces `mode` and `side`; `bandBps` replaces `maxMove`. Gone: the fields `mode`
-(in {0, 1, 4}) and the request flag "stale or winding down" (Core does not ask then).
-
-All four promises of `MatcherPromises` with their four witnesses, `PropAmmInit.Created` (`init_promise`, the whole
-context word by word) and the three discount theorems. M4 is `rejects`, for any number of accounts.
+The names are the ones that the project's lists use; the statements are about successful calls of the declared handlers
+(`Percolator.Matchers.Audit.PropAmm`). What differs from the matcher that was removed: the request has no mode and no
+stale flag (the side is `takerBuys`, the band `bandBps`), the answer has its number at byte 8 and the asks from byte 16,
+update and setup refuse settings that could overflow, a quote refuses a price above `MAX_PRICE` on both sides, and
+extra accounts are refused.
 -/
 set_option autoImplicit false
 
-namespace PropAmmOld
+namespace Percolator.Verify.PromisePropAmm
 open LeanSVM LeanSVM.Math LeanSVM.Verify Percolator Percolator.PropAmm Percolator.PropAmm.Audit
 
 /-! ### The discount (`TypedCompanionFixes`) -/
@@ -46,7 +47,7 @@ theorem half_is (d : Audit.Quote) (a : MatcherRow) :
       rw [Nat.min_eq_right (by omega)]
 
 /-- `matcher_notional_weighted_discount_bound`. -/
-theorem notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
+theorem matcher_notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
     let sideTotal := if isBuy then B else S
     let off := discount h (min B S) sideTotal
     off ≤ h / 2 ∧ (B = S → 0 < B → off = h / 2) ∧ off * sideTotal ≤ (h / 2) * min B S := by
@@ -60,7 +61,7 @@ theorem notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
   all_goals simp only [← eq, Nat.min_self, Nat.mul_div_cancel _ pos]
 
 /-- `matcher_one_atom_opposite`. -/
-theorem one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) : discount h (min 1_000_000 1) 1_000_000 = 0 :=
+theorem matcher_one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) : discount h (min 1_000_000 1) 1_000_000 = 0 :=
   Nat.div_eq_of_lt (show (h / 2) * 1 < 1_000_000 by omega)
 
 /-- The first two bytes of a word are bytes of its low half. -/
@@ -86,10 +87,18 @@ theorem bytes_kept {a b : ByteArray} {off : Nat} (same : byteArrayReadU64 b off 
   · have := congrArg (fun w : UInt32 => (w >>> 8).toUInt8) low
     simpa only [(two_bytes _ _ _ _).2] using this
 
+/-- The program's search finds that discount (`Percolator.PropAmm.discounted_nat`). -/
+theorem matcher_searchDiscount_exact (halfSpread : UInt64) (mine other : Notional) (spread : halfSpread.toNat ≤ 10_000)
+    (small : mine.nat * 5000 < 2 ^ 128) (smallOther : other.nat * 5000 < 2 ^ 128) :
+    (discounted halfSpread mine other).toNat =
+      if mine.nat = 0 ∨ other.nat = 0 then halfSpread.toNat
+      else halfSpread.toNat -
+        (if mine.nat ≤ other.nat then halfSpread.toNat / 2 else halfSpread.toNat / 2 * other.nat / mine.nat) :=
+  discounted_nat halfSpread mine other spread small smallOther
+
 /-! ### M3: what a successful quote did -/
 
-theorem quote_promise (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect) (good : QuoteGood)
-    (d : Audit.Quote) (ok : d.ok) :
+theorem matcher_match_return_header_and_bounds (d : Audit.Quote) (ok : d.ok) :
     let c0 := d.settings
     let c' := view d.context.new.data
     d.context.writable ∧ d.context.old.owner = d.pid ∧ byteArrayReadU32 d.context.old.data 0 = Context.marker ∧
@@ -110,6 +119,9 @@ theorem quote_promise (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect)
     (∀ i < 8, byteArrayReadU64 d.context.new.data (208 + 8 * i) =
       byteArrayReadU64 d.context.old.data (208 + 8 * i)) ∧
     (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) := by
+  have exactly := Percolator.PropAmm.Proofs.quoteExactlyWhenAllowed
+  have effect := Percolator.PropAmm.Proofs.quoteEffect
+  have good := Percolator.PropAmm.Proofs.quoteGood
   intro c0 c'
   obtain ⟨_, _, _, wr, ⟨_, own, _, marker⟩, paused, one, eight, room, _, listed, _, _, asks⟩ := (exactly.2 d).1 ok
   obtain ⟨⟨marker', status, seq, quotes, _, kept⟩, _, only, _⟩ := effect d ok
@@ -154,7 +166,7 @@ theorem quote_promise (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect)
 
 /-! ### M2: what a successful update did -/
 
-theorem update_promise (exactly : UpdateExactlyWhenAllowed) (effect : UpdateEffect) (d : Audit.Update) (ok : d.ok) :
+theorem matcher_config_requires_authority (d : Audit.Update) (ok : d.ok) :
     let c0 := view d.context.old.data
     let c' := view d.context.new.data
     d.owner.signed ∧ d.owner.key = c0.owner ∧ d.context.writable ∧ d.context.old.owner = d.pid ∧
@@ -167,6 +179,8 @@ theorem update_promise (exactly : UpdateExactlyWhenAllowed) (effect : UpdateEffe
     (∀ i < 8, byteArrayReadU64 d.context.new.data (208 + 8 * i) =
       byteArrayReadU64 d.context.old.data (208 + 8 * i)) ∧
     (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) := by
+  have exactly := Percolator.PropAmm.Proofs.exactlyWhenAllowed
+  have effect := Percolator.PropAmm.Proofs.effect
   intro c0 c'
   obtain ⟨_, _, size, wr, ⟨_, own, _, marker⟩, signed, owner, _, half, _, fill, _⟩ := (exactly.2 d).1 ok
   obtain ⟨⟨marker', after, kept⟩, _, only, _⟩ := effect d ok
@@ -227,7 +241,7 @@ theorem three_of {α : Type} {l : List α} (h : l.length = 3) : ∃ a b c, l = [
 
 /-! ### M1 and `PropAmmInit.Created`: what a successful setup did -/
 
-theorem init_promise (exactly : InitExactlyWhenAllowed) (effect : InitEffect) (d : Audit.Init) (ok : d.ok) :
+theorem matcher_init_pins_authorities (d : Audit.Init) (ok : d.ok) :
     d.context.key ≠ d.owner.key ∧ d.context.signed ∧ d.owner.signed ∧ d.context.writable ∧
     d.context.old.owner = d.pid ∧ d.context.old.data.size = 272 ∧ d.context.old.lamports ≠ 0 ∧
     byteArrayReadU32 d.context.old.data 0 = 0 ∧ 92 ≤ d.ix.size ∧ d.paused ≤ 1 ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧
@@ -245,6 +259,8 @@ theorem init_promise (exactly : InitExactlyWhenAllowed) (effect : InitEffect) (d
     (∀ i < 16, byteArrayReadU64 d.context.new.data (16 + 8 * i) = 0) ∧
     d.context.new.data.size = d.context.old.data.size ∧
     (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) ∧ d.calls = [] := by
+  have exactly := Percolator.PropAmm.Proofs.initExactlyWhenAllowed
+  have effect := Percolator.PropAmm.Proofs.initEffect
   obtain ⟨count, distinct, long, signs, writes, ⟨live, own, size, tag⟩, ownerSigns, paused, one, eight, half, low,
     fill, _, listed⟩ := (exactly.2 d).1 ok
   obtain ⟨⟨marker, whole, quotes⟩, data, only, silent⟩ := effect d ok
@@ -388,7 +404,7 @@ theorem quoting_allowed : quoting.Allowed := by
     exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
       by decide +kernel, ⟨0, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
 
-theorem quote_nv (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect) (good : QuoteGood) :
+theorem quote_nv (exactly : QuoteExactlyWhenAllowed) :
     ∃ (d : Audit.Quote) (preSeq : UInt64), Live d.c d.metas ∧ d.ok ∧
       let c' := view d.context.new.data
       1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
@@ -398,7 +414,7 @@ theorem quote_nv (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect) (goo
       0 < quoteQty d.context.new.data 0 ∧ (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) := by
   have ok : quoting.ok := (exactly.2 _).2 quoting_allowed
   obtain ⟨_, _, _, _, one, eight, room, _, _, marker, status, seq, asks, _, _, _, _, _, _, _, others⟩ :=
-    quote_promise exactly effect good quoting ok
+    matcher_match_return_header_and_bounds quoting ok
   have live : Live quoting.c quoting.metas := by
     refine live_of _ (fun a m => ?_) _
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -416,14 +432,6 @@ theorem quote_nv (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect) (goo
     · exact some_
     · exact maxFill
 
-#print axioms quote_promise
-#print axioms update_promise
-#print axioms update_rejects
-#print axioms paused_rejects
-#print axioms init_promise
-#print axioms rejects
-#print axioms init_nv
-#print axioms update_nv
-#print axioms rejects_nv
-#print axioms quote_nv
-end PropAmmOld
+end Percolator.Verify.PromisePropAmm
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromisePropAmm."

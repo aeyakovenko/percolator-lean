@@ -1,8 +1,6 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
 import Percolator.Core.Proofs.Program
-import Percolator.Matcher
-import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.Matchers.Impl.OracleAmmDsl
@@ -151,6 +149,9 @@ import Percolator.Vault.Proofs.VaultQueueRecord
 import Percolator.Vault.Proofs.VaultQueueRun
 import Percolator.Vault.Records
 import Percolator.Reward.Audit.Reward
+import Percolator.CommitTx
+import Percolator.Verify.PromisePropAmm
+import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
@@ -223,7 +224,6 @@ import Percolator.Oracles.Proofs.AdapterRecordProgram
 import Percolator.Oracles.Proofs.AdapterStepOld
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll
-import Percolator.Matchers.Abi.Matcher
 import Percolator.Matchers.Abi.LimitMatcher
 import Percolator.Matchers.Abi.OracleAmmMatcher
 import Percolator.Matchers.Proofs.MatchersAll
@@ -241,8 +241,6 @@ import Percolator.Audit.ExitStepShort
 import Percolator.Audit.ExitStepProofs
 import Percolator.Audit.ExitStepCorollaries
 import Percolator.Audit.ExitStepInstances
-import Percolator.Audit.ProgramInstancesMatchersCpiWitness
-import Percolator.Audit.ProgramInstancesMatchersWitness
 import Percolator.Audit.ExitStepSolvency
 import Percolator.Audit.ExitStepToken2022
 import Percolator.Audit.ExitStepQueueInstances

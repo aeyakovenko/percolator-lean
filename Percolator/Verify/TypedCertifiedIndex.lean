@@ -7,7 +7,7 @@ import Percolator.Verify.TypedCertifiedIncentivesModule
 import Percolator.Verify.TypedCertifiedOracleAdapter
 import Percolator.Verify.TypedCertifiedOracleAmmMatcher
 import Percolator.Verify.TypedCertifiedEwmaOracle
-import Percolator.Verify.TypedCertifiedMatcher
+import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.TypedCertifiedLimitMatcher
 import Percolator.Verify.TypedCertifiedEvilMatcher
 
@@ -58,7 +58,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
   | .oracleAdapter => "Percolator.OracleAdapter.entrypoint"
   | .oracleAmmMatcher => "Percolator.OracleAmmMatcher.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
-  | .matcher => "Percolator.Matcher.entrypoint"
+  | .matcher => "Percolator.PropAmm.entry"
   | .limitMatcher => "Percolator.LimitBook.entry"
   | .evilMatcher => "Percolator.EvilMatcher.entrypoint"
 
@@ -73,7 +73,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .oracleAdapter => 25216
   | .oracleAmmMatcher => 35928
   | .ewmaOracle => 65184
-  | .matcher => 12728
+  | .matcher => 13656
   | .limitMatcher => 26136
   | .evilMatcher => 1776
 
@@ -88,7 +88,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
   | .oracleAmmMatcher => "b1a03399fb4e71c19081917a2102da77c35e7ee93528913316e7366363465db0"
   | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
-  | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
+  | .matcher => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
   | .limitMatcher => "207a6e9a801c3edb8847a0997b707da7d2c504f00680a1ee71c7b9010ad16d61"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
@@ -155,7 +155,7 @@ theorem certifiedTarget_leaf_size_parity :
     CertifiedTarget.oracleAdapter.expectedSize = TypedCertifiedOracleAdapter.expectedElfSize ∧
     CertifiedTarget.oracleAmmMatcher.expectedSize = TypedCertifiedOracleAmmMatcher.expectedElfSize ∧
     CertifiedTarget.ewmaOracle.expectedSize = TypedCertifiedEwmaOracle.expectedElfSize ∧
-    CertifiedTarget.matcher.expectedSize = TypedCertifiedMatcher.expectedElfSize ∧
+    CertifiedTarget.matcher.expectedSize = TypedCertifiedPropAmm.expectedElfSize ∧
     CertifiedTarget.limitMatcher.expectedSize = TypedCertifiedLimitMatcher.expectedElfSize ∧
     CertifiedTarget.evilMatcher.expectedSize = TypedCertifiedEvilMatcher.expectedElfSize :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -171,7 +171,7 @@ theorem certifiedTarget_leaf_digest_parity :
     CertifiedTarget.oracleAdapter.expectedDigest = TypedCertifiedOracleAdapter.expectedSha256Hex ∧
     CertifiedTarget.oracleAmmMatcher.expectedDigest = TypedCertifiedOracleAmmMatcher.expectedSha256Hex ∧
     CertifiedTarget.ewmaOracle.expectedDigest = TypedCertifiedEwmaOracle.expectedSha256Hex ∧
-    CertifiedTarget.matcher.expectedDigest = TypedCertifiedMatcher.expectedSha256Hex ∧
+    CertifiedTarget.matcher.expectedDigest = TypedCertifiedPropAmm.expectedSha256Hex ∧
     CertifiedTarget.limitMatcher.expectedDigest = TypedCertifiedLimitMatcher.expectedSha256Hex ∧
     CertifiedTarget.evilMatcher.expectedDigest = TypedCertifiedEvilMatcher.expectedSha256Hex :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
