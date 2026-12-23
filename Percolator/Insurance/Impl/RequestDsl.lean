@@ -72,7 +72,7 @@ open Request in
 @[inline] def request : VerifiedHandlerEv (Fin 4) 9 RequestRead RequestPlan where
   target := receipt
   specs := [
-    (pool, { owner := .program, minSize := Pool.size, tag := some (0, Pool.marker), errTag := PErr.invalidMagic }),
+    (pool, Pool.account {}),
     (receipt, Receipt.account { writable := true }),
     (owner, { signer := true }),
     (mkt, { minSize := Market.size, tag := some (0, Market.marker), errTag := PErr.invalidMagic })]

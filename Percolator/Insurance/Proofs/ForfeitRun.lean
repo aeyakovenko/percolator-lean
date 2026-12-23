@@ -147,10 +147,8 @@ theorem forfeit_bounded : forfeit.toUpdateNEv.Bounded := by
 
 theorem forfeit_safe : forfeit.toUpdateNEv.Safe := by
   let specs (i : Fin 2) : AccountSpec (Fin 4) := match i with
-    | 0 => { writable := true, owner := .program, minSize := InsPoolOff.size,
-             tag := some (InsPoolOff.magic, MAGIC_INS_POOL), errTag := PErr.invalidMagic }
-    | 1 => { writable := true, owner := .program, minSize := InsRecOff.size, exactSize := some InsRecOff.size,
-             tag := some (InsRecOff.magic, MAGIC_INS_RECPT), errTag := PErr.invalidMagic }
+    | 0 => Rec.Pool.account { writable := true }
+    | 1 => Rec.Receipt.account { writable := true }
   refine forfeit.safe (tSpecs := specs) ?_ ?_ ?_ ?_ ?_
   · intro i j other
     match i, j with

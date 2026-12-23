@@ -60,8 +60,7 @@ open Forfeit in
     Accounts: `pool (W), receipt (W), owner (S), mkt`. Ix data: `[6]`. More than four accounts are refused. -/
 @[inline] def forfeit : VerifiedHandlerNEv 2 (Fin 4) 1 ForfeitRead UInt64 :=
   .mk2 pool receipt [
-    (pool, { writable := true, owner := .program, minSize := Pool.size, tag := some (0, Pool.marker),
-             errTag := PErr.invalidMagic }),
+    (pool, Pool.account { writable := true }),
     (receipt, Receipt.account { writable := true }),
     (owner, { signer := true })]
     [(pool, receipt)] forfeitRead forfeitPlan
