@@ -31,6 +31,11 @@ checked. A made-up core can promise a reward that does not exist. Read the recor
 bid. Whoever issues the target token can print more of it. If the quote mint has a freeze authority (only where the
 dex allows one), its issuer can freeze the vault, and then nobody can claim.
 
+WARNING TO WHOEVER CREATES A MARKET: a reward belongs to one market number. A market that is closed and created again
+at the same address has a new number, and the old reward never claims from it. If the new market names the old reward
+authority, what it accrues for the reward stays in Core for ever. Set up a new reward instead: take a new config key,
+create the market with that config's reward authority as reward recipient, then call `InitReward`.
+
 NOT COVERED: a setup that another program makes for you, and what the rest of the transaction does.
 -/
 namespace Percolator.Reward.Audit.InitReward
