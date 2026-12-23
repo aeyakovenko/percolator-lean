@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.OwnerSane
+import Percolator.Core.Proofs.WithdrawSane
 import Percolator.Core.Proofs.Program
 
 /-! # Ops 4, 5, 14, 19, 22 and 26 are steps of a DEX's history -/
@@ -12,6 +13,7 @@ namespace Percolator.Core.Proofs.OwnerStep
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core LeanSVM.Verify.CheckedDispatch
 open Percolator.Core.Audit (MarketOf PortfolioOf DexOf)
+open Percolator.Core.Audit.Positions (Sane)
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps
 open Percolator.Core.Proofs.Never
 
@@ -107,6 +109,33 @@ theorem closePortfolio_opStep : OpStep IxOp.closeAccount := by
   have named := numbered.portfolios call.pfl.before.dex call.pfl.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
   exact step_of_call call done (closePortfolio_kept call done) (closePortfolio_noRemains call done) named
 
+/-- What the end of the transaction removes held no record: `Sane` after the instruction stays. -/
+theorem sane_removed {c c' : Chain} {pid dex : Pubkey} (clean : NoRemains c c')
+    (sane : Sane (removeEmptied c c') pid dex) : Sane c' pid dex := by
+  have each : ∀ k, c'.acctOrEmpty k = (removeEmptied c c').acctOrEmpty k ∨
+      ((removeEmptied c c').acctOrEmpty k).data.size = 0 ∧ (c'.acctOrEmpty k).data.size = 0 := by
+    intro k
+    cases get : c'.accts k with
+    | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
+    | some a =>
+      by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k)
+      · have removed : (removeEmptied c c').accts k = none := by
+          simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
+        refine .inr ⟨by simp only [Chain.acctOrEmpty, removed]; rfl, ?_⟩
+        have now : c'.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, get]
+        exact (clean k (by rw [now]; exact gone.1)).elim (fun same => absurd same gone.2) id
+      · have found : (removeEmptied c c').accts k = some a := by
+          simp only [removeEmptied, get, gone, ↓reduceIte]
+        exact .inl (by simp only [Chain.acctOrEmpty, found, get])
+  refine Proofs.Withdraw.sane_records sane fun k is => (each k).elim id fun ⟨old, new⟩ => ?_
+  have none : ∀ n : Nat, n = 0 → n ≠ Rec.Market.size.toNat ∧ n ≠ Rec.Portfolio.accountSize.toNat :=
+    fun _ h => by subst h; decide
+  rcases is with h | h | h | h
+  · exact absurd h.2.1 (none _ old).1
+  · exact absurd h.2.1 (none _ old).2
+  · exact absurd h.2.1 (none _ new).1
+  · exact absurd h.2.1 (none _ new).2
+
 /-- Closing a market needs `Sane` before it: a resolved market has lent nothing. -/
 theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
   refine saneOpStep_of_handler
@@ -124,6 +153,9 @@ theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
   have named := (numbered.markets _ _ is).1
   refine ⟨step_of_call call done (closeMarket_kept call done lent) (closeMarket_noRemains call done) named,
     fun dex => ?_⟩
+  refine sane_removed (closeMarket_noRemains call done) ?_
+  change Sane (removeEmptied call.c call.committed) call.pid dex
+  rw [← call.after_eq done]
   exact OwnerSane.market_sane call done dex (sane dex)
 
 end Percolator.Core.Proofs.OwnerStep
