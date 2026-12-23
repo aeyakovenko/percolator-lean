@@ -183,7 +183,7 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
     split
     · next is =>
       subst is
-      refine ⟨?_, ?_, rfl⟩ <;> simp [used]
+      refine ⟨?_, ?_, rfl⟩ <;> simp
     · exact ⟨rfl, rfl, rfl⟩
 
 theorem answers_mutual (now : UInt64) : ∀ (offers : List Offer) (answers : List Quote) (s s' : Orders),

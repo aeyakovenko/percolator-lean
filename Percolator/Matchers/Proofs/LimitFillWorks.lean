@@ -22,7 +22,7 @@ theorem mulDivE_total (a b : UInt64) (small : b ≤ 10000) : ∃ v, mulDivE a b 
     change a.toNat * b.toNat / 10000 < 2 ^ 64
     omega
   unfold mulDivE
-  rw [if_pos ⟨by decide, this⟩]
+  rw [ite_eq_left ⟨by decide, this⟩]
   exact ⟨_, rfl⟩
 
 theorem stepE_total (a b : UInt64) (small : b ≤ 10000) : ∃ v, stepE a b = .ok v := by
@@ -31,7 +31,7 @@ theorem stepE_total (a b : UInt64) (small : b ≤ 10000) : ∃ v, stepE a b = .o
   have bound : a.toNat * b.toNat ≤ a.toNat * 10000 := Nat.mul_le_mul_left _ low
   have : (a.toNat * b.toNat + 9999) / 10000 < 2 ^ 64 := by omega
   unfold stepE
-  rw [if_pos this]
+  rw [ite_eq_left this]
   exact ⟨_, rfl⟩
 
 theorem priceE_total (now : UInt64) (r : Order) (o : Offer) (band : o.band ≤ 10000)
@@ -161,7 +161,7 @@ theorem answer_one (now : UInt64) (s : Audit.Orders) (o : Offer) (safe : SafeOrd
   exact ⟨rfl, after.trans after'.symm⟩
 
 /-- A fill changes no order's kind or parameter. -/
-theorem filled_safe (now : UInt64) (s : Audit.Orders) (i : Nat) (q : UInt64) (safe : SafeOrders s) (small : i < 8) :
+theorem filled_safe (now : UInt64) (s : Audit.Orders) (i : Nat) (q : UInt64) (safe : SafeOrders s) (_small : i < 8) :
     SafeOrders (Audit.filled now s i q) := by
   have kept : ∀ n, ((Audit.filled now s i q) n).kind = (s n).kind ∧
       ((Audit.filled now s i q) n).param = (s n).param := by

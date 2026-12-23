@@ -16,7 +16,7 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 theorem byte_hit (a : ByteArray) (o k : Nat) (v : UInt64) (fit : o + 8 ≤ a.size) (small : k < 8) :
     byteArrayRead (patch a o (u64ToLeBytes v)) (o + k) = (v >>> UInt64.ofNat (8 * k)).toUInt8 := by
   have inside : o + k < a.size := by omega
-  rw [patch_byte inside, if_pos (Nat.le_add_right o k), show o + k - o = k by omega]
+  rw [patch_byte inside, ite_eq_left (Nat.le_add_right o k), show o + k - o = k by omega]
   match k, small with
   | 0, _ => simp [u64ToLeBytes]
   | 1, _ => rfl
@@ -41,11 +41,11 @@ theorem headOf_byte (r : Order) :
     intro k hk
     simp only [UInt64.toBitVec_toUInt8, UInt64.toBitVec_shiftRight, UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft,
       UInt8.toBitVec_toUInt64, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq', BitVec.toNat_umod, UInt64.toNat_toBitVec,
-      UInt64.reduceToNat, BitVec.reduceToNat, Nat.reducePow, Nat.reduceMod, BitVec.getLsbD_setWidth,
+      UInt64.reduceToNat, BitVec.reduceToNat, Nat.reduceMod, BitVec.getLsbD_setWidth,
       BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
     simp (disch := omega) only [decide_eq_true, decide_eq_false, BitVec.getLsbD_of_ge, Bool.true_and,
       Bool.false_and, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false,
-      Nat.sub_sub, Nat.reduceAdd, Nat.zero_add, Nat.add_sub_cancel_left]
+      Nat.zero_add, Nat.add_sub_cancel_left]
 
 /-- The stores of a fill into the order at `base`. -/
 def orderWords (base head remaining now : UInt64) (twap : Bool) : Contract.Words :=
@@ -160,7 +160,7 @@ theorem order_written (data : ByteArray) (base remaining now : UInt64) (twap : B
   have at6 := at_ 6 (by decide)
   have at7 := at_ 7 (by decide)
   simp only [UInt64.reduceToNat] at at1 at2 at3 at4 at5 at6 at7
-  simp only [Order.readBytesAt, UInt64.add_zero, at1, at2, at3, at4, at5, at6, at7, a8, a16, a24, a32, a40, a48, a56,
+  simp only [Order.readBytesAt, at1, at2, at3, at4, at5, at6, at7, a8, a16, a24, a32, a40, a48, a56,
     a64, a72, b0, b1, b2, b3, b4, b5, b6, b7, kept, last, far 8 (by decide) (by decide),
     far 16 (by decide) (by decide), far 24 (by decide) (by decide), far 40 (by decide) (by decide),
     far 48 (by decide) (by decide), far 64 (by decide) (by decide), far 72 (by decide) (by decide)]
@@ -220,7 +220,7 @@ theorem quote_written (data : ByteArray) (at_ price qty : UInt64) (fit : at_.toN
       (at_.toNat + 8) = qty
     rw [a8]
     exact Contract.byteArrayReadU64_patch_u64 (by rw [patch_size]; omega)
-  simp only [Quote.readBytesAt, UInt64.add_zero, a8, first, second]
+  simp only [Quote.readBytesAt, a8, first, second]
 
 theorem words_eq (f : Filled) (at_ kAt quoteAt now : UInt64)
     (kind : (f.self.kind == TWAP) = true → f.self.lastFill = now) :
@@ -269,7 +269,7 @@ theorem filled_view (data : ByteArray) (size : data.size = 896) (i k j : UInt64)
     exact apart this (UInt64.toNat_inj.mp eq)
   have twapSelf : (f.self.kind == TWAP) = true → f.self.lastFill = now := fun h => by
     change (if ((Order.readBytesAt data (orderAt i)).kind == TWAP) = true then now else _) = now
-    exact if_pos h
+    exact ite_eq_left h
   let A := orderWords (orderAt i) (headOf f.self) f.self.remaining now (f.self.kind == TWAP)
   let B := if f.linked then orderWords (orderAt k) (headOf f.other) f.other.remaining now false else []
   let Q := quoteWords (16 + 16 * j) f.price f.qty
@@ -311,10 +311,10 @@ theorem filled_view (data : ByteArray) (size : data.size = 896) (i k j : UInt64)
     rw [nn] at qn
     by_cases same : n = j.toNat
     · have at_ : (16 + 16 * UInt64.ofNat n) = 16 + 16 * j := by rw [same, UInt64.ofNat_toNat]
-      rw [if_pos same, at_, split]
+      rw [ite_eq_left same, at_, split]
       exact quote_written _ _ _ _ (by simp only [DslLifecycle.applyWordsBytes_size]; omega)
         (by simp only [DslLifecycle.applyWordsBytes_size]; omega)
-    · rw [if_neg same, split,
+    · rw [ite_eq_right same, split,
         Quote.readBytesAt_outside _ _ _ (by rw [qn]; omega) (missQ _ _ (by rw [qn]; omega)),
         Quote.readBytesAt_outside _ _ _ (by rw [qn]; omega) (missB _ _ (fun _ => by rw [qn]; omega)),
         Quote.readBytesAt_outside _ _ _ (by rw [qn]; omega) (missA _ _ (by rw [qn]; omega))]
@@ -327,24 +327,24 @@ theorem filled_view (data : ByteArray) (size : data.size = 896) (i k j : UInt64)
     have sizeA : (applyWordsBytes data A).size = 896 := by rw [DslLifecycle.applyWordsBytes_size, size]
     by_cases atI : n = i.toNat
     · have at_ : orderAt (UInt64.ofNat n) = orderAt i := by rw [atI, UInt64.ofNat_toNat]
-      rw [if_pos atI, at_, Order.readBytesAt_outside _ _ _ (by rw [oi]; omega)
+      rw [ite_eq_left atI, at_, Order.readBytesAt_outside _ _ _ (by rw [oi]; omega)
         (missB _ _ (fun h => by have := linkedApart h; rw [oi]; omega))]
       exact order_written data (orderAt i) f.self.remaining now (f.self.kind == TWAP) f.self (by omega) (by omega)
         |>.trans (by
           change _ = f.self
           simp only [f, filledBy]
           try split <;> rfl)
-    rw [if_neg atI]
+    rw [ite_eq_right atI]
     by_cases atK : f.linked = true ∧ n = k.toNat
     · have at_ : orderAt (UInt64.ofNat n) = orderAt k := by rw [atK.2, UInt64.ofNat_toNat]
       have apartK := linkedApart atK.1
-      rw [if_pos atK, at_]
+      rw [ite_eq_left atK, at_]
       have whole : B = orderWords (orderAt k) (headOf f.other) f.other.remaining now false := by
         simp only [B, atK.1, ↓reduceIte]
       rw [whole, order_written _ (orderAt k) _ _ _ _ (by omega) (by omega),
         Order.readBytesAt_outside _ _ _ (by rw [ok]; omega) (missA _ _ (by rw [ok]; omega))]
       rfl
-    · rw [if_neg atK,
+    · rw [ite_eq_right atK,
         Order.readBytesAt_outside _ _ _ (by rw [on]; omega) (missB _ _ (fun h => by
           have : n ≠ k.toNat := fun e => atK ⟨h, e⟩
           rw [on]; omega)),

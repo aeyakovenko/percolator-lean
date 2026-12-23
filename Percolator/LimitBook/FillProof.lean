@@ -83,10 +83,10 @@ theorem ceil_eval (a b : UInt64) (s : SvmState) :
         · simp only [small, ↓reduceIte, Query.result]
     split
     · next small =>
-      rw [if_pos small] at exact_
+      rw [ite_eq_left small] at exact_
       exact finish _ exact_
     · next large =>
-      rw [if_neg large] at exact_
+      rw [ite_eq_right large] at exact_
       exact finish _ exact_
   · have : ¬ (n + 9999) / 10000 < 2 ^ 64 := by omega
     simp only [fits, this, ↓reduceIte]
@@ -121,7 +121,7 @@ theorem priceOf_eval (m : Held s d book) (q : Held s ix data) (size : book.size 
     rw [u64_add_toNat_noWrap (by omega)]
     omega
   unfold priceOf
-  simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, m.load8 (orderAt i) 1 (o8 1 (by decide)),
+  simp only [Bind.bind, SolanaM.bind, Pure.pure, m.load8 (orderAt i) 1 (o8 1 (by decide)),
     m.load8 (orderAt i) 2 (o8 2 (by decide)), m.load8 (orderAt i) 3 (o8 3 (by decide)),
     m.load64 (orderAt i) 16 (o64 16 (by decide)), q.load64 at_ 32 (it 32 (by decide)),
     q.load64 at_ 40 (it 40 (by decide)), m.load64 (orderAt i) 24 (o64 24 (by decide)),
@@ -239,27 +239,27 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
     unfold tryOrder fill gateE
     subst hr
     simp only [closed, Bool.not_false, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure, BEq.rfl,
-      Except.map, Option.map_none]
+      Option.map_none]
   unfold tryRec
-  simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, l0]
+  simp only [Bind.bind, SolanaM.bind, Pure.pure, l0]
   by_cases c1 : (byteArrayRead book (orderAt i + 0).toNat == 0) = true
   · rw [mainOr _ _ rfl rfl (by
       simp [open_, Order.readBytesAt, Offer.readBytesAt, bne] at c1 ⊢
       simp [c1])]
     simp only [c1, ↓reduceIte, SolanaM.pure]
-  simp only [c1, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, l8, t8]
+  simp only [c1, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, l8, t8]
   by_cases c2 : (byteArrayReadU64 book (orderAt i + 8).toNat != byteArrayReadU64 data (at_ + 8).toNat) = true
   · rw [mainOr _ _ rfl rfl (by
       simp [open_, Order.readBytesAt, Offer.readBytesAt, bne] at c2 ⊢
       simp [c2])]
     simp only [c2, ↓reduceIte, SolanaM.pure]
-  simp only [c2, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, l32]
+  simp only [c2, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, l32]
   by_cases c3 : (byteArrayReadU64 book (orderAt i + 32).toNat == 0) = true
   · rw [mainOr _ _ rfl rfl (by
       simp [open_, Order.readBytesAt, Offer.readBytesAt, bne] at c3 ⊢
       simp [c3])]
     simp only [c3, ↓reduceIte, SolanaM.pure]
-  simp only [c3, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, l40]
+  simp only [c3, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, l40]
   by_cases c4 : (!(byteArrayReadU64 book (orderAt i + 40).toNat == 0 ||
       decide (now ≤ byteArrayReadU64 book (orderAt i + 40).toNat))) = true
   · rw [mainOr _ _ rfl rfl (by
@@ -267,7 +267,7 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
       intro _ _ _ h
       exact absurd h (not_or.mpr ⟨c4.1, UInt64.not_le.mpr c4.2⟩))]
     simp only [c4, ↓reduceIte, SolanaM.pure]
-  simp only [c4, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure,
+  simp only [c4, Bool.false_eq_true, ↓reduceIte, SolanaM.bind,
     show loadU8 (ix + at_) 0 s = .ok (byteArrayRead data (at_ + 0).toNat) s from t0, t1, l2]
   by_cases c5 : ((byteArrayRead book (orderAt i + 2).toNat != 0) ==
       (byteArrayRead data (at_ + 0).toNat != 1 && byteArrayRead data (at_ + 1).toNat != 0 ||
@@ -278,7 +278,7 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
       simp only [bne] at c5 ⊢
       simp only [c5, Bool.not_true, Bool.and_false, Bool.false_and])]
     simp only [c5, ↓reduceIte, SolanaM.pure]
-  simp only [c5, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, l3]
+  simp only [c5, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, l3]
   by_cases c6 : (byteArrayRead book (orderAt i + 3).toNat &&& REDUCE_ONLY != 0 &&
       byteArrayRead data (at_ + 0).toNat != 1) = true
   · rw [mainOr _ _ rfl rfl (by
@@ -292,12 +292,12 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
         rfl
       simp only [no, Bool.and_false, Bool.false_and])]
     simp only [c6, ↓reduceIte, SolanaM.pure]
-  simp only [c6, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, t2]
+  simp only [c6, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, t2]
   by_cases c7 : (byteArrayRead book (orderAt i + 3).toNat &&& NOT_IN_RAMP != 0 &&
       byteArrayRead data (at_ + 2).toNat &&& 3 != 0) = true
   · rw [mainOr _ _ rfl rfl (by
       unfold open_
-      simp only [Order.readBytesAt, Offer.readBytesAt, UInt64.add_zero] at c7 ⊢
+      simp only [Order.readBytesAt, Offer.readBytesAt] at c7 ⊢
       have h := Bool.and_eq_true_iff.mp c7
       have no : ((byteArrayRead book (orderAt i + 3).toNat &&& NOT_IN_RAMP) == 0 ||
           (byteArrayRead data (at_ + 2).toNat &&& 3) == 0) = false := by
@@ -306,7 +306,7 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
         rfl
       simp only [no, Bool.and_false, Bool.false_and])]
     simp only [c7, ↓reduceIte, SolanaM.pure]
-  simp only [c7, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, t32, l16]
+  simp only [c7, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, t32, l16]
   by_cases c8 : ((byteArrayRead book (orderAt i + 3).toNat &&& POST_ONLY != 0) &&
       (byteArrayReadU64 book (orderAt i + 16).toNat == 0 ||
         !(if (byteArrayRead book (orderAt i + 2).toNat != 0) = true then
@@ -318,7 +318,7 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
       subst hr ho
       unfold open_
       have h := c8
-      simp only [Order.readBytesAt, Offer.readBytesAt, UInt64.add_zero]
+      simp only [Order.readBytesAt, Offer.readBytesAt]
       have last : ((byteArrayRead book (orderAt i + 3).toNat &&& POST_ONLY) == 0 ||
           byteArrayReadU64 book (orderAt i + 16).toNat != 0 &&
             (if (byteArrayRead book (orderAt i + 2).toNat != 0) = true then
@@ -329,7 +329,7 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
         · cases hlim : (byteArrayReadU64 book (orderAt i + 16).toNat == 0)
           · cases hb : (byteArrayRead book (orderAt i + 2).toNat != 0)
             all_goals simp_all [bne]
-          · simp only [bne, hpo, hlim, Bool.not_true, Bool.false_and, Bool.or_false]
+          · simp only [bne, hlim, Bool.not_true, Bool.false_and, Bool.or_false]
         · simp only [bne, hpo, Bool.not_true, Bool.false_and, Bool.false_eq_true] at h
       exact Bool.and_eq_false_imp.mpr fun _ => last
     rw [mainOr _ _ rfl rfl (closed _ _ rfl rfl)]
@@ -495,12 +495,12 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
     rw [priced] at gate
     change gateE _ _ _ = (if (p == 0 || decide (p > MAX_PRICE)) = true then _ else _) at gate
     by_cases c9 : (p == 0 || decide (p > MAX_PRICE)) = true
-    · rw [if_pos c9] at gate
+    · rw [ite_eq_left c9] at gate
       rw [refused gate]
       simp only [c9, ↓reduceIte, SolanaM.pure]
-    rw [if_neg c9] at gate
+    rw [ite_eq_right c9] at gate
     simp only [c9, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, t24]
-    simp only [Offer.readBytesAt, UInt64.add_zero] at gate
+    simp only [Offer.readBytesAt] at gate
     by_cases wide : (!((byteArrayRead data at_.toNat == 1 || byteArrayRead data at_.toNat == 4) &&
         byteArrayReadU64 data (at_ + 24).toNat != 0)) = true
     case' pos =>
@@ -512,13 +512,13 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
         rw [failedBy e gate]
       case' ok widest =>
         rw [band] at gate
-        simp only [Bind.bind, Except.bind] at gate
+        simp only at gate
         dsimp only
         by_cases away : (if byteArrayReadU64 data (at_ + 32).toNat ≤ p then
             p - byteArrayReadU64 data (at_ + 32).toNat else byteArrayReadU64 data (at_ + 32).toNat - p) > widest
-        · rw [refused (gate.trans (congrArg Except.ok (if_pos (decide_eq_true away))))]
+        · rw [refused (gate.trans (congrArg Except.ok (ite_eq_left (decide_eq_true away))))]
           simp only [away, ↓reduceIte, SolanaM.pure]
-        replace gate := gate.trans (congrArg Except.ok (if_neg fun h => away (of_decide_eq_true h)))
+        replace gate := gate.trans (congrArg Except.ok (ite_eq_right fun h => away (of_decide_eq_true h)))
         simp only [away, ↓reduceIte]
     case' neg =>
       simp only [wide, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind] at gate
@@ -530,10 +530,10 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
               decide (p ≤ byteArrayReadU64 data (at_ + 24).toNat)
             else decide (byteArrayReadU64 data (at_ + 24).toNat ≤ p))) = true
       · have both := Bool.and_eq_true_iff.mp limited
-        rw [refused (gate.trans (congrArg Except.ok (if_pos limited)))]
-        rw [if_pos both.1, if_pos both.2]
+        rw [refused (gate.trans (congrArg Except.ok (ite_eq_left limited)))]
+        rw [ite_eq_left both.1, ite_eq_left both.2]
         rfl
-      replace gate := gate.trans (congrArg Except.ok (if_neg limited))
+      replace gate := gate.trans (congrArg Except.ok (ite_eq_right limited))
       have passes : ∀ next : SolanaM Bool, (if (byteArrayReadU64 data (at_ + 24).toNat != 0) = true then
           if (!(if (byteArrayRead data at_.toNat != 1 && byteArrayRead data (at_ + 1).toNat != 0 ||
               byteArrayRead data at_.toNat == 1 && byteArrayRead data (at_ + 1).toNat == 0) = true then
@@ -559,13 +559,13 @@ theorem tryRec_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (q : Hel
       by_cases aon : ((byteArrayRead book (orderAt i + 3).toNat &&& ALL_OR_NOTHING != 0 ||
             byteArrayRead book (orderAt i + 1).toNat == TWAP) &&
           decide (byteArrayReadU64 data (at_ + 16).toNat < capOf (Order.readBytesAt book (orderAt i)))) = true
-      · rw [refused (gate.trans (congrArg Except.ok (if_pos aon)))]
+      · rw [refused (gate.trans (congrArg Except.ok (ite_eq_left aon)))]
         simp only [aon, ↓reduceIte, SolanaM.pure]
       by_cases zero : ((if byteArrayReadU64 data (at_ + 16).toNat ≤ capOf (Order.readBytesAt book (orderAt i)) then
             byteArrayReadU64 data (at_ + 16).toNat else capOf (Order.readBytesAt book (orderAt i))) == 0) = true
-      · rw [refused (gate.trans (congrArg Except.ok ((if_neg aon).trans (if_pos zero))))]
+      · rw [refused (gate.trans (congrArg Except.ok ((ite_eq_right aon).trans (ite_eq_left zero))))]
         simp only [aon, zero, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
-      have gate' := gate.trans (congrArg Except.ok ((if_neg aon).trans (if_neg zero)))
+      have gate' := gate.trans (congrArg Except.ok ((ite_eq_right aon).trans (ite_eq_right zero)))
       have nonzero : (p == 0) = false := by
         cases h : (p == 0)
         · rfl

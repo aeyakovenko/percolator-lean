@@ -80,7 +80,7 @@ theorem gate_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : gateE 
   have inRange : ∀ p, 0 < p → p ≤ MAX_PRICE.toNat → Audit.Price now r o p → price.toNat = p :=
     fun p a b c => (price_iff priced p a b).mp c
   by_cases out : (price == 0 || decide (price > MAX_PRICE)) = true
-  · rw [if_pos out] at h
+  · rw [ite_eq_left out] at h
     injection h with h
     subst h
     refine iff_of_false (fun c => ?_) (fun c => c.2 rfl)
@@ -92,7 +92,7 @@ theorem gate_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : gateE 
     · have := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true big)
       have := c.2.2.1
       omega
-  rw [if_neg out] at h
+  rw [ite_eq_right out] at h
   rw [Bool.not_eq_true, Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not] at out
   have positive : 0 < price.toNat := by
     have := out.1
@@ -156,7 +156,7 @@ theorem gate_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : gateE 
             have no1 : r.kind ≠ LIMIT := by rw [k]; decide
             have no2 : ¬(r.kind = STOP ∨ r.kind = TAKE) := by rw [k]; decide
             have no3 : r.kind ≠ TRAILING := by rw [k]; decide
-            simp only [if_neg no1, if_neg no2, if_neg no3] at p_
+            simp only [ite_eq_right no1, ite_eq_right no2, ite_eq_right no3] at p_
             exact p_.2.1
           exact trigger
         · exact c3
@@ -206,23 +206,23 @@ theorem gate_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : gateE 
         rw [limit.mpr c.1] at l
         cases l
     by_cases checked : (!((o.mode == 1 || o.mode == 4) && o.takerLimit != 0)) = true
-    · rw [if_pos checked] at h
+    · rw [ite_eq_left checked] at h
       cases w : mulDivE o.mark o.band 10000 with
       | error e => rw [w] at h; cases h
       | ok widest =>
       rw [w] at h
       simp only [Bind.bind, Except.bind] at h
       by_cases far : (if o.mark ≤ price then price - o.mark else o.mark - price) > widest
-      · rw [if_pos far] at h
+      · rw [ite_eq_left far] at h
         change Except.ok 0 = Except.ok v at h
         injection h with h
         refine .inl ⟨h.symm, fun c => ?_⟩
         exact of_decide_eq_false ((away widest w).mpr (c.2.2.2.1 (band.mpr checked))) far
-      · rw [if_neg far] at h
+      · rw [ite_eq_right far] at h
         rcases tail _ h rfl with ⟨z, no⟩ | ⟨z, l, a⟩
         · exact .inl ⟨z, fun c => no ⟨c.2.2.2.2.1, c.2.2.2.2.2⟩⟩
         · exact .inr ⟨z, fun _ => (away widest w).mp (decide_eq_false far), l, a⟩
-    · rw [if_neg checked] at h
+    · rw [ite_eq_right checked] at h
       rcases tail _ h rfl with ⟨z, no⟩ | ⟨z, l, a⟩
       · exact .inl ⟨z, fun c => no ⟨c.2.2.2.2.1, c.2.2.2.2.2⟩⟩
       · exact .inr ⟨z, fun c => absurd (band.mp c) checked, l, a⟩
@@ -240,7 +240,7 @@ theorem gate_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : gateE 
       exact ⟨holds, positive, bounded, b, l, a⟩
 
 /-- `filledBy` is the promise's `filled`. -/
-theorem filled_eq (s : Orders) (i k : UInt64) (hi : i < 8) (now price : UInt64) (o : Offer)
+theorem filled_eq (s : Orders) (i k : UInt64) (_hi : i < 8) (now price : UInt64) (o : Offer)
     (kdef : k = if (s i.toNat).link.toUInt64 < 8 then (s i.toNat).link.toUInt64 else i) :
     let f := filledBy now price (s i.toNat) o (s k.toNat)
       ((s i.toNat).link.toUInt64 < 8 && (s i.toNat).link.toUInt64 != i)
@@ -260,7 +260,7 @@ theorem filled_eq (s : Orders) (i k : UInt64) (hi : i < 8) (now price : UInt64) 
   generalize qdef : (if o.maxQty ≤ capOf r then o.maxQty else capOf r) = q at qty
   have other_ : r.link.toNat < 8 → r.link.toNat ≠ i.toNat → k = r.link.toUInt64 ∧ k.toNat = r.link.toNat := by
     intro a _
-    have : k = r.link.toUInt64 := by rw [kdef, if_pos (small ▸ a)]
+    have : k = r.link.toUInt64 := by rw [kdef, ite_eq_left (small ▸ a)]
     exact ⟨this, this ▸ linkNat⟩
   have sep : (decide (r.link.toUInt64 < 8) && r.link.toUInt64 != i) = true ↔
       r.link.toNat < 8 ∧ r.link.toNat ≠ i.toNat := by
@@ -314,8 +314,8 @@ theorem filled_eq (s : Orders) (i k : UInt64) (hi : i < 8) (now price : UInt64) 
       (s r.link.toNat).market = r.market
   · have yes : f.linked = true := linked.mpr both
     have at_ := (other_ both.1 both.2.1).2
-    have kept : ∀ x : Order, Audit.set s i.toNat x r.link.toNat = s r.link.toNat := fun x => if_neg both.2.1
-    simp only [kept, both, true_and, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+    have kept : ∀ x : Order, Audit.set s i.toNat x r.link.toNat = s r.link.toNat := fun x => ite_eq_right both.2.1
+    simp only [kept, both, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
     rw [self_, other']
     simp only [yes, true_and, at_]
     by_cases empty : (s r.link.toNat).remaining - min q (s r.link.toNat).remaining = 0
@@ -350,9 +350,9 @@ theorem filled_eq (s : Orders) (i k : UInt64) (hi : i < 8) (now price : UInt64) 
           link := if r.remaining - q = 0 then NONE else r.link
           lastFill := if r.kind = TWAP then now else r.lastFill } r.link.toNat).market = r.market) := by
       rintro ⟨a, b, c, d⟩
-      rw [show ∀ x : Order, Audit.set s i.toNat x r.link.toNat = s r.link.toNat from fun x => if_neg b] at c d
+      rw [show ∀ x : Order, Audit.set s i.toNat x r.link.toNat = s r.link.toNat from fun x => ite_eq_right b] at c d
       exact both ⟨a, b, c, d⟩
-    rw [if_neg cond, self_]
+    rw [ite_eq_right cond, self_]
     simp only [no, Bool.false_eq_true, false_and, or_false, ↓reduceIte]
     unfold Audit.set
     split
@@ -472,7 +472,7 @@ theorem answer_sound (now : UInt64) (ix book new : ByteArray) (j : Nat) (small :
   have apart : (decide ((s i.toNat).link.toUInt64 < 8) && (s i.toNat).link.toUInt64 != i) = true → k ≠ i := by
     intro c
     rw [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at c
-    rw [← kdef, if_pos c.1]
+    rw [← kdef, ite_eq_left c.1]
     exact c.2
   have view_ := filled_view book size i k (UInt64.ofNat j) i_lt k_lt j_lt now v o
     (decide ((s i.toNat).link.toUInt64 < 8) && (s i.toNat).link.toUInt64 != i) apart
@@ -500,7 +500,7 @@ theorem answer_sound (now : UInt64) (ix book new : ByteArray) (j : Nat) (small :
           have no1 : (s i.toNat).kind ≠ LIMIT := by rw [twap]; decide
           have no2 : ¬((s i.toNat).kind = STOP ∨ (s i.toNat).kind = TAKE) := by rw [twap]; decide
           have no3 : (s i.toNat).kind ≠ TRAILING := by rw [twap]; decide
-          simp only [if_neg no1, if_neg no2, if_neg no3] at price
+          simp only [ite_eq_right no1, ite_eq_right no2, ite_eq_right no3] at price
           exact price.2.1
         change (if (s i.toNat).trigger ≤ (s i.toNat).remaining then (s i.toNat).trigger
           else (s i.toNat).remaining) ≠ 0
@@ -571,11 +571,11 @@ theorem answers_from (now : UInt64) (ix : ByteArray) : ∀ (count start : Nat) (
     · cases j with
       | zero =>
         have here := kept start (by omega) (.inl (by omega))
-        rw [quotes start (by omega), if_pos rfl] at here
+        rw [quotes start (by omega), ite_eq_left rfl] at here
         rw [Nat.add_zero, here]
         rfl
       | succ j =>
         rw [List.getElem?_cons_succ, quotes' j (by omega), show start + 1 + j = start + (j + 1) by omega]
-    · rw [kept j hj (by omega), quotes j hj, if_neg (by omega)]
+    · rw [kept j hj (by omega), quotes j hj, ite_eq_right (by omega)]
 
 end Percolator.LimitBook

@@ -114,7 +114,7 @@ theorem stores (d : Ptr) (s : SvmState) (at_ k quoteAt head left now otherHead r
     change SvmStep.ok true _ = _
     simp only [UInt64.add_zero, ← UInt64.add_assoc]
 
-theorem head_read (size : book.size = 896) (j : UInt64) (below : j < 8) :
+theorem head_read (_size : book.size = 896) (j : UInt64) (below : j < 8) :
     byteArrayReadU64 book (orderAt j).toNat = headOf (Order.readBytesAt book (orderAt j)) := by
   have at_ : ∀ k : UInt64, k.toNat < 80 → (orderAt j + k).toNat = (orderAt j).toNat + k.toNat := fun k h => by
     have := order_toNat j k below (by omega)
@@ -122,7 +122,7 @@ theorem head_read (size : book.size = 896) (j : UInt64) (below : j < 8) :
     rw [UInt64.add_zero, UInt64.toNat_zero] at zero
     omega
   rw [read64_bytes, headOf_eq]
-  simp only [Order.readBytesAt, UInt64.add_zero, at_ 1 (by decide), at_ 2 (by decide), at_ 3 (by decide),
+  simp only [Order.readBytesAt, at_ 1 (by decide), at_ 2 (by decide), at_ 3 (by decide),
     at_ 4 (by decide), at_ 5 (by decide), at_ 6 (by decide), at_ 7 (by decide)]
   rfl
 
@@ -135,7 +135,7 @@ theorem cap_step {ord : Ptr} {s : SvmState} {slice : UInt64} (load : loadU64 ord
       next (if twap = true then (if slice ≤ rem then slice else rem) else rem) s := by
   cases twap
   · rfl
-  · rw [if_pos rfl, if_pos rfl]
+  · rw [ite_eq_left rfl, ite_eq_left rfl]
     change SolanaM.bind (loadU64 ord 24) _ s = _
     unfold SolanaM.bind
     rw [load]
@@ -291,7 +291,7 @@ theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.
     have empty' := empty
     have rest' := rest
     simp only [beq_eq_false_iff_ne, beq_iff_eq] at empty' rest'
-    simp [bne, empty, rest, fires, linked, headOf_eq, setByte0, setByte3, setByte4, empty', rest']
+    simp [bne, empty, headOf_eq, setByte0, setByte3, setByte4, empty', rest']
   all_goals rfl
 
 end one

@@ -151,7 +151,7 @@ theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (enoug
         rw [kept]
         subst made
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, UInt64.le_refl _, id, rfl, id⟩
-      · simp only [Audit.set, ↓reduceIte, remaining]
+      · simp only [Audit.set, ↓reduceIte]
     · refine ⟨first.trans (shrinks_set _ _ _ ?_), ?_⟩
       · rw [other]
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, less, id, rfl, id⟩

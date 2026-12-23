@@ -32,7 +32,7 @@ theorem read64_bytes (data : ByteArray) (at_ : Nat) : byteArrayReadU64 data at_ 
   simp only [UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64, UInt32.toBitVec_or,
     UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32, UInt8.toBitVec_toUInt64]
   simp only [BitVec.shiftLeft_eq', BitVec.toNat_umod, UInt32.toNat_toBitVec, UInt64.toNat_toBitVec,
-    UInt32.reduceToNat, UInt64.reduceToNat, BitVec.reduceToNat, Nat.reducePow, Nat.reduceMod,
+    UInt32.reduceToNat, UInt64.reduceToNat, BitVec.reduceToNat, Nat.reduceMod,
     BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
   have cases : k < 8 ∨ (8 ≤ k ∧ k < 16) ∨ (16 ≤ k ∧ k < 24) ∨ (24 ≤ k ∧ k < 32) ∨
       (32 ≤ k ∧ k < 40) ∨ (40 ≤ k ∧ k < 48) ∨ (48 ≤ k ∧ k < 56) ∨ (56 ≤ k ∧ k < 64) := by omega
@@ -53,7 +53,7 @@ theorem setByte0 (a b c d e f g h v : UInt8) :
   intro k hk
   simp only [UInt64.toBitVec_or, UInt64.toBitVec_and, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
     BitVec.shiftLeft_eq', BitVec.toNat_umod, UInt64.toNat_toBitVec, UInt64.reduceToNat, BitVec.reduceToNat,
-    Nat.reducePow, Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
     BitVec.getLsbD_setWidth]
   rw [mask k hk]
   have cases : k < 8 ∨ (8 ≤ k ∧ k < 16) ∨ (16 ≤ k ∧ k < 24) ∨ (24 ≤ k ∧ k < 32) ∨
@@ -61,8 +61,8 @@ theorem setByte0 (a b c d e f g h v : UInt8) :
   rcases cases with r | r | r | r | r | r | r | r
   all_goals
     simp (disch := omega) only [decide_eq_true, decide_eq_false, BitVec.getLsbD_of_ge, Bool.true_and, Bool.false_and,
-      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false, Nat.sub_sub,
-      Nat.reduceAdd, Nat.sub_zero]
+      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false,
+      Nat.sub_zero]
 
 theorem setByte3 (a b c d e f g h v : UInt8) :
     setByte (bytes8 a b c d e f g h) 3 v = bytes8 a b c v e f g h := by
@@ -75,7 +75,7 @@ theorem setByte3 (a b c d e f g h v : UInt8) :
   intro k hk
   simp only [UInt64.toBitVec_or, UInt64.toBitVec_and, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
     BitVec.shiftLeft_eq', BitVec.toNat_umod, UInt64.toNat_toBitVec, UInt64.reduceToNat, BitVec.reduceToNat,
-    Nat.reducePow, Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
     BitVec.getLsbD_setWidth]
   rw [mask k hk]
   have cases : k < 8 ∨ (8 ≤ k ∧ k < 16) ∨ (16 ≤ k ∧ k < 24) ∨ (24 ≤ k ∧ k < 32) ∨
@@ -83,8 +83,8 @@ theorem setByte3 (a b c d e f g h v : UInt8) :
   rcases cases with r | r | r | r | r | r | r | r
   all_goals
     simp (disch := omega) only [decide_eq_true, decide_eq_false, BitVec.getLsbD_of_ge, Bool.true_and, Bool.false_and,
-      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false, Nat.sub_sub,
-      Nat.reduceAdd, Nat.sub_zero]
+      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false,
+      ]
 
 theorem setByte4 (a b c d e f g h v : UInt8) :
     setByte (bytes8 a b c d e f g h) 4 v = bytes8 a b c d v f g h := by
@@ -97,7 +97,7 @@ theorem setByte4 (a b c d e f g h v : UInt8) :
   intro k hk
   simp only [UInt64.toBitVec_or, UInt64.toBitVec_and, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
     BitVec.shiftLeft_eq', BitVec.toNat_umod, UInt64.toNat_toBitVec, UInt64.reduceToNat, BitVec.reduceToNat,
-    Nat.reducePow, Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    Nat.reduceMod, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
     BitVec.getLsbD_setWidth]
   rw [mask k hk]
   have cases : k < 8 ∨ (8 ≤ k ∧ k < 16) ∨ (16 ≤ k ∧ k < 24) ∨ (24 ≤ k ∧ k < 32) ∨
@@ -105,7 +105,7 @@ theorem setByte4 (a b c d e f g h v : UInt8) :
   rcases cases with r | r | r | r | r | r | r | r
   all_goals
     simp (disch := omega) only [decide_eq_true, decide_eq_false, BitVec.getLsbD_of_ge, Bool.true_and, Bool.false_and,
-      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false, Nat.sub_sub,
-      Nat.reduceAdd, Nat.sub_zero]
+      Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_true, Bool.not_false,
+      ]
 
 end Percolator.LimitBook

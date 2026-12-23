@@ -1197,7 +1197,7 @@ theorem goodLink_ok (x : Inputs (Fin 2)) (a : Ask) :
   by_cases h : a.link = NONE
   · simp [h, Pure.pure, Query.pure]
   · have : (a.link != NONE) = true := bne_iff_ne.mpr h
-    rw [this, if_pos rfl]
+    rw [this, ite_eq_left rfl]
     query_ok [check_ok, Order.qAt.active, Order.qAt.market, Order.qAt.link]
     simp [h, at_, Order.readBytesAt, and_assoc]
 
@@ -1385,11 +1385,11 @@ theorem unlink_orders (data : ByteArray) (size : data.size = 896) (slot : UInt64
     (relink (partnerOf data slot) NONE)).words) _
   cases hit : (partnerOf data slot).hit with
   | false =>
-    simp only [whenWrites_words_false, DslLifecycle.applyWordsBytes, Bool.false_eq_true, if_false]
+    simp only [whenWrites_words_false, DslLifecycle.applyWordsBytes, Bool.false_eq_true, ite_false]
     exact ⟨rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
   | true =>
     obtain ⟨lt, -, is⟩ := partnerOf_hit data slot hit
-    simp only [whenWrites_words_true, if_true]
+    simp only [whenWrites_words_true, ite_true]
     have nat : (at_ data (orderAt slot)).link.toNat = (at_ data (orderAt slot)).link.toUInt64.toNat :=
       (UInt8.toNat_toUInt64 _).symm
     rw [nat, is]
@@ -1409,7 +1409,7 @@ theorem place_words (v : Placing) (now : UInt64) (i : Fin 1) :
   rfl
 
 theorem place_effect (data : ByteArray) (size : data.size = 896) (a : Ask) (small : a.slot < 8)
-    (slot8 : a.slot8.toNat = a.slot.toNat) (link : LinkOk data a) :
+    (_slot8 : a.slot8.toNat = a.slot.toNat) (link : LinkOk data a) :
     let s := Percolator.LimitBook.Audit.set (removed (view data).order a.slot.toNat) a.slot.toNat (orderOf a)
     OnlyOrders data (applyWordsBytes data (placeWords ⟨a, partnerOf data a.slot, newOf data a⟩))
       (if a.link = NONE then s else
@@ -1439,12 +1439,12 @@ theorem place_effect (data : ByteArray) (size : data.size = 896) (a : Ask) (smal
   · have off : (newOf data a).hit = false := by
       change (a.link != NONE) = false
       rw [none]; rfl
-    rw [off, if_pos none]
+    rw [off, ite_eq_left none]
     simp only [whenWrites_words_false, DslLifecycle.applyWordsBytes]
     exact both
   · have on : (a.link != NONE) = true := bne_iff_ne.mpr none
     have hit : (newOf data a).hit = true := on
-    rw [hit, if_neg none]
+    rw [hit, ite_eq_right none]
     simp only [whenWrites_words_true]
     obtain ⟨lt, ne, -⟩ := link none
     have nat : a.link.toNat = a.link.toUInt64.toNat := (UInt8.toNat_toUInt64 _).symm
@@ -1456,7 +1456,7 @@ theorem place_effect (data : ByteArray) (size : data.size = 896) (a : Ask) (smal
           (at_ data (orderAt a.link.toUInt64)).flags, (at_ data (orderAt a.link.toUInt64)).reserved1,
           (at_ data (orderAt a.link.toUInt64)).reserved2, (at_ data (orderAt a.link.toUInt64)).reserved3⟩ := by
       unfold newOf
-      simp only [on, if_true]
+      simp only [on, ite_true]
     have pre : (view data).order a.link.toUInt64.toNat = at_ data (orderAt a.link.toUInt64) := by
       rw [view_order, UInt64.ofNat_toNat]
     -- after the first two steps the linked order differs from the old one in its link at most
@@ -1465,7 +1465,7 @@ theorem place_effect (data : ByteArray) (size : data.size = 896) (a : Ask) (smal
       rw [both.2.2.2 _ lt8]
       simp only [s, removed_set]
       unfold Percolator.LimitBook.Audit.set
-      rw [if_neg other]
+      rw [ite_eq_right other]
       unfold unlinked
       cases linkedBack (view data).order a.slot.toNat with
       | none => exact ⟨_, pre⟩
@@ -1473,9 +1473,9 @@ theorem place_effect (data : ByteArray) (size : data.size = 896) (a : Ask) (smal
         dsimp only
         unfold Percolator.LimitBook.Audit.set
         by_cases same : a.link.toUInt64.toNat = j
-        · rw [if_pos same, ← same, pre]
+        · rw [ite_eq_left same, ← same, pre]
           exact ⟨NONE, rfl⟩
-        · rw [if_neg same]
+        · rw [ite_eq_right same]
           exact ⟨_, pre⟩
     obtain ⟨l, mid⟩ := mid
     have at2 : at_ d2 (orderAt a.link.toUInt64) = { at_ data (orderAt a.link.toUInt64) with link := l } := by
@@ -1531,7 +1531,7 @@ theorem place_safe : placeHandler.toUpdateN.Safe := by
   · refine whenWrites_fits (n := 896) (fun hit => ?_) f member
     have on : ((askOf x).link != NONE) = true := hit
     unfold relink newOf
-    simp only [on, if_true]
+    simp only [on, ite_true]
     exact setAt_room _ (link (bne_iff_ne.mp on)).1 _
 
 theorem place_bounded : placeHandler.toUpdateN.Bounded := by
@@ -1614,7 +1614,7 @@ theorem request_ok (d : Audit.Place) :
   exact ⟨fun ⟨kind, market, qty, limit, rest⟩ => ⟨market, qty, limit, kind, rest⟩,
     fun ⟨market, qty, limit, kind, rest⟩ => ⟨kind, market, qty, limit, rest⟩⟩
 
-theorem link_ok (d : Audit.Place) (small : d.req.slot.toNat < 8) :
+theorem link_ok (d : Audit.Place) (_small : d.req.slot.toNat < 8) :
     LinkOk (d.c.acctOrEmpty (d.key 0)).data (askOf d.inputs) ↔ GoodLink (view d.book.old.data).order d.req := by
   have here : ∀ l : UInt8, (view d.book.old.data).order l.toNat =
       at_ (d.c.acctOrEmpty (d.key 0)).data (orderAt l.toUInt64) := by

@@ -195,10 +195,10 @@ theorem filled_partner (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) :
   split
   · next gone =>
     refine ⟨?_, fun _ => ⟨?_, ?_, ?_⟩⟩
-    all_goals simp [Audit.set, other', self, gone]
+    all_goals simp [Audit.set, other', gone]
   · next rest =>
     refine ⟨?_, fun gone => absurd gone rest⟩
-    simp [Audit.set, other']
+    simp [Audit.set]
 
 /-- A fill takes the same amount off the live linked order of the same market; a partner that is used up is
 deactivated and both links are cleared. -/

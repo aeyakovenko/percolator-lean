@@ -64,7 +64,7 @@ theorem marketPrice_eq (buys : Bool) (mark limit slip : UInt64) (p : Nat) (posit
       all_goals simp only [max, UInt64.toNat_zero] at *
       all_goals omega
     · have exact_ : (mark.toNat + slip.toNat) % 2 ^ 64 = mark.toNat + slip.toNat := by omega
-      simp only [wraps, ↓reduceIte, sum, exact_]
+      simp only [exact_]
       repeat' split
       all_goals simp only [sum, exact_, UInt64.toNat_zero] at *
       all_goals omega
@@ -114,11 +114,11 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
       rw [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq]
       refine or_congr Iff.rfl ?_
       rcases stop with s | s
-      · rw [if_pos s, s]
+      · rw [ite_eq_left s, s]
         by_cases buys : r.buys = 0
         all_goals simp [buys, STOP]
       · have other : r.kind ≠ STOP := by rw [s]; decide
-        rw [if_neg other, if_pos s, beq_eq_false_iff_ne.mpr other]
+        rw [ite_eq_right other, ite_eq_left s, beq_eq_false_iff_ne.mpr other]
         by_cases buys : r.buys = 0
         all_goals simp [buys]
     rw [trigger]
@@ -182,7 +182,7 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
         unfold Triggered
         have no1 : r.kind ≠ STOP := by rw [trail]; decide
         have no2 : r.kind ≠ TAKE := by rw [trail]; decide
-        rw [Bool.or_eq_true, bne_iff_ne, if_neg no1, if_neg no2]
+        rw [Bool.or_eq_true, bne_iff_ne, ite_eq_right no1, ite_eq_right no2]
         refine or_congr Iff.rfl ?_
         dsimp only
         rw [← size]
