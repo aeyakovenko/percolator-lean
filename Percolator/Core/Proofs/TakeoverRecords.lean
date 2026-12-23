@@ -73,49 +73,49 @@ structure Amounts (h : Hit) (b : Between) : Prop where
   needed : h.needed = b.need.toNat
   qty : h.qty = b.qty.toNat
 
+/-- The words of `Hit` are the numbers that the calculation finds. -/
+theorem words_of {h : Hit} {held smallest need : UInt64}
+    (h1 : (Impl.TradeFill.worth h.side h.x.rawBasis).eval = .ok held)
+    (h2 : (Impl.Takeover.smallestPiece (termsOf h.m) h.m.liqFeeBps h.side).eval = .ok smallest)
+    (h3 : (Impl.Takeover.needed (termsOf h.m) h.m.liqFeeBps h.side held (h.x.cachedMm - h.x.lockedMm) smallest).eval =
+      .ok need) : h.held = held.toNat ∧ h.smallest = smallest.toNat ∧ h.needed = need.toNat := by
+  have held_ : h.held = held.toNat := (contracts_is h.m).trans (TradeFill.worth_ok h1).symm
+  have smallest_ : h.smallest = smallest.toNat := number_ok h2
+  refine ⟨held_, smallest_, ?_⟩
+  simp only [Impl.Takeover.needed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h3
+  obtain ⟨enough, h1, h2⟩ := h3
+  have enough_ : h.enough = enough.toNat := number_ok h1
+  have g := Settle.greatest_toNat smallest enough
+  have x := Settle.excess_toNat held (Impl.Settle.greatest smallest enough)
+  unfold Hit.needed
+  dsimp only
+  rw [held_, smallest_, enough_, ← h2]
+  by_cases c : Impl.Settle.excess held (Impl.Settle.greatest smallest enough) ≤ smallest
+  · rw [ite_eq_left c, ite_eq_left (by rw [UInt64.le_iff_toNat_le] at c; omega)]
+  · rw [ite_eq_right c, ite_eq_right (by rw [UInt64.le_iff_toNat_le] at c; omega), g]
+
 theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op : Opened h gains other o b)
     (t : Tidy h.x) (some : h.x.side ≠ SIDE_FLAT) : Amounts h b := by
   have e : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
-  have f := op.facts
   have s := op.steps
-  have units := units_of t
   obtain ⟨sc, su⟩ := side_of t some h.m
   have side : (inputOf h gains other).side = h.side := by
     unfold Input.side inputOf Hit.side
     dsimp only
     rw [e, sc, su]
-  have held : h.held = b.held.toNat := by
-    have := f.held
-    unfold inputOf at this
-    dsimp only at this
-    rw [e, sc, su, units] at this
-    rw [this]
-    exact contracts_is _
-  have smallest : h.smallest = b.smallest.toNat := by
-    have := s.smallest
-    rw [side] at this
-    exact number_ok this
-  have needed : h.needed = b.need.toNat := by
-    have := s.need
-    rw [side] at this
-    unfold inputOf at this
-    dsimp only at this
-    rw [e] at this
-    simp only [Impl.Takeover.needed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at this
-    obtain ⟨enough, h1, h2⟩ := this
-    have enough_ : h.enough = enough.toNat := number_ok h1
-    have g := Settle.greatest_toNat b.smallest enough
-    have x := Settle.excess_toNat b.held (Impl.Settle.greatest b.smallest enough)
-    unfold Hit.needed
-    dsimp only
-    rw [held, smallest, enough_, ← h2]
-    by_cases c : Impl.Settle.excess b.held (Impl.Settle.greatest b.smallest enough) ≤ b.smallest
-    · rw [ite_eq_left c, ite_eq_left (by rw [UInt64.le_iff_toNat_le] at c; omega)]
-    · rw [ite_eq_right c, ite_eq_right (by rw [UInt64.le_iff_toNat_le] at c; omega), g]
-  exact ⟨held, smallest, needed, by
+  have held := s.held.1
+  have need := s.need
+  have smallest := s.smallest
+  rw [side] at held need smallest
+  unfold inputOf at held need
+  dsimp only at held need
+  rw [e] at held need
+  rw [units_of t] at held
+  obtain ⟨a, b_, c⟩ := words_of held smallest need
+  exact ⟨a, b_, c, by
     unfold Hit.qty
-    rw [needed]
-    exact f.qty.1.symm⟩
+    rw [c]
+    exact op.facts.qty.1.symm⟩
 
 /-- A record afterwards, from what is stored, also if nothing is left of it. -/
 structure Now (l : Rec.Leg) (y : Position) : Prop where
