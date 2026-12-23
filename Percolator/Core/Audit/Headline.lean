@@ -43,6 +43,8 @@ WHAT IS LEFT, and is not a bug:
   those who trade in it, and that position's lock. Never another lock. Older markets are paid from free money first.
 * An unpaid gain in any active market with a young price (my own market too) holds off a takeover of my other positions
   until that position has less than three fifths of its margin. Traders of that other market carry this.
+* The first time somebody else's closed position cuts my side of a market, my maintenance margin there can rise, by at
+  most a millionth of a dollar per started 2 contracts. Covered to the last unit, I am short at the next call.
 * A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
 * At most 8 positions. -/
 set_option autoImplicit false
@@ -146,7 +148,8 @@ def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' :
     min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
-/-- **4d.** CreateMarket's margin rule makes a full lock cover five full price moves, and three fifths of it three. -/
+/-- **4d.** CreateMarket's margin rule makes a full lock cover five full price moves, and three fifths of it three. This
+    is about the rates; each margin and loss is also rounded, by millionths of a dollar. -/
 def MarginCoversMoves : Prop := ∀ (move mm liq : Nat), move ≤ 1500 →
   let swing := 5 * move + (move * move * 12 + 9999) / 10000
   swing + (liq + (liq * swing + 9999) / 10000) ≤ mm →
