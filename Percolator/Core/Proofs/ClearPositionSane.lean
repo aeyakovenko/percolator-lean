@@ -441,10 +441,20 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
     rw [other_market f hq e]
     exact r.sane.2.2 q hq
 
+theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
+    (r.after.acctOrEmpty q).lamports = (r.c.acctOrEmpty q).lamports := by
+  intro q hq
+  obtain ⟨p, -, -, now⟩ := f.portfolioAfter
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with rfl | rfl
+  · rw [f.marketAfter]
+  · rw [now]
+
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r => by
   obtain ⟨i, l, n', k, f⟩ := facts r
-  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, fun dx vault out => balanced f dx vault out, f.others,
+  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, fun dx vault out => balanced f dx vault out, (market_same f _ _).mpr f.isMarket,
+    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others,
     fun ps once all q hq => sums_after f ps once all q hq, fun p hp => portfolios_after f p hp,
     fun q hq => limits_after f q hq⟩
 

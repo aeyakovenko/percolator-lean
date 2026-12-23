@@ -10,23 +10,24 @@ open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.SaneStep
 
 /-- Sentence 5. -/
 theorem refusedChangesNothing : RefusedChangesNothing := fun c pid ms sg ix bounds => by
-  refine ⟨fun no => ?_, fun n => ?_, fun mkt first a w => ?_⟩
+  refine ⟨fun no => ?_, fun ok => ?_⟩
   · unfold clearOk Contract.succeeded at no
     unfold runClear executeChainTxn
     cases e : handle ACC_MEM_LO (serializeTx c ms sg ix pid) with
     | ok u post => simp [e] at no
     | err _ _ => simp only [e]
-  · refine Bool.eq_false_iff.mpr fun ok => n ?_
-    obtain ⟨_, ran, -⟩ := ran_of_ok ok
-    obtain ⟨_, _, _, _, _, _, rfl, -⟩ := did bounds ran
-    rfl
-  · refine Bool.eq_false_iff.mpr fun ok => ?_
-    obtain ⟨_, ran, -⟩ := ran_of_ok ok
-    obtain ⟨mkt', _, x, _, _, _, rfl, k0, -, saw, -, -, read, -⟩ := did bounds ran
-    obtain rfl : mkt' = mkt := Option.some.inj first
+  · obtain ⟨_, ran, -⟩ := ran_of_ok ok
+    obtain ⟨mkt, pfl, x, _, _, _, rfl, k0, k1, saw, -, sat, read, -⟩ := did bounds ran
+    have fits := Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
+      (bounds.2.1 pfl (List.mem_cons_of_mem _ List.mem_cons_self))
     have s := read.status
+    have size := read.size1
+    have owner : (x.acct 1).owner = x.pid := sat.owner
+    have tag := sat.tag _ _ rfl
     rw [saw.acct 0, k0] at s
-    exact s.elim a w
+    rw [saw.acct 1, k1] at size owner tag
+    refine ⟨mkt, pfl, rfl, ⟨_, owner.trans saw.program, ?_, tag, rfl⟩, s⟩
+    rw [← size, UInt64.toNat_ofNat_of_lt' fits]
 
 theorem term_le {a : Nat → Nat} {i n : Nat} (hi : i < n) : a i ≤ ((List.range n).map a).sum := by
   have h := sum_change (a := fun _ => 0) (b := fun j => if j = i then a i else 0) hi fun j ne => ite_eq_right ne
@@ -145,8 +146,8 @@ theorem itWorks : ItWorks := by
       exact absurd h (Nat.succ_ne_zero _).symm
   have count : 2 ≤ [mkt, pfl].length := Nat.le_refl _
   have saw := Saw.of_inputs (c := c) (sg := []) (ix := ix) (pid := pid) count
-  have run := fun a b => EntryWorks.entry_works (a := a) (b := b) (c := c) (ms := [mkt, pfl]) (sg := []) (ix := ix) (pid := pid) handler safe bounded
-    PErr.aliasedAccounts bounds count (by simpa using apart) (Nat.zero_le _)
+  have run := fun a b => EntryWorks.entry_works (a := a) (b := b) (c := c) (ms := [mkt, pfl]) (sg := []) (ix := ix)
+    (pid := pid) handler safe bounded PErr.aliasedAccounts bounds count (by simpa using apart) (Nat.zero_le _)
   dsimp only at run
   generalize Query.inputs c [mkt, pfl] [] ix pid (VerifiedHandler.prefixIndex 2 count) = x at saw run
   have keys := saw.keys
