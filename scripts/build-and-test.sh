@@ -14,6 +14,8 @@ lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.Ora
   Examples.Noop Percolator.Core.Check Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
 lake env lean -DwarningAsError=true Percolator/Core/Check.lean
 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean
+# the hygiene audit reads two namespaces; this reads every declaration of every module
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm
 # comes with the new Core: none of its sentences may read an old record
 if [ -f scripts/check_new_core_words.py ]; then python3 -B scripts/check_new_core_words.py; fi
