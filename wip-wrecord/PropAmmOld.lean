@@ -1,5 +1,7 @@
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Matchers.Audit.PropAmm
+import Percolator.Matchers.Proofs.PropAmmSetup
+import Percolator.Matchers.Proofs.PropAmmQuote
 
 /-!
 The promises of the old PropAMM (`Matchers/Audit/Matcher.lean`, `PropAmmInit.lean`, and the discount theorems of
@@ -8,6 +10,9 @@ The promises of the old PropAMM (`Matchers/Audit/Matcher.lean`, `PropAmmInit.lea
 Changed with Core's request, so restated on `MatcherRow`: the instruction is read at `16 + 48 j` (was `32 + 48 j`), the
 number at 8 (was 24); `takerBuys` replaces `mode` and `side`; `bandBps` replaces `maxMove`. Gone: the fields `mode`
 (in {0, 1, 4}) and the request flag "stale or winding down" (Core does not ask then).
+
+All four promises of `MatcherPromises` with their four witnesses, `PropAmmInit.Created` (`init_promise`, the whole
+context word by word) and the three discount theorems. M4 is `rejects`, for any number of accounts.
 -/
 set_option autoImplicit false
 
@@ -184,7 +189,7 @@ theorem update_promise (exactly : UpdateExactlyWhenAllowed) (effect : UpdateEffe
     · exact (congrArg Context.market7 after).trans rfl
     · omega
 
-/-! ### M4: refusals. Op 0 and the unknown opcodes need sentences that do not exist yet. -/
+/-! ### M4: refusals, for each call with its accounts -/
 
 theorem update_rejects (exactly : UpdateExactlyWhenAllowed) (d : Audit.Update)
     (bad : ¬ d.owner.signed ∨ d.owner.key ≠ (view d.context.old.data).owner) : ¬ d.ok ∧ d.committed = d.c := by
@@ -212,8 +217,213 @@ theorem paused_rejects (exactly : QuoteExactlyWhenAllowed) (d : Audit.Quote) (ba
     exact absurd ⟨post, run⟩ refused
   · rfl
 
+theorem two_of {α : Type} {l : List α} (h : l.length = 2) : ∃ a b, l = [a, b] := by
+  match l, h with
+  | [a, b], _ => exact ⟨a, b, rfl⟩
+
+theorem three_of {α : Type} {l : List α} (h : l.length = 3) : ∃ a b c, l = [a, b, c] := by
+  match l, h with
+  | [a, b, c], _ => exact ⟨a, b, c, rfl⟩
+
+/-! ### M1 and `PropAmmInit.Created`: what a successful setup did -/
+
+theorem init_promise (exactly : InitExactlyWhenAllowed) (effect : InitEffect) (d : Audit.Init) (ok : d.ok) :
+    d.context.key ≠ d.owner.key ∧ d.context.signed ∧ d.owner.signed ∧ d.context.writable ∧
+    d.context.old.owner = d.pid ∧ d.context.old.data.size = 272 ∧ d.context.old.lamports ≠ 0 ∧
+    byteArrayReadU32 d.context.old.data 0 = 0 ∧ 92 ≤ d.ix.size ∧ d.paused ≤ 1 ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧
+    d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧
+    (∀ i < 8, i < d.count.toNat ↔ d.market i ≠ 0) ∧
+    (∀ i < d.count.toNat, byteArrayReadU64 d.context.new.data (208 + 8 * i) = d.market i ∧
+      0 < byteArrayReadU64 d.context.new.data (208 + 8 * i)) ∧
+    -- the whole context, word by word
+    byteArrayReadU32 d.context.new.data 0 = Context.marker ∧
+    view d.context.new.data =
+      { status := 0, seq := 0, owner := d.owner.key, halfSpreadBps := d.halfSpread, impactBps := d.impact,
+        maxFillQty := d.maxFill, paused := d.paused, allowedCount := d.count, unused1 := 0, unused2 := 0,
+        unused3 := 0, market0 := d.market 0, market1 := d.market 1, market2 := d.market 2, market3 := d.market 3,
+        market4 := d.market 4, market5 := d.market 5, market6 := d.market 6, market7 := d.market 7 } ∧
+    (∀ i < 16, byteArrayReadU64 d.context.new.data (16 + 8 * i) = 0) ∧
+    d.context.new.data.size = d.context.old.data.size ∧
+    (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) ∧ d.calls = [] := by
+  obtain ⟨count, distinct, long, signs, writes, ⟨live, own, size, tag⟩, ownerSigns, paused, one, eight, half, low,
+    fill, _, listed⟩ := (exactly.2 d).1 ok
+  obtain ⟨⟨marker, whole, quotes⟩, data, only, silent⟩ := effect d ok
+  have apart : d.context.key ≠ d.owner.key := by
+    unfold Attempt.Distinct at distinct
+    obtain ⟨a, b, is⟩ := two_of count
+    intro same
+    have first : d.context.key = a.key := by
+      obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+      subst is; rfl
+    have second : d.owner.key = b.key := by
+      obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+      subst is; rfl
+    rw [is] at distinct
+    rw [first, second] at same
+    simp [same] at distinct
+  refine ⟨apart, signs, ownerSigns, writes, own, size, live, tag, long, paused, one, eight, half, low, fill, listed,
+    fun i inside => ?_, marker, whole, quotes, data.2.2, fun k other => only k (by simpa using other), silent⟩
+  have small : d.count.toNat ≤ 8 := UInt8.le_iff_toNat_le.mp eight
+  have word : byteArrayReadU64 d.context.new.data (208 + 8 * i) = d.market i := by
+    rcases i with _|_|_|_|_|_|_|_|i
+    · exact (congrArg Context.market0 whole :)
+    · exact (congrArg Context.market1 whole :)
+    · exact (congrArg Context.market2 whole :)
+    · exact (congrArg Context.market3 whole :)
+    · exact (congrArg Context.market4 whole :)
+    · exact (congrArg Context.market5 whole :)
+    · exact (congrArg Context.market6 whole :)
+    · exact (congrArg Context.market7 whole :)
+    · omega
+  refine ⟨word, ?_⟩
+  rw [word]
+  have nonzero := (listed i (by omega)).mp inside
+  exact UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun h => nonzero (UInt64.toNat_inj.mp h))
+
+/-! ### M4 as it was: any number of accounts -/
+
+theorem refused_unchanged {op : UInt8} {n : Nat} (d : Attempt entry op n) (no : ¬ d.ok) : d.committed = d.c := by
+  unfold Attempt.committed
+  split
+  · rename_i post run
+    exact absurd ⟨post, run⟩ no
+  · rfl
+
+theorem rejects (init : InitExactlyWhenAllowed) (update : UpdateExactlyWhenAllowed)
+    (quote : QuoteExactlyWhenAllowed) (three : OnlyThreeCalls) (op : UInt8) (d : Attempt entry op 0)
+    (bad : (op = 0 ∧ ∀ ctx owner rest, d.metas = ctx :: owner :: rest → ctx.key ∉ d.sg ∨ owner.key ∉ d.sg) ∨
+      (op = 1 ∧ ∀ ctx owner rest, d.metas = ctx :: owner :: rest →
+        owner.key ∉ d.sg ∨ owner.key ≠ (view (d.c.acctOrEmpty ctx.key).data).owner) ∨
+      (op = 2 ∧ ∀ ctx rest, d.metas = ctx :: rest → (view (d.c.acctOrEmpty ctx.key).data).paused ≠ 0) ∨
+      3 ≤ op.toNat) :
+    ¬ d.ok ∧ d.committed = d.c := by
+  have refused : ¬ d.ok := by
+    intro ok
+    obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+    rcases bad with ⟨rfl, h⟩ | ⟨rfl, h⟩ | ⟨rfl, h⟩ | big
+    case inr.inr.inr => exact three op _ big ok
+    case inl =>
+      have len := init.1 _ ok
+      obtain ⟨a, b, is⟩ := two_of len
+      subst is
+      have al := (init.2 ⟨c, pid, sg, ix, [a, b], cpi, linked, returns, Nat.le_refl 2, fits, opcode, policy,
+        unlinked⟩).1 ok
+      obtain ⟨_, _, _, signs, _, _, ownerSigns, _⟩ := al
+      exact (h a b [] rfl).elim (fun n => n signs) (fun n => n ownerSigns)
+    case inr.inl =>
+      have len := update.1 _ ok
+      obtain ⟨a, b, is⟩ := two_of len
+      subst is
+      have al := (update.2 ⟨c, pid, sg, ix, [a, b], cpi, linked, returns, Nat.le_refl 2, fits, opcode, policy,
+        unlinked⟩).1 ok
+      obtain ⟨_, _, _, _, _, signs, owner, _⟩ := al
+      exact (h a b [] rfl).elim (fun n => n signs) (fun n => n owner.symm)
+    case inr.inr.inl =>
+      have len := quote.1 _ ok
+      obtain ⟨a, b, e, is⟩ := three_of len
+      subst is
+      have al := (quote.2 ⟨c, pid, sg, ix, [a, b, e], cpi, linked, returns, Nat.le_refl 3, fits, opcode, policy,
+        unlinked⟩).1 ok
+      obtain ⟨_, _, _, _, _, paused, _⟩ := al
+      exact h a [b, e] rfl paused
+  exact ⟨refused, refused_unchanged d refused⟩
+
+/-! ### The four witnesses, from the `ExactlyWhenAllowed` sentences and concrete inputs -/
+
+open Percolator.PropAmm.Proofs (setup attempt quoting setup_allowed progKey contextKey ownerKey)
+
+def Live (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
+
+theorem live_of (l : List ChainAcct) (all : ∀ a ∈ l, a.lamports ≠ 0) (ms : List TxAccMeta) :
+    Live (WitnessAuto.mkChain 10 l) ms := by
+  intro k _ a found
+  rw [WitnessAuto.mkChain_accts] at found
+  exact all a (List.mem_of_find?_eq_some found)
+
+theorem init_nv (init : InitExactlyWhenAllowed) : ∃ d : Audit.Init, Live d.c d.metas ∧ d.ok := by
+  refine ⟨setup, live_of _ (fun a m => ?_) _, (init.2 _).2 setup_allowed⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl <;> exact (by decide)
+
+theorem attempt_allowed : attempt.Allowed := by
+  unfold Audit.Update.Allowed Attempt.Distinct IsContext IsRecord
+  refine ⟨rfl, by decide +kernel, by decide +kernel, rfl, ⟨by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel⟩, .head _, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel⟩
+
+theorem attempt_live : Live attempt.c attempt.metas := by
+  refine live_of _ (fun a m => ?_) _
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl <;> exact (by decide)
+
+theorem update_nv (update : UpdateExactlyWhenAllowed) : ∃ d : Audit.Update, Live d.c d.metas ∧ d.ok :=
+  ⟨attempt, attempt_live, (update.2 _).2 attempt_allowed⟩
+
+theorem rejects_nv (update : UpdateExactlyWhenAllowed) : ∃ good bad : Audit.Update,
+    bad.c = good.c ∧ bad.pid = good.pid ∧ bad.metas = good.metas ∧ bad.sg = [] ∧ good.ok ∧ ¬ bad.ok ∧
+    bad.committed = bad.c := by
+  let bad : Audit.Update :=
+    { c := attempt.c, pid := attempt.pid, sg := [], ix := attempt.ix, metas := attempt.metas, cpi := attempt.cpi,
+      linked := attempt.linked, returns := attempt.returns, enough := attempt.enough,
+      fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 2 ≤ _ by decide) (by decide) fun m member =>
+        Nat.le_trans (by
+          revert m
+          decide +kernel : ((WitnessAuto.mkChain 10 [Percolator.PropAmm.Proofs.contextAcct,
+            Percolator.PropAmm.Proofs.ownerAcct]).acctOrEmpty
+            m.key).data.size ≤ 10_000) (by decide),
+      opcode := attempt.opcode, policy := attempt.policy, unlinked := attempt.unlinked }
+  have no := update_rejects update bad (Or.inl (show bad.owner.key ∉ ([] : List Pubkey) from List.not_mem_nil))
+  exact ⟨attempt, bad, rfl, rfl, rfl, rfl, (update.2 _).2 attempt_allowed, no.1, no.2⟩
+
+theorem quoting_allowed : quoting.Allowed := by
+    unfold Audit.Quote.Allowed Attempt.Distinct IsContext IsRecord
+    refine ⟨rfl, by decide +kernel, by decide +kernel, rfl,
+      ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel, fun j small => ?_⟩
+    have one : quoting.count = 1 := by decide +kernel
+    obtain rfl : j = 0 := by omega
+    unfold Audit.Quote.Answerable Audit.Quote.Listed
+    exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, ⟨0, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
+
+theorem quote_nv (exactly : QuoteExactlyWhenAllowed) (effect : QuoteEffect) (good : QuoteGood) :
+    ∃ (d : Audit.Quote) (preSeq : UInt64), Live d.c d.metas ∧ d.ok ∧
+      let c' := view d.context.new.data
+      1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
+      byteArrayReadU32 d.context.new.data 0 = Context.marker ∧ c'.status = 0 ∧ c'.seq = preSeq + 1 ∧
+      (∀ j < d.count, 0 < quotePrice d.context.new.data j ∧ quotePrice d.context.new.data j ≤ MAX_PRICE ∧
+        quoteQty d.context.new.data j ≤ (d.ask j).qty) ∧
+      0 < quoteQty d.context.new.data 0 ∧ (∀ k, k ≠ d.context.key → d.committed.acctOrEmpty k = d.c.acctOrEmpty k) := by
+  have ok : quoting.ok := (exactly.2 _).2 quoting_allowed
+  obtain ⟨_, _, _, _, one, eight, room, _, _, marker, status, seq, asks, _, _, _, _, _, _, _, others⟩ :=
+    quote_promise exactly effect good quoting ok
+  have live : Live quoting.c quoting.metas := by
+    refine live_of _ (fun a m => ?_) _
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl <;> exact (by decide)
+  refine ⟨quoting, quoting.number - 1, live, ok, one, eight, room, marker, status,
+    seq.trans (UInt64.sub_add_cancel _ _).symm, fun j inside => ?_, ?_, others⟩
+  · obtain ⟨_, _, _, p0, p1, _, _, qa, _⟩ := asks j inside
+    exact ⟨p0, p1, qa⟩
+  · obtain ⟨some_, asked, _, _, _, _, filled, _⟩ := asks 0 (by omega)
+    obtain ⟨_, _, _, _, _, _, _, _, _, maxFill, _⟩ := (exactly.2 _).1 ok
+    rw [filled]
+    show (0 : UInt64) < if (quoting.ask 0).qty ≤ quoting.settings.maxFillQty then (quoting.ask 0).qty
+      else quoting.settings.maxFillQty
+    split
+    · exact some_
+    · exact maxFill
+
 #print axioms quote_promise
 #print axioms update_promise
 #print axioms update_rejects
 #print axioms paused_rejects
+#print axioms init_promise
+#print axioms rejects
+#print axioms init_nv
+#print axioms update_nv
+#print axioms rejects_nv
+#print axioms quote_nv
 end PropAmmOld
