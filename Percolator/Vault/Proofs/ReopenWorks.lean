@@ -66,7 +66,8 @@ private theorem works (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : Lis
         UpToDate c (keyAt c (ms.getD 0 ⟨default, false⟩).key PvOff.percProg) (ms.getD 1 ⟨default, false⟩).key
           ((ms.drop 5).map (·.key)))) :
     ∃ after, RanCalling reopenEntry c ms sg ix pid after [] := by
-  obtain ⟨-, count, writable0, writable4, isVault, ⟨-, portfolioIs, portfolioOwner, pflSize, pflTag⟩, matcher, context, authority,
+  obtain ⟨-, count, writable0, writable4, isVault, ⟨-, portfolioIs, portfolioOwner, pflSize, pflTag⟩, matcher, context,
+    authority,
     ctxOwner, ctxSize, ctxTag, live0, live4⟩ := accounts
   dsimp only at isVault portfolioIs portfolioOwner pflSize pflTag matcher context authority ctxOwner ctxSize ctxTag
   dsimp only at live0 live4 writable0 writable4
