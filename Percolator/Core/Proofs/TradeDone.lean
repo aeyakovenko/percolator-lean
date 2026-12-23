@@ -156,6 +156,10 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
   records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b
   markets : ∀ f ∈ d.fills, MarketOf d.before d.pid d.dex f.market ∧
     (f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
+  /-- No market that one of the two holds has the number of another traded market. -/
+  numbers : ∀ p ∈ [d.a, d.b], ∀ f ∈ d.fills, ∀ l ∈ positions d.before p, l.market ≠ f.market →
+    l.marketId ≠ (f.m d.before).marketId
+  distinct : (d.fills.map fun f => (f.m d.before).marketId).Nodup
   header : ∀ f ∈ d.fills, Header d.before f
   fresh : Fresh d.before d.a (d.fills.map (·.market)) ∧ Fresh d.before d.b (d.fills.map (·.market))
   /-- Op 23: the maker is up to date everywhere, the traded markets too. -/

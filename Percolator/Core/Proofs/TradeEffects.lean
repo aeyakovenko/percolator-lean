@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeMoney
 import Percolator.Core.Proofs.TradeSides
+import Percolator.Core.Proofs.Share
 
 /-!
 # What an accepted fill did (on the calculation)
@@ -684,6 +685,50 @@ theorem fill_lent {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := Percolator.Core.Proofs.TradeBook.bookBoth_ok h10
   exact (book_lent h1).trans ((book_lent h2).trans ((pay_lent h3).trans (pay_lent h4)))
+
+/-- What the market owes changes by what the two traders' unpaid gains in it change. -/
+theorem fill_owed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    m'.pool.owed.toNat + a.unpaid.toNat + b.unpaid.toNat =
+      m.pool.owed.toNat + a'.unpaid.toNat + b'.unpaid.toNat := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+    pa, pb, -⟩ := (fill_ok h).parts
+  change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
+    .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
+  have owed := (book_both h10).2
+  have ua := pa.unpaid
+  have ub := pb.unpaid
+  have ca : (asTrader a).unpaid = a.unpaid := rfl
+  have cb : (asTrader b).unpaid = b.unpaid := rfl
+  rw [ca, cb] at owed
+  rw [ua, ub]
+  omega
+
+/-- A side keeps its share of units for a contract. -/
+theorem fill_shared {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b)
+    (long : Proofs.Share.Shared m.long.contracts.toNat m.long.units.toNat)
+    (short : Proofs.Share.Shared m.short.contracts.toNat m.short.units.toNat) :
+    Proofs.Share.Shared m'.long.contracts.toNat m'.long.units.toNat ∧
+      Proofs.Share.Shared m'.short.contracts.toNat m'.short.units.toNat := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+    -, -, -⟩ := (fill_ok h).parts
+  have bt := split_parts o.qty heldShort heldLong true
+  have bf := split_parts o.qty heldShort heldLong false
+  dsimp only at bt bf
+  simp only [ite_true, Bool.false_eq_true, ite_false] at bt bf
+  have down (s : Side) (u held : UInt64)
+      (w : held.toNat = Percolator.Core.Proofs.TradeSides.worth s.units.toNat s.contracts.toNat u.toNat) :
+      held.toNat = Proofs.Portfolio.contractsDown s u := by
+    rw [w]
+    unfold Percolator.Core.Proofs.TradeSides.worth Proofs.Portfolio.contractsDown
+    simp only [UInt64.le_iff_toNat_le]
+  have wl := sound.within.1
+  have ws := sound.within.2
+  exact ⟨(Proofs.Share.move_keeps_share mvL long (by omega) (down _ _ _ hl)
+      (UInt64.le_iff_toNat_le.mp (UInt64.le_iff_toNat_le.mpr bf.2.1))).1,
+    (Proofs.Share.move_keeps_share mvS short (by omega) (down _ _ _ hs)
+      (UInt64.le_iff_toNat_le.mp (UInt64.le_iff_toNat_le.mpr bt.2.1))).1⟩
 
 /-- **Gains: both or none** (6). After the booking the market has paid both traders' gains in it in full, or neither;
     what it owes is what its traders have not been paid. -/
