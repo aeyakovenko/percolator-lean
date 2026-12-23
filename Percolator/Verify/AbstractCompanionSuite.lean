@@ -53,7 +53,8 @@ theorem limitMatcher_place_requires_owner_signer (d : Place) (ok : d.ok) :
   ⟨allowed.2.2.2.1, allowed.2.2.2.2.1⟩
 
 /-- A fill needs a book, a portfolio of its owner that names it, and Percolator's `TradeWithMatcher` running. -/
-theorem limitMatcher_match_checks_lpPfl_and_caller (d : Quoting) (ok : d.ok) : IsBook d.book.old d.pid ∧ d.FromPercolator :=
+theorem limitMatcher_match_checks_lpPfl_and_caller (d : Quoting) (ok : d.ok) :
+    IsBook d.book.old d.pid ∧ d.FromPercolator :=
   have allowed := onlyIf.2.2.1 d ok
   ⟨allowed.2.2.2.2.2.2.1, allowed.2.2.2.2.2.2.2.1⟩
 

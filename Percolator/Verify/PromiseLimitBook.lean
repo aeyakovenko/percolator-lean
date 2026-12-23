@@ -92,7 +92,8 @@ theorem filled_unchanged (now : UInt64) (s : Orders) (i k : Nat) (q : UInt64) (e
   · simp only [set_other _ _ _ _ same, set_other _ _ _ _ other, ite_self]
 
 theorem answers_unchanged (now : UInt64) (k : Nat) (rows : List MatcherRow) :
-    ∀ (s s' : Orders) (quotes : List LimitBook.Quote), Answers now s rows quotes s' → (s k).active = 0 → s' k = s k := by
+    ∀ (s s' : Orders) (quotes : List LimitBook.Quote), Answers now s rows quotes s' → (s k).active = 0 →
+      s' k = s k := by
   induction rows with
   | nil =>
     intro s s' quotes run _

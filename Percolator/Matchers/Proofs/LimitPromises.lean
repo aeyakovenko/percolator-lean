@@ -2,8 +2,8 @@ import Percolator.Matchers.Proofs.LimitOwner
 
 /-! # Every sentence of the Limit order book's audit, proved of the declared handlers
 
-The sentences proved earlier are under the audit's names: `onlySixCalls`, `quoteWorks`, `limitAndSize`, `quoteGoodAnswer`,
-`linksAreMutual`, `ownerStays`, `neverGrows`, `neverBeyondSize`, `marketOrderPrice`. -/
+The sentences proved earlier are under the audit's names: `onlySixCalls`, `quoteWorks`, `limitAndSize`,
+`quoteGoodAnswer`, `linksAreMutual`, `ownerStays`, `neverGrows`, `neverBeyondSize`, `marketOrderPrice`. -/
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
