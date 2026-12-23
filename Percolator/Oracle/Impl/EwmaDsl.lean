@@ -280,7 +280,7 @@ structure InitOut where
   let rawMaxMove  ← loadU64 mData MktOff.maxMoveBps
   let tradeFeeBps ← loadU64 mData MktOff.tradeFeeBps
   let fundingCfg  ← loadU64 mData MktOff.fundingCfg
-  SolanaM.require (initMark >= BPS_DEN && initMark <= MAX_PRICE &&
+  SolanaM.require ((initMark == 0 || initMark >= BPS_DEN) && initMark <= MAX_PRICE &&
                    rawMaxMove >= 2 && rawMaxMove <= BPS_DEN &&
                    tradeFeeBps <= BPS_DEN &&
                    fundingCfg != 0) PErr.invalidParams
@@ -361,7 +361,7 @@ structure InitOut where
       `0. cfg (W, S)` — fresh `376 B` account (`magic == 0`, zeroed via `zeroWords`)
       `1. ewoPda (R)` — non-signer SHA-256 PDA `["ewo", cfg.key, pdaBump]` matching `mkt.oracleAuth`
       `2. percProg (R, executable)` — Percolator core program ID (`!= progId`)
-      `3. mkt (R)` — active Percolator `Market` (`fundingCfg != 0`, `rawMaxMove >= 2`, `markPrice >= BPS_DEN`)
+      `3. mkt (R)` — active Percolator `Market` (`fundingCfg != 0`, `rawMaxMove >= 2`, `markPrice` 0 or `>= BPS_DEN`)
       `4. liveFeed (R)` — immutable live oracle feed account (`Custom` / `PythV2` / `Chainlink` / `Switchboard`)
       `5. settleFeed (R, optional)` — immutable terminating settlement feed (defaults to `liveFeed` if `n == 5`)
     Instruction data (`>= 72 B`, optional `+32 B` `liveFeedId` @ 72, optional `+32 B` `settleFeedId` @ 104):
@@ -441,8 +441,12 @@ already past the edge in the direction of the push stays where it is. -/
 /-- The price decision of Op 1. Straight-line: every case is computed, then one is chosen. -/
 @[inline] def crankPlan (i : CrankIn) : Query.Scalar CrankOut := do
   let m := i.mkt
-  Query.Scalar.require (m.mark >= BPS_DEN && m.mark <= MAX_PRICE &&
+  -- A mark of 0 is a market without a price yet.
+  Query.Scalar.require ((m.mark == 0 || m.mark >= BPS_DEN) && m.mark <= MAX_PRICE &&
     m.maxMove >= 2 && m.maxMove <= BPS_DEN) PErr.invalidParams
+  -- Without a price yet: only an empty market, and never a first price below $0.01.
+  Query.Scalar.require (m.mark != 0 || (m.empty && (i.state == STATE_SETTLING || i.feed.price >= BPS_DEN)))
+    PErr.invalidParams
   -- One step per slot.
   Query.Scalar.require (i.slot > m.lastSlot) OErr.feedStale
   let allowed ← Query.Scalar.mulDiv m.mark

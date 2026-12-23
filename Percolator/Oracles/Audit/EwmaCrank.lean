@@ -53,11 +53,11 @@ def nudge (i : CrankIn) : Nat :=
 def halfBand (i : CrankIn) : Nat := i.cfg.lastLive.toNat * i.cfg.band.toNat / 10000
 
 /-- **Only one step per slot, and only from a sane market.** The crank is refused if the mark is
-below $0.01 or above the largest price, if `maxMove` is outside 2 to 10000, or if the market's
-price was already updated in this slot. -/
+between 0 (no price yet) and $0.01 or above the largest price, if `maxMove` is outside 2 to 10000, or if the market's
+price was already updated in this slot, and also if it has open positions and no price. -/
 def Refusals : Prop :=
   ∀ i o, (crankPlan i).eval = .ok o →
-    BPS_DEN ≤ i.mkt.mark ∧ i.mkt.mark ≤ MAX_PRICE ∧
+    (i.mkt.mark = 0 ∧ i.mkt.empty = true ∨ BPS_DEN ≤ i.mkt.mark) ∧ i.mkt.mark ≤ MAX_PRICE ∧
     2 ≤ i.mkt.maxMove ∧ i.mkt.maxMove ≤ BPS_DEN ∧ i.mkt.lastSlot < i.slot
 
 /-- While settling, the feed and the premium are ignored: the mark steps to the settled price, and
@@ -67,8 +67,8 @@ def SettlingStepsToSettledPrice : Prop :=
     Steps i i.cfg.settled o.mark ∧ (o.done = true ↔ o.mark = i.cfg.settled) ∧
     o.fresh = false ∧ o.lastLive = i.cfg.lastLive
 
-/-- With a usable quote the mark steps towards it (never below $0.01), and that price is recorded
-as the last live price. -/
+/-- With a usable quote the mark steps towards it, and that price is recorded as the last live price.
+Below $0.01 the target is $0.01: the mark then stays there and is not the feed's price. -/
 def UsableQuoteStepsToFeed : Prop :=
   ∀ i o, i.state = STATE_LIVE → Usable i → (crankPlan i).eval = .ok o →
     o.lastLive = max i.feed.price BPS_DEN ∧ o.fresh = true ∧ o.done = false ∧
@@ -115,6 +115,14 @@ def MarkStaysInRange : Prop :=
     (i.feed.fresh = true → i.feed.price ≤ MAX_PRICE) →
     (crankPlan i).eval = .ok o → BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE
 
+/-- **The first price of a market is exactly the feed's price**, without the move limit. A feed
+below $0.01 gives no first price: the crank is refused. A settling market takes the settled price.
+With the feed down there is no first price. -/
+def FirstPrice : Prop :=
+  ∀ i o, i.mkt.mark = 0 → (crankPlan i).eval = .ok o →
+    (i.state = STATE_SETTLING ∧ o.mark = i.cfg.settled) ∨
+    (i.state ≠ STATE_SETTLING ∧ Usable i ∧ BPS_DEN ≤ i.feed.price ∧ o.mark = i.feed.price)
+
 structure CrankPromises : Prop where
   refusals   : Refusals
   settling   : SettlingStepsToSettledPrice
@@ -123,5 +131,6 @@ structure CrankPromises : Prop where
   noRepeat   : FeedDownNeverRepeatsThePrice
   drift      : FeedDownDriftsWithPremium
   inRange    : MarkStaysInRange
+  firstPrice : FirstPrice
 
 end Percolator.Oracles.Audit.EwmaCrank

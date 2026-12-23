@@ -680,7 +680,7 @@ private theorem initEwma_ok_preconds
         (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3)) MktOff.tradeFeeBps
       let fundingCfg ← loadU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest) sg) 3)) MktOff.fundingCfg
-      SolanaM.require (initMark >= BPS_DEN && initMark <= MAX_PRICE &&
+      SolanaM.require ((initMark == 0 || initMark >= BPS_DEN) && initMark <= MAX_PRICE &&
                        rawMaxMove >= 2 && rawMaxMove <= BPS_DEN &&
                        tradeFeeBps <= BPS_DEN &&
                        fundingCfg != 0) PErr.invalidParams

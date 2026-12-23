@@ -120,7 +120,7 @@ is built from the DSL handlers in `Percolator/Oracle/Impl/EwmaDsl.lean`.
 [`EwmaDslEq.lean`](Proofs/EwmaDslEq.lean) proves each handler equal, on every input and `SvmState`, to its
 straight-line load/store form, and the handler promises rewrite with those equalities. The pinned certified ELF artifacts in [`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) are:
 - `build/oracle_adapter.so`: `25,216 B`, SHA-256 `c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9`
-- `build/ewma_oracle.so`: `64,608 B`, SHA-256 `be12538f69a8e9e031f7bed825c10062700e4927451362395f2610f5eb2bdfa1`
+- `build/ewma_oracle.so`: `65184 B`, SHA-256 `ac8154da12b17485d63c0b5bb5d960f7c2e47ad79d45d873fee3aec69a24bb13`
 
 *Deployment note:* These hashes pin the current repository source and certified artifacts on `main`. Historical devnet/mainnet deployments from earlier revisions (such as earlier r16 builds) may have different ELF bytes; always compare on-chain programdata SHA-256 against the exact pinned hashes above before relying on these proofs for a live deployment.
 

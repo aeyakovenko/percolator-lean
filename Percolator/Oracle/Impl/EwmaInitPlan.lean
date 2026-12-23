@@ -42,8 +42,8 @@ structure InitMkt where
 
 /-- Accepts the choices for this market, and returns the funding decay in slots. -/
 @[inline] def initPlan (a : InitArgs) (m : InitMkt) : Query.Scalar UInt64 := do
-  -- the market: price and step in the range a crank accepts
-  Query.Scalar.require (m.mark >= BPS_DEN && m.mark <= MAX_PRICE &&
+  -- the market: no price yet (0), or price and step in the range a crank accepts
+  Query.Scalar.require ((m.mark == 0 || m.mark >= BPS_DEN) && m.mark <= MAX_PRICE &&
     m.maxMove >= 2 && m.maxMove <= BPS_DEN) PErr.invalidParams
   -- margins and the after-hours band (#385)
   Query.Scalar.require (m.mmBps <= m.imBps && m.imBps <= BPS_DEN) PErr.invalidParams
