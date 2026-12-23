@@ -25,14 +25,12 @@ open Percolator.Core.Proofs.TradeSignedDone (seen fillOf fills_are rest_keys)
 open Percolator.Core.Proofs.TradeSignedAfter (isLook)
 open Percolator.Core.Proofs.CheckedCall (Listed)
 
-/-- What has to be true of the world, as far as the first pass asks. `dexSol`: the dex account holds SOL, as every
-    account of a program on a chain does. -/
+/-- What has to be true of the world, as far as the first pass asks. -/
 structure Ready11 (t : Call) (vault : Pubkey) : Prop where
   accounts : t.Accounts
   sane : Sane t.c t.pid t.dex.key
   backed : VaultCovers t.c t.pid t.dex.key vault
   once : (t.metas.map (·.key)).Nodup
-  dexSol : (t.c.acctOrEmpty t.dex.key).lamports ≠ 0
   fresh : ∀ p ∈ [t.buyer.key, t.seller.key], Fresh t.c p (t.fills.map (·.market))
   few : t.fills.length ≤ 8
 
@@ -44,15 +42,16 @@ theorem read_works (g : Ready11 t vault) (count : 5 ≤ t.metas.length) :
         (seen t count) = .ok a ∧
       a.capT = (portfolioAt t.c t.buyer.key).capital ∧ a.capM = (portfolioAt t.c t.seller.key).capital := by
   obtain ⟨two, people, -, wA, wB, -, -, dex, isA, isB, signA, ownA, signB, ownB, -⟩ := g.accounts
-  have solA := g.sane.2.2.2 t.buyer.key (.inr isA)
-  have solB := g.sane.2.2.2 t.seller.key (.inr isB)
+  have solA := g.sane.2.2.2 t.buyer.key (.inr (.inr isA))
+  have solB := g.sane.2.2.2 t.seller.key (.inr (.inr isB))
   have specs : ∀ p ∈ call.reads.specs, p.2.Sat (seen t count) p.1 := by
     intro p hp
     change p ∈ [(0, Impl.TradeRecords.dexSpec), (1, Impl.TradeRecords.portfolioSpec),
       (2, Impl.TradeRecords.portfolioSpec)] at hp
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl
-    · exact CheckedCall.dex_ok (x := seen t count) (i := 0) dex rfl g.dexSol
+    · exact CheckedCall.dex_ok (x := seen t count) (i := 0) dex rfl
+        (g.sane.2.2.2 _ (.inl ⟨rfl, dex.1, dex.2.1, dex.2.2⟩))
     · exact CheckedCall.portfolio_ok (x := seen t count) (i := 1) (dex := t.dex.key) isA rfl solA wA
     · exact CheckedCall.portfolio_ok (x := seen t count) (i := 2) (dex := t.dex.key) isB rfl solB wB
   refine ⟨⟨(portfolioAt t.c t.buyer.key).capital, (portfolioAt t.c t.seller.key).capital, 0⟩, ?_, rfl, rfl⟩
@@ -218,7 +217,7 @@ theorem before_ok (g : Ready11 t vault) (count : 5 ≤ t.metas.length) :
     omega
   · have f := each e mem
     exact CheckedCall.admit_ok (d := 0) rfl rfl f.acct f.fresh f.written f.market
-      (g.sane.2.2.2 _ (.inl f.market))
+      (g.sane.2.2.2 _ (.inr (.inl f.market)))
   · rw [idIs e mem]
     exact (each e mem).number
   · exact BeforeWorks.good_of g.sane isA
@@ -256,7 +255,7 @@ theorem before_ok (g : Ready11 t vault) (count : 5 ≤ t.metas.length) :
       BeforeWorks.fresh_held g.sane isP f.acct f.market (fun j lt used id => L.key inRest lt used id)
         (fun l mine at_ => by
           have h := g.fresh p hp l mine (at_ ▸ out)
-          exact ⟨h.1, h.2.1, h.2.2⟩) free
+          exact ⟨fun ne => ⟨h.1 ne, h.2.1, h.2.2.1⟩, h.2.2.2.1, h.2.2.2.2⟩) free
     have upA := up _ isA List.mem_cons_self A c.read.capT (by rw [readIs, capT])
     have upB := up _ isB (List.mem_cons_of_mem _ List.mem_cons_self) B c.read.capM (by rw [readIs, capM])
     obtain ⟨x, okX, isX⟩ := BeforeWorks.look_credit g.sane f.acct f.market (one e inRest)
