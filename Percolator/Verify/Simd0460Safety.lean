@@ -4,12 +4,9 @@ import Percolator.Core.Impl.VaultPayoutsDsl
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Proofs.SimpleOpsDsl
 import Percolator.Governance.Proofs.Decide
-import Percolator.Governance.Proofs.Helpers
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.ClaimResolvedDslSpec
 import Percolator.Verify.InsuranceContract
-import Percolator.Verify.PromiseVaultDelayedExitFwd
-import Percolator.Verify.PromiseVaultPayFwd
 import Percolator.Verify.PromiseWindDown
 import Percolator.RewardModule
 
@@ -21,12 +18,10 @@ read safety and growth-reserve poisoning invariance across Percolator (imports
 `Percolator.Verify.Simd0460DslSafety` for all `VerifiedHandlerEv` proofs):
 1. `GrowthReserveIndependent` over `serializeTx` (`poisonSlotGrowthReserve`) for the enumerated Core
    `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `VerifiedCloseHandlerSilent`
-   handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 10, Insurance Ops 2, 3, 4
-   (`Withdraw`, `CloseReceipt`, `RequestWithdraw`), and PercolatorVault Ops 3, 5, 6
-   (`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`).
+   handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 9, and Insurance Ops 2, 3, 4
+   (`Withdraw`, `CloseReceipt`, `RequestWithdraw`).
 2. Standalone `Simd0460.StrictM` guard-pattern models mirroring each `#235` guarded site's exact
-   `dataLen` check and read offset/width (Core Op 19 magic, Vault Op 3 `vaultPfl`, Vault Op 4
-   `vaultFeeTok`, Vault Op 9 `dex.quoteMint` 32B & `vaultPfl`, Reward Op 2 `targetEscrow`,
+   `dataLen` check and read offset/width (Core Op 19 magic, Reward Op 2 `targetEscrow`,
    Insurance `pool` `>= InsPoolOff.size`) — proving `StrictDataReadSafe` and clean error rejection
    on short accounts (guard-pattern models, not direct `SolanaM → StrictM` compiler refinement).
 3. Concrete distinguishing witness (`simd0460_unguarded_faults_guarded_safe`) proving unguarded
@@ -42,7 +37,7 @@ namespace Percolator.Verify.Simd0460Safety
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.Simd0460
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.Core.Impl Percolator.Governance.Impl Percolator.GovernanceModule
+open Percolator Percolator.Core.Impl Percolator.GovernanceModule
 
 /-! ### 1. Growth-Reserve Poisoning Invariance & Guarded `StrictM` Combinators -/
 
@@ -79,47 +74,6 @@ def strictSizeEqWord (slot : AccountView) (sz off errSize : UInt64) : StrictM UI
   let dlen ← StrictM.dataLen slot
   StrictM.require (dlen == sz) errSize
   StrictM.loadU64 (AccountView.dataPtr slot) off
-
-/-- Unconditional `StrictDataReadSafe` + exact short-account rejection for `strictSizeEqWord`. -/
-theorem strictSizeEqWord_safe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (sz off errSize : UInt64) (hFit : off.toNat + 8 ≤ sz.toNat) (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe (strictSizeEqWord (b.slotPtr k) sz off errSize) st ∧
-    ((b.acct k).data.size ≠ sz.toNat → (b.acct k).data.size < 2 ^ 64 →
-      strictSizeEqWord (b.slotPtr k) sz off errSize st = .err (.programError errSize) st) := by
-  have hDec := StrictDecodes.ofTxSlotBundle b (fun _ : Unit => k) (fun _ => hkNd) (Nat.zero_le _) delta
-  have hSz := hDec.size ()
-  change StrictM.dataLen (b.slotPtr k) (StrictState.ofSerializeTx c ms sg ix pid delta) =
-    .ok (UInt64.ofNat (b.acct k).data.size) (StrictState.ofSerializeTx c ms sg ix pid delta) at hSz
-  constructor
-  · by_cases hEq : (UInt64.ofNat (b.acct k).data.size == sz) = true
-    · have hEq' : UInt64.ofNat (b.acct k).data.size = sz := beq_iff_eq.mp hEq
-      have hFits : Query.Fits (Query.inputs c ms sg ix pid (fun _ : Unit => k)) () off 8 := by
-        unfold Query.Fits AccountRegion.fits
-        change off.toNat + 8 ≤ (UInt64.ofNat (b.acct k).data.size).toNat
-        rw [hEq']
-        exact hFit
-      refine strictDataReadSafe_of_ok (v := byteArrayReadU64 (b.acct k).data off.toNat)
-        (st' := StrictState.ofSerializeTx c ms sg ix pid delta) ?_
-      simp only [strictSizeEqWord, Bind.bind, StrictM.bind, hSz, StrictM.require, hEq, ↓reduceIte,
-        StrictM.pure]
-      exact hDec.word () off hFits
-    · have hFalse : (UInt64.ofNat (b.acct k).data.size == sz) = false := Bool.eq_false_iff.mpr hEq
-      refine strictDataReadSafe_of_programError (code := errSize)
-        (st' := StrictState.ofSerializeTx c ms sg ix pid delta) ?_
-      simp only [strictSizeEqWord, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
-        Bool.false_eq_true, ↓reduceIte, StrictM.fail]
-  · intro hNe hLt64
-    have hFalse : (UInt64.ofNat (b.acct k).data.size == sz) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro hEq
-      have hNat := congrArg UInt64.toNat hEq
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt64] at hNat
-      exact hNe hNat
-    simp only [strictSizeEqWord, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
-      Bool.false_eq_true, ↓reduceIte, StrictM.fail]
 
 /-- Min-size guarded `StrictM` word load (e.g. SPL token `dataLen >= 165` before offset 64). -/
 def strictSizeGeWord (slot : AccountView) (minSz off errSize : UInt64) : StrictM UInt64 := do
@@ -168,66 +122,7 @@ theorem strictSizeGeWord_safe {c : Chain} {ms : List TxAccMeta}
     simp only [strictSizeGeWord, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
       Bool.false_eq_true, ↓reduceIte, StrictM.fail]
 
-/-- Exact-size guarded `StrictM` 32-byte pubkey load: checks `dataLen == sz` before reading
-    32 bytes at `off` (used by Vault Op 9 `dex.quoteMint` guard model). -/
-def strictSizeEqPubkey (slot : AccountView) (sz off errSize : UInt64) : StrictM Pubkey := do
-  let dlen ← StrictM.dataLen slot
-  StrictM.require (dlen == sz) errSize
-  StrictM.loadPubkey (AccountView.dataPtr slot) off
-
-/-- Unconditional `StrictDataReadSafe` + exact short-account rejection for `strictSizeEqPubkey`. -/
-theorem strictSizeEqPubkey_safe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (sz off errSize : UInt64) (hFit : off.toNat + 32 ≤ sz.toNat) (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe (strictSizeEqPubkey (b.slotPtr k) sz off errSize) st ∧
-    ((b.acct k).data.size ≠ sz.toNat → (b.acct k).data.size < 2 ^ 64 →
-      strictSizeEqPubkey (b.slotPtr k) sz off errSize st = .err (.programError errSize) st) := by
-  have hDec := StrictDecodes.ofTxSlotBundle b (fun _ : Unit => k) (fun _ => hkNd) (Nat.zero_le _) delta
-  have hSz := hDec.size ()
-  change StrictM.dataLen (b.slotPtr k) (StrictState.ofSerializeTx c ms sg ix pid delta) =
-    .ok (UInt64.ofNat (b.acct k).data.size) (StrictState.ofSerializeTx c ms sg ix pid delta) at hSz
-  constructor
-  · by_cases hEq : (UInt64.ofNat (b.acct k).data.size == sz) = true
-    · have hEq' : UInt64.ofNat (b.acct k).data.size = sz := beq_iff_eq.mp hEq
-      have hFits : Query.Key.fits (Query.inputs c ms sg ix pid (fun _ : Unit => k)) (.field () off) := by
-        unfold Query.Key.fits Query.Fits AccountRegion.fits
-        change off.toNat + 32 ≤ (UInt64.ofNat (b.acct k).data.size).toNat
-        rw [hEq']
-        exact hFit
-      have hLd := hDec.key (.field () off) hFits
-      change StrictM.loadPubkey (AccountView.dataPtr (b.slotPtr k) + off) 0
-          (StrictState.ofSerializeTx c ms sg ix pid delta) =
-        .ok (Query.Key.get (Query.inputs c ms sg ix pid (fun _ : Unit => k)) (.field () off))
-          (StrictState.ofSerializeTx c ms sg ix pid delta) at hLd
-      have hLdOff : StrictM.loadPubkey (AccountView.dataPtr (b.slotPtr k)) off
-          (StrictState.ofSerializeTx c ms sg ix pid delta) =
-        .ok (Query.Key.get (Query.inputs c ms sg ix pid (fun _ : Unit => k)) (.field () off))
-          (StrictState.ofSerializeTx c ms sg ix pid delta) := by
-        simpa [StrictM.loadPubkey, StrictM.loadWith, u64_add_0] using hLd
-      refine strictDataReadSafe_of_ok
-        (v := Query.Key.get (Query.inputs c ms sg ix pid (fun _ : Unit => k)) (.field () off))
-        (st' := StrictState.ofSerializeTx c ms sg ix pid delta) ?_
-      simp only [strictSizeEqPubkey, Bind.bind, StrictM.bind, hSz, StrictM.require, hEq, ↓reduceIte,
-        StrictM.pure]
-      exact hLdOff
-    · have hFalse : (UInt64.ofNat (b.acct k).data.size == sz) = false := Bool.eq_false_iff.mpr hEq
-      refine strictDataReadSafe_of_programError (code := errSize)
-        (st' := StrictState.ofSerializeTx c ms sg ix pid delta) ?_
-      simp only [strictSizeEqPubkey, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
-        Bool.false_eq_true, ↓reduceIte, StrictM.fail]
-  · intro hNe hLt64
-    have hFalse : (UInt64.ofNat (b.acct k).data.size == sz) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro hEq
-      have hNat := congrArg UInt64.toNat hEq
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt64] at hNat
-      exact hNe hNat
-    simp only [strictSizeEqPubkey, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
-      Bool.false_eq_true, ↓reduceIte, StrictM.fail]
-
-/-! ### 2. Growth-Reserve Poisoning Invariance Across Core, Governance, Insurance & Vault -/
+/-! ### 2. Growth-Reserve Poisoning Invariance Across Core, Governance & Insurance -/
 
 theorem resolveMarket_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -384,36 +279,6 @@ theorem insuranceClose_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
   growthReserve_poison_invariant (Percolator.InsuranceModule.emptyReceipt c.slot).toUpdateN.read b index full
     hLen (Percolator.Insurance.Proofs.CloseRun.close_bounded _ _ hLen) k hkNd noise
 
-theorem vaultWithdraw_growthReserve_invariant (n : UInt64) {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.PercolatorVault.WithdrawPos → Fin ms.length)
-    (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
-    (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant (Percolator.PercolatorVault.withdrawAction n).read b index k noise :=
-  growthReserve_poison_invariant (Percolator.PercolatorVault.withdrawAction n).read b index full
-    hLen (Percolator.Verify.PromiseVaultPayFwd.withdrawVault_bounded n _ hLen) k hkNd noise
-
-theorem vaultRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.PercolatorVault.RequestPos → Fin ms.length)
-    (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
-    (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant Percolator.PercolatorVault.requestAction.read b index k noise :=
-  growthReserve_poison_invariant Percolator.PercolatorVault.requestAction.read b index full hLen
-    (Percolator.Verify.PromiseVaultDelayedExitFwd.requestWithdrawVault_bounded _ hLen) k hkNd noise
-
-theorem vaultCancel_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.PercolatorVault.CancelPos → Fin ms.length)
-    (full : ∀ j, b.nonDup (index j) = true) (hLen : 1 ≤ ix.size)
-    (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant Percolator.PercolatorVault.cancelAction.read b index k noise :=
-  growthReserve_poison_invariant Percolator.PercolatorVault.cancelAction.read b index full hLen
-    (Percolator.Verify.PromiseVaultDelayedExitFwd.cancelWithdrawVault_bounded _ hLen) k hkNd noise
-
 /-! ### 3. Standalone `#235` Guard-Pattern `StrictDataReadSafe` Models Under `Simd0460.StrictM`
 
 Each theorem below models the exact `dataLen` guard and subsequent read offset/width of a `#235`
@@ -484,61 +349,6 @@ theorem core_op19_closeAccount_strictDataReadSafe {c : Chain} {ms : List TxAccMe
     simp only [strictCoreOp19MagicGuard, Bind.bind, StrictM.bind, hSz, StrictM.require, hFalse,
       Bool.false_eq_true, ↓reduceIte, StrictM.fail]
 
-/-- Vault Op 3 (`WithdrawVault`): `vaultPfl` (`dataLen == PflOff.size`) before `totalIm` load. -/
-theorem vault_op3_withdraw_vaultPfl_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe
-      (strictSizeEqWord (b.slotPtr k) PflOff.size PflOff.totalIm Err.invalidAccountData) st ∧
-    ((b.acct k).data.size ≠ PflOff.size.toNat → (b.acct k).data.size < 2 ^ 64 →
-      strictSizeEqWord (b.slotPtr k) PflOff.size PflOff.totalIm Err.invalidAccountData st =
-        .err (.programError Err.invalidAccountData) st) :=
-  strictSizeEqWord_safe b k hkNd PflOff.size PflOff.totalIm Err.invalidAccountData (by decide) delta
-
-/-- Vault Op 4 (`TakeoverLiquidate`): `vaultFeeTok` (`dataLen >= 165`) before SPL `amount` load. -/
-theorem vault_op4_takeover_feeTok_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe
-      (strictSizeGeWord (b.slotPtr k) 165 64 Percolator.PercolatorVault.VErr.feeTokBad) st ∧
-    ((b.acct k).data.size < 165 →
-      strictSizeGeWord (b.slotPtr k) 165 64 Percolator.PercolatorVault.VErr.feeTokBad st =
-        .err (.programError Percolator.PercolatorVault.VErr.feeTokBad) st) :=
-  strictSizeGeWord_safe b k hkNd 165 64 Percolator.PercolatorVault.VErr.feeTokBad (by decide) delta
-
-/-- Vault Op 9 (`SettleMaturedWithdrawVault`) guard-pattern model: `dex` (`dataLen == Dex.size`)
-    before 32-byte `DexOff.quoteMint` (`Dex.quoteMintOff`, offset 8) load
-    (`PercolatorVault.lean:2171-2172`). -/
-theorem vault_op9_settleMatured_dex_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe
-      (strictSizeEqPubkey (b.slotPtr k) Dex.size Dex.quoteMintOff Err.invalidAccountData) st ∧
-    ((b.acct k).data.size ≠ Dex.size.toNat → (b.acct k).data.size < 2 ^ 64 →
-      strictSizeEqPubkey (b.slotPtr k) Dex.size Dex.quoteMintOff Err.invalidAccountData st =
-        .err (.programError Err.invalidAccountData) st) :=
-  strictSizeEqPubkey_safe b k hkNd Dex.size Dex.quoteMintOff Err.invalidAccountData (by decide) delta
-
-/-- Vault Op 9 (`SettleMaturedWithdrawVault`) guard-pattern model: `vaultPfl`
-    (`dataLen == PflOff.size`) before `PflOff.totalIm` load (`PercolatorVault.lean:2176-2177`). -/
-theorem vault_op9_settleMatured_vaultPfl_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (k : Fin ms.length) (hkNd : b.nonDup k = true)
-    (delta : Int := 0) :
-    let st := StrictState.ofSerializeTx c ms sg ix pid delta
-    StrictDataReadSafe
-      (strictSizeEqWord (b.slotPtr k) PflOff.size PflOff.totalIm Err.invalidAccountData) st ∧
-    ((b.acct k).data.size ≠ PflOff.size.toNat → (b.acct k).data.size < 2 ^ 64 →
-      strictSizeEqWord (b.slotPtr k) PflOff.size PflOff.totalIm Err.invalidAccountData st =
-        .err (.programError Err.invalidAccountData) st) :=
-  strictSizeEqWord_safe b k hkNd PflOff.size PflOff.totalIm Err.invalidAccountData (by decide) delta
-
 /-- Reward Op 2 (`SubmitBid`) guard-pattern model: `targetEscrow` (`dataLen >= 165`) before
     SPL `amount` load at offset 64. -/
 theorem reward_op2_submitBid_targetEscrow_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
@@ -591,7 +401,7 @@ private def witFullState : StrictState :=
        `StrictError.accessViolation` (`¬ StrictDataReadSafe`).
     3. Guarded Percolator SPL load (`strictSizeGeWord`, `minSz = 165`) returns a clean
        `StrictError.programError RErr.vaultMismatch` (`StrictDataReadSafe`).
-    4. Guarded Percolator `vaultPfl` load (`strictSizeEqWord`, `sz = PflOff.size`) returns a clean
+    4. Guarded Percolator portfolio load (`strictSizeEqWord`, `sz = PflOff.size`) returns a clean
        `StrictError.programError Err.invalidAccountData` (`StrictDataReadSafe`).
     5. On a valid 165-byte SPL account, the guarded SPL load succeeds with `.ok 42`
        (`StrictDataReadSafe`). -/

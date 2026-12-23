@@ -5,7 +5,6 @@ import Percolator.Verify.TypedCompanionFixes
 import Percolator.Verify.TypedOracleAdapterSpecs
 import Percolator.Verify.TypedEwmaAndOcoSpecs
 import Percolator.Verify.PromisePropAmm
-import Percolator.Verify.TypedOracleAmmSpecs
 import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.PromiseLimitBook
 import Percolator.Verify.AbstractGovernanceSpecs
@@ -15,7 +14,7 @@ namespace Percolator.Verify.PromiseRewardAndOracles
 
 open Percolator Percolator.Verify.TypedRewardModuleSpecs Percolator.Verify.TypedCompanionFixes
 open Percolator.Verify.TypedOracleAdapterSpecs Percolator.Verify.TypedEwmaAndOcoSpecs
-open Percolator.Verify.PromisePropAmm Percolator.Verify.TypedOracleAmmSpecs
+open Percolator.Verify.PromisePropAmm
 open Percolator.Verify.AbstractCompanionSuite Percolator.Verify.PromiseLimitBook
 open Percolator.Verify.PromiseCoreWaveHandlersSimple (core_dispatch_funding_cap)
 
@@ -51,7 +50,7 @@ story_theorem ewma_oracle_clamp_promises := ewmaOracle_crank_price_clamp_and_hor
 /-- **Oracle clamp and authority, both programs.** -/
 story_theorem oracle_clamp_and_ewma_promises := oracle_adapter_clamp_promises ∧ ewma_oracle_clamp_promises
 
-/-! ## 3. Matcher, LimitMatcher and OracleAmmMatcher -/
+/-! ## 3. Matcher and LimitMatcher -/
 
 /-- The pinned authority controls configuration. Quotes obey size and price limits.
     The discount lemmas give the exact floor and half-spread bound. -/
@@ -68,19 +67,9 @@ story_theorem limit_matcher_user_promises := limitMatcher_place_requires_owner_s
   limitMatcher_oco_fill_cancels_sibling ∧ limitMatcher_cancelAll_requires_owner_signer ∧
   limitMatcher_crankTrailing_requires_active ∧ limitMatcher_oco_fill_decrement
 
-/-- AMM initialization, feed, quote and risk bounds. This program has no configuration opcode.
-    Init uses parsed accounts and instruction values. Copies refer to intermediate states.
-    The quote header needs a valid context span. Feed states are existential and the lookup
-    lemma alone does not identify the slot used by the quote. -/
-story_theorem oracle_amm_user_promises := oracleAmm_init_pins_lpPfl_and_authorities ∧
-  ammMarketSlot ∧ oracleAmm_match_bounds_and_return_header ∧ ammImEntryCap ∧
-  quotedFill_le_maxQty ∧ parseOracleFeed_pins_feed ∧ oracleAmm_nonReducing_clamp_exact ∧
-  oracleAmm_reducing_clamp_exact_from
-
-/-- **Matcher suite.** The three matchers together. Only `Matcher` has a reconfiguration promise
-    (`matcher_config_requires_authority`). `OracleAmmMatcher` has no config opcode, see above. -/
-story_theorem matcher_suite_user_promises := matcher_user_promises ∧ limit_matcher_user_promises ∧
-  oracle_amm_user_promises
+/-- **Matcher suite.** The two matchers together. Only `Matcher` has a reconfiguration promise
+    (`matcher_config_requires_authority`). -/
+story_theorem matcher_suite_user_promises := matcher_user_promises ∧ limit_matcher_user_promises
 
 /-! ## 4. Non-vacuous witness -/
 
