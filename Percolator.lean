@@ -399,6 +399,7 @@ import Percolator.Core.Proofs.ApartStep
 import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.ApartTrade
 import Percolator.Core.Proofs.InsurersRows
+import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.OwnerOnlyRows
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.GrowthRows
