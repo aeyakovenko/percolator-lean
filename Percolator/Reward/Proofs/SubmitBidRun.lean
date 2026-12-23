@@ -4,6 +4,7 @@ import LeanSVM.Verify.SplExitAuto
 import LeanSVM.Verify.LinkedCpiAuto
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TransactionStepCpi
+import LeanSVM.Verify.PromiseHandler
 import Percolator.Reward.Proofs.SubmitBidChecks
 import Percolator.Reward.Audit.SubmitBid
 
@@ -21,16 +22,16 @@ open LeanSVM.Verify.CallRecord
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.MathSpecs LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward Percolator.Reward.Audit.SubmitBid
 
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
 theorem bid_safe : submitBid.toUpdateN.Safe := by
   refine submitBid.toVerifiedHandlerN.safe
     (tSpecs := fun i => if i = 0 then
-      { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
-        tag := some (EpochOff.magic, MAGIC_EPOCH), errTag := PErr.invalidMagic }
-    else { writable := true, owner := .program, minSize := BidOff.size, exactSize := some BidOff.size })
+      { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
+        tag := some (0, Rec.Epoch.marker), errTag := PErr.invalidMagic }
+    else { writable := true, owner := .program, minSize := Rec.Bid.size, exactSize := some Rec.Bid.size })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j, ne with
     | 0, 0, ne => exact absurd rfl ne
@@ -108,57 +109,55 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.me
   rw [hTag]
   rfl
 
-/-- A successful bid, as a run of the dispatcher from the serialized transaction. -/
-theorem run_of_ok (d : Call) (ok : d.ok) :
-    ∃ post, Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi) = .ok () post ∧
-      d.after = commitIx d.c d.metas d.sg post := by
-  change Contract.succeeded
-    (Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi)) = true at ok
-  cases h : Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi) with
-  | err e s =>
-    rw [h] at ok
-    cases ok
-  | ok u post =>
-    refine ⟨post, rfl, ?_⟩
-    unfold Call.after executeChainIxWithCpi
-    dsimp only
-    rw [h]
+/-- The accounts the handler names are those of the call. -/
+structure Keys (d : Call) (x : Query.Inputs (Fin 8)) : Prop where
+  config : x.key Bid.config = d.config.key
+  epoch : x.key Bid.epoch = d.epoch.key
+  receipt : x.key Bid.receipt = d.receipt.key
+  bidder : x.key Bid.bidder = d.bidder.key
+  source : x.key Bid.source = d.source.key
+  escrow : x.key Bid.escrow = d.escrow.key
+  mint : x.key Bid.mint = d.mint.key
+  token : x.key Bid.token = d.token.key
 
-/-- What a successful bid saw, checked, moved and wrote. -/
+/-- What a successful `SubmitBid` saw, checked, moved and wrote. -/
 structure Ran (d : Call) (x : Query.Inputs (Fin 8)) (a : BidRead) (b : BidPlan) : Prop where
   saw : Saw x d.c d.metas d.sg d.ix d.pid
-  distinct : Function.Injective x.key
-  keys : [d.config.key, d.epoch.key, d.receipt.key, d.bidder.key, d.source.key, d.escrow.key, d.mint.key,
-    d.token.key] = List.ofFn x.key
+  named : Keys d x
+  eight : d.metas.length = Bid.count
+  distinct : (List.ofFn x.key).Nodup
   sat : ∀ q ∈ submitBid.specs, q.2.Sat x q.1
   checks : Checked x d.c.slot a b
-  spl : x.key Bid.token = splTokenProgId
-  moved : Transferred d.c d.after (x.key Bid.mint) (x.key Bid.source) (x.key Bid.escrow) (x.key Bid.bidder) a.amount
-  wrote : WroteBut d.c d.after d.pid [(x.key Bid.epoch, (bidEpochWrites b).words),
-    (x.key Bid.receipt, (bidReceiptWrites a b).words)] [x.key Bid.source, x.key Bid.escrow]
-  noMore : d.rest = []
   long : 9 ≤ d.ix.size
+  spl : x.key Bid.token = splTokenProgId
+  paid : ∃ made, d.calls = [made] ∧ made.Is (x.key Bid.token)
+    [(x.key Bid.source, true, false), (x.key Bid.mint, false, false), (x.key Bid.escrow, true, false),
+      (x.key Bid.bidder, false, true)] (transferCheckedData a.amount a.decimals)
+  moved : Transferred d.c d.committed (x.key Bid.mint) (x.key Bid.source) (x.key Bid.escrow) (x.key Bid.bidder)
+    a.amount
+  wrote : WroteBut d.c d.committed d.pid [(x.key Bid.epoch, (bidEpochWrites b).words),
+    (x.key Bid.receipt, (bidReceiptWrites a b).words)] [x.key Bid.source, x.key Bid.escrow]
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
-  obtain ⟨post, run, after⟩ := run_of_ok d ok
-  have hSt : (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).mem =
-    (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  rw [dispatch_eq d.fits hSt d.isBid.1 d.isBid.2, handle_eq] at run
-  obtain ⟨eight, run⟩ := CheckedDispatch.exactly_ok (pid := d.pid) d.fits hSt run
-  have noMore : d.rest = [] := by
-    have len : d.rest.length + 8 = 8 := eight
-    exact List.length_eq_zero_iff.mp (by omega)
-  obtain ⟨_, apart⟩ := VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits hSt (by decide : 8 < 2 ^ 64)
-    (by
-      unfold Handler.entry at run
-      exact run)
+  have routed : RanCalling handleSubmitBid d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩ := d.ran ok
+    rw [dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
+    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩
+  obtain ⟨eight, inner⟩ := RanCalling.exactly d.fits routed (by decide)
   have called : RanCalling (Handler.entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas
-      d.sg d.ix d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
-      unlinked_nil, run, after, rfl⟩
+      d.sg d.ix d.pid d.committed d.calls := inner
+  have apart : StrictInput.Prefix 8 d.c d.metas d.sg d.ix d.pid := by
+    obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
+    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 8 < 2 ^ 64)
+      (by
+        unfold Handler.entry at run
+        exact run)).2
   have long : 9 ≤ d.ix.size := by
-    obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from (fun _ => submitBid) bid_safe bid_bounded d.fits hSt rfl rfl
-      rfl run
+    obtain ⟨st, post, same, stack, now, _, none, _, _, _, _, _, _, run, _, _⟩ := called
+    obtain ⟨_, _, _, _, _, _, long, _⟩ :=
+      Handler.ran_from (fun _ => submitBid) bid_safe bid_bounded d.fits same stack now none run
     exact long
   obtain ⟨count, a, b, saw, sat, read, computed, _, done⟩ :=
     Handler.ran_transfer (fun _ => submitBid) bid_safe bid_bounded (spl := bidTransfer)
@@ -168,26 +167,14 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
         decide)
   dsimp only at done
   rw [ite_eq_left rfl] at done
-  obtain ⟨allows, _, token⟩ := done
+  obtain ⟨allows, made, token⟩ := done
   have spl := eq_of_beq allows
   obtain ⟨_, moved, wrote⟩ := token spl
-  let x := Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 8 count) 8
-  have keys : [d.config.key, d.epoch.key, d.receipt.key, d.bidder.key, d.source.key, d.escrow.key, d.mint.key,
-      d.token.key] = List.ofFn x.key := by
-    refine Eq.trans ?_ saw.keys
-    simp [noMore]
-  have injective : Function.Injective x.key := by
-    have nodup : (List.ofFn x.key).Nodup := saw.keys ▸ apart.unique
-    have apart_ := List.pairwise_iff_getElem.mp nodup
-    intro i j same
-    rcases Nat.lt_trichotomy i.val j.val with less | equal | more
-    · exact (apart_ i.val j.val (by simp) (by simp) less (by
-        rw [List.getElem_ofFn, List.getElem_ofFn]
-        exact same)).elim
-    · exact Fin.ext equal
-    · exact (apart_ j.val i.val (by simp) (by simp) more (by
-        rw [List.getElem_ofFn, List.getElem_ofFn]
-        exact same.symm)).elim
-  exact ⟨x, a, b, saw, injective, keys, sat, checked read computed, spl, moved, wrote, noMore, long⟩
+  have keys := saw.keys
+  have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 8 count) 8) :=
+    ⟨(d.key_eq saw Bid.config).symm, (d.key_eq saw Bid.epoch).symm, (d.key_eq saw Bid.receipt).symm,
+      (d.key_eq saw Bid.bidder).symm, (d.key_eq saw Bid.source).symm, (d.key_eq saw Bid.escrow).symm,
+      (d.key_eq saw Bid.mint).symm, (d.key_eq saw Bid.token).symm⟩
+  exact ⟨_, a, b, ⟨saw, named, eight, keys ▸ apart.unique, sat, checked read computed, long, spl, made, moved, wrote⟩⟩
 
 end Percolator.Reward.Proofs.SubmitBid

@@ -6,6 +6,7 @@ import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
 import Percolator.Reward.Impl.Layout
+import Percolator.Reward.Records
 
 /-!
 # Percolator.Reward.Impl.SubmitBidDsl
@@ -42,31 +43,32 @@ structure BidPlan where
 
 open Bid LeanSVM.Verify.Query in
 @[inline] def bidRead : Query (Fin 8) 9 BidRead := do
-  check (← same (.account epoch) (.field config RewOff.activeEpochAcc)) RErr.epochMismatch
-  check (← same (.field epoch EpochOff.cfg) (.account config)) RErr.epochMismatch
-  check ((← byte epoch EpochOff.settled) == 0) RErr.epochClosed
-  check (← same (.account escrow) (.field config RewOff.targetEscrow)) RErr.vaultMismatch
-  check (← same (.account mint) (.field config RewOff.targetMint)) RErr.mintMismatch
-  check (← same (.account token) (.field config RewOff.targetTokProg)) Err.incorrectProgramId
+  check ((← word config Rec.Reward.activeQuoteOff) > 0) RErr.epochClosed
+  check (← same (.account epoch) (.field config Rec.Reward.activeEpochAccOff)) RErr.epochMismatch
+  check (← same (.field epoch Rec.Epoch.cfgOff) (.account config)) RErr.epochMismatch
+  check ((← byte epoch Rec.Epoch.settledOff) == 0) RErr.epochClosed
+  check (← same (.account escrow) (.field config Rec.Reward.targetEscrowOff)) RErr.vaultMismatch
+  check (← same (.account mint) (.field config Rec.Reward.targetMintOff)) RErr.mintMismatch
+  check (← same (.account token) (.field config Rec.Reward.targetTokProgOff)) Err.incorrectProgramId
   let amount ← arg 1
   check (amount > 0) PErr.invalidParams
-  let magic ← tag receipt BidOff.magic
+  let magic ← tag receipt 0
   branch (magic == 0)
     (do check (← signer receipt) Err.missingRequiredSignature)
     (do
-      check (magic == MAGIC_BID) PErr.invalidMagic
-      check (← same (.field receipt BidOff.cfg) (.account config)) RErr.epochMismatch
-      check (← same (.field receipt BidOff.epochAcc) (.account epoch)) RErr.epochMismatch
-      check (← same (.field receipt BidOff.bidder) (.account bidder)) PErr.unauthorized
-      check ((← word receipt BidOff.epochId) == (← word epoch EpochOff.epochId)) RErr.epochMismatch)
+      check (magic == Rec.Bid.marker) PErr.invalidMagic
+      check (← same (.field receipt Rec.Bid.cfgOff) (.account config)) RErr.epochMismatch
+      check (← same (.field receipt Rec.Bid.epochAccOff) (.account epoch)) RErr.epochMismatch
+      check (← same (.field receipt Rec.Bid.bidderOff) (.account bidder)) PErr.unauthorized
+      check ((← word receipt Rec.Bid.epochIdOff) == (← word epoch Rec.Epoch.epochIdOff)) RErr.epochMismatch)
   return { amount, unused := magic == 0
-           head := ← word receipt BidOff.magic
-           counted := ← word receipt BidOff.amount
-           total := ← word epoch EpochOff.totalBids
-           virtBids := ← word epoch EpochOff.virtBids
-           endSlot := ← word epoch EpochOff.endSlot
-           epochId := ← word epoch EpochOff.epochId
-           decimals := ← byte config RewOff.targetDecimals
+           head := ← word receipt 0
+           counted := ← word receipt Rec.Bid.amountOff
+           total := ← word epoch Rec.Epoch.totalBidsOff
+           virtBids := ← word epoch Rec.Epoch.virtBidsOff
+           endSlot := ← word epoch Rec.Epoch.endSlotOff
+           epochId := ← word epoch Rec.Epoch.epochIdOff
+           decimals := ← byte config Rec.Reward.targetDecimalsOff
            configKey := ← readKey config
            epochKey := ← readKey epoch
            bidderKey := ← readKey bidder }
@@ -87,14 +89,14 @@ open Bid in
   { tokProg := token, src := source, mint := mint, dst := escrow, auth := .signer bidder,
     amount := fun a _ => a.amount, decimals := fun a => a.decimals, programs := .classic }
 
-@[inline] def bidEpochWrites (b : BidPlan) : Writes := .put EpochOff.totalBids b.total .nil
+@[inline] def bidEpochWrites (b : BidPlan) : Writes := .put Rec.Epoch.totalBidsOff b.total .nil
 
 /-- One list of writes for a first and a later bid: the certifier refuses two. A later bid writes back what the checks
     found there. -/
 @[inline] def bidReceiptWrites (a : BidRead) (b : BidPlan) : Writes :=
-  .put BidOff.magic (if a.unused then MAGIC_BID.toUInt64 else a.head) <| .putPubkey BidOff.cfg a.configKey <|
-  .putPubkey BidOff.epochAcc a.epochKey <| .putPubkey BidOff.bidder a.bidderKey <|
-  .put BidOff.epochId a.epochId <| .put BidOff.amount b.counted .nil
+  .put 0 (if a.unused then Rec.Bid.marker.toUInt64 else a.head) <| .putPubkey Rec.Bid.cfgOff a.configKey <|
+  .putPubkey Rec.Bid.epochAccOff a.epochKey <| .putPubkey Rec.Bid.bidderOff a.bidderKey <|
+  .put Rec.Bid.epochIdOff a.epochId <| .put Rec.Bid.amountOff b.counted .nil
 
 open Bid in
 /-- Op 2 (`SubmitBid`): put `amount` target tokens into the escrow of the current epoch. No bid can be taken back.
@@ -102,11 +104,11 @@ open Bid in
 @[inline] def submitBid : LeanSVM.Verify.Handler 2 (Fin 8) 9 BidRead BidPlan where
   targets := fun i => if i = 0 then epoch else receipt
   specs := [
-    (config, { owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
-               tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }),
-    (epoch, { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
-              tag := some (EpochOff.magic, MAGIC_EPOCH), errTag := PErr.invalidMagic }),
-    (receipt, { writable := true, owner := .program, minSize := BidOff.size, exactSize := some BidOff.size }),
+    (config, { owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
+               tag := some (0, Rec.Reward.marker), errTag := PErr.invalidMagic }),
+    (epoch, { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
+              tag := some (0, Rec.Epoch.marker), errTag := PErr.invalidMagic }),
+    (receipt, { writable := true, owner := .program, minSize := Rec.Bid.size, exactSize := some Rec.Bid.size }),
     (bidder, { signer := true }),
     (escrow, { writable := true, owner := .account token, minSize := 165 })]
   distinct := [(epoch, receipt)]

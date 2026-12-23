@@ -55,7 +55,7 @@ svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where
   | claimedQuote : u64    @ 96
   | claimedBids  : u64    @ 104
 
-/-- The receipt of one bidder's bids in one epoch. -/
+/-- The receipt of one bidder's bids in one epoch. Bytes 4..8 are free: they have no meaning, nobody reads them. -/
 svm_struct Bid marker "BIDR" error Percolator.PErr.invalidMagic where
   | cfg      : pubkey @ 8
   | epochAcc : pubkey @ 40
