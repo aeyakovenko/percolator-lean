@@ -1,6 +1,7 @@
 import Percolator.Core.Impl.TakeoverProgram
 import Percolator.Core.Proofs.TradeViews
 import Percolator.Core.Proofs.TakeoverSigned
+import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TradeSentences
 import LeanSVM.Verify.OfferCallModel
 
@@ -724,5 +725,109 @@ theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out :
     exact value.symm
   rw [← is]
   exact (Except.ok.inj ran).symm
+
+/-! ### Up to date -/
+
+/-- A passed market is covered for each of the positions of the two. -/
+theorem covered_position {p : Pubkey} {a : Fin 4} {x : Query.Inputs (Fin 4)}
+    (accts : ∀ e ∈ x.rest, e.acct = c.acctOrEmpty e.key)
+    (covered : ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active ≠ 0 →
+      ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j))
+    {l : Rec.Leg} (mem : l ∈ Positions.positions c p) :
+    ∃ e ∈ x.rest, e.key = l.market ∧ e.acct.data = (c.acctOrEmpty l.market).data ∧ call.idOf e = l.marketId := by
+  obtain ⟨mapped, used⟩ := List.mem_filter.mp mem
+  obtain ⟨j, lt, rfl⟩ := List.mem_map.mp mapped
+  obtain ⟨e, at_, found⟩ := covered j (List.mem_range.mp lt) (of_decide_eq_true used)
+  have f := TradeTable.find_some found
+  refine ⟨e, at_, f.2.2.2.symm, ?_, f.2.2.1.symm⟩
+  rw [f.2.2.2, accts e at_]
+
+theorem read_one {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
+    {l : Rec.Leg} (mem : l ∈ Positions.positions c p) :
+    TradeText.legsIn c p l.market = [l] ∧ TradeDone.read c p l.market = TradeDone.positionOf l := by
+  have at_ : l ∈ TradeText.legsIn c p l.market := List.mem_filter.mpr ⟨mem, decide_eq_true rfl⟩
+  have legs : TradeText.legsIn c p l.market = [l] := by
+    rcases TradeDone.one_record (k := l.market) sane is with h | ⟨l', h, -, -⟩
+    · rw [h] at at_
+      cases at_
+    · rw [h] at at_ ⊢
+      rw [List.mem_singleton.mp at_]
+  refine ⟨legs, ?_⟩
+  unfold TradeDone.read
+  rw [legs]
+
+/-- A position that passed the first pass is settled and its lock is within its margin. -/
+theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
+    {l : Rec.Leg} (mem : l ∈ Positions.positions c p) {d : ByteArray} (data : d = (c.acctOrEmpty l.market).data)
+    {cap : UInt64}
+    (up : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l) cap).eval = .ok ()) :
+    (l.side ≠ SIDE_FLAT → l.entryK = Positions.index (marketAt c l.market) l.side ∧
+      l.cachedMm.toNat = Positions.mm l (marketAt c l.market) ∧
+      l.cachedIm.toNat = Positions.im l (marketAt c l.market)) ∧
+      l.lockedMm ≤ l.cachedMm ∧ (cap ≠ 0 → l.lockedMm = l.cachedMm) := by
+  unfold Impl.TradeRecords.upToDate at up
+  simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_when, Scalar.eval_ok_pure] at up
+  obtain ⟨units, hu, n, hn, mm, hmm, im, him, _, entry, _, mmIs, _, imIs, _, lock, full⟩ := up
+  have entryIs : l.entryK = (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k :=
+    beq_iff_eq.mp entry
+  have mmEq : l.cachedMm = mm := beq_iff_eq.mp mmIs
+  have imEq : l.cachedIm = im := beq_iff_eq.mp imIs
+  have lock : l.lockedMm ≤ l.cachedMm := of_decide_eq_true lock
+  have filled : cap ≠ 0 → l.lockedMm = l.cachedMm := fun free => by
+    rw [if_pos (bne_iff_ne.mpr free), Scalar.eval_ok_require] at full
+    exact beq_iff_eq.mp full
+  refine ⟨fun notFlat => ?_, lock, filled⟩
+  have d2 : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
+  have rules := (sane.2.1 p is).2.2.2 l mem
+  have units_ : l.rawBasis ≠ 0 := fun e => notFlat (rules.2.2.2.2.1.mpr e)
+  have tidy : TakeoverDone.Tidy l := ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+  have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.rawBasis := TakeoverDone.units_of tidy
+  have which : ((TradeDone.positionOf l).long = l.rawBasis ∧ (TradeDone.positionOf l).short = 0 ∧ l.side = SIDE_LONG) ∨
+      ((TradeDone.positionOf l).long = 0 ∧ (TradeDone.positionOf l).short = l.rawBasis ∧ l.side = SIDE_SHORT) := by
+    rcases rules.2.2.2.1 with flat | long | short
+    · exact absurd flat notFlat
+    · exact .inl ⟨by simp [TradeDone.positionOf, long], by simp [TradeDone.positionOf, long, d2.1], long⟩
+    · exact .inr ⟨by simp [TradeDone.positionOf, short, d2.2], by simp [TradeDone.positionOf, short], short⟩
+  have sides : Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l) =
+      Proofs.TradeFill.sideOf (TradeDone.bookOf (marketAt c l.market)) (TradeDone.positionOf l).long
+        (TradeDone.positionOf l).short := by
+    subst data
+    unfold Impl.TradeRecords.sideOf Proofs.TradeFill.sideOf
+    simp only [Proofs.TradeFill.pick_eq]
+    rcases which with ⟨a, b, -⟩ | ⟨a, b, -⟩
+    · simp only [a, b, ne_eq, units_, not_false_eq_true, ↓reduceIte]
+      rfl
+    · simp only [a, b, ne_eq, units_, not_false_eq_true, not_true_eq_false, ↓reduceIte]
+      rfl
+  have room : (TradeDone.positionOf l).long.toNat ≤ (marketAt c l.market).rawBasisLong.toNat ∧
+      (TradeDone.positionOf l).short.toNat ≤ (marketAt c l.market).rawBasisShort.toNat := by
+    have sums := sane.1 [p] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) l.market rules.1
+    have mine : (Positions.positions c p).filter (·.market = l.market) = [l] := (read_one sane is mem).1
+    simp only [Positions.heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine] at sums
+    obtain ⟨sL, sS, -⟩ := sums
+    rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
+    · simp only [Positions.units, side, ite_true] at sL
+      rw [a, b]
+      exact ⟨sL, Nat.zero_le _⟩
+    · simp only [Positions.units, side, ite_true] at sS
+      rw [a, b]
+      exact ⟨Nat.zero_le _, sS⟩
+  have units_is := (DslArith.checkedAdd_exact hu).2.1
+  have contracts_ := Proofs.Settle.contractsOf_ok hn
+  have margin := Proofs.Settle.marginFor_ok contracts_ hmm
+  have initial := Proofs.Settle.marginFor_ok contracts_ him
+  rw [sides, units_is] at margin initial
+  rw [sides] at entryIs
+  have holds : TradeDone.Holds l l.market l.marketId (TradeDone.positionOf l) := by
+    refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl⟩
+    rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
+    · rw [a, if_pos units_, side]
+    · rw [a, b, if_neg (by simp), if_pos units_, side]
+  subst data
+  exact TradeDone.settled_record (t := TradeDone.termsOf (marketAt c l.market)) (old := marketAt c l.market)
+    (m' := TradeDone.bookOf (marketAt c l.market)) holds notFlat
+    (by rcases which with ⟨-, b, -⟩ | ⟨a, -, -⟩
+        · exact .inr b
+        · exact .inl a) rfl rfl room rfl entryIs (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin) (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
 
 end Percolator.Core.Proofs.TakeoverRan
