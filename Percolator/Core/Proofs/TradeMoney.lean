@@ -91,6 +91,16 @@ theorem pay_ok {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Mo
     simp only [z, if_false]
     exact movePremium_ok a1 a2 a3 (by omega) a5
 
+/-- Sentence 4: the two traders and the market together have exactly as much as before. So whoever pays also pays the
+    rounding: the price difference is rounded up for the one who gets it, and each fee is rounded up for the market. -/
+theorem nothing_made {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
+    (p : Paid t s qty price contracts m m') :
+    m'.buyer.toNat + m'.seller.toNat + m'.fees.toNat = m.buyer.toNat + m.seller.toNat + m.fees.toNat := by
+  have := p.buyer
+  have := p.seller
+  have := p.fees
+  omega
+
 /-- Sentence 5: a trader loses at most the price difference and one fee, both on the whole quantity. -/
 theorem never_more {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
     (p : Paid t s qty price contracts m m') :

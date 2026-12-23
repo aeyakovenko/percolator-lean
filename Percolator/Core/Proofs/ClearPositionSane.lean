@@ -375,15 +375,11 @@ theorem held_cases (x : Mine) (n : Numbers) : (n.units.toNat ≤ n.contracts.toN
 
 /-- The program's limits. -/
 theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after r.pid r.dex q) :
-    let m := marketRec r.after q
-    (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
-    m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
-    m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
-    max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat := by
+    Limits (marketRec r.after q) := by
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := r.sane.2.2 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, rest⟩ := r.sane.2.2 r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -428,18 +424,17 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
       rw [UInt64.le_iff_toNat_le]
       exact h2 ▸ Nat.le_add_right _ _
     have m := market_eq f
-    dsimp only
+    unfold Limits
     rw [show marketRec r.after r.mkt.key = r.m' from rfl, m]
     have big := UInt64.le_iff_toNat_le.mp smaller
     by_cases s : l.side = SIDE_LONG
     · simp only [legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
-        a8, a9, a10, a11, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12⟩
+        Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
     · simp only [legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
-        UInt64.le_trans fewer a7, a8, a9, a10, a11, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12⟩
-  · dsimp only
-    rw [other_market f hq e]
+        UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
+  · rw [other_market f hq e]
     exact r.sane.2.2 q hq
 
 theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],

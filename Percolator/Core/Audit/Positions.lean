@@ -79,6 +79,16 @@ def heldIn (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (f : Leg → Nat) : Nat
 /-- A place of a portfolio that holds no position. Opening a position there may rely on the zeros. -/
 def noPosition : Leg := ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩
 
+/-- The limits of the program for one market: its two sides, its rules, its price, and its premium average, where 10^6
+    is a premium of 100%. -/
+def Limits (m : Market) : Prop :=
+  (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
+  m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
+  max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
+  m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
+  m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ 0 < m.markPrice ∧ m.markPrice ≤ MAX_PRICE ∧
+  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6
+
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
     were said only for mine, a call for somebody else could break it for me. -/
@@ -100,11 +110,6 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
       (l.side ≠ SIDE_FLAT → (marketRec c l.market).status ≠ STATUS_RESOLVED)) ∧
   -- markets are within the program's limits
-  ∀ k, IsMarket c pid dex k → let m := marketRec c k
-    (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
-    m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
-    m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
-    max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤
-      MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat
+  ∀ k, IsMarket c pid dex k → Limits (marketRec c k)
 
 end Percolator.Core.Audit.Positions

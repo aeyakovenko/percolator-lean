@@ -16,7 +16,8 @@ def bytes (size : Nat) (at_ : List (Nat × UInt8)) : ByteArray :=
 /-- A market with one contract on each side. The long side has `units` units and owes `gain`. -/
 def market (status units gain : UInt8) : ChainAcct :=
   ⟨key 11, key 1, 1, bytes 464 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7), (16, 10), (80, 100),
-    (192, gain), (208, 1), (216, 1), (224, units), (232, 1), (288, 1)], false⟩
+    (192, gain), (208, 1), (216, 1), (224, units), (232, 1), (288, 1),
+    (359, 0x40)], false⟩
 
 /-- A portfolio with 3 free, and one long position of 1 unit in that market with 5 locked and `gain` unpaid. -/
 def portfolio (gain : UInt8) : ChainAcct :=
@@ -97,11 +98,7 @@ structure Good (status units gain : UInt8) : Prop where
     l.market = key 11 ∧ l.marketId = (marketRec (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
     l.rawBasis = 1 ∧ (marketRec (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
     l.entryK = index (marketRec (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64
-  limits : let m := marketRec (chain status units gain) (key 11)
-    (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
-    m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
-    m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
-    max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat
+  limits : Limits (marketRec (chain status units gain) (key 11))
   owed : recorded (chain status units gain) (key 1) (key 10) (key 11) = 0 ∧
     recorded (chain status units gain) (key 1) (key 10) (key 12) = 8 ∧ tokens (chain status units gain) (key 13) = 8
   bounds : AgaveTxBounds (chain status units gain) [mkt, pfl] [] data
@@ -212,7 +209,8 @@ local macro "fast!" : tactic => `(tactic| (
   decide +kernel))
 
 local macro "good!" : term => `(⟨by unfold IsMarket; decide +kernel, by unfold IsPortfolio; decide +kernel,
-  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!, by decide +kernel,
+  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!,
+  by unfold Limits; decide +kernel,
   by unfold recorded IsMarket IsPortfolio tokens; decide +kernel,
   by unfold AgaveTxBounds; decide +kernel⟩)
 
