@@ -4,24 +4,20 @@ import Percolator.Core.Audit.Resolve
 
 /-! Old history laws about the buffer and the insurance (`PromiseCoreMktInsLaw`:
 `core_dispatch_nonbankrupt_preserves_buffer_21`, the insurance part of `mktInsStepLaw`) and the solvency sentences, from
-`Headline` 0, 4a, 4e. Read on `core-landing` 06bff382. `StaysSane` says `Backed` of the old records there: the money
-sentence here takes the sentence as it has to be, with `VaultCovers`. -/
+`Headline` 0, 4a, 4e. Checked on `core-landing` 592cc254. New premise of the solvency sentence: `OnlyItSigns`. -/
 set_option autoImplicit false
 
 namespace OldFromNewHistory
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 
-/-- `Headline.StaysSane` with `VaultCovers` in the place of `Backed`. -/
-def MoneyStays : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.dispatch dep c →
-  DexOf c dep.progId dex → Sane c dep.progId dex ∧ VaultCovers c dep.progId dex (dexAt c dex).vaultPda
-
 /-- Old solvency (`typedChainTrace_vault_never_insolvent`, `compiled_trace_abstract_solvency`): in every history, what
 any set of accounts is owed is in the vault. -/
-theorem solvent (stays : MoneyStays) (dep : Deployment) (c : Chain) (dex : Pubkey)
-    (history : Reached Percolator.Core.dispatch dep c) (isDex : DexOf c dep.progId dex) (ks : List Pubkey)
+theorem solvent (stays : StaysSane) (dep : Deployment) (c : Chain) (dex : Pubkey)
+    (history : Reached Percolator.Core.program dep c) (isDex : DexOf c dep.progId dex)
+    (own : OnlyItSigns dep (dexAt c dex).vaultPda) (ks : List Pubkey)
     (once : ks.Nodup) : owedByAll c dep.progId dex ks ≤ tokens c (dexAt c dex).vaultPda :=
-  (stays dep c dex history isDex).2 ks once
+  ((stays dep c dex history isDex).2 own).2 ks once
 
 theorem sum_zero (xs : List TxAccMeta) (f : TxAccMeta → Nat) (all : ∀ x ∈ xs, f x = 0) : (xs.map f).sum = 0 := by
   induction xs with
@@ -48,7 +44,7 @@ theorem buffer_stays (pays : BufferPaysOnlyPriceRisk) (dep : Deployment) (dex k 
 /-- The rest of the old law: resolving keeps a buffer that has a key. -/
 theorem resolve_keeps_keyed_buffer (m : Rec.Market) (keyed : m.bufferAuth ≠ Pubkey.zero) :
     (Resolve.handOn m).buffer = m.buffer := by
-  have none : Resolve.looseBuffer m = 0 := by unfold Resolve.looseBuffer; exact if_neg keyed
+  have none : Resolve.looseBuffer m = 0 := by unfold Resolve.looseBuffer; exact ite_eq_right keyed
   unfold Resolve.handOn
   split <;> simp [none]
 

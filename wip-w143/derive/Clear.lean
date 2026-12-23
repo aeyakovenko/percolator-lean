@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.ClearPosition
 
 /-! Old sentence of Op 13 (`PromiseCoreCranksFwd.op13_clearDeadLeg_constructive`), restated over the new call, from the
-new promises alone. Read on `core-landing` 6c7e96c2. New premises: `Sane`, `VaultCovers`, no signer. -/
+new promises alone. Checked on `core-landing` 592cc254. New premises: `Sane`, `VaultCovers`. -/
 set_option autoImplicit false
 
 namespace OldFromNewClear
@@ -19,31 +19,6 @@ theorem eq_of_nodup_map {α β : Type} (f : α → β) : ∀ {xs : List α}, (xs
       · exact absurd (List.mem_map.mpr ⟨b, hb, by rw [← eq, ha]⟩) nd.1
       · exact absurd (List.mem_map.mpr ⟨a, ha, by rw [eq, hb]⟩) nd.1
       · exact eq_of_nodup_map f nd.2 ha hb eq
-
-/-- Who signs matters only for an account of the call. So `ItWorks`, stated for no signers, also covers every call
-in which neither the market nor the portfolio account signs (a fee payer is not an account of the call). The program
-reads no signer flag, so `ItWorks` can be stated for every `sg`; then this is not needed. -/
-theorem specs_signers (c : Chain) (all : List TxAccMeta) (s1 s2 : List Pubkey) : ∀ (seen : List Pubkey)
-    (ms : List TxAccMeta), (∀ m ∈ ms, s1.contains m.key = s2.contains m.key) →
-    txAccSpecsAux c all s1 seen ms = txAccSpecsAux c all s2 seen ms
-  | _, [], _ => rfl
-  | seen, m :: rest, same => by
-      unfold txAccSpecsAux
-      rw [same m (List.mem_cons_self),
-        specs_signers c all s1 s2 (m.key :: seen) rest fun x h => same x (List.mem_cons_of_mem _ h)]
-
-theorem serialize_signers (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
-    (silent : ∀ m ∈ ms, m.key ∉ sg) : serializeTx c ms sg ix pid = serializeTx c ms [] ix pid := by
-  have h : txAccSpecsAux c ms sg [] ms = txAccSpecsAux c ms [] [] ms :=
-    specs_signers c ms sg [] [] ms fun m hm => by
-      cases e : sg.contains m.key
-      · rfl
-      · exact absurd (List.contains_iff_mem.mp e) (silent m hm)
-  unfold serializeTx serializeMem txAccSpecs; rw [h]
-
-theorem op13_anySigners (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
-    (silent : ∀ m ∈ ms, m.key ∉ sg) : clearOk c pid ms sg ix = clearOk c pid ms [] ix := by
-  unfold clearOk; rw [serialize_signers c ms sg ix pid silent]
 
 /-- A portfolio holds each market at most once. -/
 theorem once (c : Chain) (pid dex p : Pubkey) (x l : Rec.Leg) (sane : Sane c pid dex)
@@ -68,8 +43,8 @@ theorem dead_contracts (l : Rec.Leg) (m : Rec.Market) (dead : sideContracts l m 
     omega
 
 theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
-    (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Rec.Leg) (vault : Pubkey)
-    (bounds : AgaveTxBounds c [mkt, pfl] [] ⟨#[IxOp.clearDeadLeg]⟩) (live : Live c [mkt, pfl])
+    (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (sg : List Pubkey) (l : Rec.Leg) (vault : Pubkey)
+    (bounds : AgaveTxBounds c [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩) (live : Live c [mkt, pfl])
     (sane : Sane c pid dex) (backed : VaultCovers c pid dex vault)
     (market : MarketOf c pid dex mkt.key) (portfolio : PortfolioOf c pid dex pfl.key)
     (writable : mkt.isWritable = true ∧ pfl.isWritable = true)
@@ -79,7 +54,7 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
     (settled : l.posPnl = 0 ∧ l.entryK = index (marketAt c mkt.key) l.side)
     (dead : sideContracts l (marketAt c mkt.key) = 0) (raw : l.rawBasis ≤ sideUnits l (marketAt c mkt.key)) :
     let m := marketAt c mkt.key
-    clearOk c pid [mkt, pfl] [] ⟨#[IxOp.clearDeadLeg]⟩ = true ∧
+    clearOk c pid [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩ = true ∧
     ∃ r : Clear, r.c = c ∧ r.pid = pid ∧ r.mkt = mkt ∧ r.pfl = pfl ∧
       r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧
       (∀ x ∈ positions r.after pfl.key, x ∈ positions c pfl.key ∧ x.marketId ≠ l.marketId) ∧
@@ -92,14 +67,14 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
   have allowed : (marketAt c mkt.key).status = STATUS_WINDDOWN ∨
       ((marketAt c mkt.key).status = STATUS_ACTIVE ∧ contracts l (marketAt c mkt.key) = 0) :=
     status.symm.imp id fun a => ⟨a, none⟩
-  have ok : clearOk c pid [mkt, pfl] [] ⟨#[IxOp.clearDeadLeg]⟩ = true :=
-    works c pid dex mkt pfl l vault bounds live sane backed market portfolio writable.1 writable.2 mine.1 mine.2
+  have ok : clearOk c pid [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩ = true :=
+    works c pid dex mkt pfl sg l vault bounds live sane backed market portfolio writable.1 writable.2 mine.1 mine.2
       opn.1 settled.2 allowed
   refine ⟨ok, ?_⟩
   have zero : byteArrayRead ⟨#[IxOp.clearDeadLeg]⟩ 0 = IxOp.clearDeadLeg := by decide
   obtain ⟨r, rc, rpid, rdex, rmkt, rpfl⟩ : ∃ r : Clear,
       r.c = c ∧ r.pid = pid ∧ r.dex = dex ∧ r.mkt = mkt ∧ r.pfl = pfl :=
-    ⟨{ c, pid, dex, sg := [], ix := ⟨#[IxOp.clearDeadLeg]⟩, mkt, pfl, bounds, isClear := zero, ok, sane,
+    ⟨{ c, pid, dex, sg, ix := ⟨#[IxOp.clearDeadLeg]⟩, mkt, pfl, bounds, isClear := zero, ok, sane,
        ours := portfolio }, rfl, rfl, rfl, rfl, rfl⟩
   subst rc rpid rdex rmkt rpfl
   obtain ⟨⟨x, only, free, others⟩, -⟩ := closes r

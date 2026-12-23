@@ -1,0 +1,417 @@
+import LeanSVM.Verify.PromiseHandler
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.Never
+import Percolator.Core.Audit.Program
+
+/-! Old promises over whole histories (`TypedChainComposition`, `PromiseCoreCompiledBridge`, `PromiseCoreWaveHandlersLiq`,
+`PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Checked on `core-landing` 592cc254. Every new
+sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are named at each theorem. -/
+set_option autoImplicit false
+
+namespace OldFromNewHistories
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline Percolator.Core.Audit.Never
+
+/-! ### Histories -/
+
+theorem path_append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
+    (first : HistoryPath R a es b) (second : HistoryPath R b fs c) : HistoryPath R a (es ++ fs) c := by
+  induction first with
+  | nil => exact second
+  | entry step _ ih => exact .entry step (ih second)
+  | reap _ ih => exact .reap (ih second)
+  | time slot accts _ ih => exact .time slot accts (ih second)
+
+/-- Some history leads from `c` to `c'`. -/
+def Between (dep : Deployment) (c c' : Chain) : Prop := ∃ es, HistoryPath (EntryStep dep) c es c'
+
+theorem Between.trans {dep : Deployment} {a b c : Chain} (x : Between dep a b) (y : Between dep b c) :
+    Between dep a c := ⟨_, path_append x.choose_spec y.choose_spec⟩
+
+theorem reached_next {dep : Deployment} {c c' : Chain} (reached : Reached Percolator.Core.program dep c)
+    (path : Between dep c c') : Reached Percolator.Core.program dep c' := by
+  obtain ⟨entry, ne, c₀, es, fresh, before⟩ := reached
+  exact ⟨entry, ne, c₀, _, fresh, path_append before path.choose_spec⟩
+
+/-- What each entry, each removal of empty accounts and the passing of time keep, holds at the end. -/
+theorem walk {dep : Deployment} {Inv : Chain → Prop} {c c' : Chain} (path : Between dep c c')
+    (reached : Reached Percolator.Core.program dep c) (start : Inv c)
+    (entry : ∀ a e b, Between dep c a → Reached Percolator.Core.program dep a → EntryStep dep a e b → Inv a → Inv b)
+    (reap : ∀ a, Reached Percolator.Core.program dep a →
+      Reached Percolator.Core.program dep (reapZeroLamportAccounts a) → Inv a → Inv (reapZeroLamportAccounts a))
+    (time : ∀ a b : Chain, a.slot.toNat ≤ b.slot.toNat → b.accts = a.accts → Inv a → Inv b) : Inv c' := by
+  obtain ⟨es, path⟩ := path
+  suffices ∀ x, Between dep c x → HistoryPath (EntryStep dep) x es c' → Inv x → Inv c' from
+    this c ⟨[], .nil _⟩ path start
+  clear path start
+  intro x before path now
+  induction path with
+  | nil => exact now
+  | entry step _ ih =>
+    exact ih (before.trans ⟨_, .entry step (.nil _)⟩) (entry _ _ _ before (reached_next reached before) step now)
+  | reap _ ih =>
+    have more := before.trans ⟨_, .reap (.nil _)⟩
+    exact ih more (reap _ (reached_next reached before) (reached_next reached more) now)
+  | time slot accts _ ih => exact ih (before.trans ⟨_, .time slot accts (.nil _)⟩) (time _ _ slot accts now)
+
+theorem reap_same {c : Chain} {k : Pubkey} (funded : (c.acctOrEmpty k).lamports ≠ 0) :
+    (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k := by
+  unfold Chain.acctOrEmpty reapZeroLamportAccounts at *
+  cases get : c.accts k with
+  | none => simp [get]
+  | some a =>
+    simp only [get] at funded
+    simp [get, funded]
+
+theorem reap_either (c : Chain) (k : Pubkey) : (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k ∨
+    ((reapZeroLamportAccounts c).acctOrEmpty k).data.size = 0 := by
+  unfold Chain.acctOrEmpty reapZeroLamportAccounts
+  cases get : c.accts k with
+  | none => simp [get]
+  | some a =>
+    by_cases empty : a.lamports = 0
+    · exact .inr (by simp [get, empty])
+    · exact .inl (by simp [get, empty])
+
+theorem time_same {a b : Chain} (accts : b.accts = a.accts) (k : Pubkey) : b.acctOrEmpty k = a.acctOrEmpty k := by
+  unfold Chain.acctOrEmpty; rw [accts]
+
+/-! ### A DEX stays: its vault, its mint and its account (`AuthFrozen` for the DEX, `reaped_trace_safety`) -/
+
+/-- The DEX is there, holds SOL, and is the one from the start except for the number of the next market. -/
+def DexKept (c : Chain) (pid dex : Pubkey) (x : Chain) : Prop :=
+  DexOf x pid dex ∧ (x.acctOrEmpty dex).lamports ≠ 0 ∧
+  dexNow x dex = { dexNow c dex with nextMarketId := (dexNow x dex).nextMarketId }
+
+/-- Premise of the old one too: the DEX account is alive at the start. -/
+theorem dex_stays (stays : ADexStays) {dep : Deployment} {dex : Pubkey} {c c' : Chain}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (alive : (c.acctOrEmpty dex).lamports ≠ 0) (path : Between dep c c') : DexKept c dep.progId dex c' := by
+  refine walk (Inv := DexKept c dep.progId dex) path reached ⟨is, alive, rfl⟩ ?_ ?_ ?_
+  · intro a e b _ reachedA step ⟨isA, _, same⟩
+    obtain ⟨isB, aliveB, sameB, -⟩ := stays dep dex a b e ⟨reachedA, isA, step⟩
+    refine ⟨isB, aliveB, ?_⟩
+    rw [sameB, same]
+  · intro a _ _ ⟨isA, aliveA, same⟩
+    unfold DexKept DexOf dexNow at *
+    rw [reap_same aliveA]
+    exact ⟨isA, aliveA, same⟩
+  · intro a b slot accts ⟨isA, aliveA, same⟩
+    unfold DexKept DexOf dexNow at *
+    rw [time_same accts]
+    exact ⟨isA, aliveA, same⟩
+
+/-- The old wording: mint and vault are the same after any history. -/
+theorem dex_keys_frozen (stays : ADexStays) {dep : Deployment} {dex : Pubkey} {c c' : Chain}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (alive : (c.acctOrEmpty dex).lamports ≠ 0) (path : Between dep c c') :
+    DexOf c' dep.progId dex ∧ (dexNow c' dex).quoteMint = (dexNow c dex).quoteMint ∧
+    (dexNow c' dex).vaultPda = (dexNow c dex).vaultPda := by
+  obtain ⟨isB, -, same⟩ := dex_stays stays reached is alive path
+  refine ⟨isB, ?_, ?_⟩ <;> rw [same]
+
+/-! ### The vault and the money (`typedChainTrace_vault_never_insolvent`, `vault_owned_by_pda_no_delegate`) -/
+
+/-- In every history the vault is the DEX's own token account and holds what the DEX owes. New premise: `OnlyItSigns`
+(the old `TypedWorld` assumed the same). -/
+theorem solvent (stays : StaysSane) {dep : Deployment} {c : Chain} {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (own : OnlyItSigns dep (dexAt c dex).vaultPda) :
+    VaultUsable c dex ∧ ∀ ks : List Pubkey, ks.Nodup →
+      owedByAll c dep.progId dex ks ≤ tokens c (dexAt c dex).vaultPda :=
+  (stays dep c dex reached is).2 own
+
+/-- Portfolio sums are exact, and a flat or empty place holds no margin (`core_compiled_trace_pfl_margin_exact`). -/
+theorem margin_exact (stays : StaysSane) {dep : Deployment} {c : Chain} {dex p : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (mine : PortfolioOf c dep.progId dex p) : SumsExact (c.acctOrEmpty p).data :=
+  ((stays dep c dex reached is).1.2.1 p mine).1
+
+/-- `MktGlobalInv`: the limit is at most 100%, pool and lent insurance are never both there, a limit of 0 lends nothing,
+a resolved market pays at most 100%. (The two cut factors of the old text are no longer stored; `ShareKept` in `Limits`
+is about their quotient.) And a resolved market has lent nothing (row 16). -/
+theorem market_books (stays : StaysSane) {dep : Deployment} {c : Chain} {dex k : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (market : MarketOf c dep.progId dex k) :
+    let m := marketAt c k
+    m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧ (m.realizedPool = 0 ∨ m.insFronted = 0) ∧
+    (m.maxFrontBps = 0 → m.insFronted = 0) ∧ m.resolvedNum ≤ m.resolvedDen ∧
+    (m.status = STATUS_RESOLVED → m.insFronted = 0) := by
+  have all := (stays dep c dex reached is).1.2.2.1 k market
+  unfold Limits Lending at all
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, front, -, -, -, -, -, -, resolved, -, -, pool, zero, most⟩ := all
+  exact ⟨front, pool, zero, most, resolved⟩
+
+/-! ### Money that nobody's record claims stays unclaimed (`typedChainTrace_bounty_not_claimable`) -/
+
+theorem owedBy_same {c c' : Chain} {k : Pubkey} (same : c'.acctOrEmpty k = c.acctOrEmpty k) (pid dex : Pubkey) :
+    owedBy c' pid dex k = owedBy c pid dex k := by
+  have market : MarketOf c' pid dex k ↔ MarketOf c pid dex k := by unfold MarketOf marketAt; rw [same]
+  have portfolio : PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := by unfold PortfolioOf portfolioAt; rw [same]
+  have m : marketAt c' k = marketAt c k := by unfold marketAt; rw [same]
+  have p : portfolioAt c' k = portfolioAt c k := by unfold portfolioAt; rw [same]
+  unfold owedBy
+  simp only [market, portfolio, m, p]
+
+theorem owedByAll_cons (c : Chain) (pid dex k : Pubkey) (ks : List Pubkey) :
+    owedByAll c pid dex (k :: ks) = owedBy c pid dex k + owedByAll c pid dex ks := List.sum_cons
+
+theorem owed_perm {c : Chain} {pid dex : Pubkey} {xs ys : List Pubkey} (same : xs.Perm ys) :
+    owedByAll c pid dex xs = owedByAll c pid dex ys := (same.map _).sum_nat
+
+theorem owed_append (c : Chain) (pid dex : Pubkey) (xs ys : List Pubkey) :
+    owedByAll c pid dex (xs ++ ys) = owedByAll c pid dex xs + owedByAll c pid dex ys := by
+  unfold owedByAll; rw [List.map_append, List.sum_append]
+
+theorem owed_mono {c c' : Chain} {pid dex : Pubkey} {xs : List Pubkey}
+    (each : ∀ k ∈ xs, owedBy c' pid dex k ≤ owedBy c pid dex k) :
+    owedByAll c' pid dex xs ≤ owedByAll c pid dex xs := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x rest ih =>
+    rw [owedByAll_cons, owedByAll_cons]
+    exact Nat.add_le_add (each x List.mem_cons_self) (ih fun k h => each k (List.mem_cons_of_mem _ h))
+
+theorem split_perm {ks mine : List Pubkey} (once : ks.Nodup) (onceMine : mine.Nodup) (sub : mine ⊆ ks) :
+    ks.Perm (mine ++ ks.filter (· ∉ mine)) := by
+  refine (List.perm_ext_iff_of_nodup once ?_).mpr fun k => ?_
+  · refine List.nodup_append.mpr ⟨onceMine, once.filter _, fun a ha b hb same => ?_⟩
+    have := (List.mem_filter.mp hb).2
+    exact absurd (same ▸ ha) (by simpa using this)
+  · simp only [List.mem_append, List.mem_filter, decide_eq_true_eq]
+    constructor
+    · intro h
+      by_cases inside : k ∈ mine
+      · exact .inl inside
+      · exact .inr ⟨h, inside⟩
+    · exact fun h => h.elim (fun h => sub h) (·.1)
+
+/-- One step, for every list of accounts that contains those the step is about. -/
+theorem surplus_step (follow : RecordsFollowTheVault) {dep : Deployment} {dex : Pubkey} {c c' : Chain} {e : TxEntry}
+    (next : Next dep dex c e c') (own : OnlyItSigns dep (vaultOf c dex)) :
+    ∃ mine : List Pubkey, ∀ ks : List Pubkey, ks.Nodup → mine ⊆ ks →
+      owedByAll c' dep.progId dex ks + tokens c (vaultOf c dex) ≤
+        owedByAll c dep.progId dex ks + tokens c' (vaultOf c dex) := by
+  obtain ⟨mine, once, sum, others⟩ := follow dep dex c c' e next own
+  refine ⟨mine, fun ks onceKs sub => ?_⟩
+  have perm := split_perm onceKs once sub
+  rw [owed_perm perm, owed_perm (c := c) perm, owed_append, owed_append]
+  have rest := owed_mono (c := c) (c' := c') (pid := dep.progId) (dex := dex) (xs := ks.filter (· ∉ mine))
+    fun k h => others k (by simpa using (List.mem_filter.mp h).2)
+  omega
+
+/-- Over any history: tokens in the vault that no record claims (a donation, dust) never leave it and never become
+somebody's claim. Said of every list that contains the accounts the history was about; accounts outside it gained
+nothing. New premise: `OnlyItSigns`. -/
+theorem surplus_stays (dexStays : ADexStays) (sane : StaysSane) (follow : RecordsFollowTheVault) {dep : Deployment}
+    {dex : Pubkey} {c c' : Chain} (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (alive : (c.acctOrEmpty dex).lamports ≠ 0) (own : OnlyItSigns dep (vaultOf c dex)) (path : Between dep c c') :
+    ∃ mine : List Pubkey, ∀ ks : List Pubkey, ks.Nodup → mine ⊆ ks →
+      owedByAll c' dep.progId dex ks + tokens c (vaultOf c dex) ≤
+        owedByAll c dep.progId dex ks + tokens c' (vaultOf c dex) := by
+  have vault : ∀ x, DexKept c dep.progId dex x → vaultOf x dex = vaultOf c dex := by
+    intro x kept
+    unfold vaultOf
+    rw [kept.2.2]
+  refine (walk (Inv := fun x => DexKept c dep.progId dex x ∧ ∃ mine : List Pubkey, ∀ ks : List Pubkey, ks.Nodup →
+      mine ⊆ ks → owedByAll x dep.progId dex ks + tokens c (vaultOf c dex) ≤
+        owedByAll c dep.progId dex ks + tokens x (vaultOf c dex)) path reached
+      ⟨⟨is, alive, rfl⟩, [], fun _ _ _ => Nat.le_refl _⟩ ?_ ?_ ?_).2
+  · intro a e b before reachedA step ⟨kept, mine, sum⟩
+    refine ⟨dex_stays dexStays reached is alive (before.trans ⟨_, .entry step (.nil _)⟩), ?_⟩
+    obtain ⟨more, one⟩ := surplus_step follow ⟨reachedA, kept.1, step⟩ (vault a kept ▸ own)
+    refine ⟨mine ++ more, fun ks once sub => ?_⟩
+    have x := sum ks once fun _ h => sub (List.mem_append_left _ h)
+    have y := one ks once fun _ h => sub (List.mem_append_right _ h)
+    rw [vault a kept] at y
+    omega
+  · intro a reachedA reachedB ⟨kept, mine, sum⟩
+    have keptB : DexKept c dep.progId dex (reapZeroLamportAccounts a) := by
+      obtain ⟨isA, aliveA, same⟩ := kept
+      unfold DexKept DexOf dexNow at *
+      rw [reap_same aliveA]
+      exact ⟨isA, aliveA, same⟩
+    refine ⟨keptB, mine, fun ks once sub => ?_⟩
+    have usable := ((sane dep _ dex reachedB keptB.1).2 (by
+      change OnlyItSigns dep (vaultOf (reapZeroLamportAccounts a) dex)
+      rw [vault _ keptB]; exact own)).1.1
+    change ((reapZeroLamportAccounts a).acctOrEmpty (vaultOf (reapZeroLamportAccounts a) dex)).isInitSplTokenV1
+      at usable
+    rw [vault _ keptB] at usable
+    have sameVault : (reapZeroLamportAccounts a).acctOrEmpty (vaultOf c dex) = a.acctOrEmpty (vaultOf c dex) :=
+      (reap_either a _).resolve_right fun gone => by
+        have := usable.2.1
+        omega
+    have saneA := (sane dep a dex reachedA kept.1).1
+    have records : owedByAll (reapZeroLamportAccounts a) dep.progId dex ks ≤ owedByAll a dep.progId dex ks := by
+      refine owed_mono fun k _ => ?_
+      rcases reap_either a k with same | gone
+      · exact Nat.le_of_eq (owedBy_same same _ _)
+      · have no : ∀ {n : Nat}, n ≠ 0 → ((reapZeroLamportAccounts a).acctOrEmpty k).data.size ≠ n := by
+          intro n h; omega
+        have : owedBy (reapZeroLamportAccounts a) dep.progId dex k = 0 := by
+          unfold owedBy
+          rw [ite_eq_right fun is => no (by decide) is.2.1, ite_eq_right fun is => no (by decide) is.2.1]
+        omega
+    have := sum ks once sub
+    unfold tokens at *
+    rw [sameVault]
+    omega
+  · intro a b slot accts ⟨kept, mine, sum⟩
+    refine ⟨?_, mine, fun ks once sub => ?_⟩
+    · unfold DexKept DexOf dexNow at *
+      rw [time_same accts]
+      exact kept
+    · have := sum ks once sub
+      have same : owedByAll b dep.progId dex ks = owedByAll a dep.progId dex ks := by
+        unfold owedByAll
+        rw [List.map_congr_left fun k _ => owedBy_same (time_same accts k) _ _]
+      unfold tokens at *
+      rw [same, time_same accts]
+      exact this
+
+/-- Tokens leave the vault only when somebody signs for them (`typedChainTrace_no_unauthorized_outflow`). Which
+operations pay is not said here: `Outflow.lean` has the list from the page of each operation. -/
+theorem no_unauthorized_outflow (falls : VaultFallsOnlyForSigners) {dep : Deployment} {dex : Pubkey} {c c' : Chain}
+    {e : TxEntry} (next : Next dep dex c e c') (own : OnlyItSigns dep (vaultOf c dex))
+    (nobody : ∀ metas sg data calls, e = .ours metas sg data calls → ∀ k, signedAway c c' dep.progId dex sg k = 0) :
+    tokens c (vaultOf c dex) ≤ tokens c' (vaultOf c dex) := by
+  refine Nat.le_of_not_lt fun fall => ?_
+  obtain ⟨metas, sg, data, calls, is, bound⟩ := falls dep dex c c' e next own fall
+  have zero : ((metas.map (·.key)).eraseDups.map (signedAway c c' dep.progId dex sg)).sum = 0 :=
+    List.sum_eq_zero_iff_forall_eq_nat.mpr fun x h => by
+      obtain ⟨k, -, rfl⟩ := List.mem_map.mp h
+      exact nobody metas sg data calls is k
+  omega
+
+/-! ### A market keeps its rules and keys until it has ended (`AuthFrozen` for markets, `reaped_trace_safety`) -/
+
+theorem counters_trans {a b c : Rec.Market} (x : OnlyMarketCounters a b) (y : OnlyMarketCounters b c) :
+    OnlyMarketCounters a c := by
+  unfold OnlyMarketCounters at *
+  rw [y, x]
+
+def MarketKept (c : Chain) (pid dex k : Pubkey) (x : Chain) : Prop :=
+  MarketOf x pid dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow x k) ∧
+    (marketNow c k).status ≤ (marketNow x k).status
+
+/-- After any history the market is still there with all its rules, keys and its number, and its status did not go back;
+or at some moment before, it had ended: resolved, no position, nothing in any pot. -/
+theorem market_stays (dexStays : ADexStays) (sane : StaysSane) (stays : AMarketStaysUntilItHasEnded) {dep : Deployment}
+    {dex k : Pubkey} {c c' : Chain} (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (alive : (c.acctOrEmpty dex).lamports ≠ 0) (market : MarketOf c dep.progId dex k) (path : Between dep c c') :
+    MarketKept c dep.progId dex k c' ∨
+    ∃ x, Between dep c x ∧ Between dep x c' ∧ MarketKept c dep.progId dex k x ∧ Ended (marketNow x k) := by
+  have all := walk (Inv := fun x => DexKept c dep.progId dex x ∧ (MarketKept c dep.progId dex k x ∨
+      ∃ y, Between dep c y ∧ Between dep y x ∧ MarketKept c dep.progId dex k y ∧ Ended (marketNow y k))) path reached
+    ⟨⟨is, alive, rfl⟩, .inl ⟨market, rfl, UInt8.le_refl _⟩⟩ ?_ ?_ ?_
+  · exact all.2
+  · intro a e b before reachedA step ⟨kept, now⟩
+    refine ⟨dex_stays dexStays reached is alive (before.trans ⟨_, .entry step (.nil _)⟩), ?_⟩
+    rcases now with ⟨isA, rules, status⟩ | gone
+    · rcases stays dep dex k a b e ⟨reachedA, kept.1, step⟩ isA with ⟨isB, more, up⟩ | ⟨ended, -⟩
+      · exact .inl ⟨isB, counters_trans rules more, UInt8.le_trans status up⟩
+      · exact .inr ⟨a, before, ⟨_, .entry step (.nil _)⟩, ⟨isA, rules, status⟩, ended⟩
+    · obtain ⟨y, first, then_, rest⟩ := gone
+      exact .inr ⟨y, first, then_.trans ⟨_, .entry step (.nil _)⟩, rest⟩
+  · intro a reachedA _ ⟨kept, now⟩
+    have funded := (sane dep a dex reachedA kept.1).1.2.2.2 k
+    refine ⟨?_, now.imp (fun ⟨isA, rules, status⟩ => ?_) fun ⟨y, first, then_, rest⟩ =>
+      ⟨y, first, then_.trans ⟨_, .reap (.nil _)⟩, rest⟩⟩
+    · unfold DexKept DexOf dexNow at *
+      rw [reap_same kept.2.1]
+      exact kept
+    · unfold MarketKept MarketOf marketNow marketAt at *
+      rw [reap_same (funded (.inl isA))]
+      exact ⟨isA, rules, status⟩
+  · intro a b slot accts ⟨kept, now⟩
+    refine ⟨?_, now.imp (fun h => ?_) fun ⟨y, first, then_, rest⟩ =>
+      ⟨y, first, then_.trans ⟨_, .time slot accts (.nil _)⟩, rest⟩⟩
+    · unfold DexKept DexOf dexNow at *
+      rw [time_same accts]
+      exact kept
+    · unfold MarketKept MarketOf marketNow marketAt at *
+      rw [time_same accts]
+      exact h
+
+/-- The old list of frozen fields: four keys, the number and ten rules. The old `maxOi` is not stored any more. -/
+theorem market_frozen {a b : Rec.Market} (kept : OnlyMarketCounters a b) :
+    (b.dex, b.oracleAuth, b.insuranceAuth, b.bufferAuth, b.rewardRecipient, b.marketId) =
+      (a.dex, a.oracleAuth, a.insuranceAuth, a.bufferAuth, a.rewardRecipient, a.marketId) ∧
+    (b.imBps, b.mmBps, b.liqFeeBps, b.tradeFeeBps, b.maxMoveBps, b.minMm, b.fundingCfg, b.maxStaleness, b.maxFrontBps) =
+      (a.imBps, a.mmBps, a.liqFeeBps, a.tradeFeeBps, a.maxMoveBps, a.minMm, a.fundingCfg, a.maxStaleness,
+        a.maxFrontBps) := by
+  unfold OnlyMarketCounters at kept
+  rw [kept]
+  exact ⟨rfl, rfl⟩
+
+/-! ### Insurance and buffer in one step (`MktInsStepLaw`, `MktBufStepLaw`) -/
+
+/-- The insurance half without the insurance key's signature, in a market that has such a key, clause by clause:
+resolved means nothing lent; before that lying and lent insurance do not fall, and either nothing new is lent and what
+lies there does not fall, or the lent part is within the limit; with the resolving the lying insurance does not fall.
+Two differences to the old law. (1) NOT here: "a resolved market stays resolved": `Never` 2d says only that the status
+does not fall. (2) When it lends, the old law says lying and lent insurance stay EQUAL; here they do not fall. -/
+theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (lends : LendsOnlyUpToTheLimit)
+    (stays : ADexStays) (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
+    {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
+    (next : Next dep dex c (.ours metas sg data calls) c')
+    (was : MarketOf c dep.progId dex k) (is : MarketOf c' dep.progId dex k)
+    (keyed : (marketAt c k).insuranceAuth ≠ Pubkey.zero) (unsigned : (marketAt c k).insuranceAuth ∉ sg) :
+    let m := marketAt c k; let m' := marketAt c' k
+    (m'.status = STATUS_RESOLVED → m'.insFronted = 0) ∧
+    (m'.status ≠ STATUS_RESOLVED → m.insurance.toNat + m.insFronted.toNat ≤ m'.insurance.toNat + m'.insFronted.toNat ∧
+      ((m.insurance.toNat ≤ m'.insurance.toNat ∧ m'.insFronted.toNat ≤ m.insFronted.toNat) ∨
+        m'.insFronted.toNat * BPS_DEN.toNat ≤ (m'.insurance.toNat + m'.insFronted.toNat) * m.maxFrontBps.toNat)) ∧
+    (m'.status = STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat) := by
+  obtain ⟨reached, isDex, step⟩ := next
+  have reached' := reached_next reached ⟨_, .entry step (.nil _)⟩
+  have isDex' := (stays dep dex c c' _ ⟨reached, isDex, step⟩).1
+  have books := market_books sane reached isDex was
+  have books' := market_books sane reached' isDex' is
+  have money := falls dep dex k c c' metas sg
+    ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was keyed unsigned
+  have cap : (marketNow c' k).maxFrontBps = (marketNow c k).maxFrontBps := by
+    rcases rules dep dex k c c' _ ⟨reached, isDex, step⟩ was with ⟨-, kept, -⟩ | ⟨-, gone⟩
+    · exact congrArg (·.2.2.2.2.2.2.2.2) (market_frozen kept).2
+    · exact absurd (gone.symm.trans is.2.1) (by decide)
+  refine ⟨books'.2.2.2.2, fun open_ => ?_, fun resolved => ?_⟩
+  · have sum := money.1 fun h => absurd h open_
+    unfold insurers at sum
+    refine ⟨sum, ?_⟩
+    by_cases more : (marketNow c k).insFronted.toNat < (marketNow c' k).insFronted.toNat
+    · refine .inr ?_
+      have bound := lends dep dex k c c' _ ⟨reached, isDex, step⟩ was is more
+      dsimp only at bound
+      rw [cap] at bound
+      have := (Nat.le_div_iff_mul_le (by decide : 0 < BPS_DEN.toNat)).mp bound
+      exact Nat.le_trans this (Nat.mul_le_mul_right _ (Nat.min_le_left _ _))
+    · refine .inl ?_
+      change ¬ (marketAt c k).insFronted.toNat < (marketAt c' k).insFronted.toNat at more
+      omega
+  · by_cases before : (marketAt c k).status = STATUS_RESOLVED
+    · have sum := money.1 fun _ => before
+      unfold insurers at sum
+      rw [books.2.2.2.2 before, books'.2.2.2.2 resolved] at sum
+      simpa using sum
+    · exact money.2 resolved before
+
+/-! ### The table (`dispatch_invalid_opcodes_err`, `entrypoint_empty_ix_err`, `core_outflow_ops_exhaustive` 2b) -/
+
+/-- A call without data, or with a first byte outside of the list, does not succeed. (The old sentence also named the
+error code.) -/
+theorem refused (listed : Program.OnlyListed) (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) (bounds : AgaveTxBounds c ms sg ix)
+    (bad : ix.size = 0 ∨ byteArrayRead ix 0 ∉ Program.opcodes) : ¬ Ran program c ms sg ix pid c' := by
+  intro ran
+  obtain ⟨some, inside⟩ := listed c c' ms sg ix pid bounds ran
+  rcases bad with empty | out
+  · omega
+  · exact out inside
+
+#print axioms dex_keys_frozen
+#print axioms surplus_stays
+#print axioms market_stays
+#print axioms insurance_law
+#print axioms refused
+end OldFromNewHistories
