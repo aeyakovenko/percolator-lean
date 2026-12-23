@@ -1,0 +1,214 @@
+import LeanSVM.Verify.WitnessAuto
+import Percolator.Core.Proofs.ClearPositionWorks
+
+/-! # ClearDeadLeg: examples (sentence 7) -/
+namespace Percolator.Core.Proofs.ClearPosition.Examples
+open LeanSVM LeanSVM.Verify
+open Percolator Percolator.Core Percolator.Core.Impl
+open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.ClearPosition
+
+def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
+
+/-- `size` bytes, zero except for the listed ones. -/
+def bytes (size : Nat) (at_ : List (Nat × UInt8)) : ByteArray :=
+  ⟨⟨(List.range size).map fun i => (at_.lookup i).getD 0⟩⟩
+
+/-- A market with one contract on each side. The long side has `units` units and owes `gain`. -/
+def market (status units gain : UInt8) : ChainAcct :=
+  ⟨key 11, key 1, 1, bytes 464 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7), (16, 10), (80, 100),
+    (192, gain), (208, 1), (216, 1), (224, units), (232, 1), (288, 1)], false⟩
+
+/-- A portfolio with 3 free, and one long position of 1 unit in that market with 5 locked and `gain` unpaid. -/
+def portfolio (gain : UInt8) : ChainAcct :=
+  ⟨key 12, key 1, 1, bytes 976 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (16, 5), (24, 10), (88, 3), (144, 1),
+    (145, SIDE_LONG), (152, 7), (160, 11), (192, 1), (208, gain), (240, 5)], false⟩
+
+def chain (status units gain : UInt8) : Chain := WitnessAuto.mkChain 1 [market status units gain, portfolio gain]
+
+def mkt : TxAccMeta := { key := key 11, isWritable := true }
+def pfl : TxAccMeta := { key := key 12, isWritable := true }
+def data : ByteArray := ⟨#[IxOp.clearDeadLeg]⟩
+
+/-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
+
+def byte (size : Nat) (at_ : List (Nat × UInt8)) (i : Nat) : UInt8 := if i < size then (at_.lookup i).getD 0 else 0
+
+theorem read_byte (size : Nat) (at_ : List (Nat × UInt8)) (i : Nat) :
+    byteArrayRead (bytes size at_) i = byte size at_ i := by
+  unfold byteArrayRead bytes byte
+  simp only [ByteArray.size, List.size_toArray, List.length_map, List.length_range]
+  split
+  · next h =>
+    change (List.map _ (List.range size))[i]'(by simpa using h) = _
+    rw [List.getElem_map, List.getElem_range]
+  · rfl
+
+def word (g : Nat → UInt8) (o : Nat) : UInt64 :=
+  let half (o : Nat) : UInt32 := (g o).toUInt32 ||| ((g (o + 1)).toUInt32 <<< 8) |||
+    ((g (o + 2)).toUInt32 <<< 16) ||| ((g (o + 3)).toUInt32 <<< 24)
+  (half o).toUInt64 ||| ((half (o + 4)).toUInt64 <<< 32)
+
+def leg (g : Nat → UInt8) (o : Nat) : Leg :=
+  ⟨g o, g (o + 1), g (o + 2), g (o + 3), word g (o + 8),
+    ⟨word g (o + 16), word g (o + 24), word g (o + 32), word g (o + 40)⟩, word g (o + 48), word g (o + 56),
+    word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88), word g (o + 96)⟩
+
+theorem fast (size : Nat) (at_ : List (Nat × UInt8)) (j : Nat) :
+    legAt (bytes size at_) j = leg (byte size at_) (144 + j * 104) := by
+  have w (o : Nat) : byteArrayReadU64 (bytes size at_) o = word (byte size at_) o := by
+    simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word]
+  rw [Words.legAt_eq]
+  simp only [Words.legFrom, leg, byteArrayReadPubkey, w, read_byte, Nat.add_assoc]
+
+theorem elsewhere (status units gain : UInt8) {k : Pubkey} (a : k ≠ key 11) (b : k ≠ key 12) :
+    ((chain status units gain).acctOrEmpty k).data.size = 0 := by
+  have h1 : (key 11 == k) = false := beq_false_of_ne (Ne.symm a)
+  have h2 : (key 12 == k) = false := beq_false_of_ne (Ne.symm b)
+  simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, portfolio, h1, h2]
+  rfl
+
+/-- What has to be true of the two accounts. -/
+structure Good (status units gain : UInt8) : Prop where
+  isMarket : IsMarket (chain status units gain) (key 1) (key 10) (key 11)
+  isPortfolio : IsPortfolio (chain status units gain) (key 1) (key 10) (key 12)
+  size : ((chain status units gain).acctOrEmpty (key 11)).data.size ≠ PflOff.size.toNat
+  size' : ((chain status units gain).acctOrEmpty (key 12)).data.size ≠ Market.size.toNat
+  sums : let m := marketRec (chain status units gain) (key 11)
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
+      m.activeLegs.toNat
+  totals : pflTotalsExact ((chain status units gain).acctOrEmpty (key 12)).data
+  one : positions (chain status units gain) (key 12) =
+    [legAt ((chain status units gain).acctOrEmpty (key 12)).data 0]
+  leg : let l := legAt ((chain status units gain).acctOrEmpty (key 12)).data 0
+    l.market = key 11 ∧ l.marketId = (marketRec (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
+    l.rawBasis = 1 ∧ (marketRec (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
+    l.entryK = index (marketRec (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64 ∧
+    (portfolioRec (chain status units gain) (key 12)).capital.toNat + l.lockedMm.toNat < 2 ^ 64
+  limits : let m := marketRec (chain status units gain) (key 11)
+    (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
+    m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
+    m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
+    max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat
+  bounds : AgaveTxBounds (chain status units gain) [mkt, pfl] [] data
+
+variable {status units gain : UInt8}
+
+theorem Good.only_market (g : Good status units gain) {k : Pubkey}
+    (h : IsMarket (chain status units gain) (key 1) (key 10) k) : k = key 11 := by
+  refine Classical.byContradiction fun a => ?_
+  by_cases b : k = key 12
+  · exact g.size' (b ▸ h.2.1)
+  · exact absurd ((elsewhere status units gain a b).symm.trans h.2.1) (by decide)
+
+theorem Good.only_portfolio (g : Good status units gain) {k : Pubkey}
+    (h : IsPortfolio (chain status units gain) (key 1) (key 10) k) : k = key 12 := by
+  refine Classical.byContradiction fun b => ?_
+  by_cases a : k = key 11
+  · exact g.size (a ▸ h.2.1)
+  · exact absurd ((elsewhere status units gain a b).symm.trans h.2.1) (by decide)
+
+theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) (key 1) (key 10) := by
+  refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_⟩
+  · obtain rfl := g.only_market hk
+    match ps, once, all with
+    | [], _, _ => exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+    | [p], _, all =>
+      obtain rfl := g.only_portfolio (all p List.mem_cons_self)
+      exact g.sums
+    | p :: q :: ps, once, all =>
+      have hp := g.only_portfolio (all p List.mem_cons_self)
+      have hq := g.only_portfolio (all q (List.mem_cons_of_mem _ List.mem_cons_self))
+      exact absurd (hp.trans hq.symm) fun e => (List.nodup_cons.mp once).1 (e ▸ List.mem_cons_self)
+  · obtain rfl := g.only_portfolio hp
+    obtain ⟨l1, l2, l3, l4, l5, -⟩ := g.leg
+    refine ⟨g.totals, by rw [g.one]; simp, fun l hl => ?_⟩
+    rw [g.one] at hl
+    obtain rfl := List.mem_singleton.mp hl
+    have open_ : SIDE_LONG ≠ SIDE_FLAT := by decide
+    rw [l1, l2, l3, l4]
+    exact ⟨g.isMarket, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
+      fun _ => l5⟩
+  · obtain rfl := g.only_market hk
+    exact g.limits
+
+theorem live : Live (chain status units gain) [mkt, pfl] := by
+  intro k _ a h
+  have h : [market status units gain, portfolio gain].find? (fun a => a.key == k) = some a := h
+  have rich : ∀ b ∈ [market status units gain, portfolio gain], b.lamports = 1 := by
+    intro b hb
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+    rcases hb with rfl | rfl
+    · rfl
+    · rfl
+  rw [rich a (List.mem_of_find?_eq_some h)]
+  decide
+
+/-- The call, from sentence 6. -/
+def Good.call (g : Good status units gain)
+    (allowed : let m := marketRec (chain status units gain) (key 11)
+      m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧
+        contracts (legAt ((chain status units gain).acctOrEmpty (key 12)).data 0) m = 0)) : Clear where
+  c := chain status units gain
+  pid := key 1
+  dex := key 10
+  sg := []
+  ix := data
+  mkt := mkt
+  pfl := pfl
+  bounds := g.bounds
+  isClear := rfl
+  ok := itWorks _ _ (key 10) mkt pfl (legAt ((chain status units gain).acctOrEmpty (key 12)).data 0) g.bounds live
+    g.sane g.isMarket g.isPortfolio rfl rfl (by rw [show pfl.key = key 12 from rfl, g.one]; exact List.mem_cons_self)
+    g.leg.1 (by rw [g.leg.2.2.1]; decide) g.leg.2.2.2.2.2.1 allowed g.leg.2.2.2.2.2.2.2
+  sane := g.sane
+  ours := g.isPortfolio
+
+theorem portfolio_data : ((chain status units gain).acctOrEmpty (key 12)).data = (portfolio gain).data := by
+  have h : (key 11 == key 12) = false := by decide
+  simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, portfolio, h, beq_self_eq_true]
+
+theorem market_data : ((chain status units gain).acctOrEmpty (key 11)).data = (market status units gain).data := by
+  simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, beq_self_eq_true]
+
+local macro "fast!" : tactic => `(tactic| (
+  simp only [pflTotalsExact, sumActiveLegField, heldIn, positions, marketRec, market_data, portfolio_data, portfolio,
+    fast]
+  decide +kernel))
+
+local macro "good!" : term => `(⟨by unfold IsMarket; decide +kernel, by unfold IsPortfolio; decide +kernel,
+  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by decide +kernel,
+  by unfold AgaveTxBounds; decide +kernel⟩)
+
+/-- 2 units stand for 1 contract, so 1 unit is worth none. -/
+theorem dead : Good STATUS_ACTIVE 2 0 := good!
+theorem ends : Good STATUS_WINDDOWN 1 0 := good!
+theorem endsWithGain : Good STATUS_WINDDOWN 1 7 := good!
+
+/-- Sentence 7. -/
+theorem examples : Audit.ClearPosition.Examples := by
+  refine ⟨⟨dead.call (.inr (by decide +kernel)), rfl, by decide +kernel⟩,
+    ⟨endsWithGain.call (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩,
+    ⟨ends.call (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩⟩
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition (endsWithGain.call (.inl (by decide +kernel)))
+    have hl : l ∈ positions (chain STATUS_WINDDOWN 1 7) (key 12) := closed.2.2.1
+    rw [endsWithGain.one] at hl
+    have gain : 0 < l.posPnl := by
+      rw [List.mem_singleton.mp hl]
+      decide +kernel
+    exact List.ne_nil_of_mem ((money.2.2 _).mpr (.inr ⟨rfl, gain⟩))
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition (ends.call (.inl (by decide +kernel)))
+    have hl : l ∈ positions (chain STATUS_WINDDOWN 1 0) (key 12) := closed.2.2.1
+    rw [ends.one] at hl
+    refine List.eq_nil_iff_forall_not_mem.mpr fun x hx => ?_
+    rcases (money.2.2 x).mp hx with ⟨old, other⟩ | ⟨-, gain⟩
+    · have old : x ∈ positions (chain STATUS_WINDDOWN 1 0) (key 12) := old
+      rw [ends.one] at old
+      rw [List.mem_singleton.mp old, List.mem_singleton.mp hl] at other
+      exact other rfl
+    · rw [List.mem_singleton.mp hl] at gain
+      exact absurd gain (by decide +kernel)
+
+end Percolator.Core.Proofs.ClearPosition.Examples

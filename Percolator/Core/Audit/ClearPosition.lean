@@ -75,19 +75,21 @@ def OthersKeepTheirs (r : Clear) (l : Leg) : Prop :=
       m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.adlLong = m.adlLong)
 
 /-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The money that the DEX owes stays in its
-    vault, no other account changes, and what these sentences assume is true again. -/
+    vault. The two accounts are still a market and a portfolio of this DEX and keep their SOL, no other account changes,
+    and what these sentences assume is true again. -/
 def ClosesOnePosition : Prop := ∀ r : Clear,
   (∃ l, OnlyDeadOrWindingDown r l ∧ MyMoneyIsFree r l ∧ OthersKeepTheirs r l) ∧
   (∀ dex vault, vault ∉ [r.mkt.key, r.pfl.key] → Balanced r.pid dex vault [r.mkt.key, r.pfl.key] r.c r.after) ∧
+  IsMarket r.after r.pid r.dex r.mkt.key ∧ IsPortfolio r.after r.pid r.dex r.pfl.key ∧
+  (∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports = (r.c.acctOrEmpty k).lamports) ∧
   (∀ k ∉ [r.mkt.key, r.pfl.key], r.after.accts k = r.c.accts k) ∧ Sane r.after r.pid r.dex
 
-/-- 5. A refused call changes nothing. Every call with fewer or more than two accounts is refused, and every call for a
-    market that is neither active nor winding down. -/
+/-- 5. A refused call changes nothing. Refused is every call with fewer or more than two accounts, with a market that is
+    neither active nor winding down, or with a second account that is not a portfolio of this program. -/
 def RefusedChangesNothing : Prop := ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
   (clearOk c pid ms sg ix = false → (runClear c pid ms sg ix).accts = c.accts) ∧
-  (ms.length ≠ 2 → clearOk c pid ms sg ix = false) ∧
-  ∀ mkt ∈ ms.head?, (marketRec c mkt.key).status ≠ STATUS_ACTIVE → (marketRec c mkt.key).status ≠ STATUS_WINDDOWN →
-    clearOk c pid ms sg ix = false
+  (clearOk c pid ms sg ix = true → ∃ mkt pfl, ms = [mkt, pfl] ∧ (∃ dex, IsPortfolio c pid dex pfl.key) ∧
+    ((marketRec c mkt.key).status = STATUS_ACTIVE ∨ (marketRec c mkt.key).status = STATUS_WINDDOWN))
 
 /-- 6. It works for every position that sentence 1 allows, for anybody and without a signature. So nobody can keep a
     market from being resolved by staying in it. The one limit: my free money and what was locked for the position must
