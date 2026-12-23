@@ -1,9 +1,8 @@
 import DeriveExit
 import Percolator.Insurance.Audit.InsuranceDeposit
 import OldDeposit
-import OldDeposit
 set_option autoImplicit false
-/-! The old promises 1 to 9 of `Deposit`, from the new ones only. The called program obeys the Solana rules. -/
+/-! The old promises 1 to 9 and 11 of `Deposit`, from the new ones only. The called program obeys the Solana rules. -/
 namespace Percolator.Insurance.Derive.DeriveDeposit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.InsuranceModule
 open Percolator.Insurance.Audit DeriveExit
@@ -141,6 +140,13 @@ theorem nothing_else_changes (six : Percolator.Insurance.Audit.Deposit.NothingEl
   dsimp only
   rw [here]
   exact ⟨(congrArg ChainAcct.owner same).trans own, (congrArg ChainAcct.data same :), more⟩
+
+/-- The old `Refused` said this of one example. It holds for every deposit: refused while insurance cash is lent out,
+    and refused when the vault is its own source. -/
+theorem refused (one : Percolator.Insurance.Audit.Deposit.OnlyAndAlwaysIfAllowed)
+    (two : Percolator.Insurance.Audit.Deposit.AsksCoreForPayment) (d : Old) :
+    ((d.poolAt d.c).kind = 0 → d.market.insFronted ≠ 0 → ¬ d.ok) ∧ (d.src.key = d.vault.key → ¬ d.ok) :=
+  ⟨fun kind lent ok => lent ((right_market one d ok).2.2.2.1 kind), fun same ok => (asks_core one two d ok).1 same⟩
 end Percolator.Insurance.Derive.DeriveDeposit
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Derive.DeriveDeposit."
