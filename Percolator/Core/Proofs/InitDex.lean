@@ -6,6 +6,7 @@ import LeanSVM.Verify.TransactionHandlerCreateToken
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.History
+import Percolator.Core.Proofs.WithdrawSane
 import LeanSVM.Verify.TypedRecordLemmas
 import LeanSVM.Verify.HandlerCpiWriteback
 import LeanSVM.Verify.MemBytesCore
@@ -244,47 +245,12 @@ theorem sane_of_same {c c' : Chain} {pid dex : Pubkey}
     (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k ∨
       Small (c.acctOrEmpty k).data.size ∧ Small (c'.acctOrEmpty k).data.size)
     (sane : Sane c pid dex) : Sane c' pid dex := by
-  have market : ∀ k, MarketOf c' pid dex k → MarketOf c pid dex k ∧ c'.acctOrEmpty k = c.acctOrEmpty k := by
-    intro k is
-    rcases same k with eq | ⟨-, new⟩
-    · exact ⟨by simpa only [MarketOf, marketAt, eq] using is, eq⟩
-    · exact absurd is.2.1 new.not_record.1
-  have portfolio : ∀ k, PortfolioOf c' pid dex k →
-      PortfolioOf c pid dex k ∧ c'.acctOrEmpty k = c.acctOrEmpty k := by
-    intro k is
-    rcases same k with eq | ⟨-, new⟩
-    · exact ⟨by simpa only [PortfolioOf, portfolioAt, eq] using is, eq⟩
-    · exact absurd is.2.1 new.not_record.2
-  have rec_ : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k → marketAt c' k = marketAt c k := fun k eq => by
-    simp only [marketAt, eq]
-  have held : ∀ p, c'.acctOrEmpty p = c.acctOrEmpty p → positions c' p = positions c p := fun p eq => by
-    simp only [positions, eq]
-  obtain ⟨sums, pfls, limits, funded⟩ := sane
-  refine ⟨fun ps unique all k is => ?_, fun p is => ?_, fun k is => ?_, fun k is => ?_⟩
-  · have total : ∀ f, heldIn c' ps k f = heldIn c ps k f := fun f => by
-      unfold heldIn
-      refine congrArg List.sum (List.map_congr_left fun p member => ?_)
-      rw [held p (portfolio p (all p member)).2]
-    simp only [total, rec_ k (market k is).2]
-    exact sums ps unique (fun p member => (portfolio p (all p member)).1) k (market k is).1
-  · obtain ⟨before, eq⟩ := portfolio p is
-    obtain ⟨totals, free, once, each⟩ := pfls p before
-    rw [eq, held p eq]
-    refine ⟨totals, free, once, fun l member => ?_⟩
-    obtain ⟨there, rest⟩ := each l member
-    have still : c'.acctOrEmpty l.market = c.acctOrEmpty l.market := by
-      rcases same l.market with keep | ⟨old, -⟩
-      · exact keep
-      · exact absurd there.2.1 old.not_record.1
-    rw [rec_ _ still]
-    exact ⟨by simpa only [MarketOf, marketAt, still] using there, rest⟩
-  · rw [rec_ k (market k is).2]
-    exact limits k (market k is).1
-  · rcases is with is | is
-    · rw [(market k is).2]
-      exact funded k (.inl (market k is).1)
-    · rw [(portfolio k is).2]
-      exact funded k (.inr (portfolio k is).1)
+  refine Proofs.Withdraw.sane_records sane fun k is => (same k).elim id fun ⟨old, new⟩ => ?_
+  rcases is with h | h | h | h
+  · exact absurd h.2.1 old.not_record.1
+  · exact absurd h.2.1 old.not_record.2
+  · exact absurd h.2.1 new.not_record.1
+  · exact absurd h.2.1 new.not_record.2
 
 /-- An account that the end of the transaction removes has no data. -/
 theorem emptied (old new : Chain) (k : Pubkey) :

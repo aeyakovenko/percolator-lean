@@ -99,6 +99,35 @@ theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k 
     · rw [ite_eq_right gone]
       exact .inl now
 
+/-- `Sane` speaks only of the markets and portfolios of its DEX: if each of them, before or after, is the same account
+    in both chains, it stays. -/
+theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
+    (same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
+      c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid dex := by
+  have market : ∀ k, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun k => by
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · have eq := same k (.inr (.inr (.inl h)))
+      unfold MarketOf marketAt at h ⊢
+      rwa [eq] at h
+    · have eq := same k (.inl h)
+      unfold MarketOf marketAt at h ⊢
+      rwa [eq]
+  have portfolio : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := fun k => by
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · have eq := same k (.inr (.inr (.inr h)))
+      unfold PortfolioOf portfolioAt at h ⊢
+      rwa [eq] at h
+    · have eq := same k (.inr (.inl h))
+      unfold PortfolioOf portfolioAt at h ⊢
+      rwa [eq]
+  refine sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
+    fun k h rich => ?_
+  · unfold marketAt
+    rw [same k (.inl h)]
+  · rw [same p (.inr (.inl h))]
+  · rwa [same p (.inr (.inl h))]
+  · rwa [same k (h.imp id .inl)]
+
 theorem keepsSane : KeepsSane := by
   intro d ok dex sane
   have p := did ok

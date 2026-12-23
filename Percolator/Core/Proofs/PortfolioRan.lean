@@ -51,6 +51,29 @@ theorem bytes_eq {a b : ByteArray} (size : a.size = b.size)
   rw [dite_eq_left (show i < a.size from h), dite_eq_left (show i < b.size from h')] at this
   exact this
 
+/-- A successful call of byte 12 to this handler is `[12, 0]`. -/
+theorem close_data {r : Call IxOp.liquidate} (ok : r.ok) : r.ix = ⟨#[IxOp.liquidate, 0]⟩ := by
+  obtain ⟨-, data⟩ := facts closeBroken.wellFormed r (close_ran ok)
+  simp only [query_bind] at data
+  obtain ⟨_, isLen, _, len, byte, isByte, mode⟩ := data
+  cases isLen
+  cases isByte
+  have size : r.ix.size = 2 := by
+    refine size_eq (n := 2) (ix_small r) ?_
+    simp only [Query.check] at len
+    split at len
+    · next two => exact beq_iff_eq.mp two
+    · cases len
+  refine bytes_eq size fun i h => ?_
+  simp only [Query.check] at mode
+  split at mode
+  case isFalse => cases mode
+  next zero =>
+  rcases i with _ | _ | i
+  · exact r.opcode.2
+  · exact beq_iff_eq.mp zero
+  · exact absurd h (by change ¬ i + 1 + 1 < 2; omega)
+
 theorem onlyTheseCalls : OnlyTheseCalls := by
   intro op r ok
   refine ⟨fun h => ?_, fun h => .inl ?_⟩
@@ -66,26 +89,7 @@ theorem onlyTheseCalls : OnlyTheseCalls := by
     exact zero ▸ r.opcode.2
   · rw [r.opcode.2] at h
     cases h
-    obtain ⟨-, data⟩ := facts closeBroken.wellFormed r (close_ran ok)
-    simp only [query_bind] at data
-    obtain ⟨_, isLen, _, len, byte, isByte, mode⟩ := data
-    cases isLen
-    cases isByte
-    have size : r.ix.size = 2 := by
-      refine size_eq (n := 2) (ix_small r) ?_
-      simp only [Query.check] at len
-      split at len
-      · next two => exact beq_iff_eq.mp two
-      · cases len
-    refine bytes_eq size fun i h => ?_
-    simp only [Query.check] at mode
-    split at mode
-    case isFalse => cases mode
-    next zero =>
-    rcases i with _ | _ | i
-    · exact r.opcode.2
-    · exact beq_iff_eq.mp zero
-    · exact absurd h (by change ¬ i + 1 + 1 < 2; omega)
+    exact close_data ok
 
 theorem wholePortfolio : WholePortfolio := by
   intro op r which happened

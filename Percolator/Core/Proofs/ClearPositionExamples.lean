@@ -206,7 +206,7 @@ def Good.call (g : Good status units gain)
   pfl := pfl
   bounds := g.bounds
   isClear := rfl
-  ok := itWorks _ _ (key 10) mkt pfl (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) (key 13)
+  ok := itWorks _ _ (key 10) mkt pfl [] (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) (key 13)
     g.bounds live g.sane g.backed g.isMarket g.isPortfolio rfl rfl
     (by rw [show pfl.key = key 12 from rfl, g.one]; exact List.mem_cons_self)
     g.leg.1 (by rw [g.leg.2.2.1]; decide) g.leg.2.2.2.2.2.1 allowed

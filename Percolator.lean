@@ -343,8 +343,10 @@ import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
 import Percolator.Core.Proofs.TradeAffords
 import Percolator.Core.Proofs.TradeAffordsExample
+import Percolator.Core.Proofs.TradeBatchExample
 import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TradeCredit
+import Percolator.Core.Proofs.TradeEffects
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Proofs.Headline
@@ -356,6 +358,11 @@ import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.PriceExamples
 import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.CreateMarketStep
+import Percolator.Core.Proofs.PotPayoutStep
+import Percolator.Core.Proofs.WithdrawCollateralKept
 import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.InitDex
+import Percolator.Core.Proofs.StaysSaneExample
+import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Verify.HygieneCheck
