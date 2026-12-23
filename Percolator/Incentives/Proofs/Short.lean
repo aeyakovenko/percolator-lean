@@ -3,8 +3,8 @@ import Percolator.Incentives.Proofs.Twice
 /-!
 # Percolator.Incentives.Proofs.Short
 
-A pool's cap covers its claims: the scores not yet claimed add up to at most the total, and their shares of the cap to at
-most what is left.
+A pool's cap covers its claims: the scores not yet claimed add up to at most the total, and their shares of the cap
+to at most what is left.
 -/
 set_option autoImplicit false
 
@@ -18,7 +18,8 @@ def Matches (c : Chain) (q k : Pubkey) : Prop :=
     (chkAt c k).lastEpoch = (poolAt c q).epoch
 
 instance (c : Chain) (q k : Pubkey) : Decidable (Matches c q k) := inferInstanceAs (Decidable (_ ∧ _ ∧ _))
-instance (pid : Pubkey) (c : Chain) (k : Pubkey) : Decidable (Chk pid c k) := inferInstanceAs (Decidable (Rec _ _ _ _ _))
+instance (pid : Pubkey) (c : Chain) (k : Pubkey) : Decidable (Chk pid c k) :=
+  inferInstanceAs (Decidable (Rec _ _ _ _ _))
 
 /-- What the checkpoint `k` may still claim of the pool `q`, as a score. -/
 def open_ (pid : Pubkey) (c : Chain) (q k : Pubkey) : Nat :=

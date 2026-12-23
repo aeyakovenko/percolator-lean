@@ -68,7 +68,8 @@ theorem carried {dep : Deployment} {P : Chain → Prop} {k : Pubkey}
   | @reap a _ _ _ ih =>
     have path : HistoryPath (EntryStep dep) a [] (reapZeroLamportAccounts a) := .reap (.nil _)
     have next : Reached entry dep (reapZeroLamportAccounts a) := reached_after reached path
-    exact ih next (step a _ reached (.still ((reap_still dep notSystem a k).rec claimed_chk)) (path_slot path) (fixed reached path) start)
+    exact ih next (step a _ reached (.still ((reap_still dep notSystem a k).rec claimed_chk)) (path_slot path)
+      (fixed reached path) start)
   | @time a b _ _ slot accts _ ih =>
     have path : HistoryPath (EntryStep dep) a [] b := .time slot accts (.nil _)
     have next : Reached entry dep b := reached_after reached path
