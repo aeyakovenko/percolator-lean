@@ -593,4 +593,244 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       omega
     exact UInt64.toNat_inj.mp z
 
+/-! ### The sums over all portfolios -/
+
+theorem sum_two (v : Pubkey → Nat) (a b : Pubkey) (ab : a ≠ b) : ∀ ps : List Pubkey, ps.Nodup →
+    (ps.map v).sum = (if a ∈ ps then v a else 0) + (if b ∈ ps then v b else 0) +
+      ((ps.filter fun p => decide (p ≠ a ∧ p ≠ b)).map v).sum := by
+  intro ps
+  induction ps with
+  | nil => exact fun _ => rfl
+  | cons p ps ih =>
+    intro nodup
+    rw [List.nodup_cons] at nodup
+    have rest := ih nodup.2
+    rw [List.map_cons, List.sum_cons, List.filter_cons]
+    by_cases pa : p = a
+    · subst pa
+      have nb : ¬ b = p := Ne.symm ab
+      simp only [List.mem_cons, true_or, ite_true, nb, false_or, ne_eq, not_true_eq_false, false_and, decide_false,
+        Bool.false_eq_true, ite_false]
+      rw [rest, ite_eq_right nodup.1]
+      simp only [ne_eq]
+      omega
+    by_cases pb : p = b
+    · subst pb
+      have na : ¬ a = p := ab
+      simp only [List.mem_cons, true_or, ite_true, na, false_or, ne_eq, not_true_eq_false, and_false, decide_false,
+        Bool.false_eq_true, ite_false]
+      rw [rest, ite_eq_right nodup.1]
+      simp only [ne_eq]
+      omega
+    have na : ¬ a = p := fun h => pa h.symm
+    have nb : ¬ b = p := fun h => pb h.symm
+    simp only [List.mem_cons, na, nb, false_or, ne_eq, pa, pb, not_false_eq_true, and_self, decide_true, ite_true,
+      List.map_cons, List.sum_cons]
+    rw [rest]
+    simp only [ne_eq]
+    omega
+
+/-- What one portfolio adds to a sum of `g` in market `k`. -/
+def held (c : Chain) (k : Pubkey) (g : Rec.Leg → Nat) (p : Pubkey) : Nat := ((legsIn c p k).map g).sum
+
+theorem heldIn_eq (c : Chain) (ps : List Pubkey) (k : Pubkey) (g : Rec.Leg → Nat) :
+    heldIn c ps k g = (ps.map (held c k g)).sum := rfl
+
+/-- A sum in a traded market still covers its parts, if the market's number moved as the two traders' did. -/
+theorem covers {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {f : Fill} (mem : f ∈ d.fills) (g : Rec.Leg → Nat) (field : Rec.Market → Nat)
+    (old : ∀ qs : List Pubkey, qs.Nodup → (∀ p ∈ qs, PortfolioOf d.before d.pid d.dex p) →
+      heldIn d.before qs f.market g ≤ field (f.m d.before))
+    (moved : field (f.m d.after) + held d.before f.market g d.a + held d.before f.market g d.b =
+      field (f.m d.before) + held d.after f.market g d.a + held d.after f.market g d.b)
+    (ps : List Pubkey) (nodup : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p) :
+    heldIn d.after ps f.market g ≤ field (f.m d.after) := by
+  let rest := ps.filter fun p => decide (p ≠ d.a ∧ p ≠ d.b)
+  have inRest (p : Pubkey) (h : p ∈ rest) : p ∈ ps ∧ p ≠ d.a ∧ p ≠ d.b := by
+    have := List.mem_filter.mp h
+    exact ⟨this.1, of_decide_eq_true this.2⟩
+  have same : rest.map (held d.after f.market g) = rest.map (held d.before f.market g) := by
+    refine List.map_congr_left fun p hp => ?_
+    have h := inRest p hp
+    have e := stays done (all p h.1) h.2
+    unfold held legsIn positions
+    rw [e]
+  have before := old (d.a :: d.b :: rest) (by
+    rw [List.nodup_cons, List.nodup_cons, List.mem_cons]
+    refine ⟨fun h => ?_, fun h => (inRest _ h).2.2 rfl, nodup.filter _⟩
+    rcases h with h | h
+    · exact done.two h
+    · exact (inRest _ h).2.1 rfl) (by
+    intro p hp
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact done.records.1
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact done.records.2
+    exact all p (inRest p hp).1)
+  rw [heldIn_eq, List.map_cons, List.map_cons, List.sum_cons, List.sum_cons] at before
+  rw [heldIn_eq, sum_two _ _ _ done.two ps nodup]
+  change _ + _ + (rest.map (held d.after f.market g)).sum ≤ _
+  rw [same]
+  split <;> split <;> omega
+
+/-- Unpaid gains: what the market owes moved as the two traders' did. -/
+theorem owed_changes {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {f : Fill} (mem : f ∈ d.fills) :
+    (f.m d.after).totalPosPnl.toNat + held d.before f.market (·.posPnl.toNat) d.a +
+      held d.before f.market (·.posPnl.toNat) d.b =
+    (f.m d.before).totalPosPnl.toNat + held d.after f.market (·.posPnl.toNat) d.a +
+      held d.after f.market (·.posPnl.toNat) d.b := by
+  obtain ⟨book, a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have owed := Proofs.TradeEffects.fill_owed fd.run
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have before (p : Pubkey) (is : PortfolioOf d.before d.pid d.dex p) :
+      held d.before f.market (·.posPnl.toNat) p = (read d.before p f.market).unpaid.toNat := by
+    exact sum_read sane is (·.posPnl) (·.unpaid) (fun _ => rfl) rfl f.market
+  have after (p : Pubkey) (y : Position) (id : UInt64) (stored : Stored d.after p f.market id y) :
+      held d.after f.market (·.posPnl.toNat) p = y.unpaid.toNat := by
+    unfold held
+    unfold Stored at stored
+    split at stored
+    · rename_i gone
+      rw [stored, gone.2.2]
+      rfl
+    obtain ⟨l, e, holds⟩ := stored
+    rw [e, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, holds.numbers.2.2.1]
+  have b := after _ _ _ fd.buyer
+  have s := after _ _ _ fd.seller
+  dsimp only at b s
+  have x := before _ isB.1
+  have y := before _ isB.2
+  have now : f.m d.after = marketWith (f.m d.before) book := fd.market
+  have field : (f.m d.after).totalPosPnl = book.pool.owed := by rw [now]; rfl
+  have o : (bookOf (f.m d.before)).pool.owed = (f.m d.before).totalPosPnl := rfl
+  rw [o] at owed
+  rw [field]
+  rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · rw [h1] at b x
+    rw [h2] at s y
+    rw [h1, h2] at owed
+    omega
+  · rw [h1] at b x
+    rw [h2] at s y
+    rw [h1, h2] at owed
+    omega
+
+/-- A position counts once in the market's number of open positions unless it is flat. -/
+theorem open_count (c : Chain) (p k : Pubkey) :
+    held c k (fun l => if l.side = SIDE_FLAT then 0 else 1) p = openIn c p k := by
+  unfold held openIn
+  induction legsIn c p k with
+  | nil => rfl
+  | cons l ls ih =>
+    rw [List.map_cons, List.sum_cons, List.filter_cons, ih]
+    by_cases h : l.side = SIDE_FLAT
+    · rw [ite_eq_left h, ite_eq_right (by simp [h]), Nat.zero_add]
+    · rw [ite_eq_right h, ite_eq_left (by simp [h]), List.length_cons, Nat.add_comm]
+
+theorem sums_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    (ps : List Pubkey) (nodup : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf d.after d.pid d.dex p) (k : Pubkey)
+    (isM : MarketOf d.after d.pid d.dex k) : let m := marketAt d.after k
+      heldIn d.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+      heldIn d.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn d.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+      heldIn d.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
+  intro m
+  have markets := markets_after done
+  have was := (markets.iff k).mp isM
+  have before : ∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p := fun p hp => (portfolios_after done p).mp (all p hp)
+  by_cases h : k ∈ d.fills.map (·.market)
+  rotate_left
+  · have market : marketAt d.after k = marketAt d.before k := by
+      unfold marketAt
+      rw [markets.other k was h]
+    have legs : ∀ p ∈ ps, legsIn d.after p k = legsIn d.before p k := by
+      intro p hp
+      by_cases two : p = d.a ∨ p = d.b
+      · obtain ⟨_, _, rs, a, b, -, -, -, written⟩ := done.calculation
+        rcases two with e | e <;> subst e
+        · exact written.first.others k h
+        · exact written.second.others k h
+      · have e := stays done (before p hp) ⟨fun x => two (.inl x), fun x => two (.inr x)⟩
+        unfold legsIn positions
+        rw [e]
+    have sum (g : Rec.Leg → Nat) : heldIn d.after ps k g = heldIn d.before ps k g := by
+      rw [heldIn_eq, heldIn_eq]
+      refine congrArg List.sum (List.map_congr_left fun p hp => ?_)
+      unfold held
+      rw [legs p hp]
+    have old := sane.1 ps nodup before k was
+    dsimp only [m]
+    rw [market, sum, sum, sum, sum]
+    exact old
+  obtain ⟨f, hf, e⟩ := List.mem_map.mp h
+  subst e
+  have changes := market_changes done sane f hf
+  dsimp only at changes
+  obtain ⟨legs, long, short, -⟩ := changes
+  have old (qs : List Pubkey) (nd : qs.Nodup) (ok : ∀ p ∈ qs, PortfolioOf d.before d.pid d.dex p) :=
+    sane.1 qs nd ok f.market was
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact covers done sane hf (units SIDE_LONG) (fun m => m.rawBasisLong.toNat)
+      (fun qs nd ok => (old qs nd ok).1) long ps nodup before
+  · exact covers done sane hf (units SIDE_SHORT) (fun m => m.rawBasisShort.toNat)
+      (fun qs nd ok => (old qs nd ok).2.1) short ps nodup before
+  · exact covers done sane hf (·.posPnl.toNat) (fun m => m.totalPosPnl.toNat)
+      (fun qs nd ok => (old qs nd ok).2.2.1) (owed_changes done sane hf) ps nodup before
+  · refine covers done sane hf _ (fun m => m.activeLegs.toNat) (fun qs nd ok => (old qs nd ok).2.2.2) ?_ ps nodup
+      before
+    rw [open_count, open_count, open_count, open_count]
+    exact legs
+
+/-- **A trade keeps `Sane`.** -/
+theorem keeps_sane {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    Sane d.after d.pid d.dex := by
+  have markets := markets_after done
+  refine ⟨sums_after done sane, portfolio_after done sane, fun k isM => ?_, lamports_after done sane⟩
+  have was := (markets.iff k).mp isM
+  by_cases h : k ∈ d.fills.map (·.market)
+  · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp h
+    exact limits_after done sane hf
+  · have market : marketAt d.after k = marketAt d.before k := by
+      unfold marketAt
+      rw [markets.other k was h]
+    rw [market]
+    exact sane.2.2.1 k was
+
+/-- 11. **Nothing else changes** (but for what the two sentences about the call's accounts say). -/
+theorem nothingElse {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    Sane d.after d.pid d.dex ∧
+    (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
+      ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
+    ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after; let k := f.market
+      m'.activeLegs.toNat + openIn d.before d.a k + openIn d.before d.b k =
+        m.activeLegs.toNat + openIn d.after d.a k + openIn d.after d.b k ∧
+      m'.rawBasisLong.toNat + onSide d.before SIDE_LONG k d.a + onSide d.before SIDE_LONG k d.b =
+        m.rawBasisLong.toNat + onSide d.after SIDE_LONG k d.a + onSide d.after SIDE_LONG k d.b ∧
+      m'.rawBasisShort.toNat + onSide d.before SIDE_SHORT k d.a + onSide d.before SIDE_SHORT k d.b =
+        m.rawBasisShort.toNat + onSide d.after SIDE_SHORT k d.a + onSide d.after SIDE_SHORT k d.b ∧
+      m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
+                    rawBasisShort := m'.rawBasisShort,
+                    activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
+                    realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
+                    insFronted := m'.insFronted } ∧
+      m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧
+      m'.insFronted.toNat ≤ max m.insFronted.toNat
+        ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat) := by
+  obtain ⟨_, _, rs, a, b, -, -, -, written⟩ := done.calculation
+  refine ⟨keeps_sane done sane, fun p hp => ?_, fun f hf => ?_⟩
+  · have trader : ∃ w ys, Trader d p w ys := by
+      rcases List.mem_cons.mp hp with e | hp
+      · exact e ▸ ⟨_, _, written.first⟩
+      · exact (List.mem_singleton.mp hp) ▸ ⟨_, _, written.second⟩
+    obtain ⟨w, ys, t⟩ := trader
+    exact ⟨onlySums t, untraded_positions t⟩
+  · have changes := market_changes done sane f hf
+    dsimp only at changes ⊢
+    obtain ⟨c1, c2, c3, c4, c5, c6, -⟩ := changes
+    exact ⟨c1, c2, c3, c4, c5, c6⟩
+
 end Percolator.Core.Proofs.TradeDone

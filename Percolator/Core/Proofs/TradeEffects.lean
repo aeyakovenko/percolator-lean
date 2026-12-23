@@ -841,7 +841,8 @@ theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
       (s.over.toNat + s.opens.toNat = 0 → m'.premium = m.premium) ∧
       (t.maxMoveBps.toNat ≤ 10000 → (pick o.price o.price t.mark).toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 →
         s.over.toNat + s.opens.toNat ≤ 10 ^ 13 →
-        (PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) → s.over.toNat + s.opens.toNat ≠ 0 →
+        (PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) →
+        s.over.toNat + s.opens.toNat ≠ 0 →
         Percolator.Core.Proofs.TradeStep.Pulled t (s.over + s.opens)
           (Impl.Settle.greatest m'.long.contracts m'.short.contracts) (pick o.price o.price t.mark) m.premium
           m'.premium) := by
