@@ -771,9 +771,6 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
   unfold Impl.TradeRecords.upToDate at up
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at up
   obtain ⟨units, hu, n, hn, mm, hmm, im, him, _, entry, _, mmIs, _, imIs, _, lock, full⟩ := up
-  have entryIs : l.entryK =
-      (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k :=
-    beq_iff_eq.mp entry
   have mmEq : l.cachedMm = mm := beq_iff_eq.mp mmIs
   have imEq : l.cachedIm = im := beq_iff_eq.mp imIs
   have lock : l.lockedMm ≤ l.cachedMm := of_decide_eq_true lock
@@ -817,6 +814,11 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       rw [a, b]
       exact ⟨Nat.zero_le _, sS⟩
   have units_is := (DslArith.checkedAdd_exact hu).2.1
+  have entryIs : l.entryK =
+      (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k := by
+    have held : units ≠ 0 := by rwa [units_is, sum]
+    rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at entry
+    exact entry.resolve_left held
   have contracts_ := Proofs.Settle.contractsOf_ok hn
   have margin := Proofs.Settle.marginFor_ok contracts_ hmm
   have initial := Proofs.Settle.marginFor_ok contracts_ him

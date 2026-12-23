@@ -952,4 +952,19 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
         exact id_.symm)))
       exact ne (key.symm.trans (this ▸ rfl))
 
+/-- **A run that succeeded is a takeover**, for every entry of which `RanDirect` holds. -/
+theorem ran_accepted {entry : Ptr → SolanaM Unit} (ran : call.RanDirect entry ()) {c' : Chain}
+    {calls : List CpiCall} (cpi : VerifyCpiHandler) (bounds : AgaveTxBounds c ms sg ix)
+    (run : RanWith cpi entry c ms sg ix pid c' calls)
+    (sane : ∀ d ∈ ms.head?, Positions.Sane c pid d.key) :
+    calls = [] ∧ ∃ h : TakeoverText.Hit, h.before = c ∧ h.after = c' ∧ h.pid = pid ∧ TakeoverDone.Done h ∧
+      TakeoverDone.Signed h (.ours ms sg ix []) := by
+  obtain ⟨count, b, out, did, none_, done, replied⟩ := ran c c' ms sg ix pid calls cpi bounds (by decide) run
+  have dex : (inp c ms sg ix pid count).key 0 = (ms[0]'(Nat.lt_of_lt_of_le (by decide) count)).key := rfl
+  have saneHere := sane (ms[0]'(Nat.lt_of_lt_of_le (by decide) count)) (by
+    rw [List.head?_eq_getElem?, List.getElem?_eq_getElem]
+    rfl)
+  obtain ⟨market, asks, done_⟩ := accepted count bounds (dex ▸ saneHere) did done replied
+  exact ⟨none_, _, rfl, rfl, rfl, done_⟩
+
 end Percolator.Core.Proofs.TakeoverRan
