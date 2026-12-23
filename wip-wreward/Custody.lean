@@ -319,7 +319,8 @@ theorem deployed (program : Pubkey) :
     have ixSize : ix.size = 8 := by
       change data.toArray.size = 8
       rw [List.size_toArray, dataSize]
-    obtain ⟨spec, specs2, specData, specOwner, specLamports, notDup, specSigner, specWritable, specExec⟩ : ∃ spec, txAccSpecs c₁ ms sg = [spec] ∧
+    obtain ⟨spec, specs2, specData, specOwner, specLamports, notDup, specSigner, specWritable, specExec⟩ :
+        ∃ spec, txAccSpecs c₁ ms sg = [spec] ∧
         spec.dataLen = 8 ∧ spec.owner = (c₁.acctOrEmpty a.1).owner ∧
         spec.lamports = (c₁.acctOrEmpty a.1).lamports ∧ spec.isDup = false ∧
         spec.isSigner = 1 ∧ spec.isWritable = 1 ∧ spec.isExecutable = 0 := by
