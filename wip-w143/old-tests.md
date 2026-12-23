@@ -127,7 +127,7 @@ TakeoverProgram files of 2026-12-23), not certified:
 
 | story | old tests and bugs |
 |---|---|
-| a_part_and_then_the_rest | boring_08, #107 |
+| a_part_and_then_the_rest. CHANGED: after everybody left, 7 millionths of a dollar (rounded losses) stay in the market until it ends; then its creator gets them and the vault is empty | boring_08, #107 |
 | the_whole_position | boring_09, 26 |
 | the_fee_of_a_piece | boring_21, #107 |
 | after_five_moves_without_a_keeper | boring_24, 20 |

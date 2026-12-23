@@ -29,8 +29,8 @@ fn ten_long() -> (World, Address, Owner, Owner, Owner) {
 }
 
 /// A part is taken, and what is left has its full margin (#107). So nobody can take more, until the price falls again.
-/// Then the rest goes. In the end the others leave with everything but a few
-/// millionths of a dollar, which are roundings.
+/// Then the rest goes. A few millionths of a dollar are left, from
+/// settling losses that were rounded up. When the market ends, its creator gets them, and the vault is empty.
 #[test]
 fn a_part_and_then_the_rest() {
     let (mut w, btc, ann, bob, cat) = ten_long();
@@ -49,8 +49,10 @@ fn a_part_and_then_the_rest() {
     let again = w.takeover_ix(btc, ann.pfl, &cat, u64::MAX);
     healthy(&mut w, &again, &cat, "the lock is full again");
     w.prices(&[(btc, 88_500_000)]);
+    let pool = w.of_market(btc, "realizedPool");
     w.takeover(btc, &ann, &cat).unwrap();
     assert!(w.markets_of(ann.pfl).is_empty());
+    assert_eq!(w.of_market(btc, "realizedPool"), pool, "a takeover rounds nothing into the pool");
     w.prices(&[(btc, 80 * U)]);
     w.trade(btc, &bob, &cat, 10 * U).unwrap();
     assert_eq!(w.money(&bob), 1_200 * U, "Bob gets everything he won");
@@ -59,6 +61,15 @@ fn a_part_and_then_the_rest() {
     w.all_withdraw([&bob, &cat]);
     let rest = token_amount(&w.svm, &w.vault);
     assert!(rest < 10 && rest == w.of_market(btc, "realizedPool"), "only roundings are left: {rest}");
+    w.wait(MAX_STALENESS + 1);
+    w.send(w.market_ix(START_WIND_DOWN, btc), &[]).unwrap();
+    w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
+    let admin = w.admin.insecure_clone();
+    let (key, prog) = (admin.pubkey(), TOKEN_PROGRAM_ID);
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &key, 0);
+    w.send(ix_claim_reward(w.core, w.dex, btc, key, w.mint, w.vault, tok, prog, rest), &[&admin]).unwrap();
+    assert_eq!(token_amount(&w.svm, &w.vault), 0);
+    w.send(w.close_market_ix(btc, key), &[]).unwrap();
 }
 
 /// The whole position changes hands. The market keeps its contracts, the lock is the fee, and Cat wins when the price
@@ -83,8 +94,11 @@ fn the_whole_position() {
 fn the_fee_of_a_piece() {
     let (mut w, btc, ann, _bob, cat) = ten_long();
     w.prices(&[(btc, 90_400_000)]);
+    let missing = |w: &World| w.of_position(&ann, btc, "cachedMm") - w.of_position(&ann, btc, "lockedMm");
+    let before = missing(&w);
     let piece = w.takeover_ix(btc, ann.pfl, &cat, 2 * U);
     w.send(piece, &[&cat.kp]).unwrap();
+    assert!(missing(&w) < before);
     // 0.5% of $180.80 would be $0.904
     assert_eq!((w.units(&ann, btc), w.money(&ann)), (8 * U, 3_200_000));
     assert_eq!(w.money(&cat), 1_000_800_000);
@@ -153,6 +167,10 @@ fn the_losing_side_of_a_hedge() {
     let (mut w, btc, eth, ann, _bob, late, cat) = hedge();
     w.prices_without_keeper(&[(btc, 86 * U), (eth, 86 * U)]);
     w.refresh(ann.pfl);
+    let mut hidden = w.takeover_ix(btc, ann.pfl, &cat, u64::MAX);
+    hidden.accounts.pop();
+    hidden.data.truncate(9);
+    w.refused(hidden, &[&cat.kp], "her gain in ETH is left out");
     let winning = w.takeover_ix(eth, ann.pfl, &cat, u64::MAX);
     healthy(&mut w, &winning, &cat, "the winning side");
     let piece = w.takeover_ix(btc, ann.pfl, &cat, U);

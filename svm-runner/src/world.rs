@@ -217,8 +217,9 @@ impl World {
         };
         self.inner = meta.inner_instructions.into_iter().flatten().map(|i| i.instruction.data).collect();
         let units = result?;
-        if let [ix] = ixs {
-            self.used.push((ix.data[0], units));
+        match ixs {
+            [ix] if ix.program_id == self.core => self.used.push((ix.data[0], units)),
+            _ => {}
         }
         Ok((units, bytes))
     }
