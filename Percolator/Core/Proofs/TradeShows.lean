@@ -207,8 +207,9 @@ theorem Quiet.step {d : Attempt run op 0} (quiet : Quiet d) : Step d.pid d.c d.c
 /-! ### Both kinds of call are such calls -/
 
 /-- The counts of another DEX, whose records all stay. -/
-private theorem exact_other {pid dex : Pubkey} {c c' : Chain} (keep : ∀ k, MarketOf c' pid dex k ∨ MarketOf c pid dex k ∨
-      PortfolioOf c' pid dex k ∨ PortfolioOf c pid dex k → c'.acctOrEmpty k = c.acctOrEmpty k)
+private theorem exact_other {pid dex : Pubkey} {c c' : Chain}
+    (keep : ∀ k, MarketOf c' pid dex k ∨ MarketOf c pid dex k ∨ PortfolioOf c' pid dex k ∨ PortfolioOf c pid dex k →
+      c'.acctOrEmpty k = c.acctOrEmpty k)
     (was : ExactCounts c pid dex) : ExactCounts c' pid dex := by
   refine Exact.of_records was (fun k => ⟨fun h => ?_, fun h => ?_⟩) (fun k => ⟨fun h => ?_, fun h => ?_⟩)
     fun k is => congrArg (·.data) (keep k (is.elim (fun h => .inr (.inl h)) fun h => .inr (.inr (.inr h))))
@@ -230,8 +231,8 @@ theorem Trades.quiet {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (sane
   obtain ⟨dex, -, there⟩ := shows
   obtain ⟨t, matcher, -, is⟩ := there (sane dex)
   obtain ⟨still, done, -⟩ := is.over ok
-  refine ⟨still.1, still.2, fun k is => ?_, fun x k is => ⟨TradeDone.was_market done is, ?_⟩, fun x k is => ?_, fun x s => ?_,
-    fun x was => ?_, fun x v owner size => ?_⟩
+  refine ⟨still.1, still.2, fun k is => ?_, fun x k is => ⟨TradeDone.was_market done is, ?_⟩, fun x k is => ?_,
+    fun x s => ?_, fun x was => ?_, fun x v owner size => ?_⟩
   · have long : (d.c.acctOrEmpty k).data.size = Rec.Dex.size.toNat ∨
         (d.committed.acctOrEmpty k).data.size = Rec.Dex.size.toNat := is.imp (·.2.1) (·.2.1)
     have no : ∀ p, p = t.a ∨ p = t.b → k ≠ p := fun p one e => by

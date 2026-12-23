@@ -252,7 +252,7 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
     have all := Pays.of_call routed (Q := fun b => b = c' → Within c b k ∨
         (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketNow c k))) entry rfl one
       (fun d ok pid start _ signers done => by
-        have within := each d ok (fun x => by rw [pid, start]; exact sane x) dex k (by rw [pid, start]; exact is)
+        have within := each d ok (fun x => pid ▸ start ▸ sane x) dex k (pid ▸ start ▸ is)
         -- a market keeps its SOL, so the end of the transaction keeps it
         have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
           refine d.after_acct ok (.inl ?_)

@@ -369,7 +369,7 @@ theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
       unfold settled handOn ResolveCall.resolved
       split <;> (try split) <;> exact ⟨rfl, rfl⟩
     have was : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨old.2.1, old.2.2.1, old.2.2.2, rfl⟩
-    refine .market statuses was is.2.1 is.2.2.1 is.2.2.2 
+    refine .market statuses was is.2.1 is.2.2.1 is.2.2.2
       (show OnlyMarketCounters call.mkt.before call.mkt.after from moved.1) (.inr ?_)
     have low : (marketNow call.c call.mkt.key).status ≤ STATUS_RESOLVED := statuses _ _ was
     change (marketNow call.c call.mkt.key).status ≤ call.mkt.after.status ∧ call.mkt.after.status ≤ STATUS_RESOLVED
