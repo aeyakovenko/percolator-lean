@@ -229,7 +229,7 @@ private theorem other_data {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours 
       rw [now]
       exact ⟨rfl, rfl, more⟩
 
-private theorem other_records {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
+theorem other_records {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') (d k : Pubkey)
     (is : MarketOf c' dep.progId d k ∨ PortfolioOf c' dep.progId d k ∨ DexOf c' dep.progId k) :
     (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
