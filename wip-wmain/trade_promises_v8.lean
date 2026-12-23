@@ -166,9 +166,10 @@ def Offer.fillsAt (d : Offer) (answer : ByteArray) : List Fill := d.traded.zipId
 def Offer.fills (d : Offer) : List Fill := d.fillsAt d.ctx.new.data
 
 /-- **A good answer** to this call, in the matcher's account `a`: it carries no error and the number asked for, one
-    more than stood there before the call. The account has
-    room for 8 quotes (144 bytes), and every quote is within the taker's quantity and limit, at a price that is not 0. An answer that was already standing there has the old number, so it never passes: a matcher that writes
-    nothing is refused. A matcher may always answer with the limit itself, so expect the limit as your price.
+    more than stood there before the call. The account has room for 8 quotes (144 bytes), and every quote is within
+    the taker's quantity and limit, at a price that is not 0. An answer that was already standing there has the old
+    number, so it never passes: a matcher that writes nothing is refused. A matcher may always answer with the limit
+    itself, so expect the limit as your price.
     WARNING, for makers: a matcher that writes the number but not every quote leaves old quotes standing, and the
     program cannot tell. They are still bound by 1, 4 and the taker's limits. -/
 def GoodAnswer (t : Offer) (a : ChainAcct) : Prop :=
