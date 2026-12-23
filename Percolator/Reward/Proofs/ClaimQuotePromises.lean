@@ -211,10 +211,7 @@ theorem paysTheShare : PaysTheShare := by
     exact r.silent fun some_ => (r.paidSome.mp some_) none
   · next some_ => exact (paid d ok some_).1
 
-theorem tokensArrive : TokensArrive := by
-  intro d ok some_
-  have moved := (paid d ok some_).2.2
-  exact ⟨moved.source, moved.destination, fun funded => d.transferredFunded ok moved funded⟩
+theorem tokensArrive : TokensArrive := fun d ok some_ => (paid d ok some_).2.2
 
 /-- The words of the config after the program. -/
 private theorem owed (d : Call) (ok : d.ok) :

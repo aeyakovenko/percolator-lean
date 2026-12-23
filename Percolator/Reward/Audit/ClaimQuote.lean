@@ -102,13 +102,11 @@ def PaysTheShare : Prop := ∀ d : Call, d.ok →
       (d.authority.key, false, true)]
     (CallRecord.transferCheckedData (UInt64.ofNat d.pay) d.config.before.quoteDecimals)
 
-/-- 4. Exactly the share leaves the vault and arrives, in the reward's quote token. `Transferred` also says what stays
-    the same in both token accounts. That both are token accounts of this mint holds without `FundedTransfer`, which
-    leaves out one case: a wrapped-SOL vault without more lamports than the share. -/
+/-- 4. Exactly the share leaves the vault and arrives, in the reward's quote token, right after the instruction
+    (`committed`: right after the instruction, before Solana removes accounts without lamports). `Transferred` also
+    says what stays the same in both token accounts. -/
 def TokensArrive : Prop := ∀ d : Call, d.ok → d.pay ≠ 0 →
-  IsTokenAccount d.c d.quoteMint.key d.vault.key ∧ IsTokenAccount d.c d.quoteMint.key d.bidderTok.key ∧
-  (FundedTransfer d.vault.old d.bidderTok.old (UInt64.ofNat d.pay) →
-    Transferred d.c d.after d.quoteMint.key d.vault.key d.bidderTok.key d.authority.key (UInt64.ofNat d.pay))
+  Transferred d.c d.committed d.quoteMint.key d.vault.key d.bidderTok.key d.authority.key (UInt64.ofNat d.pay)
 
 /-- 5. What the reward still owes falls by exactly what is paid, and nothing else in the config changes. -/
 def OwesLess : Prop := ∀ d : Call, d.ok →

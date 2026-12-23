@@ -86,17 +86,13 @@ theorem pays : attempt.ok ∧ attempt.pay = 50 ∧ attempt.calls.length = 1 := b
     rw [result] at run
     cases run.1
 
-/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds, and the condition
-    under which `TokensArrive` speaks of amounts. -/
-theorem ready : attempt.Grants ∧ attempt.TokensReady ∧
-    FundedTransfer attempt.vault.old attempt.bidderTok.old (UInt64.ofNat attempt.pay) := by
-  refine ⟨fun _ => ?_, fun _ => ?_, ?_⟩
+/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds. -/
+theorem ready : attempt.Grants ∧ attempt.TokensReady := by
+  refine ⟨fun _ => ?_, fun _ => ?_⟩
   · refine ⟨?_, by decide +kernel, by decide +kernel⟩
     change metaIsWritable metas wBidderTok = true
     decide +kernel
   · constructor
     all_goals decide +kernel
-  · unfold FundedTransfer
-    decide +kernel
 
 end Percolator.Reward.Proofs.ClaimQuote
