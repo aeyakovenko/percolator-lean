@@ -38,7 +38,7 @@ theorem empty_side_opens (s : Side) (adds : UInt64) (none : s.contracts = 0) (em
     Scalar.eval_ok_pure, Scalar.eval_ok_require, UInt64.sub_self]
   exact ⟨adds, rfl, 0, rfl, adds, zero, adds, zero, (), decide_eq_true fits, rfl⟩
 
-/-- **Each clearing takes its units off the dead side, and the last one empties it.** `left` is the side's units after. -/
+/-- **Each clearing takes its units off the dead side, and the last one empties it.** -/
 theorem clearing_the_dead_side (r : Clear) (l : Leg) (kept : OthersKeepTheirs r l)
     (active : r.m.status = STATUS_ACTIVE) :
     let long := l.side = SIDE_LONG
