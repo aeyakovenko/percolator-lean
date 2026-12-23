@@ -17,20 +17,34 @@ open Percolator.Core.Impl.TradeFill
 /-- Contracts that are worth at least `money` at the mark. -/
 @[inline] def contractsFor (mark money : UInt64) : Scalar UInt64 := shareUp money POS_SCALE mark
 
-/-- The smallest piece that may be taken or left. Its margin comes from its value, not from the market's minimum. -/
-@[inline] def smallestPiece (t : Terms) : Scalar UInt64 := do
-  let value ← shareUp t.minMargin BPS_DEN t.mmBps
-  return greatest 1 (← contractsFor t.mark value)
+/-- Money that covers every rounding of one piece: on a side that was cut, also the price of two contracts. -/
+@[inline] def rounding (mark : UInt64) (s : Side) : UInt64 :=
+  if s.units ≤ s.contracts then 6 else 6 + 2 * (mark / POS_SCALE)
 
-/-- How many of the `held` contracts must go until the lock is full again and the fee is paid. Each contract taken
-    lowers the margin by `mmBps` of its value and costs `feeBps` of it. All of them must go if the rest were too small.
-    `short` is what the lock lacks. A little is added to it for rounding, on a cut side the price of two contracts. -/
+/-- Contracts whose margin falls by at least `short` more than their fee, and by the rounding on top: each lowers the
+    margin by `mmBps` of its value and costs `feeBps` of it. -/
+@[inline] def enoughFor (t : Terms) (feeBps : UInt64) (s : Side) (short : UInt64) : Scalar UInt64 := do
+  let money ← checkedAdd short (rounding t.mark s)
+  let value ← shareUp money BPS_DEN (excess t.mmBps feeBps)
+  contractsFor t.mark value
+
+/-- **The smallest piece** that may be taken, and a rest must be larger. Its margin comes from its value, not from the
+    market's minimum, and taking it lowers the margin by more than its fee.
+    The second part grows as `mmBps - feeBps` shrinks. At 100,000 dollars per coin, on a side that was cut, it is worth
+    about 5 dollars if the two are 400 apart, 20 dollars at 100, and 330 dollars at 6. If they are equal there is no
+    such piece (`most`), and a position can only be taken whole. -/
+@[inline] def smallestPiece (t : Terms) (feeBps : UInt64) (s : Side) : Scalar UInt64 := do
+  let value ← shareUp t.minMargin BPS_DEN t.mmBps
+  let priced ← contractsFor t.mark value
+  let helps ← enoughFor t feeBps s 0
+  return if t.mmBps ≤ feeBps then most else greatest 1 (greatest priced helps)
+
+/-- How many of the `held` contracts must go until the lock, which lacks `short`, is full again and the fee is paid.
+    All of them must go if the rest would be too small. -/
 @[inline] def needed (t : Terms) (feeBps : UInt64) (s : Side) (held short smallest : UInt64) : Scalar UInt64 := do
-  let rounding := if s.units ≤ s.contracts then 2 else 6 + 2 * (t.mark / POS_SCALE)
-  let short ← checkedAdd short rounding
-  let value ← shareUp short BPS_DEN (greatest 1 (excess t.mmBps feeBps))
-  let enough := greatest smallest (← contractsFor t.mark value)
-  return if t.mmBps ≤ feeBps || excess held enough < smallest then held else enough
+  let enough ← enoughFor t feeBps s short
+  let enough := greatest smallest enough
+  return if excess held enough ≤ smallest then held else enough
 
 /-- What is taken: what the taker `asks` for (0 means everything needed), but never more than needed. If more is needed
     after that, neither the piece nor half of the rest may be too small. -/
@@ -67,7 +81,7 @@ open Percolator.Core.Impl.TradeFill
   let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩
   let held ← worth side (x.long + x.short)
   Scalar.require (0 < held) PErr.invalidParams
-  let smallest ← smallestPiece t
+  let smallest ← smallestPiece t feeBps side
   let qty ← taken held asks (← needed t feeBps side held (x.mm - x.lock) smallest) smallest
   let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
