@@ -110,8 +110,6 @@ import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
 import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.Reward
-import Percolator.Reward.CrossAudit
-import Percolator.Reward.Proofs.RewardCross
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpochDsl
