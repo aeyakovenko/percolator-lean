@@ -8,7 +8,9 @@
   - `delayed_exit_live_nv : DelayedExitLiveNV`
   - `share_ledger_genesis_nv : ShareLedgerGenesisNV`
   - `owner_only_receipt_frame_nv : OwnerOnlyReceiptFrameNV`
+  - `earning_starts_now_nv : EarningStartsNowNV`
 -/
+import Percolator.Insurance.Proofs.EarningStarts
 import Percolator.Insurance.Abi.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceOp0NV
 import Percolator.Insurance.Proofs.InsuranceOp2NVFix
@@ -928,6 +930,32 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
       by decide, by decide,
       withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500,
       wdFixture_live_pass.1, hPoolPre, hInvPre, hInvPost⟩
+
+theorem earning_starts_now_nv : EarningStartsNowNV := by
+  let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
+  let wdMs := withdrawMetas insInstantPoolKey insReceiptKey insOwnerKey insDexKey insMktKey
+    insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey
+  have ok : insCpiOk cpiWithdrawFrontedChain insPid wdMs [insOwnerKey] (withdrawIx 500) cpi = true :=
+    wdFixture_live_pass.1
+  obtain ⟨pool, receipt, _, _, _, _, _, _, _, core, _, _, r', accounts, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    getR, _, viewR, _⟩ := withdraw_cash_only_and_bounds _ _ _ _ _ cpi (wdFixture_setup [insOwnerKey]) wdFixture_live
+      (by decide) (by decide) ok
+  obtain ⟨pool₂, receipt₂, _, _, _, _, _, _, _, core₂, _, _, r₂, accounts₂, _, getR₂, frame⟩ :=
+    op2_slot_frame (wdFixture_setup [insOwnerKey]) wdFixture_live (by decide) (by decide) (by decide) ok
+  simp only [withdrawMetas, depositMetas, List.cons.injEq] at accounts accounts₂
+  obtain ⟨rfl, rfl, _, _, _, _, _, _, _, rfl, _⟩ := accounts
+  obtain ⟨rfl, rfl, _, _, _, _, _, _, _, rfl, _⟩ := accounts₂
+  cases getR.symm.trans getR₂
+  obtain ⟨_, _, own, size, _⟩ := frame (by decide)
+  rw [wd_pool_acct, wd_rec_acct] at viewR
+  refine ⟨cpiWithdrawFrontedChain, insPid, wdMs, [insOwnerKey], withdrawIx 500, cpi, insReceiptKey, _, _,
+    wdFixture_setup [insOwnerKey], wdFixture_live, by decide, wdFixture_coreDist, by decide, by decide,
+    withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500, ok,
+    EarningStarts.receiptIn_some.mpr ⟨_, rfl, rfl, by decide +kernel, rfl, by decide +kernel⟩,
+    EarningStarts.receiptIn_some.mpr ⟨r', getR, own, size, rfl, ?_⟩, ?_, by decide +kernel, ?_⟩
+  all_goals
+    rw [viewR]
+    decide +kernel
 
 private abbrev insReceipt2Key : Pubkey := ⟨49, 50, 51, 52⟩
 

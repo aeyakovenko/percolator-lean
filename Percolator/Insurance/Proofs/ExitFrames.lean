@@ -1,3 +1,4 @@
+import Percolator.Insurance.Audit.InsuranceStart
 import Percolator.Insurance.Proofs.CancelPromises
 import Percolator.Insurance.Proofs.ForfeitPromises
 import Percolator.Insurance.Proofs.InsuranceLedgerKit
@@ -32,6 +33,9 @@ structure Receipt (c c' : Chain) (pid : Pubkey) (sg : List Pubkey) (k : Pubkey) 
   size' : r'.data.size = r.data.size
   tag' : (InsReceiptView.readBytes r'.data).magic = (InsReceiptView.readBytes r.data).magic
   pool' : (InsReceiptView.readBytes r'.data).pool = (InsReceiptView.readBytes r.data).pool
+  start' : (InsReceiptView.readBytes r'.data).startSlot = c.slot ∨
+    ((InsReceiptView.readBytes r'.data).startSlot = (InsReceiptView.readBytes r.data).startSlot ∧
+      (InsReceiptView.readBytes r'.data).earning ≤ (InsReceiptView.readBytes r.data).earning)
 
 /-- The pool `k` has `less` shares fewer. -/
 structure Pool (c c' : Chain) (pid : Pubkey) (less : UInt64) (k : Pubkey) (p p' : ChainAcct) : Prop where
@@ -73,9 +77,16 @@ theorem request_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (
     obtain ⟨⟨owned, size, tag, _, named⟩, _⟩ := bound
     rw [of_empty get] at owned size tag named
     obtain ⟨seen, same⟩ := RequestPromises.read_after r size a c.slot b
-    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, same, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
+    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, same, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
     · rw [seen]
     · rw [seen]
+    · refine .inr ⟨by rw [seen], ?_⟩
+      rw [seen]
+      have none_ := (RequestPromises.one_request_at_a_time d ok).2.2.2
+      unfold Request.receiptAt at none_
+      rw [of_empty get] at none_
+      simp only [InsReceiptView.earning, none_]
+      exact Nat.sub_le_sub_left (Nat.zero_le _) _
     · rw [seen]
     · obtain ⟨c', ran, rest⟩ := rest_of_ok bounds long (entry := requestEntry) (by
         rw [op]
@@ -99,9 +110,10 @@ theorem cancel_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (l
     unfold Cancel.receiptAt at view
     rw [of_empty now, of_empty get] at view stay
     rw [of_empty get] at owned size tag named
-    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
+    refine ⟨receipt.key, r, _, ⟨get, now, owned, size, tag, named ▸ signed, rfl, stay, ?_, ?_, ?_⟩, .inl ⟨?_, ?_⟩⟩
     · rw [view]
     · rw [view]
+    · exact .inl (by rw [view])
     · rw [view]
     · obtain ⟨c', ran, rest⟩ := rest_of_ok bounds long (entry := cancelEntry) (by
         rw [op]
@@ -129,10 +141,13 @@ theorem forfeit_exit (live : InsLive c ms) (bounds : AgaveTxBounds c ms sg ix) (
     obtain ⟨seenR, sameR⟩ := ForfeitPromises.receipt_after r size
     obtain ⟨seenP, sameP⟩ := ForfeitPromises.pool_after p sizeP total
     generalize afterWrites p (ForfeitPromises.poolWords total) = data at nowP seenP sameP
-    refine ⟨receipt.key, r, _, ⟨getR, nowR, owned, size, tag, named ▸ signed, rfl, sameR, ?_, ?_⟩, .inr ⟨p, _,
+    refine ⟨receipt.key, r, _, ⟨getR, nowR, owned, size, tag, named ▸ signed, rfl, sameR, ?_, ?_, ?_⟩, .inr ⟨p, _,
       ⟨inPool ▸ getP, inPool ▸ nowP, ownedP, sizeP, tagP, rfl, sameP, ?_, ?_⟩, ?_, ?_⟩⟩
     · rw [seenR]
     · rw [seenR]
+    · refine .inr ⟨by rw [seenR], ?_⟩
+      rw [seenR]
+      simp [InsReceiptView.earning]
     · rw [seenP]
     · rw [seenP]
       exact sum
