@@ -29,6 +29,10 @@ structure Split where
 @[inline] def Split.charged (s : Split) (buyer : Bool) : UInt64 :=
   s.opens + if buyer = s.buyerTakes then s.over else 0
 
+/-- The contracts that a trader takes off: those he closes or hands over. What he adds on the other side is `charged`. -/
+@[inline] def Split.takenOff (s : Split) (buyer : Bool) : UInt64 :=
+  s.closes + if buyer = s.buyerTakes then 0 else s.over
+
 /-- What the traders have, the market's fees, and its premium average. -/
 structure Money where
   (buyer seller fees premium : UInt64)

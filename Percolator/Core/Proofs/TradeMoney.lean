@@ -40,6 +40,39 @@ theorem charged_le {s : Split} {qty : UInt64} (whole : s.closes.toNat + s.over.t
   · rw [show s.opens + 0 = s.opens from UInt64.add_zero _]
     omega
 
+/-- What each trader takes off and adds. The buyer takes off shorts and adds longs, the seller the other way round. -/
+theorem takenOff_ok (qty short long : UInt64) : let s := split qty short long
+    ∀ buyer, let held := if buyer then short else long
+      (s.takenOff buyer).toNat + (s.charged buyer).toNat = qty.toNat ∧ s.takenOff buyer ≤ held ∧
+      -- who adds has closed everything first, so nobody is on both sides
+      (s.charged buyer ≠ 0 → s.takenOff buyer = held) ∧
+      -- each side changes by what was opened minus what both closed (10)
+      (s.charged buyer).toNat + s.closes.toNat = (s.takenOff (!buyer)).toNat + s.opens.toNat := by
+  obtain ⟨c, o, whole⟩ := split_ok qty short long
+  have takes : (split qty short long).buyerTakes = decide ((split qty short long).closes < long) := rfl
+  dsimp only at c o whole ⊢
+  generalize split qty short long = s at *
+  have q := qty.toNat_lt
+  have both (b : Bool) : (s.takenOff b).toNat = s.closes.toNat + (if b = s.buyerTakes then 0 else s.over.toNat) ∧
+      (s.charged b).toNat = s.opens.toNat + (if b = s.buyerTakes then s.over.toNat else 0) := by
+    unfold Split.takenOff Split.charged
+    constructor
+    · rw [add_toNat (by split <;> simp <;> omega)]
+      split <;> rfl
+    · rw [add_toNat (by split <;> simp <;> omega)]
+      split <;> rfl
+  intro buyer
+  obtain ⟨t1, t2⟩ := both buyer
+  obtain ⟨n1, -⟩ := both (!buyer)
+  rw [UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, Ne, ← UInt64.toNat_inj, t1, t2, n1]
+  by_cases l : s.closes < long
+  · rw [decide_eq_true l] at takes
+    rw [UInt64.lt_iff_toNat_lt] at l
+    cases buyer <;> simp [takes] <;> omega
+  · rw [decide_eq_false l] at takes
+    rw [UInt64.lt_iff_toNat_lt] at l
+    cases buyer <;> simp [takes] <;> omega
+
 /-- What an accepted fill did. `m` is before and `m'` after. -/
 structure Paid (t : Terms) (s : Split) (qty price contracts : UInt64) (m m' : Money) : Prop where
   /-- Each trader pays the price difference and his fee, nothing else (3). -/
