@@ -589,4 +589,300 @@ theorem effect : Effect := by
     · rw [now, committed, old, TypedRecord.afterWrites_eq]
       exact DslLifecycle.applyWordsBytes_size _ _
 
+/-! ### An allowed Init succeeds -/
+
+theorem bind_run {ι α β : Type} {l : Nat} {q : Query ι l α} {f : α → Query ι l β} {x : Query.Inputs ι} {a : α}
+    {r : Except UInt64 β} (first : q.eval x = .ok a) (then_ : (f a).eval x = r) : (q >>= f).eval x = r := by
+  change (q.eval x >>= fun a => (f a).eval x) = r
+  rw [first]
+  exact then_
+
+theorem check_run {ι : Type} {l : Nat} {b : Bool} {err : UInt64} {x : Query.Inputs ι} (yes : b = true) :
+    (Query.check (l := l) b err).eval x = .ok () := by
+  change (if b then Except.ok () else .error err) = .ok ()
+  rw [yes]
+  rfl
+
+/-- The checks of the handler pass on allowed arguments. -/
+theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 109 QuotePins}
+    {x : Query.Inputs (Fin n)} {q : QuotePins} (a : Args) (args : a.Allowed) (argsAre : a = argsOf x.ix)
+    (side : hasQuote = decide (a.hasQuote = 1)) (length : UInt64.ofNat x.ix.size = 109)
+    (live : (x.acct feed).lamports ≠ 0)
+    (named : byteArrayReadPubkey (x.acct mkt).data MktOff.oracleAuth.toNat = x.key auth)
+    (quoted : quote.eval x = .ok q) :
+    ∃ s, (adapterSetup auth percProg mkt feed hasQuote quote).eval x = .ok s := by
+  subst argsAre
+  have c1 : (UInt64.ofNat x.ix.size == 109) = true := by rw [length]; rfl
+  have c2 : ((x.acct feed).lamports != 0) = true := bne_iff_ne.mpr live
+  have c3 : (decide ((argsOf x.ix).feedType ≤ FEED_SWITCHBOARD)) = true := decide_eq_true args.feed
+  have c4 : (if hasQuote then decide ((argsOf x.ix).quoteFeedType ≤ FEED_SWITCHBOARD)
+      else (argsOf x.ix).quoteFeedType == 0) = true := by
+    have h := args.quoteFeed
+    rw [side]
+    by_cases c : (argsOf x.ix).hasQuote = 1
+    · rw [ite_eq_left c] at h
+      rw [decide_eq_true c, ite_eq_left rfl]
+      exact decide_eq_true h
+    · rw [ite_eq_right c] at h
+      rw [decide_eq_false c, ite_eq_right Bool.false_ne_true]
+      exact beq_iff_eq.mpr h
+  apply Exists.intro
+  unfold adapterSetup
+  apply bind_run; rfl
+  apply bind_run; exact check_run c1
+  apply bind_run; rfl
+  apply bind_run; exact check_run c2
+  apply bind_run; rfl
+  apply bind_run; exact check_run (by exact decide_eq_true named)
+  iterate 5 (apply bind_run; rfl)
+  apply bind_run; exact check_run c3
+  apply bind_run; exact check_run c4
+  apply bind_run
+  · refine check_run ?_
+    simp only [Bool.and_eq_true, decide_eq_true_eq, ge_iff_le]
+    exact ⟨⟨args.age, args.conf⟩, args.funding⟩
+  iterate 4 (apply bind_run; rfl)
+  apply bind_run
+  · refine check_run ?_
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, gt_iff_lt]
+    refine ⟨⟨⟨args.hybridByte, args.alpha⟩, args.deviation⟩, ?_⟩
+    by_cases z : (argsOf x.ix).alphaBps = 0
+    · by_cases y : (argsOf x.ix).hybrid = 0
+      · exact .inr (args.noAverage z y)
+      · exact .inl (.inr y)
+    · refine .inl (.inl (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e => z ?_)))
+      exact UInt64.toNat_inj.mp e
+  apply bind_run; exact quoted
+  exact rfl
+
+/-- The handler behind its address check accepts, so `Init` succeeds. -/
+theorem works_of {m : Nat} (d : Init) (check : PdaGate (Fin m))
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 109 AdapterSetup Unit) {dupErr : UInt64}
+    {owned : check.seeds.prog = .program}
+    (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
+    (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
+    (quiet : ∀ signer v new p, (h signer d.c.slot).after v d.c.slot new p = Pure.pure ())
+    (start : Adapter.dispatch ACC_MEM_LO d.start =
+      CheckedDispatch.exactly m (Handler.entryPda check h dupErr owned) Err.invalidArgument ACC_MEM_LO d.start)
+    (count : d.metas.length = m) (distinct : d.Distinct) (long : 109 ≤ d.ix.size) (fits : m < 2 ^ 64) :
+    let x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex m (Nat.le_of_eq count.symm)) m
+    let g := h (check.signer x) d.c.slot
+    ∀ {v : AdapterSetup}, check.bounded x → check.matchesPda x = true → (∀ p ∈ g.specs, p.2.Sat x p.1) →
+      (∀ p ∈ g.distinct, x.key p.1 ≠ x.key p.2) → g.read.eval x = .ok v →
+      (g.compute v d.c.slot).eval = .ok () → d.ok := by
+  intro x g v bounded pda sat apart read computed
+  have prefixUnique : ((d.metas.take m).map TxAccMeta.key).Nodup := by
+    rw [List.take_of_length_le (Nat.le_of_eq count)]
+    exact distinct
+  let dep : Deployment :=
+    { progId := d.pid, entrypoint := Handler.entryPda check h dupErr owned, isOffCurve := fun _ => False,
+      isProgPda := fun _ => False, userSigns := fun _ => True, pdaSigns := fun _ => True }
+  obtain ⟨_, _, _, post, run, _⟩ := Handler.works_pda_no_call h (dupErr := dupErr) (owned := owned) safe bound quiet dep
+    (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
+    d.unlinked rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩) d.fits (Nat.le_of_eq count.symm) prefixUnique long
+    bounded pda sat apart read computed
+  refine ⟨post, ?_⟩
+  rw [start, CheckedDispatch.exactly_run (st := d.start) d.fits rfl fits, ite_eq_right (by omega),
+    ite_eq_right (by omega)]
+  exact run
+
+theorem start_eq (d : Init) (long : 2 ≤ d.ix.size) :
+    Adapter.dispatch ACC_MEM_LO d.start =
+      CheckedDispatch.selectOp [((0 : UInt8), initAdapterPlain), (1, initAdapterQuote)]
+        Err.invalidInstructionData (byteArrayRead d.ix 1) ACC_MEM_LO d.start := by
+  rw [routed _ _ _ _ _ d.start d.fits rfl d.opcode.1 d.opcode.2, init_run (st := d.start) d.fits rfl, ite_eq_left long]
+
+theorem old_adapter (d : Init) (h : 0 < d.metas.length) :
+    d.adapter.old = d.c.acctOrEmpty (d.metas[0]).key ∧ d.adapter.key = (d.metas[0]).key := by
+  exact ⟨rfl, rfl⟩
+
+theorem old_market (d : Init) (h : 3 < d.metas.length) :
+    d.market.old = d.c.acctOrEmpty (d.metas[3]).key ∧ d.market.before = Percolator.Core.Rec.Market.readBytes (d.c.acctOrEmpty (d.metas[3]).key).data := by
+  exact ⟨rfl, rfl⟩
+
+theorem old_feed (d : Init) (h : 4 < d.metas.length) : d.feed.old = d.c.acctOrEmpty (d.metas[4]).key := by
+  rfl
+
+theorem pins_run {n : Nat} {quote : Fin n} {x : Query.Inputs (Fin n)} (live : (x.acct quote).lamports ≠ 0) :
+    ∃ q, (quotePins quote).eval x = .ok q := by
+  apply Exists.intro
+  unfold quotePins
+  apply bind_run; rfl
+  apply bind_run; exact check_run (bne_iff_ne.mpr live)
+  iterate 3 (apply bind_run; rfl)
+  exact rfl
+
+theorem works : Works := by
+  intro d a
+  have count := a.accounts.1
+  have long : 2 ≤ d.ix.size := by rw [a.length]; decide
+  have long' : 109 ≤ d.ix.size := by rw [a.length]; exact Nat.le_refl _
+  have size : UInt64.ofNat d.ix.size = 109 := by rw [a.length]; rfl
+  have h0 : 0 < d.metas.length := by omega
+  have h3 : 3 < d.metas.length := by omega
+  have h4 : 4 < d.metas.length := by omega
+  have fresh := a.fresh
+  rw [(old_adapter d h0).1] at fresh
+  have market := a.market
+  rw [(old_market d h3).1] at market
+  have named := a.named
+  rw [(old_market d h3).2] at named
+  have feed := a.feed
+  rw [old_feed d h4] at feed
+  have authority := a.authority
+  have signed := a.signed
+  obtain ⟨bump, found⟩ := authority
+  have byte := a.args.quoteByte
+  have which : d.args.hasQuote = 0 ∨ d.args.hasQuote = 1 := by
+    have h := UInt8.le_iff_toNat_le.mp byte
+    have h1 : (1 : UInt8).toNat = 1 := rfl
+    rw [h1] at h
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp h with e | e
+    · exact .inl (UInt8.toNat_inj.mp e)
+    · exact .inr (UInt8.toNat_inj.mp e)
+  have start := start_eq d long
+  rcases which with q | q
+  · have width : d.metas.length = 5 := by rw [count, q]; rfl
+    rw [show byteArrayRead d.ix 1 = 0 from q] at start
+    change Adapter.dispatch ACC_MEM_LO d.start = initAdapterPlain ACC_MEM_LO d.start at start
+    rw [plain_eq] at start
+    have s := Saw.of_inputs (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) (pid := d.pid)
+      (show 5 ≤ d.metas.length by omega)
+    obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 5)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := false)
+      (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5)
+      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
+      feed named (quote := Query.pure noQuote) (q := noQuote) rfl
+    refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+      (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
+    · refine (plainAuthority.matchesPda_iff _).mpr ?_
+      have same : plainAuthority.canonical
+          (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5) =
+          some (pubkeyToBytes d.authority.key, bump) := by
+        unfold PdaSeeds.canonical
+        rw [show plainAuthority.flatBytes _ = seeds d.adapter.key by
+            simp only [PdaSeeds.flatBytes, PdaSeedItem.bytes, plainAuthority, Query.Key.get, List.append_nil, seeds]
+            rfl]
+        exact found
+      have eq : plainAuthority.bump
+          (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5) = bump := by
+        unfold PdaCheck.bump
+        rw [same]
+        rfl
+      rw [eq]
+      exact same
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = AdrOff.size := by
+        rw [fresh.2.2.1]; decide
+      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = MktOff.size := by
+        rw [market.2.2.1]; decide
+      refine List.forall_mem_cons.2 ⟨
+        { writable := fun _ => (s.writable 0).trans signed.2
+          signer := fun _ => (s.signer 0).trans (decide_eq_true signed.1)
+          owner := fresh.2.1.trans s.program.symm
+          magic := fun _ _ h => (nomatch h)
+          tag := fun _ _ h => by
+            cases h
+            exact fresh.2.2.2
+          lamports := fun _ => fresh.1
+          minSize := fun _ => by
+            change AdrOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            rw [full]
+            exact UInt64.le_refl _
+          exactSize := fun _ h => by
+            cases h
+            exact full },
+        List.forall_mem_cons.2 ⟨
+        { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
+          owner := market.2.1
+          tag := fun _ _ h => by
+            cases h
+            exact market.2.2.2
+          lamports := fun _ => market.1
+          minSize := fun _ => by
+            change MktOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
+            rw [mfull]
+            exact UInt64.le_refl _
+          exactSize := fun _ h => by
+            cases h
+            exact mfull },
+        fun _ h => (nomatch h)⟩⟩
+  · have width : d.metas.length = 6 := by rw [count, q]; rfl
+    rw [show byteArrayRead d.ix 1 = 1 from q] at start
+    change Adapter.dispatch ACC_MEM_LO d.start = initAdapterQuote ACC_MEM_LO d.start at start
+    rw [quote_eq] at start
+    have s := Saw.of_inputs (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) (pid := d.pid)
+      (show 6 ≤ d.metas.length by omega)
+    obtain ⟨other, listed, live⟩ := a.quote q
+    have last : 5 < d.metas.length := by omega
+    have feed5 : (d.c.acctOrEmpty (d.metas[5]).key).lamports ≠ 0 := by
+      have there : d.quote = some (d.accountAt (d.metas[5]) id) := by
+        unfold Init.quote Attempt.passed
+        rw [q, ite_eq_left rfl, List.drop_eq_getElem_cons last]
+        rfl
+      rw [there] at listed
+      cases listed
+      exact live
+    obtain ⟨pins, quoted⟩ := pins_run (quote := (5 : Fin 6))
+      (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) feed5
+    obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 6)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := true)
+      (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6)
+      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
+      feed named quoted
+    refine works_of d quoteAuthority.gate initQuote quoteSafe quoteBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+      (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
+    · refine (quoteAuthority.matchesPda_iff _).mpr ?_
+      have same : quoteAuthority.canonical
+          (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) =
+          some (pubkeyToBytes d.authority.key, bump) := by
+        unfold PdaSeeds.canonical
+        rw [show quoteAuthority.flatBytes _ = seeds d.adapter.key by
+            simp only [PdaSeeds.flatBytes, PdaSeedItem.bytes, quoteAuthority, Query.Key.get, List.append_nil, seeds]
+            rfl]
+        exact found
+      have eq : quoteAuthority.bump
+          (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) = bump := by
+        unfold PdaCheck.bump
+        rw [same]
+        rfl
+      rw [eq]
+      exact same
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = AdrOff.size := by
+        rw [fresh.2.2.1]; decide
+      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = MktOff.size := by
+        rw [market.2.2.1]; decide
+      refine List.forall_mem_cons.2 ⟨
+        { writable := fun _ => (s.writable 0).trans signed.2
+          signer := fun _ => (s.signer 0).trans (decide_eq_true signed.1)
+          owner := fresh.2.1.trans s.program.symm
+          magic := fun _ _ h => (nomatch h)
+          tag := fun _ _ h => by
+            cases h
+            exact fresh.2.2.2
+          lamports := fun _ => fresh.1
+          minSize := fun _ => by
+            change AdrOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            rw [full]
+            exact UInt64.le_refl _
+          exactSize := fun _ h => by
+            cases h
+            exact full },
+        List.forall_mem_cons.2 ⟨
+        { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
+          owner := market.2.1
+          tag := fun _ _ h => by
+            cases h
+            exact market.2.2.2
+          lamports := fun _ => market.1
+          minSize := fun _ => by
+            change MktOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
+            rw [mfull]
+            exact UInt64.le_refl _
+          exactSize := fun _ h => by
+            cases h
+            exact mfull },
+        fun _ h => (nomatch h)⟩⟩
+
+theorem promises : Promises := ⟨onlyIf, effect, works⟩
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterInit."
+
 end Percolator.Oracles.Proofs.AdapterInit
