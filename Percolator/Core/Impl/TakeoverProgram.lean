@@ -89,6 +89,8 @@ def reads : Reads 4 1 96 424 8 Read MarketAsk Position UInt64 where
       ← Query.word 1 Rec.Portfolio.totalMmOff, ← Query.word 1 Rec.Portfolio.totalImOff, ← Query.ixLen⟩
   market := marketSpec
   backRefs := [(Rec.Market.dexOff, 0)]
+  takerAll := true
+  makerAll := true
   taker := holdings 2
   maker := holdings 1
   row := marketAsk
@@ -154,7 +156,7 @@ structure Took where
 @[inline] def takeCalc (slot asks flags gains other capT lockT mmT imT capL lockL mmL imL lastSlot maxStale
     liqFeeBps : UInt64) (w : TradeRecords.Market) (y x : Position) : Scalar Took := do
   let t := termsOf w
-  Scalar.require (((w.word0 >>> 32) &&& 0xFF) == 0) Err.invalidAccountData
+  Scalar.require (isActive w.word0) Err.invalidAccountData
   let young := ((flags >>> 32) &&& 1) == 0 && Portfolio.young t.mark slot lastSlot maxStale
   let (m, (x, p), (y, q)) ← Takeover.takeOver t liqFeeBps asks gains young other (bookOf w) x y
     ⟨capL, lockL, mmL, imL, ⟨0, 0, 0, 0, false⟩⟩ ⟨capT, lockT, mmT, imT, ⟨0, 0, 0, 0, false⟩⟩
@@ -186,7 +188,7 @@ def topUp : TopUp 96 St Held Top where
       ← View.u64 Rec.Leg.posPnlOff⟩
   compute _ s p := Scalar.pure ⟨p.lock, p.raw, p.unpaid, s⟩
   next t := t.s
-  words t := .put Rec.Leg.lockedMmOff t.lock .nil
+  words _ := .nil
   empty t := t.lock == 0 && t.raw == 0 && t.unpaid == 0
 
 /-- One market was asked for, the data has 8 bytes per market, and each header gets its free money and its three sums
@@ -198,7 +200,8 @@ def atEnd : AtEnd 96 Read Held Unit St Top Sums where
   makerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
   check s a _ t l := do
     Scalar.require ((s.flags &&& 0xFFFF) == 1) Err.invalidArgument
-    Scalar.require (a.len == 1 + (8 : UInt64) * ((s.flags >>> (16 : UInt64)) &&& (0xFFFF : UInt64))) Err.invalidInstructionData
+    let passed := (s.flags >>> (16 : UInt64)) &&& (0xFFFF : UInt64)
+    Scalar.require (a.len == 1 + (8 : UInt64) * passed) Err.invalidInstructionData
     match t, l with
     | [lockT, mmT, imT], [lockL, mmL, imL] => return ⟨s.capT, lockT, mmT, imT, s.capL, lockL, mmL, imL⟩
     | _, _ => return ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
