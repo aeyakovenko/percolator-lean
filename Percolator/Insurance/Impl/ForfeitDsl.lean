@@ -2,6 +2,8 @@ import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslMultiWrite
+import Percolator.Core.Records
+import Percolator.Insurance.Impl.Records
 import Percolator.Insurance.Impl.Helpers
 
 /-!
@@ -15,6 +17,8 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input Percolator
 open LeanSVM.Verify (Query)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
+open Percolator.InsuranceModule.Rec
+open Percolator.Core.Rec (Market)
 
 accounts Forfeit := pool, receipt, owner, mkt
 
@@ -26,20 +30,20 @@ structure ForfeitRead where
 
 open Forfeit LeanSVM.Verify.Query in
 @[inline] def forfeitRead : Query (Fin 4) 1 ForfeitRead := do
-  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
-  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
-  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
-  let shares ← word receipt InsRecOff.shares
-  let total ← word pool InsPoolOff.totalShares
+  check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
+  check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
+  check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
+  let shares ← Receipt.q.shares receipt
+  let total ← Pool.q.totalShares pool
   check (shares > 0) PErr.insufficientFunds
   check (shares <= total) PErr.nonzeroState
-  let kind ← byte pool InsPoolOff.poolKind
-  let money ← branch ((← same (.owner mkt) (.field pool InsPoolOff.percolatorProg)) && (← size mkt) >= MktOff.size)
+  let kind ← Pool.q.poolKind pool
+  let money ← branch ((← same (.owner mkt) (Pool.q.percolatorProg pool)) && (← size mkt) >= Market.size)
     (do
-      branch ((← tag mkt MktOff.magic) == MAGIC_MARKET &&
-          (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
-        (branch (kind == 0) (do satAdd (← word mkt MktOff.insurance) (← word mkt MktOff.insFronted))
-          (word mkt MktOff.buffer))
+      branch ((← tag mkt 0) == Market.marker &&
+          (← Market.q.marketId mkt) == (← Pool.q.marketId pool))
+        (branch (kind == 0) (do satAdd (← Market.q.insurance mkt) (← Market.q.insFronted mkt))
+          (Market.q.buffer mkt))
         (Pure.pure 0))
     (Pure.pure 0)
   return { shares, total, money }
@@ -56,17 +60,14 @@ open Forfeit in
     Accounts: `pool (W), receipt (W), owner (S), mkt`. Ix data: `[6]`. More than four accounts are refused. -/
 @[inline] def forfeit : VerifiedHandlerNEv 2 (Fin 4) 1 ForfeitRead UInt64 :=
   .mk2 pool receipt [
-    (pool, { writable := true, owner := .program, minSize := InsPoolOff.size,
-             tag := some (InsPoolOff.magic, MAGIC_INS_POOL), errTag := PErr.invalidMagic }),
-    (receipt, { writable := true, owner := .program, minSize := InsRecOff.size, exactSize := some InsRecOff.size,
-                tag := some (InsRecOff.magic, MAGIC_INS_RECPT), errTag := PErr.invalidMagic }),
+    (pool, { writable := true, owner := .program, minSize := Pool.size, tag := some (0, Pool.marker),
+             errTag := PErr.invalidMagic }),
+    (receipt, Receipt.account { writable := true }),
     (owner, { signer := true })]
     [(pool, receipt)] forfeitRead forfeitPlan
-    (fun _ _ total => .put InsPoolOff.totalShares total .nil)
-    (fun _ _ _ =>
-      .put InsRecOff.shares 0 <| .put InsRecOff.minShares 0 <| .put InsRecOff.pendingWithdrawShares 0 <|
-      .put InsRecOff.withdrawRequestSlot 0 <| .put InsRecOff.withdrawUnlockSlot 0 <|
-      .put InsRecOff.exitCapPayout 0 .nil)
+    (fun _ _ total => Pool.set [.totalShares total])
+    (fun _ _ _ => Receipt.set [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawRequestSlot 0,
+      .withdrawUnlockSlot 0, .exitCapPayout 0])
     (fun a slot total => some ⟨EVT_INS_FORFEIT, a.shares, total, slot, 0⟩)
 
 def forfeitEntry (input : Ptr) : SolanaM Unit :=

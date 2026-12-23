@@ -1,6 +1,8 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.DslWritesExt
+import Percolator.Core.Records
+import Percolator.Insurance.Impl.Records
 import Percolator.Insurance.Impl.Queries
 
 /-!
@@ -15,6 +17,8 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator
 open LeanSVM.Verify (Query Pubkey splTokenProgId splToken2022ProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslBoundCpiExt
+open Percolator.InsuranceModule.Rec
+open Percolator.Core.Rec (Market)
 open LeanSVM.Verify.DslPubkeyQuery
 
 accounts Deposit := pool, receipt, owner, dex, mkt, src, mint, vault, token, core
@@ -41,36 +45,36 @@ structure DepositPlan where
 open Deposit LeanSVM.Verify.Query in
 @[inline] def depositRead : Query (Fin 10) 17 DepositRead := do
   check (!(← same (.account core) .program)) IErr.progMismatch
-  check (← same (.account dex) (.field pool InsPoolOff.dex)) IErr.dexMismatch
-  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
-  check (← same (.account mint) (.field pool InsPoolOff.quoteMint)) IErr.mintMismatch
-  check ((← word pool InsPoolOff.marketId) == (← word mkt MktOff.marketId)) PErr.marketMismatch
-  check ((← byte mkt MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
+  check (← same (.account dex) (Pool.q.dex pool)) IErr.dexMismatch
+  check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
+  check (← same (.account mint) (Pool.q.quoteMint pool)) IErr.mintMismatch
+  check ((← Pool.q.marketId pool) == (← Market.q.marketId mkt)) PErr.marketMismatch
+  check ((← Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
   check ((← keyEqConst (.account token) splTokenProgId) ||
     (← keyEqConst (.account token) splToken2022ProgId)) PErr.invalidTokenProg
-  let kind ← byte pool InsPoolOff.poolKind
+  let kind ← Pool.q.poolKind pool
   -- An insurance pool takes no deposit while its cash is fronted: new shares would be diluted (#252).
-  check ((← word mkt MktOff.insFronted) == 0 || kind != 0) PErr.nonzeroState
+  check ((← Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
   let nav ← word mkt (poolCashOff kind)
-  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
-  let shares ← word receipt InsRecOff.shares
-  let magic ← tag receipt InsRecOff.magic
+  check ((← size receipt) == Receipt.size) Err.invalidAccountData
+  let shares ← Receipt.q.shares receipt
+  let magic ← tag receipt 0
   branch (magic == 0)
     (do -- First use: the receipt signs, and every balance and exit field is still zero.
       check (← signer receipt) Err.missingRequiredSignature
-      check ((shares ||| (← word receipt InsRecOff.pendingWithdrawShares) |||
-        (← word receipt InsRecOff.withdrawUnlockSlot) ||| (← word receipt InsRecOff.withdrawRequestSlot) |||
-        (← word receipt InsRecOff.exitCapPayout)) == 0) Err.invalidAccountData)
+      check ((shares ||| (← Receipt.q.pendingWithdrawShares receipt) |||
+        (← Receipt.q.withdrawUnlockSlot receipt) ||| (← Receipt.q.withdrawRequestSlot receipt) |||
+        (← Receipt.q.exitCapPayout receipt)) == 0) Err.invalidAccountData)
     (do
       check (magic == MAGIC_INS_RECPT) PErr.invalidMagic
-      check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
-      check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch)
+      check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
+      check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch)
   let amount ← arg 1
   check (amount > 0) PErr.invalidParams
   return { amount, nav, shares
            minShares := ← arg 9
-           total := ← word pool InsPoolOff.totalShares
-           oldMin := ← word receipt InsRecOff.minShares
+           total := ← Pool.q.totalShares pool
+           oldMin := ← Receipt.q.minShares receipt
            op := poolDepositOp kind
            poolKey := ← readKey pool
            ownerKey := ← readKey owner }
@@ -96,7 +100,7 @@ open Deposit in
 @[inline] def depositCpi : BoundCpiSpecExt (Fin 10) DepositRead DepositPlan :=
   -- 544 bytes hold the instruction, metas and infos of seven accounts. The 9 data bytes get 72: the compiler
   -- refuses a stack size that equals another constant of the handler, such as 16.
-  .unsigned (.field pool InsPoolOff.percolatorProg) core 544 72
+  .unsigned (.field pool Pool.percolatorProgOff) core 544 72
     (fun a _ _ => .u8 a.op <| .u64 a.amount .nil)
     (fun _ _ _ =>
       .cons dex true false <| .cons mkt true false <| .cons owner false true <|
@@ -112,24 +116,22 @@ open Deposit in
   first := pool
   second := receipt
   specs := [
-    (pool, { writable := true, owner := .program, minSize := InsPoolOff.size,
-             tag := some (InsPoolOff.magic, MAGIC_INS_POOL), errTag := PErr.invalidMagic }),
-    (receipt, { writable := true, owner := .program, minSize := InsRecOff.size }),
+    (pool, { writable := true, owner := .program, minSize := Pool.size, tag := some (0, Pool.marker),
+             errTag := PErr.invalidMagic }),
+    (receipt, { writable := true, owner := .program, minSize := Receipt.size }),
     (owner, { signer := true }),
     (dex, { writable := true }),
-    (mkt, { writable := true, owner := .account core, minSize := MktOff.size,
-            tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic }),
+    (mkt, { writable := true, owner := .account core, minSize := Market.size,
+            tag := some (0, Market.marker), errTag := PErr.invalidMagic }),
     (src, { writable := true }),
     (vault, { writable := true })]
   distinct := [(pool, receipt)]
   read := depositRead
   compute := depositPrice
-  fields₁ := fun _ _ b => .put InsPoolOff.totalShares b.newTotal .nil
-  fields₂ := fun a slot b =>
-    .put InsRecOff.magic MAGIC_INS_RECPT.toUInt64 <| .put InsRecOff.shares b.newShares <|
-    .putPubkey InsRecOff.pool a.poolKey <| .putPubkey InsRecOff.owner a.ownerKey <|
-    .put InsRecOff.lastDepositSlot slot <| .put InsRecOff.startSlot slot <|
-    .put InsRecOff.minShares (if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin) .nil
+  fields₁ := fun _ _ b => Pool.set [.totalShares b.newTotal]
+  fields₂ := fun a slot b => Receipt.set [.header, .shares b.newShares, .pool a.poolKey, .owner a.ownerKey,
+    .lastDepositSlot slot, .startSlot slot,
+    .minShares (if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin)]
   after := fun a slot b p => do
     depositCpi.toAfter a slot b p
     log64 EVT_INS_DEPOSIT a.amount b.minted b.newTotal a.nav
