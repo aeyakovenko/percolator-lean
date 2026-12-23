@@ -65,7 +65,8 @@ def contractsUp (l : Rec.Leg) (m : Rec.Market) : Nat :=
   if units = 0 then 0 else if units ≤ all then l.rawBasis.toNat else divUp (l.rawBasis.toNat * all) units
 
 /-- The margin that a position needs at the market's price: `bps` of its value, rounded up, and at least the market's
-    `minMm`. On a side that was cut, one more for every 2 contracts, for the rounding. -/
+    `minMm`. On a side that was cut, one more for every started 2,000,000 contracts (2 coins), for the
+    rounding. -/
 def marginNeeded (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) : Nat :=
   let n := contractsUp l m
   let cushion := if sideUnits l m ≤ sideContracts l m then 0 else divUp n 2_000_000

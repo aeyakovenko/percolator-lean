@@ -144,7 +144,8 @@ theorem all_found (a : Fin 4) (x : Query.Inputs (Fin 4))
     refine List.pairwise_filterMap.mpr (apart.imp fun ne i hi k hk same => ne ?_)
     subst same
     exact (TradeTable.find_some (finds _ _ hi)).2.2.1.symm.trans (TradeTable.find_some (finds _ _ hk)).2.2.1
-  have sub : l.filterMap found ⊆ (List.range 8).filter (OfferCall.OfferCall.inUse (Impl.TradeRecords.holdings a) (x.acct a).data) := by
+  have sub : l.filterMap found ⊆
+      (List.range 8).filter (OfferCall.OfferCall.inUse (Impl.TradeRecords.holdings a) (x.acct a).data) := by
     intro i mem
     obtain ⟨e, -, h⟩ := List.mem_filterMap.mp mem
     have f := TradeTable.find_some (finds _ _ h)
@@ -478,7 +479,12 @@ theorem flags_read : ∀ n : Fin 17, ∀ k : Fin 17, ∀ s : Bool,
       (((flagsOf n.val k.val s >>> 32) &&& 1) == 0) = !s := by
   decide
 
-theorem flags_add : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool, flagsOf n.val k.val s + 1 = flagsOf n.val (k.val + 1) s := by
+theorem flags_add : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool,
+    flagsOf n.val k.val s + 1 = flagsOf n.val (k.val + 1) s := by
+  decide
+
+theorem flags_len : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool,
+    flagsOf n.val k.val s >>> 16 &&& 65535 = UInt64.ofNat n.val := by
   decide
 
 /-! ### After the call -/
@@ -606,7 +612,8 @@ theorem top_one {x : Query.Inputs (Fin 4)} {d d' : OfferCall.Done St} {e : Trail
 
 /-- A call that was accepted asked for exactly one passed market. -/
 structure After (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) (out : List (Pubkey × ByteArray))
-    (e : TrailEntry) (i : Nat) : Prop where
+    (n : Nat) (e : TrailEntry) (i : Nat) : Prop where
+  len : b.read.len = 1 + 8 * UInt64.ofNat n
   at_ : (e, i) ∈ x.rest.zipIdx
   asked : call.legOf x i ≠ 0
   only : x.rest.zipIdx.filter (fun a => call.traded x a.2) = [(e, i)]
@@ -627,12 +634,12 @@ structure After (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) (out : 
 
 theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out : List (Pubkey × ByteArray)}
     {n : Nat} {stale : Bool} (short : x.rest.length ≤ 16) (hn : n ≤ 16) (flags : b.state.flags = flagsOf n 0 stale)
-    (ran : call.after x x b () = .ok out) : ∃ e i, After x b out e i := by
+    (ran : call.after x x b () = .ok out) : ∃ e i, After x b out n e i := by
   unfold OfferCall.after at ran
   dsimp only at ran
   obtain ⟨d1, stepped, ran⟩ := Join.bind_ok.mp ran
   obtain ⟨s, settled, ran⟩ := Join.bind_ok.mp ran
-  simp only [call, atEnd, Scalar.eval_ok_pure] at settled
+  simp only [call, atEnd] at settled
   have kept : s = d1.state := (Except.ok.inj (show Except.ok d1.state = Except.ok s from settled)).symm
   rw [kept] at ran
   obtain ⟨d3, topped, ran⟩ := Join.bind_ok.mp ran
@@ -696,7 +703,7 @@ theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out :
     (show List.mapM (OfferCall.sumOf (Impl.TradeRecords.holdings (1 : Fin 4)) d3.maker) [88, 72, 80] =
       .ok makerSums from maker)
   simp only [call, atEnd, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at checked
-  obtain ⟨_, one, _, -, value⟩ := checked
+  obtain ⟨_, one, _, length, value⟩ := checked
   have low := (flags_read ⟨n, by omega⟩ ⟨F.length, by omega⟩ stale).1
   dsimp only at low
   rw [← count_, ← same, beq_iff_eq.mp one] at low
@@ -711,7 +718,14 @@ theorem after_ok {x : Query.Inputs (Fin 4)} {b : OfferCall.Asked Read St} {out :
   cases rest
   obtain ⟨m2', top_, rest⟩ := Join.bind_ok.mp topped
   cases rest
-  refine ⟨e, i, ?_, ?_, found, d1, d3, lockT, mmT, imT, lockL, mmL, imL, step_one asked step_, top_one asked top_,
+  have len : b.read.len = 1 + 8 * UInt64.ofNat n := by
+    have passed_ := flags_len ⟨n, by omega⟩ 1 stale
+    have one_ : d1.state.flags = flagsOf n 1 stale := count_
+    dsimp only at passed_
+    rw [show ((1 : Fin 16).val) = 1 from rfl, ← one_, ← same] at passed_
+    rw [← passed_]
+    exact beq_iff_eq.mp length
+  refine ⟨e, i, len, ?_, ?_, found, d1, d3, lockT, mmT, imT, lockL, mmL, imL, step_one asked step_, top_one asked top_,
     (congrArg St.capT same).symm, t1, t2, t3, m1, m2, m3, ?_⟩
   · have : (e, i) ∈ x.rest.zipIdx.filter fun a => call.traded x a.2 := by
       rw [found]
@@ -760,21 +774,20 @@ theorem read_one {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : 
 theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
     {l : Rec.Leg} (mem : l ∈ Positions.positions c p) {d : ByteArray} (data : d = (c.acctOrEmpty l.market).data)
     {cap : UInt64}
-    (up : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l) cap).eval = .ok ()) :
+    (up : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval d)
+      (TradeDone.positionOf l) cap).eval = .ok ()) :
     (l.side ≠ SIDE_FLAT → l.entryK = Positions.index (marketAt c l.market) l.side ∧
       l.cachedMm.toNat = Positions.mm l (marketAt c l.market) ∧
       l.cachedIm.toNat = Positions.im l (marketAt c l.market)) ∧
       l.lockedMm ≤ l.cachedMm ∧ (cap ≠ 0 → l.lockedMm = l.cachedMm) := by
   unfold Impl.TradeRecords.upToDate at up
-  simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_when, Scalar.eval_ok_pure] at up
+  simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at up
   obtain ⟨units, hu, n, hn, mm, hmm, im, him, _, entry, _, mmIs, _, imIs, _, lock, full⟩ := up
-  have entryIs : l.entryK = (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k :=
-    beq_iff_eq.mp entry
   have mmEq : l.cachedMm = mm := beq_iff_eq.mp mmIs
   have imEq : l.cachedIm = im := beq_iff_eq.mp imIs
   have lock : l.lockedMm ≤ l.cachedMm := of_decide_eq_true lock
   have filled : cap ≠ 0 → l.lockedMm = l.cachedMm := fun free => by
-    rw [if_pos (bne_iff_ne.mpr free), Scalar.eval_ok_require] at full
+    rw [ite_eq_left (bne_iff_ne.mpr free), Scalar.eval_ok_require] at full
     exact beq_iff_eq.mp full
   refine ⟨fun notFlat => ?_, lock, filled⟩
   have d2 : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
@@ -795,9 +808,9 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
     unfold Impl.TradeRecords.sideOf Proofs.TradeFill.sideOf
     simp only [Proofs.TradeFill.pick_eq]
     rcases which with ⟨a, b, -⟩ | ⟨a, b, -⟩
-    · simp only [a, b, ne_eq, units_, not_false_eq_true, ↓reduceIte]
+    · simp only [a, units_, ↓reduceIte]
       rfl
-    · simp only [a, b, ne_eq, units_, not_false_eq_true, not_true_eq_false, ↓reduceIte]
+    · simp only [a, b, units_, ↓reduceIte]
       rfl
   have room : (TradeDone.positionOf l).long.toNat ≤ (marketAt c l.market).rawBasisLong.toNat ∧
       (TradeDone.positionOf l).short.toNat ≤ (marketAt c l.market).rawBasisShort.toNat := by
@@ -813,6 +826,11 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       rw [a, b]
       exact ⟨Nat.zero_le _, sS⟩
   have units_is := (DslArith.checkedAdd_exact hu).2.1
+  have entryIs : l.entryK =
+      (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k := by
+    have held : units ≠ 0 := by rwa [units_is, sum]
+    rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at entry
+    exact entry.resolve_left held
   have contracts_ := Proofs.Settle.contractsOf_ok hn
   have margin := Proofs.Settle.marginFor_ok contracts_ hmm
   have initial := Proofs.Settle.marginFor_ok contracts_ him
@@ -821,14 +839,16 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
   have holds : TradeDone.Holds l l.market l.marketId (TradeDone.positionOf l) := by
     refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl⟩
     rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
-    · rw [a, if_pos units_, side]
-    · rw [a, b, if_neg (by simp), if_pos units_, side]
+    · rw [a, ite_eq_left units_, side]
+    · rw [a, b, ite_eq_right (by simp), ite_eq_left units_, side]
   subst data
   exact TradeDone.settled_record (t := TradeDone.termsOf (marketAt c l.market)) (old := marketAt c l.market)
     (m' := TradeDone.bookOf (marketAt c l.market)) holds notFlat
     (by rcases which with ⟨-, b, -⟩ | ⟨a, -, -⟩
         · exact .inr b
-        · exact .inl a) rfl rfl room rfl entryIs (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin) (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
+        · exact .inl a) rfl rfl room rfl entryIs
+          (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin)
+          (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
 
 /-- What passed `noPayableGain` is no gain, or its market cannot pay. -/
 theorem unpayable (d : ByteArray) {u : UInt64}
@@ -952,7 +972,8 @@ theorem young_iff (m : Rec.Market) : youngM c m = true ↔ Positions.Young c m :
 theorem priced_iff {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
     {x : Query.Inputs (Fin 4)} {a : Fin 4} (accts : ∀ e ∈ x.rest, e.acct = c.acctOrEmpty e.key)
     (covered : ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active ≠ 0 →
-      ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j)) :
+      ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key =
+        .ok (some j)) :
     x.rest.any (staleAt c p) = false ↔ Positions.Priced c p := by
   have d : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
   -- a position that is not flat has contracts, and the other way round
@@ -1041,8 +1062,8 @@ theorem sum_without {l : List Rec.Leg} (k : Pubkey) (g : Rec.Leg → Nat) :
   | nil => rfl
   | cons q l ih =>
     by_cases h : q.market = k
-    · rw [List.map_cons, List.sum_cons, if_pos h, Nat.zero_add, ih, List.filter_cons_of_neg (by simp [h])]
-    · rw [List.map_cons, List.sum_cons, if_neg h, ih, List.filter_cons_of_pos (by simp [h]), List.map_cons,
+    · rw [List.map_cons, List.sum_cons, ite_eq_left h, Nat.zero_add, ih, List.filter_cons_of_neg (by simp [h])]
+    · rw [List.map_cons, List.sum_cons, ite_eq_right h, ih, List.filter_cons_of_pos (by simp [h]), List.map_cons,
         List.sum_cons]
 
 end Percolator.Core.Proofs.TakeoverRan
