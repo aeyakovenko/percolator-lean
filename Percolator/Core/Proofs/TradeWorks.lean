@@ -7,6 +7,7 @@ namespace Percolator.Core.Proofs.TradeWorks
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
 open Percolator.Core.Impl.Settle Percolator.Core.Proofs.Settle
+open Percolator.Core.Impl (TradeBook.book)
 open Percolator.Core.Impl.TradeBook (payBoth bookBoth)
 open Percolator.Core.Proofs.TradeBook (backing backing_toNat payGains_iff)
 open Percolator.Core.Impl.TradeSides (move)
@@ -44,24 +45,24 @@ theorem shareUp_works (a b : UInt64) {d : UInt64} (hd : 0 < d.toNat) : ∃ q, (s
   simp only [shareUp, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   exact ⟨_, q, h, rfl⟩
 
-/-- Booking always works, and the trader is not broke if gain, cash and what the price did are not below 0. -/
+/-- What booking takes from a trader: the loss that his unpaid gains do not cover. -/
+def lossOf (k : UInt64) (p : Pool) (x : Trader) : Nat := (-((x.unpaid.toNat : Int) + booked k p x)).toNat
+
+/-- It does not depend on the cash, nor on what the market owes. -/
+theorem loss_any (k : UInt64) (p p' : Pool) (x : Trader) (cash : UInt64) :
+    lossOf k p x = lossOf k p' { x with cash } := by
+  have := p.owed.toNat_lt
+  have := p'.owed.toNat_lt
+  have := x.unpaid.toNat_lt
+  unfold lossOf booked accrued
+  dsimp only
+  omega
+
+/-- Settling always works. -/
 theorem settle_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
-    (money : p.insurance.toNat + p.cash.toNat + x.cash.toNat < 2 ^ 64)
-    (can : 0 ≤ (x.unpaid.toNat : Int) + x.cash.toNat + booked k p x) :
-    ∃ p' x', (settle k p x).eval = .ok (p', x', 0) := by
+    (money : p.insurance.toNat + p.cash.toNat + x.cash.toNat < 2 ^ 64) :
+    ∃ p' x' debt, (settle k p x).eval = .ok (p', x', debt) := by
   have hd : 0 < (POS_SCALE * K_SCALE).toNat := by decide
-  suffices ∃ p' x' u, (settle k p x).eval = .ok (p', x', u) by
-    obtain ⟨p', x', u, h⟩ := this
-    obtain ⟨m, -, broke⟩ := settle_ok 0 h
-    have w := m.worth
-    unfold Settle.worth at w
-    have : u.toNat = 0 := by
-      by_cases c : 0 < u.toNat
-      · obtain ⟨c1, c2⟩ := broke c
-        omega
-      · omega
-    obtain rfl : u = 0 := UInt64.toNat_inj.mp this
-    exact ⟨p', x', h⟩
   obtain ⟨won, h1⟩ := shareDown_works x.units (excess k x.entryK) hd
   obtain ⟨lost, h2⟩ := shareUp_works x.units (excess x.entryK k) hd
   simp only [settle, collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
@@ -88,6 +89,46 @@ theorem settle_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat
     least (least (lost - least lost (x.unpaid + got)) x.cash) p.lent) (by omega)
   subst hg
   exact ⟨_, _, _, won, h1, lost, h2, _, e3 _, _, ⟨_, e4 _, _, e5 _, rfl⟩, rfl, rfl, rfl⟩
+
+/-- Booking always works, if there is so much money. It takes the loss from the lock, and the rest is the debt. -/
+theorem book_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
+    (money : p.insurance.toNat + p.cash.toNat + x.cash.toNat + (lossOf k p x - x.cash.toNat) < 2 ^ 64) :
+    ∃ p' x' debt, (TradeBook.book k p x).eval = .ok (p', x', debt) ∧ debt.toNat = lossOf k p x - x.cash.toNat ∧
+      x.cash.toNat ≤ x'.cash.toNat + lossOf k p x ∧
+      p'.insurance.toNat + p'.cash.toNat + x'.cash.toNat =
+        p.insurance.toNat + p.cash.toNat + x.cash.toNat + debt.toNat ∧
+      p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
+  obtain ⟨p1, x1, debt, h⟩ := settle_works (k := k) owed (by omega)
+  obtain ⟨m, -, broke⟩ := settle_ok 0 h
+  have w := m.worth
+  have c := m.claims
+  have e := m.money
+  have o := m.owed
+  unfold Settle.worth at w
+  have eD : debt.toNat = lossOf k p x - x.cash.toNat := by
+    unfold lossOf
+    by_cases c : 0 < debt.toNat
+    · obtain ⟨c1, c2⟩ := broke c
+      omega
+    · omega
+  have m3 := least_toNat debt p1.lent
+  have s6 := sub_toNat (a := debt) (b := least debt p1.lent) (by omega)
+  have e4 := add_works (a := p1.insurance) (b := least debt p1.lent) (by omega)
+  have e5 := add_works (a := p1.cash) (b := debt - least debt p1.lent) (by omega)
+  have a4 := add_toNat (a := p1.insurance) (b := least debt p1.lent) (by omega)
+  have a5 := add_toNat (a := p1.cash) (b := debt - least debt p1.lent) (by omega)
+  obtain ⟨p2, g, q1, q2, q3⟩ : ∃ p2, (TradeBook.book k p x).eval = .ok (p2, x1, debt) ∧
+      p2.insurance = p1.insurance + least debt p1.lent ∧ p2.cash = p1.cash + (debt - least debt p1.lent) ∧
+      p2.owed = p1.owed := by
+    simp only [TradeBook.book, collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+    exact ⟨_, ⟨_, h, _, ⟨_, e4 _, _, e5 _, rfl⟩, rfl⟩, rfl, rfl, rfl⟩
+  refine ⟨p2, x1, debt, g, eD, ?_, ?_, ?_⟩
+  · unfold lossOf
+    omega
+  · rw [q1, q2]
+    omega
+  · rw [q3]
+    exact o
 
 /-- Paying both gains, or none, always works. -/
 theorem payBoth_works {t : Terms} {p : Pool} {a b : Trader} (bps : t.lendBps.toNat ≤ 10000)

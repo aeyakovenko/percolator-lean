@@ -153,16 +153,89 @@ theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth 
     exact ⟨p, (payGains_iff ..).mpr ⟨limit, funds, 0, l1, l2, off _, l4, l5, a.cash.toNat_lt, keeps a⟩,
       (payGains_iff ..).mpr ⟨limit, funds, 0, l1, l2, off _, l4, l5, b.cash.toNat_lt, keeps b⟩⟩
 
-/-- The whole booking: each trader is settled and paid by the two steps of a refresh, and neither is broke. -/
-theorem bookBoth_ok {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader}
-    (h : (bookBoth t kA kB p a b).eval = .ok (p', a', b')) : ∃ p1 p2 p3 a1 b1,
-    (settle kA p a).eval = .ok (p1, a1, 0) ∧ (settle kB p1 b).eval = .ok (p2, b1, 0) ∧
+/-- Paying a loss in two parts is paying it at once. -/
+theorem collect_collect {p p1 p2 : Pool} {a b : UInt64} (fits : a.toNat + b.toNat < 2 ^ 64)
+    (h1 : (collect p a).eval = .ok p1) (h2 : (collect p1 b).eval = .ok p2) : (collect p (a + b)).eval = .ok p2 := by
+  simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h1 h2
+  obtain ⟨i1, h3, c1, h4, rfl⟩ := h1
+  obtain ⟨i2, h5, c2, h6, rfl⟩ := h2
+  dsimp only at h5 h6
+  have e3 := (checkedAdd_exact h3).2.2
+  have e4 := (checkedAdd_exact h4).2.2
+  have e5 := (checkedAdd_exact h5).2.2
+  have e6 := (checkedAdd_exact h6).2.2
+  have sum := add_toNat fits
+  have m1 := least_toNat a p.lent
+  have s1 := sub_toNat (a := p.lent) (b := least a p.lent) (by omega)
+  have s2 := sub_toNat (a := a) (b := least a p.lent) (by omega)
+  have m2 := least_toNat b (p.lent - least a p.lent)
+  have s3 := sub_toNat (a := b) (b := least b (p.lent - least a p.lent)) (by omega)
+  have s4 := sub_toNat (a := p.lent - least a p.lent) (b := least b (p.lent - least a p.lent)) (by omega)
+  have m3 := least_toNat (a + b) p.lent
+  have s5 := sub_toNat (a := a + b) (b := least (a + b) p.lent) (by omega)
+  have s6 := sub_toNat (a := p.lent) (b := least (a + b) p.lent) (by omega)
+  have b1 := i2.toNat_lt
+  have b2 := c2.toNat_lt
+  have both := add_toNat (a := least a p.lent) (b := least b (p.lent - least a p.lent)) (by
+    have := p.lent.toNat_lt
+    omega)
+  have repaid : least (a + b) p.lent = least a p.lent + least b (p.lent - least a p.lent) :=
+    UInt64.toNat_inj.mp (by omega)
+  simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  refine ⟨i2, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, UInt64.toNat_inj.mp ?_, by omega⟩, c2,
+    (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, UInt64.toNat_inj.mp ?_, by omega⟩, ?_⟩
+  · rw [add_toNat (by omega)]
+    omega
+  · rw [add_toNat (by omega)]
+    omega
+  · have lent : p.lent - least (a + b) p.lent = p.lent - least a p.lent - least b (p.lent - least a p.lent) :=
+      UInt64.toNat_inj.mp (by omega)
+    rw [lent, repaid, UInt64.add_assoc]
+
+/-- **Booking with the lock alone is settling with all the cash**, exactly as a refresh does it, if the `extra` cash
+    covers the rest of the loss. -/
+theorem book_is_settle {k : UInt64} {p p' : Pool} {x x' : Trader} {debt extra : UInt64}
+    (h : (book k p x).eval = .ok (p', x', debt)) (can : debt.toNat ≤ extra.toNat)
+    (fits : x.cash.toNat + extra.toNat < 2 ^ 64) :
+    (settle k p { x with cash := x.cash + extra }).eval =
+      .ok (p', { x' with cash := x'.cash + (extra - debt) }, 0) := by
+  simp only [book, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, h⟩ := h
+  simp only [Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  simp only [settle, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h1 ⊢
+  obtain ⟨won, w, lost, l, owed, o, p3, c, rfl, rfl, rfl⟩ := h1
+  dsimp only at h2 can ⊢
+  refine ⟨won, w, lost, l, owed, o, p2, ?_⟩
+  generalize least lost (x.unpaid + _) = fromGains at *
+  generalize lost - fromGains = rest at *
+  have m1 := least_toNat rest x.cash
+  have s1 := sub_toNat (a := rest) (b := least rest x.cash) (by omega)
+  have s2 := sub_toNat (a := x.cash) (b := least rest x.cash) (by omega)
+  have sum := add_toNat fits
+  have s3 := sub_toNat can
+  have all : least rest (x.cash + extra) = rest := UInt64.toNat_inj.mp (by rw [least_toNat]; omega)
+  have parts : least rest x.cash + (rest - least rest x.cash) = rest :=
+    UInt64.toNat_inj.mp (by rw [add_toNat (by have := rest.toNat_lt; omega)]; omega)
+  rw [all]
+  refine ⟨?_, rfl, ?_, UInt64.sub_self _⟩
+  · have := collect_collect (by have := rest.toNat_lt; omega) c h2
+    rwa [parts] at this
+  · congr 1
+    refine UInt64.toNat_inj.mp ?_
+    rw [add_toNat (by omega), sub_toNat (by omega)]
+    omega
+
+/-- The whole booking: each trader is settled and paid by the two steps of a refresh. -/
+theorem bookBoth_ok {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader} {debtA debtB : UInt64}
+    (h : (bookBoth t kA kB p a b).eval = .ok (p', a', b', debtA, debtB)) : ∃ p1 p2 p3 a1 b1,
+    (book kA p a).eval = .ok (p1, a1, debtA) ∧ (book kB p1 b).eval = .ok (p2, b1, debtB) ∧
     (payGains t p2 a1).eval = .ok (p3, a') ∧ (payGains t p3 b1).eval = .ok (p', b') := by
-  simp only [bookBoth, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-  obtain ⟨⟨p1, a1, ua⟩, h1, ⟨p2, b1, ub⟩, h2, _, h3, h⟩ := h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
-  obtain ⟨rfl, rfl⟩ := h3
-  obtain ⟨p3, h4, h5⟩ := payBoth_eq h
+  simp only [bookBoth, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  obtain ⟨⟨p1, a1, dA⟩, h1, ⟨p2, b1, dB⟩, h2, ⟨p4, a2, b2⟩, h3, h⟩ := h
+  simp only [Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
+  obtain ⟨p3, h4, h5⟩ := payBoth_eq h3
   exact ⟨p1, p2, p3, a1, b1, h1, h2, h4, h5⟩
 
 end Percolator.Core.Proofs.TradeBook

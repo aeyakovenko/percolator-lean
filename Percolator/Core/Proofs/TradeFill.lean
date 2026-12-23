@@ -5,7 +5,8 @@ import Percolator.Core.Proofs.TradeSides
 
 /-! # What a whole fill does, proved for every fill that is accepted
 
-This joins the parts, and it is the arithmetic of the trade sentences 6, 7, 9, 9a, 9b, 10 and 11. -/
+This joins the parts, and it is the arithmetic of the trade sentences 6, 7, 9b, 10 and 11, for one market. What all
+fills of a trade mean for a trader's money is in `TradePurse`. -/
 namespace Percolator.Core.Proofs.TradeFill
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
@@ -33,60 +34,35 @@ theorem worth_ok {s : Side} {units held : UInt64} (h : (worth s units).eval = .o
     rw [ite_eq_right (mt UInt64.le_iff_toNat_le.mpr c)]
     exact (mulDivFloor_exact h).2.2.1
 
-/-- The sums of a portfolio contain the numbers of this position. -/
-def Contains (x : Trader) : Prop := x.mm ≤ x.allMm ∧ x.im ≤ x.allIm ∧ x.lock ≤ x.locked
-
-/-- **Not short**: every lock is full, and all money covers the initial margin of all positions. -/
-def NotShort (x : Trader) : Prop := x.locked = x.allMm ∧ x.allIm.toNat ≤ x.free.toNat + x.locked.toNat
-
 /-- The side on which a trader with `long` or `short` units stands. -/
 def sideOf (b : Book) (long short : UInt64) : Side :=
   ⟨pick long b.long.k (pick short b.short.k 0), pick long b.long.contracts b.short.contracts,
     pick long b.long.units b.short.units⟩
 
-/-- A trader after the fill. `x` is before, and `cash` is the money for this market, after the trade. -/
-structure Closed (t : Terms) (b : Book) (x x' : Trader) (cash unpaid long short : UInt64) (more young : Bool) :
+/-- A position after the fill. `lock` was locked before, `money` is what the booking left of it, with a gain that the
+    market paid. -/
+structure Placed (t : Terms) (b : Book) (lock money unpaid long short : UInt64) (x : Position) (freed : UInt64) :
     Prop where
-  units : x'.long = long ∧ x'.short = short
-  entryK : x'.entryK = (sideOf b long short).k
-  unpaid : x'.unpaid = unpaid
-  mm : x'.mm.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.mmBps
-  im : x'.im.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.imBps
-  /-- As much as the margin needs is locked, the rest is free. -/
-  lock : x'.lock.toNat = min cash.toNat x'.mm.toNat
-  free : x'.free.toNat + x'.lock.toNat = cash.toNat
-  sums : Contains x → x'.allMm.toNat + x.mm.toNat = x.allMm.toNat + x'.mm.toNat ∧
-    x'.allIm.toNat + x.im.toNat = x.allIm.toNat + x'.im.toNat ∧
-    x'.locked.toNat + x.lock.toNat = x.locked.toNat + x'.lock.toNat
-  /-- Who adds contracts or pays (9, 9a, 11). -/
-  more : more = true → young = true ∧ NotShort x'
+  units : x.long = long ∧ x.short = short
+  entryK : x.entryK = (sideOf b long short).k
+  unpaid : x.unpaid = unpaid
+  mm : x.mm.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.mmBps
+  im : x.im.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.imBps
+  /-- As much of the lock stays as the margin needs (9b). -/
+  lock : x.lock.toNat = min (min lock.toNat money.toNat) x.mm.toNat
+  /-- All money that is not locked here is free. -/
+  freed : freed.toNat + x.lock.toNat = money.toNat
 
-theorem close_ok {t : Terms} {b : Book} {x x' : Trader} {cash unpaid long short : UInt64} {more young : Bool}
-    (h : (close t b x cash unpaid long short more young).eval = .ok x') :
-    Closed t b x x' cash unpaid long short more young := by
-  simp only [close, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-  obtain ⟨_, h0, y, h1, allMm, h2, allIm, h3, locked, h4, money, h5, _, h6, h⟩ := h
-  simp only [Scalar.eval_ok_pure] at h
-  subst h
+theorem place_ok {t : Terms} {b : Book} {lock money unpaid long short : UInt64} {x : Position} {freed : UInt64}
+    (h : (place t b lock money unpaid long short).eval = .ok (x, freed)) :
+    Placed t b lock money unpaid long short x freed := by
+  simp only [place, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
+  obtain ⟨y, h1, rfl, rfl⟩ := h
   obtain ⟨-, mm, im⟩ := setMargins_ok h1
-  have e2 := (checkedAdd_exact h2).2.2
-  have e3 := (checkedAdd_exact h3).2.2
-  have e4 := (checkedAdd_exact h4).2.2
-  have e5 := (checkedAdd_exact h5).2.2
-  have l := least_toNat cash y.mm
-  have s := sub_toNat (a := cash) (b := Impl.Settle.least cash y.mm) (by omega)
-  refine ⟨⟨rfl, rfl⟩, rfl, rfl, mm, im, l, by dsimp only; omega, fun ⟨c1, c2, c3⟩ => ?_, fun f => ?_⟩
-  · rw [UInt64.le_iff_toNat_le] at c1 c2 c3
-    have := sub_toNat c1
-    have := sub_toNat c2
-    have := sub_toNat c3
-    dsimp only
-    omega
-  · simp only [f, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h0 h6
-    refine ⟨h0, h6.1, ?_⟩
-    have := UInt64.le_iff_toNat_le.mp h6.2
-    dsimp only
-    omega
+  have l1 := least_toNat lock money
+  have l2 := least_toNat (Impl.Settle.least lock money) y.mm
+  have s := sub_toNat (a := money) (b := Impl.Settle.least (Impl.Settle.least lock money) y.mm) (by omega)
+  exact ⟨⟨rfl, rfl⟩, rfl, rfl, mm, im, by dsimp only; omega, by dsimp only; omega⟩
 
 /-- What the mode allows, in contracts (7). -/
 def ModeIsKept (mode qty short long : UInt64) : Prop :=
@@ -110,12 +86,15 @@ theorem allowed_iff (mode qty short long : UInt64) :
   · rintro ⟨le, h0, h1, h2, h3⟩
     rcases cases_.mp le with rfl | rfl | rfl | rfl | rfl <;> simp_all
 
-/-- If no contract is charged to either, both only close. -/
-theorem nobody_charged {qty short long : UInt64} (h1 : (split qty short long).charged true = 0)
-    (h2 : (split qty short long).charged false = 0) : (split qty short long).closes = qty := by
+/-- If not both only close, somebody opens or takes over. -/
+theorem somebody_adds {qty short long : UInt64} (h : (split qty short long).closes ≠ qty) :
+    (split qty short long).charged true ≠ 0 ∨ (split qty short long).charged false ≠ 0 := by
   obtain ⟨-, -, whole⟩ := split_ok qty short long
   have := qty.toNat_lt
   generalize split qty short long = s at *
+  refine Classical.byContradiction fun no => h ?_
+  simp only [ne_eq, not_or, Classical.not_not] at no
+  obtain ⟨h1, h2⟩ := no
   have none_ (h : s.opens + s.over = 0) (h' : s.opens = 0) : s.closes = qty := by
     have h := congrArg UInt64.toNat h
     have h' := congrArg UInt64.toNat h'
@@ -128,10 +107,10 @@ theorem nobody_charged {qty short long : UInt64} (h1 : (split qty short long).ch
   · exact none_ h2 h1
   · exact none_ h1 h2
 
-/-- Everything that an accepted fill did, part by part. `z` is the money after the trade. -/
-structure Filled (t : Terms) (youngA youngB : Bool) (o : Order) (m m' : Book) (a b a' b' : Trader) : Prop where
+/-- Everything that an accepted fill did, part by part. -/
+structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop where
   /-- In contracts: what the buyer was short and the seller long. -/
-  parts : ∃ heldShort heldLong : UInt64, ∃ pool x y z, ∃ sold bought covered shorted : UInt64,
+  parts : ∃ heldShort heldLong : UInt64, ∃ x y z, ∃ sold bought covered shorted : UInt64,
     let price := pick o.price o.price t.mark
     let s := split o.qty heldShort heldLong
     heldShort.toNat = TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat ∧
@@ -141,54 +120,45 @@ structure Filled (t : Terms) (youngA youngB : Bool) (o : Order) (m m' : Book) (a
     -- 6: unless both only close, the price is near the mark
     (s.closes = o.qty ∨ (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) ≤
       t.mark.toNat * (t.imBps - t.mmBps).toNat / BPS_DEN.toNat) ∧
-    -- 11: both flags contain the price of this market
-    (s.opens = 0 ∨ t.active = true) ∧ (s.closes = o.qty ∨ youngA = true ∨ youngB = true) ∧
+    -- 11: opening needs an active market. Unless both only close, somebody adds contracts (and `check` asks him)
+    (s.opens = 0 ∨ t.active = true) ∧ (s.closes = o.qty ∨ ta.adds = true ∨ tb.adds = true) ∧
     -- the parts, each with its own theorem
     (bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k) m.pool
-      ⟨a.free + a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩
-      ⟨b.free + b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩).eval = .ok (pool, x, y) ∧ m'.pool = pool ∧
+      ⟨a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩
+      ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩).eval = .ok (m'.pool, x, y, ta.debt, tb.debt) ∧
     (move m.long b.long heldLong (s.takenOff false) (s.charged true)).eval = .ok (m'.long, sold, bought) ∧
     (move m.short a.short heldShort (s.takenOff true) (s.charged false)).eval = .ok (m'.short, covered, shorted) ∧
-    Paid t s o.qty price (Impl.Settle.greatest m'.long.contracts m'.short.contracts)
-      ⟨x.cash, y.cash, m.fees, m.premium⟩ z ∧ m'.fees = z.fees ∧ m'.premium = z.premium ∧
+    Paid t s o.qty price (Impl.Settle.greatest m'.long.contracts m'.short.contracts) m.fees m.premium z ∧
+    m'.fees = z.fees ∧ m'.premium = z.premium ∧
     -- 10: the limits hold if somebody opened
     (s.opens = 0 ∨ (m'.long.contracts ≤ t.maxContracts ∧ m'.short.contracts ≤ t.maxContracts ∧
       m'.long.contracts ≤ MAX_OI ∧ m'.short.contracts ≤ MAX_OI ∧
       Settle.ceilDiv (max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat) POS_SCALE.toNat ≤
         MAX_MKT_NOTIONAL.toNat)) ∧
-    -- both traders; 9, 9a and 11 are the last two arguments
-    Closed t m' a a' z.buyer x.unpaid (a.long + bought) (a.short - covered)
-      (s.charged true != 0 || z.buyer < x.cash) youngA ∧
-    Closed t m' b b' z.seller y.unpaid (b.long - sold) (b.short + shorted)
-      (s.charged false != 0 || z.seller < y.cash) youngB
+    -- both positions, and what goes into the tallies
+    Placed t m' a.lock x.cash x.unpaid (a.long + bought) (a.short - covered) a' ta.freed ∧
+    Placed t m' b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted) b' tb.freed ∧
+    ta.gets = z.buyerGets ∧ ta.pays = z.buyerPays ∧ ta.adds = (s.charged true != 0) ∧
+    tb.gets = z.sellerGets ∧ tb.pays = z.sellerPays ∧ tb.adds = (s.charged false != 0)
 
-theorem fill_ok {t : Terms} {youngA youngB : Bool} {o : Order} {m m' : Book} {a b a' b' : Trader}
-    (h : (fill t youngA youngB o m a b).eval = .ok (m', a', b')) : Filled t youngA youngB o m m' a b a' b' := by
+theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Filled t o m m' a b a' b' ta tb := by
   simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-  obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, cashA, h8, cashB, h9, ⟨pool, x, y⟩, h10,
+  obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, ⟨pool, x, y, debtA, debtB⟩, h10,
     ⟨long, sold, bought⟩, h11, ⟨short, covered, shorted⟩, h12, value, h13, _, h14, z, h15, fewer, h16, openLegs, h17,
-    a1, h18, b1, h19, h⟩ := h
+    ⟨a1, fa⟩, h18, ⟨b1, fb⟩, h19, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨rfl, rfl, rfl⟩ := h
-  obtain ⟨-, rfl, -⟩ := checkedAdd_exact h8
-  obtain ⟨-, rfl, -⟩ := checkedAdd_exact h9
+  obtain ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl⟩ := h
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, allowed_iff] at h3 h5 h6 h14
   have whole := (split_ok o.qty heldShort heldLong).2.2
-  have c18 := close_ok h18
-  have c19 := close_ok h19
-  refine ⟨heldShort, heldLong, pool, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3.1, h3.2,
-    ?_, h6, ?_, h10, rfl, h11, h12, pay_ok whole h15, rfl, rfl, ?_,
-    c18, c19⟩
+  refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3.1, h3.2,
+    ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, rfl, ?_, place_ok h18, place_ok h19, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
   · refine h5.imp_right fun le => ?_
     rw [UInt64.le_iff_toNat_le, TradeStep.gap_eq, (bpsFloor_exact h4).2.1] at le
     exact le
-  · -- if not both only close, somebody opens or takes over
-    refine Classical.byCases .inl fun open_ => .inr ?_
-    by_cases a0 : (split o.qty heldShort heldLong).charged true = 0
-    · by_cases b0 : (split o.qty heldShort heldLong).charged false = 0
-      · exact absurd (nobody_charged a0 b0) open_
-      · exact .inr (c19.more (by simp [b0])).1
-    · exact .inl (c18.more (by simp [a0])).1
+  · refine Classical.byCases .inl fun open_ => .inr ?_
+    simpa using somebody_adds open_
   · refine h14.imp_right fun ⟨⟨l1, l2⟩, l3⟩ => ?_
     have e := (mulDivCeil_exact h13).2.2.1
     rw [greatest_toNat] at e

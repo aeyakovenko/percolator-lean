@@ -22,11 +22,19 @@ open Percolator.Core.Impl.Settle
   let cashB ← checkedAdd b.cash toB
   return (p, { a with cash := cashA, unpaid := a.unpaid - toA }, { b with cash := cashB, unpaid := b.unpaid - toB })
 
-/-- Book the buyer up to counter `kA` and the seller up to `kB`. Who cannot pay a loss cannot trade. -/
-@[inline] def bookBoth (t : Terms) (kA kB : UInt64) (p : Pool) (a b : Trader) : Scalar (Pool × Trader × Trader) := do
-  let (p, a, brokeA) ← settle kA p a
-  let (p, b, brokeB) ← settle kB p b
-  Scalar.require (brokeA = 0 && brokeB = 0) PErr.insufficientMargin
-  payBoth t p a b
+/-- Book one trader up to counter `k`, with only the lock of this position as cash. The third result is the rest of a
+    loss: he owes it from his free money, and the market has it already. -/
+@[inline] def book (k : UInt64) (p : Pool) (x : Trader) : Scalar (Pool × Trader × UInt64) := do
+  let (p, x, debt) ← settle k p x
+  let p ← collect p debt
+  return (p, x, debt)
+
+/-- Book the buyer up to counter `kA` and the seller up to `kB`. The last two results are what they owe. -/
+@[inline] def bookBoth (t : Terms) (kA kB : UInt64) (p : Pool) (a b : Trader) :
+    Scalar (Pool × Trader × Trader × UInt64 × UInt64) := do
+  let (p, a, debtA) ← book kA p a
+  let (p, b, debtB) ← book kB p b
+  let (p, a, b) ← payBoth t p a b
+  return (p, a, b, debtA, debtB)
 
 end Percolator.Core.Impl.TradeBook

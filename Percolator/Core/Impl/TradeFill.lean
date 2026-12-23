@@ -5,9 +5,10 @@ import Percolator.Core.Impl.TradeSides
 /-!
 # One fill, whole, without accounts and pointers
 
-`fill` books both traders, splits the quantity, moves both sides of the market, takes the money and sets the margins.
-The handler checks the accounts and that both portfolios are up to date in their other markets, reads the numbers, and
-writes them back.
+`fill` books both traders in one market, splits the quantity, moves both sides of the market and sets the margins. It
+does not see their other markets: what it means for a trader's free money comes out as a `Tally`. A `Purse` adds up the
+tallies of all fills, and after the last one it is settled and checked once. The handler checks the accounts and that
+both portfolios are up to date in their other markets, reads the numbers, and writes them back.
 -/
 namespace Percolator.Core.Impl.TradeFill
 
@@ -32,13 +33,29 @@ structure Book where
   pool : Pool
   (openLegs fees premium : UInt64)
 
-/-- One trader: the position in this market, and the sums over the whole portfolio. -/
-structure Trader where
+/-- A trader's position in this market. -/
+structure Position where
   /-- Units on each side. At most one of the two is not 0. -/
   (long short : UInt64)
+  /-- `lock` is the money locked for this position. -/
   (entryK unpaid mm im lock : UInt64)
-  /-- Free money, locked money, and both margins, of all positions. -/
+
+/-- What one fill does to a trader's free money. Tallies are only added up, so the order of the fills cannot
+    matter. -/
+structure Tally where
+  /-- The part of the booked loss that the position's own lock does not cover. -/
+  debt : UInt64
+  /-- Gains that the market pays, and money that is no longer locked. -/
+  freed : UInt64
+  /-- Price difference and fee. -/
+  (gets pays : UInt64)
+  /-- The trader opens or takes over contracts. -/
+  adds : Bool
+
+/-- A trader over all markets: free money, locked money, both margins of all positions, and the tallies so far. -/
+structure Purse where
   (free locked allMm allIm : UInt64)
+  sum : Tally
 
 /-- Contracts that `units` of a side are worth, rounded down. -/
 @[inline] def worth (s : Side) (units : UInt64) : Scalar UInt64 :=
@@ -51,28 +68,19 @@ structure Trader where
     (if mode = 1 || mode = 3 then qty ≤ short else short = 0) &&
     (if mode = 1 || mode = 2 then qty ≤ long else long = 0))
 
-/-- The trader after the fill, with `cash` for this market and `long` or `short` units. Unpaid gains do not count.
-    `more`: the trader added contracts or paid for the fill. Then all prices must be young, all locks full, and all
-    money must cover the initial margin. -/
-@[inline] def close (t : Terms) (b : Book) (x : Trader) (cash unpaid long short : UInt64) (more young : Bool) :
-    Scalar Trader := do
-  Scalar.require (!more || young) PErr.oracleStale
+/-- The position after the fill, with `long` or `short` units. `money` is what is left of its lock, and the gain that
+    the market paid. As much of the lock stays as the maintenance margin needs; the second result is the rest. -/
+@[inline] def place (t : Terms) (b : Book) (lock money unpaid long short : UInt64) :
+    Scalar (Position × UInt64) := do
   let side : Side := ⟨pick long b.long.k (pick short b.short.k 0), pick long b.long.contracts b.short.contracts,
     pick long b.long.units b.short.units⟩
   let y ← setMargins t.toTerms side ⟨0, long + short, 0, 0, 0, 0⟩
-  let lock := least cash y.mm
-  let allMm ← checkedAdd (x.allMm - x.mm) y.mm
-  let allIm ← checkedAdd (x.allIm - x.im) y.im
-  let locked ← checkedAdd (x.locked - x.lock) lock
-  let money ← checkedAdd (cash - lock) locked
-  Scalar.require (!more || (locked = allMm && allIm ≤ money)) PErr.insufficientMargin
-  return { long, short, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock
-           free := cash - lock, locked, allMm, allIm }
+  let lock := least (least lock money) y.mm
+  return ({ long, short, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock }, money - lock)
 
-/-- The buyer `a` buys from the seller `b`. `youngA`, `youngB`: the price is young enough in this market and in every
-    other one where the trader has a position; a market that winds down needs no young price. -/
-@[inline] def fill (t : Terms) (youngA youngB : Bool) (o : Order) (m : Book) (a b : Trader) :
-    Scalar (Book × Trader × Trader) := do
+/-- The buyer `a` buys from the seller `b`, in one market. -/
+@[inline] def fill (t : Terms) (o : Order) (m : Book) (a b : Position) :
+    Scalar (Book × (Position × Tally) × (Position × Tally)) := do
   let price := pick o.price o.price t.mark
   let heldShort ← worth m.short a.short
   let heldLong ← worth m.long b.long
@@ -82,27 +90,70 @@ structure Trader where
   Scalar.require (s.closes = o.qty || excess price t.mark + excess t.mark price ≤ maxGap) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
   -- Both losses are booked first, then both gains.
-  let cashA ← checkedAdd a.free a.lock
-  let cashB ← checkedAdd b.free b.lock
-  let (pool, x, y) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k) m.pool
-    ⟨cashA, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩ ⟨cashB, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩
+  let (pool, x, y, debtA, debtB) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k)
+    m.pool ⟨a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩ ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩
   let (long, sold, bought) ← move m.long b.long heldLong (s.takenOff false) (s.charged true)
   let (short, covered, shorted) ← move m.short a.short heldShort (s.takenOff true) (s.charged false)
   let contracts := greatest long.contracts short.contracts
   let value ← mulDivCeil contracts t.mark POS_SCALE
   Scalar.require (s.opens = 0 || (contracts ≤ t.maxContracts && contracts ≤ MAX_OI && value ≤ MAX_MKT_NOTIONAL))
     PErr.oiLimitExceeded
-  let z ← pay t s o.qty price contracts ⟨x.cash, y.cash, m.fees, m.premium⟩
+  let z ← pay t s o.qty price contracts m.fees m.premium
   let count (n : UInt64) : UInt64 := if n = 0 then 0 else 1
   let fewer ← checkedSub m.openLegs (count (a.long + a.short) + count (b.long + b.short))
   let openLegs ← checkedAdd fewer
     (count (a.long + bought + (a.short - covered)) + count (b.long - sold + (b.short + shorted)))
   let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
-  -- At the mark one can always get out. For everything else the whole portfolio must be priced and not short.
-  let a ← close t m a z.buyer x.unpaid (a.long + bought) (a.short - covered)
-    (s.charged true != 0 || z.buyer < x.cash) youngA
-  let b ← close t m b z.seller y.unpaid (b.long - sold) (b.short + shorted)
-    (s.charged false != 0 || z.seller < y.cash) youngB
-  return (m, a, b)
+  let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
+  let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
+  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
+    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩))
+
+/-- Add one fill to the purse. The position was `x` and is now `y`. -/
+@[inline] def Purse.add (p : Purse) (x y : Position) (n : Tally) : Scalar Purse := do
+  let locked ← checkedAdd (p.locked - x.lock) y.lock
+  let allMm ← checkedAdd (p.allMm - x.mm) y.mm
+  let allIm ← checkedAdd (p.allIm - x.im) y.im
+  let debt ← checkedAdd p.sum.debt n.debt
+  let freed ← checkedAdd p.sum.freed n.freed
+  let gets ← checkedAdd p.sum.gets n.gets
+  let pays ← checkedAdd p.sum.pays n.pays
+  return { free := p.free, locked, allMm, allIm, sum := ⟨debt, freed, gets, pays, p.sum.adds || n.adds⟩ }
+
+/-- After all fills: the free money. Who cannot pay all his losses from what he had before cannot trade. -/
+@[inline] def Purse.settled (p : Purse) : Scalar Purse := do
+  let free ← checkedSub p.free p.sum.debt PErr.insufficientMargin
+  let free ← checkedAdd free p.sum.freed
+  let free ← checkedAdd free p.sum.gets
+  let free ← checkedSub free p.sum.pays PErr.insufficientFunds
+  return { p with free }
+
+/-- Fill up the lock of one traded position from free money. -/
+@[inline] def topUp (p : Purse) (x : Position) : Purse × Position :=
+  let more := least (x.mm - x.lock) p.free
+  ({ p with free := p.free - more, locked := p.locked + more }, { x with lock := x.lock + more })
+
+/-- **At the mark one can always get out. For everything else the whole portfolio must be priced and not short.** So who
+    added contracts, or paid for the trade, needs a young price in every active market where he has a position, full
+    locks, and money for the initial margin of all positions. Unpaid gains do not count. -/
+@[inline] def Purse.check (p : Purse) (young : Bool) : Scalar Unit := do
+  let free := !(p.sum.adds || p.sum.gets < p.sum.pays)
+  let money ← checkedAdd p.free p.locked
+  Scalar.require (free || young) PErr.oracleStale
+  Scalar.require (free || (p.locked = p.allMm && p.allIm ≤ money)) PErr.insufficientMargin
+
+/-- Op 11: one fill. -/
+@[inline] def single (t : Terms) (youngA youngB : Bool) (o : Order) (m : Book) (a b : Position) (p q : Purse) :
+    Scalar (Book × (Position × Purse) × (Position × Purse)) := do
+  let (m, (x, n), (y, k)) ← fill t o m a b
+  let p ← p.add a x n
+  let q ← q.add b y k
+  let p ← p.settled
+  let q ← q.settled
+  let (p, x) := topUp p x
+  let (q, y) := topUp q y
+  p.check youngA
+  q.check youngB
+  return (m, (x, p), (y, q))
 
 end Percolator.Core.Impl.TradeFill

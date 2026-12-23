@@ -74,26 +74,26 @@ theorem takenOff_ok (qty short long : UInt64) : let s := split qty short long
     cases buyer <;> simp [takes] <;> omega
 
 /-- What an accepted fill did. `m` is before and `m'` after. -/
-structure Paid (t : Terms) (s : Split) (qty price contracts : UInt64) (m m' : Money) : Prop where
+structure Paid (t : Terms) (s : Split) (qty price contracts fees premium : UInt64) (m : Money) : Prop where
   /-- Each trader pays the price difference and his fee, nothing else (3). -/
-  buyer : (m'.buyer.toNat : Int) = m.buyer.toNat - priceDiff t qty price - feeOf t (s.charged true)
-  seller : (m'.seller.toNat : Int) = m.seller.toNat + priceDiff t qty price - feeOf t (s.charged false)
+  buyer : (m.buyerPays.toNat : Int) - m.buyerGets.toNat = priceDiff t qty price + feeOf t (s.charged true)
+  seller : (m.sellerPays.toNat : Int) - m.sellerGets.toNat = -priceDiff t qty price + feeOf t (s.charged false)
   /-- The fees go to the market (4). -/
-  fees : m'.fees.toNat = m.fees.toNat + feeOf t (s.charged true) + feeOf t (s.charged false)
+  fees : m.fees.toNat = fees.toNat + feeOf t (s.charged true) + feeOf t (s.charged false)
   /-- However the fill is split, nobody pays more than one fee on the whole quantity (5). -/
   oneFee : ∀ buyer, feeOf t (s.charged buyer) ≤ feeOf t qty
   /-- If both only close, the premium average stays (13b). -/
-  closing : s.over.toNat + s.opens.toNat = 0 → m'.premium = m.premium
+  closing : s.over.toNat + s.opens.toNat = 0 → m.premium = premium
   /-- Otherwise it moves once (13b): towards the fill's own premium, by a quarter of the way at most. -/
   moves : t.maxMoveBps.toNat ≤ 10000 → price.toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 → qty.toNat ≤ 10 ^ 13 →
-    PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 →
-    s.over.toNat + s.opens.toNat ≠ 0 → Pulled t (s.over + s.opens) contracts price m.premium m'.premium
+    PREM_ZERO.toNat ≤ premium.toNat + 10 ^ 6 ∧ premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 →
+    s.over.toNat + s.opens.toNat ≠ 0 → Pulled t (s.over + s.opens) contracts price premium m.premium
 
-theorem pay_ok {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
+theorem pay_ok {t : Terms} {s : Split} {qty price contracts fees premium : UInt64} {m : Money}
     (whole : s.closes.toNat + s.over.toNat + s.opens.toNat = qty.toNat)
-    (h : (pay t s qty price contracts m).eval = .ok m') : Paid t s qty price contracts m m' := by
+    (h : (pay t s qty price contracts fees premium).eval = .ok m) : Paid t s qty price contracts fees premium m := by
   simp only [pay, Scalar.eval_ok_bind] at h
-  obtain ⟨diff, h1, bFee, h2, sFee, h3, b1, h4, b2, h5, b3, h6, s1, h7, s2, h8, s3, h9, both, h10, fees, h11, h⟩ := h
+  obtain ⟨diff, h1, bFee, h2, sFee, h3, b1, h4, s1, h7, both, h10, fees', h11, h⟩ := h
   simp only [Scalar.eval_ok_pure] at h
   subst h
   have e1 := (mulDivCeil_exact h1).2.2.1
@@ -102,11 +102,7 @@ theorem pay_ok {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Mo
   have e2 : bFee.toNat = feeOf t (s.charged true) := shareOfValue_ok h2
   have e3 : sFee.toNat = feeOf t (s.charged false) := shareOfValue_ok h3
   have e4 := (checkedAdd_exact h4).2.2
-  obtain ⟨l5, -, e5⟩ := checkedSub_exact h5
-  obtain ⟨l6, -, e6⟩ := checkedSub_exact h6
   have e7 := (checkedAdd_exact h7).2.2
-  obtain ⟨l8, -, e8⟩ := checkedSub_exact h8
-  obtain ⟨l9, -, e9⟩ := checkedSub_exact h9
   have e10 := (checkedAdd_exact h10).2.2
   have e11 := (checkedAdd_exact h11).2.2
   obtain ⟨-, hDir⟩ := direction diff (t.mark ≤ price)
@@ -124,21 +120,21 @@ theorem pay_ok {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Mo
     simp only [z, if_false]
     exact movePremium_ok a1 a2 a3 (by omega) a5
 
-/-- Sentence 4: the two traders and the market together have exactly as much as before. So whoever pays also pays the
+/-- Sentence 4: what the two traders pay is what they get and the fees of the market. So whoever pays also pays the
     rounding: the price difference is rounded up for the one who gets it, and each fee is rounded up for the market. -/
-theorem nothing_made {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
-    (p : Paid t s qty price contracts m m') :
-    m'.buyer.toNat + m'.seller.toNat + m'.fees.toNat = m.buyer.toNat + m.seller.toNat + m.fees.toNat := by
+theorem nothing_made {t : Terms} {s : Split} {qty price contracts fees premium : UInt64} {m : Money}
+    (p : Paid t s qty price contracts fees premium m) :
+    m.buyerPays.toNat + m.sellerPays.toNat + fees.toNat = m.buyerGets.toNat + m.sellerGets.toNat + m.fees.toNat := by
   have := p.buyer
   have := p.seller
   have := p.fees
   omega
 
 /-- Sentence 5: a trader loses at most the price difference and one fee, both on the whole quantity. -/
-theorem never_more {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
-    (p : Paid t s qty price contracts m m') :
-    (m.buyer.toNat : Int) - priceDiff t qty price - feeOf t qty ≤ m'.buyer.toNat ∧
-    (m.seller.toNat : Int) + priceDiff t qty price - feeOf t qty ≤ m'.seller.toNat := by
+theorem never_more {t : Terms} {s : Split} {qty price contracts fees premium : UInt64} {m : Money}
+    (p : Paid t s qty price contracts fees premium m) :
+    (m.buyerPays.toNat : Int) - m.buyerGets.toNat ≤ priceDiff t qty price + feeOf t qty ∧
+    (m.sellerPays.toNat : Int) - m.sellerGets.toNat ≤ -priceDiff t qty price + feeOf t qty := by
   have := p.buyer
   have := p.seller
   have := p.oneFee true

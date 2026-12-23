@@ -33,28 +33,24 @@ structure Split where
 @[inline] def Split.takenOff (s : Split) (buyer : Bool) : UInt64 :=
   s.closes + if buyer = s.buyerTakes then 0 else s.over
 
-/-- What the traders have, the market's fees, and its premium average. -/
+/-- What each trader gets and pays, the market's fees, and its premium average. -/
 structure Money where
-  (buyer seller fees premium : UInt64)
+  (buyerGets buyerPays sellerGets sellerPays fees premium : UInt64)
 
-/-- Book the fill at `price`. One trader pays the other the difference to the mark; the fees go to the market.
-    `contracts` are open on a side after the fill. -/
-@[inline] def pay (t : Terms) (s : Split) (qty price contracts : UInt64) (m : Money) : Scalar Money := do
+/-- The fill at `price`. One trader pays the other the difference to the mark; the fees go to the market. `contracts`
+    are open on a side after the fill. -/
+@[inline] def pay (t : Terms) (s : Split) (qty price contracts fees premium : UInt64) : Scalar Money := do
   let diff ← mulDivCeil qty (excess price t.mark + excess t.mark price) POS_SCALE
   let buyerPays := if t.mark ≤ price then diff else 0
   let sellerPays := diff - buyerPays
   let buyerFee ← shareOfValue t.mark (s.charged true) t.feeBps
   let sellerFee ← shareOfValue t.mark (s.charged false) t.feeBps
-  let buyer ← checkedAdd m.buyer sellerPays
-  let buyer ← checkedSub buyer buyerPays PErr.insufficientFunds
-  let buyer ← checkedSub buyer buyerFee PErr.insufficientFunds
-  let seller ← checkedAdd m.seller buyerPays
-  let seller ← checkedSub seller sellerPays PErr.insufficientFunds
-  let seller ← checkedSub seller sellerFee PErr.insufficientFunds
+  let buyerAll ← checkedAdd buyerPays buyerFee
+  let sellerAll ← checkedAdd sellerPays sellerFee
   let bothFees ← checkedAdd buyerFee sellerFee
-  let fees ← checkedAdd m.fees bothFees
+  let fees ← checkedAdd fees bothFees
   let moved := s.over + s.opens
-  return { buyer, seller, fees
-           premium := if moved = 0 then m.premium else movePremium t moved contracts price m.premium }
+  return { buyerGets := sellerPays, buyerPays := buyerAll, sellerGets := buyerPays, sellerPays := sellerAll, fees
+           premium := if moved = 0 then premium else movePremium t moved contracts price premium }
 
 end Percolator.Core.Impl.TradeMoney
