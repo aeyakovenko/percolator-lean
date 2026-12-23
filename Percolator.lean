@@ -395,6 +395,8 @@ import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketStep
 import Percolator.Core.Proofs.MarketEach
 import Percolator.Core.Proofs.MarketRows
+import Percolator.Core.Proofs.ApartStep
+import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.GrowthRows
 import Percolator.Core.Proofs.TradeCounts
