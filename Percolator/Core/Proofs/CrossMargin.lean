@@ -1,10 +1,14 @@
+import Percolator.Core.Audit.Headline
 import Percolator.Core.Impl.Takeover
+import Percolator.Core.Proofs.PortfolioTotals
 import Percolator.Core.Proofs.PortfolioUpToDate
 
 /-! # Cross margin: paid money is shared by all positions
 
 "Covered" means: with all results booked, the free money and all locks together pay all maintenance margins. Then
-closing broke positions is refused, a refresh fills every lock, and a takeover is refused. -/
+closing broke positions is refused, a refresh fills every lock, and a takeover is refused.
+`covered_up_to_date_is_not_taken` says the last part about the accounts, for the handler proof: the takeover asks both
+portfolios to be up to date before, and an up to date portfolio has every result booked. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.CrossMargin
@@ -130,5 +134,98 @@ theorem covered_by_gains_leaves_three_fifths (p : TradeFill.Purse) (x : TradeFil
     simp only [UInt64.lt_iff_toNat_lt] at *
   · omega
   · exact ⟨short, by omega⟩
+
+/-! ### Over the accounts: an up to date portfolio
+
+The handler's purse is `free = capital`, `locked = totalLockedMm`, `allMm = totalMm` of the header, and the position's
+`lock` and `mm` are `lockedMm` and `cachedMm` of the leg. -/
+
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.Headline (money marginNow sided)
+
+/-- No other leg holds more than its margin, in sums. -/
+theorem others_locked (L : List Leg) (h : ∀ l ∈ L, l.lockedMm.toNat ≤ l.cachedMm.toNat) (l : Leg) (m : l ∈ L) :
+    l.lockedMm.toNat ≤ (L.map (·.lockedMm.toNat)).sum ∧ l.cachedMm.toNat ≤ (L.map (·.cachedMm.toNat)).sum ∧
+      (L.map (·.lockedMm.toNat)).sum + l.cachedMm.toNat ≤ (L.map (·.cachedMm.toNat)).sum + l.lockedMm.toNat := by
+  have all : ∀ L : List Leg, (∀ l ∈ L, l.lockedMm.toNat ≤ l.cachedMm.toNat) →
+      (L.map (·.lockedMm.toNat)).sum ≤ (L.map (·.cachedMm.toNat)).sum := by
+    intro L
+    induction L with
+    | nil => exact fun _ => Nat.le_refl _
+    | cons a L ih =>
+      intro h
+      have := h a List.mem_cons_self
+      have := ih fun l m => h l (List.mem_cons_of_mem _ m)
+      simp only [List.map_cons, List.sum_cons]
+      omega
+  induction L with
+  | nil => exact absurd m List.not_mem_nil
+  | cons a L ih =>
+    have rest := fun l m => h l (List.mem_cons_of_mem _ m)
+    have ha := h a List.mem_cons_self
+    have sum := all L rest
+    simp only [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp m with rfl | m
+    · omega
+    · have := ih rest m
+      omega
+
+/-- The header's totals of an up to date portfolio are the paid money and the margins of today. -/
+theorem totals_up_to_date {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : IsPortfolio c pid dex p)
+    (up : UpToDate c p) :
+    (portfolioRec c p).totalLockedMm.toNat = ((positions c p).map (·.lockedMm.toNat)).sum ∧
+    (portfolioRec c p).totalMm.toNat = ((positions c p).map (·.cachedMm.toNat)).sum ∧
+    (portfolioRec c p).totalMm.toNat = marginNow c p := by
+  obtain ⟨locks, margins, -, flat⟩ := (sane.2.1 p is).1
+  rw [PortfolioThen.active_sum] at locks margins
+  refine ⟨locks, margins, margins.trans ?_⟩
+  have zero : ∀ l ∈ positions c p, l.side = SIDE_FLAT → l.cachedMm.toNat = 0 := by
+    intro l m f
+    obtain ⟨m, used⟩ := List.mem_filter.mp m
+    obtain ⟨j, small, rfl⟩ := List.mem_map.mp m
+    rw [(flat j (show j < 8 by simpa using small) (.inr f)).2.1]
+    rfl
+  have settled := up.1
+  unfold marginNow sided
+  unfold Positions.Settled at settled
+  change ((positions c p).map (·.cachedMm.toNat)).sum = _
+  generalize positions c p = L at zero settled ⊢
+  induction L with
+  | nil => rfl
+  | cons l L ih =>
+    have rest := ih (fun l m => zero l (List.mem_cons_of_mem _ m)) (fun l m => settled l (List.mem_cons_of_mem _ m))
+    rw [List.map_cons, List.sum_cons, rest, List.filter_cons]
+    by_cases f : l.side = SIDE_FLAT
+    · rw [zero l List.mem_cons_self f, ite_eq_right (by simp [f]), Nat.zero_add]
+    · rw [ite_eq_left (by simp [f]), List.map_cons, List.sum_cons,
+        (settled l List.mem_cons_self f).2.1]
+
+/-- **Cross margin, for the takeover: whoever is up to date and covers his margins with paid money loses no position,**
+    whatever gains count. -/
+theorem covered_up_to_date_is_not_taken {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex)
+    (is : IsPortfolio c pid dex p) (up : UpToDate c p) (covered : marginNow c p ≤ money c p)
+    (l : Leg) (member : l ∈ positions c p) (pp : TradeFill.Purse) (x : TradeFill.Position)
+    (free : pp.free = (portfolioRec c p).capital) (locked : pp.locked = (portfolioRec c p).totalLockedMm)
+    (allMm : pp.allMm = (portfolioRec c p).totalMm) (lock : x.lock = l.lockedMm) (mm : x.mm = l.cachedMm)
+    (gains : UInt64) : (Takeover.allowed pp x gains).eval ≠ .ok true := by
+  obtain ⟨locks, margins, now⟩ := totals_up_to_date sane is up
+  obtain ⟨part, one, others⟩ :=
+    others_locked _ (fun l m => UInt64.le_iff_toNat_le.mp (up.2.1 l m).2) l member
+  unfold money at covered
+  apply covered_is_not_taken <;> simp only [free, locked, allMm, lock, mm] <;> omega
+
+/-- **The same with unpaid gains:** if paid money and the gains that count cover the margins, a position is taken only
+    while its own money is below three fifths of its margin. -/
+theorem covered_by_gains_up_to_date {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex)
+    (is : IsPortfolio c pid dex p) (up : UpToDate c p) (pp : TradeFill.Purse) (x : TradeFill.Position)
+    (free : pp.free = (portfolioRec c p).capital) (locked : pp.locked = (portfolioRec c p).totalLockedMm)
+    (allMm : pp.allMm = (portfolioRec c p).totalMm) (gains : UInt64) (covered : marginNow c p ≤ money c p + gains.toNat)
+    (taken : (Takeover.allowed pp x gains).eval = .ok true) :
+    x.lock.toNat < x.mm.toNat ∧
+      ((portfolioRec c p).capital.toNat + x.lock.toNat + x.unpaid.toNat) * 5 < x.mm.toNat * 3 := by
+  obtain ⟨-, -, now⟩ := totals_up_to_date sane is up
+  unfold money at covered
+  rw [← free]
+  exact covered_by_gains_leaves_three_fifths pp x gains (by rw [free, locked, allMm]; omega) taken
 
 end Percolator.Core.Proofs.CrossMargin

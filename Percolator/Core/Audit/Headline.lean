@@ -102,7 +102,8 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, (marketRec c l.market).status = STATUS_ACTIVE → contracts l (marketRec c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-! **1a and 1b** are proved so far about the calculations, in `Proofs/CrossMargin.lean`: no handler calls the new
+/-! **1a and 1b** are proved so far about the accounts of an up to date portfolio and the takeover's rule
+(`covered_up_to_date_is_not_taken`, `covered_by_gains_up_to_date` in `Proofs/CrossMargin.lean`): no handler calls the new
 takeover yet.
 
 **1c.** What a trade asks of a trader over all markets, unpaid gains included as credit, is a sentence of the new

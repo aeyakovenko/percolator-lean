@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.PortfolioThen
 /-! # The parts of the headline promises that need no new handler
 
 `lockStaysWithUnits_portfolio` is 4c for the refresh and for closing broke positions.
-`threeFifthsAddsNothing` is the step of 1a about takeovers.
+`threeFifthsAddsNothing` is about the takeover's rule; 1a itself is in `CrossMargin.lean`.
 The takeover and the new trade are calculations so far; no handler calls them. 4d is in `Margin.lean`. -/
 set_option autoImplicit false
 
