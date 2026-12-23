@@ -132,5 +132,6 @@ import Percolator.Core.Proofs.EntryWorks
 import Percolator.Core.Proofs.ClearPositionWorks
 import Percolator.Core.Proofs.ClearPositionExamples
 import Percolator.Core.Proofs.TradeRounding
+import Percolator.Core.Proofs.TradeMoney
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck

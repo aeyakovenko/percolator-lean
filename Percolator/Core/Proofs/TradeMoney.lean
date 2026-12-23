@@ -1,0 +1,105 @@
+import Percolator.Core.Impl.TradeMoney
+import Percolator.Core.Proofs.TradeStep
+import Percolator.Core.Proofs.TradeRounding
+
+/-! # What one fill costs, proved for every fill that is accepted
+
+This is the arithmetic of the trade sentences 3, 4, 5 and 13b. -/
+namespace Percolator.Core.Proofs.TradeMoney
+
+open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeMoney
+open Percolator.Core.Impl.TradeStep (Terms movePremium)
+open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.TradeStep
+
+/-- The three parts, in plain numbers. -/
+theorem split_ok (qty short long : UInt64) : let s := split qty short long
+    s.closes.toNat = min qty.toNat (min short.toNat long.toNat) ∧
+    s.over.toNat = min (qty.toNat - s.closes.toNat) (max short.toNat long.toNat - s.closes.toNat) ∧
+    s.closes.toNat + s.over.toNat + s.opens.toNat = qty.toNat := by
+  dsimp only [split]
+  have c : (Impl.Settle.least qty (Impl.Settle.least short long)).toNat =
+      min qty.toNat (min short.toNat long.toNat) := by
+    rw [least_toNat, least_toNat]
+  generalize Impl.Settle.least qty (Impl.Settle.least short long) = closes at *
+  have q := sub_toNat (a := qty) (b := closes) (by omega)
+  have g := greatest_toNat short long
+  have m := sub_toNat (a := Impl.Settle.greatest short long) (b := closes) (by omega)
+  have o := least_toNat (qty - closes) (Impl.Settle.greatest short long - closes)
+  rw [q, m, g] at o
+  generalize Impl.Settle.least (qty - closes) (Impl.Settle.greatest short long - closes) = over at *
+  have r := sub_toNat (a := qty - closes) (b := over) (by omega)
+  exact ⟨c, o, by omega⟩
+
+theorem charged_le {s : Split} {qty : UInt64} (whole : s.closes.toNat + s.over.toNat + s.opens.toNat = qty.toNat)
+    (buyer : Bool) : (s.charged buyer).toNat ≤ qty.toNat := by
+  have := qty.toNat_lt
+  unfold Split.charged
+  split
+  · rw [add_toNat (by omega)]
+    omega
+  · rw [show s.opens + 0 = s.opens from UInt64.add_zero _]
+    omega
+
+/-- What an accepted fill did. `m` is before and `m'` after. -/
+structure Paid (t : Terms) (s : Split) (qty price contracts : UInt64) (m m' : Money) : Prop where
+  /-- Each trader pays the price difference and his fee, nothing else (3). -/
+  buyer : (m'.buyer.toNat : Int) = m.buyer.toNat - priceDiff t qty price - feeOf t (s.charged true)
+  seller : (m'.seller.toNat : Int) = m.seller.toNat + priceDiff t qty price - feeOf t (s.charged false)
+  /-- The fees go to the market (4). -/
+  fees : m'.fees.toNat = m.fees.toNat + feeOf t (s.charged true) + feeOf t (s.charged false)
+  /-- However the fill is split, nobody pays more than one fee on the whole quantity (5). -/
+  oneFee : ∀ buyer, feeOf t (s.charged buyer) ≤ feeOf t qty
+  /-- If both only close, the premium average stays (13b). -/
+  closing : s.over.toNat + s.opens.toNat = 0 → m'.premium = m.premium
+  /-- Otherwise it moves once (13b): towards the fill's own premium, by a quarter of the way at most. -/
+  moves : t.maxMoveBps.toNat ≤ 10000 → price.toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 → qty.toNat ≤ 10 ^ 13 →
+    PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 →
+    s.over.toNat + s.opens.toNat ≠ 0 → Pulled t (s.over + s.opens) contracts price m.premium m'.premium
+
+theorem pay_ok {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
+    (whole : s.closes.toNat + s.over.toNat + s.opens.toNat = qty.toNat)
+    (h : (pay t s qty price contracts m).eval = .ok m') : Paid t s qty price contracts m m' := by
+  simp only [pay, Scalar.eval_ok_bind] at h
+  obtain ⟨diff, h1, bFee, h2, sFee, h3, b1, h4, b2, h5, b3, h6, s1, h7, s2, h8, s3, h9, both, h10, fees, h11, h⟩ := h
+  simp only [Scalar.eval_ok_pure] at h
+  subst h
+  have e1 := (mulDivCeil_exact h1).2.2.1
+  rw [gap_eq] at e1
+  have eD : diff.toNat = gap t qty price := by rw [e1, gap, ceilDiv]
+  have e2 : bFee.toNat = feeOf t (s.charged true) := shareOfValue_ok h2
+  have e3 : sFee.toNat = feeOf t (s.charged false) := shareOfValue_ok h3
+  have e4 := (checkedAdd_exact h4).2.2
+  obtain ⟨l5, -, e5⟩ := checkedSub_exact h5
+  obtain ⟨l6, -, e6⟩ := checkedSub_exact h6
+  have e7 := (checkedAdd_exact h7).2.2
+  obtain ⟨l8, -, e8⟩ := checkedSub_exact h8
+  obtain ⟨l9, -, e9⟩ := checkedSub_exact h9
+  have e10 := (checkedAdd_exact h10).2.2
+  have e11 := (checkedAdd_exact h11).2.2
+  obtain ⟨-, hDir⟩ := direction diff (t.mark ≤ price)
+  have hPrice : (if t.mark ≤ price then (diff.toNat : Int) else -diff.toNat) = priceDiff t qty price := by
+    rw [eD, priceDiff]
+  rw [hPrice] at hDir
+  have := qty.toNat_lt
+  have sum := add_toNat (a := s.over) (b := s.opens) (by omega)
+  refine ⟨by dsimp only; omega, by dsimp only; omega, by dsimp only; omega, fun buyer => ?_, fun none => ?_, ?_⟩
+  · exact TradeRounding.fee_mono (Nat.mul_le_mul_right _ (charged_le whole buyer))
+  · have z : s.over + s.opens = 0 := UInt64.toNat_inj.mp (by rw [sum]; exact none)
+    simp only [z, if_true]
+  · intro a1 a2 a3 a4 a5 some
+    have z : ¬ s.over + s.opens = 0 := fun z => some (by rw [← sum, z]; rfl)
+    simp only [z, if_false]
+    exact movePremium_ok a1 a2 a3 (by omega) a5
+
+/-- Sentence 5: a trader loses at most the price difference and one fee, both on the whole quantity. -/
+theorem never_more {t : Terms} {s : Split} {qty price contracts : UInt64} {m m' : Money}
+    (p : Paid t s qty price contracts m m') :
+    (m.buyer.toNat : Int) - priceDiff t qty price - feeOf t qty ≤ m'.buyer.toNat ∧
+    (m.seller.toNat : Int) + priceDiff t qty price - feeOf t qty ≤ m'.seller.toNat := by
+  have := p.buyer
+  have := p.seller
+  have := p.oneFee true
+  have := p.oneFee false
+  omega
+
+end Percolator.Core.Proofs.TradeMoney
