@@ -11,6 +11,18 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator.RewardModule
 
 abbrev rewMagic (d : ByteArray) : UInt32 := byteArrayReadU32 d RewOff.magic.toNat
+abbrev rewPercProg (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.percProg.toNat
+abbrev rewDex (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.dex.toNat
+abbrev rewMarket (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.market.toNat
+abbrev rewQuoteMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.quoteMint.toNat
+abbrev rewQuoteVault (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.quoteVault.toNat
+abbrev rewEpochSlots (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.epochSlots.toNat
+abbrev rewMinBatch (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.minBatchQuote.toNat
+abbrev rewRate (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.reserveRateE6.toNat
+abbrev rewActiveEpochId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeEpochId.toNat
+abbrev rewActiveQuote (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeQuote.toNat
+abbrev rewRollover (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.rolloverQuote.toNat
+abbrev rewMarketId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.marketId.toNat
 abbrev rewTargetMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetMint.toNat
 abbrev rewTargetEscrow (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetEscrow.toNat
 abbrev rewTargetTokProg (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetTokProg.toNat
@@ -23,6 +35,11 @@ abbrev epEpochId (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.epochId
 abbrev epVirtBids (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.virtBids.toNat
 abbrev epTotalBids (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.totalBids.toNat
 abbrev epEndSlot (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.endSlot.toNat
+abbrev epQuotePot (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.quotePot.toNat
+abbrev epQuotePaid (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.quotePaid.toNat
+abbrev epStartSlot (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.startSlot.toNat
+abbrev epClaimedQuote (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.claimedQuote.toNat
+abbrev epClaimedBids (d : ByteArray) : UInt64 := byteArrayReadU64 d EpochOff.claimedBids.toNat
 
 abbrev bidMagic (d : ByteArray) : UInt32 := byteArrayReadU32 d BidOff.magic.toNat
 abbrev bidCfg (d : ByteArray) : Pubkey := byteArrayReadPubkey d BidOff.cfg.toNat

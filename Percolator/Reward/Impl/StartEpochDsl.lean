@@ -95,6 +95,7 @@ open LeanSVM.Verify.Query in
   let dust := a.over && (total < a.minBatch || total == 1)
   let cap ← Scalar.ite (dust || a.rate < 250000) (Scalar.pure total) (Scalar.mulDiv MAX_VIRT_BIDS 1000000 a.rate)
   let pot ← Scalar.min total cap
+  Scalar.require (pot > 0) PErr.invalidParams
   let floor ← Scalar.mulDiv pot a.rate 1000000
   let virtBids := if dust then 0 else if floor * 1000000 == pot * a.rate then floor else floor + 1
   let endSlot ← Scalar.add slot a.slots
@@ -133,6 +134,7 @@ open Start in
     (epoch, { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
               tag := some (EpochOff.magic, 0), errTag := Err.accountAlreadyInitialized }),
     (quoteVault, { writable := true, owner := .account token, minSize := 165 })]
+  distinct := [(config, epoch)]
   errAlias := PErr.aliasedAccounts
   read := startRead
   compute := startPlan
