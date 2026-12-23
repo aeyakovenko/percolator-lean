@@ -42,7 +42,8 @@ structure SetupRead where
   tokenKey : Pubkey
 
 open Setup LeanSVM.Verify.Query in
-/-- An empty SPL Token account of `mint` that the reward authority alone controls. -/
+/-- An empty SPL Token account of `mint` that the reward authority alone controls, and not of wrapped SOL: anybody can
+    change what a wrapped SOL account says it holds. -/
 @[inline] def emptyVault (vault mint : Fin 10) : Query (Fin 10) 25 Unit := do
   check (← same (.field vault 0) (.account mint)) RErr.vaultMismatch
   check (← same (.field vault 32) (.account authority)) RErr.vaultMismatch
@@ -50,6 +51,7 @@ open Setup LeanSVM.Verify.Query in
   check ((← tag vault 72) == 0) RErr.vaultMismatch
   check ((← byte vault 108) == 1) RErr.vaultMismatch
   check ((← tag vault 129) == 0) RErr.vaultMismatch
+  check ((← tag vault 109) == 0) RErr.vaultMismatch
 
 open Setup LeanSVM.Verify.Query in
 @[inline] def setupRead : Query (Fin 10) 25 SetupRead := do

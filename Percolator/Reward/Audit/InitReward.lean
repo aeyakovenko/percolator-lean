@@ -85,10 +85,11 @@ def TargetAllowed (mint : Pubkey) : Prop := mint ≠ wrappedSol
 /-- The mint has no freeze authority. -/
 def NoFreeze (a : ChainAcct) : Prop := byteArrayReadU32 a.data 46 = 0
 
-/-- An empty SPL Token account of `mint` that `owner` alone controls: no delegate, no close authority, not frozen. -/
+/-- An empty SPL Token account of `mint` that `owner` alone controls: no delegate, no close authority, not frozen, and
+    not of wrapped SOL (what such an account says it holds can change without a signature). -/
 def EmptyVault (a : ChainAcct) (mint owner : Pubkey) : Prop :=
   TokenProgramAllowed a.owner ∧ a.data.size = 165 ∧ a.splMint = mint ∧ a.splOwner = owner ∧ a.splAmount = 0 ∧
-  a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0
+  a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0 ∧ a.splIsNative = 0
 
 /-- 1. A reward is set up once, by the config's own key: the config signs, is this program's, has the size of a config
     and was never used. -/
@@ -108,8 +109,8 @@ def MarketPaysThisReward : Prop := ∀ d : Call, d.ok →
   d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key
 
 /-- 3. Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and the
-    target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. The token
-    program is SPL Token. -/
+    target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. Neither is
+    of wrapped SOL, so no reward pays in SOL. The token program is SPL Token. -/
 def VaultsAreEmpty : Prop := ∀ d : Call, d.ok →
   TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
   EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧

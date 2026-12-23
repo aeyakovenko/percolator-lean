@@ -124,12 +124,14 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
   vault : byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.quoteVault).data 64 = 0 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 72 = 0 ∧
-    byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0
+    byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0 ∧
+    byteArrayReadU32 (x.acct Setup.quoteVault).data 109 = 0
   escrow : byteArrayReadPubkey (x.acct Setup.targetEscrow).data 0 = x.key Setup.targetMint ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.targetEscrow).data 64 = 0 ∧
     byteArrayReadU32 (x.acct Setup.targetEscrow).data 72 = 0 ∧ byteArrayRead (x.acct Setup.targetEscrow).data 108 = 1 ∧
-    byteArrayReadU32 (x.acct Setup.targetEscrow).data 129 = 0
+    byteArrayReadU32 (x.acct Setup.targetEscrow).data 129 = 0 ∧
+    byteArrayReadU32 (x.acct Setup.targetEscrow).data 109 = 0
   quoteLive : byteArrayRead (x.acct Setup.quoteMint).data 45 = 1
   targetLive : byteArrayRead (x.acct Setup.targetMint).data 45 = 1
   noFreeze : byteArrayReadU32 (x.acct Setup.targetMint).data 46 = 0
@@ -236,11 +238,12 @@ theorem vaultsAreEmpty : VaultsAreEmpty := by
     (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))
   have target := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))))
-  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose⟩ := facts.vault
-  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose⟩ := facts.escrow
+  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := facts.vault
+  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := facts.escrow
   refine ⟨token, ?_, ⟨quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint, qOwner, qAmount,
-    qDelegate, qState, qClose⟩, ⟨target.owner.trans token, size_of_exact d 8 (target.exactSize _ rfl), tMint, tOwner,
-    tAmount, tDelegate, tState, tClose⟩⟩
+    qDelegate, qState, qClose, qNative⟩, ⟨target.owner.trans token,
+    size_of_exact d 8 (target.exactSize _ rfl), tMint, tOwner,
+    tAmount, tDelegate, tState, tClose, tNative⟩⟩
   exact d.apart_of_distinct r.count r.distinct (i := 6) (j := 8) (by decide)
 
 theorem mintsAreUsable : MintsAreUsable := by
@@ -433,13 +436,14 @@ def readOf (d : Call) : SetupRead :=
     tokenKey := d.inputs.key Setup.token }
 
 theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf d) := by
-  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose⟩ := R.vaults.2.1.2.2
-  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose⟩ := R.vaults.2.2.2.2
+  obtain ⟨qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.1.2.2
+  obtain ⟨tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2.2.2
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
     decide_eq_true R.market.2.2.2.2, ⟨decide_eq_true qMint, decide_eq_true qOwner, qAmount, qDelegate,
-    qState, qClose⟩, ⟨decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose⟩,
+    qState, qClose, qNative⟩, ⟨decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose,
+    tNative⟩,
     R.mints.1.2.2, R.mints.2.1.2.2, R.mints.2.2.1, rfl⟩
 
 theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eval = .ok () := by
