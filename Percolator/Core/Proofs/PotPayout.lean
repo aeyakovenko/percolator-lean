@@ -4,12 +4,11 @@ import LeanSVM.Verify.QueryUpdate
 import LeanSVM.Verify.TransactionHandlerWorks
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.ExactAccounts
-import LeanSVM.Verify.SplExitAuto
-import LeanSVM.Verify.ConstructivePdaTransferAuto
 import Percolator.Core.Proofs.Committed
 import Percolator.Core.Proofs.Money
 import Percolator.Core.Audit.PotPayout
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.VaultPays
 
 /-!
 # Percolator.Core.Proofs.PotPayout
@@ -571,60 +570,12 @@ theorem staysSane : StaysSane := by
 
 /-! ### It works -/
 
-open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveAuto LeanSVM.Verify.ConstructivePdaTransferAuto
-open LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.SplExitAuto LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveAuto
+open LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.VerifiedCpiHandler
 
-/-- The payment succeeds after the market was written. -/
-private theorem pays {pot : Pot} {d : Call pot} (allowed : d.Allowed) (ready : d.TokensReady)
-    (S : LocalTxSetup d.c d.metas d.sg d.ix d.pid) (seven : d.metas.length = 7) {s : SvmState}
-    {writes : List (Pubkey × Contract.Words)} {linked : List (List UInt8)} (none : linked = []) 
-    {returns : (UInt64 → UInt8) → CpiInvocation → Option (List UInt8 × List UInt8)}
-    {targets : List (Fin d.metas.length)} (only : targets = [⟨1, by omega⟩])
-    (at_ : Handler.AtCall (canonical d.fits d.pid) targets writes defaultCpiHandler linked returns s) :
-    accKey s (S.slots.slotPtr 6) = splTokenProgId ∧ ∃ done, CPI.tokenTransferCheckedSigned
-      (S.slots.slotPtr 6) (S.slots.slotPtr 5) (S.slots.slotPtr 4) (S.slots.slotPtr 3)
-      (S.slots.slotPtr 5) d.amount d.dex.before.decimals
-      TAG_DEX_VAULT (AccountView.keyPtr (S.slots.slotPtr 0)) d.dex.before.vaultBump s = .ok () done := by
-  have long (i : Nat) (h : i < 7) : i < d.metas.length := by omega
-  subst only
-  let dirty : List (Fin d.metas.length) := [⟨1, long 1 (by decide)⟩]
-  have memory : MemStackOr S.slots.sPre s (dirtyData S.slots dirty) := by
-    refine fun a h => at_.memory a fun h' => h (h'.imp id ?_)
-    rintro ⟨i, mem, -, within⟩
-    exact ⟨i, mem, S.nonDup i, within⟩
-  obtain ⟨_, _, _, _, destW, vaultW, _, _, _, _, _, _, _, _, token, _⟩ := allowed
-  obtain ⟨transfer, curve, derived⟩ := ready
-  have I := pdaTransferInputs S (tok := ⟨6, long 6 (by decide)⟩) (src := ⟨5, long 5 (by decide)⟩)
-    (mint := ⟨4, long 4 (by decide)⟩) (dst := ⟨3, long 3 (by decide)⟩) (auth := ⟨5, long 5 (by decide)⟩)
-    (by simp) vaultW destW transfer token
-  have J := transferInputs_after S (t := { S.slots.sPre with mem := s.mem, stackSp := s.stackSp }) I
-    transfer.srcNonExec transfer.dstNonExec rfl (dirty := dirty) memory (by simp [dirty])
-  have meta_ : SplTransport.TailMeta { S.slots.sPre with mem := s.mem, stackSp := s.stackSp } s :=
-    ⟨at_.handler, at_.caller, at_.allocated, at_.privileges, at_.baseline, at_.linked.trans none, at_.lens,
-      fun _ _ h => callerSlotConsistent_of_above h at_.lens fun _ _ => rfl⟩
-  have same (a : Ptr) (n : UInt64) : AccMemUnchanged s { S.slots.sPre with mem := s.mem, stackSp := s.stackSp } a n :=
-    fun _ _ => rfl
-  have K := SplTransport.transfer_transport_core J meta_ rfl (same _ _) (same _ _) (same _ _) (same _ _) (same _ _)
-  have seed : readPubkey s (AccountView.keyPtr (S.slots.slotPtr 0)) = d.dex.key :=
-    ((S.slots.hdr_unchanged_of_inDirtyDataSlots memory (S.nonDup ⟨0, long 0 (by decide)⟩)).readPubkey
-      (AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup ⟨0, long 0 (by decide)⟩)) (off := ABI.accKeyOffset)
-      (by decide)).symm.trans (S.facts 0 (long 0 (by decide))).key
-  have auth : accKey s (S.slots.slotPtr 5) = d.vault.key :=
-    key_after S memory (i := ⟨5, long 5 (by decide)⟩) (by simp [dirty])
-  have room : MathSpecs.StackRoom s 449 := by
-    unfold MathSpecs.StackRoom
-    rw [at_.stack]
-    decide
-  obtain ⟨⟨⟩, u, e, -, -⟩ := tokenTransferCheckedSigned_succeeds_general (tag := TAG_DEX_VAULT)
-    (bump := d.dex.before.vaultBump) K room (S.facts 0 (long 0 (by decide))).keySpan
-    (at_.caller ▸ (rfl : (pubkeyToBytes d.pid).length = 32))
-    (by rw [seed, at_.caller, auth]
-        exact derived) (auth.symm ▸ curve)
-  exact ⟨(key_after S memory (i := ⟨6, long 6 (by decide)⟩) (by simp [dirty])).trans token, u, e.run⟩
-
 theorem works : Works := by
-  intro pot d real allowed ready S
+  intro pot d allowed ready S
   have facts := allowed
   obtain ⟨seven, distinct, long, mktW, destW, vaultW, dex, market, dexIs, keyIs, signed, named, vaultIs, mintIs,
     token, destLives, vaultLives, positive, enough⟩ := facts
@@ -654,8 +605,55 @@ theorem works : Works := by
     (fun _ hp => by cases pot <;> nomatch hp)
     read computed
     (fun s at_ => by
-      rw [real.1] at at_
-      obtain ⟨key, done, sent⟩ := pays allowed ready S seven' real.2 (by cases pot <;> rfl) at_
+      let b := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
+      have whole : StrictInput.Prefix 7 d.c d.metas d.sg d.ix d.pid := ⟨d.fits, unique⟩
+      have full (i : Fin 7) : b.nonDup (prefixIndex 7 count i) = true := whole.full _ i.isLt
+      have differ (i j : Fin 7) (ne : i ≠ j) : prefixIndex 7 count i ≠ prefixIndex 7 count j :=
+        fun same => ne (Fin.ext (show i.val = j.val from Fin.mk.inj same))
+      have clean (i : Fin 7) (ne : i ≠ PotPayout.mkt) :
+          prefixIndex 7 count i ∉ slotsListN 1 fun j => prefixIndex 7 count ((pot.handler d.c.slot).targets j) := by
+        intro member
+        obtain ⟨j, same⟩ := (DslLedgerExt.mem_slotsListN_iff ..).mp member
+        have target : (pot.handler d.c.slot).targets j = PotPayout.mkt := by
+          rw [Subsingleton.elim j 0]
+          cases pot <;> rfl
+        rw [target] at same
+        exact differ _ _ ne same.symm
+      obtain ⟨transfer, offCurve, address⟩ := ready
+      obtain ⟨done, sent⟩ := Proofs.VaultPays.pays b (token := prefixIndex 7 count PotPayout.token)
+        (src := prefixIndex 7 count PotPayout.vault) (mint := prefixIndex 7 count PotPayout.mint)
+        (dst := prefixIndex 7 count PotPayout.dest) (seed := prefixIndex 7 count PotPayout.dex)
+        (amount := d.amount) (decimals := d.dex.before.decimals) (bump := d.dex.before.vaultBump)
+        (tag := TAG_DEX_VAULT)
+        (fun mem inv known => by
+          rw [at_.handler]
+          exact d.policy.1 mem inv known)
+        at_.memory at_.caller at_.privileges at_.lens
+        (by
+          rw [at_.allocated]
+          decide) at_.baseline
+        (by
+          rw [at_.linked]
+          exact d.unlinked.1)
+        (by
+          rw [at_.stack]
+          decide)
+        (by
+          rw [at_.stack]
+          decide)
+        (by
+          simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
+          exact ⟨full _, full _, full _, full _, full _⟩)
+        (by
+          simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true,
+            List.nodup_nil, and_true]
+          exact ⟨⟨differ _ _ (by decide), differ _ _ (by decide)⟩, differ _ _ (by decide)⟩)
+        (by
+          simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
+          exact ⟨clean _ (by decide), clean _ (by decide), clean _ (by decide)⟩)
+        vaultW destW token transfer address offCurve
+      have key : accKey s (b.slotPtr (prefixIndex 7 count PotPayout.token)) = splTokenProgId :=
+        (DslSplForward.slot_key_mid b (full _) at_.memory).trans token
       have slot (i : Fin 7) : (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot i =
           S.slots.slotPtr i.val := rfl
       have named' : accKey s ((trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot

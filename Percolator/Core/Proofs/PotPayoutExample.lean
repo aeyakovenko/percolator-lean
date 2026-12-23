@@ -69,8 +69,8 @@ theorem example_setup (pot : Pot) : LocalTxSetup (example_ pot true).c (example_
   all_goals exact ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
 theorem shown (pot : Pot) : Shown (example_ pot true) (example_ pot false) := by
-  have ok := works pot _ ⟨rfl, rfl⟩ (example_allowed pot) (example_ready pot) (example_setup pot)
-  refine ⟨⟨rfl, rfl⟩, example_allowed pot, example_ready pot, ?_, rfl, ok, rfl, rfl, rfl, rfl, rfl,
+  have ok := works pot _ (example_allowed pot) (example_ready pot) (example_setup pot)
+  refine ⟨example_allowed pot, example_ready pot, ?_, rfl, ok, rfl, rfl, rfl, rfl, rfl,
     fun h => ?_⟩
   · cases pot
     all_goals

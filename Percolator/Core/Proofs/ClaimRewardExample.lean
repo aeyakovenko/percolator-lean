@@ -66,8 +66,8 @@ theorem shown (asked : UInt64) (asks : asked = 40_000 ∨ asked = 0) :
       (example_ asked asks true).sg (example_ asked asks true).ix (example_ asked asks true).pid := by
     rcases asks with rfl | rfl
     all_goals exact ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
-  have ok := works _ ⟨rfl, rfl⟩ (allowed asked asks) (ready asked asks) setup
-  refine ⟨⟨rfl, rfl⟩, allowed asked asks, ready asked asks, ?_, rfl, ok, rfl, rfl, rfl, rfl, rfl, fun h => ?_⟩
+  have ok := works _ (allowed asked asks) (ready asked asks) setup
+  refine ⟨allowed asked asks, ready asked asks, ?_, rfl, ok, rfl, rfl, rfl, rfl, rfl, fun h => ?_⟩
   · rcases asks with rfl | rfl
     all_goals
       unfold FundedTransfer

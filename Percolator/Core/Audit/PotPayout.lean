@@ -54,10 +54,6 @@ svm_call Call (pot : Pot) accounts PotPayout entry pot.entry opcode pot.op recor
 
 def Call.amount {pot : Pot} (d : Call pot) : UInt64 := byteArrayReadU64 d.ix 1
 
-/-- The called program answers as SPL Token does. Only sentence 2 assumes it: what the other sentences say of a
-    successful call holds whatever the called program does. -/
-def Call.RealToken {pot : Pot} (d : Call pot) : Prop := d.cpi = defaultCpiHandler ∧ d.linked = []
-
 /-! ### When it works -/
 
 def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
@@ -73,8 +69,7 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
   0 < d.amount ∧ d.amount ≤ pot.held m
 
-/-- The payment is ready (`Payment.VaultReady`). That the vault holds enough is sentence 6, kept by every
-    instruction. -/
+/-- `Payment.VaultReady`. That the vault holds enough is sentence 6, kept by every instruction. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
   VaultReady d.pid d.dex.key d.dex.before.vaultBump d.dex.before.decimals d.vault.old d.mint.old d.dest.old
     d.vault.key d.mint.key d.amount
@@ -85,7 +80,7 @@ def OnlyIf : Prop := (∀ (pot : Pot) (d : Call pot), d.ok → d.Allowed) ∧ Ca
 /-- 2. The key holder is paid whenever the amount is in the pot. Nothing here speaks of open positions, of the price or
     of the state of the market. `LocalTxSetup` adds to `Allowed` only Solana's limits on the size of the accounts and
     of the instruction data. -/
-def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.RealToken → d.Allowed → d.TokensReady →
+def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.Allowed → d.TokensReady →
   LocalTxSetup d.c d.metas d.sg d.ix d.pid → d.ok
 
 /-! ### What it does -/
@@ -102,8 +97,8 @@ def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   PaysOut d.calls d.vault.key d.mint.key d.dest.key d.amount d.dex.before.decimals
 
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
-    same in both token accounts. `FundedTransfer`: of wrapped SOL the vault has more lamports than the amount, and it
-    goes only to wrapped SOL. That both are token accounts of this mint holds without it. -/
+    same in both token accounts. That
+    both are token accounts of this mint holds without `FundedTransfer`. -/
 def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
   (FundedTransfer d.vault.old d.dest.old d.amount →
@@ -128,7 +123,7 @@ def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChang
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=
-  signed.RealToken ∧ signed.Allowed ∧ signed.TokensReady ∧
+  signed.Allowed ∧ signed.TokensReady ∧
   FundedTransfer signed.vault.old signed.dest.old signed.amount ∧ signed.sg = [signed.auth.key] ∧ signed.ok ∧
   unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧ unsigned.ix = signed.ix ∧
   unsigned.sg = [] ∧ ¬ unsigned.ok

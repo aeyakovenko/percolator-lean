@@ -16,7 +16,8 @@ Data: `[op, amount : u64]`. The dex is only read, so it need not be writable.
 
 Anybody may pay into any portfolio and any market. The program does not check that a portfolio is yours, so check it
 before you sign: what you pay into a portfolio belongs to its owner, and only they can take it out. What you pay into
-the insurance or the buffer is not yours any more: the key that the market names can take it out.
+the insurance or the buffer is not yours any more: the key that the market names can take it out, and if it names
+none, the money goes to another pot when the market is resolved (Op 16).
 
 There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the token
 program accepts the payment (2). Then what the call does. A refused call changes nothing: the runtime ensures it.
@@ -86,8 +87,8 @@ def Call.Allowed {kind : Goal} (d : Call kind) : Prop :=
   d.source.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
   0 < d.amount ∧ (kind.holds d.goal.old.data).toNat + d.amount.toNat < 2 ^ 64
 
-/-- What the token program asks for this payment: two accounts of this mint, not frozen, enough tokens, and the payer
-    may spend from the paying account. -/
+/-- `TokensReady` of a payment in: two accounts of this mint, not frozen, enough tokens, and the payer may spend from
+    the paying account. -/
 def Call.TokensReady {kind : Goal} (d : Call kind) : Prop :=
   SplTransferFacts d.source.old d.mint.old d.vault.old d.mint.key d.payer.key d.amount d.dex.before.decimals
 
@@ -111,14 +112,11 @@ def GoalGetsIt : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
 /-- 4. No other account changes, the dex included, and the program calls only the token program, once. -/
 def NothingElseChanges : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   d.OnlyChanges [d.goal.key, d.source.key, d.vault.key] ∧
-  ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-    [(d.source.key, true, false), (d.mint.key, false, false), (d.vault.key, true, false), (d.payer.key, false, true)]
-    (CallRecord.transferCheckedData d.amount d.dex.before.decimals)
+  PaysIn d.calls d.source.key d.mint.key d.vault.key d.payer.key d.amount d.dex.before.decimals
 
 /-- 5. Only from an account that the payer may spend: its owner, or its delegate with an allowance that covers the
     amount. Exactly the amount leaves it and arrives in the vault, in the token of the dex. `Transferred` also says what
-    stays the same in both accounts. `FundedTransfer`: of wrapped SOL the paying account has more lamports than
-    the amount, and it goes only to wrapped SOL. -/
+    stays the same in both accounts. -/
 def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.source.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧
   (d.source.old.splOwner = d.payer.key ∨ (d.source.old.splDelegateOpt = 1 ∧ d.source.old.splDelegateKey = d.payer.key ∧
