@@ -77,9 +77,10 @@ def ExactlyThisDex : Prop := ∀ d : Call, d.ok → d.dex.OnlyDataChanges ∧
 
 /-- 3. The vault is a new token account of the mint, and these are all of its bytes: it is empty, its owner is its own
     address (so only this program can sign for it), and it has no delegate and no close authority. The payer paid what
-    was missing for its rent. -/
+    was missing for its rent. This speaks of the chain right after the instruction (a payer who gave the last lamport
+    is still there), and the vault is still so when the transaction ends. -/
 def ExactlyAnEmptyVault : Prop := ∀ d : Call, d.ok →
-  CreatedToken d.c d.after d.payer.key d.vault.key d.mint.key d.vault.key
+  CreatedToken d.c d.committed d.payer.key d.vault.key d.mint.key d.vault.key ∧ d.vault.new = d.vault.committed
 
 /-- 4. No other account changes, and the only programs called are the System program and SPL Token. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] ∧
