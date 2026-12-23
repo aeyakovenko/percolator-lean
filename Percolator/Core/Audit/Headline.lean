@@ -155,4 +155,20 @@ def MarginCoversMoves : Prop := ∀ (move mm liq : Nat), move ≤ 1500 →
   swing + (liq + (liq * swing + 9999) / 10000) ≤ mm →
   (10000 + move) ^ 5 ≤ (10000 + mm) * 10000 ^ 4 ∧ 5 * (10000 + move) ^ 3 ≤ (50000 + 3 * mm) * 10000 ^ 2
 
+/-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
+    already gone to winners. It comes back when their losers pay. -/
+def insurers (m : Market) : Nat := m.insurance.toNat + m.insFronted.toNat
+/-- Without the insurance key: until a market is resolved, its insurance with what it has lent does not fall. Resolving
+    writes off what is still lent, because the losers never paid it back. That is the risk an insurance LP is paid for.
+    The insurance that lies there does not fall then either. -/
+def InsuranceStays (sg : List Pubkey) (m m' : Market) : Prop :=
+  m.insuranceAuth ≠ Pubkey.zero → m.insuranceAuth ∉ sg →
+  ((m'.status = STATUS_RESOLVED → m.status = STATUS_RESOLVED) → insurers m ≤ insurers m') ∧
+  (m'.status = STATUS_RESOLVED → m.status ≠ STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat)
+
+/-- **4e.** That holds in every call, so over every history. A market can only be closed with nothing in it. (A market
+    without an insurance key is left out: its insurance is nobody's and goes to the rewards at the end.) -/
+def InsuranceFallsOnlyByItsKey : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsMarket c dep.progId dex k → InsuranceStays sg (marketRec c k) (marketRec c' k)
+
 end Percolator.Core.Audit.Headline

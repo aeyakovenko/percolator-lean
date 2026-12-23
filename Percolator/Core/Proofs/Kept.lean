@@ -1,0 +1,165 @@
+import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.Never
+import Percolator.Core.Audit.Resolve
+
+/-!
+# What any operation may do to the records
+
+`Changed` says what can happen to one account. `Kept pid dex sg c c'` says it of every account: the operation worked
+for `dex`, signed by `sg`. Sentences 2a, 2b, 2c and 4 of the page of what never happens, and 4e of the headline page,
+follow from `Kept` alone, so a later operation only adds its lemma (in `NeverStep.lean`).
+-/
+set_option autoImplicit false
+
+namespace Percolator.Core.Proofs.Never
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
+open Percolator.Core.Audit (IsMarket splV1AuthOk)
+
+inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a' : ChainAcct) : Prop where
+  | same (eq : a' = a)
+  /-- Without lamports: removed. -/
+  | removed (empty : a.lamports = 0) (gone : a'.data.size = 0)
+  | market (was : MarketAt a pid) (now : MarketAt a' pid) (mine : (Rec.Market.readBytes a.data).dex = dex)
+      (rules : OnlyMarketCounters (Rec.Market.readBytes a.data) (Rec.Market.readBytes a'.data))
+      (money : Audit.Headline.InsuranceStays sg (Percolator.Market.readBytes a.data)
+        (Percolator.Market.readBytes a'.data))
+  | portfolio (was : PortfolioAt a pid) (now : PortfolioAt a' pid) (mine : (Rec.Portfolio.readBytes a.data).dex = dex)
+      (stays : (Rec.Portfolio.readBytes a'.data).dex = dex)
+  /-- An unused account of the program becomes a portfolio. -/
+  | opened (owned : a.owner = pid) (size : a.data.size = PflOff.size.toNat) (unused : byteArrayReadU32 a.data 0 = 0)
+      (now : PortfolioAt a' pid) (mine : (Rec.Portfolio.readBytes a'.data).dex = dex)
+  /-- The DEX of the operation: only sums that the new record does not have. -/
+  | dex (was : a.owner = pid ∧ a.data.size = Dex.size.toNat) (now : a'.owner = pid ∧ a'.data.size = Dex.size.toNat)
+      (mine : k = dex) (stays : Rec.Dex.readBytes a'.data = Rec.Dex.readBytes a.data)
+  /-- A token account. It gives tokens only if it is the vault of the DEX, or a signer may spend from it. -/
+  | token (was : a.owner = splTokenProgId ∧ a.data.size = 165)
+      (now : a'.owner = splTokenProgId ∧ a'.data.size = 165)
+      (spent : a'.splAmount.toNat < a.splAmount.toNat → k = vault ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk a s n)
+
+def Kept (pid dex : Pubkey) (sg : List Pubkey) (c c' : Chain) : Prop :=
+  ∀ k, Changed pid dex sg (dexNow c dex).vaultPda k (c.acctOrEmpty k) (c'.acctOrEmpty k)
+
+/-! ### What follows for any such operation -/
+
+variable {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain} {k : Pubkey}
+
+private theorem sizes : PflOff.size.toNat ≠ Rec.Market.size.toNat ∧ Dex.size.toNat ≠ Rec.Market.size.toNat ∧
+    Dex.size.toNat ≠ PflOff.size.toNat ∧ Rec.Market.size.toNat ≠ 0 := by decide
+
+private theorem token_size : 165 ≠ Rec.Market.size.toNat ∧ 165 ≠ PflOff.size.toNat ∧ 165 ≠ Dex.size.toNat := by
+  decide
+
+/-- 2a: a market keeps its rules. -/
+theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid) :
+    OnlyMarketCounters (Rec.Market.readBytes (c.acctOrEmpty k).data)
+      (Rec.Market.readBytes (c'.acctOrEmpty k).data) := by
+  cases h k with
+  | same eq =>
+    rw [eq]
+    rfl
+  | removed empty _ => exact absurd empty was.1
+  | market _ _ _ rules _ => exact rules
+  | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
+  | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
+  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
+
+/-- 2c: no market appears. -/
+theorem Kept.no_new_market (h : Kept pid dex sg c c') (is : MarketAt (c'.acctOrEmpty k) pid) :
+    MarketAt (c.acctOrEmpty k) pid := by
+  cases h k with
+  | same eq => rwa [eq] at is
+  | removed _ gone => exact absurd (is.2.2.1.symm.trans gone) sizes.2.2.2
+  | market was _ _ _ _ => exact was
+  | portfolio _ p _ _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
+  | opened _ _ _ p _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
+  | dex _ post _ _ => exact absurd (post.2.symm.trans is.2.2.1) sizes.2.1
+  | token _ post _ => exact absurd (post.2.symm.trans is.2.2.1) token_size.1
+
+/-- 2b: a DEX stays what it is. -/
+theorem Kept.dex_stays (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data.size = Dex.size.toNat)
+    (funded : (c.acctOrEmpty k).lamports ≠ 0) :
+    Rec.Dex.readBytes (c'.acctOrEmpty k).data = Rec.Dex.readBytes (c.acctOrEmpty k).data := by
+  cases h k with
+  | same eq => rw [eq]
+  | removed empty _ => exact absurd empty funded
+  | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
+  | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
+  | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
+  | dex _ _ _ stays => exact stays
+  | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
+
+/-- 4, the DEX of somebody else is not touched at all. -/
+theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data.size = Dex.size.toNat)
+    (funded : (c.acctOrEmpty k).lamports ≠ 0) (other : k ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+  cases h k with
+  | same eq => exact eq
+  | removed empty _ => exact absurd empty funded
+  | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
+  | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
+  | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
+  | dex _ _ mine _ => exact absurd mine other
+  | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
+
+/-- 4, token accounts: one gives tokens only as the vault of this DEX, or to a signer who may spend from it. -/
+theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.size = 165)
+    (funded : (c.acctOrEmpty k).lamports ≠ 0)
+    (fell : (c'.acctOrEmpty k).splAmount.toNat < (c.acctOrEmpty k).splAmount.toNat) :
+    k = (dexNow c dex).vaultPda ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk (c.acctOrEmpty k) s n := by
+  cases h k with
+  | same eq =>
+    rw [eq] at fell
+    exact absurd fell (Nat.lt_irrefl _)
+  | removed empty _ => exact absurd empty funded
+  | market was _ _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.1
+  | portfolio was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.2.1
+  | opened _ pfl _ _ _ => exact absurd (token.symm.trans pfl) token_size.2.1
+  | dex pre _ _ _ => exact absurd (token.symm.trans pre.2) token_size.2.2
+  | token _ _ spent => exact spent fell
+
+/-- 4, records: a market of another DEX is not touched. -/
+theorem Kept.other_market (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid)
+    (other : (Rec.Market.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+  cases h k with
+  | same eq => exact eq
+  | removed empty _ => exact absurd empty was.1
+  | market _ _ mine _ _ => exact absurd mine other
+  | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
+  | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
+  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
+
+/-- 4, records: a portfolio of another DEX is not touched. -/
+theorem Kept.other_portfolio (h : Kept pid dex sg c c') (was : PortfolioAt (c.acctOrEmpty k) pid)
+    (other : (Rec.Portfolio.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+  cases h k with
+  | same eq => exact eq
+  | removed empty _ => exact absurd empty was.1
+  | market m _ _ _ _ => exact absurd (was.2.2.1.symm.trans m.2.2.1) sizes.1
+  | portfolio _ _ mine _ => exact absurd mine other
+  | opened _ _ unused _ _ =>
+    have marker : Rec.Portfolio.marker ≠ 0 := by decide
+    exact absurd (was.2.2.2.symm.trans unused) marker
+  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.2.1
+  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.2.1
+
+/-- 4e: without the insurance key, a market's insurance does not fall (until it is resolved, with what it has lent). -/
+theorem Kept.insurance (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid) :
+    Audit.Headline.InsuranceStays sg (Audit.marketRec c k) (Audit.marketRec c' k) := by
+  cases h k with
+  | same eq =>
+    have same : Audit.marketRec c' k = Audit.marketRec c k := by
+      unfold Audit.marketRec
+      rw [eq]
+    rw [same]
+    exact fun _ _ => ⟨fun _ => Nat.le_refl _, fun now notYet => absurd now notYet⟩
+  | removed empty _ => exact absurd empty was.1
+  | market _ _ _ _ money => exact money
+  | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
+  | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
+  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
+
+end Percolator.Core.Proofs.Never

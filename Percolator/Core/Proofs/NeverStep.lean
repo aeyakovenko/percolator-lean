@@ -1,4 +1,4 @@
-import Percolator.Core.Audit.Never
+import Percolator.Core.Proofs.Kept
 import Percolator.Core.Proofs.InitPortfolio
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.Deposit
@@ -7,11 +7,9 @@ import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.PortfolioSane
 
 /-!
-# What one operation does to the records, for the page of what never happens
+# What each operation does to the records
 
-`Changed` says what can happen to one account. `Kept pid dex sg c c'` says it of every account: the operation worked
-for `dex`, signed by `sg`. Each finished operation has one lemma here, over its own call. Sentences 2a, 2b, 2c and 4
-then follow from `Kept` alone, so a later operation only adds its lemma.
+One lemma for each finished operation, over its own call: it keeps `Kept` (see `Kept.lean`).
 -/
 set_option autoImplicit false
 
@@ -25,132 +23,6 @@ open Percolator.Verify.AbstractToken2022VaultCpi Percolator.Verify.TypedChainCom
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM.Verify.ConstructiveAuto LeanSVM.Verify.TxForward LeanSVM.Verify.CpiReadback
 open LeanSVM.Verify.Token2022Transfer Percolator.Core.VaultOps Percolator.Core.Impl
-
-inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a' : ChainAcct) : Prop where
-  | same (eq : a' = a)
-  /-- Without lamports: removed. -/
-  | removed (empty : a.lamports = 0) (gone : a'.data.size = 0)
-  | market (was : MarketAt a pid) (now : MarketAt a' pid) (mine : (Rec.Market.readBytes a.data).dex = dex)
-      (rules : OnlyMarketCounters (Rec.Market.readBytes a.data) (Rec.Market.readBytes a'.data))
-  | portfolio (was : PortfolioAt a pid) (now : PortfolioAt a' pid) (mine : (Rec.Portfolio.readBytes a.data).dex = dex)
-      (stays : (Rec.Portfolio.readBytes a'.data).dex = dex)
-  /-- An unused account of the program becomes a portfolio. -/
-  | opened (owned : a.owner = pid) (size : a.data.size = PflOff.size.toNat) (unused : byteArrayReadU32 a.data 0 = 0)
-      (now : PortfolioAt a' pid) (mine : (Rec.Portfolio.readBytes a'.data).dex = dex)
-  /-- The DEX of the operation: only sums that the new record does not have. -/
-  | dex (was : a.owner = pid ∧ a.data.size = Dex.size.toNat) (now : a'.owner = pid ∧ a'.data.size = Dex.size.toNat)
-      (mine : k = dex) (stays : Rec.Dex.readBytes a'.data = Rec.Dex.readBytes a.data)
-  /-- A token account. It gives tokens only if it is the vault of the DEX, or a signer may spend from it. -/
-  | token (was : a.owner = splTokenProgId ∧ a.data.size = 165)
-      (now : a'.owner = splTokenProgId ∧ a'.data.size = 165)
-      (spent : a'.splAmount.toNat < a.splAmount.toNat → k = vault ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk a s n)
-
-def Kept (pid dex : Pubkey) (sg : List Pubkey) (c c' : Chain) : Prop :=
-  ∀ k, Changed pid dex sg (dexNow c dex).vaultPda k (c.acctOrEmpty k) (c'.acctOrEmpty k)
-
-/-! ### What follows for any such operation -/
-
-variable {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain} {k : Pubkey}
-
-private theorem sizes : PflOff.size.toNat ≠ Rec.Market.size.toNat ∧ Dex.size.toNat ≠ Rec.Market.size.toNat ∧
-    Dex.size.toNat ≠ PflOff.size.toNat ∧ Rec.Market.size.toNat ≠ 0 := by decide
-
-private theorem token_size : 165 ≠ Rec.Market.size.toNat ∧ 165 ≠ PflOff.size.toNat ∧ 165 ≠ Dex.size.toNat := by
-  decide
-
-/-- 2a: a market keeps its rules. -/
-theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid) :
-    OnlyMarketCounters (Rec.Market.readBytes (c.acctOrEmpty k).data)
-      (Rec.Market.readBytes (c'.acctOrEmpty k).data) := by
-  cases h k with
-  | same eq =>
-    rw [eq]
-    rfl
-  | removed empty _ => exact absurd empty was.1
-  | market _ _ _ rules => exact rules
-  | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
-  | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
-  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
-
-/-- 2c: no market appears. -/
-theorem Kept.no_new_market (h : Kept pid dex sg c c') (is : MarketAt (c'.acctOrEmpty k) pid) :
-    MarketAt (c.acctOrEmpty k) pid := by
-  cases h k with
-  | same eq => rwa [eq] at is
-  | removed _ gone => exact absurd (is.2.2.1.symm.trans gone) sizes.2.2.2
-  | market was _ _ _ => exact was
-  | portfolio _ p _ _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
-  | opened _ _ _ p _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
-  | dex _ post _ _ => exact absurd (post.2.symm.trans is.2.2.1) sizes.2.1
-  | token _ post _ => exact absurd (post.2.symm.trans is.2.2.1) token_size.1
-
-/-- 2b: a DEX stays what it is. -/
-theorem Kept.dex_stays (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data.size = Dex.size.toNat)
-    (funded : (c.acctOrEmpty k).lamports ≠ 0) :
-    Rec.Dex.readBytes (c'.acctOrEmpty k).data = Rec.Dex.readBytes (c.acctOrEmpty k).data := by
-  cases h k with
-  | same eq => rw [eq]
-  | removed empty _ => exact absurd empty funded
-  | market was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
-  | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
-  | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
-  | dex _ _ _ stays => exact stays
-  | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
-
-/-- 4, the DEX of somebody else is not touched at all. -/
-theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data.size = Dex.size.toNat)
-    (funded : (c.acctOrEmpty k).lamports ≠ 0) (other : k ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
-  cases h k with
-  | same eq => exact eq
-  | removed empty _ => exact absurd empty funded
-  | market was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
-  | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
-  | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
-  | dex _ _ mine _ => exact absurd mine other
-  | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
-
-/-- 4, token accounts: one gives tokens only as the vault of this DEX, or to a signer who may spend from it. -/
-theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.size = 165)
-    (funded : (c.acctOrEmpty k).lamports ≠ 0)
-    (fell : (c'.acctOrEmpty k).splAmount.toNat < (c.acctOrEmpty k).splAmount.toNat) :
-    k = (dexNow c dex).vaultPda ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk (c.acctOrEmpty k) s n := by
-  cases h k with
-  | same eq =>
-    rw [eq] at fell
-    exact absurd fell (Nat.lt_irrefl _)
-  | removed empty _ => exact absurd empty funded
-  | market was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.1
-  | portfolio was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.2.1
-  | opened _ pfl _ _ _ => exact absurd (token.symm.trans pfl) token_size.2.1
-  | dex pre _ _ _ => exact absurd (token.symm.trans pre.2) token_size.2.2
-  | token _ _ spent => exact spent fell
-
-/-- 4, records: a market of another DEX is not touched. -/
-theorem Kept.other_market (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) pid)
-    (other : (Rec.Market.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
-  cases h k with
-  | same eq => exact eq
-  | removed empty _ => exact absurd empty was.1
-  | market _ _ mine _ => exact absurd mine other
-  | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
-  | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
-  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
-
-/-- 4, records: a portfolio of another DEX is not touched. -/
-theorem Kept.other_portfolio (h : Kept pid dex sg c c') (was : PortfolioAt (c.acctOrEmpty k) pid)
-    (other : (Rec.Portfolio.readBytes (c.acctOrEmpty k).data).dex ≠ dex) : c'.acctOrEmpty k = c.acctOrEmpty k := by
-  cases h k with
-  | same eq => exact eq
-  | removed empty _ => exact absurd empty was.1
-  | market m _ _ _ => exact absurd (was.2.2.1.symm.trans m.2.2.1) sizes.1
-  | portfolio _ _ mine _ => exact absurd mine other
-  | opened _ _ unused _ _ =>
-    have marker : Rec.Portfolio.marker ≠ 0 := by decide
-    exact absurd (was.2.2.2.symm.trans unused) marker
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.2.1
-  | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.2.1
 
 /-! ### One lemma per operation -/
 
@@ -181,7 +53,8 @@ theorem deposit_market (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) 
     MarketAt (d.c.acctOrEmpty d.goal.key) d.pid ∧ MarketAt (d.after.acctOrEmpty d.goal.key) d.pid ∧
     (Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data).dex = d.dex.key ∧
     OnlyMarketCounters (Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data)
-      (Rec.Market.readBytes (d.after.acctOrEmpty d.goal.key).data) := by
+      (Rec.Market.readBytes (d.after.acctOrEmpty d.goal.key).data) ∧
+    Audit.Headline.InsuranceStays d.sg (Audit.marketRec d.c d.goal.key) (Audit.marketRec d.after d.goal.key) := by
   obtain ⟨t, b, s, p⟩ := Deposit.paid d ok
   obtain ⟨_, owner, lamports, size⟩ := p.goalAfter funded
   obtain ⟨r, _⟩ := p.keeps (i := 1) (by decide) (by decide) p.goal.writable (funded.1 d.goal.key (by simp))
@@ -228,19 +101,73 @@ theorem deposit_market (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) 
           (Rec.Market.read_after_set_buffer (b.dataPtr 1) _ _ s1 g.span h1).1 f2 p.paid r
       unfold OnlyMarketCounters
       rw [eq]
-  refine ⟨was, ⟨?_, owner, size.trans isMarket.2.1, marker.trans isMarket.2.2.1⟩, isMarket.2.2.2, rules⟩
+  have money : Audit.Headline.InsuranceStays d.sg d.market (Audit.marketRec d.after d.goal.key) := by
+    have gets := (Deposit.goalGetsIt d ok).2 funded
+    intro _ _
+    revert gets market
+    cases d.kind with
+    | portfolio => exact fun no _ => absurd rfl no
+    | insurance =>
+      intro _ gets
+      rw [gets.2]
+      have more : d.market.insurance.toNat ≤ (d.market.insurance + d.amount).toNat := by
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt gets.1]
+        omega
+      exact ⟨fun _ => Nat.add_le_add_right more _, fun _ _ => more⟩
+    | buffer =>
+      intro _ gets
+      rw [gets.2]
+      exact ⟨fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
+  refine ⟨was, ⟨?_, owner, size.trans isMarket.2.1, marker.trans isMarket.2.2.1⟩, isMarket.2.2.2, rules, money⟩
   rw [lamports]
   exact lives
 
 
 /-- Op 16. -/
+private theorem handed (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero) (room : Room m) :
+    (Audit.Resolve.handOn m).insurance.toNat = m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat ∧
+    (Audit.Resolve.handOn m).insFronted = m.insFronted := by
+  unfold Room at room
+  rw [ite_eq_left key] at room
+  unfold Fits at room
+  unfold Audit.Resolve.handOn
+  rw [ite_eq_left key]
+  refine ⟨?_, rfl⟩
+  change (m.insurance + m.realizedPool + looseBuffer m).toNat = _
+  rw [UInt64.toNat_add, UInt64.toNat_add, Nat.mod_add_mod, Nat.mod_eq_of_lt room]
+
+/-- A step that ends a market's claims does not lower its insurance. -/
+private theorem insurance_settled (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero)
+    (room : m.totalPosPnl = 0 → Room m) :
+    m.insurance.toNat ≤ (settled m).insurance.toNat ∧ (settled m).insFronted = m.insFronted := by
+  unfold settled
+  split
+  · rename_i none
+    obtain ⟨sum, lent⟩ := handed m key (room none)
+    exact ⟨by omega, lent⟩
+  · exact ⟨Nat.le_refl _, rfl⟩
+
 theorem resolve_kept (d : ResolveCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
   intro k
-  obtain ⟨_, _, _, was, _⟩ := resolve_onlyIf d ok
+  obtain ⟨_, _, _, was, winding, _, _, _, _, _, room⟩ := resolve_onlyIf d ok
   obtain ⟨after, _, is, only⟩ := resolve_effect d ok
   by_cases mine : k = d.mkt.key
   · subst mine
-    refine .market was is rfl ?_
+    refine .market was is rfl ?_ ?money
+    case money =>
+      intro key _
+      have resolved : d.mkt.after.status = STATUS_RESOLVED := by
+        rw [after]
+        unfold settled Audit.Resolve.handOn ResolveCall.resolved
+        split
+        · split <;> rfl
+        · rfl
+      refine ⟨fun same => ?_, fun _ _ => ?_⟩
+      · have open_ : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
+        exact absurd (winding.symm.trans (same resolved)) open_
+      · change d.mkt.before.insurance.toNat ≤ d.mkt.after.insurance.toNat
+        rw [after]
+        exact (insurance_settled d.resolved key room).1
     change OnlyMarketCounters d.mkt.before d.mkt.after
     rw [after]
     unfold settled Audit.Resolve.handOn ResolveCall.resolved
@@ -252,11 +179,20 @@ theorem resolve_kept (d : ResolveCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex
 /-- Op 17. -/
 theorem claim_kept (d : ClaimCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
   intro k
-  obtain ⟨_, _, _, _, _, was, pflWas, same, _⟩ := claim_onlyIf d ok
+  obtain ⟨_, _, _, _, _, was, pflWas, same, resolved, _, _, _, _, _, _, _, _, _, room⟩ := claim_onlyIf d ok
   obtain ⟨pflAfter, after, _, _, _, _, is, pflIs, only⟩ := claim_effect d ok
   by_cases mkt : k = d.mkt.key
   · subst mkt
-    refine .market was is rfl ?_
+    refine .market was is rfl ?_ ?money
+    case money =>
+      intro key _
+      refine ⟨fun _ => ?_, fun _ notYet => absurd resolved notYet⟩
+      change d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat ≤
+        d.mkt.after.insurance.toNat + d.mkt.after.insFronted.toNat
+      rw [after]
+      obtain ⟨more, lent⟩ := insurance_settled d.paid key room
+      rw [lent]
+      exact Nat.add_le_add_right more _
     change OnlyMarketCounters d.mkt.before d.mkt.after
     rw [after]
     unfold settled Audit.Resolve.handOn ClaimCall.paid
@@ -331,8 +267,8 @@ theorem deposit_kept (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) :
         ⟨?_, after.1, after.2.2.trans size, magic.trans isMagic⟩ isDex (same.trans isDex)
       rw [after.2.1]
       exact lives
-    · obtain ⟨was, now, mine, rules⟩ := deposit_market d ok funded market
-      exact .market was now mine rules
+    · obtain ⟨was, now, mine, rules, money⟩ := deposit_market d ok funded market
+      exact .market was now mine rules money
   by_cases dex : k = d.dex.key
   · subst dex
     have after := facts.1 d.dex.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
@@ -400,7 +336,19 @@ theorem pots_kept (d : Audit.Pots.Call) (ok : d.ok) (funded : d.funded) :
       cases d.pot <;> rfl
     obtain ⟨i, v, bytes⟩ := p.marketBytes funded
     refine .market ⟨lives, marketIs.1, marketIs.2.1, marketIs.2.2.1⟩
-      ⟨?_, after.1, size, magic.trans marketIs.2.2.1⟩ marketIs.2.2.2 ?_
+      ⟨?_, after.1, size, magic.trans marketIs.2.2.1⟩ marketIs.2.2.2 ?_ ?money
+    case money =>
+      change Audit.Headline.InsuranceStays d.sg d.market (Audit.marketRec d.after d.mkt.key)
+      intro _ stranger
+      have named := Pots.onlyTheNamedKey d ok
+      rw [record]
+      revert named
+      cases d.pot with
+      | insurance =>
+        intro named
+        have same : d.market.insuranceAuth = d.auth.key := named.1
+        exact absurd (show d.market.insuranceAuth ∈ d.sg from same ▸ named.2.1) stranger
+      | buffer => exact fun _ => ⟨fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
     · rw [after.2]
       exact lives
     · unfold OnlyMarketCounters
@@ -494,12 +442,24 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
       fun c => Rec.Market.layout_readBytes _
     refine .market ⟨lives, isM.1, isM.2.1, isM.2.2.1⟩ ⟨by rwa [lamports], after.1, after.2.1, after.2.2.1⟩
       ?_ (sides_keep_rules (u := byteArrayReadU32 (r.c.acctOrEmpty l.market).data 0)
-        (v := byteArrayReadU32 (r.after.acctOrEmpty l.market).data 0) ?_)
+        (v := byteArrayReadU32 (r.after.acctOrEmpty l.market).data 0) ?_) ?_
     · have d := isM.2.2.2
       rw [recOf] at d
       exact d
     · rw [← recOf, ← recOf]
       exact PortfolioAgain.only_sides which h m
+    · intro _ _
+      have books := PortfolioMoney.marketMoney r which h l m
+      obtain ⟨-, insurance, lent, -⟩ := books
+      have status := (PortfolioSane.rules which h isM).2
+      refine ⟨fun _ => ?_, fun now notYet => ?_⟩
+      · change (r.m l).insurance.toNat + (r.m l).insFronted.toNat ≤
+          (Audit.marketRec r.after l.market).insurance.toNat + (Audit.marketRec r.after l.market).insFronted.toNat
+        omega
+      · rcases status with same | winding
+        · exact absurd (same.symm.trans now) notYet
+        · have other : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
+          exact absurd (winding.symm.trans now) other
   · exact .same same
 
 end Percolator.Core.Proofs.Never
