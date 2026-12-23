@@ -199,4 +199,164 @@ theorem dexAsAsked : ExactlyThisDex := by
     rw [after, values]
     exact Rec.Dex.readBytes_init _ _ fits
 
+/-! ### What is sane stays sane -/
+
+open Percolator.Core.Audit Percolator.Core.Audit.Positions in
+/-- Only accounts that are neither a market nor a portfolio, before and after, changed. -/
+theorem sane_of_same {c c' : Chain} {pid dex : Pubkey}
+    (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k ∨
+      ((c.acctOrEmpty k).data.size ≠ Market.size.toNat ∧ (c.acctOrEmpty k).data.size ≠ PflOff.size.toNat) ∧
+      ((c'.acctOrEmpty k).data.size ≠ Market.size.toNat ∧ (c'.acctOrEmpty k).data.size ≠ PflOff.size.toNat))
+    (sane : Sane c pid dex) : Sane c' pid dex := by
+  have market : ∀ k, IsMarket c' pid dex k → IsMarket c pid dex k ∧ c'.acctOrEmpty k = c.acctOrEmpty k := by
+    intro k is
+    rcases same k with eq | ⟨-, new⟩
+    · exact ⟨by simpa only [IsMarket, marketRec, eq] using is, eq⟩
+    · exact absurd is.2.1 new.1
+  have portfolio : ∀ k, IsPortfolio c' pid dex k →
+      IsPortfolio c pid dex k ∧ c'.acctOrEmpty k = c.acctOrEmpty k := by
+    intro k is
+    rcases same k with eq | ⟨-, new⟩
+    · exact ⟨by simpa only [IsPortfolio, portfolioRec, eq] using is, eq⟩
+    · exact absurd is.2.1 new.2
+  have rec_ : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k → marketRec c' k = marketRec c k := fun k eq => by
+    simp only [marketRec, eq]
+  have held : ∀ p, c'.acctOrEmpty p = c.acctOrEmpty p → positions c' p = positions c p := fun p eq => by
+    simp only [positions, eq]
+  obtain ⟨sums, pfls, limits, funded⟩ := sane
+  refine ⟨fun ps unique all k is => ?_, fun p is => ?_, fun k is => ?_, fun k is => ?_⟩
+  · have total : ∀ f, heldIn c' ps k f = heldIn c ps k f := fun f => by
+      unfold heldIn
+      refine congrArg List.sum (List.map_congr_left fun p member => ?_)
+      rw [held p (portfolio p (all p member)).2]
+    simp only [total, rec_ k (market k is).2]
+    exact sums ps unique (fun p member => (portfolio p (all p member)).1) k (market k is).1
+  · obtain ⟨before, eq⟩ := portfolio p is
+    obtain ⟨totals, free, once, each⟩ := pfls p before
+    rw [eq, held p eq]
+    refine ⟨totals, free, once, fun l member => ?_⟩
+    obtain ⟨there, rest⟩ := each l member
+    have still : c'.acctOrEmpty l.market = c.acctOrEmpty l.market := by
+      rcases same l.market with keep | ⟨old, -⟩
+      · exact keep
+      · exact absurd there.2.1 old.1
+    rw [rec_ _ still]
+    exact ⟨by simpa only [IsMarket, marketRec, still] using there, rest⟩
+  · rw [rec_ k (market k is).2]
+    exact limits k (market k is).1
+  · rcases is with is | is
+    · rw [(market k is).2]
+      exact funded k (.inl (market k is).1)
+    · rw [(portfolio k is).2]
+      exact funded k (.inr (portfolio k is).1)
+
+/-- An account that the end of the transaction removes has no data. -/
+theorem emptied (old new : Chain) (k : Pubkey) :
+    (removeEmptied old new).acctOrEmpty k = new.acctOrEmpty k ∨
+      ((removeEmptied old new).acctOrEmpty k).data.size = 0 := by
+  cases get : new.accts k with
+  | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
+  | some a =>
+    by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (new.acctOrEmpty k) (old.acctOrEmpty k)
+    · have removed : (removeEmptied old new).accts k = none := by
+        simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
+      refine .inr ?_
+      simp only [Chain.acctOrEmpty, removed]
+      rfl
+    · have found : (removeEmptied old new).accts k = some a := by
+        simp only [removeEmptied, get, gone, ↓reduceIte]
+      exact .inl (by simp only [Chain.acctOrEmpty, found, get])
+
+/-- Every account is as before, or was and is neither a market nor a portfolio. -/
+theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
+    d.after.acctOrEmpty k = d.c.acctOrEmpty k ∨
+      ((d.c.acctOrEmpty k).data.size ≠ Market.size.toNat ∧ (d.c.acctOrEmpty k).data.size ≠ PflOff.size.toNat) ∧
+      ((d.after.acctOrEmpty k).data.size ≠ Market.size.toNat ∧
+        (d.after.acctOrEmpty k).data.size ≠ PflOff.size.toNat) := by
+  have other : ∀ n : Nat, n = 0 ∨ n = 165 ∨ n = Rec.Dex.size.toNat →
+      n ≠ Market.size.toNat ∧ n ≠ PflOff.size.toNat := by
+    rintro n (rfl | rfl | rfl) <;> decide
+  have kept : d.committed.acctOrEmpty k = d.c.acctOrEmpty k → d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
+    fun eq => (d.after_acct ok (.inr eq)).trans eq
+  by_cases isDex : k = d.dex.key
+  · obtain ⟨v, -, -, -, size, after⟩ := dexWritten d ok
+    refine .inr ⟨other _ (.inr (.inr (isDex ▸ size))), other _ (.inr (.inr ?_))⟩
+    rw [isDex, after]
+    exact (DslLifecycle.applyWordsBytes_size ..).trans size
+  obtain ⟨made, still⟩ := vaultIsNew d ok
+  by_cases isVault : k = d.vault.key
+  · subst isVault
+    refine .inr ⟨other _ (.inl made.unused.2), other _ (.inr (.inl ?_))⟩
+    change d.vault.new.data.size = 165
+    rw [still]
+    change (d.committed.acctOrEmpty d.vault.key).data.size = 165
+    have there := made.there
+    unfold Chain.acctOrEmpty
+    rw [there]
+    change (tokenAccountData _ _).size = 165
+    rfl
+  by_cases isPayer : k = d.payer.key
+  · subst isPayer
+    by_cases short : (d.c.acctOrEmpty d.vault.key).lamports.toNat < rentExemptMinBalance d.c.rent 165
+    · have empty : (d.c.acctOrEmpty d.payer.key).data.size = 0 := made.payerEmpty short
+      have now : (d.committed.acctOrEmpty d.payer.key).data.size = 0 := by
+        rw [made.payerKept]
+        exact empty
+      refine .inr ⟨other _ (.inl empty), other _ (.inl ?_)⟩
+      rw [d.after_eq ok]
+      rcases emptied d.c d.committed d.payer.key with eq | none_
+      · rw [eq]
+        exact now
+      · exact none_
+    · refine .inl (kept ?_)
+      have rent := made.rent
+      have paid := made.paid
+      have record : (d.committed.acctOrEmpty d.vault.key).lamports.toNat =
+          (d.c.acctOrEmpty d.vault.key).lamports.toNat := by
+        rw [rent]
+        exact Nat.max_eq_left (Nat.le_of_not_lt short)
+      have lamports : (d.committed.acctOrEmpty d.payer.key).lamports =
+          (d.c.acctOrEmpty d.payer.key).lamports := by
+        apply UInt64.toNat_inj.mp
+        change (d.committed.acctOrEmpty d.vault.key).lamports.toNat +
+            (d.committed.acctOrEmpty d.payer.key).lamports.toNat = _ at paid
+        omega
+      rw [made.payerKept, lamports]
+  · refine .inl (kept ((nothingElse d ok).1 k ?_))
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+    exact ⟨isDex, isPayer, isVault⟩
+
+theorem keepsSane : KeepsSane :=
+  fun d ok _ sane => sane_of_same (untouched d ok) sane
+
+theorem startsBacked : StartsBacked := by
+  intro d ok fresh
+  have noMarket : ∀ k, ¬ Percolator.Core.Audit.IsMarket d.after d.pid d.dex.key k := by
+    intro k is
+    rcases untouched d ok k with eq | ⟨-, new⟩
+    · exact (fresh k).1 (by simpa only [Percolator.Core.Audit.IsMarket, Percolator.Core.Audit.marketRec, eq] using is)
+    · exact new.1 is.2.1
+  have noPortfolio : ∀ k, ¬ Percolator.Core.Audit.IsPortfolio d.after d.pid d.dex.key k := by
+    intro k is
+    rcases untouched d ok k with eq | ⟨-, new⟩
+    · exact (fresh k).2
+        (by simpa only [Percolator.Core.Audit.IsPortfolio, Percolator.Core.Audit.portfolioRec, eq] using is)
+    · exact new.2 is.2.1
+  have sane : Percolator.Core.Audit.Positions.Sane d.c d.pid d.dex.key := by
+    refine ⟨fun _ _ _ k is => absurd is (fresh k).1, fun p is => absurd is (fresh p).2,
+      fun k is => absurd is (fresh k).1, fun k is => ?_⟩
+    rcases is with is | is
+    · exact absurd is (fresh k).1
+    · exact absurd is (fresh k).2
+  refine ⟨keepsSane d ok _ sane, fun ks unique => ?_⟩
+  have none_ : ∀ k, Percolator.Core.Audit.recorded d.after d.pid d.dex.key k = 0 := fun k => by
+    simp only [Percolator.Core.Audit.recorded, noMarket k, noPortfolio k, ↓reduceIte]
+  have zero : Percolator.Core.Audit.recordedIn d.after d.pid d.dex.key ks = 0 := by
+    unfold Percolator.Core.Audit.recordedIn
+    clear unique
+    induction ks with
+    | nil => rfl
+    | cons k rest ih => rw [List.map_cons, List.sum_cons, none_ k, ih]
+  omega
+
 end Percolator.Core.Proofs.InitDex
