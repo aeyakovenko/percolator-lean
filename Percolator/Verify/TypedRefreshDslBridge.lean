@@ -864,7 +864,7 @@ theorem ownedSpec_ro {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag : UInt32)
     (cur : Query.Cursor ι) (s t : SvmState)
     (h : ((ownedAccSpec sz mag).check (l := l) i).run cur s = .ok () t) : t = s := by
   dsimp only [ownedAccSpec, AccountSpec.check] at h
-  simp only [↓reduceIte, Bool.false_eq_true, hSz, OwnerReq.needsLamports,
+  simp only [↓reduceIte, Bool.false_eq_true, hSz,
     Query.requireLamports, Query.lamports, AccountView.lamports, Query.bind, Query.pure, Query.writable, Query.same,
     Query.Key.ptr, Query.size, Query.tag, Query.check, Bind.bind, SolanaM.bind, Pure.pure,
     SolanaM.pure, SolanaM.require, AccountView.isWritable, AccountView.dataLen,
@@ -907,7 +907,7 @@ theorem acctSpec_owned_ok_iff {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag 
       s.readU64 (cur.slot i + ABI.accLamportsOffset) ≠ 0) := by
   dsimp only [ownedAccSpec, AccountSpec.check, checkOwnedMagic, checkOwned, checkMagic,
     requireWritable, AccountView.requireWritable, requireKeyEq]
-  simp only [↓reduceIte, Bool.false_eq_true, hSz, OwnerReq.needsLamports,
+  simp only [↓reduceIte, Bool.false_eq_true, hSz,
     Query.requireLamports, Query.lamports, AccountView.lamports, Query.bind, Query.pure, Query.writable, Query.same,
     Query.Key.ptr, Query.size, Query.tag, Query.check, AccountView.isWritable, AccountView.dataLen,
     AccountView.readDataU32, AccountView.dataPtr, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure,

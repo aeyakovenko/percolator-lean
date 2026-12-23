@@ -260,7 +260,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     have hSM : sM = s := by
       unfold AccountSpec.check at hM
       simp only [show Market.size > 0 by decide, ↓reduceIte, Bool.false_eq_true, Bind.bind, Query.bind,
-        OwnerReq.needsLamports, Query.requireLamports, Query.lamports, AccountView.lamports,
+        Query.requireLamports, Query.lamports, AccountView.lamports,
         Query.check, Query.writable, Query.same, Query.Key.ptr, Query.size, Query.tag, Query.pure,
         Pure.pure, AccountView.isWritable, AccountView.dataLen, rawLoadU8, rawLoadU64, loadU32,
         rawLoadU32, SolanaM.bind, SolanaM.pure] at hM

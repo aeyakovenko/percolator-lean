@@ -82,7 +82,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "8118130661b355ce2bfe940d488d190992f29986fae1c934863e3ba046c24eb7"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
   | .insuranceModule => "5a8386fd9892fd3ff569fe930c80f82dab00a0f4406213b54629a34cffa5a727"
-  | .rewardModule => "cc861695513c5fe6db1a8be2cd844d9c61c6bb6108f7b8d6e084f3f02080bb16"
+  | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"
   | .governanceModule => "f9b710230c6c4cc484bfc2b44d6ed23648033b9469997e3115bb6a718aaf04f3"
   | .incentivesModule => "37d9b9e313260f3a5f2b4255dc89e554632f1dc07268fc4f1cd1f8419c948963"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
