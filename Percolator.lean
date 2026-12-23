@@ -364,6 +364,7 @@ import Percolator.Core.Proofs.PriceExamples
 import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PaySane
 import Percolator.Core.Proofs.PayStep
+import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.PotPayoutStep
