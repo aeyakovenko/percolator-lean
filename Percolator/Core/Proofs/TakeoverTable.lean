@@ -3,6 +3,8 @@ import Percolator.Core.Proofs.ExactCounts
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TakeoverSane
+import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.MarginBound
 
 /-!
 # What a takeover owes the histories, from `TakeoverDone.Done`
@@ -33,8 +35,14 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     (once : ∀ p ∈ [h.loser, h.taker], ((positions h.after p).map (·.marketId)).Nodup) :
     Sane h.after h.pid h.dex := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
-  refine ⟨fun ps nodup all k isM => ?_, fun p isP => ?_, fun k isM => ?_, fun k is => ?_⟩
-  · have isM0 := (kinds_after done sane k).1.mp isM
+  have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) →
+      ∀ k, MarketOf h.after h.pid h.dex k → let m := marketAt h.after k
+        heldIn h.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+        heldIn h.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+        heldIn h.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+        heldIn h.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
+    intro ps nodup all k isM
+    have isM0 := (kinds_after done sane k).1.mp isM
     have before (ps : List Pubkey) (nodup : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf h.before h.pid h.dex p) :=
       sane.1 ps nodup all k isM0
     by_cases traded : k = h.market
@@ -78,6 +86,22 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     rw [m]
     exact ⟨Nat.le_trans (same _) b.1, Nat.le_trans (same _) b.2.1, Nat.le_trans (same _) b.2.2.1,
       Nat.le_trans (same _) b.2.2.2⟩
+  have limited : ∀ k, MarketOf h.after h.pid h.dex k → Limits (marketAt h.after k) := by
+    intro k isM
+    have isM0 := (kinds_after done sane k).1.mp isM
+    by_cases traded : k = h.market
+    · subst traded
+      exact limits_after done sane
+    have two : ¬ (k = h.loser ∨ k = h.taker) := fun x => by
+      have isP := (party done x).2.2.2.2.2
+      exact sizes (isP.2.1.symm.trans isM0.2.1)
+    have acct := stranger done (fun e => two (.inl e)) (fun e => two (.inr e)) traded
+    have m : marketAt h.after k = marketAt h.before k := by
+      unfold marketAt
+      rw [acct]
+    rw [m]
+    exact sane.2.2.1 k isM0
+  refine ⟨summed, fun p isP => ?_, limited, fun k is => ?_⟩
   · have isP0 := (kinds_after done sane p).2.1.mp isP
     have shape := sane.2.1 p isP0
     have stays (k : Pubkey) (isM : MarketOf h.before h.pid h.dex k) := (kinds_after done sane k).2.2.2 isM
@@ -85,10 +109,11 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         MarketOf h.after h.pid h.dex l.market ∧ l.marketId = (marketAt h.after l.market).marketId ∧
         (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
         (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
-        (l.side ≠ SIDE_FLAT → (marketAt h.after l.market).status ≠ STATUS_RESOLVED) := by
+        (l.side ≠ SIDE_FLAT → (marketAt h.after l.market).status ≠ STATUS_RESOLVED) ∧
+        l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
       obtain ⟨m, id, rest⟩ := shape.2.2.2 l mem
       exact ⟨(kinds_after done sane _).1.mpr m, by rw [(stays _ m).1]; exact id, rest.1, rest.2.1, rest.2.2.1,
-        fun x => by rw [(stays _ m).2]; exact rest.2.2.2 x⟩
+        fun x => by rw [(stays _ m).2]; exact rest.2.2.2.1 x, rest.2.2.2.2⟩
     by_cases two : p = h.loser ∨ p = h.taker
     case neg =>
       have notM : p ≠ h.market := fun e => by
@@ -146,7 +171,21 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
               exact ⟨fun x => absurd x.symm d_.2, fun x => absurd x b⟩
           · rw [ite_eq_left a, oneSide.resolve_left a, UInt64.add_zero]
             exact ⟨fun x => absurd x.symm d_.1, fun x => absurd x a⟩
-        refine ⟨(kinds_after done sane _).1.mpr isM, ?_, ?_, side3, flatIff, fun _ => ?_⟩
+        have small : l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
+          by_cases flat : l.side = SIDE_FLAT
+          · obtain ⟨mm0, im0⟩ := MarginBound.flat_none sums hl flat
+            rw [mm0, im0]
+            exact ⟨Nat.zero_le _, Nat.zero_le _⟩
+          · have inAfter := (kinds_after done sane _).1.mpr isM
+            have held := summed [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) h.market inAfter
+            have own_ : h.market = l.market := holds.place.2.1.symm
+            rw [own_] at held inAfter
+            have inside := MarginBound.inside hl side3 flatIff held.1 held.2.1
+            have bound := MarginBound.margins_le l _ (limited _ inAfter) inside
+            have now_ := settled_after done sane p (by simpa using two) l hl flat
+            rw [now_.2.1, now_.2.2]
+            exact bound
+        refine ⟨(kinds_after done sane _).1.mpr isM, ?_, ?_, side3, flatIff, fun _ => ?_, small.1, small.2⟩
         · rw [now.1]
           exact holds.place.2.2
         · by_cases flat : l.side = SIDE_FLAT
@@ -167,19 +206,6 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
           have active : (marketAt h.before h.market).status = STATUS_ACTIVE := done.active.1
           rw [active] at r
           exact absurd r (by decide)
-  · have isM0 := (kinds_after done sane k).1.mp isM
-    by_cases traded : k = h.market
-    · subst traded
-      exact limits_after done sane
-    have two : ¬ (k = h.loser ∨ k = h.taker) := fun x => by
-      have isP := (party done x).2.2.2.2.2
-      exact sizes (isP.2.1.symm.trans isM0.2.1)
-    have acct := stranger done (fun e => two (.inl e)) (fun e => two (.inr e)) traded
-    have m : marketAt h.after k = marketAt h.before k := by
-      unfold marketAt
-      rw [acct]
-    rw [m]
-    exact sane.2.2.1 k isM0
   · have is0 : MarketOf h.before h.pid h.dex k ∨ PortfolioOf h.before h.pid h.dex k :=
       is.imp (kinds_after done sane k).1.mp (kinds_after done sane k).2.1.mp
     rw [(kinds_after done sane k).2.2.1 is0]
