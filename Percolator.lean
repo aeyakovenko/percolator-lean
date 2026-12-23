@@ -298,6 +298,11 @@ import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Impl.PotPayoutProgram
+import Percolator.Core.Proofs.PotPayoutExample
+import Percolator.Core.Proofs.ClaimRewardExample
+import Percolator.Core.Impl.DepositProgram
+import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Impl.ClearPositionDsl
@@ -328,5 +333,9 @@ import Percolator.Core.Proofs.TakeoverRuns
 import Percolator.Core.Proofs.TradePurse
 import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
+import Percolator.Core.Proofs.TradeAffords
+import Percolator.Core.Proofs.TradeAffordsExample
+import Percolator.Core.Proofs.CreditSafe
+import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck

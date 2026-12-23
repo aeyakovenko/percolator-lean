@@ -92,7 +92,7 @@ open Percolator.Core.Impl.TradeFill
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled
   let (p, x) := topUp p loser.1
   let (q, y) := topUp q taker.1
-  q.check young
+  q.check young 0
   return (m, (x, p), (y, q))
 
 end Percolator.Core.Impl.Takeover
