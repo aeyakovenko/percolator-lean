@@ -429,7 +429,8 @@ theorem more_needs_all {p : Purse} {young : Bool} {credit : UInt64} (h : (p.chec
 theorem only_reduce {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (o.qty.toNat ≤ heldOf m.short a.short → a'.long = 0) ∧ (o.qty.toNat ≤ heldOf m.long b.long → b'.short = 0) := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, pos, -, -, -, -, -, mvL, mvS, -, -, -, -, pa, pb,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, pos, -, -, -, -, -, mvL, mvS, -, -,
+    -, -, pa, pb,
     -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
   have bf := split_parts o.qty heldShort heldLong false
@@ -481,8 +482,8 @@ theorem book_pool {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   have m1 := least_toNat lost (x.unpaid + got)
   have s1 := sub_toNat (a := lost) (b := least lost (x.unpaid + got)) (by omega)
   have m2 := least_toNat (lost - least lost (x.unpaid + got)) x.cash
-  have s2 := sub_toNat (a := lost - least lost (x.unpaid + got)) (b := least (lost - least lost (x.unpaid + got)) x.cash)
-    (by omega)
+  have s2 := sub_toNat (a := lost - least lost (x.unpaid + got))
+    (b := least (lost - least lost (x.unpaid + got)) x.cash) (by omega)
   have s3 := sub_toNat (a := x.cash) (b := least (lost - least lost (x.unpaid + got)) x.cash) (by omega)
   obtain ⟨c1, -⟩ := collect_flows h4
   obtain ⟨c2, -⟩ := collect_flows h2
@@ -546,8 +547,8 @@ theorem fill_gains {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
     exact owed
 
 /-- **No trade with a hidden loss** (5): the debt that the purse has to pay from free money is the loss that the
-    position's own lock does not cover, and the position comes out settled: at the side's value index, with margins at the
-    mark, and locked no more than the maintenance margin. -/
+    position's own lock does not cover, and the position comes out settled: at the side's value index, with margins at
+    the mark, and locked no more than the maintenance margin. -/
 theorem fill_settled {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
     ∃ (p1 : Pool) (x : Trader) (debt : UInt64),
@@ -583,8 +584,8 @@ def Conserved (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop :=
 /-- **The money is there** (9): a fill moves money between the two traders and the market and makes none. -/
 theorem fill_conserves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Conserved m m' a b a' b' ta tb := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, paid, fees, -, -,
-    pa, pb, gb, ps, -, gs, ss, -⟩ :=
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, paid, fees, -,
+    -, pa, pb, gb, ps, -, gs, ss, -⟩ :=
     (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
