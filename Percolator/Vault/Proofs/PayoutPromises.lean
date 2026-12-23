@@ -156,23 +156,30 @@ private theorem share_kept (value total burn payout : Nat) (h : payout ≤ burn 
   rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm value burn]
   omega
 
-theorem atMostYourPart : AtMostYourPart := fun a => by
+theorem paysExactly : PaysExactly := fun a => by
   obtain ⟨f⟩ := facts a
-  have most : a.p.payout.toNat ≤ a.s.burn.toNat * value a.s / a.s.total.toNat := by
-    rw [f.paid, ← f.isPart]
-    split <;> omega
-  refine ⟨most, fun delayed => ?_, ?_⟩
-  · have due := UInt64.le_iff_toNat_le.mp (f.due delayed).1
+  unfold payout
+  dsimp only
+  rw [f.paid, f.isPart]
+  split
+  next => rfl
+  next delayed =>
+    have due := UInt64.le_iff_toNat_le.mp (f.due delayed).1
     have some_ : a.s.pending ≠ 0 := by
       intro zero
       have := f.burn
       simp [zero] at due
       omega
     have all : taken a.s = a.s.burn.toNat := Nat.min_eq_left due
-    rw [f.paid, ite_eq_right delayed, f.isUsed, ite_eq_right some_, all]
-    exact Nat.min_le_right _ _
-  · rw [f.total]
-    exact share_kept _ _ _ _ most (Nat.le_trans f.held f.all)
+    rw [f.isUsed, ite_eq_right some_, all]
+
+theorem stayersKeep : StayersKeep := fun a => by
+  obtain ⟨f⟩ := facts a
+  have most : a.p.payout.toNat ≤ a.s.burn.toNat * value a.s / a.s.total.toNat := by
+    rw [f.paid, ← f.isPart]
+    split <;> omega
+  rw [f.total]
+  exact share_kept _ _ _ _ most (Nat.le_trans f.held f.all)
 
 theorem affordable : Affordable := fun a => by
   obtain ⟨f⟩ := facts a
@@ -187,9 +194,7 @@ theorem atLeastWhatYouNamed : AtLeastWhatYouNamed := fun a => by
 
 theorem books : Books := fun a => by
   obtain ⟨f⟩ := facts a
-  refine ⟨f.shares, f.total, f.pending, f.newQueued, f.queued, UInt64.le_iff_toNat_le.mpr ?_⟩
-  rw [f.cap]
-  omega
+  exact ⟨f.shares, f.total, f.pending, f.newQueued, f.queued, by rw [f.cap, f.isUsed]; rfl⟩
 
 theorem earningNeverGrows : EarningNeverGrows := fun a => by
   obtain ⟨f⟩ := facts a
@@ -198,8 +203,7 @@ theorem earningNeverGrows : EarningNeverGrows := fun a => by
   omega
 
 theorem works : Works := by
-  intro s now b0 held all dead lockup sameSlot due pendingHeld pendingQueued fits capFits part payout free margin
-    least closing
+  intro s now b0 held all dead lockup sameSlot due pendingHeld pendingQueued fits free margin least closing
   have held' := UInt64.le_iff_toNat_le.mp held
   have all' := UInt64.le_iff_toNat_le.mp all
   have b0' : 0 < s.burn.toNat := UInt64.lt_iff_toNat_lt.mp b0
@@ -238,16 +242,17 @@ theorem works : Works := by
       Scalar.eval_ok_ite.mpr (.inr ⟨by simpa using zero, mulDiv_ok.mpr ⟨⟨zero, fit⟩, rfl⟩⟩), ?_⟩
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt fit, takenNat]
   let part_ := UInt64.ofNat (s.burn.toNat * (s.free + s.locked).toNat / s.total.toNat)
-  have partNat : part_.toNat = part := by
+  have partNat : part_.toNat = s.burn.toNat * value s / s.total.toNat := by
     unfold part_
     rw [value_, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fitP]
   let pay_ := if (s.delay == 0 || decide (part_ ≤ used)) = true then part_ else used
-  have payNat : pay_.toNat = payout := by
+  have payNat : pay_.toNat = payout s := by
     unfold pay_ payout
+    dsimp only
     by_cases d : s.delay = 0
     · simp [d, partNat]
     have all_ : taken s = s.burn.toNat := Nat.min_eq_left (UInt64.le_iff_toNat_le.mp (due d).1)
-    rw [ite_eq_right d, ← all_, ← usedNat, ← partNat]
+    rw [ite_eq_right d, ← partNat, ← all_, ← usedNat]
     by_cases h : part_ ≤ used
     · have := UInt64.le_iff_toNat_le.mp h
       simp [h]
