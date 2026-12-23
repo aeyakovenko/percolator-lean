@@ -84,11 +84,12 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
     rw [same]
     exact eq
   have view := top_view (2 : Fin 4) M k0
-  have upd1 := put_lock rs.size lt y.lock
   have kept : (positionIn M k0).lockedMm = y.lock ∧ (positionIn M k0).rawBasis = y.long + y.short ∧
       (positionIn M k0).posPnl = y.unpaid := by
     rw [rec_]
     exact ⟨rfl, rfl, rfl⟩
+  have upd1 : Upd M M k0 (locked (positionIn M k0) y.lock) :=
+    ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, by rw [← kept.1]; rfl⟩
   have empty_iff : (y.lock == 0 && y.long + y.short == 0 && y.unpaid == 0) = true ↔
       (y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) := by
     rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, beq_iff_eq]

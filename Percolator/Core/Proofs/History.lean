@@ -59,12 +59,15 @@ def OpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg
   Reached Percolator.Core.program dep c → Numbered c dep.progId → byteArrayRead data 0 = op →
   EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
 
-/-- A successful call of the program with first byte `op` is an attempt of the handler of that row. -/
-theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
+/-- A successful call of the program with first byte `op` is an attempt of the handler of that row, with the same
+    calls. -/
+theorem of_handler_calls {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
     {dep : Deployment} {c c' : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
     {calls : List CpiCall} {Q : Chain → Chain → Prop} (reached : Reached Percolator.Core.program dep c)
     (byte : byteArrayRead data 0 = op) (step : EntryStep dep c (.ours metas sg data calls) c')
-    (each : ∀ d : Attempt run op 0, d.ok → d.pid = dep.progId → d.c = c → Q d.c d.committed) : Q c c' := by
+    (each : ∀ d : Attempt run op 0, d.ok → d.pid = dep.progId → d.c = c →
+      TxEntry.ours d.metas d.sg d.ix d.calls = .ours metas sg data calls → Q d.c d.committed) : Q c c' := by
   have entry : dep.entrypoint = Percolator.Core.program := reached.1
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
@@ -78,9 +81,21 @@ theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.R
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
       rw [(routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)]
-    have result := each d ok rfl rfl
+    have made : d.calls = calls := by
+      unfold Attempt.calls
+      rw [(routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)]
+      exact recorded
+    have result := each d ok rfl rfl (by rw [made])
     rw [after] at result
     exact result
+
+/-- The same without the calls. -/
+theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
+    {dep : Deployment} {c c' : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+    {calls : List CpiCall} {Q : Chain → Chain → Prop} (reached : Reached Percolator.Core.program dep c)
+    (byte : byteArrayRead data 0 = op) (step : EntryStep dep c (.ours metas sg data calls) c')
+    (each : ∀ d : Attempt run op 0, d.ok → d.pid = dep.progId → d.c = c → Q d.c d.committed) : Q c c' :=
+  of_handler_calls routed reached byte step fun d ok pid same _ => each d ok pid same
 
 /-- How the owner of a handler proves `OpStep`: about its own attempts, with any number of accounts. `routed` is
     `Percolator.Core.routes` of the handler's row. `step_of_call` turns a `Kept` of `d.after` into the goal. -/

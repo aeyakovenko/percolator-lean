@@ -98,7 +98,7 @@ theorem fits : Rep.Fits call 960 where
   topWords := fun u is v => by
     have same : topUp = u := Option.some.inj is
     subst same
-    exact ⟨inside_of [88] rfl rfl, inside_of [88] rfl rfl⟩
+    exact ⟨inside_of [] rfl rfl, inside_of [] rfl rfl⟩
   takerSums := by decide
   makerSums := by decide
   takerHead := fun _ => inside_of [104, 112, 120, 128] rfl rfl

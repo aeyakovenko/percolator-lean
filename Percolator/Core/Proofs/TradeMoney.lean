@@ -40,6 +40,21 @@ theorem charged_le {s : Split} {qty : UInt64} (whole : s.closes.toNat + s.over.t
   · rw [show s.opens + 0 = s.opens from UInt64.add_zero _]
     omega
 
+/-- **Who does not only close pays on someone.** If the two cannot just close the whole quantity, one of them opens or
+takes over contracts. So that one needs initial margin, and with it a young price in every active market of theirs: Op 11
+and Op 23 need no price age check of their own. -/
+theorem charged_of_not_closing {qty short long : UInt64} (more : (split qty short long).closes < qty) :
+    (split qty short long).charged (split qty short long).buyerTakes ≠ 0 := by
+  have whole := (split_ok qty short long).2.2
+  have := qty.toNat_lt
+  intro zero
+  have z := congrArg UInt64.toNat zero
+  unfold Split.charged at z
+  rw [ite_eq_left rfl, add_toNat (by omega)] at z
+  rw [UInt64.lt_iff_toNat_lt] at more
+  change _ = 0 at z
+  omega
+
 /-- What each trader takes off and adds. The buyer takes off shorts and adds longs, the seller the other way round. -/
 theorem takenOff_ok (qty short long : UInt64) : let s := split qty short long
     ∀ buyer, let held := if buyer then short else long

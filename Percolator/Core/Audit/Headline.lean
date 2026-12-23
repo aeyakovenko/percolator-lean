@@ -140,8 +140,9 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
 /-! **1a** is proved for every operation of today's table (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`);
-trade and takeover are not in it yet. **1b** is proved so far about the accounts of an up to date portfolio and the
-takeover's rule (`covered_by_gains_up_to_date` in `Proofs/CrossMargin.lean`).
+the trades and the takeover are not in it yet, what their rows need is in `Proofs/CoveredTrade.lean`. **1b** is proved
+so far about the accounts of an up to date portfolio and the takeover's rule (`covered_by_gains_up_to_date` in
+`Proofs/CrossMargin.lean`).
 
 **1c.** What a trade asks of a trader over all markets, unpaid gains included as credit, is a sentence of the new
 trade's page (`MoreNeedsAll`). It comes here with that code. -/

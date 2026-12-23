@@ -167,6 +167,27 @@ theorem covered_ok {x : Query.Inputs (Fin n)} (listed : Listed h (x.acct a).data
       obtain ⟨e, mem, id, -⟩ := listed.there j lt used
       refine ⟨e, mem, ?_⟩
       simp only [found, listed.finds mem lt used id]
+
+/-- A place is found for the position in a passed market, if there is one already or a place is free. -/
+theorem Listed.place_ok {e : TrailEntry} (mem : e ∈ l)
+    (room : (∃ j < 8, (positionIn d j).active ≠ 0 ∧ (positionIn d j).marketId = h.idOf e) ∨
+      ∃ j < 8, (positionIn d j).active = 0) : ∃ r, h.place (holdings a) d (h.idOf e) e.key = .ok r := by
+  obtain ⟨r, found⟩ := listed.find_ok (a := a) mem
+  unfold OfferCall.place
+  rw [found]
+  cases r with
+  | some j => exact ⟨_, rfl⟩
+  | none =>
+    obtain ⟨j, lt, free⟩ := room.resolve_left fun ⟨j, lt, used, id⟩ => find_none found j lt used id
+    change ∃ r, (match (List.range 8).find? fun j => !inUse (holdings a) d j with
+      | none => _
+      | some j => _) = Except.ok r
+    split
+    · next no =>
+      have := List.find?_eq_none.mp no j (List.mem_range.mpr lt)
+      rw [Bool.not_eq_true', Bool.not_eq_false, inUse_iff] at this
+      exact absurd free this
+    · exact ⟨_, rfl⟩
 end Records
 
 /-! ### The call -/
@@ -183,8 +204,8 @@ theorem call_ok {entry run : Ptr → SolanaM Unit} {op : UInt8} {g : γ} (works 
   -- a step does not name the state it starts from, so this entry point accepts no other one than `d.start`
   let only : Ptr → SolanaM Unit := fun p s => if s = d.start then run p s else .err 0 s
   obtain ⟨_, _, step, -⟩ := works d.c d.metas d.sg d.ix (Deployment.anyone d.pid only (fun _ => False) fun _ => False)
-    d.cpi d.linked d.returns d.policy d.unlinked (ite_eq_left rfl) (fun _ _ => .inl ⟨trivial, id⟩) d.fits d.enough unique
-    long b before ⟨out, after⟩
+    d.cpi d.linked d.returns d.policy d.unlinked (ite_eq_left rfl) (fun _ _ => .inl ⟨trivial, id⟩) d.fits d.enough
+    unique long b before ⟨out, after⟩
   cases step with
   | ours _ _ _ _ ok _ =>
     change (if _ = d.start then _ else _) = _ at ok

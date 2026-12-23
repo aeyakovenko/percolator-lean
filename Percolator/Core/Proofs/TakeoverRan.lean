@@ -564,13 +564,12 @@ theorem top_skip (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (a : TrailEn
   simp only [show call.traded x i = false from no, Bool.not_false, ↓reduceIte]
   rfl
 
-/-- What the top-up leaves of the record in place `j`: its lock is written back, and an empty record is erased. -/
+/-- What the top-up leaves of the record in place `j`: an empty record is erased, any other stays. -/
 def cleared (t : ByteArray) (j : Nat) : ByteArray :=
   let h := topUp.view.eval (OfferCall.record (Impl.TradeRecords.holdings (2 : Fin 4)) t j)
-  let d := OfferCall.put t (136 + j * 96) (.put Rec.Leg.lockedMmOff h.lock .nil)
   if h.lock == 0 && h.raw == 0 && h.unpaid == 0 then
-    (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0) d
-  else d
+    (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0) t
+  else t
 
 theorem top_record {a : Fin 4} {m : Bool} {d d' : ByteArray} {s s' : St} {id : UInt64} {key : Pubkey}
     (ran : call.topOne topUp m (Impl.TradeRecords.holdings a) d s id key = .ok (d', s')) :

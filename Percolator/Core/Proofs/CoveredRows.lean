@@ -186,7 +186,7 @@ theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
-  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok dex p _ is unsigned _ _ => by
+  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok dex p _ is ⟨unsigned, _⟩ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -358,7 +358,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
 
 /-- **Headline 1a**, for the table as it is. -/
 theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
-  intro dep dex p c c' metas sg call is unsigned _ free covered
+  intro dep dex p c c' metas sg call is unsigned alone free covered
   obtain ⟨entry, sane, data, calls, step⟩ := call
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
@@ -373,7 +373,7 @@ theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
       rw [(routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done)]
-    have stays := each d ok dex p sane is unsigned free covered
+    have stays := each d ok dex p sane is ⟨unsigned, alone⟩ free covered
     intro l listed_ active live
     obtain ⟨l', now, same⟩ := stays l listed_ active live
     -- the transaction removes no account that still holds a position
