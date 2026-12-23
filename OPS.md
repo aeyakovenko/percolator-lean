@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**9 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**16 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
@@ -60,17 +60,17 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
 | Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
 | Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
-| Governance 0 | InitGovRealm | yes | - | not yet | all |
+| Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
 | Governance 4 | CastVote | no | - | before | only the escrow ledger |
-| Governance 5 | FinalizeProposal | yes | - | not yet | all |
+| Governance 5 | FinalizeProposal | yes | - | 6a6eb3ff | all |
 | Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
-| Governance 7 | CloseVoteEscrow | yes | - | not yet | all |
+| Governance 7 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
-| Governance 9 | CloseProposal | yes | - | not yet | all |
-| Governance 10 | VetoProposal | yes | - | not yet | all |
+| Governance 9 | CloseProposal | yes | - | 6a6eb3ff | all |
+| Governance 10 | VetoProposal | yes | - | 6a6eb3ff | all |
 | Incentives 0 | InitIncentives | no | in main | before | no Works |
 | Incentives 1 | InitEpochPool | no | in main | before | no Works |
 | Incentives 2 | SubmitReceipt | no | in main | before | no Works |
@@ -91,15 +91,15 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Vault 8 | CancelVaultAmmExit | no | in main | before | no Works |
 | Vault 9 | SettleMaturedWithdraw | no | - | before | no Works |
 | Reward 0 | InitReward | no | in main | before | all |
-| Reward 1 | StartEpoch | no | - | before | no Works |
+| Reward 1 | StartEpoch | no | in main | before | no Works |
 | Reward 2 | SubmitBid | no | in main | before | no Works |
 | Reward 3 | SettleEpoch | no | in main | before | all |
 | Reward 4 | ClaimQuote | no | in main | before | all |
 | OracleAdapter 0 | InitAdapter | no | - | before | no Works |
 | OracleAdapter 1 | Crank | no | in main | before | no Works |
 | EwmaOracle 0 | Init | no | - | before | not read yet |
-| EwmaOracle 1 | Crank | yes | - | not yet | not read yet |
-| EwmaOracle 2 | TriggerSettle | yes | - | not yet | not read yet |
+| EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
+| EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
 | PropAmm 1 | Update | accounts by hand | - | before | no Works |
 | PropAmm 2 | Quote | no | - | before | no Works |
