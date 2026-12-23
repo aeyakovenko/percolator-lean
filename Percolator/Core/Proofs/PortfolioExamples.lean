@@ -1,0 +1,293 @@
+import Percolator.Core.Proofs.PortfolioWorlds
+
+/-! # Refresh and mode 0: examples (sentence 17) -/
+namespace Percolator.Core.Proofs.PortfolioExamples
+open LeanSVM LeanSVM.Verify
+open Percolator Percolator.Core.Impl Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.PortfolioText
+open Percolator.Core.Audit.PortfolioText.Call (sum)
+open Percolator.Core.Proofs.PortfolioWorkable
+
+variable {w : World}
+
+/-! ### The call -/
+
+variable (w) in
+def metas : List TxAccMeta :=
+  { key := key 10, isWritable := false } :: { key := key 12, isWritable := true } ::
+    w.specs.map fun s => { key := place s, isWritable := true }
+
+/-- A call by nobody in particular: no signature. -/
+def call {op : UInt8} (ix : ByteArray) (opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op)
+    (fits : AgaveTxBounds (chain w) (metas w) [] ix) : Call op where
+  c := chain w
+  pid := key 1
+  sg := []
+  ix := ix
+  metas := metas w
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_add_left ..
+  fits := fits
+  opcode := opcode
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+/-! ### The same sums, from the list of positions alone -/
+
+variable (w) in
+section
+def gain (s : Spec) : Nat :=
+  ((legOf s).posPnl.toNat + resultOf (marketOf s) (marketOf s).totalPosPnl.toNat (legOf s)).toNat
+def loss (s : Spec) : Nat :=
+  (-((legOf s).posPnl.toNat + resultOf (marketOf s) (marketOf s).totalPosPnl.toNat (legOf s))).toNat
+def left (s : Spec) : Nat := s.lock.toNat - loss s
+def kept (s : Spec) : Nat := min (left s) (mm (legOf s) (marketOf s))
+def debt (s : Spec) : Nat := loss s - s.lock.toNat
+def paid (s : Spec) : Nat :=
+  if (marketOf s).status = STATUS_ACTIVE ∧ (marketOf s).totalPosPnl.toNat - s.unpaid.toNat + gain s ≤
+    funds (marketOf s) then gain s else 0
+end
+variable (w) in
+def free : Nat := w.capital.toNat + (w.specs.map fun s => left s - kept s + paid s).sum
+variable (w) in
+def missing (s : Spec) : Nat := debt s - (free w - ((w.specs.filter (·.id < s.id)).map debt).sum)
+
+section
+variable (h : Holds w) {op : UInt8} {ix : ByteArray} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}
+  {fits : AgaveTxBounds (chain w) (metas w) [] ix}
+include h
+
+theorem mine_eq : (call ix opcode fits).mine = w.specs.map legOf := mine_is h
+theorem m_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).m (legOf s) = marketOf s := market_rec h m
+theorem h_eq : (call ix opcode fits).h = headerOf w := portfolio_rec h
+theorem gain_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).gain (legOf s) = gain s := by
+  unfold Call.gain Call.result
+  rw [m_eq h m]
+  rfl
+theorem loss_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).loss (legOf s) = loss s := by
+  unfold Call.loss Call.result
+  rw [m_eq h m]
+  rfl
+theorem left_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).left (legOf s) = left s := by
+  unfold Call.left
+  rw [loss_eq h m]
+  rfl
+theorem kept_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).kept (legOf s) = kept s := by
+  unfold Call.kept
+  rw [left_eq h m, m_eq h m]
+  rfl
+theorem debt_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).debt (legOf s) = debt s := by
+  unfold Call.debt
+  rw [loss_eq h m]
+  rfl
+theorem paid_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).paid (legOf s) = paid s := by
+  unfold Call.paid
+  dsimp only
+  rw [m_eq h m, gain_eq h m]
+  rfl
+theorem free_eq : (call ix opcode fits).free = free w := by
+  unfold Call.free sum
+  rw [h_eq h, mine_eq h, List.map_map]
+  refine congrArg (w.capital.toNat + ·) (congrArg List.sum (List.map_congr_left fun s m => ?_))
+  dsimp only [Function.comp_apply]
+  rw [left_eq h m, kept_eq h m, paid_eq h m]
+theorem missing_eq {s : Spec} (m : s ∈ w.specs) : (call ix opcode fits).missing (legOf s) = missing w s := by
+  unfold Call.missing Call.older sum
+  rw [debt_eq h m, free_eq h, mine_eq h, List.filter_map, List.map_map]
+  unfold missing
+  refine congrArg (fun n => debt s - (free w - n)) (congrArg List.sum ?_)
+  change (List.filter (·.id < s.id) w.specs).map _ = _
+  exact List.map_congr_left fun a m => debt_eq h (List.mem_filter.mp m).1
+
+omit h in
+theorem passed_eq : (call ix opcode fits).markets.map (·.key) = w.specs.map place := by
+  change ((w.specs.map _).map _).map _ = _
+  rw [List.map_map, List.map_map]
+  rfl
+
+/-- Everything sentence 16 needs. -/
+theorem works :
+    (ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ (call ix opcode fits).mine, ¬ (call ix opcode fits).Broke l) →
+      (call ix opcode fits).ok) ∧
+    (ix = ⟨#[IxOp.liquidate, 0]⟩ → (∃ l ∈ (call ix opcode fits).mine, (call ix opcode fits).Broke l) →
+      (∀ l ∈ (call ix opcode fits).mine, (call ix opcode fits).Broke l →
+        ((call ix opcode fits).m l).status = STATUS_WINDDOWN ∨ (((call ix opcode fits).m l).status = STATUS_ACTIVE ∧
+          Young (chain w) ((call ix opcode fits).m l))) → (call ix opcode fits).ok) :=
+  @oneOfThemWorks op (call ix opcode fits) (key 13) (sane h) (backed h)
+  (by rw [show (call ix opcode fits).c = chain w from rfl, few_tokens h]; decide) (is_dex h)
+  (by
+    change ((chain w).acctOrEmpty (key 10)).lamports ≠ 0
+    rw [dex_acct h]
+    exact (by decide : (1 : UInt64) ≠ 0))
+  (is_portfolio h)
+  (by
+    rw [passed_eq, mine_eq h, List.map_map]
+    exact .refl _)
+  (by
+    have : (call ix opcode fits).markets.map (fun k => (marketRec (chain w) k.key).marketId.toNat) =
+        w.specs.map (·.id.toNat) := by
+      have := congrArg (List.map fun k => (marketRec (chain w) k).marketId.toNat)
+        (passed_eq (opcode := opcode) (fits := fits))
+      rw [List.map_map, List.map_map] at this
+      refine this.trans (List.map_congr_left fun s m => ?_)
+      dsimp only [Function.comp_apply]
+      rw [market_rec h m]
+      rfl
+    exact this ▸ h.up)
+  (by
+    change metaIsWritable (metas w) (key 12) = true
+    unfold metas metaIsWritable
+    simp)
+  (fun k m => by
+    obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
+    obtain ⟨s, ms, rfl⟩ := List.mem_map.mp (show t ∈ w.specs.map _ from mt)
+    refine ⟨?_, ?_⟩
+    · change metaIsWritable (metas w) (place s) = true
+      unfold metaIsWritable
+      exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩
+    · change (marketRec (chain w) (place s)).marketId ≠ 0
+      rw [market_rec h ms]
+      exact (h.each s ms).2.2.1)
+end
+
+theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.refreshLeg]⟩)
+    (none : ∀ s ∈ w.specs, missing w s = 0) :
+    (call (w := w) (op := IxOp.refreshLeg) ⟨#[IxOp.refreshLeg]⟩ (by decide) fits).Happened := by
+  refine ⟨(works h).1 rfl fun l m => ?_, sane h⟩
+  rw [mine_eq h] at m
+  obtain ⟨s, ms, rfl⟩ := List.mem_map.mp m
+  unfold Call.Broke
+  rw [missing_eq h ms, none s ms]
+  exact Nat.lt_irrefl _
+
+theorem close_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.liquidate, 0]⟩)
+    (some : ∃ s ∈ w.specs, 0 < missing w s)
+    (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧ 100 ≤ s.last.toNat + 10)) :
+    (call (w := w) (op := IxOp.liquidate) ⟨#[IxOp.liquidate, 0]⟩ (by decide) fits).Happened := by
+  refine ⟨(works h).2 rfl ?_ fun l m _ => ?_, sane h⟩
+  · obtain ⟨s, m, broke⟩ := some
+    refine ⟨legOf s, by rw [mine_eq h]; exact List.mem_map.mpr ⟨s, m, rfl⟩, ?_⟩
+    unfold Call.Broke
+    rw [missing_eq h m]
+    exact broke
+  · rw [mine_eq h] at m
+    obtain ⟨s, ms, rfl⟩ := List.mem_map.mp m
+    rw [m_eq h ms]
+    exact may s ms
+
+/-! ### The examples: 10000 index points are worth 1 -/
+
+def won (id : UInt64) (much pool : UInt64) : Spec := { id, entryK := 100000000 - much * 10000, pool }
+def lost (id : UInt64) (much : UInt64) : Spec := { id, entryK := 100000000 + much * 10000 }
+def claim (id : UInt64) : Spec :=
+  { id, status := STATUS_RESOLVED, side := SIDE_FLAT, units := 0, unpaid := 4, lock := 0 }
+
+def eight : World := ⟨10, [lost 1 0, lost 2 0, lost 3 0, lost 4 0, lost 5 0, lost 6 0, lost 7 0, lost 8 0]⟩
+def isPaid : World := ⟨0, [won 1 7 10]⟩
+def waits : World := ⟨0, [won 1 7 0]⟩
+def nets : World := ⟨2, [lost 1 9, won 2 7 10]⟩
+def oldPrice : World := ⟨5, [lost 1 3, { lost 2 0 with last := 50 }]⟩
+def nextToClaim : World := ⟨5, [claim 1, lost 2 3]⟩
+def oneBroke : World := ⟨0, [lost 1 9, lost 2 0]⟩
+def twoBroke : World := ⟨0, [lost 1 9, lost 2 9]⟩
+def ending : World := ⟨0, [{ lost 1 9 with status := STATUS_WINDDOWN, last := 50 }]⟩
+def newerBroke : World := ⟨4, [lost 1 9, lost 2 9]⟩
+
+/-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
+
+open Percolator.Core.Proofs.ClearPosition.Examples (word leg) in
+theorem word_fast (size : Nat) (ws : List (Nat × UInt64)) (o : Nat) :
+    byteArrayReadU64 (bytes size ws) o = word (byte size ws) o := by
+  simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word]
+
+open Percolator.Core.Proofs.ClearPosition.Examples (word leg) in
+theorem leg_fast (size : Nat) (ws : List (Nat × UInt64)) (j : Nat) :
+    legAt (bytes size ws) j = leg (byte size ws) (144 + j * 104) := by
+  rw [Percolator.Core.Proofs.Words.legAt_eq]
+  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, word_fast, read_byte, Nat.add_assoc]
+
+instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (metas w) [] ix) := by
+  unfold AgaveTxBounds
+  infer_instance
+
+local macro "holds!" : term => `(⟨by decide +kernel, by
+    simp only [marketHolds, Limits, Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
+      byteArrayReadU16, read_byte]
+    decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by
+    simp only [leg_fast]
+    decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩)
+
+theorem eight_ : Holds eight := holds!
+theorem isPaid_ : Holds isPaid := holds!
+theorem waits_ : Holds waits := holds!
+theorem nets_ : Holds nets := holds!
+theorem oldPrice_ : Holds oldPrice := holds!
+theorem nextToClaim_ : Holds nextToClaim := holds!
+theorem oneBroke_ : Holds oneBroke := holds!
+theorem twoBroke_ : Holds twoBroke := holds!
+theorem ending_ : Holds ending := holds!
+theorem newerBroke_ : Holds newerBroke := holds!
+
+/-- The position of `s`, a member of the list. -/
+theorem in_mine (h : Holds w) {op : UInt8} {ix : ByteArray} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}
+    {fits : AgaveTxBounds (chain w) (metas w) [] ix} {s : Spec} (m : s ∈ w.specs) :
+    legOf s ∈ (call ix opcode fits).mine := by
+  rw [mine_eq h]
+  exact List.mem_map.mpr ⟨s, m, rfl⟩
+
+local macro "here" : term => `(by simp [eight, isPaid, waits, nets, oldPrice, nextToClaim, oneBroke, twoBroke,
+  ending, newerBroke])
+local macro "refreshed " h:term : term => `(refresh_happens $h (by decide +kernel) (by decide +kernel))
+local macro "closed " h:term : term => `(close_happens $h (by decide +kernel) (by decide +kernel) (by decide +kernel))
+
+/-- Sentence 17. -/
+theorem examples : Examples := by
+  refine ⟨⟨_, refreshed eight_, rfl, ?_⟩, ⟨_, refreshed isPaid_, rfl, _, in_mine isPaid_ (s := won 1 7 10) here, ?_⟩,
+    ⟨_, refreshed waits_, rfl, _, in_mine waits_ (s := won 1 7 0) here, ?_⟩,
+    ⟨_, refreshed nets_, rfl, _, in_mine nets_ (s := lost 1 9) here, _, in_mine nets_ (s := won 2 7 10) here, ?_⟩,
+    ⟨_, refreshed oldPrice_, rfl, ⟨_, in_mine oldPrice_ (s := lost 1 3) here, ?_⟩,
+      ⟨_, in_mine oldPrice_ (s := { lost 2 0 with last := 50 }) here, ?_⟩⟩,
+    ⟨_, refreshed nextToClaim_, rfl, ⟨_, in_mine nextToClaim_ (s := claim 1) here, ?_⟩,
+      ⟨_, in_mine nextToClaim_ (s := lost 2 3) here, ?_⟩⟩,
+    ⟨_, ⟨rfl, rfl⟩, closed oneBroke_, rfl, ⟨_, in_mine oneBroke_ (s := lost 1 9) here, ?_⟩,
+      ⟨_, in_mine oneBroke_ (s := lost 2 0) here, ?_⟩⟩,
+    ⟨_, ⟨rfl, rfl⟩, closed twoBroke_, rfl, _, in_mine twoBroke_ (s := lost 1 9) here,
+      _, in_mine twoBroke_ (s := lost 2 9) here, ?_⟩,
+    ⟨_, ⟨rfl, rfl⟩, closed ending_, rfl,
+      _, in_mine ending_ (s := { lost 1 9 with status := STATUS_WINDDOWN, last := 50 }) here, ?_⟩,
+    ⟨_, ⟨rfl, rfl⟩, closed newerBroke_, rfl, _, in_mine newerBroke_ (s := lost 1 9) here,
+      _, in_mine newerBroke_ (s := lost 2 9) here, ?_⟩⟩
+  · exact (congrArg List.length (mine_eq eight_)).trans rfl
+  · rw [paid_eq isPaid_ here]
+    decide +kernel
+  · rw [paid_eq waits_ here, gain_eq waits_ here]
+    decide +kernel
+  · rw [debt_eq nets_ here, paid_eq nets_ here, h_eq nets_]
+    decide +kernel
+  · rw [loss_eq oldPrice_ here]
+    decide +kernel
+  · rw [m_eq oldPrice_ here]
+    exact ⟨by decide, by unfold Young; exact (by decide : ¬ 100 ≤ 50 + 10)⟩
+  · rw [m_eq nextToClaim_ here]
+    decide +kernel
+  · rw [loss_eq nextToClaim_ here]
+    decide +kernel
+  · unfold Call.Broke
+    rw [missing_eq oneBroke_ here]
+    decide +kernel
+  · unfold Call.Broke
+    rw [missing_eq oneBroke_ here, kept_eq oneBroke_ here]
+    decide +kernel
+  · unfold Call.Broke
+    rw [missing_eq twoBroke_ here, missing_eq twoBroke_ here]
+    decide +kernel
+  · unfold Call.Broke
+    rw [missing_eq ending_ here, m_eq ending_ here]
+    decide +kernel
+  · unfold Call.Broke
+    rw [missing_eq newerBroke_ here, missing_eq newerBroke_ here, debt_eq newerBroke_ here]
+    decide +kernel
+
+end Percolator.Core.Proofs.PortfolioExamples

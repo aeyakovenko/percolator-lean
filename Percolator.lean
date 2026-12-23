@@ -192,6 +192,17 @@ import Percolator.Core.Proofs.PortfolioKeeps
 import Percolator.Core.Proofs.PortfolioRoom
 import Percolator.Core.Proofs.PortfolioPasses
 import Percolator.Core.Proofs.PortfolioWorks
+import Percolator.Core.Impl.PortfolioProgram
+import Percolator.Core.Audit.Portfolio
+import Percolator.Core.Proofs.PortfolioRan
+import Percolator.Core.Proofs.PortfolioMoney
+import Percolator.Core.Proofs.PortfolioThen
+import Percolator.Core.Proofs.PortfolioTotals
+import Percolator.Core.Proofs.PortfolioAgain
+import Percolator.Core.Proofs.PortfolioSane
+import Percolator.Core.Proofs.PortfolioWorkable
+import Percolator.Core.Proofs.PortfolioWorlds
+import Percolator.Core.Proofs.PortfolioExamples
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
