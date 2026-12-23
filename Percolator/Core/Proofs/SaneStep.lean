@@ -121,7 +121,7 @@ theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : I
     (mine : l ∈ positions c p) : (marketRec c l.market).markPrice ≠ 0 := fun none_ => by
   obtain ⟨isM, -, some, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l mine
   obtain ⟨long, short, gains, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
-  obtain ⟨-, -, rawL, rawS, -, owed⟩ := (sane.2.2.1 l.market isM).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 none_
+  obtain ⟨-, -, rawL, rawS, -, owed⟩ := (sane.2.2.1 l.market isM).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 none_
   have least (f : Leg → Nat) : f l ≤ heldIn c [p] l.market f := by
     rw [heldIn_eq, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     exact le_sum f (List.mem_filter.mpr ⟨mine, by simp⟩)

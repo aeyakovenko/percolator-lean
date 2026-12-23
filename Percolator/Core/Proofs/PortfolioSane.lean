@@ -394,7 +394,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       unfold Call.m at age status rawL rawS downL downS keepS keepL only
       generalize marketRec r.after l.market = m' at *
       generalize marketRec r.c l.market = m0 at *
-      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
+      obtain ⟨equal, oiL, oiS, wholeL, wholeS, maxL, maxS, value, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -⟩ := old
       have ends : m'.status = STATUS_ACTIVE ∨ m'.status = STATUS_WINDDOWN := by
         rcases status with s | s
         · rw [s]
@@ -456,11 +456,34 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       · have mark : m'.markPrice = m0.markPrice := by rw [only]
         rw [mark]
         exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) value
-      · rw [only]
-        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
-    · rw [onlyMoneyMoves which h m broke]
-      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := old
-      exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
+      · have resolved : STATUS_ACTIVE ≠ STATUS_RESOLVED ∧ STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
+        have open_ : m'.status ≠ STATUS_RESOLVED := fun done =>
+          ends.elim (fun a => resolved.1 (a.symm.trans done)) (fun w => resolved.2 (w.symm.trans done))
+        rw [only]
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_⟩
+    · have noLoan : (marketRec r.after l.market).status = STATUS_RESOLVED →
+          (marketRec r.after l.market).insFronted = 0 := by
+        intro done
+        have was : (marketRec r.c l.market).status = STATUS_RESOLVED := by
+          rw [onlyMoneyMoves which h m broke] at done
+          exact done
+        have none_ : (marketRec r.c l.market).insFronted = 0 :=
+          old.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 was
+        have unpaid : r.paid l = 0 := by
+          have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
+          unfold Call.paid Call.m
+          exact if_neg fun p => closed_ (was.symm.trans p.1)
+        have money := (marketMoney r which h l m).2.2.1
+        unfold Call.m at money
+        rw [unpaid, none_] at money
+        apply UInt64.toNat_inj.mp
+        change _ = 0
+        simp only [Nat.zero_sub, Nat.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.zero_add] at money
+        omega
+      rw [onlyMoneyMoves which h m broke] at noLoan ⊢
+      obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -⟩ := old
+      exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice,
+        noLoan⟩
   · unfold marketRec at old ⊢
     rw [same]
     exact old

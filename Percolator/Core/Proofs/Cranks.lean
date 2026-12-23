@@ -765,8 +765,10 @@ theorem windDown_sane : WindDown.KeepsSane := by
   all_goals rw [new]
   · show STATUS_WINDDOWN ≠ STATUS_RESOLVED
     decide
-  · obtain ⟨_, rest⟩ := limits
-    exact ⟨fun winding => absurd winding (show STATUS_WINDDOWN ≠ STATUS_ACTIVE by decide), rest⟩
+  · obtain ⟨_, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, -⟩ := limits
+    exact ⟨fun winding => absurd winding (show STATUS_WINDDOWN ≠ STATUS_ACTIVE by decide),
+      c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18,
+      fun resolved => absurd resolved (show STATUS_WINDDOWN ≠ STATUS_RESOLVED by decide)⟩
 
 /-! ### An accepted call -/
 

@@ -379,7 +379,7 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -⟩ := r.sane.2.2.1 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10⟩ := r.sane.2.2.1 r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -437,11 +437,11 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
     · simp only [legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
         Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10⟩
     · simp only [legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
-        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice⟩
+        b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10⟩
   · rw [other_market f hq e]
     exact r.sane.2.2.1 q hq
 

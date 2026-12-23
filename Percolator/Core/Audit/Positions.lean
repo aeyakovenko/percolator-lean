@@ -96,7 +96,9 @@ def Limits (m : Market) : Prop :=
   PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
-    m.totalPosPnl = 0)
+    m.totalPosPnl = 0) ∧
+  -- a resolved market has lent nothing: resolving writes it off
+  (m.status = STATUS_RESOLVED → m.insFronted = 0)
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
