@@ -96,8 +96,11 @@ def SharesCovered : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), B
 
 /-! ### The money
 
-For these two, two things are assumed of what other programs do when this one calls them, and the reward names
-Percolator Core. -/
+For these, two things are assumed of what other programs do when this one calls them, and the reward names
+Percolator Core.
+
+The token rule includes that nobody freezes a token account. A quote mint like USDC has a freeze authority: a frozen
+vault cannot pay, and the sentences from here on say nothing about that. -/
 
 /-- The Core of the reward `cfg` is Percolator Core, in every instruction for that reward. -/
 def CoreRuns (cfg : Pubkey) (c : Chain) (e : TxEntry) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) : Prop :=
