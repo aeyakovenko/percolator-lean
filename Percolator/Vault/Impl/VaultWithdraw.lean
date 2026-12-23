@@ -1,4 +1,5 @@
 import Percolator.Vault.Impl.VaultPayout
+import Percolator.Vault.Impl.VaultPrice
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.SignedClosesForm
 import LeanSVM.Verify.DslPdaStoredBump
@@ -8,8 +9,8 @@ import LeanSVM.Verify.DslPdaStoredBump
 
 Op 3 takes some of a receipt's shares out. A second operation takes all of them and closes the receipt.
 What is due is paid through one Core withdrawal, signed for the vault's address; a payout of nothing makes no call.
-
-Not yet checked: that each active market's mark has reached its feed. Nothing dispatches these entries yet.
+ Each active market's mark has reached its feed (`VaultPrice`).
+ Nothing dispatches these entries yet.
 -/
 namespace Percolator.PercolatorVault.Withdraw
 
@@ -46,7 +47,10 @@ def withdraw (len : UInt64) (whole : Bool) (amounts : Query (Fin 11) len.toNat (
   distinct := [(0, 1), (1, 2)]
   errAlias := PErr.aliasedAccounts
   read := do
-    ownReceipt 0 1 2
+    exactSize 0 Price.vaultSize
+    exactSize 1 PvRecOff.size
+    check (← same (.field 1 PvRecOff.vault) (.account 0)) VErr.vaultMismatch
+    check (← same (.field 1 PvRecOff.owner) (.account 2)) PErr.ownerMismatch
     check (← same (.account 10) (.field 0 PvOff.percProg)) VErr.progMismatch
     check (← same (.account 4) (.field 0 PvOff.dex)) PErr.dexMismatch
     check (← same (.account 5) (.field 0 PvOff.vaultPortfolio)) VErr.pflMismatch
@@ -76,6 +80,10 @@ def withdraw (len : UInt64) (whole : Bool) (amounts : Query (Fin 11) len.toNat (
           let oracle ← word none MktOff.lastOracleSlot
           check ((← byte none MktOff.status) != STATUS_ACTIVE || oracle == now) PErr.oracleStale
           check (oracle != now || (← leg.byte i LegOff.postOracle.toNat) == 1) PErr.stalePortfolioLeg
+          if (← byte none MktOff.status) == STATUS_ACTIVE then
+            Price.reached (some 0) none now
+          else
+            Pure.pure ()
       else
         Pure.pure ()
     return {

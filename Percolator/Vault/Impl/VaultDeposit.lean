@@ -1,3 +1,4 @@
+import Percolator.Vault.Impl.VaultPrice
 import Percolator.Vault.Impl.VaultQueue
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DslBoundCpiExt
@@ -10,8 +11,8 @@ import LeanSVM.Verify.TransactionHandler
 
 Op 2: tokens go into Core, booked to the vault's portfolio, and the owner's receipt gets shares at the stored value per
 share. The receipt is a new account, which signs once, or the owner's with nothing queued.
-
-Not yet checked: that each active market's mark has reached its feed. Nothing dispatches this entry yet.
+ Each active market's mark has reached its feed (`VaultPrice`).
+ Nothing dispatches this entry yet.
 -/
 namespace Percolator.PercolatorVault.Deposit
 
@@ -77,7 +78,7 @@ def deposit (now : UInt64) : Handler 2 (Fin 10) 17 Paying Minted where
   distinct := [(0, 1)]
   errAlias := PErr.aliasedAccounts
   read := do
-    exactSize 0 PvOff.size
+    exactSize 0 Price.vaultSize
     exactSize 1 PvRecOff.size
     exactSize 5 PflOff.size
     check (← same (.account 9) (.field 0 PvOff.percProg)) VErr.progMismatch
@@ -109,6 +110,10 @@ def deposit (now : UInt64) : Handler 2 (Fin 10) 17 Paying Minted where
           let oracle ← word none MktOff.lastOracleSlot
           check ((← byte none MktOff.status) != STATUS_ACTIVE || oracle == now) PErr.oracleStale
           check (oracle != now || (← leg.byte i LegOff.postOracle.toNat) == 1) PErr.stalePortfolioLeg
+          if (← byte none MktOff.status) == STATUS_ACTIVE then
+            Price.reached (some 0) none now
+          else
+            Pure.pure ()
       else
         Pure.pure ()
     return {
