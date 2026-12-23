@@ -51,7 +51,7 @@ svm_call Call (pot : Pot) accounts PotPayout entry pot.entry opcode pot.op recor
 def Call.amount {pot : Pot} (d : Call pot) : UInt64 := byteArrayReadU64 d.ix 1
 
 /-- The called program is the real SPL Token. Every sentence assumes it: on Solana the program at that address is. -/
-def Call.RealToken {pot : Pot} (d : Call pot) : Prop := d.cpi = defaultCpiHandler
+def Call.RealToken {pot : Pot} (d : Call pot) : Prop := d.cpi = defaultCpiHandler ∧ d.linked = []
 
 /-! ### When it works -/
 
