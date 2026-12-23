@@ -39,11 +39,13 @@ open Percolator.Core.Impl.TradeFill
   Scalar.require (qty = needed || (smallest ≤ qty && smallest ≤ (held - qty) / 2)) PErr.invalidParams
   return qty
 
-/-- The fee: `feeBps` of the value taken, but no larger share of the lock than the share of the position. -/
-@[inline] def feeFor (t : Terms) (feeBps held lock qty : UInt64) : Scalar UInt64 := do
-  let value ← mulDivCeil qty t.mark POS_SCALE
+/-- The fee: `feeBps` of the value taken, but no larger share of the lock than the share of the position's `had` units
+    that goes. Everything is rounded down, so that taking a position in pieces never costs more fee. -/
+@[inline] def feeFor (t : Terms) (feeBps : UInt64) (s : Side) (had held lock qty : UInt64) : Scalar UInt64 := do
+  let value ← mulDivFloor qty t.mark POS_SCALE
   let fee ← bpsFloor value feeBps
-  let share ← mulDivFloor lock qty held
+  let units ← Scalar.ite (qty = held) (Scalar.pure had) (mulDivCeil qty s.units s.contracts)
+  let share ← mulDivFloor lock units had
   return least fee share
 
 /-- Who can be taken over: whose lock is not full, and either his money and the unpaid `gains` that count do not cover
@@ -67,7 +69,7 @@ open Percolator.Core.Impl.TradeFill
   Scalar.require (0 < held) PErr.invalidParams
   let smallest ← smallestPiece t
   let qty ← taken held asks (← needed t feeBps side held (x.mm - x.lock) smallest) smallest
-  let fee ← feeFor t feeBps held x.lock qty
+  let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
   let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨if long then 2 else 3, qty, 0⟩ m y paid

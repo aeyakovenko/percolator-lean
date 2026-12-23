@@ -1,7 +1,7 @@
 import Percolator.Core.Impl.Takeover
 import Percolator.Core.Proofs.TradeFill
 
-/-! # A takeover settles nothing
+/-! # A takeover settles nothing, and pieces cost no more fee
 
 The fill books both traders first. If both portfolios are up to date, that changes nothing: no result is left to book,
 and a gain that is still unpaid stays unpaid, because the market cannot pay it now. -/
@@ -92,5 +92,100 @@ theorem bookBoth_quiet {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
   obtain ⟨rfl, rfl⟩ := payGains_quiet (x := { a with entryK := kA }) qa.waits h3
   obtain ⟨rfl, rfl⟩ := payGains_quiet (x := { b with entryK := kB }) qb.waits h4
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-! ### The fee -/
+
+/-- The fee for `qty` contracts, which are `units` of the position's `had` units. -/
+theorem feeFor_ok {t : Impl.TradeStep.Terms} {feeBps had held lock qty fee : UInt64} {s : Side}
+    (h : (Impl.Takeover.feeFor t feeBps s had held lock qty).eval = .ok fee) : ∃ units : UInt64,
+    (if qty = held then units = had else (mulDivCeil qty s.units s.contracts).eval = .ok units) ∧ 0 < had.toNat ∧
+    fee.toNat = min (qty.toNat * t.mark.toNat / 10 ^ 6 * feeBps.toNat / 10 ^ 4)
+      (lock.toNat * units.toNat / had.toNat) := by
+  simp only [Impl.Takeover.feeFor, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
+  obtain ⟨value, h1, most_, h2, units, h3, share, h4, rfl⟩ := h
+  refine ⟨units, ?_, (mulDivFloor_exact h4).1, ?_⟩
+  · rw [Scalar.eval_ite] at h3
+    by_cases e : qty = held
+    · rw [ite_eq_left e]
+      simp only [e, decide_true, ↓reduceIte] at h3
+      exact (Except.ok.inj h3).symm
+    · rw [ite_eq_right e]
+      simpa only [e, decide_false, Bool.false_eq_true, ↓reduceIte] using h3
+  · have scale : POS_SCALE.toNat = 10 ^ 6 := rfl
+    rw [least_toNat, (bpsFloor_exact h2).2.1, (mulDivFloor_exact h1).2.2.1,
+      (mulDivFloor_exact h4).2.2.1, scale]
+
+/-- One piece: the contracts taken, the units that they were, and the fee. -/
+structure Piece where
+  (contracts units fee : Nat)
+
+def total (f : Piece → Nat) (l : List Piece) : Nat := (l.map f).sum
+
+/-- `bps` of the value of `contracts`, as `feeFor` computes it. -/
+def valueFee (mark bps contracts : Nat) : Nat := contracts * mark / 10 ^ 6 * bps / 10 ^ 4
+
+theorem floors (a b : Nat) {n : Nat} (pos : 0 < n) : a / n + b / n ≤ (a + b) / n := by
+  rw [Nat.le_div_iff_mul_le pos, Nat.add_mul]
+  exact Nat.add_le_add (Nat.div_mul_le_self ..) (Nat.div_mul_le_self ..)
+
+theorem valueFee_add (mark bps a b : Nat) : valueFee mark bps a + valueFee mark bps b ≤ valueFee mark bps (a + b) := by
+  unfold valueFee
+  refine Nat.le_trans (floors _ _ (by decide)) (Nat.div_le_div_right ?_)
+  rw [← Nat.add_mul, Nat.add_mul a b]
+  exact Nat.mul_le_mul_right _ (floors _ _ (by decide))
+
+/-- Pieces taken one after the other at one price, from a position with `had` units and `lock` locked. Nothing else
+    moves the lock in between. -/
+def Taken (mark bps : Nat) : Nat → Nat → List Piece → Prop
+  | _, _, [] => True
+  | lock, had, x :: l => 0 < had ∧ x.units ≤ had ∧ x.fee ≤ valueFee mark bps x.contracts ∧
+      x.fee ≤ lock * x.units / had ∧ Taken mark bps (lock - x.fee) (had - x.units) l
+
+theorem units_fit {mark bps : Nat} : ∀ {l : List Piece} {lock had : Nat}, Taken mark bps lock had l →
+    total (·.units) l ≤ had
+  | [], _, _, _ => Nat.zero_le _
+  | x :: l, _, had, h => by
+    have := units_fit h.2.2.2.2
+    have := h.2.1
+    simp only [total, List.map_cons, List.sum_cons] at *
+    omega
+
+/-- **Splitting never costs more fee.** All pieces together cost at most the fee rate on the value of all contracts
+    taken, rounded down once, and at most the share of the first lock that all units taken were of the position. -/
+theorem pieces_cost_no_more {mark bps : Nat} : ∀ {l : List Piece} {lock had : Nat}, Taken mark bps lock had l →
+    total (·.fee) l ≤ valueFee mark bps (total (·.contracts) l) ∧ total (·.fee) l * had ≤ lock * total (·.units) l
+  | [], _, _, _ => ⟨Nat.zero_le _, by simp [total]⟩
+  | x :: l, lock, had, h => by
+    obtain ⟨pos, inside, byValue, byLock, rest⟩ := h
+    have fits := units_fit rest
+    obtain ⟨value, share⟩ := pieces_cost_no_more rest
+    -- after the whole position is gone nothing is left to take
+    have none : had - x.units = 0 → l = [] := fun z => by
+      cases l with
+      | nil => rfl
+      | cons y l => exact absurd rest.1 (by omega)
+    have first : x.fee * had ≤ lock * x.units := Nat.le_trans (Nat.mul_le_mul_right _ byLock) (Nat.div_mul_le_self _ _)
+    have paid : x.fee ≤ lock :=
+      Nat.le_of_mul_le_mul_right (Nat.le_trans first (Nat.mul_le_mul_left _ inside)) pos
+    by_cases gone : had - x.units = 0
+    · obtain rfl := none gone
+      simp only [total, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+      exact ⟨byValue, first⟩
+    clear none rest
+    simp only [total, List.map_cons, List.sum_cons] at *
+    generalize (l.map (·.fee)).sum = F at *
+    generalize (l.map (·.contracts)).sum = Q at *
+    generalize (l.map (·.units)).sum = T at *
+    constructor
+    · have := valueFee_add mark bps x.contracts Q
+      omega
+    · obtain ⟨w, had_⟩ := Nat.exists_eq_add_of_le (show x.units + T ≤ had by omega)
+      obtain ⟨left, lock_⟩ := Nat.exists_eq_add_of_le paid
+      rw [show had - x.units = T + w by omega, show lock - x.fee = left by omega] at share
+      subst had_ lock_
+      refine Nat.le_of_mul_le_mul_right (c := T + w) ?_ (by omega)
+      have a := Nat.mul_le_mul_right (x.units + T + w) share
+      have b := Nat.mul_le_mul_left w first
+      grind
 
 end Percolator.Core.Proofs.Takeover
