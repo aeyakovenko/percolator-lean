@@ -3,7 +3,6 @@ import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerCloses
-import Percolator.Core.Kernels
 import Percolator.Core.Records
 
 /-! Core Op 19: the owner closes an empty portfolio and gets its lamports. -/
@@ -49,6 +48,6 @@ open ClosePortfolio in
 @[inline] def closePortfolio (now : UInt64) : Handler 1 (Fin ClosePortfolio.count) 1 Unit Unit :=
   (closePortfolioBase now).closes 0 ClosePortfolio.owner
 
-def closePortfolioEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closePortfolio Kernels.getClockSlot 1 input
+def closePortfolioEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closePortfolio LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.ClosePortfolio

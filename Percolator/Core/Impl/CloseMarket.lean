@@ -3,7 +3,6 @@ import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerCloses
-import Percolator.Core.Kernels
 import Percolator.Core.Records
 
 /-! Core Op 26: anybody closes a resolved market that holds and owes nothing. -/
@@ -38,6 +37,6 @@ resolved market stays resolved (the history lemma `keepsResolved`, one per opera
 @[inline] def closeMarket (now : UInt64) : Handler 1 (Fin CloseMarket.count) 1 Unit Unit :=
   (closeMarketBase now).closes 0 CloseMarket.dest
 
-def closeMarketEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closeMarket Kernels.getClockSlot 1 input
+def closeMarketEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closeMarket LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.CloseMarket
