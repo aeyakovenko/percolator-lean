@@ -23,7 +23,7 @@ open Percolator.Core.Proofs.PortfolioLegs (ceil_same)
 
 def termsOf (m : Rec.Market) : Impl.TradeStep.Terms :=
   ⟨⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩, m.tradeFeeBps, m.maxOi,
-    m.maxMoveBps, true⟩
+    m.maxMoveBps, m.tradeFeeBps != 0⟩
 def bookOf (m : Rec.Market) : Book :=
   ⟨⟨m.kLong, m.oiLong, m.rawBasisLong⟩, ⟨m.kShort, m.oiShort, m.rawBasisShort⟩,
     ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩, m.activeLegs, m.rewardAccrued, m.premiumEwma⟩
