@@ -1,7 +1,6 @@
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Impl.Module
 import LeanSVM.Verify.TokenWords
-import LeanSVM.Verify.TokenTransferAuto
 import LeanSVM.Verify.ConstructiveChainAuto
 import LeanSVM.Verify.CpiPolicyNested
 
@@ -18,7 +17,6 @@ bid lowers what each token bid gets, up to the last slot.
 namespace Percolator.Reward.Audit.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Records
-open LeanSVM.Verify.TokenTransferAuto (splDelegate splDelegatedAmt)
 
 /-- One attempted SubmitBid: any chain, program id, signers, data and called program. Accounts may repeat.
     ASSUMED (`rules`): the rules that Solana enforces on every program, not trust in the called one.
@@ -89,7 +87,7 @@ def PaysTheEscrow : Prop := ∀ d : Call, d.ok →
 def PaysWithTheBiddersTokens : Prop := ∀ d : Call, d.ok →
   let a := d.c.acctOrEmpty d.source.key
   a.splOwner = d.bidder.key ∨
-    (a.splDelegateOpt = 1 ∧ splDelegate a = d.bidder.key ∧ d.amount ≤ (splDelegatedAmt a).toNat)
+    (a.splDelegateOpt = 1 ∧ a.splDelegateKey = d.bidder.key ∧ d.amount ≤ a.splAllowance.toNat)
 
 /-- 5. The receipt and the epoch both count exactly the amount more, without overflow, and nothing else in them
     changes. A first bid also fills in the receipt. -/

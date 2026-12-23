@@ -122,11 +122,8 @@ theorem promisesNV : PromisesNV := by
       ⟨usedReady, bidWorks _ usedReady, rfl, rfl, rfl, rfl, ?_, refused _ ?_⟩, used⟩⟩
   all_goals decide +kernel
 
-/-- Every promise of `SubmitBid` that is proved. Open: `PaysWithTheBiddersTokens`, which needs `Transferred` to say who
-    the delegate is. -/
-theorem allButBiddersTokens : InTheSignersName ∧ OnlyWhileOpen ∧ PaysTheEscrow ∧ CountedOnce ∧ NothingElseChanges ∧
-    RefusalChangesNothing ∧ NothingLeftOut ∧ BidWorks ∧ PromisesNV :=
-  ⟨inTheSignersName, onlyWhileOpen, paysTheEscrow, countedOnce, nothingElseChanges, refusalChangesNothing,
-    nothingLeftOut, bidWorks, promisesNV⟩
+theorem promises : Promises :=
+  ⟨inTheSignersName, onlyWhileOpen, paysTheEscrow, paysWithTheBiddersTokens, countedOnce, nothingElseChanges,
+    refusalChangesNothing, nothingLeftOut, bidWorks⟩
 
 end Percolator.Reward.Proofs.SubmitBid

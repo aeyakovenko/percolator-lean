@@ -242,6 +242,13 @@ theorem paysTheEscrow : PaysTheEscrow := by
   rw [← r.named.source, ← r.named.escrow] at same
   exact absurd (r.distinct same) (by decide)
 
+theorem paysWithTheBiddersTokens : PaysWithTheBiddersTokens := by
+  intro d ok
+  obtain ⟨x, a, b, r⟩ := ran d ok
+  have moved := r.moved
+  rw [r.named.mint, r.named.source, r.named.escrow, r.named.bidder, r.amount] at moved
+  exact moved.allowed
+
 theorem countedOnce : CountedOnce := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
