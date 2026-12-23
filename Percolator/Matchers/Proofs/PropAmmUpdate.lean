@@ -12,7 +12,7 @@ set_option autoImplicit false
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslBranch Percolator Percolator.PropAmm Percolator.PropAmm.Audit
 open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
-open Percolator.LimitBook.Proofs (long_of_ok bind_bounded afterWrites_data)
+open Percolator.Declared
 
 namespace Percolator.PropAmm.Proofs
 

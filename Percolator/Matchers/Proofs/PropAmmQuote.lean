@@ -8,7 +8,7 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslBranch LeanSVM.Verify.Step
   Percolator.PropAmm.Audit
 open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open LeanSVM.Verify.TypedRecord (Miss)
-open Percolator.LimitBook.Proofs (long_of_ok bind_bounded)
+open Percolator.Declared
 
 namespace Percolator.PropAmm.Proofs
 open Percolator.PropAmm.Steps

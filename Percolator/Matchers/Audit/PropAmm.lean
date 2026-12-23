@@ -1,5 +1,6 @@
 import LeanSVM.Math
 import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Svm.AccountsMacro
 import Percolator.PropAmm
 
@@ -12,6 +13,10 @@ A liquidity provider's context holds the settings that its quotes are computed f
 
 1. It succeeds exactly when the context's owner signs, the settings are acceptable and the account is a context.
 2. It changes only those four settings. The owner, the market list and the answers never change.
+
+Over any history:
+
+3. A context stays a context with the same owner and the same list of markets, whatever this program and others do.
 -/
 
 set_option autoImplicit false
@@ -172,5 +177,16 @@ def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
 
 /-- There is a quote that works. -/
 def QuoteWorks : Prop := ∃ d : Quote, d.ok
+
+/-! ## Over any history -/
+
+/-- A context stays a context, of the same owner and with the same list of markets: the count and all eight places. -/
+def OwnerStays : Prop := ∀ (dep : Deployment) (c c' : Chain) history, dep.entrypoint = entry →
+  HistoryPath (EntryStep dep) c history c' → ∀ k : Pubkey, IsContext (c.acctOrEmpty k) dep.progId →
+  let old := (c.acctOrEmpty k).data
+  let new := (c'.acctOrEmpty k).data
+  IsContext (c'.acctOrEmpty k) dep.progId ∧ (view new).owner = (view old).owner ∧
+    (view new).allowedCount = (view old).allowedCount ∧
+    ∀ i < 8, byteArrayReadU64 new (208 + 8 * i) = byteArrayReadU64 old (208 + 8 * i)
 
 end Percolator.PropAmm.Audit

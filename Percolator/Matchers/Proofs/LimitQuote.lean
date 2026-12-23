@@ -15,6 +15,7 @@ namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslIxSysvar LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook
+open Percolator.Declared
 
 /-! ### The calling instruction -/
 

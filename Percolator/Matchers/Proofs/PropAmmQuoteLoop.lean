@@ -1,6 +1,7 @@
 import Percolator.Matchers.Proofs.PropAmmUpdate
 import Percolator.PropAmm.QuoteProof
 import Percolator.LimitBook.FillView
+import Percolator.Matchers.Proofs.Declared
 
 /-! # The PropAMM's quote: its read, and the loop on bytes -/
 set_option autoImplicit false
@@ -10,7 +11,7 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslBranch LeanSVM.Verify.Step
   Percolator.PropAmm.Audit
 open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open LeanSVM.Verify.TypedRecord (Miss)
-open Percolator.LimitBook.Proofs (bind_bounded)
+open Percolator.Declared
 
 namespace Percolator.PropAmm.Steps
 

@@ -5,44 +5,15 @@ set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler Percolator Percolator.LimitBook Percolator.LimitBook.Audit
-
-/-- What holds, and is kept by each step, holds at the end of a history if empty accounts and time do not matter. -/
-theorem along {R : Chain → TxEntry → Chain → Prop} (I : Chain → Prop)
-    (step : ∀ c e c', R c e c' → I c → I c') (reap : ∀ c, I c → I (reapZeroLamportAccounts c))
-    (time : ∀ c c' : Chain, c'.accts = c.accts → I c → I c') {c c' : Chain} {es : List TxEntry}
-    (path : HistoryPath R c es c') : I c → I c' := by
-  induction path with
-  | nil => exact id
-  | entry first _ ih => exact fun holds => ih (step _ _ _ first holds)
-  | reap _ ih => exact fun holds => ih (reap _ holds)
-  | time _ same _ ih => exact fun holds => ih (time _ _ same holds)
-
-/-- Empty accounts and time do not touch a book. -/
-theorem reap_book (c : Chain) (k : Pubkey) (live : (c.acctOrEmpty k).lamports ≠ 0) :
-    (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k := by
-  unfold Chain.acctOrEmpty at live ⊢
-  unfold reapZeroLamportAccounts
-  dsimp only
-  cases get : c.accts k with
-  | none => rfl
-  | some a =>
-    rw [get] at live
-    have stays : (a.lamports == 0) = false := beq_eq_false_iff_ne.mpr live
-    simp only [stays, Bool.false_eq_true, ↓reduceIte]
+open Percolator.Declared
 
 /-- `along` for a fact about the data of the book `k`. -/
 theorem along_book {R : Chain → TxEntry → Chain → Prop} (pid k : Pubkey) (Q : ByteArray → Prop)
     (step : ∀ c e c', R c e c' → IsBook (c.acctOrEmpty k) pid → Q (c.acctOrEmpty k).data →
       IsBook (c'.acctOrEmpty k) pid ∧ Q (c'.acctOrEmpty k).data)
     {c c' : Chain} {es : List TxEntry} (path : HistoryPath R c es c') (book : IsBook (c.acctOrEmpty k) pid)
-    (holds : Q (c.acctOrEmpty k).data) : IsBook (c'.acctOrEmpty k) pid ∧ Q (c'.acctOrEmpty k).data := by
-  refine along (fun c => IsBook (c.acctOrEmpty k) pid ∧ Q (c.acctOrEmpty k).data)
-    (fun c e c' r h => step c e c' r h.1 h.2) (fun c h => ?_) (fun c c' same h => ?_) path ⟨book, holds⟩
-  · rw [reap_book c k h.1.1]
-    exact h
-  · have : c'.acctOrEmpty k = c.acctOrEmpty k := by unfold Chain.acctOrEmpty; rw [same]
-    rw [this]
-    exact h
+    (holds : Q (c.acctOrEmpty k).data) : IsBook (c'.acctOrEmpty k) pid ∧ Q (c'.acctOrEmpty k).data :=
+  along_record pid k Q step path book holds
 
 /-- The signers of an entry. -/
 def signers : TxEntry → List Pubkey

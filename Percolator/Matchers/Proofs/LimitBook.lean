@@ -3,6 +3,7 @@ import LeanSVM.Verify.DslEvent
 import LeanSVM.Verify.TypedRecord
 import Percolator.Matchers.Audit.LimitBook
 import Percolator.LimitBook.RecordLemmas
+import Percolator.Matchers.Proofs.Declared
 
 /-! # Proofs of the Limit order book's promises: ops 0, 3 and 4 -/
 set_option autoImplicit false
@@ -10,6 +11,7 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.DslBranch LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook
+open Percolator.Declared
 
 theorem orderAt_toNat (i : UInt64) (h : i < 8) : (orderAt i).toNat = 256 + 80 * i.toNat := by
   have : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp h
@@ -62,10 +64,6 @@ theorem partner_eval {l : Nat} (slot : UInt64) (x : Inputs (Fin 2)) :
       · rfl
     · rfl
   · rfl
-
-theorem bind_bounded {ι : Type} {l : Nat} {α β : Type} (q : Query ι l α) (f : α → Query ι l β) (x : Inputs ι)
-    (first : q.bounded x) (rest : ∀ v, q.eval x = .ok v → (f v).bounded x) : (q >>= f).bounded x :=
-  ⟨first, rest⟩
 
 theorem branch_bounded {ι : Type} {l : Nat} {α : Type} (c : Bool) (a b : Query ι l α) (x : Inputs ι)
     (yes : c = true → a.bounded x) (no : c = false → b.bounded x) : (Query.branch c a b).bounded x := by
@@ -200,32 +198,6 @@ theorem cancelAll_bounded : cancelAllHandler.toUpdateN.Bounded := by
     exact ⟨trivial, Head.fits_q.owner size (show 256 ≤ (896 : UInt64).toNat by decide)⟩
 
 /-! ### What the written words leave in the account -/
-
-theorem apply_data (fs : Contract.Words) (db : AccountDb) (k : Pubkey) (a : ChainAcct) (h : db k = a) :
-    ((Contract.words k fs).apply db k).data = DslLifecycle.applyWordsBytes a.data fs := by
-  induction fs generalizing db a with
-  | nil => exact congrArg ChainAcct.data h
-  | cons w rest ih =>
-    obtain ⟨off, v⟩ := w
-    refine (ih _ { a with data := patch a.data off.toNat (u64ToLeBytes v) } ?_).trans rfl
-    simp [Contract.apply, h]
-
-theorem afterWrites_data (a : ChainAcct) (fs : Contract.Words) :
-    afterWrites a fs = DslLifecycle.applyWordsBytes a.data fs :=
-  apply_data fs _ _ a rfl
-
-/-- A successful call brought the data that the handler asks for. -/
-theorem long_of_ok {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} {len : UInt64} {α β : Type}
-    (d : Attempt entryPoint op n) (h : UInt64 → Handler k (Fin n) len α β) {rows : CheckedDispatch.OpcodeRows}
-    {bad dupErr tooMany : UInt64} (table : entryPoint = CheckedDispatch.dispatchRows rows bad)
-    (member : (op, CheckedDispatch.exactly n (Handler.entry h getClockSlot dupErr) tooMany) ∈ rows)
-    (safe : (h d.c.slot).toUpdateN.Safe) (bound : (h d.c.slot).toUpdateN.Bounded) (ok : d.ok)
-    (fits : n < 2 ^ 64) (unique : (rows.map Prod.fst).Nodup) : len.toNat ≤ d.ix.size := by
-  have ran := d.row table member ok unique
-  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran fits
-  obtain ⟨st, post, same, stack, now, -, none, -, -, -, -, -, -, run, -, -⟩ := ran
-  obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from h safe bound d.fits same stack now none run fits
-  exact long
 
 /-! ### Stores into one order, seen from every other part of the book -/
 

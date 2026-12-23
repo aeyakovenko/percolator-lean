@@ -8,6 +8,7 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.Declared
 
 /-- `P` holds for the data of every account of the program. -/
 def Kept (P : ByteArray → Prop) (pid : Pubkey) (c : Chain) : Prop :=
@@ -79,22 +80,6 @@ theorem one_account {P : ByteArray → Prop} {pid key : Pubkey} {c c' : Chain} (
     rw [← owner, now]
     exact owned
   · exact before a ((others k same).symm.trans now) owned
-
-/-- An account that has lamports after the call holds the same right after the instruction. -/
-theorem committed_after {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (k : Pubkey)
-    (stays : (d.after.acctOrEmpty k).lamports ≠ 0) : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
-  rw [d.after_eq ok] at stays ⊢
-  cases get : d.committed.accts k with
-  | none => simp [Chain.acctOrEmpty, removeEmptied, get] at stays
-  | some a =>
-    by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (d.committed.acctOrEmpty k) (d.c.acctOrEmpty k)
-    · refine absurd ?_ stays
-      have : (removeEmptied d.c d.committed).accts k = none := by
-        simp only [removeEmptied, get]; exact ite_eq_left gone
-      simp [Chain.acctOrEmpty, this]
-    · have : (removeEmptied d.c d.committed).accts k = some a := by
-        simp only [removeEmptied, get]; exact ite_eq_right gone
-      simp only [Chain.acctOrEmpty, this, get]
 
 /-- The same, in the words of the promises: only the data of `book` changes. -/
 theorem kept_attempt {P : ByteArray → Prop} {op : UInt8} {n : Nat} (d : Attempt entry op n) {pid : Pubkey} (ok : d.ok)

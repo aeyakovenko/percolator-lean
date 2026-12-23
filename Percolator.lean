@@ -231,6 +231,7 @@ import Percolator.Matchers.Proofs.OracleAmmParams
 import Percolator.Matchers.Proofs.LimitExample
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Matchers.Proofs.PropAmmQuote
+import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.LimitBook.QuoteLoop
 import Percolator.Audit.CrossProgramCustody
 import Percolator.Audit.ExitStep

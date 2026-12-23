@@ -6,6 +6,7 @@ set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.Declared
 
 abbrev pid : Pubkey := ⟨1, 0, 0, 0⟩
 abbrev book : Pubkey := ⟨2, 0, 0, 0⟩
