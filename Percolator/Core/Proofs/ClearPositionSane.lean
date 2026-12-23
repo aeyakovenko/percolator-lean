@@ -381,7 +381,8 @@ theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after 
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11⟩ := r.sane.2.2.1 r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11⟩ := r.sane.2.2.1
+      r.mkt.key hq
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3

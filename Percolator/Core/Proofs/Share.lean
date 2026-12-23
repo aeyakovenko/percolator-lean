@@ -4,9 +4,9 @@ import Percolator.Core.Proofs.PortfolioClose
 
 /-! # A unit never shrinks to nothing by rounding
 
-A side has `contracts` open and its traders hold `units`. `Shared` says that a unit is worth at least a thousandth of a
-contract, or that the whole side is gone. A fill keeps it (`move_keeps_share`), and so does closing a broke position in a
-market that stays active (`close_keeps_share`). Where it would not, the market leaves `active` in the same call. -/
+A side has `contracts` open and its traders hold `units`. `Shared` says that a unit is worth at least a thousandth of
+a contract, or that the whole side is gone. A fill keeps it (`move_keeps_share`), and so does closing a broke position
+in a market that stays active (`close_keeps_share`). Where it would not, the market leaves `active` in the same call. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Share

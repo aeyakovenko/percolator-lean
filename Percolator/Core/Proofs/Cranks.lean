@@ -191,7 +191,8 @@ theorem emptied_header (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.si
     Rec.Portfolio.readBytes (emptied d s) =
       { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey } := by
   rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
-  have big : Rec.Portfolio.size.toNat ≤ (DslLifecycle.applyWordsBytes d (zeroWordList 104 Rec.Portfolio.size)).size := by
+  have big : Rec.Portfolio.size.toNat ≤ (DslLifecycle.applyWordsBytes d (zeroWordList 104 Rec.Portfolio.size)).size
+    := by
     rw [DslLifecycle.applyWordsBytes_size, size]
     decide
   exact Rec.Portfolio.readBytes_init _ _ big

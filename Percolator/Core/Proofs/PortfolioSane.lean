@@ -383,7 +383,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
     by_cases broke : r.Broke l
     · have isC := which.resolve_left fun isR => brokeIsRefused r isR h l m broke
       have age := closedAtAYoungPrice r isC h l m broke
-      obtain ⟨only, -, status, winds, rawL, rawS, -, -, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l m broke
+      obtain ⟨only, -, status, winds, rawL, rawS, -, -, downL, downS, keepS, keepL⟩ := othersInTheMarket r isC h l
+        m broke
       have sides := ((h.2.2.1 _ (is_portfolio which h)).2.2.2 l m).2.2.2.1
       have open_ := broke_open broke
       obtain ⟨inL, inS, -⟩ := h.2.1 [r.portfolio.key] (by simp) (by simpa using is_portfolio which h) l.market isM
