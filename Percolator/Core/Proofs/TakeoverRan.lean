@@ -324,4 +324,126 @@ theorem ask_step {pid' dex p q : Pubkey} (sane : Positions.Sane c pid' dex) (isP
   · unfold staleAt
     rw [act, young]
 
+/-- The first pass over the passed markets, from position `k` on. -/
+structure Passed (c : Chain) (p q : Pubkey) (x : Query.Inputs (Fin 4)) (a : Read) (l : List TrailEntry) (k : Nat)
+    (s s' : St) : Prop where
+  looked : ∀ e ∈ l, Looked c p q a.capT a.capL e
+  same : s' = { s with gains := s'.gains, other := s'.other, flags := s'.flags }
+  gains : s.gains.toNat ≤ 2 ^ 64 - 1 → s'.gains.toNat = min (s.gains.toNat + (l.map (gainOf c q)).sum) (2 ^ 64 - 1)
+  other : s.other.toNat ≤ 2 ^ 64 - 1 → s'.other.toNat = min (s.other.toNat +
+    ((l.zipIdx k).map fun y => if call.legOf x y.2 = 0 then creditAt c p y.1 else 0).sum) (2 ^ 64 - 1)
+  flags : s'.flags = l.foldl (fun f e => (f + 65536) ||| (if staleAt c p e then 0x100000000 else 0)) s.flags
+
+theorem ask_fold {pid' dex p q : Pubkey} (sane : Positions.Sane c pid' dex) (isP : PortfolioOf c pid' dex p)
+    (isQ : PortfolioOf c pid' dex q) (x : Query.Inputs (Fin 4)) (tp : (x.acct 2).data = (c.acctOrEmpty p).data)
+    (mq : (x.acct 1).data = (c.acctOrEmpty q).data) : ∀ (l : List TrailEntry) (k : Nat)
+    (b b' : OfferCall.Asked Read St), (∀ e ∈ l, e.acct = c.acctOrEmpty e.key) → b.state.slot = c.slot →
+    (l.zipIdx k).foldlM (call.askOne x) b = .ok b' →
+    b'.read = b.read ∧ Passed c p q x b.read l k b.state b'.state := by
+  intro l
+  induction l with
+  | nil =>
+    intro k b b' _ _ ran
+    cases ran
+    refine ⟨rfl, nofun, rfl, fun h => ?_, fun h => ?_, rfl⟩
+    all_goals simpa using (Nat.min_eq_left h).symm
+  | cons e l ih =>
+    intro k b b' accts slot ran
+    rw [List.zipIdx_cons, List.foldlM_cons] at ran
+    obtain ⟨m, one, rest⟩ := Join.bind_ok.mp ran
+    have S := ask_step sane isP isQ x tp mq (accts e List.mem_cons_self) slot one
+    have slot' : m.state.slot = c.slot := by
+      rw [S.2.same]
+      exact slot
+    have R := ih (k + 1) m b' (fun f h => accts f (List.mem_cons_of_mem _ h)) slot' rest
+    rw [S.1] at R
+    refine ⟨R.1, fun f h => ?_, ?_, fun h => ?_, fun h => ?_, ?_⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact S.2.looked
+      · exact R.2.looked f h
+    · refine R.2.same.trans ?_
+      rw [S.2.same]
+    · rw [R.2.gains (by rw [S.2.gains]; omega), S.2.gains, List.map_cons, List.sum_cons]
+      omega
+    · rw [R.2.other (by rw [S.2.other]; omega), S.2.other, List.zipIdx_cons, List.map_cons, List.sum_cons]
+      dsimp only
+      generalize (if call.legOf x k = 0 then creditAt c p e else 0) = first
+      generalize ((l.zipIdx (k + 1)).map fun y => if call.legOf x y.2 = 0 then creditAt c p y.1 else 0).sum = tail
+      omega
+    · rw [R.2.flags, S.2.flags, List.foldl_cons]
+
+/-! ### Everything before the call -/
+
+/-- What the accepted checks and the first pass give. `p` is the taker, `q` the loser. -/
+structure Before (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (pid dex p q : Pubkey)
+    (x : Query.Inputs (Fin 4)) (b : OfferCall.Asked Read St) : Prop where
+  two : q ≠ p
+  taker : PortfolioOf c pid dex p
+  loser : PortfolioOf c pid dex q
+  owner : (portfolioAt c p).owner ∈ sg
+  read : b.read.capT = (portfolioAt c p).capital ∧ b.read.lockT = (portfolioAt c p).totalLockedMm ∧
+    b.read.mmT = (portfolioAt c p).totalMm ∧ b.read.imT = (portfolioAt c p).totalIm ∧
+    b.read.capL = (portfolioAt c q).capital ∧ b.read.lockL = (portfolioAt c q).totalLockedMm ∧
+    b.read.mmL = (portfolioAt c q).totalMm ∧ b.read.imL = (portfolioAt c q).totalIm
+  len : b.read.len = UInt64.ofNat x.ix.size
+  accts : ∀ e ∈ x.rest, e.acct = c.acctOrEmpty e.key
+  named : ∀ e ∈ x.rest, ∃ m ∈ ms, m.key = e.key
+  market : ∀ e ∈ x.rest, MarketOf c pid dex e.key
+  rising : (x.rest.map call.idOf).Pairwise fun u v : UInt64 => u.toNat < v.toNat
+  short : x.rest.length ≤ 16
+  coveredT : ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active ≠ 0 →
+    ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings 2) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j)
+  coveredL : ∀ j < 8, (positionIn (c.acctOrEmpty q).data j).active ≠ 0 →
+    ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings 1) (c.acctOrEmpty q).data (call.idOf e) e.key = .ok (some j)
+  passed : Passed c p q x b.read x.rest 0 (call.asks.start b.read c.slot) b.state
+
+theorem before_facts (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read St}
+    (sane : Positions.Sane c pid ((inp c ms sg ix pid count).key 0))
+    (did : call.before (inp c ms sg ix pid count) c.slot = .ok b) :
+    Before c ms sg pid ((inp c ms sg ix pid count).key 0) ((inp c ms sg ix pid count).key 2)
+      ((inp c ms sg ix pid count).key 1) (inp c ms sg ix pid count) b := by
+  obtain ⟨a, pre, admits, ⟨-, rising⟩, coverT, coverM, fold, -⟩ := (Join.before_iff call _ _ _).mp did
+  unfold OfferCall.Rep.preEval at pre
+  split at pre
+  · cases pre
+  rename_i few
+  split at pre
+  · cases pre
+  obtain ⟨specs, distinct, read⟩ := (VerifiedHandler.guardedRead_eval_ok_iff _ _ _ _ _ _).mp
+    pre
+  have portfolios := read_eval count read
+  dsimp only at portfolios
+  obtain ⟨signed, dexL, dexT, ownerT, capT, lockT, mmT, imT, capL, lockL, mmL, imL, len⟩ := portfolios
+  have isT := portfolio_ok count bounds 2 (specs (2, Impl.TradeRecords.portfolioSpec) (by simp [call, reads])) dexT
+  have isQ := portfolio_ok count bounds 1 (specs (1, Impl.TradeRecords.portfolioSpec) (by simp [call, reads])) dexL
+  have entries := fun e (mem : e ∈ (inp c ms sg ix pid count).rest) => entry_ok count bounds mem (admits e mem)
+  have accts := fun e mem => (entries e mem).1
+  have finds := Join.askFold_finds call (inp c ms sg ix pid count) _ 0 _ _ fold
+  have nodup : ((inp c ms sg ix pid count).rest.map call.idOf).Nodup :=
+    rising.imp fun {u v} (lt : u.toNat < v.toNat) (same : u = v) => Nat.lt_irrefl v.toNat (same ▸ lt)
+  have passed := ask_fold sane isT isQ (inp c ms sg ix pid count) rfl rfl _ 0 _ b accts rfl fold
+  obtain ⟨same, passed⟩ := passed
+  dsimp only at same passed
+  subst same
+  refine
+    { two := distinct (1, 2) (by simp [call, reads])
+      taker := isT
+      loser := isQ
+      owner := ?_
+      read := ⟨capT, lockT, mmT, imT, capL, lockL, mmL, imL⟩
+      len := len
+      accts := accts
+      named := fun e mem => (entries e mem).2.1
+      market := fun e mem => (entries e mem).2.2
+      rising := rising
+      short := Nat.le_of_not_lt few
+      coveredT := fun j lt used => all_found 2 (inp c ms sg ix pid count) _ nodup
+        ((Join.covered_ok call fun e mem => (finds e mem).1).mp (coverT rfl)) j lt used
+      coveredL := fun j lt used => all_found 1 (inp c ms sg ix pid count) _ nodup
+        ((Join.covered_ok call fun e mem => (finds e mem).2).mp (coverM rfl)) j lt used
+      passed := passed }
+  have key : (portfolioAt c ((inp c ms sg ix pid count).key 2)).owner = (inp c ms sg ix pid count).key 3 := ownerT
+  rw [key]
+  exact of_decide_eq_true signed
+
 end Percolator.Core.Proofs.TakeoverRan
