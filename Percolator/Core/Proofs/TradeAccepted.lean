@@ -253,12 +253,15 @@ theorem once_after {c' : Chain} {p : Pubkey} {T T' : ByteArray} {rows : List Tra
 
 open Classical in
 /-- **An accepted trade is `Done`.** `asks`: only the operation that calls a matcher has a matcher's account, and it
-looks at the maker in all markets. -/
+looks at the maker in all markets. After the transaction the matcher's account is as the matcher left it, and every
+answer was good. -/
 theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
     (t : Trades h dex a b both Good offer) (means : Means Good offer d.a d.b fill)
     (acc : Accepted h dex a b d matcher x y c₂) (fills : d.fills = fillsOf h fill x y)
     (asks : matcher ≠ [] → both = true) :
-    Done d matcher ∧ ∀ k ∈ matcher, d.after.acctOrEmpty k = c₂.acctOrEmpty k := by
+    Done d matcher ∧ (∀ k ∈ matcher, d.after.acctOrEmpty k = c₂.acctOrEmpty k) ∧
+      ∀ p ∈ (x.rest.zipIdx.filter fun p => h.traded x p.2).zipIdx, ∃ w X Y v,
+        Good (h.legOf x p.1.2) (answerAt h y p.2) w X Y v := by
   obtain ⟨asked, out, before, capT, capM, after, mid, left, ended⟩ := acc.ran
   have ata : x.acct a = d.before.acctOrEmpty d.a := by rw [acc.chain.acct, acc.keys.2.1]
   have atb : x.acct b = d.before.acctOrEmpty d.b := by rw [acc.chain.acct, acc.keys.2.2]
@@ -393,7 +396,11 @@ theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
     TradeCame.wrote_at wrote mem no (by
       rw [is.2.1]
       decide)
-  refine ⟨?_, answers⟩
+  refine ⟨?_, answers, fun p hp => ?_⟩
+  rotate_left
+  · rw [← came.which, List.zipIdx_map] at hp
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hp
+    exact ⟨_, _, _, _, came.good z hz⟩
   refine ⟨acc.two, ?_, ?_, replied.slot, acc.records, fun f hf => ?_, fun p hp => ?_, token,
     fun k hk => ⟨(acc.matcher k hk).2.1, (acc.matcher k hk).2.2.1⟩, fun f hf => ?_, ⟨?_, ?_⟩, fun some => ?_,
     asked.state.credT, asked.state.credM, _, X, Y, ?_, ?_, whole, written⟩

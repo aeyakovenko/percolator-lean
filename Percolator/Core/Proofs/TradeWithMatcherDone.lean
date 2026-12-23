@@ -21,7 +21,7 @@ open Percolator.Core.Proofs.TradeAfter (answerAt)
 open Percolator.Core.Proofs.TradeAccepted (Means Trades Accepted Ended fillsOf)
 open Percolator.Core.Proofs.TradeHeader (Checks)
 open Percolator.Core.Proofs.TradeWithMatcherAfter (Good offer)
-open Percolator.Core.Proofs.TradeWithMatcherRun (seen ran seen_of rest_keys Seen)
+open Percolator.Core.Proofs.TradeWithMatcherRun (seen ran seen_of orders_are lineOf)
 
 /-! ### The fills -/
 
@@ -88,18 +88,6 @@ theorem trades : Trades call 0 1 3 true Good offer :=
   ⟨TradeWithMatcherAfter.isTrade, TradeWithMatcherAfter.isLook, TradeWithMatcherAfter.runs,
     TradeWithMatcherRun.markets, TradeWithMatcherAfter.atEnd, ⟨rfl, rfl⟩⟩
 
-theorem leg_of (x : Query.Inputs (Fin 7)) (i : Nat) : call.legOf x i =
-    ⟨byteArrayRead x.ix (1 + 18 * i), byteArrayRead x.ix (1 + 18 * i + 1), byteArrayReadU64 x.ix (1 + 18 * i + 2),
-      byteArrayReadU64 x.ix (1 + 18 * i + 10)⟩ := by
-  have at_ : 1 + i * 18 = 1 + 18 * i := by rw [Nat.mul_comm]
-  change Impl.TradeWithMatcher.order.eval (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) = _
-  change Order.mk (byteArrayRead (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 0)
-    (byteArrayRead (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 1)
-    (byteArrayReadU64 (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 2)
-    (byteArrayReadU64 (x.ix.extract (1 + i * 18) (1 + i * 18 + 18)) 10) = _
-  rw [PortfolioLegs.extract_byte (by omega), PortfolioLegs.extract_byte (by omega),
-    PortfolioLegs.extract_u64 (by omega), PortfolioLegs.extract_u64 (by omega), at_, Nat.add_zero]
-
 theorem quote_of (y : Query.Inputs (Fin 7)) (j : Nat) : answerAt call y j =
     ⟨byteArrayReadU64 (y.acct 5).data (MatcherAnswerAt.price j),
       byteArrayReadU64 (y.acct 5).data (MatcherAnswerAt.qty j)⟩ := by
@@ -111,35 +99,14 @@ theorem quote_of (y : Query.Inputs (Fin 7)) (j : Nat) : answerAt call y j =
       change _ = 24 + 16 * j
       omega]
 
-/-- The order for the passed market `p.1`, as `Audit` says it. -/
-def line (ix : ByteArray) (p : TrailEntry × Nat) : OrderLine :=
-  ⟨p.1.key, byteArrayRead ix (1 + 18 * p.2) ≠ 0, byteArrayRead ix (1 + 18 * p.2 + 1) ≠ 0,
-    byteArrayReadU64 ix (1 + 18 * p.2 + 2), byteArrayReadU64 ix (1 + 18 * p.2 + 10)⟩
-
-theorem orders_are (t : Call) (count : 7 ≤ t.metas.length) : t.orders =
-    ((seen t count).rest.zipIdx.filter fun p => call.traded (seen t count) p.2).map (line t.ix) := by
-  have lines : TradeText.orders t.keys t.ix = (seen t count).rest.zipIdx.map (line t.ix) := by
-    unfold TradeText.orders
-    rw [← rest_keys t count, List.zipIdx_map, List.map_map]
-    rfl
-  have same : ((fun o : OrderLine => decide (o.qty ≠ 0)) ∘ line t.ix) =
-      fun p => call.traded (seen t count) p.2 := by
-    funext p
-    change decide ((line t.ix p).qty ≠ 0) = ((call.legOf (seen t count) p.2).qty != 0)
-    rw [leg_of]
-    exact Bool.eq_iff_iff.mpr (by simp [line, seen, trailingInputs])
-  unfold TradeOp23.Call.orders traded
-  rw [lines, List.filter_map, same]
-
 theorem fills_are (t : Call) (count : 7 ≤ t.metas.length) (y : Query.Inputs (Fin 7)) :
     TradeOp23.fillsAt t.taker.key t.maker.key t.orders (y.acct 5).data =
       fillsOf call (fill t.taker.key t.maker.key) (seen t count) y := by
   unfold TradeOp23.fillsAt fillsOf
   rw [orders_are t count, List.zipIdx_map, List.map_map]
   refine List.map_congr_left fun p _ => ?_
-  rw [leg_of, quote_of]
-  simp only [Function.comp, Prod.map, line, fill, id, decide_eq_true_eq]
-  rfl
+  rw [quote_of]
+  simp only [Function.comp, Prod.map, lineOf, fill, id, decide_eq_true_eq]
 
 /-! ### All of it -/
 
@@ -163,7 +130,15 @@ theorem quiet {t : Call} {count : 7 ≤ t.metas.length} {cpi : VerifyCpiHandler}
   change (k, true, signer) ∈ [(t.ctx.key, true, false), (t.maker.key, false, false),
     (t.instructions.key, false, false)] at mem
   rw [List.mem_singleton]
-  simpa using mem
+  simp only [List.mem_cons, Prod.mk.injEq, true_and, false_and, and_false, List.not_mem_nil, or_false,
+    Bool.true_eq_false] at mem
+  exact mem.1
+
+/-- What the program asked of quote `j` in the matcher's account, for the order `o`. -/
+def QuoteOk (answer : ByteArray) (o : OrderLine) (j : Nat) : Prop :=
+  let price := byteArrayReadU64 answer (MatcherAnswerAt.price j)
+  let qty := byteArrayReadU64 answer (MatcherAnswerAt.qty j)
+  0 < price ∧ price ≤ MAX_PRICE ∧ 0 < qty ∧ qty ≤ o.qty ∧ if o.flag2 then price ≤ o.price else o.price ≤ price
 
 /-- **An accepted call is `Done`**, and after the transaction the matcher's account holds an answer to this call, as
 the program read it. `live`: whatever the matcher did, its account still has lamports. -/
@@ -172,7 +147,8 @@ theorem done (t : Call) (h : t.Happened) (live : ∀ (cpi : VerifyCpiHandler) (p
       AfterCall cpi program data accounts t.c c₂ → (c₂.acctOrEmpty t.ctx.key).lamports ≠ 0) :
     TradeDone.Done t.deal [t.ctx.key] ∧ MatcherAnswerAt.size ≤ t.ctx.new.data.size ∧
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
-      byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key := by
+      byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
+      ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2 := by
   obtain ⟨ok, sane, token⟩ := h
   obtain ⟨count, b, c₂, out, before, other, -, after, size, sat, answer, written, replied⟩ := ran t ok
   have s := seen_of t sane count before
@@ -199,17 +175,32 @@ theorem done (t : Call) (h : t.Happened) (live : ∀ (cpi : VerifyCpiHandler) (p
         · exact owner ▸ other
         · exact owner ▸ r.notToken.1
         · exact owner ▸ r.notToken.2 }
-  obtain ⟨done_, answers⟩ := TradeAccepted.done sane token trades (means r.apart) acc rfl fun _ => rfl
+  obtain ⟨done_, answers, quotes⟩ := TradeAccepted.done sane token trades (means r.apart) acc rfl fun _ => rfl
   have new : t.ctx.new.data = (y.acct 5).data := congrArg ChainAcct.data (answers _ List.mem_cons_self)
   have deal : t.deal = d := by
-    change ({ t.deal with fills := t.fills } : Deal) = _
-    rw [← fills_are t count y, ← new]
+    have fills : t.fills = fillsOf call (fill t.taker.key t.maker.key) (seen t count) y := by
+      rw [← fills_are t count y, ← new]
+      rfl
+    change Deal.mk t.c t.after t.pid t.dex.key t.taker.key t.maker.key t.fills = _
+    rw [fills]
     rfl
-  refine ⟨deal ▸ done_, ?_, by rw [new]; exact mret, ?_⟩
+  refine ⟨deal ▸ done_, ?_, by rw [new]; exact mret, ?_, fun p hp => ?_⟩
   · rw [new]
     exact (sat _ List.mem_cons_self).minSize_le
   · rw [new, number, r.number]
     rfl
+  · rw [orders_are t count, List.zipIdx_map] at hp
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+    obtain ⟨_, _, _, _, good⟩ := quotes q hq
+    obtain ⟨-, ⟨_, -, accepted⟩, -, -, -⟩ := good
+    rw [quote_of, ← new] at accepted
+    refine ⟨accepted.real.1, accepted.real.2, accepted.some.1, accepted.some.2, ?_⟩
+    have within := accepted.within
+    by_cases buys : (call.legOf (seen t count) q.1.2).buys = 0
+    · rw [ite_eq_right fun h => h (wide.mpr buys)] at within
+      exact (ite_eq_right (by simp [lineOf, buys])).mpr within
+    · rw [ite_eq_left fun h => buys (wide.mp h)] at within
+      exact (ite_eq_left (by simp [lineOf, buys])).mpr within
 
 end Percolator.Core.Proofs.TradeWithMatcherDone
 
