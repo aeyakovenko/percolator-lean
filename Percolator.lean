@@ -226,6 +226,7 @@ import Percolator.Oracles.Proofs.EwmaOracleNV
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterInit
+import Percolator.Oracle.Impl.AdapterNext
 import Percolator.Oracles.Proofs.AdapterReadU128
 import Percolator.Oracles.Proofs.AdapterRecord
 import Percolator.Oracles.Proofs.AdapterRecordProgram
