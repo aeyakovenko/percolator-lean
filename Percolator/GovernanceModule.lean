@@ -149,12 +149,14 @@ def handleInitGovRealm (input : Ptr) : SolanaM Unit :=
     Err.invalidArgument input)
 
 /-- Op 1 (`LockVoteCoins`), see `lockHandler`. -/
-def handleLockVoteCoins (input : Ptr) : SolanaM Unit := do
-  dsl_entry lockHandler getClockSlot GErr.aliased input
+def handleLockVoteCoins (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly LockCoins.count
+    (fun i => Handler.entry lockHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 2 (`UnlockVoteCoins`), see `unlockHandler`. -/
-def handleUnlockVoteCoins (input : Ptr) : SolanaM Unit := do
-  dsl_entry unlockHandler getClockSlot GErr.aliased input
+def handleUnlockVoteCoins (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly UnlockCoins.count
+    (fun i => Handler.entry unlockHandler getClockSlot GErr.aliased (input := i)) Err.invalidArgument input)
 
 /-- Op 3 (`CreateProposal`), see `proposeHandler`. -/
 def handleCreateProposal (input : Ptr) : SolanaM Unit :=

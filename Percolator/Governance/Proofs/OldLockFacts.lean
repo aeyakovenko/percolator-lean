@@ -1,3 +1,4 @@
+import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.OldSteps
 import Percolator.Governance.Proofs.Propose
 
@@ -40,20 +41,16 @@ theorem sameToken {c : Chain} {mint k : Pubkey} {b : ChainAcct} (token : IsToken
   rw [u64 _ (by omega), u64 _ (by omega), u64 _ (by omega), u64 _ (by omega)]
 
 theorem lock_min {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (bounds : AgaveTxBounds c ms sg ix) (ok : govOk c pid ms sg ix = true) (tag : byteArrayRead ix 0 = 1) :
-    7 ≤ ms.length := by
-  obtain ⟨_, _, step, _⟩ := step_of_old bounds ok
-  obtain ⟨_, _, member, done⟩ := Lock.row_of_step step
-  simp [tag, rows] at member
-  exact Lock.lock_count bounds (member ▸ done)
+    (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (ok : govOk c pid ms sg ix = true)
+    (tag : byteArrayRead ix 0 = 1) : 7 ≤ ms.length := by
+  obtain ⟨d, _, _, rfl, _⟩ := attempt_of_old_exactly Lock.lock_member bounds long tag ok
+  exact d.enough
 
 theorem unlock_min {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (bounds : AgaveTxBounds c ms sg ix) (ok : govOk c pid ms sg ix = true) (tag : byteArrayRead ix 0 = 2) :
-    8 ≤ ms.length := by
-  obtain ⟨_, _, step, _⟩ := step_of_old bounds ok
-  obtain ⟨_, _, member, done⟩ := Lock.row_of_step step
-  simp [tag, rows] at member
-  exact Lock.unlock_count bounds (member ▸ done)
+    (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size) (ok : govOk c pid ms sg ix = true)
+    (tag : byteArrayRead ix 0 = 2) : 8 ≤ ms.length := by
+  obtain ⟨d, _, _, rfl, _⟩ := attempt_of_old_exactly Lock.unlock_member bounds long tag ok
+  exact d.enough
 
 /-- What a successful lock did. `d` is the chain after the transaction. -/
 structure LockStepFacts (c : Chain) (pid : Pubkey) (realm escrow voter voterTok vault : TxAccMeta) (sg : List Pubkey)

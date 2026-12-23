@@ -1,5 +1,5 @@
 import Percolator.Governance.Proofs.Governance
-import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.GovernanceEscrowLedger
 import Percolator.Governance.Proofs.GovernanceKernelWitnesses
 import Percolator.Governance.Abi.Governance
@@ -242,11 +242,11 @@ theorem openRealmPromisesNV_proved : OpenRealmPromisesNV := by
   exact ⟨d, ok⟩
 
 theorem lockPromisesNV_proved : LockPromisesNV := by
-  obtain ⟨c', locked, _⟩ := did_of_old (accounts := lockMs.map (·.key)) lockSig_bounds.1 lockSig_ok (by decide)
-    (op := 1) (by decide) (by simp)
-  obtain ⟨d', unlocked, _⟩ := did_of_old (accounts := unlockMs.map (·.key)) unlockSig_bounds.1 unlockSig_ok (by decide)
-    (op := 2) (by decide) (by simp)
-  exact ⟨abiGovPid, _, _, abiOwnerKey, _, _, _, _, c', d', locked, unlocked⟩
+  obtain ⟨lock, _, _, _, _, _, locked, _⟩ := attempt_of_old_exactly Lock.lock_member lockSig_bounds.1 (by decide)
+    (by decide) lockSig_ok
+  obtain ⟨unlock, _, _, _, _, _, unlocked, _⟩ := attempt_of_old_exactly Lock.unlock_member unlockSig_bounds.1
+    (by decide) (by decide) unlockSig_ok
+  exact ⟨⟨lock, locked⟩, unlock, unlocked⟩
 
 theorem proposePromisesNV_proved : ProposePromisesNV := by
   obtain ⟨d, _, _, _, _, _, ok, _⟩ := attempt_of_old_exactly (c := proposeChain) (pid := abiGovPid) (ms := proposeMs)
@@ -266,7 +266,7 @@ theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
     escrowBytesOnlyOwnerOrVoteLock_proved, escrowBytesOnlyOwnerOrVoteLockNV_proved,
     escrowGenesisAndPreservation_proved, escrowGenesisAndPreservationNV_proved,
     ⟨OpenRealm.whoCan, OpenRealm.effect⟩, openRealmPromisesNV_proved,
-    ⟨Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner, Lock.lockWorks, Lock.unlockWorks, Lock.lockCallsOnlyToken⟩,
+    ⟨Lock.lock_effect, Lock.lock_works, Lock.unlock_effect, Lock.unlock_works⟩,
     lockPromisesNV_proved,
     ⟨Propose.whoCan, Propose.effect⟩, proposePromisesNV_proved⟩
 

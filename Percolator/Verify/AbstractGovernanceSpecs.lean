@@ -1,5 +1,5 @@
 import Percolator.Governance.Proofs.GovDslEq
-import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Propose
 import LeanSVM.Verify.AgaveAuto
@@ -10,9 +10,9 @@ open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SvmPeel
 open Percolator Percolator.GovernanceModule
 namespace Percolator.Verify.AbstractGovernanceSpecs
-open Percolator.Governance.Proofs (Lock.lockCountsEveryCoin Lock.unlockPaysTheOwner Lock.unlockWorks
+open Percolator.Governance.Proofs (Lock.lock_effect Lock.unlock_effect Lock.unlock_works
   OpenRealm.whoCan OpenRealm.effect Propose.whoCan Propose.effect)
-open Percolator.Governance.Audit (LockCountsEveryCoin UnlockPaysTheOwner OpenRealm.WhoCan OpenRealm.Effect
+open Percolator.Governance.Audit (LockCoins.Effect UnlockCoins.Effect OpenRealm.WhoCan OpenRealm.Effect
   Propose.WhoCan Propose.Effect)
 /-! ## 4. Record allocation: System-program calls only -/
 /-- One System-program call: the trace grows by one invocation whose program key is `sysProg.key`. -/
@@ -915,13 +915,13 @@ theorem gov_participation_risk_free :
       handleFinalizeProposal input s = .ok () s' → CpiHandlerFree (handleFinalizeProposal input) ∧
         ∃ n prop ix progId realm mint, parseIxOnly input s = .ok (n, prop, ix, progId) s ∧
         nextCursor prop s = .ok realm s ∧ nextCursor realm s = .ok mint s ∧ Finalized s s' prop realm mint) ∧
-    LockCountsEveryCoin ∧ UnlockPaysTheOwner :=
+    LockCoins.Effect ∧ UnlockCoins.Effect :=
   ⟨OpenRealm.whoCan, OpenRealm.effect, Propose.whoCan, Propose.effect,
     gov_castVote_no_double_vote_and_locks_past_end, gov_finalize_requires_strict_majority_and_window,
-    Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner⟩
+    Lock.lock_effect, Lock.unlock_effect⟩
 /-- The governance program has no mint authority and no treasury: realm setup, proposal creation, voting and
     finalization are CPI-free. A lock and an unlock change only the escrow record and the two token accounts, so not
-    the mint (`LockCountsEveryCoin`, `UnlockPaysTheOwner`). `AllocVoteRecord` invokes only the System
+    the mint (`LockCoins.Effect`, `UnlockCoins.Effect`). `AllocVoteRecord` invokes only the System
     program (`gov_allocVoteRecord_system_only_and_canonical_pda`). -/
 theorem gov_no_mint_authority_or_treasury (input : Ptr) :
     CpiHandlerFree (handleInitGovRealm input) ∧ CpiHandlerFree (handleCreateProposal input) ∧
@@ -958,11 +958,11 @@ macro_rules
     `($[$doc]? theorem $name : $ty := ⟨$[@$parts],*⟩)
 /-- User story: a voter cannot lose tokens. No instruction reduces or redirects another voter's escrow
     (`gov_participation_risk_free`), the single unfreezable vault covers every escrow at once
-    (`gov_escrow_solvency_trace`), the owner can always take the coins out when the lock is over (`unlockWorks`), the
+    (`gov_escrow_solvency_trace`), the owner can always take the coins out when the lock is over (`unlock_works`), the
     program holds no mint authority or treasury (`gov_no_mint_authority_or_treasury`), and record allocation calls
     only the System program (`gov_allocVoteRecord_system_only_and_canonical_pda`). -/
 story_theorem story_gov_voter_cannot_lose_tokens := gov_participation_risk_free ∧ gov_escrow_solvency_trace ∧
-  Lock.unlockWorks ∧ gov_no_mint_authority_or_treasury ∧
+  Lock.unlock_works ∧ gov_no_mint_authority_or_treasury ∧
   gov_allocVoteRecord_system_only_and_canonical_pda
 /-- User story: no vote counts twice. A vote needs the unused record at the one canonical address of
     `(proposal, voter)` and marks it, one key tuple has one canonical address, and allocating that record only
@@ -974,6 +974,6 @@ story_theorem story_gov_no_vote_counts_twice := gov_castVote_no_double_vote_and_
     escrow can exit only once every proposal it voted on is closed for voting. -/
 story_theorem story_gov_majority_and_no_time_attack := gov_finalize_requires_strict_majority_and_window ∧
   strictMajority_iff ∧ gov_castVote_no_double_vote_and_locks_past_end ∧
-  Lock.unlockPaysTheOwner
+  Lock.unlock_effect
 end Percolator.Verify.AbstractGovernanceSpecs
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.AbstractGovernanceSpecs."

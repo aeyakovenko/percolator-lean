@@ -12,7 +12,7 @@ This audit guide documents the formally verified promises for **`Percolator.Gove
   - [`Percolator/Governance/Impl/GovDsl.lean`](Impl/GovDsl.lean) — `Query`, `Scalar`, and `Writes` stages run by Ops 4 and 6–9 (signer/writable checks, post-clock arithmetic/checks, and scalar word writes). Account loading (Op 6 uses `parseSlotsFlat` via `unroll_entry_flat`), duplicate checks, PDA derivations, `u32`/`u8`/pubkey copies, close drains, and CPIs stay in `GovernanceModule.lean`.
 - **Audit Statements (`Audit/`, human-audited — `Audit/ < Impl/`):**
   - [`Percolator/Governance/Audit/OpenRealm.lean`](Audit/OpenRealm.lean) — the two promises about opening a realm.
-  - [`Percolator/Governance/Audit/Lock.lean`](Audit/Lock.lean) — the four promises about locking and unlocking coins, in the words of [`Audit/Vocabulary.lean`](Audit/Vocabulary.lean).
+  - [`Percolator/Governance/Audit/Lock.lean`](Audit/Lock.lean) — the four promises about locking and unlocking coins.
   - [`Percolator/Governance/Audit/Propose.lean`](Audit/Propose.lean) — the two promises about opening a proposal.
   - [`Percolator/Governance/Audit/Governance.lean`](Audit/Governance.lean) — the promises about the other opcodes and about all opcodes together, and the bundle `AllPromises`, in which every promise has a concrete example (`*NV`).
 - **Executable Real-Entrypoint ABI Suite (`Abi/`, 32 `#guard`s):**
@@ -21,7 +21,7 @@ This audit guide documents the formally verified promises for **`Percolator.Gove
   - [`Percolator/Governance/Proofs/GovDslEq.lean`](Proofs/GovDslEq.lean) — Written by ripsolve `port.sh`: each of the Op 0, 4 and 6–9 handlers equals its text before the port (`656b67c0`), for every input and state.
   - [`Percolator/Governance/Proofs/Helpers.lean`](Proofs/Helpers.lean) & [`GovernanceHelpers.lean`](Proofs/GovernanceHelpers.lean) — Exact `dsl_entry` identities, byte-level `patchPassedWord0`/`splAmount` bridge, `derivePda_ok`, `commit_slot_frame`, and `commit_spl_slot_facts`.
   - [`Percolator/Governance/Proofs/Governance.lean`](Proofs/Governance.lean) — Exact `↔` proofs for Op 5 (`FinalizeProposalIff`) and Op 10 (`VetoProposalIff`), and unknown/empty opcode rejection.
-  - [`Percolator/Governance/Proofs/Lock.lean`](Proofs/Lock.lean) & [`LockWorks.lean`](Proofs/LockWorks.lean) — The four lock and unlock promises.
+  - [`Percolator/Governance/Proofs/Lock.lean`](Proofs/Lock.lean) & [`LockWorks.lean`](Proofs/LockWorks.lean), [`LockPromises.lean`](Proofs/LockPromises.lean) — The four lock and unlock promises. [`OldWords.lean`](Proofs/OldWords.lean) says them in the words of the older proofs.
   - [`Percolator/Governance/Proofs/Propose.lean`](Proofs/Propose.lean) — The two promises about opening a proposal.
   - [`Percolator/Governance/Proofs/OldSteps.lean`](Proofs/OldSteps.lean) & [`OldLockFacts.lean`](Proofs/OldLockFacts.lean) — What those promises say in the older one-transaction model (`runGov`), which the promises about all opcodes still use.
   - [`Percolator/Governance/Proofs/OpenRealm.lean`](Proofs/OpenRealm.lean) & [`OldRealmFacts.lean`](Proofs/OldRealmFacts.lean) — The two promises about opening a realm, and what they say in the older model.
@@ -63,7 +63,7 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 | 3 | Dispatch | `GovernanceRejectsUnknownOpcode` | `GovernanceRejectsUnknownOpcodeNV` | Empty instruction data (`ix.size = 0`) and every opcode `≥ 11` reject with zero account mutation. |
 | 4 | All Ops 0–10 + unknown | `EscrowBytesOnlyOwnerOrVoteLock` | `EscrowBytesOnlyOwnerOrVoteLockNV` | Across ALL GovernanceModule opcodes (0–10 + unknown), a live `VoteEscrow`'s bytes never change unless its owner signed (`e0.owner ∈ sg`) via `Lock` (Op 1), `Unlock` (Op 2), `Close` (Op 7, empty & unlocked), or `CastVote` (Op 4, preserving `magic`, `realm`, `owner`, and `amount` with monotonic `e0.unlockSlot ≤ e'.unlockSlot`). |
 | 5 | Genesis + All Ops 0–10 | `EscrowGenesisAndPreservation` | `EscrowGenesisAndPreservationNV` | (1) Genesis: under `GovTxBounds`, passing Op 0 (`InitGovRealm`) with funded realm & vault (`lamports ≠ 0`), non-native vault (`splIsNative = 0`), and zero initial escrow contributions (`∀ k, escrowContrib ... = 0`) establishes `RealmEscrowSolvent`. (2) Preservation: EVERY GovernanceModule op (0–10 + unknown) under `GovTxBounds`, `escAuth ∉ sg`, and `NoEscrowPdaCollision` (no distinct `GovRealm`-shaped account in `ms` with matching owner, size, and `GOV_REALM_MAGIC` colliding on `escAuth`) preserves `RealmEscrowSolvent` (`SPL(realm.escrowVault) ≥ Σ live escrow.amount`). Witness directly instantiates both `.1` (Genesis) and `.2` (Preservation). |
-| 6 | Ops 1 and 2 `LockVoteCoins`, `UnlockVoteCoins` | `LockPromises` (`Audit/Lock.lean`) | `LockPromisesNV` | (1) A lock that succeeds moves exactly the amount from the voter's token account into the vault of the realm and adds it to the voter's escrow; nothing else changes. (2) An unlock that succeeds was signed by the owner after the lock ended, and pays exactly the amount, which the escrow held; nothing else changes. (3) A voter can always lock coins that they own. (4) When the lock is over, the owner can always take out any part of the escrow. (3) and (4) assume what SPL Token asks for (`SplTransferFacts`). (5) Each makes exactly one call of another program, a transfer by SPL Token. |
+| 6 | Ops 1 and 2 `LockVoteCoins`, `UnlockVoteCoins` | `LockPromises` (`Audit/Lock.lean`) | `LockPromisesNV` | (1) A lock that succeeds moves exactly the amount from the voter's token account into the vault of the realm and adds it to the voter's escrow; nothing else changes. (2) An unlock that succeeds was signed by the owner after the lock ended, and pays exactly the amount, which the escrow held; nothing else changes. (3) A voter can always lock coins that they own. (4) When the lock is over, the owner can always take out any part of the escrow. (3) and (4) assume what SPL Token asks for (`SplTransferFacts`). (1) and (2) also say that the only call of another program is one transfer by SPL Token. Each op takes exactly the accounts that it names. |
 | 7 | Op 3 `CreateProposal` | `ProposePromises` (`Audit/Propose.lean`) | `ProposePromisesNV` | (1) Exactly when a proposal can be opened: anyone can, at any time, in an unused account of this program that signs, for one of the four kinds that exist. The instruction takes exactly three accounts. (2) The new proposal holds exactly what the instruction says, has no votes, and can be voted on for the whole voting period of its realm. Its number is the next one of the realm. Nothing else changes and no other program is called. |
 | 8 | Op 0 `InitGovRealm` | `OpenRealmPromises` (`Audit/OpenRealm.lean`) | `OpenRealmPromisesNV` | (1) Exactly when a realm can be opened: an unused account of this program that signs, a mint without freeze authority, a voting period above 0, and a vault that only this program can move coins out of. The vault has no delegate and no close authority, is not wrapped SOL, and belongs to an address that is different for every realm. The instruction takes exactly four accounts. (2) The new realm holds what was given, and its first proposal gets the number 0. Nothing else changes and no other program is called. |
 
@@ -72,11 +72,11 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 ## Certified Binary, LiteSVM & Axiom Verification Summary
 
 - **Certified sBPF v3 Binary (`build/governance_module.so`):**
-  - Size: `30,376` bytes (`.text`: `30,040` B, `.rodata`: `0` B, `3,755` instructions, `0` heap bytes)
+  - Size: `30,584` bytes (`.text`: `30,248` B, `.rodata`: `0` B, `3,781` instructions, `0` heap bytes)
   - Strict compiler certification: `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`144` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites)
-  - SHA-256: `b1e2469f9eada39feb7630477a9685a60d40e3ec93b61f410b78aa669ad70379` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
+  - SHA-256: `9a886724cbc6ac0e96d5336b7739d0aead5e16336e32318998f9ac0b372a679e` (pinned in `Percolator/Verify/TypedCertifiedGovernanceModule.lean`)
 - **LiteSVM Integration Tests (`svm-runner`):**
-  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`b1e2469f...`) + `incentives_module.so` (`95884637...`) pair.
+  - `boring_79_governance_veto_pending_activation` — **PASS** against the exact certified `governance_module.so` (`9a886724...`) + `incentives_module.so` (`95884637...`) pair.
   - `boring_79` also covers Op 8 `CloseVoteRecord` after Op 9 purges the proposal and its address is re-funded with `890,880` lamports: the record's rent reaches `dest`.
   - `boring_86_incentives_submit_watermark_protection` — **PASS** against the exact certified pair.
 - **Executable Real-Entrypoint ABI Suite (`Percolator/Governance/Abi/Governance.lean`):**
@@ -91,11 +91,11 @@ Master theorem: `Percolator.Governance.Proofs.audit_complete : Percolator.Govern
 
 | Layer | Files | Total Lines | Code LOC | Role |
 |---|---|---|---|---|
-| `Impl/` | `Layout.lean`, `Handlers.lean`, `OpenRealm.lean`, `Lock.lean`, `Propose.lean`, `GovDsl.lean` | 902 | 642 | Human-audited: layouts, declared handlers, consumer contracts, the stages of the opcodes that are not one declared handler yet |
-| `ProgImpl` | `GovernanceModule.lean` | 295 | 195 | Deployed dispatcher (declared handlers for Ops 0, 1, 2, 3, 5 and 10, and 5 staged handlers) |
-| `Audit/` | `Vocabulary.lean`, `OpenRealm.lean`, `Lock.lean`, `Propose.lean`, `Governance.lean` | 519 | 342 | Human-audited promises, each with a concrete example (**`Audit / Impl = 0.53x`** code LOC) |
+| `Impl/` | `Layout.lean`, `Handlers.lean`, `OpenRealm.lean`, `Lock.lean`, `Propose.lean`, `GovDsl.lean` | 918 | 654 | Human-audited: layouts, declared handlers, consumer contracts, the stages of the opcodes that are not one declared handler yet |
+| `ProgImpl` | `GovernanceModule.lean` | 298 | 198 | Deployed dispatcher (declared handlers for Ops 0, 1, 2, 3, 5 and 10, and 5 staged handlers) |
+| `Audit/` | `OpenRealm.lean`, `Lock.lean`, `Propose.lean`, `Governance.lean` | 452 | 287 | Human-audited promises, each with a concrete example (**`Audit / Impl = 0.44x`** code LOC) |
 | `Abi/` | `Abi/Governance.lean` | 325 | 251 | 32 executable real-entrypoint `#guard` tests |
-| `Proofs/` | 18 files | 9,880 | 9,333 | Machine-verified proofs, no human read required |
+| `Proofs/` | 20 files | 10,273 | 9,625 | Machine-verified proofs, no human read required |
 
 ---
 

@@ -9,7 +9,7 @@ namespace Percolator.Verify.PromiseGovernanceAndIncentives
 
 open Percolator.Verify.AbstractExitGame Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Verify.AbstractIncentivesSpecs
-open Percolator.Governance.Proofs (Lock.lockCountsEveryCoin Lock.lockWorks Lock.unlockPaysTheOwner Lock.unlockWorks)
+open Percolator.Governance.Proofs (Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works)
 
 /-! ## 1. Governance escrow as an exit game -/
 
@@ -142,8 +142,8 @@ theorem inc_claim_ledger_witness : ∃ minted : Nat → Nat,
 /-- Escrow owners can exit the model with full principal after the voting deadline.
     The lock and unlock promises are those of `Governance/Audit/Lock.lean`. -/
 story_theorem gov_lock_vote_unlock_promise := govExit_contract ∧ govExit_value ∧ gov_vote_then_full_exit ∧
-  gov_vote_lock_bounded ∧ Lock.lockCountsEveryCoin ∧ Lock.lockWorks ∧
-  gov_castVote_no_double_vote_and_locks_past_end ∧ Lock.unlockPaysTheOwner ∧ Lock.unlockWorks ∧
+  gov_vote_lock_bounded ∧ Lock.lock_effect ∧ Lock.lock_works ∧
+  gov_castVote_no_double_vote_and_locks_past_end ∧ Lock.unlock_effect ∧ Lock.unlock_works ∧
   gov_closeVoteEscrow_owner_signed_and_drains ∧ gov_escrow_solvency_trace ∧ gov_no_mint_authority_or_treasury
 
 /-- A vote consumes its record once and extends the lock. The veto and tally

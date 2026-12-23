@@ -282,8 +282,8 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     rw [hTag] at hDisp
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · exact openRealm_min hB.1 hPos hOk
-    · exact lock_min hB.1 hOk
-    · exact unlock_min hB.1 hOk
+    · exact lock_min hB.1 hPos hOk
+    · exact unlock_min hB.1 hPos hOk
     · exact propose_min hB.1 hPos hOk
     · intro hOp
       rw [hOp] at hDisp

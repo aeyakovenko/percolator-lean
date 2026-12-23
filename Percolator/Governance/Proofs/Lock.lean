@@ -1,5 +1,7 @@
-import Percolator.Governance.Audit.Lock
 import LeanSVM.Verify.DslAuto
+import LeanSVM.Verify.HandlerMeets
+import Percolator.Governance.Audit.Lock
+import Percolator.Governance.Proofs.OldWords
 
 /-!
 # Proofs of `Governance/Audit/Lock.lean`
@@ -147,6 +149,14 @@ theorem ran_long {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handl
   obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from h safe bound bounds same stack now none run fits
   exact long
 
+theorem lock_eq : handleLockVoteCoins =
+    exactly 7 (Handler.entry lockHandler getClockSlot GErr.aliased) Err.invalidArgument :=
+  funext fun _ => DslEvent.verifiedBody_eq _ _
+
+theorem unlock_eq : handleUnlockVoteCoins =
+    exactly 8 (Handler.entry unlockHandler getClockSlot GErr.aliased) Err.invalidArgument :=
+  funext fun _ => DslEvent.verifiedBody_eq _ _
+
 /-- The body of `UnlockPaysTheOwner`. -/
 def UnlockDid (pid : Pubkey) (signers : List Pubkey) (data : ByteArray) (c c' : Chain)
     (realm escrow owner coins mint vault authority tokenProgram : Pubkey) : Prop :=
@@ -158,16 +168,6 @@ def UnlockDid (pid : Pubkey) (signers : List Pubkey) (data : ByteArray) (c c' : 
   IsEscrow pid c escrow ∧ old.realm = realm ∧ old.owner = owner ∧ old.unlockSlot ≤ c.slot ∧ amount ≤ old.amount ∧
   escrowAt c' escrow = { old with amount := old.amount - amount } ∧
   OnlyData c c' escrow ∧ OnlyChanges c c' [escrow, coins, vault]
-
-theorem lock_count {ms : List TxAccMeta} {signers : List Pubkey} {data : ByteArray} {pid : Pubkey} {c c' : Chain}
-    {calls : List CpiCall} (bounds : AgaveTxBounds c ms signers data)
-    (ran : RanCalling handleLockVoteCoins c ms signers data pid c' calls) : 7 ≤ ms.length :=
-  (Handler.ran lockHandler (lock_safe _) (lock_bounded _) bounds ran).1
-
-theorem unlock_count {ms : List TxAccMeta} {signers : List Pubkey} {data : ByteArray} {pid : Pubkey} {c c' : Chain}
-    {calls : List CpiCall} (bounds : AgaveTxBounds c ms signers data)
-    (ran : RanCalling handleUnlockVoteCoins c ms signers data pid c' calls) : 8 ≤ ms.length :=
-  (Handler.ran unlockHandler (unlock_safe _) (unlock_bounded _) bounds ran).1
 
 /-- An escrow is no token account: the sizes differ. -/
 theorem escrow_apart {c c' : Chain} {mint src dst auth k : Pubkey} {amount : UInt64}
@@ -191,6 +191,8 @@ theorem unlock_all {pid : Pubkey} {signers : List Pubkey} {data : ByteArray} {c 
   obtain ⟨ms, calls, handler, names, bounds, member, done⟩ := ran_row did
   simp [rows] at member
   subst member
+  rw [unlock_eq] at done
+  replace done := (RanCalling.exactly bounds done).2
   have long := ran_long unlockHandler (unlock_safe _) (unlock_bounded _) bounds done
   obtain ⟨count, v, new, saw, sat, read, computed, _, moved⟩ := Handler.ran_transfer unlockHandler (unlock_safe _)
     (unlock_bounded _) (spl := unlockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) bounds done
@@ -243,12 +245,16 @@ theorem lockCallsOnlyToken : LockCallsOnlyToken := by
   rcases op with op | op
   · simp [rows, op] at member
     subst member
+    rw [lock_eq] at done
+    replace done := (RanCalling.exactly bounds done).2
     obtain ⟨_, _, _, _, _, _, _, _, classic, ⟨made, one, is⟩, _⟩ := Handler.ran_transfer lockHandler (lock_safe _)
       (lock_bounded _) (spl := lockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) bounds done
       (by decide) (fun _ => ⟨(by decide : (1 : Fin 7) ≠ 3), (by decide : (1 : Fin 7) ≠ 5)⟩)
     exact ⟨made, _, _, one, (eq_of_beq classic : _ = splTokenProgId) ▸ is.1, is.2.2⟩
   · simp [rows, op] at member
     subst member
+    rw [unlock_eq] at done
+    replace done := (RanCalling.exactly bounds done).2
     obtain ⟨_, _, _, _, _, _, _, _, classic, ⟨made, one, is⟩, _⟩ := Handler.ran_transfer unlockHandler
       (unlock_safe _) (unlock_bounded _) (spl := unlockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl)
       bounds done (by decide) (fun _ => ⟨(by decide : (1 : Fin 8) ≠ 5), (by decide : (1 : Fin 8) ≠ 3)⟩)
@@ -262,6 +268,8 @@ theorem lockCountsEveryCoin : LockCountsEveryCoin := by
   obtain ⟨ms, calls, handler, names, bounds, member, done⟩ := ran_row did
   simp [rows] at member
   subst member
+  rw [lock_eq] at done
+  replace done := (RanCalling.exactly bounds done).2
   have long := ran_long lockHandler (lock_safe _) (lock_bounded _) bounds done
   obtain ⟨count, v, new, saw, sat, read, computed, _, moved⟩ := Handler.ran_transfer lockHandler (lock_safe _)
     (lock_bounded _) (spl := lockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) bounds done
