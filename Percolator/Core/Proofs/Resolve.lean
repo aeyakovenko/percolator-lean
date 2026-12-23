@@ -15,6 +15,13 @@ open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl
 open Percolator.Core.Impl.Resolve Percolator.Core.Impl.Claim
 
+/-- lean-svm's `query_ok` without `exists_const`: with it `simp` leaves helper lemmas that the hygiene audit rejects. -/
+macro "reads_ok" "[" defs:Lean.Parser.Tactic.simpLemma,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [Query.query_bind, Query.query_pure, Query.check_ok, Query.ixLen, Query.argByteAt,
+    Query.same, Query.byte, Query.word, Query.key_account, Query.key_field, Except.ok.injEq, exists_eq_left,
+    exists_eq_left', exists_and_left, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true, Bool.and_eq_true,
+    bne_iff_ne, $defs,*] $(loc)?)
+
 /-! ### The first word of a market -/
 
 private theorem u32_pair_eq_bytes (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
@@ -131,11 +138,11 @@ theorem handOn_ok (m : Rec.Market) (h : Home) :
     by_cases buf : m.bufferAuth = Pubkey.zero <;>
     simp only [Percolator.Core.Impl.handOn, Room, settled, Percolator.Core.Audit.Resolve.handOn, looseBuffer, Fits,
       done, ins, buf, Scalar.eval_ok_bind, Scalar.eval_ok_pure, add_ok, decide_true, decide_false, Bool.not_true,
-      Bool.not_false, Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, beq_self_eq_true, beq_iff_eq,
+      Bool.not_false, Bool.and_true, Bool.and_false, beq_self_eq_true, beq_iff_eq,
       ↓reduceIte, Bool.false_eq_true]
-  all_goals simp only [ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte, ite_self, and_assoc,
-    exists_and_left, exists_eq_left, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero, UInt64.zero_add, zero,
-    Nat.add_zero, Nat.zero_add, forall_const, true_implies, false_implies, true_and, ins, done, buf]
+  all_goals simp only [ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte, and_assoc,
+    exists_and_left, exists_eq_left, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero, zero,
+    Nat.add_zero, forall_const, false_implies, true_and, ins, done, buf]
   all_goals
     have b1 := UInt64.toNat_lt m.realizedPool
     have b2 := UInt64.toNat_lt m.insurance
@@ -193,16 +200,17 @@ def seen (d : ResolveCall) : Impl.Resolve.Seen :=
     d.mkt.before.realizedPool, d.mkt.before.insurance, d.mkt.before.buffer, d.mkt.before.rewardAccrued,
     decide (d.mkt.before.insuranceAuth = Pubkey.zero), decide (d.mkt.before.bufferAuth = Pubkey.zero)⟩
 
-theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
+private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
     (read : (resolve d.c.slot).read.eval d.inputs = .ok v) : v = seen d := by
   simp only [resolve] at read
-  query_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
+  reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
     Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
     Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word] at read
-  exact read.2.2.2.symm
+  obtain ⟨_, _, _, value⟩ := read.2.2.2
+  exact value.symm
 
-theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
+private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
     d.metas.length = 1 ∧ d.Distinct ∧ (d.mkt.writable ∧ MarketAt d.mkt.old d.pid) ∧
     UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
     (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
@@ -222,7 +230,7 @@ theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
     constructor
     · rintro ⟨v, read, -⟩
       simp only [resolve] at read
-      query_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
+      reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word] at read
@@ -230,11 +238,11 @@ theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
       exact ⟨len, status, a, b, c, e, f⟩
     · rintro ⟨len, status, a, b, c, e, f⟩
       simp only [resolve]
-      query_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
+      reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
         Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued,
         Rec.Market.q.insuranceAuth, Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, word]
-      exact ⟨_, ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, rfl⟩, rfl⟩
+      exact ⟨_, ⟨len, status, ⟨⟨⟨⟨a, b⟩, c⟩, e⟩, f⟩, default, default, default, rfl⟩, rfl⟩
   constructor
   · rintro ⟨count, distinct, sat, v, w, read, done⟩
     obtain ⟨len, status, empty⟩ := reads.mp ⟨v, read, resolve_reads d v read⟩
@@ -296,7 +304,8 @@ theorem resolve_written (m : Rec.Market) (maxFront : UInt16) (same : maxFront = 
       .rewardAccrued (settled (resolvedOf m)).rewardAccrued].foldl
         (fun x q => Rec.Market.Put.apply q x) m) = settled (resolvedOf m) := by
   rw [min_eq_pick, same]
-  simp only [List.foldl_cons, List.foldl_nil, Rec.Market.Put.apply, resolvedOf, settled, Percolator.Core.Audit.Resolve.handOn]
+  simp only [List.foldl_cons, List.foldl_nil, Rec.Market.Put.apply, resolvedOf, settled,
+    Percolator.Core.Audit.Resolve.handOn]
   by_cases done : m.totalPosPnl = 0 <;> by_cases ins : m.insuranceAuth = Pubkey.zero <;>
     simp only [done, ins, ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte] <;> rfl
 
@@ -321,12 +330,12 @@ theorem settled_sum (m : Rec.Market) (room : m.totalPosPnl = 0 → Room m) :
     have none : (0 : UInt64).toNat = 0 := rfl
     unfold Percolator.Core.Audit.Resolve.handOn
     by_cases ins : m.insuranceAuth ≠ Pubkey.zero
-    · simp only [Room, Fits, if_pos ins] at room ⊢
+    · simp only [Room, Fits, ite_eq_left ins] at room ⊢
       have one : (m.insurance + m.realizedPool).toNat = m.insurance.toNat + m.realizedPool.toNat :=
         toNat_add_of _ _ (by omega)
       rw [toNat_add_of _ _ (by omega), one, rest, none]
       omega
-    · simp only [Room, Fits, if_neg ins] at room ⊢
+    · simp only [Room, Fits, ite_eq_right ins] at room ⊢
       have one : (m.rewardAccrued + m.realizedPool).toNat = m.rewardAccrued.toNat + m.realizedPool.toNat :=
         toNat_add_of _ _ (by omega)
       have two : (m.rewardAccrued + m.realizedPool + m.insurance).toNat =
