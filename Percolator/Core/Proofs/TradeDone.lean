@@ -74,9 +74,9 @@ def purseOf (c : Chain) (p : Pubkey) : Purse :=
   let h := portfolioAt c p
   ⟨h.capital, h.totalLockedMm, h.totalMm, h.totalIm, ⟨0, 0, 0, 0, false⟩⟩
 
-/-- One fill as the calculation takes it. `d.a` is the taker. Mode 4: "only reduce" is checked in the header. -/
+/-- One fill as the calculation takes it. `d.a` is the taker. "Only reduce" is checked in the header. -/
 def offerOf (d : Deal) (f : Fill) : Offer :=
-  ⟨termsOf (f.m d.before), ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩, bookOf (f.m d.before), f.buyer = d.a,
+  ⟨termsOf (f.m d.before), ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩, bookOf (f.m d.before), f.buyer = d.a,
     read d.before d.a f.market, read d.before d.b f.market⟩
 
 /-! ### The header checks -/

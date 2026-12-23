@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.TradeWorks
 
 /-! # Two traders who reduce are never refused (trade sentence 23b)
 
-`reduces`: in mode 1 a fill works if both hold the quantity and can pay their losses. At the mark price that is all,
+`reduces`: a fill works if both hold the quantity and can pay their losses. At the mark price that is all,
 whatever the margins are and however old the prices are. At any other price, the one who pays the difference must have
 young prices and be able to afford it. -/
 namespace Percolator.Core.Proofs.TradeReduces
@@ -255,7 +255,7 @@ theorem purse_works {t : Terms} {wide : Bool} {s : Side} {m : Pool} {p : Purse} 
     omega
 
 /-- A fill in which both only close always works, whatever the traders have in other markets. -/
-theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : InLimits t m) (mode : o.mode = 1)
+theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : InLimits t m)
     (some : 0 < o.qty) (high : o.price.toNat ≤ 10 ^ 12)
     (sides : a.long = 0 ∧ b.short = 0) (units : a.short ≤ m.short.units ∧ b.long ≤ m.long.units)
     (holdA : o.qty.toNat ≤ TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat)
@@ -473,10 +473,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
       if b.long + b.short = 0 then 0 else 1) e).eval = .ok (m.openLegs - (1 + 1)) := by
     rw [ite_eq_right posA, ite_eq_right posB]
     exact h8 e
-  have c1 : (decide (0 < o.qty) && allowed o.mode o.qty heldShort heldLong) = true := by
-    rw [mode, decide_eq_true some, Bool.true_and, allowed_iff]
-    exact ⟨by decide, fun h => absurd h (by decide), fun _ => ⟨geS, geL⟩, fun h => absurd h (by decide),
-      fun h => absurd h (by decide)⟩
+  have c1 : decide (0 < o.qty) = true := decide_eq_true some
   refine ⟨⟨long, short, pool, openCount, money'.fees, money'.premium⟩, a',
     ⟨debtA, freedA, money'.buyerGets, money'.buyerPays, (decide (maxGap < Impl.Settle.excess (price') t.mark +
       Impl.Settle.excess t.mark (price')) && decide (money'.buyerGets < money'.buyerPays))⟩, b',
@@ -495,7 +492,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
     only outside the band. -/
 theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {m : Book} {a b : Position}
     {p q : Purse}
-    (limits : InLimits t m) (mode : o.mode = 1) (some : 0 < o.qty) (high : o.price.toNat ≤ 10 ^ 12)
+    (limits : InLimits t m) (some : 0 < o.qty) (high : o.price.toNat ≤ 10 ^ 12)
     -- both hold the quantity, on the right side
     (sides : a.long = 0 ∧ b.short = 0) (units : a.short ≤ m.short.units ∧ b.long ≤ m.long.units)
     (holdA : o.qty.toNat ≤ TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat)
@@ -534,7 +531,7 @@ theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o :
         omega
       · omega
   dsimp only at most
-  obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ := fill_reduces limits mode some high sides units holdA holdB
+  obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ := fill_reduces limits some high sides units holdA holdB
     owed legs (by omega)
   have dA := redA.debt
   have dB := redB.debt
@@ -543,7 +540,7 @@ theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o :
   have gA := redA.money.1
   have gB := redB.money.1
   -- the credit can be computed: the pool's money stays countable
-  obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, book, -⟩ := (Proofs.TradeFill.fill_ok whole).parts
+  obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ := (Proofs.TradeFill.fill_ok whole).parts
   have lockA := partsA.parts.1
   have lockB := partsB.parts.1
   have most' : ta.debt.toNat ≤ p.free.toNat ∧ tb.debt.toNat ≤ q.free.toNat := by omega
