@@ -83,7 +83,7 @@ theorem fall_portfolio {c c' : Chain} {pid x v : Pubkey} (was : PortfolioOf c pi
     rw [only]
   exact congrArg Pubkey.w3 owner
 
-theorem fall_market {c c' : Chain} {pid x v : Pubkey} (was : MarketOf c pid x v)
+theorem fall_market {c c' : Chain} {v : Pubkey}
     (owner : (c'.acctOrEmpty v).owner = (c.acctOrEmpty v).owner)
     (key : (marketAt c' v).oracleAuth = (marketAt c v).oracleAuth) : tokens c v ≤ tokens c' v :=
   fall_none owner (congrArg Pubkey.w2 key)
@@ -167,7 +167,7 @@ theorem trade_noFall {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   by_cases traded : v ∈ d.fills.map (·.market)
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     obtain ⟨account, m, now⟩ := market_after done mem
-    exact fall_market (done.markets f mem).1 account.1 ((congrArg Rec.Market.oracleAuth now).trans rfl)
+    exact fall_market account.1 ((congrArg Rec.Market.oracleAuth now).trans rfl)
   by_cases theirs : v ∈ matcher
   · refine Nat.le_trans (Nat.le_of_eq (ite_eq_right fun token => ?_)) (Nat.zero_le _)
     exact token.elim (done.plain v theirs).1 (done.plain v theirs).2
@@ -188,7 +188,7 @@ theorem trade {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex p 
 
 open Percolator.Core.Proofs.TakeoverDone in
 /-- **Op 15**, whoever signs. -/
-theorem takeover {h : Hit} (done : Done h) {dex p : Pubkey} (is : PortfolioOf h.before h.pid dex p) :
+theorem takeover {h : TakeoverText.Hit} (done : Done h) {dex p : Pubkey} (is : PortfolioOf h.before h.pid dex p) :
     Mine h.pid dex p h.before h.after := by
   obtain ⟨_, _, _, _, _, _, _, -, -, -, account, market, loser, taker, rest⟩ := done.calculation
   have one : ∀ {q w y}, Side h q w y → PortfolioOf h.before h.pid h.dex q →
@@ -207,7 +207,7 @@ theorem takeover {h : Hit} (done : Done h) {dex p : Pubkey} (is : PortfolioOf h.
     intro v
     by_cases m : v = h.market
     · subst m
-      exact fall_market done.records.2.2 account.1 ((congrArg Rec.Market.oracleAuth market).trans rfl)
+      exact fall_market account.1 ((congrArg Rec.Market.oracleAuth market).trans rfl)
     by_cases l : v = h.loser
     · subst l
       obtain ⟨now, only⟩ := one loser done.records.1

@@ -55,7 +55,7 @@ theorem trade {d : Deal} {matcher : List Pubkey} (done : Done d matcher) :
     · exact absurd owner (done.plain k theirs).1
 
 /-- **Op 15.** -/
-theorem takeover {h : TakeoverDone.Hit} (done : TakeoverDone.Done h) :
+theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) :
     OneDex h.pid h.before h.after ∧ TokensStay h.before h.after := by
   obtain ⟨_, _, _, _, _, _, _, -, -, -, account, market, loser, taker, rest⟩ := done.calculation
   obtain ⟨isLoser, isTaker, isMarket⟩ := done.records

@@ -269,7 +269,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     exact fall_portfolio is now header
   · have was := ((sane.2.1 _ is).2.2.2 l inside).1
     have still := (Proofs.PortfolioSane.market_iff which happ l.market).mpr was
-    refine fall_market was (still.1.trans was.1.symm) ?_
+    refine fall_market (still.1.trans was.1.symm) ?_
     have sides := Proofs.PortfolioAgain.only_sides which happ inside
     unfold OnlyMoneyAndSides at sides
     rw [sides]
@@ -314,7 +314,7 @@ theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
       by_cases m : v = mkt.key
       · subst m
         have was : MarketOf d.c d.pid dex mkt.key := dead.2.1
-        refine fall_market was (market.1.trans was.1.symm) ?_
+        refine fall_market (market.1.trans was.1.symm) ?_
         have sides : marketAt r.after mkt.key = _ := theirs.1
         rw [sides]
         rfl

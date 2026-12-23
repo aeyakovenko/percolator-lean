@@ -118,7 +118,7 @@ private theorem takeover_total {t : Impl.TradeStep.Terms} {feeBps asks gains oth
 
 open Percolator.Core.Proofs.TakeoverDone Percolator.Core.Proofs.TradeDone in
 /-- **Op 15.** -/
-theorem takeover {h : Hit} (done : TakeoverDone.Done h) {sg : List Pubkey} {dex k : Pubkey}
+theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) {sg : List Pubkey} {dex k : Pubkey}
     (is : MarketOf h.before h.pid dex k) : Stays sg h.before h.after k := by
   obtain ⟨gains, other, m', x', y', p', q', -, -, run, -, market, -, -, rest⟩ := done.calculation
   by_cases here : k = h.market
