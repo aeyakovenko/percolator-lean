@@ -326,9 +326,13 @@ theorem example_allowed (kind : PoolKind) (funded : Bool) :
   have address : AtCanonical (example_ kind funded).seeds insPid (poolKey kind) := by
     cases kind
     · cases funded
-      all_goals exact ⟨254, by unfold CanonicalBump; decide +kernel⟩
+      all_goals exact ⟨254, by
+        unfold CanonicalBump
+        decide +kernel⟩
     · cases funded
-      all_goals exact ⟨253, by unfold CanonicalBump; decide +kernel⟩
+      all_goals exact ⟨253, by
+        unfold CanonicalBump
+        decide +kernel⟩
   refine ⟨onChain, ?_, by
     cases kind
     all_goals cases funded

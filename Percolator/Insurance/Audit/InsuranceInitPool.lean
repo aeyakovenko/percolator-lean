@@ -56,7 +56,7 @@ def Allowed : Prop :=
   d.mkt.before.dex = d.dex.key ∧ d.authority = d.pool.key ∧
   d.dex.before.quoteMint = d.mint.key ∧ d.mint.old.owner = splTokenProgId ∧
   d.cooldown.toNat ≤ 1_512_000 ∧ d.delay.toNat ≤ 1_512_000 ∧
-  -- there is no pool yet at this address; SOL sent there before does not stand in the way
+  -- there is no pool yet at this address, and SOL sent there before does not stand in the way
   AtCanonical d.seeds d.pid d.pool.key ∧ d.pool.writable ∧ Unused d.pool ∧
   CanPay d.payer (missing d.c.rent d.pool Pool.size) ∧
   d.sys.key = systemProgId
