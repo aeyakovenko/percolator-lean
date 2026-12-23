@@ -31,6 +31,10 @@ impl P {
     }
     /// `kind` 0 = insurance pool, 1 = buffer pool.
     fn with(delay: u64, kind: u8) -> P {
+        P::front(delay, kind, None)
+    }
+    /// `front`: the share of the insurance fund the market may lend to winners, in basis points.
+    fn front(delay: u64, kind: u8, front: Option<u16>) -> P {
         let mut svm = mainnet_svm();
         let (prog, ins) = (Address::new_unique(), Address::new_unique());
         let load = |n: &str| std::fs::read(repo_root().join("build").join(n)).unwrap();
@@ -52,7 +56,7 @@ impl P {
         let (pool, pbump) = derive_pool_kind(&ins, &mkt, 0, delay, kind);
         let (ia, ba) = if kind == 0 { (Some(pool), None) } else { (None, Some(pool)) };
         send_ok(&mut svm, ix_create_market_full_buf(prog, dex, mkt, mint, admin.pubkey(), admin.pubkey(), 100 * U,
-            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, None, ia, ba),
+            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, front, ia, ba),
             &payer, &[&payer, &admin]);
         send_ok(&mut svm, ix_ins_init_pool_kind(ins, pool, payer.pubkey(), mkt, dex, mint, prog, pbump, 0,
             2_500_000, delay, kind), &payer, &[&payer]);
@@ -257,4 +261,148 @@ fn pool_queue_p5_resolved_market_that_had_positions() {
     let ix = ix_claim_resolved(p.prog, p.dex, p.mkt, traders[0].1);
     println!("RESULT p5 winner claims afterwards: {}", send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer]).is_ok());
     show(&p, "after the claim");
+}
+
+/// A market that lent insurance to a winner is wound down and resolved while the loser is solvent.
+/// `settle_first`: refresh the loser before the wind-down (the control).
+fn lent_then_resolved(settle_first: bool) -> (u64, u64) {
+    let mut p = P::front(D, 0, Some(10_000));
+    let a = p.lp(100 * U);
+    let mut t = Vec::new();
+    for dep in [200 * U, 1000 * U] {
+        let kp = Keypair::new();
+        p.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut p.svm, &p.mint, &kp.pubkey(), dep);
+        let pfl = create_prog_acc(&mut p.svm, &p.prog, PFL_SIZE);
+        send_ok(&mut p.svm, ix_init_portfolio(p.prog, p.dex, pfl, kp.pubkey()), &p.payer, &[&p.payer, &kp]);
+        send_ok(&mut p.svm, ix_deposit_collateral(p.prog, p.dex, pfl, kp.pubkey(), tok, p.mint, p.vault,
+            TOKEN_PROGRAM_ID, dep), &p.payer, &[&p.payer, &kp]);
+        t.push((kp, pfl));
+    }
+    let ix = ix_trade(p.prog, p.dex, p.mkt, t[0].1, t[0].0.pubkey(), t[1].1, t[1].0.pubkey(), 0, 10 * U);
+    send_ok(&mut p.svm, ix, &p.payer, &[&p.payer, &t[0].0, &t[1].0]);
+    let admin = p.admin.insecure_clone();
+    let (prog, mkt, dex) = (p.prog, p.mkt, p.dex);
+    step_oracle(&mut p.svm, prog, mkt, &admin, 108 * U, &p.payer);
+    let tag = if settle_first { "loser refreshed first" } else { "loser never refreshed" };
+    let show = |p: &P, what: &str| println!("RESULT p6 [{tag}] {what}: insurance {} fronted {} status {}",
+        read_u64(&p.svm, &p.mkt, MKT_INSURANCE), read_u64(&p.svm, &p.mkt, MKT_INS_FRONTED),
+        read_u8(&p.svm, &p.mkt, MKT_STATUS));
+    let mut go = |p: &mut P, ix: Instruction, what: &str| {
+        p.svm.expire_blockhash();
+        let r = send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer]);
+        println!("RESULT p6 [{tag}] {what}: {}", r.map(|_| "ok".to_string()).unwrap_or_else(|e|
+            e.split("InstructionError(").nth(1).and_then(|r| r.split("),").next()).unwrap_or("?").to_string()));
+    };
+    go(&mut p, ix_refresh_leg(prog, dex, mkt, t[0].1, false), "winner refresh");
+    show(&p, "after the winner");
+    if settle_first {
+        go(&mut p, ix_refresh_leg(prog, dex, mkt, t[1].1, false), "loser refresh");
+        show(&p, "after the loser");
+    }
+    // Nobody has published a price for longer than the market allows: anybody may start the wind-down.
+    let now = get_slot(&p.svm);
+    p.at(now + 600);
+    send_ok(&mut p.svm, ix_start_wind_down(p.prog, p.mkt, admin.pubkey()), &p.payer, &[&p.payer, &admin]);
+    let now = get_slot(&p.svm);
+    p.at(now + 100);
+    for i in [0usize, 1] {
+        let ix = ix_clear_dead_leg(prog, dex, mkt, t[i].1);
+        go(&mut p, ix, ["clear winner leg", "clear loser leg"][i]);
+    }
+    let ix = ix_resolve_market(prog, p.dex, mkt);
+    go(&mut p, ix, "resolve");
+    show(&p, "resolved");
+    let capital = read_u64(&p.svm, &t[1].1, 88);
+    println!("RESULT p6 [{tag}] loser capital {capital} locked {}", read_u64(&p.svm, &t[1].1, 16));
+    println!("RESULT p6 [{tag}] insurance holder asks: {}", p.request(&a, p.shares(&a)));
+    let now = get_slot(&p.svm);
+    p.at(now + D);
+    let before = token_amount(&p.svm, &a.tok);
+    println!("RESULT p6 [{tag}] insurance holder takes all: {}", p.withdraw(&a, p.shares(&a)));
+    let paid = token_amount(&p.svm, &a.tok) - before;
+    println!("RESULT p6 [{tag}] insurance holder paid {paid}");
+    let loser = t[1].0.insecure_clone();
+    let tok = create_tok_acc(&mut p.svm, &p.mint, &loser.pubkey(), 0);
+    let ix = ix_withdraw_collateral(p.prog, p.dex, t[1].1, loser.pubkey(), tok, p.mint, p.vault,
+        TOKEN_PROGRAM_ID, capital);
+    p.svm.expire_blockhash();
+    let r = send_ixs_try(&mut p.svm, &[ix], &p.payer, &[&p.payer, &loser]).is_ok();
+    println!("RESULT p6 [{tag}] loser withdraws: {r}, tokens {}", token_amount(&p.svm, &tok));
+    assert!(r);
+    (paid, token_amount(&p.svm, &tok))
+}
+
+#[test]
+fn pool_queue_p6_lent_insurance_and_resolution() {
+    // The holder gets everything but the 1000 locked shares, and the loser pays the 80 either way.
+    assert_eq!(lent_then_resolved(true), (99_999_000, 920 * U));
+    assert_eq!(lent_then_resolved(false), (99_999_000, 920 * U));
+}
+
+/// A queued exit that lands while the market has lent is paid from the cash only; the repayment then belongs to
+/// whoever stayed. Anyone can choose the order, because refreshing a portfolio needs no signature.
+/// `lend`: the winner is refreshed before the exit. `floor`: the exit names a least payout.
+fn exit_around_a_loan(lend: bool, floor: bool) -> (u64, u64, String) {
+    let mut p = P::front(D, 0, Some(10_000));
+    let a = p.lp(100 * U);
+    let b = p.lp(100 * U);
+    let mut t = Vec::new();
+    for dep in [200 * U, 1000 * U] {
+        let kp = Keypair::new();
+        p.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut p.svm, &p.mint, &kp.pubkey(), dep);
+        let pfl = create_prog_acc(&mut p.svm, &p.prog, PFL_SIZE);
+        send_ok(&mut p.svm, ix_init_portfolio(p.prog, p.dex, pfl, kp.pubkey()), &p.payer, &[&p.payer, &kp]);
+        send_ok(&mut p.svm, ix_deposit_collateral(p.prog, p.dex, pfl, kp.pubkey(), tok, p.mint, p.vault,
+            TOKEN_PROGRAM_ID, dep), &p.payer, &[&p.payer, &kp]);
+        t.push((kp, pfl));
+    }
+    let ix = ix_trade(p.prog, p.dex, p.mkt, t[0].1, t[0].0.pubkey(), t[1].1, t[1].0.pubkey(), 0, 10 * U);
+    send_ok(&mut p.svm, ix, &p.payer, &[&p.payer, &t[0].0, &t[1].0]);
+    let sh = p.shares(&a);
+    assert_eq!(p.request(&a, sh), "ok");
+    let admin = p.admin.insecure_clone();
+    let (prog, mkt, dex) = (p.prog, p.mkt, p.dex);
+    let now = get_slot(&p.svm);
+    p.at(now + D);
+    step_oracle(&mut p.svm, prog, mkt, &admin, 108 * U, &p.payer);
+    let refresh = |p: &mut P, i: usize| {
+        p.svm.expire_blockhash();
+        send_ok(&mut p.svm, ix_refresh_leg(prog, dex, mkt, t[i].1, false), &p.payer, &[&p.payer]);
+    };
+    if lend {
+        refresh(&mut p, 0);
+    }
+    let before = (token_amount(&p.svm, &a.tok), token_amount(&p.svm, &b.tok));
+    let mut ix = ix_ins_withdraw(p.ins, p.pool, a.rec, a.kp.pubkey(), p.dex, p.mkt, a.tok, p.mint, p.vault,
+        TOKEN_PROGRAM_ID, p.prog, sh);
+    if floor {
+        ix.data.extend_from_slice(&(99 * U).to_le_bytes());
+    }
+    let r = p.run(ix, &a);
+    if !lend {
+        refresh(&mut p, 0);
+    }
+    refresh(&mut p, 1);
+    let rest = p.shares(&b);
+    assert_eq!(p.request(&b, rest), "ok");
+    let now = get_slot(&p.svm);
+    p.at(now + D);
+    assert_eq!(p.withdraw(&b, rest), "ok");
+    (token_amount(&p.svm, &a.tok) - before.0, token_amount(&p.svm, &b.tok) - before.1, r)
+}
+
+#[test]
+fn pool_queue_p7_exit_while_the_market_has_lent() {
+    for (lend, floor) in [(false, false), (true, false), (true, true)] {
+        let (a, b, r) = exit_around_a_loan(lend, floor);
+        println!("RESULT p7 lend-before-exit {lend} floor {floor}: exit {r}, requester got {a}, other got {b}");
+        let want = match (lend, floor) {
+            (false, _) => (99_999_000, 100 * U),
+            (true, false) => (59_999_400, 139_999_200),
+            (true, true) => (0, 100 * U),
+        };
+        assert_eq!((a, b), want);
+    }
 }
