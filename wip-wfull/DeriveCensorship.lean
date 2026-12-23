@@ -1,0 +1,109 @@
+import Percolator.Core.Proofs.Margin
+/-! The old censorship theorems (AbstractCensorshipBounds, PromiseCoreOutageWindDown) from the new 4d alone. -/
+set_option autoImplicit false
+open Percolator Percolator.Core.Audit.Headline
+namespace DeriveCensorship
+
+/-! Old definitions, copied from main. -/
+def D : Nat := 10000
+def ceilDivN (x d : Nat) : Nat := (x + d - 1) / d
+def effMove (m cur last : Nat) : Nat := if cur = last + 1 ∧ 1 < m then m / 2 else m
+def absd (p q : Nat) : Nat := if q ≥ p then q - p else p - q
+def Within (p q e : Nat) : Prop := absd p q ≤ p * e / D
+inductive Reach (m E : Nat) : Nat → Nat → Nat → Prop
+  | done (s p : Nat) : Reach m E s p p
+  | step (s s' p p' q : Nat) : s < s' → s' ≤ E → Within p p' (effMove m s' s) → Reach m E s' p' q → Reach m E s p q
+def LegalWindow (m last t K p q : Nat) : Prop :=
+  q = p ∨ ∃ s₀ p₁, t ≤ s₀ ∧ s₀ < t + K ∧ Within p p₁ (effMove m s₀ last) ∧ Reach m (t + K - 1) s₀ p₁ q
+/-- What each old theorem says of a move limit `m` and a window `K`, with the program's scale. -/
+def Old (m K : Nat) : Prop := ∀ last t p q qty eq₀ liqFee : Nat, last + 2 ≤ t → LegalWindow m last t K p q →
+  ceilDivN (qty * p) POS_SCALE.toNat * 1000 / D ≤ eq₀ → liqFee ≤ (qty * q / POS_SCALE.toNat * 50) / D →
+  qty * absd p q / POS_SCALE.toNat + liqFee ≤ eq₀
+
+theorem absd_eq (p q : Nat) : absd p q = (q - p) + (p - q) := by unfold absd; split <;> omega
+
+theorem gaps_of_reach (k : Market) {E s p q : Nat} (run : Reach k.maxMoveBps.toNat E s p q) (inside : s ≤ E) :
+    ∃ gaps : List Nat, (∀ g ∈ gaps, 0 < g) ∧ gaps.sum ≤ E - s ∧ Path (gaps.map (limit k)) p q := by
+  induction run with
+  | done s p => exact ⟨[], by simp, by simp, rfl⟩
+  | step s s' p p' q lt le near _ ih =>
+    obtain ⟨gaps, pos, sum, path⟩ := ih le
+    refine ⟨(s' - s) :: gaps, ?_, ?_, p', ?_, path⟩
+    · intro g mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · omega
+      · exact pos g mem
+    · simp only [List.sum_cons]; omega
+    · have same : limit k (s' - s) = effMove k.maxMoveBps.toNat s' s := by
+        unfold limit effMove
+        have : (s' - s = 1) ↔ (s' = s + 1) := by omega
+        simp only [this]
+      rw [same, ← absd_eq]
+      exact near
+
+theorem old_of_covers (k : Market) (K : Nat) (mm : k.mmBps = 1000) (liq : k.liqFeeBps = 50) (some : 1 ≤ K)
+    (covers : Covers k K) : Old k.maxMoveBps.toNat K := by
+  intro last t p q qty eq₀ fee gap window margin paid
+  have use : ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < K →
+      Path (k.maxMoveBps.toNat :: gaps.map (limit k)) p q → qty * absd p q / POS_SCALE.toNat + fee ≤ eq₀ := by
+    intro gaps pos sum path
+    have := covers gaps pos sum p q qty fee path (by rw [liq]; exact paid)
+    rw [mm] at this
+    rw [absd_eq]
+    exact Nat.le_trans this margin
+  rcases window with rfl | ⟨s₀, p₁, lo, hi, first, rest⟩
+  · exact use [] (by simp) (by rw [List.sum_nil]; omega) ⟨q, by simp, rfl⟩
+  · obtain ⟨gaps, pos, sum, path⟩ := gaps_of_reach k rest (by omega)
+    refine use gaps pos (by omega) ⟨p₁, ?_, path⟩
+    have full : effMove k.maxMoveBps.toNat s₀ last = k.maxMoveBps.toNat := by
+      unfold effMove; rw [ite_eq_right_iff]; omega
+    rw [← absd_eq, ← full]
+    exact first
+
+/-- A market with the settings of the old theorems. -/
+def mk (z : Market) (m : UInt64) : Market := { z with mmBps := 1000, liqFeeBps := 50, maxMoveBps := m }
+
+theorem m25 (new : MarginCoversMoves) (z : Market) : Old 25 71 :=
+  old_of_covers (mk z 25) 71 rfl rfl (by decide) (((new (mk z 25)).2.2 rfl rfl).1 rfl)
+theorem m20 (new : MarginCoversMoves) (z : Market) : Old 20 89 :=
+  old_of_covers (mk z 20) 89 rfl rfl (by decide) (((new (mk z 20)).2.2 rfl rfl).2.1 rfl)
+theorem m12 (new : MarginCoversMoves) (z : Market) : Old 12 149 :=
+  old_of_covers (mk z 12) 149 rfl rfl (by decide) (((new (mk z 12)).2.2 rfl rfl).2.2.1 rfl)
+theorem m8 (new : MarginCoversMoves) (z : Market) : Old 8 224 :=
+  old_of_covers (mk z 8) 224 rfl rfl (by decide) (((new (mk z 8)).2.2 rfl rfl).2.2.2 rfl)
+
+/-- `censorship_window_health_preservation`: four slots for every limit up to 200. A limit of 1 is outside the simple
+    condition of 4d (b); there the window of 71 slots of a limit of 25 is larger. -/
+theorem upTo200 (new : MarginCoversMoves) (z : Market) (m : Nat) (small : m ≤ 200) (not1 : m ≠ 1) : Old m 4 := by
+  have val : (UInt64.ofNat m).toNat = m := by
+    rw [UInt64.toNat_ofNat']; omega
+  have covers : Covers (mk z (UInt64.ofNat m)) 4 := by
+    refine (new (mk z (UInt64.ofNat m))).2.1 4 945 ?_ ?_ ?_
+    · change (UInt64.ofNat m).toNat ≠ 1; omega
+    · change (10000 + 945) * (10000 + 50) ≤ (10000 + 1000) * 10000; decide
+    · change (4 + 1) * (UInt64.ofNat m).toNat * (10000 + 945) ≤ 945 * 20000; omega
+  have := old_of_covers (mk z (UInt64.ofNat m)) 4 rfl rfl (by decide) covers
+  change Old (UInt64.ofNat m).toNat 4 at this
+  rwa [val] at this
+
+/-- Limit 1: each move of at most 1 is also one of at most 12 = 25 / 2. -/
+theorem one (new : MarginCoversMoves) (z : Market) : Old 1 4 := by
+  intro last t p q qty eq₀ fee gap window
+  refine m25 new z last t p q qty eq₀ fee gap ?_
+  have wider : ∀ {p q a b : Nat}, a ≤ b → Within p q a → Within p q b := fun le h =>
+    Nat.le_trans h (Nat.div_le_div_right (Nat.mul_le_mul_left _ le))
+  have le : ∀ a b, effMove 1 a b ≤ effMove 25 a b := by intro a b; unfold effMove; split <;> split <;> omega
+  have run : ∀ {s p q : Nat}, Reach 1 (t + 4 - 1) s p q → Reach 25 (t + 71 - 1) s p q := by
+    intro s p q h
+    induction h with
+    | done s p => exact .done s p
+    | step s s' p p' q lt inside near _ ih => exact .step s s' p p' q lt (by omega) (wider (le ..) near) ih
+  rcases window with same | ⟨s₀, p₁, lo, hi, first, rest⟩
+  · exact .inl same
+  · exact .inr ⟨s₀, p₁, lo, by omega, wider (le ..) first, run rest⟩
+
+#print axioms m25
+#print axioms upTo200
+#print axioms one
+#print axioms Percolator.Core.Proofs.Margin.marginCoversMoves
+end DeriveCensorship

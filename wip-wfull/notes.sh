@@ -3,6 +3,7 @@
 B=/home/ubuntu/percolator-wip-backup-20261223; T=/home/ubuntu/perc-wfull-notes
 cp "$B"/wfull-scripts/* "$T/wip-wfull/" &&
 cp "$B"/{protected-files.md,legacy-inventory.md,legacy-inventory-lean-svm.md,legacy-verdicts.json,count_legacy.py,cut-oracleamm-vault.md} "$T/wip-wfull/" || exit 1
+cp "$B"/wfull-derive/*.lean "$T/wip-wfull/" || exit 1
 git -C "$T" add --sparse wip-wfull
 git -C "$T" diff --cached --quiet && { echo "notes: nothing new"; exit 0; }
 git -C "$T" commit -q --no-verify -m "wip: scripts and inventories of the full builds
