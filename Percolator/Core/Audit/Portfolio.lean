@@ -29,7 +29,7 @@ def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SI
 accounts Accounts := dex, portfolio
 -- One attempted call: any chain, program id, signers and data. After the dex and the portfolio come the markets.
 svm_call Call (op : UInt8) accounts Accounts entry Program.entry opcode op
-  records dex : Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
+  records dex : Rec.Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
 variable {op : UInt8} (r : Call op)
@@ -198,7 +198,10 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
     WARNING: because older markets come first, whoever holds positions in an old and a new market can leave
-    the bad debt in the new one. -/
+    the bad debt in the new one.
+    WARNING: a hedge can lose one side while my worth is positive, if the gain is not paid yet. Anybody may refresh the
+    losers of the winning market first, or I keep free money for the loss. A takeover can take the losing side even
+    earlier: a position below three fifths of its margin does not count gains elsewhere. -/
 def ClosesExactlyTheBroke : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
   (∃ l ∈ r.mine, r.Broke l) ∧ r.h'.capital.toNat = 0 ∧
   ∀ l ∈ r.mine, r.Broke l → (∀ l' ∈ r.mine', l'.marketId ≠ l.marketId) ∧ r.gain l = 0 ∧ r.left l = 0

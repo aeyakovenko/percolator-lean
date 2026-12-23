@@ -89,17 +89,18 @@ def RefusedChangesNothing : Prop := ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix
     (∃ dex, MarketOf c pid dex mkt.key) ∧ (∃ dex, PortfolioOf c pid dex pfl.key) ∧
     ((marketAt c mkt.key).status = STATUS_ACTIVE ∨ (marketAt c mkt.key).status = STATUS_WINDDOWN))
 
-/-- 6. It works for every position that sentence 1 allows, for anybody and without a signature. So nobody can keep a
+/-- 6. It works for every position that sentence 1 allows, for anybody, whoever signs or does not. So nobody can keep a
     market from being resolved by staying in it. It needs that the DEX's vault holds the money that the DEX owes, which
     every instruction keeps true. -/
-def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Rec.Leg) (vault : Pubkey),
+def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (sg : List Pubkey) (l : Rec.Leg)
+    (vault : Pubkey),
   let m := marketAt c mkt.key
   let ix := ⟨#[IxOp.clearDeadLeg]⟩
-  AgaveTxBounds c [mkt, pfl] [] ix → Live c [mkt, pfl] → Sane c pid dex → VaultCovers c pid dex vault →
+  AgaveTxBounds c [mkt, pfl] sg ix → Live c [mkt, pfl] → Sane c pid dex → VaultCovers c pid dex vault →
   MarketOf c pid dex mkt.key → PortfolioOf c pid dex pfl.key → mkt.isWritable = true → pfl.isWritable = true →
   l ∈ positions c pfl.key → l.market = mkt.key → l.side ≠ SIDE_FLAT → l.entryK = index m l.side →
   (m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧ contracts l m = 0)) →
-  clearOk c pid [mkt, pfl] [] ix = true
+  clearOk c pid [mkt, pfl] sg ix = true
 
 /-- 7. Examples that must exist: a dead position in an active market; the winding-down market with a gain that stays,
     and without one. -/

@@ -165,31 +165,6 @@ theorem opStep_depositBuffer : OpStep IxOp.depositBuffer :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .buffer run ran).symm }
       exact payIn_step .buffer d ran numbered
 
-private theorem potPayout_step (pot : Audit.PotPayout.Pot) (d : Audit.PotPayout.Call pot) (ok : d.ok)
-    (numbered : Numbered d.c d.pid) : Step d.pid d.c d.committed := by
-  have allowed := Audit.PotPayout.onlyIf.1 pot d ok
-  obtain ⟨-, -, -, -, -, -, -, isMkt, mine, -⟩ := allowed
-  have named : LiveDex d.c d.pid d.dex.key :=
-    (numbered.markets _ d.mkt.key ⟨isMkt.2.1, isMkt.2.2.1, isMkt.2.2.2, mine⟩).1
-  obtain ⟨-, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
-  obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
-  exact step_of_committed (potPayout_kept d ok)
-    (drained_of (record := d.mkt.key) d ok only (by simp) after.1 (Audit.PotPayout.tokensArrive pot d ok).2.2) named
-
-theorem opStep_withdrawInsurance : OpStep IxOp.withdrawInsurance :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.withdrawInsurance, Impl.PotPayout.insuranceEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
-      let d : Audit.PotPayout.Call .insurance :=
-        { run with enough := Nat.le_of_eq (Audit.PotPayout.onlyIf.2 .insurance run ran).symm }
-      exact potPayout_step .insurance d ran numbered
-
-theorem opStep_withdrawBuffer : OpStep IxOp.withdrawBuffer :=
-  opStep_of_handler (routes (by simp [rows] : (IxOp.withdrawBuffer, Impl.PotPayout.bufferEntry) ∈ rows))
-    fun _ run ran _ _ numbered => by
-      let d : Audit.PotPayout.Call .buffer :=
-        { run with enough := Nat.le_of_eq (Audit.PotPayout.onlyIf.2 .buffer run ran).symm }
-      exact potPayout_step .buffer d ran numbered
-
 theorem opStep_claimReward : OpStep IxOp.claimReward :=
   opStep_of_handler (routes (by simp [rows] : (IxOp.claimReward, Impl.ClaimReward.claimEntry) ∈ rows))
     fun _ run ran _ _ numbered => by

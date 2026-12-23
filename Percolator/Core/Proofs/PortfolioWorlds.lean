@@ -52,7 +52,7 @@ def place (s : Spec) : Pubkey := key (100 + s.id)
 def flat (s : Spec) : Bool := s.side == SIDE_FLAT
 
 def marketWords (s : Spec) : List (Nat × UInt64) :=
-  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (256, 5), (264, 10), (280, 1000000),
+  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (256, 5), (264, 10), (280, 1000000),
     (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000), (320, s.units), (328, s.units),
     (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool), (376, s.unpaid)]
 
@@ -91,7 +91,7 @@ def marketOf (s : Spec) : Rec.Market where
   fundingCfg := 0
   premiumEwma := PREM_ZERO
   insFronted := 0
-  insuranceAuth := Pubkey.zero
+  insuranceAuth := key 9
   buffer := 0
   bufferAuth := Pubkey.zero
 

@@ -2,7 +2,7 @@ import Percolator.Core.Audit.Positions
 
 /-! # When one portfolio changes: what the sums over all portfolios do -/
 namespace Percolator.Core.Proofs.SaneStep
-open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Audit.Positions
 
 /-- What one portfolio holds in a market. -/

@@ -1,5 +1,5 @@
 import Percolator.Records
-import Percolator.Core.Audit.Vocabulary
+import Percolator.Core.Audit.Plain
 
 /-!
 # The accounts in the promises of Core

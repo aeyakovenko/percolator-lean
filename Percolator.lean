@@ -310,6 +310,11 @@ import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
+import Percolator.Core.Proofs.ResolveStep
+import Percolator.Core.Proofs.ExactCounts
+import Percolator.Core.Proofs.ExactSteps
+import Percolator.Core.Proofs.ExactPayments
+import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.MarketWrites
@@ -357,7 +362,12 @@ import Percolator.Core.Proofs.PriceExamples
 import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PayStep
 import Percolator.Core.Audit.TradeWords
+import Percolator.Core.Proofs.CreateMarketStep
+import Percolator.Core.Proofs.PotPayoutStep
+import Percolator.Core.Proofs.WithdrawCollateralKept
 import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.StaysSaneExample
+import Percolator.Core.Proofs.PortfolioSteps
+import Percolator.Core.Proofs.NeverWitness
 import Percolator.Verify.HygieneCheck

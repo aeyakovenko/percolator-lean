@@ -54,13 +54,12 @@ def OpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg
 theorem opsStep_of (each : ∀ op, OpStep op) : OpsStep := fun dep c c' metas sg data calls reached numbered one =>
   each _ dep c c' metas sg data calls reached numbered rfl one
 
-/-- How the owner of a handler proves `OpStep`: about its own attempts, with any number of accounts. `routed` is
-    `Percolator.Core.routes` of the handler's row. `step_of_call` turns a `Kept` of `d.after` into the goal. -/
-theorem opStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
-    (routed : Attempt.Routes Percolator.Core.program op run)
-    (each : ∀ (dep : Deployment) (d : Attempt run op 0), d.ok → d.pid = dep.progId →
-      Reached Percolator.Core.program dep d.c → Numbered d.c d.pid → Step d.pid d.c d.committed) : OpStep op := by
-  intro dep c c' metas sg data calls reached numbered byte step
+/-- A successful call of the program with first byte `op` is an attempt of the handler of that row. -/
+theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
+    {dep : Deployment} {c c' : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+    {calls : List CpiCall} {Q : Chain → Chain → Prop} (reached : Reached Percolator.Core.program dep c)
+    (byte : byteArrayRead data 0 = op) (step : EntryStep dep c (.ours metas sg data calls) c')
+    (each : ∀ d : Attempt run op 0, d.ok → d.pid = dep.progId → d.c = c → Q d.c d.committed) : Q c c' := by
   have entry : dep.entrypoint = Percolator.Core.program := reached.1
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
@@ -74,9 +73,44 @@ theorem opStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
       rw [(routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)]
-    have result := each dep d ok rfl reached numbered
+    have result := each d ok rfl rfl
     rw [after] at result
     exact result
+
+/-- How the owner of a handler proves `OpStep`: about its own attempts, with any number of accounts. `routed` is
+    `Percolator.Core.routes` of the handler's row. `step_of_call` turns a `Kept` of `d.after` into the goal. -/
+theorem opStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (dep : Deployment) (d : Attempt run op 0), d.ok → d.pid = dep.progId →
+      Reached Percolator.Core.program dep d.c → Numbered d.c d.pid → Step d.pid d.c d.committed) : OpStep op :=
+  fun dep _ _ _ _ _ _ reached numbered byte step =>
+    of_handler routed (Q := Step dep.progId) reached byte step fun d ok pid same =>
+      pid ▸ each dep d ok pid (same ▸ reached) (pid ▸ same ▸ numbered)
+
+/-- For a handler whose proof needs `Sane` before the call: it gives it back after. -/
+def SaneOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
+  Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
+  byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+  Step dep.progId c c' ∧ ∀ dex, Positions.Sane c' dep.progId dex
+
+/-- From `OpStep` and the operation's own proof that `Sane` is kept. -/
+theorem saneOpStep_of {op : UInt8} (step : OpStep op)
+    (keeps : ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
+      Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
+      byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+      ∀ dex, Positions.Sane c' dep.progId dex) : SaneOpStep op :=
+  fun dep c c' metas sg data calls reached numbered sane byte one =>
+    ⟨step dep c c' metas sg data calls reached numbered byte one,
+      keeps dep c c' metas sg data calls reached numbered sane byte one⟩
+
+theorem saneOpStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (dep : Deployment) (d : Attempt run op 0), d.ok → d.pid = dep.progId →
+      Reached Percolator.Core.program dep d.c → Numbered d.c d.pid → (∀ dex, Positions.Sane d.c d.pid dex) →
+      Step d.pid d.c d.committed ∧ ∀ dex, Positions.Sane d.committed d.pid dex) : SaneOpStep op :=
+  fun dep _ _ _ _ _ _ reached numbered sane byte step =>
+    of_handler routed (Q := fun a b => Step dep.progId a b ∧ ∀ dex, Positions.Sane b dep.progId dex) reached byte step
+      fun d ok pid same => pid ▸ each dep d ok pid (same ▸ reached) (pid ▸ same ▸ numbered) (pid ▸ same ▸ sane)
 
 theorem counters_refl (m : Rec.Market) : OnlyMarketCounters m m := rfl
 

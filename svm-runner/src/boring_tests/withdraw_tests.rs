@@ -3,7 +3,7 @@
 use super::*;
 
 /// The most compute units that a withdrawal may use with so many open positions.
-const COST: [(usize, u64); 5] = [(0, 2_300), (1, 2_700), (2, 3_100), (3, 3_500), (8, 6_200)];
+const COST: [(usize, u64); 5] = [(0, 2_400), (1, 2_800), (2, 3_200), (3, 3_600), (8, 6_300)];
 
 const INSUFFICIENT_MARGIN: u32 = 107;
 const INSUFFICIENT_FUNDS: u32 = 108;

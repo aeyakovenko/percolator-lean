@@ -25,7 +25,6 @@ end Percolator.Core.Audit
 
 namespace Percolator.Core.Audit.CreateMarket
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
-open Percolator.Core.Impl (ceilDiv)
 
 open Percolator.Core.Impl.CreateMarket
 
@@ -52,12 +51,12 @@ def Call.terms (d : Call) : Terms where
 
 /-- Five price moves in a row, each by the largest step, change the value of a position by at most this (in parts of
     10,000, rounded up). Funding is part of a step. -/
-def fiveMoves (t : Terms) : Nat := 5 * t.maxMoveBps.toNat + ceilDiv (12 * t.maxMoveBps.toNat ^ 2) 10000
+def fiveMoves (t : Terms) : Nat := 5 * t.maxMoveBps.toNat + divUp (12 * t.maxMoveBps.toNat ^ 2) 10000
 
 /-- The rules of the market are sound. Every limit is here, none is somewhere else. -/
 def Sound (t : Terms) : Prop :=
   -- the maintenance margin covers five moves and then the fee of a takeover, see sentence 3
-  fiveMoves t + t.liqFeeBps.toNat + ceilDiv (t.liqFeeBps.toNat * fiveMoves t) 10000 ≤ t.mmBps.toNat ∧
+  fiveMoves t + t.liqFeeBps.toNat + divUp (t.liqFeeBps.toNat * fiveMoves t) 10000 ≤ t.mmBps.toNat ∧
   -- a new position is not taken over after one move
   t.mmBps.toNat + t.maxMoveBps.toNat ≤ t.imBps.toNat ∧ t.imBps ≤ 10000 ∧
   -- the price can move, at most by 15% in one update
@@ -115,9 +114,9 @@ def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → let m := d.market.aft
   5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * m.mmBps.toNat)
 
 /-- 4. A new market has no price, and nobody has a position in it. `lastOracleSlot` is the slot of its creation, so
-    nobody can wind it down at once, and anybody can if no price comes for `maxStaleness` slots. Until the oracle gives
-    the first price, the market never counts as one with a young price (`Young`); that a trade needs one is a promise of
-    Trade. No step limits the first price. -/
+    nobody can wind it down at once, and anybody can if no price comes for `maxStaleness` slots. The oracle can give the
+    first price from the next slot on (Op 4), not in the same transaction. Until then the market never counts as one
+    with a young price (`Young`); that a trade needs one is a promise of Trade. No step limits the first price. -/
 def NoPriceYet : Prop := ∀ d : Call, d.ok → let m := d.market.after
   m.markPrice = 0 ∧ m.lastOracleSlot = d.c.slot ∧ m.activeLegs = 0 ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
   ∀ c, ¬ Positions.Young c m

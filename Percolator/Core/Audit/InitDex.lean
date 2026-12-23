@@ -1,9 +1,8 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.DslCreateStepRun
 import LeanSVM.Verify.TokenWords
-import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.Plain
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Audit.Vocabulary
 import Percolator.Core.Impl.InitDex
 
 /-!

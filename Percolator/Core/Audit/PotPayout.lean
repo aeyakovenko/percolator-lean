@@ -1,7 +1,6 @@
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
-import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Payment
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.PotPayout
