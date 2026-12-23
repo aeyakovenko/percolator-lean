@@ -22,7 +22,8 @@ open LeanSVM.Verify.TokenTransferAuto (splDelegate splDelegatedAmt)
 
 /-- One attempted SubmitBid: any chain, program id, signers, data and called program. Accounts may repeat.
     ASSUMED (`rules`): the rules that Solana enforces on every program, not trust in the called one.
-    `after` is the chain right after this instruction. -/
+    `after` is the chain right after this instruction. Not covered: a bid that another program makes for you, and what
+    the rest of the transaction does. -/
 structure Call where
   (c : Chain) (pid : Pubkey) (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler)
   (config epoch receipt bidder source escrow mint token : TxAccMeta) (rest : List TxAccMeta)
@@ -111,7 +112,8 @@ def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.
 /-- 8. A bid has exactly eight accounts and at least nine bytes of data, so `Call` covers every bid. -/
 def NothingLeftOut : Prop := ∀ d : Call, d.ok → d.rest = [] ∧ 9 ≤ d.ix.size
 
-/-- What a bidder needs. The token account must have no delegate. -/
+/-- What a bidder needs. NARROWER than what the program accepts: here the bidder owns the source (is not only a
+    delegate), the source has no delegate, and neither the source nor the escrow is wrapped SOL. -/
 structure Ready (d : Call) : Prop where
   modelled : d.cpi = defaultCpiHandler
   noMore : d.rest = []
@@ -119,9 +121,7 @@ structure Ready (d : Call) : Prop where
   signed : d.bidder.key ∈ d.sg
   writable : ∀ k ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key], metaIsWritable d.metas k = true
   distinct : (d.metas.map TxAccMeta.key).Nodup
-  funded : (∀ k ∈ [d.config.key, d.epoch.key, d.receipt.key, d.escrow.key], (d.c.acctOrEmpty k).lamports ≠ 0) ∧
-    (d.c.acctOrEmpty d.source.key).lamports ≠ 0 ∧ ((d.c.acctOrEmpty d.source.key).splIsNative ≠ 0 →
-      (d.c.acctOrEmpty d.source.key).splAmount < (d.c.acctOrEmpty d.source.key).lamports)
+  funded : ∀ k ∈ [d.config.key, d.epoch.key, d.receipt.key, d.escrow.key], (d.c.acctOrEmpty k).lamports ≠ 0
   config : (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ d.cfgData.size = RewOff.size.toNat ∧
     rewMagic d.cfgData = MAGIC_REWARD
   epoch : (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ (d.epochData d.c).size = EpochOff.size.toNat ∧
@@ -139,7 +139,7 @@ structure Ready (d : Call) : Prop where
       bidMagic r = MAGIC_BID ∧ bidCfg r = d.config.key ∧ bidEpochAcc r = d.epoch.key ∧ bidBidder r = d.bidder.key ∧
       bidEpochId r = epEpochId (d.epochData d.c))
   noDelegate : (d.c.acctOrEmpty d.source.key).splDelegateOpt = 0
-  /-- The usual conditions of SPL Token for this payment (accounts of this mint, not frozen, enough tokens). -/
+  /-- SPL Token's conditions for this payment: both token accounts are of this mint, not frozen, enough tokens. -/
   transfer : SplTransferFacts (d.c.acctOrEmpty d.source.key) (d.c.acctOrEmpty d.mint.key)
     (d.c.acctOrEmpty d.escrow.key) d.mint.key d.bidder.key (byteArrayReadU64 d.ix 1)
     (byteArrayRead d.cfgData RewOff.targetDecimals.toNat)

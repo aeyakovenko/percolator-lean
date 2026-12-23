@@ -163,7 +163,7 @@ theorem bidWorks : BidWorks := by
           exact R.config.2.2
         lamports := fun _ => by
           rw [aConfig]
-          exact R.funded.1 _ (List.mem_cons_self ..)
+          exact R.funded _ (List.mem_cons_self ..)
         exactSize := fun _ h => by
           cases h
           exact configSize },
@@ -184,7 +184,7 @@ theorem bidWorks : BidWorks := by
           exact R.epoch.2.2.1
         lamports := fun _ => by
           rw [aEpoch]
-          exact R.funded.1 _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+          exact R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
         exactSize := fun _ h => by
           cases h
           exact epochSize },
@@ -201,7 +201,7 @@ theorem bidWorks : BidWorks := by
           exact UInt64.le_refl _
         lamports := fun _ => by
           rw [aReceipt]
-          exact R.funded.1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+          exact R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
         exactSize := fun _ h => by
           cases h
           exact receiptSize },
@@ -226,7 +226,7 @@ theorem bidWorks : BidWorks := by
           exact UInt64.le_refl _
         lamports := fun _ => by
           rw [aEscrow]
-          exact R.funded.1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          exact R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
             (List.mem_cons_self ..))))
         exactSize := fun _ h => (nomatch h) },
       fun _ none => (nomatch none)⟩⟩⟩⟩⟩
