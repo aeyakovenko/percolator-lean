@@ -171,14 +171,17 @@ def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedM
 def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
 
 /-- **4a.** A buffer falls only by its key, or by no more than the positions in the call have lost beyond their own
-    money. Free money and other positions can only make that smaller. -/
+    money, each portfolio counted once. Free money and other positions can only make that smaller. The same bound
+    holds in the call that resolves a market, if the buffer has a key. Once a market is resolved, such a buffer falls
+    only by its key. A buffer without a key goes to the insurance or the rewards when a resolved market owes no gain
+    any more. -/
 def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k → (marketAt c k).bufferAuth ∉ sg →
-  (metas.map (·.key)).Nodup →
-  -- a resolved market owes nobody a loss; what is left then goes home
-  (marketAt c' k).status ≠ STATUS_RESOLVED →
-  (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat ≤
-    (metas.map fun m => if PortfolioOf c dep.progId dex m.key then shortIn c k m.key else 0).sum
+  (((marketAt c' k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero) →
+    (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat ≤
+      ((metas.map (·.key)).eraseDups.map fun p => if PortfolioOf c dep.progId dex p then shortIn c k p else 0).sum) ∧
+  ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero →
+    (marketAt c k).buffer ≤ (marketAt c' k).buffer)
 
 /-- **4b.** Lent insurance is back once every position of an active market is settled. Except in a market where one
     position once lost more than 18 trillion dollars (2^64 - 1 units) between two settlings; what is above that is
