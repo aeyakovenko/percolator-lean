@@ -6,8 +6,8 @@ import Percolator.Insurance.Audit.InsuranceInitPool
 
 The Incentives program pays a receipt for its shares that are not requested, for every slot since `startSlot`. So an
 instruction that adds such shares, or that makes a receipt, must set `startSlot` to the present slot. It holds for every
-instruction of this program. Only `Deposit` gives a receipt new shares, and `Cancel` makes requested shares earn again;
-both start the time anew.
+instruction of this program. Only `Deposit` gives a receipt new shares, and `Cancel` makes requested shares earn again,
+and both start the time anew.
 
 The price for the owner: a new deposit into an old receipt, or a cancelled request, starts the time of the whole
 receipt anew. So collect from Incentives first.
