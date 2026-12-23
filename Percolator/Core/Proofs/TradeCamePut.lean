@@ -84,4 +84,26 @@ theorem portfolio_put (d : ByteArray) (size : d.size = Rec.Portfolio.accountSize
       decide
     · decide
 
+/-- The header is read from the first 136 bytes. -/
+theorem header_same {d d' : ByteArray} (same : ∀ i < 136, byteArrayRead d' i = byteArrayRead d i) :
+    Rec.Portfolio.readBytes d' = Rec.Portfolio.readBytes d := by
+  have half (o : Nat) (h : o + 4 ≤ 136) : byteArrayReadU32 d' o = byteArrayReadU32 d o := by
+    unfold byteArrayReadU32
+    rw [same o (by omega), same (o + 1) (by omega), same (o + 2) (by omega), same (o + 3) (by omega)]
+  have word (o : Nat) (h : o + 8 ≤ 136) : byteArrayReadU64 d' o = byteArrayReadU64 d o := by
+    unfold byteArrayReadU64
+    rw [half o (by omega), half (o + 4) (by omega)]
+  have key (o : Nat) (h : o + 32 ≤ 136) : byteArrayReadPubkey d' o = byteArrayReadPubkey d o := by
+    unfold byteArrayReadPubkey
+    rw [word o (by omega), word (o + 8) (by omega), word (o + 16) (by omega), word (o + 24) (by omega)]
+  have byte (o : Nat) (h : o < 136) : byteArrayRead d' o = byteArrayRead d o := same o h
+  unfold Rec.Portfolio.readBytes
+  simp only [Rec.Portfolio.mk.injEq]
+  repeat' refine And.intro ?_ ?_
+  all_goals first
+    | exact word _ (by decide)
+    | exact key _ (by decide)
+    | exact half _ (by decide)
+    | exact byte _ (by decide)
+
 end Percolator.Core.Proofs.TradeCamePut
