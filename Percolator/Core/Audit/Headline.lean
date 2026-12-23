@@ -204,11 +204,16 @@ def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units f
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
   Outlasts m (m.maxMoveBps.toNat :: gaps.map (limit m))
 
+/-- A margin covers `slots` slots and not one more: with one slot more there is a price path on which loss and fee
+    exceed the margin. -/
+def CoversExactly (m : Rec.Market) (slots : Nat) : Prop := Covers m slots ∧ ¬ Covers m (slots + 1)
+
 /-- **4d.** How long a margin lasts. (a) Every market that Op 2 creates outlasts five full price moves (updates with a
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
     update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
     price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
-    0.08% covers 71 / 89 / 149 / 224 slots. Funding is in all of this: `Takes` counts it within the limit. -/
+    0.08% covers 71 / 89 / 149 / 224 slots. These windows cannot be longer: with one slot more there is a price path
+    on which loss and fee exceed the margin. Funding is in all of this: `Takes` counts it within the limit. -/
 def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
   (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
     5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
@@ -216,8 +221,8 @@ def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
     (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
     (slots + 1) * m.maxMoveBps.toNat * (10000 + room) ≤ room * 20000 → Covers m slots) ∧
   (m.mmBps = 1000 → m.liqFeeBps = 50 →
-    (m.maxMoveBps = 25 → Covers m 71) ∧ (m.maxMoveBps = 20 → Covers m 89) ∧
-    (m.maxMoveBps = 12 → Covers m 149) ∧ (m.maxMoveBps = 8 → Covers m 224))
+    (m.maxMoveBps = 25 → CoversExactly m 71) ∧ (m.maxMoveBps = 20 → CoversExactly m 89) ∧
+    (m.maxMoveBps = 12 → CoversExactly m 149) ∧ (m.maxMoveBps = 8 → CoversExactly m 224))
 
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/

@@ -36,13 +36,13 @@ byte is refused. For each row read the promises, then the code.
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 240, [Never](Percolator/Core/Audit/Never.lean) 146.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 245, [Never](Percolator/Core/Audit/Never.lean) 146.
 
 Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 58, [Layout](Percolator/Layout.lean) 469, [Records](Percolator/Records.lean) 99.
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 111, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 136, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,484 lines, code 2,472 lines, each file counted once.**
+**In all: promises 2,489 lines, code 2,472 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).
@@ -60,6 +60,8 @@ Matchers are separate programs that a portfolio's owner may name: [their promise
   theorem that carries a promise over to the bytes still has premises ([what exactly](README.md#certification--tcb-boundary)).
 * Percolator is not itself SPL Token or Token-2022. Every real deployment has its own address.
 * Nobody can upgrade the deployed programs.
+* A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
+  defines it so (`committed`), so no program has a theorem for it.
 * Transactions reach a block. The code does not control their order or whether they are included.
 * Nothing here promises that the oracle is honest, that a price or a matcher's quote is good, that somebody will
   trade with you, or what a token is worth.
@@ -86,6 +88,8 @@ A matcher's page says what it assumes of its own.
 
 * [the price key decides the price](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
 * [when insurance is lent and when it is lost](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
+* an insurance pool accepts any program as its Core: before you deposit, read `percolatorProg` in the pool and check
+  that it is the Core you mean ([Insurance](Percolator/Insurance/AUDIT.md), `InitPool`)
 <!-- with the sentences about the worth of a share: a loan counts in full although the losers are broke; what can be
 taken out now is less while money is lent -->
 

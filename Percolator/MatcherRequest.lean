@@ -46,6 +46,27 @@ def MatcherAsk.bytes (a : MatcherAsk) : List UInt8 :=
 def MatcherRequest.bytes (r : MatcherRequest) : List UInt8 :=
   [2, UInt8.ofNat r.asks.length, 0, 0, 0, 0, 0, 0] ++ u64ToLeBytes r.number ++ r.asks.flatMap (·.bytes)
 
+/-! ### Writing it
+
+Core writes each row as six words at the offsets above. -/
+
+/-- The first word of a row. The flags are 0 or 1, the side is `SIDE_FLAT`, `SIDE_LONG` or `SIDE_SHORT`. -/
+@[inline] def MatcherRequest.flagsWord (takerBuys oldPrice cut makerSide : UInt64) : UInt64 :=
+  takerBuys + (oldPrice <<< (8 : UInt64)) + (cut <<< (16 : UInt64)) + (makerSide <<< (24 : UInt64))
+
+/-- The first word of the head, for `count` rows. The second, at `MatcherHead.number`, is the number. -/
+@[inline] def MatcherRequest.headWord (count : UInt64) : UInt64 := (count <<< (8 : UInt64)) + 2
+
+/-- The first word holds the bytes that `MatcherAsk.bytes` begins with. -/
+theorem MatcherRequest.flagsWord_bytes (buys old cut : Bool) (side : UInt8) (h : side ≤ 2) :
+    let flag (b : Bool) : UInt8 := if b then 1 else 0
+    u64ToLeBytes (MatcherRequest.flagsWord (flag buys).toUInt64 (flag old).toUInt64 (flag cut).toUInt64
+      side.toUInt64) = [flag buys, flag old, flag cut, side, 0, 0, 0, 0] := by
+  have : side = 0 ∨ side = 1 ∨ side = 2 := by
+    have := UInt8.le_iff_toNat_le.mp h
+    simp only [← UInt8.toNat_inj, UInt8.reduceToNat] at this ⊢; omega
+  rcases this with rfl | rfl | rfl <;> cases buys <;> cases old <;> cases cut <;> decide
+
 /-! ### Reading it
 
 Every matcher reads with these offsets and `MatcherRequest.row`, and no others. -/
