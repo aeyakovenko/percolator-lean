@@ -37,8 +37,8 @@ The reasons below come from reading the code. None of them is proved. Parts: S s
 | Op | What it changes | Why `Sane` should stay, or what is missing |
 |---|---|---|
 | 0 InitDex | nothing in S, P, L | the new account was no market and no portfolio |
-| 2 CreateMarket | a new market | its key is in no position (P: positions name real markets); L is checked |
-| 4 UpdateOracle | price, indices | L: checks the new value against `MAX_MKT_NOTIONAL` |
+| 2 CreateMarket | a new market | its key is in no position (P: positions name real markets); L is checked, but `minMm <= MAX_MKT_NOTIONAL` is still MISSING (wpin) |
+| 4 UpdateOracle | price, indices | L: checks the new price (`0 < p <= MAX_PRICE`) and value; the premium average only decays towards `PREM_ZERO`. The oracle programs (wrepro's crank, `UpdateMark`) change a market only through this instruction |
 | 5 InitPortfolio | a new portfolio | writes zeros over the whole account |
 | 6, 7 deposit, withdraw | free money | not in S, P, L |
 | 8, 9, 21, 24, 25 pots | insurance, buffer, fees | not in S, P, L |
@@ -51,5 +51,6 @@ The reasons below come from reading the code. None of them is proved. Parts: S s
 | 19 CloseAccount | a market or portfolio ends | market: count of positions and gains owed are 0, so by S no position names it |
 | 22 SetPortfolioMatcher | the matcher's key | not in S, P, L |
 
-`Sane` still lacks what 13b needs: price and `maxMoveBps` within the limits of CreateMarket, and the premium average
-within 10^6 of `PREM_ZERO`. And `minMm <= MAX_MKT_NOTIONAL`, if CreateMarket may check it (asked).
+`Limits` (part L) now also has: `0 < price <= MAX_PRICE`, `maxMoveBps <= 1500`, `minMm <= MAX_MKT_NOTIONAL`, premium
+average within 10^6 of `PREM_ZERO`. The trades must keep the last one too: sentence 13b says the average stays between
+its old value and the fill's own premium, and that is at most 1500 * 100 from `PREM_ZERO`.
