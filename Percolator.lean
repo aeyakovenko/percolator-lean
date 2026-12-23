@@ -243,5 +243,6 @@ import Percolator.Core.Proofs.TakeoverRuns
 import Percolator.Core.Proofs.TradePurse
 import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces
+import Percolator.Core.Proofs.TradeAffords
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Verify.HygieneCheck

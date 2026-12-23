@@ -139,7 +139,7 @@ theorem marginNat_uncut {t : Terms} {s : Side} (uncut : s.contracts = s.units) (
     marginNat t.toTerms s size bps = newMargin t size bps := by
   have le : s.units ≤ s.contracts := by rw [uncut]; exact UInt64.le_refl _
   unfold marginNat newMargin contractsNat
-  simp only [if_pos le, Nat.add_zero]
+  simp only [ite_eq_left le, Nat.add_zero]
 
 /-- What the market and the order must allow, on a market that no liquidation has cut (`Fits` of the promise). -/
 structure Allowed (t : Terms) (o : Order) (m : Book) (a b : Position) : Prop where
@@ -355,7 +355,13 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
       ta.freed.toNat + a'.lock.toNat + tb.freed.toNat + b'.lock.toNat ≤ m.pool.insurance.toNat +
         m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat + tb.debt.toNat := by
   obtain ⟨bps, order, minimum, mark, ⟨-, -, l3, l4⟩, ⟨-, -, s3, s4⟩⟩ := limits
-  obtain ⟨mode, some, high, oneA, oneB, longs, shorts, ⟨uL, uS⟩, near, active, room⟩ := ok
+  -- `omega` splits on every "or" that it sees, so those stay inside `ok` until they are used
+  have mode := ok.mode
+  have some := ok.some
+  have longs := ok.longs
+  have shorts := ok.shorts
+  have uL := ok.uncut.1
+  have uS := ok.uncut.2
   have z : (0 : UInt64).toNat = 0 := rfl
   have e6 : POS_SCALE.toNat = 1000000 := rfl
   have eOI : MAX_OI.toNat = 10 ^ 13 := rfl
@@ -378,7 +384,9 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
   simp only [Bool.not_true, Bool.not_false, ite_true, ite_false, Bool.false_eq_true] at tB tS
   have fees := sums.fees
   unfold sizeA sizeB costA costB at *
+  have near := ok.near
   generalize hs : split o.qty a.short b.long = s at *
+  clear near
   obtain ⟨qB, leB, allB, idB⟩ := tB
   obtain ⟨qS, leS, allS, idS⟩ := tS
   rw [UInt64.le_iff_toNat_le] at leB leS
@@ -393,9 +401,9 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
   have clL : s.closes.toNat ≤ m.long.units.toNat := by omega
   have clS : s.closes.toNat ≤ m.short.units.toNat := by omega
   obtain ⟨nL, vL, rL⟩ := room_after (t := t) (opens := s.opens) (closes := s.closes) cL (uL ▸ l4) clL
-    (room.imp_right fun r => r m.long.units.toNat List.mem_cons_self)
+    (by have h := ok.room; rw [hs] at h; exact h.imp_right fun r => r _ List.mem_cons_self)
   obtain ⟨nS, vS, rS⟩ := room_after (t := t) (opens := s.opens) (closes := s.closes) cS (uS ▸ s4) clS
-    (room.imp_right fun r => r m.short.units.toNat (List.mem_cons_of_mem _ List.mem_cons_self))
+    (by have h := ok.room; rw [hs] at h; exact h.imp_right fun r => r _ (List.mem_cons_of_mem _ List.mem_cons_self))
   -- the sides
   have h4 := move_uncut (k := m.long.k) (u := m.long.units) (had := b.long) (removes := s.takenOff false)
     (adds := s.charged true) (UInt64.le_iff_toNat_le.mpr leS) (UInt64.le_iff_toNat_le.mpr (by omega)) (by omega)
@@ -458,7 +466,7 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
   have oneA' : a.long + s.charged true = 0 ∨ a.short - s.takenOff true = 0 := by
     by_cases c : s.charged true = 0
     · rw [c, UInt64.add_zero]
-      refine oneA.imp_right fun h => UInt64.toNat_inj.mp ?_
+      refine ok.oneA.imp_right fun h => UInt64.toNat_inj.mp ?_
       rw [rA, h, z]
       omega
     · refine .inr (UInt64.toNat_inj.mp ?_)
@@ -468,7 +476,7 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
   have oneB' : b.long - s.takenOff false = 0 ∨ b.short + s.charged false = 0 := by
     by_cases c : s.charged false = 0
     · rw [c, UInt64.add_zero]
-      refine oneB.imp_left fun h => UInt64.toNat_inj.mp ?_
+      refine ok.oneB.imp_left fun h => UInt64.toNat_inj.mp ?_
       rw [rB, h, z]
       omega
     · refine .inl (UInt64.toNat_inj.mp ?_)
@@ -477,11 +485,20 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
       omega
   have sdA := new_side (t := t) (kl := m.long.k) (ks := m.short.k) (long' := long') (short' := short')
     (openLegs := openCount) (fees := money''.fees) (premium := money''.premium) (pool := pool)
-    (long := a.long + s.charged true) (short := a.short - s.takenOff true) oneA' (by rw [aL]; omega) (by omega)
+    (long := a.long + s.charged true) (short := a.short - s.takenOff true) oneA'
+    (by rw [aL, nL', ← after.1]
+        exact Nat.add_le_add_right (Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add_left leS _) longs)) _)
+    (by rw [rA, nS', ← after.2]
+        exact Nat.le_trans (Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right _ _) shorts) _) (Nat.le_add_right _ _))
     (nL' ▸ nL) (nL' ▸ vL) (nS' ▸ nS) (nS' ▸ vS)
   have sdB := new_side (t := t) (kl := m.long.k) (ks := m.short.k) (long' := long') (short' := short')
     (openLegs := openCount) (fees := money''.fees) (premium := money''.premium) (pool := pool)
-    (long := b.long - s.takenOff false) (short := b.short + s.charged false) oneB' (by omega) (by rw [bS]; omega)
+    (long := b.long - s.takenOff false) (short := b.short + s.charged false) oneB'
+    (by rw [rB, nL', ← after.1]
+        exact Nat.le_trans (Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_left _ _) longs) _) (Nat.le_add_right _ _))
+    (by rw [bS, nS', ← after.2]
+        refine Nat.add_le_add_right (Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add_left leB _) ?_)) _
+        rw [Nat.add_comm]; exact shorts)
     (nL' ▸ nL) (nL' ▸ vL) (nS' ▸ nS) (nS' ▸ vS)
   dsimp only at sdA sdB
   obtain ⟨a', freedA, h10, pA, mA, iA⟩ := place_works (t := t)
@@ -521,16 +538,20 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
       exact ⟨g, h, (bpsFloor_exact h).2.1⟩
     have c2 : (decide (s.closes = o.qty) || decide (excess (pick o.price o.price t.mark) t.mark +
         excess t.mark (pick o.price o.price t.mark) ≤ maxGap)) = true := by
-      rcases near with h | h
+      have h' := ok.near
+      rw [hs] at h'
+      rcases h' with h | h
       · rw [decide_eq_true h, Bool.true_or]
       · rw [decide_eq_true (p := _ ≤ maxGap) (by rw [UInt64.le_iff_toNat_le, gap_eq, eG]; exact h), Bool.or_true]
     have c3 : (decide (s.opens = 0) || t.active) = true := by
-      rcases active with h | h
+      have h' := ok.active
+      rw [hs] at h'
+      rcases h' with h | h
       · rw [decide_eq_true h, Bool.true_or]
       · rw [h, Bool.or_true]
     exact fill_of_parts s hs _ rfl h1 h2 c1 h12 c2 c3 h3 h4 h5 h6 limit h7 h8 h9 h10 h11
-  · exact ⟨⟨qa1, mA⟩, ⟨qa2, iA⟩, ⟨qa3, qa4⟩, dA, by dsimp only; omega, paid.buyer, rfl⟩
-  · exact ⟨⟨qb1, mB⟩, ⟨qb2, iB⟩, ⟨qb3, qb4⟩, dB, by dsimp only; omega, paid.seller, rfl⟩
+  · exact ⟨⟨qa1, mA⟩, ⟨qa2, iA⟩, ⟨qa3, qa4⟩, dA, by dsimp only [asTrader]; omega, paid.buyer, rfl⟩
+  · exact ⟨⟨qb1, mB⟩, ⟨qb2, iB⟩, ⟨qb3, qb4⟩, dB, by dsimp only [asTrader]; omega, paid.seller, rfl⟩
   · dsimp only
     omega
 
