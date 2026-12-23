@@ -30,8 +30,10 @@ theorem works_quiet {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Ha
   let d : Deployment := ⟨pid, Handler.entry h getClockSlot dupErr, fun _ => True, fun _ => False, fun _ => True,
     fun _ => True⟩
   have signed : ExtendedSignerOk d.isOffCurve d.userSigns d.pdaSigns sg := fun _ _ => .inr ⟨trivial, trivial⟩
-  obtain ⟨before, done, after, at_, ran, _, success, _⟩ := Handler.works h safe bound d rfl signed bounds count
-    unique long sat apart read computed (dupErr := dupErr) (fun s _ => ⟨s, by rw [quiet]; rfl⟩)
+  obtain ⟨before, done, after, post, at_, ran, _, _, _, success, _⟩ := Handler.works h safe bound d
+    (cpi := defaultCpiHandler) (linked := []) (returns := fun _ _ => none)
+    (defaultCpiHandler_satisfies_cpiPolicyNested _) unlinked_nil rfl signed bounds count unique long sat apart read
+    computed (dupErr := dupErr) (fun s _ => ⟨s, by rw [quiet]; rfl⟩)
   rw [quiet] at ran
   obtain rfl : before = done := by injection ran
   rw [at_.calls] at success
