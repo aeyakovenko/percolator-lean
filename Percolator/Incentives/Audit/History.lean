@@ -2,6 +2,8 @@ import LeanSVM.Verify.PromiseHistory
 import Percolator.Incentives.Impl.Dispatch
 import Percolator.Incentives.Audit.Vocabulary
 import Percolator.Incentives.Audit.Claim
+import Percolator.Incentives.Audit.ApplyRate
+import Percolator.Incentives.Audit.ApplyWeight
 
 /-!
 # Percolator.Incentives.Audit.History
@@ -82,5 +84,16 @@ def ScheduleFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : Lis
   b = { a with activeMintBps := b.activeMintBps, pendingMintBps := b.pendingMintBps,
                pendingMintActivateEpoch := b.pendingMintActivateEpoch, pendingMintPropId := b.pendingMintPropId,
                targetCount := b.targetCount, weightReserve := b.weightReserve }
+
+/-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. -/
+def NoApplyTwice : Prop :=
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
 
 end Percolator.Incentives
