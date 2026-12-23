@@ -1,4 +1,5 @@
 import Percolator.Vault.Audit.Queue
+import Percolator.Matchers.Audit.OracleAmmMatcher
 import Percolator.Vault.Impl.VaultPause
 import LeanSVM.Verify.Transaction
 
@@ -7,7 +8,8 @@ import LeanSVM.Verify.Transaction
 
 What pausing a vault (Op 7) does. A vault is paused while the shares waiting to be withdrawn cannot all be paid. Anyone
 can pause it then. The slot of the pause is stored in the vault, and the vault's AMM is told to stop taking new
-positions. No money moves.
+positions. No money moves. An AMM without a cooldown takes none from that slot on, also later in the same transaction;
+it goes on reducing the vault's positions.
 
 Not stated here: that pausing works whenever the vault is short.
 -/
@@ -17,6 +19,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.PercolatorVault Percolator.OracleAmmMatcher
 open Percolator.Vault.Audit.Queue (word keyAt byteAt positionAt Record IsVault IsVaultPortfolio)
 open Percolator.PercolatorVault.Queue (pauseEntry)
+open Percolator.Matchers.Impl (readAmmCtx readPflLeg findPflLegIdx runOracleAmm oracleAmmOk Live)
 
 /-- One successful pause: any chain, program id, accounts, signers and data. `after` is the chain it left and `calls`
     the calls it made. Accounts: vault, portfolio, authority, matcher program, matcher context, then the markets of the
@@ -93,6 +96,39 @@ def StopsTheAmm : Prop := ∀ p : Pause,
   (NeverQuotes p.c p.ammContext → p.calls = []) ∧
   (¬ NeverQuotes p.c p.ammContext → ∃ made, p.calls = [made] ∧
     made.Is p.amm [(p.ammContext, true, false), (p.portfolio, false, false), (p.authority, false, true)] [3])
+
+/-! ### What the call does in the AMM -/
+
+/-- An AMM context is shut at a slot: its exit has been asked and the cooldown is over. -/
+def Shut (context : ByteArray) (slot : UInt64) : Prop :=
+  (readAmmCtx context).exitRequestSlot ≠ 0 ∧ (readAmmCtx context).exitUnlockSlot ≤ slot
+
+/-- The fill only reduces the position the vault's portfolio has in market `market`: the vault is on the other side of
+    the taker's trade. -/
+def Reduces (portfolio : ByteArray) (market : UInt64) (mode takerIsLong : UInt8) : Prop :=
+  let i := findPflLegIdx portfolio market
+  let side := if i < MAX_LEGS.toNat then (readPflLeg portfolio i).side else SIDE_FLAT
+  let held := if i < MAX_LEGS.toNat then (readPflLeg portfolio i).rawBasis else 0
+  let buys := (mode != 1 && takerIsLong != 0) || (mode == 1 && takerIsLong == 0)
+  (buys && side == SIDE_LONG && held > 0) || (!buys && side == SIDE_SHORT && held > 0)
+
+/-- The pause's call, run by the AMM in the slot of the pause, shuts an AMM that has no cooldown, from that slot on. -/
+def ShutsAtOnce : Prop := ∀ p : Pause, ¬ NeverQuotes p.c p.ammContext →
+  (readAmmCtx (p.c.acctOrEmpty p.ammContext).data).cooldownSlots = 0 →
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+  AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 3 →
+  (ms.getD 0 ⟨default, false⟩).key = p.ammContext → c.slot = p.c.slot →
+  c.acctOrEmpty p.ammContext = p.c.acctOrEmpty p.ammContext → oracleAmmOk c pid ms sg ix = true →
+  ∃ context, (runOracleAmm c pid ms sg ix).accts p.ammContext = some context ∧
+    ∀ later, p.c.slot ≤ later → Shut context.data later
+
+/-- A shut AMM only reduces: every quote it accepts, on any chain, reduces the vault's position. -/
+def ShutOnlyReduces : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+  AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 2 → oracleAmmOk c pid ms sg ix = true →
+  Shut (c.acctOrEmpty (ms.getD 0 ⟨default, false⟩).key).data c.slot →
+  Reduces (c.acctOrEmpty (ms.getD 2 ⟨default, false⟩).key).data (byteArrayReadU64 ix 40) (byteArrayRead ix 32)
+    (byteArrayRead ix 33)
 
 /-- Nothing else changes: in the vault only the word of the pause, and no other account except the AMM's context,
     which the AMM is given to write. -/

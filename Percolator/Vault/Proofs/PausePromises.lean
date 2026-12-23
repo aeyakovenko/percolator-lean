@@ -1,6 +1,7 @@
 import Percolator.Vault.Audit.Pause
 import Percolator.Vault.Proofs.QueueWords
 import Percolator.Vault.Proofs.BookedFacts
+import Percolator.Matchers.Proofs.OracleAmmMatcher
 import LeanSVM.Verify.TransactionHandler
 
 /-!
@@ -305,6 +306,39 @@ theorem stopsTheAmm : StopsTheAmm := fun p => by
   · rw [stops_eq, Bool.not_eq_false] at quotes
     rw [ite_eq_left quotes] at called
     exact called
+
+theorem shutsAtOnce : ShutsAtOnce := fun p _ noCooldown c pid ms sg ix bounds live some_ op context_ slot same ok => by
+  obtain ⟨ctx, lpPfl, lpOwner, rest, context, shape, facts⟩ :=
+    Percolator.Matchers.Proofs.oracleAmmExitControlAuthCooldownAndFrame_proved c pid ms sg ix bounds live some_
+      (.inl op) ok
+  have first : ctx.key = p.ammContext := by
+    rw [shape] at context_
+    exact context_
+  obtain ⟨-, -, -, -, -, -, -, -, -, written, -, facts⟩ := facts
+  obtain ⟨-, -, -, -, -, -, -, requested, -⟩ := facts
+  rw [first] at written requested
+  refine ⟨context, written, fun later after => ?_⟩
+  obtain ⟨-, -, -, asked, unlocks, -⟩ := requested op
+  rw [same, noCooldown, UInt64.add_zero] at unlocks
+  refine ⟨?_, ?_⟩
+  · rw [asked, slot]
+    exact (recordsTheSlot p).1
+  · rw [unlocks, slot]
+    exact after
+
+theorem shutOnlyReduces : ShutOnlyReduces := fun c pid ms sg ix bounds live some_ op ok shut => by
+  obtain ⟨ctx, feed, lpPfl, rest, context, slot, shape, facts⟩ :=
+    Percolator.Matchers.Proofs.oracleAmmQuoteAuthRiskReturnAndFrame_proved c pid ms sg ix bounds live some_ op ok
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, content, -⟩ := facts
+  subst shape
+  unfold Percolator.Matchers.Audit.OracleAmmQuoteContent at content
+  unfold Reduces
+  dsimp only at content ⊢
+  obtain ⟨-, feedP, feedC, -, -, -, -, -, -, -, gate⟩ := content
+  simp only [List.getD_cons_zero, List.getD_cons_succ] at shut ⊢
+  refine Classical.byContradiction fun no => ?_
+  rw [ite_eq_right no] at gate
+  exact absurd (gate.1 shut.1) (UInt64.not_lt.mpr shut.2)
 
 theorem nothingElseChanges : NothingElseChanges := fun p => by
   have f := facts p
