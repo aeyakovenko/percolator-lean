@@ -15,11 +15,11 @@ Accepted losses:
 
 Any NEW loss goes to the user before the landing.
 
-NOT accepted, repaired on incentives-swap before it lands: c (a veto checks the target again), d (a new target is applied at most once), e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum).
+NOT accepted. Before incentives-swap lands: c (a veto checks the target again) is repaired, and d (a new target is applied at most once) is answered. AFTER the landing, as a small push (#409): e (the number of targets stays within its maximum, in any history), f (the reserved weight is exactly the sum, in any history).
 
 **Accepted 2026-12-23 (passed on by the team lead):** a new DEX may refuse wrapped SOL as its money. To be lifted later in one definition (`Money` in `InitDexNew.lean`).
 
-**Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f may move there if they do not land before. A lost promise about money or votes, or a real bug, still holds a landing.
+**Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f are there. A lost promise about money or votes, or a real bug, still holds a landing.
 
 As of 2026-12-23, percolator-lean main de94c8cc. 35 files (39,025 lines) and 12 `TypedCertified` leaves. None was changed or deleted.
 
@@ -30,11 +30,11 @@ For Core, "branch" means: proved for the new operation alone. That `Core.dispatc
 "Stops compiling" comes from the import graph of main: the file stands, directly or not, on a file that goes with that switch. It is an upper bound; sometimes moving one definition is enough.
 Lines are from the inventory (909de490). A file with several promises has the state of each.
 
-## 1. Incentives (switches today): three points in repair
+## 1. Incentives (switches today): c and d are open
 
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
-| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | in work: `wip-wwords/Derive.lean` on the branch, not built yet. Lost and accepted: a, b, g. In repair: c, d, e, f (section 0) |
+| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | in work: `wip-wwords/Derive.lean` on the branch, not built yet. Lost and accepted: a, b, g. Before the landing: c, d. After it: e, f (section 0) |
 
 - The branch keeps this file with 41 of its 113 names; the other 72 are helpers about the old program. By reading, no other promise is lost.
 - "A rate is never above 10,000, in any history" is written and proved again on the branch (f2c996f9). It was the one sentence that was missing.
