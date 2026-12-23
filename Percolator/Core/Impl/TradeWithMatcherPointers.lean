@@ -201,8 +201,7 @@ open Percolator.Core.Impl.TradeFill (Position Book)
 open Percolator.Core.Impl.TradeRecords
 open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
-/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. Word 49 of the
-output is nothing, added to the slot. -/
+/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. -/
 @[inline, dsl_unroll] def fillWords (i o : Ptr) : SolanaM Unit := do
   let m ← marketAt i
   let x ← positionAt i 20
@@ -214,7 +213,7 @@ output is nothing, added to the slot. -/
   putPosition o 20 v.a; putPosition o 30 v.b
   p o 40 v.n.debt; p o 41 v.n.freed; p o 42 v.n.gets; p o 43 v.n.pays
   p o 44 ((if v.n.needsInitial then 1 else 0) + (if v.k.needsInitial then 65536 else 0))
-  p o 45 v.k.debt; p o 46 v.k.freed; p o 47 v.k.gets; p o 48 v.k.pays; p o 49 0
+  p o 45 v.k.debt; p o 46 v.k.freed; p o 47 v.k.gets; p o 48 v.k.pays
   p o 50 v.creditA; p o 51 v.creditB
 
 @[inline, dsl_unroll] def askCalc (i o : Ptr) : SolanaM Unit := do
@@ -278,7 +277,7 @@ output is nothing, added to the slot. -/
   copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
   copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
   addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),
-    (256, 384), (264, 392), (272, 400), (280, 408)]
+    (256, 384), (272, 400), (280, 408)]
 
 @[noinline] def stepOne (acc firstT firstM run i : UInt64) : SolanaM Unit :=
   unroll_reached call [stepBody, stepWork, copyWords, addWords, zeroAt, stackSize, placeAt, findAt, legAt]
