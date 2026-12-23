@@ -159,6 +159,9 @@ fn refusals_of_the_accounts_and_data() {
     let mut c = base(2);
     c.asks = vec![];
     refused(&c, "InvalidArgument");
+    // two positions that both could be taken: still one at a time
+    c.loser[1].lock = MM / 2;
+    c.taker = vec![];
     c.asks = vec![(0, u64::MAX), (1, u64::MAX)];
     refused(&c, "InvalidArgument");
     let mut c = base(2);
