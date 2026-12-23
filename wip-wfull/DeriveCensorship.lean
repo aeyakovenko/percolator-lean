@@ -20,6 +20,23 @@ def Old (m K : Nat) : Prop := ∀ last t p q qty eq₀ liqFee : Nat, last + 2 �
   ceilDivN (qty * p) POS_SCALE.toNat * 1000 / D ≤ eq₀ → liqFee ≤ (qty * q / POS_SCALE.toNat * 50) / D →
   qty * absd p q / POS_SCALE.toNat + liqFee ≤ eq₀
 
+/-- A price path: every update moves the price at most `e` parts in 10000. -/
+def Path : List Nat → Nat → Nat → Prop
+  | [], p, q => q = p
+  | e :: es, p, q => ∃ p', (p' - p) + (p - p') ≤ p * e / 10000 ∧ Path es p' q
+/-- 4d speaks of what price and funding take together. A price path alone is a case of it. -/
+theorem takes_of_path (es : List Nat) : ∀ p q : Nat, Path es p q →
+    ∃ loss, Takes es p q loss ∧ (q - p) + (p - q) ≤ loss := by
+  induction es with
+  | nil =>
+    intro p q same
+    have same : q = p := same
+    exact ⟨0, ⟨same, rfl⟩, by omega⟩
+  | cons e es ih =>
+    rintro p q ⟨p', near, path⟩
+    obtain ⟨rest, takes, le⟩ := ih p' q path
+    exact ⟨(p' - p) + (p - p') + rest, ⟨p', _, rest, near, near, rfl, takes⟩, by omega⟩
+
 theorem absd_eq (p q : Nat) : absd p q = (q - p) + (p - q) := by unfold absd; split <;> omega
 
 theorem gaps_of_reach (k : Market) {E s p q : Nat} (run : Reach k.maxMoveBps.toNat E s p q) (inside : s ≤ E) :
@@ -47,9 +64,11 @@ theorem old_of_covers (k : Market) (K : Nat) (mm : k.mmBps = 1000) (liq : k.liqF
   have use : ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < K →
       Path (k.maxMoveBps.toNat :: gaps.map (limit k)) p q → qty * absd p q / POS_SCALE.toNat + fee ≤ eq₀ := by
     intro gaps pos sum path
-    have := covers gaps pos sum p q qty fee path (by rw [liq]; exact paid)
+    obtain ⟨loss, takes, le⟩ := takes_of_path _ p q path
+    have := covers gaps pos sum p q loss qty fee takes (by rw [liq]; exact paid)
     rw [mm] at this
     rw [absd_eq]
+    refine Nat.le_trans (Nat.add_le_add_right (Nat.div_le_div_right (Nat.mul_le_mul_left _ le)) _) ?_
     exact Nat.le_trans this margin
   rcases window with rfl | ⟨s₀, p₁, lo, hi, first, rest⟩
   · exact use [] (by simp) (by rw [List.sum_nil]; omega) ⟨q, by simp, rfl⟩
