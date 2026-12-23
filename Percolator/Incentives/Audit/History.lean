@@ -4,6 +4,7 @@ import Percolator.Incentives.Audit.Vocabulary
 import Percolator.Incentives.Audit.Claim
 import Percolator.Incentives.Audit.ApplyRate
 import Percolator.Incentives.Audit.ApplyWeight
+import Percolator.Incentives.Audit.Submit
 
 /-!
 # Percolator.Incentives.Audit.History
@@ -95,5 +96,14 @@ def NoApplyTwice : Prop :=
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
   (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
+
+/-- No slot of a receipt is rewarded twice by a distributor, also after the checkpoint is closed and opened again:
+the slots that a later submission counts begin where an earlier one ended, or later. -/
+def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+  d₁.cfg.key = d₂.cfg.key → d₁.receipt.key = d₂.receipt.key → 0 < d₁.added → d₁.to ≤ d₂.from
+
+/-- A distributor lets no checkpoint claim an epoch twice, also after it is closed and opened again. -/
+def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+  d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
 
 end Percolator.Incentives
