@@ -390,6 +390,7 @@ import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
+import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketStep
 import Percolator.Core.Proofs.MarketEach
