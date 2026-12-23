@@ -1,5 +1,5 @@
 import Percolator.Insurance.CrossAudit
-import Percolator.Insurance.Proofs.InsuranceOp1Rec
+import Percolator.Insurance.Proofs.InsuranceCpiClean
 import Percolator.Insurance.Proofs.InsuranceOp2Frame
 import Percolator.Insurance.Proofs.RealCorePidSlot
 import LeanSVM.Verify.Hygiene

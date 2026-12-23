@@ -60,14 +60,14 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
     · -- `ix.size > 0` and `byteArrayRead ix 0 < 6` (else `dispatch_rejects_unknown_opcode`)
       have hIxPos : 0 < ix.size := Classical.byContradiction fun h0 => by
         have hEq0 : ix.size = 0 := Nat.eq_zero_of_not_pos h0
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)
         rw [hRej] at hOk
         cases hOk
       have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
         have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
           have : (6 : UInt8).toNat = 6 := rfl
           omega)
-        have hRej := (dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)).1
+        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
         rw [hRej] at hOk
         cases hOk
       let op := byteArrayRead ix 0
@@ -180,20 +180,31 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
         | true => exact Nat.le_of_eq (hRecPres k hR').2
       · -- Op 1 (`Deposit`)
         obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh,
-          p', r', hMsEq, _, hAmtPos, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _⟩,
-          _, _, _, _, _, _, _, hRecOwn, hRecSz, _, hRecExist, _, hPricing, hP'Lk, hR'Lk, hP'Tot, hR'Sh⟩ :=
-          deposit_zero_dilution_and_books c pid ms sg ix cpi S hLive hIxPos hOp1 hOk
+          hMsEq, _, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _⟩, _, _, _, _, hRecOwn, hRecSz, hRecIf,
+          _, _, hPricing, _, _, hNoOv, hPoolPost, hRecPost, _⟩ :=
+          deposited_unlinked S.bounds hIxPos hOp1 hOk
         obtain ⟨pool2, receipt2, owner2, dex2, mkt2, srcTok2, mint2, vault2, tok2, core2, rest2,
-          p'2, r'2, hMs2, hP'Lk2, hR'Lk2, hP'Own, hP'Sz, hP'Mag, _, hR'Own, hR'Sz, hR'Mag, hR'Pool,
-          hR'NoWrap, hOtherFr⟩ :=
-          op1_slot_frame S hLive hPidNz hIxPos hOp1 hOk
+          p', r', hMs2, hP'Lk, hR'Lk, hP'Own, hP'Sz, hP'Mag, _, hR'Own, hR'Sz, hR'Mag, hR'Pool,
+          _, hOtherFr⟩ :=
+          op1_slot_frame S hPidNz hIxPos hOp1 hOk
         have hMsEq2 := hMsEq.symm.trans hMs2
         simp only [List.cons.injEq] at hMsEq2
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMsEq2
-        rw [hP'Lk] at hP'Lk2
-        obtain rfl := Option.some.inj hP'Lk2
-        rw [hR'Lk] at hR'Lk2
-        obtain rfl := Option.some.inj hR'Lk2
+        replace hPoolPost := hPoolPost.2
+        replace hRecPost := hRecPost.2
+        have hP'Tot : (InsPoolView.readBytes p'.data).totalShares = newTotSh := by
+          unfold Chain.acctOrEmpty at hPoolPost
+          rw [hP'Lk] at hPoolPost
+          exact congrArg InsPoolView.totalShares hPoolPost
+        have hR'Sh : (InsReceiptView.readBytes r'.data).shares.toNat =
+            (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat + minted.toNat := by
+          unfold Chain.acctOrEmpty at hRecPost hNoOv ⊢
+          rw [hR'Lk] at hRecPost
+          exact (congrArg UInt64.toNat (congrArg InsReceiptView.shares hRecPost)).trans hNoOv
+        have hRecExist : (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic ≠ 0 →
+            RecBound c pid receipt.key pool.key owner.key := fun h => by
+          rw [ite_eq_right h] at hRecIf
+          exact hRecIf
         have hPidNeCore' : pid ≠ core.key := by
           obtain ⟨p0a, hP0Lk, hP0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hPoolOwn
           rw [hP0Eq] at hPoolSz hPoolMag hPoolCore
@@ -289,8 +300,10 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
                 unfold receiptSharesOf
                 rw [hPreF]
                 simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [hPre0, Nat.zero_add, hR'Sh, ite_eq_left hMag0, UInt64.zero_add]
-            · obtain ⟨hExMag, hExPool, _⟩ := hRecExist hMag0
+              rw [ite_eq_left hMag0] at hRecIf
+              rw [hPre0, hR'Sh, hRecIf.2.1]
+              rfl
+            · obtain ⟨_, _, hExMag, hExPool, _⟩ := hRecExist hMag0
               obtain ⟨r0a, hR0Lk, hR0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hRecOwn
               have hPreT : isInsReceipt c pid pool.key receipt.key = true :=
                 isInsReceipt_true_iff.mpr ⟨r0a, hR0Lk, hR0Eq ▸ hRecOwn, hR0Eq ▸ hRecSz,
@@ -301,37 +314,16 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
                 rw [hPreT]
                 simp only [↓reduceIte]
               rw [hPreSh]
-              rw [hR'Sh, ite_eq_right hMag0] at hR'NoWrap ⊢
-              have hNoOv : (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat +
-                  minted.toNat < 2 ^ 64 := Classical.byContradiction fun hGe => by
-                have hGe64 : 2 ^ 64 ≤ (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat +
-                    minted.toNat := Nat.not_lt.mp hGe
-                have hMod : ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares +
-                    minted).toNat =
-                    (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat +
-                    minted.toNat - 2 ^ 64 := by
-                  have hSum : ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares +
-                      minted).toNat =
-                      ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat +
-                      minted.toNat) % 2 ^ 64 := rfl
-                  rw [hSum, Nat.mod_eq_sub_mod hGe64, Nat.mod_eq_of_lt (by
-                    have := (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares.toNat_lt
-                    have := minted.toNat_lt
-                    omega)]
-                have := minted.toNat_lt
-                omega
-              exact u64_add_toNat_noWrap hNoOv
+              exact hR'Sh
           -- Two pricing subcases: first deposit (`p0.totalShares = 0`) vs subsequent (`newTotSh = p0 + minted`)
           have hNewTotBound :
               (InsPoolView.readBytes (c.acctOrEmpty pool.key).data).totalShares.toNat + minted.toNat ≤
                 newTotSh.toNat := by
-            rcases hPricing with ⟨hTot0, hGtDead, hMintEq, hNavNW, hNewEq⟩ |
-              ⟨_, _, _, _, hTotNW, hNewEq, _, _⟩
-            · rw [hTot0, UInt64.toNat_zero, Nat.zero_add, hNewEq, u64_add_toNat_noWrap hNavNW,
-                hMintEq, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt hGtDead)]
+            split at hPricing
+            · next hTot0 =>
+              rw [hTot0, UInt64.toNat_zero]
               omega
-            · rw [hNewEq, u64_add_toNat_noWrap hTotNW]
-              exact Nat.le_refl _
+            · exact Nat.le_of_eq hPricing.2.2.symm
           by_cases hMem : receipt.key ∈ keys
           · refine ⟨keys, hKeysNd, ?_, ?_⟩
             · intro k hR'
@@ -377,7 +369,7 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
             have hNz : (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic ≠ 0 := by
               rw [hR0Mag]
               decide
-            obtain ⟨hM, _, _⟩ := hRecExist hNz
+            obtain ⟨_, _, hM, _, _⟩ := hRecExist hNz
             rw [hR0Mag] at hM
             exact magic_pool_ne_recpt hM
           have hRecNotTgt : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key = false :=

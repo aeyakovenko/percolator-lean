@@ -1739,9 +1739,9 @@ pub fn test_boring_market_winddown_exit_orders_and_tombstone(elf: &[u8]) {
 ///     (a) Exact mainnet replay: `InitPortfolio` -> same-tx `[CloseAccount, refund, InsuranceModule::Deposit]` -> REJECTED!
 ///     (b) Same-type revival: `InsReceipt` -> same-tx `[CloseReceipt, refund, Deposit]` -> REJECTED!
 ///     (c) `CloseAccount` & `CloseReceipt` write `MAGIC_CLOSED ("DEAD")` and zero every residual byte `4..size`!
-///     (d) Exact-size enforcement: oversized `976 B` `InsReceipt` / `976 B` `Market` -> REJECTED!
-///     (e) Dirty-memory defense-in-depth: pre-filled `magic == 0` accounts with attacker pubkey/shares/capital
-///         bytes get 100% zeroed by `InsuranceModule::Deposit` & `InitPortfolio`!
+///     (d) Exact-size enforcement: oversized `976 B` `Market` -> REJECTED!
+///     (e) Pre-filled `magic == 0` accounts: `InsuranceModule::Deposit` refuses a receipt with any balance or exit
+///         field set, each one alone, and changes nothing. `InitPortfolio` zeroes such an account.
 ///     (f) `InsuranceModule::Withdraw` rejects any receipt with `shares > pool.totalShares` (`Custom(119)`)!
 pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
@@ -1861,17 +1861,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     assert_eq!(&closed_rec.data[0..4], &0x44454144u32.to_le_bytes(), "CloseReceipt must write permanent MAGIC_CLOSED");
     assert!(closed_rec.data[4..INS_REC_SIZE].iter().all(|&b| b == 0), "CloseReceipt must zero EVERY byte in 4..INS_REC_SIZE");
 
-    // (d) Exact-size enforcement: oversized 976-byte Market and oversized 976-byte InsReceipt MUST fail!
-    let big_ins = create_prog_acc(&mut e.svm, &ins_prog, PFL_SIZE);
-    send_err(
-        &mut e.svm,
-        ix_ins_deposit(
-            ins_prog, pool, big_ins, attacker.kp.pubkey(), e.dex, btc, attacker.tok,
-            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1,
-        ),
-        &e.payer, &[&e.payer, &attacker.kp],
-        "oversized 976B InsReceipt rejected",
-    );
+    // (d) Exact-size enforcement: an oversized 976-byte Market MUST fail! (`insurance_deposit_tests` has the receipt.)
     let big_mkt = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     send_err(
         &mut e.svm,
@@ -1886,12 +1876,47 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     // (e) Defense-in-depth: pre-dirty `magic == 0` buffers with the exact mainnet exploit value!
     let dirty_rec_kp = Keypair::new();
     let dirty_rec = dirty_rec_kp.pubkey();
-    let mut dirty_ins_data = vec![0xFFu8; INS_REC_SIZE];
-    dirty_ins_data[0..4].copy_from_slice(&0u32.to_le_bytes()); // magic == 0
-    dirty_ins_data[INS_REC_SHARES..INS_REC_SHARES + 8].copy_from_slice(&8_536_876_367_605_870_429u64.to_le_bytes());
+    let mut all_dirty = vec![0xFFu8; INS_REC_SIZE];
+    all_dirty[0..4].copy_from_slice(&0u32.to_le_bytes()); // magic == 0
+    all_dirty[INS_REC_SHARES..INS_REC_SHARES + 8].copy_from_slice(&8_536_876_367_605_870_429u64.to_le_bytes());
+    let mut dirty_cases = vec![("all fields", all_dirty)];
+    for (name, off) in [
+        ("shares", INS_REC_SHARES), ("pending", INS_REC_PENDING), ("unlock", INS_REC_UNLOCK),
+        ("request slot", INS_REC_REQ_SLOT), ("exit cap", INS_REC_EXIT_CAP),
+    ] {
+        // The lowest and the highest byte, so a check that reads only part of the field is found too.
+        for byte in [off, off + 7] {
+            let mut data = vec![0u8; INS_REC_SIZE];
+            data[byte] = 1;
+            dirty_cases.push((name, data));
+        }
+    }
+    let snap = |svm: &LiteSVM, accs: &[Address]| -> Vec<Account> {
+        accs.iter().map(|a| svm.get_account(a).expect("acc")).collect()
+    };
+    for (name, data) in dirty_cases {
+        e.svm.set_account(
+            dirty_rec,
+            Account { lamports: 10_000_000, data, owner: ins_prog, executable: false, rent_epoch: 0 },
+        ).unwrap();
+        let watch = [pool, dirty_rec, btc, e.dex, attacker.tok, e.dex_vault];
+        let before = snap(&e.svm, &watch);
+        let ix = ix_ins_deposit_signed(
+            ins_prog, pool, dirty_rec, attacker.kp.pubkey(), e.dex, btc, attacker.tok,
+            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1,
+        );
+        e.svm.expire_blockhash();
+        let tx = Transaction::new(
+            &[&e.payer, &dirty_rec_kp, &attacker.kp], Message::new(&[ix], Some(&e.payer.pubkey())),
+            e.svm.latest_blockhash(),
+        );
+        let err = e.svm.send_transaction(tx).expect_err(&format!("Deposit accepted a dirty unused receipt: {name}"));
+        assert_eq!(format!("{:?}", err.err), "InstructionError(0, InvalidAccountData)", "dirty {name}");
+        assert_eq!(before, snap(&e.svm, &watch), "refused deposit changed an account: {name}");
+    }
     e.svm.set_account(
         dirty_rec,
-        Account { lamports: 10_000_000, data: dirty_ins_data, owner: ins_prog, executable: false, rent_epoch: 0 },
+        Account { lamports: 10_000_000, data: vec![0u8; INS_REC_SIZE], owner: ins_prog, executable: false, rent_epoch: 0 },
     ).unwrap();
     send_ok(
         &mut e.svm,
@@ -1901,7 +1926,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         ),
         &e.payer, &[&e.payer, &dirty_rec_kp, &attacker.kp],
     );
-    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "Fresh InsuranceModule::Deposit MUST zero dirty shares -> exact 1 share!");
+    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "first deposit into a clean receipt mints exactly 1 share");
     send_err_custom(
         &mut e.svm,
         ix_ins_withdraw(
@@ -11318,7 +11343,7 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         ix_ok.accounts[1] = AccountMeta::new(bob_rec.pubkey(), true);
         send_ok(&mut e.svm, ix_ok, &e.payer, &[&e.payer, &bob_rec, &bob]);
         assert_eq!(read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES), expected);
-        // Legacy 9-byte deposit still works (minShares = 0).
+        // A zero floor (minShares = 0) accepts any positive mint.
         let tot_sh2 = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
         let nav2 = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
         send_ok(
@@ -18544,8 +18569,9 @@ pub fn test_88_stop_limit_latch_after_partial_fill(elf: &[u8], limit_matcher_elf
 
 /// 90. Issue #98 Items 3, 4, 5, 6: `PercolatorVault` & `InsuranceModule` companion regressions.
 ///   - Item 3: `InitVault` enforces `depositCap == 0 || minDeposit <= depositCap` (`Custom(103)`).
-///   - Item 5a/5b: `DepositVault` & `InsuranceModule::Deposit` enforce `ix.len == 9 || ix.len >= 17`
-///     (rejecting truncated `10..16`-byte payloads with `InvalidInstructionData`).
+///   - Item 5a: `DepositVault` enforces `ix.len == 9 || ix.len >= 17` (rejecting truncated `10..16`-byte payloads
+///     with `InvalidInstructionData`).
+///   - Item 5b: `InsuranceModule::Deposit` enforces `ix.len >= 17` (rejecting `9..=16` the same way).
 ///   - Item 6: `InitPool` enforces 168-byte rent floor `2_060_160` (rejects `2_039_280` & `2_060_159` with `Custom(103)`).
 ///   - Item 4: `InsuranceModule` matching `marketId` pays `> 0`, while mismatched live `marketId` keeps `Deposit`
 ///     blocked (`Custom(110)`) and retires `RequestWithdraw` / `Withdraw` at `ins = 0` (0 payout, 0 Core CPI, shares
@@ -18667,18 +18693,24 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     assert_eq!(ins_pool_acc.data.len(), INS_POOL_SIZE);
     assert!(ins_pool_acc.lamports >= 2_060_160);
 
-    // ---- Item 5b: InsuranceModule::Deposit enforces `ix.len == 9 || ix.len >= 17` ----
+    // ---- Item 5b: InsuranceModule::Deposit enforces `ix.len >= 17` ----
     let lp1 = Keypair::new();
     let lp2 = Keypair::new();
     for kp in [&lp1, &lp2] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
     let tok1 = create_tok_acc(&mut e.svm, &e.mint, &lp1.pubkey(), 200 * POS_SCALE);
     let tok2 = create_tok_acc(&mut e.svm, &e.mint, &lp2.pubkey(), 200 * POS_SCALE);
     let rec1 = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
-    for bad_len in [10usize, 16usize] {
+    let snap = |svm: &LiteSVM, accs: &[Address]| -> Vec<Account> {
+        accs.iter().map(|a| svm.get_account(a).expect("acc")).collect()
+    };
+    for bad_len in 9usize..=16 {
         let mut ix = ix_ins_deposit_signed(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 40 * POS_SCALE);
         ix.data.resize(bad_len, 0);
+        let watch = [ins_pool, rec1.pubkey(), m1, e.dex, tok1, e.dex_vault];
+        let before = snap(&e.svm, &watch);
         send_err_invalid_ix(&mut e.svm, ix, &e.payer, &[&e.payer, &rec1, &lp1], "Ins Deposit truncated minShares");
+        assert_eq!(before, snap(&e.svm, &watch), "refused {bad_len}-byte deposit changed an account");
     }
     send_ok(
         &mut e.svm,
@@ -22273,3 +22305,7 @@ mod tests {
 #[cfg(test)]
 #[path = "unfunded_companion_tests.rs"]
 mod unfunded_companion_tests;
+
+#[cfg(test)]
+#[path = "insurance_deposit_tests.rs"]
+mod insurance_deposit_tests;

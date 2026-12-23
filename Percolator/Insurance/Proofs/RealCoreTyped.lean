@@ -2,7 +2,7 @@
   Percolator.Insurance.Proofs.RealCoreTyped — Linked (`runInsCpiL`) preservation of `InsOwnedTyped`
   across ALL `InsuranceModule` ops `0..5` and unknown `≥ 6` with REAL `Percolator.Core.dispatch`.
 -/
-import Percolator.Insurance.Proofs.RealCoreOp1
+import Percolator.Insurance.Proofs.DepositLinked
 import LeanSVM.Verify.Hygiene
 
 set_option autoImplicit false

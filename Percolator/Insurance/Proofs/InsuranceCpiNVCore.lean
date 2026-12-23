@@ -7,7 +7,7 @@ import LeanSVM.Verify.Hygiene
 # Percolator.Insurance.Proofs.InsuranceCpiNVCore
 
 Real `Percolator.Core.dispatch` Op 8 (`DepositInsurance`) + real `defaultCpiHandler` SPL Token v1
-forward witness on `cpiDepositZeroChain`, backing `DepositZeroDilutionAndBooksNV`.
+forward witness on `cpiDepositZeroChain`.
 -/
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs

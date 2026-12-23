@@ -171,12 +171,14 @@ theorem wd_self_dataLensValid (u v : SvmState) (inv : CpiInvocation) (infosPtr :
   unfold cpiDataLensValid
   rw [List.all_eq_true]
   intro info hMem
-  obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
-  split
-  · rfl
-  split
-  · exact beq_iff_eq.mpr hLamLen.symm
-  · dsimp only
+  by_cases hRead : (!cpiMetaAllowsWrite u.mem inv info) = true
+  · rw [ite_eq_left hRead]
+  rw [ite_eq_right hRead]
+  by_cases hForeign : (!memEq32 u.mem info.ownerPtr inv.progKeyPtr) = true
+  · rw [ite_eq_left hForeign]
+    exact beq_iff_eq.mpr (hCheckOne info hMem).1.symm
+  · rw [ite_eq_right hForeign]
+    obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
     have hInfSelf := hInfoSelf info hMem
     have h1 : (info.dataLen == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
       beq_iff_eq.mpr hLamLen.symm
@@ -297,12 +299,12 @@ theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap : UInt6
       byteArrayReadU64_patch_disjoint (by omega) (by decide),
       byteArrayReadU64_patch_disjoint (by omega) (by decide)]
     exact Contract.byteArrayReadU64_patch_u64 (ba := b1) (off := 128) (v := nMin) (by omega)
-  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff, InsReceiptView.bucketOff,
+  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff,
     InsReceiptView.sharesOff, InsReceiptView.poolOff, InsReceiptView.ownerOff,
     InsReceiptView.depositSlotOff, InsReceiptView.pendingOff, InsReceiptView.unlockOff,
     InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff,
     InsReceiptView.minSharesOff, UInt64.reduceToNat]
-  rw [hU32 0 (.inl rfl), hU32 4 (.inr rfl), f8, hPk 16 (.inl rfl), hPk 48 (.inr rfl),
+  rw [hU32 0 (.inl rfl), f8, hPk 16 (.inl rfl), hPk 48 (.inr rfl),
     hU64Disj 80 (.inl rfl), f88, f96, hU64Disj 104 (.inr rfl), f112, f120, f128]
 
 /-- Lift `Contract.Encodes` at `mid` plus `post.mem = mid.mem` on slots `0` and `1` into

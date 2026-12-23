@@ -489,7 +489,7 @@ theorem handleInitPool_eq_steps (input : Ptr) (s : SvmState)
   refine congrFun ?_ s'
   dsimp only
   by_cases hLen : ix.len >= 18
-  · refine (prefix_tail (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
+  · refine (prefix_tail (.fixed (fun i => match i with
       | .pool => pool
       | .payer => payer
       | .mkt => mkt
