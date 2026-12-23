@@ -1,7 +1,9 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.DslGenericEntry
+import Percolator.Core.Records
 import Percolator.Insurance.Impl.Helpers
+import Percolator.Insurance.Impl.Records
 
 /-!
 # Percolator.Insurance.Impl.RequestDsl
@@ -15,6 +17,8 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input Percolator
 open LeanSVM.Verify (Query)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
+open Percolator.InsuranceModule.Rec
+open Percolator.Core.Rec (Market)
 
 accounts Request := pool, receipt, owner, mkt
 
@@ -34,23 +38,23 @@ structure RequestPlan where
 
 open Request LeanSVM.Verify.Query in
 @[inline] def requestRead : Query (Fin 4) 9 RequestRead := do
-  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
-  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
-  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
-  check (← same (.owner mkt) (.field pool InsPoolOff.percolatorProg)) IErr.progMismatch
-  check ((← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId)) PErr.marketMismatch
-  let delay ← word pool InsPoolOff.withdrawDelaySlots
+  check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
+  check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
+  check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
+  check (← same (.owner mkt) (Pool.q.percolatorProg pool)) IErr.progMismatch
+  check ((← Market.q.marketId mkt) == (← Pool.q.marketId pool)) PErr.marketMismatch
+  let delay ← Pool.q.withdrawDelaySlots pool
   check (delay > 0) PErr.invalidParams
-  check ((← word receipt InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
+  check ((← Receipt.q.pendingWithdrawShares receipt) == 0) IErr.withdrawAlreadyPending
   let amount ← arg 1
   check (amount > 0) PErr.invalidParams
-  check (amount <= (← word receipt InsRecOff.shares)) PErr.insufficientFunds
+  check (amount <= (← Receipt.q.shares receipt)) PErr.insufficientFunds
   return { amount, delay
-           kind := ← byte pool InsPoolOff.poolKind
-           total := ← word pool InsPoolOff.totalShares
-           insurance := ← word mkt MktOff.insurance
-           lent := ← word mkt MktOff.insFronted
-           buffer := ← word mkt MktOff.buffer }
+           kind := ← Pool.q.poolKind pool
+           total := ← Pool.q.totalShares pool
+           insurance := ← Market.q.insurance mkt
+           lent := ← Market.q.insFronted mkt
+           buffer := ← Market.q.buffer mkt }
 
 open LeanSVM.Verify.Query in
 /-- The limit is the shares' part of the pool's money, with what is lent, rounded down. A limit of 0 is refused.
@@ -68,17 +72,14 @@ open Request in
 @[inline] def request : VerifiedHandlerEv (Fin 4) 9 RequestRead RequestPlan where
   target := receipt
   specs := [
-    (pool, { owner := .program, minSize := InsPoolOff.size,
-             tag := some (InsPoolOff.magic, MAGIC_INS_POOL), errTag := PErr.invalidMagic }),
-    (receipt, { writable := true, owner := .program, minSize := InsRecOff.size, exactSize := some InsRecOff.size,
-                tag := some (InsRecOff.magic, MAGIC_INS_RECPT), errTag := PErr.invalidMagic }),
+    (pool, { owner := .program, minSize := Pool.size, tag := some (0, Pool.marker), errTag := PErr.invalidMagic }),
+    (receipt, Receipt.account { writable := true }),
     (owner, { signer := true }),
-    (mkt, { minSize := MktOff.size, tag := some (MktOff.magic, MAGIC_MARKET), errTag := PErr.invalidMagic })]
+    (mkt, { minSize := Market.size, tag := some (0, Market.marker), errTag := PErr.invalidMagic })]
   read := requestRead
   compute := requestPlan
-  fields := fun a slot b =>
-    .put InsRecOff.pendingWithdrawShares a.amount <| .put InsRecOff.withdrawRequestSlot slot <|
-    .put InsRecOff.withdrawUnlockSlot b.unlock <| .put InsRecOff.exitCapPayout b.limit .nil
+  fields := fun a slot b => Receipt.set
+    [.pendingWithdrawShares a.amount, .withdrawRequestSlot slot, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
   event := fun a slot b => some ⟨EVT_INS_REQ_WITHDRAW, a.amount, b.unlock, b.limit, slot⟩
 
 def requestEntry (input : Ptr) : SolanaM Unit :=
