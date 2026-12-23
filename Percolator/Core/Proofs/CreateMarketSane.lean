@@ -90,7 +90,7 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
     Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys⟩
+    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
   · exact UInt64.le_iff_toNat_le.mpr (by
       change t.mmBps.toNat ≤ t.imBps.toNat

@@ -81,6 +81,12 @@ def units (side : UInt8) (l : Rec.Leg) : Nat := if l.side = side then l.rawBasis
 def heldIn (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (f : Rec.Leg → Nat) : Nat :=
   (ps.map fun p => (((positions c p).filter (·.market = mkt)).map f).sum).sum
 
+/-- What holds of lent insurance and of the payout ratio. Insurance is lent only while the pool is empty, a market
+    with limit 0 has lent nothing, and a resolved market pays at most 100%. -/
+def Lending (m : Rec.Market) : Prop :=
+  (m.realizedPool = 0 ∨ m.insFronted = 0) ∧ (m.maxFrontBps = 0 → m.insFronted = 0) ∧ m.resolvedNum ≤ m.resolvedDen
+instance (m : Rec.Market) : Decidable (Lending m) := by unfold Lending; infer_instance
+
 /-- The limits of the program for one market: its two sides, its rules, its price, and its premium average, where 10^6
     is a premium of 100%. -/
 def Limits (m : Rec.Market) : Prop :=
@@ -100,7 +106,7 @@ def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE →
     ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat) ∧
   -- the money of a market has somewhere to go when it resolves
-  (m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero)
+  (m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero) ∧ Lending m
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
