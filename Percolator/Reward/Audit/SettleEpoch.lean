@@ -18,8 +18,8 @@ and a bid `b` with `Q * b < B + V` gets 0 when it is claimed.
 
 Settling needs the escrow to hold the `B` tokens. That the escrow always holds at least the bids of the open epoch is a
 sentence over all instructions of this program, not one about `SettleEpoch`; without it the epoch could never be settled
-and its pot would be stuck. Rounding of the claims leaves dust in `pendingClaims` and in the quote vault for good, so the
-vault holds at least what `cfg` records as open, not exactly that.
+and its pot would be stuck. Rounding of the claims leaves dust in `pendingClaims` and in the quote vault for good, so
+the vault holds at least what `cfg` records as open, not exactly that.
 -/
 namespace Percolator.Reward.Audit.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
@@ -112,8 +112,8 @@ def RecordsTheSettlement : Prop := ∀ d : Call, d.ok →
   epSettled e' = 1 ∧ epMagic e' = epMagic e ∧
   ∀ i, 8 ≤ i → i < EpochOff.quotePaid.toNat ∨ EpochOff.quotePaid.toNat + 8 ≤ i → byteArrayRead e' i = byteArrayRead e i
 
-/-- 5. The next epoch's rate is the one above; without any bid it is always the halved one. From a rate within its bounds it stays within them, and it never more
-    than doubles. -/
+/-- 5. The next epoch's rate is the one above; without any bid it is always the halved one. From a rate within its
+    bounds it stays within them, and it never more than doubles. -/
 def SetsTheNextRate : Prop := ∀ d : Call, d.ok →
   (rewRate (d.cfgData d.after)).toNat = d.newRate ∧
   (MIN_RATE_E6.toNat ≤ d.rate → d.rate ≤ MAX_RATE_E6.toNat →
