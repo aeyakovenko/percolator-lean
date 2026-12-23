@@ -23,7 +23,7 @@ Asked, open (with the user since 2026-12-23 16:37, through the team lead):
 - Reward, burn mode 1 (bids go to a sink account instead of being burned): the new SettleEpoch accepts only mode 0.
 - The Vault off main at the switch, and the OracleAmm for good.
 - EwmaOracle Init no longer checks that the core account is executable.
-- Trade, asked of the lead by wfull 2026-12-23: the unpaid gain of a CLOSED position counts for opening also while its market's price is old. Main counts it as 0 then (`creditedLegPnl_stale` in AbstractTradeAndLiqSpecs, runner test `boring_stale_sibling_gain_not_credited_342`). With an OPEN position in such a market nobody can open anyway.
+- Trade (the user is being asked; told at 16:57 that such a gain counts, but not that main counts it as 0, and gave no explicit yes; text and code stay as they are meanwhile): the unpaid gain of a CLOSED position counts for opening also while its market's price is old. Main counts it as 0 then (`creditedLegPnl_stale` in AbstractTradeAndLiqSpecs, runner test `boring_stale_sibling_gain_not_credited_342`). With an OPEN position in such a market nobody can open anyway.
 - Governance, already on main (252c3b49), approved by the lead but not by the user, who is being asked now. If the answer is no, w143 puts it back:
   - the rent of a closed vote record goes only to the voter, who could name another account before;
   - a vote record left from an older proposal at the same address must be closed before voting there.
