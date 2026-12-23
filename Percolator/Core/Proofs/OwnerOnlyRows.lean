@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.OwnerOnlyStep
+import Percolator.Core.Proofs.HistorySentences
 
 /-! # `OwnerOnlyOpStep` for every row of the table, and sentence 3 of the never page -/
 set_option autoImplicit false
@@ -365,11 +366,34 @@ end Percolator.Core.Proofs.OwnerOnly
 
 namespace Percolator.Core.Proofs.Never
 
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Audit Percolator.Core.Audit.Never
+
 /-- **3. Only I take my money out, and only I name who may trade for me.** -/
 theorem onlyMeTakesOutAndNamesAMatcher : Audit.Never.OnlyMeTakesOutAndNamesAMatcher :=
   OwnerOnly.onlyMe OwnerOnly.ownerOnlyOpStep_all
+
+theorem opsPortfolio : OpsPortfolio := by
+  intro dep c c' metas sg data calls reached numbered one d p is _ unsigned
+  have mine := onlyMeTakesOutAndNamesAMatcher dep d p c c' _ ⟨reached, (numbered.portfolios d p is).1, one⟩ is
+    fun _ _ _ _ same => by
+      cases same
+      exact unsigned
+  have after := (saneOpStep_all _ dep c c' metas sg data calls reached numbered (reached_sane opsStep reached).2
+    rfl one).2 d
+  exact ⟨mine.1, after.2.2.2 p (.inr mine.1), mine.2.1⟩
+
+/-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. -/
+theorem portfolioStays_ever {dep : Deployment} {dex p : Pubkey} {c c' : Chain} {es : List TxEntry}
+    (reached : Reached Percolator.Core.program dep c) (is : PortfolioOf c dep.progId dex p)
+    (path : HistoryPath (EntryStep dep) c es c')
+    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioNow c p).owner ∉ sg) :
+    PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) :=
+  portfolio_stays_over_history opsStep opsPortfolio reached is
+    (((reached_sane opsStep reached).2 dex).2.2.2 p (.inr is)) path unsigned
 
 end Percolator.Core.Proofs.Never
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.OwnerOnly."
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Never.onlyMe"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Never.portfolioStays"

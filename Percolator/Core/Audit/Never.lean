@@ -1,6 +1,5 @@
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Accounts
-import Percolator.Core.Audit.Accounts
 
 /-! # What never happens
 
@@ -79,11 +78,12 @@ def Ended (m : Rec.Market) : Prop :=
   m.buffer = 0 ∧ m.rewardAccrued = 0
 
 /-- **2d. A market stays, with its rules and keys, until it has ended.** Its status only moves forward: active,
-    winding down, resolved. So no operation changes a key or a rule, and a market goes only when nothing is left. -/
+    winding down, resolved, and never further. So no operation changes a key or a rule, and a market goes only when
+    nothing is left. -/
 def AMarketStaysUntilItHasEnded : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k →
   (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧
-    (marketNow c k).status ≤ (marketNow c' k).status) ∨
+    (marketNow c k).status ≤ (marketNow c' k).status ∧ (marketNow c' k).status ≤ STATUS_RESOLVED) ∨
   (Ended (marketNow c k) ∧ (c'.acctOrEmpty k).data.size = 0)
 
 /-- `b` is `a`, except for the money and the margins. So the owner, the matcher, the DEX and the number are the same. -/
@@ -93,6 +93,7 @@ def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
 /-- **3. Only I take my money out, and only I name who may trade for me.** Without my signature my portfolio stays,
     with its owner and its matcher, and no token leaves the vault for what it records. A matcher that I named trades
     for me without my signature. That is no withdrawal.
+    So over every history that I sign nothing in, my portfolio stays mine: `Proofs.Never.portfolioStays_ever`.
     Not said here: money can move from my record to another's without a token. See `Headline.Untouched` and
     `Headline.NobodyTakesWhatIsCovered`. -/
 def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
@@ -151,5 +152,15 @@ def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c
   let m := marketNow c' k
   m.insFronted.toNat ≤
     min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
+
+/-- **8. Prices move only in a price update.** A market's price, the slot of that price, and the two indices that count
+    the gains, losses and funding of its sides change only in Op 4, while the market is active, and only if its price
+    key signs. No trade, takeover, refresh or closing moves them. (The premium average can move in a trade.) -/
+def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
+  let m := marketNow c k; let m' := marketNow c' k
+  (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
+  ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
+    m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
 end Percolator.Core.Audit.Never
