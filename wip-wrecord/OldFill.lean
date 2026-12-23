@@ -13,7 +13,7 @@ What is NOT the same, read by comparing `main`'s `Eligible` and `Answer` with `C
 
 * the request has no mode: "only reduce" is now "the maker's position is on the other side", and such an order gives at
   most that position;
-* the request has no taker limit: the price is not compared with it here. Core has to refuse a worse price;
+* the request has no taker limit: Core has to refuse a worse price (premise `core` of `bounds`);
 * the exemption from the band for a close with a taker limit is gone: every price is within the band;
 * "not in a ramp" reads "no old price and no side cut";
 * the order that answers is the one with the best price, the lowest slot at equal prices, not the first that can.
@@ -555,6 +555,359 @@ theorem old_fill (ef : Effects) (d : Quoting) (ok : d.ok) :
     (sums d.c.slot _ _ _ sl S legs' _ (Nat.le_refl _)).1⟩
   rw [orders m hm, ← hend, count]
 
+/-! ### The old per-row promise, with Core's check
+
+The old matcher checked the taker's limit. The request has none: Core checks every quote against it (`GoodAnswer` of
+Core's trade). `core` below is that check; everything else is the quote's `Effects`. -/
+
+theorem marketPrice_bound (buys : Bool) (mark limit : UInt64) (slip p : Nat) (h : p = marketPrice buys mark limit slip)
+    (hp : 0 < p) (hl : limit ≠ 0) : if buys then p ≤ limit.toNat else limit.toNat ≤ p := by
+  unfold marketPrice at h
+  dsimp only at h
+  rw [ite_eq_right hl] at h
+  cases buys
+  · simp only [Bool.false_eq_true, ite_false] at h ⊢
+    generalize (if slip < mark.toNat then mark.toNat - slip else 1) = raw at h
+    split at h
+    · rename_i c; subst h; exact c
+    · split at h <;> omega
+  · simp only [ite_true] at h ⊢
+    split at h
+    · rename_i c; subst h; exact c
+    · split at h <;> omega
+
+theorem makersPrice (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) (hp : 0 < p)
+    (h : Price now r mark band p) (hl : r.limit ≠ 0) :
+    if r.buys ≠ 0 then p ≤ r.limit.toNat else r.limit.toNat ≤ p := by
+  have m : ∀ slip, p = marketPrice (decide (r.buys ≠ 0)) mark r.limit slip →
+      if r.buys ≠ 0 then p ≤ r.limit.toNat else r.limit.toNat ≤ p := by
+    intro slip e
+    have := marketPrice_bound _ _ _ _ _ e hp hl
+    by_cases b : r.buys = 0 <;> simp [b] at this ⊢ <;> exact this
+  unfold Price at h
+  dsimp only at h
+  split at h
+  · obtain ⟨_, e⟩ := h
+    split at e
+    · subst e
+      split
+      · have : min mark r.limit ≤ r.limit := by
+          show (if mark ≤ r.limit then mark else r.limit) ≤ r.limit
+          split
+          · assumption
+          · exact UInt64.le_refl _
+        exact UInt64.le_iff_toNat_le.mp this
+      · have : r.limit ≤ max mark r.limit := by
+          show r.limit ≤ (if mark ≤ r.limit then r.limit else mark)
+          split
+          · exact UInt64.le_refl _
+          · rename_i c
+            exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.le_iff_toNat_le] at c; omega)
+        exact UInt64.le_iff_toNat_le.mp this
+    · subst e; split <;> exact Nat.le_refl _
+  · split at h
+    · exact m _ h.2
+    · split at h
+      · exact m _ h.2.2.2
+      · exact m _ h.2.2.2
+
+theorem price_kind (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) (h : Price now r mark band p) :
+    r.kind = LIMIT ∨ r.kind = STOP ∨ r.kind = TAKE ∨ r.kind = TRAILING ∨ r.kind = TWAP := by
+  unfold Price at h
+  dsimp only at h
+  split at h
+  · exact Or.inl ‹_›
+  split at h
+  · rename_i c; exact c.elim (fun c => Or.inr (Or.inl c)) fun c => Or.inr (Or.inr (Or.inl c))
+  split at h
+  · exact Or.inr (Or.inr (Or.inr (Or.inl ‹_›)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr h.1)))
+
+/-- What the old fill promise said of each offer, about row `j`: `r` is the order as it was before the call. -/
+structure Bound (now : UInt64) (old : Orders) (S : Nat → Orders) (sl : Nat → Nat) (rows : Nat → MatcherRow)
+    (q : Nat → Quote) (limit : Nat → UInt64) (count j : Nat) : Prop where
+  asked : 0 < (rows j).qty ∧ 0 < (rows j).mark
+  price : 0 < (q j).price ∧ (q j).price ≤ MAX_PRICE
+  qty : 0 < (q j).qty ∧ (q j).qty ≤ (rows j).qty
+  takers : limit j ≠ 0 → ((rows j).takerBuys ≠ 0 → (q j).price ≤ limit j) ∧
+    ((rows j).takerBuys = 0 → limit j ≤ (q j).price)
+  order : sl j < 8 ∧ (old (sl j)).active ≠ 0 ∧ (old (sl j)).market = (rows j).marketId ∧
+    ((old (sl j)).buys ≠ 0) ≠ ((rows j).takerBuys ≠ 0) ∧ (q j).qty ≤ (old (sl j)).remaining
+  makers : (old (sl j)).limit ≠ 0 → ((old (sl j)).buys ≠ 0 → (q j).price ≤ (old (sl j)).limit) ∧
+    ((old (sl j)).buys = 0 → (old (sl j)).limit ≤ (q j).price)
+  latched : (old (sl j)).kind = STOP ∨ (old (sl j)).kind = TAKE ∨ (old (sl j)).kind = TRAILING →
+    0 < (S count (sl j)).remaining → (S count (sl j)).flags &&& FIRED ≠ 0
+  expiry : (old (sl j)).expiry = 0 ∨ now ≤ (old (sl j)).expiry
+  band : ((q j).price.toNat - (rows j).mark.toNat) + ((rows j).mark.toNat - (q j).price.toNat) ≤
+    bps (rows j).mark (rows j).bandBps
+  reduce : (old (sl j)).flags &&& REDUCE_ONLY ≠ 0 → Closes (old (sl j)) (rows j)
+  ramp : (old (sl j)).flags &&& NOT_IN_RAMP ≠ 0 → (rows j).oldPrice = 0 ∧ (rows j).cut = 0
+  post : (old (sl j)).flags &&& POST_ONLY ≠ 0 → (old (sl j)).limit ≠ 0 ∧
+    ((old (sl j)).buys ≠ 0 → (old (sl j)).limit ≤ (rows j).mark) ∧
+    ((old (sl j)).buys = 0 → (rows j).mark ≤ (old (sl j)).limit)
+  whole : (old (sl j)).flags &&& ALL_OR_NOTHING ≠ 0 →
+    ((old (sl j)).kind ≠ TWAP → (S count (sl j)).remaining = 0 ∧ ∀ i, i < j → sl i ≠ sl j) ∧
+    ((old (sl j)).kind = TWAP → (S count (sl j)).remaining = 0 ∨ (q j).qty = (old (sl j)).trigger)
+  kind : (old (sl j)).kind = LIMIT ∨ (old (sl j)).kind = STOP ∨ (old (sl j)).kind = TAKE ∨
+    (old (sl j)).kind = TRAILING ∨ (old (sl j)).kind = TWAP
+  limitKind : (old (sl j)).kind = LIMIT → (old (sl j)).limit ≠ 0
+  trigger : (old (sl j)).kind = STOP ∨ (old (sl j)).kind = TAKE ∨ (old (sl j)).kind = TRAILING →
+    ((old (sl j)).kind = TRAILING → (old (sl j)).trigger ≠ 0 ∧ (old (sl j)).param ≠ 0) ∧
+    ((old (sl j)).flags &&& FIRED ≠ 0 ∨
+      ∃ i, i ≤ j ∧ sl i = sl j ∧ Triggered { old (sl j) with flags := 0 } (rows i).mark)
+  twap : (old (sl j)).kind = TWAP → (old (sl j)).trigger ≠ 0 ∧ (q j).qty ≤ (old (sl j)).trigger ∧
+    ((old (sl j)).lastFill = 0 ∨ (old (sl j)).lastFill.toNat + (old (sl j)).param.toNat ≤ now.toNat) ∧
+    (0 < (old (sl j)).param → now ≠ 0 → ∀ i, i < j → sl i ≠ sl j)
+
+theorem bounds (now : UInt64) (k : Nat) (rows : Nat → MatcherRow) (q : Nat → Quote) (limit : Nat → UInt64)
+    (sl : Nat → Nat) (S : Nat → Orders)
+    (run : ∀ j, j < k → Leg now (S j) (rows j) (q j) (sl j) (S (j + 1)))
+    (core : ∀ j, j < k → limit j ≠ 0 →
+      ((rows j).takerBuys ≠ 0 → (q j).price ≤ limit j) ∧ ((rows j).takerBuys = 0 → limit j ≤ (q j).price)) :
+    ∀ j, j < k → Bound now (S 0) S sl rows q limit k j := by
+  intro j hj
+  have l := run j hj
+  have keep : ∀ m n, n ≤ k → Keeps S n m := fun m => keeps now k rows q sl S run m
+  have stamp : ∀ m n, n ≤ k → Stamps now rows sl S n m := fun m => stamps now k rows q sl S run m
+  have kj := keep (sl j) j (by omega)
+  obtain ⟨eact, emk, erem, eexp, eside, ered, eramp, epost, eprice, epos, emax, eband, eaon, etwap⟩ := l.eligible
+  have activeS0 : (S 0 (sl j)).active ≠ 0 := fun h => eact (kj.inactive h)
+  have qle : (q j).qty.toNat ≤ (S 0 (sl j)).remaining.toNat := Nat.le_trans l.qty_le kj.remaining
+  have flagS : ∀ b : UInt8, b &&& FIRED = 0 → (S j (sl j)).flags &&& b = (S 0 (sl j)).flags &&& b := kj.userFlags
+  have mono : ∀ n, j + 1 ≤ n → n ≤ k → (S n (sl j)).remaining.toNat ≤ (S (j+1) (sl j)).remaining.toNat := by
+    intro n h
+    induction h with
+    | refl => intro _; exact Nat.le_refl _
+    | @step n hn ih =>
+      intro hn'
+      have d := (run n (by omega)).drop (sl j)
+      have := ih (by omega)
+      show (S (n+1) (sl j)).remaining.toNat ≤ (S (j+1) (sl j)).remaining.toNat
+      omega
+  have emptyAfter : (q j).qty = (S j (sl j)).remaining → (S (j+1) (sl j)).remaining.toNat = 0 := by
+    intro h
+    have d := l.drop (sl j)
+    simp only [fillAt, cutAt, if_true, h] at d
+    omega
+  have zeroAtEnd : (S (j+1) (sl j)).remaining.toNat = 0 → (S k (sl j)).remaining = 0 := by
+    intro z
+    have := mono k (by omega) (Nat.le_refl _)
+    exact UInt64.toNat_inj.mp (by simp; omega)
+  have buys0 : (S j (sl j)).buys = (S 0 (sl j)).buys := kj.buys
+  have lim0 : (S j (sl j)).limit = (S 0 (sl j)).limit := kj.limit
+  refine
+    { asked := ⟨l.asked, l.mark⟩
+      price := ⟨UInt64.lt_iff_toNat_lt.mpr (by simpa using epos), UInt64.le_iff_toNat_le.mpr emax⟩
+      qty := ?_
+      takers := core j hj
+      order := ⟨l.lt, activeS0, by rw [← kj.market, emk], by rw [← buys0]; exact eside,
+        UInt64.le_iff_toNat_le.mpr qle⟩
+      makers := ?_
+      latched := ?_
+      expiry := ?_
+      band := eband
+      reduce := ?_
+      ramp := fun h => eramp (by rw [flagS _ (by decide)]; exact h)
+      post := ?_
+      whole := ?_
+      kind := by rw [← kj.kind]; exact price_kind _ _ _ _ _ eprice
+      limitKind := ?_
+      trigger := ?_
+      twap := ?_ }
+  · refine ⟨UInt64.lt_iff_toNat_lt.mpr ?_, l.qty_le_max⟩
+    have : (q j).qty.toNat ≠ 0 := fun h => l.qty0 (UInt64.toNat_inj.mp (by simpa using h))
+    simpa using Nat.pos_of_ne_zero this
+  · intro h
+    rw [← lim0] at h ⊢
+    have := makersPrice _ _ _ _ _ epos eprice h
+    rw [buys0] at this
+    constructor
+    · intro b
+      rw [ite_eq_left b] at this
+      exact UInt64.le_iff_toNat_le.mpr this
+    · intro b
+      rw [ite_eq_right (fun c => c b)] at this
+      exact UInt64.le_iff_toNat_le.mpr this
+  · intro kind rest
+    have left : (S (j+1) (sl j)).remaining ≠ 0 := by
+      intro z
+      have := zeroAtEnd (by rw [z]; rfl)
+      rw [this] at rest
+      exact absurd rest (by decide)
+    have f := filled_slot now (S j) (sl j) (q j).qty (sl j)
+    rw [← l.next] at f
+    have set_ := f.latch rfl left (by rw [kj.kind]; exact kind)
+    have fired : (S (j+1) (sl j)).flags &&& FIRED ≠ 0 := by rw [set_]; exact fired_or _
+    have : ∀ n, j + 1 ≤ n → n ≤ k → (S n (sl j)).flags &&& FIRED ≠ 0 := by
+      intro n h
+      induction h with
+      | refl => intro _; exact fired
+      | @step n hn ih =>
+        intro hn'
+        have f := filled_slot now (S n) (sl n) (q n).qty (sl j)
+        rw [← (run n (by omega)).next] at f
+        rcases f.flags with e | ⟨_, e⟩
+        · rw [e]; exact ih (by omega)
+        · rw [e]; exact fired_or _
+    exact this k (by omega) (Nat.le_refl _)
+  · rcases eexp with h | h
+    · exact Or.inl (kj.expiry ▸ h)
+    · exact Or.inr (kj.expiry ▸ h)
+  · intro h
+    have c := ered (by rw [flagS _ (by decide)]; exact h)
+    unfold Closes at c ⊢
+    rwa [buys0] at c
+  · intro h
+    obtain ⟨a, b⟩ := epost (by rw [flagS _ (by decide)]; exact h)
+    rw [buys0, lim0] at b
+    rw [lim0] at a
+    refine ⟨a, fun c => ?_, fun c => ?_⟩
+    · rwa [ite_eq_left c] at b
+    · rwa [ite_eq_right (fun d => d c)] at b
+  · intro h
+    have fok : (S j (sl j)).flags &&& ALL_OR_NOTHING ≠ 0 := by rw [flagS _ (by decide)]; exact h
+    obtain ⟨fits, most⟩ := eaon fok
+    have w : (q j).qty = cap (S j (sl j)) := by
+      rw [l.qty, most]
+      apply UInt64.toNat_inj.mp
+      rw [min_toNat]
+      exact Nat.min_eq_right (UInt64.le_iff_toNat_le.mp fits)
+    constructor
+    · intro nt
+      have nt' : (S j (sl j)).kind ≠ TWAP := by rw [kj.kind]; exact nt
+      have c : cap (S j (sl j)) = (S j (sl j)).remaining := by unfold cap; rw [ite_eq_right nt']
+      refine ⟨zeroAtEnd (emptyAfter (w.trans c)), fun i hi same => ?_⟩
+      have l' := run i (by omega)
+      have ki := keep (sl j) i (by omega)
+      have fok' : (S i (sl i)).flags &&& ALL_OR_NOTHING ≠ 0 := by
+        rw [same, ki.userFlags _ (by decide)]; exact h
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, eaon', _⟩ := l'.eligible
+      obtain ⟨fits', most'⟩ := eaon' fok'
+      have nt'' : (S i (sl i)).kind ≠ TWAP := by rw [same, ki.kind]; exact nt
+      have q' : (q i).qty = (S i (sl i)).remaining := by
+        have c' : cap (S i (sl i)) = (S i (sl i)).remaining := by unfold cap; rw [ite_eq_right nt'']
+        rw [l'.qty, most', c']
+        rw [c'] at fits'
+        apply UInt64.toNat_inj.mp
+        rw [min_toNat]
+        exact Nat.min_eq_right (UInt64.le_iff_toNat_le.mp fits')
+      have z' : (S (i+1) (sl j)).remaining.toNat = 0 := by
+        have d := l'.drop (sl i)
+        simp only [fillAt, cutAt, ite_true, q'] at d
+        rw [← same]; omega
+      have : ∀ n, i + 1 ≤ n → n ≤ k → (S n (sl j)).remaining.toNat = 0 := by
+        intro n h
+        induction h with
+        | refl => intro _; exact z'
+        | @step n hn ih =>
+          intro hn'
+          have d := (run n (by omega)).drop (sl j)
+          have := ih (by omega)
+          show (S (n+1) (sl j)).remaining.toNat = 0
+          omega
+      exact erem (UInt64.toNat_inj.mp (by simpa using this j (by omega) (by omega)))
+    · intro tw
+      have tw' : (S j (sl j)).kind = TWAP := by rw [kj.kind]; exact tw
+      have c : cap (S j (sl j)) = min (S j (sl j)).trigger (S j (sl j)).remaining := by
+        unfold cap; rw [ite_eq_left tw']
+      by_cases le : (S j (sl j)).trigger.toNat ≤ (S j (sl j)).remaining.toNat
+      · right
+        rw [w, c, ← kj.trigger]
+        apply UInt64.toNat_inj.mp
+        rw [min_toNat]; exact Nat.min_eq_left le
+      · left
+        refine zeroAtEnd (emptyAfter ?_)
+        rw [w, c]; apply UInt64.toNat_inj.mp; rw [min_toNat]; exact Nat.min_eq_right (by omega)
+  · intro t
+    have t' : (S j (sl j)).kind = LIMIT := by rw [kj.kind]; exact t
+    unfold Price at eprice
+    dsimp only at eprice
+    rw [ite_eq_left t'] at eprice
+    rw [← lim0]; exact eprice.1
+  · intro kind
+    have kind' : (S j (sl j)).kind = STOP ∨ (S j (sl j)).kind = TAKE ∨ (S j (sl j)).kind = TRAILING := by
+      rw [kj.kind]; exact kind
+    refine ⟨fun t => ?_, ?_⟩
+    · have t' : (S j (sl j)).kind = TRAILING := by rw [kj.kind]; exact t
+      unfold Price at eprice
+      dsimp only at eprice
+      simp [t', TRAILING, LIMIT, STOP, TAKE] at eprice
+      rw [← kj.trigger, ← kj.param]; exact ⟨eprice.1, eprice.2.1⟩
+    · rcases Leg.triggered now l kind' with fired | now_
+      · rcases (stamp (sl j) j (by omega)).latched fired with h | ⟨i, hi, a, b⟩
+        · exact Or.inl h
+        · exact Or.inr ⟨i, by omega, a, b⟩
+      · refine Or.inr ⟨j, Nat.le_refl _, rfl, Or.inr ?_⟩
+        simpa [kj.kind, kj.buys, kj.trigger, kj.param] using now_
+  · intro tw
+    have tw' : (S j (sl j)).kind = TWAP := by rw [kj.kind]; exact tw
+    have pt := eprice
+    unfold Price at pt
+    dsimp only at pt
+    simp [tw', TWAP, LIMIT, STOP, TAKE, TRAILING] at pt
+    obtain ⟨nz, ready, _⟩ := pt
+    have st := stamp (sl j) j (by omega)
+    have noEarlier : 0 < (S 0 (sl j)).param → now ≠ 0 → ∀ i, i < j → sl i ≠ sl j := by
+      intro hp hnow i hi same
+      have stamped := st.stamped ⟨i, hi, same⟩ tw
+      rw [stamped, kj.param] at ready
+      rcases ready with z | le
+      · exact hnow z
+      · have := UInt64.lt_iff_toNat_lt.mp hp
+        simp at this; omega
+    refine ⟨by rw [← kj.trigger]; exact nz, ?_, ?_, noEarlier⟩
+    · have most : mostFor (S j (sl j)) (rows j) ≤ (S j (sl j)).trigger := by
+        have c : cap (S j (sl j)) ≤ (S j (sl j)).trigger := by
+          unfold cap; rw [ite_eq_left tw', UInt64.le_iff_toNat_le, min_toNat]; exact Nat.min_le_left _ _
+        unfold mostFor; split
+        · rw [UInt64.le_iff_toNat_le, min_toNat]
+          exact Nat.le_trans (Nat.min_le_left _ _) (UInt64.le_iff_toNat_le.mp c)
+        · exact c
+      have : (q j).qty ≤ (S j (sl j)).trigger := by
+        rw [l.qty, UInt64.le_iff_toNat_le, min_toNat]
+        exact Nat.le_trans (Nat.min_le_right _ _) (UInt64.le_iff_toNat_le.mp most)
+      exact kj.trigger ▸ this
+    · rcases st.lastFill with h | ⟨_, h, i, hi, same⟩
+      · rwa [h, kj.param] at ready
+      · rw [h, kj.param] at ready
+        -- an earlier row used this order in this call, so there is no interval
+        have zp : (S 0 (sl j)).param = 0 ∨ now = 0 := by
+          by_cases hp : (S 0 (sl j)).param = 0
+          · exact Or.inl hp
+          · by_cases hn : now = 0
+            · exact Or.inr hn
+            · refine absurd same (noEarlier (UInt64.lt_iff_toNat_lt.mpr ?_) hn i hi)
+              have : (S 0 (sl j)).param.toNat ≠ 0 := fun h => hp (UInt64.toNat_inj.mp (by simpa using h))
+              simpa using Nat.pos_of_ne_zero this
+        have first : ∀ n, n ≤ j → (∃ i, i < n ∧ sl i = sl j) → (S 0 (sl j)).lastFill = 0 ∨
+            (S 0 (sl j)).lastFill.toNat + (S 0 (sl j)).param.toNat ≤ now.toNat := by
+          intro n
+          induction n with
+          | zero => intro _ ⟨i, hi, _⟩; omega
+          | succ n ih =>
+            intro hn ⟨i, hi, same⟩
+            by_cases earlier : ∃ i, i < n ∧ sl i = sl j
+            · exact ih (by omega) earlier
+            have here : sl n = sl j := by
+              rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h | h
+              · exact absurd ⟨i, h, same⟩ earlier
+              · exact h ▸ same
+            have before : (S n (sl j)).lastFill = (S 0 (sl j)).lastFill := by
+              rcases (stamp (sl j) n (by omega)).lastFill with h | ⟨_, _, h⟩
+              · exact h
+              · exact absurd h earlier
+            have kn := keep (sl j) n (by omega)
+            obtain ⟨_, _, _, _, _, _, _, _, pn, _⟩ := (run n (by omega)).eligible
+            have tn : (S n (sl n)).kind = TWAP := by rw [here, kn.kind]; exact tw
+            unfold Price at pn
+            dsimp only at pn
+            simp [tn, TWAP, LIMIT, STOP, TAKE, TRAILING] at pn
+            obtain ⟨_, ready', _⟩ := pn
+            rw [here, before, kn.param] at ready'
+            exact ready'
+        exact first j (Nat.le_refl _) ⟨i, hi, same⟩
+
+#print axioms bounds
 #print axioms old_fill
 
 end OldFill
