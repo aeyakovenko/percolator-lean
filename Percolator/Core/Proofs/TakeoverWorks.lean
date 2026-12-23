@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.TakeoverPiece
 namespace Percolator.Core.Proofs.TakeoverWorks
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
-open Percolator.Core.Impl.Settle (Side shareUp shareDown shareOfValue most excess greatest)
+open Percolator.Core.Impl.Settle (Side shareUp shareDown shareOfValue most excess greatest least)
 open Percolator.Core.Impl.TradeStep (Terms movePremium)
 open Percolator.Core.Impl.TradeMoney (Split split pay)
 open Percolator.Core.Impl.TradeSides Percolator.Core.Impl.Takeover
@@ -48,8 +48,12 @@ theorem needed_works {t : Terms} {feeBps held short smallest : UInt64} {s : Side
   exact ⟨_, k, h, rfl⟩
 
 /-- Asking for everything needed is never refused. -/
-theorem taken_all (held need smallest : UInt64) : (taken held 0 need smallest).eval = .ok need := by
-  simp only [taken, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, ↓reduceIte]
+theorem taken_all {held asks need smallest : UInt64} (all : need ≤ asks) :
+    (taken held asks need smallest).eval = .ok need := by
+  have e : least asks need = need := UInt64.toNat_inj.mp (by
+    rw [least_toNat]
+    exact Nat.min_eq_right (UInt64.le_iff_toNat_le.mp all))
+  simp only [taken, e, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
   exact ⟨(), by simp⟩
 
 /-! ### The sides -/
