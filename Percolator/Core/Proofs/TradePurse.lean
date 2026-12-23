@@ -278,20 +278,20 @@ theorem check_iff {p : Purse} {young : Bool} {credit : UInt64} : (p.check young 
   constructor
   · rintro ⟨money, h1, _, h2, _, h3, h4⟩
     obtain ⟨l, -, e⟩ := checkedAdd_exact h1
-    rw [Bool.or_eq_true, free] at h2 h3
+    rw [Bool.or_eq_true, free] at h2
     refine ⟨l, fun more => ⟨h2.resolve_left (absurd more), ?_⟩⟩
+    rw [Bool.or_eq_true, free] at h3
     have locked := h3.resolve_left (absurd more)
-    rw [decide_eq_true_eq] at locked
-    refine ⟨locked, fun need => ?_⟩
-    rw [need, Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le, Proofs.Settle.excess_toNat,
-      e] at h4
+    refine ⟨of_decide_eq_true locked, fun need => ?_⟩
+    rw [need, Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+      Proofs.Settle.excess_toNat, e] at h4
     omega
   · rintro ⟨l, h⟩
     refine ⟨_, (checkedAdd_eval_ok_iff ..).mpr ⟨l, rfl, add_toNat l⟩, (), ?_, (), ?_, ?_⟩
     · rw [Bool.or_eq_true, free]
       exact (Classical.em _).symm.imp_right fun more => (h more).1
-    · rw [Bool.or_eq_true, free, decide_eq_true_eq]
-      exact (Classical.em _).symm.imp_right fun more => (h more).2.1
+    · rw [Bool.or_eq_true, free]
+      exact (Classical.em _).symm.imp_right fun more => decide_eq_true (h more).2.1
     · cases need : p.sum.needsInitial
       · rfl
       · have := (h (.inl need)).2.2 need
