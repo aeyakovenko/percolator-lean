@@ -100,8 +100,8 @@ theorem least_ratio (m : Rec.Market) (limits : Limits m) (active : m.status = ST
   · intro some
     rw [Nat.le_div_iff_mul_le (by omega), one, min]
     omega
-/-- `postAdl_open_preserves_adl_min` and `postAdl_close_preserves_adl_min` say that ONE trade keeps the least ratio. Here
-it holds after every history, for every active market. That a trade or a closing takes no contract from the others, in a
+/-- `postAdl_open_preserves_adl_min` and `postAdl_close_preserves_adl_min` say that ONE trade keeps the least ratio.
+Here it holds after every history, for every active market. That a trade or a closing takes no contract from the others, in a
 market that winds down too, is `OthersKeepTheirs` of the trade and of the takeover. -/
 theorem least_ratio_ever (sane : StaysSane) (dep : LeanSVM.Verify.Deployment) (c : LeanSVM.Verify.Chain)
     (dex k : LeanSVM.Verify.Pubkey) (reached : LeanSVM.Verify.Reached Percolator.Core.program dep c)
