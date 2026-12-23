@@ -61,7 +61,7 @@ private theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.da
   rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl
 
-private theorem listed (pot : Pot) : (pot.op, pot.entry) ∈ Percolator.Core.rows := by
+theorem listed (pot : Pot) : (pot.op, pot.entry) ∈ Percolator.Core.rows := by
   cases pot
   all_goals simp [Percolator.Core.rows, Pot.op, Pot.entry]
 

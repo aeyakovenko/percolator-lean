@@ -91,9 +91,13 @@ theorem data_eq : ((withdrawCpi kind).data (view d) d.c.slot (outOf (view d))).t
   cases kind
   all_goals rfl
 
-theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
+/-- What the program writes: the new data of the pool and of the receipt. -/
+abbrev written : List (Pubkey × Contract.Words) := d.writes (handler kind d.c.slot) (view d) (outOf (view d))
+
+/-- It succeeds when Core accepts the payment on the chain that the program made. -/
+theorem works_when (may : d.Allowed) (plain : ∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false)
+    (asks : ∀ c₁, Wrote d.c c₁ d.pid (written d) → Accepts d.cpi d.core.key d.request d.asked c₁) : d.ok := by
   obtain ⟨met, gate, long⟩ := (allowed_iff d).mpr may
-  obtain ⟨plain, asks⟩ := accepts
   obtain ⟨⟨_, _, _, _, receipt, _, _, pool, _, _, _, core, _, _, _, ⟨_, _, mktW, destW, vaultW⟩, _⟩, _⟩ := may
   have inPool (off width : Nat) (within : off + width ≤ Pool.size.toNat) :
       off + width ≤ (UInt64.ofNat (d.c.acctOrEmpty (d.key InsuranceModule.Withdraw.pool)).data.size).toNat := by
@@ -139,36 +143,41 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
       · cases signs
     · rw [target]
       rw [data_eq]
-      have writes : (d.writes (handler kind d.c.slot) (view d) (outOf (view d))).map Prod.fst =
-          [d.pool.key, d.receipt.key] := rfl
-      have others (k : Pubkey) (a : k ≠ d.pool.key) (b : k ≠ d.receipt.key) :
-          c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
-        refine wrote.others k ?_
-        rw [writes]
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
-        exact ⟨a, b⟩
-      refine asks c₁ others fun k => ?_
-      by_cases listed : k ∈ (d.writes (handler kind d.c.slot) (view d) (outOf (view d))).map Prod.fst
-      · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
-        cases get : d.c.accts p.1 with
-        | none =>
-          have live : (d.c.acctOrEmpty p.1).lamports ≠ 0 := by
-            rw [writes] at listed
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-            rcases listed with is | is
-            · rw [is]
-              exact pool.1
-            · rw [is]
-              exact receipt.1
-          exact absurd (by rw [Chain.acctOrEmpty, get]) live
-        | some a =>
-          unfold Chain.acctOrEmpty
-          rw [wrote.written p member a get, get]
-          exact ⟨rfl, (congrArg ByteArray.size (DslLifecycle.contract_words_apply_data ..)).trans
-            (DslLifecycle.applyWordsBytes_size _ _)⟩
-      · rw [wrote.others k listed]
-        exact ⟨rfl, rfl⟩
+      exact asks c₁ wrote
   · exact inPool 24 32 (by decide)
+
+theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
+  refine works_when d may accepts.1 fun c₁ wrote => ?_
+  obtain ⟨⟨_, _, _, _, receipt, _, _, pool, _⟩, _⟩ := may
+  have writes : (written d).map Prod.fst =
+      [d.pool.key, d.receipt.key] := rfl
+  have others (k : Pubkey) (a : k ≠ d.pool.key) (b : k ≠ d.receipt.key) :
+      c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
+    refine wrote.others k ?_
+    rw [writes]
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+    exact ⟨a, b⟩
+  refine accepts.2 c₁ others fun k => ?_
+  by_cases listed : k ∈ (written d).map Prod.fst
+  · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
+    cases get : d.c.accts p.1 with
+    | none =>
+      have live : (d.c.acctOrEmpty p.1).lamports ≠ 0 := by
+        rw [writes] at listed
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+        rcases listed with is | is
+        · rw [is]
+          exact pool.1
+        · rw [is]
+          exact receipt.1
+      exact absurd (by rw [Chain.acctOrEmpty, get]) live
+    | some a =>
+      unfold Chain.acctOrEmpty
+      rw [wrote.written p member a get, get]
+      exact ⟨rfl, (congrArg ByteArray.size (DslLifecycle.contract_words_apply_data ..)).trans
+        (DslLifecycle.applyWordsBytes_size _ _)⟩
+  · rw [wrote.others k listed]
+    exact ⟨rfl, rfl⟩
 
 theorem onlyAndAlways : Withdraw.OnlyAndAlwaysIfAllowed := by
   refine ⟨?_, fun d => ⟨fun ok => (did d ok).1, works_if d⟩⟩
