@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeMoney
 import Percolator.Core.Proofs.TradeSides
@@ -23,6 +24,9 @@ open Percolator.Core.Proofs.TradeSides (Moved move_ok)
 open Percolator.Core.Proofs.TradeSides renaming worth → shareOf
 open Percolator.Core.Proofs.TradeFill (Filled Placed fill_ok)
 open Percolator.Core.Proofs.TradeReduces (asTrader)
+open Percolator.Core.Proofs.TradeWorks (lossOf)
+open Percolator.Core.Proofs.TradePurse
+open Percolator.Core.Proofs.TradeBatch (Fits)
 open Percolator.Core.Proofs.TradeCredit (gainOf book_trader booked_owed)
 open Percolator.Core.Proofs.CreditSafe
 
@@ -260,5 +264,129 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
     rw [pb.units.1, pb.units.2]
     omega
   · exact ⟨eu u.1 u.2, by rw [fu u.2 u.1]; rfl⟩
+
+/-! ### The money (3) -/
+
+/-- The position of a trader as `book` sees it: the value index of the side on which they stand. -/
+def indexOf (m : Book) (a : Position) : UInt64 := pick a.long m.long.k m.short.k
+
+/-- What one fill did to the money of one trader, who stood at `a` and stands at `a'`: what the price did is `gain` or
+    `loss`, and everything is in the position, in the tally as freed money, or was a debt. -/
+def Kept (a a' : Position) (n : Tally) (gain loss : Nat) : Prop :=
+  n.freed.toNat + a'.lock.toNat + a'.unpaid.toNat + loss = a.lock.toNat + n.debt.toNat + gain
+
+/-- **A fill makes and loses no money** (3): for each trader it books what the price did since the last settling, and
+    the buyer first. -/
+theorem fill_money {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    ∃ (p1 : Pool) (x : Trader) (debt : UInt64),
+      (TradeBook.book (indexOf m a) m.pool (asTrader a)).eval = .ok (p1, x, debt) ∧
+      Kept a a' ta (gainOf (indexOf m a) m.pool (asTrader a)) (lossOf (indexOf m a) m.pool (asTrader a)) ∧
+      Kept b b' tb (gainOf (indexOf m b) p1 (asTrader b)) (lossOf (indexOf m b) p1 (asTrader b)) := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+    pa, pb, -⟩ := (fill_ok h).parts
+  change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
+    .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
+  obtain ⟨p1, p2, a1, b1, h1, h2, paid⟩ := bookBoth_credit h10
+  have ka := book_trader h1
+  have kb := book_trader h2
+  have both : x.cash.toNat + x.unpaid.toNat = a1.cash.toNat + a1.unpaid.toNat ∧
+      y.cash.toNat + y.unpaid.toNat = b1.cash.toNat + b1.unpaid.toNat := by
+    rcases paid with ⟨u, v, c, d⟩ | ⟨rfl, rfl, -⟩
+    · rw [u, v]
+      exact ⟨by simpa using c, by simpa using d⟩
+    · exact ⟨rfl, rfl⟩
+  have fa := pa.freed
+  have fb := pb.freed
+  have ua := pa.unpaid
+  have ub := pb.unpaid
+  have ca : (asTrader a).cash = a.lock := rfl
+  have cb : (asTrader b).cash = b.lock := rfl
+  rw [ca] at ka
+  rw [cb] at kb
+  refine ⟨p1, a1, ta.debt, h1, ?_, ?_⟩ <;> unfold Kept
+  · rw [ua]
+    omega
+  · rw [ub]
+    omega
+
+/-- **What a fill costs** (3): each side the price difference and its own fee; the fees go to the market. -/
+theorem fill_cost {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    ∃ s : Split, s = split o.qty (heldOf m.short a.short).toUInt64 (heldOf m.long b.long).toUInt64 ∧
+      let price := pick o.price o.price t.mark
+      (ta.pays.toNat : Int) - ta.gets.toNat = priceDiff t o.qty price + feeOf t (s.charged true) ∧
+      (tb.pays.toNat : Int) - tb.gets.toNat = -priceDiff t o.qty price + feeOf t (s.charged false) ∧
+      m'.fees.toNat = m.fees.toNat + feeOf t (s.charged true) + feeOf t (s.charged false) := by
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, paid, fees, -, -, -, -, gb, pb, -,
+    gs, ps, -⟩ := (fill_ok h).parts
+  have es : (heldOf m.short a.short).toUInt64 = heldShort := by
+    unfold heldOf
+    rw [← hs]
+    exact UInt64.ofNat_toNat
+  have el : (heldOf m.long b.long).toUInt64 = heldLong := by
+    unfold heldOf
+    rw [← hl]
+    exact UInt64.ofNat_toNat
+  refine ⟨_, by rw [es, el], ?_⟩
+  intro price
+  rw [gb, pb, gs, ps, fees]
+  exact ⟨paid.buyer, paid.seller, paid.fees⟩
+
+/-- After all fills, the free money is settled and fills up locks: nothing is lost on the way. -/
+theorem purse_money {p p1 p2 : Purse} {l : List TradePurse.Fill} (w : Fits p l) (start : p.sum = ⟨0, 0, 0, 0, false⟩)
+    (h1 : (addAll p l).eval = .ok p1) (h2 : p1.settled.eval = .ok p2) :
+    let r := (topAll p2 (l.map (·.new))).1
+    r.free.toNat + r.locked.toNat + total l (·.tally.pays) + total l (·.tally.debt) + total l (·.old.lock) =
+      p.free.toNat + p.locked.toNat + total l (·.tally.freed) + total l (·.tally.gets) + total l (·.new.lock) := by
+  intro r
+  have s := (addAll_iff w.within).mp h1
+  obtain ⟨-, -, -, e, money⟩ := settled_iff.mp h2
+  have locked : p2.locked = p1.locked := by rw [e]
+  have f := congrArg UInt64.toNat s.free
+  have d := s.debt
+  have fr := s.freed
+  have g := s.gets
+  have pa := s.pays
+  have lo := s.locked
+  rw [start] at d fr g pa
+  simp only [UInt64.toNat_zero, Nat.zero_add] at d fr g pa
+  have room := w.money
+  have short : ∀ x ∈ l.map (·.new), x.lock ≤ x.mm := fun x hx => by
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    exact w.short y hy
+  have l2 := congrArg UInt64.toNat locked
+  have top := (topAll_ok (p := p2) short (by omega)).2.2.1
+  change r.free.toNat + r.locked.toNat = _ at top
+  omega
+
+/-- **What a trade does to a trader's money** (3): cash and unpaid gains change by what the price did and by what the
+    trade cost, over all markets together. Cash is free and locked money. -/
+theorem trade_money {p p1 p2 : Purse} {l : List (TradePurse.Fill × Nat × Nat)} (w : Fits p (l.map (·.1)))
+    (start : p.sum = ⟨0, 0, 0, 0, false⟩) (h1 : (addAll p (l.map (·.1))).eval = .ok p1)
+    (h2 : p1.settled.eval = .ok p2) (kept : ∀ x ∈ l, Kept x.1.old x.1.new x.1.tally x.2.1 x.2.2) :
+    let r := (topAll p2 (l.map (·.1.new))).1
+    r.free.toNat + r.locked.toNat + total (l.map (·.1)) (·.new.unpaid) + total (l.map (·.1)) (·.tally.pays) +
+        (l.map (·.2.2)).sum =
+      p.free.toNat + p.locked.toNat + total (l.map (·.1)) (·.tally.gets) + (l.map (·.2.1)).sum := by
+  intro r
+  have e : r = (topAll p2 ((l.map (·.1)).map (·.new))).1 := by
+    simp only [r, List.map_map, Function.comp_def]
+  have m := purse_money w start h1 h2
+  dsimp only at m
+  rw [← e] at m
+  have sum : total (l.map (·.1)) (·.tally.freed) + total (l.map (·.1)) (·.new.lock) +
+        total (l.map (·.1)) (·.new.unpaid) + (l.map (·.2.2)).sum =
+      total (l.map (·.1)) (·.old.lock) + total (l.map (·.1)) (·.tally.debt) + (l.map (·.2.1)).sum := by
+    clear m w h1 e r
+    induction l with
+    | nil => rfl
+    | cons x l ih =>
+      have head : Kept x.1.old x.1.new x.1.tally x.2.1 x.2.2 := kept x List.mem_cons_self
+      have rest := ih fun y hy => kept y (List.mem_cons_of_mem _ hy)
+      unfold Kept at head
+      simp only [List.map_cons, total_cons, List.sum_cons]
+      omega
+  omega
 
 end Percolator.Core.Proofs.TradeEffects
