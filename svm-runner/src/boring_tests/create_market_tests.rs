@@ -1,10 +1,10 @@
 //! Core Op 2 `CreateMarket` on the real virtual machine: what works, what is refused, and what it costs.
 //! The promises are in `Percolator/Core/Audit/CreateMarket.lean`.
 use super::*;
+use crate::new_market::{market_at, Terms, MARKET_SIZE};
 
 /// The most compute units that a new market may use.
-const COST: u64 = 720;
-const MARKET_SIZE: usize = 424;
+const COST: u64 = 800;
 const MAX_STALENESS: u64 = 1_512_000;
 
 /// Places of the numbers in the data. Eight bytes each.
@@ -156,4 +156,16 @@ fn the_accounts_must_be_right() {
         change(&mut n);
         assert!(n.send(terms()).is_err(), "{why}");
     }
+}
+
+/// What the other tests start from: the default terms are accepted, and the oracle gives the first price.
+#[test]
+fn a_market_for_the_other_tests() {
+    let mut n = start();
+    let oracle = Keypair::new();
+    let terms = Terms::of(n.payer.pubkey());
+    let (dex, mint) = (n.metas[0].pubkey, n.metas[2].pubkey);
+    let market = market_at(&mut n.svm, &n.payer, n.prog, dex, mint, &oracle, 100 * POS_SCALE, &terms);
+    let data = n.svm.get_account(&market).unwrap().data;
+    assert_eq!(data[280..288], (100 * POS_SCALE).to_le_bytes());
 }

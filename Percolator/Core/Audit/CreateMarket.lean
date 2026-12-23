@@ -114,9 +114,9 @@ def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → let m := d.market.aft
   5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * m.mmBps.toNat)
 
 /-- 4. A new market has no price, and nobody has a position in it. `lastOracleSlot` is the slot of its creation, so
-    nobody can wind it down at once, and anybody can if no price comes for `maxStaleness` slots. Until the oracle gives
-    the first price, the market never counts as one with a young price (`Young`); that a trade needs one is a promise of
-    Trade. No step limits the first price. -/
+    nobody can wind it down at once, and anybody can if no price comes for `maxStaleness` slots. The oracle can give the
+    first price from the next slot on (Op 4), not in the same transaction. Until then the market never counts as one
+    with a young price (`Young`); that a trade needs one is a promise of Trade. No step limits the first price. -/
 def NoPriceYet : Prop := ∀ d : Call, d.ok → let m := d.market.after
   m.markPrice = 0 ∧ m.lastOracleSlot = d.c.slot ∧ m.activeLegs = 0 ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
   ∀ c, ¬ Positions.Young c m
