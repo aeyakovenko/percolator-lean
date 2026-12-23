@@ -154,7 +154,8 @@ theorem fill_ok {t : Terms} {young : Bool} {o : Order} {m m' : Book} {a b a' b' 
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, allowed_iff, Bool.not_eq_true'] at h3 h5 h6 h7 h14
   have whole := (split_ok o.qty heldShort heldLong).2.2
   refine ⟨heldShort, heldLong, pool, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3.1, h3.2,
-    ?_, h6, by simpa [or_assoc] using h7, h10, rfl, h11, h12, pay_ok whole h15, rfl, rfl, ?_, close_ok h18, close_ok h19⟩
+    ?_, h6, by simpa [or_assoc] using h7, h10, rfl, h11, h12, pay_ok whole h15, rfl, rfl, ?_,
+    close_ok h18, close_ok h19⟩
   · refine h5.imp_right fun le => ?_
     rw [UInt64.le_iff_toNat_le, TradeStep.gap_eq, (bpsFloor_exact h4).2.1] at le
     exact le

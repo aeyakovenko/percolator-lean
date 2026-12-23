@@ -71,7 +71,8 @@ theorem split_closes {qty short long : UInt64} (h1 : qty ≤ short) (h2 : qty �
     split <;> simp [e1, e3]
 
 /-- What a position is worth can always be computed. -/
-theorem worth_works {s : Side} {units : UInt64} (hu : units.toNat ≤ s.units.toNat) : ∃ held, (Impl.TradeFill.worth s units).eval = .ok held := by
+theorem worth_works {s : Side} {units : UInt64} (hu : units.toNat ≤ s.units.toNat) :
+    ∃ held, (Impl.TradeFill.worth s units).eval = .ok held := by
   unfold Impl.TradeFill.worth
   rw [Scalar.eval_ite]
   split
@@ -308,7 +309,8 @@ theorem reduces {t : Terms} {young : Bool} {o : Order} {m : Book} {a b : Trader}
       simp [UInt64.lt_irrefl], ← zA]
     exact h10
   have g11 : (close t ⟨long, short, pool, openCount, money'.fees, money'.premium⟩ b money'.seller y.unpaid
-      (b.long - sold) (b.short + 0) ((split o.qty heldShort heldLong).charged false != 0 || money'.seller < y.cash)).eval =
+      (b.long - sold) (b.short + 0)
+      ((split o.qty heldShort heldLong).charged false != 0 || money'.seller < y.cash)).eval =
       .ok b' := by
     rw [(both false).1, zB, show ((0 : UInt64) != 0 || decide (y.cash < y.cash)) = false by
       simp [UInt64.lt_irrefl], ← zB]
