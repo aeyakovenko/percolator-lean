@@ -37,7 +37,7 @@ theorem pause_bounded (now : UInt64) : (Queue.pause now).toUpdateN.Bounded := by
   exact (legs 1).allSlots_bounded _ x (fun i => booked_bounded i x (by assumption) (by assumption))
 
 theorem stopCall_sized : Handler.WellSized stopCall := by
-  refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
+  refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_, fun _ h => by cases h⟩
   all_goals
     simp only [stopCall, BoundCpiSpecExt.signed, PdaSpecN.optReserve, PdaSpecN.reserve]
     decide
@@ -52,7 +52,7 @@ theorem done (p : Pause) : ∃ count : 5 ≤ p.metas.length,
         (Handler.passedTo x (if !v.liquidation then some stopCall else none) v p.c.slot new) := by
   have success := p.ran
   rw [pauseEntry_eq] at success
-  obtain ⟨count, v, new, saw, sat, read, compute, _, called, wrote⟩ := Handler.ran_call Queue.pause
+  obtain ⟨count, v, new, saw, sat, read, compute, _, called, wrote, _⟩ := Handler.ran_call Queue.pause
     (pause_safe _) (pause_bounded _) (when_ := fun a _ _ => !a.liquidation) stopCall_sized (fun _ _ _ _ => rfl)
     p.bounds success
   exact ⟨count, v, new, saw, sat, read, compute, called, wrote⟩

@@ -45,7 +45,7 @@ theorem reopen_bounded (now : UInt64) : (Queue.reopen now).toUpdateN.Bounded := 
   exact ⟨⟨⟨trivial, vaultFits⟩, fun _ _ => trivial⟩, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩
 
 theorem resumeCall_sized : Handler.WellSized resumeCall := by
-  refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
+  refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_, fun _ h => by cases h⟩
   all_goals
     simp only [resumeCall, BoundCpiSpecExt.signed, PdaSpecN.optReserve, PdaSpecN.reserve]
     decide
@@ -60,7 +60,7 @@ theorem done (r : Reopen) : ∃ count : 5 ≤ r.metas.length,
         (Handler.passedTo x (if v.stopping then some resumeCall else none) v r.c.slot new) := by
   have success := r.ran
   rw [reopenEntry_eq] at success
-  obtain ⟨count, v, new, saw, sat, read, compute, _, called, wrote⟩ := Handler.ran_call Queue.reopen
+  obtain ⟨count, v, new, saw, sat, read, compute, _, called, wrote, _⟩ := Handler.ran_call Queue.reopen
     (reopen_safe _) (reopen_bounded _) (when_ := fun a _ _ => a.stopping) resumeCall_sized (fun _ _ _ _ => rfl)
     r.bounds success
   exact ⟨count, v, new, saw, sat, read, compute, called, wrote⟩

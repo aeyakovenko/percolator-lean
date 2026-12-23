@@ -26,7 +26,7 @@ theorem ran {op : UInt8} {n : Nat} (d : Attempt entry op n) (handler : Ptr → S
   have dispatch : entry ACC_MEM_LO d.start = handler ACC_MEM_LO d.start :=
     Handler.dispatchRows_run d.fits d.opcode.1 (d.opcode.2.symm ▸ row) (by decide)
   obtain ⟨post, run⟩ := ok
-  refine ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, dispatch ▸ run, ?_, ?_⟩
+  refine ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, dispatch ▸ run, ?_, ?_⟩
   · unfold Attempt.committed
     rw [run]
   · unfold Attempt.calls
