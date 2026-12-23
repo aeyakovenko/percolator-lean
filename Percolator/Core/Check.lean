@@ -22,6 +22,7 @@ import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Audit.LiquidateDsl
 import Percolator.Core.Audit.Ledger
 import Percolator.Core.Proofs.Core
+import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Withdraw
 import Percolator.Core.Proofs.WithdrawNV
 import Percolator.Core.Proofs.Cash
