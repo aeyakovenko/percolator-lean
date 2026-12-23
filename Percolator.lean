@@ -386,3 +386,12 @@ import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TakeoverSeen
 import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverFilled
+import Percolator.Core.Proofs.TakeoverFine
+import Percolator.Core.Proofs.TakeoverHeadline
+import Percolator.Core.Proofs.TakeoverKeeps
+import Percolator.Core.Proofs.TakeoverKept
+import Percolator.Core.Proofs.TakeoverLent
+import Percolator.Core.Proofs.TakeoverSane
+import Percolator.Core.Proofs.TakeoverSigned
+import Percolator.Core.Proofs.TakeoverTable
