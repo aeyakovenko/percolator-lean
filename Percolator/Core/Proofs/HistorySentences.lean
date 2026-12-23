@@ -18,7 +18,7 @@ open Percolator.Core.Audit.Headline (InsuranceStays insurers)
 
 /-- Of a market that stays: the insurance stays as far as the signers allow, and a resolved market stays resolved. -/
 def OpsInsurance : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
-  Reached Percolator.Core.dispatch dep c → Numbered c dep.progId →
+  Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → ∀ d k, MarketOf c dep.progId d k → MarketOf c' dep.progId d k →
   (marketNow c' k).marketId = (marketNow c k).marketId →
   InsuranceStays sg (marketAt c k) (marketAt c' k) ∧
@@ -28,7 +28,7 @@ def OpsInsurance : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data c
     and what is lent together do not fall, unless the market is resolved on the way. Resolving writes off what is still
     lent, so over such a history this compares nothing. -/
 theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {dep : Deployment} {dex k : Pubkey}
-    {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.dispatch dep c)
+    {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.program dep c)
     (is : MarketOf c dep.progId dex k) (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
     (key : (marketAt c k).insuranceAuth ≠ Pubkey.zero) (still : MarketOf c' dep.progId dex k)
@@ -82,7 +82,7 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
 
 /-- Without the owner's signature a call leaves a portfolio, with its owner, its matcher and its DEX, and with SOL. -/
 def OpsPortfolio : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
-  Reached Percolator.Core.dispatch dep c → Numbered c dep.progId →
+  Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → ∀ d p, PortfolioOf c dep.progId d p →
   (c.acctOrEmpty p).lamports ≠ 0 → (portfolioNow c p).owner ∉ sg →
   PortfolioOf c' dep.progId d p ∧ (c'.acctOrEmpty p).lamports ≠ 0 ∧
@@ -90,7 +90,7 @@ def OpsPortfolio : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data c
 
 /-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. -/
 theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep : Deployment} {dex p : Pubkey}
-    {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.dispatch dep c)
+    {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.program dep c)
     (is : PortfolioOf c dep.progId dex p) (funded : (c.acctOrEmpty p).lamports ≠ 0)
     (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioNow c p).owner ∉ sg) :

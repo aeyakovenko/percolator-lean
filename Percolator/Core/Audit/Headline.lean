@@ -1,5 +1,4 @@
 import LeanSVM.Verify.PromiseHistory
-import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
 
@@ -90,7 +89,7 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ Backed c dep.progId dex vault ∧
+  Sane c dep.progId dex ∧ VaultCovers c dep.progId dex vault ∧
   (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
 
 /-! ## 1. Capital -/
@@ -140,7 +139,7 @@ def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) m
     the request of its insurance, buffer or reward key. -/
 def PaysOnlyItsOwn : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k →
-  recorded c' dep.progId dex k < recorded c dep.progId dex k →
+  owedBy c' dep.progId dex k < owedBy c dep.progId dex k →
   (∃ m ∈ metas, PortfolioOf c dep.progId dex m.key ∧ k ∈ marketKeys c m.key) ∨
   (marketAt c k).insuranceAuth ∈ sg ∨ (marketAt c k).bufferAuth ∈ sg ∨ (marketAt c k).rewardRecipient ∈ sg
 

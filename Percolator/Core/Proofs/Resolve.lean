@@ -172,7 +172,7 @@ theorem handOn_ok (m : Rec.Market) (h : Home) :
     by_cases buf : m.bufferAuth = Pubkey.zero <;> by_cases rec : m.rewardRecipient = Pubkey.zero <;>
     simp only [Room, settled, Percolator.Core.Audit.Resolve.handOn, looseBuffer, looseToInsurance, Fits,
       done, ins, buf, rec, ne_eq, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_true,
-      Bool.and_false, Bool.true_and, Bool.false_and, beq_self_eq_true, beq_iff_eq, not_true_eq_false,
+      Bool.and_false, beq_self_eq_true, beq_iff_eq, not_true_eq_false,
       not_false_eq_true, ↓reduceIte, Bool.false_eq_true, UInt64.sub_self, UInt64.sub_zero, UInt64.add_zero,
       UInt64.zero_add, zero, Nat.add_zero, Nat.zero_add, forall_const, false_implies, true_and]
   all_goals constructor

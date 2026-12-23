@@ -27,7 +27,8 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 /-! ### One lemma per operation -/
 
 private theorem handed (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero) (room : Room m) :
-    (Audit.Resolve.handOn m).insurance.toNat = m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat ∧
+    (Audit.Resolve.handOn m).insurance.toNat =
+      m.insurance.toNat + m.realizedPool.toNat + (looseToInsurance m).toNat ∧
     (Audit.Resolve.handOn m).insFronted = m.insFronted := by
   unfold Room at room
   rw [ite_eq_left key] at room
@@ -35,8 +36,9 @@ private theorem handed (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero) 
   unfold Audit.Resolve.handOn
   rw [ite_eq_left key]
   refine ⟨?_, rfl⟩
-  change (m.insurance + m.realizedPool + looseBuffer m).toNat = _
-  rw [UInt64.toNat_add, UInt64.toNat_add, Nat.mod_add_mod, Nat.mod_eq_of_lt room]
+  change (m.insurance + (m.realizedPool + looseToInsurance m)).toNat = _
+  have sum := room.1
+  rw [UInt64.toNat_add, UInt64.toNat_add, Nat.add_mod_mod, ← Nat.add_assoc, Nat.mod_eq_of_lt sum]
 
 /-- A step that ends a market's claims does not lower its insurance. -/
 private theorem insurance_settled (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero)

@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Accounts
+import Percolator.Core.Audit.Accounts
 
 /-! # What never happens (nothing here is proved yet)
 
@@ -21,13 +22,13 @@ def portfolioNow (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readB
 def vaultOf (c : Chain) (dex : Pubkey) : Pubkey := (dexNow c dex).vaultPda
 /-- Core is in `c` with a DEX at `dex`, and takes the step `e` to `c'`. -/
 def Next (dep : Deployment) (dex : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
-  Reached Percolator.Core.dispatch dep c ∧ DexOf c dep.progId dex ∧ EntryStep dep c e c'
+  Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ EntryStep dep c e c'
 
 /-- What the signers may take out, from the accounts of the call: an owner what their portfolio gives up; the insurance,
     buffer and reward key what their own pot of a market gives up. -/
 def signedAway (c c' : Chain) (pid dex : Pubkey) (sg : List Pubkey) (k : Pubkey) : Nat :=
   if PortfolioOf c pid dex k then
-    if (portfolioNow c k).owner ∈ sg then recorded c pid dex k - recorded c' pid dex k else 0
+    if (portfolioNow c k).owner ∈ sg then owedBy c pid dex k - owedBy c' pid dex k else 0
   else if MarketOf c pid dex k then
     let m := marketNow c k
     let m' := marketNow c' k
@@ -56,7 +57,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
 def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),
-  Reached Percolator.Core.dispatch dep c → MarketOf c dep.progId dex k →
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
   (∃ between, HistoryPath (EntryStep dep) c between c') → MarketOf c' dep.progId dex k →
   (marketNow c' k).marketId = (marketNow c k).marketId → OnlyMarketCounters (marketNow c k) (marketNow c' k)
 
@@ -86,7 +87,7 @@ def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pub
   Next dep dex c e c' → PortfolioOf c dep.progId dex p →
   (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioNow c p).owner ∉ sg) →
   PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) ∧
-  (tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) → recorded c dep.progId dex p ≤ recorded c' dep.progId dex p)
+  (tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) → owedBy c dep.progId dex p ≤ owedBy c' dep.progId dex p)
 
 /-- A record of this DEX: the DEX account, a market or a portfolio. -/
 def OfDex (c : Chain) (pid dex k : Pubkey) : Prop := (k = dex ∧ DexOf c pid dex) ∨ MarketOf c pid dex k ∨
