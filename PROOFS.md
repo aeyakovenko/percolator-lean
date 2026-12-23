@@ -1227,7 +1227,7 @@ draw is not an admissible environment move of the exit game
 and buffer pool `Deposit` and `Withdraw` specs hold on the entry state of a serialized transaction
 (`serializeTxWithCpi`, under `AgaveTxBounds`) with no `accCallerWritable` premise. The `Withdraw` specs restate those of
 Layer 0; the `Deposit` spec is proved there directly. `Deposit` declares the market writable
-([source line](Percolator/Insurance/Impl/DepositDsl.lean#L120)), and `Withdraw` requires it before its Core CPI, which
+([source line](Percolator/Insurance/Impl/DepositDsl.lean#L124)), and `Withdraw` requires it before its Core CPI, which
 runs exactly when the payout is positive ([source line](Percolator/Insurance/Impl/InsuranceDsl.lean#L113)). On a serialized
 transaction that byte is the market meta's writable flag, which is the pinned caller privilege, so
 `accCallerWritable txS mkt = true` follows from the successful run.
