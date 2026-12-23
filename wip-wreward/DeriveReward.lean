@@ -168,3 +168,16 @@ example (d : Call) (ok : d.ok) (rate : d.config.before.rate = 1000000000000) (us
   rw [kept.1]
   omega
 end
+
+/-! `PromiseRewardClaimFwd` (`claim_reaches_transfer`, `paying_claim`): a ready claim goes through, transfer included.
+    The internal state at the transfer is a helper of the old proof. -/
+example (d : Percolator.Reward.Audit.ClaimQuote.Call) (allowed : d.Allowed) (grants : d.Grants)
+    (ready : d.TokensReady) : d.ok :=
+  Percolator.Reward.Proofs.ClaimQuote.works d allowed grants ready
+
+/-! `RewardResolvedDrain`: with no reserve bid a positive bid takes all of the pot. -/
+example (d : Percolator.Reward.Audit.SettleEpoch.Call) (bid : d.epoch.before.totalBids ≠ 0)
+    (none : d.epoch.before.virtBids = 0) : d.paid = d.epoch.before.pot.toNat := by
+  have positive : 0 < d.epoch.before.totalBids.toNat := Nat.pos_of_ne_zero fun h => bid (UInt64.toNat_inj.mp h)
+  unfold Percolator.Reward.Audit.SettleEpoch.Call.paid
+  rw [none, UInt64.toNat_zero, Nat.add_zero, Nat.mul_div_cancel _ positive]
