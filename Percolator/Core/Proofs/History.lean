@@ -37,6 +37,15 @@ def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.dispatch dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
 
+/-- The same for the calls whose first data byte is `op`: one gap to fill for each `IxOp`, and one for all bytes that
+    name no operation. `step_of_kept` fills it from a lemma that says `Kept`. -/
+def OpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
+  Reached Percolator.Core.dispatch dep c → Numbered c dep.progId → byteArrayRead data 0 = op →
+  EntryStep dep c (.ours metas sg data calls) c' → Step dep.progId c c'
+
+theorem opsStep_of (each : ∀ op, OpStep op) : OpsStep := fun dep c c' metas sg data calls reached numbered one =>
+  each _ dep c c' metas sg data calls reached numbered rfl one
+
 private theorem counters_refl (m : Rec.Market) : OnlyMarketCounters m m := rfl
 
 private theorem counters_trans {a b c : Rec.Market} (first : OnlyMarketCounters a b)
