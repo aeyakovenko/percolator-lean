@@ -1,4 +1,4 @@
-import Percolator.Reward.Proofs.StartEpochChecks
+import Percolator.Reward.Proofs.ScalarFacts
 import Percolator.Reward.Audit.SettleEpoch
 
 /-!
@@ -13,7 +13,7 @@ namespace Percolator.Reward.Proofs.SettleEpoch
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
-open Percolator.Reward.Proofs.StartEpoch (add_ok mulDiv_ok)
+open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
 
 /-- What the read of a successful run checked, and what it returned. -/
 structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where

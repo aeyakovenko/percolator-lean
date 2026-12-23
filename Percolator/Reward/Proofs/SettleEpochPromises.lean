@@ -1,5 +1,4 @@
 import Percolator.Reward.Proofs.SettleEpochRun
-import Percolator.Reward.Proofs.StartEpochPromises
 
 /-!
 # Percolator.Reward.Proofs.SettleEpochPromises
@@ -16,7 +15,7 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.SettleEpoch
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched)
-open Percolator.Reward.Proofs.StartEpoch (ofNat_eq_iff)
+open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
 variable {d : Call} {x : Query.Inputs (Fin 6)} {a : SettleRead} {b : SettlePlan}
 

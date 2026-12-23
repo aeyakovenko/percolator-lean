@@ -1,5 +1,4 @@
 import Percolator.Reward.Proofs.ClaimQuoteRun
-import Percolator.Reward.Proofs.StartEpochPromises
 
 /-!
 # Percolator.Reward.Proofs.ClaimQuotePromises
@@ -17,7 +16,7 @@ open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Re
 open Percolator.Reward.Audit.ClaimQuote
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched
   byte_of_word)
-open Percolator.Reward.Proofs.StartEpoch (ofNat_eq_iff)
+open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
 variable {d : Call} {x : Query.Inputs (Fin 9)} {a : ClaimRead} {b : ClaimPlan}
 
