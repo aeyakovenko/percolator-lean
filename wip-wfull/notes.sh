@@ -2,7 +2,7 @@
 # Copies wfull's scripts and tables to the branch wfull-notes (folder wip-wfull) and commits. push-branches.sh pushes it.
 B=/home/ubuntu/percolator-wip-backup-20261223; T=/home/ubuntu/perc-wfull-notes
 cp "$B"/wfull-scripts/* "$T/wip-wfull/" &&
-cp "$B"/{protected-files.md,legacy-inventory.md,legacy-inventory-lean-svm.md,legacy-verdicts.json,count_legacy.py,cut-oracleamm-vault.md} "$T/wip-wfull/" || exit 1
+cp "$B"/{protected-files.md,custody-exit-promises.md,legacy-inventory.md,legacy-inventory-lean-svm.md,legacy-verdicts.json,count_legacy.py,cut-oracleamm-vault.md} "$T/wip-wfull/" || exit 1
 cp "$B"/wfull-derive/*.lean "$B"/wfull-sim/* "$T/wip-wfull/" || exit 1
 git -C "$T" add --sparse wip-wfull
 git -C "$T" diff --cached --quiet && { echo "notes: nothing new"; exit 0; }
