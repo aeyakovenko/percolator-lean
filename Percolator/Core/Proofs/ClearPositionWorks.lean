@@ -85,6 +85,50 @@ theorem find_it {c : Chain} {p : Pubkey} {j : Nat} {mid : UInt64} (once : ((posi
     rw [nat small] at h
     exact Nat.ne_of_lt ha (one_place once small hj h.1 used (h.2.trans number.symm))
 
+/-- The handler succeeds if its accounts pass and its read and its calculation do. -/
+private theorem succeeds {c : Chain} {pid : Pubkey} {mkt pfl : TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {v new}
+    (bounds : AgaveTxBounds c [mkt, pfl] sg ix) (count : 2 ≤ [mkt, pfl].length) (apart : mkt.key ≠ pfl.key)
+    (long : (1 : UInt64).toNat ≤ ix.size)
+    (specs : ∀ q ∈ (clear c.slot).specs, q.2.Sat (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2) q.1)
+    (read : (clear c.slot).read.eval (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2) = .ok v)
+    (compute : ((clear c.slot).compute v c.slot).eval = .ok new) : clearOk c pid [mkt, pfl] sg ix = true := by
+  have saw : Saw (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2) c [mkt, pfl] sg ix pid :=
+    have s := Saw.of_inputs (c := c) (sg := sg) (ix := ix) (pid := pid) count
+    ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
+  have keys := saw.keys
+  simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
+  have k0 := keys.1.symm
+  have k1 := keys.2.1.symm
+  have distinct : ∀ p ∈ (clear c.slot).distinct,
+      (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2).key p.1 ≠
+        (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2).key p.2 := by
+    intro p hp
+    simp only [clear, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact fun e => apart (k0.symm.trans (e.trans k1))
+    · exact fun e => apart (k0.symm.trans (e.symm.trans k1))
+  have unique : (([mkt, pfl].take 2).map TxAccMeta.key).Nodup := by simpa using apart
+  let dep : Deployment :=
+    { progId := pid, entrypoint := Handler.entry clear getClockSlot PErr.aliasedAccounts, isOffCurve := fun _ => False,
+      isProgPda := fun _ => False, userSigns := fun _ => True, pdaSigns := fun _ => True }
+  obtain ⟨_, _, _, post, done, -⟩ := Handler.works_no_call clear (safe c.slot) (bounded c.slot)
+    (dupErr := PErr.aliasedAccounts) dep (c := c) (ms := [mkt, pfl]) (sg := sg) (ix := ix)
+    (cpi := defaultCpiHandler) (linked := []) (returns := (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler)
+    (defaultCpiHandler_satisfies_cpiPolicyNested pid) unlinked_nil rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩)
+    bounds count unique long specs distinct
+    read compute (fun _ => rfl)
+  unfold clearOk Contract.succeeded
+  rw [entry_eq, CheckedDispatch.exactly_run bounds rfl]
+  change (match Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO (serializeTx c [mkt, pfl] sg ix pid)
+      with
+    | .ok _ _ => true
+    | .err _ _ => false) = true
+  have same : LeanSVM.Verify.Handler.start c [mkt, pfl] sg ix pid defaultCpiHandler []
+      (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler = serializeTx c [mkt, pfl] sg ix pid := rfl
+  change Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO _ = _ at done
+  rw [same] at done
+  rw [done]
+
 /-- Sentence 6. -/
 theorem itWorks : ItWorks := by
   intro c pid dex mkt pfl sg l vault m ix bounds live sane backed isMkt isPfl wm wp member market open_ settled allowed
@@ -236,32 +280,30 @@ theorem itWorks : ItWorks := by
               lamports := fun _ => by
                 rw [a1]
                 exact rich wb sb }
-  have distinct : ∀ p ∈ (clear c.slot).distinct, x.key p.1 ≠ x.key p.2 := by
-    intro p hp
-    simp only [clear, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact fun e => apart (k0.symm.trans (e.trans k1))
-    · exact fun e => apart (k0.symm.trans (e.symm.trans k1))
-  have unique : (([mkt, pfl].take 2).map TxAccMeta.key).Nodup := by simpa using apart
-  let dep : Deployment :=
-    { progId := pid, entrypoint := Handler.entry clear getClockSlot PErr.aliasedAccounts, isOffCurve := fun _ => False,
-      isProgPda := fun _ => False, userSigns := fun _ => True, pdaSigns := fun _ => True }
-  obtain ⟨_, _, _, post, done, -⟩ := Handler.works_no_call clear (safe c.slot) (bounded c.slot)
-    (dupErr := PErr.aliasedAccounts) dep (c := c) (ms := [mkt, pfl]) (sg := sg) (ix := ix)
-    (cpi := defaultCpiHandler) (linked := []) (returns := (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler)
-    (defaultCpiHandler_satisfies_cpiPolicyNested pid) unlinked_nil rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩)
-    bounds count unique (show UInt64.toNat 1 ≤ 1 by decide) specs distinct
-    ((read_iff c.slot x _).mpr ⟨_, read, rfl⟩) compute (fun _ => rfl)
-  unfold clearOk Contract.succeeded
-  rw [entry_eq, CheckedDispatch.exactly_run bounds rfl]
-  change (match Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO (serializeTx c [mkt, pfl] sg ix pid)
-      with
-    | .ok _ _ => true
-    | .err _ _ => false) = true
-  have same : LeanSVM.Verify.Handler.start c [mkt, pfl] sg ix pid defaultCpiHandler []
-      (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler = serializeTx c [mkt, pfl] sg ix pid := rfl
-  change Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO _ = _ at done
-  rw [same] at done
-  rw [done]
+  exact succeeds bounds count apart (show UInt64.toNat 1 ≤ 1 by decide) specs
+    ((read_iff c.slot x _).mpr ⟨_, read, rfl⟩) compute
+
+/-- A call of the handler that succeeded, whatever called programs would do, succeeds. -/
+theorem ok_of_ran {c c' : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {calls}
+    (bounds : AgaveTxBounds c ms sg ix) (ran : RanCalling clearEntry c ms sg ix pid c' calls) :
+    clearOk c pid ms sg ix = true := by
+  rw [entry_eq] at ran
+  obtain ⟨two, ran⟩ := RanCalling.exactly bounds ran (show 2 < 2 ^ 64 by decide)
+  obtain ⟨count, v, new, -, sat, read, computed, apart, -, -⟩ :=
+    Handler.ran_quiet clear (safe _) (bounded _) (fun _ _ _ _ => rfl) bounds ran (show 2 < 2 ^ 64 by decide)
+  match ms, two with
+  | [mkt, pfl], _ =>
+    have keys := (Saw.of_inputs (c := c) (sg := sg) (ix := ix) (pid := pid) count).keys
+    simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
+    have long : (1 : UInt64).toNat ≤ ix.size := by
+      obtain ⟨j, checks, -⟩ := (read_iff _ _ _).mp read
+      have size := congrArg UInt64.toNat checks.ix
+      have data : (trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2).ix = ix :=
+        (Saw.of_inputs (c := c) (sg := sg) (ix := ix) (pid := pid) count).data
+      rw [data] at size
+      rw [UInt64.toNat_ofNat'] at size
+      exact size ▸ Nat.mod_le _ _
+    refine succeeds bounds count (fun e => ?_) long sat read computed
+    exact apart 0 1 (by decide) (keys.1.symm.trans (e.trans keys.2.1))
 
 end Percolator.Core.Proofs.ClearPosition
