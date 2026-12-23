@@ -4,7 +4,7 @@ import Percolator.Reward.Impl.StartEpochDsl
 /-!
 # The Reward program on declared handlers
 
-Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 1 `StartEpoch` (not yet proved), Op 2 `SubmitBid`.
+Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 1 `StartEpoch`, Op 2 `SubmitBid`.
 -/
 namespace Percolator.Reward.Handlers
 

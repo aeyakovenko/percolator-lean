@@ -1,6 +1,5 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Audit.Records
-import Percolator.Core.Audit.BufferAndIns
 import LeanSVM.Verify.TransactionStepCpi
 
 /-!
@@ -60,16 +59,22 @@ def live : Prop := (d.c.acctOrEmpty d.market.key).owner = d.core.key ∧ d.marke
   byteArrayReadPubkey d.marketData MktOff.dex.toNat = d.dex.key ∧
   byteArrayReadU64 d.marketData MktOff.marketId.toNat = rewMarketId (d.cfgData d.c) ∧
   byteArrayReadPubkey d.marketData MktOff.rewardRecipient.toNat = d.authority.key
-instance : Decidable d.live := by unfold live; infer_instance
+instance : Decidable d.live := by
+  unfold live
+  infer_instance
 /-- What is claimed now: all the market has accrued for this reward. -/
 def claim : UInt64 := if d.live then byteArrayReadU64 d.marketData MktOff.rewardAccrued.toNat else 0
 /-- Nothing more will accrue: the market is resolved, or is no longer this reward's. -/
 def over : Prop := ¬ d.live ∨ byteArrayRead d.marketData MktOff.status.toNat = STATUS_RESOLVED
-instance : Decidable d.over := by unfold over; infer_instance
+instance : Decidable d.over := by
+  unfold over
+  infer_instance
 def total : Nat := (rewRollover (d.cfgData d.c)).toNat + d.claim.toNat
 /-- A small last pot, which the first bid takes whole. -/
 def dust : Prop := d.over ∧ (d.total < (rewMinBatch (d.cfgData d.c)).toNat ∨ d.total = 1)
-instance : Decidable d.dust := by unfold dust; infer_instance
+instance : Decidable d.dust := by
+  unfold dust
+  infer_instance
 /-- The largest pot whose reserve bid stays within `MAX_VIRT_BIDS`. Below a rate of 250000 every pot does. -/
 def pot : Nat :=
   let rate := (rewRate (d.cfgData d.c)).toNat
@@ -106,7 +111,7 @@ def ClaimsWhatAccrued : Prop := ∀ d : Call, d.ok →
     [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
       (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
       (d.token.key, false, false)]
-    (Percolator.Core.Audit.claimRewardIx d.claim).toList
+    (IxOp.claimReward :: u64ToLeBytes d.claim)
 
 /-- 3. The pot is what was rolled over plus what was claimed, and is not empty. It is enough for a batch, or nothing
     more will come. All of it is in the new epoch or rolls over again, and only the part above the price cap rolls

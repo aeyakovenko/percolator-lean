@@ -103,8 +103,8 @@ open LeanSVM.Verify.Query in
   return { pot, rest := total - pot, virtBids, epochId, endSlot }
 
 @[inline] def startConfigWrites (a : StartRead) (b : StartPlan) : Writes :=
-  .put RewOff.rolloverQuote b.rest <| .put RewOff.activeQuote b.pot <| .put RewOff.activeEpochId b.epochId <|
-  .putPubkey RewOff.activeEpochAcc a.epochKey .nil
+  .putPubkey RewOff.activeEpochAcc a.epochKey <| .put RewOff.activeEpochId b.epochId <|
+  .put RewOff.activeQuote b.pot <| .put RewOff.rolloverQuote b.rest .nil
 
 /-- The epoch record, written whole: every word of its 112 bytes. -/
 @[inline] def startEpochWrites (a : StartRead) (slot : UInt64) (b : StartPlan) : Writes :=
