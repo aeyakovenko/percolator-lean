@@ -95,11 +95,9 @@ def deposit (now : UInt64) : Handler 2 (Fin 10) 17 Paying Minted where
     (legs (5 : Fin 10)).allSlots fun i => do
       let active ← (legs (5 : Fin 10)).byte i LegOff.active.toNat
       let side ← (legs (5 : Fin 10)).byte i LegOff.side.toNat
+      -- A gain not yet paid to the portfolio would be bought below its worth; a closed position can hold one too.
+      check (active == 0 || (← (legs (5 : Fin 10)).word i LegOff.posPnl.toNat) == 0) PErr.stalePortfolioLeg
       if active != 0 && side != SIDE_FLAT then
-        check ((← (legs (5 : Fin 10)).word i LegOff.lastRefreshSlot.toNat) == now) PErr.stalePortfolioLeg
-        check ((← (legs (5 : Fin 10)).byte i LegOff.bankruptMark.toNat) == 0) PErr.insufficientMargin
-        -- A gain not yet paid to the portfolio would be bought below its worth.
-        check ((← (legs (5 : Fin 10)).word i LegOff.posPnl.toNat) == 0) PErr.stalePortfolioLeg
         findTrailing ((legs (5 : Fin 10)).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
           { owner := .account (some 9), minSize := Market.size, tag := some (MktOff.magic, MAGIC_MARKET),
             errTag := PErr.invalidMagic } do
@@ -109,7 +107,6 @@ def deposit (now : UInt64) : Handler 2 (Fin 10) 17 Paying Minted where
           check ((← leg.word i LegOff.entryK.toNat) == kSide) PErr.stalePortfolioLeg
           let oracle ← word none MktOff.lastOracleSlot
           check ((← byte none MktOff.status) != STATUS_ACTIVE || oracle == now) PErr.oracleStale
-          check (oracle != now || (← leg.byte i LegOff.postOracle.toNat) == 1) PErr.stalePortfolioLeg
           if (← byte none MktOff.status) == STATUS_ACTIVE then
             Price.reached (some 0) none now
           else

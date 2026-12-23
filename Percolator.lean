@@ -66,9 +66,12 @@ import Percolator.Vault.Proofs.SetMatcherPromises
 import Percolator.Vault.Proofs.RequestsRead
 import Percolator.Vault.Proofs.RequestsWorks
 import Percolator.Vault.Proofs.VaultDispatchRun
+import Percolator.Vault.Proofs.VaultDepositRun
 import Percolator.Vault.Proofs.VaultPauseRun
 import Percolator.Vault.Proofs.VaultQueueRecord
 import Percolator.Vault.Proofs.VaultQueueRun
+import Percolator.Vault.Proofs.VaultWithdrawAllRun
+import Percolator.Vault.Proofs.VaultWithdrawRun
 import Percolator.Vault.Records
 import Percolator.Reward.Audit.Reward
 import Percolator.Verify.InsPoolNav

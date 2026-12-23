@@ -68,8 +68,6 @@ def withdraw (len : UInt64) (whole : Bool) (amounts : Query (Fin 11) len.toNat (
       let side ← (legs (5 : Fin 11)).byte i LegOff.side.toNat
       check (deposited < now || active == 0 || side == SIDE_FLAT) VErr.lockupActive
       if on && active != 0 && side != SIDE_FLAT then
-        check ((← (legs (5 : Fin 11)).word i LegOff.lastRefreshSlot.toNat) == now) PErr.stalePortfolioLeg
-        check ((← (legs (5 : Fin 11)).byte i LegOff.bankruptMark.toNat) == 0) PErr.insufficientMargin
         findTrailing ((legs (5 : Fin 11)).key i LegOff.market.toNat) PErr.stalePortfolioLeg PErr.aliasedAccounts
           { owner := .account (some 10), minSize := Market.size, tag := some (MktOff.magic, MAGIC_MARKET),
             errTag := PErr.invalidMagic } do
@@ -79,7 +77,6 @@ def withdraw (len : UInt64) (whole : Bool) (amounts : Query (Fin 11) len.toNat (
           check ((← leg.word i LegOff.entryK.toNat) == kSide) PErr.stalePortfolioLeg
           let oracle ← word none MktOff.lastOracleSlot
           check ((← byte none MktOff.status) != STATUS_ACTIVE || oracle == now) PErr.oracleStale
-          check (oracle != now || (← leg.byte i LegOff.postOracle.toNat) == 1) PErr.stalePortfolioLeg
           if (← byte none MktOff.status) == STATUS_ACTIVE then
             Price.reached (some 0) none now
           else
