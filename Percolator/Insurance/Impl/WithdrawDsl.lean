@@ -77,8 +77,10 @@ open Withdraw in
     (mkt, { writable := true, owner := .account core, minSize := Market.size, tag := some (0, Market.marker),
             errTag := PErr.invalidMagic }),
     (dest, { writable := true }), (vault, { writable := true })]
+  distinct := [(pool, receipt)]
   errAlias := PErr.aliasedAccounts
   read := do
+    check (!(← same (.account core) .program)) IErr.progMismatch
     check ((← Pool.q.poolKind pool) == kind.byte) PErr.invalidParams
     check (← same (Pool.q.dex pool) (.account dex)) IErr.dexMismatch
     check (← same (Pool.q.market pool) (.account mkt)) IErr.mktMismatch
