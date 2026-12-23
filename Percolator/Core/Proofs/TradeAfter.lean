@@ -410,7 +410,8 @@ theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.
     simpa only [Function.comp_def, id_] using doneIds
   have top := tops_ok is (d := { d with state := { d.state with fT := t, fM := u } })
     (T := (x.acct a).data)
-    (M := (x.acct b).data) (rowsA := []) (rowsB := []) which af.taker af.maker (rowIds rowA fun _ => rfl) (rowIds rowB fun _ => rfl) fine tops
+    (M := (x.acct b).data) (rowsA := []) (rowsB := []) which
+    af.taker af.maker (rowIds rowA fun _ => rfl) (rowIds rowB fun _ => rfl) fine tops
   dsimp only at top
   -- the sums and the checks
   obtain ⟨lockT, mmT, imT, rfl, la_, ma_, ia_⟩ := sums_ok sumsA
