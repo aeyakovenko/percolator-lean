@@ -14,6 +14,9 @@ namespace Percolator.Core.Impl.Portfolio
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator.Core.Impl.Settle
 
+/-- The last price is young enough: at most `maxAge` slots old. A market that never had a price has slot 0 there. -/
+@[inline] def young (slot last maxAge : UInt64) : Bool := last != 0 && excess slot last ≤ maxAge
+
 /-- What only closing needs to know about the market. -/
 structure Rest where
   /-- The other side: contracts that are open and units that its traders hold. -/

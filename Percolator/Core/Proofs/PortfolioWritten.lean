@@ -14,7 +14,7 @@ open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Perco
 /-- The position with its market, and whether it may be closed in this slot. -/
 def whole (m : Seen) (slot : UInt64) : Position :=
   { m.p with rest := { m.p.rest with
-      mayClose := m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && excess slot m.last ≤ m.maxAge) } }
+      mayClose := m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && young slot m.last m.maxAge) } }
 
 /-- The numbers written are those of the position `q` afterwards. `closed` says whether it was closed. -/
 structure Writes (s : State) (m : Seen) (l : Place) (free spare : UInt64) (closed : Bool) (q : Position)

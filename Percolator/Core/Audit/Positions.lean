@@ -66,8 +66,9 @@ def OnlySums (h h' : PortfolioHeader) : Prop :=
     contracts are gone while the own side still has units, or a side keeps too small a share of its contracts. -/
 def CutTooFar (n own other : Nat) : Prop :=
   (n = 0 ∧ 0 < own) ∨ (0 < n ∧ (n * ADL_ONE.toNat < ADL_MIN.toNat * own ∨ n * ADL_ONE.toNat < ADL_MIN.toNat * other))
-/-- The price is young enough for this market. -/
-def Young (c : Chain) (m : Market) : Prop := c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
+/-- The price is young enough for this market. A new market has no price yet, and `lastOracleSlot` is 0. -/
+def Young (c : Chain) (m : Market) : Prop :=
+  m.lastOracleSlot ≠ 0 ∧ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
 /-- **Priced**: every active market where the portfolio has a position has a young price. A market that winds down needs
     none: its last price stays. -/
 def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side ≠ SIDE_FLAT →

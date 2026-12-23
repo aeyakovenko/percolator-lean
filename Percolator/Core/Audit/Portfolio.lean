@@ -236,6 +236,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
 /-- 15. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once
     and then call mode 0. The prices of my other markets may be old.
+    A market that never had a price has no young one. Nobody can have opened a position there.
     WARNING: young means what the market's creator chose: today at most 9,000 slots, about an hour; up to a week once
     `MAX_STALENESS` is raised as decided. A position can be closed at a last price of that age, even if the real price
     has recovered. In a market that already winds down, the last price has no age limit at all. -/

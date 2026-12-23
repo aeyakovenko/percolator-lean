@@ -111,7 +111,7 @@ def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
 def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
   let (free, spare, q) ← settleAndPayOne s.a s.c m.p
   Scalar.ite (q.debt = 0) (Scalar.pure (paid s m l free spare q)) (do
-    let mayClose := m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && excess s.d m.last ≤ m.maxAge)
+    let mayClose := m.status == STATUS_WINDDOWN || (m.status == STATUS_ACTIVE && young s.d m.last m.maxAge)
     let c ← close { q with rest := { q.rest with mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN

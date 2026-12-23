@@ -164,7 +164,8 @@ theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) 
 
 theorem close_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.liquidate, 0]⟩)
     (some : ∃ s ∈ w.specs, 0 < missing w s)
-    (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧ 100 ≤ s.last.toNat + 10)) :
+    (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧ s.last ≠ 0 ∧
+      100 ≤ s.last.toNat + 10)) :
     (call (w := w) (op := IxOp.liquidate) ⟨#[IxOp.liquidate, 0]⟩ (by decide) fits).Happened := by
   refine ⟨(works h).2 rfl ?_ fun l m _ => ?_, sane h⟩
   · obtain ⟨s, m, broke⟩ := some
@@ -269,7 +270,7 @@ theorem examples : Examples := by
   · rw [loss_eq oldPrice_ here]
     decide +kernel
   · rw [m_eq oldPrice_ here]
-    exact ⟨by decide, by unfold Young; exact (by decide : ¬ 100 ≤ 50 + 10)⟩
+    exact ⟨by decide, by unfold Young; exact (by decide : ¬ ((50 : UInt64) ≠ 0 ∧ 100 ≤ 50 + 10))⟩
   · rw [m_eq nextToClaim_ here]
     decide +kernel
   · rw [loss_eq nextToClaim_ here]

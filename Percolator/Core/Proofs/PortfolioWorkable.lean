@@ -353,16 +353,12 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     refine close_fits ?_ ?_ ?_ ?_ ?_
     · rw [show q2.rest = (at_ r l).rest from rst]
       change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
-        decide (excess r.c.slot (r.m l).lastOracleSlot ≤ (r.m l).maxStaleness))) = true
-      rcases may l m broke with w | ⟨a, young⟩
+        young r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true
+      rcases may l m broke with w | ⟨a, isYoung⟩
       · rw [w]
         rfl
       · rw [a]
-        have : excess r.c.slot (r.m l).lastOracleSlot ≤ (r.m l).maxStaleness := by
-          rw [UInt64.le_iff_toNat_le, Percolator.Core.Proofs.Settle.excess_toNat]
-          unfold Young at young
-          omega
-        rw [decide_eq_true this]
+        rw [young_iff.mpr isYoung]
         rfl
     · have same := same_money b2
       have fits := g.fits m

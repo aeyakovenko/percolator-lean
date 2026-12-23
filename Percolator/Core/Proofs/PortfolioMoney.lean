@@ -325,12 +325,9 @@ theorem closedAtAYoungPrice : ClosedAtAYoungPrice := by
     have may := require_ok may
     rw [b.same.2.2.1] at may
     change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
-      decide (excess r.c.slot (r.m l).lastOracleSlot ≤ (r.m l).maxStaleness))) = true at may
-    rw [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-      Percolator.Core.Proofs.Settle.excess_toNat] at may
-    refine may.imp id fun ⟨active, young⟩ => ⟨active, ?_⟩
-    unfold Young
-    omega
+      young r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true at may
+    rw [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, young_iff] at may
+    exact may
 
 theorem withPool_moves (m : Market) (p : Pool) : OnlyMoneyMoved m (withPool m p) := rfl
 
