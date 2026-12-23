@@ -4,6 +4,9 @@ import Percolator.Layout
 /-!
 # Percolator.Core.Records
 
+The DEX here is the new one of #386: it no longer records the money in its vault, nor the five sums over markets and
+portfolios. Those are the last 48 bytes of `Layout`'s DEX, which the handlers still use until all of them have changed.
+
 Core's market, portfolio header and position as records (`lean-svm#213`): the fields of the `Layout` structs, at the
 same bytes (proved in `Percolator.Core.Proofs.Records`). `reserved` names bytes with no meaning that share a stored
 word with a narrow field, so a store of that word has to say what they become.
@@ -13,6 +16,17 @@ set_option autoImplicit false
 namespace Percolator.Core.Rec
 
 open LeanSVM
+
+/-- One DEX. No trade and no refresh changes it, so markets can run in parallel (#386). -/
+svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
+  | version         : u8     @ 4
+  | vaultBump       : u8     @ 5
+  | decimals        : u8     @ 6
+  | allowFreeze     : u8     @ 7
+  | quoteMint       : pubkey @ 8
+  | vaultPda        : pubkey @ 40
+  | nextMarketId    : u64    @ 72
+  | nextPortfolioId : u64    @ 80
 
 /-- One market. `unused` has no meaning and `Percolator.Market` has no field there; it is named so that a new
 market has every byte written by name. -/

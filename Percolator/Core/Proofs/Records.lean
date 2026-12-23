@@ -14,9 +14,22 @@ namespace Percolator.Core.Rec
 
 open LeanSVM LeanSVM.Verify
 
+svm_record_theorems Dex
 svm_record_theorems Market
 svm_record_theorems Portfolio
 svm_record_theorems Leg
+
+/-- The new DEX is the `Layout` DEX without its last 48 bytes: every field that is left stands at the same byte. -/
+theorem Dex.layout_readBytes (data : ByteArray) :
+    let old := Percolator.Dex.readBytes data
+    Dex.readBytes data = {
+      version := old.version, vaultBump := old.vaultBump, decimals := old.decimals,
+      allowFreeze := old.allowFreeze, quoteMint := old.quoteMint, vaultPda := old.vaultPda,
+      nextMarketId := old.nextMarketId, nextPortfolioId := old.nextPortfolioId } := rfl
+
+theorem Dex.layout_size : Dex.size + 48 = Percolator.Dex.size := rfl
+
+theorem Dex.layout_marker : Dex.marker = Percolator.MAGIC_DEX := rfl
 
 /-- The `Layout` struct that holds the same bytes. -/
 def Market.toLayout (marker : UInt32) (r : Market) : Percolator.Market :=
