@@ -1,14 +1,14 @@
 import LeanSVM.Verify.ExitViewAuto
 /-
-Compiled interleavings over Core, LimitMatcher, OracleAmmMatcher and five CPI companions.
+Compiled interleavings over Core, LimitMatcher and four CPI companions.
 The two oracle publishers are outside this trace. Failed transactions revert.
-* Core supplies all 21 handler proofs. Both matchers supply an external step from HandlerFoot
+* Core supplies all 21 handler proofs. LimitMatcher supplies an external step from HandlerFoot
   under transaction bounds, funded existing writable accounts and distinct program ids.
 * The companionNonCpi constructor takes AgaveNoCoreCpi and derives CoreRely once; the legacy
   companion constructor retains CoreRely as a general compatibility path. Both allow lamport
   changes and vault credits but exclude changes to Core data, including real linked payouts.
   See Promise6ProgCompiledRefinement.local_agaveNoCoreCpi for dirty slots owned by a separate program.
-* witness_trace inhabits every schedule using empty inputs via core, matchers, and companionNonCpi
+* witness_trace inhabits every schedule using empty inputs via core, limitMatcher, and companionNonCpi
   without demonstrating a transfer. The separate compiled_6prog_refinement_witness moves collateral.
 -/
 import Percolator.Verify.PromiseCompanionFootprints
@@ -115,36 +115,26 @@ theorem foot_external (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI
       · exact absurd (congrArg ChainAcct.owner (Option.some.inj (h.symm.trans same))) ow
     · exact absurd hi (by omega)
 
-/-- **`OracleAmmMatcher` is an external step**: any transaction of the compiled `OracleAmmMatcher.dispatch`. -/
-theorem oracleAmm_external (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId)
-    (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas)
-    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
-    AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c
-      (executeChainTxnWithCpi c progId OracleAmmMatcher.dispatch metas signers ix hCpi) :=
-  foot_external PromiseCompanionFootprints.oracleAmm_dispatch_foot (by decide) hSys hSpl hB live _ _ _
-
 /-! ## Compiled traces -/
 
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
 open Percolator.Verify.PromiseCoreWaveHandlersLiq (core_wave_handlers)
 
-/-- The eight compiled programs covered here (`OracleAdapter` and `EwmaOracle` are not). -/
+/-- The six compiled programs covered here (`OracleAdapter` and `EwmaOracle` are not). -/
 inductive Prog where
-  | core | limitMatcher | oracleAmm | insurance | vault | incentives | governance | reward
+  | core | limitMatcher | insurance | incentives | governance | reward
   deriving DecidableEq
 /-- The compiled entrypoint a step of program `p` executes. -/
 def Prog.dispatch : Prog → SvmProgram
   | .core => Percolator.Core.dispatch
   | .limitMatcher => LimitBook.entry
-  | .oracleAmm => OracleAmmMatcher.dispatch
   | .insurance => InsuranceModule.dispatch
-  | .vault => PercolatorVault.dispatch
   | .incentives => IncentivesModule.dispatch
   | .governance => GovernanceModule.dispatch
   | .reward => RewardModule.dispatch
-/-- The five `Prog` modules with CPI ops (covered non-CPI ops discharge `CoreRely` via `Promise6ProgCompanionCpi`). -/
+/-- The four `Prog` modules with CPI ops (covered non-CPI ops discharge `CoreRely` via `Promise6ProgCompanionCpi`). -/
 def Prog.cpiBearing : Prog → Bool
-  | .insurance | .vault | .incentives | .governance | .reward => true
+  | .insurance | .incentives | .governance | .reward => true
   | _ => false
 
 /-! ### The rely: what a transaction of another program must leave of Core's footprint -/
@@ -216,11 +206,6 @@ inductive CompiledPercolator6Step (w : TypedWorld) : Prog → AccountDb → Acco
       (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas) :
       CompiledPercolator6Step w .limitMatcher c
         (executeChainTxnWithCpi c pid Prog.limitMatcher.dispatch metas signers ix hCpi)
-  | oracleAmm (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-      (hCpi : VerifyCpiHandler) (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-      (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas) :
-      CompiledPercolator6Step w .oracleAmm c
-        (executeChainTxnWithCpi c pid Prog.oracleAmm.dispatch metas signers ix hCpi)
   | companionNonCpi (p : Prog) (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
       (ix : ByteArray) (hCpi : VerifyCpiHandler) (hp : p.cpiBearing = true)
       (hOwn : AgaveNoCoreCpi w pid c (executeChainTxnWithCpi c pid p.dispatch metas signers ix hCpi)) :
@@ -248,8 +233,6 @@ theorem CompiledPercolator6Step.facts {w : TypedWorld} {p : Prog} {c c' : Accoun
   | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact idle (stepFacts_of_rely
       (coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)) hInv)
-  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
-    exact idle (stepFacts_of_rely (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)) hInv)
   | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>
     exact idle (stepFacts_of_rely (agaveOwnerCheck_implies_coreRely hOwn) hInv)
   | companion _ _ _ _ _ _ _ _ rely => exact idle (stepFacts_of_rely rely hInv)
@@ -259,7 +242,7 @@ structure StepLog where
   prog : Prog
   pre : AccountDb
   post : AccountDb
-/-- Arbitrary interleaving of compiled steps of all eight programs, with its log. -/
+/-- Arbitrary interleaving of compiled steps of all six programs, with its log. -/
 inductive CompiledPercolator6Trace (w : TypedWorld) : List StepLog → AccountDb → AccountDb → Prop where
   | refl (c : AccountDb) : CompiledPercolator6Trace w [] c c
   | step {log : List StepLog} {c0 c1 c2 : AccountDb} {p : Prog} (tr : CompiledPercolator6Trace w log c0 c1)
@@ -325,13 +308,11 @@ theorem witness_inv : concreteTypedWorld.Inv witnessDb := by
     fun k a h p _ => absurd p.1 (other h (p.2.1 ▸ by decide))⟩
 
 /-! ### One real transaction per program -/
-/-- Program ids of the witness deployment: Core's own id, and seven distinct ids for the companions. -/
+/-- Program ids of the witness deployment: Core's own id, and five distinct ids for the companions. -/
 def witnessPid : Prog → Pubkey
   | .core => concreteTypedWorld.progId
   | .limitMatcher => ⟨1, 0, 0, 0⟩
-  | .oracleAmm => ⟨2, 0, 0, 0⟩
   | .insurance => ⟨3, 0, 0, 0⟩
-  | .vault => ⟨4, 0, 0, 0⟩
   | .incentives => ⟨5, 0, 0, 0⟩
   | .governance => ⟨6, 0, 0, 0⟩
   | .reward => ⟨7, 0, 0, 0⟩
@@ -350,7 +331,7 @@ theorem nil_bounds (c : AccountDb) : AgaveTxBounds c [] [] ByteArray.empty :=
   ⟨by decide, fun _ hm => absurd hm List.not_mem_nil,
     show ACC_MEM_LO.toNat + 8 + 0 + 8 + 0 + 32 < 2 ^ 64 by decide⟩
 /-- **Every program has a step**: the account-free transaction of `p` is a compiled step, through the `core`,
-    `limitMatcher`, `oracleAmm` or `companionNonCpi` constructor according to `p`. -/
+    `limitMatcher` or `companionNonCpi` constructor according to `p`. -/
 theorem witness_step (p : Prog) (c : AccountDb) : CompiledPercolator6Step concreteTypedWorld p c (nilTx p c) := by
   cases p
   case core =>
@@ -359,9 +340,6 @@ theorem witness_step (p : Prog) (c : AccountDb) : CompiledPercolator6Step concre
       fun _ _ _ _ => ⟨⟨.nil c, fun _ h => Bool.noConfusion h⟩, fun _ hi _ => absurd hi (Nat.lt_irrefl 0)⟩
   case limitMatcher =>
     exact .limitMatcher _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide)
-      (nil_bounds c) (.nil c)
-  case oracleAmm =>
-    exact .oracleAmm _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide)
       (nil_bounds c) (.nil c)
   all_goals
     exact .companionNonCpi _ _ c [] [] ByteArray.empty defaultCpiHandler rfl
@@ -382,7 +360,7 @@ theorem witness_trace (ps : List Prog) :
   induction ps with
   | nil => exact .refl _
   | cons p ps ih => exact ih.step (witness_step p _)
-/-- **The headline theorems apply**: the end state of every schedule (any interleaving of the eight programs)
+/-- **The headline theorems apply**: the end state of every schedule (any interleaving of the six programs)
     satisfies Core's invariant, keeps the frozen authorities and backs the ledger. -/
 theorem witness_end (ps : List Prog) :
     concreteTypedWorld.Inv (witnessChain ps) ∧

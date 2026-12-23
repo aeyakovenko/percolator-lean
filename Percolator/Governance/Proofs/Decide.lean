@@ -201,7 +201,7 @@ theorem finalize_effect : Finalize.Effect := by
 
 end Finalize
 
-/-! ### Op 10 -/
+/-! ### Op 9 -/
 
 section Veto
 variable (d : Audit.Veto)
@@ -213,11 +213,11 @@ theorem veto_eq : handleVetoProposal =
     exactly 4 (Handler.entry vetoHandler getClockSlot GErr.aliased) Err.invalidArgument :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem veto_member : ((10 : UInt8), exactly 4 (Handler.entry vetoHandler getClockSlot GErr.aliased)
+theorem veto_member : ((9 : UInt8), exactly 4 (Handler.entry vetoHandler getClockSlot GErr.aliased)
     Err.invalidArgument) ∈ rows := by
   rw [← veto_eq]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _
-    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))))
+    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))))
 
 /-- What the handler reads. -/
 abbrev VetoRead : Vetoed :=

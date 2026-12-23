@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseSyntax
 import Percolator.Governance.Audit.OpenRealm
 
 /-!
-# Ops 7 and 9: CloseVoteEscrow and CloseProposal
+# Ops 6 and 8: CloseVoteEscrow and CloseProposal
 
 A close pays the whole rent of an account out and leaves nothing at its address. Data of both: only the op.
 -/
@@ -11,8 +11,8 @@ set_option autoImplicit false
 namespace Percolator.Governance.Audit
 open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
 
-svm_call CloseEscrow accounts GovernanceModule.CloseEscrow entry dispatch opcode 7 records escrow : VoteEscrow
-svm_call CloseProposal accounts GovernanceModule.CloseProposal entry dispatch opcode 9
+svm_call CloseEscrow accounts GovernanceModule.CloseEscrow entry dispatch opcode 6 records escrow : VoteEscrow
+svm_call CloseProposal accounts GovernanceModule.CloseProposal entry dispatch opcode 8
   records proposal : GovProposal, realm : GovRealm
 
 /-- `closed` is closed, and `receiver` got exactly its lamports. Nothing else of `receiver` changes. -/

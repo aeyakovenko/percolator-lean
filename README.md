@@ -19,19 +19,19 @@ The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.m
 
 Full detail: [`PROOFS.md` §5.1](PROOFS.md#51-certification--tcb-boundary).
 
-`scripts/build-and-test.sh` compiles all 13 ELF targets with `lean-svm build --certify`, and
+`scripts/build-and-test.sh` compiles all 11 ELF targets with `lean-svm build --certify`, and
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and FIPS 180-4 SHA-256 digest
-for all 12 certified targets (`Core`, `PercolatorVault`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
-`IncentivesModule`, `OracleAdapter`, `OracleAmmMatcher`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
-checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148) and
-[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164).
+for all 10 certified targets (`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
+`IncentivesModule`, `OracleAdapter`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
+checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L136) and
+[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L150).
 
 - **What Layer 1 proves:** Given a `CheckedArtifact expectedElfSize expectedSha256Hex` (the environment-independent
   successor to `StrictElfArtifact`, or a `FullCursorReplayCertificate` / `FullReplayCertificate` plus source, input,
   and runtime obligations), every successful Lean `dispatch` run is matched by a non-trapping `ProgramMachine` run
   halting with code `0` in an agreeing state, unknown opcodes reject, and committed chain state matches Lean semantics.
 - **What stays conditional (G6):** No concrete `CheckedArtifact` or replay certificate for a Percolator binary is
-  constructed inside the Lean kernel — all 12 ELF bridges remain universally quantified over the artifact and runtime
+  constructed inside the Lean kernel — all 10 ELF bridges remain universally quantified over the artifact and runtime
   obligations.
 - **Outside the model:** Agave's loader/JIT/syscalls, verifying deployed bytecode matches the pinned digests, removing
   upgrade authorities, and quote-mint issuer policies.
