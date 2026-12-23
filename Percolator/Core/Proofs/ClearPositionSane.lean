@@ -460,6 +460,7 @@ theorem rich_after (f : Facts r i l n' k) (q : Pubkey)
 theorem closesOnePosition : ClosesOnePosition := fun r => by
   obtain ⟨i, l, n', k, f⟩ := facts r
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
-    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f, rich_after f⟩
+    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f,
+    rich_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition
