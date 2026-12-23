@@ -238,19 +238,25 @@ companion_vault_fresh_receipt_signer, test_92. Two of them touched something els
 | test | what is left in it | covered by, or what waits |
 |---|---|---|
 | boring_26 | five cells: a hedge through an outage, a broken side, a price that stays away | stories five_moves_without_a_keeper, a_dead_price_ends_the_market, the_buffer_pays |
-| boring_28 | a price in the past, one broke side of a hedge, reward after a closed market, principal out | Price.Allowed, Portfolio.ClosesExactlyTheBroke, Withdraw.Allowed; reward: StartEpoch |
+| boring_28 | a price in the past, one broke side of a hedge, reward after a closed market, principal out | Price.Allowed, Portfolio.ClosesExactlyTheBroke, Withdraw.Allowed; the reward part: to compare with StartEpoch.OnlyIf |
 | boring_29 | trades and resolves in the slot of a price | story a_price_in_the_same_slot, Resolve.Effect |
-| boring_39 | removed ops give 123, InitAdapter and InitReward need the new account's signature, hostile Token-2022 mints | InitReward.WhoCan, AdapterInit.WhoCan; unknown ops: the table of Core |
-| boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign | the new adapter; SubmitBid.WhoCan |
-| boring_43 | (1) dust does not dilute, (3) the epoch's pot at most doubles, (4) a limit book of somebody else | (1) Trade.OthersKeepTheirs; (3) StartEpoch.Effect; (4) LimitBook.OnlyIf |
+| boring_39 | removed ops give 123, InitAdapter and InitReward need the new account's signature, hostile Token-2022 mints | InitReward.SetUpOnce and MintsAreUsable, AdapterInit.OnlyIf: to compare; unknown ops: the table of Core |
+| boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign | the new adapter; SubmitBid.OnlyIf: to compare |
+| boring_43 | (1) dust does not dilute, (3) the epoch's pot at most doubles, (4) a limit book of somebody else | (1) Trade.OthersKeepTheirs; (3) StartEpoch.OpensTheNextEpoch: to compare; (4) LimitBook.OnlyIf |
 | boring_47 | the buffer pays and the market goes on | Portfolio.MarketMoney, Portfolio.OthersInTheMarket; story the_buffer_pays |
-| boring_63 | the pool's cooldown to the slot, a zero feed id | InsuranceDeposit, InsuranceWithdraw; AdapterInit.WhoCan |
+| boring_63 | the pool's cooldown to the slot, a zero feed id | Deposit.WaitingTimeRestarts and the withdrawal, AdapterInit.OnlyIf: to compare |
 | boring_64 | a dead feed does not renew the oracle's age | EwmaCrank.FeedDownNeverRepeatsThePrice |
-| boring_66 | trailing orders need an active market, the feed's age is capped, the epoch's cap | LimitBook.Works, AdapterInit.WhoCan, StartEpoch.NumbersInRange |
-| boring_90 | the pool's rent, short data of a deposit, a market number that changed | InsuranceDeposit.RightMarket, InsuranceClose, InitPool |
+| boring_66 | trailing orders need an active market, the feed's age is capped, the epoch's cap | LimitBook.OnlyIf, AdapterInit.OnlyIf, StartEpoch.OnlyIf: to compare |
+| boring_90 | the pool's rent, short data of a deposit, a market number that changed | Deposit.RightMarket (the number), Deposit.Refused (short data), Insurance.lean (rent): to compare |
 | boring_93 | a whole life with a KYC Token-2022 coin | goes at the switch: the new programs take classic SPL only |
 
-Before the deletion at the switch: check the reward, adapter and pool names in this table against the programs that are in by then.
+"To compare" means: the sentence exists on main, but nobody has read it against the test. Each such line must be read before its test goes.
+
+Core checks that ran only with the Vault or the Oracle AMM, and what checks them on main until the switch:
+
+- 26, cell with a takeover: boring_08, 09 and 24 take positions over with a signed portfolio.
+- 47 (3c, 3d), the vault as the one who takes over or trades beside the buffer: boring_47 to 49 without it, takeover in 08, 09.
+- 54 (1), Core gives the matcher `im - mm` as the open cap: boring_53 checks the cap in Core. What the matcher is told is NOT checked by a test of its own now; it waits for the stories of Op 23 (Trade.AskedOnce).
 
 ## The story in main() (17 suites, about 4,000 lines)
 
