@@ -58,6 +58,7 @@ WHAT IS LEFT, and is not a bug:
   most a millionth of a dollar per started 2 contracts. Covered to the last unit, I am short at the next call.
 * If a closed broke position held every contract of its side, the other side is out too: its units are worth nothing,
   and the market takes no new position until every one of them is cleared. Anybody may clear them, after a refresh.
+  Each clearing takes its units off; that the last one leaves none is not proved.
 * A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
 * At most 8 positions. -/
 set_option autoImplicit false
@@ -75,11 +76,13 @@ def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) 
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
 
 /-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
-    DEX's mint that owns itself, with no allowance and no close authority. -/
+    DEX's mint that owns itself, with no allowance and no close authority, and not a wrapped SOL account. -/
 def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
   let d := Dex.readBytes (c.acctOrEmpty dex).data
   let v := c.acctOrEmpty d.vaultPda
-  v.isInitSplTokenV1 ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt = 0
+  v.isInitSplTokenV1 ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt
+    = 0 ∧
+  v.splIsNative = 0
 
 /-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
     usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
