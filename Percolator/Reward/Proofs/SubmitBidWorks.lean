@@ -1,5 +1,5 @@
 import LeanSVM.Verify.DslAuto
-import Percolator.Reward.Proofs.Sends
+import LeanSVM.Verify.TransactionHandlerWorks
 import Percolator.Reward.Proofs.SubmitBidChecks
 import Percolator.Reward.Proofs.SubmitBidRun
 
@@ -16,7 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
-open Percolator.Reward.Audit.SubmitBid Percolator.Reward.Proofs
+open Percolator.Reward.Audit.SubmitBid
 
 /-- What the checks read from a ready call. -/
 def readOf (d : Call) : BidRead :=
@@ -264,22 +264,22 @@ theorem bidWorks : BidWorks := by
     change Handlers.dispatch ACC_MEM_LO _ = _
     rw [dispatch_eq d.fits same d.isBid.1 d.isBid.2, handle_eq, CheckedDispatch.exactly_run (pid := d.pid) d.fits same,
       ite_eq_right (by simp [R.noMore]), ite_eq_right (by simp [R.noMore])]
-  obtain ⟨_, _, _, post, _, _, _, success, _⟩ :=
-    Handler.works (fun _ => submitBid) bid_safe bid_bounded (dupErr := PErr.aliasedAccounts) dep
+  obtain ⟨_, _, _, _, post, success, _⟩ :=
+    Handler.works_transfer (fun _ => submitBid) bid_safe bid_bounded (spl := bidTransfer)
+      (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) (dupErr := PErr.aliasedAccounts) dep
       (cpi := d.cpi) (linked := []) (returns := fun _ _ => none) d.rules unlinked_nil routed
       (fun _ _ => Or.inl ⟨trivial, id⟩) d.fits count distinct long (v := readOf d) (new := b) sat
       (fun q hq => by
         obtain rfl := List.mem_singleton.mp hq
         exact apart) hRead hComp
-      (fun s at_ => sends bidTransfer d.fits count distinct _ _ d.rules unlinked_nil
-        (by
-          change [Bid.source, Bid.mint, Bid.escrow, Bid.bidder].Nodup
-          decide)
-        (by
-          change ∀ i : Fin 2, submitBid.targets i ≠ Bid.source ∧ submitBid.targets i ≠ Bid.mint ∧
-            submitBid.targets i ≠ Bid.escrow
-          decide)
-        can s at_)
+      (by
+        change [Bid.source, Bid.mint, Bid.escrow, Bid.bidder].Nodup
+        decide)
+      (by
+        change ∀ i : Fin 2, submitBid.targets i ≠ Bid.source ∧ submitBid.targets i ≠ Bid.mint ∧
+          submitBid.targets i ≠ Bid.escrow
+        decide)
+      (fun _ => can)
   have run := routed.trans success
   have same : Handler.start d.c d.metas d.sg d.ix d.pid d.cpi [] (fun _ _ => none) =
     serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi := rfl
