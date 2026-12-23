@@ -1,5 +1,6 @@
 import Percolator.Reward.Proofs.HistoryMoney
 import Percolator.Reward.Proofs.HistoryMoneyClaim
+import Percolator.Reward.Proofs.SettleEpochWorks
 
 /-!
 # Percolator.Reward.Proofs.HistoryVault
@@ -208,17 +209,18 @@ theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Re
 
 theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg c) (addresses : ProgramAddresses dep)
     (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg) :
-    Funds dep.progId cfg c ∧ Books dep.progId c := by
+    Funds dep.progId cfg c ∧ Books dep.progId c ∧ Inv dep.progId c := by
   obtain ⟨same, notSystem, program, c₀, history, fresh, path⟩ := backed
   have none : ∀ k, ¬ Tagged c₀ dep.progId k := fun k is => fresh k is.1
   have inv : Inv dep.progId c₀ := fun k =>
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
   have books : Books dep.progId c₀ :=
     ⟨fun k is => absurd is (none k), fun r is => absurd is.2.1 (fresh r), fun e is => absurd is.2.1 (fresh e),
-      fun e is => absurd is.2.1 (fresh e), fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e)⟩
+      fun e is => absurd is.2.1 (fresh e), fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
+      fun g is => absurd is.2.1 (fresh g)⟩
   have way := way_of_history same notSystem program addresses path alone
     ⟨inv, books, fun is => absurd is.2.1 (fresh cfg)⟩
-  exact ⟨way.funds reward, way.books⟩
+  exact ⟨way.funds reward, way.books, way.inv⟩
 
 theorem vaultCoversDebts : VaultCoversDebts := fun _ _ _ backed addresses reward alone =>
   (funds_of_backed backed addresses reward alone).1.owed
@@ -226,8 +228,41 @@ theorem vaultCoversDebts : VaultCoversDebts := fun _ _ _ backed addresses reward
 theorem escrowHoldsBids : EscrowHoldsBids := fun _ _ _ e backed addresses reward alone epoch open_ =>
   ((funds_of_backed backed addresses reward alone).1.bids e epoch.1 epoch.2 open_).1
 
+theorem neverStuck : NeverStuck := by
+  intro dep d backed addresses self reward alone running current over count distinct writable escrowAt mintAt token
+    authority mintLive grants ready
+  obtain ⟨funds, books, inv⟩ := funds_of_backed backed addresses reward alone
+  have config : IsReward d.c d.pid d.config.key := self.symm ▸ reward
+  obtain ⟨epoch, ofCfg, open_⟩ := books.current _ reward running
+  change IsEpoch d.c dep.progId d.config.before.activeEpochAcc at epoch
+  change (epochAt d.c d.config.before.activeEpochAcc).cfg = d.config.key at ofCfg
+  change (epochAt d.c d.config.before.activeEpochAcc).settled = 0 at open_
+  rw [current] at epoch ofCfg open_
+  have sound := (inv d.config.key).2 ((isReward_iff ..).mp reward).2
+  have quote : 0 < d.config.before.activeQuote.toNat := Nat.pos_of_ne_zero fun zero =>
+    running (UInt64.toNat_inj.mp zero)
+  have room := (books.running _ epoch open_).2.2
+  have covered : d.config.before.pendingClaims.toNat + d.config.before.rollover.toNat +
+      d.config.before.activeQuote.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt funds.owed (UInt64.toNat_lt _)
+  have pot : d.epoch.before.pot.toNat ≤ d.config.before.activeQuote.toNat :=
+    (funds.bids _ epoch ofCfg open_).2
+  have paid : d.paid ≤ d.epoch.before.pot.toNat := by
+    unfold Audit.SettleEpoch.Call.paid
+    exact Nat.div_le_of_le_mul (by
+      rw [Nat.mul_comm (_ + _)]
+      exact Nat.mul_le_mul_left _ (Nat.le_add_right _ _))
+  obtain ⟨auth, -, -, held⟩ := funds.accounts
+  change Held (d.c.acctOrEmpty d.config.before.targetEscrow) d.config.before.targetMint auth at held
+  have escrow : Held d.escrow.old d.config.before.targetMint auth := by
+    rw [← escrowAt] at held
+    exact held
+  refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, sound.burn, quote, current⟩,
+    ⟨self.symm ▸ epoch, ofCfg, open_, over⟩, ⟨escrowAt, mintAt, token⟩,
+    ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, mintLive, authority,
+    ⟨room, by omega, by omega⟩⟩ grants ready
+
 theorem all : Promises :=
-  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids⟩
+  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

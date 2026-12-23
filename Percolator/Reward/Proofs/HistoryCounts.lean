@@ -97,7 +97,8 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
     fun g is => by
     have at_ := out.reward (free g fun h => noKind _ _ (by decide) (h ▸ is))
     exact ⟨at_.1.mpr is, at_.2 is⟩
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
+    fun g is running => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       exact new.1
@@ -148,6 +149,17 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
     rw [(epochs e).2 was] at open_ ⊢
     rw [(rewards _ (books.reward e was)).2]
     exact books.running e was open_
+  · by_cases isConfig : g = d.config.key
+    · subst isConfig
+      refine absurd ?_ running
+      unfold rewardAt
+      rw [(init_record d ok bump bytes).2]
+      exact (record_zeros ..).2
+    have was := (out.reward (free g isConfig)).1.mp is
+    rw [(rewards g was).2] at running ⊢
+    obtain ⟨isE, cfg, open_⟩ := books.current g was running
+    rw [(epochs _).2 isE]
+    exact ⟨(epochs _).1.mpr isE, cfg, open_⟩
 
 /-- `StartEpoch`: a new epoch without bids for a reward that has no epoch running. -/
 theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c) (books : Books d.pid d.c)
@@ -216,7 +228,8 @@ theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
     exact ⟨at_.1.mpr is, fun _ => at_.2 is⟩
   have noBids : ∀ r, IsBid d.c d.pid r → (bidAt d.c r).epochAcc ≠ d.epoch.key := fun r is same =>
     noEpoch (same ▸ (books.home r is).1)
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
+    fun g is running => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       rw [configNow]
@@ -300,6 +313,23 @@ theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
       exact quote allowed.config.2
     rw [(rewards _ (books.reward e was)).2 other]
     exact ⟨current, quote, room⟩
+  · by_cases isConfig : g = d.config.key
+    · subst isConfig
+      have at_ : (rewardAt d.committed d.config.key).activeEpochAcc = d.epoch.key := by
+        rw [configIs, changes.1]
+      rw [at_]
+      refine ⟨epochNew, ?_, ?_⟩
+      · rw [epochIs, opened.1]
+      · rw [epochIs, opened.1]
+    have was : IsReward d.c d.pid g := by
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      exact (out.reward (free g isConfig isEpoch)).1.mp is
+    rw [(rewards g was).2 isConfig] at running ⊢
+    obtain ⟨isE, cfg, open_⟩ := books.current g was running
+    have other : (rewardAt d.c g).activeEpochAcc ≠ d.epoch.key := fun h => noEpoch (h ▸ isE)
+    rw [(epochs _ other).2 isE]
+    exact ⟨(epochs _ other).1.mpr isE, cfg, open_⟩
 
 /-- `SettleEpoch`: the running epoch is settled, and its reward has none running. -/
 theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
@@ -378,7 +408,8 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       exact ⟨cfg, counted⟩
     rw [(epochs e isEpoch).2 is]
     exact ⟨rfl, rfl⟩
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
+    fun g is running => ?_⟩
   · by_cases isConfig : k = d.config.key
     · subst isConfig
       exact configNew.1
@@ -486,5 +517,20 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       exact isEpoch (current.symm.trans allowed.config.2.2.2)
     rw [(rewards _ (books.reward e was)).2 other]
     exact ⟨current, quote, room⟩
+  · by_cases isConfig : g = d.config.key
+    · subst isConfig
+      refine absurd ?_ running
+      rw [configIs, changes.1]
+    have was : IsReward d.c d.pid g := by
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      exact (out.reward (free g isConfig isEpoch)).1.mp is
+    rw [(rewards g was).2 isConfig] at running ⊢
+    obtain ⟨isE, cfg_, open_⟩ := books.current g was running
+    have other : (rewardAt d.c g).activeEpochAcc ≠ d.epoch.key := fun h => by
+      rw [h, before, allowed.epoch.2.1] at cfg_
+      exact isConfig cfg_.symm
+    rw [(epochs _ other).2 isE]
+    exact ⟨(epochs _ other).1.mpr isE, cfg_, open_⟩
 
 end Percolator.Reward.Proofs.History

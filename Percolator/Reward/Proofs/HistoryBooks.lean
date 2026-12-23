@@ -51,6 +51,8 @@ structure Books (pid : Pubkey) (c : Chain) : Prop where
   running : ∀ e, IsEpoch c pid e → (epochAt c e).settled = 0 →
     (rewardAt c (epochAt c e).cfg).activeEpochAcc = e ∧ (rewardAt c (epochAt c e).cfg).activeQuote ≠ 0 ∧
     (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64
+  current : ∀ g, IsReward c pid g → (rewardAt c g).activeQuote ≠ 0 → IsEpoch c pid (rewardAt c g).activeEpochAcc ∧
+    (epochAt c (rewardAt c g).activeEpochAcc).cfg = g ∧ (epochAt c (rewardAt c g).activeEpochAcc).settled = 0
 
 variable {pid : Pubkey} {c c' : Chain} {k : Pubkey}
 
@@ -196,7 +198,7 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
       unfold rewardAt
       rw [at_.2 is]⟩
   refine ⟨fun k is => ((calm k).stays ((calm k).back is)).2.2, fun r is => ?_, fun e is => ?_, fun e is => ?_,
-    fun g is => ?_, fun e is open_ => ?_⟩
+    fun g is => ?_, fun e is open_ => ?_, fun g is running => ?_⟩
   · obtain ⟨before, same⟩ := bid r is
     obtain ⟨home, cfg⟩ := books.home r before
     rw [same, (epoch _ home).2]
@@ -236,5 +238,10 @@ theorem books_calm (books : Books pid c) (calm : ∀ k, Calm pid c c' k) : Books
     rw [(epoch e before).2] at open_ ⊢
     rw [(reward _ (books.reward e before)).2]
     exact books.running e before open_
+  · have was := (out.record (k := g) (List.not_mem_nil) (by decide)).1.mp is
+    rw [(reward g was).2] at running ⊢
+    obtain ⟨isE, cfg, open_⟩ := books.current g was running
+    rw [(epoch _ isE).2]
+    exact ⟨(epoch _ isE).1, cfg, open_⟩
 
 end Percolator.Reward.Proofs.History

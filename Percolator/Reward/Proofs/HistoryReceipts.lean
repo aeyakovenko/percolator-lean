@@ -113,7 +113,8 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
     refine ⟨h.2.2.1, ?_⟩
     unfold Audit.SubmitBid.Call.bidSoFar
     exact ite_eq_right fun zero => absurd (h.1.2.2.2.symm.trans zero) (by decide)
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
+    fun g is running => ?_⟩
   · by_cases isEpoch : k = d.epoch.key
     · subst isEpoch
       exact epochNew.1
@@ -229,6 +230,21 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
     rw [(epochs e isEpoch).2 was] at open_ ⊢
     rw [(rewards _ (books.reward e was)).2]
     exact books.running e was open_
+  · have was : IsReward d.c d.pid g := by
+      by_cases isEpoch : g = d.epoch.key
+      · exact absurd (isEpoch ▸ is) (other_kind epochNew (by decide))
+      by_cases isReceipt : g = d.receipt.key
+      · exact absurd (isReceipt ▸ is) (other_kind receiptNew (by decide))
+      exact (out.reward (free g isEpoch isReceipt)).1.mp is
+    rw [(rewards g was).2] at running ⊢
+    obtain ⟨isE, cfg, open_⟩ := books.current g was running
+    by_cases isEpoch : (rewardAt d.c g).activeEpochAcc = d.epoch.key
+    · rw [isEpoch] at cfg open_ ⊢
+      refine ⟨epochNew, (cfgSame _ epochOld).trans cfg, ?_⟩
+      rw [epochIs, epochAfter]
+      exact allowed.epoch.2.2.1
+    rw [(epochs _ isEpoch).2 isE]
+    exact ⟨(epochs _ isEpoch).1.mpr isE, cfg, open_⟩
 
 /-- `ClaimQuote`: a receipt of a settled epoch is closed. -/
 theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
@@ -292,7 +308,8 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
     have isReceipt : g ≠ d.receipt.key := fun h => other_kind receiptOld (by decide) (h ▸ is)
     have at_ := out.reward (free g isConfig isReceipt)
     refine ⟨at_.1.mpr is, ?_, ?_⟩ <;> rw [at_.2 is]
-  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_⟩
+  refine ⟨fun k is => ?_, fun r is => ?_, fun e is => ?_, fun e is => ?_, fun g is => ?_, fun e is open_ => ?_,
+    fun g is running => ?_⟩
   · by_cases isReceipt : k = d.receipt.key
     · subst isReceipt
       exact absurd is gone
@@ -404,5 +421,17 @@ theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠
     obtain ⟨-, acc, amount⟩ := rewards _ (books.reward e was)
     rw [acc, amount]
     exact ⟨current, quote, room⟩
+  · have was : IsReward d.c d.pid g := by
+      by_cases isReceipt : g = d.receipt.key
+      · exact absurd (isReceipt ▸ is) (noKind _ _ (by decide))
+      by_cases isConfig : g = d.config.key
+      · exact isConfig ▸ configOld
+      exact (out.reward (free g isConfig isReceipt)).1.mp is
+    obtain ⟨-, acc, amount⟩ := rewards g was
+    rw [amount] at running
+    rw [acc]
+    obtain ⟨isE, cfg, open_⟩ := books.current g was running
+    rw [(epochs _).2 isE]
+    exact ⟨(epochs _).1.mpr isE, cfg, open_⟩
 
 end Percolator.Reward.Proofs.History

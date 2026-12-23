@@ -1,4 +1,5 @@
 import Percolator.Reward.Audit.ClaimArrives
+import Percolator.Reward.Audit.SettleEpoch
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.CallTokens
 import LeanSVM.Verify.TransactionStepWhere
@@ -139,7 +140,21 @@ def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey
   ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg → IsEpochOf c dep.progId cfg e →
   (epochAt c e).settled = 0 → (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg
 
+/-- 7. An epoch that is over can be settled, by anybody: `SettleEpoch` of the running epoch with the reward's escrow,
+    mint and authority succeeds, granted what the burn needs. `TokensReady` asks that neither token account is frozen
+    and that the burn fits the balance and the supply. -/
+def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
+  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  OwnAuthority d.c dep.progId d.config.key → d.config.before.activeQuote ≠ 0 →
+  d.config.before.activeEpochAcc = d.epoch.key → d.epoch.before.endSlot.toNat ≤ d.c.slot.toNat →
+  d.metas.length = Settle.count → d.Distinct → d.config.writable ∧ d.epoch.writable ∧ d.escrow.writable →
+  d.escrow.key = d.config.before.targetEscrow → d.mint.key = d.config.before.targetMint →
+  d.token.key = splTokenProgId →
+  LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩,
+    ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true →
+  (d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
+
 def Promises : Prop :=
-  RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids
+  RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck
 
 end Percolator.Reward.Audit.History

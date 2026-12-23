@@ -45,6 +45,7 @@ theorem isReward_iff (c : Chain) (pid k : Pubkey) : IsReward c pid k ↔ (c.acct
 accounts that `StartEpoch` hands to the Core, but for the one it takes unchecked. -/
 structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
   core : r.percProg ≠ pid
+  burn : r.burnMode = 0
   dex : r.targetEscrow ≠ r.dex
   market : r.targetEscrow ≠ r.market
   quoteMint : r.targetEscrow ≠ r.quoteMint
@@ -55,10 +56,10 @@ structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
 
 theorem Sound.same {pid k : Pubkey} {a b : Reward.Rec.Reward} (sound : Sound pid k a) (same : SameReward a b) :
     Sound pid k b := by
-  obtain ⟨core, dex, market, quoteMint, quoteVault, token, authority⟩ := sound
+  obtain ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority⟩ := sound
   unfold SameReward at same
   rw [same]
-  exact ⟨core, dex, market, quoteMint, quoteVault, token, authority⟩
+  exact ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority⟩
 
 /-- What one instruction has to show for the account `k`. -/
 structure Fine (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
