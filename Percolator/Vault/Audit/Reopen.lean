@@ -13,7 +13,8 @@ portfolio has not; anyone can refresh in the same transaction. No price feed is 
 when somebody updates its price, so a vault can be reopened on a price that lags; once the market has booked the move it
 can be paused again. A vault that is still short can be paused again at once, and the day starts anew.
 
-Accounts: vault, portfolio, authority, matcher program, matcher context; then each market of an open position, once.
+Accounts: vault, portfolio, authority, matcher program, matcher context. The second way also needs each market of an
+open position, once; the first and third need the five alone.
 
 Not stated here: that reopening works whenever one of the three conditions holds.
 -/
