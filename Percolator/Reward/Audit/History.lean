@@ -90,14 +90,16 @@ Percolator Core.
 The token rule includes that nobody freezes a token account. A quote mint like USDC has a freeze authority: a frozen
 vault cannot pay, and the sentences from here on say nothing about that. -/
 
-/-- The Core of the reward `cfg` is Percolator Core, in every instruction for that reward. -/
-def CoreRuns (cfg : Pubkey) (c : Chain) (e : TxEntry) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) : Prop :=
+/-- The Core of the reward `cfg` is Percolator Core, in every instruction for that reward once it is set up. Before
+    that the record names no program. -/
+def CoreRuns (dep : Deployment) (cfg : Pubkey) (c : Chain) (e : TxEntry) (cpi : VerifyCpiHandler)
+    (linked : List (List UInt8)) : Prop :=
   ∀ ms sg data calls, e = .ours ms sg data calls → ms.head?.map (·.key) = some cfg →
-    Deployed (rewardAt c cfg).percProg Percolator.Core.program cpi linked
+    IsReward c dep.progId cfg → Deployed (rewardAt c cfg).percProg Percolator.Core.program cpi linked
 
 /-- An instruction in which every program that is called obeys the token program's signature rule. -/
 def MoneyStep (dep : Deployment) (cfg : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
-  EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep cpi ∧ CoreRuns cfg c e cpi linked) c e c'
+  EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep cpi ∧ CoreRuns dep cfg c e cpi linked) c e c'
 
 /-- Like `Began`, by a history of such instructions. -/
 def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=

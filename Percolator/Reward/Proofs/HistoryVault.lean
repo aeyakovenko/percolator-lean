@@ -67,7 +67,10 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
         exact congrArg some mine
       have was : (rewardAt d.c cfg).percProg = d.core.key :=
         mine ▸ (StartEpoch.onlyIf.1 d ok).accounts.1.symm
-      have runs := good.2 ms sg ix calls rfl head
+      have isReward : IsReward c dep.progId cfg := by
+        rw [← sameChain, ← is, ← mine]
+        exact (StartEpoch.onlyIf.1 d ok).config.1
+      have runs := good.2 ms sg ix calls rfl head isReward
       rw [← sameChain, was] at runs
       exact runs
     · intro d _ is signers ok inv start reward
