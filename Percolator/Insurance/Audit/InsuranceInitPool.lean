@@ -63,7 +63,8 @@ def Allowed : Prop :=
 end InitPoolCall
 
 /-- 1. Exactly these calls succeed. So the pool that the market names can be made, by anybody. -/
-def InitPoolCall.OnlyAndAlwaysIfAllowed : Prop := (∀ kind : PoolKind, Attempt.Exactly InsuranceModule.dispatch kind.initOp 7) ∧
+def InitPoolCall.OnlyAndAlwaysIfAllowed : Prop :=
+  (∀ kind : PoolKind, Attempt.Exactly InsuranceModule.dispatch kind.initOp 7) ∧
   ∀ (kind : PoolKind) (d : InitPoolCall kind), d.OnChain → (d.ok ↔ d.Allowed)
 
 /-- 2. The new pool: 168 bytes, every field. It has no shares. -/

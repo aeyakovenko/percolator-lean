@@ -61,7 +61,8 @@ structure InitView where
 
 open InitPool in
 /-- The checks of `InitPool`: Core's market and DEX, and the market names this pool.
-    Accounts: `pool (W), payer (W, S), mkt, dex, mint, core, sys`. Ix data: `[op, cooldown:u64, delay:u64]`, exactly 17 bytes. -/
+    Accounts: `pool (W), payer (W, S), mkt, dex, mint, core, sys`. Ix data: `[op, cooldown:u64, delay:u64]`,
+    exactly 17 bytes. -/
 @[inline] def initPool (kind : PoolKind) (_ : UInt64) : VerifiedHandlerN 0 (Fin InitPool.count) 17 InitView Unit where
   targets := nofun
   specs := [(pool, { writable := true }), (payer, { signer := true, writable := true }),
@@ -81,8 +82,8 @@ open InitPool in
     let delay ← arg 9
     check (delay <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
     let ixLen ← Query.ixLen
-    return { ixLen, cooldown, delay, marketId := ← Percolator.Rec.Market.q.marketId mkt, core := ← readKey core, dex := ← readKey dex
-             market := ← readKey mkt, mint := ← readKey mint }
+    return { ixLen, cooldown, delay, marketId := ← Percolator.Rec.Market.q.marketId mkt, core := ← readKey core,
+             dex := ← readKey dex, market := ← readKey mkt, mint := ← readKey mint }
   compute := fun v _ => Scalar.require (v.ixLen == 17) Err.invalidInstructionData
   fields := nofun
   event := fun v _ _ => ⟨EVT_INS_INIT, v.cooldown, v.delay, kind.byte.toUInt64, 0⟩

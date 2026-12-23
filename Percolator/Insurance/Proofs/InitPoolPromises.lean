@@ -222,7 +222,9 @@ theorem onlyAndAlways : InitPoolCall.OnlyAndAlwaysIfAllowed := by
       simp only [List.getElem_map]
       exact same.symm
     refine d.can_create (readPayer := id) (readRecord := Pool.readBytes) (readSystem := id)
-      (by rw [seeds_of]; exact address) ?_ system different unused poolW pays plain plainPayer usual
+      (by
+        rw [seeds_of]
+        exact address) ?_ system different unused poolW pays plain plainPayer usual
     simp only [newPool, PdaCheck.bounded, PdaSeeds.fits, PdaSeedItem.fits, Query.Key.fits, true_and]
     change UInt64.toNat 1 + 8 ≤ (UInt64.ofNat d.ix.size).toNat ∧ UInt64.toNat 9 + 8 ≤ (UInt64.ofNat d.ix.size).toNat
     rw [len]
@@ -280,7 +282,8 @@ def bothMkt : ChainAcct :=
 def held (funded : Bool) : UInt64 := if funded then 1_000_000 else 0
 
 def world (kind : PoolKind) (funded : Bool) : Chain :=
-  mkInsChain 10 [mkSysAcct (poolKey kind) (held funded), mkSysAcct insPayerKey 5_000_000, bothMkt, mkInsDexAcct, mkMintAcct,
+  mkInsChain 10 [mkSysAcct (poolKey kind) (held funded), mkSysAcct insPayerKey 5_000_000, bothMkt, mkInsDexAcct,
+    mkMintAcct,
     mkCoreProgAcct, mkSysProgAcct]
 
 def data (kind : PoolKind) : ByteArray := ⟨⟨[kind.initOp] ++ u64ToLeBytes 0 ++ u64ToLeBytes 100⟩⟩
