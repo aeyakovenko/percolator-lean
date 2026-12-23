@@ -169,8 +169,8 @@ theorem moves_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : A
       · rcases step.fresh _ now with old | new
         · exact (step.dexes _ ⟨old, (numbered.dexes _ old).1⟩).1.2
         · exact new.1
-      · exact (sane y).2.2.2 k (.inl now)
-      · exact (sane y).2.2.2 k (.inr now)
+      · exact (sane y).2.2.2 k (.inr (.inl now))
+      · exact (sane y).2.2.2 k (.inr (.inr now))
 
 /-- No token account changes, except for its SOL. -/
 def TokensStay (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner = splTokenProgId →

@@ -174,7 +174,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
   obtain rfl : r.dex.key = dex := (facts.2 a inside).symm.trans is.2.2.2
   have happ : r.Happened := ⟨ok, sane⟩
   exact .committed ok (.of_kept (portfolio_kept r which happ fun x member =>
-    sane.2.2.2 x (portfolio_records r which happ x member).1) sane is)
+    sane.2.2.2 x (.inr (portfolio_records r which happ x member).1)) sane is)
 
 theorem refresh : InsurersOpStep IxOp.refreshLeg :=
   of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is => by

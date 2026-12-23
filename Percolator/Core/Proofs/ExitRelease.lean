@@ -461,8 +461,8 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
       decide, by
       change 1 ≤ PACKET_DATA_SIZE
       decide, nodup⟩
-  have mLives : (c.acctOrEmpty mkt).lamports ≠ 0 := h.ready.sane.2.2.2 mkt (.inl is)
-  have pLives : (c.acctOrEmpty p).lamports ≠ 0 := h.ready.sane.2.2.2 p (.inr h.is)
+  have mLives : (c.acctOrEmpty mkt).lamports ≠ 0 := h.ready.sane.2.2.2 mkt (.inr (.inl is))
+  have pLives : (c.acctOrEmpty p).lamports ≠ 0 := h.ready.sane.2.2.2 p (.inr (.inr h.is))
   have live : Live c [writable mkt, writable p] := by
     intro k w a get
     have listed : k = mkt ∨ k = p := by

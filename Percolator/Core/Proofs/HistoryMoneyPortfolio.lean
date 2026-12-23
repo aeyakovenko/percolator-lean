@@ -35,14 +35,14 @@ theorem portfolio_money {dep : Deployment} {op : UInt8} (r : PortfolioText.Call 
     intro k member
     rcases List.mem_cons.mp member with rfl | listed
     · have now := (portfolio_iff which h _).mpr isP
-      have funded := h.2.2.2.2 _ (.inr isP)
+      have funded := h.2.2.2.2 _ (.inr (.inr isP))
       refine record_of isP.2.1 now.2.1 ?_ sizes.2.1 sizes.2.2.2.1
       change r.portfolio.new.lamports ≠ 0
       rw [mine.2.1]
       exact funded
     · have was := market k listed
       have now := (market_iff which h k).mpr was
-      have funded := h.2.2.2.2 _ (.inl was)
+      have funded := h.2.2.2.2 _ (.inr (.inl was))
       refine record_of was.2.1 now.2.1 ?_ sizes.1 sizes.2.2.1
       obtain ⟨a, is, rfl⟩ := List.mem_map.mp listed
       have shown : a.new = r.after.acctOrEmpty a.key := by
@@ -104,9 +104,9 @@ theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
     intro k member
     rw [same, lamports k member]
     rcases List.mem_cons.mp member with rfl | member
-    · exact (sane dex).2.2.2 _ (.inl only.2.1)
+    · exact (sane dex).2.2.2 _ (.inr (.inl only.2.1))
     obtain rfl := List.mem_singleton.mp member
-    exact (sane dex).2.2.2 _ (.inr isPfl)
+    exact (sane dex).2.2.2 _ (.inr (.inr isPfl))
   have after : ∀ k, d.after.acctOrEmpty k = d.committed.acctOrEmpty k := fun k => by
     rw [d.after_eq ok]
     refine (removed d.c d.committed k).resolve_right fun gone => gone.2.2.2 ?_

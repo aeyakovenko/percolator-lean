@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Proofs.MarginBound
 
@@ -475,6 +476,23 @@ theorem kinds_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
   · exact ⟨⟨fun h => absurd h (o2 _).1, fun h => absurd h.1 o1⟩, ⟨fun h => absurd h (o2 _).2, fun h => absurd h.1 o1⟩,
       fun h => absurd (h.elim (·.1) (·.1)) o1, fun h => absurd h.1 o1⟩
 
+/-- The trade does not change an account that is a DEX afterwards: it writes only markets and portfolios. -/
+theorem dex_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k : Pubkey}
+    (isDex : DexOf d.after d.pid k) : d.after.acctOrEmpty k = d.before.acctOrEmpty k := by
+  have no {n : Nat} (size : (d.after.acctOrEmpty k).data.size = n) (other : n ≠ Rec.Dex.size.toNat) : False :=
+    other (size.symm.trans isDex.2.1)
+  by_cases traded : k ∈ d.fills.map (·.market)
+  · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+    have isM := (done.markets f mem).1
+    exact (no ((traded_account done mem).1.2.2.1.trans isM.2.1) (by decide)).elim
+  by_cases two : k = d.a ∨ k = d.b
+  · obtain ⟨same, -, -, -, -, isP⟩ := trader_of done two
+    exact (no (same.2.2.1.trans isP.2.1) (by decide)).elim
+  have ne : k ≠ d.a ∧ k ≠ d.b := ⟨fun h => two (.inl h), fun h => two (.inr h)⟩
+  rcases stranger_of done ne.1 ne.2 traded with same | ⟨-, o2⟩
+  · exact same
+  · exact absurd isDex.1 o2
+
 /-! ### What the two hold in one market -/
 
 /-- A sum over the records of `p` in market `k`. -/
@@ -931,10 +949,12 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
           · change (f.m d.before).status = STATUS_WINDDOWN at h
             rw [h] at r
             exact absurd r (by decide)
-  · have is0 : MarketOf d.before d.pid d.dex k ∨ PortfolioOf d.before d.pid d.dex k :=
+  · rcases is with ⟨eDex, isDex⟩ | is
+    · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done isDex)
+    have is0 : MarketOf d.before d.pid d.dex k ∨ PortfolioOf d.before d.pid d.dex k :=
       is.imp (kinds_after done k).1.mp (kinds_after done k).2.1.mp
     rw [(kinds_after done k).2.2.1 is0]
-    exact sane.2.2.2 k is0
+    exact sane.2.2.2 k (.inr is0)
 
 /-- 11, the part about one deal. The part about the changed accounts is `Written.only`. -/
 theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d matcher)

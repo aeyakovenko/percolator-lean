@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.Words
@@ -59,8 +60,13 @@ theorem sane_without {c c' : Chain} {pid dex t : Pubkey} (sane : Sane c pid dex)
     exact ⟨r.2.1.mpr a, b, rest⟩
   · rw [(market k hk).2]
     exact limits k (market k hk).1
-  · have ne : k ≠ t := hk.elim (neM k) (neP k)
-    exact rich k ne (sol k (hk.imp (fun h => (market k h).1) (fun h => (portfolio k h).1)))
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · have ne : k ≠ t := fun e => absurd (empty.symm.trans (e ▸ isDex.2.1)) (by decide)
+      refine rich k ne (sol k (.inl ⟨eDex, ?_⟩))
+      unfold DexOf at isDex ⊢
+      rwa [(same k ne).1, (same k ne).2] at isDex
+    have ne : k ≠ t := hk.elim (neM k) (neP k)
+    exact rich k ne (sol k (.inr (hk.imp (fun h => (market k h).1) (fun h => (portfolio k h).1))))
 
 /-! ## Op 22 -/
 
@@ -165,7 +171,9 @@ theorem matcher_sane (d : Matcher) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
   · have hk' := (markets k).mp hk
     rw [marketSame k hk']
     exact limits k hk'
-  · have before := sol k (hk.imp (markets k).mp (portfolios k).mp)
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · exact dex_rich (sol k) eDex isDex (same k (ne_dex_size isDex size' (by decide)))
+    have before := sol k (.inr (hk.imp (markets k).mp (portfolios k).mp))
     by_cases e : k = d.pfl.key
     · subst e
       change d.pfl.new.lamports ≠ 0

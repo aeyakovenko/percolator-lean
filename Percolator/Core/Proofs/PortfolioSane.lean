@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.Share
 import Percolator.Core.Proofs.PortfolioAgain
 import Percolator.Core.Proofs.SaneStep
@@ -570,8 +571,16 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
 
 theorem sane_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) : Sane r.after r.pid r.dex.key := by
   refine ⟨sums_after which h, portfolios_after which h, limits_after which h, fun k is => ?_⟩
+  rcases is with ⟨eDex, isDex⟩ | is
+  · have isP := is_portfolio which h
+    rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
+    · obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
+      exact absurd (isDex.2.1.symm.trans (mine_.2.2.trans isP.2.1)) (by decide)
+    · have isM := ((h.2.2.1 _ isP).2.2.2 l m).1
+      exact absurd (isDex.2.1.symm.trans ((market_account which h m).2.1.trans isM.2.1)) (by decide)
+    · exact dex_rich (h.2.2.2.2 k) eDex isDex same
   have is := is.imp (market_iff which h k).mp (portfolio_iff which h k).mp
-  have old := h.2.2.2.2 k is
+  have old := h.2.2.2.2 k (.inr is)
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
     exact fun z => old ((congrArg ChainAcct.lamports mine_.2.1).symm.trans z)

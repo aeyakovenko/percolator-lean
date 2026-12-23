@@ -222,7 +222,7 @@ theorem Ready.admits {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
     lamports := fun _ => by
       change e.acct.lamports ≠ 0
       rw [acct]
-      exact h.sane.2.2.2 _ (.inl (h.market key))
+      exact h.sane.2.2.2 _ (.inr (.inl (h.market key)))
     exactSize := fun n some => by
       cases some
       change UInt64.ofNat e.acct.data.size = Rec.Market.size
@@ -300,7 +300,7 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
         tag := fun off v some => by
           cases some
           exact h.pfl.2.2.1
-        lamports := fun _ => h.sane.2.2.2 _ (.inr h.pfl)
+        lamports := fun _ => h.sane.2.2.2 _ (.inr (.inr h.pfl))
         exactSize := fun n some => by
           cases some
           change UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize

@@ -292,7 +292,7 @@ theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
       have kept := (Proofs.ClearPosition.closesOnePosition r).2.2.2.2.1 pfl.key
         (List.mem_cons_of_mem _ List.mem_cons_self)
       rw [show (r.after.acctOrEmpty pfl.key).lamports = (d.c.acctOrEmpty pfl.key).lamports from kept]
-      exact sane.2.2.2 pfl.key (.inr is)
+      exact sane.2.2.2 pfl.key (.inr (.inr is))
     refine ⟨l, ?_, rfl, rfl, rfl⟩
     unfold positions at committed ⊢
     rw [eq]
