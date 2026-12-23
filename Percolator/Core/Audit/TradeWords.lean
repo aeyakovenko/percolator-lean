@@ -160,6 +160,9 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
   -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
   cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
+  -- no count or margin sum is near 64 bits (never the case in practice)
+  (∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62) ∧
+  (∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62) ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
 

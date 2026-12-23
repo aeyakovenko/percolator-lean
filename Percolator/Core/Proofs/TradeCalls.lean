@@ -143,18 +143,16 @@ theorem youngFor {c : Chain} {a b p : Pubkey} {fills : List Fill} (can : CanTrad
 
 open Classical in
 /-- **Sentence 17 as far as the program's checks**: if both can do these trades, everything that the program checks
-    holds. `count`, `margins`: no count or margin sum is near 64 bits. -/
+    holds. -/
 theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : List Fill} {maker : Bool}
     (sane : Sane c pid dex) (backed : VaultCovers c pid dex vault)
     (first : PortfolioOf c pid dex a) (second : PortfolioOf c pid dex b) (two : a ≠ b)
     (markets : ∀ f ∈ fills, MarketOf c pid dex f.market ∧ (f.buyer = a ∧ f.seller = b ∨ f.buyer = b ∧ f.seller = a))
     (once : (fills.map (·.market)).Nodup) (listed : Listed c pid dex a b fills)
-    (count : ∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62)
-    (margins : ∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62)
     (makerFresh : maker = true → Fresh c b []) (can : CanTrade c a b fills) :
     Passes c pid dex a b fills maker := by
   have g : Proofs.TradeRead.Ground c pid dex a b fills :=
-    ⟨sane, first, second, two, markets, once, count, margins⟩
+    ⟨sane, first, second, two, markets, once⟩
   obtain ⟨numbers, distinct⟩ := ids_of sane first second once listed
   have header (f : Fill) (hf : f ∈ fills) : Header c f := by
     obtain ⟨-, price, priced, status, redA, redB, -, young, -⟩ := (can.1 f hf).2
@@ -163,7 +161,7 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
       intro z
       rw [z] at priced
       exact absurd priced (by decide)), status⟩, ⟨redA, redB⟩, young⟩
-  have ready (p : Pubkey) (hp : p ∈ [a, b]) := (can.2.2 p hp).1.1
+  have ready (p : Pubkey) (hp : p ∈ [a, b]) := (can.2.2.2.2 p hp).1.1
   have traders (f : Fill) (hf : f ∈ fills) : (a = f.buyer ∨ a = f.seller) ∧ (b = f.buyer ∨ b = f.seller) := by
     rcases (markets f hf).2 with ⟨x, y⟩ | ⟨x, y⟩
     · exact ⟨.inl x.symm, .inr y.symm⟩
@@ -188,5 +186,22 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
   rw [show fills.map (Proofs.TradeDone.offerOf ⟨c, c, pid, dex, a, b, fills⟩) =
       fills.map (Proofs.TradeRead.offerOf c a b) from List.map_congr_left fun f _ => offerOf_eq f]
   exact run
+
+/-- **An order that may only reduce never opens anything**: in an accepted trade, a trader with that flag neither opens
+    nor takes over a contract. -/
+theorem onlyReduces {d : Deal} {matcher : List Pubkey} (done : Proofs.TradeDone.Done d matcher) {f : Fill}
+    (hf : f ∈ d.fills) :
+    (f.buyerOnlyReduces → f.adds d.before f.buyer = 0) ∧
+    (f.sellerOnlyReduces → f.seller ≠ f.buyer → f.adds d.before f.seller = 0) := by
+  have h := (done.header f hf).reduces
+  constructor
+  · intro only
+    have held := h.1 only
+    unfold Fill.adds Fill.bothOpen Fill.handedOver Fill.bothClose
+    split <;> rename_i who <;> simp at who <;> omega
+  · intro only other
+    have held := h.2 only
+    unfold Fill.adds Fill.bothOpen Fill.handedOver Fill.bothClose
+    split <;> rename_i who <;> simp [other] at who <;> omega
 
 end Percolator.Core.Proofs.TradeCalls

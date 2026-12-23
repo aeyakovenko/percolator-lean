@@ -226,7 +226,7 @@ theorem canPay (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (once : (
         (fills.map fun f => (legAt c p f.market).lockedMm.toNat).sum := by
       rw [← sum_keys _ _ once, List.map_map]
       exact congrArg List.sum (List.map_congr_left fun f _ => locks f)
-    simp only [cast_sum] at initial maintenance
+    simp only at initial maintenance
     rw [othersIm] at initial
     rw [here] at maintenance
     simp only [sums]
@@ -248,9 +248,7 @@ theorem canPay (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (once : (
 /-! ### Both traders -/
 
 /-- **What must be true besides `CanTrade`.** The accounts are real ones of this DEX, `a` and `b` are different, and
-    each market is traded once: all of this is checked by the handler (`Pair.Allowed`, `Offer.Allowed`).
-    `count` and `margins` are not part of `Sane`: that a market does not count 2^62 open positions, and that the margins
-    recorded in a portfolio do not add up to 2^62. -/
+    each market is traded once: all of this is checked by the handler (`Pair.Allowed`, `Offer.Allowed`). -/
 structure Ground (c : Chain) (pid dex a b : Pubkey) (fills : List Fill) : Prop where
   sane : Sane c pid dex
   first : PortfolioOf c pid dex a
@@ -258,8 +256,6 @@ structure Ground (c : Chain) (pid dex a b : Pubkey) (fills : List Fill) : Prop w
   two : a ≠ b
   markets : ∀ f ∈ fills, MarketOf c pid dex f.market ∧ Between a b f
   once : (fills.map (·.market)).Nodup
-  count : ∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62
-  margins : ∀ p ∈ [a, b], (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62
 
 theorem Ground.real (g : Ground c pid dex a b fills) (can : CanTrade c a b fills) (m : f ∈ fills) :
     Real c pid dex f := by
@@ -271,7 +267,7 @@ theorem Ground.real (g : Ground c pid dex a b fills) (can : CanTrade c a b fills
 
 /-- At most 8 markets, because each of them needs a place in both portfolios. -/
 theorem few (g : Ground c pid dex a b fills) (can : CanTrade c a b fills) : fills.length ≤ 8 := by
-  have eight := (can.2.2 a List.mem_cons_self).2.2
+  have eight := (can.2.2.2.2 a List.mem_cons_self).2.2
   have ones {α : Type} (l : List α) : (l.map fun _ => 1).sum = l.length := by
     induction l with
     | nil => rfl
@@ -310,7 +306,7 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     (yA : Priced c a → youngA = true) (yB : Priced c b → youngB = true)
     (cA : otherCredit c a fills ≤ otherA.toNat) (cB : otherCredit c b fills ≤ otherB.toNat) :
     ∃ r, (whole youngA youngB otherA otherB (purseOf c a) (purseOf c b) (fills.map (offerOf c a b))).eval = .ok r := by
-  obtain ⟨-, room, each⟩ := id can
+  obtain ⟨-, room, count, margins, each⟩ := id can
   obtain ⟨readyA, affordsA, -⟩ := each a List.mem_cons_self
   obtain ⟨readyB, affordsB, -⟩ := each b (List.mem_cons_of_mem _ List.mem_cons_self)
   have offers : ∀ f ∈ fills, _ := fun f m => (g.real can m).offer (g.markets f m).2
@@ -348,14 +344,14 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     · rw [x, y]
       exact r.allowed
     · rw [x, y]
-      refine r.sums (g.count f m) ?_
+      refine r.sums (count f m) ?_
       have := PortfolioMoney.le_sum (f := fun f : Fill => (f.m c).insurance.toNat + (f.m c).realizedPool.toNat +
         (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + (f.fee c f.buyer + f.fee c f.seller)) m
       omega
   · rw [takers]
-    exact canPay g.sane g.first g.once readyA affordsA (g.margins a List.mem_cons_self) yA cA
+    exact canPay g.sane g.first g.once readyA affordsA (margins a List.mem_cons_self) yA cA
   · rw [lps]
-    have small := g.margins b (List.mem_cons_of_mem _ List.mem_cons_self)
+    have small := margins b (List.mem_cons_of_mem _ List.mem_cons_self)
     exact canPay g.sane g.second g.once readyB affordsB small yB cB
   · unfold allMoney TradeBatch.sumOf
     have eT : ((fills.map (offerOf c a b)).map (·.deal)).map (·.taker) = fills.map (shareOf c a b a) := by
