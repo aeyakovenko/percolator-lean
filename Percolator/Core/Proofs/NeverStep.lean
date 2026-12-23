@@ -1,8 +1,9 @@
 import Percolator.Core.Proofs.Kept
-import Percolator.Core.Proofs.InitPortfolio
+import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Claim
-import Percolator.Core.Proofs.Deposit
-import Percolator.Core.Proofs.Pots
+import Percolator.Core.Proofs.PayIn
+import Percolator.Core.Proofs.PotPayout
+import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.ClearPositionSane
@@ -18,113 +19,11 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
-open Percolator.Core.Audit (IsMarket splV1AuthOk)
-open Percolator.Core.Proofs.CashFrame LeanSVM.Verify.ConstructiveChainAuto Percolator.Verify.AbstractVaultSpecs
-open Percolator.Verify.AbstractToken2022VaultCpi Percolator.Verify.TypedChainComposition
-open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
-open LeanSVM.Verify.ConstructiveAuto LeanSVM.Verify.TxForward LeanSVM.Verify.CpiReadback
-open LeanSVM.Verify.Token2022Transfer Percolator.Core.VaultOps Percolator.Core.Impl
+open Percolator.Core.Audit (IsMarket)
+open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 
 /-! ### One lemma per operation -/
 
-/-- The record of the market after one store, with all its bytes. -/
-private theorem marketStored {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {b : Slots c ms sg ix pid} {s0 s1 s t : SvmState} {amount : UInt64} {m : Rec.Market → Rec.Market}
-    (nd : ∀ i, b.nonDup i = true) (start : s0 = withFrame .empty (b.sPreCpi defaultCpiHandler))
-    (a : StateSlot b 1 Percolator.Market.size)
-    (new : Rec.Market.read s1 (b.dataPtr 1) = m (Rec.Market.read s0 (b.dataPtr 1)))
-    (f2 : MemStackOr s1 s (TxCommitFrame.dirtyData b [0])) (e : TokenEffectGen b 3 5 4 2 amount s t)
-    (r : TxCommitFrame.SlotReadback b t 1) :
-    Rec.Market.readBytes ((commitTx c ms sg t).acctOrEmpty (b.key 1)).data =
-      m (Rec.Market.readBytes (b.acct 1).data) := by
-  have old : Rec.Market.read s0 (b.dataPtr 1) = Rec.Market.readBytes (b.acct 1).data := by
-    rw [start]
-    exact (show Rec.Market.read (withFrame .empty (b.sPreCpi defaultCpiHandler)) (b.dataPtr 1) =
-        Rec.Market.read (b.sPreCpi defaultCpiHandler) (b.dataPtr 1) from rfl).trans
-      ((readCpi Rec.Market.read b _).trans (a.readPre (svm_codec Rec.Market) (nd 1)).symm)
-  rw [old] at new
-  have back := r.readStruct (svm_codec Rec.Market) a.fits
-  have sent := xfer_keeps_state (svm_codec Rec.Market) nd e a (by decide) (by decide)
-  have kept := a.keep (svm_codec Rec.Market) (nd 1) f2 (by decide)
-  exact back.trans (sent.trans (kept.trans new))
-
-/-- A payment into a market: the record with all its bytes. The words of `Audit/Deposit.lean` do not name two unused
-    ones. -/
-theorem deposit_market (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) (market : d.kind ≠ .portfolio) :
-    MarketAt (d.c.acctOrEmpty d.goal.key) d.pid ∧ MarketAt (d.after.acctOrEmpty d.goal.key) d.pid ∧
-    (Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data).dex = d.dex.key ∧
-    OnlyMarketCounters (Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data)
-      (Rec.Market.readBytes (d.after.acctOrEmpty d.goal.key).data) ∧
-    Audit.Headline.InsuranceStays d.sg (Audit.marketRec d.c d.goal.key) (Audit.marketRec d.after d.goal.key) := by
-  obtain ⟨t, b, s, p⟩ := Deposit.paid d ok
-  obtain ⟨_, owner, lamports, size⟩ := p.goalAfter funded
-  obtain ⟨r, _⟩ := p.keeps (i := 1) (by decide) (by decide) p.goal.writable (funded.1 d.goal.key (by simp))
-  obtain ⟨s1, s2, h1, -, -, -, f2⟩ := p.steps
-  have genuine := p.genuine.2
-  have lives := funded.1 d.goal.key (by simp)
-  have isMarket : IsMarket d.c d.pid d.dex.key d.goal.key := by
-    revert genuine market
-    cases d.kind with
-    | portfolio => exact fun no _ => absurd rfl no
-    | insurance => exact fun _ h => h.1
-    | buffer => exact fun _ h => h.1
-  have was : MarketAt (d.c.acctOrEmpty d.goal.key) d.pid :=
-    ⟨lives, isMarket.1, isMarket.2.1, isMarket.2.2.1⟩
-  have marker : (Audit.marketRec d.after d.goal.key).magic = (Audit.marketRec d.c d.goal.key).magic := by
-    have now := (p.goalAfter funded).1
-    revert now market
-    cases d.kind with
-    | portfolio => exact fun no _ => absurd rfl no
-    | insurance => exact fun _ now => (congrArg Percolator.Market.magic now).trans rfl
-    | buffer => exact fun _ now => (congrArg Percolator.Market.magic now).trans rfl
-  have rules : OnlyMarketCounters (Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data)
-      (Rec.Market.readBytes (d.after.acctOrEmpty d.goal.key).data) := by
-    have g := p.goal
-    have z := p.goalIs.1
-    rw [p.after]
-    revert g h1 z market
-    cases d.kind with
-    | portfolio => exact fun no _ _ _ => absurd rfl no
-    | insurance =>
-      intro _ h1 g _
-      have eq : Rec.Market.readBytes ((commitTx d.c d.metas d.sg t).acctOrEmpty d.goal.key).data =
-          { Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data with
-            insurance := d.market.insurance + d.amount } :=
-        marketStored (m := fun m => { m with insurance := d.market.insurance + d.amount }) p.nd rfl g
-          (Rec.Market.read_after_set_insurance (b.dataPtr 1) _ _ s1 g.span h1).1 f2 p.paid r
-      unfold OnlyMarketCounters
-      rw [eq]
-    | buffer =>
-      intro _ h1 g _
-      have eq : Rec.Market.readBytes ((commitTx d.c d.metas d.sg t).acctOrEmpty d.goal.key).data =
-          { Rec.Market.readBytes (d.c.acctOrEmpty d.goal.key).data with buffer := d.market.buffer + d.amount } :=
-        marketStored (m := fun m => { m with buffer := d.market.buffer + d.amount }) p.nd rfl g
-          (Rec.Market.read_after_set_buffer (b.dataPtr 1) _ _ s1 g.span h1).1 f2 p.paid r
-      unfold OnlyMarketCounters
-      rw [eq]
-  have money : Audit.Headline.InsuranceStays d.sg d.market (Audit.marketRec d.after d.goal.key) := by
-    have gets := (Deposit.goalGetsIt d ok).2 funded
-    intro _ _
-    revert gets market
-    cases d.kind with
-    | portfolio => exact fun no _ => absurd rfl no
-    | insurance =>
-      intro _ gets
-      rw [gets.2]
-      have more : d.market.insurance.toNat ≤ (d.market.insurance + d.amount).toNat := by
-        rw [UInt64.toNat_add, Nat.mod_eq_of_lt gets.1]
-        omega
-      exact ⟨fun _ => Nat.add_le_add_right more _, fun _ _ => more⟩
-    | buffer =>
-      intro _ gets
-      rw [gets.2]
-      exact ⟨fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
-  refine ⟨was, ⟨?_, owner, size.trans isMarket.2.1, marker.trans isMarket.2.2.1⟩, isMarket.2.2.2, rules, money⟩
-  rw [lamports]
-  exact lives
-
-
-/-- Op 16. -/
 private theorem handed (m : Rec.Market) (key : m.insuranceAuth ≠ Pubkey.zero) (room : Room m) :
     (Audit.Resolve.handOn m).insurance.toNat = m.insurance.toNat + m.realizedPool.toNat + (looseBuffer m).toNat ∧
     (Audit.Resolve.handOn m).insFronted = m.insFronted := by
@@ -208,196 +107,176 @@ theorem claim_kept (d : ClaimCall) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.s
     exact same
   exact .same (d.after_of_onlyChanges ok only (by simp [mkt, pfl]))
 
-/-- Op 5. The portfolio account holds lamports. -/
-theorem initPortfolio_kept (d : Audit.InitPortfolio.Call) (ok : d.ok) (funded : d.funded) :
-    Kept d.pid d.dex.key d.sg d.c d.after := by
+/-- Op 5. -/
+theorem newPfl_kept (d : Audit.Cranks.NewPfl) (ok : d.ok) : Kept d.pid d.dex.key d.sg d.c d.after := by
   intro k
+  obtain ⟨-, -, -, -, -, -, -, lives, owned, size, unused⟩ := (Audit.Cranks.init_works d).mp ok
+  obtain ⟨now, -, record, data, only⟩ := Audit.Cranks.init_effect d ok
   by_cases mine : k = d.pfl.key
   · subst mine
-    have S := InitPortfolio.setup_ok d ok
-    obtain ⟨fs, ev, ran⟩ := (InitPortfolio.ok_iff d S).mp ok
-    obtain ⟨sat, _, size, _⟩ := (InitPortfolio.eval_iff d S fs ev).mp ran
-    have owned : (d.c.acctOrEmpty d.pfl.key).owner = d.pid :=
-      (sat _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))).owner
-    have size : (d.c.acctOrEmpty d.pfl.key).data.size = PflOff.size.toNat := by
-      have bound := d.fits.2.1 d.pfl (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-      have same := congrArg UInt64.toNat size
-      rwa [UInt64.toNat_ofNat_of_lt' (show (d.c.acctOrEmpty d.pfl.key).data.size < 2 ^ 64 by omega)] at same
-    have now := (InitPortfolio.exactlyAnEmptyPortfolio d ok).1
-    have record := (InitPortfolio.exactlyAnEmptyPortfolio d ok).2.1
-    have lamports := (InitPortfolio.nothingElseChanges d ok).2
-    refine .opened owned size (InitPortfolio.neverOverwrites d ok) ⟨?_, now.1, now.2.1, now.2.2.1⟩ ?_
-    · rw [lamports]
-      exact funded
-    · exact congrArg PortfolioHeader.dex record
-  · rcases (InitPortfolio.nothingElseChanges d ok).1 k mine with same | ⟨gone, empty⟩
-    · refine .same ?_
-      unfold Chain.acctOrEmpty
-      rw [same]
-    · refine .removed empty ?_
-      unfold Chain.acctOrEmpty
-      rw [gone]
-      rfl
+    refine .opened owned size unused record ?_
+    change d.pfl.after.dex = d.dex.key
+    rw [now]
+  · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
+
+/-- A token account of a payment, after it: still one, and it lost tokens only as `spent` says. -/
+private theorem paid_token {pid dex vault k src dst auth mint : Pubkey} {sg : List Pubkey} {c c' : Chain}
+    {amount : UInt64} (moved : Transferred c c' mint src dst auth amount) (which : k = src ∨ k = dst)
+    (may : k = src → k = vault ∨ ∃ s ∈ sg, MaySpend (c.acctOrEmpty k) s) :
+    Changed pid dex sg vault k (c.acctOrEmpty k) (c'.acctOrEmpty k) := by
+  rcases which with rfl | rfl
+  · have was := moved.source
+    have same := moved.sourceBytes
+    exact .token ⟨was.1, was.2.1⟩ ⟨same.1.trans was.1, same.2.1.trans was.2.1⟩ fun _ => may rfl
+  · have was := moved.destination
+    have same := moved.destinationBytes
+    refine .token ⟨was.1, was.2.1⟩ ⟨same.1.trans was.1, same.2.1.trans was.2.1⟩ fun fell => ?_
+    have more := moved.arrived
+    omega
 
 /-- Ops 6, 8 and 24. -/
-theorem deposit_kept (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) :
-    Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok)
+    (funded : FundedTransfer d.source.old d.vault.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
   intro k
-  obtain ⟨t, b, s, p⟩ := Deposit.paid d ok
-  have dexIs := p.isDex
-  have others := (Deposit.nothingElseChanges d ok).1 k
-  obtain ⟨_, _, _, _, _, accounts, moved⟩ := Deposit.tokensArrive d ok
-  have permission := Deposit.onlyWithPermission d ok
-  have facts := (Deposit.nothingElseChanges d ok).2.2 funded
+  have allowed := Audit.PayIn.onlyIf.1 kind d ok
+  obtain ⟨-, distinct, -, -, -, -, isDex, takes, signed, vaultIs, -, -, -, -, -, room⟩ := allowed
+  obtain ⟨got, data, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
+  obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
+  obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind d ok
+  have moved := moves funded
   by_cases goal : k = d.goal.key
   · subst goal
-    by_cases market : d.kind = .portfolio
-    · have genuine := p.genuine.2
-      have now := (p.goalAfter funded).1
-      have kept : (Audit.portfolioRec d.after d.goal.key).magic = (Audit.portfolioRec d.c d.goal.key).magic ∧
-          (Audit.portfolioRec d.after d.goal.key).dex = (Audit.portfolioRec d.c d.goal.key).dex ∧
-          Audit.IsPortfolio d.c d.pid d.dex.key d.goal.key := by
-        revert genuine now
-        rw [market]
-        exact fun is now => ⟨(congrArg Percolator.PortfolioHeader.magic now.1).trans rfl,
-          (congrArg Percolator.PortfolioHeader.dex now.1).trans rfl, is⟩
-      obtain ⟨magic, same, owned, size, isMagic, isDex⟩ := kept
-      have after := facts.1 d.goal.key (List.mem_cons_self ..)
-      have lives := funded.1 d.goal.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-      refine .portfolio ⟨lives, owned, size, isMagic⟩
-        ⟨?_, after.1, after.2.2.trans size, magic.trans isMagic⟩ isDex (same.trans isDex)
-      rw [after.2.1]
-      exact lives
-    · obtain ⟨was, now, mine, rules, money⟩ := deposit_market d ok funded market
-      exact .market was now mine rules money
-  by_cases dex : k = d.dex.key
-  · subst dex
-    have after := facts.1 d.dex.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    refine .dex ⟨dexIs.1, dexIs.2.1⟩ ⟨after.1, after.2.2.trans dexIs.2.1⟩ rfl ?_
-    have record := (Deposit.theDexCounts d ok funded).2.2
-    have sums : ∀ (g : Audit.Deposit.Goal) (x : Percolator.Dex) (n : UInt64),
-        (g.dexAdds x n).version = x.version ∧ (g.dexAdds x n).vaultBump = x.vaultBump ∧
-        (g.dexAdds x n).decimals = x.decimals ∧ (g.dexAdds x n).allowFreeze = x.allowFreeze ∧
-        (g.dexAdds x n).quoteMint = x.quoteMint ∧ (g.dexAdds x n).vaultPda = x.vaultPda ∧
-        (g.dexAdds x n).nextMarketId = x.nextMarketId ∧ (g.dexAdds x n).nextPortfolioId = x.nextPortfolioId :=
-      fun g x n => by cases g <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    have same := sums d.kind d.dexNow d.amount
-    rw [← record] at same
-    simp only [Audit.dexRec, Audit.Deposit.Call.dexNow] at same
-    obtain ⟨v, vb, dc, af, qm, vp, nm, np⟩ := same
-    rw [Rec.Dex.layout_readBytes, Rec.Dex.layout_readBytes]
-    simp only [v, vb, dc, af, qm, vp, nm, np]
-  have token : ∀ x ∈ [d.vault.key, d.from_.key], (d.c.acctOrEmpty x).owner = splTokenProgId ∧
-      (d.c.acctOrEmpty x).data.size = 165 := fun x m => ⟨(accounts x m).1, (accounts x m).2.1⟩
+    cases kind with
+    | portfolio =>
+      refine .portfolio takes.1 after.1 takes.2 ?_
+      have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount } := got
+      have dexSame : (Rec.Portfolio.readBytes d.goal.new.data).dex = (Rec.Portfolio.readBytes d.goal.old.data).dex := by
+        rw [gained]
+      exact dexSame.trans takes.2
+    | insurance =>
+      have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
+          insurance := (Rec.Market.readBytes d.goal.old.data).insurance + d.amount } := got
+      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) (Rec.Market.readBytes d.goal.new.data) := by
+        unfold OnlyMarketCounters
+        rw [gained]
+      have held : (Rec.Market.readBytes d.goal.old.data).insurance.toNat + d.amount.toNat < 2 ^ 64 := room
+      have more : (Rec.Market.readBytes d.goal.old.data).insurance.toNat ≤
+          (Rec.Market.readBytes d.goal.new.data).insurance.toNat := by
+        rw [gained]
+        change _ ≤ (_ + d.amount).toNat
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt held]
+        exact Nat.le_add_right ..
+      have lent : (Rec.Market.readBytes d.goal.new.data).insFronted =
+          (Rec.Market.readBytes d.goal.old.data).insFronted := by rw [gained]
+      refine .market takes.1 after.1 takes.2.1 rules fun _ _ => ?_
+      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat lent.symm)), fun _ _ => more⟩
+    | buffer =>
+      have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
+          buffer := (Rec.Market.readBytes d.goal.old.data).buffer + d.amount } := got
+      have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) (Rec.Market.readBytes d.goal.new.data) := by
+        unfold OnlyMarketCounters
+        rw [gained]
+      have same : (Rec.Market.readBytes d.goal.new.data).insurance = (Rec.Market.readBytes d.goal.old.data).insurance ∧
+          (Rec.Market.readBytes d.goal.new.data).insFronted = (Rec.Market.readBytes d.goal.old.data).insFronted := by
+        rw [gained]
+        exact ⟨rfl, rfl⟩
+      have more := Nat.le_of_eq (congrArg UInt64.toNat same.1.symm)
+      have lent := same.2
+      refine .market takes.1 after.1 takes.2.1 rules fun _ _ => ?_
+      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat lent.symm)), fun _ _ => more⟩
+  by_cases source : k = d.source.key
+  · subst source
+    refine paid_token moved (.inl rfl) (fun _ => .inr ⟨d.payer.key, signed, ?_⟩)
+    exact moved.allowed.imp_right fun d => ⟨d.1, d.2.1⟩
   by_cases vault : k = d.vault.key
   · subst vault
-    have was := token d.vault.key (List.mem_cons_self ..)
-    have only := facts.2.1
-    refine .token was ⟨only.1.trans was.1, only.2.1.trans was.2⟩ fun fell => ?_
-    have more := (moved funded).1
-    have old : Audit.tokens d.c d.vault.key = (d.c.acctOrEmpty d.vault.key).splAmount.toNat :=
-      Money.tokens_eq (.inl was.1)
-    have new : Audit.tokens d.after d.vault.key = (d.after.acctOrEmpty d.vault.key).splAmount.toNat :=
-      Money.tokens_eq (.inl (only.1.trans was.1))
-    omega
-  by_cases from_ : k = d.from_.key
-  · subst from_
-    have was := token d.from_.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have only := facts.2.2.1
-    exact .token was ⟨only.1.trans was.1, only.2.1.trans was.2⟩ fun _ =>
-      .inr ⟨d.payer.key, permission.1, d.amount, permission.2⟩
-  rcases others (by simp [goal, dex, from_, vault]) with same | ⟨_, empty, gone⟩
-  · refine .same ?_
-    unfold Chain.acctOrEmpty
-    rw [same]
-  · refine .removed empty ?_
-    unfold Chain.acctOrEmpty
-    rw [gone]
-    rfl
+    exact paid_token moved (.inr rfl) (fun same => absurd same source)
+  exact .same (d.after_of_onlyChanges ok only (by simp [goal, source, vault]))
 
-/-- Ops 9 and 25: a key takes from a pot of a market. -/
-theorem pots_kept (d : Audit.Pots.Call) (ok : d.ok) (funded : d.funded) :
-    Kept d.pid d.dex.key d.sg d.c d.after := by
+/-- Ops 9 and 25. -/
+theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok)
+    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
   intro k
-  obtain ⟨t, b, s, p⟩ := Pots.paid d ok
-  obtain ⟨dexIs, marketIs⟩ := p.genuine
-  have others := (Pots.nothingElseChanges d ok).1 k
-  obtain ⟨vaultIs, _, _, _, accounts, moved⟩ := Pots.tokensArrive d ok
-  have facts := (Pots.nothingElseChanges d ok).2.2 funded
-  obtain ⟨record, dexRecord, _⟩ := p.records funded
+  have allowed := Audit.PotPayout.onlyIf.1 pot d ok
+  obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, key, signed, named, vaultIs, -⟩ := allowed
+  obtain ⟨moneyAfter, data, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
+  obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
+  have moved := (Audit.PotPayout.tokensArrive pot d ok).2.2 funded
   by_cases mkt : k = d.mkt.key
   · subst mkt
-    have lives := funded.1 d.mkt.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have after := facts.1 d.mkt.key (List.mem_cons_self ..)
-    have size : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := by
-      exact (p.sizes funded).1.trans marketIs.2.1
-    have magic : (Audit.marketRec d.after d.mkt.key).magic = (Audit.marketRec d.c d.mkt.key).magic := by
-      rw [record]
-      change (d.pot.takeMarket d.market d.amount).magic = d.market.magic
-      cases d.pot <;> rfl
-    obtain ⟨i, v, bytes⟩ := p.marketBytes funded
-    refine .market ⟨lives, marketIs.1, marketIs.2.1, marketIs.2.2.1⟩
-      ⟨?_, after.1, size, magic.trans marketIs.2.2.1⟩ marketIs.2.2.2 ?_ ?money
-    case money =>
-      change Audit.Headline.InsuranceStays d.sg d.market (Audit.marketRec d.after d.mkt.key)
-      intro _ stranger
-      have named := Pots.onlyTheNamedKey d ok
-      rw [record]
-      revert named
-      cases d.pot with
-      | insurance =>
-        intro named
-        have same : d.market.insuranceAuth = d.auth.key := named.1
-        exact absurd (show d.market.insuranceAuth ∈ d.sg from same ▸ named.2.1) stranger
-      | buffer => exact fun _ => ⟨fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
-    · rw [after.2]
-      exact lives
-    · unfold OnlyMarketCounters
-      rw [bytes]
-  by_cases dex : k = d.dex.key
-  · subst dex
-    have after := facts.1 d.dex.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have size : (d.after.acctOrEmpty d.dex.key).data.size = Dex.size.toNat := by
-      exact (p.sizes funded).2.trans dexIs.2.1
-    refine .dex ⟨dexIs.1, dexIs.2.1⟩ ⟨after.1, size⟩ rfl ?_
-    have same : ∀ (pot : Audit.Pots.Pot) (x : Percolator.Dex) (n : UInt64),
-        (pot.takeDex x n).version = x.version ∧ (pot.takeDex x n).vaultBump = x.vaultBump ∧
-        (pot.takeDex x n).decimals = x.decimals ∧ (pot.takeDex x n).allowFreeze = x.allowFreeze ∧
-        (pot.takeDex x n).quoteMint = x.quoteMint ∧ (pot.takeDex x n).vaultPda = x.vaultPda ∧
-        (pot.takeDex x n).nextMarketId = x.nextMarketId ∧ (pot.takeDex x n).nextPortfolioId = x.nextPortfolioId :=
-      fun pot x n => by cases pot <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    have fields := same d.pot d.dexNow d.amount
-    rw [← dexRecord] at fields
-    simp only [Audit.dexRec, Audit.Pots.Call.dexNow] at fields
-    obtain ⟨v, vb, dc, af, qm, vp, nm, np⟩ := fields
-    rw [Rec.Dex.layout_readBytes, Rec.Dex.layout_readBytes]
-    simp only [v, vb, dc, af, qm, vp, nm, np]
-  have token : ∀ x ∈ [d.vault.key, d.destTok.key], (d.c.acctOrEmpty x).owner = splTokenProgId ∧
-      (d.c.acctOrEmpty x).data.size = 165 := fun x m => ⟨(accounts x m).1, (accounts x m).2.1⟩
+    have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
+      unfold OnlyMarketCounters
+      rw [moneyAfter]
+      cases pot <;> rfl
+    refine .market isMkt after mine same fun _ stranger => ?_
+    change d.mkt.before.insuranceAuth ∉ d.sg at stranger
+    cases pot with
+    | insurance =>
+      have auth : d.mkt.before.insuranceAuth = d.auth.key := key
+      have inside : d.auth.key ∈ d.sg := signed
+      exact absurd (auth ▸ inside) stranger
+    | buffer =>
+      have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted := by
+        rw [moneyAfter]
+        exact ⟨rfl, rfl⟩
+      have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
+      exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.symm)), fun _ _ => more⟩
   by_cases vault : k = d.vault.key
   · subst vault
-    have was := token d.vault.key (List.mem_cons_self ..)
-    have only := facts.2.2.1
-    exact .token was ⟨only.1.trans was.1, only.2.1.trans was.2⟩ fun _ => .inl vaultIs
-  by_cases dest : k = d.destTok.key
+    exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)
+  by_cases dest : k = d.dest.key
   · subst dest
-    have was := token d.destTok.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    have only := facts.2.1
-    refine .token was ⟨only.1.trans was.1, only.2.1.trans was.2⟩ fun fell => ?_
-    have more := (moved funded).1
-    have old : Audit.tokens d.c d.destTok.key = (d.c.acctOrEmpty d.destTok.key).splAmount.toNat :=
-      Money.tokens_eq (.inl was.1)
-    have new : Audit.tokens d.after d.destTok.key = (d.after.acctOrEmpty d.destTok.key).splAmount.toNat :=
-      Money.tokens_eq (.inl (only.1.trans was.1))
-    omega
-  rcases others (by simp [mkt, dex, dest, vault]) with same | ⟨_, empty, gone⟩
-  · refine .same ?_
-    unfold Chain.acctOrEmpty
-    rw [same]
-  · refine .removed empty ?_
-    unfold Chain.acctOrEmpty
-    rw [gone]
-    rfl
+    exact paid_token moved (.inr rfl) (fun same => absurd same vault)
+  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+
+/-- Op 21. -/
+theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok)
+    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+  intro k
+  have allowed := Audit.ClaimReward.onlyIf.1 d ok
+  obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, -, -, -, vaultIs, -⟩ := allowed
+  obtain ⟨moneyAfter, data, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
+  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
+  have moved := (Audit.ClaimReward.tokensArrive d ok).2.2 funded
+  by_cases mkt : k = d.mkt.key
+  · subst mkt
+    have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
+      unfold OnlyMarketCounters
+      rw [moneyAfter]
+    refine .market isMkt after mine same fun _ _ => ?_
+    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted := by
+      rw [moneyAfter]
+      exact ⟨rfl, rfl⟩
+    have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
+    exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.symm)), fun _ _ => more⟩
+  by_cases vault : k = d.vault.key
+  · subst vault
+    exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)
+  by_cases dest : k = d.dest.key
+  · subst dest
+    exact paid_token moved (.inr rfl) (fun same => absurd same vault)
+  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+
+/-- Op 14. -/
+theorem windDown_kept (d : Audit.Cranks.WindDown) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
+  intro k
+  obtain ⟨-, -, -, was, -⟩ := (Audit.Cranks.windDown_works d).mp ok
+  obtain ⟨now, data, is, only⟩ := Audit.Cranks.windDown_effect d ok
+  by_cases mine : k = d.mkt.key
+  · subst mine
+    have rules : OnlyMarketCounters d.mkt.before d.mkt.after := by
+      unfold OnlyMarketCounters
+      rw [now]
+    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted ∧
+        d.mkt.after.status ≠ STATUS_RESOLVED := by
+      rw [now]
+      exact ⟨rfl, rfl, by change STATUS_WINDDOWN ≠ STATUS_RESOLVED; decide⟩
+    refine .market was is rfl rules fun _ _ => ?_
+    have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
+    exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.1.symm)),
+      fun resolved _ => absurd resolved kept.2.2⟩
+  · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
 
 private theorem sides_keep_rules {a b : Rec.Market} {u v : UInt32}
     (h : Audit.Positions.OnlyMoneyAndSides (Rec.Market.toLayout u a) (Rec.Market.toLayout v b)) :

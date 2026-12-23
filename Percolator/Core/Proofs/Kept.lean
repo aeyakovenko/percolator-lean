@@ -15,7 +15,10 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
-open Percolator.Core.Audit (IsMarket splV1AuthOk)
+open Percolator.Core.Audit (IsMarket)
+
+/-- `s` owns the token account, or its owner gave `s` an allowance. -/
+def MaySpend (a : ChainAcct) (s : Pubkey) : Prop := a.splOwner = s ∨ (a.splDelegateOpt = 1 ∧ a.splDelegateKey = s)
 
 inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a' : ChainAcct) : Prop where
   | same (eq : a' = a)
@@ -36,7 +39,7 @@ inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a'
   /-- A token account. It gives tokens only if it is the vault of the DEX, or a signer may spend from it. -/
   | token (was : a.owner = splTokenProgId ∧ a.data.size = 165)
       (now : a'.owner = splTokenProgId ∧ a'.data.size = 165)
-      (spent : a'.splAmount.toNat < a.splAmount.toNat → k = vault ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk a s n)
+      (spent : a'.splAmount.toNat < a.splAmount.toNat → k = vault ∨ ∃ s ∈ sg, MaySpend a s)
 
 def Kept (pid dex : Pubkey) (sg : List Pubkey) (c c' : Chain) : Prop :=
   ∀ k, Changed pid dex sg (dexNow c dex).vaultPda k (c.acctOrEmpty k) (c'.acctOrEmpty k)
@@ -107,7 +110,7 @@ theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
 theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.size = 165)
     (funded : (c.acctOrEmpty k).lamports ≠ 0)
     (fell : (c'.acctOrEmpty k).splAmount.toNat < (c.acctOrEmpty k).splAmount.toNat) :
-    k = (dexNow c dex).vaultPda ∨ ∃ s ∈ sg, ∃ n, splV1AuthOk (c.acctOrEmpty k) s n := by
+    k = (dexNow c dex).vaultPda ∨ ∃ s ∈ sg, MaySpend (c.acctOrEmpty k) s := by
   cases h k with
   | same eq =>
     rw [eq] at fell

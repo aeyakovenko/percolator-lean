@@ -8,20 +8,20 @@
 | 0 | create a DEX | waits (draft InitDexNew.lean, wmain) | waits |
 | 2 | create a market | in work, branch core-op2 (first part proved) | waits |
 | 4 | price update | text on wrip-cranks, no handler yet | waits |
-| 5 | open a portfolio | core-landing (`InitPortfolio`); wrip-cranks has a second one (`NewPfl`) | proved for `InitPortfolio`; ask which one is wired |
-| 6, 8, 24 | pay in: money, insurance, buffer | core-landing (`Deposit`); wmain's `PayIn` on core-386-wmain | proved for `Deposit`; again if `PayIn` replaces it |
+| 5 | open a portfolio | wrip-cranks (`NewPfl`) | proved (`newPfl_kept`); old `InitPortfolio` lemma removed |
+| 6, 8, 24 | pay in: money, insurance, buffer | wmain (`PayIn`) | proved (`payIn_kept`, funded transfer) |
 | 7 | withdraw money | branch core-op7 (finishing) | missing when core-op7 is on the base |
-| 9, 25 | pay out insurance, buffer | core-landing (`Pots`); wmain's `PotPayout` | proved for `Pots`; again if `PotPayout` replaces it |
+| 9, 25 | pay out insurance, buffer | wmain (`PotPayout`) | proved (`potPayout_kept`, funded transfer) |
 | 10 | refresh | core-landing | proved (`portfolio_kept`, funded accounts) |
 | 11 | trade | calculation only | waits |
 | 12 mode 0 | close broke positions | core-landing | proved (`portfolio_kept`) |
 | 12 mode 1 | takeover | calculation only (`Impl/Takeover.lean`) | waits |
 | 13 | clear a dead position | core-landing (`ClearPosition`, own entry) | proved (`clear_kept`) |
-| 14 | start the wind-down | wrip-cranks (`WindDown`, not wired) | ready, lemma missing |
+| 14 | start the wind-down | wrip-cranks (`WindDown`) | proved (`windDown_kept`) |
 | 16 | resolve | core-landing | proved |
 | 17 | claim | core-landing | proved |
 | 19 | close a portfolio | core-landing-wrip (`ClosePfl`) | ready, lemma missing; `Kept` needs a case "closed, was empty" |
-| 21 | claim the reward | wmain's `ClaimReward` on core-386-wmain | ready, lemma missing |
+| 21 | claim the reward | wmain (`ClaimReward`) | proved (`claimReward_kept`, funded transfer) |
 | 22 | name a matcher | core-landing-wrip (`Matcher`) | ready, lemma missing |
 | 23 | trade with a matcher | old handler only | waits |
 | 26 | close a market | core-landing-wrip (`CloseMkt`) | ready, lemma missing; same new case; needs "resolved means lent = 0" |
