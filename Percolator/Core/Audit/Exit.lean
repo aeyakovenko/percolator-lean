@@ -4,8 +4,7 @@ import Percolator.Core.Program
 
 /-! # Nobody's money gets stuck
 
-PROVED in `Proofs/ExitRelease.lean` (`nobodyStuck_of`), given that the refresh and mode 0 keep `ExactCounts`
-(`KeepsCounts`), which is not yet proved. -/
+PROVED: `Proofs.Exit.nobodyStuck` in `Proofs/ExitRelease.lean`. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Exit

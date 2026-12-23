@@ -8,6 +8,7 @@ import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.ClearPositionWorks
 import Percolator.Core.Proofs.ClearPositionSane
 import Percolator.Core.Proofs.ExactHistory
+import Percolator.Core.Proofs.ExactPortfolio
 
 /-! # The way out, the holders: each is settled and its position in the market closed -/
 set_option autoImplicit false
@@ -848,5 +849,10 @@ theorem nobodyStuck_of (keeps : KeepsCounts) : NobodyStuck := by
     nobody ok (atPid ▸ path2)
   rw [atC, atPid] at step
   refine ⟨n0 + (n1 + (n2 + 1)), c4, by omega, path0 _ _ (path1 _ _ step), is4, resolved4, gone⟩
+
+theorem keepsCounts : KeepsCounts := fun r which h was => Proofs.Exact.portfolio_keeps r which h was
+
+/-- **Nobody's money gets stuck.** -/
+theorem nobodyStuck : NobodyStuck := nobodyStuck_of keepsCounts
 
 end Percolator.Core.Proofs.Exit
