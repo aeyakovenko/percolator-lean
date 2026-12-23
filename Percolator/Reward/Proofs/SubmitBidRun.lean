@@ -158,8 +158,13 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
     ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
       run, after, rfl⟩
   obtain ⟨x, a, b, saw, sat, read, computed, allowed, moved⟩ :=
-    submitBid.transferred bidTransfer (rest := fun a _ b => log64 EVT_SUBMIT_BID a.epochId a.amount b.counted b.total)
-      (fun _ _ _ _ => rfl) (fun _ _ _ => KeepsAccounts.log64 _ _ _ _ _) bid_bounded bid_safe d.fits called
+    submitBid.transferred bidTransfer (rest := fun _ _ _ => Pure.pure ())
+      (fun a _ b p => by
+        funext s
+        change bidTransfer.run a b p s = SolanaM.bind (bidTransfer.run a b p) (fun _ => SolanaM.pure ()) s
+        unfold SolanaM.bind
+        cases bidTransfer.run a b p s <;> rfl)
+      (fun _ _ _ => KeepsAccounts.pure ()) bid_bounded bid_safe d.fits called
   have spl : x.key Bid.token = splTokenProgId := eq_of_beq allowed
   obtain ⟨_, moved, wrote⟩ := moved spl
   have keys : [d.config.key, d.epoch.key, d.receipt.key, d.bidder.key, d.source.key, d.escrow.key, d.mint.key,

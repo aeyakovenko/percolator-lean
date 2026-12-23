@@ -76,7 +76,7 @@ def OnlyWhileOpen : Prop := ∀ d : Call, d.ok →
   epSettled (d.epochData d.c) = 0 ∧ d.c.slot < epEndSlot (d.epochData d.c)
 
 /-- 3. SPL Token moves exactly the amount, of this reward's target token, from the account that was passed into the
-    reward's escrow. Of these two accounts only the balances change (and the allowance, if the source had a delegate;
+    reward's escrow. Of these two accounts only the balances change (and the allowance, if the source had a delegate,
     and as many lamports, for wrapped SOL): see `Transferred`. -/
 def PaysTheEscrow : Prop := ∀ d : Call, d.ok →
   0 < d.amount ∧ d.escrow.key = rewTargetEscrow d.cfgData ∧ d.mint.key = rewTargetMint d.cfgData ∧
@@ -111,7 +111,7 @@ def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.
 /-- 8. A bid has exactly eight accounts and at least nine bytes of data, so `Call` covers every bid. -/
 def NothingLeftOut : Prop := ∀ d : Call, d.ok → d.rest = [] ∧ 9 ≤ d.ix.size
 
-/-- What a bidder needs. -/
+/-- What a bidder needs. The token account must have no delegate. -/
 structure Ready (d : Call) : Prop where
   modelled : d.cpi = defaultCpiHandler
   noMore : d.rest = []
@@ -129,7 +129,8 @@ structure Ready (d : Call) : Prop where
   openNow : rewActiveEpochAcc d.cfgData = d.epoch.key ∧ epSettled (d.epochData d.c) = 0 ∧
     d.c.slot < epEndSlot (d.epochData d.c)
   accounts : d.escrow.key = rewTargetEscrow d.cfgData ∧ d.mint.key = rewTargetMint d.cfgData ∧
-    d.token.key = rewTargetTokProg d.cfgData
+    d.token.key = rewTargetTokProg d.cfgData ∧ d.token.key = splTokenProgId
+  bidderSize : (d.c.acctOrEmpty d.bidder.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
   room : (epTotalBids (d.epochData d.c)).toNat + d.amount + (epVirtBids (d.epochData d.c)).toNat < 2 ^ 64 ∧
     d.bidSoFar + d.amount < 2 ^ 64
   receipt : (d.c.acctOrEmpty d.receipt.key).owner = d.pid ∧ (d.receiptData d.c).size = BidOff.size.toNat ∧
@@ -137,6 +138,7 @@ structure Ready (d : Call) : Prop where
     (¬ d.unused → let r := d.receiptData d.c
       bidMagic r = MAGIC_BID ∧ bidCfg r = d.config.key ∧ bidEpochAcc r = d.epoch.key ∧ bidBidder r = d.bidder.key ∧
       bidEpochId r = epEpochId (d.epochData d.c))
+  noDelegate : (d.c.acctOrEmpty d.source.key).splDelegateOpt = 0
   /-- The usual conditions of SPL Token for this payment (accounts of this mint, not frozen, enough tokens). -/
   transfer : SplTransferFacts (d.c.acctOrEmpty d.source.key) (d.c.acctOrEmpty d.mint.key)
     (d.c.acctOrEmpty d.escrow.key) d.mint.key d.bidder.key (byteArrayReadU64 d.ix 1)

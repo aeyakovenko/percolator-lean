@@ -110,11 +110,11 @@ open Bid in
     .put BidOff.magic (if a.unused then MAGIC_BID.toUInt64 else a.head) <| .putPubkey BidOff.cfg a.configKey <|
     .putPubkey BidOff.epochAcc a.epochKey <| .putPubkey BidOff.bidder a.bidderKey <|
     .put BidOff.epochId a.epochId <| .put BidOff.amount b.counted .nil
-  after := fun a _ b p => bidTransfer.run a b p >>= fun _ => log64 EVT_SUBMIT_BID a.epochId a.amount b.counted b.total
+  after := bidTransfer.after
 
 def handleSubmitBid (input : Ptr) : SolanaM Unit :=
   LeanSVM.Verify.CheckedDispatch.exactly Bid.count (fun input =>
-    unroll_entry [bidTransfer, SplTransferCall.run, SplTransferCall.send]
+    unroll_entry [bidTransfer, SplTransferCall.after, SplTransferCall.run, SplTransferCall.send]
       (submitBid.entry LeanSVM.getClockSlot PErr.aliasedAccounts input)) (input := input)
 
 end Percolator.Reward.Handlers
