@@ -30,7 +30,8 @@ variable {ι : Type} {x : Query.Inputs ι} {i : ι}
 theorem spec_ok {writable : Bool} {size : UInt64} {tag : UInt32} (owner : (x.acct i).owner = x.pid)
     (sized : (x.acct i).data.size = size.toNat) (marked : byteArrayReadU32 (x.acct i).data 0 = tag)
     (there : (x.acct i).lamports ≠ 0) (written : writable = true → x.writable i = true) :
-    AccountSpec.Sat x i { writable, owner := .program, minSize := size, exactSize := some size, tag := some (0, tag) } where
+    AccountSpec.Sat x i
+      { writable, owner := .program, minSize := size, exactSize := some size, tag := some (0, tag) } where
   writable := written
   signer no := nomatch no
   owner := owner
