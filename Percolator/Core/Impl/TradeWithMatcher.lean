@@ -130,7 +130,8 @@ market's number and mark, and the band around it. The limit is not told. -/
   Scalar.require (limit != 0) Err.invalidInstructionData
   let side := sideOf m q
   let had ← checkedAdd q.long q.short
-  let contracts ← Settle.contractsOf side had
+  -- rounded down, as the fill counts them
+  let contracts ← TradeFill.worth side had
   let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
   let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 1
   let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)

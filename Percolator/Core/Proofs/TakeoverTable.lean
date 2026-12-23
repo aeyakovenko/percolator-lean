@@ -10,8 +10,8 @@ import Percolator.Core.Proofs.MarginBound
 /-!
 # What a takeover owes the histories, from `TakeoverDone.Done`
 
-`Sane` in every DEX and the rules of lent insurance (`keepsSane`), `ExactCounts`, the markets stay markets
-(`marketsLast`), and only the taker's position can grow (`growth`).
+`Sane` in every DEX and the rules of lent insurance (`keepsSane`), `ExactCounts`, and only the taker's position can grow
+(`growth`). That a market stays one is in `MarketTrade.lean`.
 -/
 set_option autoImplicit false
 
@@ -23,7 +23,6 @@ open Percolator.Core.Audit.Exact Percolator.Core.Audit.Never
 open Percolator.Core.Audit.Resolve (Covered)
 open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
-open Percolator.Core.Proofs.Never (MarketsLast)
 open Percolator.Core.Proofs.TradeDone (read own open1 counts_of one_record positionOf Stored SameAccount)
 open Percolator.Core.Proofs.TakeoverSteps (Input Output Between Steps)
 open LeanSVM.Verify.DslArith LeanSVM.Verify.Query
@@ -517,30 +516,6 @@ theorem was_market {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) 
     exact d ▸ was
   · unfold MarketOf marketAt at is ⊢
     rwa [same] at is
-
-theorem marketsLast {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
-    (statuses : Proofs.Never.Statuses h.before h.pid) : MarketsLast h.pid h.before h.after := by
-  refine ⟨fun dex k is => .inl ?_, fun dex k is => .inl (was_market done sane is)⟩
-  rcases traded_or_kept done (.inl is.2.1) with traded | same
-  · subst traded
-    obtain ⟨account, rl, rs, legs, now⟩ := market_after done sane
-    have now' : marketNow h.after h.market =
-        { marketNow h.before h.market with rawBasisLong := rl, rawBasisShort := rs, activeLegs := legs } := now
-    refine ⟨⟨account.1.trans is.1, account.2.2.1.trans is.2.1, account.2.2.2.trans is.2.2.1, ?_⟩, ?_, ?_, ?_⟩
-    · rw [now]
-      exact is.2.2.2
-    · rw [now']
-      rfl
-    · rw [now']
-      exact UInt8.le_refl _
-    · rw [now']
-      exact statuses dex _ is
-  · have view : marketNow h.after k = marketNow h.before k := by
-      unfold marketNow
-      rw [same]
-    refine ⟨?_, view ▸ rfl, view ▸ UInt8.le_refl _, view ▸ statuses dex k is⟩
-    unfold MarketOf marketAt at is ⊢
-    rwa [same]
 
 /-- **Sentence 6 for a takeover.** Only the taker's position can grow, and the taker consented. -/
 theorem growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {e : TxEntry}
