@@ -31,7 +31,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM
 open LeanSVM.Verify.PassedWalk (View)
 open Percolator.Core.Impl.TradeFill (Position Book Purse pick)
 open Percolator.Core.Impl.TradeRecords (MarketAsk marketAsk Market market position holdings portfolioSpec dexSpec
-  marketSpec upToDate creditOf isActive termsOf bookOf positionWords bookWords)
+  marketSpec upToDate creditOf isActive termsOf bookOf positionWords bookWords MAX_PASSED_MARKETS)
 
 /-! ### What is carried -/
 
@@ -96,7 +96,7 @@ def reads : Reads 4 1 96 424 8 Read MarketAsk Position UInt64 where
   legFirst := 1
   leg := do return ← View.u64 0
   size asks := asks
-  max := 16
+  max := MAX_PASSED_MARKETS
 
 /-! ### The first pass -/
 
