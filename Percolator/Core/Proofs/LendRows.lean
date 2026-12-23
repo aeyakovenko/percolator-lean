@@ -507,7 +507,7 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
         have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
           refine d.after_acct ok (.inl ?_)
           rw [done]
-          exact saneAfter.2.2.2 k (.inl now)
+          exact saneAfter.2.2.2 k (.inr (.inl now))
         unfold Within PricesStay Lends lent marketNow at within ⊢
         rw [← eq, ← start, ← signers]
         exact within) rfl
