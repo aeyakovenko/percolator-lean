@@ -6,7 +6,8 @@ import Percolator.Vault.Impl.VaultGuardsDsl
 
 Op 0 creates a vault in a new account, which signs. Core opens a portfolio for the vault's authority, the canonical
 address of `"pvlt"` and the vault. Accounts: vault, DEX, portfolio, authority, fee token account, Core, matcher
-program. Instruction: `[0, _, markets:u8, _, lockup:u64, cap:u64, minDeposit:u64, market:u64 …, delay:u64]`.
+program, oracle adapter program. The creator picks the adapter program as they pick Core, and the vault keeps both for
+good: a depositor has to look at both. Instruction: `[0, _, markets:u8, _, lockup:u64, cap:u64, minDeposit:u64, market:u64 …, delay:u64]`.
 
 The entry form is missing: it hands the authority's bump to `initVault` and signs `openCall` with it. It needs a lean-svm
 entry that does both. Nothing dispatches to this file.
@@ -32,6 +33,7 @@ structure InitView where
   cap : UInt64
   minDeposit : UInt64
   delay : UInt64
+  oracle : Pubkey
   m0 : UInt64
   m1 : UInt64
   m2 : UInt64
@@ -42,12 +44,30 @@ structure InitView where
   m7 : UInt64
 
 /-- Market `j` of the instruction, or 0 when the vault has at most `j` markets. -/
-@[inline] def marketArg (count j : UInt64) : Query (Fin 7) 36 UInt64 :=
+@[inline] def marketArg (count j : UInt64) : Query (Fin 8) 36 UInt64 :=
   branch (j < count) (argAt (28 + 8 * j)) (Pure.pure 0)
 
+/-- The token program the vault takes: the classic one. Token-2022 is refused when the vault is made, and the later
+operations rely on it: they add no check of their own. -/
+@[inline] def classicTokenOwner {ι : Type} {l : Nat} (i : ι) : Query ι l Unit where
+  run p := do
+    let classic ← LeanSVM.Token2022.keyIsSplToken (AccountView.ownerPtr (p.slot i))
+    SolanaM.require classic VErr.feeTokBad
+  eval x := if decide ((x.acct i).owner = splTokenProgId) then .ok () else .error VErr.feeTokBad
+  bounded _ := True
+  valid {x p s} h _ := by
+    have hk := h.key (.owner i) trivial
+    dsimp only [Key.ptr, Key.get] at hk
+    simp only [Bind.bind, SolanaM.bind, SolanaM.require, result]
+    rw [(LeanSVM.Verify.Token2022Specs.keyIsSplToken_spec ..).mpr ⟨rfl, rfl⟩]
+    dsimp only
+    rw [hk]
+    split
+    all_goals rfl
+
 /-- The fee account is an empty token account of the DEX's quote mint that only the authority controls. -/
-@[inline] def cleanFeeAccount : Query (Fin 7) 36 Unit := do
-  pvCheckTokenOwner 4
+@[inline] def cleanFeeAccount : Query (Fin 8) 36 Unit := do
+  classicTokenOwner 4
   exactSize 4 165
   let state ← byte 4 108
   let amount ← word 4 64
@@ -60,8 +80,8 @@ structure InitView where
   check (!(← same (.account 4) (.field 1 DexOff.vaultPda))) PErr.aliasedAccounts
 
 /-- The vault's account is new, the parameters are within their bounds, and the DEX and the fee account fit them. -/
-def initRead : Query (Fin 7) 36 InitView := do
-  exactSize 0 PvOff.size
+def initRead : Query (Fin 8) 36 InitView := do
+  exactSize 0 PvOff.fullSize
   check ((← tag 0 PvOff.magic) == 0) Err.accountAlreadyInitialized
   let count := (← argByteAt 2).toUInt64
   check (1 <= count && count <= MAX_LEGS && 36 + 8 * count <= (← ixLen)) PErr.invalidParams
@@ -78,6 +98,7 @@ def initRead : Query (Fin 7) 36 InitView := do
   let portfolio ← DslPubkeyQuery.readKey 2
   let feeToken ← DslPubkeyQuery.readKey 4
   let matcher ← DslPubkeyQuery.readKey 6
+  let oracle ← DslPubkeyQuery.readKey 7
   let m0 ← arg 28
   let m1 ← marketArg count 1
   let m2 ← marketArg count 2
@@ -87,9 +108,9 @@ def initRead : Query (Fin 7) 36 InitView := do
   let m6 ← marketArg count 6
   let m7 ← marketArg count 7
   return ⟨core, dex, portfolio, feeToken, matcher, count, lockup, cap, minDeposit, delay,
-    m0, m1, m2, m3, m4, m5, m6, m7⟩
+    oracle, m0, m1, m2, m3, m4, m5, m6, m7⟩
 
-/-- All 40 words of the record. -/
+/-- All 44 words of the record. -/
 @[inline] def initFields (bump : UInt8) (v : InitView) : LeanSVM.Writes :=
   Writes.nil
     |>.put PvOff.magic (MAGIC_PVAULT.toUInt64 ||| (bump.toUInt64 <<< 32) ||| (v.count <<< 40))
@@ -111,11 +132,12 @@ def initRead : Query (Fin 7) 36 InitView := do
     |>.put PvOff.totalPendingShares 0
     |>.put PvOff.ammExitEpoch 0
     |>.put PvOff.armedPendingShares 0
+    |>.put 320 v.oracle.w0 |>.put 328 v.oracle.w1 |>.put 336 v.oracle.w2 |>.put 344 v.oracle.w3
 
 /-- `bump` is the authority's bump, which the entry form has checked. -/
-def initVault (bump : UInt8) (_now : UInt64) : VerifiedHandlerN 1 (Fin 7) 36 InitView Unit where
+def initVault (bump : UInt8) (_now : UInt64) : VerifiedHandlerN 1 (Fin 8) 36 InitView Unit where
   targets := fun _ => 0
-  specs := [(0, { writable := true, signer := true, owner := .program, minSize := PvOff.size }),
+  specs := [(0, { writable := true, signer := true, owner := .program, minSize := PvOff.fullSize }),
     (1, { writable := true, owner := .account 5, minSize := DexOff.size, exactSize := some DexOff.size,
           tag := some (DexOff.magic, MAGIC_DEX), errTag := PErr.invalidMagic }),
     (2, { writable := true })]
@@ -126,7 +148,7 @@ def initVault (bump : UInt8) (_now : UInt64) : VerifiedHandlerN 1 (Fin 7) 36 Ini
   event := fun v slot _ => ⟨0, slot, v.count, v.minDeposit, v.lockup⟩
 
 /-- Core's Op 5, signed by the vault's authority: open its portfolio on the DEX. -/
-def openCall : BoundCpiSpecExt (Fin 7) InitView Unit :=
+def openCall : BoundCpiSpecExt (Fin 8) InitView Unit :=
   .unsigned (.key (.account 5)) 5 256 16
     (fun _ _ _ => IxBytes.u8 5 IxBytes.nil)
     (fun _ _ _ => BoundEntries.cons 1 true false

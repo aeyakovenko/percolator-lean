@@ -36,7 +36,7 @@ def tagAt (c : Chain) (k : Pubkey) (off : UInt64) : UInt32 := byteArrayReadU32 (
 def Record (c : Chain) (owner k : Pubkey) (size magicOff : UInt64) (magic : UInt32) : Prop :=
   (c.acctOrEmpty k).owner = owner ∧ (c.acctOrEmpty k).data.size = size.toNat ∧ tagAt c k magicOff = magic
 
-def IsVault (c : Chain) (pid k : Pubkey) : Prop := Record c pid k PvOff.size PvOff.magic MAGIC_PVAULT
+def IsVault (c : Chain) (pid k : Pubkey) : Prop := Record c pid k PvOff.fullSize PvOff.magic MAGIC_PVAULT
 def IsReceipt (c : Chain) (pid k : Pubkey) : Prop := Record c pid k PvRecOff.size PvRecOff.magic MAGIC_PVREC
 
 /-- `portfolio` is the one the vault was created with, held by the Core program the vault names. -/
@@ -201,7 +201,7 @@ def CancelWritesOnly : Prop := ∀ x : Cancel, ∀ off : UInt64, off.toNat + 8 �
 def NothingElseChanges : Prop := ∀ (entry : Ptr → SolanaM Unit), entry = requestEntry ∨ entry = cancelEntry →
   ∀ a : Done entry, a.calls = [] ∧
   (∀ k, k ≠ a.key 0 → k ≠ a.key 1 → a.after.acctOrEmpty k = a.c.acctOrEmpty k) ∧
-  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.size.toNat → off.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
+  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.fullSize.toNat → off.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
       PvOff.totalPendingShares.toNat + 8 ≤ off.toNat →
     word a.after (a.key 0) off = word a.c (a.key 0) off) ∧
   (∀ k, (a.after.acctOrEmpty k).lamports = (a.c.acctOrEmpty k).lamports ∧

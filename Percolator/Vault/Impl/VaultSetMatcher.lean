@@ -84,7 +84,7 @@ structure VaultMarkets where
 
 /-- The portfolio is the vault's and has no matcher context yet. -/
 def setMatcherRead : Query (Fin 5) 1 Unit := do
-  exactSize 0 PvOff.size
+  exactSize 0 PvOff.fullSize
   check (← same (.account 3) (.field 0 PvOff.percProg)) VErr.progMismatch
   check (← same (.account 1) (.field 0 PvOff.vaultPortfolio)) VErr.pflMismatch
   exactSize 1 PflOff.size

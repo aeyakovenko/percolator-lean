@@ -68,7 +68,7 @@ private def marketsOf (a : ByteArray) : VaultMarkets :=
 
 /-- What the handler's reads ask, on the accounts' data. -/
 private structure Read (x : Query.Inputs (Fin 5)) : Prop where
-  vaultSize : UInt64.ofNat (x.acct 0).data.size = PvOff.size
+  vaultSize : UInt64.ofNat (x.acct 0).data.size = PvOff.fullSize
   core : x.key 3 = byteArrayReadPubkey (x.acct 0).data 8
   portfolio : x.key 1 = byteArrayReadPubkey (x.acct 0).data 72
   portfolioSize : UInt64.ofNat (x.acct 1).data.size = PflOff.size
@@ -299,7 +299,7 @@ theorem works : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.Works := by
     program, dex, portfolioOf, quoted1, quoted8, count1, few, listed, feeds, spread, conf, util1, util, cooldown,
     address⟩ := allowed
   have le {a b : UInt64} (h : a.toNat ≤ b.toNat) : a ≤ b := UInt64.le_iff_toNat_le.mpr h
-  have vaultSize : UInt64.ofNat (d.inputs.acct 0).data.size = PvOff.size := (sized_iff d 0 _).mpr vault.2.2.1
+  have vaultSize : UInt64.ofNat (d.inputs.acct 0).data.size = PvOff.fullSize := (sized_iff d 0 _).mpr vault.2.2.1
   have r : Read d.inputs := by
     refine
       { vaultSize := vaultSize, core := core.symm, portfolio := portfolio.symm,
@@ -334,7 +334,7 @@ theorem works : Percolator.Vault.Audit.SetVaultMatcher.SetMatcher.Works := by
     obtain rfl | rfl := member
     · refine AccountSpec.Sat.mk (fun h => nomatch h) (fun _ => decide_eq_true signed) vault.2.1 (fun _ => ?_)
         (fun _ _ h => nomatch h) (fun off expected h => ?_) (fun _ => vault.1) (fun _ h => nomatch h)
-      · change PvOff.size ≤ UInt64.ofNat (d.inputs.acct 0).data.size
+      · change PvOff.fullSize ≤ UInt64.ofNat (d.inputs.acct 0).data.size
         rw [vaultSize]
         exact UInt64.le_refl _
       · cases h

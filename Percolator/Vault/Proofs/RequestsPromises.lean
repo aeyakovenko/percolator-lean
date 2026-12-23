@@ -250,7 +250,7 @@ theorem request_effect : Request.Effect := by
   have v := written_account d ok (d.metas[0]'(by omega)) Rec.Vault.readBytes wrote _ List.mem_cons_self live0
   have r := written_account d ok (d.metas[1]'(by omega)) Rec.Receipt.readBytes wrote _
     (List.mem_cons_of_mem _ List.mem_cons_self) live1
-  have vfit : d.vault.old.data.size = 320 := vsize
+  have vfit : d.vault.old.data.size = 352 := vsize
   have rfit : d.receipt.old.data.size = 152 := rsize
   have vafter : d.vault.after = Rec.Vault.readBytes (afterWrites d.vault.old
       [(PvOff.totalPendingShares,
@@ -360,7 +360,7 @@ theorem cancel_effect : Cancel.Effect := by
   have v := written_account d ok (d.metas[0]'(by omega)) Rec.Vault.readBytes wrote _ List.mem_cons_self live0
   have r := written_account d ok (d.metas[1]'(by omega)) Rec.Receipt.readBytes wrote _
     (List.mem_cons_of_mem _ List.mem_cons_self) live1
-  have vfit : d.vault.old.data.size = 320 := vsize
+  have vfit : d.vault.old.data.size = 352 := vsize
   have rfit : d.receipt.old.data.size = 152 := rsize
   let pending := byteArrayReadU64 d.receipt.old.data PvRecOff.pendingWithdrawShares.toNat
   let total := byteArrayReadU64 d.vault.old.data PvOff.totalPendingShares.toNat

@@ -85,7 +85,7 @@ theorem booked_open {x : Inputs (Fin 5)} {i : Fin 8}
 
 /-- A position's check reads only the vault, the eight positions and the market it looks up. -/
 theorem booked_bounded (i : Fin 8) (x : Inputs (Fin 5))
-    (vault : UInt64.ofNat (x.acct 0).data.size = PvOff.size)
+    (vault : UInt64.ofNat (x.acct 0).data.size = PvOff.fullSize)
     (size : UInt64.ofNat (x.acct 1).data.size = PflOff.size) : (booked (l := 1) i).bounded x := by
   unfold booked
   refine ⟨legFits size i _ 1 (by decide), fun active _ => ⟨legFits size i _ 1 (by decide), fun side _ => ?_⟩⟩

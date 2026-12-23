@@ -70,6 +70,8 @@ namespace PvOff
   def totalPendingShares : UInt64 := 296 -- u64 (exact sum of all receipts' pendingWithdrawShares, Bug #5)
   def ammExitEpoch       : UInt64 := 304 -- u64 (count of AMM exit arms, bumped by each Op 7, #367)
   def armedPendingShares : UInt64 := 312 -- u64 (shares queued before the current arm, still unpaid)
+  def oracleProg         : UInt64 := 320 -- Pubkey (32), the oracle adapter whose price records the vault trusts
+  def fullSize           : UInt64 := 352 -- a vault of `Percolator.Vault`; `size` is the old program's
 end PvOff
 
 namespace PvRecOff

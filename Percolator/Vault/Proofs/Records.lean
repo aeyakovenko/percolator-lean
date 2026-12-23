@@ -40,7 +40,8 @@ theorem vault_bytes :
     Vault.market5Off = PvOff.allowedMarkets + 40 ∧
     Vault.market6Off = PvOff.allowedMarkets + 48 ∧
     Vault.market7Off = PvOff.allowedMarkets + 56 ∧
-    Vault.size = PvOff.size := by decide
+    Vault.oracleProgOff = PvOff.oracleProg ∧
+    Vault.size = PvOff.fullSize := by decide
 
 theorem receipt_bytes :
     Receipt.magicOff = PvRecOff.magic ∧

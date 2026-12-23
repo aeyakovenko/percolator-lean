@@ -57,7 +57,7 @@ private def chain (free : UInt64 := 1000) (liquidation : Bool := false) (pending
     (total : UInt64 := 10000) (cranked : Bool := true) : Chain :=
   let acct (k o : Pubkey) (data : ByteArray) : ChainAcct := { key := k, lamports := 1, owner := o, data }
   let accounts : List ChainAcct :=
-    [acct vault prog (bytes PvOff.size [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.pdaBump, [bump]),
+    [acct vault prog (bytes PvOff.fullSize [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.pdaBump, [bump]),
       (PvOff.percProg, key core), (PvOff.vaultPortfolio, key pfl), (PvOff.totalShares, u64 total),
       (PvOff.ammExitEpoch, u64 since), (PvOff.withdrawDelaySlots, u64 delay),
       (PvOff.allowedMatcherProg, key amm), (PvOff.totalPendingShares, u64 pending)]),

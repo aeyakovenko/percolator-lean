@@ -72,7 +72,7 @@ def Allowed : Prop :=
   let v := d.vault.before
   let a := d.context.before
   d.metas.length = 5 ∧ 0 < d.ix.size ∧ d.vault.signed ∧ d.portfolio.writable ∧
-  IsRecord d.vault.old d.pid 320 vaultMagic ∧ v.percProg = d.core.key ∧ v.vaultPortfolio = d.portfolio.key ∧
+  IsRecord d.vault.old d.pid 352 vaultMagic ∧ v.percProg = d.core.key ∧ v.vaultPortfolio = d.portfolio.key ∧
   IsRecord d.portfolio.old d.core.key 976 portfolioMagic ∧ d.portfolio.before.matcherCtx = default ∧
   IsRecord d.context.old v.allowedMatcherProg 1856 ammMagic ∧ a.percolatorProg = v.percProg ∧ a.dex = v.dex ∧
   a.lpPfl = v.vaultPortfolio ∧

@@ -95,7 +95,7 @@ def ResumesTheAmm : Prop := ∀ r : Reopen,
 def NothingElseChanges : Prop := ∀ r : Reopen,
   (∀ k, k ≠ r.vault → k ≠ r.ammContext → r.after.acctOrEmpty k = r.c.acctOrEmpty k) ∧
   (¬ Stopping r.c r.ammContext → ∀ k, k ≠ r.vault → r.after.acctOrEmpty k = r.c.acctOrEmpty k) ∧
-  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.size.toNat → off.toNat + 8 ≤ PvOff.ammExitEpoch.toNat ∨
+  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.fullSize.toNat → off.toNat + 8 ≤ PvOff.ammExitEpoch.toNat ∨
       PvOff.ammExitEpoch.toNat + 8 ≤ off.toNat →
     word r.after r.vault off = word r.c r.vault off) ∧
   (r.after.acctOrEmpty r.vault).lamports = (r.c.acctOrEmpty r.vault).lamports ∧

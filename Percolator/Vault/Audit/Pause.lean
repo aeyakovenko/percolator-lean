@@ -148,7 +148,7 @@ def ShutOnlyReduces : Prop :=
 def NothingElseChanges : Prop := ∀ p : Pause,
   (∀ k, k ≠ p.vault → k ≠ p.ammContext → p.after.acctOrEmpty k = p.c.acctOrEmpty k) ∧
   (NeverQuotes p.c p.ammContext → ∀ k, k ≠ p.vault → p.after.acctOrEmpty k = p.c.acctOrEmpty k) ∧
-  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.size.toNat → off.toNat + 8 ≤ PvOff.ammExitEpoch.toNat ∨
+  (∀ off : UInt64, off.toNat + 8 ≤ PvOff.fullSize.toNat → off.toNat + 8 ≤ PvOff.ammExitEpoch.toNat ∨
       PvOff.ammExitEpoch.toNat + 8 ≤ off.toNat →
     word p.after p.vault off = word p.c p.vault off) ∧
   (p.after.acctOrEmpty p.vault).lamports = (p.c.acctOrEmpty p.vault).lamports ∧

@@ -20,7 +20,7 @@ open Percolator Percolator.PercolatorVault
 private theorem twoSafe {len : UInt64} {α β : Type} {n : Nat} {v r : Fin n}
     (h : Handler 2 (Fin n) len α β) (targets : ∀ i : Fin 2, h.targets i = if i = 0 then v else r)
     (distinct : (v, r) ∈ h.distinct) (vault : (v, vaultSpec) ∈ h.specs) (receipt : (r, receiptSpec) ∈ h.specs)
-    (fits : ∀ a slot b, (∀ i : Fin 2, Contract.Fits (if i = 0 then PvOff.size else PvRecOff.size).toNat
+    (fits : ∀ a slot b, (∀ i : Fin 2, Contract.Fits (if i = 0 then PvOff.fullSize else PvRecOff.size).toNat
       (h.fields i a slot b).words)) : h.toUpdateN.Safe := by
   refine h.toVerifiedHandlerN.safe (tSpecs := fun i => if i = 0 then vaultSpec else receiptSpec) ?_ ?_ ?_ ?_ ?_
   · intro i j ne
@@ -174,7 +174,7 @@ theorem cancel_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix :
         (byteArrayReadU64 (x.acct 1).data PvRecOff.shares.toNat) pending c.slot
         (byteArrayReadU64 (x.acct 1).data PvRecOff.lastAccrualSlot.toNat)
       Saw x c ms sg ix pid ∧ (∀ p ∈ (cancel c.slot).specs, p.2.Sat x p.1) ∧ x.signer 2 = true ∧
-      UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
+      UInt64.ofNat (x.acct 0).data.size = PvOff.fullSize ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.vault.toNat = x.key 0 ∧
       byteArrayReadPubkey (x.acct 1).data PvRecOff.owner.toNat = x.key 2 ∧
       pending ≤ queued ∧ x.key 0 ≠ x.key 1 ∧
@@ -237,7 +237,7 @@ theorem request_ran {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix 
       x.key 4 = byteArrayReadPubkey (x.acct 0).data PvOff.percProg.toNat ∧
       x.key 3 = byteArrayReadPubkey (x.acct 0).data PvOff.vaultPortfolio.toNat ∧
       UInt64.ofNat (x.acct 3).data.size = PflOff.size ∧
-      UInt64.ofNat (x.acct 0).data.size = PvOff.size ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
+      UInt64.ofNat (x.acct 0).data.size = PvOff.fullSize ∧ UInt64.ofNat (x.acct 1).data.size = PvRecOff.size ∧
       0 < asked ∧ asked ≤ shares ∧ shares ≤ total ∧ DEAD_PV_SHARES ≤ total - asked ∧
       byteArrayReadU64 (x.acct 1).data PvRecOff.pendingWithdrawShares.toNat = 0 ∧
       (∀ i : Fin 8, (freshLeg (l := 17) true 3 marketSpec (Pure.pure ()) c.slot i).eval x = .ok ()) ∧

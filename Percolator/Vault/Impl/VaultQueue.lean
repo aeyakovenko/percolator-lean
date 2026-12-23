@@ -19,7 +19,7 @@ open Percolator Percolator.PercolatorVault
 
 /-- A vault and a receipt of it that belongs to the signer. Accounts 0, 1, 2 of both operations. -/
 @[inline] def ownReceipt {ι : Type} {l : Nat} (vault receipt owner : ι) : Query ι l Unit := do
-  exactSize vault PvOff.size
+  exactSize vault PvOff.fullSize
   exactSize receipt PvRecOff.size
   check (← same (.field receipt PvRecOff.vault) (.account vault)) VErr.vaultMismatch
   check (← same (.field receipt PvRecOff.owner) (.account owner)) PErr.ownerMismatch

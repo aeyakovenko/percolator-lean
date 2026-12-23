@@ -84,7 +84,7 @@ def Allowed : Prop :=
   let v := d.vault.before
   let r := d.receipt.before
   17 ≤ d.ix.size ∧ d.owner.signed ∧ d.vault.writable ∧ d.receipt.writable ∧
-  IsRecord d.vault.old d.pid 320 vaultMagic ∧ IsRecord d.receipt.old d.pid 152 receiptMagic ∧
+  IsRecord d.vault.old d.pid 352 vaultMagic ∧ IsRecord d.receipt.old d.pid 152 receiptMagic ∧
   IsRecord d.portfolio.old d.core.key 976 portfolioMagic ∧ r.vault = d.vault.key ∧ r.owner = d.owner.key ∧
   v.percProg = d.core.key ∧ v.vaultPortfolio = d.portfolio.key ∧
   0 < d.asked ∧ d.asked ≤ r.shares ∧ deadShares ≤ v.totalShares.toNat - d.asked.toNat ∧
@@ -131,7 +131,7 @@ variable (d : Cancel)
 /-- Also with nothing queued; it then only restarts the reward time. -/
 def Allowed : Prop :=
   d.metas.length = 3 ∧ d.owner.signed ∧ d.vault.writable ∧ d.receipt.writable ∧
-  IsRecord d.vault.old d.pid 320 vaultMagic ∧ IsRecord d.receipt.old d.pid 152 receiptMagic ∧
+  IsRecord d.vault.old d.pid 352 vaultMagic ∧ IsRecord d.receipt.old d.pid 152 receiptMagic ∧
   d.receipt.before.vault = d.vault.key ∧ d.receipt.before.owner = d.owner.key ∧
   -- The books add up.
   d.receipt.before.pendingWithdrawShares ≤ d.vault.before.totalPendingShares

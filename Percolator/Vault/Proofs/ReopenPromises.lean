@@ -34,7 +34,7 @@ attribute [local irreducible] DslLoop.SlotTable.allSlots in
 theorem reopen_bounded (now : UInt64) : (Queue.reopen now).toUpdateN.Bounded := by
   refine (Queue.reopen now).toVerifiedHandlerN.bounded (by dsl_each decide) (fun x long sat _ => ?_)
   svm_query_bounds [Queue.reopen, reopenRead, ownAmm, Queue.exactSize]
-  have vault : UInt64.ofNat (x.acct 0).data.size = PvOff.size := by assumption
+  have vault : UInt64.ofNat (x.acct 0).data.size = PvOff.fullSize := by assumption
   refine (legs 1).allSlots_bounded _ x (fun i => freshLeg_bounded _ 1 positionMarketSpec _ now i x (by assumption)
     (fun _ => AccountSpec.check_bounded none positionMarketSpec (by decide) _) (fun e => ?_))
   have vaultFits : Query.Fits (x.extend e) (some 0) PvOff.percProg 32 := by

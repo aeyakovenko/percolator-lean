@@ -40,7 +40,7 @@ def pauseSpecs : List (Fin 5 × AccountSpec (Fin 5)) :=
 /-- The portfolio is the vault's and its authority is account 2; the matcher and its context are the ones they
     name. -/
 @[inline] def ownAmm {l : Nat} : Query (Fin 5) l Unit := do
-  exactSize 0 PvOff.size
+  exactSize 0 PvOff.fullSize
   check (← same (.owner 1) (.field 0 PvOff.percProg)) VErr.progMismatch
   check (← same (.account 1) (.field 0 PvOff.vaultPortfolio)) VErr.pflMismatch
   exactSize 1 PflOff.size

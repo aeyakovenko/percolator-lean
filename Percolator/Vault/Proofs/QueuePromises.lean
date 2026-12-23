@@ -147,7 +147,7 @@ private theorem request_effect (a : Request) : ∃ e : Effect a, e.pending = a.a
     { owner := .account 4, minSize := PflOff.size, tag := some (PflOff.magic, MAGIC_PORTFOLIO),
       errTag := PErr.invalidMagic }
   have portfolioSat := sat (3, spec) (by simp [request, spec])
-  obtain ⟨isVault, live0⟩ := record_of (c := c) (pid := pid) (size := PvOff.size) (k := a.key 0) vaultSat (at_ 0)
+  obtain ⟨isVault, live0⟩ := record_of (c := c) (pid := pid) (size := PvOff.fullSize) (k := a.key 0) vaultSat (at_ 0)
     rfl rfl
     (by rw [at_ 0]; exact size0) (size_small a (by show 0 < ms.length; omega)) rfl
   obtain ⟨isReceipt, live1⟩ := record_of (c := c) (pid := pid) (size := PvRecOff.size) (k := a.key 1) receiptSat (at_ 1)
@@ -210,7 +210,7 @@ section Read
 variable {entry : Ptr → SolanaM Unit} {a : Done entry} (e : Effect a)
 include e
 
-private theorem sizes : (a.c.acctOrEmpty (a.key 0)).data.size = 320 ∧
+private theorem sizes : (a.c.acctOrEmpty (a.key 0)).data.size = 352 ∧
     (a.c.acctOrEmpty (a.key 1)).data.size = 152 :=
   ⟨e.isVault.2.1, e.isReceipt.2.1⟩
 

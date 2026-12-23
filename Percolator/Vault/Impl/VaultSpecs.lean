@@ -14,7 +14,7 @@ open LeanSVM.Verify.VerifiedHandler (AccountSpec)
 open Percolator Percolator.PercolatorVault
 
 def vaultSpec {ι : Type} : AccountSpec ι :=
-  { writable := true, owner := .program, minSize := PvOff.size,
+  { writable := true, owner := .program, minSize := PvOff.fullSize,
     tag := some (PvOff.magic, MAGIC_PVAULT), errTag := PErr.invalidMagic }
 
 def receiptSpec {ι : Type} : AccountSpec ι :=

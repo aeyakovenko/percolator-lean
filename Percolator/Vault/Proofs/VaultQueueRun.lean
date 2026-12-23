@@ -35,7 +35,7 @@ private def chain (refreshed : UInt64 := 100) : Chain :=
   let leg := PflOff.headerSize
   let acct (k o : Pubkey) (data : ByteArray) : ChainAcct := { key := k, lamports := 1, owner := o, data }
   let accounts : List ChainAcct :=
-    [acct vault prog (bytes PvOff.size [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.percProg, key core),
+    [acct vault prog (bytes PvOff.fullSize [(PvOff.magic, u32 MAGIC_PVAULT), (PvOff.percProg, key core),
       (PvOff.vaultPortfolio, key pfl), (PvOff.totalShares, u64 10000), (PvOff.withdrawDelaySlots, u64 5)]),
     acct receipt prog (bytes PvRecOff.size [(PvRecOff.magic, u32 MAGIC_PVREC), (PvRecOff.vault, key vault),
       (PvRecOff.owner, key owner), (PvRecOff.shares, u64 2000)]),

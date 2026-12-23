@@ -3,7 +3,8 @@ import LeanSVM.Verify.TypedRecordForm
 /-!
 # Percolator.Vault.Records
 
-The vault's two records, at the bytes of `PvOff` and `PvRecOff` (proved in `Percolator.Vault.Proofs.Records`).
+The vault's two records, at the bytes of `PvOff` and `PvRecOff` (proved in `Percolator.Vault.Proofs.Records`). `oracleProg` is set once, when the
+vault is created.
 `market0` to `market7` are the eight markets the vault was created with (`PvOff.allowedMarkets`). Every byte of each
 record has a name, except the vault's bytes 6 and 7 and the receipt's 4 to 7, which are `reserved`.
 -/
@@ -42,6 +43,7 @@ svm_struct Vault unmarked where
   | totalPendingShares : u64    @ 296
   | ammExitEpoch       : u64    @ 304
   | armedPendingShares : u64    @ 312
+  | oracleProg         : pubkey @ 320
 
 svm_struct Receipt unmarked where
   | magic                 : u32    @ 0
