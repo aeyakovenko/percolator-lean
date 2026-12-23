@@ -68,8 +68,8 @@ def Call.Allowed (d : Call) : Prop :=
   -- nothing is at the address of the vault yet; SOL sent there before does not stand in the way
   AtCanonical (vaultSeeds d.dex.key) d.pid d.vault.key ∧ d.vault.writable ∧ Unused d.vault
 
-/-- 1. Exactly these calls succeed. -/
-def Works : Prop := ∀ d : Call, d.OnChain → (d.ok ↔ d.Allowed)
+/-- 1. Nothing else succeeds, whatever the chain looks like; and on Solana all of these do. -/
+def Works : Prop := ∀ d : Call, (d.ok → d.Allowed) ∧ (d.OnChain → d.Allowed → d.ok)
 
 /-- 2. The new dex, every field. The decimals are the mint's, the bump is that of the vault's one address. -/
 def ExactlyThisDex : Prop := ∀ d : Call, d.ok → d.dex.OnlyDataChanges ∧
