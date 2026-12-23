@@ -165,18 +165,10 @@ theorem header_eq (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) :
   exact ⟨h1.trans (PortfolioThen.active_sum _ _), h2.trans (PortfolioThen.active_sum _ _),
     h3.trans (PortfolioThen.active_sum _ _)⟩
 
-/-- A flat position asks for no margin, and its record says so. -/
-theorem fresh_im (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {except : List Pubkey}
-    (fresh : Fresh c p except) {l : Rec.Leg} (m : l ∈ positions c p) (other : l.market ∉ except) :
-    im l (marketAt c l.market) = l.cachedIm.toNat := by
-  by_cases flat : l.side = SIDE_FLAT
-  · have empty := ((sane.2.1 p isP).2.2.2 _ m).2.2.2.2.1.mp flat
-    unfold positions at m
-    obtain ⟨j, inside, rfl⟩ := List.mem_map.mp (List.mem_filter.mp m).1
-    have none := ((sane.2.1 _ isP).1.2.2.2 j (List.mem_range.mp inside) (.inr flat)).2.2
-    rw [none]
-    exact ite_eq_left empty
-  · exact ((fresh l m other).1 flat).2.2.symm
+/-- The recorded initial margin of a position outside the trade is the market's, also when it is flat. -/
+theorem fresh_im {except : List Pubkey} (fresh : Fresh c p except) {l : Rec.Leg} (m : l ∈ positions c p)
+    (other : l.market ∉ except) : im l (marketAt c l.market) = l.cachedIm.toNat :=
+  (fresh l m other).2.2.1.symm
 
 /-! ### One trader -/
 
@@ -235,7 +227,7 @@ theorem canPay (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (once : (
     have othersIm : (((positions c p).filter (·.market ∉ fills.map (·.market))).map
         fun l => im l (marketAt c l.market)).sum =
         (((positions c p).filter (·.market ∉ fills.map (·.market))).map (·.cachedIm.toNat)).sum :=
-      congrArg List.sum (List.map_congr_left fun l m => fresh_im sane isP ready.1 (List.mem_filter.mp m).1
+      congrArg List.sum (List.map_congr_left fun l m => fresh_im ready.1 (List.mem_filter.mp m).1
         (by simpa using (List.mem_filter.mp m).2))
     have here : (((positions c p).filter (·.market ∈ fills.map (·.market))).map (·.lockedMm.toNat)).sum =
         (fills.map fun f => (legAt c p f.market).lockedMm.toNat).sum := by

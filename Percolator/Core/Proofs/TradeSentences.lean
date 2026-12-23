@@ -1348,7 +1348,8 @@ theorem settled_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       · rw [List.mem_singleton.mp hp]
         exact done.fresh.2
     rw [market]
-    exact (fresh l old traded).1 side
+    have now := fresh l old traded
+    exact ⟨now.1 side, now.2.1, now.2.2.1⟩
 
 /-! ### Sentence 3: what it costs -/
 
@@ -1635,7 +1636,7 @@ theorem purse_split {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
         q.lockedMm.toNat ≤ q.cachedMm.toNat := by
       intro q hq
       obtain ⟨mem, out⟩ := List.mem_filter.mp hq
-      exact UInt64.le_iff_toNat_le.mp (fresh q mem (of_decide_eq_true out)).2.1
+      exact UInt64.le_iff_toNat_le.mp (fresh q mem (of_decide_eq_true out)).2.2.2.1
     revert each
     generalize (positions d.before p).filter (·.market ∉ d.fills.map (·.market)) = rest
     intro each
@@ -2503,7 +2504,7 @@ theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
             rw [cmm, locked_]
             exact UInt64.le_iff_toNat_le.mp high
         · obtain ⟨old, -⟩ := untraded_market done sane is run.trader q mem traded
-          exact UInt64.le_iff_toNat_le.mp (fresh q old traded).2.1
+          exact UInt64.le_iff_toNat_le.mp (fresh q old traded).2.2.2.1
       have equal : ((positions d.after p).map fun q => q.lockedMm.toNat).sum =
           ((positions d.after p).map fun q => q.cachedMm.toNat).sum := by
         have k1 := positionsSum (·.lockedMm)

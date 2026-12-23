@@ -79,7 +79,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
 
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
   unroll_entry_flat [askCalc, asks, w, p, positionAt, positionOf, lookCalc, offerCalc, upToDate, sideOf, creditOf,
-    MatcherRequest.flagsWord,
+    MatcherRequest.flagsWord, TradeFill.worth,
     Settle.credit, Settle.poolFunds, staleOf, isActive,
     TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue,
     Settle.shareDown,
