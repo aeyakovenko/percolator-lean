@@ -115,15 +115,15 @@ def position : View 96 Position := do
 /-- A portfolio account: ours, of the exact length, marked. -/
 def portfolioSpec {ι : Type} : AccountSpec ι :=
   { writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
-    exactSize := some Rec.Portfolio.accountSize, tag := some (0, Rec.Portfolio.marker) }
+    exactSize := some Rec.Portfolio.accountSize, tag := some (0, MAGIC_PORTFOLIO) }
 
 def dexSpec {ι : Type} : AccountSpec ι :=
-  { owner := .program, minSize := Rec.Dex.size, exactSize := some Rec.Dex.size, tag := some (0, Rec.Dex.marker) }
+  { owner := .program, minSize := Rec.Dex.size, exactSize := some Rec.Dex.size, tag := some (0, MAGIC_DEX) }
 
 /-- A market that is passed: ours, writable, of the exact length, marked. -/
 def marketSpec {ι : Type} : AccountSpec ι :=
   { owner := .program, writable := true, minSize := Rec.Market.size, exactSize := some Rec.Market.size,
-    tag := some (0, Rec.Market.marker) }
+    tag := some (0, MAGIC_MARKET) }
 
 /-! ### Settled and up to date -/
 
