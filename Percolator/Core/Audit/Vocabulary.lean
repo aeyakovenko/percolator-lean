@@ -1,4 +1,5 @@
 import Percolator.Layout
+import Percolator.Core.Audit.Plain
 import LeanSVM.Svm.Decl
 
 /-!
@@ -114,10 +115,6 @@ def dexLiabilityLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
 
 /-! ### Margin -/
 
-/-- Exact ceiling division `⌈a / d⌉` matching `mulDiv64Ceil` (0 when `a = 0` or `d = 0`). -/
-def ceilDiv (a d : Nat) : Nat :=
-  if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
-
 /-- Active open-interest word for `l.side` on `m`. -/
 def legOi (l : Leg) (m : Market) : UInt64 :=
   if l.side == SIDE_LONG then m.oiLong else m.oiShort
@@ -203,21 +200,6 @@ def dexRec (c : Chain) (k : Pubkey) : Dex := Dex.readBytes (c.acctOrEmpty k).dat
 def marketRec (c : Chain) (k : Pubkey) : Market := Market.readBytes (c.acctOrEmpty k).data
 def portfolioRec (c : Chain) (k : Pubkey) : PortfolioHeader := PortfolioHeader.readBytes (c.acctOrEmpty k).data
 
-/-- Tokens in a token account, as a natural number (so a sum excludes overflow). An account that does not belong to a
-    token program holds none, whatever its bytes say. -/
-def tokens (c : Chain) (k : Pubkey) : Nat :=
-  let a := c.acctOrEmpty k
-  if a.owner = splTokenProgId ∨ a.owner = splToken2022ProgId then a.splAmount.toNat else 0
-
-/-- From `a` to `b` only the data bytes `lo` to `hi - 1` change. The lamports change only for wrapped SOL. -/
-def OnlyBytes (lo hi : Nat) (a b : ChainAcct) : Prop :=
-  b.owner = a.owner ∧ b.data.size = a.data.size ∧ (a.splIsNative = 0 → b.lamports = a.lamports) ∧
-  ∀ i, i < lo ∨ hi ≤ i → byteArrayRead b.data i = byteArrayRead a.data i
-
-/-- Of a token account only the balance changes (data bytes 64 to 71): same mint, same owner, and nobody new may spend
-    from it. -/
-def OnlyBalance (a b : ChainAcct) : Prop := OnlyBytes 64 72 a b
-
 /-- A dex of this program. -/
 def IsDex (c : Chain) (pid k : Pubkey) : Prop :=
   (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Dex.size.toNat ∧ (dexRec c k).magic = MAGIC_DEX
@@ -231,10 +213,6 @@ def IsMarket (c : Chain) (pid dex k : Pubkey) : Prop :=
 def IsPortfolio (c : Chain) (pid dex k : Pubkey) : Prop :=
   (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = PflOff.size.toNat ∧
   (portfolioRec c k).magic = MAGIC_PORTFOLIO ∧ (portfolioRec c k).dex = dex
-
-/-- An account of SPL Token that holds tokens of this mint. -/
-def IsTokenAccount (c : Chain) (mint k : Pubkey) : Prop :=
-  (c.acctOrEmpty k).owner = splTokenProgId ∧ (c.acctOrEmpty k).data.size = 165 ∧ (c.acctOrEmpty k).splMint = mint
 
 /-! ### InitPortfolio (Op 5) as a transaction -/
 

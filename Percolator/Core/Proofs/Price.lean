@@ -847,9 +847,9 @@ theorem price_sane : Price.KeepsSane := by
   refine ⟨same.mpr h, record'.1, ?_⟩
   rw [new]
   refine ⟨rfl, rfl, rfl, rfl, rfl, id, ?_⟩
-  obtain ⟨a, b, c, e, f, g, i, _, k, l, m, n, o, p, _, lo, hi, _⟩ := limits
+  obtain ⟨a, b, c, e, f, g, i, _, k, l, m, n, o, p, _, lo, hi, _, lent, share⟩ := limits
   have near := premium_near d lo hi
-  refine ⟨a, b, c, e, f, g, i, ?_, k, l, m, n, o, p, most, near.1, near.2, fun z => ?_⟩
+  refine ⟨a, b, c, e, f, g, i, ?_, k, l, m, n, o, p, most, near.1, near.2, fun z => ?_, lent, share⟩
   · have scale : POS_SCALE.toNat = 1000000 := rfl
     change max d.mkt.before.oiLong.toNat d.mkt.before.oiShort.toNat * d.new.toNat ≤ _
     rw [scale] at notional ⊢

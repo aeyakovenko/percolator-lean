@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Accounts
 
 What a position holds, when a portfolio is up to date, and what is always true in a DEX. -/
 namespace Percolator.Core.Audit.Positions
-open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 /-! ### Words -/
 
