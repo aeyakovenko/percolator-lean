@@ -195,14 +195,14 @@ theorem Paid.live (p : Paid d t b s) (f : d.funded) :
   exact held ▸ few
 
 theorem Paid.dest (p : Paid d t b s) (f : d.funded) :
-    OnlyBalance (d.c.acctOrEmpty d.destTok.key) (d.after.acctOrEmpty d.destTok.key) ∧
+    Audit.OnlyBalance (d.c.acctOrEmpty d.destTok.key) (d.after.acctOrEmpty d.destTok.key) ∧
     (d.after.acctOrEmpty d.destTok.key).splAmount = splBalance t (b.slotPtr 3) := by
   rw [p.after]
   exact token_after (i := 3) p.nd p.paid p.writes (by decide) (.inr rfl) (by decide) (.inl ⟨rfl, rfl⟩) (p.live f).2
 
 theorem Paid.vault (p : Paid d t b s) (f : d.funded) {hi : Nat}
     (tight : hi = 129 ∨ (d.c.acctOrEmpty d.vault.key).splDelegateOpt = 0 ∧ hi = 72) :
-    OnlyBytes 64 hi (d.c.acctOrEmpty d.vault.key) (d.after.acctOrEmpty d.vault.key) ∧
+    Audit.OnlyBytes 64 hi (d.c.acctOrEmpty d.vault.key) (d.after.acctOrEmpty d.vault.key) ∧
     (d.after.acctOrEmpty d.vault.key).splAmount = splBalance t (b.slotPtr 5) := by
   rw [p.after]
   exact token_after (i := 5) p.nd p.paid p.writes (by decide) (.inl rfl) (by decide) (.inr tight) (p.live f).1
