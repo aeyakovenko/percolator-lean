@@ -130,7 +130,7 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 | Branch | Protected files that it changes | State |
 |---|---|---|
 | incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | **landed** as 24d7cf01, derived |
-| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | **landed** as 24d7cf01, derived |
+| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | allowed (section 0), lands after its derivation |
 | w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | allowed (section 0), lands after its derivation |
 | w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | allowed (section 0), lands after its derivation |
 | port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
