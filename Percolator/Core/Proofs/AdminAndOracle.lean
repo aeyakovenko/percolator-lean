@@ -507,14 +507,14 @@ theorem initDexRejectsAlreadyInitOrUnsigned_proved : InitDexRejectsAlreadyInitOr
   · obtain ⟨_, hSig, _⟩ := handleInitDex_spec S.bounds hRun
     exact hNotSg hSig
 
-private abbrev initDexAccts : List ChainAcct := [freshDexAcct, initAdminAcct, abiMintAcct]
-private abbrev initDexChain : Chain := WitnessAuto.mkChain 1 initDexAccts
+abbrev initDexAccts : List ChainAcct := [freshDexAcct, initAdminAcct, abiMintAcct]
+abbrev initDexChain : Chain := WitnessAuto.mkChain 1 initDexAccts
 private abbrev initDexInitAccts : List ChainAcct := [openDexAcct, initAdminAcct, abiMintAcct]
 private abbrev initDexInitChain : Chain := WitnessAuto.mkChain 1 initDexInitAccts
-private abbrev initDexMs : List TxAccMeta :=
+abbrev initDexMs : List TxAccMeta :=
   initDexMetas abiDexKey abiWOwnerKey abiWMintKey abiVaultKey splTokenProgId systemProgId
 
-private theorem initDex_setup (sg : List Pubkey) :
+theorem initDex_setup (sg : List Pubkey) :
     LocalTxSetup initDexChain initDexMs sg validInitDexIx abiVaultPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
@@ -522,7 +522,7 @@ private theorem initDexInit_setup :
     LocalTxSetup initDexInitChain initDexMs [abiWOwnerKey] validInitDexIx abiVaultPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
-private theorem initDex_live : Live initDexChain initDexMs := by
+theorem initDex_live : Live initDexChain initDexMs := by
   intro k _ a hA
   unfold initDexChain WitnessAuto.mkChain at hA
   simp only [initDexAccts, List.find?_cons, List.find?_nil] at hA
@@ -550,7 +550,7 @@ private theorem initDex_handle_ok :
       (serializeTx initDexChain initDexMs [abiWOwnerKey] validInitDexIx abiVaultPid)) = true := by
   decide +kernel
 
-private theorem initDex_dispatch_ok :
+theorem initDex_dispatch_ok :
     coreOk initDexChain abiVaultPid initDexMs [abiWOwnerKey] validInitDexIx = true := by
   have hEq := dispatch_initDex_eq (initDex_setup [abiWOwnerKey]) (by decide) (by decide)
   unfold coreOk
