@@ -37,6 +37,7 @@
   `Percolator.Oracle.Impl.EwmaDsl` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
 -/
 import Percolator.Oracle.Impl.EwmaDsl
+import Percolator.Oracle.Impl.EwmaInitDsl
 
 namespace Percolator.EwmaOracle
 
@@ -44,10 +45,17 @@ open LeanSVM
 open LeanSVM.Input
 open Percolator
 
+def init (input : Ptr) : SolanaM Unit := do
+  let (_, _, ix, _) ← parseIxOnly input
+  SolanaM.require (ix.len >= 2) Err.invalidInstructionData
+  let kind ← loadU8 ix.ptr 1
+  unroll_entry [LeanSVM.Verify.CheckedDispatch.selectOp] (LeanSVM.Verify.CheckedDispatch.selectOp
+    [((0 : UInt8), initOraclePlain), (1, initOracleSettle)] Err.invalidInstructionData kind input)
+
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
     (LeanSVM.Verify.CheckedDispatch.dispatchRows
-      [(0, handleInitEwmaOracle), (1, handleCrank), (2, handleTriggerSettle)]
+      [(0, init), (1, handleCrank), (2, handleTriggerSettle)]
       PErr.invalidInstruction input)
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

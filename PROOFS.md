@@ -324,9 +324,9 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | GovernanceModule | [`LockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`Vote.OnlyIf`, `Vote.Effect`](Percolator/Governance/Audit/Vote.lean), [`UnlockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`UnlockCoins.Works`](Percolator/Governance/Audit/Lock.lean), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L89), [`OpenRealm.WhoCan`, `OpenRealm.Effect`](Percolator/Governance/Audit/OpenRealm.lean) |
 | IncentivesModule | [`Claim.OnlyIf`, `Claim.Works`, `Claim.Effect`](Percolator/Incentives/Audit/Claim.lean), [`OpenPool.OnlyIf`, `OpenPool.Effect`](Percolator/Incentives/Audit/OpenPool.lean), [`PoolsKept`, `ClaimsWithinSchedule`, `NoApplyTwice`](Percolator/Incentives/Audit/History.lean), [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L39) |
 | OracleAdapter | [`oracleAdapter_crank_respects_pin_and_auth`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L359), [`oracleAdapter_init_pins_feed_and_market`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L442) |
-| EwmaOracle | [`ewmaOracle_crank_price_clamp_and_horizon`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L52), [`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L90) |
+| EwmaOracle | [`ewmaOracle_crank_price_clamp_and_horizon`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L52), [`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L66) |
 | Matcher | [`matcher_init_pins_authorities`](Percolator/Verify/TypedMatcherSpecs.lean#L66), [`matcher_match_return_header_and_bounds`](Percolator/Verify/TypedMatcherSpecs.lean#L233) |
-| LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L37), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L50), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L178) |
+| LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L37), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L50), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L154) |
 | Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L31), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L37), [`invokeMatcher_bundle_frame`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L690), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1449) |
 | Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3075), [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3100), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3120), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1205), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1219) |
 
@@ -337,13 +337,12 @@ under their own explicit premises. Those premises include the per-handler hypoth
   and `CancelAll` included.
 - **IncentivesModule.** One declared handler per opcode, each proved against its promises in
   [`Incentives/Audit`](Percolator/Incentives/AUDIT.md); the certified leaf lifts the claim statement.
-- **EwmaOracle init.** [`ewmaOracle_init_pins_authorities`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L65) lists checks a successful
-  init made on the **pre-state** (signed, writable, program-owned, exactly sized, unused config; executable
-  Percolator program; oracle PDA; active market whose oracle authority is the PDA). It says nothing about the
-  fields the final state holds. Crank and settlement are stated in
+- **EwmaOracle init.** [`Audit/EwmaInit.lean`](Percolator/Oracles/Audit/EwmaInit.lean): an Init succeeds exactly
+  when allowed, and writes the whole record. No instruction checks who owns a feed account.
+  Crank and settlement are stated in
   [`Audit/EwmaCrank.lean`](Percolator/Oracles/Audit/EwmaCrank.lean), [`Audit/EwmaSettle.lean`](Percolator/Oracles/Audit/EwmaSettle.lean)
   and [`Audit/EwmaLatch.lean`](Percolator/Oracles/Audit/EwmaLatch.lean); a settle price is final over every history
-  ([`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L90)).
+  ([`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L66)).
 - **RewardModule claim.** [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50) states the bid and claim
   checks on the parsed accounts. A claim requires the settled epoch and a receipt bound to the signing
   bidder, configuration, epoch key and epoch ID. The quote vault key must match the configuration.
@@ -352,7 +351,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
   mirrors of the on-chain scan.
 - **OracleAdapter hybrid horizon** ([`oracleAdapter_hybrid_ah_horizon_bounded`](Percolator/Verify/TypedCompanionFixes.lean#L108)) is
   helper-level: it is not linked to Core's `lastOracleSlot` or to wind-down.
-- **LimitMatcher OCO.** [`limitMatcher_oco_fill_cancels_sibling`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L189) only shows that an
+- **LimitMatcher OCO.** [`limitMatcher_oco_fill_cancels_sibling`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L165) only shows that an
   inactive slot does not fill. For the linked write, see [`limitMatcher_oco_fill_decrement`](Percolator/Verify/PromiseLimitBook.lean#L205).
 
 The insurance ledger refinement
@@ -544,7 +543,7 @@ machine outcome with the literal type of one Layer 0 theorem, so it is exactly a
 | `GovernanceModule` | `governance_module.so` | `30,688` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | [`certified_governanceModule_castVote_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L78), [`certified_governanceModule_close_record_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L87), [`certified_governanceModule_lock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L40), [`certified_governanceModule_unlock_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L47), [`certified_governanceModule_openRealm_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L32), [`certified_governanceModule_propose_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L69), [`certified_governanceModule_finalize_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L94), [`certified_governanceModule_veto_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L103), [`certified_governanceModule_close_escrow_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L55), [`certified_governanceModule_close_proposal_sound`](Percolator/Verify/TypedCertifiedGovernanceModule.lean#L62) |
 | `IncentivesModule` | `incentives_module.so` | `66,976` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | [`certified_incentivesModule_claimEpoch_sound`](Percolator/Verify/TypedCertifiedIncentivesModule.lean#L71) |
 | `OracleAdapter` | `oracle_adapter.so` | `25,216` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | [`certified_oracleAdapter_init_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L34), [`certified_oracleAdapter_crank_sound`](Percolator/Verify/TypedCertifiedOracleAdapter.lean#L24) |
-| `EwmaOracle` | `ewma_oracle.so` | `65,184` | [`TypedCertifiedEwmaOracle`](Percolator/Verify/TypedCertifiedEwmaOracle.lean) | [`certified_ewmaOracle_init_pins_authorities`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L26), [`certified_ewmaOracle_crank_sound`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L40) |
+| `EwmaOracle` | `ewma_oracle.so` | `72,904` | [`TypedCertifiedEwmaOracle`](Percolator/Verify/TypedCertifiedEwmaOracle.lean) | [`certified_ewmaOracle_init_sound`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L28), [`certified_ewmaOracle_crank_sound`](Percolator/Verify/TypedCertifiedEwmaOracle.lean#L40) |
 | `Matcher` | `matcher.so` | `12,152` | [`TypedCertifiedMatcher`](Percolator/Verify/TypedCertifiedMatcher.lean) | [`certified_matcher_config_requires_authority`](Percolator/Verify/TypedCertifiedMatcher.lean#L36), [`certified_matcher_quote_bounds`](Percolator/Verify/TypedCertifiedMatcher.lean#L77) |
 | `LimitMatcher` | `limit_matcher.so` | `26,136` | [`TypedCertifiedLimitMatcher`](Percolator/Verify/TypedCertifiedLimitMatcher.lean) | [`certified_limitMatcher_cancel_clears_slot`](Percolator/Verify/TypedCertifiedLimitMatcher.lean#L26) |
 | `EvilMatcher` | `evil_matcher.so` (test fixture) | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | [`certified_evilMatcher_refines_runEntry`](Percolator/Verify/TypedCertifiedEvilMatcher.lean#L27), [`certified_evilMatcher_unknown_attackMode_rejects`](Percolator/Verify/TypedCertifiedEvilMatcher.lean#L36) (direct ABI) |

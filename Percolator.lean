@@ -197,7 +197,6 @@ import Percolator.Audit.ExitStepReadback
 import Percolator.Audit.ExitStepChain
 import Percolator.Audit.ExitStepQueueChains
 import Percolator.Audit.Program
-import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Audit.ProgramInstancesMatchers
 import Percolator.Verify.ClaimHaircut
 import Percolator.Verify.InsFirstDeposit
