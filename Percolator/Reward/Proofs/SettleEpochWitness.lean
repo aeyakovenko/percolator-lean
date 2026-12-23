@@ -134,10 +134,9 @@ theorem burns : burning.ok ∧ burning.epoch.before.totalBids = 100 ∧ burning.
   have run := of_run burning 1 burning_run
   exact ⟨run.1, burning_bids, burning_paid, run.2⟩
 
-/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds, and the premise of
-    `TokensAreBurned`. -/
-theorem ready : burning.Grants ∧ burning.TokensReady ∧ burning.mint.old.lamports ≠ 0 := by
-  refine ⟨fun _ => ?_, fun _ => ?_, by decide +kernel⟩
+/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds. -/
+theorem ready : burning.Grants ∧ burning.TokensReady := by
+  refine ⟨fun _ => ?_, fun _ => ?_⟩
   · refine ⟨?_, by decide +kernel, by decide +kernel⟩
     change metaIsWritable bidMetas wMint = true
     decide +kernel

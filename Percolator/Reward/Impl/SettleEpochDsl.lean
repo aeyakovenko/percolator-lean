@@ -50,9 +50,11 @@ open Settle LeanSVM.Verify.Query in
   check (← same (.account escrow) (.field config Rec.Reward.targetEscrowOff)) RErr.vaultMismatch
   check (← same (.account mint) (.field config Rec.Reward.targetMintOff)) RErr.mintMismatch
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
+  let total ← word epoch Rec.Epoch.totalBidsOff
+  check (total == 0 || (← lamports mint) != 0) Err.accountNotRentExempt
   return { pot := ← word epoch Rec.Epoch.potOff
            virtBids := ← word epoch Rec.Epoch.virtBidsOff
-           total := ← word epoch Rec.Epoch.totalBidsOff
+           total
            endSlot := ← word epoch Rec.Epoch.endSlotOff
            rate := ← word config Rec.Reward.rateOff
            rollover := ← word config Rec.Reward.rolloverOff

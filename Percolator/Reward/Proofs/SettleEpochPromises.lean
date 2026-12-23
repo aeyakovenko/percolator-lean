@@ -65,6 +65,7 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
       epoch := ⟨record _ _ r.epochSat rfl epoch _ r.named.epoch _ _ epochSize epochTag, ?_, ?_, ?_⟩
       accounts := ⟨?_, ?_, token⟩
       escrow := ⟨?_, ?_, ?_⟩
+      mintLive := fun some_ => ?_
       authority := ?_
       room := ⟨total ▸ virt ▸ r.priced.sum, rolled, owed⟩ }
   · have all : d.metas.take 6 = d.metas := List.take_of_length_le (Nat.le_of_eq r.six)
@@ -113,6 +114,12 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     exact Nat.le_trans size (by
       rw [UInt64.toNat_ofNat']
       exact Nat.mod_le _ _)
+  · change (d.c.acctOrEmpty d.mint.key).lamports ≠ 0
+    rw [← r.named.mint, ← r.saw.acct]
+    refine r.read.mintLive.resolve_left fun none => some_ ?_
+    change epTotalBids (d.epochData d.c) = 0
+    rw [← r.epochData]
+    exact none
   · have valid := (Bool.and_eq_true_iff.mp r.address).2
     rw [← r.named.config, ← r.named.authority, ← r.saw.program]
     change _ = true
@@ -211,8 +218,9 @@ theorem burnsTheBids : BurnsTheBids := by
     exact shape
 
 theorem tokensAreBurned : TokensAreBurned := by
-  intro d ok some_ mintLive
+  intro d ok some_
   have A := allowed d ok
+  have mintLive := A.mintLive some_
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨_, total, _⟩ := r.fields
   obtain ⟨c₁, mem, inv, mem', wrote, presents, accepted, answered⟩ := r.took (by

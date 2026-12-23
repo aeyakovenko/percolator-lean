@@ -42,11 +42,19 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
   have escrow : d.escrow.key = rewTargetEscrow (d.cfgData d.c) := A.accounts.1
   have mint : d.mint.key = rewTargetMint (d.cfgData d.c) := A.accounts.2.1
   have token : d.token.key = splTokenProgId := A.accounts.2.2
+  have mintAcct : (x.acct Settle.mint).lamports = d.mint.old.lamports := by
+    rw [saw.acct, named.mint]
+    rfl
+  have live' : (epTotalBids (d.epochData d.c) == 0 || (x.acct Settle.mint).lamports != 0) = true := by
+    rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, mintAcct]
+    by_cases none : d.epoch.before.totalBids = 0
+    · exact Or.inl none
+    · exact Or.inr (A.mintLive none)
   unfold settleRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   simp only [cfg, epoch, named.config, named.epoch, named.escrow, named.mint, named.token]
   refine ⟨mode, live, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow,
-    decide_eq_true mint, ?_, rfl⟩
+    decide_eq_true mint, ?_, (x.acct Settle.mint).lamports, rfl, live', rfl⟩
   rw [token]
   exact (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mpr rfl
 

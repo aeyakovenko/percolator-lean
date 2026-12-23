@@ -78,6 +78,8 @@ structure Call.Allowed (d : Call) : Prop where
   accounts : d.escrow.key = d.config.before.targetEscrow ∧ d.mint.key = d.config.before.targetMint ∧
     d.token.key = splTokenProgId
   escrow : d.escrow.old.lamports ≠ 0 ∧ d.escrow.old.owner = splTokenProgId ∧ 165 ≤ d.escrow.old.data.size
+  /-- When tokens were bid, the mint has lamports: a mint without them would be gone after the transaction. -/
+  mintLive : d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0
   authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩,
     ⟨⟨pubkeyToBytes d.config.key⟩⟩, ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true
   /-- The bids and the reserve bid, the rollover and what is owed all stay within 64 bits. -/
@@ -115,9 +117,8 @@ def BurnsTheBids : Prop := ∀ d : Call, d.ok →
     [(d.escrow.key, true, false), (d.mint.key, true, false), (d.authority.key, false, true)]
     (8 :: u64ToLeBytes d.epoch.before.totalBids)
 
-/-- 5. All the tokens bid leave the escrow and the supply. A mint always has lamports, which the model does not
-    know. -/
-def TokensAreBurned : Prop := ∀ d : Call, d.ok → d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0 →
+/-- 5. All the tokens bid leave the escrow and the supply. -/
+def TokensAreBurned : Prop := ∀ d : Call, d.ok → d.epoch.before.totalBids ≠ 0 →
   Burned d.c d.after d.mint.key d.escrow.key d.authority.key d.epoch.before.totalBids
 
 /-- 6. The epoch becomes settled, and records what the bidders are owed. -/

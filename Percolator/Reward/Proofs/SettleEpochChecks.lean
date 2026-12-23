@@ -25,6 +25,7 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
   escrow : x.key Settle.escrow = rewTargetEscrow (x.acct Settle.config).data
   mint : x.key Settle.mint = rewTargetMint (x.acct Settle.config).data
   token : x.key Settle.token = splTokenProgId
+  mintLive : epTotalBids (x.acct Settle.epoch).data = 0 ∨ (x.acct Settle.mint).lamports ≠ 0
   read : a = { pot := epQuotePot (x.acct Settle.epoch).data,
                virtBids := epVirtBids (x.acct Settle.epoch).data,
                total := epTotalBids (x.acct Settle.epoch).data,
@@ -36,8 +37,12 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
 
 theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval x = .ok a) : Checked x a := by
   dsl_unpack settleRead at h
-  obtain ⟨burnMode, open_, current, parent, unsettled, escrow, mint, token, rfl⟩ := h
-  exact ⟨burnMode, open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, rfl⟩
+  obtain ⟨burnMode, open_, current, parent, unsettled, escrow, mint, token, _, held, live, rfl⟩ := h
+  cases held
+  refine ⟨burnMode, open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, ?_,
+    rfl⟩
+  rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at live
+  exact live
 
 /-- The rate the handler computes is the one of the promises. -/
 def newRate (pot virtBids total rate : Nat) : Nat :=
