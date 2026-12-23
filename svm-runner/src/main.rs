@@ -12,6 +12,8 @@ mod core_trade_tests;
 mod core_runtime_tests;
 #[cfg(test)]
 mod core_market_tests;
+#[cfg(test)]
+mod core_reward_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;

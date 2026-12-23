@@ -21935,6 +21935,10 @@ mod insurance_deposit_tests;
 mod insurance_exit_tests;
 
 #[cfg(test)]
+#[path = "insurance_runtime_tests.rs"]
+mod insurance_runtime_tests;
+
+#[cfg(test)]
 #[path = "ewma_crank_tests.rs"]
 mod ewma_crank_tests;
 

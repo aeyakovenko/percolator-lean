@@ -3,7 +3,7 @@ use super::*;
 use crate::new_market::{ix_new_market, Terms};
 use crate::world::*;
 
-fn sol_ix(from: Address, to: Address, lamports: u64) -> Instruction {
+pub(crate) fn sol_ix(from: Address, to: Address, lamports: u64) -> Instruction {
     let data = [&2u32.to_le_bytes()[..], &lamports.to_le_bytes()].concat();
     Instruction {
         program_id: SYSTEM_PROGRAM_ID,
@@ -144,8 +144,7 @@ fn a_token_program_that_does_nothing() {
 
 /// Each account of the program is too short or too long, with the right bytes as far as it goes. The program says no;
 /// it does not crash. (#235)
-#[test]
-fn accounts_of_a_wrong_length() {
+fn a_wrong_length(op: u8) {
     let mut w = World::new();
     let admin = w.admin.insecure_clone();
     let btc = w.market_with(&Terms { insurance_auth: admin.pubkey(), buffer_auth: admin.pubkey(), ..w.terms() });
@@ -184,20 +183,49 @@ fn accounts_of_a_wrong_length() {
         w.trade_ix(btc, &ann, &bob, U, 0),
     ];
     let keys = [&ann.kp, &bob.kp, &admin, &new_dex, &new_market, &new_portfolio];
-    for ix in all {
-        let signers: Vec<&Keypair> = keys.iter().copied()
-            .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
-        for meta in &ix.accounts {
-            let Some(right) = w.svm.get_account(&meta.pubkey).filter(|a| a.owner == w.core) else { continue };
-            for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
-                let mut wrong = right.clone();
-                wrong.data.resize(length, 0);
-                w.svm.set_account(meta.pubkey, wrong).unwrap();
-                let error = w.send(ix.clone(), &signers).expect_err(&format!("Op {}, {length} bytes", ix.data[0]));
-                assert!(error.contains("InvalidAccountData"), "Op {}, {length} bytes: {error}", ix.data[0]);
-            }
-            w.svm.set_account(meta.pubkey, right).unwrap();
+    let ix = all.into_iter().find(|ix| ix.data[0] == op).unwrap();
+    let signers: Vec<&Keypair> = keys.iter().copied()
+        .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
+    let mut tried = 0;
+    for meta in &ix.accounts {
+        let Some(right) = w.svm.get_account(&meta.pubkey).filter(|a| a.owner == w.core) else { continue };
+        for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
+            let mut wrong = right.clone();
+            wrong.data.resize(length, 0);
+            w.svm.set_account(meta.pubkey, wrong).unwrap();
+            let error = w.send(ix.clone(), &signers).expect_err(&format!("{length} bytes"));
+            assert!(error.contains("InvalidAccountData"), "{length} bytes: {error}");
+            tried += 1;
         }
+        w.svm.set_account(meta.pubkey, right).unwrap();
     }
+    assert!(tried > 0);
     w.check();
+}
+
+macro_rules! accounts_of_a_wrong_length {
+    ($($name:ident $op:literal)*) => { $(#[test] fn $name() { a_wrong_length($op); })* };
+}
+accounts_of_a_wrong_length! {
+    wrong_length_op_00_init_dex 0
+    wrong_length_op_02_create_market 2
+    wrong_length_op_04_update_oracle 4
+    wrong_length_op_05_init_portfolio 5
+    wrong_length_op_06_deposit 6
+    wrong_length_op_07_withdraw 7
+    wrong_length_op_08_deposit_insurance 8
+    wrong_length_op_09_withdraw_insurance 9
+    wrong_length_op_10_refresh 10
+    wrong_length_op_11_trade 11
+    wrong_length_op_12_liquidate 12
+    wrong_length_op_13_clear 13
+    wrong_length_op_14_wind_down 14
+    wrong_length_op_16_resolve 16
+    wrong_length_op_17_claim 17
+    wrong_length_op_19_close_portfolio 19
+    wrong_length_op_21_claim_reward 21
+    wrong_length_op_22_set_matcher 22
+    wrong_length_op_24_deposit_buffer 24
+    wrong_length_op_25_withdraw_buffer 25
+    wrong_length_op_26_close_market 26
 }

@@ -77,7 +77,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | bug | what went wrong | what fails now |
 |---|---|---|
 | mainnet (test 15) | a closed portfolio was used again in the same transaction | story closed_and_used_again_in_one_transaction |
-| #235 | an account that is too short crashed the program | story accounts_of_a_wrong_length (it already found the spike of Op 11 taking a DEX of 81 bytes). Core only; the Vault part waits |
+| #235 | an account that is too short crashed the program | stories wrong_length_op_*, accounts_of_a_wrong_length (reward, insurance) (it already found the spike of Op 11 taking a DEX of 81 bytes). The Vault part waits |
 | #265 | one side of a healthy hedge was taken over | NOT YET: takeover story, tests 4 and 5 of tests-at-the-switch.md. Its second half too: a gain at an old price does not hold a takeover off |
 | #336 | others paid for a loss that the owner's gains cover | story one_side_of_a_hedge. If the losers have not paid yet, it still happens: record one_side_of_a_hedge_before_the_loser_pays, the user decides. "Taken over in time" is NOT YET: takeover story |
 | #338 | the healthy side of a hedge was taken over | NOT YET: takeover story, the healthy side is refused and the losing side is taken |
@@ -129,20 +129,20 @@ Parts of the tests that were read, and of the real bugs, that no proved promise 
 | the parts about the insurance pool and the reward program | 16 (d, g), 17, 30 (part 8), 44 | those programs on the new Core |
 | all sentences of Trade | 02 to 07, 10, 16, 18, 20, 23, 30, 38, 53, 97 | the proofs of text v10 on the real row |
 | one chain through the real Core: pay into the pool, request, wait, take out, paid by the pool's address, for both kinds of pool | 13, 32, 68 | the new insurance program |
-| InitPool at an address that already holds SOL; close a receipt, send SOL back and pay in again in one transaction | 44, 15 (a, b) | the new insurance program |
-| accounts of a wrong length: the pool, and the escrow of the reward | 99 | those programs on the new Core |
 | a sentence that an allowed InitPool succeeds (only "creates" and "refuses" exist) | 60 | w272 |
 | a terminal market from its first price to the paid winner, through the real EWMA oracle | 41 | branch ewma-init |
 | pay in, buy from one book, sell to another, take out, in one transaction | 19 | Op 23, branch propamm |
+
+The three tests in insurance_runtime_tests.rs run on the old Core, because the insurance program still reads the old records. They move to the new Core together with insurance_deposit_tests.rs.
 
 ## Something real stays: becomes a story or a spot check
 
 | test | covered by, or what stays |
 |---|---|
 | boring_12_matcher_amm_single_signer_fills | Op 23 with the real PropAmm: story a_prop_amm_fills_at_its_price (both directions, only the taker signs, the maker withdraws the gain) |
-| boring_15_security_revival_and_dirty_init_regressions | WRITTEN: closed_and_used_again_in_one_transaction, a_closed_market_is_not_used_again, a_new_record_starts_clean (old bytes do not matter: NewPfl.Effect), accounts_of_a_wrong_length (one byte too many). Dirty receipts: Deposit.ReceiptIsTheOwners. More shares than the pool has: WithdrawRejectsInvalidCall |
-| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | WRITTEN: sol_waits_at_the_address_of_the_vault. Wind-down after a shortfall: Portfolio.OthersInTheMarket; funding: Price.Works; reward address: InitReward.MarketPaysThisReward; linked orders: LimitBook.LinksAreMutual, Place.Allowed. The pool part: see "Still needed" |
-| boring_99_issue235_short_account_guards | WRITTEN for the Core: accounts_of_a_wrong_length, now with every operation that has a row. Reward, insurance: see "Still needed"; the Vault part waits |
+| boring_15_security_revival_and_dirty_init_regressions | WRITTEN: closed_and_used_again_in_one_transaction, a_closed_market_is_not_used_again, a_new_record_starts_clean (old bytes do not matter: NewPfl.Effect), wrong_length_op_* (one byte too many). A receipt in one transaction: WRITTEN, a_closed_receipt_is_not_used_again. Dirty receipts: Deposit.ReceiptIsTheOwners. More shares than the pool has: WithdrawRejectsInvalidCall |
+| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | WRITTEN: sol_waits_at_the_address_of_the_vault. Wind-down after a shortfall: Portfolio.OthersInTheMarket; funding: Price.Works; SOL at the address of a pool: WRITTEN, sol_waits_at_the_address_of_the_pool; reward address: InitReward.MarketPaysThisReward; linked orders: LimitBook.LinksAreMutual, Place.Allowed |
+| boring_99_issue235_short_account_guards | WRITTEN: one test for each Core operation (wrong_length_op_*), the reward (core_reward_tests.rs) and the insurance (insurance_runtime_tests.rs); the Vault part waits |
 
 ## Go when the takeover stories run (Op 12, mode 1)
 
