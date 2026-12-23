@@ -3,8 +3,13 @@
 
 Read from the code: the ops of each program, and whether the deployed handler is declared from the input on. That
 means `dsl_entry` or `.entry`, with no code in front that unpacks accounts. A handler may read a byte of the
-instruction to pick one of several declared entries. The other columns of OPS.md are kept by hand.
+instruction to pick one of several declared entries. A declared handler has an older form if its type is one that
+lean-svm#210 removes. The other columns of OPS.md are kept by hand.
+
+It also writes the lines that a human has to read, for each source folder with only finished ops: the code that its
+deployed programs import, and the promises in its Audit folder.
 """
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -16,11 +21,20 @@ PROGRAMS = {
     'Incentives': 'IncentivesModule', 'Vault': 'PercolatorVault', 'Reward': 'RewardModule',
     'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'Matcher',
     'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitMatcher'}
-ENTRY = re.compile(r'\bdsl_entry\b|\.entry(?:Timed)?\b')
+FOLDERS = {
+    'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
+    'Vault': ['Vault'], 'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
+    'Matchers': ['PropAmm', 'OracleAmm', 'LimitMatcher']}
+# programs whose opcode table is not in the program's module
+TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
+ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
+OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
+                 r'|BranchHandler\w+|CpiUpdate2?)(?![\w.])')
 START = re.compile(r'^(?:@\[[^\]]*\]\s*)?(?:private |noncomputable )*(?:def|abbrev|theorem|structure|namespace|end|open'
                    r'|instance|inductive|section|set_option|svm_\w+)\b[ \t]*(\S*)', re.M)
 AUTO = re.compile(r'(?s)<!-- totals -->.*?<!-- end -->')
+READ = re.compile(r'(?s)<!-- lines -->.*?<!-- end lines -->')
 
 
 def sources(module):
@@ -73,8 +87,20 @@ def declared(name, defs, depth=0):
     if ENTRY.search(body):
         return True
     # a choice between entries: `(KIND, entry)` in a table, or a plain call
-    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
+    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly \d+ (\w+)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
     return bool(calls) and all(c in defs and declared(c, defs, depth + 1) for c in calls)
+
+
+def older(name, defs, depth=0):
+    """Does the handler, or one that it names, have a type of an older form?"""
+    for text in defs.get(name, []):
+        head = re.split(r':=|\bwhere\b', text, maxsplit=1)
+        if OLD.search(head[0]):
+            return True
+        names = set(re.findall(r'\w+', head[-1])) - {name}
+        if depth < 3 and 'SolanaM' in head[0] and any(older(n, defs, depth + 1) for n in names):
+            return True
+    return False
 
 
 def from_code():
@@ -84,17 +110,56 @@ def from_code():
     for program, module in PROGRAMS.items():
         files = sources(module)
         defs = definitions(files, module)
-        for op, handler in rows_of(files[module], codes).items():
-            out[program, op] = declared(handler, defs)
+        for op, handler in rows_of(files[TABLES.get(program, module)], codes).items():
+            out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
+
+
+def size(modules):
+    return sum(len((ROOT / 'Percolator' / (m.replace('.', '/') + '.lean')).read_text(encoding='utf-8').splitlines())
+               for m in modules)
+
+
+def to_read():
+    """For each folder: the modules of its programs' code, promises and proofs."""
+    every = {'.'.join(f.relative_to(ROOT / 'Percolator').with_suffix('').parts)
+             for f in (ROOT / 'Percolator').rglob('*.lean')}
+    out = {}
+    for folder, programs in FOLDERS.items():
+        code = {f for p in programs for f in sources(PROGRAMS[p])
+                if not re.search(r'\b(Audit|CrossAudit|Proofs|Verify)\b', f)}
+        promises, proofs = ({f for f in every if re.match(rf'{folder}\.({part})\b', f)}
+                            for part in ('Audit|CrossAudit', 'Proofs'))
+        out[folder] = code, promises, proofs
+    return out
+
+
+def lines_table(done, ops):
+    """`done` and `ops`: number of ops by program."""
+    out = ['| Programs | Done | Code | Promises |', '|---|---:|---:|---:|']
+    finished = []
+    for folder, modules in to_read().items():
+        full, of = (sum(n[p] for p in FOLDERS[folder]) for n in (done, ops))
+        numbers = 'in transition | in transition'
+        if full == of:
+            numbers = f'{size(modules[0]):,} | {size(modules[1]):,}'
+            finished.append(modules)
+        out.append(f'| {", ".join(FOLDERS[folder])} | {full} of {of} | {numbers} |')
+    if finished:
+        code, promises, proofs = (size(set().union(*part)) for part in zip(*finished))
+        out += [f'| **All finished** | | **{code:,}** | **{promises:,}** |', '',
+                f'For comparison, their proofs, which nobody has to read: {proofs:,} lines.']
+    else:
+        out += ['', 'No program is finished yet, so there is no number yet.']
+    return '<!-- lines -->\n' + '\n'.join(out) + '\n<!-- end lines -->'
 
 
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
-    lines, seen, full, half, errors = text.split('\n'), set(), 0, 0, []
+    lines, seen, done, old, half, errors = text.split('\n'), set(), Counter(), 0, 0, []
     for i, line in enumerate(lines):
         cells = [c.strip() for c in line.strip('|').split('|')]
-        if not line.startswith('|') or cells[0].rsplit(' ', 1)[0] not in PROGRAMS:
+        if not line.startswith('|') or not re.fullmatch(rf'({"|".join(PROGRAMS)}) \d+', cells[0]):
             continue
         program, op = cells[0].rsplit(' ', 1)
         key = program, int(op)
@@ -102,23 +167,28 @@ def main():
             errors.append(f'{cells[0]}: twice in OPS.md, or not in the program')
             continue
         seen.add(key)
-        now = 'yes' if code[key] else ('no' if cells[2] == 'yes' else cells[2])
+        now = code[key] or ('no' if cells[2].startswith('yes') else cells[2])
         if now != cells[2]:
             errors.append(f'{cells[0]}: OPS.md says "{cells[2]}", the code says "{now}"')
             cells[2] = now
             lines[i] = '| ' + ' | '.join(cells) + ' |'
         counts = cells[3] != 'in main' and not cells[4].startswith('not')  # green, and no second handler beside it
-        full += now == 'yes' and counts
+        done[program] += now == 'yes' and counts
+        old += now == 'yes, older form' and counts
         half += now == 'accounts by hand' and counts
+    full = sum(done.values())
     errors += [f'{p} {op}: missing in OPS.md' for p, op in sorted(set(code) - seen)]
-    totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done**, and {half} more run a declared handler '
-              f'that still gets its accounts from code by hand.\n<!-- end -->')
-    new = AUTO.sub(lambda _: totals, '\n'.join(lines))
+    totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
+              f'{old} more are declared from the input on, but in an older handler form.\n'
+              f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
+    read = lines_table(done, Counter(p for p, _ in code))
+    new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
     if '--write' in sys.argv:
         DOC.write_text(new, encoding='utf-8')
     elif new != '\n'.join(lines):
-        errors.append('the totals in OPS.md are old')
-    print('\n'.join(errors) or f'OPS.md OK: {full} done, {half} accounts by hand, {len(code)} ops')
+        errors.append('the totals or the lines to read in OPS.md are old')
+    print('\n'.join(errors) or f'OPS.md OK: {full} done, {old} in an older form, {half} accounts by hand, '
+          f'{len(code)} ops')
     return bool(errors) and '--write' not in sys.argv
 
 

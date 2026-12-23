@@ -1,7 +1,6 @@
 import LeanSVM.Verify.Simd0460Bridge
 import Percolator.Core.Impl.InitOpsDsl
 import Percolator.Core.Impl.SimpleOpsDsl
-import Percolator.Governance.Impl.Handlers
 
 /-!
 # Percolator.Verify.Simd0460DslSafety
@@ -11,7 +10,6 @@ Percolator `#128` `VerifiedHandlerEv` DSL handlers:
 - Core Op 0 (`initDexCheckHandler`, `initDexWriteHandler`), Op 2 (`createMarketValidateHandler`,
   `createMarketInitHandler`), Op 4 (`updateOracleHandler`), Op 5 (`initPortfolioHandler`),
   Op 14 (`startWindDownHandler`), Op 22 (`clearMatcherHandler`, `bindMatcherHandler`)
-- Governance Op 5 (`finalizeProposalHandler`)
 
 Proves `VerifiedHandlerEv.simd0460_read_safe` (`Bounded`, `AccountRegion.load = true`,
 `GrowthReserveIndependent`) and `VerifiedHandlerEv.strictDataReadSafe_of_strictQuery`
@@ -28,7 +26,7 @@ namespace Percolator.Verify.Simd0460Safety
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.Simd0460
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.Core.Impl Percolator.Governance.Impl Percolator.GovernanceModule
+open Percolator Percolator.Core.Impl
 
 /-- Combined SIMD-0460 read-safety bundle returned by `VerifiedHandlerEv.simd0460_read_safe`. -/
 abbrev EvReadSafeBundle {ι α β : Type} {len : UInt64} (h : VerifiedHandlerEv ι len α β) : Prop :=
@@ -551,69 +549,6 @@ theorem createMarketInit_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
       createMarketInitHandler.errAlias createMarketInitHandler.distinct
       createMarketInitStrictRead).strictDataReadSafe_of_bounded
     (StrictDecodes.ofTxSlotBundle b index full hLen delta) hBoundSq
-
-private theorem finalizeProposal_wf :
-    ∀ q ∈ finalizeProposalHandler.specs, q.2.WellFormed := by
-  intro q hq
-  simp [finalizeProposalHandler] at hq
-  rcases hq with rfl | rfl | rfl
-  · dsimp only [AccountSpec.WellFormed, propWritableSpec]
-    exact ⟨trivial, by decide⟩
-  · dsimp only [AccountSpec.WellFormed, realmReadSpec]
-    exact ⟨trivial, by decide⟩
-  · exact ⟨trivial, trivial⟩
-
-private theorem finalizeProposal_read_bounded (x : Inputs (Fin 3)) (_ : 1 ≤ x.ix.size)
-    (hSat : ∀ q ∈ finalizeProposalHandler.specs, q.2.Sat x q.1)
-    (_ : ∀ q ∈ finalizeProposalHandler.distinct, x.key q.1 ≠ x.key q.2) :
-    finalizeProposalHandler.read.bounded x := by
-  have hP := hSat (0, propWritableSpec) (by simp [finalizeProposalHandler])
-  have hR := hSat (1, realmReadSpec) (by simp [finalizeProposalHandler])
-  have hM := hSat (2, mintMinSpec) (by simp [finalizeProposalHandler])
-  refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial,
-    fun _ _ => ⟨⟨sat_keyFits hP (by decide), trivial⟩, fun _ _ => ⟨trivial,
-    fun _ _ => ⟨⟨sat_keyFits hR (by decide), trivial⟩, fun _ _ => ⟨trivial,
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hP (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hR (by decide) (by decide),
-    fun _ _ => ⟨sat_fits hM (by decide) (by decide), fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-
-/-- `StrictQuery` mirror of Governance Op 5 (`finalizeProposalHandler.read`). -/
-def finalizeProposalStrictRead : StrictQuery (Fin 3) 1 FinalizeRead := do
-  StrictQuery.check ((← StrictQuery.size 0) == GovProposal.size) Err.invalidAccountData
-  StrictQuery.check ((← StrictQuery.size 1) == GovRealm.size) Err.invalidAccountData
-  StrictQuery.check (← StrictQuery.same (.field 0 GovProposal.realmOff) (.account 1)) GErr.realmMismatch
-  StrictQuery.check (← StrictQuery.same (.field 1 GovRealm.mintOff) (.account 2)) GErr.mintMismatch
-  let w0 ← StrictQuery.word 0 0
-  let passed ← StrictQuery.byte 0 GovProposal.passedOff
-  let actionKind ← StrictQuery.byte 0 GovProposal.actionKindOff
-  let endSlot ← StrictQuery.word 0 GovProposal.votingEndSlotOff
-  let snapshot ← StrictQuery.word 0 GovProposal.snapshotSupplyOff
-  let yesVotes ← StrictQuery.word 0 GovProposal.yesVotesOff
-  let period ← StrictQuery.word 1 GovRealm.votingPeriodSlotsOff
-  let liveSupply ← StrictQuery.word 2 36
-  return ⟨w0, passed, actionKind, endSlot, snapshot, yesVotes, period, liveSupply⟩
-
-theorem finalizeProposal_simd0460_read_safe : EvReadSafeBundle finalizeProposalHandler :=
-  VerifiedHandlerEv.simd0460_read_safe finalizeProposalHandler
-    finalizeProposal_wf finalizeProposal_read_bounded
-
-theorem finalizeProposal_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 3 → Fin ms.length)
-    (full : ∀ j, b.nonDup (index j) = true) (delta : Int := 0) :
-    StrictDataReadSafe
-      (StrictQuery.runGuarded (len := 1) finalizeProposalHandler.specs
-        finalizeProposalHandler.errAlias finalizeProposalHandler.distinct
-        finalizeProposalStrictRead (Query.slotCursor b index))
-      (StrictState.ofSerializeTx c ms sg ix pid delta) :=
-  VerifiedHandlerEv.strictDataReadSafe_of_strictQuery finalizeProposalHandler
-    finalizeProposalStrictRead rfl finalizeProposal_wf finalizeProposal_read_bounded
-    b index full delta
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.Simd0460Safety."
 

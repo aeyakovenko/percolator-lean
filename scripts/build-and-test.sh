@@ -3,7 +3,8 @@ set -euo pipefail
 
 echo "=== 0. Check for orphaned Lean modules & certified artifact index ==="
 python3 -B scripts/check_orphans.py
-python3 -B scripts/check_certified_artifacts.py
+# build/ may still hold the previous round's files here; step 2b checks the new ones.
+python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
 lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.OracleAdapter \

@@ -1,4 +1,3 @@
-import LeanSVM.Verify.QueryClose
 import LeanSVM.Verify.QueryCpiUpdate
 import Percolator.Insurance.Impl.Queries
 
@@ -8,10 +7,9 @@ import Percolator.Insurance.Impl.Queries
 Declarative `LeanSVM` specifications of the insurance pool instructions:
 - Op 0 `InitPool` (`initPoolQuery`, hand-written create CPIs, then `Query.Update`, `handleInitPool`)
 - Op 2 `Withdraw` (`Query.CpiUpdate2`, `handleWithdrawK`)
-- Op 3 `CloseReceipt` (`Query.Close`, `handleCloseReceipt`)
 
-Ops 1, 4, 5 and 6 (`Deposit`, `RequestWithdraw`, `CancelWithdraw`, `Forfeit`) are declared handlers in `DepositDsl`,
-`RequestDsl`, `CancelDsl` and `ForfeitDsl`.
+Ops 1, 3, 4, 5 and 6 (`Deposit`, `CloseReceipt`, `RequestWithdraw`, `CancelWithdraw`, `Forfeit`) are declared handlers
+in `DepositDsl`, `CloseDsl`, `RequestDsl`, `CancelDsl` and `ForfeitDsl`.
 -/
 
 namespace Percolator.InsuranceModule
@@ -236,39 +234,6 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     | .token => tokProg
     | .core => percProg
   (withdrawAction kind).run getClockSlot (.fixed slot ix progId)
-
-inductive ClosePos where
-  | receipt | owner
-
-open ClosePos LeanSVM.Verify.Query in
-@[inline] def closeQuery : LeanSVM.Verify.Query ClosePos 1 Unit := do
-  check (!(← same (.account receipt) (.account owner))) PErr.aliasedAccounts
-  check (← writable receipt) Err.invalidAccountData
-  check (← writable owner) Err.invalidAccountData
-  check (← signer owner) Err.missingRequiredSignature
-  check (← same (.owner receipt) .program) Err.illegalOwner
-  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
-  check ((← tag receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
-  check ((← word receipt InsRecOff.shares) == 0) IErr.sharesNonzero
-
-@[inline] def closeAction : LeanSVM.Verify.Query.Close ClosePos 1 Unit Unit where
-  target := .receipt
-  dest := .owner
-  read := closeQuery
-  compute := fun _ _ => ⟨Pure.pure (), .ok (), fun _ => rfl⟩
-  event := fun _ _ _ lam => ⟨EVT_INS_CLOSE, lam, 0, 0, 0⟩
-
-/-- Op 3 (`CloseReceipt`): close an empty (`shares == 0`) `InsReceipt`. `owner` gets all of its lamports, and the
-    address holds nothing afterwards: no lamports, no data, and the System program as its owner.
-    Accounts (2): `0. receipt (W)`, `1. owner (W, S)`.
-    Ix data (1 byte): `[3]`. -/
-def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
-  let (receipt, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
-  let slot (i : ClosePos) := match i with
-    | .receipt => receipt
-    | .owner => owner
-  closeAction.runNoClock (.fixed slot ix progId)
 
 open LeanSVM.Verify (Query)
 

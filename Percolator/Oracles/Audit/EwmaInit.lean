@@ -14,10 +14,11 @@ open LeanSVM Percolator Percolator.EwmaOracle Percolator.OracleAdapter
 
 /-- **Every market that is accepted can be cranked and settled.** The price is between $0.01 and the
 largest price, one step can move it, the feed formats have handlers, and in a terminal market the
-settle prices are in the same range. -/
+settle prices are in the same range. A market without a price (mark 0) takes its first one from the
+feed, and a feed below $0.01 gives it none. -/
 def Crankable : Prop :=
   ∀ a m d, (initPlan a m).eval = .ok d →
-    BPS_DEN ≤ m.mark ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
+    (m.mark = 0 ∨ BPS_DEN ≤ m.mark) ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
     hasHandler a.feedKind = true ∧ 1 ≤ a.horizon ∧ 1 ≤ d ∧
     (a.mode = MODE_AFTER_HOURS ∨ a.mode = MODE_TERMINAL) ∧
     (a.mode = MODE_TERMINAL → hasHandler a.settleKind = true ∧

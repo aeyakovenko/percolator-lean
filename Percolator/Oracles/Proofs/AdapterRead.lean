@@ -374,9 +374,9 @@ theorem pyth : Pyth := by
     cases h : fits
     · simp [spec_zero]
     · exact ((facts (noFit h)).2 h).2
-  rw [scaleE6_eval pv]
+  rw [scaleE6Shared_eval, scaleE6_eval pv]
   dsimp only
-  rw [scaleE6_eval cv]
+  rw [scaleE6Shared_eval, scaleE6_eval cv]
   refine ⟨_, rfl, ?_⟩
   cases o : ok
   · rw [ite_eq_right (by simp)]

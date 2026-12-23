@@ -26,7 +26,7 @@
           if `curMark == settledPrice`).
         * In `STATE_SETTLING (1)`, `Op 1 Crank` ignores both live feed and `premiumEwma`, steps
           `curMark` monotonically toward `settledPrice` within `maxAllowed` (guaranteed ≥ 1 since
-          `curMark ≥ BPS_DEN` & `rawMaxMove ≥ 2`), CPIs `UpdateOracle`, and transitions irreversibly
+          a market with a price has `curMark ≥ BPS_DEN` & `rawMaxMove ≥ 2`), CPIs `UpdateOracle`, and transitions irreversibly
           to `STATE_TERMINATED (2)` once `nextMark == settledPrice`.
         * In `STATE_TERMINATED (2)`, `Op 1 Crank` and `Op 2 TriggerSettle` unconditionally fail
           (`EErr.terminated`), emitting ZERO further `UpdateOracle` CPIs so Percolator's permissionless

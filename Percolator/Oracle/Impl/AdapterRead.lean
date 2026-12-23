@@ -1,3 +1,4 @@
+import Percolator.Oracle.Impl.Scale
 import LeanSVM.Verify.DslArithU128
 import Percolator.Layout
 import Percolator.OracleAdapter
@@ -76,8 +77,8 @@ price could be scaled. -/
   -- false unless `ok`, the price is within the bound and at least the confidence; written with one
   -- comparison because the certifier does not follow `&&` here
   let fits := decide (price - 1 < (if conf <= price then (if ok then bound else 0) else 0))
-  let p ← (DslArithU128.scaleE6 (if fits then price else 0) expo false).query
-  let c ← (DslArithU128.scaleE6 (if fits then conf else 0) expo true).query
+  let p ← (scaleE6Shared (if fits then price else 0) expo false).query
+  let c ← (scaleE6Shared (if fits then conf else 0) expo true).query
   return if ok then reading true lim time time p c fits else broken
 
 @[inline] def chainlinkReading (lim : Limits) : Query (Fin 2) l Reading := do
@@ -99,7 +100,7 @@ price could be scaled. -/
     (hi != 0 || lo != 0) && dec <= 18 && pub <= lim.now.slot
   let d := dec.toUInt64
   let fits := ok && (if d <= 6 then hi == 0 && lo <= pow10 (6 + d) else hi < pow10 (d - 6))
-  let p ← (DslArithU128.scaleU128ToE6 (if fits then hi else 0) (if fits then lo else 0)
+  let p ← (scaleU128Shared (if fits then hi else 0) (if fits then lo else 0)
     (0 - dec.toUInt32) false).query
   return if ok then reading false lim round.toUInt64 pub p 0 fits else broken
 
@@ -115,9 +116,9 @@ price could be scaled. -/
   let ok := disc == DISC_SWITCHBOARD && samples != 0 && pub != 0 && (hi >>> 63) == 0 &&
     (hi != 0 || lo != 0) && (stdHi >>> 63) == 0 && pub <= lim.now.slot
   let fits := ok && hi < 999999999999 && (stdHi < hi || (stdHi == hi && stdLo <= lo))
-  let p ← (DslArithU128.scaleU128ToE6 (if fits then hi else 0) (if fits then lo else 0)
+  let p ← (scaleU128Shared (if fits then hi else 0) (if fits then lo else 0)
     (0 - 18) false).query
-  let c ← (DslArithU128.scaleU128ToE6 (if fits then stdHi else 0) (if fits then stdLo else 0)
+  let c ← (scaleU128Shared (if fits then stdHi else 0) (if fits then stdLo else 0)
     (0 - 18) true).query
   return if ok then reading false lim pub pub p c fits else broken
 

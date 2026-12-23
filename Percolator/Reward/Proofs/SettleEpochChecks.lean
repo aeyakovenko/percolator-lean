@@ -1,5 +1,5 @@
 import Percolator.Reward.Proofs.ScalarFacts
-import Percolator.Reward.Audit.SettleEpoch
+import Percolator.Reward.Proofs.SettleEpochCall
 
 /-!
 # Percolator.Reward.Proofs.SettleEpochChecks
@@ -17,14 +17,15 @@ open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
 
 /-- What the read of a successful run checked, and what it returned. -/
 structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
-  burnMode : byteArrayRead (x.acct Settle.config).data RewOff.burnMode.toNat = 0
-  open_ : 0 < byteArrayReadU64 (x.acct Settle.config).data RewOff.activeQuote.toNat
+  burnMode : byteArrayRead (x.acct Settle.config).data Rec.Reward.burnModeOff.toNat = 0
+  open_ : 0 < byteArrayReadU64 (x.acct Settle.config).data Rec.Reward.activeQuoteOff.toNat
   current : x.key Settle.epoch = rewActiveEpochAcc (x.acct Settle.config).data
   parent : epCfg (x.acct Settle.epoch).data = x.key Settle.config
   unsettled : epSettled (x.acct Settle.epoch).data = 0
   escrow : x.key Settle.escrow = rewTargetEscrow (x.acct Settle.config).data
   mint : x.key Settle.mint = rewTargetMint (x.acct Settle.config).data
   token : x.key Settle.token = splTokenProgId
+  mintLive : epTotalBids (x.acct Settle.epoch).data = 0 ∨ (x.acct Settle.mint).lamports ≠ 0
   read : a = { pot := epQuotePot (x.acct Settle.epoch).data,
                virtBids := epVirtBids (x.acct Settle.epoch).data,
                total := epTotalBids (x.acct Settle.epoch).data,
@@ -32,13 +33,16 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
                rate := rewRate (x.acct Settle.config).data,
                rollover := rewRollover (x.acct Settle.config).data,
                pending := rewPending (x.acct Settle.config).data,
-               epochId := epEpochId (x.acct Settle.epoch).data,
-               bump := byteArrayRead (x.acct Settle.config).data RewOff.pdaBump.toNat }
+               epochId := epEpochId (x.acct Settle.epoch).data }
 
 theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval x = .ok a) : Checked x a := by
   dsl_unpack settleRead at h
-  obtain ⟨burnMode, open_, current, parent, unsettled, escrow, mint, token, rfl⟩ := h
-  exact ⟨burnMode, open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, rfl⟩
+  obtain ⟨burnMode, open_, current, parent, unsettled, escrow, mint, token, _, held, live, rfl⟩ := h
+  cases held
+  refine ⟨burnMode, open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, ?_,
+    rfl⟩
+  rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at live
+  exact live
 
 /-- The rate the handler computes is the one of the promises. -/
 def newRate (pot virtBids total rate : Nat) : Nat :=
@@ -166,6 +170,7 @@ structure Priced (a : SettleRead) (slot : UInt64) (b : SettlePlan) : Prop where
   rollover : b.rollover.toNat + b.paid.toNat = a.rollover.toNat + a.pot.toNat
   pending : b.pending.toNat = a.pending.toNat + b.paid.toNat
   rate : (nextRate a).eval = .ok b.rate
+  sum : a.total.toNat + a.virtBids.toNat < 2 ^ 64
 
 theorem priced {a : SettleRead} {slot : UInt64} {b : SettlePlan} (h : (settlePlan a slot).eval = .ok b) :
     Priced a slot b := by
@@ -182,7 +187,7 @@ theorem priced {a : SettleRead} {slot : UInt64} {b : SettlePlan} (h : (settlePla
       rw [none, zero, Nat.mul_zero, Nat.zero_div]
     · rw [mulDiv_ok hPaid, hB.1]
   have le := UInt64.le_iff_toNat_le.mp least
-  refine ⟨UInt64.le_iff_toNat_le.mp ended, share, le, ?_, hP.1, hRate⟩
+  refine ⟨UInt64.le_iff_toNat_le.mp ended, share, le, ?_, hP.1, hRate, hB.2⟩
   have r := hR.1
   rw [UInt64.toNat_sub_of_le _ _ least] at r
   dsimp only

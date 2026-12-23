@@ -1,6 +1,6 @@
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.CryptoPda
-import Percolator.Reward.Proofs.ClaimQuotePromises
+import Percolator.Reward.Proofs.ClaimQuoteWorks
 
 /-!
 # Percolator.Reward.Proofs.ClaimQuoteWitness
@@ -65,16 +65,34 @@ theorem fits : AgaveTxBounds chain metas [wBidder] claimIx := by
   decide +kernel
 
 def attempt : Call :=
-  { c := chain, pid := wPid, sg := [wBidder], ix := claimIx, cpi := defaultCpiHandler
-    config := ⟨wConfig, true⟩, epoch := ⟨wEpoch, false⟩, receipt := ⟨wReceipt, true⟩, bidder := ⟨wBidder, true⟩
-    authority := ⟨wPda, false⟩, vault := ⟨wVault, true⟩, bidderTok := ⟨wBidderTok, true⟩
-    quoteMint := ⟨wMint, false⟩, token := ⟨splTokenProgId, false⟩
-    rest := [], fits, isClaim := by decide +kernel
-    rules := defaultCpiHandler_satisfies_cpiPolicyNested wPid }
+  { c := chain, pid := wPid, sg := [wBidder], ix := claimIx, metas := metas, cpi := defaultCpiHandler, linked := []
+    returns := fun _ _ => none, enough := by decide +kernel, fits, opcode := by decide +kernel
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
 /-- The bidder is paid 50, in one call. -/
 theorem pays : attempt.ok ∧ attempt.pay = 50 ∧ attempt.calls.length = 1 := by
-  unfold Call.ok Call.calls
-  decide +kernel
+  have run : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start) = true ∧
+      (match Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
+        | .ok _ post => post.cpiCalls.length
+        | .err _ _ => 0) = 1 := by
+    decide +kernel
+  have amount : attempt.pay = 50 := by decide +kernel
+  unfold Attempt.ok Attempt.calls
+  cases result : Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
+  | ok u post =>
+    rw [result] at run
+    exact ⟨⟨post, rfl⟩, amount, run.2⟩
+  | err e post =>
+    rw [result] at run
+    cases run.1
+
+/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds. -/
+theorem ready : attempt.Grants ∧ attempt.TokensReady := by
+  refine ⟨fun _ => ?_, fun _ => ?_⟩
+  · refine ⟨?_, by decide +kernel, by decide +kernel⟩
+    change metaIsWritable metas wBidderTok = true
+    decide +kernel
+  · constructor
+    all_goals decide +kernel
 
 end Percolator.Reward.Proofs.ClaimQuote

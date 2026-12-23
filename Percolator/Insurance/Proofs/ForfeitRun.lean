@@ -2,6 +2,7 @@ import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Audit.InsuranceForfeit
 import Percolator.Insurance.Proofs.DepositRun
+import Percolator.Insurance.Proofs.Records
 
 /-!
 # Percolator.Insurance.Proofs.ForfeitRun
@@ -95,7 +96,9 @@ theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := b
   · rw [ite_eq_right there, ite_eq_right fun both => there both.1]
 
 theorem read_iff : forfeitRead.eval x = .ok a ↔ ReadOk x a := by
-  svm_query_ok [forfeitRead, Query.branch]
+  svm_query_ok [forfeitRead, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind, Rec.Pool.q.totalShares,
+    Rec.Receipt.q.shares, Core.Rec.Market.q.marketId, Core.Rec.Market.q.insurance, Core.Rec.Market.q.insFronted,
+    Core.Rec.Market.q.buffer]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, cash, h6, rfl⟩
     refine ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, h4, h5, ?_⟩
@@ -169,12 +172,8 @@ theorem forfeit_safe : forfeit.toUpdateNEv.Safe := by
     | 1 => rfl
   · intro _ _ _ _ _ _ _ _ _ i
     match i with
-    | 0 =>
-      simp [Contract.Fits, forfeit, DslMultiWrite.VerifiedHandlerNEv.mk2, Writes.put, Writes.nil, specs]
-      decide
-    | 1 =>
-      simp [Contract.Fits, forfeit, DslMultiWrite.VerifiedHandlerNEv.mk2, Writes.put, Writes.nil, specs]
-      decide
+    | 0 => exact Rec.Pool.set_fits _ _ (by decide)
+    | 1 => exact Rec.Receipt.set_fits _ _ (by decide)
 
 theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Ran forfeitEntry c ms sg ix pid c') :
     ms.length = 4 ∧ ∃ x a total, Saw x c ms sg ix pid ∧ (∀ p ∈ forfeit.specs, p.2.Sat x p.1) ∧

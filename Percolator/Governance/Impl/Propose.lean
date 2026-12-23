@@ -1,4 +1,5 @@
 import Percolator.Governance.Impl.Lock
+import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslBranch
 
 /-!
@@ -12,6 +13,8 @@ set_option autoImplicit false
 namespace Percolator.GovernanceModule
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery
+
+accounts Propose := realm, proposal, mint
 
 structure Proposed where
   actionKind     : UInt8
@@ -32,28 +35,29 @@ structure Opened where
 @[inline] def openWord (actionKind targetKind : UInt8) : UInt64 :=
   GOV_PROP_MAGIC.toUInt64 ||| actionKind.toUInt64 <<< 40 ||| targetKind.toUInt64 <<< 48
 
-/-- Op 3. Accounts: 0 realm, 1 the new proposal, 2 the realm's mint.
+open Propose in
+/-- Op 3. The proposal is an unused account of this program that signs, the mint is the realm's.
     Data: `[3, actionKind, targetKind, newValue : u64, targetKey : 32, receiptProgram : 32]`. -/
-@[inline] def proposeHandler (_now : UInt64) : Handler 2 (Fin 3) 75 Proposed Opened where
-  targets := DslBranch.vec2 0 1
-  specs := [(0, { realmSpec with writable := true }), (1, {
+@[inline] def proposeHandler (_now : UInt64) : Handler 2 (Fin count) 75 Proposed Opened where
+  targets := DslBranch.vec2 realm proposal
+  specs := [(realm, { realmSpec with writable := true }), (proposal, {
       writable := true
       signer := true
       owner := .program
       minSize := GovProposal.size
       exactSize := some GovProposal.size
       tag := some (GovProposal.magicOff, 0)
-      errTag := Err.accountAlreadyInitialized }), (2, { minSize := 82 })]
-  distinct := [(0, 1)]
+      errTag := Err.accountAlreadyInitialized }), (mint, { minSize := 82 })]
+  distinct := [(realm, proposal)]
   errAlias := GErr.aliased
   read := do
-    Query.check (← Query.same (.field 0 GovRealm.mintOff) (.account 2)) GErr.mintMismatch
-    let supply ← Query.word 2 36
+    Query.check (← Query.same (.field realm GovRealm.mintOff) (.account mint)) GErr.mintMismatch
+    let supply ← Query.word mint 36
     Query.check (supply > 0) GErr.badParams
     let kind ← Query.argByteAt 1
     Query.check (kind <= VETO) GErr.badParams
-    return ⟨kind, ← Query.argByteAt 2, ← Query.arg 3, ← argPubkey 11, ← argPubkey 43, ← readKey 0,
-      ← Query.word 0 GovRealm.nextProposalIdOff, ← Query.word 0 GovRealm.votingPeriodSlotsOff, supply⟩
+    return ⟨kind, ← Query.argByteAt 2, ← Query.arg 3, ← argPubkey 11, ← argPubkey 43, ← readKey realm,
+      ← Query.word realm GovRealm.nextProposalIdOff, ← Query.word realm GovRealm.votingPeriodSlotsOff, supply⟩
   compute := fun v slot => do
     let votingEnd ← Scalar.add slot v.period
     let nextNumber ← Scalar.add v.number 1

@@ -155,7 +155,7 @@ theorem clamp_down (m cand L d : UInt64) (hc : cand.toNat ≤ m.toNat ∨ m.toNa
 
 /-- Everything an accepted price decision computed. -/
 theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
-    (BPS_DEN ≤ i.mkt.mark ∧ i.mkt.mark ≤ MAX_PRICE ∧ 2 ≤ i.mkt.maxMove ∧
+    ((i.mkt.mark = 0 ∧ i.mkt.empty = true ∨ BPS_DEN ≤ i.mkt.mark) ∧ i.mkt.mark ≤ MAX_PRICE ∧ 2 ≤ i.mkt.maxMove ∧
       i.mkt.maxMove ≤ BPS_DEN ∧ i.mkt.lastSlot < i.slot) ∧
     ∃ a per raw d : UInt64,
       let m := i.mkt
@@ -184,6 +184,9 @@ theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
   unfold crankPlan at h
   obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
   have hr := Scalar.eval_ok_require.mp hr
+  obtain ⟨_, hf, h⟩ := Scalar.eval_ok_bind.mp h
+  have hf := Scalar.eval_ok_require.mp hf
+  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne] at hf
   obtain ⟨_, hs, h⟩ := Scalar.eval_ok_bind.mp h
   have hs := Scalar.eval_ok_require.mp hs
   obtain ⟨a, ha, h⟩ := Scalar.eval_ok_bind.mp h
@@ -194,8 +197,12 @@ theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
   obtain ⟨_, hq, h⟩ := Scalar.eval_ok_bind.mp h
   have hq := Scalar.eval_ok_require.mp hq
   have h := Scalar.eval_ok_pure.mp h
-  simp only [Bool.and_eq_true, decide_eq_true_eq, ge_iff_le] at hr
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] at hr
   obtain ⟨⟨⟨r1, r2⟩, r3⟩, r4⟩ := hr
+  have r1 : i.mkt.mark = 0 ∧ i.mkt.empty = true ∨ BPS_DEN ≤ i.mkt.mark := by
+    rcases r1 with z | big
+    · exact .inl ⟨z, (hf.resolve_left fun n => n z).1⟩
+    · exact .inr big
   refine ⟨⟨r1, r2, r3, r4, by simpa using hs⟩, a, per, raw, d, ?_⟩
   have e0 : a.toNat = allowedNat i := by
     rw [mulDiv_ok ha, bps_nat]
@@ -279,7 +286,9 @@ theorem allowed_pos {i : CrankIn} (h1 : BPS_DEN ≤ i.mkt.mark) (h2 : 2 ≤ i.mk
 theorem neverStuck : NeverStuck := by
   intro i o h hne
   have hr := (plan_ok h).1
-  have hp := allowed_pos hr.1 hr.2.2.1
+  have priced : BPS_DEN ≤ i.mkt.mark := hr.1.resolve_left fun z =>
+    Bool.noConfusion (hne.symm.trans z.2)
+  have hp := allowed_pos priced hr.2.2.1
   have moves : ∀ t next : UInt64, Steps i t next → i.mkt.mark ≠ t → next ≠ i.mkt.mark := by
     intro t next hs hmt heq
     unfold Steps at hs
@@ -309,8 +318,9 @@ theorem drift : FeedDownDriftsWithPremium := by
   obtain ⟨⟨hlo, hhi, _, hmv, hsl⟩, a, per, raw, d, ha, hper, hraw, hdd, h | h | h⟩ := plan_ok h
   · exact absurd h.1 hne
   · exact absurd h.2.1 hd.2
-  obtain ⟨_, _, _, _, hm, rfl⟩ := h
+  obtain ⟨_, _, held, _, hm, rfl⟩ := h
   have hB := bps_nat
+  replace hlo : BPS_DEN ≤ i.mkt.mark := hlo.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2)
   have hmk := UInt64.le_iff_toNat_le.mp hlo
   have hmk' := UInt64.le_iff_toNat_le.mp hhi
   -- a premium of zero gives a nudge of zero, which the repeat check refuses
@@ -386,7 +396,8 @@ theorem drift : FeedDownDriftsWithPremium := by
 theorem inRange : MarkStaysInRange := by
   intro i o hs hset hfeed h
   have hr := (plan_ok h).1
-  have hlo := UInt64.le_iff_toNat_le.mp hr.1
+  have hlo : i.mkt.empty = false → BPS_DEN.toNat ≤ i.mkt.mark.toNat := fun held =>
+    UInt64.le_iff_toNat_le.mp (hr.1.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2))
   have hhi := UInt64.le_iff_toNat_le.mp hr.2.1
   have hBM : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
   suffices BPS_DEN.toNat ≤ o.mark.toNat ∧ o.mark.toNat ≤ MAX_PRICE.toNat from
@@ -397,7 +408,9 @@ theorem inRange : MarkStaysInRange := by
     unfold Steps toward at ht
     split at ht
     · omega
-    · split at ht <;> omega
+    · rename_i held
+      have := hlo (Bool.eq_false_iff.mpr held)
+      split at ht <;> omega
   by_cases hst : i.state = STATE_SETTLING
   · have hb := hset hst
     exact steps _ (settling i o hst h).1 (UInt64.le_iff_toNat_le.mp hb.1)
@@ -413,6 +426,7 @@ theorem inRange : MarkStaysInRange := by
       · have := mt UInt64.le_iff_toNat_le.mpr h1; omega
     rw [hl] at ht
     exact steps _ ht (by omega) (by omega)
+  have := hlo (noRepeat i o ⟨hlive, hu⟩ h).1
   obtain ⟨h0, h1, hup, hdown⟩ := drift i o ⟨hlive, hu⟩ h
   by_cases hp : PREM_ZERO < i.mkt.premium
   · rw [hup hp]; omega
@@ -420,7 +434,32 @@ theorem inRange : MarkStaysInRange := by
       UInt64.lt_of_le_of_ne (UInt64.not_lt.mp hp) h1
     rw [hdown hp']; omega
 
+theorem firstPrice : FirstPrice := by
+  intro i o z h
+  have empty : i.mkt.empty = true :=
+    ((plan_ok h).1.1.resolve_right fun c => by rw [z] at c; exact absurd c (by decide)).2
+  have floor : i.state ≠ STATE_SETTLING → BPS_DEN ≤ i.feed.price := fun hs => by
+    unfold crankPlan at h
+    obtain ⟨_, _, h0⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, hf, _⟩ := Scalar.eval_ok_bind.mp h0
+    have := Scalar.eval_ok_require.mp hf
+    simpa [z, hs, empty] using this
+  obtain ⟨_, a, _, _, _, _, _, _, _, h' | h' | h'⟩ := plan_ok h
+  · obtain ⟨hs, rfl⟩ := h'
+    refine .inl ⟨hs, UInt64.toNat_inj.mp ?_⟩
+    rw [step_toNat, ite_eq_left empty]
+  · obtain ⟨hs, hu, rfl⟩ := h'
+    have big := floor hs
+    have top : max i.feed.price BPS_DEN = i.feed.price := by
+      show (if i.feed.price ≤ BPS_DEN then BPS_DEN else i.feed.price) = i.feed.price
+      split <;> rename_i le
+      · exact UInt64.le_antisymm big le
+      · rfl
+    refine .inr ⟨hs, hu, big, UInt64.toNat_inj.mp ?_⟩
+    rw [step_toNat, ite_eq_left empty, top]
+  · exact Bool.noConfusion (empty.symm.trans h'.2.2.1)
+
 theorem crankPromises : CrankPromises :=
-  { refusals, settling, usable, neverStuck, noRepeat, drift, inRange }
+  { refusals, settling, usable, neverStuck, noRepeat, drift, inRange, firstPrice }
 
 end Percolator.Oracles.Proofs.EwmaCrankPlan

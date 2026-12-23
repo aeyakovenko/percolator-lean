@@ -77,7 +77,7 @@ private theorem start_noEscrow : ∀ k, escrowContrib abiGovPid abiRealmKey k (s
 private theorem realm_keeps {k : Pubkey} {a : ChainAcct} (hk : k ≠ abiRealmKey)
     (ha : startChain.accts k = some a) (hL : a.lamports ≠ 0) : realmChain.accts k = some a :=
   acct_eq_of_frame ((initRealm_step_facts (mint := ⟨abiMintKey, false⟩)
-    (vault := ⟨abiVaultKey, false⟩) (tok := ⟨splTokenProgId, false⟩) (rest := []) start_bounds
+    (vault := ⟨abiVaultKey, false⟩) (authority := ⟨abiEscAuthKey, false⟩) (rest := []) start_bounds
     (by decide) (by decide) start_ok).frame k hk) ha hL
 
 private theorem funded_outside :
@@ -180,7 +180,7 @@ theorem gov_new_voter_lock_trace :
       (c3.acctOrEmpty vault).splAmount = 100 ∧
       RealmEscrowSolvent pid realm vault auth c3.accts := by
   have hGen : (govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey).Genesis realmChain :=
-    ⟨startChain, ⟨abiMintKey, false⟩, ⟨splTokenProgId, false⟩, [], [abiRealmKey], initRealmIx50,
+    ⟨startChain, ⟨abiMintKey, false⟩, ⟨abiEscAuthKey, false⟩, [], [abiRealmKey], initRealmIx50,
       start_bounds, by decide, by decide, start_ok, by decide, by decide, by decide +kernel,
       start_noEscrow, by decide +kernel, rfl⟩
   have keep : ∀ k a, k ≠ abiRealmKey → k ≠ abiOtherKey → k ≠ abiOwnTokKey →

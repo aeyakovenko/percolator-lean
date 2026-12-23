@@ -9,6 +9,7 @@ import LeanSVM.Verify.LinkedCpiAuto
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Proofs.Insurance
 import Percolator.Insurance.Proofs.InsuranceDirectFrame
+import Percolator.Insurance.Proofs.RecordRun
 
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs
@@ -16,120 +17,42 @@ namespace Percolator.Insurance.Proofs
 open LeanSVM LeanSVM.CPI LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.LinkedCpiAuto
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
+open Percolator.Verify.PromiseInsBufDelayedExitFwd
 
-/-! ### Part 1: Ops 3, 4, 5 Are CPI-Agnostic (Zero CPI Calls) -/
+/-! ### Part 1: Op 3 makes no call -/
 
-private theorem sw_log64 (a b c d e : UInt64) : SwapCpiFree (log64 a b c d e) := by
-  intro hCpi linked s
-  cases s
-  rfl
+/-- Op 3 on every start of a transaction with these accounts, whatever the called programs do: it succeeds exactly when
+    the contract is enabled, and then leaves what the contract says. -/
+theorem close_outcome {c : Chain} {pid receipt owner : Pubkey} {q : QueueShape} {sg : List Pubkey}
+    {ix : ByteArray} (S : StrictInput.Prefix 2 c (cancelMetas receipt owner q) sg ix pid)
+    (tag : byteArrayRead ix 0 = 3) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) :
+    (closeContract c pid receipt owner sg ix q).Outcome (fun _ _ => False) ⟨pid, cancelMetas receipt owner q, sg⟩ c
+      (insCpiOkL c pid (cancelMetas receipt owner q) sg ix cpi linked)
+      (runInsCpiL c pid (cancelMetas receipt owner q) sg ix cpi linked).accts := by
+  have v := (close_at S tag (st := { serializeTxWithCpi c (cancelMetas receipt owner q) sg ix pid cpi with
+    linkedCalleeProgs := linked }) (by exact rfl) (S.room (by decide))
+    (show STACK_MEM_HI.toNat % 8 = 0 by decide)).valid
+  unfold insCpiOkL runInsCpiL
+  dsimp only
+  generalize dispatch ACC_MEM_LO _ = result at v ⊢
+  cases v with
+  | ok on bytes => exact ⟨iff_of_true rfl on, Contract.commit_eq_to (close_same on) bytes⟩
+  | err off => exact ⟨iff_of_false Bool.false_ne_true off, rfl⟩
 
-private theorem sw_checkInsPool (pool : AccountView) (progId : Ptr) :
-    SwapCpiFree (checkInsPool pool progId) := by
-  unfold checkInsPool
-  exact SwapCpiFree.bind (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.dataLen _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.loadU32 _ _) fun _ => SwapCpiFree.require _ _
-
-private theorem sw_parse2 (input : Ptr) : SwapCpiFree (Input.parse2 input) := by
-  unfold Input.parse2
-  exact SwapCpiFree.bind (SwapCpiFree.numAccounts input) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.skipAccounts _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.rawLoadU64 _) fun _ => SwapCpiFree.pure _
-
-private theorem sw_parseStrict2 (input err : UInt64) :
-    SwapCpiFree (Input.parseStrict2 input err) := by
-  unfold Input.parseStrict2
-  exact SwapCpiFree.bind (sw_parse2 input) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ => SwapCpiFree.pure _
-
-private theorem sw_parse4 (input : Ptr) : SwapCpiFree (Input.parse4 input) := by
-  unfold Input.parse4
-  exact SwapCpiFree.bind (SwapCpiFree.numAccounts input) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.nextCursor _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.skipAccounts _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.rawLoadU64 _) fun _ => SwapCpiFree.pure _
-
-private theorem sw_parseStrict4 (input err : UInt64) :
-    SwapCpiFree (Input.parseStrict4 input err) := by
-  unfold Input.parseStrict4
-  exact SwapCpiFree.bind (sw_parse4 input) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.requireNonDup _ _) fun _ => SwapCpiFree.pure _
-
-private theorem sw_scalar {β : Type} (sc : Query.Scalar β) : SwapCpiFree sc.run := by
-  intro hCpi linked s
-  rw [sc.valid, sc.valid]
-  cases sc.eval
-  all_goals rfl
-
-private theorem sw_getClockSlot : SwapCpiFree InsuranceModule.getClockSlot := by
-  unfold InsuranceModule.getClockSlot
-  exact SwapCpiFree.bind (SwapCpiFree.stackAlloc _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.sysGetClock _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ => SwapCpiFree.loadU64 _ _
-
-private theorem sw_qBind {ι : Type} {l : Nat} {α β : Type}
-    {q : Query ι l α} {f : α → Query ι l β} {cur : Query.Cursor ι}
-    (hq : SwapCpiFree (q.run cur)) (hf : ∀ a, SwapCpiFree ((f a).run cur)) :
-    SwapCpiFree ((q >>= f).run cur) :=
-  SwapCpiFree.bind hq hf
-
-private theorem sw_qBind' {ι : Type} {l : Nat} {α β : Type}
-    {q : Query ι l α} {f : α → Query ι l β} {cur : Query.Cursor ι}
-    (hq : SwapCpiFree (q.run cur)) (hf : ∀ a, SwapCpiFree ((f a).run cur)) :
-    SwapCpiFree ((Query.bind q f).run cur) :=
-  SwapCpiFree.bind hq hf
-
-private theorem sw_closeQuery (cur : Query.Cursor ClosePos) :
-    SwapCpiFree (closeQuery.run cur) := by
-  unfold closeQuery
-  refine sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.isWritable _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.isWritable _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.isSigner _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.dataLen _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU32 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ => SwapCpiFree.require _ _
-
-private theorem sw_op3 (input : Ptr) : SwapCpiFree (handleCloseReceipt input) := by
-  unfold handleCloseReceipt
-  refine SwapCpiFree.bind (sw_parseStrict2 _ _) fun _ => ?_
-  unfold Query.Close.runNoClock Query.Close.run
-  refine SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (sw_closeQuery _) fun a =>
-    SwapCpiFree.bind (SwapCpiFree.pure 0) fun sl =>
-    SwapCpiFree.bind (sw_scalar _) fun b =>
-    SwapCpiFree.bind (SwapCpiFree.lamports _) fun lam =>
-    SwapCpiFree.bind (SwapCpiFree.lamports _) fun dstLam =>
-    SwapCpiFree.bind (SwapCpiFree.checkedAdd64 _ _) fun total => ?_
-  unfold Query.Close.tail Query.Close.release AccountView.setLamports rawStoreU64 storePubkeyAt
-  exact SwapCpiFree.bind (SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => SwapCpiFree.storeU64 _ _ _) fun _ => sw_log64 _ _ _ _ _
+/-- A successful Op 3 has two different accounts. -/
+theorem close_shape {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {cpi : VerifyCpiHandler} {linked : List (List UInt8)} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
+    (tag : byteArrayRead ix 0 = 3) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
+    ∃ (receipt owner : Pubkey) (q : QueueShape), ms = cancelMetas receipt owner q ∧
+      StrictInput.Prefix 2 c ms sg ix pid := by
+  obtain ⟨_, ⟨st, post, same, _, _, run, _⟩, _⟩ := RecordRun.commit_of_ok bounds long (entry := closeReceiptEntry) (by
+    rw [tag]
+    rfl) ok
+  rw [CloseRun.closeReceiptEntry_eq] at run
+  obtain ⟨two, run⟩ := CheckedDispatch.exactly_ok bounds same run
+  obtain ⟨_, distinct⟩ := VerifiedHandler.VerifiedHandler2.prefixTrailing_of_ok _ bounds same (by decide) run
+  match ms, two with
+  | [r, o], _ => exact ⟨r.key, o.key, ⟨r.isWritable, o.isWritable, [], false, false⟩, rfl, distinct⟩
 
 /-- Op 3 (`CloseReceipt`) makes ZERO CPI calls:
     `insCpiOkL` and `runInsCpiL` agree identically with `insOk` and `runIns` for ANY `cpi`/`linked`. -/
@@ -139,79 +62,40 @@ theorem op3_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     (hOp : byteArrayRead ix 0 = 3) :
     insCpiOkL c pid ms sg ix cpi linked = insOk c pid ms sg ix ∧
     (runInsCpiL c pid ms sg ix cpi linked).accts = (runIns c pid ms sg ix).accts := by
-  let sL : SvmState := { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := linked }
-  have hSwS0 : swapCpi cpi linked (serializeTx c ms sg ix pid) = sL := rfl
-  have hDisp (s : SvmState)
-      (hv : ValidSerializedInput s ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size))
-      (op : UInt8) (hByte : s.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = op) :
-      InsuranceModule.dispatch ACC_MEM_LO s =
-        (if op == 0 then handleInitPool ACC_MEM_LO
-         else if op == 1 then handleDeposit ACC_MEM_LO
-         else if op == 2 then handleWithdraw ACC_MEM_LO
-         else if op == 3 then handleCloseReceipt ACC_MEM_LO
-         else if op == 4 then requestEntry ACC_MEM_LO
-         else if op == 5 then cancelEntry ACC_MEM_LO
-         else if op == 6 then forfeitEntry ACC_MEM_LO
-         else SolanaM.fail PErr.invalidInstruction) s := by
-    have hIxLt64 : ix.size < 2 ^ 64 := by
-      have := S.bounds.2.2
-      omega
-    have hGe1 : decide (UInt64.ofNat ix.size ≥ 1) = true := by
-      apply decide_eq_true
-      rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hIxLt64]
-      have h1 : (1 : UInt64).toNat = 1 := rfl
-      omega
-    unfold InsuranceModule.dispatch
-    rw [CheckedDispatch.bind_ok hv.parseIxOnly_valid]
-    dsimp only
-    have hReq : SolanaM.require (UInt64.ofNat ix.size >= 1) Err.invalidInstructionData s = .ok () s := by
-      unfold SolanaM.require
-      rw [hGe1]
-      rfl
-    rw [CheckedDispatch.bind_ok hReq]
-    have hLd : loadU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8) 0 s = .ok op s := by
-      show SvmStep.ok (s.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0)) s = .ok op s
-      rw [hByte]
-    rw [CheckedDispatch.bind_ok hLd]
-  have hOp0 : (serializeTx c ms sg ix pid).readU8
-      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 := by
-    have hB := S.ixByte 0 hIx
-    simpa only [TxBuilderAuto.ixSlice, TxSlotBundle.specs, TxSlotBundle.sPre, UInt64.toNat_zero] using hB
-  have hOpC : sL.readU8
-      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 := hOp0
-  have hSw : ∀ (m : SolanaM Unit), SwapCpiFree m →
-      InsuranceModule.dispatch ACC_MEM_LO sL = m sL →
-      InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-        m (serializeTx c ms sg ix pid) →
+  match ms, S with
+  | r :: o :: rest, S =>
+    let q : QueueShape := ⟨r.isWritable, o.isWritable, rest, false, false⟩
+    have P : StrictInput.Prefix 2 c (cancelMetas r.key o.key q) sg ix pid := .ofLocal 2 S
+    have one := close_outcome P hOp cpi linked
+    have two := close_outcome P hOp defaultCpiHandler []
+    have same : insCpiOkL c pid (cancelMetas r.key o.key q) sg ix cpi linked =
+        insCpiOkL c pid (cancelMetas r.key o.key q) sg ix defaultCpiHandler [] :=
+      Bool.eq_iff_iff.mpr (one.1.trans two.1.symm)
+    refine ⟨same, one.2.trans (Eq.trans ?_ two.2.symm)⟩
+    rw [same]
+  | [r], S => exact few S (Nat.lt_succ_self 1)
+  | [], S => exact few S (Nat.zero_lt_succ 1)
+where
+  few {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) (short : ms.length < 2) :
       insCpiOkL c pid ms sg ix cpi linked = insOk c pid ms sg ix ∧
       (runInsCpiL c pid ms sg ix cpi linked).accts = (runIns c pid ms sg ix).accts := by
-    intro m hm hDC hD0
-    unfold insCpiOkL insOk runInsCpiL runIns executeChainTxn
-    dsimp only
-    change Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO sL) = _ ∧
-      (match InsuranceModule.dispatch ACC_MEM_LO sL with
-        | .ok () sPost => commitTx c ms sg sPost
-        | .err _ _ => c).accts = _
-    rw [hDC, hD0]
-    cases hRes : m (serializeTx c ms sg ix pid) with
-    | err e s' =>
-      have hC := hm.err cpi linked hRes
-      rw [hSwS0] at hC
-      rw [hC]
-      exact ⟨rfl, rfl⟩
-    | ok u s' =>
-      have hC := hm.ok cpi linked hRes
-      rw [hSwS0] at hC
-      rw [hC]
-      refine ⟨rfl, ?_⟩
-      exact congrArg Chain.accts (commitTx_eq_of_mem_eq c ms sg (s1 := swapCpi cpi linked s') (s2 := s') rfl)
-  have hValidL : ValidSerializedInput sL ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
-    validSerializedInput_of_mem_eq (s1 := serializeTx c ms sg ix pid) (s2 := sL) rfl
-      (S.bounds.valid_input pid)
-  have hC0 := hDisp sL hValidL _ hOpC
-  have hD0 := hDisp _ (S.bounds.valid_input pid) _ hOp0
-  rw [hOp] at hC0 hD0
-  exact hSw (handleCloseReceipt ACC_MEM_LO) (sw_op3 ACC_MEM_LO) hC0 hD0
+    have refused (h : VerifyCpiHandler) (l : List (List UInt8)) :
+        insCpiOkL c pid ms sg ix h l = false ∧ runInsCpiL c pid ms sg ix h l = c := by
+      have run := RecordRun.dispatch_eq (pid := pid) (st := DepositRun.start c ms sg ix pid h l) S.bounds
+        (by exact rfl) hIx
+      rw [hOp, show RecordRun.entryOf 3 = closeReceiptEntry from rfl, CloseRun.closeReceiptEntry_eq,
+        CheckedDispatch.exactly_run (pid := pid) S.bounds (by exact rfl), ite_eq_left short] at run
+      constructor
+      · change Contract.succeeded (dispatch ACC_MEM_LO (DepositRun.start c ms sg ix pid h l)) = false
+        rw [run]
+        rfl
+      · change (match dispatch ACC_MEM_LO (DepositRun.start c ms sg ix pid h l) with
+          | .ok () s => commitTx c ms sg s
+          | .err _ _ => c) = c
+        rw [run]
+    have one := refused cpi linked
+    have two := refused defaultCpiHandler []
+    exact ⟨one.1.trans two.1.symm, congrArg Chain.accts (one.2.trans two.2.symm)⟩
 
 /-- Op 3 (`CloseReceipt`) makes ZERO CPI calls:
     `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns` for ANY `cpi`. -/

@@ -59,10 +59,20 @@ theorem base_of {base : Side} {pyth : Bool} {a : Average} {lim : CrankLimits} {n
     obtain ⟨⟨⟨looked, nz⟩, past⟩, near⟩ := hr
     exact ⟨looked, h.symm, nz, past, near⟩
 
-theorem source : PriceSource := by
-  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u h
+theorem source_floor (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) (u : Update)
+    (h : (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) :
+    ∃ b target, Base base basePyth a lim now b ∧ (step m target fundBps now.slot).eval = .ok u ∧
+      0 < target.toNat ∧ target ≤ MAX_PRICE ∧ (m.mark = 0 → m.empty = true ∧ BPS_DEN ≤ target) ∧
+      if hasQuote then Good quote quotePyth lim now ∧
+        target.toNat = b.toNat * 1000000 / quote.price.toNat
+      else target = b := by
   unfold adapterCrank at h
   obtain ⟨target, ht, hs⟩ := Scalar.eval_ok_bind.mp h
+  obtain ⟨_, hf, hs⟩ := Scalar.eval_ok_bind.mp hs
+  have floor : m.mark = 0 → m.empty = true ∧ BPS_DEN ≤ target := fun z => by
+    have := Scalar.eval_ok_require.mp hf
+    simpa [z] using this
   unfold targetPrice at ht
   obtain ⟨b, hb, ht⟩ := Scalar.eval_ok_bind.mp ht
   obtain ⟨_, hz, ht⟩ := Scalar.eval_ok_bind.mp ht
@@ -74,7 +84,7 @@ theorem source : PriceSource := by
   cases hasQuote
   · have e : b = target := Scalar.eval_ok_pure.mp ht
     subst e
-    exact ⟨bpos, bm, by simp⟩
+    exact ⟨bpos, bm, floor, by simp⟩
   · change (Scalar.bind _ _).eval = .ok target at ht
     obtain ⟨_, h1, ht⟩ := Scalar.eval_ok_bind.mp ht
     have h1 := good_of (Scalar.eval_ok_require.mp h1)
@@ -88,9 +98,38 @@ theorem source : PriceSource := by
       rw [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt prod, pos]
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
     subst ht
-    refine ⟨UInt64.lt_iff_toNat_lt.mp h3.1, h3.2, ?_⟩
+    refine ⟨UInt64.lt_iff_toNat_lt.mp h3.1, h3.2, floor, ?_⟩
     rw [ite_eq_left rfl]
     exact ⟨h1, value⟩
+
+theorem source : PriceSource := by
+  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u h
+  obtain ⟨b, target, hb, hs, t0, tm, _, hq⟩ := source_floor _ _ _ _ _ _ _ _ _ _ _ h
+  exact ⟨b, target, hb, hs, t0, tm, hq⟩
+
+theorem notBefore : NotBeforeFirstPublication := by
+  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u none h
+  obtain ⟨b, target, hb, -, t0, -, hq⟩ := source _ _ _ _ _ _ _ _ _ _ _ h
+  have zero : b = 0 → False := by
+    intro z
+    have t : target.toNat = 0 := by
+      split at hq
+      · rw [hq.2, z]
+        simp
+      · rw [hq, z]
+        rfl
+    omega
+  unfold Base at hb
+  cases hy : lim.hybrid
+  · rw [hy] at hb none
+    rw [ite_eq_right Bool.false_ne_true] at hb
+    cases sm : lim.smoothed
+    · rw [sm] at none
+      exact Bool.false_ne_true (none.symm.trans hb.1.live)
+    · rw [sm] at none hb
+      exact zero (hb.2.trans none)
+  · rw [hy] at hb none
+    exact hb.2.2.1 none
 
 theorem liveIsNewest : LiveIsNewest := fun _ _ _ _ sound good => (sound.2 good.live).1
 
@@ -554,7 +593,7 @@ theorem possible : Possible := by
   intro base basePyth hasQuote quote quotePyth a lim m fundBps now conf mark move rate
   constructor
   · rintro ⟨u, h⟩
-    obtain ⟨b, target, hb, _, t0, tm, hq⟩ := source _ _ _ _ _ _ _ _ _ _ _ h
+    obtain ⟨b, target, hb, _, t0, tm, fl, hq⟩ := source_floor _ _ _ _ _ _ _ _ _ _ _ h
     unfold adapterCrank at h
     obtain ⟨t', ht, _⟩ := Scalar.eval_ok_bind.mp h
     unfold targetPrice at ht
@@ -567,12 +606,18 @@ theorem possible : Possible := by
       rw [hb'] at this
       exact Except.ok.inj this
     subst same
-    exact ⟨b', target, hb, Nat.pos_of_ne_zero fun e => hz.1 (UInt64.toNat_inj.mp e), hz.2, t0, tm, hq⟩
-  · rintro ⟨b, target, hb, b0, bm, t0, tm, hq⟩
+    exact ⟨b', target, hb, Nat.pos_of_ne_zero fun e => hz.1 (UInt64.toNat_inj.mp e), hz.2, t0, tm, fl, hq⟩
+  · rintro ⟨b, target, hb, b0, bm, t0, tm, fl, hq⟩
     obtain ⟨u, hu⟩ := step_fits m target fundBps now.slot mark move rate
     refine ⟨u, ?_⟩
     unfold adapterCrank
-    refine Scalar.eval_ok_bind.mpr ⟨target, ?_, hu⟩
+    have floor : (m.mark != 0 || (m.empty && decide (target >= BPS_DEN))) = true := by
+      simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, ge_iff_le, decide_eq_true_eq]
+      by_cases z : m.mark = 0
+      · exact .inr (fl z)
+      · exact .inl z
+    refine Scalar.eval_ok_bind.mpr
+      ⟨target, ?_, Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr floor, hu⟩⟩
     unfold targetPrice
     refine Scalar.eval_ok_bind.mpr ⟨b, base_ok conf hb, ?_⟩
     have bz : b ≠ 0 := fun e => by rw [e] at b0; exact absurd b0 (by decide)
@@ -596,7 +641,22 @@ theorem possible : Possible := by
       simp only [Bool.and_eq_true, decide_eq_true_eq, e]
       exact ⟨UInt64.lt_iff_toNat_lt.mpr t0, tm⟩
 
+theorem firstPrice : FirstPrice := by
+  intro base basePyth hasQuote quote quotePyth a lim m fundBps now u zero h
+  obtain ⟨b, target, hb, hs, _, _, floor, hq⟩ := source_floor _ _ _ _ _ _ _ _ _ _ _ h
+  obtain ⟨empty, big⟩ := floor zero
+  have e := steps _ _ _ _ _ hs
+  rw [ite_eq_left empty] at e
+  subst e
+  refine ⟨b, hb, empty, big, rfl, rfl, ?_⟩
+  cases hasQuote
+  · rw [ite_eq_right (by simp)] at hq ⊢
+    exact hq
+  · rw [ite_eq_left rfl] at hq ⊢
+    exact hq.2
+
 theorem crankPromises : CrankPromises :=
-  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible }
+  { age, source, steps, liveIsNewest, averageOnce, averageRule, seenGrows, possible, firstPrice,
+    notBefore }
 
 end Percolator.Oracles.Proofs.AdapterCrank

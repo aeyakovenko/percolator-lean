@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CallStages
 import Percolator.Insurance.Proofs.DepositMeaning
+import Percolator.Insurance.Proofs.Records
 import LeanSVM.Verify.DslStageCheckKit
 
 /-!
@@ -66,13 +67,7 @@ theorem writeWords_off {p : Ptr} {s : SvmState} {fs : Contract.Words} {size : Na
 
 theorem receipt_words_fit (a : DepositRead) (slot : UInt64) (b : DepositPlan) :
     ∀ f ∈ (deposit.fields₂ a slot b).words, f.1.toNat + 8 ≤ InsRecOff.size.toNat := by
-  intro f hf
-  simp only [deposit, LeanSVM.Writes.put, LeanSVM.Writes.putPubkey, LeanSVM.Writes.putPubkeyWords,
-    LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals
-    dsimp only
-    decide
+  exact Rec.Receipt.set_fits _ _ (by decide)
 
 /-- Both writes, one after the other, give the state in which Core is called. -/
 theorem mid_written {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : DepositRead} {b : DepositPlan}

@@ -31,7 +31,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`3908d6d179c9a2ca34bbaf070af8fa5aacfcab39`), the audit surface is the on-chain source plus the statements of
+(`160f15afc29f4ea0ca40ce51f6b736fce0ae0853`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -41,7 +41,7 @@ the theorems below.
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
 | **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L259) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L385) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1420), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/3908d6d179c9a2ca34bbaf070af8fa5aacfcab39/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/160f15afc29f4ea0ca40ce51f6b736fce0ae0853/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -377,7 +377,7 @@ source, not re-run for this document). Tests are execution evidence, not theorem
 2. **Check module reachability, the certified index and the documentation** (source-text checks only):
    ```bash
    python3 -B scripts/check_orphans.py
-   python3 -B scripts/check_certified_artifacts.py
+   python3 -B scripts/check_certified_artifacts.py --no-build-dir
    python3 -B scripts/check_docs.py
    ```
 
@@ -393,8 +393,8 @@ source, not re-run for this document). Tests are execution evidence, not theorem
    This builds `percolator.so` only. Do not follow it with
    `scripts/check_certified_artifacts.py --check-build-dir build`: that option checks **all 12** indexed ELFs
    (not just Core) and reports every absent one as an error, so it fails after a Core-only build. Run it after
-   step 4, which builds all of them. To check Core alone, compare `wc -c` and `sha256sum` of
-   `build/percolator.so` with the Core entry of the index by hand.
+   step 4, which builds all of them. To check Core alone, run `scripts/check_certified_artifacts.py` without
+   options: it compares the files that are in `build/` and names the missing ones as not checked.
    Expected sizes and SHA-256 digests for the 12 targets are pinned in [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean).
 
 4. **Run the full pipeline** (proofs, 13 `--certify` ELFs, LiteSVM suites, `cargo test --release`):
