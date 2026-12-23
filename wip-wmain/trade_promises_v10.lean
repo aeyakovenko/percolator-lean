@@ -18,6 +18,10 @@ Op 11: accounts dex, buyer, seller, their two owners (sign), then every market t
 a position, in ascending market number. Data: `[11, markets]`, then for each passed market `[buyer only reduces, seller
 only reduces, quantity : u64, price : u64]`; quantity 0: the market is not traded. The first portfolio buys and the
 second sells, in every traded market.
+A spread (buy one market, sell another) is two calls in one transaction, the second with the portfolios swapped; if one
+fails, both fail. Margins are checked after each call, so a spread that only works as a whole does not go through: two
+traders at their limit who swap positions (each closes in one market what they open in the other), or who can pay the
+price difference of one market only with what they get in the other.
 Op 23: accounts dex, taker, taker's owner (signs), maker, matcher program, matcher account, the instructions sysvar
 (with it a matcher can see which instruction it runs in, so an order book can refuse everybody but Core), then every
 market that is traded or in which either holds a position, in ascending market number. Data: `[23, markets]`, then
