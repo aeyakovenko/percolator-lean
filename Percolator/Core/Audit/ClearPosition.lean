@@ -85,23 +85,23 @@ def ClosesOnePosition : Prop := ∀ r : Clear,
   (∀ k ∉ [r.mkt.key, r.pfl.key], r.after.accts k = r.c.accts k) ∧ Sane r.after r.pid r.dex
 
 /-- 5. A refused call changes nothing. Refused is every call with fewer or more than two accounts, with a market that is
-    neither active nor winding down, or with a second account that is not a portfolio of this program. -/
+    neither active nor winding down, or where the accounts are not a market and a portfolio of this program. -/
 def RefusedChangesNothing : Prop := ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
   (clearOk c pid ms sg ix = false → (runClear c pid ms sg ix).accts = c.accts) ∧
-  (clearOk c pid ms sg ix = true → ∃ mkt pfl, ms = [mkt, pfl] ∧ (∃ dex, IsPortfolio c pid dex pfl.key) ∧
+  (clearOk c pid ms sg ix = true → ∃ mkt pfl, ms = [mkt, pfl] ∧
+    (∃ dex, IsMarket c pid dex mkt.key) ∧ (∃ dex, IsPortfolio c pid dex pfl.key) ∧
     ((marketRec c mkt.key).status = STATUS_ACTIVE ∨ (marketRec c mkt.key).status = STATUS_WINDDOWN))
 
 /-- 6. It works for every position that sentence 1 allows, for anybody and without a signature. So nobody can keep a
-    market from being resolved by staying in it. The one limit: my free money and what was locked for the position must
-    fit in 64 bits together, 18 trillion dollars. -/
-def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Leg),
+    market from being resolved by staying in it. It needs that the DEX's vault holds the money that the DEX owes, which
+    every instruction keeps true. -/
+def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Leg) (vault : Pubkey),
   let m := marketRec c mkt.key
   let ix := ⟨#[IxOp.clearDeadLeg]⟩
-  AgaveTxBounds c [mkt, pfl] [] ix → Live c [mkt, pfl] → Sane c pid dex → IsMarket c pid dex mkt.key →
-  IsPortfolio c pid dex pfl.key → mkt.isWritable = true → pfl.isWritable = true →
+  AgaveTxBounds c [mkt, pfl] [] ix → Live c [mkt, pfl] → Sane c pid dex → Backed c pid dex vault →
+  IsMarket c pid dex mkt.key → IsPortfolio c pid dex pfl.key → mkt.isWritable = true → pfl.isWritable = true →
   l ∈ positions c pfl.key → l.market = mkt.key → l.side ≠ SIDE_FLAT → l.entryK = index m l.side →
   (m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧ contracts l m = 0)) →
-  (portfolioRec c pfl.key).capital.toNat + l.lockedMm.toNat < 2 ^ 64 →
   clearOk c pid [mkt, pfl] [] ix = true
 
 /-- 7. Examples that must exist: a dead position in an active market; the winding-down market with a gain that stays,

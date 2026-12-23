@@ -23,7 +23,11 @@ def portfolio (gain : UInt8) : ChainAcct :=
   ⟨key 12, key 1, 1, bytes 976 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (16, 5), (24, 10), (88, 3), (144, 1),
     (145, SIDE_LONG), (152, 7), (160, 11), (192, 1), (208, gain), (240, 5)], false⟩
 
-def chain (status units gain : UInt8) : Chain := WitnessAuto.mkChain 1 [market status units gain, portfolio gain]
+/-- The DEX's vault with 8 tokens: 3 free and 5 locked. -/
+def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 8)], false⟩
+
+def chain (status units gain : UInt8) : Chain :=
+  WitnessAuto.mkChain 1 [market status units gain, portfolio gain, vault]
 
 def mkt : TxAccMeta := { key := key 11, isWritable := true }
 def pfl : TxAccMeta := { key := key 12, isWritable := true }
@@ -61,11 +65,16 @@ theorem fast (size : Nat) (at_ : List (Nat × UInt8)) (j : Nat) :
   simp only [Words.legFrom, leg, byteArrayReadPubkey, w, read_byte, Nat.add_assoc]
 
 theorem elsewhere (status units gain : UInt8) {k : Pubkey} (a : k ≠ key 11) (b : k ≠ key 12) :
-    ((chain status units gain).acctOrEmpty k).data.size = 0 := by
+    ((chain status units gain).acctOrEmpty k).owner ≠ key 1 := by
   have h1 : (key 11 == k) = false := beq_false_of_ne (Ne.symm a)
   have h2 : (key 12 == k) = false := beq_false_of_ne (Ne.symm b)
-  simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, portfolio, h1, h2]
-  rfl
+  by_cases v : key 13 = k
+  · have h3 : (key 13 == k) = true := beq_iff_eq.mpr v
+    simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, portfolio, vault, h1, h2, h3]
+    decide
+  · have h3 : (key 13 == k) = false := beq_false_of_ne v
+    simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, portfolio, vault, h1, h2, h3]
+    decide
 
 /-- What has to be true of the two accounts. -/
 structure Good (status units gain : UInt8) : Prop where
@@ -80,18 +89,21 @@ structure Good (status units gain : UInt8) : Prop where
     heldIn (chain status units gain) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       m.activeLegs.toNat
   totals : pflTotalsExact ((chain status units gain).acctOrEmpty (key 12)).data
+  free : ∀ j < 8, (legAt ((chain status units gain).acctOrEmpty (key 12)).data j).active = 0 →
+    legAt ((chain status units gain).acctOrEmpty (key 12)).data j = noPosition
   one : positions (chain status units gain) (key 12) =
     [legAt ((chain status units gain).acctOrEmpty (key 12)).data 0]
   leg : let l := legAt ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.market = key 11 ∧ l.marketId = (marketRec (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
     l.rawBasis = 1 ∧ (marketRec (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
-    l.entryK = index (marketRec (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64 ∧
-    (portfolioRec (chain status units gain) (key 12)).capital.toNat + l.lockedMm.toNat < 2 ^ 64
+    l.entryK = index (marketRec (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64
   limits : let m := marketRec (chain status units gain) (key 11)
     (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
     m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
     m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
     max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat
+  owed : recorded (chain status units gain) (key 1) (key 10) (key 11) = 0 ∧
+    recorded (chain status units gain) (key 1) (key 10) (key 12) = 8 ∧ tokens (chain status units gain) (key 13) = 8
   bounds : AgaveTxBounds (chain status units gain) [mkt, pfl] [] data
 
 variable {status units gain : UInt8}
@@ -101,14 +113,14 @@ theorem Good.only_market (g : Good status units gain) {k : Pubkey}
   refine Classical.byContradiction fun a => ?_
   by_cases b : k = key 12
   · exact g.size' (b ▸ h.2.1)
-  · exact absurd ((elsewhere status units gain a b).symm.trans h.2.1) (by decide)
+  · exact elsewhere status units gain a b h.1
 
 theorem Good.only_portfolio (g : Good status units gain) {k : Pubkey}
     (h : IsPortfolio (chain status units gain) (key 1) (key 10) k) : k = key 12 := by
   refine Classical.byContradiction fun b => ?_
   by_cases a : k = key 11
   · exact g.size (a ▸ h.2.1)
-  · exact absurd ((elsewhere status units gain a b).symm.trans h.2.1) (by decide)
+  · exact elsewhere status units gain a b h.1
 
 theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_⟩
@@ -124,7 +136,7 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
       exact absurd (hp.trans hq.symm) fun e => (List.nodup_cons.mp once).1 (e ▸ List.mem_cons_self)
   · obtain rfl := g.only_portfolio hp
     obtain ⟨l1, l2, l3, l4, l5, -⟩ := g.leg
-    refine ⟨g.totals, by rw [g.one]; simp, fun l hl => ?_⟩
+    refine ⟨g.totals, g.free, by rw [g.one]; simp, fun l hl => ?_⟩
     rw [g.one] at hl
     obtain rfl := List.mem_singleton.mp hl
     have open_ : SIDE_LONG ≠ SIDE_FLAT := by decide
@@ -134,13 +146,33 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
   · obtain rfl := g.only_market hk
     exact g.limits
 
+theorem Good.backed (g : Good status units gain) : Backed (chain status units gain) (key 1) (key 10) (key 13) := by
+  intro ks once
+  have others : ∀ k ∈ ks.erase (key 12), recorded (chain status units gain) (key 1) (key 10) k = 0 := by
+    intro k hk
+    have ne : k ≠ key 12 := fun e => once.not_mem_erase (e ▸ hk)
+    by_cases e : k = key 11
+    · exact e ▸ g.owed.1
+    · unfold recorded
+      rw [ite_eq_right fun h => e (g.only_market h), ite_eq_right fun h => ne (g.only_portfolio h)]
+  have h := SaneStep.sum_erase (recorded (chain status units gain) (key 1) (key 10)) (key 12) ks
+  rw [List.map_congr_left others, g.owed.2.1] at h
+  have zero (xs : List Pubkey) : (xs.map fun _ => 0).sum = 0 := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => rw [List.map_cons, List.sum_cons, ih]
+  rw [zero] at h
+  rw [g.owed.2.2]
+  exact h
+
 theorem live : Live (chain status units gain) [mkt, pfl] := by
   intro k _ a h
-  have h : [market status units gain, portfolio gain].find? (fun a => a.key == k) = some a := h
-  have rich : ∀ b ∈ [market status units gain, portfolio gain], b.lamports = 1 := by
+  have h : [market status units gain, portfolio gain, vault].find? (fun a => a.key == k) = some a := h
+  have rich : ∀ b ∈ [market status units gain, portfolio gain, vault], b.lamports = 1 := by
     intro b hb
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
-    rcases hb with rfl | rfl
+    rcases hb with rfl | rfl | rfl
+    · rfl
     · rfl
     · rfl
   rw [rich a (List.mem_of_find?_eq_some h)]
@@ -160,9 +192,10 @@ def Good.call (g : Good status units gain)
   pfl := pfl
   bounds := g.bounds
   isClear := rfl
-  ok := itWorks _ _ (key 10) mkt pfl (legAt ((chain status units gain).acctOrEmpty (key 12)).data 0) g.bounds live
-    g.sane g.isMarket g.isPortfolio rfl rfl (by rw [show pfl.key = key 12 from rfl, g.one]; exact List.mem_cons_self)
-    g.leg.1 (by rw [g.leg.2.2.1]; decide) g.leg.2.2.2.2.2.1 allowed g.leg.2.2.2.2.2.2.2
+  ok := itWorks _ _ (key 10) mkt pfl (legAt ((chain status units gain).acctOrEmpty (key 12)).data 0) (key 13)
+    g.bounds live g.sane g.backed g.isMarket g.isPortfolio rfl rfl
+    (by rw [show pfl.key = key 12 from rfl, g.one]; exact List.mem_cons_self)
+    g.leg.1 (by rw [g.leg.2.2.1]; decide) g.leg.2.2.2.2.2.1 allowed
   sane := g.sane
   ours := g.isPortfolio
 
@@ -179,7 +212,8 @@ local macro "fast!" : tactic => `(tactic| (
   decide +kernel))
 
 local macro "good!" : term => `(⟨by unfold IsMarket; decide +kernel, by unfold IsPortfolio; decide +kernel,
-  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by decide +kernel,
+  by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!, by decide +kernel,
+  by unfold recorded IsMarket IsPortfolio tokens; decide +kernel,
   by unfold AgaveTxBounds; decide +kernel⟩)
 
 /-- 2 units stand for 1 contract, so 1 unit is worth none. -/
