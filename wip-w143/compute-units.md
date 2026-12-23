@@ -1,7 +1,8 @@
 # Compute units of the Core
 
 For the documentation at the switch; run `compute_units` in `core_units_tests.rs` again on the certified Core first.
-Measured on 2026-12-23. New Core: row 11 (trade) is still the uncertified spike. Old Core: main at 252c3b49, smallest
+Measured on 2026-12-23. New Core: row 11 (trade) is the handler of branch wsteps-op11-trade (01645d3b) with `max := 16`,
+compiled into the table without a certificate. Old Core: main at 252c3b49, smallest
 and largest value in all its runner tests with a classic SPL token.
 "Largest" is the largest that a test has seen, not a proved limit. A transaction may use 1,400,000.
 
@@ -16,7 +17,7 @@ and largest value in all its runner tests with a classic SPL token.
 | 8 | pay into the insurance | 1,929 | 1,929 | 1,810 | 1,810 |
 | 9 | take from the insurance | 2,044 | 2,044 | 1,911 | 1,911 |
 | 10 | settle: new the whole portfolio, old one position | 861 | 15,306 | 778 | 1,813 |
-| 11 | trade | 3,854 | 22,185 | 2,779 | 13,750 |
+| 11 | trade | 5,974 | 24,857 | 2,779 | 13,750 |
 | 12 | close what is broke: new all positions, old one | 2,540 | 16,810 | 2,640 | 3,319 |
 | 12 | takeover | not there yet | | 5,934 | 6,806 |
 | 13 | clear a position after the end | 738 | 789 | 1,343 | 2,581 |
@@ -40,9 +41,12 @@ One transaction with eight positions per portfolio, everything settled in it:
 |---|---:|---:|
 | settle one portfolio | 15,306 | 10,539 |
 | settle and withdraw | 21,520 | 17,981 |
-| settle both and trade, the same eight markets | 45,032 | 32,140 |
-| settle both and trade, fifteen markets | 52,641 (1,004 bytes) | not tested |
+| settle both and trade, the same eight markets | 47,231 | 32,140 |
+| trade with fifteen markets, both settled in the transaction before | 24,722 (1,230 bytes) | not tested |
 | close one broke position | 15,024 | 14,246 |
 | close all eight | 16,810 | one position per call |
+
+A transaction has at most 1,232 bytes. With fifteen markets the two refreshes do not fit beside the trade, unless the
+transaction names its accounts through a lookup table.
 
 The stories of the two Cores are not the same, so differences of a few hundred mean nothing.

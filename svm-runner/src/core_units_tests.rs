@@ -97,14 +97,20 @@ fn eight_positions(w: &mut World, shared: usize) {
     for (m, price) in &targets {
         w.send(ix_update_oracle(w.core, *m, admin.pubkey(), *price, 1, 20), &[&admin]).unwrap();
     }
-    // everything that a trade needs, in one transaction
+    // everything that a trade needs
     let settle = |w: &World, o: &Owner| w.whole_portfolio_ix(vec![10], o.pfl);
     let withdraw = w.pay_ix(WITHDRAW, cat.pfl, cat.kp.pubkey(), cat.tok, U);
     let trade = w.trade_ix(anns[7], &ann, &bob, U, 0);
-    for (what, ixs, keys) in [
-        ("settle and withdraw", vec![settle(w, &cat), withdraw], vec![&cat.kp]),
-        ("settle both and trade", vec![settle(w, &ann), settle(w, &bob), trade], vec![&ann.kp, &bob.kp]),
-    ] {
+    let both = vec![settle(w, &ann), settle(w, &bob)];
+    let traders = vec![&ann.kp, &bob.kp];
+    let mut all = vec![("settle and withdraw", vec![settle(w, &cat), withdraw], vec![&cat.kp])];
+    if shared == 8 {
+        all.push(("settle both and trade", [both, vec![trade]].concat(), traders));
+    } else {
+        // too many accounts for one transaction
+        all.extend([("settle both", both, vec![]), ("trade", vec![trade], traders)]);
+    }
+    for (what, ixs, keys) in all {
         let (units, bytes) = w.send_all(&ixs, &keys).unwrap();
         println!("       [core] eight positions, {what}: {units} CU, {bytes} bytes (markets in common: {shared})");
     }

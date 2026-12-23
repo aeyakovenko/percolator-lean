@@ -68,6 +68,22 @@ pub(crate) struct Owner {
     pub pfl: Address,
 }
 
+/// What two owners agree on in one market. Price 0 is the mark.
+#[derive(Clone, Copy)]
+pub(crate) struct Order {
+    pub mkt: Address,
+    pub units: u64,
+    pub price: u64,
+    pub buyer_only_reduces: bool,
+    pub seller_only_reduces: bool,
+}
+
+impl Order {
+    pub fn of(mkt: Address, units: u64) -> Self {
+        Order { mkt, units, price: 0, buyer_only_reduces: false, seller_only_reduces: false }
+    }
+}
+
 pub(crate) struct World {
     pub svm: LiteSVM,
     pub core: Address,
@@ -192,6 +208,7 @@ impl World {
         let message = Message::new(ixs, Some(&self.payer.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
         let bytes = legacy_tx_wire_bytes(&tx);
+        assert!(bytes <= 1_232, "{bytes} bytes: Solana takes no such transaction, but this machine does");
         let units = self.svm.send_transaction(tx).map_err(|e| format!("{:?}", e.err))?.compute_units_consumed;
         if let [ix] = ixs {
             self.used.push((ix.data[0], units));
@@ -305,20 +322,34 @@ impl World {
         self.ix(data, accounts)
     }
 
-    /// Op 11: `buyer` buys `units` from `seller`. Price 0 is the mark. All other markets of the two come behind.
+    /// Op 11: `buyer` buys `units` from `seller`. Price 0 is the mark.
     pub fn trade_ix(&self, mkt: Address, buyer: &Owner, seller: &Owner, units: u64, price: u64) -> Instruction {
+        self.trades_ix(buyer, seller, &[Order { price, ..Order::of(mkt, units) }])
+    }
+
+    /// Op 11 in several markets at once. All markets that are traded or that one of the two holds are passed, in
+    /// ascending number.
+    pub fn trades_ix(&self, buyer: &Owner, seller: &Owner, orders: &[Order]) -> Instruction {
         let mut accounts = vec![
             AccountMeta::new_readonly(self.dex, false),
-            AccountMeta::new(mkt, false),
             AccountMeta::new(buyer.pfl, false),
             AccountMeta::new(seller.pfl, false),
             AccountMeta::new_readonly(buyer.kp.pubkey(), true),
             AccountMeta::new_readonly(seller.kp.pubkey(), true),
         ];
         let theirs = [self.markets_of(buyer.pfl), self.markets_of(seller.pfl)].concat();
-        let others = self.markets.iter().filter(|m| **m != mkt && theirs.contains(m));
-        accounts.extend(others.map(|m| AccountMeta::new_readonly(*m, false)));
-        self.ix([&[11, 0, 0][..], &units.to_le_bytes(), &price.to_le_bytes()].concat(), accounts)
+        let order = |m: &Address| orders.iter().find(|o| o.mkt == *m);
+        let markets: Vec<Address> =
+            self.markets.iter().copied().filter(|m| theirs.contains(m) || order(m).is_some()).collect();
+        let mut data = vec![11, markets.len() as u8];
+        for m in &markets {
+            let o = order(m).copied().unwrap_or(Order::of(*m, 0));
+            data.extend([o.buyer_only_reduces as u8, o.seller_only_reduces as u8]);
+            data.extend(o.units.to_le_bytes());
+            data.extend(o.price.to_le_bytes());
+        }
+        accounts.extend(markets.iter().map(|m| AccountMeta::new(*m, false)));
+        self.ix(data, accounts)
     }
 
     /// `buyer` buys `units` from `seller` at the mark.

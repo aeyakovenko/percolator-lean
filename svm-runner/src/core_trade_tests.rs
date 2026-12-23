@@ -73,6 +73,71 @@ fn eight_markets_in_one_portfolio() {
     assert_eq!(token_amount(&w.svm, &w.vault), 0);
 }
 
+/// Each has eight markets, and only one is the same. That makes fifteen in one trade, the most there can be.
+#[test]
+fn fifteen_markets_in_one_trade() {
+    let mut w = World::new();
+    let markets: Vec<Address> = (0..15).map(|_| w.market()).collect();
+    let (ann, bob, cat) = (w.owner(500 * U), w.owner(500 * U), w.owner(2_000 * U));
+    for (o, theirs) in [(&ann, &markets[..8]), (&bob, &markets[7..])] {
+        for m in theirs {
+            w.trade(*m, o, &cat, U).unwrap();
+            let next = w.owner(100 * U);
+            w.trade(*m, &cat, &next, U).unwrap(); // Cat needs the place again
+        }
+    }
+    let (units, bytes) = w.trade(markets[7], &ann, &bob, 2 * U).unwrap();
+    println!("       [core] a trade with fifteen markets: {units} CU, {bytes} bytes");
+    assert_eq!((w.units(&ann, markets[7]), w.units(&bob, markets[7])), (3 * U, U));
+    w.check();
+}
+
+/// Who says "I only reduce" is never turned around. The other side may do what it likes.
+#[test]
+fn only_reduce() {
+    let mut w = World::new();
+    let btc = w.market();
+    let (ann, bob, cat) = (w.owner(100 * U), w.owner(100 * U), w.owner(100 * U));
+    w.trade(btc, &ann, &bob, 3 * U).unwrap();
+    let buys = |units| Order { buyer_only_reduces: true, ..Order::of(btc, units) };
+    let sells = |units| Order { seller_only_reduces: true, ..Order::of(btc, units) };
+    for (order, buyer, seller, why) in [
+        (buys(3 * U + 1), &bob, &cat, "to buy back more than the short"),
+        (sells(3 * U + 1), &cat, &ann, "to sell more than the long"),
+        (buys(U), &ann, &cat, "to add to a long"),
+        (sells(U), &ann, &cat, "to open a short"),
+    ] {
+        let ix = w.trades_ix(buyer, seller, &[order]);
+        w.refused(ix, &[&buyer.kp, &seller.kp], why);
+    }
+    let ix = w.trades_ix(&bob, &cat, &[buys(3 * U)]);
+    w.send(ix, &[&bob.kp, &cat.kp]).unwrap(); // Cat takes the short over
+    let ix = w.trades_ix(&cat, &ann, &[Order { buyer_only_reduces: true, ..sells(3 * U) }]);
+    w.send(ix, &[&cat.kp, &ann.kp]).unwrap();
+    assert_eq!(w.all_withdraw([&ann, &bob, &cat]), [100 * U; 3]);
+    w.check();
+}
+
+/// Two markets in one call: the margin is checked once, after both. And it is both or none.
+#[test]
+fn out_of_one_market_into_another() {
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let (ann, bob) = (w.owner(50 * U), w.owner(1_000 * U));
+    w.trade(btc, &ann, &bob, 5 * U).unwrap();
+    let alone = w.trade_ix(eth, &bob, &ann, 5 * U, 0);
+    w.refused(alone, &[&bob.kp, &ann.kp], "all her money is margin in the other market");
+    let far = [Order::of(btc, 5 * U), Order { price: 90 * U, ..Order::of(eth, 5 * U) }];
+    let ix = w.trades_ix(&bob, &ann, &far);
+    w.refused(ix, &[&bob.kp, &ann.kp], "one of the two prices is too far away");
+    assert_eq!((w.units(&ann, btc), w.units(&ann, eth)), (5 * U, 0));
+    let ix = w.trades_ix(&bob, &ann, &[Order::of(btc, 5 * U), Order::of(eth, 5 * U)]);
+    w.send(ix, &[&bob.kp, &ann.kp]).unwrap();
+    assert_eq!((w.markets_of(ann.pfl), w.units(&ann, eth)), (vec![eth], 5 * U));
+    assert_eq!((w.money(&ann), w.money(&bob)), (50 * U, 1_000 * U));
+    w.check();
+}
+
 /// An unpaid gain counts towards a new position as far as the losers have paid it in. It cannot be withdrawn.
 #[test]
 fn an_unpaid_gain_opens_a_position() {
