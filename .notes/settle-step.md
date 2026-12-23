@@ -14,7 +14,7 @@ for `git grep -E "Dex(Off)?\.(get_|set_|add_|sub_)?total(Capital|Insurance|Resid
 - `Percolator/Core/Kernels.lean` lines 105, 108, 111, 114, 121, 123, 130, 132, 135, 137, 727, 788, 793, 804, 807, 811, 835, 837, 875, 950, 1026, 1029, 1031: sweep of dust, settling, buffer, trade fee
 - `Percolator/Layout.lean` lines 124, 125, 126, 127, 128, 242, 243, 244, 245, 246, 346, 347, 348, 403, 404: the fields themselves, offsets, layout checks
 
-New handlers on this branch (`Impl/PortfolioCall.lean`) do not use them.
+The new handlers on this branch (`Impl/PortfolioWalk.lean`) do not use them.
 
 ## Fields of a position that the new refresh no longer writes
 

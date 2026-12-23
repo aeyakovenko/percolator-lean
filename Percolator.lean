@@ -119,7 +119,8 @@ import Percolator.Core.Proofs.Portfolio
 import Percolator.Core.Proofs.PortfolioClose
 import Percolator.Core.Proofs.PortfolioUpToDate
 import Percolator.Core.Proofs.PortfolioWalk
-import Percolator.Core.Impl.PortfolioCall
+import Percolator.Core.Impl.PortfolioWalk
+import Percolator.Core.Proofs.PortfolioWritten
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.ClearPosition

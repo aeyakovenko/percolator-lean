@@ -3,7 +3,7 @@ import Percolator.Core.Proofs.PortfolioUpToDate
 
 /-! # One position after the other gives the same result
 
-The handler (`Impl/PortfolioCall.lean`) first adds up the free money and the debts of all positions. Then it does
+The handler (`Impl/PortfolioWalk.lean`) first adds up the free money and the debts of all positions. Then it does
 everything for one position before it goes to the next. `refreshAll` and `closeAll` do one step for all positions before
 the next step. Both ways succeed for the same portfolios, with the same result. -/
 namespace Percolator.Core.Proofs.Portfolio
