@@ -28,7 +28,7 @@ theorem openCheckpoint_both (d : OpenCheckpoint) (h : d.ok) : d.Allowed ∧
   unfold openCheckpointEntry at ran
   obtain ⟨six, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [openCheckpointCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create openCheckpoint (create := newCheckpoint) (open_safe _) (open_bounded _) d.fits ran
       (fun i => i.elim0) (show OpenChkAcc.count < 2 ^ 64 by decide)
   have key := d.key_eq saw

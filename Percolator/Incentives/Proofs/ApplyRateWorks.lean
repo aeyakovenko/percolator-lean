@@ -63,7 +63,7 @@ theorem applyRate_full (d : ApplyRate) (h : d.ok) : (d.Allowed ∧
   unfold applyRateEntry at ran
   obtain ⟨five, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [applyRateCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create applyRate (create := rateMark) (rateApply_safe _) (rateApply_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩)
       (show RateApplyAcc.count < 2 ^ 64 by decide)

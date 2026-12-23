@@ -69,7 +69,7 @@ theorem applyWeight_full (d : ApplyWeight) (h : d.ok) : (d.Allowed ∧
   unfold applyWeightEntry at ran
   obtain ⟨six, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [applyWeightCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create applyWeight (create := weightMark) (weightApply_safe _) (weightApply_bounded _) d.fits ran
       (fun i => by
         match i with

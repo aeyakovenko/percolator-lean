@@ -236,6 +236,7 @@ theorem paysTheShare : PaysTheShare := by
         | exact moved.sourceByOwner
         | exact moved.destinationBytes
         | exact moved.wrapped
+        | exact moved.unwrapped
 
 theorem owesLess : OwesLess := by
   intro d ok

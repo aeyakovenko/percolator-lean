@@ -39,7 +39,7 @@ theorem addFirst_both (d : AddFirst) (h : d.ok) : d.Allowed ∧
   unfold addFirstEntry at ran
   obtain ⟨five, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [addFirstCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create addFirst (create := firstTarget) (first_safe _) (first_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 5) ≠ 2 by decide, show (0 : Fin 5) ≠ 1 by decide⟩)
       (show FirstAcc.count < 2 ^ 64 by decide)

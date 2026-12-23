@@ -28,7 +28,7 @@ theorem openPool_both (d : OpenPool) (h : d.ok) : d.Allowed ∧
   unfold openPoolEntry at ran
   obtain ⟨five, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [openPoolCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create openPool (create := newPool) (pool_safe _) (pool_bounded _) d.fits ran (fun i => i.elim0)
       (show PoolAcc.count < 2 ^ 64 by decide)
   have key := d.key_eq saw

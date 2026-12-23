@@ -39,7 +39,7 @@ theorem addTarget_full (d : AddTarget) (h : d.ok) : (d.Allowed ∧
   unfold addTargetEntry at ran
   obtain ⟨six, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [addTargetCreate_eq] at ran
-  obtain ⟨many, v, new, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
+  obtain ⟨many, v, new, _, saw, differ, address, signed, system, sat, read, computed, _, made, _, wrote⟩ :=
     Handler.ran_create addTarget (create := addedTarget) (addTarget_safe _) (addTarget_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 6) ≠ 2 by decide, show (0 : Fin 6) ≠ 4 by decide⟩)
       (show AddAcc.count < 2 ^ 64 by decide)

@@ -93,7 +93,8 @@ theorem gov_staked_voter_exits_after_lock
     cases step
     rfl
   refine ⟨isOffCurve, isProgPda, ms, calls, c', ?_, slot, empty, ⟨moved.source, moved.destination, moved.allowed,
-    moved.left, moved.arrived, moved.sourceBytes, moved.sourceByOwner, moved.destinationBytes, moved.wrapped⟩, others⟩
+    moved.left, moved.arrived, moved.sourceBytes, moved.sourceByOwner, moved.destinationBytes, moved.wrapped,
+    moved.unwrapped⟩, others⟩
   exact .cons (s1 := late) (.timePasses later rfl) (.cons (.transaction (.cons step (.nil c'))) (.nil _))
 
 end Percolator.Verify.PromiseGovIncRewardFwd

@@ -98,7 +98,7 @@ theorem openPool_calls (d : OpenPool) (h : d.ok) : ∀ call ∈ d.calls, call.pr
   unfold openPoolEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [openPoolCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create openPool (create := newPool) (pool_safe _) (pool_bounded _) d.fits ran (fun i => i.elim0)
       (show PoolAcc.count < 2 ^ 64 by decide)
   exact calls
@@ -108,7 +108,7 @@ theorem addFirst_calls (d : AddFirst) (h : d.ok) : ∀ call ∈ d.calls, call.pr
   unfold addFirstEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [addFirstCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create addFirst (create := firstTarget) (first_safe _) (first_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 5) ≠ 2 by decide, show (0 : Fin 5) ≠ 1 by decide⟩)
       (show FirstAcc.count < 2 ^ 64 by decide)
@@ -119,7 +119,7 @@ theorem addTarget_calls (d : AddTarget) (h : d.ok) : ∀ call ∈ d.calls, call.
   unfold addTargetEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [addTargetCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create addTarget (create := addedTarget) (addTarget_safe _) (addTarget_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 6) ≠ 2 by decide, show (0 : Fin 6) ≠ 4 by decide⟩)
       (show AddAcc.count < 2 ^ 64 by decide)
@@ -130,7 +130,7 @@ theorem applyRate_calls (d : ApplyRate) (h : d.ok) : ∀ call ∈ d.calls, call.
   unfold applyRateEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
   rw [applyRateCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create applyRate (create := rateMark) (rateApply_safe _) (rateApply_bounded _) d.fits ran
       (fun _ => ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩)
       (show RateApplyAcc.count < 2 ^ 64 by decide)
@@ -141,7 +141,7 @@ theorem applyWeight_calls (d : ApplyWeight) (h : d.ok) : ∀ call ∈ d.calls, c
   unfold applyWeightEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [applyWeightCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create applyWeight (create := weightMark) (weightApply_safe _) (weightApply_bounded _) d.fits ran
       (fun i => by
         match i with
@@ -155,7 +155,7 @@ theorem openCheckpoint_calls (d : OpenCheckpoint) (h : d.ok) : ∀ call ∈ d.ca
   unfold openCheckpointEntry at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
   rw [openCheckpointCreate_eq] at ran
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, calls, _⟩ :=
     Handler.ran_create openCheckpoint (create := newCheckpoint) (open_safe _) (open_bounded _) d.fits ran
       (fun i => i.elim0) (show OpenChkAcc.count < 2 ^ 64 by decide)
   exact calls
