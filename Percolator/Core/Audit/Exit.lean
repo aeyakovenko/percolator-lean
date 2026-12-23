@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.ExactCounts
+import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Program
 
 /-! # Nobody's money gets stuck (NOT YET PROVED) -/
@@ -8,18 +9,13 @@ namespace Percolator.Core.Audit.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact
 
-/-- One instruction of the program: the accounts and the data. -/
-abbrev Instruction := List TxAccMeta × ByteArray
-
-/-- These instructions, one after the other in one slot, each succeeds and NOBODY signs any of them. (A transaction
-    has a fee payer who signs for the fee; the program does not look at that signature here.) -/
-inductive Unsigned (pid : Pubkey) : Chain → List Instruction → Chain → Prop where
-  | done (c : Chain) : Unsigned pid c [] c
-  | step {c c' : Chain} {metas : List TxAccMeta} {ix : ByteArray} {rest : List Instruction}
-      (bounds : AgaveTxBounds c metas [] ix)
-      (ok : HandlerContract.Contract.succeeded (Percolator.Core.program ACC_MEM_LO (serializeTx c metas [] ix pid)) = true)
-      (next : Unsigned pid (executeChainTxn c pid Percolator.Core.program metas [] ix) rest c') :
-      Unsigned pid c ((metas, ix) :: rest) c'
+/-- So many successful calls of the program in one slot, each the only instruction of its transaction, and NOBODY signs
+    any of them. (A transaction has a fee payer who signs for the fee; the program does not look at that signature
+    here.) -/
+inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
+  | done (c : Chain) : Unsigned pid c 0 c
+  | step {op : UInt8} {n : Nat} {c' : Chain} (d : Attempt Percolator.Core.program op 0) (mine : d.pid = pid)
+      (nobody : d.sg = []) (ok : d.ok) (rest : Unsigned pid d.after n c') : Unsigned pid d.c (n + 1) c'
 
 /-- **Nobody's money gets stuck.** A market's price is older than it allows, or the market already winds down.
     `holders` are the portfolios that have a position in it: an open one, or a closed one with an unpaid gain. Then at
@@ -50,7 +46,7 @@ def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders 
   (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
   (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt → (marketAt c l.market).status = STATUS_ACTIVE →
     Young c (marketAt c l.market)) →
-  ∃ calls c', calls.length ≤ 2 + 3 * holders.length ∧ Unsigned pid c calls c' ∧
+  ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned pid c calls c' ∧
     MarketOf c' pid dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     ∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt
 
