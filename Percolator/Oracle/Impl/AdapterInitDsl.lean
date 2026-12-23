@@ -83,12 +83,15 @@ structure QuotePins where
   Query.check (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN &&
     fundingBps <= BPS_DEN) PErr.invalidParams
   let feedId ← argPubkey 28
+  -- a Pyth price account can be rewritten to hold another feed: the id is what names the price
+  Query.check (feedType != FEED_PYTH_V2 || nonZero feedId) OErr.badFeedId
   let hybrid ← Query.argByteAt 92
   let alpha ← Query.arg 93
   let maxDev ← Query.arg 101
   Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN &&
     (alpha > 0 || hybrid != 0 || maxDev == 0)) PErr.invalidParams
   let q ← quote
+  Query.check (quoteFeedType != FEED_PYTH_V2 || nonZero q.id) OErr.badFeedId
   let flags := (if hasQuote then FLAG_HAS_QUOTE else 0) |||
     (if nonZero feedId then FLAG_PIN_FID else 0) |||
     (if nonZero q.id then FLAG_PIN_QFID else 0) |||

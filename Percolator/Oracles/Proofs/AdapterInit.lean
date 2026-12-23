@@ -83,6 +83,8 @@ structure Checked {n : Nat} (x : Query.Inputs (Fin n)) (auth percProg mkt feed :
   maxConfBps    : s.maxConfBps = byteArrayReadU64 x.ix 12 ∧ s.maxConfBps ≤ BPS_DEN
   fundingBps    : s.fundingBps = byteArrayReadU64 x.ix 20 ∧ s.fundingBps ≤ BPS_DEN
   feedId        : s.feedId = byteArrayReadPubkey x.ix 28
+  pinned        : s.feedType = FEED_PYTH_V2 → nonZero s.feedId = true
+  quotePinned   : s.quoteFeedType = FEED_PYTH_V2 → nonZero s.quoteFeedId = true
   hybrid        : byteArrayRead x.ix 92 ≤ 1
   alpha         : s.alpha = byteArrayReadU64 x.ix 93 ∧ s.alpha ≤ BPS_DEN
   maxDev        : s.maxDev = byteArrayReadU64 x.ix 101 ∧ s.maxDev ≤ BPS_DEN
@@ -113,11 +115,13 @@ theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Que
   obtain ⟨_, h1, h⟩ := bind_inv h; have cQft := check_inv h1
   obtain ⟨_, h1, h⟩ := bind_inv h; have cLim := check_inv h1
   obtain ⟨fid, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
+  obtain ⟨_, h1, h⟩ := bind_inv h; have cPyth := check_inv h1
   obtain ⟨hyb, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨alpha, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨dev, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨_, h1, h⟩ := bind_inv h; have cAvg := check_inv h1
   obtain ⟨q, hq, h⟩ := bind_inv h
+  obtain ⟨_, h1, h⟩ := bind_inv h; have cQuotePyth := check_inv h1
   obtain ⟨k1, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨k2, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨k3, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
@@ -126,13 +130,14 @@ theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Que
   cases Except.ok.inj h
   refine ⟨q, hq, ?_, rfl, rfl, rfl⟩
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq, ge_iff_le,
-    gt_iff_lt] at cLen cLive cNamed cFt cLim cAvg
+    gt_iff_lt] at cLen cLive cNamed cFt cLim cAvg cPyth cQuotePyth
   obtain ⟨⟨⟨age1, age2⟩, conf1⟩, fund1⟩ := cLim
   obtain ⟨⟨⟨hyb1, alpha1⟩, dev1⟩, avg⟩ := cAvg
   refine { length := cLen, authority := rfl, percProg := rfl, market := rfl, feedAccount := rfl,
            feedOwner := rfl, feedAlive := cLive, named := cNamed, feedType := ⟨rfl, cFt⟩,
            quoteFeedType := ⟨rfl, ?_⟩, maxFeedAge := ⟨rfl, age1, age2⟩, maxConfBps := ⟨rfl, conf1⟩,
-           fundingBps := ⟨rfl, fund1⟩, feedId := rfl, hybrid := hyb1, alpha := ⟨rfl, alpha1⟩,
+           fundingBps := ⟨rfl, fund1⟩, feedId := rfl, pinned := fun t => cPyth.resolve_left fun n => n t,
+           quotePinned := fun t => cQuotePyth.resolve_left fun n => n t, hybrid := hyb1, alpha := ⟨rfl, alpha1⟩,
            maxDev := ⟨rfl, dev1⟩, noAverage := ?_, flags := rfl }
   · cases hasQuote
     · simpa using cQft
@@ -340,7 +345,8 @@ theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
       named := checked.named, feed := checked.feedAlive, args := ?_, quote := ?_ }
   · refine
       { quoteByte := byte, feed := ?_, quoteFeed := ?_, age := ?_, conf := ?_, funding := ?_,
-        hybridByte := checked.hybrid, alpha := ?_, deviation := ?_, noAverage := ?_ }
+        hybridByte := checked.hybrid, alpha := ?_, deviation := ?_, pinned := ?_, quotePinned := ?_,
+        noAverage := ?_ }
     · have h := checked.feedType
       rw [show d.args.feedType = s.feedType from h.1.symm]
       exact h.2
@@ -363,6 +369,17 @@ theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
     · have h := checked.maxDev
       rw [show d.args.maxDevBps = s.maxDev from h.1.symm]
       exact h.2
+    · intro t
+      have h := checked.pinned (checked.feedType.1.trans t)
+      rw [checked.feedId, data] at h
+      exact (nonZero_iff _).mp h
+    · intro quoted t
+      have h := checked.quotePinned (checked.quoteFeedType.1.trans t)
+      unfold QuoteSide at side
+      rw [ite_eq_left quoted] at side
+      obtain ⟨_, _, _, _, _, id⟩ := side
+      rw [id] at h
+      exact (nonZero_iff _).mp h
     · intro a0 h0
       have h := checked.noAverage
       rw [checked.alpha.1, checked.maxDev.1] at h
@@ -609,7 +626,7 @@ theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {
     (side : hasQuote = decide (a.hasQuote = 1)) (length : UInt64.ofNat x.ix.size = 109)
     (live : (x.acct feed).lamports ≠ 0)
     (named : byteArrayReadPubkey (x.acct mkt).data Percolator.Rec.Market.oracleAuthOff.toNat = x.key auth)
-    (quoted : quote.eval x = .ok q) :
+    (quoted : quote.eval x = .ok q) (qpin : (a.quoteFeedType != FEED_PYTH_V2 || nonZero q.id) = true) :
     ∃ s, (adapterSetup auth percProg mkt feed hasQuote quote).eval x = .ok s := by
   subst argsAre
   have c1 : (UInt64.ofNat x.ix.size == 109) = true := by rw [length]; rfl
@@ -641,7 +658,13 @@ theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {
   · refine check_run ?_
     simp only [Bool.and_eq_true, decide_eq_true_eq, ge_iff_le]
     exact ⟨⟨args.age, args.conf⟩, args.funding⟩
-  iterate 4 (apply bind_run; rfl)
+  apply bind_run; rfl
+  have c5 : ((argsOf x.ix).feedType != FEED_PYTH_V2 || nonZero (argsOf x.ix).feedId) = true := by
+    by_cases t : (argsOf x.ix).feedType = FEED_PYTH_V2
+    · rw [(nonZero_iff _).mpr (args.pinned t), Bool.or_true]
+    · rw [bne_iff_ne.mpr t, Bool.true_or]
+  apply bind_run; exact check_run c5
+  iterate 3 (apply bind_run; rfl)
   apply bind_run
   · refine check_run ?_
     simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, gt_iff_lt]
@@ -653,6 +676,7 @@ theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {
     · refine .inl (.inl (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e => z ?_)))
       exact UInt64.toNat_inj.mp e
   apply bind_run; exact quoted
+  apply bind_run; exact check_run qpin
   exact rfl
 
 /-- The handler behind its address check accepts, so `Init` succeeds. -/
@@ -704,7 +728,10 @@ theorem old_feed (d : Init) (h : 4 < d.metas.length) : d.feed.old = d.c.acctOrEm
   rfl
 
 theorem pins_run {n : Nat} {quote : Fin n} {x : Query.Inputs (Fin n)} (live : (x.acct quote).lamports ≠ 0) :
-    ∃ q, (quotePins quote).eval x = .ok q := by
+    ∃ q, (quotePins quote).eval x = .ok q ∧ q.id = byteArrayReadPubkey x.ix 60 := by
+  suffices h : ∃ q, (quotePins quote).eval x = .ok q by
+    obtain ⟨q, h⟩ := h
+    exact ⟨q, h, (pins_ok h).2.2.2⟩
   apply Exists.intro
   unfold quotePins
   apply bind_run; rfl
@@ -751,7 +778,11 @@ theorem works : Works := by
     obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 5)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := false)
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5)
       d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
-      feed named (quote := Query.pure noQuote) (q := noQuote) rfl
+      feed named (quote := Query.pure noQuote) (q := noQuote) rfl (by
+        have h := a.args.quoteFeed
+        rw [q, ite_eq_right (by decide)] at h
+        rw [h]
+        rfl)
     refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
       (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
     · refine (plainAuthority.matchesPda_iff _).mpr ?_
@@ -821,12 +852,16 @@ theorem works : Works := by
       rw [there] at listed
       cases listed
       exact live
-    obtain ⟨pins, quoted⟩ := pins_run (quote := (5 : Fin 6))
+    obtain ⟨pins, quoted, pinId⟩ := pins_run (quote := (5 : Fin 6))
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) feed5
     obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 6)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := true)
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6)
       d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
-      feed named quoted
+      feed named quoted (by
+        by_cases t : d.args.quoteFeedType = FEED_PYTH_V2
+        · have id : pins.id = d.args.quoteFeedId := pinId.trans (congrArg (fun b => byteArrayReadPubkey b 60) s.data)
+          rw [(nonZero_iff _).mpr (id ▸ a.args.quotePinned q t), Bool.or_true]
+        · rw [bne_iff_ne.mpr t, Bool.true_or])
     refine works_of d quoteAuthority.gate initQuote quoteSafe quoteBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
       (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
     · refine (quoteAuthority.matchesPda_iff _).mpr ?_

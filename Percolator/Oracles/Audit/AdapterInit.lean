@@ -57,6 +57,10 @@ structure Args.Allowed (a : Args) : Prop where
   hybridByte : a.hybrid ≤ 1
   alpha      : a.alphaBps ≤ BPS_DEN
   deviation  : a.maxDevBps ≤ BPS_DEN
+  /-- A Pyth feed is pinned by its id, not only by its account: the account can be rewritten to hold
+  another feed. -/
+  pinned     : a.feedType = FEED_PYTH_V2 → a.feedId ≠ default
+  quotePinned : a.hasQuote = 1 → a.quoteFeedType = FEED_PYTH_V2 → a.quoteFeedId ≠ default
   /-- Without an average there is nothing to configure for one. -/
   noAverage  : a.alphaBps = 0 → a.hybrid = 0 → a.maxDevBps = 0
 
