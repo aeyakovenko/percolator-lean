@@ -431,7 +431,7 @@ namespace IxOp
   def liquidate           : UInt8 := 12
   def clearDeadLeg        : UInt8 := 13
   def startWindDown       : UInt8 := 14
-  -- op 15 removed (was forceClosePair)
+  def takeover            : UInt8 := 15
   def resolveMarket       : UInt8 := 16
   def claimResolved       : UInt8 := 17
   -- op 18 removed (was tombstoneMarket)
