@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.SettleEpochRun
+import Percolator.Reward.Proofs.SubmitBidWrites
 
 /-!
 # Percolator.Reward.Proofs.SettleEpochPromises

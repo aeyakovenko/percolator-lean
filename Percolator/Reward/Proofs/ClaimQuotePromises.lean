@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.ClaimQuoteRun
+import Percolator.Reward.Proofs.SubmitBidWrites
 
 /-!
 # Percolator.Reward.Proofs.ClaimQuotePromises
