@@ -9,7 +9,7 @@ import Percolator.Reward.Impl.Layout
 # Percolator.Reward.Impl.ClaimQuoteDsl
 
 Op 4 `ClaimQuote`, as one declared handler. The receipt is marked closed and SPL Token pays the bidder.
-NOT YET DONE: moving the receipt's lamports to the bidder, which needs the declared close of lean-svm #199.
+NOT YET DONE: moving the receipt's lamports to the bidder, with lean-svm's declared close.
 -/
 
 namespace Percolator.Reward.Handlers

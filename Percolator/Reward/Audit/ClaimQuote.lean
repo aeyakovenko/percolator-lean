@@ -16,7 +16,7 @@ uses another account, which the bidder is free to choose: nobody can block it.
 Rounding: a small bid can buy nothing. The dust that rounding leaves stays in `pendingClaims` and in the quote vault, at
 most one quote atom per receipt.
 
-NOT YET PROMISED: that the closed receipt's lamports go to the bidder (waits for lean-svm #199).
+NOT YET PROMISED: that the closed receipt's lamports go to the bidder (not done yet).
 
 Two things that a claim relies on are sentences over all instructions of this program, not about `ClaimQuote`: per
 epoch, the open receipts' bids add up to at most `B`; and the quote vault holds at least the rollover, the open pot and

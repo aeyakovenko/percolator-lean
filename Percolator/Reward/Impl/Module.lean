@@ -5,8 +5,9 @@ import Percolator.Reward.Impl.ClaimQuoteDsl
 /-!
 # The Reward program on declared handlers
 
-Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 2 `SubmitBid`, Op 3 `SettleEpoch`, Op 4 `ClaimQuote`
-(without the lamports of the closed receipt, lean-svm #199).
+Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 2 `SubmitBid`,
+Op 3 `SettleEpoch`, Op 4 `ClaimQuote`
+(without the lamports of the closed receipt, not done yet).
 Not ported: Op 0 `InitReward`, Op 1 `StartEpoch` (refused here).
 -/
 namespace Percolator.Reward.Handlers
