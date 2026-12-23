@@ -141,6 +141,38 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
 | `LimitMatcher` | `limit_matcher.so` | `22,296` | [`TypedCertifiedLimitMatcher`](Percolator/Verify/TypedCertifiedLimitMatcher.lean) | cursor scratch |
 | `EvilMatcher` | `evil_matcher.so` (test fixture) | `1,776` | [`TypedCertifiedEvilMatcher`](Percolator/Verify/TypedCertifiedEvilMatcher.lean) | direct |
 
+### 1.5 Will a new record still exist after the transaction?
+
+The runtime removes an account without lamports when the transaction ends, and its data with it. So wherever a program
+first writes a record, or stores the address of an account that it checked once, it must ask that the account holds
+lamports (`Err.accountNotRentExempt`). An account declared with `AccountSpec` gets this check from `lean-svm`, unless
+its owner requirement is `.any`. **Whoever adds a program or a record adds a row here.**
+
+| Program | First write or binding | Check |
+|---|---|---|
+| Core | `InitDex` dex, `CreateMarket` market, `InitPortfolio` portfolio | `AccountSpec` |
+| `PercolatorVault` | `InitVault` vault, first `Deposit` receipt | `initVaultQuery`, `depositQuery` |
+| `PercolatorVault` | `SetVaultMatcher` stores the matcher context, whose parameters it reads only then | in the handler ([`context_live`](Percolator/Vault/Proofs/SetVaultMatcher.lean)) |
+| `InsuranceModule` | `InitPool` pool | none needed: it pays the missing rent before it stores anything, and fails if the payer cannot |
+| `InsuranceModule` | first `Deposit` receipt | **missing**, comes with the port of this instruction (issue #392) |
+| `RewardModule` | `InitReward` config, `StartEpoch` epoch, `SubmitBid` receipt | `RewardDsl` |
+| `GovernanceModule` | realm, vote escrow, proposal, vote record | `recQ`, `sizedQ` |
+| `IncentivesModule` | config, target, epoch pool, checkpoint, applied proposal | `checkRec`, `checkSized` |
+| `OracleAdapter` | adapter; the feed and the quote feed that it stores | `initGuards`, `handleInitAdapter` |
+| `EwmaOracle` | config; the live and the settlement feed that it stores | `initCfgGuards`, `handleInitEwmaOracle` |
+| `Matcher` | context | `initQ` |
+| `LimitMatcher` | book | `AccountSpec` |
+| `OracleAmmMatcher` | context; the feed of each market that it stores | `handleInitOracleAmm`, `initAmmMarketsLoop` |
+
+A later use of a record needs no new check. It asks for the owner program and the magic, so the record was written before
+and had lamports then, and only its owner program can lower them. That is why `checkOwnedMagic` in Core's matcher trade
+(market accounts) has none.
+
+Core's `SetPortfolioMatcher` also stores an address, but it checks nothing about that account: the portfolio's owner signs
+for the choice.
+
+One read is still open (issue #392): `IncentivesModule` Ops 4 and 7 read a governance proposal without this check.
+
 ---
 
 ## 2. Invariant catalog
