@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 def opcodes : List UInt8 :=
   [IxOp.initDex, IxOp.createMarket, IxOp.updateOracle, IxOp.initPortfolio, IxOp.depositCollateral,
     IxOp.withdrawCollateral, IxOp.depositInsurance, IxOp.withdrawInsurance, IxOp.refreshLeg, IxOp.liquidate,
-    IxOp.clearDeadLeg, IxOp.startWindDown, IxOp.resolveMarket, IxOp.claimResolved, IxOp.closeAccount,
+    IxOp.clearDeadLeg, IxOp.startWindDown, IxOp.takeover, IxOp.resolveMarket, IxOp.claimResolved, IxOp.closeAccount,
     IxOp.claimReward, IxOp.setPortfolioMatcher, IxOp.depositBuffer, IxOp.withdrawBuffer, IxOp.closeMarket]
 
 /-- A call that succeeds has instruction data, and its first byte is in the list. So an empty instruction and any

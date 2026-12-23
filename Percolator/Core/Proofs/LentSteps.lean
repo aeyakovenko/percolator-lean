@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.LentPrice
 import Percolator.Core.Proofs.LentPortfolio
 
@@ -161,7 +162,7 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   · exact initDex_lent
   · exact createMarket_lent
   · exact price_lent
@@ -174,6 +175,7 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact liquidate_lent
   · exact clear_lent
   · exact windDown_lent
+  · exact TakeoverAttempts.laterRows.lent
   · exact resolve_lent
   · exact claim_lent
   · exact closePortfolio_lent

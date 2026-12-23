@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketRows
@@ -480,7 +481,7 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_growth
     | exact createMarket_growth
@@ -494,6 +495,7 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact liquidate_growth
     | exact clear_growth
     | exact windDown_growth
+    | exact TakeoverAttempts.laterRows.growth
     | exact resolve_growth
     | exact claim_growth
     | exact closePortfolio_growth

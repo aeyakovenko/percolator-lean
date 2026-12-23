@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TakeoverAttempts
 import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.ExactPortfolio
 import Percolator.Core.Proofs.PortfolioSteps
@@ -202,7 +203,7 @@ theorem reached_exact_of (ops : OpsStep)
   refine reached_exact ops (fun op listed => ?_) reached
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   · exact initDex_exact
   · exact createMarket_exact
   · exact price_exact
@@ -215,6 +216,7 @@ theorem reached_exact_of (ops : OpsStep)
   · exact liquidate_exact
   · exact clear_exact
   · exact windDown_exact
+  · exact TakeoverAttempts.firstRows.exact_
   · exact resolve_exact
   · exact claim_exact
   · exact closePortfolio_exact

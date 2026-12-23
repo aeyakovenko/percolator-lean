@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.GrowthRows
@@ -333,7 +334,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_covered
     | exact createMarket_covered
@@ -347,6 +348,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact liquidate_covered
     | exact clear_covered
     | exact windDown_covered
+    | exact ⟨_, TakeoverAttempts.routed, TakeoverAttempts.laterRows.covered⟩
     | exact resolve_covered
     | exact claim_covered
     | exact closePortfolio_covered
