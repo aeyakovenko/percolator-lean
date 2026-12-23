@@ -80,7 +80,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Incentives 7 | CloseAppliedProposal | no | incentives-land2 | before | no Works |
 | Incentives 8 | VetoPendingActivation | no | incentives-land2 | before | no Works |
 | Vault 0 | InitVault | no | - | before | none |
-| Vault 1 | SetVaultMatcher | no | - | before | none |
+| Vault 1 | SetVaultMatcher | no | in main | before | none |
 | Vault 2 | DepositVault | no | - | before | no Works |
 | Vault 3 | WithdrawVault | no | - | before | no Works |
 | Vault 4 | VaultTakeoverLiquidate | no | - | before | none |
