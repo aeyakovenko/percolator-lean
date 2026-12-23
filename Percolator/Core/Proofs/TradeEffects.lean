@@ -704,6 +704,33 @@ theorem trade_conserves {l : List (Book × Book × (Position × Position × Tall
       (rb := rb + (f.2.2.2.2.2.pays.toNat + f.2.2.2.2.2.debt.toNat + f.2.2.2.1.lock.toNat))
       (by omega) (by omega) fun g hg => each g (List.mem_cons_of_mem _ hg)
     omega
+/-- What a fill does to the premium average. -/
+theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    ∃ s : Split, s = split o.qty (heldOf m.short a.short).toUInt64 (heldOf m.long b.long).toUInt64 ∧
+      (s.over.toNat + s.opens.toNat = 0 → m'.premium = m.premium) ∧
+      (t.maxMoveBps.toNat ≤ 10000 → (pick o.price o.price t.mark).toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 →
+        s.over.toNat + s.opens.toNat ≤ 10 ^ 13 →
+        (PREM_ZERO.toNat ≤ m.premium.toNat + 10 ^ 6 ∧ m.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) → s.over.toNat + s.opens.toNat ≠ 0 →
+        Percolator.Core.Proofs.TradeStep.Pulled t (s.over + s.opens)
+          (Impl.Settle.greatest m'.long.contracts m'.short.contracts) (pick o.price o.price t.mark) m.premium
+          m'.premium) := by
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, paid, -, prem, -⟩ :=
+    (fill_ok h).parts
+  have es : (heldOf m.short a.short).toUInt64 = heldShort := by
+    unfold heldOf
+    rw [← hs]
+    exact UInt64.ofNat_toNat
+  have el : (heldOf m.long b.long).toUInt64 = heldLong := by
+    unfold heldOf
+    rw [← hl]
+    exact UInt64.ofNat_toNat
+  refine ⟨_, by rw [es, el], fun none => ?_, fun a1 a2 a3 a4 a5 a6 => ?_⟩
+  · rw [prem]
+    exact paid.closing none
+  · rw [prem]
+    exact paid.moves a1 a2 a3 a4 a5 a6
+
 /-- Who needs initial margin: who pays a fee, and who pays for a price outside the band. -/
 theorem fill_needs {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :

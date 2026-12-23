@@ -2463,4 +2463,239 @@ theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     unfold cash
     omega
 
+/-! ### Sentence 8: the premium average -/
+
+theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ f ∈ d.fills,
+    let m := f.m d.before; let old : Int := m.premiumEwma.toNat
+    let new : Int := (f.m d.after).premiumEwma.toNat
+    let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
+    let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
+    (m.tradeFeeBps = 0 ∨ f.bothClose d.before = f.qty → new = old) ∧
+    min old own ≤ new ∧ new ≤ max old own ∧ 4 * (new - old).natAbs ≤ (own - old).natAbs ∧
+    (new - old).natAbs * max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat ≤
+      (own - old).natAbs * (f.handedOver d.before + f.bothOpen d.before) := by
+  intro f mem m old new far own
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have header := done.header f mem
+  have so := sound done sane mem
+  have qty : (UInt64.ofNat f.qty).toNat = f.qty := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt header.sizes.1
+  have maxPrice : MAX_PRICE.toNat < 2 ^ 64 := MAX_PRICE.toNat_lt
+  have price : (UInt64.ofNat f.price).toNat = f.price := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt header.sizes.2 maxPrice)
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have now : f.m d.after = marketWith m m' := fd.market
+  have newIs : new = (m'.premium.toNat : Int) := by
+    change (((f.m d.after).premiumEwma.toNat : Nat) : Int) = _
+    rw [now]
+    rfl
+  have oiL : (f.m d.after).oiLong = m'.long.contracts := by rw [now]; rfl
+  have oiS : (f.m d.after).oiShort = m'.short.contracts := by rw [now]; rfl
+  have limits := sane.2.2.1 f.market (done.markets f mem).1
+  obtain ⟨-, maxL, maxS, subL, subS, -, -, -, bands, -, -, -, -, maxMove, maxMark, premLow, premHigh, -⟩ := limits
+  have market : marketAt d.before f.market = m := rfl
+  rw [market] at maxL maxS maxMove maxMark premLow premHigh
+  -- who holds what before
+  obtain ⟨short, long, hs0, hl0, -⟩ := Proofs.TradeEffects.fill_fits fd.run
+  have hs : short.toNat = Proofs.TradeEffects.heldOf (bookOf m).short (read d.before f.buyer f.market).short := hs0
+  have hl : long.toNat = Proofs.TradeEffects.heldOf (bookOf m).long (read d.before f.seller f.market).long := hl0
+  have buyerShort : (-position d.before f.buyer f.market).toNat = short.toNat := by
+    rw [position_before sane isB.1, market, hs]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.1 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have sellerLong : (position d.before f.seller f.market).toNat = long.toNat := by
+    rw [position_before sane isB.2, market, hl]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.2 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have held (side : Impl.Settle.Side) (u : UInt64) (le : u.toNat ≤ side.units.toNat) :
+      Proofs.TradeEffects.heldOf side u ≤ side.contracts.toNat := by
+    unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+    split
+    · omega
+    · rename_i cut
+      exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ le)
+  have shortLe : short.toNat ≤ m.oiShort.toNat := by
+    rw [hs]
+    have w := so.within.2
+    refine held (bookOf m).short (read d.before f.buyer f.market).short ?_
+    change _ ≤ (bookOf (f.m d.before)).short.units.toNat
+    omega
+  have longLe : long.toNat ≤ m.oiLong.toNat := by
+    rw [hl]
+    have w := so.within.1
+    refine held (bookOf m).long (read d.before f.seller f.market).long ?_
+    change _ ≤ (bookOf (f.m d.before)).long.units.toNat
+    omega
+  have sp := Proofs.TradeMoney.split_ok (UInt64.ofNat f.qty) short long
+  have closes : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).closes.toNat = f.bothClose d.before := by
+    unfold Fill.bothClose
+    rw [sp.1, qty, buyerShort, sellerLong]
+  have over : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).over.toNat = f.handedOver d.before := by
+    unfold Fill.handedOver
+    rw [sp.2.1, closes, qty, buyerShort, sellerLong]
+  have opens : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens.toNat = f.bothOpen d.before := by
+    unfold Fill.bothOpen
+    have := sp.2.2
+    rw [← closes, ← over]
+    omega
+  obtain ⟨⟨-, -, -⟩, interest, -⟩ := contracts_moved done sane mem
+  dsimp only at interest
+  have longs : m'.long.contracts.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before := by
+    have := interest.1
+    rw [oiL] at this
+    exact this
+  have shorts : m'.short.contracts.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before := by
+    have := interest.2
+    rw [oiS] at this
+    exact this
+  have us : short.toNat.toUInt64 = short := UInt64.ofNat_toNat
+  have ul : long.toNat.toUInt64 = long := UInt64.ofNat_toNat
+  obtain ⟨split_, isSplit, none, some⟩ := Proofs.TradeEffects.fill_premium fd.run
+  have s_eq : split_ = Impl.TradeMoney.split (UInt64.ofNat f.qty) short long := by
+    rw [isSplit, ← hs, ← hl, us, ul]
+  rw [s_eq, over, opens] at none some
+  -- nothing moves: no fee, or both only close
+  have stays : f.handedOver d.before + f.bothOpen d.before = 0 → new = old := fun z => by
+    rw [newIs, none z]
+    rfl
+  have still : f.bothClose d.before = f.qty → f.handedOver d.before + f.bothOpen d.before = 0 := by
+    intro h
+    have := sp.2.2
+    rw [closes, over, opens, qty] at this
+    omega
+  by_cases moved : f.handedOver d.before + f.bothOpen d.before = 0
+  · have same := stays moved
+    rw [same]
+    refine ⟨fun _ => rfl, Int.min_le_left _ _, Int.le_max_left _ _, ?_, ?_⟩
+    · rw [Int.sub_self]
+      exact Nat.zero_le _
+    · rw [Int.sub_self, Int.natAbs_zero, Nat.zero_mul]
+      exact Nat.zero_le _
+  have bound : f.handedOver d.before + f.bothOpen d.before ≤ 10 ^ 13 := by
+    have top : MAX_OI.toNat = 10 ^ 13 := rfl
+    have a := UInt64.le_iff_toNat_le.mp maxL
+    have b := UInt64.le_iff_toNat_le.mp maxS
+    obtain ⟨short2, long2, hs2, hl2, -, -, -, -, limits2⟩ := Proofs.TradeEffects.fill_fits fd.run
+    dsimp only at limits2
+    have o : f.handedOver d.before = min (f.qty - f.bothClose d.before)
+        (max short.toNat long.toNat - f.bothClose d.before) := by
+      unfold Fill.handedOver
+      rw [buyerShort, sellerLong]
+    have c : f.bothClose d.before = min f.qty (min short.toNat long.toNat) := by
+      unfold Fill.bothClose
+      rw [buyerShort, sellerLong]
+    have sum := sp.2.2
+    rw [closes, over, opens, qty] at sum
+    by_cases none_ : f.bothOpen d.before = 0
+    · omega
+    have same2 : short2 = short ∧ long2 = long :=
+      ⟨UInt64.toNat_inj.mp (by rw [hs2, hs]), UInt64.toNat_inj.mp (by rw [hl2, hl])⟩
+    rw [same2.1, same2.2] at limits2
+    have o2 : (Impl.TradeMoney.split (⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ : Order).qty short long).opens ≠
+        0 := fun z => none_ (by
+      rw [← opens]
+      exact congrArg UInt64.toNat z)
+    obtain ⟨-, -, l3, l4, -⟩ := limits2.resolve_left o2
+    have c3 := UInt64.le_iff_toNat_le.mp l3
+    have c4 := UInt64.le_iff_toNat_le.mp l4
+    omega
+  have mark : (termsOf m).mark.toNat = f.mark d.before := rfl
+  have chosen : (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark).toNat =
+      if f.price = 0 then f.mark d.before else f.price := by
+    unfold pick
+    by_cases z : f.price = 0
+    · have z' : UInt64.ofNat f.price = 0 := by rw [z]; rfl
+      rw [z', show ((0 : UInt64) != 0) = false from rfl, ite_eq_right Bool.false_ne_true, ite_eq_left z, mark]
+    · have nz : UInt64.ofNat f.price ≠ 0 := fun h => z (by rw [← price, h]; rfl)
+      rw [ite_eq_right z, show (UInt64.ofNat f.price != 0) = true by simpa using nz, ite_eq_left rfl, price]
+  have p12 : MAX_PRICE.toNat = 10 ^ 12 := rfl
+  have markLe := UInt64.le_iff_toNat_le.mp maxMark
+  have priceLe : (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark).toNat ≤ 10 ^ 12 := by
+    rw [chosen]
+    have := header.sizes.2
+    split
+    · change m.markPrice.toNat ≤ _
+      omega
+    · omega
+  have moveLe : (termsOf m).maxMoveBps.toNat ≤ 10000 := by
+    have := UInt64.le_iff_toNat_le.mp maxMove
+    have e : (1500 : UInt64).toNat = 1500 := rfl
+    change m.maxMoveBps.toNat ≤ 10000
+    omega
+  have pulled := some moveLe priceLe (by change m.markPrice.toNat ≤ _; omega) bound ⟨premLow, premHigh⟩ moved
+  have newNat : m'.premium.toNat = m'.premium.toNat := rfl
+  have own_ : own = (Proofs.TradeStep.target (termsOf m)
+      (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
+    change (PREM_ZERO.toNat : Int) + _ = _
+    have z62 : PREM_ZERO.toNat = 4611686018427387904 := by decide
+    have dist : Proofs.TradeStep.distance (termsOf m)
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) ≤ 10 ^ 6 := by
+      unfold Proofs.TradeStep.distance
+      refine Nat.le_trans (Nat.min_le_right _ _) ?_
+      omega
+    unfold Proofs.TradeStep.target
+    simp only [UInt64.le_iff_toNat_le, mark, chosen]
+    by_cases z : f.price = 0
+    · rw [ite_eq_left z, ite_eq_left z, ite_eq_left (Nat.le_refl _)]
+      have d0 : Proofs.TradeStep.distance (termsOf m)
+          (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) = 0 := by
+        unfold Proofs.TradeStep.distance
+        rw [chosen, ite_eq_left z, mark, Nat.sub_self, Nat.add_zero, Nat.zero_mul, Nat.zero_div]
+        exact Nat.zero_min _
+      rw [d0]
+      omega
+    have farIs : far = (Proofs.TradeStep.distance (termsOf m)
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
+      change Min.min ((f.far d.before : Int) * 1000000 / (f.mark d.before : Int)) ((m.maxMoveBps.toNat : Int) * 100) = _
+      unfold Proofs.TradeStep.distance Fill.far
+      rw [chosen, ite_eq_right z, mark]
+      change _ = ((min ((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before)
+        (m.maxMoveBps.toNat * 100) : Nat) : Int)
+      have q : ((f.price - f.mark d.before + (f.mark d.before - f.price) : Nat) : Int) * 1000000 /
+          (f.mark d.before : Int) =
+          (((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before : Nat) : Int) := by
+        rw [Int.natCast_ediv, Int.natCast_mul]
+        rfl
+      rw [q]
+      generalize (f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before = v
+      omega
+    rw [ite_eq_right z, ite_eq_right z, farIs]
+    split
+    · omega
+    · omega
+  have contracts : (Impl.Settle.greatest m'.long.contracts m'.short.contracts).toNat =
+      max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat := by
+    rw [oiL, oiS, Settle.greatest_toNat]
+  have movedNat : (split_.over + split_.opens).toNat = f.handedOver d.before + f.bothOpen d.before := by
+    rw [s_eq, Settle.add_toNat (by rw [over, opens]; omega), over, opens]
+  rw [s_eq] at movedNat
+  have prem : (bookOf (f.m d.before)).premium = m.premiumEwma := rfl
+  rw [prem] at pulled
+  dsimp only at pulled
+  have terms : termsOf (f.m d.before) = termsOf m := rfl
+  rw [terms] at pulled
+  have oldIs : old = (m.premiumEwma.toNat : Int) := rfl
+  refine ⟨fun h => ?_, ?_, ?_, ?_, ?_⟩
+  · rcases h with h | h
+    · rw [newIs, pulled.free (.inl h), oldIs]
+    · exact absurd (still h) moved
+  · have := pulled.between
+    rw [newIs, own_, oldIs]
+    omega
+  · have := pulled.between
+    rw [newIs, own_, oldIs]
+    omega
+  · have := pulled.quarter
+    rw [newIs, own_, oldIs]
+    exact this
+  · have := pulled.share
+    rw [newIs, own_, oldIs, ← contracts, ← movedNat]
+    exact this
+
 end Percolator.Core.Proofs.TradeDone
