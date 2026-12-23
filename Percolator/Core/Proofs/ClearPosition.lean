@@ -401,7 +401,8 @@ theorem closeOne_works {s : Seen} (settled : s.entryK = (if s.side == SIDE_LONG 
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, beq_iff_eq, Bool.or_eq_true,
     exists_and_left, exists_const]
   refine ⟨settled, _, gone, h0, allowed.imp_right fun z => UInt64.toNat_inj.mp (hg.trans z), _,
-    sub (Nat.le_trans (Nat.le_of_eq hg) fits), _, sub units, _, sub openPositions, _, (checkedAdd_eval_ok_iff ..).mpr ⟨free, rfl, MathAuto.toNat_add_eq free⟩, _,
+    sub (Nat.le_trans (Nat.le_of_eq hg) fits), _, sub units, _, sub openPositions, _,
+    (checkedAdd_eval_ok_iff ..).mpr ⟨free, rfl, MathAuto.toNat_add_eq free⟩, _,
     sub locked, _, sub mm, _, sub im, _, h8, rfl⟩
 
 end Percolator.Core.Proofs.ClearPosition

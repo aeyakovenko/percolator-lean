@@ -82,6 +82,7 @@ theorem flat_word (d : ByteArray) (o : UInt64) (small : o.toNat < 144 + 8 * 104)
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | omega
+      | (simp; done)
       | (simp [low]; done)
       | (simp [e4, e5, e6, e7]; done)
 
@@ -391,14 +392,14 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
     rw [mr, mine]
     rw [mine] at other
     by_cases long : (Rec.Leg.readBytesAt b.data (placeAt j)).side = SIDE_LONG
-    · rw [if_pos (show (Rec.Leg.readBytesAt b.data (placeAt j)).toLayout.side = SIDE_LONG from long)]
+    · rw [ite_eq_left (show (Rec.Leg.readBytesAt b.data (placeAt j)).toLayout.side = SIDE_LONG from long)]
       simp only [long, beq_self_eq_true, ↓reduceIte] at other ⊢
       obtain ⟨o1, o2, o3⟩ := other
       rw [o1, o2, o3]
       simp only [seenOf, isa]
       rfl
     · have no : ((Rec.Leg.readBytesAt b.data (placeAt j)).side == SIDE_LONG) = false := beq_false_of_ne long
-      rw [if_neg (show ¬ (Rec.Leg.readBytesAt b.data (placeAt j)).toLayout.side = SIDE_LONG from long)]
+      rw [ite_eq_right (show ¬ (Rec.Leg.readBytesAt b.data (placeAt j)).toLayout.side = SIDE_LONG from long)]
       simp only [no, Bool.false_eq_true, ↓reduceIte] at other ⊢
       obtain ⟨o1, o2, o3⟩ := other
       rw [o1, o2, o3]
@@ -424,7 +425,7 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
         rw [gain]
         rw [here] at paid
         exact beq_false_of_ne paid
-      rw [legNew _ hj, self, placeWords, still, if_neg Bool.false_ne_true,
+      rw [legNew _ hj, self, placeWords, still, ite_eq_right Bool.false_ne_true,
         Rec.Leg.readBytesAt_setAt mid (placeAt j) _ jRoom (by omega), target, here, word]
       have bytes := flat_word b.data (placeAt j) (by omega)
       dsimp only at bytes
@@ -435,7 +436,7 @@ theorem facts (r : Clear) : ∃ i l n' index, Facts r i l n' index := by
         rw [gain]
         rw [here] at unpaid
         exact beq_iff_eq.mpr unpaid
-      rw [legNew _ hj, self, placeWords, zero, if_pos rfl,
+      rw [legNew _ hj, self, placeWords, zero, ite_eq_left rfl,
         Rec.Leg.readBytesAt_initAt mid (placeAt j) _ jRoom (by omega)]
       rfl
   case others =>
