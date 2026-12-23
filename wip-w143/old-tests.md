@@ -239,19 +239,19 @@ companion_vault_fresh_receipt_signer, test_92. Two of them touched something els
 | test | what is left in it | covered by, or what waits |
 |---|---|---|
 | boring_26 | five cells: a hedge through an outage, a broken side, a price that stays away | stories five_moves_without_a_keeper, a_dead_price_ends_the_market, the_buffer_pays |
-| boring_28 | a price in the past, one broke side of a hedge, reward after a closed market, principal out | Price.Allowed, Portfolio.ClosesExactlyTheBroke, Withdraw.Allowed; the reward part: to compare with StartEpoch.OnlyIf |
-| boring_29 | trades and resolves in the slot of a price | story a_price_in_the_same_slot, Resolve.Effect |
-| boring_39 | removed ops give 123, InitAdapter and InitReward need the new account's signature, hostile Token-2022 mints | InitReward.SetUpOnce and MintsAreUsable, AdapterInit.OnlyIf: to compare; unknown ops: the table of Core |
-| boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign | the new adapter; SubmitBid.OnlyIf: to compare |
-| boring_43 | (1) dust does not dilute, (3) the epoch's pot at most doubles, (4) a limit book of somebody else | (1) Trade.OthersKeepTheirs; (3) StartEpoch.OpensTheNextEpoch: to compare; (4) LimitBook.OnlyIf |
-| boring_47 | the buffer pays and the market goes on | Portfolio.MarketMoney, Portfolio.OthersInTheMarket; story the_buffer_pays |
-| boring_63 | the pool's cooldown to the slot, a zero feed id | Deposit.WaitingTimeRestarts and the withdrawal, AdapterInit.OnlyIf: to compare |
+| boring_28 | (1) no takeover of a broke position, an empty buffer ends the market without the insurance; (2) a matcher quotes on after a price step; (4) one broke side of a hedge; (5) reward after a closed market; (6) principal out before the end | (1) Portfolio.MarketMoney, OthersInTheMarket, story a_shortfall_is_shared, the refused takeover WAITS for the takeover stories; (2) WAITS for Op 23; (4) Portfolio.ClosesExactlyTheBroke, stories one_side_of_a_hedge and one_side_of_a_hedge_before_the_loser_pays; (5) read: StartEpoch.OnlyIf (`live`, `pot`: an empty pot is refused) and Works; (6) WithdrawCollateral.Works, Resolve.Effect |
+| boring_29 | (1A) withdraw, (1B) take over one side of a hedge, (1C) a look before the price, all in the slot of a new price | (1A) WithdrawCollateral.OnlyIf (settled in every market), story a_price_in_the_same_slot; (1B) WAITS for the takeover stories; (1C) that call is gone: Portfolio.OnlyTheseCalls |
+| boring_39 | removed ops, a new adapter and a new reward need their account's signature, hostile Token-2022 mints | read: AdapterUnknownOpRejects, Program.OnlyListed; AdapterInit.OnlyIf (`signed`); InitReward.SetUpOnce, MintsAreUsable and VaultsAreEmpty (no Token-2022 at all, so the harmless one of the test is refused too) |
+| boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign, a used one not | read: AdapterCrank.AverageRule (`capped`), SubmitBid.OnlyIf and Works (`OwnReceipt`) |
+| boring_43 | (1) a position worth no contract keeps its margin; (2) trades do not dilute a cut side; (2b) nobody pays into a resolved market; (3) the reward's RATE at most doubles, and one atom does not hold it up; (4) a limit book of somebody else | read: (1) `marginNeeded` (at least `minMm` while there are units), WRITTEN: story dust_keeps_its_margin. New: such a rest is allowed, and anybody can clear it (ClearPosition); the old Core refused the trade; (2) Trade.OthersKeepTheirs; (2b) Deposit.GoalGetsIt (`Genuine`); (3) SettleEpoch.SetsTheNextRate; (4) LimitBook.OnlyIf (`FromPercolator`) |
+| boring_47 | (1) no takeover of a broke position; (2) the buffer pays and the market goes on; (3a, 3b) opening on a cut side, also with a matcher; (4) insurance is lent in a cut market | (1) WAITS for the takeover stories; (2, 3a) story the_buffer_pays: Dan buys from Bob, whose side is cut; (3b) WAITS for Op 23; (4) Portfolio.MarketMoney (says nothing of a cut), story insurance_lends_to_a_winner (uncut) |
+| boring_63 | the pool's cooldown to the slot, a zero feed id | read: Deposit.WaitingTimeRestarts, WithdrawCashOnlyAndBounds, WithdrawRejectsInvalidCall and WithdrawLive (`depositSlot + cooldown ≤ slot`, both ways); AdapterInit.OnlyIf (`pinned`) |
 | boring_64 | a dead feed does not renew the oracle's age | EwmaCrank.FeedDownNeverRepeatsThePrice |
-| boring_66 | trailing orders need an active market, the feed's age is capped, the epoch's cap | LimitBook.OnlyIf, AdapterInit.OnlyIf, StartEpoch.OnlyIf: to compare |
-| boring_90 | the pool's rent, short data of a deposit, a market number that changed | Deposit.RightMarket (the number), Deposit.Refused (short data), Insurance.lean (rent): to compare |
+| boring_66 | trailing orders need an active market, the feed's age is capped, a large pot is capped | read: LimitBook.OnlyIf (`Crank.Allowed`), AdapterInit.OnlyIf (`age`, 9000), StartEpoch.PotIsConserved and OpensTheNextEpoch (`pot`, `virtBids`; the rest rolls over) |
+| boring_90 | the pool's rent, short data of a deposit, a market that was closed and made again at the same address | read: InitPoolCreatesBoundPool and InitPoolRejectsBadSetup (rent), Deposit.NothingLeftOut (17 bytes), Deposit.RightMarket, Request.RequestIsQueued (worth more than 0), WithdrawLive with payout 0 and WithdrawCashOnlyAndBounds (then no other account changes), Forfeit.OwnerCanForfeit, CloseReceipt. The number: CreateMarket.NumbersNeverRepeat |
 | boring_93 | a whole life with a KYC Token-2022 coin | goes at the switch: the new programs take classic SPL only |
 
-"To compare" means: the sentence exists on main, but nobody has read it against the test. Each such line must be read before its test goes.
+"Read" means: the test was read in full against the sentence, on 2026-12-23. Error numbers are not compared: they may change.
 
 Core checks that ran only with the Vault or the Oracle AMM, and what checks them on main until the switch:
 
