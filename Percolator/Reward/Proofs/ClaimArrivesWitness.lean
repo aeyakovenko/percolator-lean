@@ -87,7 +87,7 @@ private theorem coreReady : coreCall.TokensReady := by
   constructor
   all_goals decide +kernel
 
-private theorem coreOk : coreCall.ok :=
+theorem coreOk : coreCall.ok :=
   Percolator.Core.Audit.ClaimReward.works _ coreAllowed coreReady
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
@@ -213,7 +213,7 @@ variable {mem : UInt64 → UInt8} {inv : CpiInvocation}
   (shown : Presents mem inv abiVaultPid claimData claimAccounts chain)
 include shown
 
-private theorem at_ {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
+theorem at_ {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
     (declared : claimAccounts[i]? = some a) (here : inv.infos[i]? = some info) :
     cpiSnapshot mem info = CpiAccountSnapshot.of (chain.acctOrEmpty a.1) := by
   have each := congrArg (fun l => l[i]?) shown.infos
@@ -238,7 +238,7 @@ private theorem key_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i :
   have key := congrArg (·.key) (at_ shown declared here)
   simpa only [cpiSnapshot, CpiAccountSnapshot.of, acctOrEmpty_key] using key
 
-private theorem indexed {info : CpiAccountInfo} (member : info ∈ inv.infos) :
+theorem indexed {info : CpiAccountInfo} (member : info ∈ inv.infos) :
     ∃ (i : Nat) (a : Pubkey × Bool × Bool), claimAccounts[i]? = some a ∧ inv.infos[i]? = some info := by
   obtain ⟨i, here⟩ := List.getElem?_of_mem member
   have lengths := congrArg List.length shown.infos
@@ -247,7 +247,7 @@ private theorem indexed {info : CpiAccountInfo} (member : info ∈ inv.infos) :
   exact ⟨i, _, List.getElem?_eq_getElem inside, here⟩
 
 /-- The bytes around the lamports of an account are not in the data of any account. -/
-private theorem header {info : CpiAccountInfo} (member : info ∈ inv.infos) {x : UInt64}
+theorem header {info : CpiAccountInfo} (member : info ∈ inv.infos) {x : UInt64}
     (low : info.lamportsPtr.toNat ≤ x.toNat + 32) (high : x.toNat < info.lamportsPtr.toNat + 16) :
     written mem inv x = mem x := by
   unfold written
@@ -266,7 +266,7 @@ private theorem header {info : CpiAccountInfo} (member : info ∈ inv.infos) {x 
     have := (shown.placed member).low
     omega
 
-private theorem word {info : CpiAccountInfo} (member : info ∈ inv.infos) {q : UInt64}
+theorem word {info : CpiAccountInfo} (member : info ∈ inv.infos) {q : UInt64}
     (low : info.lamportsPtr.toNat ≤ q.toNat + 32) (high : q.toNat + 8 ≤ info.lamportsPtr.toNat + 16) :
     memReadU64 (written mem inv) q = memReadU64 mem q := by
   have bound := (shown.placed member).high
@@ -289,7 +289,7 @@ private theorem below {x : UInt64} (low : x.toNat < ACC_MEM_LO.toNat) : written 
   omega
 
 /-- The data of an account after the call is what Core left. -/
-private theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
+theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
     (declared : claimAccounts[i]? = some a) (here : inv.infos[i]? = some info) (writable : a.2.1 = true) :
     memReadBytes (written mem inv) info.dataPtr info.dataLen.toNat = (left.acctOrEmpty a.1).data.data.toList := by
   have member : info ∈ inv.infos := List.mem_of_getElem? here
@@ -423,8 +423,26 @@ theorem policy : CpiPolicyNested wPid cpi := by
       unfold memReadPubkey
       rw [owned.1, owned.2.1, owned.2.2.1, owned.2.2.2]
     rw [memReadBytes_32_eq_pubkeyToBytes_mem, key]
+  have unowned : ∀ info ∈ inv.infos, OwnedByProg wPid (written mem inv) info → OwnedByProg wPid mem info := by
+    intro info member owned
+    have slot := shown.slots info member
+    have under : ACC_MEM_LO.toNat = 17179869184 := by decide
+    have low := slot.low
+    have bound := slot.high
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    have at32 : info.ownerPtr.toNat = info.lamportsPtr.toNat - 32 := by
+      rw [slot.owner, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h32]
+    have each (o : UInt64) (inside : o.toNat ≤ 24) :
+        memReadU64 (written mem inv) (info.ownerPtr + o) = memReadU64 mem (info.ownerPtr + o) := by
+      have sum : (info.ownerPtr + o).toNat = info.lamportsPtr.toNat - 32 + o.toNat := by
+        rw [u64_add_toNat_noWrap (by omega), at32]
+      exact word shown member (by omega) (by omega)
+    have first := each 0 (by decide)
+    rw [UInt64.add_zero] at first
+    unfold OwnedByProg at owned ⊢
+    rwa [first, each 8 (by decide), each 16 (by decide), each 24 (by decide)] at owned
   refine ⟨fun x keep => ?_, fun info member _ owned => absurd owned (foreign info member),
-    fun _ x low _ => below shown low⟩
+    fun _ x low _ => below shown low, fun info member _ _ owned => absurd (unowned info member owned) (foreign info member)⟩
   unfold written
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
