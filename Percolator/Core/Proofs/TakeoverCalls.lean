@@ -156,7 +156,9 @@ theorem does (r : Call) (happened : r.Happened) : Does r := by
   have ran_ := r.ran ok
   obtain ⟨st, post, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
     made⟩ := ran_
-  obtain ⟨count, b, out, did, -, after, replied⟩ := Percolator.Core.Impl.TakeoverProgram.ran r.c r.committed r.metas r.sg r.ix r.pid
+  obtain ⟨count, b, out, did, -, after, replied⟩ :=
+    Percolator.Core.Impl.TakeoverProgram.ran r.c r.committed r.metas r.sg r.ix
+    r.pid
     r.calls st.cpiHandler r.fits (by decide)
     ⟨st, post, rfl, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
       made⟩
@@ -398,14 +400,16 @@ theorem theFee : TheFee := by
   exact e
 theorem piecesCostNoMore : PiecesCostNoMore := by
   intro r s h g next _ _ market loser
-  have e := TakeoverDone.piecesCostNoMore (h := r.hit) (g := s.hit) (does r h).done (does s g).done h.2 g.2 next market loser
+  have e := TakeoverDone.piecesCostNoMore (h := r.hit) (g := s.hit) (does r h).done (does s g).done
+    h.2 g.2 next market loser
   have a := before_is r true
   have b := after_is s true
   simp only [ite_true] at a b
   dsimp only
   rw [a, b]
   exact e
-theorem onlyThisPositionMoves : OnlyThisPositionMoves := fun r h => TakeoverDone.onlyThisPositionMoves (does r h).done h.2
+theorem onlyThisPositionMoves : OnlyThisPositionMoves :=
+  fun r h => TakeoverDone.onlyThisPositionMoves (does r h).done h.2
 theorem takerCanCarryIt : TakerCanCarryIt := by
   intro r h
   have e := TakeoverDone.takerCanCarryIt (does r h).done h.2
@@ -416,7 +420,8 @@ theorem takerCanCarryIt : TakerCanCarryIt := by
   exact e
 
 theorem marketStays : MarketStays := fun r h => TakeoverDone.marketStays (does r h).done h.2
-theorem othersKeepTheirs : OthersKeepTheirs := fun r h _ is nl nt => TakeoverDone.othersKeepTheirs (does r h).done h.2 is nl nt
+theorem othersKeepTheirs : OthersKeepTheirs :=
+  fun r h _ is nl nt => TakeoverDone.othersKeepTheirs (does r h).done h.2 is nl nt
 
 end Percolator.Core.Proofs.TakeoverCalls
 
