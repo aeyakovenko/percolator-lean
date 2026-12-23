@@ -21,11 +21,14 @@ open LeanSVM Percolator.OracleAmmMatcher
 /-- The adapter account's key in a market slot, 32 bytes. -/
 def adapter : UInt64 := AmmSlotOff.minMm + 8
 def slotStride : UInt64 := adapter + 32
+/-- The adapter program, 32 bytes, set when the context is created: every market's oracle authority
+is the `authority` of an adapter of this program. -/
+def oracleProg : UInt64 := AmmOff.slotsBase + 8 * slotStride
 /-- The size of the context account. -/
-def size : UInt64 := AmmOff.slotsBase + 8 * slotStride
+def size : UInt64 := oracleProg + 32
 /-- Where the slot of market `i` starts. -/
 @[inline] def slot (i : UInt64) : UInt64 := AmmOff.slotsBase + i * slotStride
 
-example : adapter = 184 ∧ slotStride = 216 ∧ size = 2112 := by decide
+example : adapter = 184 ∧ slotStride = 216 ∧ oracleProg = 2112 ∧ size = 2144 := by decide
 
 end Percolator.OracleAmmMatcher.Stored
