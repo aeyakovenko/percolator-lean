@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.Matcher
 open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedMatcherSpecs
-def expectedElfSize : Nat := 12152
-def expectedSha256Hex : String := "5a29230225059d291fa97180012ebd263a885ae7937ce6b0505461ad834c4426"
+def expectedElfSize : Nat := 12728
+def expectedSha256Hex : String := "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     Matcher.entrypoint input s = (0, post) ↔ Matcher.dispatch input s = .ok () post :=
   runEntry_ok_iff

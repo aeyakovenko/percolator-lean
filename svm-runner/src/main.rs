@@ -1048,7 +1048,7 @@ fn ix_init_prop_amm(
     allowed_markets: &[u64],
 ) -> Instruction {
     assert!(!allowed_markets.is_empty() && allowed_markets.len() <= MAX_LEGS);
-    let mut data = vec![0u8; 28 + allowed_markets.len() * 8];
+    let mut data = vec![0u8; 92]; // all eight market slots, unused ones zero
     data[0] = 0;
     data[1] = paused;
     data[2] = allowed_markets.len() as u8;

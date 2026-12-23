@@ -42,7 +42,8 @@ private theorem empty_ix_rejected {c : Chain} {pid : Pubkey} {ms : List TxAccMet
     have hNat := UInt64.le_iff_toNat_le.mp hLe
     rw [ixLen_toNat_of_bounds hB, h] at hNat
     exact absurd hNat (by decide)
-  unfold Percolator.Matcher.dispatch Percolator.LimitMatcher.dispatch
+  rw [Percolator.Matchers.Proofs.PropAmmInit.dispatch_eq]
+  unfold LeanSVM.Verify.CheckedDispatch.dispatchRows Percolator.LimitMatcher.dispatch
   constructor
   all_goals
     simp only [Bind.bind, SolanaM.bind, parseIxOnly_of_bounds hB, SolanaM.require, ge_iff_le,

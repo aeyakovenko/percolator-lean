@@ -1,5 +1,6 @@
 import Percolator.Verify.AbstractKernelSpecs
 import Percolator.Matchers.Proofs.MatcherDslEq
+import Percolator.Matchers.Proofs.PropAmmInit
 import LeanSVM.Verify.UInt64ArithAuto
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec
@@ -60,40 +61,10 @@ private theorem copyAllowedFrame {dst src i count : UInt64} {s t : SvmState}
   case case2 i hi =>
     rw [dite_eq_right hi] at run
     exact ((pure_ok_iff ..).mp run).2 ▸ fun _ _ => rfl
-theorem matcher_init_pins_authorities
-    (input : Ptr) (s s' : SvmState) (ctx authority : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
-    (hParse : Input.parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, authority, ix, progId) s)
-    (hOk : handleInitPropAmm input s = .ok () s') (hCtx : ctx.toNat + 360 < 2 ^ 64)
-    (hKeyDisj : spansDisjoint (dataPtr ctx) PropOff.size (keyPtr authority) 32)
-    (hKeyFit : (keyPtr authority).toNat + 32 ≤ 2 ^ 64) :
-    s.readU8 (ctx + ABI.accIsSignerOffset) ≠ 0 ∧
-    s.readU8 (authority + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (ctx + ABI.accIsWritableOffset) ≠ 0 ∧
-    readPubkey s (ownerPtr ctx) = readPubkey s progId ∧
-    s.readU64 (ctx + ABI.accDataLenOffset) = PropOff.size ∧
-    s.readU32 (dataPtr ctx + PropOff.magic) = 0 ∧ 36 ≤ ix.len.toNat ∧
-    1 ≤ (s.readU8 (ix.ptr + 2)).toUInt64.toNat ∧ (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 ∧
-    (s.readU64 (ix.ptr + 4)).toNat ≤ 10000 ∧ 0 < (s.readU64 (ix.ptr + 20)).toNat ∧
-    s'.readU32 (dataPtr ctx + PropOff.magic) = MAGIC_MRET ∧
-    readPubkey s' (dataPtr ctx + PropOff.owner) = readPubkey s (keyPtr authority) ∧
-    readPubkey s' (keyPtr authority) = readPubkey s (keyPtr authority) ∧
-    s'.readU64 (dataPtr ctx + PropOff.halfSpreadBps) = s.readU64 (ix.ptr + 4) ∧
-    s'.readU64 (dataPtr ctx + PropOff.impactBps) = s.readU64 (ix.ptr + 12) ∧
-    s'.readU64 (dataPtr ctx + PropOff.maxFillQty) = s.readU64 (ix.ptr + 20) ∧
-    readPubkey s' (ownerPtr ctx) = readPubkey s progId ∧
-    memEqOutside s'.mem s.mem (inSpanNat (dataPtr ctx) 272) := by
-  rw [handleInitPropAmm_eq] at hOk
-  svm_symexec hOk
-  cases hParse.symm.trans hparse
-  have size : ctx.dataPtr.toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
-  have count : (s.readU8 (ix.ptr + 2)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_8.1.2
-  have start : (ctx.dataPtr + PropOff.allowedMarkets).toNat = ctx.dataPtr.toNat + 208 :=
-    u64_add_toNat_noWrap (show _ + 208 < _ by omega)
-  have tail := copyAllowedFrame (by omega) hOk
-  refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_6, hreq_7, hreq, hreq_8.1.1, count,
-    hreq_9.1, hreq_9.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals first
-    | svm_frame_close
-    | exact (by svm_frame_close : _ = _).trans hreq_4
+/-- `InitPropAmm`: who signed, what the context was, what the instruction said and every word written.
+The sentence is `Percolator.Matchers.Audit.PropAmmInit.Created`. -/
+theorem matcher_init_pins_authorities : Percolator.Matchers.Audit.PropAmmInit.Created :=
+  Percolator.Matchers.Proofs.PropAmmInit.initPromises.created
 end Percolator.Verify.TypedMatcherSpecs
 namespace Percolator.Verify.TypedCompanionStrengthened
 open TypedMatcherSpecs

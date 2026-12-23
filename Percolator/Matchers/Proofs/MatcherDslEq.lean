@@ -9,7 +9,7 @@ import LeanSVM.Verify.Hygiene
 Each `Percolator.Matcher` handler equals its text before the DSL port (commit `9a3309e6`), for every
 input and state. Downstream proofs continue with `rw [handleX_eq]`.
 
-The helper lemmas and `handleInitPropAmm_eq` are the output of `ripsolve`'s `port.sh`. In Ops 1 and 2
+The helper lemmas are the output of `ripsolve`'s `port.sh`. In Ops 1 and 2
 the DSL stores whole 64-bit words where the earlier text stored a `u8` or two `u32`s:
 `writeU64_patch_low_byte` and `writeU64_u32_pair` show the resulting memory is the same.
 -/
@@ -171,41 +171,6 @@ theorem writeU64_u32_pair (s : SvmState) (p : UInt64) (m : UInt32) :
     simp [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt this]
   dsimp only [SvmState.writeU64]
   rw [h1, h2]
-
-/-- `handleInitPropAmm` equals its text before the port. -/
-theorem handleInitPropAmm_eq (input : Ptr) : handleInitPropAmm input = (do
-    let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
-    SolanaM.require (ix.len >= 36) Err.invalidInstructionData
-    -- #56 #14b: `ctx` must co-sign so a front-runner cannot hijack it between `CreateAccount` and `InitPropAmm`.
-    SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
-    SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-    SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
-    SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
-    SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
-    SolanaM.require ((← AccountView.dataLen ctx) == PropOff.size) Err.invalidAccountData
-    SolanaM.require ((← loadU32 (AccountView.dataPtr ctx) 0) == 0) Err.accountAlreadyInitialized
-    let paused        ← loadU8  ix.ptr 1
-    let nAllowed8     ← loadU8  ix.ptr 2
-    let nAllowed      := nAllowed8.toUInt64
-    let halfSpreadBps ← loadU64 ix.ptr 4
-    let impactBps     ← loadU64 ix.ptr 12
-    let maxFillQty    ← loadU64 ix.ptr 20
-    SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ix.len >= 28 + nAllowed * 8) PErr.invalidParams
-    SolanaM.require (halfSpreadBps <= BPS_DEN && maxFillQty > 0) PErr.invalidParams
-    let d := AccountView.dataPtr ctx
-    zeroWords d 0 (PropOff.size >>> 3)
-    storeU32 d PropOff.magic MAGIC_MRET
-    storeU32 d PropOff.status 0
-    pubkeyCopy (d + PropOff.owner) (AccountView.keyPtr owner)
-    storeU64 d PropOff.halfSpreadBps halfSpreadBps
-    storeU64 d PropOff.impactBps     impactBps
-    storeU64 d PropOff.maxFillQty    maxFillQty
-    storeU8  d PropOff.paused        paused
-    storeU8  d PropOff.allowedCount  nAllowed8
-    copyAllowedMarketsLoop (d + PropOff.allowedMarkets) (ix.ptr + 28) 0 nAllowed) := by
-  simp only [Percolator.Matcher.handleInitPropAmm, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.lamports, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.ite_bind_eq, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [Percolator.Matcher.Dsl.initQ, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.lamports, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.ite_bind_eq, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
-  simp only [LeanSVM.Verify.Query.ixLen, LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.argByteAt, LeanSVM.loadU64, LeanSVM.loadU8, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.lamports, LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte, Fin.val_ofNat, Fin.val_zero, Fin.val_one, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, PortEq.ite_bind_eq, PortEq.bind_done_eq, PortEq.ge_zero_eq, PortEq.ge_ofNat_zero_eq, decide_true, PortEq.require_true_eq, LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Writes.nil, LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.appendWrites, LeanSVM.Verify.DslEvent.slot2_0, LeanSVM.Verify.DslEvent.slot2_1, LeanSVM.Verify.DslEvent.slot3_0, LeanSVM.Verify.DslEvent.slot3_1, LeanSVM.Verify.DslEvent.slot3_2, LeanSVM.Verify.DslEvent.slot4_0, LeanSVM.Verify.DslEvent.slot4_1, LeanSVM.Verify.DslEvent.slot4_2, LeanSVM.Verify.DslEvent.slot4_3, LeanSVM.Verify.DslEvent.slot5_0, LeanSVM.Verify.DslEvent.slot5_1, LeanSVM.Verify.DslEvent.slot5_2, LeanSVM.Verify.DslEvent.slot5_3, LeanSVM.Verify.DslEvent.slot5_4, LeanSVM.Verify.DslMultiWrite.vec3_0, LeanSVM.Verify.DslMultiWrite.vec3_1, LeanSVM.Verify.DslMultiWrite.vec3_2, LeanSVM.Verify.DslMultiWrite.vec4_0, LeanSVM.Verify.DslMultiWrite.vec4_1, LeanSVM.Verify.DslMultiWrite.vec4_2, LeanSVM.Verify.DslMultiWrite.vec4_3]
 
 /-- `handleUpdatePropAmm` equals its text before the port. -/
 theorem handleUpdatePropAmm_eq (input : Ptr) : handleUpdatePropAmm input = (do
