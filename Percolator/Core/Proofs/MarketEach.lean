@@ -101,7 +101,7 @@ theorem of_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Atte
     unfold Good marketNow MarketOf marketAt at *
     rw [eq]
     exact ⟨now, good⟩
-  · have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (sane dex).2.2.2 k (.inl is)
+  · have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (sane dex).2.2.2 k (.inr (.inl is))
     have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := d.after_acct ok (.inl lives)
     have new : MarketOf d.after d.pid dex k := by
       unfold MarketOf marketAt at is ⊢

@@ -166,7 +166,8 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
       fun _ => l5, g.small.1, g.small.2⟩
   · obtain rfl := g.only_market hk
     exact g.limits
-  · rcases hk with hk | hk
+  · rcases hk with ⟨-, hk⟩ | hk | hk
+    · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := 423) hk.2.1
     · exact rich_of (n := 903) hk.2.1
 

@@ -20,6 +20,7 @@ namespace Percolator.Core.Proofs.InitDex
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaExt
 open LeanSVM.Verify.DslMultiWrite ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.InitDex
+open Percolator.Core.Audit (DexOf)
 open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl SaneOpStep saneOpStep_of of_handler)
 
 /-- The body that is certified is the entry that the theorems speak about. -/
@@ -244,8 +245,8 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions in
 theorem sane_of_same {c c' : Chain} {pid dex : Pubkey}
     (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k ∨
       Small (c.acctOrEmpty k).data.size ∧ Small (c'.acctOrEmpty k).data.size)
-    (sane : Sane c pid dex) : Sane c' pid dex := by
-  refine Proofs.Withdraw.sane_records sane fun k is => (same k).elim id fun ⟨old, new⟩ => ?_
+    (sane : Sane c pid dex) (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
+  refine Proofs.Withdraw.sane_records_dex sane (fun k is => (same k).elim id fun ⟨old, new⟩ => ?_) dexSol
   rcases is with h | h | h | h
   · exact absurd h.2.1 old.not_record.1
   · exact absurd h.2.1 old.not_record.2
@@ -345,8 +346,63 @@ theorem untouched (d : Call) (ok : d.ok) (k : Pubkey) :
       exact now
     · exact .inl none_
 
-theorem keepsSane : KeepsSane :=
-  fun d ok _ sane => sane_of_same (untouched d ok) sane
+/-- A DEX account holds SOL when the instruction ends, if it did before: the new one does, and no other one paid. -/
+theorem dex_committed (d : Call) (ok : d.ok) {dex : Pubkey}
+    (sol : DexOf d.c d.pid dex → (d.c.acctOrEmpty dex).lamports ≠ 0) (isDex : DexOf d.committed d.pid dex) :
+    (d.committed.acctOrEmpty dex).lamports ≠ 0 := by
+  by_cases new : dex = d.dex.key
+  · subst new
+    have funded : (d.after.acctOrEmpty d.dex.key).lamports ≠ 0 := (dexAsAsked d ok).2.1.1
+    rwa [← show d.committed.acctOrEmpty d.dex.key = d.after.acctOrEmpty d.dex.key from
+      (d.after_survivor ok funded).symm] at funded
+  have made := (vaultIsNew d ok).1
+  by_cases vault : dex = d.vault.key
+  · have size : (d.committed.acctOrEmpty dex).data.size = 165 := by
+      subst vault
+      unfold Chain.acctOrEmpty
+      rw [made.there]
+      rfl
+    exact absurd (size.symm.trans isDex.2.1) (by decide)
+  by_cases payer : dex = d.payer.key
+  · subst payer
+    have was : DexOf d.c d.pid d.payer.key := by
+      unfold DexOf at isDex ⊢
+      rw [made.payerKept] at isDex
+      exact isDex
+    have enough : ¬ (d.c.acctOrEmpty d.vault.key).lamports.toNat < rentExemptMinBalance d.c.rent (165 : UInt64).toNat :=
+      fun short => absurd ((made.payerEmpty short).symm.trans was.2.1) (by decide)
+    have rent : (d.committed.acctOrEmpty d.vault.key).lamports.toNat =
+        max (d.c.acctOrEmpty d.vault.key).lamports.toNat (rentExemptMinBalance d.c.rent (165 : UInt64).toNat) :=
+      made.rent
+    have paid : (d.committed.acctOrEmpty d.vault.key).lamports.toNat +
+          (d.committed.acctOrEmpty d.payer.key).lamports.toNat =
+        (d.c.acctOrEmpty d.vault.key).lamports.toNat + (d.c.acctOrEmpty d.payer.key).lamports.toNat := made.paid
+    have kept : (d.committed.acctOrEmpty d.payer.key).lamports = (d.c.acctOrEmpty d.payer.key).lamports :=
+      UInt64.toNat_inj.mp (by omega)
+    rw [kept]
+    exact sol was
+  have same : d.committed.acctOrEmpty dex = d.c.acctOrEmpty dex := (nothingElse d ok).1 dex (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+    exact ⟨new, payer, vault⟩)
+  rw [same]
+  unfold DexOf at isDex
+  rw [same] at isDex
+  exact sol isDex
+
+theorem keepsSane : KeepsSane := by
+  intro d ok dex sane
+  refine sane_of_same (untouched d ok) sane fun isDex => ?_
+  have same : d.after.acctOrEmpty dex = d.committed.acctOrEmpty dex := by
+    have size := isDex.2.1
+    rw [d.after_eq ok] at size ⊢
+    rcases emptied d.c d.committed dex with eq | none_
+    · exact eq
+    · exact absurd (none_.symm.trans size) (by decide)
+  have was : DexOf d.committed d.pid dex := by
+    unfold DexOf at isDex ⊢
+    rwa [same] at isDex
+  rw [same]
+  exact dex_committed d ok (fun old => sane.2.2.2 dex (.inl ⟨rfl, old⟩)) was
 
 open Percolator.Core.Audit Percolator.Core.Audit.Positions in
 theorem startsBacked : StartsBacked := by
@@ -364,7 +420,8 @@ theorem startsBacked : StartsBacked := by
   have sane : Sane d.c d.pid d.dex.key := by
     refine ⟨fun _ _ _ k is => absurd is (fresh k).1, fun p is => absurd is (fresh p).2,
       fun k is => absurd is (fresh k).1, fun k is => ?_⟩
-    rcases is with is | is
+    rcases is with ⟨rfl, isDex⟩ | is | is
+    · exact absurd ((wasBlank d ok).symm.trans isDex.2.2) (by decide)
     · exact absurd is (fresh k).1
     · exact absurd is (fresh k).2
   refine ⟨keepsSane d ok _ sane, fun ks unique => ?_⟩
@@ -989,6 +1046,14 @@ theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
       (Q := fun _ b => ∀ dex, Percolator.Core.Audit.Positions.Sane b dep.progId dex) reached byte step fun run ran pid same dex => by
         let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
         refine sane_of_same (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_
+          (by
+            rw [← pid]
+            refine dex_committed d ran fun was => ?_
+            change (run.c.acctOrEmpty dex).lamports ≠ 0
+            rw [same]
+            refine (sane dex).2.2.2 dex (.inl ⟨rfl, ?_⟩)
+            rw [← same, ← pid]
+            exact was)
         change Percolator.Core.Audit.Positions.Sane run.c dep.progId dex
         rw [same]
         exact sane dex

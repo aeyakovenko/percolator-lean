@@ -378,7 +378,9 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
     exact (h.each s m).2.2.1
-  · rcases hk with hk | hk
+  · rcases hk with ⟨e, -⟩ | hk | hk
+    · rw [e, dex_acct h]
+      exact (by decide : (1 : UInt64) ≠ 0)
     · obtain ⟨s, m, rfl⟩ := only_market hk
       rw [market_acct h m]
       exact (by decide : (1 : UInt64) ≠ 0)

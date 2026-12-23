@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Proofs.ExactCounts
 import Percolator.Core.Proofs.GrowthStep
@@ -206,10 +207,12 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
           have active : (marketAt h.before h.market).status = STATUS_ACTIVE := done.active.1
           rw [active] at r
           exact absurd r (by decide)
-  · have is0 : MarketOf h.before h.pid h.dex k ∨ PortfolioOf h.before h.pid h.dex k :=
+  · rcases is with ⟨eDex, isDex⟩ | is
+    · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done sane isDex)
+    have is0 : MarketOf h.before h.pid h.dex k ∨ PortfolioOf h.before h.pid h.dex k :=
       is.imp (kinds_after done sane k).1.mp (kinds_after done sane k).2.1.mp
     rw [(kinds_after done sane k).2.2.1 is0]
-    exact sane.2.2.2 k is0
+    exact sane.2.2.2 k (.inr is0)
 
 /-! ### Every DEX -/
 
@@ -285,10 +288,12 @@ theorem sane_other {h : Hit} (done : Done h) (sane0 : Sane h.before h.pid h.dex)
   · have isM0 := (market k).mp isM
     rw [marketSame k isM0]
     exact sane.2.2.1 k isM0
-  · have is0 : MarketOf h.before h.pid dex k ∨ PortfolioOf h.before h.pid dex k :=
+  · rcases is with ⟨eDex, isDex⟩ | is
+    · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done sane0 isDex)
+    have is0 : MarketOf h.before h.pid dex k ∨ PortfolioOf h.before h.pid dex k :=
       is.imp (market k).mp (portfolio k).mp
     rw [keep k (is0.elim (fun h => .inr (.inl h)) (fun h => .inr (.inr (.inr h))))]
-    exact sane.2.2.2 k is0
+    exact sane.2.2.2 k (.inr is0)
 
 /-- **A takeover keeps what is always true**, in every DEX, and the rules of lent insurance. `once`: no portfolio of
     the two holds a market number twice afterwards. -/

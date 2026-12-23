@@ -188,8 +188,8 @@ theorem owes_committed {c c' : Chain} {pid dex k : Pubkey} (sane : Sane c' pid d
     · exact eq.symm
     have none : ∀ n : Nat, ((removeEmptied c c').acctOrEmpty a).data.size = n → n = 0 := fun n h => h.symm.trans empty
     rcases is with h | h | h | h
-    · exact absurd broke (sane.2.2.2 a (.inl h))
-    · exact absurd broke (sane.2.2.2 a (.inr h))
+    · exact absurd broke (sane.2.2.2 a (.inr (.inl h)))
+    · exact absurd broke (sane.2.2.2 a (.inr (.inr h)))
     · exact absurd (none _ h.2.1) (by decide)
     · exact absurd (none _ h.2.1) (by decide)
   intro is active
@@ -247,7 +247,7 @@ theorem owes_quiet {pid dex k : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') 
       exact is.2.2.1
   have records : ∀ p, PortfolioOf c pid dex p → PortfolioOf c' pid dex p ∧ due c' p k = due c p k := by
     intro p was
-    obtain ⟨owner, data, -⟩ := quiet.stays p was.1 (sane.2.2.2 p (.inr was))
+    obtain ⟨owner, data, -⟩ := quiet.stays p was.1 (sane.2.2.2 p (.inr (.inr was)))
     have header : portfolioAt c' p = portfolioAt c p := by
       unfold portfolioAt
       rw [data]
@@ -257,7 +257,7 @@ theorem owes_quiet {pid dex k : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') 
   refine (owes market.1 (market.2 ▸ active)).frame (Int.le_of_eq (by rw [market.2]))
     (fun p was _ => records p was) fun p now _ => ?_
   have old : PortfolioOf c pid dex p := by
-    have owner := (quiet.records dex p (.inr now)).symm.trans now.1
+    have owner := (quiet.records dex p (.inr (.inl now))).symm.trans now.1
     have data := quiet.data p owner now.1
     have header : portfolioAt c' p = portfolioAt c p := by
       unfold portfolioAt

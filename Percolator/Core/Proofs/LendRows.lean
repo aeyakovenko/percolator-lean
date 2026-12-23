@@ -362,7 +362,7 @@ theorem clear_lend : LendStep IxOp.clearDeadLeg :=
         rcases List.mem_cons.mp mine with first | second
         · have now := (market.2.1)
           rw [first]
-          exact first ▸ (sane dex).2.2.2 k (.inl is)
+          exact first ▸ (sane dex).2.2.2 k (.inr (.inl is))
         · exact absurd (List.mem_singleton.mp second) (not_size is isPfl.2.1 sizes.2.1)
       · have kept : r.after.acctOrEmpty k = d.c.acctOrEmpty k := by
           have accts : r.after.accts k = d.c.accts k := rest k mine

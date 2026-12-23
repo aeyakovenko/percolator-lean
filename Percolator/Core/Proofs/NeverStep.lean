@@ -347,7 +347,7 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
   have same (p : Pubkey) (m : p ∈ [r.mkt.key, r.pfl.key]) := lamports p m
   by_cases mkt : k = r.mkt.key
   · subst mkt
-    have lives := funded _ (.inl wasMarket)
+    have lives := funded _ (.inr (.inl wasMarket))
     have now := same r.mkt.key (List.mem_cons_self ..)
     have moved : Audit.marketAt r.after r.mkt.key = { Audit.marketAt r.c r.mkt.key with
         oiLong := (Audit.marketAt r.after r.mkt.key).oiLong,
@@ -365,7 +365,7 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
       exact insurance_more (Nat.le_refl _) rfl
   by_cases pfl : k = r.pfl.key
   · subst pfl
-    have lives := funded _ (.inr r.ours)
+    have lives := funded _ (.inr (.inr r.ours))
     have now := same r.pfl.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     exact .portfolio ⟨lives, r.ours.1, r.ours.2.1, r.ours.2.2.1⟩
       ⟨by rwa [now], portfolio.1, portfolio.2.1, portfolio.2.2.1⟩

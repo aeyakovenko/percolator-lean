@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Audit.Cranks
 import Percolator.Core.Proofs.Resolve
@@ -46,7 +47,7 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
     rcases others k ne with same | ⟨broke, gone⟩
     · exact same
     rcases h with h | h
-    · exact absurd broke (rich k h)
+    · exact absurd broke (rich k (.inr h))
     · exact h.elim (fun h => absurd h (empty gone).1) (fun h => absurd h (empty gone).2)
   have records : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k → marketAt c' k = marketAt c k ∧
       (MarketOf c' pid dex k ↔ MarketOf c pid dex k) ∧ (PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k) ∧
@@ -97,14 +98,20 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
     obtain ⟨a, b, c1, c2, c3, c4⟩ := each x hx
     obtain ⟨a', id_, live⟩ := forward _ a
     exact ⟨a', b.trans id_.symm, c1, c2, c3, fun ne => live (c4.1 ne), c4.2⟩
-  · by_cases e : k = m
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · have ne : k ≠ m := size'.elim (fun s => ne_dex_size isDex s (by decide))
+        fun s => ne_dex_size isDex s (by decide)
+      rcases others k ne with same | ⟨-, gone⟩
+      · exact dex_rich (rich k) eDex isDex same
+      · exact absurd (gone.symm.trans isDex.2.1) (by decide)
+    by_cases e : k = m
     · subst e
       rcases hk with h | h
       · exact (new (fwd h)).2.1
       · exact absurd h notPfl'
     have same := kept k e (.inr hk)
     rw [same]
-    exact rich k (hk.imp (records k same).2.1.mp (records k same).2.2.1.mp)
+    exact rich k (.inr (hk.imp (records k same).2.1.mp (records k same).2.2.1.mp))
 
 /-! ## Op 5: what is stored -/
 
@@ -502,11 +509,13 @@ theorem init_sane : NewPfl.KeepsSane := by
     have ne : k ≠ d.pfl.key := fun e => notMkt _ size (e ▸ old)
     rw [(same k ne).1]
     exact limits k old
-  · by_cases e : k = d.pfl.key
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · exact dex_rich (rich k) eDex isDex (same k (ne_dex_size isDex size' (by decide))).2.2.2.2
+    by_cases e : k = d.pfl.key
     · subst e
       exact record'.1
     · rw [(same k e).2.2.2.2]
-      exact rich k (hk.imp (market k).mp (portfolio k e))
+      exact rich k (.inr (hk.imp (market k).mp (portfolio k e)))
 
 /-- A dex, a blank portfolio account of this program, and an owner. -/
 def dexAccount : ChainAcct :=

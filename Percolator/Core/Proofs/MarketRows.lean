@@ -454,7 +454,7 @@ theorem closeMarket_market : MarketOpStep IxOp.closeMarket :=
       intro k ne
       by_cases dest : k = call.dest.key
       · have is : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨at_.2.1, at_.2.2.1, at_.2.2.2, rfl⟩
-        have lives : (d.c.acctOrEmpty call.mkt.key).lamports ≠ 0 := (sane _).2.2.2 _ (.inl is)
+        have lives : (d.c.acctOrEmpty call.mkt.key).lamports ≠ 0 := (sane _).2.2.2 _ (.inr (.inl is))
         have left : (d.after.acctOrEmpty call.dest.key).lamports ≠ 0 := fun none => by
           have sum : (d.after.acctOrEmpty call.dest.key).lamports.toNat =
               (d.c.acctOrEmpty call.dest.key).lamports.toNat + (d.c.acctOrEmpty call.mkt.key).lamports.toNat :=

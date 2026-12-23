@@ -381,7 +381,7 @@ theorem opsPortfolio : OpsPortfolio := by
       exact unsigned
   have after := (saneOpStep_all _ dep c c' metas sg data calls reached numbered (reached_sane opsStep reached).2
     rfl one).2 d
-  exact ⟨mine.1, after.2.2.2 p (.inr mine.1), mine.2.1⟩
+  exact ⟨mine.1, after.2.2.2 p (.inr (.inr mine.1)), mine.2.1⟩
 
 /-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. -/
 theorem portfolioStays_ever {dep : Deployment} {dex p : Pubkey} {c c' : Chain} {es : List TxEntry}
@@ -390,7 +390,7 @@ theorem portfolioStays_ever {dep : Deployment} {dex p : Pubkey} {c c' : Chain} {
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioNow c p).owner ∉ sg) :
     PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) :=
   portfolio_stays_over_history opsStep opsPortfolio reached is
-    (((reached_sane opsStep reached).2 dex).2.2.2 p (.inr is)) path unsigned
+    (((reached_sane opsStep reached).2 dex).2.2.2 p (.inr (.inr is))) path unsigned
 
 end Percolator.Core.Proofs.Never
 

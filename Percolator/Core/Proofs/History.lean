@@ -288,14 +288,15 @@ structure Quiet (pid : Pubkey) (c c' : Chain) : Prop where
     (c'.acctOrEmpty k).lamports ≠ 0
   data : ∀ k, (c.acctOrEmpty k).owner = pid → (c'.acctOrEmpty k).owner = pid →
     (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data
-  /-- No market or portfolio is new. -/
-  records : ∀ d k, MarketOf c' pid d k ∨ PortfolioOf c' pid d k → (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner
+  /-- No market, portfolio or DEX is new. -/
+  records : ∀ d k, MarketOf c' pid d k ∨ PortfolioOf c' pid d k ∨ DexOf c' pid k →
+    (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner
 
 theorem quiet_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.progId ≠ Pubkey.zero)
     (step : EntryStep dep c (.other p) c') : Quiet dep.progId c c' := by
   have kept := other_data ours step
   refine ⟨fun k owned funded => ?_, fun k owned _ => (kept k owned).2.1,
-    fun d k is => (other_records ours step d k (is.imp id .inl)).1⟩
+    fun d k is => (other_records ours step d k is).1⟩
   obtain ⟨owner, data, more⟩ := kept k owned
   refine ⟨owner.trans owned, data, fun none => funded ?_⟩
   rw [none] at more
@@ -332,12 +333,13 @@ theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
 
   · rcases either k with same | ⟨gone, -⟩
     · rw [same]
-    · exact absurd ((is.elim (·.1) (·.1)).symm.trans gone) ours
+    · exact absurd ((is.elim (·.1) (·.elim (·.1) (·.1))).symm.trans gone) ours
 
 /-- `Sane` holds after a step without a call of this program. -/
 theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Positions.Sane c pid dex) :
     Positions.Sane c' pid dex := by
-  have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2
+  have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 :=
+    fun k is => sane.2.2.2 k (.inr is)
   have same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
       (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧
       (c'.acctOrEmpty k).lamports ≠ 0 := by
@@ -349,7 +351,7 @@ theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (s
       all_goals
         have owned : (c'.acctOrEmpty k).owner = pid := h.1
         have owner : (c.acctOrEmpty k).owner = pid := by
-          rw [← quiet.records dex k (by first | exact .inl h | exact .inr h)]
+          rw [← quiet.records dex k (by first | exact .inl h | exact .inr (.inl h))]
           exact owned
         have data := quiet.data k owner owned
       · left
@@ -380,11 +382,19 @@ theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (s
       unfold PortfolioOf portfolioAt at h ⊢
       rwa [owner, data]
   refine Proofs.Withdraw.sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
-    fun k h _ => (same k (h.imp id .inl)).2.2
+    (fun k h _ => (same k (h.imp id .inl)).2.2) fun isDex => ?_
   · unfold marketAt
     rw [(same k (.inl h)).2.1]
   · rw [(same p (.inr (.inl h))).2.1]
   · rwa [(same p (.inr (.inl h))).2.1]
+  · have owned : (c'.acctOrEmpty dex).owner = pid := isDex.1
+    have owner : (c.acctOrEmpty dex).owner = pid :=
+      (quiet.records dex dex (.inr (.inr isDex))).symm.trans owned
+    have was : DexOf c pid dex := by
+      unfold DexOf at isDex ⊢
+      rw [← quiet.data dex owner owned, owner]
+      exact ⟨rfl, isDex.2⟩
+    exact (quiet.stays dex owner (sane.2.2.2 dex (.inl ⟨rfl, was⟩))).2.2
 
 /-! ### A call that keeps the records -/
 
