@@ -509,7 +509,7 @@ def main() -> int:
         else ", checked_elves=0"
     )
     print(
-        f"CERTIFIED_ARTIFACTS=OK (targets={len(targets)}/10, pin={pin[:7]}{elf_status})"
+        f"CERTIFIED_ARTIFACTS=OK (targets={len(targets)}/9, pin={pin[:7]}{elf_status})"
     )
     return 0
 
