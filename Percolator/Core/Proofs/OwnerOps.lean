@@ -177,4 +177,340 @@ theorem matcher_effect : Matcher.Effect := by
     rw [target]
     exact List.mem_singleton.mpr rfl
 
+/-! ### Closing -/
+
+/-- A closed account holds no data and belongs to the System program, also when the transaction has ended. -/
+theorem gone {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (k : Pubkey)
+    (size : (d.committed.acctOrEmpty k).data.size = 0) (owner : (d.committed.acctOrEmpty k).owner = systemProgId) :
+    (d.after.acctOrEmpty k).data.size = 0 ∧ (d.after.acctOrEmpty k).owner = systemProgId := by
+  have size : ∀ a, d.committed.accts k = some a → a.data.size = 0 ∧ a.owner = systemProgId := fun a get => by
+    simp only [Chain.acctOrEmpty, get] at size owner
+    exact ⟨size, owner⟩
+  have either : (removeEmptied d.c d.committed).accts k = none ∨
+      (removeEmptied d.c d.committed).accts k = d.committed.accts k := by
+    unfold removeEmptied
+    cases get : d.committed.accts k with
+    | none => simp [get]
+    | some a =>
+      simp only [get]
+      split
+      · exact .inl rfl
+      · exact .inr rfl
+  rw [d.after_eq ok]
+  unfold Chain.acctOrEmpty
+  rcases either with gone | kept
+  · simp only [gone]
+    exact ⟨rfl, rfl⟩
+  · rw [kept]
+    cases get : d.committed.accts k with
+    | none => exact ⟨rfl, rfl⟩
+    | some a => exact size a get
+
+/-- What the money words see of an account that only lamports reached, or nothing. -/
+theorem recorded_congr {c c' : Chain} {pid dex k : Pubkey}
+    (owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner)
+    (data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : recorded c' pid dex k = recorded c pid dex k := by
+  unfold recorded IsMarket IsPortfolio marketRec portfolioRec
+  simp only [owner, data]
+  rfl
+
+theorem tokens_congr {c c' : Chain} {k : Pubkey} (owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner)
+    (data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : tokens c' k = tokens c k := by
+  unfold tokens ChainAcct.splAmount
+  simp only [owner, data]
+
+/-- Closing an account that recorded no money, with its lamports going to `e`, keeps the money where it is. -/
+theorem balanced_close {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    {t e : Pubkey} (only : d.OnlyChanges [t, e])
+    (paid : d.after.acctOrEmpty e = { d.c.acctOrEmpty e with lamports := (d.after.acctOrEmpty e).lamports })
+    (size : (d.committed.acctOrEmpty t).data.size = 0) (owner : (d.committed.acctOrEmpty t).owner = systemProgId)
+        (nothing : ∀ dex, recorded d.c d.pid dex t = 0) (dex vault : Pubkey) (apart : vault ≠ t) :
+    Balanced d.pid dex vault [t] d.c d.after := by
+  have closed := gone d ok t size owner
+  have after_t : recorded d.after d.pid dex t = 0 := by
+    have m : ¬ IsMarket d.after d.pid dex t := fun h => by
+      have := h.2.1
+      rw [closed.1] at this
+      exact absurd this (by decide)
+    have p : ¬ IsPortfolio d.after d.pid dex t := fun h => by
+      have := h.2.1
+      rw [closed.1] at this
+      exact absurd this (by decide)
+    unfold recorded
+    rw [ite_eq_right m, ite_eq_right p]
+  have other : ∀ k, k ≠ t → (d.after.acctOrEmpty k).owner = (d.c.acctOrEmpty k).owner ∧
+      (d.after.acctOrEmpty k).data = (d.c.acctOrEmpty k).data := by
+    intro k ne
+    by_cases dest : k = e
+    · rw [dest, paid]
+      exact ⟨rfl, rfl⟩
+    · rw [d.after_of_onlyChanges ok only (by simp [ne, dest])]
+      exact ⟨rfl, rfl⟩
+  have token : tokens d.after vault = tokens d.c vault :=
+    tokens_congr (other vault apart).1 (other vault apart).2
+  refine ⟨?_, fun k out => ?_⟩
+  · simp [recordedIn, after_t, nothing, token]
+  · have ne : k ≠ t := by simpa using out
+    exact recorded_congr (other k ne).1 (other k ne).2
+
+/-! ### Op 19 -/
+
+theorem portfolio_safe (now : UInt64) : (closePortfolioBase now).toUpdateN.Safe := by
+  refine (closePortfolioBase now).toVerifiedHandlerN.safe
+    (tSpecs := fun _ => Rec.Portfolio.accountOf PflOff.size { writable := true })
+    (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => List.Mem.head _)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
+  intro f hf
+  cases hf
+
+theorem portfolio_bounded (now : UInt64) : (closePortfolioBase now).toUpdateN.Bounded := by
+  refine (closePortfolioBase now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [closePortfolioBase, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨trivial, show 0 + 4 ≤ 976 by decide⟩
+    · exact ⟨trivial, trivial⟩
+  · have held : UInt64.ofNat (x.acct ClosePortfolio.pfl).data.size = 976 :=
+      (sat _ (List.Mem.head _)).exactSize 976 rfl
+    simp only [closePortfolioBase, noPlaceTaken]
+    repeat' first
+      | exact trivial
+      | apply And.intro
+      | intro _ _
+    all_goals
+      show (_ : Nat) ≤ (UInt64.ofNat (x.acct ClosePortfolio.pfl).data.size).toNat
+      rw [held]
+      decide
+
+theorem places_iff (data : ByteArray) : (∀ j < MAX_LEGS.toNat, (place data j).active = 0) ↔
+    (place data 0).active = 0 ∧ (place data 1).active = 0 ∧ (place data 2).active = 0 ∧
+    (place data 3).active = 0 ∧ (place data 4).active = 0 ∧ (place data 5).active = 0 ∧
+    (place data 6).active = 0 ∧ (place data 7).active = 0 := by
+  constructor
+  · intro h
+    exact ⟨h 0 (by decide), h 1 (by decide), h 2 (by decide), h 3 (by decide), h 4 (by decide), h 5 (by decide),
+      h 6 (by decide), h 7 (by decide)⟩
+  · intro ⟨a, b, c, d, e, f, g, h⟩ j small
+    have small : j < 8 := small
+    match j, small with
+    | 0, _ => exact a
+    | 1, _ => exact b
+    | 2, _ => exact c
+    | 3, _ => exact d
+    | 4, _ => exact e
+    | 5, _ => exact f
+    | 6, _ => exact g
+    | 7, _ => exact h
+
+theorem portfolio_meets_iff (d : ClosePfl) : d.Meets (closePortfolioBase d.c.slot) ↔
+    d.metas.length = 2 ∧ d.Distinct ∧
+    (d.pfl.writable ∧ PortfolioAt d.pfl.old d.pid ∧ d.owner.writable ∧ d.owner.signed) ∧
+    UInt64.ofNat d.ix.size = 1 ∧ d.pfl.before.owner = d.owner.key ∧
+    (d.pfl.before.capital = 0 ∧ d.pfl.before.totalLockedMm = 0 ∧ d.pfl.before.totalMm = 0 ∧
+      d.pfl.before.totalIm = 0) ∧ (∀ j < MAX_LEGS.toNat, (place d.pfl.old.data j).active = 0) := by
+  have specs : (∀ p ∈ (closePortfolioBase d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+      d.pfl.writable ∧ PortfolioAt d.pfl.old d.pid ∧ d.owner.writable ∧ d.owner.signed := by
+    spec_facts [closePortfolioBase, Rec.Portfolio.accountOf]
+    exact and_assoc
+  have reads : (closePortfolioBase d.c.slot).read.eval d.inputs = .ok () ↔
+      UInt64.ofNat d.ix.size = 1 ∧ d.pfl.before.owner = d.owner.key ∧
+      (d.pfl.before.capital = 0 ∧ d.pfl.before.totalLockedMm = 0 ∧ d.pfl.before.totalMm = 0 ∧
+        d.pfl.before.totalIm = 0) ∧ (∀ j < MAX_LEGS.toNat, (place d.pfl.old.data j).active = 0) := by
+    rw [places_iff]
+    simp only [closePortfolioBase, noPlaceTaken]
+    query_ok [Rec.Portfolio.q.owner, Rec.Portfolio.eval_q.capital, Rec.Portfolio.eval_q.totalLockedMm,
+      Rec.Portfolio.eval_q.totalMm, Rec.Portfolio.eval_q.totalIm, Rec.Leg.eval_qAt.active]
+    simp only [and_assoc]
+    exact Iff.rfl
+  constructor
+  · rintro ⟨count, distinct, sat, v, _, read, done⟩
+    exact ⟨count, distinct, specs.mp sat, reads.mp read⟩
+  · rintro ⟨count, distinct, sat, rest⟩
+    exact ⟨count, distinct, specs.mpr sat, (), (), reads.mpr rest, rfl⟩
+
+theorem portfolio_met (d : ClosePfl) (ok : d.ok) : d.Meets (closePortfolioBase d.c.slot) ∧
+    (d.c.acctOrEmpty (d.key ClosePortfolio.owner)).lamports.toNat +
+      (d.c.acctOrEmpty (d.key ClosePortfolio.pfl)).lamports.toNat < 2 ^ 64 :=
+  d.met_closes_routed closePortfolioBase 0 ClosePortfolio.owner routes_portfolio (portfolio_safe _)
+    (portfolio_bounded _) ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩
+    (by change (0 : Fin 2) ≠ 1; decide) (fun _ _ _ => rfl) (fun _ => ⟨_, List.Mem.head _, rfl, rfl⟩) ok
+
+theorem portfolio_onlyIf : ClosePfl.OnlyIf := by
+  intro d ok
+  obtain ⟨meets, room⟩ := portfolio_met d ok
+  obtain ⟨count, distinct, ⟨wp, record, wo, signed⟩, len, owner, ⟨cap, locked, mm, im⟩, places⟩ :=
+    (portfolio_meets_iff d).mp meets
+  exact ⟨count, distinct, (d.ix_size_iff 1 (by decide)).mp len, wp, wo, signed, record, owner, cap, locked, mm, im,
+    places, room⟩
+
+theorem portfolio_works : ClosePfl.Works := by
+  intro d ⟨count, distinct, one, wp, wo, signed, record, owner, cap, locked, mm, im, places, room⟩
+  exact d.meets_closes_routed closePortfolioBase 0 ClosePortfolio.owner routes_portfolio (portfolio_safe _)
+    (portfolio_bounded _) ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩
+    (by change (0 : Fin 2) ≠ 1; decide) (fun _ _ _ => rfl) (fun _ => ⟨_, List.Mem.head _, rfl, rfl⟩)
+    (fun p listed => (List.not_mem_nil listed).elim) (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide)
+    ((portfolio_meets_iff d).mpr ⟨count, distinct, ⟨wp, record, wo, signed⟩,
+      (d.ix_size_iff 1 (by decide)).mpr one, owner, ⟨cap, locked, mm, im⟩, places⟩) room
+
+/-- What a successful close left. -/
+theorem portfolio_closed (d : ClosePfl) (ok : d.ok) :
+    d.pfl.Closed ∧ d.after.acctOrEmpty d.owner.key =
+      { d.c.acctOrEmpty d.owner.key with lamports := (d.after.acctOrEmpty d.owner.key).lamports } ∧
+    (d.after.acctOrEmpty d.owner.key).lamports.toNat =
+      (d.c.acctOrEmpty d.owner.key).lamports.toNat + (d.c.acctOrEmpty d.pfl.key).lamports.toNat ∧
+    d.OnlyChanges [d.pfl.key, d.owner.key] := by
+  obtain ⟨_, _, ⟨_, record, _⟩, _⟩ := (portfolio_meets_iff d).mp (portfolio_met d ok).1
+  have ran := d.ran_routed routes_portfolio ok
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 2 < 2 ^ 64 by decide)
+  obtain ⟨closed, paid, sum, only, _⟩ := Handler.closes_effect closePortfolioBase 0 ClosePortfolio.owner
+    d (portfolio_safe d.c.slot) (portfolio_bounded d.c.slot) ⟨_, List.Mem.head _, rfl, rfl⟩
+    ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩ (by change (0 : Fin 2) ≠ 1; decide)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ => record.1) ok ran (show 2 < 2 ^ 64 by decide)
+  exact ⟨closed _, paid, sum, only⟩
+
+theorem portfolio_effect : ClosePfl.Effect := by
+  intro d ok
+  obtain ⟨closed, paid, sum, only⟩ := portfolio_closed d ok
+  exact ⟨closed, sum, paid, only⟩
+
+theorem portfolio_money : ClosePfl.TheMoneyIsThere := by
+  intro d ok dex vault apart
+  obtain ⟨closed, paid, _, only⟩ := portfolio_closed d ok
+  obtain ⟨_, _, ⟨_, record, _⟩, _, _, ⟨capital, locked, _⟩, _⟩ :=
+    (portfolio_meets_iff d).mp (portfolio_met d ok).1
+  obtain ⟨_, _, size, _⟩ := record
+  have size' : (d.c.acctOrEmpty d.pfl.key).data.size = 976 := size
+  refine balanced_close d ok only paid closed.2.1 closed.2.2 (fun dex => ?_) dex vault apart
+  have m : ¬ IsMarket d.c d.pid dex d.pfl.key := fun h => by
+    have := h.2.1
+    rw [size'] at this
+    exact absurd this (by decide)
+  unfold recorded
+  rw [ite_eq_right m]
+  split
+  · change (d.pfl.before.capital.toNat + d.pfl.before.totalLockedMm.toNat) = 0
+    rw [capital, locked]
+    rfl
+  · rfl
+
+/-! ### Op 26 -/
+
+theorem market_safe (now : UInt64) : (closeMarketBase now).toUpdateN.Safe := by
+  refine (closeMarketBase now).toVerifiedHandlerN.safe
+    (tSpecs := fun _ => Rec.Market.account { writable := true })
+    (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => List.Mem.head _)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
+  intro f hf
+  cases hf
+
+theorem market_bounded (now : UInt64) : (closeMarketBase now).toUpdateN.Bounded := by
+  refine (closeMarketBase now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [closeMarketBase, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
+    · exact ⟨trivial, trivial⟩
+  · have held : UInt64.ofNat (x.acct CloseMarket.mkt).data.size = 464 :=
+      (sat _ (List.Mem.head _)).exactSize 464 rfl
+    simp only [closeMarketBase]
+    repeat' first
+      | exact trivial
+      | apply And.intro
+      | intro _ _
+    all_goals
+      show (_ : Nat) ≤ (UInt64.ofNat (x.acct CloseMarket.mkt).data.size).toNat
+      rw [held]
+      decide
+
+theorem market_meets_iff (d : CloseMkt) : d.Meets (closeMarketBase d.c.slot) ↔
+    d.metas.length = 2 ∧ d.Distinct ∧ (d.mkt.writable ∧ MarketAt d.mkt.old d.pid ∧ d.dest.writable) ∧
+    UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_RESOLVED ∧
+    (d.mkt.before.activeLegs = 0 ∧ d.mkt.before.totalPosPnl = 0 ∧ d.mkt.before.realizedPool = 0 ∧
+      d.mkt.before.insurance = 0 ∧ d.mkt.before.buffer = 0 ∧ d.mkt.before.rewardAccrued = 0) := by
+  have specs : (∀ p ∈ (closeMarketBase d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+      d.mkt.writable ∧ MarketAt d.mkt.old d.pid ∧ d.dest.writable := by
+    spec_facts [closeMarketBase, Rec.Market.account, Rec.Market.accountOf]
+    exact and_assoc
+  have reads : (closeMarketBase d.c.slot).read.eval d.inputs = .ok () ↔
+      UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_RESOLVED ∧
+      (d.mkt.before.activeLegs = 0 ∧ d.mkt.before.totalPosPnl = 0 ∧ d.mkt.before.realizedPool = 0 ∧
+        d.mkt.before.insurance = 0 ∧ d.mkt.before.buffer = 0 ∧ d.mkt.before.rewardAccrued = 0) := by
+    simp only [closeMarketBase]
+    query_ok [Rec.Market.eval_q.status, Rec.Market.eval_q.activeLegs, Rec.Market.eval_q.totalPosPnl,
+      Rec.Market.eval_q.realizedPool, Rec.Market.eval_q.insurance, Rec.Market.eval_q.buffer,
+      Rec.Market.eval_q.rewardAccrued]
+    simp only [and_assoc]
+    exact Iff.rfl
+  constructor
+  · rintro ⟨count, distinct, sat, v, _, read, done⟩
+    exact ⟨count, distinct, specs.mp sat, reads.mp read⟩
+  · rintro ⟨count, distinct, sat, rest⟩
+    exact ⟨count, distinct, specs.mpr sat, (), (), reads.mpr rest, rfl⟩
+
+theorem market_met (d : CloseMkt) (ok : d.ok) : d.Meets (closeMarketBase d.c.slot) ∧
+    (d.c.acctOrEmpty (d.key CloseMarket.dest)).lamports.toNat +
+      (d.c.acctOrEmpty (d.key CloseMarket.mkt)).lamports.toNat < 2 ^ 64 :=
+  d.met_closes_routed closeMarketBase 0 CloseMarket.dest routes_market (market_safe _)
+    (market_bounded _) ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩
+    (by change (0 : Fin 2) ≠ 1; decide) (fun _ _ _ => rfl) (fun _ => ⟨_, List.Mem.head _, rfl, rfl⟩) ok
+
+theorem market_onlyIf : CloseMkt.OnlyIf := by
+  intro d ok
+  obtain ⟨meets, room⟩ := market_met d ok
+  obtain ⟨count, distinct, ⟨wm, record, wd⟩, len, status, legs, gains, pool, ins, buffer, rewards⟩ :=
+    (market_meets_iff d).mp meets
+  exact ⟨count, distinct, (d.ix_size_iff 1 (by decide)).mp len, wm, wd, record, status, legs, gains, pool, ins,
+    buffer, rewards, room⟩
+
+theorem market_works : CloseMkt.Works := by
+  intro d ⟨count, distinct, one, wm, wd, record, status, legs, gains, pool, ins, buffer, rewards, room⟩
+  exact d.meets_closes_routed closeMarketBase 0 CloseMarket.dest routes_market (market_safe _)
+    (market_bounded _) ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩
+    (by change (0 : Fin 2) ≠ 1; decide) (fun _ _ _ => rfl) (fun _ => ⟨_, List.Mem.head _, rfl, rfl⟩)
+    (fun p listed => (List.not_mem_nil listed).elim) (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide)
+    ((market_meets_iff d).mpr ⟨count, distinct, ⟨wm, record, wd⟩, (d.ix_size_iff 1 (by decide)).mpr one, status,
+      legs, gains, pool, ins, buffer, rewards⟩) room
+
+/-- What a successful close left. -/
+theorem market_closed (d : CloseMkt) (ok : d.ok) :
+    d.mkt.Closed ∧ d.after.acctOrEmpty d.dest.key =
+      { d.c.acctOrEmpty d.dest.key with lamports := (d.after.acctOrEmpty d.dest.key).lamports } ∧
+    (d.after.acctOrEmpty d.dest.key).lamports.toNat =
+      (d.c.acctOrEmpty d.dest.key).lamports.toNat + (d.c.acctOrEmpty d.mkt.key).lamports.toNat ∧
+    d.OnlyChanges [d.mkt.key, d.dest.key] := by
+  obtain ⟨_, _, ⟨_, record, _⟩, _⟩ := (market_meets_iff d).mp (market_met d ok).1
+  have ran := d.ran_routed routes_market ok
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 2 < 2 ^ 64 by decide)
+  obtain ⟨closed, paid, sum, only, _⟩ := Handler.closes_effect closeMarketBase 0 CloseMarket.dest
+    d (market_safe d.c.slot) (market_bounded d.c.slot) ⟨_, List.Mem.head _, rfl, rfl⟩
+    ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩ (by change (0 : Fin 2) ≠ 1; decide)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ => record.1) ok ran (show 2 < 2 ^ 64 by decide)
+  exact ⟨closed _, paid, sum, only⟩
+
+theorem market_effect : CloseMkt.Effect := by
+  intro d ok
+  obtain ⟨closed, paid, sum, only⟩ := market_closed d ok
+  exact ⟨closed, sum, paid, only⟩
+
+theorem market_money : CloseMkt.TheMoneyIsThere := by
+  intro d ok dex vault apart
+  obtain ⟨closed, paid, _, only⟩ := market_closed d ok
+  obtain ⟨_, _, ⟨_, record, _⟩, _, _, _, _, pool, ins, buffer, rewards⟩ :=
+    (market_meets_iff d).mp (market_met d ok).1
+  obtain ⟨_, _, size, _⟩ := record
+  have size' : (d.c.acctOrEmpty d.mkt.key).data.size = 464 := size
+  refine balanced_close d ok only paid closed.2.1 closed.2.2 (fun dex => ?_) dex vault apart
+  have p : ¬ IsPortfolio d.c d.pid dex d.mkt.key := fun h => by
+    have := h.2.1
+    rw [size'] at this
+    exact absurd this (by decide)
+  have sum : d.mkt.before.realizedPool.toNat + d.mkt.before.insurance.toNat + d.mkt.before.rewardAccrued.toNat +
+      d.mkt.before.buffer.toNat = 0 := by
+    rw [pool, ins, rewards, buffer]
+    rfl
+  unfold recorded
+  dsimp only
+  rw [ite_eq_right p]
+  split
+  · exact sum
+  · rfl
+
 end Percolator.Core.Audit.OwnerOps

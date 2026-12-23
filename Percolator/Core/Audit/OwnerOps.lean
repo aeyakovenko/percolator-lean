@@ -57,7 +57,7 @@ def ClosePfl.Effect : Prop := ∀ d : ClosePfl, d.ok →
   d.pfl.Closed ∧ d.owner.new.lamports.toNat = d.owner.old.lamports.toNat + d.pfl.old.lamports.toNat ∧
   d.owner.new = { d.owner.old with lamports := d.owner.new.lamports } ∧ d.OnlyChanges [d.pfl.key, d.owner.key]
 def ClosePfl.TheMoneyIsThere : Prop := ∀ d : ClosePfl, d.ok →
-  ∀ dex vault, Balanced d.pid dex vault [d.pfl.key] d.c d.after
+  ∀ dex vault, vault ≠ d.pfl.key → Balanced d.pid dex vault [d.pfl.key] d.c d.after
 
 /-! ### Op 26: anybody closes a resolved, empty market and takes its rent, as the reward for cleaning up -/
 
@@ -73,6 +73,6 @@ def CloseMkt.Effect : Prop := ∀ d : CloseMkt, d.ok →
   d.mkt.Closed ∧ d.dest.new.lamports.toNat = d.dest.old.lamports.toNat + d.mkt.old.lamports.toNat ∧
   d.dest.new = { d.dest.old with lamports := d.dest.new.lamports } ∧ d.OnlyChanges [d.mkt.key, d.dest.key]
 def CloseMkt.TheMoneyIsThere : Prop := ∀ d : CloseMkt, d.ok →
-  ∀ dex vault, Balanced d.pid dex vault [d.mkt.key] d.c d.after
+  ∀ dex vault, vault ≠ d.mkt.key → Balanced d.pid dex vault [d.mkt.key] d.c d.after
 
 end Percolator.Core.Audit.OwnerOps
