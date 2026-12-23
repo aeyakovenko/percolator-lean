@@ -46,7 +46,8 @@ WHAT IS LEFT, and is not a bug:
   gain closes that position, even if other locks hold more. Those locks stay with their markets. So I keep the money
   locked in A, while B's buffer, or its other traders if the buffer is empty, bear the rest of my loss in B. This
   happens only while my paid money does not cover my margins (1a).
-* The one difference to one account for everything is the three fifths floor of 1b, and that an unpaid gain elsewhere
+* For when a position can be taken or closed, the one difference to one account for everything is the three fifths
+  floor of 1b, and that an unpaid gain elsewhere
   pays no loss: it can hold off a takeover, not the closing of a broke position. Both matter only while a gain is
   unpaid.
 * So who trades in A and B and goes broke through B has less free money for A. A scam market can take all free money of

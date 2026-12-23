@@ -103,8 +103,8 @@ def Limits (m : Market) : Prop :=
     m.totalPosPnl = 0) ∧
   -- a resolved market has lent nothing: resolving writes it off
   (m.status = STATUS_RESOLVED → m.insFronted = 0) ∧
-  -- in an active market a unit is worth at least a thousandth of a contract, unless its whole side has no contract
-  -- left; so nobody's position can shrink to nothing by rounding
+  -- in an active market a thousand units are always worth at least one contract, unless their whole side has no
+  -- contract left
   (m.status = STATUS_ACTIVE →
     ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat)
 

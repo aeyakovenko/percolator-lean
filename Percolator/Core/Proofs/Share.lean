@@ -2,11 +2,13 @@ import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.TradeSides
 import Percolator.Core.Proofs.PortfolioClose
 
-/-! # A unit never shrinks to nothing by rounding
+/-! # The share of a unit stays at least a thousandth of a contract
 
-A side has `contracts` open and its traders hold `units`. `Shared` says that a unit is worth at least a thousandth of
-a contract, or that the whole side is gone. A fill keeps it (`move_keeps_share`), and so does closing a broke position
-in a market that stays active (`close_keeps_share`). Where it would not, the market leaves `active` in the same call. -/
+A side has `contracts` open and its traders hold `units`. `Shared` says that there are at most 1000 units for a
+contract, or that the side has no contract left. A fill keeps it (`move_keeps_share`), and so does closing a broke
+position in a market that stays active (`close_keeps_share`). Where it would not, the market leaves `active` in the
+same call. The side whose own units change never loses its last contract while units are left; only the OTHER side of a
+closing can. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Share
@@ -67,7 +69,8 @@ theorem move_keeps_share {s s' : Side} {had held removes adds taken added : UInt
     (h : (move s had held removes adds).eval = .ok (s', taken, added))
     (before : Shared s.contracts.toNat s.units.toNat) (part : had.toNat ≤ s.units.toNat)
     (worth : held.toNat = contractsDown s had) (some : removes.toNat ≤ held.toNat) :
-    Shared s'.contracts.toNat s'.units.toNat := by
+    Shared s'.contracts.toNat s'.units.toNat ∧
+      (0 < s.contracts.toNat → s'.contracts.toNat = 0 → s'.units.toNat = 0) := by
   simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨d, plus, t, minus, c, hc, u, hu, -, -, rfl, -, -⟩ := h
   have le := before.1
@@ -131,6 +134,7 @@ theorem move_keeps_share {s s' : Side} {had held removes adds taken added : UInt
   dsimp only
   rcases Nat.eq_zero_or_pos s.contracts.toNat with z | pos
   · have r0 : removes.toNat = 0 := by omega
+    refine ⟨?_, fun p => absurd z (by omega)⟩
     rcases D.1 z with a0 | u0
     · have := D.2.2.2.1 a0
       exact ⟨by omega, .inl (by omega)⟩
@@ -139,7 +143,10 @@ theorem move_keeps_share {s s' : Side} {had held removes adds taken added : UInt
       refine ⟨by omega, .inr ?_⟩
       simp only [UNITS_PER_CONTRACT]
       omega
-  · refine of_ratio before pos (by omega) ?_
+  · have ratio : u.toNat * s.contracts.toNat ≤ s.units.toNat * c.toNat := ?_
+    · refine ⟨of_ratio before pos (by omega) ratio, fun _ gone => ?_⟩
+      rw [gone, Nat.mul_zero] at ratio
+      exact (Nat.mul_eq_zero.mp (Nat.le_zero.mp ratio)).resolve_right (by omega)
     have e1 : u.toNat = s.units.toNat - t.toNat + d.toNat := U'
     have e2 : c.toNat = s.contracts.toNat - removes.toNat + adds.toNat := C'
     rw [e1, e2, Nat.add_mul, Nat.mul_add, Nat.sub_mul, Nat.mul_sub, Nat.mul_comm s.units.toNat adds.toNat,
@@ -157,7 +164,8 @@ theorem close_keeps_share {q q' : Position} (h : (close q).eval = .ok q')
     (other : Shared q.rest.contracts.toNat q.rest.units.toNat)
     (part : q.trader.units.toNat ≤ q.side.units.toNat) (stays : q'.terms.active = true) :
     Shared q'.side.contracts.toNat q'.side.units.toNat ∧
-      Shared q'.rest.contracts.toNat q'.rest.units.toNat := by
+      Shared q'.rest.contracts.toNat q'.rest.units.toNat ∧
+      (0 < q.side.contracts.toNat → q'.side.contracts.toNat = 0 → q'.side.units.toNat = 0) := by
   obtain ⟨-, -, -, -, -, -, -, -, few, left, units, -, -, others, act, rest⟩ := close_ok small h
   rw [ite_eq_left stays] at rest
   obtain ⟨-, -, fine⟩ := act.mp stays
@@ -174,12 +182,19 @@ theorem close_keeps_share {q q' : Position} (h : (close q).eval = .ok q')
   rw [same] at other rest
   unfold TooFar at fine
   unfold Shared ShareKept UNITS_PER_CONTRACT at *
-  refine ⟨⟨by omega, ?_⟩, ?_, ?_⟩
-  · omega
+  refine ⟨⟨by omega, by omega⟩, ⟨?_, by rw [others]; omega⟩, fun pos gone => ?_⟩
   · rw [others]
     have := other.1
     omega
-  · rw [others]
+  · have le := own.1
+    have whole : q.side.units.toNat ≤ q.trader.units.toNat := by
+      have closed : contractsDown q.side q.trader.units = q.side.contracts.toNat := by omega
+      unfold contractsDown at closed
+      split at closed <;> rename_i full <;> rw [UInt64.le_iff_toNat_le] at full
+      · omega
+      · have low := (held_bounds own.1 part rfl (by omega)).1
+        rw [closed, Nat.mul_comm q.side.contracts.toNat] at low
+        exact Nat.le_of_mul_le_mul_right low pos
     omega
 
 end Percolator.Core.Proofs.Share
