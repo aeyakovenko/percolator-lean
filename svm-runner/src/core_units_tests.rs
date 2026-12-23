@@ -1,10 +1,11 @@
 //! What each call of the Core costs: the smallest case, and the most expensive one with eight positions.
 use super::*;
 use crate::amm::*;
+use crate::core_takeover_tests::many_markets;
 use crate::new_market::{ix_new_market, Terms};
 use crate::world::*;
 
-const OPERATIONS: [(u8, &str); 22] = [
+const OPERATIONS: [(u8, &str); 23] = [
     (0, "new DEX"),
     (2, "new market"),
     (4, "price"),
@@ -18,6 +19,7 @@ const OPERATIONS: [(u8, &str); 22] = [
     (12, "close what is broke"),
     (13, "clear a position after the end"),
     (START_WIND_DOWN, "start the end of a market"),
+    (15, "take over"),
     (RESOLVE, "resolve a market"),
     (17, "claim after the end"),
     (19, "close a portfolio"),
@@ -170,6 +172,11 @@ fn compute_units() {
     eight_positions(&mut w, 1);
     for (broke, buffer) in [(1, 200 * U), (8, 200 * U), (8, U)] {
         broke_positions(&mut w, broke, buffer);
+    }
+    for (each, same) in [(1, 1), (8, 8), (8, 1)] {
+        let (mkt, ann, cat) = many_markets(&mut w, each, same);
+        w.keeper();
+        w.takeover(mkt, &ann, &cat).unwrap();
     }
     with_a_matcher(&mut w);
     println!("| Op | What it does | Smallest | Largest |");

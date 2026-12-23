@@ -271,7 +271,12 @@ impl World {
 
     /// Contracts in the position, before cuts of its side.
     pub fn units(&self, o: &Owner, mkt: Address) -> u64 {
-        self.position(o.pfl, mkt).map_or(0, |p| number(&p, 0, "Leg", "rawBasis"))
+        self.of_position(o, mkt, "rawBasis")
+    }
+
+    /// A number of the position in this market, 0 without one.
+    pub fn of_position(&self, o: &Owner, mkt: Address, name: &str) -> u64 {
+        self.position(o.pfl, mkt).map_or(0, |p| number(&p, 0, "Leg", name))
     }
 
     /// The markets of the portfolio's positions, in ascending market number.
@@ -377,6 +382,29 @@ impl World {
         self.send(self.trade_ix(mkt, buyer, seller, units, 0), &[&buyer.kp, &seller.kp])
     }
 
+    /// Op 15: `taker` takes up to `contracts` of the loser's position. All markets that one of the two holds are
+    /// passed, in ascending number.
+    pub fn takeover_ix(&self, mkt: Address, loser: Address, taker: &Owner, contracts: u64) -> Instruction {
+        let mut accounts = vec![
+            AccountMeta::new_readonly(self.dex, false),
+            AccountMeta::new(loser, false),
+            AccountMeta::new(taker.pfl, false),
+            AccountMeta::new_readonly(taker.kp.pubkey(), true),
+        ];
+        let theirs = [self.markets_of(loser), self.markets_of(taker.pfl)].concat();
+        let mut data = vec![15];
+        for m in self.markets.iter().filter(|m| theirs.contains(m)) {
+            data.extend((if *m == mkt { contracts } else { 0 }).to_le_bytes());
+            accounts.push(AccountMeta::new(*m, false));
+        }
+        self.ix(data, accounts)
+    }
+
+    /// `taker` takes what is needed.
+    pub fn takeover(&mut self, mkt: Address, loser: &Owner, taker: &Owner) -> Sent {
+        self.send(self.takeover_ix(mkt, loser.pfl, taker, u64::MAX), &[&taker.kp])
+    }
+
     /// Op 13 closes one position of a market that winds down.
     pub fn clear_ix(&self, mkt: Address, pfl: Address) -> Instruction {
         self.ix(vec![13], vec![AccountMeta::new(mkt, false), AccountMeta::new(pfl, false)])
@@ -422,10 +450,22 @@ impl World {
         }
     }
 
+    /// A keeper who goes on when a portfolio is broke.
+    pub fn keeper_if(&mut self) {
+        for pfl in self.portfolios.clone() {
+            let _ = self.send(self.whole_portfolio_ix(vec![10], pfl), &[]);
+        }
+    }
+
     /// One new price, in this slot.
     pub fn price(&mut self, mkt: Address, price: u64) {
+        self.price_if(mkt, price).unwrap();
+    }
+
+    /// The same, where the market may refuse it, because it winds down.
+    pub fn price_if(&mut self, mkt: Address, price: u64) -> Sent {
         let admin = self.admin.insecure_clone();
-        self.send(ix_update_oracle(self.core, mkt, admin.pubkey(), price, 0, 0), &[&admin]).unwrap();
+        self.send(ix_update_oracle(self.core, mkt, admin.pubkey(), price, 0, 0), &[&admin])
     }
 
     /// Prices go to these targets, all other active markets keep theirs, and nobody settles anything. Every market

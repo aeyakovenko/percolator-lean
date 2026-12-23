@@ -16,7 +16,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 |---|---|
 | Go: a promise covers what they check | 39 |
 | Something real stays: becomes a story or a spot check | 4 |
-| Go when the takeover stories run (Op 12, mode 1) | 7 |
+| Go when the takeover stories run (Op 15) | 7 |
 | Insurance: a few spot checks stay, the rest goes when the new program is in | 10 |
 | Reward: the same | 5 |
 | EWMA oracle: the owner is wrepro | 3 |
@@ -79,9 +79,9 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 |---|---|---|
 | mainnet (test 15) | a closed portfolio was used again in the same transaction | story closed_and_used_again_in_one_transaction |
 | #235 | an account that is too short crashed the program | stories wrong_length_op_*, accounts_of_a_wrong_length (reward, insurance) (it already found the spike of Op 11 taking a DEX of 81 bytes). The Vault part waits |
-| #265 | one side of a healthy hedge was taken over | NOT YET: takeover story, tests 4 and 5 of tests-at-the-switch.md. Its second half too: a gain at an old price does not hold a takeover off |
-| #336 | others paid for a loss that the owner's gains cover | story one_side_of_a_hedge. If the losers have not paid yet, it still happens: record one_side_of_a_hedge_before_the_loser_pays, the user decides. "Taken over in time" is NOT YET: takeover story |
-| #338 | the healthy side of a hedge was taken over | NOT YET: takeover story, the healthy side is refused and the losing side is taken |
+| #265 | one side of a healthy hedge was taken over | stories the_losing_side_of_a_hedge and a_gain_holds_it_off_while_its_price_is_young (its second half: a gain at an old price does not hold a takeover off) |
+| #336 | others paid for a loss that the owner's gains cover | story one_side_of_a_hedge. If the losers have not paid yet, it still happens: record one_side_of_a_hedge_before_the_loser_pays, the user decides. "Taken over in time": story taken_over_in_time |
+| #338 | the healthy side of a hedge was taken over | story the_losing_side_of_a_hedge: the healthy side is refused and the losing side is taken |
 | #342 | a gain that the losers have paid in did not count for opening | story an_unpaid_gain_opens_a_position; Trade.MoreNeedsAll. With an old price it counts too: the user accepted that |
 | #366 | a bad market took margin of an honest one | story a_bad_market_stays_alone; Portfolio.LocksAreSeparate, Portfolio.HealthyKeepsItsLock |
 | #56, item 9 | money was withdrawn against an initial margin that was too low | sentence Withdraw.OnlyIf (`Settled` compares both margins); no story |
@@ -89,7 +89,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; story what_the_matcher_is_told |
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
 | #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; story dust_keeps_its_margin |
-| #107 | the fee of a partial takeover left the rest unhealthy | NOT YET: takeover story, after a part the lock is full |
+| #107 | the fee of a partial takeover left the rest unhealthy | stories a_part_and_then_the_rest (the lock is full) and the_fee_of_a_piece |
 | PR 8 | a broke trader left through a trade or a refresh | sentences Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; story a_bad_market_stays_alone (the refresh) |
 | PR 9, #100 | a trade closed more than the trader had | sentence Trade.OnlyWhatFits |
 | #110, #109 | two broke positions, or numbers too large, blocked the closing | sentence Portfolio.OneOfThemWorks; story two_broke_positions_in_one_call |
@@ -118,22 +118,27 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 
 Everything that waits, by what it waits for. An old test goes only when all its lines here are done.
 
-### Takeover (Op 12, mode 1)
+### Takeover (Op 15)
+
+Nothing to write. The old tests named here go when Op 15 is a row of core-landing and the stories pass there.
+
+Written, in core_takeover_tests.rs; they pass on a trial Core with the Op 15 of wrepro (c996e7e7 and the two
+TakeoverProgram files of 2026-12-23), not certified:
 
 | story | old tests and bugs |
 |---|---|
-| half is taken and the lock is full again, a second call is refused; after another fall the rest goes; the vault is empty at the end | boring_08, #107 |
-| a whole position changes hands, the taker gets the fee | boring_09, 26 |
-| the fee of a part takes no more of the lock than the part's share | boring_21 |
-| after five moves without a keeper it can still be taken over, and no pot pays | boring_24, 20 |
-| a healthy side of a hedge is refused, the losing side is taken; also in the slot of a new price | boring_101, 103, 29 (1B), #265, #338 |
-| a gain at an old price does not hold it off | boring_101, #265 |
-| taken in time, the buffer pays nothing and the other position keeps its lock | boring_102, #336 |
-| after a loss in another market the position is still taken over, and no pot pays | suite 16 (A) of main() |
-| a broke position is refused, and nothing changes | boring_28 (1), 47 (1) |
-| both have positions in other markets, more than eight together: units and bytes | suite 11 of main() |
-| random steps, which must have real takeovers | suites 8 and 17 of main() |
-| suite 10 of main() | the stories above |
+| a_part_and_then_the_rest | boring_08, #107 |
+| the_whole_position | boring_09, 26 |
+| the_fee_of_a_piece | boring_21, #107 |
+| after_five_moves_without_a_keeper | boring_24, 20 |
+| a_gain_holds_it_off_while_its_price_is_young, the_losing_side_of_a_hedge | boring_101, 103, 29 (1B), #265, #338 |
+| taken_over_in_time | boring_102, #336 |
+| after_a_loss_in_another_market | suite 16 (A) of main() |
+| a_broke_position_is_not_taken | boring_28 (1), 47 (1) |
+| fifteen_markets_in_a_takeover | suite 11 of main() |
+| random_steps_with_takeovers (64 takeovers) | suites 8 and 17 of main() |
+| who_may_take_over | accounts, signatures and lengths |
+| all of them | suite 10 of main() |
 
 ### Trade with a matcher (Op 23)
 
@@ -178,10 +183,10 @@ The three tests in insurance_runtime_tests.rs run on the old Core, because the i
 | boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | WRITTEN: sol_waits_at_the_address_of_the_vault. Wind-down after a shortfall: Portfolio.OthersInTheMarket; funding: Price.Works; SOL at the address of a pool: WRITTEN, sol_waits_at_the_address_of_the_pool; reward address: InitReward.MarketPaysThisReward; linked orders: LimitBook.LinksAreMutual, Place.Allowed |
 | boring_99_issue235_short_account_guards | WRITTEN: one test for each Core operation (wrong_length_op_*), the reward (core_reward_tests.rs) and the insurance (insurance_runtime_tests.rs); the Vault part waits |
 
-## Go when the takeover stories run (Op 12, mode 1)
+## Go when the takeover stories run (Op 15)
 
-Read line by line. Of the takeover only the calculation exists (Core/Impl/Takeover.lean on core-386-wmain); there is no row and no text on
-main yet, so no promise is named for that part. The other parts are covered.
+Read line by line. The takeover has no row and no approved text on main yet, so no promise is named for that part; the
+stories are written (see "Still needed"). The other parts are covered.
 
 | test | what the takeover stories must show | covered already |
 |---|---|---|
@@ -301,15 +306,15 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 5 attacks | Price.Allowed; story one_wrong_account. A token program that does nothing (noop.so): WRITTEN, a_token_program_that_does_nothing |
 | 6 wind-down | story a_dead_price_ends_the_market; ClosePfl, CloseMkt |
 | 7 composability | Trade.OnlyWhatFits, marginFor (least margin), PotPayout |
-| 8 and 17 random steps | TO WRITE when Op 12 mode 1 is in: a random walk over the new World, with World::check after each step. The old walk never had one liquidation (liqs=0). The new one must have real takeovers: prices that move far enough, owners with little margin; it counts the takeovers and fails if there are none |
+| 8 and 17 random steps | WRITTEN: random_steps_with_takeovers, with World::check after each step. The old walk never had one liquidation (liqs=0). The new one had 64 takeovers and fails below 30 |
 | 9 adapter, reward through CPI | Reward keeps its spot checks |
 | 10 liquidation | takeover stories |
-| 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
+| 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides: story fifteen_markets_in_a_takeover |
 | 12 list of the boring tests | goes |
 | 13 reward with eight markets | Reward spot checks |
 | 14 PropAmm, evil_matcher.so | core_matcher_tests.rs; Trade.OnlyGoodAnswers. evil_matcher.so and TypedCertifiedEvilMatcher.lean leave at the switch; story wrong_answers_are_refused with test_matcher.so |
 | 15 flip | Trade.PositionsMove |
-| 16 red team | Compared line by line. (A) a loss in one market leaves the lock of another alone: Portfolio.LocksAreSeparate, story a_bad_market_stays_alone; the takeover of the other position afterwards WAITS for the takeover stories. (B) PropAmm refuses a market that is not in its list: PropAmm.QuoteExactlyWhenAllowed. (C) the vault: gone (#409). (D) who takes a position over in a trade pays the fee, and the insurance gets none of it: story fees_handovers_and_a_flip. (E) a hedge through a fall, and its free margin opens a third market: story a_hedge_over_two_markets |
+| 16 red team | Compared line by line. (A) a loss in one market leaves the lock of another alone: Portfolio.LocksAreSeparate, story a_bad_market_stays_alone; the takeover of the other position afterwards: story after_a_loss_in_another_market. (B) PropAmm refuses a market that is not in its list: PropAmm.QuoteExactlyWhenAllowed. (C) the vault: gone (#409). (D) who takes a position over in a trade pays the fee, and the insurance gets none of it: story fees_handovers_and_a_flip. (E) a hedge through a fall, and its free margin opens a third market: story a_hedge_over_two_markets |
 | 17 repeated accounts, random steps over all programs | the fuzzer trades with a maker behind PropAmm since #409. Repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
 
 ## Also

@@ -19,9 +19,9 @@ and largest value in all its runner tests with a classic SPL token.
 | 10 | settle: new the whole portfolio, old one position | 861 | 15,306 | 778 | 1,813 |
 | 11 | trade | 5,974 | 24,857 | 2,779 | 13,750 |
 | 12 | close what is broke: new all positions, old one | 2,540 | 16,810 | 2,640 | 3,319 |
-| 12 | takeover | not there yet | | 5,934 | 6,806 |
 | 13 | clear a position after the end | 738 | 789 | 1,343 | 2,581 |
 | 14 | start the end of a market | 397 | 397 | 321 | 321 |
+| 15 | takeover: old Op 12, one market (3) | 6,915 | 25,444 | 5,934 | 6,806 |
 | 16 | resolve a market | 522 | 539 | 455 | 477 |
 | 17 | claim after the end | 799 | 807 | 657 | 816 |
 | 19 | close a portfolio | 478 | 478 | 260 | 286 |
@@ -39,6 +39,8 @@ limit. The old Core was given the number of the try.
 call, every position turns around. Fifteen markets, one of them traded: 27,776 CU and 1,232 bytes. That is the limit of
 a transaction, with a fee payer other than the taker; a taker who pays the fee saves 96 bytes.
 
+(3) Op 15 of wrepro's tree on 2026-12-23, not certified. The largest: fifteen markets.
+
 One transaction with eight positions per portfolio, everything settled in it:
 
 | | New | Old |
@@ -47,6 +49,8 @@ One transaction with eight positions per portfolio, everything settled in it:
 | settle and withdraw | 21,520 | 17,981 |
 | settle both and trade, the same eight markets | 47,231 | 32,140 |
 | trade with fifteen markets, both settled in the transaction before | 24,722 (1,230 bytes) | not tested |
+| settle both and take over, the same eight markets | 45,940 (722 bytes) | not tested |
+| settle both and take over, fifteen markets | 53,969 (1,009 bytes) | not tested |
 | close one broke position | 15,024 | 14,246 |
 | close all eight | 16,810 | one position per call |
 

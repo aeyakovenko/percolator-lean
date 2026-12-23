@@ -97,6 +97,23 @@ fn fifteen_markets_in_one_trade() {
     w.check();
 }
 
+/// Eight markets can be traded in one call, not nine.
+#[test]
+fn eight_trades_in_one_call() {
+    let mut w = World::new();
+    let markets: Vec<Address> = (0..9).map(|_| w.market()).collect();
+    let (ann, bob) = (w.owner(500 * U), w.owner(500 * U));
+    let orders: Vec<Order> = markets.iter().map(|m| Order::of(*m, U)).collect();
+    let (units, bytes) = w.send(w.trades_ix(&ann, &bob, &orders[..8]), &[&ann.kp, &bob.kp]).unwrap();
+    println!("       [core] eight trades in one call: {units} CU, {bytes} bytes");
+    // out of all eight and into the ninth: each has one position in the end
+    let error = w.send(w.trades_ix(&bob, &ann, &orders), &[&bob.kp, &ann.kp]).unwrap_err();
+    assert!(error.contains("InvalidArgument"), "{error}");
+    w.send(w.trades_ix(&bob, &ann, &orders[..8]), &[&bob.kp, &ann.kp]).unwrap();
+    assert!(w.markets_of(ann.pfl).is_empty() && w.markets_of(bob.pfl).is_empty());
+    w.check();
+}
+
 /// Who says "I only reduce" is never turned around. The other side may do what it likes.
 #[test]
 fn only_reduce() {

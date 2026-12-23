@@ -11,6 +11,8 @@ mod core_money_tests;
 #[cfg(test)]
 mod core_trade_tests;
 #[cfg(test)]
+mod core_takeover_tests;
+#[cfg(test)]
 mod core_matcher_tests;
 #[cfg(test)]
 mod core_runtime_tests;
