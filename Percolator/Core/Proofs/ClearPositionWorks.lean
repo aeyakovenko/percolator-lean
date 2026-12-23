@@ -87,7 +87,7 @@ theorem find_it {c : Chain} {p : Pubkey} {j : Nat} {mid : UInt64} (once : ((posi
 
 /-- Sentence 6. -/
 theorem itWorks : ItWorks := by
-  intro c pid dex mkt pfl l vault m ix bounds live sane backed isMkt isPfl wm wp member market open_ settled allowed
+  intro c pid dex mkt pfl sg l vault m ix bounds live sane backed isMkt isPfl wm wp member market open_ settled allowed
   obtain ⟨j, hj, here, used⟩ := mem_positions.mp member
   obtain ⟨totals, -, once, each⟩ := sane.2.1 pfl.key isPfl
   obtain ⟨-, number, -, sides, -, -⟩ := each l member
@@ -109,9 +109,9 @@ theorem itWorks : ItWorks := by
       simp only [Chain.acctOrEmpty, e] at h
       exact absurd h (Nat.succ_ne_zero _).symm
   have count : 2 ≤ [mkt, pfl].length := Nat.le_refl _
-  let x := trailingInputs c [mkt, pfl] [] ix pid (prefixIndex 2 count) 2
-  have saw : Saw x c [mkt, pfl] [] ix pid :=
-    have s := Saw.of_inputs (c := c) (sg := []) (ix := ix) (pid := pid) count
+  let x := trailingInputs c [mkt, pfl] sg ix pid (prefixIndex 2 count) 2
+  have saw : Saw x c [mkt, pfl] sg ix pid :=
+    have s := Saw.of_inputs (c := c) (sg := sg) (ix := ix) (pid := pid) count
     ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
   have keys := saw.keys
   simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
@@ -247,19 +247,19 @@ theorem itWorks : ItWorks := by
     { progId := pid, entrypoint := Handler.entry clear getClockSlot PErr.aliasedAccounts, isOffCurve := fun _ => False,
       isProgPda := fun _ => False, userSigns := fun _ => True, pdaSigns := fun _ => True }
   obtain ⟨_, _, _, post, done, -⟩ := Handler.works_no_call clear (safe c.slot) (bounded c.slot)
-    (dupErr := PErr.aliasedAccounts) dep (c := c) (ms := [mkt, pfl]) (sg := []) (ix := ix)
-    (cpi := defaultCpiHandler) (linked := []) (returns := (serializeTx c [mkt, pfl] [] ix pid).cpiReturnDataHandler)
+    (dupErr := PErr.aliasedAccounts) dep (c := c) (ms := [mkt, pfl]) (sg := sg) (ix := ix)
+    (cpi := defaultCpiHandler) (linked := []) (returns := (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler)
     (defaultCpiHandler_satisfies_cpiPolicyNested pid) unlinked_nil rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩)
     bounds count unique (show UInt64.toNat 1 ≤ 1 by decide) specs distinct
     ((read_iff c.slot x _).mpr ⟨_, read, rfl⟩) compute (fun _ => rfl)
   unfold clearOk Contract.succeeded
   rw [entry_eq, CheckedDispatch.exactly_run bounds rfl]
-  change (match Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO (serializeTx c [mkt, pfl] [] ix pid)
+  change (match Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO (serializeTx c [mkt, pfl] sg ix pid)
       with
     | .ok _ _ => true
     | .err _ _ => false) = true
-  have same : LeanSVM.Verify.Handler.start c [mkt, pfl] [] ix pid defaultCpiHandler []
-      (serializeTx c [mkt, pfl] [] ix pid).cpiReturnDataHandler = serializeTx c [mkt, pfl] [] ix pid := rfl
+  have same : LeanSVM.Verify.Handler.start c [mkt, pfl] sg ix pid defaultCpiHandler []
+      (serializeTx c [mkt, pfl] sg ix pid).cpiReturnDataHandler = serializeTx c [mkt, pfl] sg ix pid := rfl
   change Handler.entry clear getClockSlot PErr.aliasedAccounts ACC_MEM_LO _ = _ at done
   rw [same] at done
   rw [done]
