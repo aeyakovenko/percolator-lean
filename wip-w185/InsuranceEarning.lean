@@ -1,8 +1,4 @@
 import Percolator.Insurance.Audit.InsuranceInitPool
-import Percolator.Insurance.Audit.InsuranceDeposit
-import Percolator.Insurance.Audit.InsuranceCancel
-import Percolator.Insurance.Audit.InsuranceForfeit
-import Percolator.Insurance.Audit.InsuranceClose
 
 /-! # Since when the shares of a receipt earn
 
@@ -10,6 +6,9 @@ The Incentives program pays a receipt for its shares that are not requested, for
 instruction that adds such shares, or that makes a receipt, must set `startSlot` to the present slot. It holds for every
 instruction of this program. Only `Deposit` gives a receipt new shares, and `Cancel` makes requested shares earn again;
 both start the time anew.
+
+The price for the owner: a new deposit into an old receipt, or a cancelled request, starts the time of the whole
+receipt anew. So collect from Incentives first.
 
 About instructions of other programs: they cannot write an account of this program, which Solana ensures. -/
 set_option autoImplicit false
@@ -35,14 +34,8 @@ def NobodyEarnsForEarlierTime {entry : Ptr → SolanaM Unit} {op : UInt8} {n : N
       is_.pool = was.pool ∧ (is_.startSlot = d.c.slot ∨ is_.startSlot = was.startSlot ∧ earning is_ ≤ earning was)) ∧
     (¬ IsRecord old d.pid Receipt.size Receipt.marker → is_.startSlot = d.c.slot)
 
-/-! One sentence for each instruction. `Withdraw` (opcodes 2 and 8) gets the same one. -/
-
-def InitPoolCall.NobodyEarnsEarlier : Prop := ∀ (kind : PoolKind) (d : InitPoolCall kind), d.ok →
+/-- Every instruction, whoever sends it and with whatever accounts. -/
+def NobodyEarnsEarlier : Prop := ∀ (op : UInt8) (d : Attempt InsuranceModule.dispatch op 0), d.ok →
   NobodyEarnsForEarlierTime d
-def Deposit.NobodyEarnsEarlier : Prop := ∀ d : Deposit, d.ok → NobodyEarnsForEarlierTime d
-def CloseReceipt.NobodyEarnsEarlier : Prop := ∀ d : CloseReceipt, d.ok → NobodyEarnsForEarlierTime d
-def Request.NobodyEarnsEarlier : Prop := ∀ d : Request, d.ok → NobodyEarnsForEarlierTime d
-def Cancel.NobodyEarnsEarlier : Prop := ∀ d : Cancel, d.ok → NobodyEarnsForEarlierTime d
-def Forfeit.NobodyEarnsEarlier : Prop := ∀ d : Forfeit, d.ok → NobodyEarnsForEarlierTime d
 
 end Percolator.Insurance.Audit
