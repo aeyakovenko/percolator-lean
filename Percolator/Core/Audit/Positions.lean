@@ -43,21 +43,16 @@ def CanPay (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.totalPosPnl
 def UpToDate (c : Chain) (p : Pubkey) : Prop := Settled c p ∧
   (∀ l ∈ positions c p, (l.posPnl = 0 ∨ ¬ CanPay (marketAt c l.market)) ∧ l.lockedMm ≤ l.cachedMm) ∧
   ((portfolioAt c p).capital = 0 ∨ ∀ l ∈ positions c p, l.lockedMm = l.cachedMm)
-/-- The index of a side that was cut: the share of its units that still are contracts, in parts of 10^9. -/
-def cutIndex (contracts units : UInt64) : Nat :=
-  if units ≤ contracts then ADL_ONE.toNat else ADL_ONE.toNat * contracts.toNat / units.toNat
 /-- `m'` is `m`, except for the money that settling moves. -/
 def OnlyMoneyMoved (m m' : Rec.Market) : Prop :=
   m' = { m with realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
-                insFronted := m'.insFronted, cumFronted := m'.cumFronted, cumRepaid := m'.cumRepaid }
+                insFronted := m'.insFronted }
 /-- `m'` is `m`, except for that money, the buffer, both sides and the status. -/
 def OnlyMoneyAndSides (m m' : Rec.Market) : Prop :=
   m' = { m with realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
-                insFronted := m'.insFronted, cumFronted := m'.cumFronted, cumRepaid := m'.cumRepaid,
-                buffer := m'.buffer, cumBadDebtPaid := m'.cumBadDebtPaid, status := m'.status,
+                insFronted := m'.insFronted, buffer := m'.buffer, status := m'.status,
                 oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, adlLong := m'.adlLong, adlShort := m'.adlShort,
-                activeLegs := m'.activeLegs }
+                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs }
 /-- `h'` is `h`, except for the sums. -/
 def OnlySums (h h' : Rec.Portfolio) : Prop :=
   h' = { h with capital := h'.capital, totalLockedMm := h'.totalLockedMm, totalMm := h'.totalMm,

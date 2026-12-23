@@ -65,16 +65,13 @@ def OthersKeepTheirs (r : Clear) (l : Rec.Leg) : Prop :=
   let long := l.side = SIDE_LONG
   let gone := if m.status = STATUS_WINDDOWN then contracts l m else 0
   m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, adlLong := m'.adlLong, adlShort := m'.adlShort,
-                activeLegs := m'.activeLegs } ∧
+                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
   m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (if long then m'.oiLong.toNat + gone = m.oiLong.toNat ∧
       m'.rawBasisLong.toNat + l.rawBasis.toNat = m.rawBasisLong.toNat ∧
-      m'.adlLong.toNat = cutIndex m'.oiLong m'.rawBasisLong ∧
-      m'.oiShort = m.oiShort ∧ m'.rawBasisShort = m.rawBasisShort ∧ m'.adlShort = m.adlShort
-    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat
-      ∧ m'.adlShort.toNat = cutIndex m'.oiShort m'.rawBasisShort ∧
-      m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.adlLong = m.adlLong)
+      m'.oiShort = m.oiShort ∧ m'.rawBasisShort = m.rawBasisShort
+    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat ∧
+      m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong)
 
 /-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The money that the DEX owes stays in its
     vault. The two accounts are still a market and a portfolio of this DEX and keep their SOL, no other account changes,

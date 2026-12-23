@@ -165,11 +165,11 @@ theorem step_ok {t : ByteArray} {e : TrailEntry} {g : Walk.Done} {v : Written} {
 
 /-- What that turn leaves. -/
 theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Written} {i : Nat} (once : Once t)
-    (size : g.table.size = 976) (kept : Kept t g.table) (names : Names t e i)
+    (size : g.table.size = 904) (kept : Kept t g.table) (names : Names t e i)
     (same : positionIn g.table i = positionIn t i)
     (computed : (comp g.state ((seen (placeAt t i)).eval e.acct.data) (placeAt t i)).eval = .ok v)
     (step : (walk len chk dec comp words).writeStep g e = .ok g1) :
-    g1.table.size = 976 ∧ g1.state = stateAfter v ∧ Kept t g1.table ∧
+    g1.table.size = 904 ∧ g1.state = stateAfter v ∧ Kept t g1.table ∧
       ∀ k ≠ i, positionIn g1.table k = positionIn g.table k := by
   obtain ⟨j, w, turned, next, table, -, legJ, legK⟩ := turn size step
   have isI : j = i := by
@@ -193,7 +193,7 @@ theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Writte
 /-- The second pass runs to the end, if each turn can be computed from the free money that the turns before left. -/
 theorem writes_fit {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     {t : ByteArray} {slot : UInt64} (once : Once t) (es : List TrailEntry) : ∀ (g : Walk.Done),
-    g.table.size = 976 → g.state.d = slot → Kept t g.table → (es.map (·.key)).Nodup →
+    g.table.size = 904 → g.state.d = slot → Kept t g.table → (es.map (·.key)).Nodup →
     (∀ e ∈ es, Names t e (recordOf t e.key) ∧ positionIn g.table (recordOf t e.key) = positionIn t (recordOf t e.key)) →
     (∀ pre e post, es = pre ++ e :: post → ∀ s : State, s.d = slot →
       s.a.toNat = g.state.a.toNat - total debtOf (pre.map (entryPosition t slot)) →
@@ -256,7 +256,7 @@ theorem none_small : Small noPosition := ⟨Nat.zero_le _, Nat.zero_le _, Nat.ze
 /-- After the second pass every record is small, so the sums over them fit. -/
 theorem sums_fit {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     (shrinks : Shrinks last) {t : ByteArray} (once : Once t) {es : List TrailEntry} {g g' : Walk.Done}
-    (table : g.table = t) (size : t.size = 976) (distinct : (es.map (·.key)).Nodup)
+    (table : g.table = t) (size : t.size = 904) (distinct : (es.map (·.key)).Nodup)
     (free : ∀ k < 8, (positionIn t k).active = 0 → positionIn t k = noPosition)
     (each : ∀ e ∈ es, Names t e (recordOf t e.key) ∧ ∀ slot, Room (entryPosition t slot e))
     (all : ∀ k < 8, (positionIn t k).active ≠ 0 → ∃ e ∈ es, (positionIn t k).market = e.key)

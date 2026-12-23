@@ -65,13 +65,13 @@ theorem claim_place (now : UInt64) (x : Query.Inputs (Fin Claim.count)) (v : Cla
   exact ⟨_, checks.1, by rw [value]; rfl⟩
 
 theorem claim_base (j : UInt8) (base : UInt64) (bound : j.toUInt64 < MAX_LEGS)
-    (eq : base = Rec.Portfolio.size + Rec.Leg.size * j.toUInt64) : base.toNat + 104 ≤ 976 := by
+    (eq : base = Rec.Portfolio.size + Rec.Leg.size * j.toUInt64) : base.toNat + 96 ≤ 904 := by
   have small : j.toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp bound
-  have header : Rec.Portfolio.size.toNat = 144 := rfl
-  have each : Rec.Leg.size.toNat = 104 := rfl
+  have header : Rec.Portfolio.size.toNat = 136 := rfl
+  have each : Rec.Leg.size.toNat = 96 := rfl
   rw [eq, UInt64.toNat_add, UInt64.toNat_mul, header, each,
-    Nat.mod_eq_of_lt (show 104 * j.toUInt64.toNat < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show 144 + 104 * j.toUInt64.toNat < 2 ^ 64 by omega)]
+    Nat.mod_eq_of_lt (show 96 * j.toUInt64.toNat < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 136 + 96 * j.toUInt64.toNat < 2 ^ 64 by omega)]
   omega
 
 theorem claim_safe (now : UInt64) : (claim now).toUpdateN.Safe := by
@@ -98,25 +98,25 @@ theorem claim_safe (now : UInt64) : (claim now).toUpdateN.Safe := by
     | 0 => exact Rec.Market.set_fits _ _ (by decide)
     | 1 =>
       obtain ⟨j, bound, base⟩ := place
-      change HandlerContract.Contract.Fits 976 (Rec.Portfolio.Put.writes (.capital n.capital)
-        (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩)).words
+      change HandlerContract.Contract.Fits 904 (Rec.Portfolio.Put.writes (.capital n.capital)
+        (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩)).words
       have small := claim_base j v.base bound base
       intro w listed
       rcases List.mem_cons.mp listed with rfl | listed
-      · exact show 88 + 8 ≤ 976 by decide
-      · exact Rec.Leg.setAt_fits v.base _ 976 (by change v.base.toNat + 104 ≤ 976; omega)
-          (by change v.base.toNat + 104 < 2 ^ 64; omega) w listed
+      · exact show 104 + 8 ≤ 904 by decide
+      · exact Rec.Leg.setAt_fits v.base _ 904 (by change v.base.toNat + 96 ≤ 904; omega)
+          (by change v.base.toNat + 96 < 2 ^ 64; omega) w listed
 
 theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
   refine (claim now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [claim, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
-    · exact ⟨trivial, show 0 + 4 ≤ 976 by decide⟩
-  · have market : UInt64.ofNat (x.acct Impl.Claim.Claim.mkt).data.size = 464 :=
-      (sat _ (List.Mem.head _)).exactSize 464 rfl
-    have portfolio : UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size = 976 :=
-      (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 976 rfl
+    · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
+  · have market : UInt64.ofNat (x.acct Impl.Claim.Claim.mkt).data.size = 424 :=
+      (sat _ (List.Mem.head _)).exactSize 424 rfl
+    have portfolio : UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size = 904 :=
+      (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 904 rfl
     simp only [claim]
     repeat' first
       | exact trivial
@@ -141,12 +141,12 @@ theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
       have bound := of_decide_eq_true bound
       have at_ := claim_base _ _ bound rfl
     all_goals
-      have inside : ∀ k : UInt64, k.toNat ≤ 96 → ∀ j : UInt64,
-          (Rec.Portfolio.size + Rec.Leg.size * j).toNat + 104 ≤ 976 →
+      have inside : ∀ k : UInt64, k.toNat ≤ 88 → ∀ j : UInt64,
+          (Rec.Portfolio.size + Rec.Leg.size * j).toNat + 96 ≤ 904 →
           (Rec.Portfolio.size + Rec.Leg.size * j + k).toNat = (Rec.Portfolio.size + Rec.Leg.size * j).toNat + k.toNat :=
         fun k small j room => by
           rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-      have held : (UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size).toNat = 976 := by rw [portfolio]; rfl
+      have held : (UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size).toNat = 904 := by rw [portfolio]; rfl
     all_goals
       first
       | change Query.Fits x Impl.Claim.Claim.pfl (Rec.Portfolio.size + Rec.Leg.size * _) 1
@@ -325,13 +325,13 @@ theorem claim_market_written (m : Rec.Market) :
   · rfl
 
 /-- What the two writes of Op 17 leave in the portfolio. -/
-theorem claim_portfolio_written (data : ByteArray) (size : data.size = 976) (base capital : UInt64)
-    (low : 144 ≤ base.toNat) (high : base.toNat + 104 ≤ 976) :
+theorem claim_portfolio_written (data : ByteArray) (size : data.size = 904) (base capital : UInt64)
+    (low : 136 ≤ base.toNat) (high : base.toNat + 96 ≤ 904) :
     let new := DslLifecycle.applyWordsBytes data
       (Rec.Portfolio.Put.writes (.capital capital) (Rec.Leg.initAt base noPosition)).words
-    new.size = 976 ∧ Rec.Portfolio.readBytes new = { Rec.Portfolio.readBytes data with capital := capital } ∧
+    new.size = 904 ∧ Rec.Portfolio.readBytes new = { Rec.Portfolio.readBytes data with capital := capital } ∧
     Rec.Leg.readBytesAt new base = noPosition ∧
-    (∀ j : UInt64, 144 ≤ j.toNat → j.toNat + 104 ≤ 976 → j.toNat + 104 ≤ base.toNat ∨ base.toNat + 104 ≤ j.toNat →
+    (∀ j : UInt64, 136 ≤ j.toNat → j.toNat + 96 ≤ 904 → j.toNat + 96 ≤ base.toNat ∨ base.toNat + 96 ≤ j.toNat →
       Rec.Leg.readBytesAt new j = Rec.Leg.readBytesAt data j) ∧
     (byteArrayReadU32 data 0 = Rec.Portfolio.marker → byteArrayReadU32 new 0 = Rec.Portfolio.marker) := by
   intro new
@@ -341,16 +341,16 @@ theorem claim_portfolio_written (data : ByteArray) (size : data.size = 976) (bas
       (DslLifecycle.applyWordsBytes data (Rec.Portfolio.set [.capital capital]).words)
       (Rec.Leg.initAt base noPosition).words := by
     simp only [new, words, DslLifecycle.applyWordsBytes_append]
-  have setSize : (DslLifecycle.applyWordsBytes data (Rec.Portfolio.set [.capital capital]).words).size = 976 := by
+  have setSize : (DslLifecycle.applyWordsBytes data (Rec.Portfolio.set [.capital capital]).words).size = 904 := by
     rw [DslLifecycle.applyWordsBytes_size, size]
-  have room : base.toNat + 104 < 2 ^ 64 := by omega
-  have miss : ∀ j n : Nat, j + n ≤ base.toNat ∨ base.toNat + 104 ≤ j →
+  have room : base.toNat + 96 < 2 ^ 64 := by omega
+  have miss : ∀ j n : Nat, j + n ≤ base.toNat ∨ base.toNat + 96 ≤ j →
       TypedRecord.Miss (Rec.Leg.initAt base noPosition).words j n := fun j n out =>
     Rec.Leg.setAt_miss base _ j n room out
   refine ⟨?_, ?_, ?_, fun j low' high' apart => ?_, fun marker => ?_⟩
   · rw [split, DslLifecycle.applyWordsBytes_size, setSize]
   · rw [split]
-    refine (Rec.Portfolio.readBytesAt_outside _ 0 _ (by decide) (miss 0 144 (.inl (by omega)))).trans ?_
+    refine (Rec.Portfolio.readBytesAt_outside _ 0 _ (by decide) (miss 0 136 (.inl (by omega)))).trans ?_
     exact Rec.Portfolio.readBytes_set data _ (by omega)
   · rw [split]
     exact Rec.Leg.readBytesAt_initAt _ base _ (by omega) (by omega)
@@ -360,12 +360,12 @@ theorem claim_portfolio_written (data : ByteArray) (size : data.size = 976) (bas
     exact Rec.Portfolio.set_marker data _ (by omega) marker
 
 theorem claim_place_toNat (j : Nat) (small : j < 8) :
-    (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j).toNat = 144 + 104 * j := by
-  have header : Rec.Portfolio.size.toNat = 144 := rfl
-  have each : Rec.Leg.size.toNat = 104 := rfl
+    (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j).toNat = 136 + 96 * j := by
+  have header : Rec.Portfolio.size.toNat = 136 := rfl
+  have each : Rec.Leg.size.toNat = 96 := rfl
   have this : (UInt64.ofNat j).toNat = j := UInt64.toNat_ofNat_of_lt' (show j < 2 ^ 64 by omega)
   rw [UInt64.toNat_add, UInt64.toNat_mul, header, each, this,
-    Nat.mod_eq_of_lt (show 104 * j < 2 ^ 64 by omega), Nat.mod_eq_of_lt (show 144 + 104 * j < 2 ^ 64 by omega)]
+    Nat.mod_eq_of_lt (show 96 * j < 2 ^ 64 by omega), Nat.mod_eq_of_lt (show 136 + 96 * j < 2 ^ 64 by omega)]
 
 /-- Everything a successful Op 17 leaves behind. -/
 theorem claim_effect : ClaimCall.Effect := by
@@ -386,8 +386,8 @@ theorem claim_effect : ClaimCall.Effect := by
   subst home
   obtain ⟨liveM, ownedM, sizeM, markerM⟩ := rm
   obtain ⟨liveP, ownedP, sizeP, markerP⟩ := rp
-  have sizeM' : d.mkt.old.data.size = 464 := sizeM
-  have sizeP' : d.pfl.old.data.size = 976 := sizeP
+  have sizeM' : d.mkt.old.data.size = 424 := sizeM
+  have sizeP' : d.pfl.old.data.size = 904 := sizeP
   have listed : ∀ i : Fin 2, (d.key ((claim d.c.slot).targets i),
       ((claim d.c.slot).fields i (claimSeen d.inputs (byteArrayRead d.ix 1)) d.c.slot (paidOut d)).words) ∈
       List.ofFn (fun i : Fin 2 =>
@@ -420,7 +420,7 @@ theorem claim_effect : ClaimCall.Effect := by
   obtain ⟨psize, header, emptied, others, pmarker⟩ := claim_portfolio_written d.pfl.old.data sizeP'
     (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat d.index) (d.pfl.before.capital + UInt64.ofNat d.pay)
     (by omega) (by omega)
-  have big : 464 ≤ d.mkt.old.data.size := by omega
+  have big : 424 ≤ d.mkt.old.data.size := by omega
   refine ⟨?_, ?_, ?_, fun j jsmall ne => ?_, d.onlyData ok wrote (listed 0) (List.not_mem_nil) liveM _,
     d.onlyData ok wrote (listed 1) (List.not_mem_nil) liveP _, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · change Rec.Portfolio.readBytes d.pfl.new.data = _
@@ -614,7 +614,7 @@ theorem claim_money : ClaimCall.TheMoneyIsThere := by
     · by_cases atP : vault = d.pfl.key
       · subst atP
         have amount : (d.after.acctOrEmpty d.pfl.key).splAmount = (d.c.acctOrEmpty d.pfl.key).splAmount := by
-          exact congrArg Pubkey.w1 (congrArg Rec.Portfolio.owner p1)
+          exact congrArg Pubkey.w3 (congrArg Rec.Portfolio.owner p1)
         unfold tokens
         simp only [show (d.after.acctOrEmpty d.pfl.key).owner = (d.c.acctOrEmpty d.pfl.key).owner from
           pOwned.trans pOwned0.symm, amount]

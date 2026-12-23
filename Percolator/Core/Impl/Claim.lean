@@ -63,7 +63,7 @@ The position holds no locked margin: a flat position never does (`pflMarginHeade
       Rec.Market.set [.realizedPool n.home.pool, .totalPosPnl n.gains, .insurance n.home.insurance,
         .buffer n.home.buffer, .rewardAccrued n.home.rewards]
     else Rec.Portfolio.Put.writes (.capital n.capital)
-      (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩)
+      (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩)
   event := fun v slot _ => ⟨17, slot, v.gain, 0, 0⟩
 
 def claimEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly claim LeanSVM.getClockSlot 1 input

@@ -39,7 +39,7 @@ theorem ok_forM {α : Type} {f : α → Except UInt64 Unit} : ∀ {l : List α},
 
 /-- What a successful call says about the accounts and the data. -/
 structure Checked (x : Query.Inputs (Fin 2)) : Prop where
-  dex : ({ owner := .program, minSize := Dex.size, exactSize := some Dex.size, tag := some (Dex.magicOff, MAGIC_DEX),
+  dex : ({ owner := .program, minSize := Rec.Dex.size, exactSize := some Rec.Dex.size, tag := some (0, Rec.Dex.marker),
            errTag := PErr.invalidMagic } : AccountSpec (Fin 2)).Sat x 0
   pfl : ({ writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
            exactSize := some Rec.Portfolio.accountSize, tag := some (0, Rec.Portfolio.marker), errTag :=

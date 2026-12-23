@@ -97,10 +97,10 @@ theorem u64_put {ws : Contract.Words} {o : Nat} (h : ∀ w ∈ ws, w.1.toNat = o
 
 /-- The position whose bytes start at `o`. -/
 def legFrom (d : ByteArray) (o : Nat) : Rec.Leg :=
-  ⟨byteArrayRead d o, byteArrayRead d (o + 1), byteArrayRead d (o + 2), byteArrayRead d (o + 3),
-    byteArrayReadU32 d (o + 4), byteArrayReadU64 d (o + 8), byteArrayReadPubkey d (o + 16), byteArrayReadU64 d (o + 48),
+  ⟨byteArrayRead d o, byteArrayRead d (o + 1), byteArrayReadU16 d (o + 2), byteArrayReadU32 d (o + 4),
+    byteArrayReadU64 d (o + 8), byteArrayReadPubkey d (o + 16), byteArrayReadU64 d (o + 48),
     byteArrayReadU64 d (o + 56), byteArrayReadU64 d (o + 64), byteArrayReadU64 d (o + 72),
-    byteArrayReadU64 d (o + 80), byteArrayReadU64 d (o + 88), byteArrayReadU64 d (o + 96)⟩
+    byteArrayReadU64 d (o + 80), byteArrayReadU64 d (o + 88)⟩
 
 theorem slice_u64 {d : ByteArray} {o n i : Nat} (h : i + 8 ≤ n) :
     byteArrayReadU64 (sliceBytes d o n) i = byteArrayReadU64 d (o + i) := by
@@ -122,62 +122,66 @@ theorem slice_u32 {d : ByteArray} {o n i : Nat} (h : i + 4 ≤ n) :
     byteArrayRead_sliceBytes d o n _ (show i + 2 < n by omega),
     byteArrayRead_sliceBytes d o n _ (show i + 3 < n by omega)]
 
+theorem slice_u16 {d : ByteArray} {o n i : Nat} (h : i + 2 ≤ n) :
+    byteArrayReadU16 (sliceBytes d o n) i = byteArrayReadU16 d (o + i) := by
+  simp only [byteArrayReadU16, Nat.add_assoc]
+  simp only [byteArrayRead_sliceBytes d o n _ (show i < n by omega),
+    byteArrayRead_sliceBytes d o n _ (show i + 1 < n by omega)]
+
 theorem slice_key {d : ByteArray} {o n i : Nat} (h : i + 32 ≤ n) :
     byteArrayReadPubkey (sliceBytes d o n) i = byteArrayReadPubkey d (o + i) := by
   unfold byteArrayReadPubkey
   rw [slice_u64 (by omega), slice_u64 (by omega), slice_u64 (by omega), slice_u64 (by omega)]
   simp only [Nat.add_assoc]
 
-theorem positionIn_eq (d : ByteArray) (j : Nat) : positionIn d j = legFrom d (144 + j * 104) := by
-  change Rec.Leg.readBytes (sliceBytes d (144 + j * 104) 104) = _
-  generalize 144 + j * 104 = o
+theorem positionIn_eq (d : ByteArray) (j : Nat) : positionIn d j = legFrom d (136 + j * 96) := by
+  change Rec.Leg.readBytes (sliceBytes d (136 + j * 96) 96) = _
+  generalize 136 + j * 96 = o
   have r (d : ByteArray) : Rec.Leg.readBytes d = legFrom d 0 := rfl
   rw [r]
   unfold legFrom
   simp only [Nat.zero_add]
-  have b (i : Nat) (h : i < 104) := byteArrayRead_sliceBytes d o 104 i h
-  have u (i : Nat) (h : i + 8 ≤ 104) := slice_u64 (d := d) (o := o) h
-  rw [b 0 (by decide), b 1 (by decide), b 2 (by decide), b 3 (by decide), slice_u32 (by decide), u 8 (by decide),
-    slice_key (by decide),
-    u 48 (by decide), u 56 (by decide), u 64 (by decide), u 72 (by decide), u 80 (by decide), u 88 (by decide),
-    u 96 (by decide)]
+  have b (i : Nat) (h : i < 96) := byteArrayRead_sliceBytes d o 96 i h
+  have u (i : Nat) (h : i + 8 ≤ 96) := slice_u64 (d := d) (o := o) h
+  rw [b 0 (by decide), b 1 (by decide), slice_u16 (by decide), slice_u32 (by decide), u 8 (by decide),
+    slice_key (by decide), u 48 (by decide), u 56 (by decide), u 64 (by decide), u 72 (by decide), u 80 (by decide),
+    u 88 (by decide)]
   rfl
 
 /-- The same place, read at its byte offset. -/
 theorem positionIn_at (d : ByteArray) {j : Nat} (small : j < 256) :
     positionIn d j = Rec.Leg.readBytesAt d (Rec.Portfolio.placeOff (UInt64.ofNat j)) := by
-  have base : (Rec.Portfolio.placeOff (UInt64.ofNat j)).toNat = 144 + j * 104 := by
-    have a : Rec.Portfolio.size.toNat = 144 := rfl
-    have b : Rec.Leg.size.toNat = 104 := rfl
+  have base : (Rec.Portfolio.placeOff (UInt64.ofNat j)).toNat = 136 + j * 96 := by
+    have a : Rec.Portfolio.size.toNat = 136 := rfl
+    have b : Rec.Leg.size.toNat = 96 := rfl
     unfold Rec.Portfolio.placeOff
     rw [UInt64.toNat_add, UInt64.toNat_mul, a, b, UInt64.toNat_ofNat']
     omega
-  have at_ (o : UInt64) (h : o.toNat < 104) :
-      144 + j * 104 + o.toNat = (Rec.Portfolio.placeOff (UInt64.ofNat j) + o).toNat := by
+  have at_ (o : UInt64) (h : o.toNat < 96) :
+      136 + j * 96 + o.toNat = (Rec.Portfolio.placeOff (UInt64.ofNat j) + o).toNat := by
     rw [UInt64.toNat_add, base]
     omega
   rw [positionIn_eq]
   unfold legFrom Rec.Leg.readBytesAt
   svm_struct_congr
     [congrArg (byteArrayRead d) base.symm, congrArg (byteArrayRead d) (at_ 1 (by decide)),
-      congrArg (byteArrayRead d) (at_ 2 (by decide)), congrArg (byteArrayRead d) (at_ 3 (by decide)),
+      congrArg (byteArrayReadU16 d) (at_ 2 (by decide)),
       congrArg (byteArrayReadU32 d) (at_ 4 (by decide)), congrArg (byteArrayReadU64 d) (at_ 8 (by decide)),
       congrArg (byteArrayReadPubkey d) (at_ 16 (by decide)), congrArg (byteArrayReadU64 d) (at_ 48 (by decide)),
       congrArg (byteArrayReadU64 d) (at_ 56 (by decide)), congrArg (byteArrayReadU64 d) (at_ 64 (by decide)),
       congrArg (byteArrayReadU64 d) (at_ 72 (by decide)), congrArg (byteArrayReadU64 d) (at_ 80 (by decide)),
-      congrArg (byteArrayReadU64 d) (at_ 88 (by decide)), congrArg (byteArrayReadU64 d) (at_ 96 (by decide))]
+      congrArg (byteArrayReadU64 d) (at_ 88 (by decide))]
 
-theorem leg_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 104) (d : ByteArray) :
+theorem leg_other {ws : Contract.Words} {o : Nat} (h : Clear ws o 96) (d : ByteArray) :
     legFrom (put d ws) o = legFrom d o := by
   unfold legFrom
   rw [byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega)),
-    byte_other (h.sub (by omega) (by omega)), byte_other (h.sub (by omega) (by omega)),
-    u32_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)), key_other (h.sub (by omega)
+    u16_other (h.sub (by omega) (by omega)), u32_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega)
+      (by omega)), key_other (h.sub (by omega)
       (by omega)),
     u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
     u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
-    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega)),
-    u64_other (h.sub (by omega) (by omega))]
+    u64_other (h.sub (by omega) (by omega)), u64_other (h.sub (by omega) (by omega))]
 
 /-! ### Writing what is there already -/
 

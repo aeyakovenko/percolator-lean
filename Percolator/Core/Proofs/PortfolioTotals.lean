@@ -250,7 +250,7 @@ theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : 
   dsimp only at money
   rw [loss, missing, none.1] at money
   simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
-  obtain ⟨pool, insurance, lent, -, owed, -⟩ := money
+  obtain ⟨pool, insurance, lent, -, owed⟩ := money
   have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
   have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
   have same : funds (marketAt r.after l.market) = funds (r.m l) := by

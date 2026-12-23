@@ -48,13 +48,11 @@ theorem setByte_same (d : ByteArray) : setByte (byteArrayReadU64 d 0) 4 (byteArr
 
 /-- The fields that a closing call writes into the market `m`. -/
 def puts (w : Written) (st : UInt8) (m : Rec.Market) : List Rec.Market.Put :=
-  [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent, .cumFronted w.lentEver,
-    .cumRepaid w.repaidEver, .header st m.reserved m.maxFrontBps, .buffer w.buffer, .cumBadDebtPaid w.bufferPaidEver,
-    .activeLegs w.openPositions] ++
-  if w.side == SIDE_LONG then [.oiLong w.ownContracts, .rawBasisLong w.ownUnits, .adlLong w.ownCut,
-    .oiShort w.otherContracts, .adlShort w.otherCut]
-  else [.oiShort w.ownContracts, .rawBasisShort w.ownUnits, .adlShort w.ownCut, .oiLong w.otherContracts,
-    .adlLong w.otherCut]
+  [.realizedPool w.cash, .insurance w.insurance, .totalPosPnl w.owed, .insFronted w.lent,
+    .header st m.reserved m.maxFrontBps, .buffer w.buffer, .activeLegs w.openPositions] ++
+  if w.side == SIDE_LONG then [.oiLong w.ownContracts, .rawBasisLong w.ownUnits,
+    .oiShort w.otherContracts]
+  else [.oiShort w.ownContracts, .rawBasisShort w.ownUnits, .oiLong w.otherContracts]
 
 theorem words_eq {d : ByteArray} (tag : byteArrayReadU32 d 0 = Rec.Market.marker) {w : Written} {st : UInt8}
     (word : w.word0 = setByte (byteArrayReadU64 d 0) 4 st) :
@@ -69,10 +67,9 @@ theorem market_long {d : ByteArray} (size : d.size = Rec.Market.size.toNat)
     (tag : byteArrayReadU32 d 0 = Rec.Market.marker) {w : Written} (side : (w.side == SIDE_LONG) = true) {st : UInt8}
     (word : w.word0 = setByte (byteArrayReadU64 d 0) 4 st) :
     Rec.Market.readBytes (put d (poolWords w (sideWords w)).words) =
-      { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent, w.lentEver, w.repaidEver⟩ with
-        status := st, buffer := w.buffer, cumBadDebtPaid := w.bufferPaidEver, activeLegs := w.openPositions,
-        oiLong := w.ownContracts, rawBasisLong := w.ownUnits, adlLong := w.ownCut, oiShort := w.otherContracts,
-        adlShort := w.otherCut } := by
+      { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ with
+        status := st, buffer := w.buffer, activeLegs := w.openPositions,
+        oiLong := w.ownContracts, rawBasisLong := w.ownUnits, oiShort := w.otherContracts } := by
   refine (set_market size _ (words_eq tag word)).trans ?_
   unfold puts
   rw [side]
@@ -83,10 +80,9 @@ theorem market_short {d : ByteArray} (size : d.size = Rec.Market.size.toNat)
     (tag : byteArrayReadU32 d 0 = Rec.Market.marker) {w : Written} (side : (w.side == SIDE_LONG) = false) {st : UInt8}
     (word : w.word0 = setByte (byteArrayReadU64 d 0) 4 st) :
     Rec.Market.readBytes (put d (poolWords w (sideWords w)).words) =
-      { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent, w.lentEver, w.repaidEver⟩ with
-        status := st, buffer := w.buffer, cumBadDebtPaid := w.bufferPaidEver, activeLegs := w.openPositions,
-        oiShort := w.ownContracts, rawBasisShort := w.ownUnits, adlShort := w.ownCut, oiLong := w.otherContracts,
-        adlLong := w.otherCut } := by
+      { withPool (Rec.Market.readBytes d) ⟨w.cash, w.insurance, w.owed, w.lent⟩ with
+        status := st, buffer := w.buffer, activeLegs := w.openPositions,
+        oiShort := w.ownContracts, rawBasisShort := w.ownUnits, oiLong := w.otherContracts } := by
   refine (set_market size _ (words_eq tag word)).trans ?_
   unfold puts
   rw [side]
@@ -94,23 +90,21 @@ theorem market_short {d : ByteArray} (size : d.size = Rec.Market.size.toNat)
 
 /-! ### The call -/
 
-/-- The market `m` with the numbers of the position `q`, which is long or not; `status` and the two cuts are given. -/
-def withSides (long : Bool) (m : Rec.Market) (q : Position) (status : UInt8) (own other : UInt64) : Rec.Market :=
+/-- The market `m` with the numbers of the position `q`, which is long or not; `status` is given. -/
+def withSides (long : Bool) (m : Rec.Market) (q : Position) (status : UInt8) : Rec.Market :=
   let m := { withPool m q.pool with
-    status, buffer := q.rest.buffer, cumBadDebtPaid := q.rest.bufferPaidEver, activeLegs := q.rest.openPositions }
-  if long then { m with oiLong := q.side.contracts, rawBasisLong := q.side.units, adlLong := own,
-                        oiShort := q.rest.contracts, adlShort := other }
-  else { m with oiShort := q.side.contracts, rawBasisShort := q.side.units, adlShort := own,
-                oiLong := q.rest.contracts, adlLong := other }
+    status, buffer := q.rest.buffer, activeLegs := q.rest.openPositions }
+  if long then { m with oiLong := q.side.contracts, rawBasisLong := q.side.units,
+                        oiShort := q.rest.contracts }
+  else { m with oiShort := q.side.contracts, rawBasisShort := q.side.units,
+                oiLong := q.rest.contracts }
 
 /-- What the closing call leaves of the market `m`. `q0` is its position after its debt was paid as far as possible, and
     `q` the same position after it was closed, if it was broke. -/
 def Left (long : Bool) (m : Rec.Market) (q0 q : Position) (m' : Rec.Market) : Prop :=
   if q0.debt = 0 then
-    m' = withSides long m q m.status (if long then m.adlLong else m.adlShort) (if long then m.adlShort else m.adlLong)
-  else ∃ own other, (cutIndex q.side.contracts q.side.units).eval = .ok own ∧
-    (cutIndex q.rest.contracts q.rest.units).eval = .ok other ∧
-    m' = withSides long m q (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN) own other
+    m' = withSides long m q m.status
+  else m' = withSides long m q (if q.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN)
 
 variable {entry : Ptr → SolanaM Unit} {op : UInt8}
 
@@ -166,46 +160,28 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     dsimp only at data
     rw [data, afterWrites_eq]
     obtain ⟨own, units, side⟩ := written.side
-    obtain ⟨others, buffer, paidEver, legs⟩ := written.rest
+    obtain ⟨others, buffer, legs⟩ := written.rest
     have word := written.status
-    have cuts := written.cuts
     have pool := written.pool
     change v.word0 = if _ then setByte (byteArrayReadU64 a.old.data 0) 4 _ else byteArrayReadU64 a.old.data 0 at word
     unfold Left
     by_cases paid : q0.debt = 0
     · rw [ite_eq_left paid]
-      simp only [paid, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte] at word cuts
+      simp only [paid, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte] at word
       rw [← setByte_same] at word
       cases long : (placeAt (tableOf d) (recordOf (tableOf d) a.key)).side == SIDE_LONG
-      · have o : v.ownCut = byteArrayReadU64 a.old.data 248 := cuts.1.trans (by
-          change byteArrayReadU64 _ (240 + if (!_) = true then 8 else 0) = _
-          rw [long]
-          rfl)
-        have o' : v.otherCut = byteArrayReadU64 a.old.data 240 := cuts.2.trans (by
-          change byteArrayReadU64 _ (240 + if (!!_) = true then 8 else 0) = _
-          rw [long]
-          rfl)
-        rw [market_short fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, paidEver, legs, o, o', Bool.false_eq_true, ↓reduceIte]
+      · rw [market_short fits tag (by rw [side]; exact long) word]
+        simp only [withSides, pool, own, units, others, buffer, legs, Bool.false_eq_true, ↓reduceIte]
         rfl
-      · have o : v.ownCut = byteArrayReadU64 a.old.data 240 := cuts.1.trans (by
-          change byteArrayReadU64 _ (240 + if (!_) = true then 8 else 0) = _
-          rw [long]
-          rfl)
-        have o' : v.otherCut = byteArrayReadU64 a.old.data 248 := cuts.2.trans (by
-          change byteArrayReadU64 _ (240 + if (!!_) = true then 8 else 0) = _
-          rw [long]
-          rfl)
-        rw [market_long fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, paidEver, legs, o, o', ↓reduceIte]
+      · rw [market_long fits tag (by rw [side]; exact long) word]
+        simp only [withSides, pool, own, units, others, buffer, legs, ↓reduceIte]
         rfl
     · rw [ite_eq_right paid]
-      simp only [paid, ne_eq, not_false_eq_true, decide_true, ↓reduceIte] at word cuts
-      refine ⟨_, _, cuts.1, cuts.2, ?_⟩
+      simp only [paid, ne_eq, not_false_eq_true, decide_true, ↓reduceIte] at word
       cases long : (placeAt (tableOf d) (recordOf (tableOf d) a.key)).side == SIDE_LONG
       · rw [market_short fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, paidEver, legs, Bool.false_eq_true, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, Bool.false_eq_true, ↓reduceIte]
       · rw [market_long fits tag (by rw [side]; exact long) word]
-        simp only [withSides, pool, own, units, others, buffer, paidEver, legs, ↓reduceIte]
+        simp only [withSides, pool, own, units, others, buffer, legs, ↓reduceIte]
 
 end Percolator.Core.Proofs.PortfolioMarkets

@@ -205,11 +205,11 @@ theorem word_fast (size : Nat) (ws : List (Nat × UInt64)) (o : Nat) :
 
 open Percolator.Core.Proofs.ClearPosition.Examples (word half leg) in
 theorem leg_fast (size : Nat) (ws : List (Nat × UInt64)) (j : Nat) :
-    positionIn (bytes size ws) j = leg (byte size ws) (144 + j * 104) := by
+    positionIn (bytes size ws) j = leg (byte size ws) (136 + j * 96) := by
   have h (o : Nat) : byteArrayReadU32 (bytes size ws) o = half (byte size ws) o := by
     simp only [byteArrayReadU32, read_byte, half]
   rw [Percolator.Core.Proofs.Words.positionIn_eq]
-  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, h, word_fast, read_byte,
+  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, h, word_fast, read_byte,
     Nat.add_assoc]
 
 instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (metas w) [] ix) := by

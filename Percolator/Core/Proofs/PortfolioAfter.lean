@@ -57,7 +57,7 @@ structure Did (comp : State → Seen → Place → Scalar Written) (dec : State 
       a.new = { a.old with data := afterWrites a.old (words v).words } ∧
       after[p] = written (positionIn (tableOf d) (recordOf (tableOf d) a.key)) v
   positions : (positions d.after (d.key 1)).Perm (after.filter (·.active ≠ 0))
-  size : (d.after.acctOrEmpty (d.key 1)).data.size = 976
+  size : (d.after.acctOrEmpty (d.key 1)).data.size = 904
   marker : byteArrayReadU32 (d.after.acctOrEmpty (d.key 1)).data 0 = byteArrayReadU32 (tableOf d) 0
   free : ∀ j < 8, (positionIn (tableOf d) j).active = 0 →
     positionIn (d.after.acctOrEmpty (d.key 1)).data j = positionIn (tableOf d) j

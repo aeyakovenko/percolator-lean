@@ -22,7 +22,7 @@ def portfolioAt (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readBy
 
 /-- A DEX of this program. -/
 def DexOf (c : Chain) (pid k : Pubkey) : Prop :=
-  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Percolator.Dex.size.toNat ∧
+  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Rec.Dex.size.toNat ∧
   byteArrayReadU32 (c.acctOrEmpty k).data 0 = Rec.Dex.marker
 
 /-- A market of this program, belonging to this DEX. -/
@@ -45,7 +45,7 @@ def positionIn (data : ByteArray) (j : Nat) : Rec.Leg :=
   Rec.Leg.readBytes (sliceBytes data (Rec.Portfolio.size.toNat + j * Rec.Leg.size.toNat) Rec.Leg.size.toNat)
 
 /-- An empty place. Opening a position there may rely on the zeros. -/
-def noPosition : Rec.Leg := ⟨0, 0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩
+def noPosition : Rec.Leg := ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩
 
 /-- The contracts, and the units, that the market counts on the side of this position. -/
 def sideContracts (l : Rec.Leg) (m : Rec.Market) : UInt64 := if l.side == SIDE_LONG then m.oiLong else m.oiShort

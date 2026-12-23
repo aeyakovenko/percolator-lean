@@ -20,8 +20,8 @@ theorem refusedChangesNothing : RefusedChangesNothing := fun c pid ms sg ix boun
     obtain ⟨mkt, pfl, x, _, _, _, rfl, k0, k1, saw, sat0, sat, read, -⟩ := did bounds ran
     have fits := fun m h => Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 m h)
     have s := read.status
-    have size0 := read.size0
-    have size := read.size1
+    have size0 : _ = Rec.Market.size := sat0.exactSize _ rfl
+    have size : _ = Rec.Portfolio.accountSize := sat.exactSize _ rfl
     have owner0 : (x.acct 0).owner = x.pid := sat0.owner
     have tag0 := sat0.tag _ _ rfl
     have owner : (x.acct 1).owner = x.pid := sat.owner
@@ -74,7 +74,6 @@ theorem names_itself {T : Type} {word : T → UInt64} (F : UInt64 → T) {w : UI
 
 /-- What the handler reads passes its checks if the position is as sentence 6 says. -/
 theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (data : x.ix.size = 1)
-    (sa : (x.acct 0).data.size = 464) (sb : (x.acct 1).data.size = 976)
     (status : (Rec.Market.readBytes (x.acct 0).data).status = STATUS_ACTIVE ∨
       (Rec.Market.readBytes (x.acct 0).data).status = STATUS_WINDDOWN)
     (first : [0, 1, 2, 3, 4, 5, 6, 7].find?
@@ -84,11 +83,11 @@ theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (dat
     (settled : (positionIn (x.acct 1).data i.toNat).entryK =
       Positions.index (Rec.Market.readBytes (x.acct 0).data) (positionIn (x.acct 1).data i.toNat).side) :
     ∃ v, Read x i v := by
-  have off (o : UInt64) (h : o.toNat ≤ 104) := legOff (i := i) hi h
-  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 144 + i.toNat * 104 := by
+  have off (o : UInt64) (h : o.toNat ≤ 96) := legOff (i := i) hi h
+  have off0 : (Rec.Portfolio.size + i * Rec.Leg.size).toNat = 136 + i.toNat * 96 := by
     have := off 0 (by decide)
     rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
-  have side := second_byte (x.acct 1).data (144 + i.toNat * 104)
+  have side := second_byte (x.acct 1).data (136 + i.toNat * 96)
   rw [positionIn_eq] at market open_ settled
   obtain ⟨v, value, word⟩ := names_itself (word := fun v : Place × Mine × Numbers => v.2.1.word0)
     (w := byteArrayReadU64 (x.acct 1).data (Rec.Portfolio.size + i * Rec.Leg.size).toNat)
@@ -108,12 +107,8 @@ theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (dat
         byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalMmOff.toNat,
         byteArrayReadU64 (x.acct 1).data Rec.Portfolio.totalImOff.toNat⟩)) fun _ => rfl
   rw [off0] at word
-  refine ⟨v, ?_, ?_, ?_, status, first, ?_, ?_, ?_, value⟩
+  refine ⟨v, ?_, status, first, ?_, ?_, ?_, value⟩
   · rw [data]
-    rfl
-  · rw [sa]
-    rfl
-  · rw [sb]
     rfl
   · rw [off _ (by decide)]
     exact market
@@ -131,8 +126,8 @@ theorem itWorks : ItWorks := by
   obtain ⟨totals, -, once, each⟩ := sane.2.1 pfl.key isPfl
   obtain ⟨-, number, -, sides, -, -⟩ := each l member
   rw [market] at number
-  have sa : (c.acctOrEmpty mkt.key).data.size = 464 := isMkt.2.1
-  have sb : (c.acctOrEmpty pfl.key).data.size = 976 := isPfl.2.1
+  have sa : (c.acctOrEmpty mkt.key).data.size = 424 := isMkt.2.1
+  have sb : (c.acctOrEmpty pfl.key).data.size = 904 := isPfl.2.1
   have apart : mkt.key ≠ pfl.key := fun e => by
     rw [e, sb] at sa
     exact absurd sa (by decide)
@@ -161,7 +156,7 @@ theorem itWorks : ItWorks := by
   have a1 : x.acct 1 = c.acctOrEmpty pfl.key := k1 ▸ saw.acct 1
   have nat : (UInt64.ofNat j).toNat = j := UInt64.toNat_ofNat_of_lt' (Nat.lt_trans hj (by decide))
   obtain ⟨v, read⟩ : ∃ v, Read x (UInt64.ofNat j) v := by
-    refine can_read (by rw [nat]; exact hj) (by rw [saw.data]; rfl) (by rw [a0, sa]) (by rw [a1, sb]) ?_ ?_ ?_ ?_ ?_
+    refine can_read (by rw [nat]; exact hj) (by rw [saw.data]; rfl) ?_ ?_ ?_ ?_ ?_
     · rw [a0]
       exact allowed.elim .inr fun h => .inl h.1
     · rw [a0, a1]
@@ -229,6 +224,10 @@ theorem itWorks : ItWorks := by
     · exact { writable := fun _ => (saw.writable 0).trans (k0 ▸ wa), signer := fun h => absurd h (by decide)
               owner := (congrArg _ a0).trans (isMkt.1.trans saw.program.symm)
               minSize := fun _ => by rw [a0, sa]; decide
+              exactSize := fun _ h => by
+                obtain rfl := Option.some.inj h
+                rw [a0, sa]
+                rfl
               magic := fun _ _ h => nomatch h
               tag := fun _ _ h => by
                 obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
@@ -240,6 +239,10 @@ theorem itWorks : ItWorks := by
     · exact { writable := fun _ => (saw.writable 1).trans (k1 ▸ wb), signer := fun h => absurd h (by decide)
               owner := (congrArg _ a1).trans (isPfl.1.trans saw.program.symm)
               minSize := fun _ => by rw [a1, sb]; decide
+              exactSize := fun _ h => by
+                obtain rfl := Option.some.inj h
+                rw [a1, sb]
+                rfl
               magic := fun _ _ h => nomatch h
               tag := fun _ _ h => by
                 obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)

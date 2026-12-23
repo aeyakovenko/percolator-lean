@@ -15,14 +15,13 @@ def bytes (size : Nat) (at_ : List (Nat × UInt8)) : ByteArray :=
 
 /-- A market with one contract on each side. The long side has `units` units and owes `gain`. -/
 def market (status units gain : UInt8) : ChainAcct :=
-  ⟨key 11, key 1, 1, bytes 464 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7), (16, 10), (80, 100),
-    (192, gain), (208, 1), (216, 1), (224, units), (232, 1), (288, 1),
-    (359, 0x40)], false⟩
+  ⟨key 11, key 1, 1, bytes 424 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7), (16, 10), (280, 100),
+    (303, 0x40), (320, 1), (328, 1), (336, units), (344, 1), (352, 1), (376, gain)], false⟩
 
 /-- A portfolio with 3 free, and one long position of 1 unit in that market with 5 locked and `gain` unpaid. -/
 def portfolio (gain : UInt8) : ChainAcct :=
-  ⟨key 12, key 1, 1, bytes 976 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (16, 5), (24, 10), (88, 3), (144, 1),
-    (145, SIDE_LONG), (152, 7), (160, 11), (192, 1), (208, gain), (240, 5)], false⟩
+  ⟨key 12, key 1, 1, bytes 904 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (104, 3), (112, 5), (136, 1),
+    (137, SIDE_LONG), (144, 7), (152, 11), (184, 1), (200, gain), (224, 5)], false⟩
 
 /-- The DEX's vault with 8 tokens: 3 free and 5 locked. -/
 def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 8)], false⟩
@@ -53,18 +52,18 @@ def half (g : Nat → UInt8) (o : Nat) : UInt32 := (g o).toUInt32 ||| ((g (o + 1
 def word (g : Nat → UInt8) (o : Nat) : UInt64 := (half g o).toUInt64 ||| ((half g (o + 4)).toUInt64 <<< 32)
 
 def leg (g : Nat → UInt8) (o : Nat) : Rec.Leg :=
-  ⟨g o, g (o + 1), g (o + 2), g (o + 3), half g (o + 4), word g (o + 8),
+  ⟨g o, g (o + 1), (g (o + 2)).toUInt16 ||| ((g (o + 3)).toUInt16 <<< 8), half g (o + 4), word g (o + 8),
     ⟨word g (o + 16), word g (o + 24), word g (o + 32), word g (o + 40)⟩, word g (o + 48), word g (o + 56),
-    word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88), word g (o + 96)⟩
+    word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88)⟩
 
 theorem fast (size : Nat) (at_ : List (Nat × UInt8)) (j : Nat) :
-    positionIn (bytes size at_) j = leg (byte size at_) (144 + j * 104) := by
+    positionIn (bytes size at_) j = leg (byte size at_) (136 + j * 96) := by
   have h (o : Nat) : byteArrayReadU32 (bytes size at_) o = half (byte size at_) o := by
     simp only [byteArrayReadU32, read_byte, half]
   have w (o : Nat) : byteArrayReadU64 (bytes size at_) o = word (byte size at_) o := by
     simp only [byteArrayReadU64, h, word]
   rw [Words.positionIn_eq]
-  simp only [Words.legFrom, leg, byteArrayReadPubkey, h, w, read_byte, Nat.add_assoc]
+  simp only [Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, h, w, read_byte, Nat.add_assoc]
 
 theorem elsewhere (status units gain : UInt8) {k : Pubkey} (a : k ≠ key 11) (b : k ≠ key 12) :
     ((chain status units gain).acctOrEmpty k).owner ≠ key 1 := by
@@ -166,8 +165,8 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
   · obtain rfl := g.only_market hk
     exact g.limits
   · rcases hk with hk | hk
-    · exact rich_of (n := 463) hk.2.1
-    · exact rich_of (n := 975) hk.2.1
+    · exact rich_of (n := 423) hk.2.1
+    · exact rich_of (n := 903) hk.2.1
 
 theorem Good.backed (g : Good status units gain) : VaultCovers (chain status units gain) (key 1) (key 10) (key 13) := by
   intro ks once

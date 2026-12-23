@@ -21,8 +21,8 @@ open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator.Core.Impl.Settle
 structure Rest where
   /-- The other side: contracts that are open and units that its traders hold. -/
   (contracts units : UInt64)
-  /-- Money of the market for bad debt, and a running total of what it paid. Nothing here reads the total. -/
-  (buffer bufferPaidEver : UInt64)
+  /-- Money of the market for bad debt. -/
+  buffer : UInt64
   openPositions : UInt64
   /-- The price is young enough, or the market winds down. -/
   mayClose : Bool
@@ -93,8 +93,7 @@ structure Purse where
   let others ← checkedSub q.rest.contracts (if active then closed else 0)
   return { q with
     terms := { q.terms with active }, side := { q.side with contracts, units }, pool
-    rest := { q.rest with contracts := others, buffer, openPositions
-                          bufferPaidEver := q.rest.bufferPaidEver + fromBuffer }
+    rest := { q.rest with contracts := others, buffer, openPositions }
     trader := ⟨0, 0, 0, 0, 0, 0⟩, debt := q.debt - fromBuffer }
 
 @[inline] def closeBroke : List Position → Scalar (List Position)
@@ -139,9 +138,5 @@ before it goes to the next. `free` pays the debts. `spare`, the free money that 
   let (free, q) ← payOne free q
   let more := least spare (excess q.trader.mm q.trader.cash)
   return (free, spare - more, { q with trader := { q.trader with cash := q.trader.cash + more } })
-
-/-- The share of the units of a side that still are contracts, in parts of 10^9. -/
-@[inline] def cutIndex (contracts units : UInt64) : Scalar UInt64 :=
-  Scalar.ite (units ≤ contracts) (Scalar.pure ADL_ONE) (mulDivFloor ADL_ONE contracts units)
 
 end Percolator.Core.Impl.Portfolio

@@ -34,8 +34,6 @@ structure Pool where
   owed : UInt64
   /-- Insurance lent to pay winners early. -/
   lent : UInt64
-  /-- Running totals of `lent` for whoever watches the market from outside. Nothing here reads them; they may wrap. -/
-  (lentEver repaidEver : UInt64)
 
 /-- One trader's numbers. `cash` is the free money plus the margin locked for this market. -/
 structure Trader where
@@ -63,7 +61,7 @@ structure Trader where
   let repaid := least money p.lent
   let insurance ← checkedAdd p.insurance repaid
   let cash ← checkedAdd p.cash (money - repaid)
-  return { p with cash, insurance, lent := p.lent - repaid, repaidEver := p.repaidEver + repaid }
+  return { p with cash, insurance, lent := p.lent - repaid }
 
 /-- Book the position's gain or loss up to counter `k`. A loss uses up unpaid gains, then cash. The third result is
     the part of the loss that the trader cannot pay. -/
@@ -105,7 +103,7 @@ structure Trader where
   let insurance ← checkedSub p.insurance lent
   let owed ← checkedSub p.owed paid
   let cash ← checkedAdd x.cash paid
-  return ({ p with owed, cash := p.cash - fromPool, insurance, lent := p.lent + lent, lentEver := p.lentEver + lent },
+  return ({ p with owed, cash := p.cash - fromPool, insurance, lent := p.lent + lent },
           { x with cash, unpaid := x.unpaid - paid })
 
 /-- `bps` of the value of `contracts` at the mark, both rounded up. -/
