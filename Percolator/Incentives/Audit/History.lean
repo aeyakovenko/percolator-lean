@@ -118,4 +118,9 @@ def ClaimNeverShort : Prop := ∀ (dep : Deployment) (d : Claim), Reached entry 
   0 < d.pool.before.epochMintCap.toNat ∧
   d.pool.before.epochMintCap.toNat ≤ (configAt d.c d.pool.before.cfg).terminalEpochMint.toNat
 
+/-- Empty data and every first byte from 14 up are refused, whatever the accounts. -/
+def UnknownRefused : Prop := ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+  (st post : SvmState), AgaveTxBounds c ms sg ix → st.mem = (serializeTx c ms sg ix pid).mem →
+  ix.size = 0 ∨ 14 ≤ (byteArrayRead ix 0).toNat → entry ACC_MEM_LO st ≠ .ok () post
+
 end Percolator.Incentives
