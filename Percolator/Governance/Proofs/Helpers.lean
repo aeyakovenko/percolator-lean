@@ -13,7 +13,6 @@ Kernel-checked universal proofs of all 7 protocol promises in `Percolator.Govern
 2. `VetoProposalAtomicFlip` & `VetoProposalRejectsInsufficientOrUnpassed` (Op 10, `#128` `VerifiedHandlerNEv 2`)
 3. `EscrowLedgerPreservedAcrossLocalOps` (`DslLedger.LedgerSpec` solvency over Ops 5 & 10)
 4. `GovernanceRejectsUnknownOpcode` (complete dispatch rejection for `ix.size = 0 ∨ op ≥ 11`)
-5. `UnlockVoteCoinsRejectsUnsignedOrLocked` (Op 2 owner-auth, amount, and time-lock rejection)
 -/
 namespace Percolator.Governance.Proofs
 
@@ -411,8 +410,8 @@ theorem dispatch_eq_of_tag {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     change SvmStep.ok (b.sPre.readU8 ((TxBuilderAuto.ixSlice b).ptr + 0)) b.sPre = _
     have h0' : b.sPre.readU8 ((TxBuilderAuto.ixSlice b).ptr + 0) = byteArrayRead ix 0 := h0
     rw [h0']
-  unfold GovernanceModule.dispatch
-  simp only [Bind.bind, SolanaM.bind, SolanaM.pure, hParse, SolanaM.require, hGe,
+  simp only [GovernanceModule.dispatch, DslEvent.verifiedBody, Bind.bind, SolanaM.bind, SolanaM.pure,
+    hParse, SolanaM.require, hGe,
     ↓reduceIte, hByte]
 
 theorem dispatch_eq_op5 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}

@@ -1,8 +1,7 @@
 import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Governance
-import Percolator.Governance.Proofs.GovernanceLock
-import Percolator.Governance.Proofs.GovernanceUnlockRev
+import Percolator.Governance.Proofs.OldLockFacts
 import Percolator.Governance.Proofs.GovernanceOpsInitCreate
 import Percolator.Governance.Proofs.GovernanceOp4CastVote
 import Percolator.Governance.Proofs.GovernanceOp6Alloc
@@ -291,40 +290,9 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
       exact min_accts_of_req hB.1 (k := 4) (by decide)
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleLockVoteCoins at hDisp
-      rw [lockPrefix_eq] at hDisp
-      obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 7) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleUnlockVoteCoins at hDisp
-      rw [unlockPrefix_eq] at hDisp
-      obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 8) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleCreateProposal_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 3) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
+    · exact lock_min hB.1 hOk
+    · exact unlock_min hB.1 hOk
+    · exact propose_min hB.1 hOk
     · intro hOp
       rw [hOp] at hDisp
       rw [handleCastVote_eq] at hDisp

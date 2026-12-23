@@ -155,19 +155,25 @@ impl World {
         }
     }
 
+    /// CreateProposal of any kind in the unused account `prop`, with the value 200 for `cfg`.
+    pub(super) fn proposal_ix(&self, prop: Address, kind: u8) -> Instruction {
+        let mut data = vec![0u8; 75];
+        data[0] = 3;
+        data[1] = kind;
+        data[3..11].copy_from_slice(&200u64.to_le_bytes());
+        data[11..43].copy_from_slice(self.cfg.as_ref());
+        Instruction::new_with_bytes(self.gov, &data, vec![
+            AccountMeta::new(self.realm, false),
+            AccountMeta::new(prop, true),
+            AccountMeta::new_readonly(self.mint, false),
+        ])
+    }
+
     /// CreateProposal for a new emission rate (`actionKind = 2`).
     fn create_proposal(&mut self) -> Address {
         let prop = create_prog_acc_kp(&mut self.svm, &self.gov, PROPOSAL_SIZE);
-        let mut data = vec![0u8; 75];
-        data[0] = 3;
-        data[1] = 2;
-        data[3..11].copy_from_slice(&200u64.to_le_bytes());
-        data[11..43].copy_from_slice(self.cfg.as_ref());
-        send_ok(&mut self.svm, Instruction::new_with_bytes(self.gov, &data, vec![
-            AccountMeta::new(self.realm, false),
-            AccountMeta::new(prop.pubkey(), true),
-            AccountMeta::new_readonly(self.mint, false),
-        ]), &self.payer, &[&self.payer, &prop]);
+        let ix = self.proposal_ix(prop.pubkey(), 2);
+        send_ok(&mut self.svm, ix, &self.payer, &[&self.payer, &prop]);
         prop.pubkey()
     }
 
@@ -340,3 +346,6 @@ fn second_applied_proposal_address_is_rejected() {
 
 #[path = "unfunded_record_tests.rs"]
 mod unfunded_record_tests;
+
+#[path = "governance_lock_tests.rs"]
+mod governance_lock_tests;

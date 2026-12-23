@@ -1,0 +1,84 @@
+//! The life of a stake in the deployed Governance program: lock, vote, wait, unlock.
+use super::*;
+
+const REALM_VAULT: usize = 56;
+const PROP_VOTING_END: usize = 120;
+const ESCROW_AMOUNT: usize = 72;
+const TOKEN_AMOUNT: usize = 64;
+
+const BAD_PARAMS: u32 = 709;
+const NOT_OWNER: u32 = 711;
+const STILL_LOCKED: u32 = 712;
+const INSUFFICIENT: u32 = 713;
+
+/// UnlockVoteCoins of `amount`, signed by `owner`, paid to `coins`.
+fn unlock_ix(w: &World, owner: Address, coins: Address, vault: Address, amount: u64) -> Instruction {
+    let (authority, _) = Address::find_program_address(&[b"govv", w.realm.as_ref()], &w.gov);
+    let mut data = vec![2u8];
+    data.extend_from_slice(&amount.to_le_bytes());
+    Instruction::new_with_bytes(w.gov, &data, vec![
+        AccountMeta::new_readonly(w.realm, false),
+        AccountMeta::new(w.escrow, false),
+        AccountMeta::new_readonly(owner, true),
+        AccountMeta::new(coins, false),
+        AccountMeta::new_readonly(w.mint, false),
+        AccountMeta::new(vault, false),
+        AccountMeta::new_readonly(authority, false),
+        AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+    ])
+}
+
+/// A stake that voted stays until the voting ends. Then its owner alone takes it out, in parts if they want.
+#[test]
+fn voted_stake_is_locked_until_the_vote_ends() {
+    let mut w = World::new();
+    let voter = w.voter.insecure_clone();
+    let vault = Address::new_from_array(
+        w.svm.get_account(&w.realm).unwrap().data[REALM_VAULT..REALM_VAULT + 32].try_into().unwrap());
+    let coins = create_tok_acc(&mut w.svm, &w.mint, &voter.pubkey(), 0);
+    assert_eq!(read_u64(&w.svm, &vault, TOKEN_AMOUNT), VOTES);
+    assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_AMOUNT), VOTES);
+    assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_UNLOCK_SLOT), 0);
+
+    let prop = w.create_proposal();
+    let (record, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
+    let funder = w.funder.insecure_clone();
+    w.accepts(w.alloc_ix(w.gov, &[6], prop, voter.pubkey(), record), &funder);
+    w.accepts(w.cast_vote_ix(prop, record), &voter);
+    let end = read_u64(&w.svm, &prop, PROP_VOTING_END);
+    assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_UNLOCK_SLOT), end);
+
+    w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES), &voter, STILL_LOCKED, "unlock right after the vote");
+    set_slot(&mut w.svm, end - 1);
+    w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES), &voter, STILL_LOCKED, "unlock one slot too early");
+
+    set_slot(&mut w.svm, end);
+    let stranger = Keypair::new();
+    w.rejects(unlock_ix(&w, stranger.pubkey(), coins, vault, VOTES), &stranger, NOT_OWNER, "unlock by a stranger");
+    w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, 0), &voter, BAD_PARAMS, "unlock of nothing");
+    w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES + 1), &voter, INSUFFICIENT, "more than the stake");
+
+    w.accepts(unlock_ix(&w, voter.pubkey(), coins, vault, 40), &voter);
+    assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_AMOUNT), VOTES - 40);
+    w.accepts(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES - 40), &voter);
+    assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_AMOUNT), 0);
+    assert_eq!(read_u64(&w.svm, &vault, TOKEN_AMOUNT), 0);
+    assert_eq!(read_u64(&w.svm, &coins, TOKEN_AMOUNT), VOTES);
+}
+
+/// Governance opens proposals of the kinds 0 to 3 only: nothing could ever apply another one.
+#[test]
+fn a_proposal_of_an_unknown_kind_is_refused() {
+    let mut w = World::new();
+    let payer = w.payer.insecure_clone();
+    for kind in [4u8, 5, 255] {
+        let prop = create_prog_acc_kp(&mut w.svm, &w.gov, PROPOSAL_SIZE);
+        let ix = w.proposal_ix(prop.pubkey(), kind);
+        send_err_custom(&mut w.svm, ix, &payer, &[&payer, &prop], BAD_PARAMS, "unknown kind");
+    }
+    for kind in 0u8..=3 {
+        let prop = create_prog_acc_kp(&mut w.svm, &w.gov, PROPOSAL_SIZE);
+        let ix = w.proposal_ix(prop.pubkey(), kind);
+        send_ok(&mut w.svm, ix, &payer, &[&payer, &prop]);
+    }
+}

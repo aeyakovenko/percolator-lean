@@ -1,5 +1,5 @@
 import Percolator.Audit.ProgramInstances
-import Percolator.Governance.Proofs.GovernanceLock
+import Percolator.Governance.Proofs.OldLockFacts
 
 /-!
 # Percolator.Audit.ProgramInstancesGovWitness
@@ -192,13 +192,6 @@ theorem gov_new_voter_lock_trace :
   have hVault := keep abiVaultKey _ (by decide) (by decide) (by decide) rfl (by decide)
   have hTok : fundedChain.accts abiOwnTokKey =
       some (mkSplTokAcct abiOwnTokKey abiOwnerKey 100) := rfl
-  have hLive : LiveKeys fundedChain [abiEscrowKey, abiOwnTokKey, abiVaultKey] := by
-    intro k hk a ha
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl | rfl
-    · rw [hEsc] at ha; cases ha; decide
-    · rw [hTok] at ha; cases ha; decide
-    · rw [hVault] at ha; cases ha; decide
   have hStep : (govContract abiGovPid abiRealmKey abiVaultKey abiEscAuthKey).Step
       (fun _ => False) (fun _ => False) (· ≠ abiEscAuthKey) fundedChain
       (.tx lockMs lockSigners (lockVoteIx 100))
@@ -209,13 +202,8 @@ theorem gov_new_voter_lock_trace :
     (.single hStep)
   have hSolv := gov_solvency_trace hGen hReach
   rw [govProgram_run] at hStep hSolv
-  have hLock := lockVoteCoinsExactCredit_proved fundedChain abiGovPid
-    ⟨abiRealmKey, false⟩ ⟨abiEscrowKey, true⟩ ⟨abiOwnerKey, false⟩ ⟨abiOwnTokKey, true⟩
-    ⟨abiMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨splTokenProgId, false⟩ [] lockSigners
-    (lockVoteIx 100) funded_bounds hLive (by decide) (by decide) funded_ok
-  obtain ⟨_, _, _, _, _, _, _, hEscPost, _, _, _, _, hVaultPost, _⟩ := hLock
-  obtain ⟨e', hAt, _, _, _, _, _, _, hAmt⟩ := hEscPost (by
-    simp only [Chain.acctOrEmpty, hEsc]; decide)
+  have F := lock_step_facts funded_bounds (by decide) (by decide) funded_ok
+  obtain ⟨e', hAt, _, _, _, _, hAmt⟩ := F.escPostLive
   have hMag : (VoteEscrow.readBytes (fundedChain.acctOrEmpty abiEscrowKey).data).magic = 0 := by
     simp only [Chain.acctOrEmpty, hEsc]; decide +kernel
   have hIx : byteArrayReadU64 (lockVoteIx 100) 1 = 100 := by decide +kernel
@@ -235,12 +223,16 @@ theorem gov_new_voter_lock_trace :
     rw [hAt']
     simp only [hMag, ↓reduceIte, hIx] at hAmt
     exact hAmt
-  · have h : ((runGov fundedChain abiGovPid lockMs lockSigners (lockVoteIx 100)).acctOrEmpty
-        abiVaultKey).splAmount = (fundedChain.acctOrEmpty abiVaultKey).splAmount +
-          byteArrayReadU64 (lockVoteIx 100) 1 :=
-      hVaultPost (by simp only [Chain.acctOrEmpty, hVault]; decide)
-    rw [h, hVaultPre, hIx]
-    rfl
+  · obtain ⟨v', hVAt, _, hVAmt⟩ := F.vPostLive (by
+      simp only [Chain.acctOrEmpty, hVault]
+      decide +kernel) (by
+      simp only [Chain.acctOrEmpty, hVault]
+      decide)
+    have hVAt' : (runGov fundedChain abiGovPid lockMs lockSigners (lockVoteIx 100)).accts abiVaultKey = some v' := hVAt
+    unfold Chain.acctOrEmpty
+    rw [hVAt']
+    rw [hVaultPre, hIx] at hVAmt
+    exact UInt64.toNat_inj.mp hVAmt
 
 end Percolator.Audit
 

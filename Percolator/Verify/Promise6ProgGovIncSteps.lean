@@ -3,6 +3,8 @@
   footprints and direct `CoreRely` discharge (ZERO `CoreRely` premise, #220 Stage 2 / #176 M10).
 -/
 import Percolator.Governance.Proofs.GovDslEq
+import Percolator.Governance.Proofs.Propose
+import Percolator.Verify.HandlerExternal
 import Percolator.Verify.Promise6ProgCompanionKit
 import LeanSVM.Verify.Footprint
 import Percolator.GovernanceModule
@@ -384,60 +386,15 @@ theorem gov_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.handleInitGovRealm ms sg ix hCpi) :=
   coreRely_of_foot gov_op0_foot (by decide) hNe hSys hSpl hB live
 
-theorem gov_op3_foot : HandlerFoot 128 Percolator.GovernanceModule.handleCreateProposal := by
-  intro input accs ixLen s t hv hr h
-  rw [Percolator.GovernanceModule.handleCreateProposal_eq] at h
-  obtain ⟨⟨n, realm, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
-  have hS1 := PureM.parseIxOnly _ _ _ _ hp
-  subst hS1
-  obtain ⟨_, s2, hReq, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨hReqB, hS2⟩ := (require_ok_iff ..).mp hReq
-  rw [hS2] at h2
-  have hGe3 : 3 ≤ n.toNat := by
-    have h3 := (Bool.and_eq_true ..).mp hReqB |>.1
-    have : (3 : UInt64).toNat = 3 := rfl
-    have := UInt64.le_iff_toNat_le.mp (by simpa only [ge_iff_le, decide_eq_true_eq] using h3)
-    omega
-  obtain ⟨prop, s3, hNx1, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 := PureM.nextCursor _ _ _ _ hNx1
-  rw [hS3] at h3 hNx1
-  obtain ⟨mint, s4, hNx2, h4⟩ := (bind_ok_iff ..).mp h3
-  rw [PureM.nextCursor _ _ _ _ hNx2] at h4
-  obtain ⟨_, s5, hRec0, h5⟩ := (bind_ok_iff ..).mp h4
-  obtain ⟨hS5, hNd0, hOwn0, hSz0⟩ := checkRec_props hRec0
-  rw [hS5] at h5
-  obtain ⟨_, s6, hRec1, h6⟩ := (bind_ok_iff ..).mp h5
-  obtain ⟨hS6, hNd1, hOwn1, hSz1⟩ := checkSized_props hRec1
-  rw [hS6] at h6
-  obtain ⟨hlen, e0, ep, nd0⟩ := slot0_of_ge hv hp hGe3 hNd0
-  subst e0 ep
-  have e1 := slot_next_of 0 1 rfl hv (by omega) hNx1
-  subst e1
-  have nd1 : (accs[1]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) hNd1
-  refine own2_of_act_c (k := 128) (by omega) (nd0 (by omega)) hOwn0 hSz0 (by omega) nd1 hOwn1 hSz1 (by omega) h6 ?_
-  unfold Percolator.GovernanceModule.GovRealm.require_mint Percolator.GovernanceModule.GovRealm.get_nextProposalId
-    Percolator.GovernanceModule.GovRealm.get_votingPeriodSlots
-    Percolator.GovernanceModule.GovRealm.set_nextProposalId
-    Percolator.GovernanceModule.GovProposal.get_magic Percolator.GovernanceModule.GovProposal.set_magic
-    Percolator.GovernanceModule.GovProposal.set_passed Percolator.GovernanceModule.GovProposal.set_actionKind
-    Percolator.GovernanceModule.GovProposal.set_targetKind Percolator.GovernanceModule.GovProposal.copy_realm
-    Percolator.GovernanceModule.GovProposal.set_proposalId Percolator.GovernanceModule.GovProposal.copy_targetKey
-    Percolator.GovernanceModule.GovProposal.copy_receiptProgram Percolator.GovernanceModule.GovProposal.set_newValue
-    Percolator.GovernanceModule.GovProposal.set_votingEndSlot
-    Percolator.GovernanceModule.GovProposal.set_snapshotSupply
-    Percolator.GovernanceModule.GovProposal.set_yesVotes
-  apply ActFrame.start
-  case h =>
-    foot_go [govClock_act, act2_s64_1 (by decide), act2_s64_2 (by decide),
-      act2_s32_2 (by decide), act2_s8_2 (by decide), act2_cp_2 (by decide)]
-  case hk => decide
-
+/-- Op 3 is a declared handler without a call. -/
 theorem gov_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.handleCreateProposal ms sg ix hCpi) :=
-  coreRely_of_foot gov_op3_foot (by decide) hNe hSys hSpl hB live
+  HandlerExternal.coreRely_of_handler Percolator.GovernanceModule.proposeHandler
+    (Percolator.Governance.Proofs.Propose.propose_safe _) (Percolator.Governance.Proofs.Propose.propose_bounded _)
+    (fun _ _ _ => rfl) hNe hSys hSpl hB live
 
 theorem gov_op4_foot : HandlerFoot 200 Percolator.GovernanceModule.handleCastVote := by
   intro input accs ixLen s t hv hr h

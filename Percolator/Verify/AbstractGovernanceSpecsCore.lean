@@ -42,7 +42,7 @@ theorem strictVetoMajority_edge_cases (vetoYes snapshot live origYes : UInt64) :
   rw [← Bool.not_eq_true, strictVetoMajority_iff]
   omega
 /-- Vault balance and escrow ledger of one realm after any sequence of locks and unlocks. Each step carries
-    exactly what `gov_lock_credits_exact_amount` and `gov_unlock_owner_only_and_disjoint_from_voting` prove of the
+    exactly what `LockCountsEveryCoin` and `UnlockPaysTheOwner` prove of the
     compiled handlers: a lock credits one escrow by the amount it transfers into the pinned vault, and an unlock
     debits one escrow by the amount it transfers out, never more than that escrow holds. The vault column is the
     SPL balance under the standard `TransferChecked` semantics, which this model assumes. `donated` covers coins
@@ -140,7 +140,7 @@ elab "cpi_free" : tactic => do
           | throwError "Expected CpiHandlerFree, got {target}"
         let program := (program?.getD program).headBeta
         if #[``Pure.pure, ``SolanaM.pure, ``SolanaM.fail, ``rawLoadU8, ``rawLoadU16, ``rawLoadU32, ``rawLoadU64,
-            ``rawStoreU8, ``rawStoreU16, ``rawStoreU32, ``rawStoreU64, ``stackAlloc].contains
+            ``rawStoreU8, ``rawStoreU16, ``rawStoreU32, ``rawStoreU64, ``stackAlloc, ``sysLog64].contains
             (program.getAppFn.constName?.getD .anonymous) then
           let step ← mkAppM ``cpiFree_step #[program]
           let law ← whnf (← inferType step).bindingDomain!

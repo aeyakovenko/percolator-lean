@@ -1,6 +1,5 @@
 import Percolator.Governance.Proofs.Governance
-import Percolator.Governance.Proofs.GovernanceUnlockFwd
-import Percolator.Governance.Proofs.GovernanceLock
+import Percolator.Governance.Proofs.LockWorks
 import Percolator.Governance.Proofs.GovernanceEscrowLedger
 import Percolator.Governance.Proofs.GovernanceKernelWitnesses
 import Percolator.Governance.Abi.Governance
@@ -9,7 +8,7 @@ import LeanSVM.Verify.Hygiene
 /-!
 # Percolator.Governance.Proofs.GovernanceNV
 
-Concrete outer-existential (`∃`) 1-to-1 non-vacuity witnesses (`*NV`) for all 8 universal
+Concrete outer-existential (`∃`) 1-to-1 non-vacuity witnesses (`*NV`) for all universal
 promises in `Percolator.Governance.Audit.AllPromises`, reusing the exact real-entrypoint
 fixtures from `Percolator.Governance.Abi.Governance` via kernel-checked `decide +kernel` +
 the universal proofs in `Percolator.Governance.Proofs.*`.
@@ -55,14 +54,6 @@ private theorem badOp_bounds :
     GovTxBounds finalizePassChain finMs [] (ByteArray.mk #[11]) :=
   ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
 
-private theorem unlockNoSig_bounds :
-    GovTxBounds unlockPassChain unlockMs [] (unlockVoteIx 200) :=
-  ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
-
-private theorem unlockWrongOwner_bounds :
-    GovTxBounds unlockPassChain unlockWrongOwnerMs [abiOtherKey] (unlockVoteIx 200) :=
-  ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
-
 private theorem unlockSig_bounds :
     GovTxBounds unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 200) :=
   ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
@@ -79,53 +70,9 @@ private theorem vetoPass_ok :
     govOk vetoPassChain abiGovPid vetoMs [] vetoProposalIx = true := by
   decide +kernel
 
-private theorem unlockSig_fwd :
-    let ms := unlockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey
-      abiMintKey abiVaultKey abiEscAuthKey
-    let c' := runGov unlockPassChain abiGovPid ms [abiOwnerKey] (unlockVoteIx 200)
-    govOk unlockPassChain abiGovPid ms [abiOwnerKey] (unlockVoteIx 200) = true ∧
-    (∃ e', c'.accts abiEscrowKey = some e' ∧
-      e'.owner = abiGovPid ∧ e'.data.size = VoteEscrow.size.toNat ∧
-      VoteEscrow.readBytes e'.data =
-        { VoteEscrow.readBytes (unlockPassChain.acctOrEmpty abiEscrowKey).data with
-          amount := (VoteEscrow.readBytes (unlockPassChain.acctOrEmpty abiEscrowKey).data).amount - 200 }) ∧
-    (c'.acctOrEmpty abiVaultKey).splAmount = (unlockPassChain.acctOrEmpty abiVaultKey).splAmount - 200 ∧
-    (c'.acctOrEmpty abiOwnTokKey).splAmount = (unlockPassChain.acctOrEmpty abiOwnTokKey).splAmount + 200 ∧
-    (∀ k a, k ≠ abiEscrowKey → k ≠ abiVaultKey → k ≠ abiOwnTokKey →
-      unlockPassChain.accts k = some a → a.lamports ≠ 0 → c'.accts k = some a) := by
-  have hS : LocalTxSetup unlockPassChain
-      (unlockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey
-        abiMintKey abiVaultKey abiEscAuthKey)
-      [abiOwnerKey] (unlockVoteIx 200) abiGovPid := by
-    refine ⟨?_, by decide, by decide +kernel, unlockSig_bounds.2⟩
-    intro m hm
-    simp only [unlockVoteMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals decide +kernel
-  have hSpl : SplTransferFacts (unlockPassChain.acctOrEmpty abiVaultKey)
-      (unlockPassChain.acctOrEmpty abiMintKey) (unlockPassChain.acctOrEmpty abiOwnTokKey)
-      abiMintKey abiEscAuthKey 200 6 :=
-    ⟨rfl, rfl, rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-     by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-     by decide +kernel, by decide +kernel, by decide +kernel, .inl (by decide +kernel),
-     by decide +kernel, by decide +kernel, rfl, rfl⟩
-  have hPda : pdaDerive (pda3SeedsBytes TAG_GOV_ESCROW abiRealmKey
-      (GovRealm.readBytes (unlockPassChain.acctOrEmpty abiRealmKey).data).escAuthBump)
-      (pubkeyToBytes abiGovPid) = pubkeyToBytes abiEscAuthKey := by
-    decide +kernel
-  have hOff : ConcreteIsOffCurvePda abiEscAuthKey := by
-    unfold ConcreteIsOffCurvePda
-    decide +kernel
-  exact unlockVoteCoinsForward_proved unlockPassChain abiGovPid abiRealmKey abiEscrowKey
-    abiOwnerKey abiOwnTokKey abiMintKey abiVaultKey abiEscAuthKey [abiOwnerKey] 200 6
-    hS (by simp) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) hSpl hPda hOff
-
 private theorem unlockSig_ok :
     govOk unlockPassChain abiGovPid unlockMs [abiOwnerKey] (unlockVoteIx 200) = true :=
-  unlockSig_fwd.1
+  by decide +kernel
 
 /-! ### 2. Paired 1-to-1 Outer-Existential `*NV` Witnesses (8 of 8) -/
 
@@ -289,69 +236,22 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
     initRealm_bounds, initRealm_ok, by decide, by decide, by decide +kernel, hSplOwn, hZeroInit, hGenRaw,
     finPass_bounds, finPass_ok, by simp, hNoCollFin, hSolvFin, hSolvFinPost⟩
 
-theorem unlockVoteCoinsRejectsUnsignedOrLockedNV_proved :
-    UnlockVoteCoinsRejectsUnsignedOrLockedNV := by
-  have hRejNoSig := unlockVoteCoinsRejectsUnsignedOrLocked_proved unlockPassChain abiGovPid
-    ⟨abiRealmKey, false⟩ ⟨abiEscrowKey, true⟩ ⟨abiOwnerKey, false⟩ ⟨abiOwnTokKey, true⟩
-    ⟨abiMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨abiEscAuthKey, false⟩ ⟨splTokenProgId, false⟩
-    [] [] (unlockVoteIx 200) unlockNoSig_bounds (by decide) (by decide) (.inl (by simp))
-  have hRejWrong := unlockVoteCoinsRejectsUnsignedOrLocked_proved unlockPassChain abiGovPid
-    ⟨abiRealmKey, false⟩ ⟨abiEscrowKey, true⟩ ⟨abiOtherKey, false⟩ ⟨abiOwnTokKey, true⟩
-    ⟨abiMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨abiEscAuthKey, false⟩ ⟨splTokenProgId, false⟩
-    [] [abiOtherKey] (unlockVoteIx 200) unlockWrongOwner_bounds (by decide) (by decide)
-    (.inr (.inl (by decide +kernel)))
-  exact ⟨unlockPassChain, abiGovPid, abiRealmKey, abiEscrowKey, abiOwnerKey, abiOtherKey,
-    abiOwnTokKey, abiMintKey, abiVaultKey, abiEscAuthKey, 200,
-    unlockNoSig_bounds, unlockWrongOwner_bounds, unlockSig_bounds, by decide,
-    hRejNoSig.1, hRejNoSig.2, hRejWrong.1, hRejWrong.2, unlockSig_ok⟩
+theorem lockPromisesNV_proved : LockPromisesNV := by
+  obtain ⟨c', locked, _⟩ := did_of_old (accounts := lockMs.map (·.key)) lockSig_bounds.1 lockSig_ok (by decide)
+    (op := 1) (by decide) (by simp)
+  obtain ⟨d', unlocked, _⟩ := did_of_old (accounts := unlockMs.map (·.key)) unlockSig_bounds.1 unlockSig_ok (by decide)
+    (op := 2) (by decide) (by simp)
+  exact ⟨abiGovPid, _, _, abiOwnerKey, _, _, _, _, c', d', locked, unlocked⟩
 
-theorem unlockVoteCoinsForwardNV_proved : UnlockVoteCoinsForwardNV := by
-  obtain ⟨hOk, ⟨e', hAt, _, _, hRd⟩, hV, hT, _⟩ := unlockSig_fwd
-  have hAmt : (VoteEscrow.readBytes e'.data).amount =
-      (VoteEscrow.readBytes (unlockPassChain.acctOrEmpty abiEscrowKey).data).amount - 200 := by
-    rw [hRd]
-  exact ⟨unlockPassChain, abiGovPid, abiRealmKey, abiEscrowKey, abiOwnerKey, abiOwnTokKey,
-    abiMintKey, abiVaultKey, abiEscAuthKey, 200, e',
-    unlockSig_bounds, by decide, hOk, hAt, hAmt, hV, hT⟩
-
-theorem lockVoteCoinsExactCreditNV_proved : LockVoteCoinsExactCreditNV := by
-  have hLive : LiveKeys lockPassChain [abiEscrowKey, abiOwnTokKey, abiVaultKey] := by
-    intro k hk a ha
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl | rfl
-    · have hEq : lockPassChain.accts abiEscrowKey = some (mkEscrowAcct abiOwnerKey 500 100) := rfl
-      rw [hEq] at ha
-      cases ha
-      decide
-    · have hEq : lockPassChain.accts abiOwnTokKey =
-          some (mkSplTokAcct abiOwnTokKey abiOwnerKey 250) := rfl
-      rw [hEq] at ha
-      cases ha
-      decide
-    · have hEq : lockPassChain.accts abiVaultKey =
-          some (mkSplTokAcct abiVaultKey abiEscAuthKey 500) := rfl
-      rw [hEq] at ha
-      cases ha
-      decide
-  have hLock := lockVoteCoinsExactCredit_proved lockPassChain abiGovPid
-    ⟨abiRealmKey, false⟩ ⟨abiEscrowKey, true⟩ ⟨abiOwnerKey, false⟩ ⟨abiOwnTokKey, true⟩
-    ⟨abiMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨splTokenProgId, false⟩ [] [abiOwnerKey]
-    (lockVoteIx 100) lockSig_bounds hLive (by decide) (by decide) lockSig_ok
-  obtain ⟨_, _, _, _, _, _, _, hEsc, _, _, _, hVt, hVault, _⟩ := hLock
-  obtain ⟨e', hAt, _, _, _, _, _, _, hAmt⟩ := hEsc (by decide)
-  have hMagNe : (VoteEscrow.readBytes (lockPassChain.acctOrEmpty abiEscrowKey).data).magic ≠ 0 := by
-    decide +kernel
-  simp only [hMagNe, ↓reduceIte] at hAmt
-  have hIxAmt : byteArrayReadU64 (lockVoteIx 100) 1 = 100 := by decide +kernel
-  rw [hIxAmt] at hAmt hVt hVault
-  exact ⟨lockPassChain, abiGovPid, abiRealmKey, abiEscrowKey, abiOwnerKey, abiOwnTokKey,
-    abiMintKey, abiVaultKey, 100, e',
-    lockSig_bounds, by decide, lockSig_ok, hAt, hAmt,
-    hVt (by decide +kernel) (by decide), hVault (by decide)⟩
+theorem proposePromisesNV_proved : ProposePromisesNV := by
+  obtain ⟨c', opened, _⟩ := did_of_old (c := proposeChain) (pid := abiGovPid) (ms := proposeMs) (sg := [abiPropKey])
+    (ix := proposeIx) (accounts := [abiRealmKey, abiPropKey, abiMintKey]) (op := 3)
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel) (by decide) (by decide) rfl
+  exact ⟨_, _, _, _, _, _, _, c', opened⟩
 
 /-! ### 3. Master Audited Theorem (`audit_complete`) & Strict Hygiene/Axiom Audits -/
 
-/-- Master kernel-checked proof of all 8 universal governance promises + all 8 paired 1-to-1
+/-- Master kernel-checked proof of all universal governance promises and their paired
     concrete outer-existential `*NV` witnesses. -/
 theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
   unfold Percolator.Governance.Audit.AllPromises
@@ -360,9 +260,9 @@ theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
     governanceRejectsUnknownOpcode_proved, governanceRejectsUnknownOpcodeNV_proved,
     escrowBytesOnlyOwnerOrVoteLock_proved, escrowBytesOnlyOwnerOrVoteLockNV_proved,
     escrowGenesisAndPreservation_proved, escrowGenesisAndPreservationNV_proved,
-    unlockVoteCoinsRejectsUnsignedOrLocked_proved, unlockVoteCoinsRejectsUnsignedOrLockedNV_proved,
-    unlockVoteCoinsForward_proved, unlockVoteCoinsForwardNV_proved,
-    lockVoteCoinsExactCredit_proved, lockVoteCoinsExactCreditNV_proved⟩
+    ⟨Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner, Lock.lockWorks, Lock.unlockWorks, Lock.lockCallsOnlyToken⟩,
+    lockPromisesNV_proved,
+    ⟨Propose.proposalIsAsAsked, Propose.anyoneCanPropose⟩, proposePromisesNV_proved⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Audit." (allowEmpty := true)
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."

@@ -7,7 +7,7 @@ import LeanSVM.Verify.Hygiene
 # Percolator.Governance.Proofs.GovernanceHelpers
 
 Shared memory-read, metadata-preservation, `derivePda`, and canonical-slot helpers reused
-across `GovernanceLock`, `GovernanceEscrowExcl`, and `GovernanceEscrowLedger`.
+across the step facts of each opcode and `GovernanceEscrowLedger`.
 -/
 namespace Percolator.Governance.Proofs
 

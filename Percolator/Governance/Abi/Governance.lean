@@ -117,6 +117,23 @@ def finalizePassChain : Chain :=
     , (abiOtherKey, abiOtherAcct) ]
     120
 
+/-- An unused proposal account, a realm and its mint. -/
+def proposeChain : Chain :=
+  mkChain
+    [ (abiPropKey, ⟨abiPropKey, abiGovPid, 1_000_000, mkZeroBytes GovProposal.size.toNat, false⟩)
+    , (abiRealmKey, mkRealmAcct 50 abiEscBump 1)
+    , (abiMintKey, mkMintAcct 1000) ]
+    120
+
+def proposeMs : List TxAccMeta := createProposalMetas abiRealmKey abiPropKey abiMintKey
+def proposeIx : ByteArray := createProposalIx 1 2 77 abiOtherKey abiOwnerKey
+
+#guard runGovEntry proposeChain proposeMs [abiPropKey] proposeIx == 0
+#guard runGovEntry proposeChain proposeMs [] proposeIx == Err.missingRequiredSignature
+#guard runGovEntry proposeChain proposeMs [abiPropKey] (createProposalIx VETO 2 77 abiOtherKey abiOwnerKey) == 0
+#guard runGovEntry proposeChain proposeMs [abiPropKey] (createProposalIx 4 2 77 abiOtherKey abiOwnerKey) ==
+  GErr.badParams
+
 def finalizeNoMajChain : Chain :=
   mkChain
     [ (abiPropKey, mkProposalAcct abiPropKey 0 0 0 1 abiOtherKey 100 1000 500)
