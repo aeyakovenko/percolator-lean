@@ -23,30 +23,17 @@ Every statement in this repository is one of five kinds. The kind decides how mu
 "Compiled" means the Lean program executed in the pinned `lean-svm` runtime model. It is not a claim about
 deployed bytes. Section 5 covers the ELF boundary.
 
-## 2. Measured scale
+## 2. Axioms and toolchain
 
-Measured with `wc -l` over the listed files around commit `accb07b0`. Later changes are not counted in this table.
-
-| Quantity | Value | How measured |
-|---|---:|---|
-| Implementation (`Percolator/` outside `Verify/`) | `13,114` LOC, `18` files | `wc -l` |
-| Verification stack (`Percolator/Verify/`) | `42,762` LOC, `101` files | `wc -l Percolator/Verify/*.lean` |
-| Legacy byte-tower stack it replaces | `417,123` LOC, `1,970` files | `git grep -c ''` on the historical baseline commit `3cd058ee` |
-| Reduction | `9.8x` fewer proof lines | `417,123 / 42,762` |
-| File accounting | `1,970 − 1,926 = 44` baseline file names kept, `+ 51` new `Promise*` files, `+ 3` new `Abstract*` files (`AbstractGovernanceSpecs`, `AbstractGovernanceSpecsCore`, `AbstractInsuranceSpecsTrace`) plus `TypedVaultCpiForward`, `RefineWindDown` and `InsuranceContract` for `101` files | `git ls-tree 3cd058ee Percolator/Verify/` against `ls Percolator/Verify/` |
-| Proof lines per implementation line | `3.26` | `42,762 / 13,114` |
-| Theorems audited by `TypedHygieneCheck` | `10,444` | verified on this tree (`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck`, 769/769 jobs) |
-| ... under `Percolator.Verify.` | `9,912` | same |
-| ... under `Percolator.Core.Kernels.Specs.` | `532` | same |
-| Allowed axioms | `propext`, `Classical.choice`, `Quot.sound` | same audit |
+| | Value | Where |
+|---|---|---|
+| Allowed axioms | `propext`, `Classical.choice`, `Quot.sound` | the audit in `TypedHygieneCheck` |
 | Lean toolchain | `leanprover/lean4:v4.36.0` | [`lean-toolchain`](lean-toolchain) |
 
-The line counts are measured on this working tree. The three theorem counts and the axiom result come from
-`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck` (769/769 jobs) on this tree.
 The pinned compiler and runtime model is **`lean-svm` revision `be6884ed50c52f34290b5812d78a957dc8fe764f`**
 ([`lakefile.toml`](lakefile.toml), [`lake-manifest.json`](lake-manifest.json)).
 
-**The reduction removed proofs, not only lines.** The legacy stack contained constructive byte-level traces
+**The smaller stack also proves less.** The legacy stack contained constructive byte-level traces
 and forward-existence witnesses on compiled code. Most of them are gone and are not re-proved in the new stack.
 Section 8 lists the remaining gaps. The current stack shares one custody invariant across token
 programs and derives the Core market field proofs from the 21 handler proofs. Core dispatch uses one
@@ -54,8 +41,7 @@ list of live operations. Lean checks that folding over it gives the actual dispa
 The vault queue uses the same account footprint for request and cancellation. Both results include
 the committed receipt, a compiled program step and the corresponding change in pending shares.
 
-For the proof boundary, follow the statement of each theorem. The table counts include documentation,
-imports and the audit driver. They measure review size, not the strength of the guarantees.
+For the proof boundary, follow the statement of each theorem. How much there is to read per program is in [OPS.md](OPS.md).
 
 ## 3. The four-layer architecture
 

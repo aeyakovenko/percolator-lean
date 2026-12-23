@@ -14,12 +14,9 @@ gap list are in [`PROOFS.md`](PROOFS.md). The user-facing summary is [`README.md
 - **Arithmetic**: a closed fact about `Nat`/`UInt64` formulas.
 - **Witness**: one concrete inhabited case.
 
-The implementation is `13,114` lines in `18` files. The proof stack is `101` files and `42,762` lines in
-`Percolator/Verify/`: four layers of `17,319`, `1,410`, `13,371` and `10,461` lines plus a `201`-line hygiene
-driver. The build-time `TypedHygieneCheck` audit reported `10,444`
-theorems (`9,912` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
-`[propext, Classical.choice, Quot.sound]` (verified on this tree, 769/769 jobs). Lean `v4.36.0` checks the proofs
-against the program on the pinned `lean-svm` revision `be6884ed50c52f34290b5812d78a957dc8fe764f`.
+The build-time `TypedHygieneCheck` audit allows only `[propext, Classical.choice, Quot.sound]`. Lean `v4.36.0` checks
+the proofs against the program on the pinned `lean-svm` revision `be6884ed50c52f34290b5812d78a957dc8fe764f`. How much there
+is to read per program is in [OPS.md](OPS.md).
 
 **This stack replaced a much larger one and proves less on compiled code.** Whole-trace invariants of the compiled Core
 rest on the per-handler interface `WaveHandlers`, which is proved for all 21 opcodes

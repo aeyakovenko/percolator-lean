@@ -8,6 +8,29 @@ What the deployed programs run, one line per operation. The test program EvilMat
 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
+## What a human has to read
+
+Lines, with comments. **Code** is all that the deployed programs of a source folder import from this repository,
+**Promises** its Audit folder. The last line counts a shared file once. A folder that still has unfinished operations
+holds old and new code side by side, so it gets no number.
+
+<!-- lines -->
+| Programs | Done | Code | Promises |
+|---|---:|---:|---:|
+| Core | 0 of 21 | in transition | in transition |
+| Insurance | 0 of 7 | in transition | in transition |
+| Governance | 8 of 11 | in transition | in transition |
+| Incentives | 0 of 9 | in transition | in transition |
+| Vault | 0 of 10 | in transition | in transition |
+| Reward | 0 of 5 | in transition | in transition |
+| OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
+| PropAmm, OracleAmm, LimitMatcher | 1 of 13 | in transition | in transition |
+
+No program is finished yet, so there is no number yet.
+<!-- end lines -->
+
+## The operations
+
 An operation is **done** when all of this holds:
 
 - the deployed program runs one declared handler from the input on, accounts included;
@@ -27,8 +50,8 @@ Columns:
   when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
   are there. This column is judged by reading. It does not say whether a sentence is strong enough.
 
-`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, and the totals
-against the code; `--write` corrects them. The other entries are kept by hand after each green round.
+`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
+the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
 Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
 (in main beside the deployed handlers). The new Incentives table gives some numbers a new meaning and has no operation
