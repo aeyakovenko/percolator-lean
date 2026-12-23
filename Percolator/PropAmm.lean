@@ -15,6 +15,10 @@ namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery Percolator
 
+/-- With these settings the quote's `quantity * impact + half-spread` fits in 64 bits, whatever is asked. -/
+@[inline] def quoteFits (halfSpread impact maxFill : UInt64) : Bool :=
+  impact == 0 || maxFill <= (0xFFFFFFFFFFFFFFFF - halfSpread) / impact
+
 /-! ### Op 1 `UpdatePropAmm`: `context` (writable), `owner` (signer) -/
 
 @[inline] def contextSpec : AccountSpec (Fin 2) := Context.accountOf contextSize { writable := true }
@@ -34,7 +38,8 @@ structure Update where
     let halfSpread ← Query.arg 4
     let impact ← Query.arg 12
     let maxFill ← Query.arg 20
-    Query.check (halfSpread <= BPS_DEN && maxFill > 0) PErr.invalidParams
+    Query.check (halfSpread <= BPS_DEN && impact <= BPS_DEN && maxFill > 0) PErr.invalidParams
+    Query.check (quoteFits halfSpread impact maxFill) PErr.invalidParams
     return ⟨paused, ← Context.q.allowedCount 0, ← Context.q.unused1 0, ← Context.q.unused2 0, ← Context.q.unused3 0,
       halfSpread, impact, maxFill⟩
   compute := fun r _ => Pure.pure r

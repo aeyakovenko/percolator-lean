@@ -42,7 +42,24 @@ def seenOf (x : Inputs (Fin 2)) : Update :=
 /-- The checks of the read. -/
 def Acceptable (x : Inputs (Fin 2)) : Prop :=
   x.key 1 = (view (x.acct 0).data).owner ∧ byteArrayRead x.ix 1 ≤ 1 ∧ byteArrayReadU64 x.ix 4 ≤ BPS_DEN ∧
-    0 < byteArrayReadU64 x.ix 20
+    byteArrayReadU64 x.ix 12 ≤ BPS_DEN ∧ 0 < byteArrayReadU64 x.ix 20 ∧
+    (byteArrayReadU64 x.ix 20).toNat * (byteArrayReadU64 x.ix 12).toNat + (byteArrayReadU64 x.ix 4).toNat < 2 ^ 64
+
+theorem quoteFits_iff (half impact maxFill : UInt64) (small : half ≤ BPS_DEN) :
+    quoteFits half impact maxFill = true ↔ maxFill.toNat * impact.toNat + half.toNat < 2 ^ 64 := by
+  have low : half.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp small
+  have top : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  have room : ((0xFFFFFFFFFFFFFFFF : UInt64) - half).toNat = 2 ^ 64 - 1 - half.toNat := by
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), top]
+  unfold quoteFits
+  by_cases zero : impact = 0
+  · subst zero
+    simp
+    omega
+  · have positive : 0 < impact.toNat := Nat.pos_of_ne_zero fun h => zero (UInt64.toNat_inj.mp h)
+    simp only [Bool.or_eq_true, beq_iff_eq, zero, false_or, decide_eq_true_eq]
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_div, room, Nat.le_div_iff_mul_le positive]
+    omega
 
 theorem update_read (x : Inputs (Fin 2)) (v : Update) :
     updateHandler.read.eval x = .ok v ↔ Acceptable x ∧ v = seenOf x := by
@@ -51,9 +68,12 @@ theorem update_read (x : Inputs (Fin 2)) (v : Update) :
   query_ok [Query.argByteAt, Query.arg, Context.q.owner, Context.q.allowedCount, Context.q.unused1, Context.q.unused2,
     Context.q.unused3]
   change (x.key 1 = (view (x.acct 0).data).owner ∧ byteArrayRead x.ix 1 ≤ 1 ∧
-    (byteArrayReadU64 x.ix 4 ≤ BPS_DEN ∧ 0 < byteArrayReadU64 x.ix 20) ∧ seenOf x = v) ↔ Acceptable x ∧ v = seenOf x
+    ((byteArrayReadU64 x.ix 4 ≤ BPS_DEN ∧ byteArrayReadU64 x.ix 12 ≤ BPS_DEN) ∧ 0 < byteArrayReadU64 x.ix 20) ∧
+    quoteFits (byteArrayReadU64 x.ix 4) (byteArrayReadU64 x.ix 12) (byteArrayReadU64 x.ix 20) = true ∧
+    seenOf x = v) ↔ Acceptable x ∧ v = seenOf x
   unfold Acceptable
-  exact ⟨fun ⟨a, b, c, e⟩ => ⟨⟨a, b, c.1, c.2⟩, e.symm⟩, fun ⟨⟨a, b, c, d⟩, e⟩ => ⟨a, b, ⟨c, d⟩, e.symm⟩⟩
+  exact ⟨fun ⟨a, b, c, f, e⟩ => ⟨⟨a, b, c.1.1, c.1.2, c.2, (quoteFits_iff _ _ _ c.1.1).mp f⟩, e.symm⟩,
+    fun ⟨⟨a, b, c, d, g, f⟩, e⟩ => ⟨a, b, ⟨⟨c, d⟩, g⟩, (quoteFits_iff _ _ _ c).mpr f, e.symm⟩⟩
 
 end Percolator.PropAmm.Steps
 
@@ -86,6 +106,7 @@ theorem update_bounded : updateHandler.toUpdateN.Bounded := by
     refine bind_bounded _ _ x ⟨trivial, Context.fits_q.owner size (by decide)⟩ fun _ _ => ?_
     refine bind_bounded _ _ x trivial fun _ _ => ?_
     refine bind_bounded _ _ x (has 2 (by decide)) fun _ _ => ?_
+    refine bind_bounded _ _ x trivial fun _ _ => ?_
     refine bind_bounded _ _ x trivial fun _ _ => ?_
     refine bind_bounded _ _ x trivial fun _ _ => ?_
     refine bind_bounded _ _ x trivial fun _ _ => ?_
@@ -125,7 +146,7 @@ theorem update_both (d : Audit.Update) (ok : d.ok) :
   obtain ⟨accept, rfl⟩ := (update_read _ v).mp read
   have same := (computed_iff _ _).mp computed
   subst same
-  obtain ⟨own, paused, half, fill⟩ := accept
+  obtain ⟨own, paused, half, low, fill, fits⟩ := accept
   obtain ⟨signs, writes, record⟩ := (specs_iff d).mp specs
   have ran := d.row table update_row ok unique
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (by decide)
@@ -147,7 +168,7 @@ theorem update_both (d : Audit.Update) (ok : d.ok) :
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp member
     exact List.mem_singleton.mpr rfl
   have size : (d.c.acctOrEmpty (d.key 0)).data.size = 272 := record.2.2.1
-  refine ⟨⟨count, distinct, long, writes, record, signs, own.symm, paused, half, fill⟩, ?_, only, others, ?_⟩
+  refine ⟨⟨count, distinct, long, writes, record, signs, own.symm, paused, half, low, fill, fits⟩, ?_, only, others, ?_⟩
   · have bytes : d.context.new.data = applyWordsBytes d.context.old.data
         (updateHandler.fields 0 (seenOf d.inputs) d.c.slot (seenOf d.inputs)).words := by
       exact (congrArg ChainAcct.data data).trans (afterWrites_data _ _)
@@ -175,10 +196,10 @@ theorem update_both (d : Audit.Update) (ok : d.ok) :
   · exact silent
 
 theorem update_works (d : Audit.Update) (al : d.Allowed) : d.ok := by
-  obtain ⟨count, distinct, long, writes, record, signs, own, paused, half, fill⟩ := al
+  obtain ⟨count, distinct, long, writes, record, signs, own, paused, half, low, fill, fits⟩ := al
   refine d.meets (fun _ => updateHandler) table update_row update_safe update_bounded (fun _ _ _ => rfl)
     (fun _ m => nomatch m) long ?_ (by decide) unique
-  have accept : Acceptable d.inputs := ⟨own.symm, paused, half, fill⟩
+  have accept : Acceptable d.inputs := ⟨own.symm, paused, half, low, fill, fits⟩
   exact ⟨count, distinct, (specs_iff d).mpr ⟨signs, writes, record⟩, seenOf d.inputs, seenOf d.inputs,
     (update_read _ _).mpr ⟨accept, rfl⟩, (computed_iff _ _).mpr rfl⟩
 

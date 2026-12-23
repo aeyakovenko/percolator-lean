@@ -16,15 +16,15 @@ L1. Each ask is answered by ONE order: of all that can answer it, the one with t
 L2. An order marked "only reduce" trades only against the owner's position in that market (sells when long, buys
     when short), and at most as much as the position: it never opens and never turns it.
     WARNING: the position is what Core writes in the request. The book cannot check it.
-L3. Every price is within the market's band.
-    WARNING: also when both sides only close. Then Core would allow any price, this book does not.
+L3. Every price is within the band of the request.
+    (Proposed, not yet confirmed: Core writes band 10000 when every fill up to the quantity only closes for both.)
 L4. WARNING: a stop works only while the mark is beyond its price at the moment somebody asks. Only the order that
     fills is marked as triggered.
 L5. If some order can answer each ask, the call succeeds and the answer is good in Core's sense: it carries the
     number asked for, and every quote has a price that is not 0 and a quantity from 1 to the one asked.
 
-Changes besides L1 to L3: `NOT_IN_RAMP` means "not when the price is old and not after a liquidation cut a side"
-(today: two flag bits that the request no longer has). -/
+An order that is both all-or-nothing and TWAP follows the stricter rule, all-or-nothing.
+The flag `ONLY_NORMAL` (was `NOT_IN_RAMP`): not when the price is old and not after a liquidation cut a side. -/
 
 /-- The position is on the other side of the order. -/
 def Closes (r : Order) (a : MatcherAsk) : Prop :=
@@ -39,7 +39,7 @@ def CanAnswer (now : UInt64) (r : Order) (a : MatcherAsk) (p : Nat) : Prop :=
   r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
   (r.buys ≠ 0) ≠ a.takerBuys ∧
   (r.flags &&& REDUCE_ONLY ≠ 0 → Closes r a) ∧
-  (r.flags &&& NOT_IN_RAMP ≠ 0 → a.oldPrice = false ∧ a.cut = false) ∧
+  (r.flags &&& ONLY_NORMAL ≠ 0 → a.oldPrice = false ∧ a.cut = false) ∧
   (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ a.mark else a.mark ≤ r.limit)) ∧
   -- trigger reached and the price of its kind, as today
   Price now r a.mark a.bandBps p ∧ 0 < p ∧ p ≤ MAX_PRICE.toNat ∧
@@ -65,8 +65,8 @@ def FillWorks : Prop := ∀ d : Fill, d.Allowed → d.ok ∧ GoodAnswer d d.book
 
 Q1. The call succeeds exactly when: the context is writable, this program's, set up and not paused; the request is
     well formed with 1 to 8 asks; every ask has quantity > 0, 0 < mark <= MAX_PRICE, a market on the list and a price
-    that is not old; for every ask, half-spread plus quantity times impact fits in u64 (else it fails, although the
-    band would cut it); no price of the answer would be above MAX_PRICE.
+    that is not old; no price of the answer would be above MAX_PRICE. The other sums cannot overflow: the settings
+    are refused if fill limit times impact plus half-spread does not fit in u64.
     WARNING: a market that winds down or has no young price gets no quote, so this maker cannot get out through this
     matcher there.
 Q2. Each quantity is the asked one, cut to your fill limit. Never 0.

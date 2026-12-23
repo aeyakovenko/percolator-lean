@@ -37,7 +37,9 @@ def Update.Allowed (d : Update) : Prop :=
   d.metas.length = UpdateAcc.count ∧ d.Distinct ∧ 28 ≤ d.ix.size ∧
   d.context.writable ∧ IsContext d.context.old d.pid ∧
   d.owner.signed ∧ (view d.context.old.data).owner = d.owner.key ∧
-  d.paused ≤ 1 ∧ d.halfSpread ≤ BPS_DEN ∧ 0 < d.maxFill
+  d.paused ≤ 1 ∧ d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧
+  -- a quote can never overflow: the fill limit times the impact, plus the half-spread, fits in 64 bits
+  d.maxFill.toNat * d.impact.toNat + d.halfSpread.toNat < 2 ^ 64
 
 def Update.Effect (d : Update) : Prop :=
   let old := d.context.old.data
