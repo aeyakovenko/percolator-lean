@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.PaySane
 import Percolator.Core.Proofs.PaymentStep
 import Percolator.Core.Proofs.WithdrawExample
 
@@ -55,8 +56,39 @@ theorem withdraw_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed := by
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
     exact ⟨out.1, out.2.2, out.2.1⟩
 
-theorem opStep_withdraw : OpStep IxOp.withdrawCollateral :=
-  opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    withdraw_step { d with enough := atLeast d ok } ok
+private theorem withdraw_sane (d : Call) (ok : d.ok) (dex : Pubkey)
+    (sane : Percolator.Core.Audit.Positions.Sane d.c d.pid dex) :
+    Percolator.Core.Audit.Positions.Sane d.committed d.pid dex := by
+  have p := did ok
+  obtain ⟨-, stays, -⟩ := yourFreeMoneyPays d ok
+  refine sane_committed d ok (keepsSane d ok dex sane) fun k is => ?_
+  have sizes : Rec.Market.size.toNat ≠ 165 ∧ Rec.Portfolio.accountSize.toNat ≠ 165 := by decide
+  by_cases pfl : k = d.pfl.key
+  · subst pfl
+    have funded : (d.after.acctOrEmpty d.pfl.key).lamports ≠ 0 := by
+      change d.pfl.new.lamports ≠ 0
+      rw [stays.2.1]
+      exact stays.1
+    rw [← d.after_survivor ok funded]
+    exact funded
+  by_cases token : k = d.dest.key ∨ k = d.vault.key
+  · have small : (d.committed.acctOrEmpty k).data.size = 165 := by
+      rcases token with rfl | rfl
+      · exact p.paid.destinationBytes.2.1.trans p.paid.destination.2.1
+      · exact p.paid.sourceBytes.2.1.trans p.paid.source.2.1
+    exact (is.elim (fun h => sizes.1 (h.2.1.symm.trans small)) fun h => sizes.2 (h.2.1.symm.trans small)).elim
+  have same : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := p.only k (by
+    simpa only [List.mem_cons, List.not_mem_nil, or_false, not_or] using ⟨pfl, not_or.mp token⟩)
+  rw [same]
+  refine sane.2.2.2 k ?_
+  unfold Percolator.Core.Audit.MarketOf Percolator.Core.Audit.PortfolioOf Percolator.Core.Audit.marketAt
+    Percolator.Core.Audit.portfolioAt at is ⊢
+  rwa [same] at is
+
+theorem saneOpStep_withdrawCollateral : SaneOpStep IxOp.withdrawCollateral :=
+  saneOpStep_of_handler (run := Impl.Withdraw.withdrawEntry)
+    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane => by
+    let d : Call := { run with enough := atLeast run ran }
+    exact ⟨withdraw_step d ran, fun dex => withdraw_sane d ran dex (sane dex)⟩
 
 end Percolator.Core.Proofs.Withdraw

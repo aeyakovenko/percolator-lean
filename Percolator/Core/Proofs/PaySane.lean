@@ -22,6 +22,36 @@ structure MoneyOnly (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
     (∃ capital, portfolioAt c' k = { portfolioAt c k with capital }) ∧
     ∀ j < 8, positionIn (c'.acctOrEmpty k).data j = positionIn (c.acctOrEmpty k).data j
 
+/-- `Sane` right after the instruction, from `Sane` after the transaction: no record may be left without SOL, for the
+    end of the transaction removes such an account. -/
+theorem sane_committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    {dex : Pubkey} (sane : Sane d.after d.pid dex)
+    (live : ∀ k, MarketOf d.committed d.pid dex k ∨ PortfolioOf d.committed d.pid dex k →
+      (d.committed.acctOrEmpty k).lamports ≠ 0) : Sane d.committed d.pid dex := by
+  have near : ∀ k, d.after.acctOrEmpty k = d.committed.acctOrEmpty k ∨
+      (d.after.acctOrEmpty k).data.size = 0 ∧ (d.committed.acctOrEmpty k).lamports = 0 := fun k => by
+    rw [d.after_eq ok]
+    cases get : d.committed.accts k with
+    | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
+    | some a =>
+      by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (d.committed.acctOrEmpty k) (d.c.acctOrEmpty k)
+      · have removed : (removeEmptied d.c d.committed).accts k = none := by
+          simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
+        refine .inr ⟨by simp only [Chain.acctOrEmpty, removed]; rfl, ?_⟩
+        have now : d.committed.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, get]
+        rw [now]
+        exact gone.1
+      · have stays : (removeEmptied d.c d.committed).accts k = some a := by
+          simp only [removeEmptied, get, ite_eq_right gone]
+        exact .inl (by simp only [Chain.acctOrEmpty, stays, get])
+  have sizes : Rec.Market.size.toNat ≠ 0 ∧ Rec.Portfolio.accountSize.toNat ≠ 0 := by decide
+  refine Withdraw.sane_records sane fun k is => ((near k).resolve_right fun gone => ?_).symm
+  rcases is with h | h | h | h
+  · exact sizes.1 (h.2.1.symm.trans gone.1)
+  · exact sizes.2 (h.2.1.symm.trans gone.1)
+  · exact live k (.inl h) gone.2
+  · exact live k (.inr h) gone.2
+
 theorem money_same {pid : Pubkey} {c c' : Chain} {k : Pubkey} (e : c'.acctOrEmpty k = c.acctOrEmpty k) :
     MoneyOnly pid c c' k where
   owner := by rw [e]

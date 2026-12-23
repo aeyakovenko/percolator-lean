@@ -33,31 +33,24 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
 private theorem potPayout_sane {pot : Pot} (d : Call pot) (ok : d.ok) (dex : Pubkey)
     (sane : Percolator.Core.Audit.Positions.Sane d.c d.pid dex) :
     Percolator.Core.Audit.Positions.Sane d.committed d.pid dex := by
-  obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := onlyIf.1 pot d ok
-  obtain ⟨pays, data, after⟩ := onlyThisPotPays pot d ok
+  obtain ⟨-, -, after⟩ := onlyThisPotPays pot d ok
   have moved := (tokensArrive pot d ok).2.2
-  refine sane_money sane fun k => ?_
+  refine sane_committed d ok (staysSane pot d dex ok sane) fun k is => ?_
+  have sizes : Rec.Market.size.toNat ≠ 165 ∧ Rec.Portfolio.accountSize.toNat ≠ 165 := by decide
   by_cases mkt : k = d.mkt.key
   · subst mkt
-    have new : d.committed.acctOrEmpty d.mkt.key = d.mkt.new := (d.after_survivor ok after.1).symm
-    have old : d.c.acctOrEmpty d.mkt.key = d.mkt.old := rfl
-    have owner : d.mkt.new.owner = d.mkt.old.owner := by rw [data.2.1]
-    have lamports : d.mkt.new.lamports = d.mkt.old.lamports := by rw [data.2.1]
-    refine .inl ⟨by rw [new, old, owner], by rw [new, old, lamports], by rw [new, old, data.2.2],
-      by rw [new, old]; exact after.2.2.2.trans isMkt.2.2.2.symm, fun _ => ?_, fun is => ?_⟩
-    · unfold Audit.marketAt
-      rw [new, old]
-      change ∃ insurance buffer reward,
-        d.mkt.after = { d.mkt.before with insurance, buffer, rewardAccrued := reward }
-      rw [pays]
-      cases pot <;> exact ⟨_, _, _, rfl⟩
-    rw [old] at is
-    exact absurd (is.symm.trans isMkt.2.2.1) (by decide)
-  by_cases vault : k = d.vault.key
-  · exact .inr (transfer_tokens moved (.inl vault))
-  by_cases dest : k = d.dest.key
-  · exact .inr (transfer_tokens moved (.inr dest))
-  exact .inl (money_same ((nothingElseChanges pot d ok).1 k (by simp [mkt, vault, dest])))
+    exact fun z => after.1 ((congrArg ChainAcct.lamports (d.after_survivor ok after.1)).trans z)
+  by_cases token : k = d.vault.key ∨ k = d.dest.key
+  · have small := (transfer_tokens moved token).2
+    exact (is.elim (fun h => sizes.1 (h.2.1.symm.trans small)) fun h => sizes.2 (h.2.1.symm.trans small)).elim
+  have same : d.committed.acctOrEmpty k = d.c.acctOrEmpty k :=
+    (nothingElseChanges pot d ok).1 k (by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at token ⊢
+      exact ⟨mkt, token.2, token.1⟩)
+  rw [same]
+  refine sane.2.2.2 k ?_
+  unfold MarketOf PortfolioOf marketAt portfolioAt at is ⊢
+  rwa [same] at is
 
 theorem saneOpStep_withdrawInsurance : SaneOpStep IxOp.withdrawInsurance :=
   saneOpStep_of_handler (run := Impl.PotPayout.insuranceEntry)
@@ -70,15 +63,5 @@ theorem saneOpStep_withdrawBuffer : SaneOpStep IxOp.withdrawBuffer :=
     (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane => by
       let d : Call .buffer := { run with enough := Nat.le_of_eq (exactCount .buffer run ran).symm }
       exact ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
-
-theorem opStep_withdrawInsurance : OpStep IxOp.withdrawInsurance :=
-  opStep_of_handler (run := Impl.PotPayout.insuranceEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    potPayout_step (pot := .insurance) { d with enough := Nat.le_of_eq (exactCount .insurance d ok).symm } ok
-
-theorem opStep_withdrawBuffer : OpStep IxOp.withdrawBuffer :=
-  opStep_of_handler (run := Impl.PotPayout.bufferEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    potPayout_step (pot := .buffer) { d with enough := Nat.le_of_eq (exactCount .buffer d ok).symm } ok
 
 end Percolator.Core.Proofs.PotPayout

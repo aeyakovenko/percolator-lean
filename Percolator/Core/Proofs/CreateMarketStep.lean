@@ -133,8 +133,11 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
     rw [rest x dex market] at is
     exact is
 
-theorem opStep_createMarket : OpStep IxOp.createMarket :=
-  opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    createMarket_step { d with enough := Nat.le_of_eq (exactlyFour d ok).symm } ok
+theorem saneOpStep_createMarket : SaneOpStep IxOp.createMarket :=
+  saneOpStep_of_handler (run := Impl.CreateMarket.createEntry)
+    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane => by
+    let d : Call := { run with enough := Nat.le_of_eq (exactlyFour run ran).symm }
+    exact ⟨createMarket_step d ran, fun dex =>
+      Withdraw.sane_records (keepsSane d ran dex (sane dex)) fun k _ => committed_is d ran k⟩
 
 end Percolator.Core.Proofs.CreateMarket
