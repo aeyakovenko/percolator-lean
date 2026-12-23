@@ -335,10 +335,13 @@ theorem shutOnlyReduces : ShutOnlyReduces := fun c pid ms sg ix bounds live some
   unfold Reduces
   dsimp only at content ⊢
   obtain ⟨-, feedP, feedC, -, -, -, -, -, -, -, gate⟩ := content
+  unfold NeverQuotes at shut
   simp only [List.getD_cons_zero, List.getD_cons_succ] at shut ⊢
   refine Classical.byContradiction fun no => ?_
   rw [ite_eq_right no] at gate
-  exact absurd (gate.1 shut.1) (UInt64.not_lt.mpr shut.2)
+  rcases shut with shut | never
+  · exact absurd (gate.1 shut.1) (UInt64.not_lt.mpr shut.2)
+  · exact absurd (never.symm.trans gate.2.1) (by decide)
 
 theorem nothingElseChanges : NothingElseChanges := fun p => by
   have f := facts p

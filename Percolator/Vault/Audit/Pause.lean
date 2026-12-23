@@ -51,7 +51,8 @@ def Short (c : Chain) (vault portfolio : Pubkey) : Prop :=
 
 /-- For every open position of the portfolio: its market is passed and is Core's, and `ok` holds of the market's
     status, of the market's index for the position's side now, and of the index the position was last booked at.
-    A market books gains and losses by moving its index; a refresh books them into the position's portfolio. -/
+    A market books gains and losses by moving its index; a refresh books them into the position's portfolio. For longs
+    and shorts alike, each on the index of its own side, an index above the booked one is a gain. -/
 def EveryPosition (c : Chain) (core portfolio : Pubkey) (passed : List Pubkey)
     (ok : UInt8 → UInt64 → UInt64 → Prop) : Prop := ∀ i < 8,
   byteAt c portfolio (positionAt i LegOff.active) ≠ 0 → byteAt c portfolio (positionAt i LegOff.side) ≠ SIDE_FLAT →
@@ -122,11 +123,14 @@ def ShutsAtOnce : Prop := ∀ p : Pause, ¬ NeverQuotes p.c p.ammContext →
   ∃ context, (runOracleAmm c pid ms sg ix).accts p.ammContext = some context ∧
     ∀ later, p.c.slot ≤ later → Shut context.data later
 
-/-- A shut AMM only reduces: every quote it accepts, on any chain, reduces the vault's position. -/
+/-- After a pause the AMM takes no new positions, whether it was told to stop or never quotes: every quote such an AMM
+    accepts, on any chain, reduces the vault's position. The AMM never changes the byte of `NeverQuotes` after it created
+    the context. -/
 def ShutOnlyReduces : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
   AgaveTxBounds c ms sg ix → Live c ms → 0 < ix.size → byteArrayRead ix 0 = 2 → oracleAmmOk c pid ms sg ix = true →
-  Shut (c.acctOrEmpty (ms.getD 0 ⟨default, false⟩).key).data c.slot →
+  Shut (c.acctOrEmpty (ms.getD 0 ⟨default, false⟩).key).data c.slot ∨
+    NeverQuotes c (ms.getD 0 ⟨default, false⟩).key →
   Reduces (c.acctOrEmpty (ms.getD 2 ⟨default, false⟩).key).data (byteArrayReadU64 ix 40) (byteArrayRead ix 32)
     (byteArrayRead ix 33)
 
