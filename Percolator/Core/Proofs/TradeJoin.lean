@@ -91,7 +91,21 @@ theorem Real.offer (r : Real c pid dex f) (who : Between a b f) : (offerOf c a b
     · unfold shareOf
       rw [credit_swap]
 
+theorem Real.both_fees (r : Real c pid dex f) (who : Between a b f) :
+    (offerOf c a b f).fees = f.fee c f.buyer + f.fee c f.seller := by
+  have one (o : Offer) : o.fees =
+      TradeStep.feeOf o.terms ((Impl.TradeMoney.split o.order.qty o.buyer.short o.seller.long).charged true) +
+      TradeStep.feeOf o.terms ((Impl.TradeMoney.split o.order.qty o.buyer.short o.seller.long).charged false) := rfl
+  have terms : (offerOf c a b f).terms = termsOf (f.m c) := rfl
+  have order : (offerOf c a b f).order = orderOf f := rfl
+  rw [one, terms, order, (r.offer who).1, (r.offer who).2.1, r.fees.1, r.fees.2]
+
 /-! ### Sums over the traded markets and over the positions -/
+
+theorem map_twice {α β γ : Type} {h : α → β} {g : β → γ} {k : α → γ} {l : List α} (e : ∀ x ∈ l, g (h x) = k x) :
+    (l.map h).map g = l.map k := by
+  rw [List.map_map]
+  exact List.map_congr_left e
 
 theorem cast_sum {α : Type} (g : α → Nat) (l : List α) : (l.map fun x => (g x : Int)).sum = ((l.map g).sum : Nat) := by
   induction l with
@@ -324,14 +338,7 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     rw [List.map_map]
     exact List.map_congr_left fun f m => (offers f m).2.2.2
   have fees : (fills.map (offerOf c a b)).map (·.fees) = fills.map fun f => f.fee c f.buyer + f.fee c f.seller := by
-    rw [List.map_map]
-    refine List.map_congr_left fun f m => ?_
-    have r := g.real can m
-    unfold Function.comp Offer.fees
-    dsimp only
-    rw [(offers f m).1, (offers f m).2.1]
-    rw [← r.fees.1, ← r.fees.2]
-    rfl
+    exact map_twice fun f m => (g.real can m).both_fees (g.markets f m).2
   -- the 64-bit line of `CanTrade`, as one sum of plain numbers
   have line : cash c a + cash c b + ((fills.map fun f => (f.m c).insurance.toNat + (f.m c).realizedPool.toNat +
       (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + (f.fee c f.buyer + f.fee c f.seller)).sum : Nat) <

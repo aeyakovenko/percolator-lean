@@ -117,7 +117,7 @@ theorem Real.adds (r : Real c pid dex f) : ((parts c f).charged true).toNat = f.
     have both := add_toNat (a := (parts c f).opens) (b := (parts c f).over) (by omega)
     exact ⟨by omega, by omega⟩
   · simp only [h, decide_false, no, ite_true, Bool.false_eq_true, ite_false, eq_iff_iff, iff_false, not_true,
-      not_false_eq_true, Bool.true_eq_false, UInt64.add_zero]
+      Bool.true_eq_false, UInt64.add_zero]
     have both := add_toNat (a := (parts c f).opens) (b := (parts c f).over) (by omega)
     exact ⟨by omega, by omega⟩
 
