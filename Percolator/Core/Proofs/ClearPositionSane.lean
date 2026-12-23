@@ -499,4 +499,20 @@ theorem closesOnePosition : ClosesOnePosition := fun r done => by
     r.onlyData done.1 wrote (i := Clear.pfl) (List.mem_cons_of_mem _ List.mem_cons_self) (by simp) isPfl.1 _,
     r.onlyChanges wrote (by simp) (by simp), sums_after f, portfolios_after f, limits_after f, rich_after f⟩
 
+/-- The two accounts keep their SOL, so none is removed when the transaction ends. -/
+theorem committed_same (r : Call) (h : r.Happened) (k : Pubkey) :
+    r.committed.acctOrEmpty k = r.after.acctOrEmpty k := by
+  obtain ⟨-, -, -, -, mkt, pfl, only, -⟩ := closesOnePosition r h
+  by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
+  · refine (r.after_survivor h.1 ?_).symm
+    rcases List.mem_cons.mp mine with rfl | mine
+    · change r.mkt.new.lamports ≠ 0
+      rw [mkt.2.1]
+      exact mkt.1
+    · rw [List.mem_singleton.mp mine]
+      change r.pfl.new.lamports ≠ 0
+      rw [pfl.2.1]
+      exact pfl.1
+  · exact (r.after_acct h.1 (.inr (only k mine))).symm
+
 end Percolator.Core.Proofs.ClearPosition

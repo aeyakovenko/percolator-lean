@@ -1,3 +1,4 @@
+import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.ClearPositionDsl
 
