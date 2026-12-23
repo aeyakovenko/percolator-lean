@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerCall
+import LeanSVM.Verify.DslIxSysvar
 import Percolator.Core.Audit.Money
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.Vocabulary
@@ -15,9 +16,11 @@ Op 23 adds, 16 to 18 are what works.
 
 Op 11: accounts dex, market, buyer, seller, their two owners (sign), then every other market in which either holds a
 position. Data: `[11, buyer only reduces, seller only reduces, quantity : u64, price : u64]`.
-Op 23: accounts dex, taker, taker's owner (signs), maker, matcher program, matcher account, then every market that is
-traded or in which either holds a position, in ascending market number. Data: `[23, markets]`, then for each passed
-market `[only reduce, taker buys, largest quantity : u64, limit price : u64]`; quantity 0: the market is not traded.
+Op 23: accounts dex, taker, taker's owner (signs), maker, matcher program, matcher account, the instructions sysvar
+(with it a matcher can see which instruction it runs in, so an order book can refuse everybody but Core), then every
+market that is traded or in which either holds a position, in ascending market number. Data: `[23, markets]`, then
+for each passed market `[only reduce, taker buys, largest quantity : u64, limit price : u64]`; quantity 0: the
+market is not traded.
 A traded market needs a limit price, also for a seller; who accepts anything signs an extreme number.
 Price 0 in Op 11 is the mark price. It is the one way to get out that a moving mark cannot spoil: with a stated price
 the mark can move before the call lands, then one side pays a difference, and a payer needs margin (4).
@@ -36,22 +39,24 @@ def AfterCall (_ : VerifyCpiHandler) (_ : Pubkey) (_ : List UInt8) (_ : List (Pu
 
 /-! ### Words -/
 
-def legsIn (c : Chain) (p k : Pubkey) : List Leg := (positions c p).filter (·.market = k)
+def legsIn (c : Chain) (p k : Pubkey) : List Rec.Leg := (positions c p).filter (·.market = k)
 def onSide (c : Chain) (side : UInt8) (k p : Pubkey) : Nat := ((legsIn c p k).map (Positions.units side)).sum
 /-- **Position** of `p` in market `k`, in contracts: positive is long, negative is short. -/
 def position (c : Chain) (p k : Pubkey) : Int := ((legsIn c p k).map fun l =>
-  if l.side = SIDE_LONG then (contracts l (marketRec c k) : Int)
-  else if l.side = SIDE_SHORT then -(contracts l (marketRec c k) : Int) else 0).sum
-def cash (c : Chain) (p : Pubkey) : Int := (portfolioRec c p).capital.toNat + (portfolioRec c p).totalLockedMm.toNat
+  if l.side = SIDE_LONG then (contracts l (marketAt c k) : Int)
+  else if l.side = SIDE_SHORT then -(contracts l (marketAt c k) : Int) else 0).sum
+def cash (c : Chain) (p : Pubkey) : Int := (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat
 def unpaid (c : Chain) (p k : Pubkey) : Int := ((legsIn c p k).map (·.posPnl.toNat)).sum
 /-- Settled money: cash and all gains that are booked but not paid. -/
 def equity (c : Chain) (p : Pubkey) : Int := cash c p + ((positions c p).map (·.posPnl.toNat)).sum
 
 /-- The part of a gain that its market has money for now: of everything that it owes (`totalPosPnl`) it can pay
     `funds`, and each gain counts in that share. A market that is not active counts nothing. -/
-def share (m : Market) (gain owed : Nat) : Nat :=
+def share (m : Rec.Market) (gain owed : Nat) : Nat :=
   if m.status = STATUS_ACTIVE then gain * min (funds m) owed / owed else 0
 /-- **Credit**: what the unpaid gains of `p` count towards the initial margins, over all of `p`'s positions.
+    Unlike a takeover, which counts gains only at a young price, this counts a gain at an old price too, also of a
+    position that is closed: the gain is booked, and only money that is in the market now is counted.
     WARNING: it is an estimate, not a reservation. The same money in a market can be counted by several traders who
     open one after the other (in a model up to 1.8 times). Credit may fill the whole room down to maintenance margin,
     so the same paid money carries up to `imBps / mmBps` times the position (twice at 10% and 5%). It shrinks when
@@ -59,7 +64,7 @@ def share (m : Market) (gain owed : Nat) : Nat :=
     never pay it. At opening, maintenance margin is always locked from paid money. Later the same gain also holds off a
     takeover, down to three fifths of a position's margin, and the traders of that position's market carry this. -/
 def credit (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
-  share (marketRec c l.market) l.posPnl.toNat (marketRec c l.market).totalPosPnl.toNat).sum
+  share (marketAt c l.market) l.posPnl.toNat (marketAt c l.market).totalPosPnl.toNat).sum
 
 /-- One agreed trade in one market. Price 0 means the mark. -/
 structure Fill where
@@ -67,7 +72,7 @@ structure Fill where
 
 namespace Fill
 variable (f : Fill) (c : Chain)   -- `c` is always the chain before the call
-def m : Market := marketRec c f.market
+def m : Rec.Market := marketAt c f.market
 def mark : Nat := (f.m c).markPrice.toNat
 def far : Nat := (f.price - f.mark c) + (f.mark c - f.price)
 /-- First both sides close, then one hands its position to the other, then both open. -/
@@ -122,25 +127,25 @@ end Fill
 
 /-- `p` is up to date in every market outside `except`; an unpaid gain is allowed. -/
 def Fresh (c : Chain) (p : Pubkey) (except : List Pubkey) : Prop :=
-  ∀ l ∈ positions c p, l.market ∉ except → let m := marketRec c l.market
+  ∀ l ∈ positions c p, l.market ∉ except → let m := marketAt c l.market
     (l.side ≠ SIDE_FLAT → l.entryK = index m l.side ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m) ∧
-    l.lockedMm ≤ l.cachedMm ∧ ((portfolioRec c p).capital = 0 ∨ l.lockedMm = l.cachedMm)
+    l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt c p).capital = 0 ∨ l.lockedMm = l.cachedMm)
 
 /-- **`p` is ready for these trades.** It is up to date in every OTHER market, and the losses that the trades book are
     covered by the positions' own locks and free money, before any gain. -/
 def Ready (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
   Fresh c p (fills.map (·.market)) ∧
-  (fills.map (·.debt c p)).sum ≤ (portfolioRec c p).capital.toNat
+  (fills.map (·.debt c p)).sum ≤ (portfolioAt c p).capital.toNat
 
 /-! ### The two calls -/
 
 accounts PairAccounts := dex, market, buyer, seller, buyerOwner, sellerOwner
 svm_call Pair accounts PairAccounts entry PortfolioProgram.Program.entry opcode IxOp.trade
-  records dex : Dex, market : Market, buyer : PortfolioHeader, seller : PortfolioHeader passed markets : Market
+  records dex : Dex, market : Rec.Market, buyer : PortfolioHeader, seller : PortfolioHeader passed markets : Rec.Market
 
-accounts OfferAccounts := dex, taker, takerOwner, maker, matcher, ctx
+accounts OfferAccounts := dex, taker, takerOwner, maker, matcher, ctx, instructions
 svm_call Offer accounts OfferAccounts entry PortfolioProgram.Program.entry opcode IxOp.tradeWithMatcher
-  records dex : Dex, taker : PortfolioHeader, maker : PortfolioHeader passed markets : Market
+  records dex : Dex, taker : PortfolioHeader, maker : PortfolioHeader passed markets : Rec.Market
 
 def Pair.fill (d : Pair) : Fill :=
   { market := d.market.key, buyer := d.buyer.key, seller := d.seller.key,
@@ -267,14 +272,14 @@ def MoneyIsThere : Prop := ∀ d, Happened d → ∀ dex vault, tokens d.after v
     WARNING: this adds up, and can be done on purpose with two own accounts. It is worth nothing at the mark, but it
     needs margin; who is very close to the limit can become liquidatable by it. -/
 def OthersKeepTheirs : Prop := ∀ d, Happened d → ∀ ps : List Pubkey, ps.Nodup →
-  (∀ p ∈ ps, IsPortfolio d.before d.pid d.dex p ∧ p ≠ d.a ∧ p ≠ d.b) → ∀ f ∈ d.fills,
+  (∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p ∧ p ≠ d.a ∧ p ≠ d.b) → ∀ f ∈ d.fills,
   (∀ p ∈ ps, let old := (position d.before p f.market).natAbs; let new := (position d.after p f.market).natAbs
     old ≤ new ∧ new ≤ old + 2 ∧
     new ≤ onSide d.before SIDE_LONG f.market p + onSide d.before SIDE_SHORT f.market p ∧
     (f.Uncut d.before → new = old)) ∧
   ∀ side ∈ [SIDE_LONG, SIDE_SHORT],
     let all := (ps.map (onSide d.before side f.market)).sum
-    let worth (m : Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
+    let worth (m : Rec.Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
     worth (f.m d.after) ≤ worth (f.m d.before) + 2
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account. In a
@@ -284,7 +289,7 @@ def NothingElseChanges : Prop :=
   (∀ t : Pair, t.ok → t.OnlyChanges [t.market.key, t.buyer.key, t.seller.key]) ∧
   (∀ t : Offer, t.ok → t.OnlyChanges ([t.taker.key, t.maker.key, t.ctx.key] ++ t.fills.map (·.market))) ∧
   ∀ d, Happened d → Sane d.after d.pid d.dex ∧
-    (∀ p ∈ [d.a, d.b], OnlySums (portfolioRec d.before p) (portfolioRec d.after p) ∧
+    (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
       ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
     ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
       m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
@@ -301,15 +306,15 @@ def NothingElseChanges : Prop :=
 /-- `ms` are exactly the markets of this dex in which `a` or `b` holds a position, or that are in `traded`, without
     `skip`; each once, in ascending market number. -/
 def Passed (c : Chain) (pid dex a b : Pubkey) (ms traded skip : List Pubkey) : Prop :=
-  (∀ k ∈ ms, IsMarket c pid dex k) ∧ (ms.map fun k => (marketRec c k).marketId.toNat).Pairwise (· < ·) ∧
+  (∀ k ∈ ms, MarketOf c pid dex k) ∧ (ms.map fun k => (marketAt c k).marketId.toNat).Pairwise (· < ·) ∧
   ∀ k, k ∈ ms ↔ k ∉ skip ∧ (k ∈ traded ∨ ∃ p ∈ [a, b], ∃ l ∈ positions c p, l.market = k)
 
 /-- What an Op 11 call must be: real accounts of one dex, two different portfolios, both owners signing with two
     different keys, and every other market of the two. -/
 def Pair.Allowed (t : Pair) : Prop :=
   t.ix.size = 19 ∧ t.Distinct ∧ t.market.writable ∧ t.buyer.writable ∧ t.seller.writable ∧
-  IsDex t.c t.pid t.dex.key ∧ IsMarket t.c t.pid t.dex.key t.market.key ∧
-  IsPortfolio t.c t.pid t.dex.key t.buyer.key ∧ IsPortfolio t.c t.pid t.dex.key t.seller.key ∧
+  DexOf t.c t.pid t.dex.key ∧ MarketOf t.c t.pid t.dex.key t.market.key ∧
+  PortfolioOf t.c t.pid t.dex.key t.buyer.key ∧ PortfolioOf t.c t.pid t.dex.key t.seller.key ∧
   t.buyer.before.owner = t.buyerOwner.key ∧ t.buyerOwner.signed ∧
   t.seller.before.owner = t.sellerOwner.key ∧ t.sellerOwner.signed ∧
   Passed t.c t.pid t.dex.key t.buyer.key t.seller.key (t.markets.map (·.key)) [] [t.market.key]
@@ -318,9 +323,9 @@ def Pair.Allowed (t : Pair) : Prop :=
     is the one that owns that account. The two owners are different. 1 to 8 markets are traded. -/
 def Offer.Allowed (t : Offer) : Prop :=
   t.ix.size = 2 + 18 * t.markets.length ∧ (byteArrayRead t.ix 1).toNat = t.markets.length ∧ t.Distinct ∧
-  t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧
-  IsDex t.c t.pid t.dex.key ∧ IsPortfolio t.c t.pid t.dex.key t.taker.key ∧
-  IsPortfolio t.c t.pid t.dex.key t.maker.key ∧
+  t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ t.instructions.key = DslIxSysvar.sysvarInstructionsId ∧
+  DexOf t.c t.pid t.dex.key ∧ PortfolioOf t.c t.pid t.dex.key t.taker.key ∧
+  PortfolioOf t.c t.pid t.dex.key t.maker.key ∧
   t.taker.before.owner = t.takerOwner.key ∧ t.takerOwner.signed ∧
   t.maker.before.matcherCtx = t.ctx.key ∧ t.ctx.key ≠ Pubkey.zero ∧ t.ctx.old.owner = t.matcher.key ∧
   t.matcher.key ≠ t.pid ∧ t.takerOwner.key ≠ t.maker.before.owner ∧
@@ -335,8 +340,9 @@ def TakerSignedMakerChose : Prop := ∀ t : Offer, t.ok → t.Allowed
 
 /-! ### What Op 23 adds -/
 
-/-- What the matcher is given: its own account to write, the maker's portfolio to read. -/
-def given (t : Offer) : List (Pubkey × Bool × Bool) := [(t.ctx.key, true, false), (t.maker.key, false, false)]
+/-- What the matcher is given: its own account to write, the maker's portfolio and the instructions sysvar to read. -/
+def given (t : Offer) : List (Pubkey × Bool × Bool) :=
+  [(t.ctx.key, true, false), (t.maker.key, false, false), (t.instructions.key, false, false)]
 
 /-! #### What Core sends a matcher
 
@@ -383,7 +389,7 @@ noncomputable def request (t : Offer) : List UInt8 :=
   MatcherRequest.bytes
     { number := (MatcherRetHeader.readBytes t.ctx.old.data).seq + 1
       asks := t.traded.map fun a =>
-        let m := marketRec t.c a.market; let had := position t.c t.maker.key a.market
+        let m := marketAt t.c a.market; let had := position t.c t.maker.key a.market
         { makerSide := if 0 < had then SIDE_LONG else if had < 0 then SIDE_SHORT else SIDE_FLAT,
           makerContracts := UInt64.ofNat had.natAbs, takerBuys := a.buys,
           oldPrice := decide ¬(m.status = STATUS_ACTIVE ∧ Young t.c m),
@@ -410,7 +416,7 @@ def OnlyGoodAnswers : Prop := ∀ t : Offer, t.ok → GoodAnswer t t.ctx.new
     succeeds, however old the price is and however short they stay. Nothing is needed from anybody else.
     It covers markets that a liquidation has cut. -/
 def ReducingAtTheMarkWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
-  Backed t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
+  VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   let f := t.fill; let status := t.market.before.status
   f.price = 0 → 0 < f.qty → 0 < t.market.before.markPrice → (status = STATUS_ACTIVE ∨ status = STATUS_WINDDOWN) →
   (f.qty : Int) ≤ -position t.c f.buyer f.market → (f.qty : Int) ≤ position t.c f.seller f.market →
@@ -424,32 +430,35 @@ def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
   (∃ f ∈ fills, 0 < f.adds c p) ∨ 0 < cost →
     let others := (positions c p).filter (·.market ∉ fills.map (·.market))
     let here := (positions c p).filter (·.market ∈ fills.map (·.market))
-    let new : List Leg := fills.map fun f =>
+    let new : List Rec.Leg := fills.map fun f =>
       let size := (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
       { noPosition with
         side := if size = 0 then SIDE_FLAT else SIDE_LONG, rawBasis := UInt64.ofNat size, market := f.market }
     let lost : Int := (fills.map (·.loss c p)).sum + cost
-    let margins (rate : Leg → Market → Nat) (ls : List Leg) : Int := (ls.map fun l => rate l (marketRec c l.market)).sum
+    let margins (rate : Rec.Leg → Rec.Market → Nat) (ls : List Rec.Leg) : Int :=
+      (ls.map fun l => rate l (marketAt c l.market)).sum
     Priced c p ∧ (∀ l ∈ others, l.lockedMm = l.cachedMm) ∧
     -- credit: of the other positions as they are; in a traded market of the gain that the booking leaves unpaid
     let otherCredit : Nat := (others.map fun l =>
-      share (marketRec c l.market) l.posPnl.toNat (marketRec c l.market).totalPosPnl.toNat).sum
+      share (marketAt c l.market) l.posPnl.toNat (marketAt c l.market).totalPosPnl.toNat).sum
     let tradedCredit : Nat := (fills.map fun f => share (f.m c) (f.gain c p)
       ((f.m c).totalPosPnl.toNat - unpaid c a f.market - unpaid c b f.market + f.gain c a + f.gain c b).toNat).sum
     lost + margins im others + margins im new ≤ cash c p + otherCredit + tradedCredit ∧
-    lost + margins mm new ≤ (portfolioRec c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
+    lost + margins mm new ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
 
 /-- **Both traders can do these trades.** More may be possible than this says. Markets that a
     liquidation has cut are left out (`Uncut`): there the new size is not exactly known beforehand. -/
 def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
-  (∀ f ∈ fills, f.Uncut c ∧ f.Fits c ∧
-    (f.m c).rewardAccrued.toNat + f.fee c f.buyer + f.fee c f.seller < 2 ^ 64) ∧
+  (∀ f ∈ fills, f.Uncut c ∧ f.Fits c) ∧
+  -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
+  cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
+    (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
 
 /-- 17. **Every other Op 11 trade works too**, with the same credit (`CanTrade`). -/
 def TradingWorks : Prop := ∀ (t : Pair) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
-  Backed t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
+  VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   CanTrade t.c t.buyer.key t.seller.key [t.fill] → t.ok
 
 /-- The matcher accepts the call, and whatever it leaves, its account then holds a good answer that both can trade. -/
@@ -460,15 +469,15 @@ def MatcherAnswers (t : Offer) : Prop :=
 
 /-- 18. **An Op 23 call succeeds if the matcher answers well.** -/
 def AnsweredTradesWork : Prop := ∀ (t : Offer) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
-  Backed t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid → Fresh t.c t.maker.key [] →
+  VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid → Fresh t.c t.maker.key [] →
   MatcherAnswers t → t.ok
 
 /-- 19. **At any one moment the credit is there**: the credits of all portfolios in one market add up to at most what
     the market can pay. (Over time it is not reserved, see `credit`.) -/
-def CreditIsThere : Prop := ∀ c pid dex k, Sane c pid dex → IsMarket c pid dex k →
-  ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, IsPortfolio c pid dex p) →
+def CreditIsThere : Prop := ∀ c pid dex k, Sane c pid dex → MarketOf c pid dex k →
+  ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →
   (ps.map fun p => ((legsIn c p k).map fun l =>
-    share (marketRec c k) l.posPnl.toNat (marketRec c k).totalPosPnl.toNat).sum).sum ≤ funds (marketRec c k)
+    share (marketAt c k) l.posPnl.toNat (marketAt c k).totalPosPnl.toNat).sum).sum ≤ funds (marketAt c k)
 
 def Promises : Prop := OnlyWhatFits ∧ PositionsMove ∧ ExactCost ∧ MoreNeedsAll ∧ NoHiddenLoss ∧ BothGainsOrNone ∧
   OpenInterest ∧ PremiumMoves ∧ MoneyIsThere ∧ OthersKeepTheirs ∧ NothingElseChanges ∧ BothSigned ∧
