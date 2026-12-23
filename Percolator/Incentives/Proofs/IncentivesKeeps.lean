@@ -647,6 +647,16 @@ theorem keeps_along {s s' : State} (h : Inv s) (run : Steps s s') : Inv s' := by
   | refl => exact h
   | tail _ step ih => exact keeps ih step
 
+/-- Every step that applies a proposal asks the same, whether it sets the rate or a weight (`Apply`) or adds a target
+(`AddTarget`). With `applies_once`, no two such steps take the same proposal, of either kind of pair. -/
+theorem applying {s s' : State} (step : Step s s') (changed : s'.applied ≠ s.applied) :
+    ∃ proposal votingEnd, s.Applicable proposal votingEnd ∧ s'.applied = (proposal, votingEnd) :: s.applied := by
+  cases step with
+  | applyRate _ proposal votingEnd _ _ once => exact ⟨proposal, votingEnd, once, rfl⟩
+  | applyWeight _ _ _ proposal votingEnd _ _ once => exact ⟨proposal, votingEnd, once, rfl⟩
+  | applyNew _ _ proposal votingEnd _ _ once => exact ⟨proposal, votingEnd, once, rfl⟩
+  | _ => exact absurd rfl changed
+
 /-- Once applied, a proposal with the same `votingEndSlot` is never applicable again: its marker is still there, or it
 has expired. -/
 theorem applies_once {s s' : State} (h : Inv s) {proposal votingEnd : Nat} (m : (proposal, votingEnd) ∈ s.applied)
