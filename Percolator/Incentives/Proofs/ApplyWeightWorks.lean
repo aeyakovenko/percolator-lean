@@ -58,12 +58,13 @@ def weightTargetAfter (d : ApplyWeight) : IncentiveTarget :=
     pendingActivateEpoch := (weightOut d).activate
     pendingPropId := d.prop.before.proposalId }
 
-theorem applyWeight_both (d : ApplyWeight) (h : d.ok) : d.Allowed ∧
+theorem applyWeight_full (d : ApplyWeight) (h : d.ok) : (d.Allowed ∧
     (New d.c.rent d.pid AppliedProposal.size d.applied ∧ d.applied.Survives ∧
       byteArrayReadU32 d.applied.new.data 0 = MARKER ∧ d.applied.after = weightMarkData d ∧
       d.cfg.after = weightCfgAfter d ∧ d.cfg.OnlyDataChanges ∧ d.target.after = weightTargetAfter d ∧
       d.target.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
-      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key, d.target.key]) := by
+      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key, d.target.key])) ∧
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET := by
   have ran := d.row (rows := rows) rfl (by simp [rows] : ((12 : UInt8), applyWeightEntry) ∈ rows) h
   unfold applyWeightEntry at ran
   obtain ⟨six, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
@@ -140,6 +141,21 @@ theorem applyWeight_both (d : ApplyWeight) (h : d.ok) : d.Allowed ∧
     exact differ _ _ (by decide)
   have dataCfg := d.newData h writes listedCfg freeCfg cfgRec.1 IncentiveConfig.readBytes
   have dataTarget := d.newData h writes listedTarget freeTarget targetRec.1 IncentiveTarget.readBytes
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    change byteArrayReadU32 (d.account WeightApplyAcc.cfg IncentiveConfig.readBytes).new.data 0 = _
+    rw [dataCfg]
+    change byteArrayReadU32 (afterWrites d.cfg.old cfgWords) 0 = _
+    rw [TypedRecord.afterWrites_eq, IncentiveConfig.set_marker _ _ (show 208 ≤ d.cfg.old.data.size by omega)]
+    · rfl
+    · exact cfgRec.2.2.2
+  have targetMark : byteArrayReadU32 d.target.new.data 0 = TARGET := by
+    change byteArrayReadU32 (d.account WeightApplyAcc.target IncentiveTarget.readBytes).new.data 0 = _
+    rw [dataTarget]
+    change byteArrayReadU32 (afterWrites d.target.old targetWords) 0 = _
+    rw [TypedRecord.afterWrites_eq, IncentiveTarget.set_marker _ _ (show 168 ≤ d.target.old.data.size by omega)]
+    · rfl
+    · exact targetRec.2.2.2
+  refine ⟨?_, cfgMark, targetMark⟩
   refine ⟨⟨distinct, six, size, sys, cfgW, appliedW, payerS, payerW, cfgRec,
     ⟨owner, propSize, live, magic, realm, passed, soon⟩, at', fresh.1, delay, span, start, fits, next, kind, part,
     targetW, targetRec, tcfg, tkey.symm, held, room, newer⟩,
@@ -169,6 +185,13 @@ theorem applyWeight_both (d : ApplyWeight) (h : d.ok) : d.Allowed ∧
       rcases member with rfl | rfl
       · exact .inr (.inr (.inl rfl))
       · exact .inr (.inl rfl)
+
+theorem applyWeight_both (d : ApplyWeight) (h : d.ok) : d.Allowed ∧
+    (New d.c.rent d.pid AppliedProposal.size d.applied ∧ d.applied.Survives ∧
+      byteArrayReadU32 d.applied.new.data 0 = MARKER ∧ d.applied.after = weightMarkData d ∧
+      d.cfg.after = weightCfgAfter d ∧ d.cfg.OnlyDataChanges ∧ d.target.after = weightTargetAfter d ∧
+      d.target.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
+      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key, d.target.key]) := (applyWeight_full d h).1
 
 theorem applyWeight_onlyIf : ApplyWeight.OnlyIf := fun d h => (applyWeight_both d h).1
 
@@ -276,5 +299,7 @@ theorem applyWeight_works : ApplyWeight.Works := fun d plain plainPayer usual pa
 #print axioms applyWeight_marks
 #print axioms applyWeight_weight
 #print axioms applyWeight_replaces
+
+theorem applyWeight_keeps : ApplyWeight.KeepsMarkers := fun d h => (applyWeight_full d h).2
 
 end Percolator.Incentives

@@ -24,7 +24,8 @@ def WeightEffect (d : VetoWeight) : Prop :=
   d.cfg.after = { c with weightReserve := d.cfg.after.weightReserve } ∧
   d.cfg.OnlyDataChanges ∧ d.target.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key]
 
-theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := by
+theorem weight_full (d : VetoWeight) (h : d.ok) : WeightEffect d ∧
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET := by
   have allowed := weight_onlyIf d h
   have ran := d.row (rows := rows) rfl (by simp [rows] : ((10 : UInt8), vetoWeightEntry) ∈ rows) h
   rw [weightEntry_eq] at ran
@@ -34,7 +35,8 @@ theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := by
       (show 3 < 2 ^ 64 by decide)
   cases stepped
   have key := d.key_eq saw
-  obtain ⟨_, _, _, _, _, ⟨cfgLamports, _, cfgSize, _⟩, ⟨targetLamports, _, targetSize, _⟩, _, _, _, _, _, _, _, _, _,
+  obtain ⟨_, _, _, _, _, ⟨cfgLamports, _, cfgSize, cfgTag⟩,
+    ⟨targetLamports, _, targetSize, targetTag⟩, _, _, _, _, _, _, _, _, _,
     _, _, _, early, _⟩ := allowed
   obtain ⟨a, get, _⟩ := saw.account (sat _ (List.Mem.head _)) rfl
   obtain ⟨a', get2, _⟩ := saw.account (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) rfl
@@ -116,6 +118,21 @@ theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := by
         new]).words) = _
     rw [IncentiveConfig.readBytes_set a.data [.weightReserve new] (show 208 ≤ a.data.size by omega)]
     rfl
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    rw [new1]
+    change byteArrayReadU32 (DslLifecycle.applyWordsBytes a.data cfgWords) 0 = _
+    unfold cfgWords
+    rw [IncentiveConfig.set_marker _ _ (show 208 ≤ a.data.size by omega)]
+    · rfl
+    · exact was ▸ cfgTag
+  have targetMark : byteArrayReadU32 d.target.new.data 0 = TARGET := by
+    rw [new2]
+    change byteArrayReadU32 (DslLifecycle.applyWordsBytes a'.data targetWords) 0 = _
+    unfold targetWords
+    rw [IncentiveTarget.set_marker _ _ (show 168 ≤ a'.data.size by omega)]
+    · rfl
+    · exact was2 ▸ targetTag
+  refine ⟨?_, cfgMark, targetMark⟩
   refine ⟨?_, ?_, ?_, ⟨cfgLamports, ?_, ?_⟩, ⟨targetLamports, ?_, ?_⟩, fun k out => ?_⟩
   · change IncentiveTarget.readBytes d.target.new.data = { IncentiveTarget.readBytes d.target.old.data with
       pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 }
@@ -146,6 +163,8 @@ theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := by
     | 0 => exact out.1 (key _).symm
     | 1 => exact out.2 (key _).symm
 
+theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := (weight_full d h).1
+
 theorem vetoWeight_onlyIf : VetoWeight.OnlyIf := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21⟩ :=
     weight_onlyIf d h
@@ -161,5 +180,7 @@ theorem vetoWeight_effect : VetoWeight.Effect := fun d h => weight_effect d h
 #print axioms vetoWeight_onlyIf
 #print axioms vetoWeight_works
 #print axioms vetoWeight_effect
+
+theorem vetoWeight_keeps : VetoWeight.KeepsMarkers := fun d h => (weight_full d h).2
 
 end Percolator.Incentives

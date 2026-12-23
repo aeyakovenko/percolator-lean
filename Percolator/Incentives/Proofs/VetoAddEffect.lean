@@ -26,7 +26,7 @@ def AddEffect (d : VetoAdd) : Prop :=
   d.cfg.after = { c with targetCount := d.cfg.after.targetCount, weightReserve := d.cfg.after.weightReserve } ∧
   d.cfg.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key, d.payer.key]
 
-theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := by
+theorem add_full (d : VetoAdd) (h : d.ok) : AddEffect d ∧ byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
   obtain ⟨allowed, c₁, new, restIs, countIs, cfgNow, others, shut⟩ := add_facts d h
   obtain ⟨distinct, four, _, _, _, _, cfgRecord, targetRecord, _, _, _, _, _, _, _, _, _, idle, _, _, _, early,
     _⟩ := allowed
@@ -84,6 +84,14 @@ theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := by
     rw [IncentiveConfig.readBytes_set d.cfg.old.data [.targetCount new.2, .weightReserve new.1]
       (show 208 ≤ d.cfg.old.data.size by omega)]
     rfl
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    rw [cfgNew]
+    change byteArrayReadU32 (DslLifecycle.applyWordsBytes d.cfg.old.data
+      (IncentiveConfig.set [.targetCount new.2, .weightReserve new.1]).words) 0 = _
+    rw [IncentiveConfig.set_marker _ _ (show 208 ≤ d.cfg.old.data.size by omega)]
+    · rfl
+    · exact cfgRecord.2.2.2
+  refine ⟨?_, cfgMark⟩
   refine ⟨closed, ?_, ?_, ?_, ?_, ?_, ⟨cfgRecord.1, ?_, ?_⟩, fun k out => ?_⟩
   · rw [paid]
     exact sum
@@ -103,6 +111,8 @@ theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := by
     rw [← others k out.1]
     unfold Chain.acctOrEmpty
     rw [shut.others k out.2.1 out.2.2 (limit _)]
+
+theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := (add_full d h).1
 
 #print axioms add_onlyIf
 #print axioms add_works
@@ -125,5 +135,7 @@ theorem vetoAdd_effect : VetoAdd.Effect := fun d h => add_effect d h
 #print axioms vetoAdd_onlyIf
 #print axioms vetoAdd_works
 #print axioms vetoAdd_effect
+
+theorem vetoAdd_keeps : VetoAdd.KeepsMarkers := fun d h => (add_full d h).2
 
 end Percolator.Incentives

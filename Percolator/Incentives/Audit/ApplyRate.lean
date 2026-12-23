@@ -77,4 +77,8 @@ def ApplyRate.Replaces : Prop := ∀ d : ApplyRate, d.ok →
   d.cfg.after.activeMintBps = d.cfg.before.activeMintBps ∧
   d.cfg.after.pendingMintPropId = d.prop.before.proposalId
 
+/-- The config stays a config. -/
+def ApplyRate.KeepsMarkers : Prop := ∀ d : ApplyRate, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
+
 end Percolator.Incentives

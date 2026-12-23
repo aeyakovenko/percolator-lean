@@ -88,4 +88,8 @@ def ApplyWeight.Replaces : Prop := ∀ d : ApplyWeight, d.ok →
   d.target.after.activeWeight = d.target.before.activeWeight ∧
   d.target.after.pendingPropId = d.prop.before.proposalId
 
+/-- The config stays a config and the target a target. -/
+def ApplyWeight.KeepsMarkers : Prop := ∀ d : ApplyWeight, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET
+
 end Percolator.Incentives

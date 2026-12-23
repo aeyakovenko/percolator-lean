@@ -28,12 +28,13 @@ def addCfgAfter (d : AddTarget) : IncentiveConfig :=
 
 theorem addTarget_row : ((9 : UInt8), addTargetEntry) ∈ rows := by simp [rows]
 
-theorem addTarget_both (d : AddTarget) (h : d.ok) : d.Allowed ∧
+theorem addTarget_full (d : AddTarget) (h : d.ok) : (d.Allowed ∧
     (New d.c.rent d.pid IncentiveTarget.size d.target ∧ d.target.Survives ∧
       byteArrayReadU32 d.target.new.data 0 = TARGET ∧ d.target.after = addedData d ∧
       d.cfg.after = addCfgAfter d ∧ d.cfg.OnlyDataChanges ∧
       Paid d.payer (missing d.c.rent d.target IncentiveTarget.size) ∧
-      d.OnlyChanges [d.cfg.key, d.payer.key, d.target.key]) := by
+      d.OnlyChanges [d.cfg.key, d.payer.key, d.target.key])) ∧
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
   have ran := d.row (rows := rows) rfl addTarget_row h
   unfold addTargetEntry at ran
   obtain ⟨six, ran⟩ := RanCalling.exactly d.fits ran (show 6 < 2 ^ 64 by decide)
@@ -93,6 +94,14 @@ theorem addTarget_both (d : AddTarget) (h : d.ok) : d.Allowed ∧
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨differ _ _ (by decide), differ _ _ (by decide)⟩
   have dataCfg := d.newData h writes listedCfg freeCfg cfgRec.1 IncentiveConfig.readBytes
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    change byteArrayReadU32 (d.account AddAcc.cfg IncentiveConfig.readBytes).new.data 0 = _
+    rw [dataCfg]
+    change byteArrayReadU32 (afterWrites d.cfg.old cfgWords) 0 = _
+    rw [TypedRecord.afterWrites_eq, IncentiveConfig.set_marker _ _ (show 208 ≤ d.cfg.old.data.size by omega)]
+    · rfl
+    · exact cfgRec.2.2.2
+  refine ⟨?_, cfgMark⟩
   refine ⟨⟨distinct, six, size, sys, cfgW, payerS, payerW, targetW, cfgRec,
     ⟨owner, propSize, live, magic, realm, passed, soon⟩, kind, tkey.symm, at', fresh.1, value, tkind, count, most,
     room, delay, span, start, fits, next⟩,
@@ -114,6 +123,13 @@ theorem addTarget_both (d : AddTarget) (h : d.ok) : d.Allowed ∧
       rcases member with rfl | rfl
       · exact .inr (.inl rfl)
       · exact .inr (.inr rfl)
+
+theorem addTarget_both (d : AddTarget) (h : d.ok) : d.Allowed ∧
+    (New d.c.rent d.pid IncentiveTarget.size d.target ∧ d.target.Survives ∧
+      byteArrayReadU32 d.target.new.data 0 = TARGET ∧ d.target.after = addedData d ∧
+      d.cfg.after = addCfgAfter d ∧ d.cfg.OnlyDataChanges ∧
+      Paid d.payer (missing d.c.rent d.target IncentiveTarget.size) ∧
+      d.OnlyChanges [d.cfg.key, d.payer.key, d.target.key]) := (addTarget_full d h).1
 
 theorem addTarget_onlyIf : AddTarget.OnlyIf := fun d h => (addTarget_both d h).1
 
@@ -184,5 +200,7 @@ theorem addTarget_works : AddTarget.Works := fun d plain plainPayer usual pays a
 #print axioms addTarget_onlyIf
 #print axioms addTarget_works
 #print axioms addTarget_effect
+
+theorem addTarget_keeps : AddTarget.KeepsMarkers := fun d h => (addTarget_full d h).2
 
 end Percolator.Incentives

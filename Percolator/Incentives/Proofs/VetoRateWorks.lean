@@ -170,7 +170,8 @@ def RateEffect (d : VetoRate) : Prop :=
   d.cfg.after = { d.cfg.before with pendingMintBps := 0, pendingMintActivateEpoch := 0, pendingMintPropId := 0 } ∧
   d.cfg.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key]
 
-theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := by
+theorem rate_full (d : VetoRate) (h : d.ok) :
+    RateEffect d ∧ byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
   have allowed := rate_onlyIf d h
   have ran := d.row (rows := rows) rfl (by simp [rows] : ((8 : UInt8), vetoRateEntry) ∈ rows) h
   rw [rateEntry_eq] at ran
@@ -179,7 +180,7 @@ theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := by
     _, _⟩ := Handler.ran vetoRate (rate_safe d.c.slot) (rate_bounded d.c.slot) d.fits ran (show 2 < 2 ^ 64 by decide)
   cases stepped
   have key := d.key_eq saw
-  obtain ⟨_, _, _, _, ⟨cfgLamports, _, cfgSize, _⟩, _⟩ := allowed
+  obtain ⟨_, _, _, _, ⟨cfgLamports, _, cfgSize, cfgTag⟩, _⟩ := allowed
   obtain ⟨a, get, _⟩ := saw.account (sat _ (List.Mem.head _)) rfl
   have get' : d.c.accts (d.key VetoRateAcc.cfg) = some a := by
     rw [key]
@@ -204,6 +205,14 @@ theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := by
     rw [after, is, show afterWrites a words = DslLifecycle.applyWordsBytes a.data words from
       DslLifecycle.contract_words_apply_data ..]
   have was : d.cfg.old = a := old
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    rw [new]
+    change byteArrayReadU32 (DslLifecycle.applyWordsBytes a.data words) 0 = _
+    unfold words
+    rw [IncentiveConfig.set_marker _ _ (show 208 ≤ a.data.size by omega)]
+    · rfl
+    · exact was ▸ cfgTag
+  refine ⟨?_, cfgMark⟩
   refine ⟨?_, ⟨cfgLamports, ?_, ?_⟩, fun k out => ?_⟩
   · unfold words at new
     change IncentiveConfig.readBytes d.cfg.new.data = { IncentiveConfig.readBytes d.cfg.old.data with
@@ -224,6 +233,8 @@ theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := by
     obtain ⟨_, rfl⟩ := List.mem_ofFn.mp listed
     exact (key _).symm
 
+theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := (rate_full d h).1
+
 theorem vetoRate_onlyIf : VetoRate.OnlyIf := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩ := rate_onlyIf d h
   exact ⟨a1, a2, a3, ⟨a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩, a15, a16⟩
@@ -237,5 +248,7 @@ theorem vetoRate_effect : VetoRate.Effect := fun d h => rate_effect d h
 #print axioms vetoRate_onlyIf
 #print axioms vetoRate_works
 #print axioms vetoRate_effect
+
+theorem vetoRate_keeps : VetoRate.KeepsMarkers := fun d h => (rate_full d h).2
 
 end Percolator.Incentives

@@ -95,4 +95,16 @@ def VetoAdd.Effect : Prop := ∀ d : VetoAdd, d.ok →
   d.cfg.after = { c with targetCount := d.cfg.after.targetCount, weightReserve := d.cfg.after.weightReserve } ∧
   d.cfg.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key, d.payer.key]
 
+/-- The config stays a config. -/
+def VetoRate.KeepsMarkers : Prop := ∀ d : VetoRate, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
+
+/-- The config stays a config and the target a target. -/
+def VetoWeight.KeepsMarkers : Prop := ∀ d : VetoWeight, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET
+
+/-- The config stays a config. -/
+def VetoAdd.KeepsMarkers : Prop := ∀ d : VetoAdd, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
+
 end Percolator.Incentives

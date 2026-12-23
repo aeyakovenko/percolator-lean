@@ -53,11 +53,12 @@ def rateAfter (d : ApplyRate) : IncentiveConfig :=
     pendingMintActivateEpoch := (rateOut d).activate
     pendingMintPropId := d.prop.before.proposalId }
 
-theorem applyRate_both (d : ApplyRate) (h : d.ok) : d.Allowed ∧
+theorem applyRate_full (d : ApplyRate) (h : d.ok) : (d.Allowed ∧
     (New d.c.rent d.pid AppliedProposal.size d.applied ∧ d.applied.Survives ∧
       byteArrayReadU32 d.applied.new.data 0 = MARKER ∧ d.applied.after = rateMarkData d ∧ d.cfg.after = rateAfter d ∧
       d.cfg.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
-      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key]) := by
+      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key])) ∧
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
   have ran := d.row (rows := rows) rfl (by simp [rows] : ((4 : UInt8), applyRateEntry) ∈ rows) h
   unfold applyRateEntry at ran
   obtain ⟨five, ran⟩ := RanCalling.exactly d.fits ran (show 5 < 2 ^ 64 by decide)
@@ -113,6 +114,14 @@ theorem applyRate_both (d : ApplyRate) (h : d.ok) : d.Allowed ∧
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨differ _ _ (by decide), differ _ _ (by decide)⟩
   have data := d.newData h writes listed free there IncentiveConfig.readBytes
+  have cfgMark : byteArrayReadU32 d.cfg.new.data 0 = CONFIG := by
+    change byteArrayReadU32 (d.account RateApplyAcc.cfg IncentiveConfig.readBytes).new.data 0 = _
+    rw [data]
+    change byteArrayReadU32 (afterWrites d.cfg.old words) 0 = _
+    rw [TypedRecord.afterWrites_eq, IncentiveConfig.set_marker _ _ (show 208 ≤ d.cfg.old.data.size by omega)]
+    · rfl
+    · exact cfgRec.2.2.2
+  refine ⟨?_, cfgMark⟩
   refine ⟨⟨distinct, five, size, sys, cfgW, appliedW, payerS, payerW, cfgRec,
     ⟨owner, propSize, live, magic, realm, passed, soon⟩, at', fresh.1, delay, span, start, fits, next, kind, part,
     newer⟩,
@@ -132,6 +141,12 @@ theorem applyRate_both (d : ApplyRate) (h : d.ok) : d.Allowed ∧
       exact List.Mem.head _
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at member ⊢
       exact .inr member.symm
+
+theorem applyRate_both (d : ApplyRate) (h : d.ok) : d.Allowed ∧
+    (New d.c.rent d.pid AppliedProposal.size d.applied ∧ d.applied.Survives ∧
+      byteArrayReadU32 d.applied.new.data 0 = MARKER ∧ d.applied.after = rateMarkData d ∧ d.cfg.after = rateAfter d ∧
+      d.cfg.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
+      d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key]) := (applyRate_full d h).1
 
 theorem applyRate_onlyIf : ApplyRate.OnlyIf := fun d h => (applyRate_both d h).1
 
@@ -216,5 +231,7 @@ theorem applyRate_works : ApplyRate.Works := fun d plain plainPayer usual pays a
 #print axioms applyRate_marks
 #print axioms applyRate_rate
 #print axioms applyRate_replaces
+
+theorem applyRate_keeps : ApplyRate.KeepsMarkers := fun d h => (applyRate_full d h).2
 
 end Percolator.Incentives

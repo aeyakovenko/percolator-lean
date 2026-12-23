@@ -66,4 +66,8 @@ def AddTarget.Effect : Prop := ∀ d : AddTarget, d.ok →
   d.cfg.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.target IncentiveTarget.size) ∧
   d.OnlyChanges [d.cfg.key, d.payer.key, d.target.key]
 
+/-- The config stays a config. -/
+def AddTarget.KeepsMarkers : Prop := ∀ d : AddTarget, d.ok →
+  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
+
 end Percolator.Incentives

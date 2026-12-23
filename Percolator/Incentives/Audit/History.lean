@@ -45,4 +45,15 @@ def SamePool (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop :=
 def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' → PoolIn c dep.progId k → SamePool dep.progId c c' k
 
+def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
+
+/-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
+what the schedule gives that epoch. With a lower rate voted in, less: see `OpenPool.cap`. With `PoolsKept` no minted
+amount leaves the sum. -/
+def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
+  (pools : List Pubkey), Reached entry dep c → pools.Nodup →
+  (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
+  (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ scheduled (configAt c cfg) epoch.toNat ∧
+  (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ scheduled (configAt c cfg) epoch.toNat
+
 end Percolator.Incentives
