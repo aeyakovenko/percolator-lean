@@ -1,0 +1,155 @@
+import LeanSVM.Verify.PromiseHistory
+import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.Portfolio
+import Percolator.Core.Dispatch
+import Percolator.Core.Impl.TradeFill
+
+/-! # Read this first: what Core promises
+
+NOT PROVED YET. The sentences are about Core after the switch to the new trade, takeover and withdraw.
+
+Every market is paid for by its own capital. Its INSURANCE pays winners before the losers have paid, its BUFFER pays
+what a loser cannot. Anybody may open a market; it is as good as the capital behind it.
+
+1. CAPITAL. All my free money backs all my positions. If at the current prices all my money is at least the sum of my
+   maintenance margins, and no gain of mine would have to wait, nobody takes any position of mine that is worth a
+   contract in an active market. A new position asks for the initial margins, nothing more. A gain is paid at once, and
+   then counts like any money, if the market is active and, with my result booked (fields of the market):
+       totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
+   Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`).
+2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its buffer pays; when that is empty,
+   it winds down. A portfolio with no position in it is not touched.
+3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`, not landed yet: the call succeeds
+   exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
+4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
+   that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
+   units. Lent insurance is back once every position is settled, while the market is active. With a keeper that
+   refreshes and takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody
+   holds an unpaid gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after
+   the last one.) Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market
+   winds down with debts beyond its buffer.
+
+A PORTFOLIO WITH A MATCHER: 2 and 4 hold for it too. Only its own matcher can trade for it, so 1 is left to that
+matcher.
+NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
+`maxMoveBps` lets the market follow.
+LEAVING: a market's settings never change. Its insurance and buffer keys may take out what is not lent, at any time.
+A trader reduces at the mark at any time if somebody takes the other side, or claims after the wind-down.
+
+WHAT IS LEFT, and is not a bug:
+* Cross margin covers FREE money only. A loss larger than my free money, that position's own lock and its own unpaid
+  gain closes that position, even if other locks hold more. Those locks stay with their markets.
+* So who trades in A and B and goes broke through B has less free money for A. A scam market can take all free money of
+  those who trade in it, and that position's lock. Never another lock. Older markets are paid from free money first.
+* An unpaid gain in any active market with a young price (my own market too) holds off a takeover of my other positions
+  until that position has less than three fifths of its margin. Traders of that other market carry this.
+* A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
+* At most 8 positions. -/
+set_option autoImplicit false
+
+namespace Percolator.Core.Audit.Headline
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.PortfolioText (resultOf)
+
+/-- One instruction of Core that succeeded, in a sane DEX. Any accounts, signers and data, matchers included. -/
+def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) (sg : List Pubkey) (c' : Chain) :
+    Prop :=
+  dep.entrypoint = Percolator.Core.dispatch ∧ Sane c dep.progId dex ∧
+  ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
+
+/-- 0. In every history, whatever anybody does, every DEX is sane and its vault holds what it owes. -/
+def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.dispatch dep c →
+  IsDex c dep.progId dex →
+  Sane c dep.progId dex ∧ Backed c dep.progId dex (Dex.readBytes (c.acctOrEmpty dex).data).vaultPda
+
+/-! ## 1. Capital -/
+
+def money (c : Chain) (p : Pubkey) : Nat :=
+  (portfolioRec c p).capital.toNat + (portfolioRec c p).totalLockedMm.toNat
+def sided (c : Chain) (p : Pubkey) : List Leg := (positions c p).filter (·.side ≠ SIDE_FLAT)
+/-- A position's result at the current price, not yet booked. -/
+def result (c : Chain) (l : Leg) : Int :=
+  resultOf (marketRec c l.market) (marketRec c l.market).totalPosPnl.toNat l
+/-- The gain of a position with its result booked, or what is left of a loss after it (negative). -/
+def booked (c : Chain) (l : Leg) : Int := l.posPnl.toNat + result c l
+def worthNow (c : Chain) (p : Pubkey) : Int := money c p + ((positions c p).map (booked c)).sum
+def marginNow (c : Chain) (p : Pubkey) : Nat := ((sided c p).map fun l => mm l (marketRec c l.market)).sum
+def NoGainWaits (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, 0 < booked c l →
+  let m := marketRec c l.market
+  let owed := m.totalPosPnl.toNat - l.posPnl.toNat + (booked c l).toNat
+  CanPay { m with totalPosPnl := UInt64.ofNat owed }
+
+/-- **1a.** Covered at the current prices and no gain waiting: a call that I did not sign keeps every live position. -/
+def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsPortfolio c dep.progId dex p →
+  (portfolioRec c p).owner ∉ sg → (portfolioRec c p).matcherCtx = Pubkey.zero →
+  NoGainWaits c p → (marginNow c p : Int) ≤ worthNow c p →
+  ∀ l ∈ sided c p, (marketRec c l.market).status = STATUS_ACTIVE → contracts l (marketRec c l.market) ≠ 0 →
+    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+
+/-- **1b.** What a trade asks of a trader over all markets: nothing if only reducing and paying nothing; otherwise
+    young prices, every lock full, and money for all initial margins. Unpaid gains do not appear. -/
+def OpeningAsksInitialMargins : Prop := ∀ (p : TradeFill.Purse) (young : Bool), p.free.toNat + p.locked.toNat < 2 ^ 64 →
+  ((p.check young).eval = .ok () ↔
+    (p.sum.adds = false ∧ p.sum.pays ≤ p.sum.gets) ∨
+    (young = true ∧ p.locked = p.allMm ∧ p.allIm.toNat ≤ p.free.toNat + p.locked.toNat))
+
+/-! ## 2. Isolation -/
+
+def marketKeys (c : Chain) (p : Pubkey) : List Pubkey := (positions c p).map (·.market)
+
+/-- **2a.** Without my signature, a call that names no market of mine leaves my positions and takes no money. -/
+def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsPortfolio c dep.progId dex p →
+  (portfolioRec c p).owner ∉ sg → (portfolioRec c p).matcherCtx = Pubkey.zero →
+  (∀ k ∈ marketKeys c p, ∀ m ∈ metas, m.key ≠ k) →
+  positions c' p = positions c p ∧ money c p ≤ money c' p
+
+/-- **2b.** A market's money (pool, insurance, fees, buffer) falls only to pay somebody with a position in it, or at
+    the request of its insurance, buffer or reward key. -/
+def PaysOnlyItsOwn : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsMarket c dep.progId dex k →
+  recorded c' dep.progId dex k < recorded c dep.progId dex k →
+  (∃ m ∈ metas, IsPortfolio c dep.progId dex m.key ∧ k ∈ marketKeys c m.key) ∨
+  (marketRec c k).insuranceAuth ∈ sg ∨ (marketRec c k).bufferAuth ∈ sg ∨ (marketRec c k).rewardRecipient ∈ sg
+
+/-! ## 4. Safe pools -/
+
+/-- What a position has lost beyond the money that only it can use: its unpaid gain and its lock. -/
+def shortBy (c : Chain) (l : Leg) : Nat := (-(booked c l)).toNat - l.lockedMm.toNat
+def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
+
+/-- **4a.** A buffer falls only by its key, or by no more than the positions in the call have lost beyond their own
+    money. Free money and other positions can only make that smaller. -/
+def BufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsMarket c dep.progId dex k → (marketRec c k).bufferAuth ∉ sg →
+  (metas.map (·.key)).Nodup →
+  -- a resolved market owes nobody a loss; what is left then goes home
+  (marketRec c' k).status ≠ STATUS_RESOLVED →
+  (marketRec c k).buffer.toNat - (marketRec c' k).buffer.toNat ≤
+    (metas.map fun m => if IsPortfolio c dep.progId dex m.key then shortIn c k m.key else 0).sum
+
+/-- **4b.** Lent insurance is back once every position of an active market is settled. -/
+def LentInsuranceComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
+  Reached Percolator.Core.dispatch dep c → IsMarket c dep.progId dex k → (marketRec c k).status = STATUS_ACTIVE →
+  (∀ p, IsPortfolio c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
+    l.entryK = index (marketRec c k) l.side) →
+  (marketRec c k).insFronted = 0
+
+/-- **4c.** A lock shrinks only by its position's own loss, or together with its units (a takeover's fee comes out of
+    the units taken). -/
+def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+  Call dep dex c metas sg c' → IsPortfolio c dep.progId dex p →
+  ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
+    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
+      l'.lockedMm.toNat
+
+/-- **4d.** CreateMarket's margin rule makes a full lock cover five full price moves, and three fifths of it three. -/
+def MarginCoversMoves : Prop := ∀ (move mm liq : Nat), move ≤ 1500 →
+  let swing := 5 * move + (move * move * 12 + 9999) / 10000
+  swing + (liq + (liq * swing + 9999) / 10000) ≤ mm →
+  (10000 + move) ^ 5 ≤ (10000 + mm) * 10000 ^ 4 ∧ 5 * (10000 + move) ^ 3 ≤ (50000 + 3 * mm) * 10000 ^ 2
+
+end Percolator.Core.Audit.Headline
