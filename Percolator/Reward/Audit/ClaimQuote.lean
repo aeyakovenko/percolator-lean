@@ -8,15 +8,11 @@ import LeanSVM.Verify.TokenWords
 # Percolator.Reward.Audit.ClaimQuote
 
 Op 4 `ClaimQuote`: after an epoch is settled, a bidder takes the quote their bid `b` bought: `floor(Q * b / (B + V))`,
-where `Q` is the pot, `B` all the tokens bid and `V` the reserve bid. The receipt is closed, so it is paid once.
-
-A closed receipt is refused by every instruction, also if somebody sends lamports to it, so that it stays. A later bid
-uses another account, which the bidder is free to choose: nobody can block it.
+where `Q` is the pot, `B` all the tokens bid and `V` the reserve bid. The receipt is closed, so it is paid once. The
+bidder gets its lamports back.
 
 Rounding: a small bid can buy nothing. The dust that rounding leaves stays in `pendingClaims` and in the quote vault, at
 most one quote atom per receipt.
-
-NOT YET PROMISED: that the closed receipt's lamports go to the bidder (not done yet).
 
 Two things that a claim relies on are sentences over all instructions of this program, not about `ClaimQuote`: per
 epoch, the open receipts' bids add up to at most `B`; and the quote vault holds at least the rollover, the open pot and
@@ -105,16 +101,21 @@ def OwesLess : Prop := ∀ d : Call, d.ok →
   ∀ i, i < RewOff.pendingClaims.toNat ∨ RewOff.pendingClaims.toNat + 8 ≤ i →
     byteArrayRead (d.cfgData d.after) i = byteArrayRead (d.cfgData d.c) i
 
-/-- 4. The receipt is closed: it holds the closed mark and zeros, so it is not a receipt any more. -/
+/-- 4. The receipt is closed: right after the instruction its address holds nothing (no lamports, no data, owned by the
+    System program), and the bidder has got exactly the lamports it held. Apart from lamports the bidder's account is
+    unchanged. -/
 def ClosesTheReceipt : Prop := ∀ d : Call, d.ok →
-  let r := d.receiptData d.after
-  bidMagic r = MAGIC_CLOSED ∧ bidMagic r ≠ MAGIC_BID ∧ r.size = BidOff.size.toNat ∧
-  ∀ i, 4 ≤ i → i < r.size → byteArrayRead r i = 0
+  let gone := d.after.acctOrEmpty d.receipt.key
+  let before := d.c.acctOrEmpty d.bidder.key
+  let now := d.after.acctOrEmpty d.bidder.key
+  gone.lamports = 0 ∧ gone.data.size = 0 ∧ gone.owner = systemProgId ∧
+  now.lamports.toNat = before.lamports.toNat + (d.c.acctOrEmpty d.receipt.key).lamports.toNat ∧
+  now = { before with lamports := now.lamports }
 
-/-- 5. No account changes other than the config, the receipt and, when something is paid, the vault and the bidder's
-    token account. The epoch record stays as it is. -/
+/-- 5. No account changes other than the config, the receipt, the bidder's (lamports, sentence 4) and, when something is
+    paid, the vault and the bidder's token account. The epoch record stays as it is. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
-  ∀ k, k ≠ d.config.key → k ≠ d.receipt.key → (d.pay ≠ 0 → k ≠ d.vault.key ∧ k ≠ d.bidderTok.key) →
+  ∀ k, k ≠ d.config.key → k ≠ d.receipt.key → k ≠ d.bidder.key → (d.pay ≠ 0 → k ≠ d.vault.key ∧ k ≠ d.bidderTok.key) →
     d.after.acctOrEmpty k = d.c.acctOrEmpty k
 
 /-- 6. A refused `ClaimQuote` changes nothing. -/

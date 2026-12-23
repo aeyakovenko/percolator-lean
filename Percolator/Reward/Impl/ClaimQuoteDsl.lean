@@ -1,5 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.HandlerClosesForm
 import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
@@ -8,8 +9,8 @@ import Percolator.Reward.Impl.Layout
 /-!
 # Percolator.Reward.Impl.ClaimQuoteDsl
 
-Op 4 `ClaimQuote`, as one declared handler. The receipt is marked closed and SPL Token pays the bidder.
-NOT YET DONE: moving the receipt's lamports to the bidder, with lean-svm's declared close.
+Op 4 `ClaimQuote`, as one declared handler. SPL Token pays the bidder, then the receipt is closed and its lamports go
+to the bidder.
 -/
 
 namespace Percolator.Reward.Handlers
@@ -71,11 +72,6 @@ open Claim in
 
 @[inline] def claimConfigWrites (b : ClaimPlan) : Writes := .put RewOff.pendingClaims b.pending .nil
 
-/-- All 120 bytes of the receipt: the closed mark, then zeros. -/
-@[inline] def claimReceiptWrites : Writes :=
-  .put 0 MAGIC_CLOSED.toUInt64 <| .put 8 0 <| .put 16 0 <| .put 24 0 <| .put 32 0 <| .put 40 0 <| .put 48 0 <|
-  .put 56 0 <| .put 64 0 <| .put 72 0 <| .put 80 0 <| .put 88 0 <| .put 96 0 <| .put 104 0 <| .put 112 0 .nil
-
 open Claim in
 /-- Op 4 (`ClaimQuote`): the bidder takes the quote their bid bought in a settled epoch. Ix data: `[4]`. -/
 @[inline] def claimQuote (_now : UInt64) : LeanSVM.Verify.Handler 2 (Fin 9) 1 ClaimRead ClaimPlan where
@@ -93,11 +89,15 @@ open Claim in
   errAlias := PErr.aliasedAccounts
   read := claimRead
   compute := claimPlan
-  fields := fun i _ _ b => if i = 0 then claimConfigWrites b else claimReceiptWrites
+  fields := fun i _ _ b => if i = 0 then claimConfigWrites b else .nil
   event := fun a _ b => ⟨EVT_CLAIM_QUOTE, a.epochId, a.bid, b.pay, 0⟩
   after := fun a _ b p => if b.pay != 0 then claimTransfer.run a b p else Pure.pure ()
 
+/-- `claimQuote`, then the receipt is closed: the bidder gets its lamports. -/
+@[inline] def claimAndClose (now : UInt64) : LeanSVM.Verify.Handler 2 (Fin 9) 1 ClaimRead ClaimPlan :=
+  (claimQuote now).closes 1 Claim.bidder
+
 def handleClaimQuote (input : Ptr) : SolanaM Unit := do
-  dsl_entry claimQuote LeanSVM.getClockSlot PErr.aliasedAccounts input
+  dsl_entry claimAndClose LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Reward.Handlers

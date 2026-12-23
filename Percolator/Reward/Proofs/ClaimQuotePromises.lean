@@ -19,37 +19,37 @@ open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byt
   byte_of_word)
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
-variable {d : Call} {x : Query.Inputs (Fin 9)} {a : ClaimRead} {b : ClaimPlan}
+variable {d : Call} {x : Query.Inputs (Fin 9)} {a : ClaimRead} {b : ClaimPlan} {c₁ : Chain}
 
-theorem Ran.data (r : Ran d x a b) (i : Fin 9) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
+theorem Ran.data (r : Ran d x a b c₁) (i : Fin 9) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
   congrArg ChainAcct.data (r.saw.acct i)
 
-theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Claim.config ((claimQuote 0).specs[0]'(by decide)).2 :=
+theorem Ran.configSat (r : Ran d x a b c₁) : AccountSpec.Sat x Claim.config ((claimQuote 0).specs[0]'(by decide)).2 :=
   r.sat ((claimQuote 0).specs[0]'(by decide)) (List.getElem_mem (by
     show _ < (claimQuote 0).specs.length
     decide))
 
-theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Claim.epoch ((claimQuote 0).specs[1]'(by decide)).2 :=
+theorem Ran.epochSat (r : Ran d x a b c₁) : AccountSpec.Sat x Claim.epoch ((claimQuote 0).specs[1]'(by decide)).2 :=
   r.sat ((claimQuote 0).specs[1]'(by decide)) (List.getElem_mem (by
     show _ < (claimQuote 0).specs.length
     decide))
 
-theorem Ran.receiptSat (r : Ran d x a b) : AccountSpec.Sat x Claim.receipt ((claimQuote 0).specs[2]'(by decide)).2 :=
+theorem Ran.receiptSat (r : Ran d x a b c₁) : AccountSpec.Sat x Claim.receipt ((claimQuote 0).specs[2]'(by decide)).2 :=
   r.sat ((claimQuote 0).specs[2]'(by decide)) (List.getElem_mem (by
     show _ < (claimQuote 0).specs.length
     decide))
 
-theorem Ran.bidderSat (r : Ran d x a b) : AccountSpec.Sat x Claim.bidder ((claimQuote 0).specs[3]'(by decide)).2 :=
+theorem Ran.bidderSat (r : Ran d x a b c₁) : AccountSpec.Sat x Claim.bidder ((claimQuote 0).specs[3]'(by decide)).2 :=
   r.sat ((claimQuote 0).specs[3]'(by decide)) (List.getElem_mem (by
     show _ < (claimQuote 0).specs.length
     decide))
 
-theorem Ran.vaultSat (r : Ran d x a b) : AccountSpec.Sat x Claim.vault ((claimQuote 0).specs[4]'(by decide)).2 :=
+theorem Ran.vaultSat (r : Ran d x a b c₁) : AccountSpec.Sat x Claim.vault ((claimQuote 0).specs[4]'(by decide)).2 :=
   r.sat ((claimQuote 0).specs[4]'(by decide)) (List.getElem_mem (by
     show _ < (claimQuote 0).specs.length
     decide))
 
-theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
+theorem Ran.injective (r : Ran d x a b c₁) : Function.Injective x.key := by
   have apart := List.pairwise_iff_getElem.mp r.distinct
   intro i j same
   rcases Nat.lt_trichotomy i.val j.val with less | equal | more
@@ -62,13 +62,13 @@ theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
       exact same.symm)).elim
 
 /-- A written record of the program: the same account, with the words in its data. -/
-theorem Ran.written (r : Ran d x a b) {i : Fin 9} {spec : AccountSpec (Fin 9)} (sat : spec.Sat x i)
+theorem Ran.written (r : Ran d x a b c₁) {i : Fin 9} {spec : AccountSpec (Fin 9)} (sat : spec.Sat x i)
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Claim.config, (claimConfigWrites b).words),
-      (x.key Claim.receipt, claimReceiptWrites.words)])
+      (x.key Claim.receipt, [])])
     (notCalled : i ∉ [Claim.vault, Claim.bidderTok]) :
     ∃ old, d.c.accts (x.key i) = some old ∧ d.c.acctOrEmpty (x.key i) = old ∧
-      d.after.accts (x.key i) = some { old with data := patched old.data words } := by
+      c₁.accts (x.key i) = some { old with data := patched old.data words } := by
   obtain ⟨old, found, same, _, _⟩ := r.saw.account sat program
   have free : x.key i ∉ (if b.pay != 0 then [x.key Claim.vault, x.key Claim.bidderTok] else []) := by
     split
@@ -81,19 +81,33 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 9} {spec : AccountSpec (Fin 9)} (
   rw [afterWrites_eq] at after
   exact ⟨old, found, (r.saw.acct i).symm.trans same, after⟩
 
-theorem Ran.configData (r : Ran d x a b) : (x.acct Claim.config).data = d.cfgData d.c := by
+/-- What the close left as it was: an account other than the receipt and the bidder, if its data did not grow. -/
+theorem Ran.past (r : Ran d x a b c₁) {k : Pubkey} (notReceipt : k ≠ d.receipt.key) (notBidder : k ≠ d.bidder.key)
+    (size : (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) :
+    d.after.acctOrEmpty k = c₁.acctOrEmpty k := by
+  have kept := r.closed.others k (r.named.receipt.symm ▸ notReceipt) (r.named.bidder.symm ▸ notBidder)
+    (by
+      unfold Handler.InLimit
+      omega)
+  unfold Chain.acctOrEmpty
+  rw [kept]
+
+theorem Ran.apartKeys (r : Ran d x a b c₁) {i j : Fin 9} (ne : i ≠ j) : x.key i ≠ x.key j :=
+  fun same => ne (r.injective same)
+
+theorem Ran.configData (r : Ran d x a b c₁) : (x.acct Claim.config).data = d.cfgData d.c := by
   rw [r.data, r.named.config]
   rfl
 
-theorem Ran.epochData (r : Ran d x a b) : (x.acct Claim.epoch).data = d.epochData := by
+theorem Ran.epochData (r : Ran d x a b c₁) : (x.acct Claim.epoch).data = d.epochData := by
   rw [r.data, r.named.epoch]
   rfl
 
-theorem Ran.receiptData (r : Ran d x a b) : (x.acct Claim.receipt).data = d.receiptData d.c := by
+theorem Ran.receiptData (r : Ran d x a b c₁) : (x.acct Claim.receipt).data = d.receiptData d.c := by
   rw [r.data, r.named.receipt]
   rfl
 
-theorem Ran.fields (r : Ran d x a b) : a.pot = epQuotePot d.epochData ∧ a.total = epTotalBids d.epochData ∧
+theorem Ran.fields (r : Ran d x a b c₁) : a.pot = epQuotePot d.epochData ∧ a.total = epTotalBids d.epochData ∧
     a.virtBids = epVirtBids d.epochData ∧ a.bid = bidAmount (d.receiptData d.c) ∧
     a.pending = rewPending (d.cfgData d.c) ∧
     a.decimals = byteArrayRead (d.cfgData d.c) RewOff.quoteDecimals.toNat := by
@@ -102,75 +116,41 @@ theorem Ran.fields (r : Ran d x a b) : a.pot = epQuotePot d.epochData ∧ a.tota
   rw [r.configData, r.epochData, r.receiptData]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem Ran.pay (r : Ran d x a b) : b.pay.toNat = d.pay := by
+theorem Ran.pay (r : Ran d x a b c₁) : b.pay.toNat = d.pay := by
   obtain ⟨pot, total, virt, bid, _⟩ := r.fields
   rw [r.priced.pay, pot, total, virt, bid]
   rfl
 
-theorem Ran.paidSome (r : Ran d x a b) : (b.pay != 0) = true ↔ d.pay ≠ 0 := by
+theorem Ran.paidSome (r : Ran d x a b c₁) : (b.pay != 0) = true ↔ d.pay ≠ 0 := by
   rw [bne_iff_ne, ← r.pay]
   exact not_congr UInt64.toNat_inj.symm
 
 def configWords (b : ClaimPlan) : Contract.Words := [(376, b.pending)]
 
-def receiptWords : Contract.Words := claimReceiptWrites.words
-
-theorem Ran.configAfter (r : Ran d x a b) :
+theorem Ran.configAfter (r : Ran d x a b c₁) :
     d.cfgData d.after = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 408 := by
   have words : (claimConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
       rw [words]
       exact List.mem_cons_self ..) (by decide)
+  have notReceipt := r.apartKeys (i := Claim.config) (j := Claim.receipt) (by decide)
+  have notBidder := r.apartKeys (i := Claim.config) (j := Claim.bidder) (by decide)
+  rw [r.named.config, r.named.receipt] at notReceipt
+  rw [r.named.config, r.named.bidder] at notBidder
   rw [r.named.config] at before after
-  have now : d.cfgData d.after = patched old.data (configWords b) := by
-    unfold Call.cfgData Chain.acctOrEmpty
+  have now : c₁.acctOrEmpty d.config.key = { old with data := patched old.data (configWords b) } := by
+    unfold Chain.acctOrEmpty
     rw [after]
-  refine ⟨by rw [now, ← before]; rfl, ?_⟩
+  have closed := r.past notReceipt notBidder (by rw [now, before]; exact patched_size ..)
+  refine ⟨by unfold Call.cfgData; rw [closed, now, before], ?_⟩
   have exact_ := r.configSat.exactSize RewOff.size rfl
   rw [r.configData] at exact_
   exact (ofNat_eq_iff (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (d.fits.2.1 d.config (by simp)))).mp exact_
 
-theorem Ran.receiptAfter (r : Ran d x a b) :
-    d.receiptData d.after = patched (d.receiptData d.c) receiptWords ∧ (d.receiptData d.c).size = 120 := by
-  obtain ⟨old, _, before, after⟩ := r.written r.receiptSat rfl
-    (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (by decide)
-  rw [r.named.receipt] at before after
-  have now : d.receiptData d.after = patched old.data receiptWords := by
-    unfold Call.receiptData Chain.acctOrEmpty
-    rw [after]
-    rfl
-  refine ⟨by rw [now, ← before]; rfl, ?_⟩
-  have exact_ := r.receiptSat.exactSize BidOff.size rfl
-  rw [r.receiptData] at exact_
-  exact (ofNat_eq_iff (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (d.fits.2.1 d.receipt (by simp)))).mp exact_
-
-/-- A closed receipt: the mark, then zeros. -/
-def closed : ByteArray := ⟨⟨u64ToLeBytes MAGIC_CLOSED.toUInt64 ++ List.replicate 112 0⟩⟩
-
-theorem closed_bytes : ∀ i, i < 120 → 4 ≤ i → byteArrayRead closed i = 0 := by decide +kernel
-
-theorem closed_words : ∀ w ∈ receiptWords, byteArrayReadU64 closed w.1.toNat = w.2 := by decide +kernel
-
-theorem receipt_byte (data : ByteArray) (size : data.size = 120) {i : Nat} (hi : i < 120) :
-    byteArrayRead (patched data receiptWords) i = byteArrayRead closed i := by
-  have written : ∀ w ∈ receiptWords, byteArrayReadU64 (patched data receiptWords) w.1.toNat = w.2 := by
-    refine word_patched data _ (by decide) fun w listed => ?_
-    have bounds : ∀ w ∈ receiptWords, w.1.toNat + 8 ≤ 120 := by decide
-    rw [size]
-    exact bounds w listed
-  have covered : ∀ i, i < 120 → ∃ w ∈ receiptWords, w.1.toNat = 8 * (i / 8) := by decide +kernel
-  obtain ⟨w, listed, at_⟩ := covered i hi
-  have closedSize : closed.size = 120 := rfl
-  have off : 8 * (i / 8) + 8 ≤ 120 := by omega
-  have same := byte_of_word (new := patched data receiptWords) (old := closed) (off := 8 * (i / 8))
-    (by omega) (by rw [patched_size, size, closedSize]) (by omega)
-    (by rw [← at_, written w listed, closed_words w listed]) (by omega) (k := i % 8) (Nat.mod_lt _ (by decide))
-  rwa [Nat.div_add_mod] at same
-
 theorem onlyTheBidder : OnlyTheBidder := by
   intro d ok
-  obtain ⟨x, a, b, r⟩ := ran d ok
+  obtain ⟨x, a, b, c₁, r⟩ := ran d ok
   have cfg : (x.acct Claim.config).owner = d.pid := by simpa using (r.configSat.owner).trans r.saw.program
   have epoch : (x.acct Claim.epoch).owner = d.pid := by simpa using (r.epochSat.owner).trans r.saw.program
   have receipt : (x.acct Claim.receipt).owner = d.pid := by simpa using (r.receiptSat.owner).trans r.saw.program
@@ -208,7 +188,7 @@ theorem onlyTheBidder : OnlyTheBidder := by
 
 theorem paysTheShare : PaysTheShare := by
   intro d ok
-  obtain ⟨x, a, b, r⟩ := ran d ok
+  obtain ⟨x, a, b, c₁, r⟩ := ran d ok
   obtain ⟨_, _, _, _, _, decimals⟩ := r.fields
   split
   · next none =>
@@ -219,11 +199,32 @@ theorem paysTheShare : PaysTheShare := by
     rw [r.named.token, r.named.vault, r.named.quoteMint, r.named.bidderTok, r.named.authority, amount,
       decimals] at call
     rw [r.named.quoteMint, r.named.vault, r.named.bidderTok, r.named.authority, amount] at moved
-    exact ⟨call, r.named.token.symm.trans token, moved⟩
+    have kept : ∀ i : Fin 9, i ≠ Claim.receipt → i ≠ Claim.bidder → ∀ key, x.key i = key →
+        (c₁.acctOrEmpty key).data.size = (d.c.acctOrEmpty key).data.size →
+        d.after.acctOrEmpty key = c₁.acctOrEmpty key := by
+      intro i notReceipt notBidder key named size
+      subst named
+      exact r.past (r.named.receipt ▸ r.apartKeys notReceipt) (r.named.bidder ▸ r.apartKeys notBidder) size
+    have source := kept Claim.vault (by decide) (by decide) _ r.named.vault moved.sourceBytes.2.1
+    have destination := kept Claim.bidderTok (by decide) (by decide) _ r.named.bidderTok moved.destinationBytes.2.1
+    refine ⟨call, r.named.token.symm.trans token, ?_⟩
+    constructor
+    · exact moved.source
+    · exact moved.destination
+    · exact moved.allowed
+    all_goals
+      simp only [source, destination]
+      first
+        | exact moved.left
+        | exact moved.arrived
+        | exact moved.sourceBytes
+        | exact moved.sourceByOwner
+        | exact moved.destinationBytes
+        | exact moved.wrapped
 
 theorem owesLess : OwesLess := by
   intro d ok
-  obtain ⟨x, a, b, r⟩ := ran d ok
+  obtain ⟨x, a, b, c₁, r⟩ := ran d ok
   obtain ⟨_, _, _, _, pending, _⟩ := r.fields
   obtain ⟨cfgAfter, cfgSize⟩ := r.configAfter
   have stored : rewPending (d.cfgData d.after) = b.pending := by
@@ -246,40 +247,62 @@ theorem owesLess : OwesLess := by
 
 theorem closesTheReceipt : ClosesTheReceipt := by
   intro d ok
-  obtain ⟨x, a, b, r⟩ := ran d ok
-  obtain ⟨after, size⟩ := r.receiptAfter
-  have size' : (d.receiptData d.after).size = 120 := by rw [after, patched_size, size]
-  have mark : bidMagic (d.receiptData d.after) = MAGIC_CLOSED := by
-    have word : byteArrayReadU64 (patched (d.receiptData d.c) receiptWords) 0 = MAGIC_CLOSED.toUInt64 := by
-      have written : ∀ w ∈ receiptWords,
-          byteArrayReadU64 (patched (d.receiptData d.c) receiptWords) w.1.toNat = w.2 := by
-        refine word_patched _ _ (by decide) fun w listed => ?_
-        have bounds : ∀ w ∈ receiptWords, w.1.toNat + 8 ≤ 120 := by decide
-        rw [size]
-        exact bounds w listed
-      exact written (0, MAGIC_CLOSED.toUInt64) (List.mem_cons_self ..)
-    change byteArrayReadU32 (d.receiptData d.after) 0 = MAGIC_CLOSED
-    rw [after, byteArrayReadU32_eq_u64_toUInt32, word]
-    decide
-  refine ⟨mark, by rw [mark]; decide, size', fun i low high => ?_⟩
-  rw [size'] at high
-  rw [after, receipt_byte _ size high]
-  exact closed_bytes i high low
+  obtain ⟨x, a, b, c₁, r⟩ := ran d ok
+  have unpaid : ∀ i : Fin 9, i ∉ [Claim.vault, Claim.bidderTok] →
+      x.key i ∉ (if b.pay != 0 then [x.key Claim.vault, x.key Claim.bidderTok] else []) := by
+    intro i out listed
+    split at listed
+    · apply out
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at listed ⊢
+      exact listed.imp (fun h => r.injective h) (fun h => r.injective h)
+    · exact List.not_mem_nil listed
+  have bidder : c₁.acctOrEmpty d.bidder.key = d.c.acctOrEmpty d.bidder.key := by
+    rw [← r.named.bidder]
+    refine r.wrote.others _ ?_ (unpaid _ (by decide))
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
+    exact ⟨r.apartKeys (by decide), r.apartKeys (by decide)⟩
+  have receipt : c₁.acctOrEmpty d.receipt.key = d.c.acctOrEmpty d.receipt.key := by
+    obtain ⟨old, _, before, after⟩ := r.written r.receiptSat rfl
+      (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (by decide)
+    rw [r.named.receipt] at before after
+    rw [before]
+    unfold Chain.acctOrEmpty
+    rw [after]
+    rfl
+  have gone := r.closed.gone
+  have lamports := r.closed.lamports
+  have dest := r.closed.dest (by
+    unfold Handler.InLimit
+    rw [r.named.bidder, bidder]
+    omega)
+  rw [r.named.receipt] at gone
+  rw [r.named.bidder, r.named.receipt, bidder, receipt] at lamports
+  rw [r.named.bidder, bidder] at dest
+  have empty : d.after.acctOrEmpty d.receipt.key =
+      { c₁.acctOrEmpty d.receipt.key with owner := Pubkey.zero, lamports := 0, data := ByteArray.empty } := by
+    unfold Chain.acctOrEmpty
+    rw [gone]
+    rfl
+  dsimp only
+  rw [empty]
+  exact ⟨rfl, rfl, rfl, lamports, dest⟩
 
 theorem nothingElseChanges : NothingElseChanges := by
   intro d ok
-  obtain ⟨x, a, b, r⟩ := ran d ok
-  intro k notConfig notReceipt notCalled
-  refine r.wrote.others k ?_ ?_
-  · simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or, r.named.config,
-      r.named.receipt]
-    exact ⟨notConfig, notReceipt⟩
-  · split
-    · next yes =>
-      rw [r.named.vault, r.named.bidderTok]
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
-      exact notCalled (r.paidSome.mp yes)
-    · exact List.not_mem_nil
+  obtain ⟨x, a, b, c₁, r⟩ := ran d ok
+  intro k notConfig notReceipt notBidder notCalled
+  have before : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
+    refine r.wrote.others k ?_ ?_
+    · simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or, r.named.config,
+        r.named.receipt]
+      exact ⟨notConfig, notReceipt⟩
+    · split
+      · next yes =>
+        rw [r.named.vault, r.named.bidderTok]
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+        exact notCalled (r.paidSome.mp yes)
+      · exact List.not_mem_nil
+  rw [r.past notReceipt notBidder (by rw [before]), before]
 
 theorem refusalChangesNothing : RefusalChangesNothing := by
   intro d refused
