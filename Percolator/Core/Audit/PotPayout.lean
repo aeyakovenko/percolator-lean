@@ -12,11 +12,14 @@ Data: the op, then the amount (8 bytes). The dex is only read, so it need not be
 THE KEY HOLDER CAN TAKE THE WHOLE POT AT ANY TIME, also while positions are open and in every state of the market. A
 trader must not count on a pot that has a key.
 
-NOT COVERED: Token-2022 (the old statement of this payment in Token-2022, `PotsExact`, has no successor here).
+Token-2022 is refused (`TokenProgramAllowed`).
 -/
 namespace Percolator.Core.Audit.PotPayout
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core
 open Percolator.Core.Audit.Pots (Pot)
+
+/-- The one condition that refuses Token-2022: the token program is SPL Token. -/
+abbrev TokenProgramAllowed (program : Pubkey) : Prop := program = splTokenProgId
 
 /-- One attempted withdrawal from a pot: any chain, program id, signers and data. Accounts may repeat. The token
     program is SPL Token. -/
@@ -53,7 +56,7 @@ def OnlyTheNamedKey : Prop := ∀ d : Call, d.ok →
     moves it is the real SPL Token. The receiving account need not be yours, so check it before you sign. -/
 def TokensArrive : Prop := ∀ d : Call, d.ok → 0 < d.amount ∧
   d.vault.key = d.dexNow.vaultPda ∧ d.mint.key = d.dexNow.quoteMint ∧
-  d.tokProg.key = splTokenProgId ∧ (d.c.acctOrEmpty d.mint.key).owner = splTokenProgId ∧
+  TokenProgramAllowed d.tokProg.key ∧ (d.c.acctOrEmpty d.mint.key).owner = splTokenProgId ∧
   (∀ k ∈ [d.vault.key, d.destTok.key], IsTokenAccount d.c d.dexNow.quoteMint k) ∧
   (d.funded → tokens d.after d.destTok.key = tokens d.c d.destTok.key + d.amount.toNat ∧
     tokens d.after d.vault.key + d.amount.toNat = tokens d.c d.vault.key)
@@ -102,7 +105,7 @@ def RefusalChangesNothing : Prop := (∀ d : Call, ¬ d.ok → d.after.accts = d
 /-- What the key holder needs. Nothing here speaks of open positions, of the price or of the state of the market. -/
 structure Ready (d : Call) : Prop where
   genuine : IsDex d.c d.pid d.dex.key ∧ IsMarket d.c d.pid d.dex.key d.mkt.key
-  dexTokens : d.vault.key = d.dexNow.vaultPda ∧ d.mint.key = d.dexNow.quoteMint ∧ d.tokProg.key = splTokenProgId
+  dexTokens : d.vault.key = d.dexNow.vaultPda ∧ d.mint.key = d.dexNow.quoteMint ∧ TokenProgramAllowed d.tokProg.key
   yours : d.pot.key d.market = d.auth.key ∧ d.auth.key ∈ d.sg ∧ d.auth.key ≠ Pubkey.zero
   data : 9 ≤ d.ix.size ∧ 0 < d.amount
   distinct : ((d.metas.take 7).map TxAccMeta.key).Nodup
