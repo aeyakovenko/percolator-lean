@@ -1,10 +1,8 @@
-import Percolator.Matchers.Audit.LimitBook
+import Percolator.Matchers.Audit.LimitBookTerms
 import Percolator.LimitBook.FillView
 
 /-!
-# `answer` does what the promise says (`percolator-lean#277`)
-
-`fill` against the promise's `Eligible` and `filled`, and the answers of one request against `Answers`.
+# The price of the model is the price of the promise (`percolator-lean#277`)
 -/
 set_option autoImplicit false
 
@@ -70,8 +68,8 @@ theorem marketPrice_eq (buys : Bool) (mark limit slip : UInt64) (p : Nat) (posit
       all_goals omega
 
 /-- A price that `priceE` gives is the one price of the promise; 0 and a price out of range mean none. -/
-theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : priceE now r o = .ok v) (p : Nat)
-    (positive : 0 < p) (bounded : p ≤ MAX_PRICE.toNat) : Audit.Price now r o p ↔ v.toNat = p := by
+theorem price_iff {now : UInt64} {r : Order} {mark band v : UInt64} (h : priceE now r mark band = .ok v) (p : Nat)
+    (positive : 0 < p) (bounded : p ≤ MAX_PRICE.toNat) : Audit.Price now r mark band p ↔ v.toNat = p := by
   have zero : ∀ x : UInt64, (x = 0) = (x.toNat = 0) := fun x => propext UInt64.toNat_inj.symm
   have none_ : (0 : UInt64).toNat ≠ p := by rw [UInt64.toNat_zero]; omega
   unfold Audit.Price
@@ -86,7 +84,7 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
     have unset' : (r.limit == 0) = false := beq_eq_false_iff_ne.mpr unset
     simp only [unset', Bool.false_eq_true, ↓reduceIte] at h
     have value : (if r.flags &&& BETTER_PRICE ≠ 0 then
-        (if r.buys ≠ 0 then min o.mark r.limit else max o.mark r.limit).toNat else r.limit.toNat) = v.toNat := by
+        (if r.buys ≠ 0 then min mark r.limit else max mark r.limit).toNat else r.limit.toNat) = v.toNat := by
       rw [← h]
       by_cases better : r.flags &&& BETTER_PRICE = 0
       · simp [better]
@@ -107,9 +105,9 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
       rcases stop with s | s
       all_goals simp [s]
     simp only [stop, stop', ↓reduceIte] at h ⊢
-    have trigger : Triggered r o.mark ↔ ((r.flags &&& FIRED) != 0 ||
-        decide (if ((r.kind == STOP) != (r.buys != 0)) = true then o.mark ≤ r.trigger
-          else r.trigger ≤ o.mark)) = true := by
+    have trigger : Triggered r mark ↔ ((r.flags &&& FIRED) != 0 ||
+        decide (if ((r.kind == STOP) != (r.buys != 0)) = true then mark ≤ r.trigger
+          else r.trigger ≤ mark)) = true := by
       unfold Triggered
       rw [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq]
       refine or_congr Iff.rfl ?_
@@ -123,20 +121,20 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
         all_goals simp [buys]
     rw [trigger]
     cases met' : ((r.flags &&& FIRED) != 0 ||
-        decide (if ((r.kind == STOP) != (r.buys != 0)) = true then o.mark ≤ r.trigger else r.trigger ≤ o.mark))
+        decide (if ((r.kind == STOP) != (r.buys != 0)) = true then mark ≤ r.trigger else r.trigger ≤ mark))
     · simp only [met', Bool.not_false, ↓reduceIte, Except.ok.injEq] at h
       subst h
       exact iff_of_false (fun c => Bool.false_ne_true c.1) none_
     · simp only [met', Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-      cases w : mulDivE o.mark o.band 10000 with
+      cases w : mulDivE mark band 10000 with
       | error e => rw [w] at h; cases h
       | ok widest =>
-      cases a : mulDivE o.mark r.param 10000 with
+      cases a : mulDivE mark r.param 10000 with
       | error e => rw [w, a] at h; cases h
       | ok asked =>
       rw [w, a] at h
       injection h with h
-      have slip : (if asked ≤ widest then asked else widest).toNat = min (bps o.mark r.param) (bps o.mark o.band) := by
+      have slip : (if asked ≤ widest then asked else widest).toNat = min (bps mark r.param) (bps mark band) := by
         rw [← mulDivE_ok w, ← mulDivE_ok a]
         split
         · next c => exact (Nat.min_eq_left (UInt64.le_iff_toNat_le.mp c)).symm
@@ -151,9 +149,9 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
     rw [Bool.or_eq_false_iff, beq_eq_false_iff_ne, beq_eq_false_iff_ne]
     exact not_or.mp stop
   simp only [stop, stop', Bool.false_eq_true, ↓reduceIte] at h ⊢
-  have market : ∀ buys : Bool, (p = marketPrice buys o.mark r.limit 0 ↔
-      (marketPriceOf buys o.mark r.limit 0).toNat = p) := fun buys =>
-    eq_comm.trans (marketPrice_eq buys o.mark r.limit 0 p positive bounded)
+  have market : ∀ buys : Bool, (p = marketPrice buys mark r.limit 0 ↔
+      (marketPriceOf buys mark r.limit 0).toNat = p) := fun buys =>
+    eq_comm.trans (marketPrice_eq buys mark r.limit 0 p positive bounded)
   by_cases trail : r.kind = TRAILING
   · simp only [trail, beq_self_eq_true, ↓reduceIte] at h ⊢
     by_cases unset : r.trigger = 0 ∨ r.param = 0
@@ -176,9 +174,9 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
       rw [st] at h
       injection h with h
       have size := stepE_ok st
-      have trigger : Triggered r o.mark ↔ ((r.flags &&& FIRED) != 0 ||
-          (if (r.buys != 0) = true then decide (r.trigger ≤ o.mark) && decide (step ≤ o.mark - r.trigger)
-            else decide (step < r.trigger) && decide (o.mark ≤ r.trigger - step))) = true := by
+      have trigger : Triggered r mark ↔ ((r.flags &&& FIRED) != 0 ||
+          (if (r.buys != 0) = true then decide (r.trigger ≤ mark) && decide (step ≤ mark - r.trigger)
+            else decide (step < r.trigger) && decide (mark ≤ r.trigger - step))) = true := by
         unfold Triggered
         have no1 : r.kind ≠ STOP := by rw [trail]; decide
         have no2 : r.kind ≠ TAKE := by rw [trail]; decide
@@ -203,22 +201,22 @@ theorem price_iff {now : UInt64} {r : Order} {o : Offer} {v : UInt64} (h : price
           simp only [buys, ne_eq, not_false_eq_true, ↓reduceIte, buys', Bool.and_eq_true, decide_eq_true_eq]
           constructor
           · intro c
-            have above : r.trigger.toNat ≤ o.mark.toNat := by omega
-            have sub : (o.mark - r.trigger).toNat = o.mark.toNat - r.trigger.toNat :=
+            have above : r.trigger.toNat ≤ mark.toNat := by omega
+            have sub : (mark - r.trigger).toNat = mark.toNat - r.trigger.toNat :=
               UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr above)
             simp only [le_nat, sub]
             omega
           · intro c
-            have above : r.trigger.toNat ≤ o.mark.toNat := UInt64.le_iff_toNat_le.mp c.1
-            have sub : (o.mark - r.trigger).toNat = o.mark.toNat - r.trigger.toNat :=
+            have above : r.trigger.toNat ≤ mark.toNat := UInt64.le_iff_toNat_le.mp c.1
+            have sub : (mark - r.trigger).toNat = mark.toNat - r.trigger.toNat :=
               UInt64.toNat_sub_of_le _ _ c.1
             simp only [le_nat, sub] at c
             omega
       have has : r.trigger ≠ 0 ∧ r.param ≠ 0 := not_or.mp unset
       rw [trigger, ← h]
       cases met : ((r.flags &&& FIRED) != 0 ||
-          (if (r.buys != 0) = true then decide (r.trigger ≤ o.mark) && decide (step ≤ o.mark - r.trigger)
-            else decide (step < r.trigger) && decide (o.mark ≤ r.trigger - step)))
+          (if (r.buys != 0) = true then decide (r.trigger ≤ mark) && decide (step ≤ mark - r.trigger)
+            else decide (step < r.trigger) && decide (mark ≤ r.trigger - step)))
       · simp only [Bool.false_eq_true, ↓reduceIte]
         exact iff_of_false (fun c => c.2.2.1) none_
       · simp only [↓reduceIte, market]

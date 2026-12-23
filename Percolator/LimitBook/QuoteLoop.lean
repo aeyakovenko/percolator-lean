@@ -8,7 +8,6 @@ set_option autoImplicit false
 namespace Percolator.LimitBook
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk LeanSVM.Verify.StepHandler Percolator
   LeanSVM.Verify.HandlerContract
-open Percolator.LimitBook.Audit
 
 /-! ## The best order as one number -/
 
@@ -201,9 +200,9 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
     let r := Order.readBytesAt book (orderAt i)
     let k := if r.link.toUInt64 < 8 then r.link.toUInt64 else i
     let capped := capQ r row
-    let filled := filledBy now p r (Spec.asOffer row (if row.qty <= capped then row.qty else capped))
+    let filled := filledBy now p r (if row.qty <= capped then row.qty else capped)
       (Order.readBytesAt book (orderAt k)) (r.link.toUInt64 < 8 && r.link.toUInt64 != i)
-    ∃ post, fillAt d item (d + quoteAt) now i s = .ok true post ∧
+    ∃ post, fillAt d item (d + quoteAt) now i s = .ok () post ∧
       Stepped d book (DslLifecycle.applyWordsBytes book (filled.words (orderAt i) (orderAt k) quoteAt)) s post := by
   intro r k capped filled
   have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp below
@@ -216,28 +215,27 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
   have can := (gateQ_iff gated p.toNat).mpr ⟨rfl, some_⟩
   have gives : capQ r row ≠ 0 := by
     obtain ⟨_, _, rem, _, _, reduce, _, _, price_, _, _, _, whole, slice⟩ := can
-    exact (capQ_ne _ row).mpr ⟨capFor_ne rem price_ reduce, whole, slice⟩
+    exact (capQ_ne _ row).mpr ⟨mostFor_ne rem price_ reduce, whole, slice⟩
   have most : capped ≤ capOf r := by
     change capQ r row ≤ capOf r
     rw [capQ_value r row gives, capOf_eq]
-    unfold Spec.capFor
+    unfold Audit.mostFor
     split
-    · change (if cap r ≤ row.makerContracts then cap r else row.makerContracts) ≤ cap r
+    · change (if Audit.cap r ≤ row.makerContracts then Audit.cap r else row.makerContracts) ≤ Audit.cap r
       split
       · exact UInt64.le_refl _
       · next gt =>
-        have : ¬ (cap r).toNat ≤ row.makerContracts.toNat := fun c => gt (UInt64.le_iff_toNat_le.mpr c)
+        have : ¬ (Audit.cap r).toNat ≤ row.makerContracts.toNat := fun c => gt (UInt64.le_iff_toNat_le.mpr c)
         exact UInt64.le_iff_toNat_le.mpr (by omega)
     · exact UInt64.le_refl _
-  have taken : (if (Spec.asOffer row (if row.qty <= capped then row.qty else capped)).maxQty <= capOf r then
-        (Spec.asOffer row (if row.qty <= capped then row.qty else capped)).maxQty else capOf r) =
+  have taken : (if (if row.qty <= capped then row.qty else capped) <= capOf r then
+        (if row.qty <= capped then row.qty else capped) else capOf r) =
       (if row.qty <= capped then row.qty else capped) := by
     refine ite_eq_left ?_
-    change (if row.qty <= capped then row.qty else capped) ≤ capOf r
     split
     · next le => exact UInt64.le_trans le most
     · exact most
-  have done := finish room m size now i quoteAt p (Spec.asOffer row (if row.qty <= capped then row.qty else capped))
+  have done := finish room m size now i quoteAt p (if row.qty <= capped then row.qty else capped)
     below quoteIn (r.kind == TWAP) rfl
   dsimp only at done
   rw [taken] at done
@@ -304,7 +302,7 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
           SolanaM.require (found != 0) noMatchingOrder
           let i := 8 - ((found - 1) &&& 15)
           SolanaM.require (i < 8) Percolator.PErr.invalidParams
-          let _ ← fillAt d (ix + at_) (d + (16 + 16 * j)) now i : SolanaM Unit) s
+          fillAt d (ix + at_) (d + (16 + 16 * j)) now i : SolanaM Unit) s
       else .err PErr.invalidParams s := by
     unfold answerRow
     simp only [item, quote, Bind.bind, SolanaM.bind, w.takerBuys, w.qty, w.mark, SolanaM.require]

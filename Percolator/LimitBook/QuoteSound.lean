@@ -1,4 +1,5 @@
 import Percolator.LimitBook.QuoteModel
+import Percolator.LimitBook.FillAnswers
 
 /-!
 # The answer of the model is the promise's `Answer`
@@ -47,8 +48,8 @@ theorem openQ_iff (now : UInt64) (r : Order) (a : MatcherRow) : openQ now r a = 
 /-- What `capQ` caps the order's amount to. -/
 theorem capped_eq (r : Order) (a : MatcherRow) :
     (if (r.flags &&& REDUCE_ONLY) != 0 then (if capOf r <= a.makerContracts then capOf r else a.makerContracts)
-      else capOf r) = Spec.capFor r a := by
-  unfold Spec.capFor
+      else capOf r) = mostFor r a := by
+  unfold mostFor
   rw [capOf_eq]
   by_cases reduce : r.flags &&& REDUCE_ONLY = 0
   · simp [reduce]
@@ -57,17 +58,17 @@ theorem capped_eq (r : Order) (a : MatcherRow) :
 
 /-- `capQ` is 0 exactly when the order gives nothing, else it is `capFor`. -/
 theorem capQ_ne (r : Order) (a : MatcherRow) : capQ r a ≠ 0 ↔
-    Spec.capFor r a ≠ 0 ∧ (r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ Spec.capFor r a = cap r) ∧
-      (r.kind = TWAP → Spec.capFor r a ≤ a.qty) := by
+    mostFor r a ≠ 0 ∧ (r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ mostFor r a = cap r) ∧
+      (r.kind = TWAP → mostFor r a ≤ a.qty) := by
   unfold capQ
   dsimp only
   rw [capped_eq, capOf_eq]
-  have whole : ((r.flags &&& ALL_OR_NOTHING) != 0 && !(cap r <= a.qty && Spec.capFor r a == cap r)) = true ↔
-      ¬(r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ Spec.capFor r a = cap r) := by
+  have whole : ((r.flags &&& ALL_OR_NOTHING) != 0 && !(cap r <= a.qty && mostFor r a == cap r)) = true ↔
+      ¬(r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ mostFor r a = cap r) := by
     rw [Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true, decide_eq_true_eq,
       beq_iff_eq, Classical.not_imp]
-  have slice : (r.kind == TWAP && a.qty < Spec.capFor r a) = true ↔
-      ¬(r.kind = TWAP → Spec.capFor r a ≤ a.qty) := by
+  have slice : (r.kind == TWAP && a.qty < mostFor r a) = true ↔
+      ¬(r.kind = TWAP → mostFor r a ≤ a.qty) := by
     rw [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Classical.not_imp]
     refine and_congr Iff.rfl ?_
     rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
@@ -81,7 +82,7 @@ theorem capQ_ne (r : Order) (a : MatcherRow) : capQ r a ≠ 0 ↔
       exact ⟨fun h => ⟨h, Classical.not_not.mp (mt whole.mpr c), Classical.not_not.mp (mt slice.mpr d)⟩,
         fun h => h.1⟩
 
-theorem capQ_value (r : Order) (a : MatcherRow) (some_ : capQ r a ≠ 0) : capQ r a = Spec.capFor r a := by
+theorem capQ_value (r : Order) (a : MatcherRow) (some_ : capQ r a ≠ 0) : capQ r a = mostFor r a := by
   unfold capQ at some_ ⊢
   dsimp only at some_ ⊢
   rw [capped_eq] at some_ ⊢
@@ -92,9 +93,9 @@ theorem capQ_value (r : Order) (a : MatcherRow) (some_ : capQ r a ≠ 0) : capQ 
   next c d => rw [ite_eq_right c, ite_eq_right d]
 
 /-- An order whose price is ready gives at least 1, unless "only reduce" finds no position. -/
-theorem capFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left : r.remaining ≠ 0)
-    (price : Audit.Price now r (Spec.asOffer a a.qty) p)
-    (reduce : r.flags &&& REDUCE_ONLY ≠ 0 → Spec.Closes r a) : Spec.capFor r a ≠ 0 := by
+theorem mostFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left : r.remaining ≠ 0)
+    (price : Audit.Price now r a.mark a.bandBps p)
+    (reduce : r.flags &&& REDUCE_ONLY ≠ 0 → Closes r a) : mostFor r a ≠ 0 := by
   have nonzero : cap r ≠ 0 := by
     unfold cap
     split
@@ -111,7 +112,7 @@ theorem capFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left : 
       · exact trigger
       · exact left
     · exact left
-  unfold Spec.capFor
+  unfold mostFor
   split
   · next flagged =>
     have held := (reduce flagged).2
@@ -125,7 +126,7 @@ theorem capFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left : 
 
 /-- The check of the model is the promise's `CanAnswer`. -/
 theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now r a = .ok v) (p : Nat) :
-    Spec.CanAnswer now r a p ↔ v.toNat = p ∧ v ≠ 0 := by
+    CanAnswer now r a p ↔ v.toNat = p ∧ v ≠ 0 := by
   have opened := openQ_iff now r a
   have zero : ∀ x : UInt64, (x = 0) = (x.toNat = 0) := fun x => propext UInt64.toNat_inj.symm
   unfold gateQ at h
@@ -138,14 +139,14 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
     cases isOpen
   simp only [isOpen, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
   obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8⟩ := opened.mp isOpen
-  cases priced : priceE now r (Spec.asOffer a a.qty) with
+  cases priced : priceE now r a.mark a.bandBps with
   | error e => rw [priced] at h; cases h
   | ok price =>
   rw [priced] at h
   change (if (price == 0 || decide (price > MAX_PRICE)) = true then _ else _) = _ at h
-  have inRange : ∀ p, 0 < p → p ≤ MAX_PRICE.toNat → Audit.Price now r (Spec.asOffer a a.qty) p → price.toNat = p :=
+  have inRange : ∀ p, 0 < p → p ≤ MAX_PRICE.toNat → Audit.Price now r a.mark a.bandBps p → price.toNat = p :=
     fun p a b c => (price_iff priced p a b).mp c
-  have out_ : (price == 0 || decide (price > MAX_PRICE)) = true → ¬Spec.CanAnswer now r a p := by
+  have out_ : (price == 0 || decide (price > MAX_PRICE)) = true → ¬CanAnswer now r a p := by
     intro out c
     have pos : 0 < p := c.2.2.2.2.2.2.2.2.2.1
     have most : p ≤ MAX_PRICE.toNat := c.2.2.2.2.2.2.2.2.2.2.1
@@ -169,7 +170,7 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
   have bounded : price.toNat ≤ MAX_PRICE.toNat := by
     have : ¬ MAX_PRICE.toNat < price.toNat := fun c => out.2 (UInt64.lt_iff_toNat_lt.mpr c)
     omega
-  have meets : Audit.Price now r (Spec.asOffer a a.qty) price.toNat := (price_iff priced _ positive bounded).mpr rfl
+  have meets : Audit.Price now r a.mark a.bandBps price.toNat := (price_iff priced _ positive bounded).mpr rfl
   have away : (if a.mark ≤ price then price - a.mark else a.mark - price).toNat =
       (price.toNat - a.mark.toNat) + (a.mark.toNat - price.toNat) := by
     split
@@ -208,15 +209,15 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
     subst h
     refine iff_of_false (fun c => ?_) (fun c => c.2 rfl)
     obtain ⟨_, _, rem, _, _, reduce, _, _, price_, _, _, _, whole, slice⟩ := c
-    exact (capQ_ne r a).mpr ⟨capFor_ne rem price_ reduce, whole, slice⟩ none
+    exact (capQ_ne r a).mpr ⟨mostFor_ne rem price_ reduce, whole, slice⟩ none
   rw [ite_eq_right (fun c => none (beq_iff_eq.mp c))] at h
   injection h with h
   subst h
   obtain ⟨given, whole, slice⟩ := (capQ_ne r a).mp none
-  have closes : r.flags &&& REDUCE_ONLY ≠ 0 → Spec.Closes r a := by
+  have closes : r.flags &&& REDUCE_ONLY ≠ 0 → Closes r a := by
     intro flagged
     refine ⟨c6 flagged, ?_⟩
-    unfold Spec.capFor at given
+    unfold mostFor at given
     rw [ite_eq_left flagged] at given
     change (if cap r ≤ a.makerContracts then cap r else a.makerContracts) ≠ 0 at given
     refine UInt64.lt_iff_toNat_lt.mpr ?_
@@ -240,7 +241,7 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
 theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j : Nat) (small : j < 8)
     (size : book.size = 896) (s : Orders) (agree : ∀ n < 8, (view book).order n = s n)
     (ran : answerQ now a (16 + 16 * UInt64.ofNat j) book = .ok new) :
-    ∃ q s', Spec.Answer now s a q s' ∧ new.size = 896 ∧ (∀ n < 8, (view new).order n = s' n) ∧
+    ∃ q s', Answer now s a q s' ∧ new.size = 896 ∧ (∀ n < 8, (view new).order n = s' n) ∧
       (∀ n < 8, (view new).quote n = if n = j then q else (view book).quote n) ∧
       byteArrayReadU32 new 0 = byteArrayReadU32 book 0 ∧ (view new).head = (view book).head := by
   unfold answerQ at ran
@@ -248,9 +249,10 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
   · simp only [good, Bool.not_false, ↓reduceIte] at ran
     cases ran
   simp only [good, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ran
-  have asked : 0 < a.qty := by
+  have formed : a.takerBuys ≤ 1 ∧ 0 < a.qty ∧ 0 < a.mark := by
     simp only [Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt] at good
-    exact good.1.2
+    exact ⟨good.1.1, good.1.2, good.2⟩
+  have asked := formed.2.1
   -- the eight orders, as the promise has them
   have at_ : ∀ n < 8, Order.readBytesAt book (orderAt (UInt64.ofNat n)) = s n := fun n hn => agree n hn
   cases found : bestE a.takerBuys (fun n => gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat n))) a) 8 with
@@ -293,12 +295,12 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     change _ = Order.readBytesAt book (orderAt (UInt64.ofNat _))
     rw [UInt64.ofNat_toNat]
   rw [t_] at ran
-  have eligible : Spec.CanAnswer now (s i.toNat) a best.2.toNat := (gateQ_iff gate _).mpr ⟨rfl, none⟩
+  have eligible : CanAnswer now (s i.toNat) a best.2.toNat := (gateQ_iff gate _).mpr ⟨rfl, none⟩
   have gives : capQ (s i.toNat) a ≠ 0 := by
     obtain ⟨_, _, rem, _, _, reduce, _, _, price_, _, _, _, whole, slice⟩ := eligible
-    exact (capQ_ne _ a).mpr ⟨capFor_ne rem price_ reduce, whole, slice⟩
+    exact (capQ_ne _ a).mpr ⟨mostFor_ne rem price_ reduce, whole, slice⟩
   have capValue := capQ_value _ a gives
-  generalize odef : Spec.asOffer a (if a.qty <= capQ (s i.toNat) a then a.qty else capQ (s i.toNat) a) = o at ran
+  generalize odef : (if a.qty <= capQ (s i.toNat) a then a.qty else capQ (s i.toNat) a) = o at ran
   have apart : (decide ((s i.toNat).link.toUInt64 < 8) && (s i.toNat).link.toUInt64 != i) = true → k ≠ i := by
     intro c
     rw [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at c
@@ -316,8 +318,8 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     ((s i.toNat).link.toUInt64 < 8 && (s i.toNat).link.toUInt64 != i) = f at ran quotes orders same
   have price_ : f.price = best.2 := by rw [← fdef]; rfl
   -- what the order gives is at most what it has
-  have within : Spec.capFor (s i.toNat) a ≤ cap (s i.toNat) := by
-    unfold Spec.capFor
+  have within : mostFor (s i.toNat) a ≤ cap (s i.toNat) := by
+    unfold mostFor
     split
     · change (if cap (s i.toNat) ≤ a.makerContracts then cap (s i.toNat) else a.makerContracts) ≤ _
       split
@@ -326,22 +328,22 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
         have : ¬ (cap (s i.toNat)).toNat ≤ a.makerContracts.toNat := fun c => gt (UInt64.le_iff_toNat_le.mpr c)
         exact UInt64.le_iff_toNat_le.mpr (by omega)
     · exact UInt64.le_refl _
-  have qty_ : f.qty = min a.qty (Spec.capFor (s i.toNat) a) := by
-    have o_ : o.maxQty = min a.qty (Spec.capFor (s i.toNat) a) := by
+  have qty_ : f.qty = min a.qty (mostFor (s i.toNat) a) := by
+    have o_ : o = min a.qty (mostFor (s i.toNat) a) := by
       rw [← odef, ← capValue]
       rfl
-    have fq : f.qty = if o.maxQty ≤ capOf (s i.toNat) then o.maxQty else capOf (s i.toNat) := by rw [← fdef]; rfl
-    have small_ : o.maxQty ≤ capOf (s i.toNat) := by
+    have fq : f.qty = if o ≤ capOf (s i.toNat) then o else capOf (s i.toNat) := by rw [← fdef]; rfl
+    have small_ : o ≤ capOf (s i.toNat) := by
       rw [o_, capOf_eq]
       refine UInt64.le_trans ?_ within
-      change (if a.qty ≤ Spec.capFor (s i.toNat) a then a.qty else Spec.capFor (s i.toNat) a) ≤ _
+      change (if a.qty ≤ mostFor (s i.toNat) a then a.qty else mostFor (s i.toNat) a) ≤ _
       split
       · assumption
       · exact UInt64.le_refl _
     rw [fq, ite_eq_left small_, o_]
   have qtyNonzero : f.qty ≠ 0 := by
     rw [qty_]
-    change (if a.qty ≤ Spec.capFor (s i.toNat) a then a.qty else Spec.capFor (s i.toNat) a) ≠ 0
+    change (if a.qty ≤ mostFor (s i.toNat) a then a.qty else mostFor (s i.toNat) a) ≠ 0
     split
     · intro c
       rw [c] at asked
@@ -351,7 +353,8 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
   have newSize : new.size = 896 := by rw [← ran, DslLifecycle.applyWordsBytes_size, size]
   refine ⟨{ price := f.price, qty := f.qty }, filled now s i.toNat f.qty, ?_, newSize, fun n hn => ?_,
     fun n hn => ?_, marker, head⟩
-  · refine ⟨i.toNat, i8, price_.symm ▸ eligible, fun m hm p c => ?_, qty_, qtyNonzero, rfl⟩
+  · refine ⟨formed.1, formed.2.1, formed.2.2, i.toNat, i8, price_.symm ▸ eligible, fun m hm p c => ?_, qty_,
+      qtyNonzero, rfl⟩
     obtain ⟨w, gate'⟩ := all m hm
     have asked_ : gateQ now (s m) a = .ok w := by
       rw [← at_ m hm]
@@ -359,10 +362,10 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     obtain ⟨value, nonzero⟩ := (gateQ_iff asked_ p).mp c
     have beaten := least m hm w gate' nonzero
     have priceNat : (f.price).toNat = best.2.toNat := by rw [price_]
-    change ¬Spec.Better a.takerBuys p f.price.toNat ∧ (p = f.price.toNat → i.toNat ≤ m)
+    change ¬Better a.takerBuys p f.price.toNat ∧ (p = f.price.toNat → i.toNat ≤ m)
     rw [priceNat, ← value]
     refine ⟨fun better => beaten.1 ?_, fun eq => beaten.2 (UInt64.toNat_inj.mp eq)⟩
-    unfold Spec.Better at better
+    unfold Better at better
     unfold BetterU
     split at better <;> rename_i side
     · rw [ite_eq_left side]; exact UInt64.lt_iff_toNat_lt.mpr better

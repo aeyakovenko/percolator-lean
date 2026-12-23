@@ -3,6 +3,7 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Svm.AccountsMacro
 import Percolator.LimitBook
+import Percolator.Matchers.Audit.LimitBookTerms
 
 /-!
 # Promises of the Limit order book (`percolator-lean#277`)
@@ -13,27 +14,34 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
    program, naming a real DEX of a Percolator program. It starts with no orders.
 2. Only the owner places and cancels. The owner can always cancel one order or all.
 3. Placing writes exactly the order asked for, breaks the old link of that slot and ties the new one both ways.
-4. A fill happens only while the transaction runs, at top level, `TradeWithMatcher` of the Percolator program named
-   at `InitBook`, naming this DEX, this book and a portfolio of the book's owner that names this book. The taker can
-   be anybody. This does NOT show who called this program directly: that Percolator's Core is the only program that
-   can do so inside that instruction is read in Core's code, not proved.
-5. A fill never gives a worse price than the order's limit and never takes more than the order has, over all fills
-   together. This holds whatever the request says.
-6. Expiry, trigger, TWAP interval and the price of an order without a limit hold for the time, the mark and the band
-   IN THE REQUEST. They are as good as what Percolator's Core writes there.
-7. A TWAP order is taken only by an offer that takes the whole slice, so nobody can restart its waiting time with a
-   small fill.
-8. Each offer is answered by the first order that fits. A linked order loses as much as was filled. Nothing else
-   changes. With equal sizes the partner is gone after a full fill; with unequal sizes the rest of the larger one stays
-   live, without a link.
+4. My orders are used up only by a trade of my portfolio. A quote is given only while the transaction runs, at top
+   level, `TradeWithMatcher` of the Percolator program named at `InitBook`, naming this DEX, this book and, as the
+   maker's, a portfolio of the book's owner that names this book. The taker can be anybody.
+   PRICE: a program that calls `TradeWithMatcher` itself cannot trade with a book. This does NOT show who called
+   this program directly: that Percolator's Core is the only program that can do so inside that instruction is read
+   in Core's code, not proved.
+5. A quote never gives a worse price than the order's limit and never takes more than the order has, over all
+   quotes together. This holds whatever the request says.
+6. Expiry and TWAP interval are checked against Solana's clock. Trigger and the price of an order without a limit
+   hold for the mark and the band IN THE REQUEST. They are as good as what Percolator's Core writes there.
+7. A TWAP order is taken only by a row that takes the whole slice, so nobody can restart its waiting time with a
+   small fill. An all-or-nothing order is taken whole.
+8. Each row is answered by ONE order: of all that can, the one with the best price for the taker, at equal prices
+   the lowest slot. The rest of the row is not taken from a second order. A linked order loses as much as was
+   filled. Nothing else changes. With equal sizes the partner is gone after a full fill; with unequal sizes the rest
+   of the larger one stays live, without a link.
+   WARNING: a small order at the best price gives a small fill, although a bigger order behind it could have filled
+   everything.
 9. Without the owner's signature no order appears, grows or changes its terms; only a trailing order's watermark
    moves, and only towards a better price. Anybody may move it, with a fresh price; a price of 0 is no price.
 10. Links are always mutual. Owner, Percolator program and DEX of a book never change.
-11. A book cannot be paused: nobody can stop fills of a book, the owner stops an order by cancelling it.
+11. A book cannot be paused: nobody can stop quotes of a book, the owner stops an order by cancelling it.
+12. An order marked "only reduce" trades only against the owner's position in that market, and at most as much.
+    WARNING: the position is what Core writes in the request. The book cannot check it.
 
 Limits of the statements:
 - In a history (`Reached`, `HistoryPath`) the data of the instructions account may change to anything between two
-  entries (`lean-svm#197`). So the history sentences cover fills with every content of that account.
+  entries (`lean-svm#197`). So the history sentences cover quotes with every content of that account.
 - That the instructions account says what runs is Solana's work; lean-svm's model does not tie it to the call.
 - An owner's signature that another program passes on counts as the owner's signature: a called instruction is an
   entry of the history with its own signers (`EntryStep`). This program calling itself is not covered.
@@ -44,34 +52,18 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Audit
 open LeanSVM LeanSVM.Math LeanSVM.Verify Percolator Percolator.LimitBook
 
-/-- The eight orders of a book, by slot. -/
-abbrev Orders := Nat → Order
-
-structure Book where
-  head  : Head
-  order : Orders
-  quote : Nat → Quote
-
-def view (data : ByteArray) : Book :=
-  ⟨Head.readBytesAt data 0, fun i => Order.readBytesAt data (256 + 80 * UInt64.ofNat i),
-   fun j => Quote.readBytesAt data (16 + 16 * UInt64.ofNat j)⟩
-
-def empty : Order := Order.readBytesAt ByteArray.empty 0
-
-def set (s : Orders) (i : Nat) (o : Order) : Orders := fun k => if k = i then o else s k
-
 def IsBook (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid 896 Head.marker
 
 /-! ### Calls -/
 
 accounts InitAcc := book, owner, percolator, dex
 accounts OwnerAcc := book, owner
-accounts FillAcc := book, sysvar, portfolio
+accounts QuoteAcc := book, portfolio, sysvar
 accounts CrankAcc := book, market
 
 svm_call Init accounts InitAcc entry entry opcode 0
 svm_call Place accounts OwnerAcc entry entry opcode 1
-svm_call Fill accounts FillAcc entry entry opcode 2
+svm_call Quote accounts QuoteAcc entry entry opcode 2
 svm_call Cancel accounts OwnerAcc entry entry opcode 3
 svm_call CancelAll accounts OwnerAcc entry entry opcode 4
 svm_call Crank accounts CrankAcc entry entry opcode 5
@@ -186,105 +178,15 @@ def Crank.Effect (d : Crank) : Prop :=
   OnlyOrders d.book.old.data d.book.new.data
     (set s d.slot { s d.slot with trigger := followed (s d.slot) d.mkt.markPrice })
 
-/-! ### Fill -/
+/-! ### Quote -/
 
-def takerBuys (o : Offer) : Bool := (o.mode != 1 && o.takerLong != 0) || (o.mode == 1 && o.takerLong == 0)
-
-/-- Basis points of the mark, rounded down: the widest move that the market allows, or an order's slippage. -/
-def bps (mark b : UInt64) : Nat := mark.toNat * b.toNat / 10000
-
-/-- The price of a market order: the mark, moved against the maker by the slippage, but not past the maker's limit
-if the mark itself is inside the limit. 0 means: no price. -/
-def marketPrice (buys : Bool) (mark limit : UInt64) (slip : Nat) : Nat :=
-  let raw := if buys then mark.toNat + slip else if slip < mark.toNat then mark.toNat - slip else 1
-  if limit = 0 then raw
-  else if buys then (if raw ≤ limit.toNat then raw else if mark ≤ limit then limit.toNat else 0)
-  else (if limit.toNat ≤ raw then raw else if limit ≤ mark then limit.toNat else 0)
-
-/-- Has a stop, take-profit or trailing order been triggered by this price, now or before? The first fill marks the
-order (`FIRED`), however small: the price condition was met then, and what is left trades at later prices, also if the
-price goes back. A price that met the condition while nobody filled is not remembered. -/
-def Triggered (r : Order) (mark : UInt64) : Prop :=
-  r.flags &&& FIRED ≠ 0 ∨
-  if r.kind = STOP then (if r.buys ≠ 0 then r.trigger ≤ mark else mark ≤ r.trigger)
-  else if r.kind = TAKE then (if r.buys ≠ 0 then mark ≤ r.trigger else r.trigger ≤ mark)
-  else
-    let step := (r.trigger.toNat * r.param.toNat + 9999) / 10000
-    if r.buys ≠ 0 then r.trigger.toNat + step ≤ mark.toNat
-    else step < r.trigger.toNat ∧ mark.toNat ≤ r.trigger.toNat - step
-
-/-- The price at which order `r` trades with offer `o`, if its kind is ready. -/
-def Price (now : UInt64) (r : Order) (o : Offer) (p : Nat) : Prop :=
-  let buys := r.buys ≠ 0
-  let widest := bps o.mark o.band
-  if r.kind = LIMIT then
-    r.limit ≠ 0 ∧ p = if r.flags &&& BETTER_PRICE ≠ 0 then
-      (if buys then min o.mark r.limit else max o.mark r.limit).toNat else r.limit.toNat
-  else if r.kind = STOP ∨ r.kind = TAKE then
-    Triggered r o.mark ∧ p = marketPrice buys o.mark r.limit (min (bps o.mark r.param) widest)
-  else if r.kind = TRAILING then
-    r.trigger ≠ 0 ∧ r.param ≠ 0 ∧ Triggered r o.mark ∧ p = marketPrice buys o.mark r.limit 0
-  else
-    r.kind = TWAP ∧ r.trigger ≠ 0 ∧ (r.lastFill = 0 ∨ r.lastFill.toNat + r.param.toNat ≤ now.toNat) ∧
-    p = marketPrice buys o.mark r.limit 0
-
-/-- The most that one fill may take: a TWAP order gives one slice. -/
-def cap (r : Order) : UInt64 := if r.kind = TWAP then min r.trigger r.remaining else r.remaining
-
-/-- Order `r` can answer offer `o` at price `p`. -/
-def Eligible (now : UInt64) (r : Order) (o : Offer) (p : Nat) : Prop :=
-  r.active ≠ 0 ∧ r.market = o.market ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
-  (r.buys ≠ 0) ≠ takerBuys o ∧
-  (r.flags &&& REDUCE_ONLY ≠ 0 → o.mode = 1) ∧
-  (r.flags &&& NOT_IN_RAMP ≠ 0 → o.market_ &&& 3 = 0) ∧
-  (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ o.mark else o.mark ≤ r.limit)) ∧
-  Price now r o p ∧ 0 < p ∧ p ≤ MAX_PRICE.toNat ∧
-  -- within the market's band, unless the taker named a limit on a close or netted trade
-  (¬((o.mode = 1 ∨ o.mode = 4) ∧ o.takerLimit ≠ 0) → (p - o.mark.toNat) + (o.mark.toNat - p) ≤ bps o.mark o.band) ∧
-  (o.takerLimit ≠ 0 → if takerBuys o then p ≤ o.takerLimit.toNat else o.takerLimit.toNat ≤ p) ∧
-  -- all-or-nothing orders and TWAP slices are taken whole
-  (r.flags &&& ALL_OR_NOTHING ≠ 0 ∨ r.kind = TWAP → cap r ≤ o.maxQty)
-
-/-- The orders after `q` of order `i` is filled. A linked order of the same market gives up as much. -/
-def filled (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) : Orders :=
-  let r := s i
-  let left := r.remaining - q
-  let fires := left ≠ 0 ∧ (r.kind = STOP ∨ r.kind = TAKE ∨ r.kind = TRAILING)
-  let r' : Order :=
-    { r with remaining := left, flags := if fires then r.flags ||| FIRED else r.flags,
-             active := if left = 0 then 0 else r.active, link := if left = 0 then NONE else r.link,
-             lastFill := if r.kind = TWAP then now else r.lastFill }
-  let s := set s i r'
-  let j := r.link.toNat
-  if j < 8 ∧ j ≠ i ∧ (s j).active ≠ 0 ∧ (s j).market = r.market then
-    let other := s j
-    let rest := other.remaining - min q other.remaining
-    if rest = 0 then
-      set (set s j { other with remaining := 0, active := 0, link := NONE }) i { r' with link := NONE }
-    else set s j { other with remaining := rest, link := if left = 0 then NONE else other.link }
-  else s
-
-/-- One offer: the first eligible slot answers it, and nothing else does. -/
-def Answer (now : UInt64) (s : Orders) (o : Offer) (a : Quote) (s' : Orders) : Prop :=
-  (o.mode = 0 ∨ o.mode = 1 ∨ o.mode = 4) ∧ 0 < o.maxQty ∧ 0 < o.mark ∧
-  ∃ i < 8, Eligible now (s i) o a.price.toNat ∧ (∀ k < i, ∀ p, ¬ Eligible now (s k) o p) ∧
-    a.qty = min o.maxQty (cap (s i)) ∧ a.qty ≠ 0 ∧ s' = filled now s i a.qty
-
-/-- The offers one after the other. -/
-def Answers (now : UInt64) : Orders → List Offer → List Quote → Orders → Prop
-  | s, [], [], s' => s' = s
-  | s, o :: os, a :: as, s' => ∃ mid, Answer now s o a mid ∧ Answers now mid os as s'
-  | _, _, _, _ => False
-
-def Fill.count (d : Fill) : Nat := (byteArrayRead d.ix 1).toNat
-def Fill.now (d : Fill) : UInt64 := byteArrayReadU64 d.ix 16
-def Fill.seq (d : Fill) : UInt64 := byteArrayReadU64 d.ix 24
-def Fill.offers (d : Fill) : List Offer :=
-  (List.range d.count).map fun j => Offer.readBytesAt d.ix (32 + 48 * UInt64.ofNat j)
+def Quote.count (d : Quote) : Nat := (byteArrayRead d.ix MatcherHead.count.toNat).toNat
+def Quote.number (d : Quote) : UInt64 := byteArrayReadU64 d.ix MatcherHead.number.toNat
+/-- The rows that Percolator asks. -/
+def Quote.rows (d : Quote) : List MatcherRow := (List.range d.count).map (MatcherRequest.row d.ix)
 
 /-- What the instructions account says about the transaction's running TOP-LEVEL instruction: the program is
-`prog`, it is
-`TradeWithMatcher`, and it names `dex`, `portfolio` and `bookKey` at accounts 0, 3 and 5. -/
+`prog`, it is `TradeWithMatcher`, and it names `dex`, the maker's `portfolio` and `bookKey` at accounts 0, 3 and 5. -/
 def CallerIs (sys : ByteArray) (prog dex portfolio bookKey : Pubkey) : Prop :=
   6 ≤ sys.size ∧
   let count := (byteArrayReadU16 sys 0).toNat
@@ -302,8 +204,8 @@ def CallerIs (sys : ByteArray) (prog dex portfolio bookKey : Pubkey) : Prop :=
 def instructionsAccount : Pubkey :=
   ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57556218fc624c1, 0x000000085fcbbadb⟩
 
-/-- Who may ask for a fill: Percolator, trading against the owner's portfolio that names this book. -/
-def Fill.FromPercolator (d : Fill) : Prop :=
+/-- Who may ask: Percolator, in a trade against the owner's portfolio that names this book. -/
+def Quote.FromPercolator (d : Quote) : Prop :=
   let h := (view d.book.old.data).head
   let p := PortfolioHeader.readBytes d.portfolio.old.data
   IsRecord d.portfolio.old h.percolatorProg PflOff.size MAGIC_PORTFOLIO ∧
@@ -311,19 +213,18 @@ def Fill.FromPercolator (d : Fill) : Prop :=
   d.sysvar.key = instructionsAccount ∧
   CallerIs d.sysvar.old.data h.percolatorProg h.dex d.portfolio.key d.book.key
 
-def Fill.Allowed (d : Fill) : Prop :=
-  d.metas.length = FillAcc.count ∧ d.Distinct ∧ 80 ≤ d.ix.size ∧ 32 + d.count * 48 ≤ d.ix.size ∧ 1 ≤ d.count ∧
-    d.count ≤ 8 ∧
+def Quote.Allowed (d : Quote) : Prop :=
+  d.metas.length = QuoteAcc.count ∧ d.Distinct ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
   d.book.writable ∧ IsBook d.book.old d.pid ∧ d.FromPercolator ∧
-  ∃ answers s', Answers d.now (view d.book.old.data).order d.offers answers s'
+  ∃ quotes s', Answers d.c.slot (view d.book.old.data).order d.rows quotes s'
 
-def Fill.Effect (d : Fill) : Prop :=
+def Quote.Effect (d : Quote) : Prop :=
   let old := view d.book.old.data
   let new := view d.book.new.data
-  ∃ answers s', Answers d.now old.order d.offers answers s' ∧
+  ∃ quotes s', Answers d.c.slot old.order d.rows quotes s' ∧
     byteArrayReadU32 d.book.new.data 0 = Head.marker ∧
-    new.head = { old.head with status := 0, seq := d.seq } ∧ (∀ i < 8, new.order i = s' i) ∧
-    (∀ j < d.count, answers[j]? = some (new.quote j)) ∧ (∀ j < 8, d.count ≤ j → new.quote j = old.quote j)
+    new.head = { old.head with status := 0, seq := d.number } ∧ (∀ i < 8, new.order i = s' i) ∧
+    (∀ j < d.count, quotes[j]? = some (new.quote j)) ∧ (∀ j < 8, d.count ≤ j → new.quote j = old.quote j)
 
 /-! ### The sentences -/
 
@@ -333,19 +234,19 @@ def OnlySixCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 6 ≤ op.t
 
 /-- A call with any other number of accounts is refused. -/
 def AccountCounts : Prop :=
-  Init.ExactlyThisManyAccounts ∧ Place.ExactlyThisManyAccounts ∧ Fill.ExactlyThisManyAccounts ∧
+  Init.ExactlyThisManyAccounts ∧ Place.ExactlyThisManyAccounts ∧ Quote.ExactlyThisManyAccounts ∧
   Cancel.ExactlyThisManyAccounts ∧ CancelAll.ExactlyThisManyAccounts ∧ Crank.ExactlyThisManyAccounts
 
 /-- Success means allowed, allowed means success, and success has exactly this effect on the book and no effect on
 any other account. -/
 def OnlyIf : Prop :=
-  (∀ d : Init, d.ok → d.Allowed) ∧ (∀ d : Place, d.ok → d.Allowed) ∧ (∀ d : Fill, d.ok → d.Allowed) ∧
+  (∀ d : Init, d.ok → d.Allowed) ∧ (∀ d : Place, d.ok → d.Allowed) ∧ (∀ d : Quote, d.ok → d.Allowed) ∧
   (∀ d : Cancel, d.ok → d.Allowed) ∧ (∀ d : CancelAll, d.ok → d.Allowed) ∧ (∀ d : Crank, d.ok → d.Allowed)
 
 def Effects : Prop :=
   (∀ d : Init, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Place, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
-  (∀ d : Fill, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
+  (∀ d : Quote, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Cancel, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : CancelAll, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key]) ∧
   (∀ d : Crank, d.ok → d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key])
@@ -355,32 +256,39 @@ def Works : Prop :=
   (∀ d : Init, d.Allowed → d.ok) ∧ (∀ d : Cancel, d.Allowed → d.ok) ∧ (∀ d : CancelAll, d.Allowed → d.ok) ∧
   (∀ d : Place, d.Allowed → d.ok) ∧ (∀ d : Crank, d.Allowed → d.ok)
 
-/-- A fill that is allowed goes through, if the book comes from the program and the offers carry what Percolator
-sends: a band within its limit. -/
-def FillWorks : Prop := ∀ (dep : Deployment) (d : Fill), Reached entry dep d.c → d.pid = dep.progId →
-  (∀ o ∈ d.offers, o.band ≤ BPS_DEN) → d.Allowed → d.ok
+/-- A quote that is allowed goes through, if the book comes from the program and each row's band is one that
+Percolator sends: within its limit. -/
+def QuoteWorks : Prop := ∀ (dep : Deployment) (d : Quote), Reached entry dep d.c → d.pid = dep.progId →
+  (∀ a ∈ d.rows, a.bandBps ≤ BPS_DEN) → d.Allowed → d.ok
 
-/-- The sentences are not about nothing: a book that the program made (`InitBook`, `PlaceOrder`) takes a fill that
-gets a size. -/
-def SomeFill : Prop := ∃ (dep : Deployment) (d : Fill), Reached entry dep d.c ∧ d.pid = dep.progId ∧
-  (∀ o ∈ d.offers, o.band ≤ BPS_DEN) ∧ d.Allowed ∧ d.ok ∧ ∃ j < d.count, 0 < ((view d.book.new.data).quote j).qty
+/-- The answer is what Percolator accepts: the number asked for, and for every row a price that is not 0 and a
+quantity from 1 to the one asked. -/
+def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
+  MatcherRequest.GoodAnswer d.book.new.data d.number d.count (MatcherRequest.row d.ix)
 
-/-! ### The maker's price and size, whatever the request says -/
+/-- The sentences are not about nothing: a book that the program made (`InitBook`, `PlaceOrder`) quotes a size. -/
+def SomeQuote : Prop := ∃ (dep : Deployment) (d : Quote), Reached entry dep d.c ∧ d.pid = dep.progId ∧
+  (∀ a ∈ d.rows, a.bandBps ≤ BPS_DEN) ∧ d.Allowed ∧ d.ok ∧ ∃ j < d.count, 0 < ((view d.book.new.data).quote j).qty
 
-/-- What the fill `d` took from slot `i`, if offer `j` was answered by slot `slot j`. -/
-def taken (d : Fill) (slot : Nat → Nat) (i : Nat) : Nat :=
+/-! ### The maker's price and size, whatever the request says
+
+A quote uses up the order at once: the trade of the same Percolator instruction happens, or the whole transaction
+fails and nothing is used up. That is read in Percolator's code, not proved here. -/
+
+/-- What the quote `d` took from slot `i`, if row `j` was answered by slot `slot j`. -/
+def taken (d : Quote) (slot : Nat → Nat) (i : Nat) : Nat :=
   (((List.range d.count).filter (slot · = i)).map fun j => ((view d.book.new.data).quote j).qty.toNat).sum
 
-/-- Offer `j` was answered by order `slot j`: each quoted price is within that order's limit, and what is taken from
+/-- Row `j` was answered by order `slot j`: each quoted price is within that order's limit, and what is taken from
 an order comes off it. -/
-def Attributes (d : Fill) (slot : Nat → Nat) : Prop :=
+def Attributes (d : Quote) (slot : Nat → Nat) : Prop :=
   let old := (view d.book.old.data).order
   let new := view d.book.new.data
   (∀ j < d.count, slot j < 8 ∧ let r := old (slot j); let q := new.quote j
     r.active ≠ 0 ∧ 0 < q.qty ∧ (r.limit ≠ 0 → if r.buys ≠ 0 then q.price ≤ r.limit else r.limit ≤ q.price)) ∧
   ∀ i < 8, taken d slot i + (new.order i).remaining.toNat ≤ (old i).remaining.toNat
 
-def LimitAndSize : Prop := ∀ d : Fill, d.ok → ∃ slot, Attributes d slot
+def LimitAndSize : Prop := ∀ d : Quote, d.ok → ∃ slot, Attributes d slot
 
 /-- Links are mutual: a linked order names a different live order of the same market that names it back. So a fill
 of a linked order can only cut its partner. -/
@@ -414,27 +322,27 @@ def NeverGrows : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey) hist
   (if r.kind = TRAILING then (if r.buys ≠ 0 then r'.trigger ≤ r.trigger else r.trigger ≤ r'.trigger)
     else r'.trigger = r.trigger)
 
-/-- Fills of the book `k`, one after the other, with anything in between that the key `who` did not sign. -/
-def FillRow (dep : Deployment) (who k : Pubkey) : Chain → List (Fill × (Nat → Nat)) → Chain → Prop
+/-- Quotes of the book `k`, one after the other, with anything in between that the key `who` did not sign. -/
+def QuoteRow (dep : Deployment) (who k : Pubkey) : Chain → List (Quote × (Nat → Nat)) → Chain → Prop
   | c, [], c' => ∃ between, HistoryPath (Unsigned dep who) c between c'
   | c, (d, slot) :: rest, c' =>
       (∃ between, HistoryPath (Unsigned dep who) c between d.c) ∧ Stepped dep d ∧ d.book.key = k ∧
-      Attributes d slot ∧ FillRow dep who k d.committed rest c'
+      Attributes d slot ∧ QuoteRow dep who k d.committed rest c'
 
-/-- All fills together take no more from an order than it had, until the owner signs again. -/
-def NeverBeyondSize : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey) fills, Reached entry dep c →
+/-- All quotes together take no more from an order than it had, until the owner signs again. -/
+def NeverBeyondSize : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey) quotes, Reached entry dep c →
   IsBook (c.acctOrEmpty k) dep.progId →
-  FillRow dep (view (c.acctOrEmpty k).data).head.owner k c fills c' → ∀ i < 8,
-  (fills.map fun f => taken f.1 f.2 i).sum + ((view (c'.acctOrEmpty k).data).order i).remaining.toNat ≤
+  QuoteRow dep (view (c.acctOrEmpty k).data).head.owner k c quotes c' → ∀ i < 8,
+  (quotes.map fun f => taken f.1 f.2 i).sum + ((view (c'.acctOrEmpty k).data).order i).remaining.toNat ≤
     ((view (c.acctOrEmpty k).data).order i).remaining.toNat
 
 /-- For the time, mark and band in the request: an order without a limit price trades within its slippage of the
 mark and within the market's band.
 Trailing and TWAP orders trade at the mark. -/
-def MarketOrderPrice : Prop := ∀ (now : UInt64) (r : Order) (o : Offer) (p : Nat), 0 < o.mark → Eligible now r o p →
-  r.limit = 0 →
-  let off := (p - o.mark.toNat) + (o.mark.toNat - p)
-  off ≤ bps o.mark o.band ∧
-  if r.kind = STOP ∨ r.kind = TAKE then off ≤ bps o.mark r.param else off = 0
+def MarketOrderPrice : Prop := ∀ (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat), 0 < a.mark →
+  CanAnswer now r a p → r.limit = 0 →
+  let off := (p - a.mark.toNat) + (a.mark.toNat - p)
+  off ≤ bps a.mark a.bandBps ∧
+  if r.kind = STOP ∨ r.kind = TAKE then off ≤ bps a.mark r.param else off = 0
 
 end Percolator.LimitBook.Audit

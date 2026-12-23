@@ -46,19 +46,6 @@ svm_struct Order unmarked where
   | unused1      : u64 @ 64
   | unused2      : u64 @ 72
 
-/-- One offer of Percolator's request, at `32 + 48 * j` of the data. -/
-svm_struct Offer unmarked where
-  | mode       : u8  @ 0
-  | takerLong  : u8  @ 1
-  | market_    : u8  @ 2
-  | pad1       : u8  @ 3
-  | pad2       : u32 @ 4
-  | market     : u64 @ 8
-  | maxQty     : u64 @ 16
-  | takerLimit : u64 @ 24
-  | mark       : u64 @ 32
-  | band       : u64 @ 40
-
 /-- What `PlaceOrder` asks for. The fields are not aligned, so this is a plain struct. -/
 svm_struct Request where
   slot    : u8  @ 1

@@ -3,7 +3,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DispatchRows
 import Percolator.LimitBook.Words
-import Percolator.LimitBook.FillStep
+import Percolator.LimitBook.QuoteStep
 
 /-!
 # The Limit order book as declared handlers (`percolator-lean#277`)
@@ -193,7 +193,9 @@ structure Placing where
       (storeAt (orderAt r.ask.slot) r.ask (whenWrites r.new.hit (relink r.new r.ask.slot8)))
   event := fun _ now _ => ⟨1, now, 0, 0, 0⟩
 
-/-! ### Op 2 `FillOrders`: `book` (writable), the instructions account, `portfolio` -/
+/-! ### Op 2 `Quote`: `book` (writable), the maker's `portfolio`, the instructions account
+
+The request is `MatcherRequest.bytes`. -/
 
 /-- `Sysvar1nstructions1111111111111111111111111`. -/
 def instructionsKey : Pubkey := ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57556218fc624c1, 0x000000085fcbbadb⟩
@@ -204,56 +206,56 @@ def instructionsKey : Pubkey := ⟨0x66d17b1817d5a706, 0xc0c2fd5504d4da35, 0xa57
     errTag := PErr.invalidMagic }
 
 /-- The running top-level instruction is `TradeWithMatcher` of the book's Percolator program, and names the book's
-DEX, this portfolio and this book. -/
-@[inline] def fromPercolator : Query (Fin 3) 80 Unit := do
-  Query.check ((← readKey 1) == instructionsKey) LErr.badSysvar
-  let size ← Query.size 1
+DEX, this portfolio as the maker's and this book. -/
+@[inline] def fromPercolator {l : Nat} : Query (Fin 3) l Unit := do
+  Query.check ((← readKey 2) == instructionsKey) LErr.badSysvar
+  let size ← Query.size 2
   Query.check (6 <= size) LErr.badSysvar
-  let count := (← queryU16 1 0).toUInt64
-  let current := (← queryU16 1 (size - 2)).toUInt64
+  let count := (← queryU16 2 0).toUInt64
+  let current := (← queryU16 2 (size - 2)).toUInt64
   Query.check (current < count && 2 + current * 2 + 2 <= size) LErr.badSysvar
-  let start := (← queryU16 1 (2 + current * 2)).toUInt64
+  let start := (← queryU16 2 (2 + current * 2)).toUInt64
   Query.check (start + 2 <= size) LErr.badSysvar
-  let n := (← queryU16 1 start).toUInt64
+  let n := (← queryU16 2 start).toUInt64
   Query.check (8 <= n && n <= 64 && start + 37 + n * 33 <= size) LErr.wrongCaller
-  Query.check (← Query.same (.field 1 (start + 3)) (Head.q.dex 0)) LErr.wrongCaller
-  Query.check (← Query.same (.field 1 (start + 102)) (.account 2)) LErr.wrongCaller
-  Query.check (← Query.same (.field 1 (start + 168)) (.account 0)) LErr.wrongCaller
-  Query.check (← Query.same (.field 1 (start + 2 + n * 33)) (Head.q.percolatorProg 0))
+  Query.check (← Query.same (.field 2 (start + 3)) (Head.q.dex 0)) LErr.wrongCaller
+  Query.check (← Query.same (.field 2 (start + 102)) (.account 1)) LErr.wrongCaller
+  Query.check (← Query.same (.field 2 (start + 168)) (.account 0)) LErr.wrongCaller
+  Query.check (← Query.same (.field 2 (start + 2 + n * 33)) (Head.q.percolatorProg 0))
     LErr.wrongCaller
-  let length := (← queryU16 1 (start + 34 + n * 33)).toUInt64
+  let length := (← queryU16 2 (start + 34 + n * 33)).toUInt64
   Query.check (20 <= length) LErr.wrongCaller
-  Query.check ((← Query.byte 1 (start + 36 + n * 33)) == Percolator.IxOp.tradeWithMatcher)
+  Query.check ((← Query.byte 2 (start + 36 + n * 33)) == Percolator.IxOp.tradeWithMatcher)
     LErr.wrongCaller
 
-/-- What `FillOrders` keeps of the request: the time, the sequence number and the number of offers. -/
+/-- What `Quote` keeps: the time, the request's number and the number of rows. -/
 structure Batch where
   (now seq count : UInt64)
 
-@[inline] def fillHandler : Handler 1 (Fin 3) 80 Batch Batch where
+@[inline] def quoteHandler : Handler 1 (Fin 3) 64 Batch Batch where
   targets := fun _ => 0
-  specs := [(0, Head.accountOf bookSize { writable := true }), (2, portfolioSpec)]
+  specs := [(0, Head.accountOf bookSize { writable := true }), (1, portfolioSpec)]
   read := do
-    let count := (← Query.argByteAt 1).toUInt64
-    let now ← Query.argAt 16
-    let seq ← Query.argAt 24
-    Query.check (1 <= count && count <= 8 && 32 + count * 48 <= (← Query.ixLen)) Err.invalidInstructionData
-    Query.requireLamports 2 LErr.wrongCaller
-    Query.check (← Query.same (.owner 2) (Head.q.percolatorProg 0)) LErr.wrongCaller
-    Query.check (← Query.same (.field 2 Percolator.PflOff.dex) (Head.q.dex 0)) PErr.dexMismatch
-    Query.check (← Query.same (.field 2 Percolator.PflOff.owner) (Head.q.owner 0)) PErr.ownerMismatch
-    Query.check (← Query.same (.field 2 Percolator.PflOff.matcherCtx) (.account 0))
+    let count := (← Query.argByteAt MatcherHead.count).toUInt64
+    let seq ← Query.argAt MatcherHead.number
+    Query.check (1 <= count && count <= 8 && MatcherHead.size + count * MatcherAt.size <= (← Query.ixLen))
+      Err.invalidInstructionData
+    Query.requireLamports 1 LErr.wrongCaller
+    Query.check (← Query.same (.owner 1) (Head.q.percolatorProg 0)) LErr.wrongCaller
+    Query.check (← Query.same (.field 1 Percolator.PflOff.dex) (Head.q.dex 0)) PErr.dexMismatch
+    Query.check (← Query.same (.field 1 Percolator.PflOff.owner) (Head.q.owner 0)) PErr.ownerMismatch
+    Query.check (← Query.same (.field 1 Percolator.PflOff.matcherCtx) (.account 0))
       LErr.wrongCaller
     fromPercolator
-    return ⟨now, seq, count⟩
-  compute := fun r _ => Pure.pure r
-  -- the header; the loop then answers the offers
+    return ⟨0, seq, count⟩
+  compute := fun r now => Pure.pure { r with now := now }
+  -- the header; the loop then answers the rows
   fields := fun _ _ _ r => Head.set [.header 0, .seq r.seq]
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
 
-/-- The handler with its loop over the offers. -/
-@[inline, dsl_unroll] def fillSteps : UInt64 → Handler 1 (Fin 3) 80 Batch Batch :=
-  withLoop (fun _ => fillHandler) (fillLoop 0 Batch.now Batch.count)
+/-- The handler with its loop over the rows. -/
+@[inline, dsl_unroll] def quoteSteps : UInt64 → Handler 1 (Fin 3) 64 Batch Batch :=
+  withLoop (fun _ => quoteHandler) (quoteLoop 0 Batch.now Batch.count)
 
 /-! ### Op 5 `CrankTrailing`: `book` (writable), `market` -/
 
@@ -301,8 +303,8 @@ structure Seen where
 
 def initEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => initHandler) getClockSlot PErr.aliasedAccounts input
-def fillEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry fillSteps getClockSlot PErr.aliasedAccounts input
+def quoteEntry (input : Ptr) : SolanaM Unit :=
+  dsl_entry quoteSteps getClockSlot PErr.aliasedAccounts input
 def cancelEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => cancelHandler) getClockSlot PErr.aliasedAccounts input
 def cancelAllEntry (input : Ptr) : SolanaM Unit :=
@@ -315,7 +317,7 @@ def crankEntry (input : Ptr) : SolanaM Unit :=
 
 def rows : CheckedDispatch.OpcodeRows :=
   [(0, CheckedDispatch.exactly 4 initEntry), (1, CheckedDispatch.exactly 2 placeEntry),
-    (2, CheckedDispatch.exactly 3 fillEntry),
+    (2, CheckedDispatch.exactly 3 quoteEntry),
     (3, CheckedDispatch.exactly 2 cancelEntry), (4, CheckedDispatch.exactly 2 cancelAllEntry),
     (5, CheckedDispatch.exactly 2 crankEntry)]
 

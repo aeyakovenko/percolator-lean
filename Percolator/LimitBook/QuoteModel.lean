@@ -1,4 +1,4 @@
-import Percolator.LimitBook.FillAnswers
+import Percolator.LimitBook.Fill
 import Percolator.MatcherRequest
 
 /-!
@@ -11,49 +11,6 @@ set_option autoImplicit false
 
 namespace Percolator.LimitBook
 open LeanSVM LeanSVM.Verify Percolator
-open Percolator.LimitBook.Audit
-
-/-! ## The promise -/
-
-namespace Spec
-
-/-- The position is on the other side of the order. -/
-def Closes (r : Order) (a : MatcherRow) : Prop :=
-  a.makerSide = (if r.buys ≠ 0 then SIDE_SHORT else SIDE_LONG) ∧ 0 < a.makerContracts
-
-/-- The most order `r` gives to row `a`. -/
-def capFor (r : Order) (a : MatcherRow) : UInt64 :=
-  if r.flags &&& REDUCE_ONLY ≠ 0 then min (cap r) a.makerContracts else cap r
-
-/-- The row as `Price` reads it: only the mark and the band matter. -/
-def asOffer (a : MatcherRow) (qty : UInt64) : Offer :=
-  { Offer.readBytesAt ByteArray.empty 0 with mark := a.mark, band := a.bandBps, maxQty := qty }
-
-/-- Order `r` can answer row `a` at price `p`. -/
-def CanAnswer (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat) : Prop :=
-  r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
-  (r.buys ≠ 0) ≠ (a.takerBuys ≠ 0) ∧
-  (r.flags &&& REDUCE_ONLY ≠ 0 → Closes r a) ∧
-  -- "only normal": not at an old price and not after a liquidation cut a side
-  (r.flags &&& NOT_IN_RAMP ≠ 0 → a.oldPrice = 0 ∧ a.cut = 0) ∧
-  (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ a.mark else a.mark ≤ r.limit)) ∧
-  Price now r (asOffer a a.qty) p ∧ 0 < p ∧ p ≤ MAX_PRICE.toNat ∧
-  (p - a.mark.toNat) + (a.mark.toNat - p) ≤ bps a.mark a.bandBps ∧
-  -- all-or-nothing is taken whole, and not at all if the position is smaller
-  (r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ capFor r a = cap r) ∧
-  -- a TWAP slice is taken whole; with "only reduce" the slice is the smaller of slice and position
-  (r.kind = TWAP → capFor r a ≤ a.qty)
-
-/-- `p` is better for the taker than `q`. -/
-def Better (takerBuys : UInt8) (p q : Nat) : Prop := if takerBuys ≠ 0 then p < q else q < p
-
-/-- One row: the best order answers it, the earliest slot at equal price, and nothing else does. -/
-def Answer (now : UInt64) (s : Orders) (a : MatcherRow) (q : Quote) (s' : Orders) : Prop :=
-  ∃ i < 8, CanAnswer now (s i) a q.price.toNat ∧
-    (∀ k < 8, ∀ p, CanAnswer now (s k) a p → ¬ Better a.takerBuys p q.price.toNat ∧ (p = q.price.toNat → i ≤ k)) ∧
-    q.qty = min a.qty (capFor (s i) a) ∧ q.qty ≠ 0 ∧ s' = filled now s i q.qty
-
-end Spec
 
 /-! ## The model -/
 
@@ -79,7 +36,7 @@ def openQ (now : UInt64) (r : Order) (a : MatcherRow) : Bool :=
 /-- The price, if order `r` can answer row `a`; else 0. -/
 def gateQ (now : UInt64) (r : Order) (a : MatcherRow) : Except UInt64 UInt64 :=
   if !openQ now r a then .ok 0 else do
-    let price ← priceE now r (Spec.asOffer a a.qty)
+    let price ← priceE now r a.mark a.bandBps
     if price == 0 || price > MAX_PRICE then return 0
     let widest ← mulDivE a.mark a.bandBps 10000
     if (if a.mark <= price then price - a.mark else a.mark - price) > widest then return 0
@@ -185,7 +142,7 @@ def answerQ (now : UInt64) (a : MatcherRow) (quoteAt : UInt64) (book : ByteArray
       let j := r.link.toUInt64
       let k := if j < 8 then j else i
       let capped := capQ r a
-      let taken := Spec.asOffer a (if a.qty <= capped then a.qty else capped)
+      let taken := if a.qty <= capped then a.qty else capped
       let f := filledBy now best.2 r taken (Order.readBytesAt book (orderAt k)) (j < 8 && j != i)
       return DslLifecycle.applyWordsBytes book (f.words (orderAt i) (orderAt k) quoteAt)
 

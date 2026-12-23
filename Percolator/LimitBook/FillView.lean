@@ -235,8 +235,8 @@ theorem words_eq (f : Filled) (at_ kAt quoteAt now : UInt64)
 
 /-- The book after a fill: order `i`, the order linked to it and answer `j` changed. -/
 theorem filled_view (data : ByteArray) (size : data.size = 896) (i k j : UInt64) (hi : i < 8) (hk : k < 8)
-    (hj : j < 8) (now price : UInt64) (o : Offer) (separate : Bool) (apart : separate = true → k ≠ i) :
-    let f := filledBy now price (Order.readBytesAt data (orderAt i)) o (Order.readBytesAt data (orderAt k)) separate
+    (hj : j < 8) (now price asked : UInt64) (separate : Bool) (apart : separate = true → k ≠ i) :
+    let f := filledBy now price (Order.readBytesAt data (orderAt i)) asked (Order.readBytesAt data (orderAt k)) separate
     let new := applyWordsBytes data (f.words (orderAt i) (orderAt k) (16 + 16 * j))
     byteArrayReadU32 new 0 = byteArrayReadU32 data 0 ∧
     Head.readBytesAt new 0 = Head.readBytesAt data 0 ∧

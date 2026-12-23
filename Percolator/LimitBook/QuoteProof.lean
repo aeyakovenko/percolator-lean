@@ -50,7 +50,7 @@ variable {s : SvmState} {d item : Ptr} {book : ByteArray} {row : MatcherRow}
 theorem priceAt_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) (below : i < 8)
     (row : MatcherRow) (qty : UInt64) :
     priceAt (d + orderAt i) row.mark row.bandBps now s =
-      match priceE now (Order.readBytesAt book (orderAt i)) (Spec.asOffer row qty) with
+      match priceE now (Order.readBytesAt book (orderAt i)) row.mark row.bandBps with
       | .ok v => .ok v s
       | .error e => .err e s := by
   have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp below
@@ -65,7 +65,7 @@ theorem priceAt_eval (m : Held s d book) (size : book.size = 896) (now i : UInt6
     m.load8 (orderAt i) 2 (o8 2 (by decide)), m.load8 (orderAt i) 3 (o8 3 (by decide)),
     m.load64 (orderAt i) 16 (o64 16 (by decide)), m.load64 (orderAt i) 24 (o64 24 (by decide)),
     m.load64 (orderAt i) 48 (o64 48 (by decide))]
-  unfold priceE Order.readBytesAt Spec.asOffer
+  unfold priceE Order.readBytesAt
   dsimp only
   generalize byteArrayRead book (orderAt i + 1).toNat = kind
   generalize (byteArrayRead book (orderAt i + 2).toNat != 0) = buys
@@ -287,7 +287,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
             if (if row.mark ≤ price then price - row.mark else row.mark - price) > widest then SolanaM.pure 0
             else SolanaM.bind (capFor (d + orderAt i) item) fun cap =>
               if (cap == 0) = true then SolanaM.pure 0 else SolanaM.pure price) s =
-      match (priceE now r (Spec.asOffer row row.qty)).bind fun price =>
+      match (priceE now r row.mark row.bandBps).bind fun price =>
           if (price == 0 || decide (price > MAX_PRICE)) = true then Except.pure 0
           else (mulDivE row.mark row.bandBps 10000).bind fun widest =>
             if (if row.mark ≤ price then price - row.mark else row.mark - price) > widest then Except.pure 0
@@ -295,7 +295,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
       | .ok v => .ok v s
       | .error e => .err e s := by
     simp only [SolanaM.bind, w.bandBps, price]
-    cases priceE now r (Spec.asOffer row row.qty) with
+    cases priceE now r row.mark row.bandBps with
     | error e => rfl
     | ok p =>
       dsimp only [Except.bind]
