@@ -121,7 +121,7 @@ theorem leg (h : Holder c pid dex vault p) {l : Rec.Leg} (m : l ∈ positions c 
 theorem once (h : Holder c pid dex vault p) : ((positions c p).map (·.marketId)).Nodup :=
   (h.ready.sane.2.1 p h.is).2.2.1
 
-theorem mem_keys (h : Holder c pid dex vault p) {k : Pubkey} (m : k ∈ keysOf c p) :
+theorem mem_keys (_h : Holder c pid dex vault p) {k : Pubkey} (m : k ∈ keysOf c p) :
     ∃ l ∈ positions c p, l.market = k :=
   List.mem_map.mp ((keys_perm c p).mem_iff.mp m)
 

@@ -47,7 +47,7 @@ structure Numbered (c : Chain) (pid : Pubkey) : Prop where
     (marketNow c k).marketId ≠ 0
   portfolios : ∀ d k, PortfolioOf c pid d k → LiveDex c pid d
 
-/-- What remains to be proved, operation by operation. -/
+/-- What every call of this program does; `HistoryOps.opsStep` proves it. -/
 def OpsStep : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId → (∀ dex, Positions.Sane c dep.progId dex) →
   EntryStep dep c (.ours metas sg data calls) c' →
