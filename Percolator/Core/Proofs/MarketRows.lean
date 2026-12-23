@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.MarketEach
+import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.ExactEach
 
 /-! # `MarketOpStep` for every row of the table -/
@@ -526,5 +527,13 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
     rw [byte] at found
     obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp (show op ∈ Percolator.Core.rows.map Prod.fst from found)
     exact absurd ⟨run, member⟩ listed
+
+/-- The list `MarketHistory` asks for. -/
+theorem marketOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, MarketOpStep op :=
+  fun op _ => marketOpStep_all op
+
+/-- Whatever anybody did before, the money can still be released. -/
+theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver :=
+  Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
 
 end Percolator.Core.Proofs.MarketEach

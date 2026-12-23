@@ -61,7 +61,8 @@ def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders 
     winds down, can still be released.
 
     ASSUMED: nobody but the program can sign for the vault (`OnlyItSigns`; so on the real chain), the vault holds fewer
-    than 2^64 - 1 tokens, no account is larger than Solana allows, and the other markets of a holder are as above. -/
+    than 2^64 - 1 tokens, no account is larger than Solana allows, and a holder's other markets that are still active
+    have a young price (the WARNING above). -/
 def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
@@ -73,8 +74,7 @@ def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubk
   holders.Nodup → (∀ p ∈ holders, PortfolioOf c dep.progId dex p) →
   (∀ p, PortfolioOf c dep.progId dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
   (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt →
-    (marketAt c l.market).status = STATUS_WINDDOWN ∨ (marketAt c l.market).status = STATUS_RESOLVED ∨
-    ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))) →
+    (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)) →
   ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c' ∧
     MarketOf c' dep.progId dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     ∀ p, PortfolioOf c' dep.progId dex p → ∀ l ∈ positions c' p, l.market ≠ mkt
