@@ -147,15 +147,15 @@ theorem safe : (initHandler oracle core mkt read signer).toUpdateN.Safe := by
   exact of_decide_eq_true (List.all_eq_true.mp (inside _) f hf)
 
 theorem bounded (inside : ∀ x : Query.Inputs (Fin n), 141 ≤ x.ix.size →
-      UInt64.ofNat (x.acct mkt).data.size = Percolator.Core.Rec.Market.size → read.bounded x) :
+      UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size → read.bounded x) :
     (initHandler oracle core mkt read signer).toUpdateN.Bounded := by
   refine (initHandler oracle core mkt read signer).toVerifiedHandlerN.bounded (fun p hp => ?_)
     (fun x long sat _ => ?_)
   · simp only [initHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ Percolator.EwmaOracle.Rec.Oracle.size.toNat by decide⟩
-    · exact ⟨trivial, show 0 + 4 ≤ Percolator.Core.Rec.Market.size.toNat by decide⟩
-  · have size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Core.Rec.Market.size :=
+    · exact ⟨trivial, show 0 + 4 ≤ Percolator.Rec.Market.size.toNat by decide⟩
+  · have size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize _ rfl
     exact inside x long size
 
@@ -165,7 +165,7 @@ variable {auth feed settle : Fin n}
 
 /-- What the handler reads, from a call's accounts and data. -/
 def mktOf (data : ByteArray) : InitMkt :=
-  let m := Percolator.Core.Rec.Market.readBytes data
+  let m := Percolator.Rec.Market.readBytes data
   { mark := m.markPrice, maxMove := m.maxMoveBps, imBps := m.imBps, mmBps := m.mmBps,
     tradeFee := m.tradeFeeBps, funding := m.fundingCfg }
 
@@ -183,8 +183,8 @@ structure Conds (x : Query.Inputs (Fin n)) (auth core mkt feed settle : Fin n) :
   feed : (x.acct feed).lamports ≠ 0
   settle : (x.acct settle).lamports ≠ 0
   core : x.key core ≠ x.pid
-  active : (Percolator.Core.Rec.Market.readBytes (x.acct mkt).data).status = STATUS_ACTIVE
-  named : (Percolator.Core.Rec.Market.readBytes (x.acct mkt).data).oracleAuth = x.key auth
+  active : (Percolator.Rec.Market.readBytes (x.acct mkt).data).status = STATUS_ACTIVE
+  named : (Percolator.Rec.Market.readBytes (x.acct mkt).data).oracleAuth = x.key auth
   band : byteArrayReadU64 x.ix 5 ≤ BPS_DEN
   pinned : (argsOf x.ix).feedKind = FEED_PYTH_V2 → byteArrayReadPubkey x.ix 77 ≠ default
   settlePinned : (argsOf x.ix).mode = MODE_TERMINAL → (argsOf x.ix).settleKind = FEED_PYTH_V2 →
@@ -269,7 +269,7 @@ theorem setup_run {x : Query.Inputs (Fin n)} (c : Conds x auth core mkt feed set
   exact rfl
 
 theorem setup_bounded (x : Query.Inputs (Fin n)) (long : 141 ≤ x.ix.size)
-    (size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Core.Rec.Market.size) :
+    (size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size) :
     (setup auth core mkt feed settle).bounded x := by
   unfold setup
   repeat' first
@@ -419,7 +419,7 @@ structure Accounts {n : Nat} (x : Query.Inputs (Fin n)) (oracle core mkt : Fin n
   tag : byteArrayReadU32 (x.acct oracle).data 0 = 0
   marketOwner : (x.acct mkt).owner = x.key core
   marketLive : (x.acct mkt).lamports ≠ 0
-  marketSize : UInt64.ofNat (x.acct mkt).data.size = Percolator.Core.Rec.Market.size
+  marketSize : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size
   marketTag : byteArrayReadU32 (x.acct mkt).data 0 = MAGIC_MARKET
 
 theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {oracle core mkt : Fin n}
@@ -432,7 +432,7 @@ theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {oracle core mkt : Fin 
   have marketLive : (x.acct mkt).lamports ≠ 0 := m.lamports (by rfl)
   exact ⟨a.signer rfl, a.writable rfl, a.owner, live,
     (a.exactSize EwoOff.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
-    m.exactSize Percolator.Core.Rec.Market.size rfl, m.tag 0 Percolator.Core.Rec.Market.marker rfl⟩
+    m.exactSize Percolator.Rec.Market.size rfl, m.tag 0 Percolator.Rec.Market.marker rfl⟩
 
 theorem plainBounded {slot : UInt64} (signer : PdaSigner (Fin 5)) : (initPlain signer slot).toUpdateN.Bounded :=
   bounded fun x long size => setup_bounded x long size
@@ -486,7 +486,7 @@ theorem expected_record (d : Init) (bump : UInt8) (decay : UInt64) {n : Nat}
     (x : Query.Inputs (Fin n)) (core mkt feed settle : Fin n) (data : x.ix = d.ix)
     (hcore : x.key core = d.core.key) (hmkt : x.key mkt = d.market.key)
     (market : (x.acct mkt).data = (d.c.acctOrEmpty d.market.key).data)
-    (before : d.market.before = Percolator.Core.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
+    (before : d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
     (hfeed : x.key feed = d.feed.key) (howner : (x.acct feed).owner = d.feed.old.owner)
     (side : SettleSide d x settle) :
     newOracle (expected x core mkt feed settle) bump d.c.slot decay = d.record bump decay ∧
@@ -516,11 +516,11 @@ theorem allowed_of (d : Init) {n : Nat} (x : Query.Inputs (Fin n)) (auth core mk
     (distinct : d.Distinct) (decay : UInt64) (planned : (initPlan d.args d.mkt).eval = .ok decay)
     (signed : d.oracle.signed ∧ d.oracle.writable)
     (fresh : IsRecord d.oracle.old d.pid Percolator.EwmaOracle.Rec.Oracle.size 0)
-    (market : IsRecord d.market.old d.core.key Percolator.Core.Rec.Market.size Percolator.MAGIC_MARKET)
+    (market : IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.MAGIC_MARKET)
     (authority : AtCanonical (seeds d.oracle.key) d.pid d.authority.key)
     (hcore : x.key core = d.core.key) (pid : x.pid = d.pid) (hauth : x.key auth = d.authority.key)
     (mdata : (x.acct mkt).data = (d.c.acctOrEmpty d.market.key).data)
-    (before : d.market.before = Percolator.Core.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
+    (before : d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
     (feedLive : (x.acct feed).lamports = d.feed.old.lamports) (side : SettleSide d x settle) :
     d.Allowed := by
   have len : d.ix.size = 141 := by
@@ -535,9 +535,9 @@ theorem allowed_of (d : Init) {n : Nat} (x : Query.Inputs (Fin n)) (auth core mk
       settlePinned := by have h := checked.settlePinned; rw [data] at h; exact h,
       feeds := ⟨feedLive ▸ checked.feed, side.2.2 ▸ checked.settle⟩ }
   · rw [before]
-    exact (congrArg (fun b => (Percolator.Core.Rec.Market.readBytes b).status) mdata).symm.trans checked.active
+    exact (congrArg (fun b => (Percolator.Rec.Market.readBytes b).status) mdata).symm.trans checked.active
   · rw [before]
-    exact (congrArg (fun b => (Percolator.Core.Rec.Market.readBytes b).oracleAuth) mdata).symm.trans
+    exact (congrArg (fun b => (Percolator.Rec.Market.readBytes b).oracleAuth) mdata).symm.trans
       (checked.named.trans hauth)
 
 theorem ran (d : Init) (ok : d.ok) : ∃ s bump decay, Ran d s bump decay := by
@@ -762,10 +762,10 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
   have h3 : 3 < d.metas.length := by omega
   have h4 : 4 < d.metas.length := by omega
   have fresh : IsRecord (d.c.acctOrEmpty (d.metas[0]).key) d.pid Percolator.EwmaOracle.Rec.Oracle.size 0 := a.fresh
-  have market : IsRecord (d.c.acctOrEmpty (d.metas[3]).key) d.core.key Percolator.Core.Rec.Market.size
+  have market : IsRecord (d.c.acctOrEmpty (d.metas[3]).key) d.core.key Percolator.Rec.Market.size
       Percolator.MAGIC_MARKET := a.market
   have before : d.market.before =
-      Percolator.Core.Rec.Market.readBytes (d.c.acctOrEmpty (d.metas[3]).key).data := rfl
+      Percolator.Rec.Market.readBytes (d.c.acctOrEmpty (d.metas[3]).key).data := rfl
   have named := a.named
   rw [before] at named
   have active := a.active
@@ -833,7 +833,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
       exact same
     · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = EwoOff.size := by
         rw [fresh.2.2.1]; decide
-      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Core.Rec.Market.size := by
+      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
       refine List.forall_mem_cons.2 ⟨
         { writable := fun _ => (s.writable 0).trans signed.2
@@ -859,7 +859,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
             exact market.2.2.2
           lamports := fun _ => market.1
           minSize := fun _ => by
-            change Percolator.Core.Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
+            change Percolator.Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
             rw [mfull]
             exact UInt64.le_refl _
           exactSize := fun _ h => by
@@ -920,7 +920,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
       exact same
     · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = EwoOff.size := by
         rw [fresh.2.2.1]; decide
-      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Core.Rec.Market.size := by
+      have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
       refine List.forall_mem_cons.2 ⟨
         { writable := fun _ => (s.writable 0).trans signed.2
@@ -946,7 +946,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
             exact market.2.2.2
           lamports := fun _ => market.1
           minSize := fun _ => by
-            change Percolator.Core.Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
+            change Percolator.Rec.Market.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size
             rw [mfull]
             exact UInt64.le_refl _
           exactSize := fun _ h => by

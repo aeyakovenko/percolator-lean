@@ -69,17 +69,17 @@ private def mkEwoPythCfgAcct (state mode : UInt8) (flags : UInt8) (expirySlot se
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
 private def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainAcct :=
-  let data := patchFieldList MktOff.size.toNat
-    [ (MktOff.magic.toNat,          u32ToLeBytes MAGIC_MARKET)
-    , (MktOff.status.toNat,         [STATUS_ACTIVE])
-    , (MktOff.oracleAuth.toNat,     pubkeyToBytes ewoPdaKey)
-    , (MktOff.markPrice.toNat,      u64ToLeBytes markPrice)
-    , (MktOff.lastOracleSlot.toNat, u64ToLeBytes lastSlot)
-    , (MktOff.maxMoveBps.toNat,     u64ToLeBytes 500)
-    , (MktOff.maxStaleness.toNat,   u64ToLeBytes 500)
-    , (MktOff.oiLong.toNat,         u64ToLeBytes oiLong)
-    , (MktOff.premiumEwma.toNat,    u64ToLeBytes premEwma)
-    , (MktOff.fundingCfg.toNat,     u64ToLeBytes ewoFundingCfg) ]
+  let data := patchFieldList Percolator.Rec.Market.size.toNat
+    [ (0,          u32ToLeBytes MAGIC_MARKET)
+    , (Percolator.Rec.Market.statusOff.toNat,         [STATUS_ACTIVE])
+    , (Percolator.Rec.Market.oracleAuthOff.toNat,     pubkeyToBytes ewoPdaKey)
+    , (Percolator.Rec.Market.markPriceOff.toNat,      u64ToLeBytes markPrice)
+    , (Percolator.Rec.Market.lastOracleSlotOff.toNat, u64ToLeBytes lastSlot)
+    , (Percolator.Rec.Market.maxMoveBpsOff.toNat,     u64ToLeBytes 500)
+    , (Percolator.Rec.Market.maxStalenessOff.toNat,   u64ToLeBytes 500)
+    , (Percolator.Rec.Market.oiLongOff.toNat,         u64ToLeBytes oiLong)
+    , (Percolator.Rec.Market.premiumEwmaOff.toNat,    u64ToLeBytes premEwma)
+    , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg) ]
   ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 
 private def ewoPythLoadedChain : Chain :=
@@ -164,7 +164,7 @@ private theorem ewoPythLoaded_exec :
       match post.cpiTrace with
       | [inv] =>
         post.readU64 (inv.dataPtr + 1) !=
-          byteArrayReadU64 (ewoPythLoadedChain.acctOrEmpty ewoMktKey).data MktOff.markPrice.toNat
+          byteArrayReadU64 (ewoPythLoadedChain.acctOrEmpty ewoMktKey).data Percolator.Rec.Market.markPriceOff.toNat
       | _ => false
     | .err _ _ => false) = true := by
   decide +kernel
@@ -304,7 +304,7 @@ private theorem ewoAfterHours_exec :
       match post.cpiTrace with
       | [inv] =>
         post.readU64 (inv.dataPtr + 1) !=
-          byteArrayReadU64 (ewoAfterHoursChain.acctOrEmpty ewoMktKey).data MktOff.markPrice.toNat
+          byteArrayReadU64 (ewoAfterHoursChain.acctOrEmpty ewoMktKey).data Percolator.Rec.Market.markPriceOff.toNat
       | _ => false
     | .err _ _ => false) = true := by
   decide +kernel

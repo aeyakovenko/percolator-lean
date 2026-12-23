@@ -65,7 +65,7 @@ theorem state_eval {x : Inputs (Fin 4)} {slot : UInt64}
     (live : byteArrayRead (x.acct 0).data EwoOff.state.toNat = STATE_LIVE)
     (program : x.key 3 = (Key.field 0 EwoOff.percProg).get x)
     (market : x.key 1 = (Key.field 0 EwoOff.market).get x)
-    (active : byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE)
+    (active : byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE)
     (expired : cfgWord x EwoOff.expirySlot ≤ slot) :
     (settleStateQ (l := 2) slot).eval x = .ok (cfgWord x EwoOff.expirySlot) := by
   unfold settleStateQ
@@ -81,7 +81,7 @@ theorem feed_eval {x : Inputs (Fin 4)} {kind : UInt8} (pinned : Pinned x kind) :
 theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quote} (fresh : q.fresh = true) :
     (settleTailQ (l := 2) word0 q).eval x = .ok ⟨word0, q, cfgWord x EwoOff.settleMaxConfBps,
       cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
-      byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat⟩ := by
+      byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩ := by
   unfold settleTailQ
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16]
   exact ⟨fresh, rfl⟩
@@ -100,7 +100,7 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
       Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q →
       (read c c.slot).eval x = .ok ⟨byteArrayReadU64 (x.acct 0).data 0, q,
         cfgWord x EwoOff.settleMaxConfBps, cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
-        byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat⟩) :
+        byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩) :
     SettleWorks kind quoted := by
   intro d at_ cpi linked returns policy unlinked c ms sg ix signed bounds op isKind long count unique allowed
   let x := trailingInputs c ms sg ix d.progId (prefixIndex 4 count) 4
@@ -132,8 +132,8 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
         exact ok.marketSize
   have plan : (settlePlan ⟨byteArrayReadU64 (x.acct 0).data 0, q, cfgWord x EwoOff.settleMaxConfBps,
       cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
-      byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat⟩).eval =
-        .ok (q.price == byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat) :=
+      byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩).eval =
+        .ok (q.price == byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat) :=
     plan_eval ok.inRange ok.narrow ok.low ok.high
   obtain ⟨c', -, -, post, run, noCalls, commit⟩ := Handler.works_no_call (settle (read c))
     (safe _) (bounded c)

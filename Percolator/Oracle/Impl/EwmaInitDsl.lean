@@ -3,7 +3,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
 import Percolator.Oracle.Records
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.Oracle.Impl.AdapterInitDsl
 import Percolator.Oracle.Impl.EwmaInitPlan
 
@@ -51,9 +51,9 @@ feed's account, the live feed itself when there is no other. -/
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
   Query.check ((← Query.lamports settle) != 0) Err.accountNotRentExempt
   Query.check (!(← Query.same (.account core) .program)) PErr.invalidParams
-  Query.check ((← Percolator.Core.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
+  Query.check ((← Percolator.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
   -- the market takes its prices from this oracle; a market never changes its oracle authority
-  Query.check (← Query.same (Percolator.Core.Rec.Market.q.oracleAuth mkt) (.account auth)) PErr.unauthorized
+  Query.check (← Query.same (Percolator.Rec.Market.q.oracleAuth mkt) (.account auth)) PErr.unauthorized
   let band ← Query.arg 5
   Query.check (band <= BPS_DEN) PErr.invalidParams
   let args : InitArgs :=
@@ -63,9 +63,9 @@ feed's account, the live feed itself when there is no other. -/
       minSettle := ← Query.arg 45, maxSettle := ← Query.arg 53, settleAge := ← Query.arg 61,
       settleConf := ← Query.arg 69 }
   let m : InitMkt :=
-    { mark := ← Percolator.Core.Rec.Market.q.markPrice mkt, maxMove := ← Percolator.Core.Rec.Market.q.maxMoveBps mkt,
-      imBps := ← Percolator.Core.Rec.Market.q.imBps mkt, mmBps := ← Percolator.Core.Rec.Market.q.mmBps mkt,
-      tradeFee := ← Percolator.Core.Rec.Market.q.tradeFeeBps mkt, funding := ← Percolator.Core.Rec.Market.q.fundingCfg mkt }
+    { mark := ← Percolator.Rec.Market.q.markPrice mkt, maxMove := ← Percolator.Rec.Market.q.maxMoveBps mkt,
+      imBps := ← Percolator.Rec.Market.q.imBps mkt, mmBps := ← Percolator.Rec.Market.q.mmBps mkt,
+      tradeFee := ← Percolator.Rec.Market.q.tradeFeeBps mkt, funding := ← Percolator.Rec.Market.q.fundingCfg mkt }
   let feedId ← argPubkey 77
   let settleId ← argPubkey 109
   -- a Pyth price account can be rewritten to hold another feed: the id is what names the price
@@ -100,7 +100,7 @@ settled, cranked "now". -/
   specs :=
     [(oracle, { writable := true, signer := true, owner := .program, minSize := EwoOff.size,
                 exactSize := some EwoOff.size, tag := some (0, 0) }),
-     (mkt, Percolator.Core.Rec.Market.account { owner := .account core })]
+     (mkt, Percolator.Rec.Market.account { owner := .account core })]
   errAlias := PErr.aliasedAccounts
   read := read
   compute := fun s _ => initPlan s.args s.mkt

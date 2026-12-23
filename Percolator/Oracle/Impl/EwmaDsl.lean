@@ -3,6 +3,7 @@ import LeanSVM.Svm.Decl
 import LeanSVM.Verify.DslPostStage
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.TransactionHandler
+import Percolator.Records
 import Percolator.Oracle.Impl.Feed
 import Percolator.Layout
 import Percolator.OracleAdapter
@@ -264,14 +265,14 @@ variable {l : Nat}
   return { settled, lastLive, decay, horizon, maxConf, maxAge, band, feedKind, flags, bump }
 
 @[inline] def crankMktQ : Query (Fin 5) l CrankMkt := do
-  let mark ← Query.word 1 MktOff.markPrice
-  let lastSlot ← Query.word 1 MktOff.lastOracleSlot
-  let maxMove ← Query.word 1 MktOff.maxMoveBps
-  let oiL ← Query.word 1 MktOff.oiLong
-  let oiS ← Query.word 1 MktOff.oiShort
-  let rL ← Query.word 1 MktOff.rawBasisLong
-  let rS ← Query.word 1 MktOff.rawBasisShort
-  let premium ← Query.word 1 MktOff.premiumEwma
+  let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
+  let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
+  let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
+  let oiL ← Query.word 1 Percolator.Rec.Market.oiLongOff
+  let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
+  let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
+  let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
+  let premium ← Query.word 1 Percolator.Rec.Market.premiumEwmaOff
   return { mark, lastSlot, maxMove, empty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0, premium }
 
 /-- The state the instruction is for, and the config's program and market. -/
@@ -348,8 +349,8 @@ variable {l : Nat}
   specs :=
     [(0, { writable := true, owner := .program, minSize := EwoOff.size,
            exactSize := some EwoOff.size, tag := some (EwoOff.magic, MAGIC_EWMA_ORACLE) }),
-     (1, { owner := .account 4, minSize := MktOff.size, exactSize := some MktOff.size,
-           tag := some (MktOff.magic, MAGIC_MARKET) })]
+     (1, { owner := .account 4, minSize := Percolator.Rec.Market.size, exactSize := some Percolator.Rec.Market.size,
+           tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := read now
   compute := fun a slot => crankPlan ⟨a.state, a.cfg, a.mkt, slot, a.feed⟩
@@ -412,7 +413,7 @@ structure SettleView where
   Query.check ((← Query.byte 0 EwoOff.state) == STATE_LIVE) EErr.alreadySettling
   Query.check (← Query.same (.account 3) (.field 0 EwoOff.percProg)) OErr.progMismatch
   Query.check (← Query.same (.account 1) (.field 0 EwoOff.market)) PErr.marketMismatch
-  Query.check ((← Query.byte 1 MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
+  Query.check ((← Query.byte 1 Percolator.Rec.Market.statusOff) == STATUS_ACTIVE) PErr.invalidStatus
   let expiry ← Query.word 0 EwoOff.expirySlot
   Query.check (slot >= expiry) EErr.notExpired
   return expiry
@@ -437,7 +438,7 @@ of the live feed's format is also held to `maxFeedAge`: across formats the units
   let maxConf ← Query.word 0 EwoOff.settleMaxConfBps
   let minP ← Query.word 0 EwoOff.minSettlePrice
   let maxP ← Query.word 0 EwoOff.maxSettlePrice
-  let mark ← Query.word 1 MktOff.markPrice
+  let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
   return ⟨word0, q, maxConf, minP, maxP, mark⟩
 
 @[inline] def settleCustomRead (now : UInt64) : Query (Fin 4) 2 SettleView := do
@@ -492,8 +493,8 @@ is already at the price. -/
   specs :=
     [(0, { writable := true, owner := .program, minSize := EwoOff.size,
            exactSize := some EwoOff.size, tag := some (EwoOff.magic, MAGIC_EWMA_ORACLE) }),
-     (1, { owner := .account 3, minSize := MktOff.size, exactSize := some MktOff.size,
-           tag := some (MktOff.magic, MAGIC_MARKET) })]
+     (1, { owner := .account 3, minSize := Percolator.Rec.Market.size, exactSize := some Percolator.Rec.Market.size,
+           tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := read now
   compute := fun v _ => settlePlan v

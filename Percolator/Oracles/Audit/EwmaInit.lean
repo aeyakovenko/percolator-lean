@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseWords
-import Percolator.Core.Records
+import Percolator.Records
 import Percolator.EwmaOracle
 
 /-!
@@ -35,7 +35,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.EwmaOracle Percolator.OracleAd
 accounts InitAcc := oracle, authority, core, market, feed
 
 svm_call Init accounts InitAcc entry Percolator.EwmaOracle.dispatch opcode 0
-  records oracle : Percolator.EwmaOracle.Rec.Oracle, market : Percolator.Core.Rec.Market
+  records oracle : Percolator.EwmaOracle.Rec.Oracle, market : Percolator.Rec.Market
 
 /-- The creator's choices: `[0, hasSettle, mode, feedKind, settleKind, band@5, maxAge@13,
 maxConf@21, horizon@29, expiry@37, minSettle@45, maxSettle@53, settleAge@61, settleConf@69,
@@ -97,7 +97,7 @@ structure Init.Allowed (d : Init) : Prop where
   prices from `authority`. It is not asked to be executable: an account that `core` owns and that
   carries the market marker was written by a program at that address. -/
   core      : d.core.key ≠ d.pid
-  market    : IsRecord d.market.old d.core.key Percolator.Core.Rec.Market.size
+  market    : IsRecord d.market.old d.core.key Percolator.Rec.Market.size
                 Percolator.MAGIC_MARKET
   active    : d.market.before.status = STATUS_ACTIVE
   named     : d.market.before.oracleAuth = d.authority.key
