@@ -432,19 +432,47 @@ private theorem unchanged {kind : Goal} {d : Call kind} (ok : d.ok) {k : Pubkey}
     (out : k ∉ [d.goal.key, d.source.key, d.vault.key]) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
   d.after_of_onlyChanges ok (nothingElseChanges kind d ok).1 out
 
-/-- The token accounts keep their size. -/
-private theorem tokenSizesAfter {kind : Goal} {d : Call kind} (ok : d.ok)
-    (funded : FundedTransfer d.source.old d.vault.old d.amount) :
-    (d.after.acctOrEmpty d.source.key).data.size = 165 ∧ (d.after.acctOrEmpty d.vault.key).data.size = 165 ∧
-    (d.c.acctOrEmpty d.source.key).data.size = 165 ∧ (d.c.acctOrEmpty d.vault.key).data.size = 165 := by
-  have moved := d.transferredFunded ok (tokensArrive kind d ok).2.2.2 funded
-  exact ⟨moved.sourceBytes.2.1.trans moved.source.2.1, moved.destinationBytes.2.1.trans moved.destination.2.1,
-    moved.source.2.1, moved.destination.2.1⟩
-
-theorem theMoneyIsThere : TheMoneyIsThere := by
-  intro kind d ok funded
-  have moved := d.transferredFunded ok (tokensArrive kind d ok).2.2.2 funded
-  obtain ⟨sourceNow, vaultNow, sourceOld, vaultOld⟩ := tokenSizesAfter ok funded
+/-- What `TheMoneyIsThere` says, if the vault is still there after the transaction. The paying account may be gone. -/
+theorem books (kind : Goal) (d : Call kind) (ok : d.ok)
+    (stays : d.committed.acctOrEmpty d.vault.key = d.after.acctOrEmpty d.vault.key) :
+    MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
+    ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
+      MoneyBooked d.pid dex vault [] d.c d.after := by
+  have moved := (tokensArrive kind d ok).2.2.2
+  have vaultOld : (d.c.acctOrEmpty d.vault.key).data.size = 165 := moved.destination.2.1
+  have vaultNow : (d.after.acctOrEmpty d.vault.key).data.size = 165 := by
+    rw [← stays]
+    exact moved.destinationBytes.2.1.trans vaultOld
+  have sourceOld : (d.c.acctOrEmpty d.source.key).data.size = 165 := moved.source.2.1
+  have sourceNow : (d.after.acctOrEmpty d.source.key).data.size ≠ Rec.Market.size.toNat ∧
+      (d.after.acctOrEmpty d.source.key).data.size ≠ Rec.Portfolio.accountSize.toNat := by
+    have token : (d.committed.acctOrEmpty d.source.key).data.size = 165 := moved.sourceBytes.2.1.trans sourceOld
+    have sizes : (165 : Nat) ≠ Rec.Market.size.toNat ∧ (165 : Nat) ≠ Rec.Portfolio.accountSize.toNat ∧
+        (0 : Nat) ≠ Rec.Market.size.toNat ∧ (0 : Nat) ≠ Rec.Portfolio.accountSize.toNat := by decide
+    have either : (d.after.acctOrEmpty d.source.key).data.size = 165 ∨
+        (d.after.acctOrEmpty d.source.key).data.size = 0 := by
+      rw [d.after_eq ok]
+      cases get : d.committed.accts d.source.key with
+      | none =>
+        have none_ : (removeEmptied d.c d.committed).acctOrEmpty d.source.key =
+            d.committed.acctOrEmpty d.source.key := by
+          simp [removeEmptied, Chain.acctOrEmpty, get]
+        rw [none_]
+        exact .inl token
+      | some a =>
+        by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (d.committed.acctOrEmpty d.source.key)
+            (d.c.acctOrEmpty d.source.key)
+        · have empty : (removeEmptied d.c d.committed).accts d.source.key = none := by
+            simp only [removeEmptied, get, ite_eq_left gone]
+          exact .inr (by simp [Chain.acctOrEmpty, empty])
+        · have kept : (removeEmptied d.c d.committed).accts d.source.key = some a := by
+            simp only [removeEmptied, get, ite_eq_right gone]
+          rw [show (removeEmptied d.c d.committed).acctOrEmpty d.source.key =
+            d.committed.acctOrEmpty d.source.key by simp [Chain.acctOrEmpty, kept, get]]
+          exact .inl token
+    rcases either with size | size <;> rw [size]
+    · exact ⟨sizes.1, sizes.2.1⟩
+    · exact ⟨sizes.2.2.1, sizes.2.2.2⟩
   have allowed := allowedOfOk kind d ok
   obtain ⟨_, _, _, _, _, _, _, takes, signed, -, -, -, -, -, -, room⟩ := allowed
   obtain ⟨record, dexIs, isOpen⟩ := (takes_iff ..).mp takes
@@ -458,7 +486,8 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
       rw [sized vaultNow, sized vaultOld]
     by_cases t : k = d.source.key
     · subst t
-      rw [sized sourceNow, sized sourceOld]
+      rw [sized sourceOld]
+      exact Proofs.Booked.owedBy_size sourceNow.1 sourceNow.2
     exact Proofs.Booked.owedBy_same (unchanged ok (by simp [ne, v, t]))
   have goalNow : d.after.acctOrEmpty d.goal.key = d.goal.new := rfl
   have goalOld : d.c.acctOrEmpty d.goal.key = d.goal.old := rfl
@@ -520,8 +549,10 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
       simp only 
       omega
   have vaultToken : tokens d.after d.vault.key = tokens d.c d.vault.key + d.amount.toNat := by
-    rw [Proofs.Booked.tokens_eq (.inl (moved.destinationBytes.1.trans moved.destination.1)),
-      Proofs.Booked.tokens_eq (.inl moved.destination.1)]
+    have owner : (d.after.acctOrEmpty d.vault.key).owner = splTokenProgId := by
+      rw [← stays]
+      exact moved.destinationBytes.1.trans moved.destination.1
+    rw [Proofs.Booked.tokens_eq (.inl owner), Proofs.Booked.tokens_eq (.inl moved.destination.1), ← stays]
     exact moved.arrived
   refine ⟨⟨?_, fun k out => others _ k (by simpa using out)⟩, fun dex vault otherDex otherVault locked => ?_⟩
   · simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
@@ -567,6 +598,22 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
       obtain ⟨-, newDex, -⟩ := (takes_iff ..).mp taken
       rw [zero d.after d.goal.new goalNow now newDex, zero d.c d.goal.old goalOld record dexIs]
     · exact others dex k here
+
+theorem theMoneyIsThere : TheMoneyIsThere := by
+  intro kind d ok funded
+  have moved := (tokensArrive kind d ok).2.2.2
+  refine books kind d ok (d.after_acct ok (.inl ?_)).symm
+  obtain ⟨-, has, -⟩ := funded
+  by_cases native : (d.c.acctOrEmpty d.source.key).splIsNative = 0
+  · rw [moved.unwrapped native]
+    exact has
+  · intro empty
+    have arrived := (moved.wrapped native).2
+    rw [empty] at arrived
+    simp only [UInt64.toNat_zero] at arrived
+    exact has (UInt64.toNat_inj.mp (by
+      change (d.c.acctOrEmpty d.vault.key).lamports.toNat = 0
+      omega))
 
 theorem staysSane : StaysSane := by
   intro kind d dex ok sane

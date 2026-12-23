@@ -154,7 +154,7 @@ private theorem change {t s t' s' : Side} {u had mine held : UInt64} {removesT a
   omega
 
 /-- The parts of the split, for both traders. -/
-private theorem split_parts (qty short long : UInt64) (buyer : Bool) : let s := split qty short long
+theorem split_parts (qty short long : UInt64) (buyer : Bool) : let s := split qty short long
     (s.charged buyer).toNat + (s.takenOff buyer).toNat = qty.toNat ∧
     (s.takenOff buyer).toNat ≤ (if buyer then short else long).toNat ∧
     (0 < (s.charged buyer).toNat → (s.takenOff buyer).toNat = (if buyer then short else long).toNat) := by
@@ -210,7 +210,7 @@ theorem moves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : 
       m'.short.contracts.toNat + closes = m.short.contracts.toNat + opens ∧
       ∃ e f : Int, position m' a' = position m a + o.qty.toNat + e ∧ position m' b' = position m b - o.qty.toNat + f ∧
         -1 ≤ e ∧ e ≤ 1 ∧ -1 ≤ f ∧ f ≤ 1 ∧ (Uncut m → e = 0 ∧ f = 0) := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   obtain ⟨c, ov, sum⟩ := split_ok o.qty heldShort heldLong
   have bt := split_parts o.qty heldShort heldLong true
@@ -285,7 +285,7 @@ theorem sides_moved {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (∃ removes adds taken added : UInt64, Moved m.long m'.long b.long removes adds taken added) ∧
     ∃ removes adds taken added : UInt64, Moved m.short m'.short a.short removes adds taken added := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
     -, -, -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
   have bf := split_parts o.qty heldShort heldLong false
@@ -300,7 +300,7 @@ theorem sides_moved {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
 theorem one_side_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (a'.long = 0 ∨ a'.short = 0) ∧ (b'.long = 0 ∨ b'.short = 0) := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, -, mvL, mvS, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
   have bf := split_parts o.qty heldShort heldLong false
@@ -365,7 +365,7 @@ theorem fill_money {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
       (TradeBook.book (indexOf m a) m.pool (asTrader a)).eval = .ok (p1, x, debt) ∧
       Kept a a' ta (gainOf (indexOf m a) m.pool (asTrader a)) (lossOf (indexOf m a) m.pool (asTrader a)) ∧
       Kept b b' tb (gainOf (indexOf m b) p1 (asTrader b)) (lossOf (indexOf m b) p1 (asTrader b)) := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
@@ -400,7 +400,7 @@ theorem fill_cost {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
       (ta.pays.toNat : Int) - ta.gets.toNat = priceDiff t o.qty price + feeOf t (s.charged true) ∧
       (tb.pays.toNat : Int) - tb.gets.toNat = -priceDiff t o.qty price + feeOf t (s.charged false) ∧
       m'.fees.toNat = m.fees.toNat + feeOf t (s.charged true) + feeOf t (s.charged false) := by
-  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, paid, fees, -, -, -, -, gb, pb, -,
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, paid, fees, -, -, -, -, gb, pb, -,
     gs, ps, -⟩ := (fill_ok h).parts
   have es : (heldOf m.short a.short).toUInt64 = heldShort := by
     unfold heldOf
@@ -473,14 +473,14 @@ theorem trade_money {p p1 p2 : Purse} {l : List (TradePurse.Fill × Nat × Nat)}
 
 /-! ### Only what fits (1), and more needs all (4) -/
 
-/-- **What an accepted fill proves of the order and the market** (1): something is traded, the mode is kept, opening
+/-- **What an accepted fill proves of the order and the market** (1): something is traded, opening
     needs an active market, the price is near the mark unless both only close, and who opens stays within the limits. -/
 theorem fill_fits {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
     ∃ short long : UInt64, short.toNat = heldOf m.short a.short ∧ long.toNat = heldOf m.long b.long ∧
       let s := split o.qty short long
       let price := pick o.price o.price t.mark
-      0 < o.qty ∧ Percolator.Core.Proofs.TradeFill.ModeIsKept o.mode o.qty short long ∧
+      0 < o.qty ∧
       (s.closes = o.qty ∨ (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) ≤
         t.mark.toNat * (t.imBps - t.mmBps).toNat / BPS_DEN.toNat) ∧
       (s.opens = 0 ∨ t.active = true) ∧
@@ -488,9 +488,9 @@ theorem fill_fits {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
         m'.long.contracts ≤ MAX_OI ∧ m'.short.contracts ≤ MAX_OI ∧
         Settle.ceilDiv (max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat) POS_SCALE.toNat ≤
           MAX_MKT_NOTIONAL.toNat)) := by
-  obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, qty, mode, near, active, -, -, -, -, -, -, -, limits, -⟩ :=
+  obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, qty, near, active, -, -, -, -, -, -, -, limits, -⟩ :=
     (fill_ok h).parts
-  exact ⟨heldShort, heldLong, hs, hl, qty, mode, near.imp_right Nat.not_lt.mp, active, limits⟩
+  exact ⟨heldShort, heldLong, hs, hl, qty, near.imp_right Nat.not_lt.mp, active, limits⟩
 
 /-- **More needs all** (4): a trade in which a trader needs initial margin or pays more than they get works only if the
     handler said their prices are young and every maintenance lock is full; and for who needs initial margin, free and
@@ -509,7 +509,7 @@ theorem more_needs_all {p : Purse} {young : Bool} {credit : UInt64} (h : (p.chec
 theorem only_reduce {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (o.qty.toNat ≤ heldOf m.short a.short → a'.long = 0) ∧ (o.qty.toNat ≤ heldOf m.long b.long → b'.short = 0) := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, pos, -, -, -, -, -, mvL, mvS, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, pos, -, -, -, -, mvL, mvS, -, -,
     -, -, pa, pb,
     -⟩ := (fill_ok h).parts
   have bt := split_parts o.qty heldShort heldLong true
@@ -741,7 +741,7 @@ theorem fill_gains {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
           b'.unpaid.toNat = gainOf (indexOf m b) p1 (asTrader b))) ∧
       m'.pool.owed.toNat + a.unpaid.toNat + b.unpaid.toNat =
         m.pool.owed.toNat + a'.unpaid.toNat + b'.unpaid.toNat := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
@@ -767,7 +767,7 @@ theorem fill_settled {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
       a'.entryK = (Percolator.Core.Proofs.TradeFill.sideOf m' a'.long a'.short).k ∧
       b'.entryK = (Percolator.Core.Proofs.TradeFill.sideOf m' b'.long b'.short).k ∧
       a'.lock.toNat ≤ a'.mm.toNat ∧ b'.lock.toNat ≤ b'.mm.toNat := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
@@ -793,7 +793,7 @@ def Conserved (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop :=
 /-- **The money is there** (9): a fill moves money between the two traders and the market and makes none. -/
 theorem fill_conserves {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Conserved m m' a b a' b' ta tb := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, h10, -, -, paid, fees, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -, -, paid, fees, -,
     -, pa, pb, gb, ps, -, gs, ss, -⟩ :=
     (fill_ok h).parts
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
@@ -846,7 +846,7 @@ theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
         Percolator.Core.Proofs.TradeStep.Pulled t (s.over + s.opens)
           (Impl.Settle.greatest m'.long.contracts m'.short.contracts) (pick o.price o.price t.mark) m.premium
           m'.premium) := by
-  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, paid, -, prem, -⟩ :=
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, paid, -, prem, -⟩ :=
     (fill_ok h).parts
   have es : (heldOf m.short a.short).toUInt64 = heldShort := by
     unfold heldOf
@@ -871,7 +871,7 @@ theorem fill_needs {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' 
         (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (ta.gets < ta.pays))) ∧
       tb.needsInitial = (s.charged false != 0 ||
         (decide (Percolator.Core.Proofs.TradeFill.Far t price) && decide (tb.gets < tb.pays))) := by
-  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, -, -, -, -, -, -, ga, pa, na,
+  obtain ⟨heldShort, heldLong, -, -, z, -, -, -, -, hs, hl, -, -, -, -, -, -, -, -, -, -, -, -, -, ga, pa, na,
     gb, pb, nb⟩ := (fill_ok h).parts
   have es : (heldOf m.short a.short).toUInt64 = heldShort := by
     unfold heldOf
@@ -894,7 +894,7 @@ theorem fill_placed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
       (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.mmBps ∧
     y.im.toNat = Percolator.Core.Proofs.Settle.marginNat t.toTerms
       (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.imBps := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -,
     pa, pb, -⟩ := (fill_ok h).parts
   intro w hw
   rcases List.mem_cons.mp hw with rfl | hw

@@ -45,6 +45,11 @@ while :; do
     if [ -f scripts/check_new_core_imports.py ]; then
       python3 -B scripts/check_new_core_imports.py || { echo "the new Core imports the old one"; exit 1; }
     fi
+    if [ -f scripts/ops_table.py ]; then
+      python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
+    fi
+    ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
+      { echo "main takes no wip commits: reword the titles above"; exit 1; }
   fi
   collect
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"

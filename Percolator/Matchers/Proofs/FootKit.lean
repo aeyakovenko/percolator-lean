@@ -6,7 +6,7 @@ import Percolator.Matchers.Proofs.Common
 
 Compact structural `ActFrame` footprint kit (`foot_go`, `rec_close`, `act_mulDiv`,
 `act_mulDivCeil`, `continueOnFill`) over `LeanSVM.Verify.TxCpiFrameAuto` for fast,
-join-point-linear footprint proofs of `LimitMatcher` and `OracleAmmMatcher`.
+join-point-linear footprint proofs of `OracleAmmMatcher`.
 -/
 namespace Percolator.Matchers.Proofs
 

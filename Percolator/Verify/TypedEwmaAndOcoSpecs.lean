@@ -1,42 +1,15 @@
+import Percolator.Verify.PromiseLimitBook
 import LeanSVM.Verify.UInt64ArithAuto
 import Percolator.EwmaOracle
-import Percolator.LimitMatcher
 import Percolator.Oracles.Proofs.EwmaDslEq
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaLatch
-import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM.Input LeanSVM.CPI LeanSVM.Math
-open Percolator Percolator.LimitMatcher Percolator.EwmaOracle Percolator.OracleAdapter
+open Percolator Percolator.EwmaOracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit
 namespace Percolator.Verify.TypedEwmaAndOcoSpecs
-private theorem zeroed {op : UInt64} {s s' : SvmState} (hNW : op.toNat + 80 < 2 ^ 64)
-    (h : zeroWords op 0 (BookOff.orderStride >>> 3) s = .ok () s') :
-    (∀ x : UInt64, op.toNat ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0) ∧
-      s'.readU8 (op + OrdOff.active) = 0 ∧ s'.readU64 (op + OrdOff.remainingQty) = 0 := by
-  have hz := (zeroWords_exact op 0 10 s s' (show op.toNat + 0 + 10 * 8 < 2 ^ 64 by omega) h).2.1
-  change ∀ x : Ptr, op.toNat + 0 ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0 at hz
-  have a : (op + OrdOff.active).toNat = op.toNat + 0 := u64_add_toNat_noWrap (show op.toNat + 0 < _ by omega)
-  have r : (op + OrdOff.remainingQty).toNat = op.toNat + 32 := u64_add_toNat_noWrap (show _ + 32 < _ by omega)
-  exact ⟨hz, hz _ (by omega) (by omega), readU64_of_mem_zero s' _ (by omega) fun x _ _ => hz x (by omega) (by omega)⟩
-theorem limitMatcher_oco_cancel_clears_slot (input : Ptr) (s s' : SvmState)
-    (h : handleCancelOrder input s = .ok () s') :
-    ∃ (ctx owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (slot : UInt64),
-      Input.parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, owner, ix, progId) s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ readPubkey s (keyPtr owner) =
-        readPubkey s (dataPtr ctx + BookOff.owner) ∧ slot = (s.readU8 (ix.ptr + 1)).toUInt64 ∧
-      slot < MAX_ORDERS ∧ ((orderPtrAt (dataPtr ctx) slot).toNat + 80 < 2 ^ 64 →
-        let op := orderPtrAt (dataPtr ctx) slot
-        (∀ x : UInt64, op.toNat ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0) ∧
-        s'.readU8 (op + OrdOff.active) = 0 ∧ s'.readU64 (op + OrdOff.remainingQty) = 0) := by
-  rw [Percolator.LimitMatcher.DslEq.handleCancelOrder_eq] at h
-  unfold Percolator.LimitMatcher.Ref.handleCancelOrder at h
-  svm_symexec h
-  refine ⟨_, _, _, _, _, hparse, hreq_1, hreq_7, rfl, hreq_8, fun hNW => ?_⟩
-  unfold clearOrderSlot at h
-  svm_symexec +split h
-  all_goals exact zeroed hNW hzero
 theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   split <;> rfl
@@ -120,13 +93,6 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
 theorem ewmaOracle_terminal_monotonic : EwmaLatch.SettlePriceIsFinal :=
   Percolator.Oracles.Proofs.EwmaLatch.settlePriceIsFinal
 
-theorem limitMatcher_oco_fill_cancels_sibling (d oPtr : UInt64) (qOff slot cur : UInt64) (s s' : SvmState) (b : Bool)
-    (hAct : s.readU8 (orderPtrAt d slot + OrdOff.active) = 0)
-    (h : tryFillOrderSlot d oPtr qOff slot cur s = .ok b s') : b = false ∧ s' = s := by
-  unfold tryFillOrderSlot at h
-  svm_symexec h
-  exact ⟨hret, hpost⟩
-
 /-- With no band width left the clamp keeps a mark that is already at the edge. -/
 private def bandHi (lastLive d : UInt64) : UInt64 :=
   if d ≤ MAX_PRICE && lastLive ≤ MAX_PRICE - d then lastLive + d else MAX_PRICE
@@ -206,5 +172,35 @@ theorem clampAfterHoursBandU64_step_le (mark cand lastLive d : UInt64) (up : Boo
     split
     · omega
     · split <;> omega
+
+section Limit
+open Percolator.LimitBook Percolator.LimitBook.Audit Percolator.Verify.PromiseLimitBook
+open Percolator.LimitBook.Proofs (onlyIf effects)
+
+/-- A successful `CancelOrder` is the owner's and leaves the named slot empty: all of its 80 bytes are zero. -/
+theorem limitMatcher_oco_cancel_clears_slot (d : Cancel) (ok : d.ok) :
+    ByOwner d.pid d.book d.owner ∧ d.slot < 8 ∧ (view d.book.new.data).order d.slot = empty := by
+  have allowed := onlyIf.2.2.2.1 d ok
+  have small : d.slot < 8 := allowed.2.2.2.2
+  have effect : d.Effect := (effects.2.2.2.1 d ok).1
+  refine ⟨allowed.2.2.2.1, small, ?_⟩
+  rw [effect.2.2.2 _ small]
+  unfold removed Audit.set
+  exact ite_eq_left rfl
+
+/-- A fill leaves an order that is not live exactly as it is, and that order answers no offer. -/
+theorem limitMatcher_oco_fill_cancels_sibling (d : Quoting) (j : Nat) (before : Orders) (i : Nat) (a : MatcherRow)
+    (is : Answered d j before i a) (k : Nat) (inBook : k < 8) (empty : ((view d.book.old.data).order k).active = 0) :
+    i ≠ k ∧ (view d.book.new.data).order k = (view d.book.old.data).order k := by
+  obtain ⟨⟨quotes, start⟩, -, -, eligible, -, -, -, rest, after, run, orders⟩ := is
+  have was : before k = (view d.book.old.data).order k := answers_unchanged d.c.slot k _ _ _ _ start empty
+  have still : (before k).active = 0 := was ▸ empty
+  have other : k ≠ i := fun same => eligible.1 (same ▸ still)
+  have mid : filled d.c.slot before i ((view d.book.new.data).quote j).qty k = before k :=
+    filled_unchanged d.c.slot before i k _ still other
+  refine ⟨other.symm, ?_⟩
+  rw [orders _ inBook, answers_unchanged d.c.slot k _ _ _ _ run (mid ▸ still), mid, was]
+
+end Limit
 
 end Percolator.Verify.TypedEwmaAndOcoSpecs

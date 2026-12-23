@@ -20,7 +20,7 @@ namespace Percolator.Core.Proofs.InitDex
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaExt
 open LeanSVM.Verify.DslMultiWrite ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.InitDex
-open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl)
+open Percolator.Core.Proofs.Never (OpStep opStep_of_handler counters_refl SaneOpStep saneOpStep_of of_handler)
 
 /-- The body that is certified is the entry that the theorems speak about. -/
 theorem body_eq : initDexBody =
@@ -919,7 +919,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         (d.committed.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat →
         d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k long => record k fun small =>
       long.elim small.not_record.1 small.not_record.2
-    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_⟩
+    refine ⟨fun x live => ?_, fun x k is => ?_, fun x k is => ?_, fun x is => ?_, fun x live => ?_⟩
     · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
       have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
         refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
@@ -973,6 +973,26 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
           exact ⟨dex, payer, vault⟩)] at is
         exact is
+    · have long : (d.c.acctOrEmpty x).data.size = Rec.Dex.size.toNat := live.1.2.1
+      have same : d.committed.acctOrEmpty x = d.c.acctOrEmpty x := by
+        refine (changed d ok x).elim id fun ⟨_, _, blank⟩ => ?_
+        rcases blank with zero | none_
+        · exact absurd (live.1.2.2.symm.trans zero) (by decide)
+        · exact absurd (long.symm.trans none_) (by decide)
+      unfold dexNow
+      rw [same]
+
+/-- Op 0 over a history: it keeps every DEX sane, for it only makes accounts too small to be a record. -/
+theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
+  saneOpStep_of opStep_initDex fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows))
+      (Q := fun _ b => ∀ dex, Percolator.Core.Audit.Positions.Sane b dep.progId dex) reached byte step fun run ran pid same dex => by
+        let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
+        refine sane_of_same (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_
+        change Percolator.Core.Audit.Positions.Sane run.c dep.progId dex
+        rw [same]
+        exact sane dex
+
 
 theorem promises : Promises :=
   ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩

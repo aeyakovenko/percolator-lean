@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PaymentStep
+import Percolator.Core.Proofs.SaneAfter
 import Percolator.Core.Proofs.WithdrawExample
 
 /-! # Op 7: what a withdrawal does to the records -/
@@ -55,8 +56,17 @@ theorem withdraw_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed := by
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
     exact ⟨out.1, out.2.2, out.2.1⟩
 
-theorem opStep_withdraw : OpStep IxOp.withdrawCollateral :=
-  opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
-    withdraw_step { d with enough := atLeast d ok } ok
+theorem withdraw_sane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Audit.Positions.Sane d.c d.pid dex) :
+    Audit.Positions.Sane d.committed d.pid dex := by
+  obtain ⟨-, stays, -⟩ := yourFreeMoneyPays d ok
+  refine sane_payment d ok (record := d.pfl.key) (did ok).only (by simp) ?_ (did ok).paid (keepsSane d ok dex sane)
+  change d.pfl.new.lamports ≠ 0
+  rw [stays.2.1]
+  exact stays.1
+
+theorem saneOpStep_withdraw : SaneOpStep IxOp.withdrawCollateral :=
+  saneOpStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+    let d : Call := { run with enough := atLeast run ran }
+    ⟨withdraw_step d ran, fun dex => withdraw_sane d ran dex (sane dex)⟩
 
 end Percolator.Core.Proofs.Withdraw
