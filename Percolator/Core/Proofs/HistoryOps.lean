@@ -65,6 +65,10 @@ theorem opsStep : OpsStep := opsStep_of saneOpStep_all
 /-- **Headline 0.** -/
 theorem staysSane : Audit.Headline.StaysSane := HistoryMoneyAll.staysSane opsStep
 
+/-- **Sentences 2a, 2b and 2c of the never page.** -/
+theorem rulesStay : Audit.Never.RulesNeverChange ∧ Audit.Never.ADexStays ∧ Audit.Never.NumbersAreNew :=
+  ⟨rulesNeverChange opsStep, aDexStays opsStep, numbersAreNew opsStep⟩
+
 /-- **Sentence 5 of the never page.** -/
 theorem recordsFollowTheVault : Audit.Never.RecordsFollowTheVault := by
   intro dep dex c c' e next only
