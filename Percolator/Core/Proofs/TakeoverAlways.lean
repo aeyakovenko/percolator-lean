@@ -163,8 +163,7 @@ theorem legs_counted {h : Hit} (sane : Sane h.before h.pid h.dex) (is : Portfoli
 -- Otherwise Lean compares two records by reading their bytes.
 attribute [local irreducible] TradeDone.read TradeDone.purseOf TakeoverText.positionAt marketAt portfolioAt
 
-/-- 2, the numbers: the calculation accepts whatever is allowed, if the taker has the money. `rate` is not in `Sane`
-    yet. CreateMarket accepts no market without it, and nothing changes a market's rules. -/
+/-- 2, the numbers: the calculation accepts whatever is allowed, if the taker has the money. -/
 theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.dex)
     (covers : VaultCovers h.before h.pid h.dex vault) (two : h.loser ≠ h.taker)
     (is1 : PortfolioOf h.before h.pid h.dex h.loser) (is2 : PortfolioOf h.before h.pid h.dex h.taker)
@@ -178,7 +177,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     (ready : let t := portfolioAt h.before h.taker
       h.y = noPosition ∧ t.totalLockedMm = t.totalMm ∧
         t.totalIm.toNat + h.x.cachedIm.toNat ≤ TakeoverText.cash t)
-    (legs : h.m.activeLegs.toNat < 2 ^ 63) (rate : h.m.liqFeeBps.toNat ≤ 10 ^ 4) {gains other : UInt64}
+    (legs : h.m.activeLegs.toNat < 2 ^ 63) {gains other : UInt64}
     (gainsAre : gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1)) :
     ∃ r, (Impl.Takeover.takeOver (termsOf h.m) h.m.liqFeeBps h.asks gains true other (bookOf h.m)
       (read h.before h.loser h.market) (read h.before h.taker h.market)
@@ -202,6 +201,9 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
   have fresh : (purseOf h.before h.taker).sum = ⟨0, 0, 0, 0, false⟩ := by
     unfold TradeDone.purseOf
     rfl
+  have rate : h.m.liqFeeBps.toNat ≤ 10 ^ 4 := by
+    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order⟩, top, -⟩ := sane.2.2.1 _ isM
+    exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans fee (UInt64.le_trans order top))
   have mark : 0 < (termsOf h.m).mark := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e =>
     priced (UInt64.toNat_inj.mp e))
   obtain ⟨sc, su⟩ := side_of tx some h.m

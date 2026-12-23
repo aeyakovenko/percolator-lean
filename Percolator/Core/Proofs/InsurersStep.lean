@@ -103,17 +103,19 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
     exact .data (by rw [kept done (.inl is.1) (notOne _ done.records.1) (notOne _ done.records.2) traded])
 
 open Percolator.Core.Impl.TradeFill in
-private theorem takeover_total {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
+/-- A takeover only lends insurance, within the market's limit. -/
+theorem takeover_lent {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
     {m m' : Book} {x y x' y' : Position} {p q p' q' : Purse}
     (run : (Impl.Takeover.takeOver t feeBps asks gains young other m x y p q).eval = .ok (m', (x', p'), (y', q'))) :
-    m'.pool.insurance.toNat + m'.pool.lent.toNat = m.pool.insurance.toNat + m.pool.lent.toNat := by
+    Proofs.TradeEffects.Lent t.lendBps.toNat m.pool m'.pool := by
   obtain ⟨b, s⟩ := (Proofs.TakeoverSteps.steps_iff (i := ⟨t, feeBps, asks, gains, young, other, m, x, y, p, q⟩)
     (o := ⟨m', x', p', y', q'⟩)).mp run
   have fill := s.fill
   simp only [Proofs.TradeFill.fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at fill
   obtain ⟨⟨_, ⟨_, _⟩, _, _⟩, ran, same, -⟩ := fill
   rw [← same]
-  exact (Proofs.TradeEffects.fill_lent ran).total
+  have lent := Proofs.TradeEffects.fill_lent ran
+  exact lent
 
 open Percolator.Core.Proofs.TakeoverDone Percolator.Core.Proofs.TradeDone in
 /-- **Op 15.** -/
@@ -122,7 +124,7 @@ theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) {sg : List 
   obtain ⟨gains, other, m', x', y', p', q', -, -, run, -, market, -, -, rest⟩ := done.calculation
   by_cases here : k = h.market
   · subst here
-    have total := takeover_total run
+    have total := (takeover_lent run).total
     unfold Stays
     rw [market]
     refine insurance_open (Nat.le_of_eq total.symm) fun resolved => ?_

@@ -525,3 +525,6 @@ theorem pricesMoveOnlyInAPriceUpdate : PricesMoveOnlyInAPriceUpdate := by
     ⟨metas, sg, data, calls, eq, signed⟩
 
 end Percolator.Core.Proofs.Lend
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.lendsOnlyUpToTheLimit"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"

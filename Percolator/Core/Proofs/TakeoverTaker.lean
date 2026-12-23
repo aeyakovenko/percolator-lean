@@ -164,8 +164,7 @@ theorem takerCanCarryIt {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
       initialMargins h.after h.taker ≤ TakeoverText.cash t + Audit.TradeText.credit h.after h.taker := by
   intro t
   obtain ⟨gains, other, o, b, op⟩ := opened done sane
-  obtain ⟨-, full, enough⟩ := Proofs.TradeEffects.more_needs_all op.steps.check (.inl op.facts.taker.needs)
-  have enough := enough op.facts.taker.needs
+  obtain ⟨-, full, enough⟩ := TakeoverPiece.canCarry_iff.mp op.steps.carries
   have header : t = _ := op.taker.header
   have settled := settled_after done sane h.taker (by simp)
   have hIm : t.totalIm.toNat = ((positions h.after h.taker).map fun q => q.cachedIm.toNat).sum :=
