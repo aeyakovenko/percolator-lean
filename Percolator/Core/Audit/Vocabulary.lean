@@ -129,7 +129,8 @@ def _root_.Percolator.Core.Audit.liqEffQtyCeilNat (m : Market) (side : UInt8) (r
   let raw := if side = SIDE_LONG then m.rawBasisLong.toNat else m.rawBasisShort.toNat
   if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else ceilDiv (rawB.toNat * oi) raw
 
-/-- Rounding cushion after an ADL: one atom per started 2 contracts. Zero on a side that was never cut. -/
+/-- Rounding cushion after an ADL: one atom per started 2,000,000 contracts (2 coins). Zero on a side that
+    was never cut. -/
 def legAdlDustNat (eff : Nat) (oi raw : UInt64) : Nat :=
   if raw = 0 ∨ raw ≤ oi ∨ eff = 0 then 0 else (eff - 1) / 2_000_000 + 1
 

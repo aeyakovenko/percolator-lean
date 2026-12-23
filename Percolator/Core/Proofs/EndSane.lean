@@ -119,7 +119,7 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
     rw [data_ p hp', places p hp']
     refine ⟨totals, free, once, fun x hx => ?_⟩
     obtain ⟨a, b, c1, c2, c3, c4⟩ := each x hx
-    refine ⟨(markets _).mpr a, b.trans (rules _).symm, c1, c2, c3, fun notFlat => ?_⟩
+    refine ⟨(markets _).mpr a, b.trans (rules _).symm, c1, c2, c3, fun notFlat => ?_, c4.2⟩
     by_cases e : x.market = d.mkt.key
     · exfalso
       have held := (sums [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ hp') d.mkt.key (e ▸ a)).2.2.2
@@ -128,7 +128,7 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
       rw [zero] at held
       exact absurd (Nat.le_trans one held) (by decide)
     · rw [other _ e]
-      exact c4 notFlat
+      exact c4.1 notFlat
   · by_cases e : k = d.mkt.key
     · subst e
       have old := limits d.mkt.key ((markets _).mp hk)
@@ -351,7 +351,8 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     have old : ∀ x ∈ positions d.c p, MarketOf d.after d.pid dex x.market ∧
         x.marketId = (marketAt d.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
         (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
-        (x.side ≠ SIDE_FLAT → (marketAt d.after x.market).status ≠ STATUS_RESOLVED) := fun x hx => by
+        (x.side ≠ SIDE_FLAT → (marketAt d.after x.market).status ≠ STATUS_RESOLVED) ∧
+        x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := fun x hx => by
       obtain ⟨a, b, c1, c2, c3, c4⟩ := each x hx
       have m := market _ a
       rw [m.1, m.2.1]

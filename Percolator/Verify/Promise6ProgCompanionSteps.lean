@@ -6,9 +6,7 @@ import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Insurance.Proofs.InsuranceOpFrames
 import Percolator.Verify.Promise6ProgCompanionKit
 import Percolator.Reward.Proofs.RewardDslEq
-import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.InsuranceModule
-import Percolator.PercolatorVault
 import Percolator.RewardModule
 
 set_option autoImplicit false
@@ -20,12 +18,6 @@ open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCompanionF
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.Promise6ProgCompanionKit
 
 /-! ## 1. Shared pure/stack `ActFrame` helpers (linear-time, zero branch blowup) -/
-private theorem pvClockSlot_act {W : Ptr → Prop} : ActFrame W 40 Percolator.PercolatorVault.getClockSlot := by
-  intro s r t hr e
-  unfold Percolator.PercolatorVault.getClockSlot at e
-  exact (ActFrame.clockWrap (W := W) (fun buf rc =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) rc)) fun _ =>
-      SvmPeel.PureOp.pureM (m := loadU64 buf 0))) s r t hr (by simpa only [bind_assoc] using e)
 private theorem verifyRewAuthPda_act {W : Ptr → Prop} {cfg rewAuthPda : AccountView} {bump : UInt8} {pid : Ptr} :
     ActFrame W 144 (Percolator.RewardModule.verifyRewAuthPda cfg rewAuthPda bump pid) := by
   intro s r t hr h
@@ -61,44 +53,6 @@ private theorem reqColMint_act {W : Ptr → Prop} {mint tokProg : AccountView} {
   fun s _ t _ h => by
     obtain ⟨rfl, -⟩ := Token2022Specs.requireCollateralMint_ok_iff.mp h
     exact ⟨AccountFrameAuto.StepFrame.refl W 0 t, CfgEq.refl _⟩
-private theorem scalar_act {W : Ptr → Prop} {α : Type} {v : LeanSVM.Verify.Query.Scalar α} :
-    ActFrame W 0 v.run := fun s r t _ h => by
-  rw [v.valid] at h
-  cases hv : v.eval with
-  | error e =>
-    rw [hv] at h
-    cases h
-  | ok a =>
-    rw [hv] at h
-    cases h
-    exact ⟨AccountFrameAuto.StepFrame.refl W 0 s, CfgEq.refl _⟩
-private theorem log64_act {W : Ptr → Prop} {a b c d e : UInt64} :
-    ActFrame W 0 (log64 a b c d e) := fun s _ t _ h => by
-  unfold log64 sysLog64 at h
-  cases h
-  exact ⟨AccountFrameAuto.StepFrame.of_symexec ⟨fun _ _ => rfl, Nat.le_refl _, rfl⟩ (StackStep.refl _ _),
-    CfgEq.refl _⟩
-private theorem event_emit_act {W : Ptr → Prop} {e : LeanSVM.Verify.Query.Event} :
-    ActFrame W 0 e.emit := by
-  unfold LeanSVM.Verify.Query.Event.emit
-  exact log64_act
-private theorem wordStores_act {W : Ptr → Prop} {k : Nat} {p : Ptr} {fs : List (UInt64 × UInt64)}
-    {done : SolanaM Unit} (hDone : ActFrame W k done)
-    (hFs : ∀ f ∈ fs, ∀ x, WSpan (p + f.1) 8 x → W x) :
-    ActFrame W k (LeanSVM.wordStores p fs done) := by
-  induction fs with
-  | nil => exact hDone
-  | cons f rest ih =>
-    unfold LeanSVM.wordStores
-    refine (ActFrame.bind (k₁ := 0) (k₂ := k) (ActFrame.storeU64 (W := W) (p := p) (o := f.1) (v := f.2)
-      (sub := hFs f List.mem_cons_self)) fun _ =>
-      ih (fun g hg => hFs g (List.mem_cons_of_mem _ hg))).start (by omega)
-private theorem writes_emit_act {W : Ptr → Prop} {k : Nat} {p : Ptr} {w : LeanSVM.Writes}
-    {done : SolanaM Unit} (hDone : ActFrame W k done)
-    (hW : ∀ f ∈ w.words, ∀ x, WSpan (p + f.1) 8 x → W x) :
-    ActFrame W k (w.emit p done) := by
-  rw [w.valid]
-  exact wordStores_act hDone hW
 private theorem rejectMintExt_act {W : Ptr → Prop} {tmData mintLen : UInt64} {ext : UInt16} :
     ActFrame W 0 (Percolator.RewardModule.rejectMintExt tmData mintLen ext) := by
   unfold Percolator.RewardModule.rejectMintExt
@@ -133,24 +87,6 @@ private theorem own_of_act {k j sz : Nat} {m : SolanaM Unit} {s t : SvmState}
     (hAct : ActFrame (Rec (AccountView.dataPtr (accPtr input accs j)) sz) k m) :
     SymFrame (OwnData s input accs ixLen) s t :=
   own_frame (hAct s () t hr run).toSymFrame hk nd own rfl hle fun _ hx => hx
-private theorem own2_of_act {k j1 j2 sz1 sz2 : Nat} {m : SolanaM Unit} {s t : SvmState}
-    {input : Ptr} {accs : List SerializedAccSpec} {ixLen : UInt64}
-    (hk1 : j1 < accs.length) (nd1 : (accs[j1]'hk1).isDup = false)
-    (own1 : readPubkey s (AccountView.ownerPtr (accPtr input accs j1)) =
-      readPubkey s (afterAccsPtr input accs + 8 + ixLen))
-    (hle1 : sz1 ≤ (s.readU64 (accPtr input accs j1 + ABI.accDataLenOffset)).toNat)
-    (hk2 : j2 < accs.length) (nd2 : (accs[j2]'hk2).isDup = false)
-    (own2 : readPubkey s (AccountView.ownerPtr (accPtr input accs j2)) =
-      readPubkey s (afterAccsPtr input accs + 8 + ixLen))
-    (hle2 : sz2 ≤ (s.readU64 (accPtr input accs j2 + ABI.accDataLenOffset)).toNat)
-    (hr : k ≤ s.stackSp.toNat) (run : m s = .ok () t)
-    (hAct : ActFrame (fun x => Rec (AccountView.dataPtr (accPtr input accs j1)) sz1 x ∨
-      Rec (AccountView.dataPtr (accPtr input accs j2)) sz2 x) k m) :
-    SymFrame (OwnData s input accs ixLen) s t :=
-  (hAct s () t hr run).toSymFrame.weaken fun _ hx =>
-    hx.elim
-      (fun h1 => ⟨j1, hk1, nd1, own1, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h1) hle1⟩)
-      (fun h2 => ⟨j2, hk2, nd2, own2, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h2) hle2⟩)
 
 /-! ## 2. `InsuranceModule` Ops 4, 5 & 6 (`RequestWithdraw`, `CancelWithdraw`, `Forfeit`) -/
 
@@ -187,66 +123,8 @@ theorem insurance_exit_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms 
     · cases now.symm.trans get
       exact absurd (own.symm.trans own') other
 
-/-! ## 5. `PercolatorVault` Op 6 (`handleCancelWithdrawVault`) & `RewardModule` Op 0 (`handleInitReward`) -/
-private theorem query_run_bind {ι α β : Type} {n : Nat} (v : LeanSVM.Verify.Query ι n α)
-    (f : α → LeanSVM.Verify.Query ι n β) (p : LeanSVM.Verify.Query.Cursor ι) :
-    (v >>= f).run p = (v.run p >>= fun a => (f a).run p) := rfl
-private theorem query_run_pure {ι α : Type} {n : Nat} (a : α) (p : LeanSVM.Verify.Query.Cursor ι) :
-    (Pure.pure a : LeanSVM.Verify.Query ι n α).run p = Pure.pure a := rfl
-theorem vault_op6_foot : HandlerFoot 64 Percolator.PercolatorVault.handleCancelWithdrawVault := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.PercolatorVault.handleCancelWithdrawVault LeanSVM.Verify.Query.Update2.run
-    Percolator.PercolatorVault.cancelAction at h
-  obtain ⟨⟨vault, receipt, owner, ix, progId⟩, s2, hParse, hBody0⟩ := (bind_ok_iff ..).mp h
-  have ⟨hS2, h3, e0, e1, e2, eIx, ePid, nd0, nd1, _⟩ := hv.parseStrict3_ok hParse
-  subst e0 e1 e2 eIx ePid
-  rw [hS2] at hBody0
-  obtain ⟨_, s3, hLen, hBody1⟩ := (bind_ok_iff ..).mp hBody0
-  have hS3 : s3 = s := PureM.require _ _ s _ s3 hLen
-  rw [hS3] at hBody1
-  obtain ⟨a, s4, hRead, hBody2⟩ := (bind_ok_iff ..).mp hBody1
-  have hReadProps : s4 = s ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 0)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 0 + ABI.accDataLenOffset) = Percolator.PercolatorVault.PvOff.size ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 1)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 1 + ABI.accDataLenOffset) = Percolator.PercolatorVault.PvRecOff.size := by
-    dsimp only at hRead
-    unfold Percolator.PercolatorVault.cancelQuery at hRead
-    simp only [query_run_bind, query_run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.writable,
-      LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
-      LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.specialize,
-      LeanSVM.Verify.Query.Key.ptr, Percolator.PercolatorVault.checkPvVault] at hRead
-    svm_symexec hRead
-    exact ⟨hpost, by assumption, by assumption, by assumption, by assumption⟩
-  obtain ⟨rfl, hOwn0, hSz0, hOwn1, hSz1⟩ := hReadProps
-  refine own2_of_act (j1 := 0) (j2 := 1) (k := 40)
-    (sz1 := Percolator.PercolatorVault.PvOff.size.toNat)
-    (sz2 := Percolator.PercolatorVault.PvRecOff.size.toNat)
-    (by omega) nd0 hOwn0 (hSz0 ▸ Nat.le_refl _)
-    (by omega) nd1 hOwn1 (hSz1 ▸ Nat.le_refl _) (by omega) hBody2 ?_
-  dsimp only
-  refine (ActFrame.bind (k₁ := 40) (k₂ := 0) pvClockSlot_act fun slot =>
-    ActFrame.bind (k₁ := 0) (k₂ := 0) scalar_act fun b =>
-      writes_emit_act (writes_emit_act event_emit_act fun f hf x hx => ?_) fun f hf x hx => ?_).start
-      (k₂ := 40) (by decide)
-  · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals exact Or.inr (off_rec (by
-      simp only
-      decide) hx)
-  · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl
-    all_goals exact Or.inl (off_rec (by
-      simp only
-      decide) hx)
+/-! ## 3. `RewardModule` Op 0 (`handleInitReward`) -/
 
-/-- `PercolatorVault` Op 6 (`CancelWithdrawVault`) satisfies `CoreRely` unconditionally. -/
-theorem vault_op6_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.PercolatorVault.handleCancelWithdrawVault ms sg ix hCpi) :=
-  coreRely_of_foot vault_op6_foot (by decide) hNe hSys hSpl hB live
 theorem reward_op0_foot : HandlerFoot 256 Percolator.RewardModule.handleInitReward := by
   intro input accs ixLen s t hv hr h
   rw [Percolator.RewardModule.handleInitReward_eq] at h
@@ -275,7 +153,7 @@ theorem reward_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.RewardModule.handleInitReward ms sg ix hCpi) :=
   coreRely_of_foot reward_op0_foot (by decide) hNe hSys hSpl hB live
 
-/-! ## 6. `InsuranceModule` Op 3 (`CloseReceipt`) & `PercolatorVault` Op 5 (`handleRequestWithdrawVault`) -/
+/-! ## 4. `InsuranceModule` Op 3 (`CloseReceipt`) -/
 
 /-- `InsuranceModule` Op 3 (`CloseReceipt`) satisfies `CoreRely` unconditionally. -/
 theorem insurance_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
@@ -307,153 +185,6 @@ theorem insurance_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms :
       · cases none_.symm.trans found
       · cases found'.symm.trans found
         exact absurd ((congrArg ChainAcct.owner eq).symm.trans own) other
-
-private theorem requestClock_act {W : Ptr → Prop} {n : UInt64} {vault vaultPfl percProg : AccountView} :
-    ActFrame W 256 (Percolator.PercolatorVault.requestClock n vault vaultPfl percProg) := by
-  intro s r t hr h
-  unfold Percolator.PercolatorVault.requestClock at h
-  obtain ⟨curSlot, s1, hClk, h1⟩ := (bind_ok_iff ..).mp h
-  have pClk := pvClockSlot_act (W := W) s curSlot s1 (by omega) hClk
-  have hPost : ∃ mktStart : UInt64, (do
-      let mCtx ← stackAlloc 24
-      storeU64 mCtx 0 mktStart
-      storeU64 mCtx 8 percProg.keyPtr
-      storeU64 mCtx 16 (n - 5)
-      let _ ← Percolator.PercolatorVault.loadFreshPvNav vault.dataPtr vaultPfl percProg mCtx curSlot 2
-      pure curSlot) s1 = .ok r t := by
-    split at h1
-    · obtain ⟨mktStart, s2, hMkt, h2⟩ := (bind_ok_iff ..).mp h1
-      rw [PureM.nextCursor _ s1 mktStart s2 hMkt] at h2
-      exact ⟨mktStart, h2⟩
-    · obtain ⟨_, s2, hMkt, h2⟩ := (bind_ok_iff ..).mp h1
-      cases hMkt
-      exact ⟨0, h2⟩
-  obtain ⟨mktStart, h2⟩ := hPost
-  obtain ⟨mCtx, s3, hAlloc, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 : mCtx = s1.stackSp - 24 ∧ s3 = { s1 with stackSp := s1.stackSp - 24 } := by
-    unfold stackAlloc at hAlloc
-    cases hAlloc
-    exact ⟨rfl, rfl⟩
-  obtain ⟨rfl, rfl⟩ := hS3
-  obtain ⟨_, s4, hW0, h4⟩ := (bind_ok_iff ..).mp h3
-  obtain ⟨_, s5, hW1, h5⟩ := (bind_ok_iff ..).mp h4
-  obtain ⟨_, s6, hW2, h6⟩ := (bind_ok_iff ..).mp h5
-  obtain ⟨_, s7, hNav, h7⟩ := (bind_ok_iff ..).mp h6
-  cases h7
-  have hSp1 : 216 ≤ s1.stackSp.toNat := by
-    have := pClk.stack.1
-    omega
-  have hSub24 : (s1.stackSp - 24).toNat = s1.stackSp.toNat - 24 :=
-    UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-      have : (24 : UInt64).toNat = 24 := rfl
-      omega))
-  have hFrame24 : SymFrame (fun _ => False) s1 s6 ∧ StackStep s1 s6 24 ∧ CfgEq s1 s6 := by
-    unfold storeU64 at hW0 hW1 hW2
-    cases hW0
-    cases hW1
-    cases hW2
-    have hSpLt := s1.stackSp.toNat_lt
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    have h16 : (16 : UInt64).toNat = 16 := rfl
-    have hAdd8 := u64_add_toNat_noWrap (a := s1.stackSp - 24) (b := 8) (by omega)
-    have hAdd16 := u64_add_toNat_noWrap (a := s1.stackSp - 24) (b := 16) (by omega)
-    have hNW0 : (s1.stackSp - 24 + 0).toNat + 8 ≤ 2 ^ 64 := by
-      rw [u64_add_0]
-      omega
-    refine ⟨⟨fun x hx => ?_, by
-      simp only [writeU64_stackSp]
-      omega, rfl⟩, ⟨by
-      simp only [writeU64_stackSp]
-      omega, by
-      simp only [writeU64_stackSp]
-      omega⟩, CfgEq.refl _⟩
-    have hNot : s1.stackSp.toNat ≤ x.toNat := Nat.le_of_not_lt (fun hlt => hx (.inl hlt))
-    rw [mem_writeU64_outside_span _ _ x _ (by omega) (fun hin => by
-      unfold inSpan at hin
-      omega)]
-    rw [mem_writeU64_outside_span _ _ x _ (by omega) (fun hin => by
-      unfold inSpan at hin
-      omega)]
-    rw [mem_writeU64_outside_span _ _ x _ hNW0 (fun hin => by
-      unfold inSpan at hin
-      rw [u64_add_0] at hin
-      omega)]
-  have pNav : ActPost W 192 s6 t := (Percolator.Verify.PromiseVaultWithdrawStack.navUses vault.dataPtr vaultPfl percProg
-    (s1.stackSp - 24) r 2 s6 _ t (by
-      have := hFrame24.2.1.1
-      omega) hNav).mono (V := W) (fun _ => False.elim) (Nat.le_refl _)
-  have p24 : ActPost W 24 s1 s6 :=
-    ⟨AccountFrameAuto.StepFrame.of_symexec (W := W) (hFrame24.1.weaken fun _ => False.elim) hFrame24.2.1, hFrame24.2.2⟩
-  exact pClk.trans_same (p24.trans_same pNav)
-theorem vault_op5_foot : HandlerFoot 320 Percolator.PercolatorVault.handleRequestWithdrawVault := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.PercolatorVault.handleRequestWithdrawVault Percolator.PercolatorVault.requireNonDup
-    LeanSVM.Verify.Query.Update2.run Percolator.PercolatorVault.requestAction at h
-  svm_symexec h
-  obtain ⟨hk0, e0, ep, nd0⟩ := slotIx_ge hv hparse (by
-    have := UInt64.le_iff_toNat_le.mp hreq
-    have : (5 : UInt64).toNat = 5 := rfl
-    omega) hreq_1
-  subst e0 ep
-  have hLen5 : 5 ≤ accs.length := by
-    rw [hv.parseIxOnly_valid] at hparse
-    cases hparse
-    have h5 := UInt64.le_iff_toNat_le.mp hreq
-    have hlt := hv.lenLt64
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt] at h5
-    have : (5 : UInt64).toNat = 5 := rfl
-    omega
-  have e1 : receipt = accPtr input accs 1 := by
-    have hnc := hv.nextCursor_at (k := 0) (by omega)
-    rw [hnc] at hcursor
-    cases hcursor
-    rfl
-  have nd1 : (accs[1]'(by omega)).isDup = false := nonDup_of_marker_on_validInput hv (by omega) (e1 ▸ hreq_2)
-  subst e1
-  obtain ⟨a, s4, hRead, hBody⟩ := (bind_ok_iff ..).mp h
-  have hReadProps : s4 = s ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 0)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 0 + ABI.accDataLenOffset) = Percolator.PercolatorVault.PvOff.size ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 1)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 1 + ABI.accDataLenOffset) = Percolator.PercolatorVault.PvRecOff.size := by
-    dsimp only at hRead
-    unfold Percolator.PercolatorVault.requestQuery at hRead
-    simp only [query_run_bind, query_run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.writable,
-      LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
-      LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.arg,
-      LeanSVM.Verify.Query.specialize, LeanSVM.Verify.Query.Key.ptr,
-      Percolator.PercolatorVault.checkPvVault] at hRead
-    svm_symexec hRead
-    exact ⟨hpost, by assumption, by assumption, by assumption, by assumption⟩
-  obtain ⟨rfl, hOwn0, hSz0, hOwn1, hSz1⟩ := hReadProps
-  refine own2_of_act (j1 := 0) (j2 := 1) (k := 256)
-    (sz1 := Percolator.PercolatorVault.PvOff.size.toNat)
-    (sz2 := Percolator.PercolatorVault.PvRecOff.size.toNat)
-    (by omega) nd0 hOwn0 (hSz0 ▸ Nat.le_refl _)
-    (by omega) nd1 hOwn1 (hSz1 ▸ Nat.le_refl _) (by omega) hBody ?_
-  dsimp only
-  refine (ActFrame.bind (k₁ := 256) (k₂ := 0) requestClock_act fun slot =>
-    ActFrame.bind (k₁ := 0) (k₂ := 0) scalar_act fun b =>
-      writes_emit_act (writes_emit_act event_emit_act fun f hf x hx => ?_) fun f hf x hx => ?_).start
-      (k₂ := 256) (by decide)
-  · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals exact Or.inr (off_rec (by
-      simp only
-      decide) hx)
-  · simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl
-    exact Or.inl (off_rec (by
-      simp only
-      decide) hx)
-
-/-- `PercolatorVault` Op 5 (`RequestWithdrawVault`) satisfies `CoreRely` unconditionally. -/
-theorem vault_op5_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.PercolatorVault.handleRequestWithdrawVault ms sg ix hCpi) :=
-  coreRely_of_foot vault_op5_foot (by decide) hNe hSys hSpl hB live
 
 end Percolator.Verify.Promise6ProgCompanionSteps
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.Promise6ProgCompanionSteps."

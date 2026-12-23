@@ -39,7 +39,7 @@ run_meta do
     let some head := info.type.getForallBody.getAppFn.constName? | continue
     if head ∈ [``Dispatches, ``CursorReplayChainCommit, ``RejectsFrom] then
       rows := rows.push (name, head)
-  for (head, expected) in [(``Dispatches, 10), (``CursorReplayChainCommit, 10), (``RejectsFrom, 8)] do
+  for (head, expected) in [(``Dispatches, 8), (``CursorReplayChainCommit, 8), (``RejectsFrom, 7)] do
     let found := rows.countP (·.2 == head)
     unless found == expected do throwError "Expected {expected} declarations of {head}, found {found}"
   unless core.size == 14 do throwError "Expected 14 Core declarations, found {core.size}"

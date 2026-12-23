@@ -27,17 +27,11 @@ theorem price_kept (d : Price) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.
     have rules : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [now]
-    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted ∧
-        d.mkt.after.status ≠ STATUS_RESOLVED := by
+    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧
+        d.mkt.after.insFronted = d.mkt.before.insFronted := by
       rw [now]
-      refine ⟨rfl, rfl, ?_⟩
-      change d.mkt.before.status ≠ STATUS_RESOLVED
-      rw [active]
-      decide
-    refine .market was is rfl rules fun _ _ => ?_
-    have more := Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)
-    exact ⟨fun _ => Nat.add_le_add more (Nat.le_of_eq (congrArg UInt64.toNat kept.2.1.symm)),
-      fun resolved _ => absurd resolved kept.2.2⟩
+      exact ⟨rfl, rfl⟩
+    exact .market was is rfl rules (insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2)
   · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
 
 theorem price_opStep : SaneOpStep IxOp.updateOracle := by

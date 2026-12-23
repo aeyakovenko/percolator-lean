@@ -93,7 +93,8 @@ def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
   m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
   max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
-  m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧ m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
+  (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
+  m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
   PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
@@ -127,7 +128,9 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       MarketOf c pid dex l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧
       (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
-      (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED)) ∧
+      (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
+      -- recorded margins are those of a value within the limits, so their sums cannot overflow
+      l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧
   -- markets are within the program's limits
   (∀ k, MarketOf c pid dex k → Limits (marketAt c k)) ∧
   -- each of these accounts holds SOL: Solana removes an account without any

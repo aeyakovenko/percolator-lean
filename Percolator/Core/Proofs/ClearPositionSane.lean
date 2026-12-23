@@ -331,13 +331,15 @@ theorem portfolios_after (f : Facts r i l n') (p : Pubkey) (hp : PortfolioOf r.a
     ∀ x ∈ positions r.after p, MarketOf r.after r.pid r.dex x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
       (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
-      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) := by
+      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
+        x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
   have hp := (portfolio_same f _ _).mp hp
   obtain ⟨totals, free, once, each⟩ := r.sane.2.1 p hp
   have old : ∀ x ∈ positions r.c p, MarketOf r.after r.pid r.dex x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
       (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
-      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) := by
+      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
+        x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
     intro x hx
     obtain ⟨a, b, c⟩ := each x hx
     have same := rules f a
@@ -378,7 +380,8 @@ theorem portfolios_after (f : Facts r i l n') (p : Pubkey) (hp : PortfolioOf r.a
     · rcases ((money_free f).2.2 x).mp hx with ⟨hx, -⟩ | ⟨rfl, gain⟩
       · exact old x hx
       · have mine := old l f.member
-        exact ⟨mine.1, mine.2.1, .inr gain, .inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, fun n => absurd rfl n⟩
+        exact ⟨mine.1, mine.2.1, .inr gain, .inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, fun n => absurd rfl n,
+          Nat.zero_le _, Nat.zero_le _⟩
   · have same := other_portfolio f hp e
     simp only [positions, same] at old ⊢
     exact ⟨totals, free, once, old⟩

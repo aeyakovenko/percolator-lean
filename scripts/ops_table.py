@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'OPS.md'
 PROGRAMS = {
     'Core': 'Core.Dispatch', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
-    'Incentives': 'IncentivesModule', 'Vault': 'PercolatorVault', 'Reward': 'RewardModule',
+    'Incentives': 'IncentivesModule', 'Reward': 'RewardModule',
     'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
-    'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitBook'}
+    'LimitMatcher': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
-    'Vault': ['Vault'], 'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
-    'Matchers': ['PropAmm', 'OracleAmm', 'LimitMatcher']}
+    'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
+    'Matchers': ['PropAmm', 'LimitMatcher']}
 # programs whose opcode table is not in the program's module
 TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
 ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')

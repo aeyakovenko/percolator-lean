@@ -92,9 +92,11 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
     Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
     fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
-  · exact UInt64.le_iff_toNat_le.mpr (by
-      change t.mmBps.toNat ≤ t.imBps.toNat
-      omega)
+  · constructor <;> rw [UInt64.le_iff_toNat_le]
+    · change t.liqFeeBps.toNat ≤ t.mmBps.toNat
+      omega
+    · change t.mmBps.toNat ≤ t.imBps.toNat
+      omega
   · change t.maxFrontBps.toUInt16.toNat ≤ 10000
     rw [UInt64.toNat_toUInt16]
     exact Nat.le_trans (Nat.mod_le _ _) front'
