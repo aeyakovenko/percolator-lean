@@ -86,7 +86,7 @@ open LeanSVM.Verify.Query in
 open Settle in
 /-- SPL Token `Burn` of all the tokens bid, from the escrow, signed by the reward authority. -/
 @[inline] def burnCall : BoundCpiSpecExt (Fin 6) SettleRead SettlePlan :=
-  .signed (.account token) token 208 16
+  .signed (.account token) token 256 16
     (fun a _ _ => IxBytes.u8 8 (IxBytes.u64 a.total IxBytes.nil))
     (fun _ _ _ => BoundEntries.cons escrow true false <| BoundEntries.cons mint true false <|
       BoundEntries.cons authority false true BoundEntries.nil)
