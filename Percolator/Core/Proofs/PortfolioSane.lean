@@ -472,13 +472,13 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         have unpaid : r.paid l = 0 := by
           have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
           unfold Call.paid Call.m
-          exact if_neg fun p => closed_ (was.symm.trans p.1)
+          exact ite_eq_right fun p => closed_ (was.symm.trans p.1)
         have money := (marketMoney r which h l m).2.2.1
         unfold Call.m at money
         rw [unpaid, none_] at money
         apply UInt64.toNat_inj.mp
         change _ = 0
-        simp only [Nat.zero_sub, Nat.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.zero_add] at money
+        simp only [Nat.zero_sub, Nat.add_zero, show (0 : UInt64).toNat = 0 from rfl] at money
         omega
       rw [onlyMoneyMoves which h m broke] at noLoan ⊢
       obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -⟩ := old
