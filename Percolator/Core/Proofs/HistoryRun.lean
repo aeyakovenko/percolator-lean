@@ -15,7 +15,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never
 
 /-! ### Histories -/
 
-private theorem append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
+theorem path_append {R : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
     (first : HistoryPath R a es b) (second : HistoryPath R b fs c) : HistoryPath R a (es ++ fs) c := by
   induction first with
   | nil => exact second
@@ -32,14 +32,24 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
     Numbered c' dep.progId ∧ Inv c' ∧ ∀ dex, Positions.Sane c' dep.progId dex := by
   have next : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Numbered b dep.progId := by
     intro a b numbered step
-    refine ⟨fun d k is => ?_, fun d k is =>
+    have dex : ∀ d, DexOf b dep.progId d → (b.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow b d).nextMarketId ≠ 0 := by
+      intro d is
+      refine (step.fresh d is).elim (fun was => ?_) id
+      have old := numbered.dexes d was
+      obtain ⟨now, up⟩ := step.dexes d ⟨was, old.1⟩
+      refine ⟨now.2, fun zero => old.2 ?_⟩
+      rw [zero] at up
+      exact UInt64.le_zero_iff.mp up
+    refine ⟨dex, fun d k is => ?_, fun d k is =>
       (step.dexes d ((step.portfolios d k is).elim (numbered.portfolios d k) id)).1⟩
-    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, _, below⟩
-    · obtain ⟨live, below⟩ := numbered.markets d k was
+    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, above, below⟩
+    · obtain ⟨live, below, named⟩ := numbered.markets d k was
       obtain ⟨now, up⟩ := step.dexes d live
       rw [counters_number rules]
-      exact ⟨now, UInt64.lt_of_lt_of_le below up⟩
-    · exact ⟨(step.dexes d live).1, below⟩
+      exact ⟨now, UInt64.lt_of_lt_of_le below up, named⟩
+    · refine ⟨(step.dexes d live).1, below, fun zero => (numbered.dexes d live.1).2 ?_⟩
+      rw [zero] at above
+      exact UInt64.le_zero_iff.mp above
   have ours : dep.progId ≠ Pubkey.zero := reached.2.1
   induction path with
   | nil => exact ⟨numbered, start, sane⟩
@@ -56,20 +66,20 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
       | other p => exact .inl (quiet_other ours one)
     have now := keeps _ _ reached numbered step what start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.entry one (.nil _))⟩ (next _ _ numbered step) both.2 now
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.entry one (.nil _))⟩ (next _ _ numbered step) both.2 now
       fun a b r n st q => keeps a b r n st (q.imp_right fun ⟨m, s, d, l, inside, x⟩ =>
         ⟨m, s, d, l, List.mem_cons_of_mem _ inside, x⟩)
   | @reap a _ _ _ ih =>
     have step : Step dep.progId a (reapZeroLamportAccounts a) := step_reap ours
     have now := keeps _ _ reached numbered step (.inl (quiet_reap ours)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.reap (.nil _))⟩ (next _ _ numbered step)
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.reap (.nil _))⟩ (next _ _ numbered step)
       (fun dex => sane_quiet (quiet_reap ours) (sane dex)) now keeps
   | @time a b _ _ slot accts _ ih =>
     have step : Step dep.progId a b := step_time accts
     have now := keeps _ _ reached numbered step (.inl (quiet_time accts)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
-    exact ih ⟨entry, ne, c₀, _, fresh, append before (.time slot accts (.nil _))⟩ (next _ _ numbered step)
+    exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.time slot accts (.nil _))⟩ (next _ _ numbered step)
       (fun dex => sane_quiet (quiet_time accts) (sane dex)) now keeps
 
 /-- Every market of a reached chain is numbered, and every DEX is sane. -/
@@ -79,7 +89,7 @@ theorem reached_sane (ops : OpsStep) {dep : Deployment} {c : Chain}
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have numbered : Numbered c₀ dep.progId :=
-    ⟨fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
+    ⟨fun d is => absurd is.1 (fresh d), fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
   have sane : ∀ dex, Positions.Sane c₀ dep.progId dex := fun dex =>
     ⟨fun _ _ _ k is => absurd is.1 (fresh k), fun p is => absurd is.1 (fresh p), fun k is => absurd is.1 (fresh k),
       fun k is => absurd (is.elim (·.1) (·.1)) (fresh k)⟩
@@ -107,7 +117,7 @@ theorem reached_numbered (ops : OpsStep) {dep : Deployment} {c : Chain}
 theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
   intro dep d k c c' reached was ⟨between, path⟩ is same
   have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered.markets d k was
+  obtain ⟨live, below, -⟩ := numbered.markets d k was
   let first := marketNow c k
   have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexNow x d).nextMarketId ∧
       (MarketOf x dep.progId d k → OnlyMarketCounters first (marketNow x k) ∨
@@ -158,5 +168,18 @@ theorem nobody_names_a_new_dex (ops : OpsStep) {dep : Deployment} {c : Chain}
     (new : ¬ IsRecord (c.acctOrEmpty dex) dep.progId Rec.Dex.size Rec.Dex.marker) (k : Pubkey) :
     ¬ MarketOf c dep.progId dex k ∧ ¬ PortfolioOf c dep.progId dex k :=
   ⟨fun is => new (namedDexIsReal ops reached (.inl is)), fun is => new (namedDexIsReal ops reached (.inr is))⟩
+
+/-- **2b**, from the list of operations. -/
+theorem aDexStays (ops : OpsStep) : ADexStays := by
+  intro dep d c c' e ⟨reached, was, step⟩
+  have numbered := reached_numbered ops reached
+  have live : LiveDex c dep.progId d := ⟨was, (numbered.dexes d was).1⟩
+  have both : Step dep.progId c c' := by
+    cases e with
+    | ours metas sg data calls =>
+      exact (ops dep c c' metas sg data calls reached numbered (reached_sane ops reached).2 step).1
+    | other p => exact other_step reached.2.1 step
+  obtain ⟨now, up⟩ := both.dexes d live
+  exact ⟨now.1, both.keys d live, up⟩
 
 end Percolator.Core.Proofs.Never

@@ -169,7 +169,7 @@ private theorem sum_zero {c : Chain} {ps : List Pubkey} {k : Pubkey} {f : Rec.Le
 
 theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex vault) (is : MarketOf c pid dex mkt)
     (winding : (marketAt c mkt).status = STATUS_WINDDOWN)
-    (holders : List Pubkey) (covered : ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) →
+    (holders : List Pubkey) (_covered : ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) →
       p ∈ holders)
     (flat : ∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = mkt → l.side = SIDE_FLAT) :
     ∃ d : ResolveCall, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧

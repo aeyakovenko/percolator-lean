@@ -373,4 +373,7 @@ import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.StaysSaneExample
 import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.NeverWitness
+import Percolator.Core.Proofs.HistoryMoney
+import Percolator.Core.Proofs.HistoryMoneyOps
+import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Verify.HygieneCheck

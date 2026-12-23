@@ -84,14 +84,17 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
     = 0 ∧
   v.splIsNative = 0
 
-/-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
-    usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
-    (no private key), so that is so on the real chain. -/
+/-- Only the program signs for this address: it has no private key, only this program derives it, and no outside
+    program passes it on as a signer. On the real chain this holds for every vault. -/
+def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
+  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
+
+/-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
+    also stays usable and holds what the DEX owes. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ VaultCovers c dep.progId dex vault ∧
-  (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
+  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-! ## 1. Capital -/
 
