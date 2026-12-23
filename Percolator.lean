@@ -231,6 +231,8 @@ import Percolator.Matchers.Proofs.OracleAmmAdd
 import Percolator.Matchers.Proofs.OracleAmmParams
 import Percolator.Matchers.Proofs.LimitExample
 import Percolator.Matchers.Proofs.LimitPromises
+import Percolator.Matchers.Proofs.LimitForCore
+import Percolator.Matchers.Proofs.PropAmmForCore
 import Percolator.Matchers.Proofs.PropAmmQuote
 import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmSetup
@@ -386,6 +388,9 @@ import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Core.Proofs.HistoryMoneyPayments
 import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Core.Proofs.HistoryOps
+import Percolator.Core.Proofs.CoveredStays
+import Percolator.Core.Proofs.CoveredRows
+import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketStep
 import Percolator.Core.Proofs.MarketEach

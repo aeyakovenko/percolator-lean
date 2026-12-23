@@ -126,6 +126,13 @@ The list of promises in plain English is the header of [`Audit/LimitBook.lean`](
 | `NeverGrows`, `LinksAreMutual`, `OwnerStays` | Without the owner no order grows; links stay mutual; the book's keys never change | `LimitOwner`, `LimitLinks` |
 | `MarketOrderPrice` | Orders without a limit trade within their slippage of the mark and the market's band | `LimitPromises` |
 
+**Percolator takes every answer.** `accepted` in [`Proofs/PropAmmForCore.lean`](Proofs/PropAmmForCore.lean) and in
+[`Proofs/LimitForCore.lean`](Proofs/LimitForCore.lean) puts the sentences about one quote together for a request of
+Percolator. The quote succeeds, the answer is good, every price is inside the request's band (so a taker whose limit is
+at or beyond the band's edge gets it) and only the matcher's own account changes. The premises are in the files; for
+the order book they include that for each row there is a fitting order (`one_row` says what that means for one row).
+A matcher never sees the taker's limit: with a tighter limit Percolator may refuse the answer.
+
 Also: [`Proofs/LimitExternal.lean`](Proofs/LimitExternal.lean) (other programs' accounts are unchanged) and
 [`Verify/TypedCertifiedLimitMatcher.lean`](../Verify/TypedCertifiedLimitMatcher.lean) (the compiled `.so`).
 There is no pause: the owner stops an order by cancelling it.
