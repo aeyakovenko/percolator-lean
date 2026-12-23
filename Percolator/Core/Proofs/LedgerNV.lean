@@ -666,14 +666,8 @@ private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}
   have hOk2 : coreOk c2 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 = true := coreOk_of_ok hDisp2
   have hInv3 : coreChainLedgerInv c3 abiVaultPid abiDexKey abiVaultKey :=
     (core_step_preserves_ledger st1.hInv2 hS2 hL2 hNe22 hNoSg hSc2).1
-  obtain ⟨dex2, pfl2, auth2, tokA2, mint2, vault2, tok2, rest2, d3, p3,
-    hMs2, _, _, _, _, _, _, hd3, hD3Read, _, hp3, ⟨hP3Hdr, hP3Legs⟩, hFr2, hSpl2Post⟩ :=
-    depositCollateralBooksAndOwner_proved c2 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2
-      hS2 hL2 hNe22 (by decide) (by decide) hOk2
-  simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs2
-  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs2
-  obtain ⟨_, ⟨⟨u3, hu3, _, hU3Amt⟩, ⟨v3, hv3, _, hV3Amt⟩⟩, hSplFr2⟩ := hSpl2Post rfl
-  simp only [↓reduceIte] at hu3 hU3Amt hv3 hV3Amt hSplFr2
+  obtain ⟨d3, p3, u3, v3, hd3, hp3, hu3, hv3, hD3Read, hP3Hdr, hP3Legs, hU3Amt, hV3Amt, same2⟩ :=
+    nv_deposit_books hS2 hL2 hOk2
   have hAmt2 : byteArrayReadU64 nvIx2 1 = 100_000 := by decide +kernel
   have hVb1 : (Dex.readBytes d1.data).vaultBalance = 0 := congrArg Dex.vaultBalance st0.hD1Struct
   have hTc1 : (Dex.readBytes d1.data).totalCapital = 0 := congrArg Dex.totalCapital st0.hD1Struct
@@ -683,7 +677,6 @@ private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}
   have hTb1 : (Dex.readBytes d1.data).totalBuffer = 0 := congrArg Dex.totalBuffer st0.hD1Struct
   have hD3Eq : Dex.readBytes d3.data =
       { Dex.readBytes d1.data with vaultBalance := 100_000, totalCapital := 100_000 } := by
-    dsimp only at hD3Read
     rw [hD3Read, AgaveAuto.acctOrEmpty_eq_of_lookup st1.hc2Dex, hAmt2, hVb1, hTc1]
     rfl
   have hSum3 : dexBucketSum (Dex.readBytes d3.data) = 100_000 := by
@@ -700,7 +693,6 @@ private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}
     decide +kernel
   have hP3HdrEq : PortfolioHeader.readBytes p3.data =
       { PortfolioHeader.readBytes p2.data with capital := 100_000 } := by
-    dsimp only at hP3Hdr
     rw [hP3Hdr, AgaveAuto.acctOrEmpty_eq_of_lookup st1.hp2, st1.hP2Cap, hAmt2]
     rfl
   have hC3EqCommit : c3 = commitTx c2 nvMs2 [abiWOwnerKey] t2 := runCore_of_dispatch_ok hDisp2
@@ -717,16 +709,11 @@ private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}
   have hV3Spl := commitTx_nonBal_spl_preserved hS2 hFr2Dirty ⟨5, by decide⟩ (by decide) st1.hc2Vlt
     (hC3EqCommit ▸ hv3c) st0.hV1Sz (hNonBal2 ⟨5, by decide⟩ (Or.inr rfl))
   have hc3Mnt : c3.accts abiWMintKey = some abiMintAcct :=
-    hSplFr2 abiWMintKey abiMintAcct (by decide) (by decide) (by decide) (by decide) st1.hc2Mnt
+    (same2 abiWMintKey (by decide)).trans st1.hc2Mnt
   have hc3AdmSz : ∀ aA, c3.accts abiWOwnerKey = some aA → aA.data.size = 0 := by
-    intro aA haA
-    cases hA2 : c2.accts abiWOwnerKey with
-    | none => exact (hFr2.2 abiWOwnerKey (by decide) (by decide) (by decide) (by decide) hA2 aA haA).2
-    | some a2 =>
-      obtain ⟨a', ha', _, hDataEq⟩ := hFr2.1 abiWOwnerKey a2 (by decide) (by decide) (by decide) (by decide) hA2
-      rw [Option.some.inj (haA.symm.trans ha'), hDataEq, st1.hc2AdmSz a2 hA2]
+    exact fun aA haA => st1.hc2AdmSz aA ((same2 abiWOwnerKey (by decide)).symm.trans haA)
   have hc3TokSz : ∀ aT, c3.accts splTokenProgId = some aT → aT.data.size = 0 := fun aT haT =>
-    (hFr2.2 splTokenProgId (by decide) (by decide) (by decide) (by decide) st1.hc2TokNone aT haT).2
+    absurd (haT.symm.trans ((same2 splTokenProgId (by decide)).trans st1.hc2TokNone)) (Option.some_ne_none aT)
   exact ⟨hS2, hL2, hSc2, hOk2, d3, p3, u3, v3,
     ⟨hd3c, hp3c, hu3c, hv3c, hD3Eq, hSum3, hV3AmtEq, hU3AmtEq, hP3HdrEq,
       fun j hj => by

@@ -9,12 +9,11 @@ import Percolator.Verify.PromiseCoreDebitFwd
 /-!
 # Percolator.Core.Proofs.BufferAndInsSafety
 
-Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for two
-`Percolator.Core.VaultOps` opcodes — with ZERO shadow `VerifiedCpiHandler2` handlers:
-- Op 24 (`IxOp.depositBuffer`, `VaultOps.handleDepositBuffer`)
+Kernel-pure proofs directly over REAL compiled `Percolator.Core.dispatch` for the
+`Percolator.Core.VaultOps` opcode — with ZERO shadow `VerifiedCpiHandler2` handlers:
 - Op 21 (`IxOp.claimReward`, `VaultOps.handleClaimReward`)
 
-Reuses `AbstractVaultSpecsCollateral` (`handleDepositBuffer_gen_noWrap`, `handleClaimReward_complete`),
+Reuses `AbstractVaultSpecsCollateral` (`handleClaimReward_complete`),
 `PromiseCoreDebitFwd` (`reaches_transfer`), `PromiseCoreFlatWithdrawFwd`,
 `SplTokenSpecs.mirrorExecTransferChecked_base`, and `Core.Abi.BufferAndIns`.
 -/
@@ -27,7 +26,7 @@ open LeanSVM.Verify.ConstructivePdaTransferAuto LeanSVM.Verify.SplExitAuto LeanS
 open LeanSVM.Verify.ConstructiveAuto
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open Percolator Percolator.Core Percolator.Core.Audit
-open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandler VaultSlot
+open Percolator.Core.Impl (dexSolvent amountIx VaultSlot
   withdrawInsuranceHandler withdrawBufferHandler claimRewardHandler payoutHandler)
 open Percolator.Core.Kernels Percolator.Core.VaultOps Percolator.Core.Abi
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.AbstractToken2022VaultCpi
@@ -35,14 +34,6 @@ open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.PromiseCoreWindDownCranksFwd (dispatch_route)
 
 /-! ### 1. Shared Dispatch, Solvency & Tightened SPL Delegate Authority Helpers -/
-
-theorem dispatch_op24_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.depositBuffer) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleDepositBuffer ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  erw [dispatch_route S hPos, hOp]
-  rfl
 
 theorem dispatch_op21_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
@@ -96,15 +87,6 @@ private theorem withFrame_empty_eq (c : Chain) (ms : List TxAccMeta) (sg : List 
     withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = serializeTx c ms sg ix pid :=
   rfl
 
-private theorem dexSolvent_add_buffer {d : Dex} {amt : UInt64}
-    (hB : d.totalBuffer.toNat + amt.toNat < 2 ^ 64) (hV : d.vaultBalance.toNat + amt.toNat < 2 ^ 64)
-    (hSol : dexSolvent d) :
-    dexSolvent { d with vaultBalance := d.vaultBalance + amt, totalBuffer := d.totalBuffer + amt } := by
-  unfold dexSolvent at *
-  dsimp only
-  rw [u64_add_toNat_noWrap hB, u64_add_toNat_noWrap hV]
-  omega
-
 private theorem dexSolvent_sub_rewards {d : Dex} {amt : UInt64}
     (hR : amt ≤ d.totalRewards) (hV : amt ≤ d.vaultBalance) (hSol : dexSolvent d) :
     dexSolvent { d with vaultBalance := d.vaultBalance - amt, totalRewards := d.totalRewards - amt } := by
@@ -138,93 +120,7 @@ private theorem op21_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
   simp only [Bool.true_and] at hPosAmt hFund hLeD
   exact ⟨b, auth.signer, hNon, hAuth, hPosAmt, hFund, UInt64.le_iff_toNat_le.mpr hLeD⟩
 
-private theorem op24_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {post : SvmState}
-    (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = IxOp.depositBuffer)
-    (hRun : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post) :
-    ∃ b : Slots c ms sg ix pid,
-      let amt := byteArrayReadU64 ix 1
-      let d0 := Dex.readBytes (b.acct 0).data
-      let m0 := Market.readBytes (b.acct 1).data
-      b.key 2 ∈ sg ∧ (m0.status = STATUS_ACTIVE ∨ m0.status = STATUS_WINDDOWN) ∧
-      0 < amt ∧
-      (b.key 6 = splTokenProgId →
-        ((b.acct 3).splOwner = b.key 2 ∧
-            ((b.acct 3).splDelegateOpt ≠ 1 ∨ (b.acct 3).splDelegate ≠ b.key 2)) ∨
-          ((b.acct 3).splDelegateOpt = 1 ∧ (b.acct 3).splDelegate = b.key 2 ∧
-            amt ≤ (b.acct 3).splDelegatedAmount)) ∧
-      (VaultLive c ms → pid ≠ splToken2022ProgId → d0.totalBuffer.toNat + amt.toNat < 2 ^ 64) := by
-  have hRunD := hRun
-  rw [dispatch_op24_eq S hPos hOp] at hRunD
-  have hH : runVault7 depositBufferHandler ACC_MEM_LO
-      (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := hRunD
-  obtain ⟨b, s0, s1, s2, sMid, nd, _, d, _, a, _, auth, _, hSt, hPosAmt, _, hTbOv, _,
-    hs0, hSt1, hSt2, hSt3, hCpiS, _, _, hSpLo, hSpHi, hXfer⟩ :=
-    peel_depositHandler S.bounds Market.size MAGIC_MARKET Market.dexOff Market.bufferOff
-      Dex.totalBufferOff true (by decide) (by decide) (by decide) (by decide) (fun _ => by decide) hH
-  have hFw := cash_fw_of_stores nd d a (by decide) (by decide) hs0 hSt1 hSt2 hSt3
-  exact ⟨b, auth.signer, hSt rfl, hPosAmt,
-    fun hTok => cash_spl_auth_of_xfer nd hTok hFw hCpiS hSpLo hSpHi hXfer,
-    fun _ _ => hTbOv⟩
-
-/-! ### 3. The 8 User-Facing Promises (Ops 9, 24, 25, 21) -/
-
-theorem depositBufferBooksAndSolvency_proved : DepositBufferBooksAndSolvency := by
-  intro c pid ms sg ix S hLive hNe22 hPos hOp hOk
-  obtain ⟨post, hRun⟩ := coreOk_exists_post hOk
-  have hH : handleDepositBuffer ACC_MEM_LO
-      (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = .ok () post := by
-    rw [← serializeTx_eq_withCpi, ← dispatch_op24_eq S hPos hOp]
-    exact hRun
-  obtain ⟨b, auth, hPosAmt, hLink, hStatus, _, hPre, hPost, hBufOv, hVbOv⟩ :=
-    handleDepositBuffer_gen_noWrap S.bounds (defaultCpiHandler_satisfies_cpiPolicyAgave pid)
-      hNe22 (vaultLive_to_transferFunds hLive) hH
-  obtain ⟨b', _, _, _, hTightAuth, hTotBufOv⟩ := op24_pre_facts S hPos hOp hRun
-  have hLen : 7 ≤ ms.length := b.hLen
-  rcases ms with _ | ⟨dex, _ | ⟨mkt, _ | ⟨depositor, _ | ⟨srcTok, _ | ⟨mint, _ | ⟨vault, _ | ⟨tok, rest⟩⟩⟩⟩⟩⟩⟩
-  all_goals first | (simp at hLen) | skip
-  have hExec : runCore c pid (dex :: mkt :: depositor :: srcTok :: mint :: vault :: tok :: rest) sg ix =
-      commitTx c (dex :: mkt :: depositor :: srcTok :: mint :: vault :: tok :: rest) sg post := by
-    simp [runCore, executeChainTxn, hRun]
-  obtain ⟨d', hdFound, _, _, hdRead⟩ := hPost.dexCommit
-  obtain ⟨m', hmFound, _, _, hmRead⟩ := hPost.stateCommit
-  have hRdD : Dex.readBytes (c.acctOrEmpty dex.key).data = Dex.read b.sPre (b.dataPtr 0) := hPre.dexRead
-  have hRdM : Market.readBytes (c.acctOrEmpty mkt.key).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
-  have hTotBufOv' := hTotBufOv hLive hNe22
-  refine ⟨dex, mkt, depositor, srcTok, mint, vault, tok, rest, d', m', rfl,
-    hPosAmt, ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hStatus, hBufOv⟩, auth.signer,
-    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
-    hTotBufOv', hVbOv,
-    hExec ▸ hdFound, hdRead,
-    fun hSol => by
-      rw [hdRead]
-      exact dexSolvent_add_buffer hTotBufOv' hVbOv hSol,
-    hExec ▸ hmFound, hmRead,
-    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
-    fun hTok => by
-      rw [hExec]
-      have hS := hPost.spl hTok
-      obtain ⟨src', hsrcFound, _, _, _, _, _, _, hsrcLe, hsrcAmt, _, _⟩ := hS.srcCommit
-      obtain ⟨v', hvFound, _, _, _, _, _, _, hvOv, hvAmt, _, _⟩ := hS.dstCommit
-      refine ⟨hTightAuth hTok, ⟨⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩⟩,
-        fun k a h0 h1 hs hv hk => ?_⟩
-      exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hs hv).1 a hk⟩
-
-theorem depositBufferRejectsUnsigned_proved : DepositBufferRejectsUnsigned := by
-  intro c pid dex mkt depositor srcTok mint vault tok rest sg ix ms S hPos hOp hBad
-  refine reject_of_no_ok fun post hRun => ?_
-  obtain ⟨b, hSig, hStatus, hPosAmt, _, _⟩ := op24_pre_facts S hPos hOp hRun
-  have hK2 : b.key 2 = depositor.key := rfl
-  have hA1 : b.acct 1 = c.acctOrEmpty mkt.key := rfl
-  rw [hK2] at hSig
-  rw [hA1] at hStatus
-  rcases hBad with hNoSig | ⟨hNeAct, hNeWd⟩ | ⟨_, hAmt0⟩
-  · exact hNoSig hSig
-  · exact hStatus.elim hNeAct hNeWd
-  · rw [hAmt0] at hPosAmt
-    exact (by decide : ¬ (0 : UInt64) < 0) hPosAmt
+/-! ### 3. The Promises of Op 21 -/
 
 theorem claimRewardBooksAndAuth_proved : ClaimRewardBooksAndAuth := by
   refine ⟨?_, claimReward_splV1_iff, claimReward_splDyn2022_iff⟩

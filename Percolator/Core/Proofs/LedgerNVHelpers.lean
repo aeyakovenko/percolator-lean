@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.LedgerC13
 import Percolator.Core.Proofs.LedgerC14
 import Percolator.Core.Proofs.SimpleOpsDsl
 import Percolator.Core.Proofs.LedgerStep0Kernel
-import Percolator.Core.Proofs.Cash
+import Percolator.Core.Proofs.Deposit
 import Percolator.Core.Proofs.WithdrawNV
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseCoreWindDownFwd
@@ -1086,5 +1086,28 @@ theorem commitTx_nonBal_spl_preserved {c : Chain} {ms : List TxAccMeta} {sg : Li
   · unfold ChainAcct.splMint byteArrayReadPubkey byteArrayReadU64 byteArrayReadU32
     repeat rw [hByteEq _ (by decide) (by omega)]
 
+
+/-- What the deposit of this trace does, from the promises in `Audit/Deposit.lean`. -/
+theorem nv_deposit_books {c : Chain} (S : LocalTxSetup c nvMs2 [abiWOwnerKey] nvIx2 abiVaultPid)
+    (live : VaultLive c nvMs2) (ok : coreOk c abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 = true) :
+    let c' := runCore c abiVaultPid nvMs2 [abiWOwnerKey] nvIx2
+    let amt := byteArrayReadU64 nvIx2 1
+    let d := Dex.readBytes (c.acctOrEmpty abiDexKey).data
+    let p := PortfolioHeader.readBytes (c.acctOrEmpty abiWPflKey).data
+    ∃ d' p' u' v', c'.accts abiDexKey = some d' ∧ c'.accts abiWPflKey = some p' ∧
+      c'.accts abiWDestKey = some u' ∧ c'.accts abiVaultKey = some v' ∧
+      Dex.readBytes d'.data = { d with totalCapital := d.totalCapital + amt, vaultBalance := d.vaultBalance + amt } ∧
+      PortfolioHeader.readBytes p'.data = { p with capital := p.capital + amt } ∧
+      (∀ j < MAX_LEGS.toNat, legAt p'.data j = legAt (c.acctOrEmpty abiWPflKey).data j) ∧
+      u'.splAmount = (c.acctOrEmpty abiWDestKey).splAmount - amt ∧
+      v'.splAmount = (c.acctOrEmpty abiVaultKey).splAmount + amt ∧
+      ∀ k ∉ [abiWPflKey, abiDexKey, abiWDestKey, abiVaultKey], c'.accts k = c.accts k := by
+  let call : Audit.Deposit.Call := ⟨.portfolio, c, abiVaultPid, [abiWOwnerKey], nvIx2, ⟨abiDexKey, true⟩,
+    ⟨abiWPflKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWDestKey, true⟩, ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩,
+    ⟨splTokenProgId, false⟩, [], S.bounds, by decide⟩
+  obtain ⟨d', p', u', v', hd, hp, hu, hv, dexIs, uIs, vIs, same⟩ := Deposit.books (d := call) ok live
+  obtain ⟨-, head, legs⟩ := (Deposit.goalGetsIt call ok).2 (Deposit.funded_of_live ok live)
+  have e := CashFrame.lookup_eq hp
+  exact ⟨d', p', u', v', hd, hp, hu, hv, dexIs, e ▸ head, fun j hj => e ▸ legs j hj, uIs, vIs, same⟩
 
 end Percolator.Core.Proofs

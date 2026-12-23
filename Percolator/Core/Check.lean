@@ -10,10 +10,10 @@ import Percolator.Core.Impl.AdminOpsDsl
 import Percolator.Core.Impl.InitOpsDsl
 import Percolator.Core.Audit.Core
 import Percolator.Core.Audit.Withdraw
-import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.InitPortfolio
+import Percolator.Core.Audit.Deposit
 import Percolator.Core.Audit.Pots
 import Percolator.Core.Audit.PotsExact
 import Percolator.Core.Audit.Money
@@ -30,6 +30,9 @@ import Percolator.Core.Proofs.VaultPayoutsNV
 import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Core.Proofs.AdminAndOracle
 import Percolator.Core.Proofs.InitPortfolio
+import Percolator.Core.Proofs.Deposit
+import Percolator.Core.Proofs.DepositMoney
+import Percolator.Core.Proofs.DepositWorks
 import Percolator.Core.Proofs.Pots
 import Percolator.Core.Proofs.Money
 import Percolator.Core.Proofs.WindDown

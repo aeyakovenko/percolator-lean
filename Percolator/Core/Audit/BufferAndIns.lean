@@ -6,7 +6,7 @@ import LeanSVM.Svm.DeclExt
 # Percolator.Core.Audit.BufferAndIns
 
 Concise user-facing promises + `*NV` witnesses over REAL compiled `Percolator.Core.dispatch` for
-Op 24 (`depositBufferHandler`) and Op 21 (`claimRewardHandler`), expressed via the unified vault combinators in
+Op 21 (`claimRewardHandler`), expressed via the unified vault combinators in
 `Audit.Withdraw`, plus the `#34` self-authority (`auth = vault`) exact forward + backward (`iff`) SPL settlement
 statements, which Op 21 uses here and Ops 9 and 25 use in `Audit/PotsExact.lean`.
 -/
@@ -115,25 +115,6 @@ def claimRewardIx (reqAmt : UInt64) : ByteArray := amountIx IxOp.claimReward req
 abbrev rewardVaultMs (dex st auth dst mint vlt tok : TxAccMeta) (rest : List TxAccMeta) : List TxAccMeta :=
   dex :: st :: auth :: mint :: vlt :: dst :: tok :: rest
 
-def DepositBufferBooksAndSolvency : Prop :=
-  VaultTransferPromise IxOp.depositBuffer true stdVaultMs (fun _ ix => byteArrayReadU64 ix 1)
-    (fun dexKey _ mData amt =>
-      let m0 := Market.readBytes mData
-      m0.dex = dexKey ∧ (m0.status = STATUS_ACTIVE ∨ m0.status = STATUS_WINDDOWN) ∧
-      m0.buffer.toNat + amt.toNat < 2 ^ 64)
-    (fun d0 amt => d0.totalBuffer.toNat + amt.toNat < 2 ^ 64)
-    (fun d0 amt => { d0 with vaultBalance := d0.vaultBalance + amt, totalBuffer := d0.totalBuffer + amt })
-    (fun m0Data m'Data amt =>
-      Market.readBytes m'Data =
-        { Market.readBytes m0Data with buffer := (Market.readBytes m0Data).buffer + amt })
-
-def DepositBufferRejectsUnsigned : Prop :=
-  VaultRejectPromise IxOp.depositBuffer stdVaultMs fun auth mData ix sg =>
-    auth ∉ sg ∨
-      let m0 := Market.readBytes mData
-      (m0.status ≠ STATUS_ACTIVE ∧ m0.status ≠ STATUS_WINDDOWN) ∨
-      (9 ≤ ix.size ∧ byteArrayReadU64 ix 1 = 0)
-
 def ClaimRewardBooksAndAuth : Prop :=
   VaultTransferPromise IxOp.claimReward false rewardVaultMs
     (fun mData ix =>
@@ -206,14 +187,6 @@ abbrev PayoutBookAndIffNV (op : UInt8) (authOff stateBucketOff dexBucketOff : UI
     Contract.succeeded r22 = true ∧
     (commitStep c22 s22 r22).accts = (h22.model x22 0 c22.acctOrEmpty).commit s22 c22
 
-def DepositBufferBooksAndSolvencyNV : Prop :=
-  VaultBookNV IxOp.depositBuffer true (fun d m a src mt v => depositBufferMetas d m a src mt v)
-    Dex.totalBuffer (fun bs => (Market.readBytes bs).buffer)
-
-def DepositBufferRejectsUnsignedNV : Prop :=
-  VaultRejectNV IxOp.depositBuffer (fun d m a src mt v => depositBufferMetas d m a src mt v)
-    (fun _ _ bs => (Market.readBytes bs).status = STATUS_ACTIVE)
-
 def ClaimRewardBooksAndAuthNV : Prop :=
   PayoutBookAndIffNV IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
     Dex.totalRewardsOff true true
@@ -225,9 +198,7 @@ def ClaimRewardRejectsUnauthorizedNV : Prop :=
     (fun _ auth bs => (Market.readBytes bs).rewardRecipient = auth)
 
 def BufferAndInsPromises : Prop :=
-  DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
-  DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV
 
 end Percolator.Core.Audit

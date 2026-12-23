@@ -1,6 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Abi.InsuranceCpi
-import Percolator.Core.Proofs.Cash
+import Percolator.Core.Proofs.Deposit
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -324,19 +324,28 @@ private theorem depCore_dispatch_ok :
   depCore_dispatch_ok_gen cpiDepositZeroChain depCore_localSetup
     depCore_dex_acct depCore_mkt_acct depCore_src_acct depCore_mint_acct depCore_vault_acct
 
-private theorem mkt_ins_of_eq {m m0 : Market} {a : UInt64}
-    (h : m = { m0 with insurance := m0.insurance + a }) : m.insurance = m0.insurance + a :=
-  congrArg Market.insurance h
-
-private theorem dex_ti_of_eq {d d0 : Dex} {a : UInt64}
-    (h : d = { d0 with vaultBalance := d0.vaultBalance + a, totalInsurance := d0.totalInsurance + a }) :
-    d.totalInsurance = d0.totalInsurance + a :=
-  congrArg Dex.totalInsurance h
-
-private theorem dex_vb_of_eq {d d0 : Dex} {a : UInt64}
-    (h : d = { d0 with vaultBalance := d0.vaultBalance + a, totalInsurance := d0.totalInsurance + a }) :
-    d.vaultBalance = d0.vaultBalance + a :=
-  congrArg Dex.vaultBalance h
+/-- What a Core `DepositInsurance` records, from the promises in `Core/Audit/Deposit.lean`. -/
+private theorem insurance_books {d : Percolator.Core.Audit.Deposit.Call} {a : UInt64} (kind : d.kind = .insurance)
+    (h : d.ok) (live : Percolator.Core.Audit.VaultLive d.c d.metas) (amount : d.amount = a) : ∃ m' d' src' v',
+      d.after.accts d.goal.key = some m' ∧ d.after.accts d.dex.key = some d' ∧
+      d.after.accts d.from_.key = some src' ∧ d.after.accts d.vault.key = some v' ∧
+      (Market.readBytes m'.data).insurance =
+        (Market.readBytes (d.c.acctOrEmpty d.goal.key).data).insurance + a ∧
+      (Dex.readBytes d'.data).totalInsurance =
+        (Dex.readBytes (d.c.acctOrEmpty d.dex.key).data).totalInsurance + a ∧
+      (Dex.readBytes d'.data).vaultBalance =
+        (Dex.readBytes (d.c.acctOrEmpty d.dex.key).data).vaultBalance + a ∧
+      src'.splAmount = (d.c.acctOrEmpty d.from_.key).splAmount - a ∧
+      v'.splAmount = (d.c.acctOrEmpty d.vault.key).splAmount + a := by
+  obtain ⟨d', m', src', v', hd, hm, hs, hv, dexIs, srcIs, vltIs, -⟩ := Deposit.books h live
+  have goalIs := (Deposit.goalGetsIt d h).2 (Deposit.funded_of_live h live)
+  rw [kind] at goalIs dexIs
+  subst amount
+  have goalNew := congrArg Market.insurance goalIs.2
+  unfold Percolator.Core.Audit.marketRec at goalNew
+  rw [CashFrame.lookup_eq hm] at goalNew
+  exact ⟨m', d', src', v', hm, hd, hs, hv, goalNew,
+    congrArg Dex.totalInsurance dexIs, congrArg Dex.vaultBalance dexIs, srcIs, vltIs⟩
 
 /-- Real compiled `Percolator.Core.dispatch` runner (kept strictly in cross-program `Proofs/`). -/
 abbrev runCoreStd (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
@@ -373,28 +382,10 @@ theorem depCore_settled :
       (coreDepositIx 5_000) = true := by
     unfold coreStdOk LeanSVM.Verify.HandlerContract.Contract.succeeded
     rw [hCoreRun]
-  have hBook := Percolator.Core.Proofs.depositInsuranceBooksAndSolvency_proved
-    cpiDepositZeroChain insCoreProgKey depCoreMs [insOwnerKey] (coreDepositIx 5_000)
-    depCore_localSetup depCore_vaultLive (by decide) (by decide) (by decide) hCoreOk
-  obtain ⟨dex, mkt, depositor, srcTok, mint, vault, tok, rest, d', m', hMs,
-    _, _, _, _, _, _, hd', hdRead, _, hm', hmRead, _, hSpl⟩ := hBook
-  have hKeys : dex.key = insDexKey ∧ mkt.key = insMktKey ∧ srcTok.key = insUserTokKey ∧
-      vault.key = insVaultKey ∧ tok.key = splTokenProgId := by
-    simp only [depCoreMs, coreDepositMetas, List.cons.injEq] at hMs
-    rcases hMs with ⟨rfl, rfl, _, rfl, _, rfl, rfl, _⟩
-    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  rcases hKeys with ⟨hDexK, hMktK, hSrcK, hVaultK, hTokK⟩
-  rw [hDexK] at hd' hdRead
-  rw [hMktK] at hm' hmRead
-  obtain ⟨_, ⟨⟨src', hsrc', _, hsrcAmt⟩, ⟨v', hv', _, hvAmt⟩⟩, _⟩ := hSpl hTokK
-  simp only [ite_true] at hsrc' hv' hsrcAmt hvAmt
-  rw [hSrcK] at hsrc' hsrcAmt
-  rw [hVaultK] at hv' hvAmt
-  have hAmt5 : byteArrayReadU64 (coreDepositIx 5_000) 1 = 5_000 := by decide +kernel
-  simp only [hAmt5] at hdRead hmRead hsrcAmt hvAmt
-  exact ⟨hCoreOk, m', d', src', v', hm', hd', hsrc', hv',
-    mkt_ins_of_eq hmRead, dex_ti_of_eq hdRead, dex_vb_of_eq hdRead,
-    hsrcAmt, hvAmt⟩
+  let call : Percolator.Core.Audit.Deposit.Call := ⟨.insurance, cpiDepositZeroChain, insCoreProgKey, [insOwnerKey],
+    coreDepositIx 5_000, ⟨insDexKey, true⟩, ⟨insMktKey, true⟩, ⟨insOwnerKey, false⟩, ⟨insUserTokKey, true⟩,
+    ⟨insMintKey, false⟩, ⟨insVaultKey, true⟩, ⟨splTokenProgId, false⟩, [], depCore_localSetup.bounds, by decide⟩
+  exact ⟨hCoreOk, insurance_books (d := call) rfl hCoreOk depCore_vaultLive (by decide +kernel)⟩
 
 end Percolator.Insurance.Proofs
 

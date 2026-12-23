@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.Cash
 import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Core.Proofs.AdminAndOracle
 import Percolator.Core.Proofs.InitPortfolio
+import Percolator.Core.Proofs.DepositWorks
 import Percolator.Core.Proofs.Pots
 import Percolator.Core.Proofs.WindDown
 import Percolator.Core.Proofs.TradeAndLiq
@@ -622,7 +623,7 @@ theorem setMatcherRejectsUnsignedNV_proved : SetMatcherRejectsUnsignedNV := by
 
 theorem audit_complete : Percolator.Core.Audit.AllPromises := by
   unfold Percolator.Core.Audit.AllPromises
-  let ⟨p24, p24r, p21, p21r, nv24, nv24r, nv21, nv21r⟩ := bufferAndIns_complete
+  let ⟨p21, p21r, nv21, nv21r⟩ := bufferAndIns_complete
   let ⟨p0, p0r, p4, p4r, p2, p2r, p19, p19r,
        nv0, nv0r, nv4, nv4r, nv2, nv2r, nv19, nv19r⟩ := adminAndOracle_complete
   let ⟨p16, p16r, p13, p13r, p17, p17r,
@@ -637,11 +638,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    withdrawCollateralBooksAndOwner_proved,
    withdrawCollateralIMAtCurrentMarks_proved,
    withdrawCollateralRejectsUnsigned_proved,
-   depositCollateralBooksAndOwner_proved,
-   depositCollateralRejectsUnsigned_proved,
-   depositInsuranceBooksAndSolvency_proved,
-   depositInsuranceRejectsUnsigned_proved,
-   potsPromises_proved, potsExact_proved, p24, p24r, p21, p21r,
+   depositPromises_proved, potsPromises_proved, potsExact_proved, p21, p21r,
    p0, p0r, initPortfolioPromises_proved, p4, p4r, p2, p2r, p19, p19r,
    p16, p16r, p13, p13r, p17, p17r,
    p10, p10r, p11, p11r, p23, p23r,
@@ -654,11 +651,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    withdrawCollateralBooksAndOwnerNV_proved,
    withdrawCollateralIMAtCurrentMarksNV_proved,
    withdrawCollateralRejectsUnsignedNV_proved,
-   depositCollateralBooksAndOwnerNV_proved,
-   depositCollateralRejectsUnsignedNV_proved,
-   depositInsuranceBooksAndSolvencyNV_proved,
-   depositInsuranceRejectsUnsignedNV_proved,
-   potsPromisesNV_proved, potsExactNV_proved, nv24, nv24r, nv21, nv21r,
+   depositPromisesNV_proved, potsPromisesNV_proved, potsExactNV_proved, nv21, nv21r,
    nv0, nv0r, initPortfolioPromisesNV_proved, nv4, nv4r, nv2, nv2r, nv19, nv19r,
    nv16, nv16r, nv13, nv13r, nv17, nv17r,
    nv10, nv10r, nv11, nv11r, nv23, nv23r,

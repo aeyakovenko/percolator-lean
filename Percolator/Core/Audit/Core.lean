@@ -1,9 +1,9 @@
 import Percolator.Core.Impl.Core
 import Percolator.Core.Audit.Withdraw
-import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.InitPortfolio
+import Percolator.Core.Audit.Deposit
 import Percolator.Core.Audit.Pots
 import Percolator.Core.Audit.PotsExact
 import Percolator.Core.Audit.WindDown
@@ -117,10 +117,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
 @[irreducible] def AllPromises : Prop :=
   StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
-  DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧
-  DepositInsuranceBooksAndSolvency ∧ DepositInsuranceRejectsUnsigned ∧
-  PotsPromises ∧ PotsExact ∧
-  DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
+  DepositPromises ∧ PotsPromises ∧ PotsExact ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
   InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
   InitPortfolioPromises ∧
@@ -138,10 +135,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
-  DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
-  DepositInsuranceBooksAndSolvencyNV ∧ DepositInsuranceRejectsUnsignedNV ∧
-  PotsPromisesNV ∧ PotsExactNV ∧
-  DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
+  DepositPromisesNV ∧ PotsPromisesNV ∧ PotsExactNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV ∧
   InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
   InitPortfolioPromisesNV ∧

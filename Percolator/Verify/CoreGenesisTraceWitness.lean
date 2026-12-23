@@ -279,15 +279,9 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
     hRun3 (fun h => by cases h) (Or.inr (Or.inl ⟨by
       unfold TokenOp
       decide, Or.inl rfl⟩))
-  obtain ⟨dex3, pfl3, auth3, tokA3, mint3, vault3, tok3, rest3, d4, p4, hMs3, _, _, _, _, _, _, hd4, hD4Read,
-    _, hp4, ⟨hP4Hdr, hP4Legs⟩, hFr3, hSpl3Post⟩ :=
-    depositCollateralBooksAndOwner_proved c3 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2
-      hS3 hL3 hNe22 (by decide) (by decide) hOk3
-  simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs3
-  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs3
-  obtain ⟨_, ⟨⟨u4, hu4, _, hU4Amt⟩, ⟨v4, hv4, _, hV4Amt⟩⟩, hSplFr3⟩ := hSpl3Post rfl
-  simp only [↓reduceIte] at hu4 hU4Amt hv4 hV4Amt hSplFr3
-  rw [hRc3] at hd4 hp4 hu4 hv4 hFr3 hSplFr3
+  obtain ⟨d4, p4, u4, v4, hd4, hp4, hu4, hv4, hD4Read, hP4Hdr, hP4Legs, hU4Amt, hV4Amt, same3⟩ :=
+    nv_deposit_books hS3 hL3 hOk3
+  rw [hRc3] at hd4 hp4 hu4 hv4 same3
   have hAmt : byteArrayReadU64 nvIx2 1 = 100_000 := by decide +kernel
   have hVb2 : (Dex.readBytes d2.data).vaultBalance = 0 := congrArg Dex.vaultBalance st2.hDStruct
   have hTc2 : (Dex.readBytes d2.data).totalCapital = 0 := congrArg Dex.totalCapital st2.hDStruct
@@ -297,7 +291,6 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
   have hTb2 : (Dex.readBytes d2.data).totalBuffer = 0 := congrArg Dex.totalBuffer st2.hDStruct
   have hD4Eq : Dex.readBytes d4.data =
       { Dex.readBytes d2.data with vaultBalance := 100_000, totalCapital := 100_000 } := by
-    dsimp only at hD4Read
     rw [hD4Read, AgaveAuto.acctOrEmpty_eq_of_lookup st3.hDex, hAmt, hVb2, hTc2]
     rfl
   have hSum4 : dexBucketSum (Dex.readBytes d4.data) = 100_000 := by
@@ -314,7 +307,6 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
     decide +kernel
   have hP4HdrEq : PortfolioHeader.readBytes p4.data =
       { PortfolioHeader.readBytes p3.data with capital := 100_000 } := by
-    dsimp only at hP4Hdr
     rw [hP4Hdr, AgaveAuto.acctOrEmpty_eq_of_lookup st3.hp, st3.hPCap, hAmt]
     rfl
   have hD4Hdr := commitTx_hdr_preserved hS3 hFr3Dirty ⟨0, by decide⟩ (by decide) st3.hDex hd4
@@ -325,18 +317,13 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
     (by decide +kernel) (hNonBal3 ⟨3, by decide⟩ (Or.inl rfl))
   have hV4Spl := commitTx_nonBal_spl_preserved hS3 hFr3Dirty ⟨5, by decide⟩ (by decide) st3.hVlt hv4
     st2.hVSz (hNonBal3 ⟨5, by decide⟩ (Or.inr rfl))
-  have hMnt4 := hSplFr3 abiWMintKey abiMintAcct (by decide) (by decide) (by decide) (by decide) st3.hMnt
+  have hMnt4 := (same3 abiWMintKey (by decide)).trans st3.hMnt
   have hAdm4 : ∀ aA, (commitTx c3 nvMs2 [abiWOwnerKey] t3).accts abiWOwnerKey = some aA →
       aA.data.size = 0 := by
-    intro aA haA
-    cases hA3 : c3.accts abiWOwnerKey with
-    | none => exact (hFr3.2 abiWOwnerKey (by decide) (by decide) (by decide) (by decide) hA3 aA haA).2
-    | some a3 =>
-      obtain ⟨a', ha', _, hDataEq⟩ := hFr3.1 abiWOwnerKey a3 (by decide) (by decide) (by decide) (by decide) hA3
-      rw [Option.some.inj (haA.symm.trans ha'), hDataEq, st3.hAdmSz a3 hA3]
+    exact fun aA haA => st3.hAdmSz aA ((same3 abiWOwnerKey (by decide)).symm.trans haA)
   have hTok4 : ∀ aT, (commitTx c3 nvMs2 [abiWOwnerKey] t3).accts splTokenProgId = some aT →
       aT.data.size = 0 := fun aT haT =>
-    (hFr3.2 splTokenProgId (by decide) (by decide) (by decide) (by decide) st3.hTokNone aT haT).2
+    absurd (haT.symm.trans ((same3 splTokenProgId (by decide)).trans st3.hTokNone)) (Option.some_ne_none aT)
   exact ⟨t3, d4, p4, u4, v4, hOk3, hRc3.symm, hTr3,
     ⟨hd4, hp4, hu4, hv4, hD4Eq, hSum4, hV4AmtEq, hU4AmtEq, hP4HdrEq,
       fun j hj => by
