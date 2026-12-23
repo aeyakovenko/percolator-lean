@@ -24,7 +24,7 @@ open Percolator.Core.Proofs.PortfolioLegs (ceil_same)
 
 variable {c : Chain} {pid dex : Pubkey} {f : Fill}
 
-/-- The two traders and the market of a fill are what they should be, and the order comes from the call's data. -/
+/-- The two traders and the market of a fill are what they should be, and the market allows the fill. -/
 structure Real (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
   sane : Sane c pid dex
   buyer : PortfolioOf c pid dex f.buyer
@@ -32,8 +32,7 @@ structure Real (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
   two : f.buyer ≠ f.seller
   market : MarketOf c pid dex f.market
   uncut : f.Uncut c
-  qty : f.qty < 2 ^ 64
-  price : f.price < 2 ^ 64
+  fits : f.Fits c
 
 abbrev buyerHas (c : Chain) (f : Fill) : Position := holding (legAt c f.buyer f.market)
 abbrev sellerHas (c : Chain) (f : Fill) : Position := holding (legAt c f.seller f.market)
@@ -54,6 +53,40 @@ theorem Real.held (r : Real c pid dex f) :
     · omega
     · omega
   exact ⟨(one _ _ (one_side _)).1, (one _ _ (one_side _)).2⟩
+
+theorem Real.limits (r : Real c pid dex f) : Limits (f.m c) := r.sane.2.2.1 _ r.market
+
+/-- Neither trader holds more contracts than a market may have. -/
+theorem Real.small (r : Real c pid dex f) :
+    (buyerHas c f).long.toNat + (sellerHas c f).long.toNat ≤ (f.m c).oiLong.toNat ∧ (f.m c).oiLong.toNat ≤ 10 ^ 13 ∧
+    (buyerHas c f).short.toNat + (sellerHas c f).short.toNat ≤ (f.m c).oiShort.toNat ∧
+    (f.m c).oiShort.toNat ≤ 10 ^ 13 := by
+  obtain ⟨h1, h2, -, -⟩ := two_inside r.sane r.buyer r.seller r.two r.market
+  obtain ⟨-, long, short, -⟩ := r.limits
+  refine ⟨?_, UInt64.le_iff_toNat_le.mp long, ?_, UInt64.le_iff_toNat_le.mp short⟩
+  · rw [r.uncut.1]
+    exact h1
+  · rw [r.uncut.2]
+    exact h2
+
+/-- So an order that the market allows is small too: what opens has to fit into the market. -/
+theorem Real.qty_le (r : Real c pid dex f) : f.qty ≤ 4 * 10 ^ 13 := by
+  obtain ⟨h1, h2, h3, h4⟩ := r.small
+  obtain ⟨a, b⟩ := r.held
+  obtain ⟨-, -, -, -, -, -, -, -, -, room⟩ := r.fits
+  have most : MAX_OI.toNat = 10 ^ 13 := rfl
+  have closes : f.bothClose c ≤ 10 ^ 13 := by
+    unfold Fill.bothClose
+    omega
+  by_cases opens : 0 < f.bothOpen c
+  · have := (room opens _ List.mem_cons_self).2.1
+    rw [most] at this
+    unfold Fill.bothOpen Fill.handedOver at this
+    omega
+  · unfold Fill.bothOpen Fill.handedOver at opens
+    omega
+theorem Real.qty (r : Real c pid dex f) : f.qty < 2 ^ 64 := Nat.lt_of_le_of_lt r.qty_le (by decide)
+theorem Real.price (r : Real c pid dex f) : f.price < 2 ^ 64 := Nat.lt_of_le_of_lt r.fits.2.1 (by decide)
 
 theorem Real.split (r : Real c pid dex f) : (parts c f).closes.toNat = f.bothClose c ∧
     (parts c f).over.toNat = f.handedOver c ∧ (parts c f).opens.toNat = f.bothOpen c ∧
