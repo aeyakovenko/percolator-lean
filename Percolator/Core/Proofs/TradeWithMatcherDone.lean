@@ -141,10 +141,8 @@ def QuoteOk (answer : ByteArray) (o : OrderLine) (j : Nat) : Prop :=
   0 < price ∧ price ≤ MAX_PRICE ∧ 0 < qty ∧ qty ≤ o.qty ∧ if o.flag2 then price ≤ o.price else o.price ≤ price
 
 /-- **An accepted call is `Done`**, and after the transaction the matcher's account holds an answer to this call, as
-the program read it. `live`: whatever the matcher did, its account still has lamports. -/
-theorem done (t : Call) (h : t.Happened) (live : ∀ (cpi : VerifyCpiHandler) (program : Pubkey) (data : List UInt8)
-      (accounts : List (Pubkey × Bool × Bool)) (c₂ : Chain),
-      AfterCall cpi program data accounts t.c c₂ → (c₂.acctOrEmpty t.ctx.key).lamports ≠ 0) :
+the program read it. -/
+theorem done (t : Call) (h : t.Happened) :
     TradeDone.Done t.deal [t.ctx.key] ∧ MatcherAnswerAt.size ≤ t.ctx.new.data.size ∧
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
       byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
@@ -153,7 +151,7 @@ theorem done (t : Call) (h : t.Happened) (live : ∀ (cpi : VerifyCpiHandler) (p
   obtain ⟨count, b, c₂, out, before, other, -, after, size, sat, answer, written, replied⟩ := ran t ok
   have s := seen_of t sane count before
   have r := s.read
-  obtain ⟨mret, number⟩ := TradeWithMatcherRead.answer_ok answer
+  obtain ⟨live, mret, number⟩ := TradeWithMatcherRead.answer_ok answer
   have owner : (t.c.acctOrEmpty t.ctx.key).owner = (seen t count).key 4 := r.matcher.2.2.1
   let y := trailingInputs c₂ t.metas t.sg t.ix t.pid (prefixIndex 7 count) 7
   have ctx : y.acct 5 = c₂.acctOrEmpty t.ctx.key := rfl
@@ -171,7 +169,7 @@ theorem done (t : Call) (h : t.Happened) (live : ∀ (cpi : VerifyCpiHandler) (p
       quiet := quiet after
       matcher := fun k mem => by
         rw [List.mem_singleton.mp mem]
-        refine ⟨?_, ?_, ?_, marker, live _ _ _ _ _ after, size _ owner⟩
+        refine ⟨?_, ?_, ?_, marker, live, size _ owner⟩
         · exact owner ▸ other
         · exact owner ▸ r.notToken.1
         · exact owner ▸ r.notToken.2 }

@@ -110,6 +110,17 @@ theorem good_answer (size : MatcherAnswerAt.size ≤ t.ctx.new.data.size)
   rw [row_]
   exact qMax
 
+theorem whatItDoes : WhatItDoes := fun t h => by
+  obtain ⟨d, -, -, -, quotes⟩ := done t h
+  exact ⟨TradePage.sentences d h.2.1, asked_ok h.2.1 d quotes, TradeWithMatcherRun.signed t h,
+    d.maker (List.cons_ne_nil _ _)⟩
+
+theorem onlyGoodAnswers : OnlyGoodAnswers := fun t h => by
+  obtain ⟨-, size, first, number_, quotes⟩ := done t h
+  exact good_answer size first number_ quotes
+
+theorem onlyIf : OnlyIf := fun t h => TradeWithMatcherRun.onlyIf t h (done t h).1
+
 end Percolator.Core.Proofs.TradeWithMatcherPage
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TradeWithMatcherPage."

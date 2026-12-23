@@ -4,7 +4,7 @@
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
 A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `778d153400fc5831834402c8cf8d5abaf2f356be`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `48e5bb6d62cbb2a0e2bc6bb1e871a75e80d7ee6d`).
 
 **To audit the program and its promises, read [AUDIT.md](AUDIT.md).**
 
