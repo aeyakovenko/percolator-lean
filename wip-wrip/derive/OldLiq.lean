@@ -6,12 +6,15 @@ The old promises about Op 12 liquidation (`Audit/LiquidateDsl`, `PromiseCoreLiqA
 calls and proved from the new promises alone. Old mode 1 (a takeover by a liquidator) is Op 15; old mode 0 (bankrupt)
 is Op 12 closing broke positions.
 
-NOT derived, because it does not hold any more (reported to the lead):
-- closing a broke position pays nobody (old: a fee from the vault to the liquidator);
-- a position below 3/5 of its margin can be taken although the whole portfolio covers all margins, and there is no
-  rule against taking the healthy side of a hedge (old: refused);
-- a broke position in a market that winds down is closed, at a price of any age (old: refused);
-- Op 12 settles the whole portfolio, so other locks can change (old: untouched byte for byte).
+Weaker than before:
+- WAITS FOR THE USER: closing a broke position pays nobody (old: a fee from the vault to the liquidator).
+- accepted by the user: a position below 3/5 of its margin can be taken although the whole portfolio covers all
+  margins; unpaid gains hold off a takeover only down to that floor; the healthy side of a hedge can be taken (a WARNING
+  on the page).
+- no loss (lead; mentioned to the user): a broke position in a market that winds down is closed, at the last price, which
+  stays for good.
+- no loss (lead): Op 12 settles the whole portfolio, as the refresh that anybody may call at any time. Side, units,
+  market and worth stay (`otherStays`, `worthKept`).
 Accepted before: takeover instead of partial liquidation at the liquidator's choice; taken = min(requested, needed);
 the margin of a cut side can rise by the rounding; a position under one contract can be cleared.
 -/
@@ -102,6 +105,8 @@ structure Closing : Prop where
   healthy : HealthyKeepsItsLock
   others : OthersInTheMarket
   young : ClosedAtAYoungPrice
+  stay : PositionsStay
+  books : BooksOnlyTheResults
 
 variable (P : Closing) {op : UInt8} (r : Call op) (close : r.isClose) (h : r.Happened)
 include P close h
@@ -143,6 +148,21 @@ theorem closingMoney : r.OnlyChanges (r.portfolio.key :: r.markets.map (·.key))
     ∀ dex vault, vault ∉ r.portfolio.key :: r.markets.map (·.key) →
       MoneyBooked r.pid dex vault (r.portfolio.key :: r.markets.map (·.key)) r.c r.after :=
   ⟨(P.only r (.inr close) h.1).1, P.money r (.inr close) h⟩
+
+/-- Old: the other positions are untouched. Now: they keep market, side and units; only money, margins and the
+    settled index move, and in their markets only money. -/
+theorem otherStays (l : Rec.Leg) (mem : l ∈ r.mine) (fine : ¬ r.Broke l) :
+    OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
+    (¬ r.Done l → ∃ l' ∈ r.mine', l' = { l with entryK := l'.entryK, posPnl := l'.posPnl, lockedMm := l'.lockedMm,
+                                                cachedMm := l'.cachedMm, cachedIm := l'.cachedIm }) :=
+  (P.stay r (.inr close) h).1 l mem fine
+
+/-- And my money changes only by what the prices did already and by the losses that could not be paid. -/
+theorem worthKept :
+    let worth (p : Rec.Portfolio) (ls : List Rec.Leg) : Int :=
+      p.capital.toNat + p.totalLockedMm.toNat + Call.sum (·.posPnl.toNat) ls
+    worth r.h' r.mine' = worth r.h r.mine + (r.mine.map r.result).sum + Call.sum r.missing r.mine :=
+  P.books r (.inr close) h
 
 end Closing
 end OldLiq
