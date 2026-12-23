@@ -73,6 +73,8 @@ theorem insurance_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix hCpi) := by
   by_cases exit : 0 < ix.size ∧ (byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 6)
   · exact insurance_exit_coreRely hNe hSpl hB live exit.1 exit.2
+  by_cases close : 0 < ix.size ∧ byteArrayRead ix 0 = 3
+  · exact insurance_op3_coreRely hNe hSpl hB live close.1 close.2
   refine dispatch_coreRely_of_cases fun sPost hRun => ?_
   unfold Percolator.InsuranceModule.dispatch at hRun
   obtain ⟨⟨n, a, ixS, pp⟩, s1, hP, h1⟩ := (bind_ok_iff ..).mp hRun
@@ -89,16 +91,15 @@ theorem insurance_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
       exact hne
   simp only [beq_false_of_ne hNe0, beq_false_of_ne hNe1, beq_false_of_ne hNe2,
     Bool.false_eq_true, ↓reduceIte] at h3
-  by_cases h3' : op = 3
-  · subst h3'
-    simp only [beq_self_eq_true, ↓reduceIte] at h3
-    exact ⟨hPos, _, h3, insurance_op3_coreRely hNe hSpl hB live⟩
-  · obtain ⟨n4, n5, n6⟩ : op ≠ 4 ∧ op ≠ 5 ∧ op ≠ 6 := by
-      rw [hOpEq]
-      exact not_or.mp (fun h => exit ⟨hPos, h⟩) |>.imp_right not_or.mp
-    simp only [beq_false_of_ne h3', beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6,
-      Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
-    cases h3
+  have h3' : op ≠ 3 := by
+    rw [hOpEq]
+    exact fun h => close ⟨hPos, h⟩
+  obtain ⟨n4, n5, n6⟩ : op ≠ 4 ∧ op ≠ 5 ∧ op ≠ 6 := by
+    rw [hOpEq]
+    exact not_or.mp (fun h => exit ⟨hPos, h⟩) |>.imp_right not_or.mp
+  simp only [beq_false_of_ne h3', beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6,
+    Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
+  cases h3
 
 /-- `PercolatorVault.dispatch` satisfies `CoreRely` on Ops 5, 6, empty `ix`, and invalid ops (`≥ 10`). -/
 theorem vault_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}

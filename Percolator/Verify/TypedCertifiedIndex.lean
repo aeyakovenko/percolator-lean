@@ -66,7 +66,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .core => 136128
   | .percolatorVault => 74480
-  | .insuranceModule => 32464
+  | .insuranceModule => 32688
   | .rewardModule => 38136
   | .governanceModule => 31192
   | .incentivesModule => 39936
@@ -81,7 +81,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "f0b7160b98aea0e598254f374ea9b62375172c23a7319c5be549d8c50f800451"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
-  | .insuranceModule => "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
+  | .insuranceModule => "8cd7bab33405fcfbc71cbb5a0ec7a85eeeb576443b6ebacef0a43771b0c40044"
   | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"
   | .governanceModule => "49699283189b493a3f52c0b4319082b1f50d8fd70f739ded7e5ac138aaa6a346"
   | .incentivesModule => "958846372bac6e3b8abc10b4ea2fceaefd5f1915712e1151cc76cfbdd9d5fc46"

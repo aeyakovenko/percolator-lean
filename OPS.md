@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**11 of 81 operations are done**, and 17 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
@@ -56,7 +56,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Insurance 0 | InitPool | no | - | before | no Works |
 | Insurance 1 | Deposit | yes | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
-| Insurance 3 | CloseReceipt | accounts by hand | - | before | all |
+| Insurance 3 | CloseReceipt | yes | - | not yet | all |
 | Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
 | Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
 | Insurance 6 | Forfeit | yes | - | 6efaae3e | all |

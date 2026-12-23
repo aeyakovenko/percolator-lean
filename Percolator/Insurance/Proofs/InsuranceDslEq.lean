@@ -5,7 +5,6 @@ import Percolator.Insurance.Impl.InsuranceDsl
 
 The insurance handlers built from `Query` / `Scalar` / `parseSlotsFlat` parts (`Impl/InsuranceDsl.lean`) equal
 their straight-line text at `acb052ea`, for every input and state.
-`handleCloseReceipt` has the same text as there.
 -/
 namespace Percolator.InsuranceModule
 

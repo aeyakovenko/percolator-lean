@@ -1,3 +1,4 @@
+import Percolator.Insurance.Audit.InsuranceClose
 import Percolator.InsuranceModule
 import Percolator.Layout
 import LeanSVM.Svm.Decl
@@ -12,7 +13,7 @@ outer-existential (`∃`) non-vacuity witness per promise.
 Half 1 covers two instructions of `InsuranceModule` that do not call Core:
 - Op 0 (`InitPool`): one-shot PDA creation binding an `InsPool` (insurance or buffer) to a Core
   `Market` and `Dex`.
-- Op 3 (`CloseReceipt`): permanent zeroing and rent reclaim of an empty (`shares = 0`) `InsReceipt`.
+- Op 3 (`CloseReceipt`): the promises are in `InsuranceClose.lean`.
 
 ## Named Trust Assumptions
 - **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the current chain slot `c.slot`.
@@ -117,11 +118,6 @@ def initPoolMetas (pool payer mkt dex quoteMint percProg : Pubkey) : List TxAccM
 def initPoolIx (bump : UInt8) (cooldown rent delay : UInt64) (poolKind : UInt8 := 0) : ByteArray :=
   ⟨⟨[0, bump] ++ u64ToLeBytes cooldown ++ u64ToLeBytes rent ++ u64ToLeBytes delay ++ [poolKind]⟩⟩
 
-def closeReceiptMetas (receipt owner : Pubkey) : List TxAccMeta :=
-  [⟨receipt, true⟩, ⟨owner, true⟩]
-
-def closeReceiptIx : ByteArray := ⟨#[3]⟩
-
 def requestWithdrawMetas (pool receipt owner mkt : Pubkey) : List TxAccMeta :=
   [⟨pool, false⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨mkt, false⟩]
 
@@ -206,59 +202,6 @@ def InitPoolRejectsBadSetup : Prop :=
       (18 ≤ ix.size ∧ (byteArrayReadU64 ix 10 < 2_060_160 ∨ MAX_COOLDOWN_SLOTS < byteArrayReadU64 ix 2))) →
     insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
 
-/-! ### Op 3 (`CloseReceipt`): Positive & Negative Promises -/
-
-/-- Op 3 (`CloseReceipt`) on REAL `Percolator.InsuranceModule.dispatch`:
-    - Forward: any owner-signed call on an empty (`shares = 0`), `pid`-owned `InsReceipt` succeeds,
-      reaps `receipt` to `none`, refunds `receipt.lamports` to `owner`, and preserves all other accounts.
-    - Backward: any passing Op 3 required `receipt ≠ owner`, `owner ∈ sg`, `r0.magic = MAGIC_INS_RECPT`,
-      `r0.owner = owner`, `r0.shares = 0`, reaps `receipt` to `none`, credits `owner` with
-      `receipt.lamports`, and preserves all other accounts. -/
-def CloseReceiptReapsEmptyAndRefundsRent : Prop :=
-  (∀ c pid receiptKey ownerKey ix rec,
-    let ms := closeReceiptMetas receiptKey ownerKey
-    LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms → 0 < ix.size → byteArrayRead ix 0 = 3 →
-    c.accts receiptKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
-    (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT →
-    (InsReceiptView.readBytes rec.data).owner = ownerKey →
-    (InsReceiptView.readBytes rec.data).shares = 0 →
-    (c.acctOrEmpty ownerKey).lamports.toNat + rec.lamports.toNat < 2 ^ 64 →
-    (c.acctOrEmpty ownerKey).lamports + rec.lamports ≠ 0 →
-    insOk c pid ms [ownerKey] ix = true ∧
-    (runIns c pid ms [ownerKey] ix).accts receiptKey = none ∧
-    (runIns c pid ms [ownerKey] ix).accts ownerKey =
-      some { c.acctOrEmpty ownerKey with
-        lamports := (c.acctOrEmpty ownerKey).lamports + rec.lamports } ∧
-    (∀ k, k ≠ receiptKey → k ≠ ownerKey → (runIns c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
-  (∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → InsLive c ms →
-    0 < ix.size → byteArrayRead ix 0 = 3 →
-    insOk c pid ms sg ix = true →
-    ∃ receipt owner rest,
-      ms = receipt :: owner :: rest ∧
-      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-      receipt.key ≠ owner.key ∧ owner.key ∈ sg ∧
-      (c.acctOrEmpty receipt.key).owner = pid ∧
-      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
-      r0.magic = MAGIC_INS_RECPT ∧ r0.owner = owner.key ∧ r0.shares = 0 ∧
-      (runIns c pid ms sg ix).accts receipt.key = none ∧
-      ((c.acctOrEmpty owner.key).lamports + (c.acctOrEmpty receipt.key).lamports ≠ 0 →
-        (runIns c pid ms sg ix).accts owner.key =
-          some { c.acctOrEmpty owner.key with
-            lamports := (c.acctOrEmpty owner.key).lamports + (c.acctOrEmpty receipt.key).lamports }) ∧
-      (∀ k, k ≠ receipt.key → k ≠ owner.key → (runIns c pid ms sg ix).accts k = c.accts k))
-
-/-- Op 3 (`CloseReceipt`) rejects and rolls back whenever `owner` did not sign, `r0.owner ≠ owner`,
-    or `r0.shares ≠ 0`. -/
-def CloseReceiptRejectsNonEmptyOrUnsigned : Prop :=
-  ∀ c pid receipt owner rest sg ix,
-    let ms := receipt :: owner :: rest
-    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-    LocalTxSetup c ms sg ix pid →
-    0 < ix.size → byteArrayRead ix 0 = 3 →
-    (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ r0.shares ≠ 0) →
-    insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
-
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per promise) -/
 
 def InitPoolCreatesBoundPoolNV : Prop :=
@@ -284,34 +227,10 @@ def InitPoolRejectsBadSetupNV : Prop :=
     insOk c pid ms [] ix = false ∧ (runIns c pid ms [] ix).accts = c.accts ∧
     insOk c pid ms [payer] ix = true
 
-def CloseReceiptReapsEmptyAndRefundsRentNV : Prop :=
-  ∃ c pid receipt owner rec o',
-    let ms := closeReceiptMetas receipt owner
-    let ix := closeReceiptIx
-    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 3 ∧
-    c.accts receipt = some rec ∧ 0 < rec.lamports ∧
-    (InsReceiptView.readBytes rec.data).shares = 0 ∧
-    insOk c pid ms [owner] ix = true ∧
-    (runIns c pid ms [owner] ix).accts receipt = none ∧
-    (runIns c pid ms [owner] ix).accts owner = some o' ∧
-    o'.lamports = (c.acctOrEmpty owner).lamports + rec.lamports
-
-def CloseReceiptRejectsNonEmptyOrUnsignedNV : Prop :=
-  ∃ c pid receipt owner rec,
-    let ms := closeReceiptMetas receipt owner
-    let ix := closeReceiptIx
-    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 3 ∧
-    c.accts receipt = some rec ∧ (InsReceiptView.readBytes rec.data).shares = 0 ∧
-    insOk c pid ms [] ix = false ∧ (runIns c pid ms [] ix).accts = c.accts ∧
-    insOk c pid ms [owner] ix = true
-
 /-! ### Master Audit Bundle (Half 1: Ops 0 and 3) -/
 
 def InsurancePromises : Prop :=
   InitPoolCreatesBoundPool ∧ InitPoolRejectsBadSetup ∧
-  CloseReceiptReapsEmptyAndRefundsRent ∧ CloseReceiptRejectsNonEmptyOrUnsigned ∧
-  InitPoolCreatesBoundPoolNV ∧ InitPoolRejectsBadSetupNV ∧
-  CloseReceiptReapsEmptyAndRefundsRentNV ∧ CloseReceiptRejectsNonEmptyOrUnsignedNV
+  InitPoolCreatesBoundPoolNV ∧ InitPoolRejectsBadSetupNV ∧ CloseReceipt.Promises
 
 end Percolator.Insurance.Audit
