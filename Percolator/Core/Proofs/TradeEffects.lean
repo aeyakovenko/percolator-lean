@@ -389,4 +389,34 @@ theorem trade_money {p p1 p2 : Purse} {l : List (TradePurse.Fill × Nat × Nat)}
       omega
   omega
 
+/-! ### Only what fits (1), and more needs all (4) -/
+
+/-- **What an accepted fill proves of the order and the market** (1): something is traded, the mode is kept, opening
+    needs an active market, the price is near the mark unless both only close, and who opens stays within the limits. -/
+theorem fill_fits {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    ∃ short long : UInt64, short.toNat = heldOf m.short a.short ∧ long.toNat = heldOf m.long b.long ∧
+      let s := split o.qty short long
+      let price := pick o.price o.price t.mark
+      0 < o.qty ∧ Percolator.Core.Proofs.TradeFill.ModeIsKept o.mode o.qty short long ∧
+      (s.closes = o.qty ∨ (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) ≤
+        t.mark.toNat * (t.imBps - t.mmBps).toNat / BPS_DEN.toNat) ∧
+      (s.opens = 0 ∨ t.active = true) ∧
+      (s.opens = 0 ∨ (m'.long.contracts ≤ t.maxContracts ∧ m'.short.contracts ≤ t.maxContracts ∧
+        m'.long.contracts ≤ MAX_OI ∧ m'.short.contracts ≤ MAX_OI ∧
+        Settle.ceilDiv (max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat) POS_SCALE.toNat ≤
+          MAX_MKT_NOTIONAL.toNat)) := by
+  obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, qty, mode, near, active, -, -, -, -, -, -, -, limits, -⟩ :=
+    (fill_ok h).parts
+  exact ⟨heldShort, heldLong, hs, hl, qty, mode, near, active, limits⟩
+
+/-- **More needs all** (4): a trade in which a trader adds contracts or pays more than they get works only if the
+    handler said their prices are young, every lock is full, and free and locked money with the credit cover the initial
+    margin of all positions. -/
+theorem more_needs_all {p : Purse} {young : Bool} {credit : UInt64} (h : (p.check young credit).eval = .ok ())
+    (more : p.sum.adds = true ∨ p.sum.gets.toNat < p.sum.pays.toNat) :
+    young = true ∧ p.locked = p.allMm ∧ p.allIm.toNat ≤ p.free.toNat + p.locked.toNat + credit.toNat :=
+  let c := (check_iff.mp h).2 more
+  ⟨c.1, c.2⟩
+
 end Percolator.Core.Proofs.TradeEffects
