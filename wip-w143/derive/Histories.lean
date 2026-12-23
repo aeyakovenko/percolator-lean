@@ -320,7 +320,7 @@ theorem market_stays (dexStays : ADexStays) (sane : StaysSane) (stays : AMarketS
     refine ⟨dex_stays dexStays reached is alive (before.trans ⟨_, .entry step (.nil _)⟩), ?_⟩
     rcases now with ⟨isA, rules, status⟩ | gone
     · rcases stays dep dex k a b e ⟨reachedA, kept.1, step⟩ isA with ⟨isB, more, up⟩ | ⟨ended, -⟩
-      · exact .inl ⟨isB, counters_trans rules more, UInt8.le_trans status up⟩
+      · exact .inl ⟨isB, counters_trans rules more, UInt8.le_trans status up.1⟩
       · exact .inr ⟨a, before, ⟨_, .entry step (.nil _)⟩, ⟨isA, rules, status⟩, ended⟩
     · obtain ⟨y, first, then_, rest⟩ := gone
       exact .inr ⟨y, first, then_.trans ⟨_, .entry step (.nil _)⟩, rest⟩
@@ -407,24 +407,27 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
       simpa using sum
     · exact money.2 resolved before
 
-/-- What is missing in `Never` 2d for "a resolved market stays resolved": an upper bound of the status. The code has it
-(`Statuses` in `Proofs/MarketStep.lean`), no sentence says it. -/
+/-- A resolved market stays resolved (`Never` 2d: a status only rises, and never past resolved). -/
 theorem resolved_stays (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
     {e : TxEntry} (next : Next dep dex c e c') (was : MarketOf c dep.progId dex k) (is : MarketOf c' dep.progId dex k)
-    (MISSING : (marketNow c' k).status ≤ STATUS_RESOLVED) (resolved : (marketNow c k).status = STATUS_RESOLVED) :
+    (resolved : (marketNow c k).status = STATUS_RESOLVED) :
     (marketNow c' k).status = STATUS_RESOLVED := by
-  rcases rules dep dex k c c' e next was with ⟨-, -, up⟩ | ⟨-, gone⟩
-  · exact UInt8.le_antisymm MISSING (resolved ▸ up)
+  rcases rules dep dex k c c' e next was with ⟨-, -, up, most⟩ | ⟨-, gone⟩
+  · exact UInt8.le_antisymm most (resolved ▸ up)
   · exact absurd (gone.symm.trans is.2.1) (by decide)
 
-/-- Only the arithmetic of `typedKDrift_noSatLoss`, NOT its derivation: with at most `MAX_OI` units and an index that fell
-by at most the largest price since the last settling, a loss fits into one booking. The old text carried both conditions
-along a history, from an assumption about each operation (`HandlerKRate`); no new sentence says that they hold. -/
+/-- The arithmetic of `typedKDrift_noSatLoss`. That a loss fits over a history says `Headline.SettledInTimeLosesInFull`,
+for 1229 price updates between two settlings and without an assumption about the operations. -/
 theorem loss_fits (l : Rec.Leg) (now : UInt64) (units : l.rawBasis.toNat ≤ MAX_OI.toNat)
     (fell : l.entryK.toNat - now.toNat ≤ MAX_PRICE.toNat * K_SCALE.toNat) :
     l.rawBasis.toNat * (l.entryK.toNat - now.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) ≤ Impl.Settle.most.toNat := by
   refine Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul units fell) ?_)
   decide
+
+/-! ### Dropped
+
+`dust_leg_keeps_exposure_and_deletion_inflates`: a position worth less than one contract may be cleared by anybody, also
+in an active market. The user accepted that on 2026-12-23. The ClearPosition page says what the others get by it. -/
 
 /-! ### The table (`dispatch_invalid_opcodes_err`, `entrypoint_empty_ix_err`, `core_outflow_ops_exhaustive` 2b) -/
 

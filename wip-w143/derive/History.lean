@@ -19,7 +19,7 @@ theorem solvent (stays : StaysSane) (dep : Deployment) (c : Chain) (dex : Pubkey
     (once : ks.Nodup) : owedByAll c dep.progId dex ks ≤ tokens c (dexAt c dex).vaultPda :=
   ((stays dep c dex history isDex).2 own).2 ks once
 
-theorem sum_zero (xs : List TxAccMeta) (f : TxAccMeta → Nat) (all : ∀ x ∈ xs, f x = 0) : (xs.map f).sum = 0 := by
+theorem sum_zero {α : Type} (xs : List α) (f : α → Nat) (all : ∀ x ∈ xs, f x = 0) : (xs.map f).sum = 0 := by
   induction xs with
   | nil => rfl
   | cons x rest ih =>
@@ -30,14 +30,15 @@ distinct accounts, and the market does not end resolved (for that see `resolve_k
 theorem buffer_stays (pays : BufferPaysOnlyPriceRisk) (dep : Deployment) (dex k : Pubkey) (c c' : Chain)
     (metas : List TxAccMeta) (sg : List Pubkey) (call : Call dep dex c metas sg c')
     (market : MarketOf c dep.progId dex k) (unsigned : (marketAt c k).bufferAuth ∉ sg)
-    (distinct : (metas.map (·.key)).Nodup) (open_ : (marketAt c' k).status ≠ STATUS_RESOLVED)
-    (noBadDebt : ∀ m ∈ metas, PortfolioOf c dep.progId dex m.key → shortIn c k m.key = 0) :
+    (kept : (marketAt c' k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero)
+    (noBadDebt : ∀ p, PortfolioOf c dep.progId dex p → shortIn c k p = 0) :
     (marketAt c k).buffer.toNat ≤ (marketAt c' k).buffer.toNat := by
-  have bound := pays dep dex k c c' metas sg call market unsigned distinct open_
-  have zero : (metas.map fun m => if PortfolioOf c dep.progId dex m.key then shortIn c k m.key else 0).sum = 0 := by
-    refine sum_zero _ _ fun m hm => ?_
+  have bound := (pays dep dex k c c' metas sg call market unsigned).1 kept
+  have zero : ((metas.map (·.key)).eraseDups.map fun p =>
+      if PortfolioOf c dep.progId dex p then shortIn c k p else 0).sum = 0 := by
+    refine sum_zero _ _ fun p _ => ?_
     split
-    · rename_i h; exact noBadDebt m hm h
+    · rename_i h; exact noBadDebt p h
     · rfl
   omega
 
@@ -57,8 +58,8 @@ theorem insurance_stays (keeps : InsuranceFallsOnlyByItsKey) (dep : Deployment) 
     insurers (marketAt c k) ≤ insurers (marketAt c' k) :=
   (keeps dep dex k c c' metas sg call market keyed unsigned).1 fun h => absurd h open_
 
-/-- The same for the two operations that end a market: a buffer that has a key stays to the last unit. `Headline` 4a does
-not speak of a call after which the market is resolved, so this rests on the pages of Ops 16 and 17. -/
+/-- The same for the two operations that end a market: a buffer that has a key stays to the last unit, from their own
+pages. -/
 theorem op16_keeps_keyed_buffer (effect : Resolve.ResolveCall.Effect) (d : Resolve.ResolveCall) (ok : d.ok)
     (keyed : d.mkt.before.bufferAuth ≠ Pubkey.zero) : d.mkt.after.buffer = d.mkt.before.buffer := by
   rw [(effect d ok).1]

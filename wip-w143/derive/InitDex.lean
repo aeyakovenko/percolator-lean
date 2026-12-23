@@ -6,7 +6,7 @@ the sentences of the new one. w185's file; the new sentences are hypotheses now.
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.InitDex
 
 theorem old_success (works : Works) (asked : ExactlyThisDex) (vault : ExactlyAnEmptyVault)
-    (nothing : NothingElseChanges) (d : Call) (ok : d.ok) (onChain : d.OnChain) :
+    (nothing : NothingElseChanges) (d : Call) (ok : d.ok) :
     d.payer.signed ∧ d.dex.writable ∧ d.vault.writable ∧
     IsRecord d.dex.old d.pid Rec.Dex.size 0 ∧ IsRecord d.dex.new d.pid Rec.Dex.size Rec.Dex.marker ∧
     (∃ b : Rec.Dex, d.dex.after = b ∧ b.quoteMint = d.mint.key ∧ b.vaultPda = d.vault.key ∧ b.nextMarketId = 1) ∧
@@ -15,7 +15,7 @@ theorem old_success (works : Works) (asked : ExactlyThisDex) (vault : ExactlyAnE
     rentExemptMinBalance d.c.rent 165 ≤ d.vault.committed.lamports.toNat ∧
     d.vault.committed.data = tokenAccountData d.mint.key d.vault.key ∧
     d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] := by
-  have allowed := (works d onChain).mp ok
+  have allowed := (works d).1 ok
   obtain ⟨-, -, -, dexW, -, fresh, -, paySigned, -, token, -, -, -, -, -, vaultW, -⟩ := allowed
   obtain ⟨-, record, bump, -, after⟩ := asked d ok
   obtain ⟨made, -, -⟩ := vault d ok
@@ -34,9 +34,9 @@ theorem old_success (works : Works) (asked : ExactlyThisDex) (vault : ExactlyAnE
   · change (d.committed.acctOrEmpty d.vault.key).data = _
     have there := made.there; unfold Chain.acctOrEmpty; rw [there]
 
-theorem old_rejects (works : Works) (d : Call) (onChain : d.OnChain)
+theorem old_rejects (works : Works) (d : Call)
     (bad : ¬ IsRecord d.dex.old d.pid Rec.Dex.size 0 ∨ ¬ d.payer.signed) : ¬ d.ok := fun ok => by
-  obtain ⟨-, -, -, -, -, fresh, -, paySigned, -⟩ := (works d onChain).mp ok
+  obtain ⟨-, -, -, -, -, fresh, -, paySigned, -⟩ := (works d).1 ok
   exact bad.elim (· fresh) (· paySigned)
 
 #print axioms old_success
