@@ -267,32 +267,6 @@ theorem sum_stays {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {
 
 /-! ### `Sane` is true again -/
 
-/-- A market in which a position can be taken over has a price: without one nobody has a position there. -/
-theorem priced {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64} {o : Output}
-    {b : Between} (f : Filled h gains other o b) (zero : h.m.markPrice = 0) : False := by
-  have limits := sane.2.2.1 h.market done.records.2.2
-  change Limits h.m at limits
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, none_, -⟩ := limits
-  obtain ⟨-, -, long, short, -⟩ := none_ zero
-  have part := UInt64.le_iff_toNat_le.mp (numbers_of done sane (.inl rfl)).part
-  have held := f.steps.held
-  have some := held.2
-  have worth_ := TradeFill.worth_ok held.1
-  have side : (TakeoverPiece.sideAt (bookOf h.m) h.x).units = 0 := by
-    unfold TakeoverPiece.sideAt
-    split
-    · exact long
-    · exact short
-  have empty : (h.x.long + h.x.short).toNat = 0 := by
-    unfold Hit.x at side ⊢
-    rw [side] at part
-    exact Nat.le_zero.mp part
-  have z : (0 : UInt64).toNat = 0 := rfl
-  change b.held.toNat = TradeSides.worth _ _ (h.x.long + h.x.short).toNat at worth_
-  rw [empty, TakeoverPiece.worth_zero] at worth_
-  rw [UInt64.lt_iff_toNat_lt, z, worth_] at some
-  exact Nat.lt_irrefl 0 some
-
 /-- The market's limits still hold: its contracts stay, and each side keeps at least as many units. -/
 theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     Limits (marketAt h.after h.market) := by
@@ -309,12 +283,8 @@ theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   have cut2 := UInt64.le_iff_toNat_le.mp so2
   have within1 := so.within.1
   have within2 := so.within.2
-  have movedL := Proofs.TradeSides.move_ok so1 (UInt64.le_iff_toNat_le.mpr (by omega)) hl
-    (Proofs.TradeMoney.takenOff_ok _ heldShort heldLong false).2.1 mvL
-  have movedS := Proofs.TradeSides.move_ok so2 (UInt64.le_iff_toNat_le.mpr (by omega)) hs
-    (Proofs.TradeMoney.takenOff_ok _ heldShort heldLong true).2.1 mvS
-  have l1 := movedL.less
-  have s1 := movedS.less
+  have l1 := kept.cut.1
+  have s1 := kept.cut.2
   rw [kept.long] at l1
   rw [kept.short] at s1
   rw [f.market.2, marketWith_kept kept]
@@ -330,7 +300,7 @@ theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
         (Proofs.TradeMoney.takenOff_ok _ heldShort heldLong true).2.1 mvS (share active).2⟩
   have shares := shareAfter active
   rw [kept.long, kept.short] at shares
-  refine ⟨balanced, oiL, oiS, l1, s1, movedL.small, movedS.small, notional, mmim, imb, fee, front, minm, move_, price_,
+  refine ⟨balanced, oiL, oiS, l1, s1, kept.small.1, kept.small.2, notional, mmim, imb, fee, front, minm, move_, price_,
     prem1, prem2, fun zero => ?_, fun resolved => ?_, fun _ => shares, auth, lend⟩
   · exact (priced done sane f zero).elim
   · change h.m.status = STATUS_RESOLVED at resolved
