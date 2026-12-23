@@ -17,7 +17,7 @@ namespace Percolator.PropAmm.Steps
 /-- What the quote's read gives. -/
 def quotingOf (ix : ByteArray) : Quoting := ⟨byteArrayReadU64 ix 8, (byteArrayRead ix 1).toUInt64⟩
 
-theorem quote_read (x : Inputs (Fin 2)) (a : Quoting) :
+theorem quote_read (x : Inputs (Fin 3)) (a : Quoting) :
     quoteHandler.read.eval x = .ok a ↔
       (view (x.acct 0).data).paused = 0 ∧
       (1 ≤ (quotingOf x.ix).count ∧ (quotingOf x.ix).count ≤ 8 ∧
@@ -82,8 +82,9 @@ theorem quote_safe : quoteHandler.toUpdateN.Safe := by
 theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
   refine quoteHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
   · simp only [quoteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl
+    rcases listed with rfl | rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 272 by decide⟩
+    · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
   · have size : UInt64.ofNat (x.acct 0).data.size = 272 := (sat _ (List.Mem.head _)).exactSize 272 rfl
     have has : 2 ≤ x.ix.size := Nat.le_trans (by decide) long

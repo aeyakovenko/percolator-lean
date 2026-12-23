@@ -24,7 +24,7 @@ def paused : UInt64 := 200
 
 /-! ### Op 1 `UpdatePropAmm`: `context` (writable), `owner` (signer) -/
 
-@[inline] def contextSpec : AccountSpec (Fin 2) := Context.accountOf contextSize { writable := true }
+@[inline] def contextSpec {n : Nat} : AccountSpec (Fin (n + 1)) := Context.accountOf contextSize { writable := true }
 
 structure Update where
   (paused allowedCount unused1 unused2 : UInt8)
@@ -54,16 +54,16 @@ structure Update where
 def updateEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => updateHandler) getClockSlot PErr.aliasedAccounts input
 
-/-! ### Op 2 `PropAmmQuote`: `context` (writable), `maker`, no signer
+/-! ### Op 2 `PropAmmQuote`: `context` (writable), `maker`, the instructions account, no signer
 
-The data is a `MatcherRequest`. Core also passes the maker's portfolio; this matcher does not read it. -/
+The data is a `MatcherRequest`. Core also passes the maker's portfolio and the instructions account; this matcher reads neither. -/
 
 structure Quoting where
   (number count : UInt64)
 
-@[inline] def quoteHandler : Handler 1 (Fin 2) 64 Quoting Quoting where
+@[inline] def quoteHandler : Handler 1 (Fin 3) 64 Quoting Quoting where
   targets := fun _ => 0
-  specs := [(0, contextSpec), (1, {})]
+  specs := [(0, contextSpec), (1, {}), (2, {})]
   read := do
     Query.check ((← Context.q.paused 0) == 0) paused
     let count := (← Query.argByteAt 1).toUInt64
@@ -81,7 +81,7 @@ structure Quoting where
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
 
 /-- The handler with its loop over the asks. -/
-@[inline, dsl_unroll] def quoteSteps : UInt64 → Handler 1 (Fin 2) 64 Quoting Quoting :=
+@[inline, dsl_unroll] def quoteSteps : UInt64 → Handler 1 (Fin 3) 64 Quoting Quoting :=
   withLoop (fun _ => quoteHandler) (quoteLoop 0 Quoting.count)
 
 def quoteEntry (input : Ptr) : SolanaM Unit :=
@@ -90,7 +90,7 @@ def quoteEntry (input : Ptr) : SolanaM Unit :=
 /-! ### Dispatch -/
 
 def rows : CheckedDispatch.OpcodeRows :=
-  [(1, CheckedDispatch.exactly 2 updateEntry), (2, CheckedDispatch.exactly 2 quoteEntry)]
+  [(1, CheckedDispatch.exactly 2 updateEntry), (2, CheckedDispatch.exactly 3 quoteEntry)]
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
