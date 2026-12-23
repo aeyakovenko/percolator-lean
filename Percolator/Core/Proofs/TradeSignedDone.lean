@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.PortfolioMoney
 import Percolator.Core.Proofs.TradeCame
 import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Proofs.TradeFine
+import Percolator.Core.Proofs.MarginBound
 import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedRead
@@ -1046,8 +1047,7 @@ theorem accounts_of (t : Call) (count : 5 ≤ t.metas.length) {x : Query.Inputs 
 
 open Classical in
 /-- **An accepted call is `Done`.** `small`: the sums of the margins of both portfolios leave room. -/
-theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
-    (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
+theorem done (t : Call) (h : t.Happened) :
     TradeDone.Done t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) ∧ t.Accounts ∧
       ∀ p ∈ [t.buyer.key, t.seller.key], EightPlaces t.c p (t.fills.map (·.market)) := by
   obtain ⟨ok, sane, token⟩ := h
@@ -1148,10 +1148,10 @@ theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.sell
     rfl
   have purseT : TradeAfter.PurseOf (purseOf t.c A) b.read.capT (x.acct 1).data := by
     rw [capT, acctA]
-    exact purse A pa (acctA ▸ goodT) (small A (by rw [key1]; exact List.mem_cons_self))
+    exact purse A pa (acctA ▸ goodT) (MarginBound.header_small sane pa)
   have purseM : TradeAfter.PurseOf (purseOf t.c B) b.read.capM (x.acct 2).data := by
     rw [capM, acctB]
-    exact purse B pb (acctB ▸ goodM) (small B (by rw [key2]; exact List.mem_cons_of_mem _ List.mem_cons_self))
+    exact purse B pb (acctB ▸ goodM) (MarginBound.header_small sane pb)
   have state := checked.walked.state
   have zero : b.state.dT = 0 ∧ b.state.fT = 0 ∧ b.state.gT = 0 ∧ b.state.pT = 0 ∧ b.state.dM = 0 ∧
       b.state.fM = 0 ∧ b.state.gM = 0 ∧ b.state.pM = 0 := by
@@ -1433,17 +1433,15 @@ theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.sell
     refine ⟨t.metas, t.sg, t.ix, t.calls, rfl, ⟨t.metas[1]'(by omega), List.getElem_mem _, rfl⟩,
       ⟨t.metas[2]'(by omega), List.getElem_mem _, rfl⟩⟩
 
-/-- **What every accepted call did** (`Audit/TradeOp11.WhatItDoes`), with the sums of the margins as premise. -/
-theorem whatItDoes (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
-    (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
+/-- **What every accepted call did** (`Audit/TradeOp11.WhatItDoes`). -/
+theorem whatItDoes (t : Call) (h : t.Happened) :
     Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
-  obtain ⟨done_, signed, -⟩ := done t h small
+  obtain ⟨done_, signed, -⟩ := done t h
   exact ⟨TradePage.sentences done_ h.2.1, signed⟩
 
-/-- **Every accepted call was allowed** (`Audit/TradeOp11.OnlyIf`), with the sums of the margins as premise. -/
-theorem onlyIf (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
-    (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) : t.Allowed := by
-  obtain ⟨done_, -, accounts, places⟩ := done t h small
+/-- **Every accepted call was allowed** (`Audit/TradeOp11.OnlyIf`). -/
+theorem onlyIf (t : Call) (h : t.Happened) : t.Allowed := by
+  obtain ⟨done_, -, accounts, places⟩ := done t h
   have s := TradePage.sentences done_ h.2.1
   have fits : OnlyWhatFits t.deal := s.1
   have more : MoreNeedsAll t.deal := s.2.2.2.1
