@@ -75,10 +75,11 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   p o 0 counts; p o 1 credT; p o 2 credM
   if qty != 0 then
     let r ← (offerCalc (← w i 36).toUInt8 qty (← w i 37) slot m y).run
-    p o 3 r.flags; p o 4 r.id; p o 5 r.qty; p o 6 r.mark; p o 7 r.band; p o 8 r.contracts
+    p o 3 r.flags; p o 4 r.marketId; p o 5 r.qty; p o 6 r.mark; p o 7 r.bandBps; p o 8 r.makerContracts
 
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
   unroll_entry_flat [askCalc, asks, w, p, positionAt, positionOf, lookCalc, offerCalc, upToDate, sideOf, creditOf,
+    MatcherRequest.flagsWord,
     Settle.credit, Settle.poolFunds, staleOf, isActive,
     TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue,
     Settle.shareDown,
@@ -179,6 +180,7 @@ decreasing_by exact PassedWalk.up h
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_reached call [main, zeroAt, stackSize, words, LeanSVM.Verify.DslPubkeyQuery.readKey, loadPubkeyAt, check,
+      requireNotTokenProgram, requireInstructionsSysvar, keyDiff, MatcherRequest.headWord,
       settled, TradeFill.Purse.check, TradeFill.Purse.settled, TradeFill.topUp, Settle.least, Settle.excess,
       LeanSVM.Verify.PassedWalk.sumAll, LeanSVM.Verify.PassedWalk.saveKeys, InMemory.load, InMemory.store,
     InMemory.size]
@@ -199,21 +201,19 @@ open Percolator.Core.Impl.TradeFill (Position Book)
 open Percolator.Core.Impl.TradeRecords
 open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
-/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. 52 is the slot, 50
-  and
-51 the market's last slot and staleness. Word 49 of the output is nothing, added to the slot. -/
+/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. -/
 @[inline, dsl_unroll] def fillWords (i o : Ptr) : SolanaM Unit := do
   let m ← marketAt i
   let x ← positionAt i 20
   let y ← positionAt i 30
-  let v ← (fillCalc (← w i 52) (← w i 50) (← w i 51) (← w i 60) (← w i 61) (← w i 62) (← w i 63) m x y).run
+  let v ← (fillCalc (← w i 60) (← w i 61) (← w i 62) (← w i 63) m x y).run
   p o 0 v.book.long.contracts; p o 1 v.book.long.units; p o 2 v.book.short.contracts; p o 3 v.book.short.units
   p o 4 v.book.pool.cash; p o 5 v.book.pool.insurance; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
   p o 8 v.book.openLegs; p o 9 v.book.fees; p o 10 v.book.premium
   putPosition o 20 v.a; putPosition o 30 v.b
   p o 40 v.n.debt; p o 41 v.n.freed; p o 42 v.n.gets; p o 43 v.n.pays
   p o 44 ((if v.n.needsInitial then 1 else 0) + (if v.k.needsInitial then 65536 else 0))
-  p o 45 v.k.debt; p o 46 v.k.freed; p o 47 v.k.gets; p o 48 v.k.pays; p o 49 0
+  p o 45 v.k.debt; p o 46 v.k.freed; p o 47 v.k.gets; p o 48 v.k.pays
   p o 50 v.creditA; p o 51 v.creditB
 
 @[inline, dsl_unroll] def askCalc (i o : Ptr) : SolanaM Unit := do
@@ -249,7 +249,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
     (askBody call askWork acc firstT firstM run i)
 
 @[noinline] def calcF (i o : Ptr) : SolanaM Unit := unroll_entry_flat [fillWords, fillCalc, w, p, marketAt,
-    positionAt, positionOf, putPosition, isActive, TradeFill.pick, Portfolio.young, DslArith.checkedAdd,
+    positionAt, positionOf, putPosition, isActive, TradeFill.pick, DslArith.checkedAdd,
       DslArith.checkedSub,
     DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds,
     Settle.plus, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
@@ -262,8 +262,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
   copyWords d room
     [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96), (384, 104),
     (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352), (232, 368),
-    (248, 376), (240, 384), (288, 400), (264, 408)]
-  copyWords run room [(264, 416)]
+    (248, 376), (240, 384)]
   copyWords rt room [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)]
   copyWords rm room [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)]
   storeU64 room 480 (← loadU8 leg 0).toUInt64
@@ -278,7 +277,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
   copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
   copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
   addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),
-    (256, 384), (264, 392), (272, 400), (280, 408)]
+    (256, 384), (272, 400), (280, 408)]
 
 @[noinline] def stepOne (acc firstT firstM run i : UInt64) : SolanaM Unit :=
   unroll_reached call [stepBody, stepWork, copyWords, addWords, zeroAt, stackSize, placeAt, findAt, legAt]
