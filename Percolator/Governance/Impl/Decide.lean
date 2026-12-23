@@ -3,7 +3,7 @@ import Percolator.Governance.Impl.Propose
 /-!
 # Decide a proposal (Ops 5 and 10)
 
-Anyone can ask for the decision; the votes were given before. Op 5 marks a proposal as passed. Op 10 marks one that
+Anyone can ask for the decision; the votes were given before. Op 5 marks a proposal as passed. Op 9 marks one that
 passed as vetoed.
 -/
 set_option autoImplicit false
@@ -68,7 +68,7 @@ open Finalize in
   fields := fun _ b _ _ => Writes.put GovProposal.magicOff (withPassed b.first 1) Writes.nil
   event := fun b _ _ => ⟨5, b.number, b.yes, b.recorded, b.current⟩
 
-/-! ### Op 10 `VetoProposal` -/
+/-! ### Op 9 `VetoProposal` -/
 
 accounts Veto := veto, proposal, realm, mint
 
@@ -79,7 +79,7 @@ structure Vetoed where
   yes    : UInt64
 
 open Veto in
-/-- Op 10. Data: `[10]`. The veto names the proposal by its address and its number. Nobody has to sign. -/
+/-- Op 9. Data: `[9]`. The veto names the proposal by its address and its number. Nobody has to sign. -/
 @[inline] def vetoHandler (_now : UInt64) : Handler 2 (Fin count) 1 Vetoed Unit where
   targets := DslBranch.vec2 veto proposal
   specs := [(veto, openProposalSpec), (proposal, openProposalSpec), (realm, realmSpec), (mint, { minSize := 82 })]

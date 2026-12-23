@@ -13,7 +13,7 @@ five `u64`. There is no limit of the taker: the matcher names its own price, and
 set_option autoImplicit false
 
 namespace Percolator
-open LeanSVM.Verify (u64ToLeBytes byteArrayRead byteArrayReadU32 byteArrayReadU64)
+open LeanSVM.Verify (u64ToLeBytes u64ToLeBytes_injective byteArrayRead byteArrayReadU32 byteArrayReadU64)
 
 /-- One market of the request. -/
 structure MatcherAsk where
@@ -106,6 +106,127 @@ def MatcherRequest.row (ix : ByteArray) (i : Nat) : MatcherRow :=
 example : (MatcherRequest.row ⟨(MatcherRequest.bytes
     ⟨7, [⟨false, false, false, 0, 0, 0, 0, 0, 0⟩, ⟨true, false, true, 2, 11, 12, 13, 14, 15⟩]⟩).toArray⟩ 1) =
     ⟨1, 0, 1, 2, 12, 13, 14, 15, 11⟩ := by rfl
+
+/-! ### What is written is what is read
+
+The fields of `MatcherRequest.bytes`, read back with the offsets above. -/
+
+/-- A row as a matcher reads it. -/
+def MatcherAsk.asRow (a : MatcherAsk) : MatcherRow :=
+  let flag (b : Bool) : UInt8 := if b then 1 else 0
+  ⟨flag a.takerBuys, flag a.oldPrice, flag a.cut, a.makerSide, a.marketId, a.qty, a.mark, a.bandBps,
+    a.makerContracts⟩
+
+private theorem read_list (l : List UInt8) (i : Nat) : byteArrayRead ⟨l.toArray⟩ i = l.getD i 0 := by
+  have size : (⟨l.toArray⟩ : ByteArray).size = l.length := by simp [ByteArray.size]
+  unfold byteArrayRead
+  split
+  · rename_i h
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (size ▸ h)]
+    rfl
+  · rename_i h
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+    rfl
+
+private theorem read_after (pre post : List UInt8) (k : Nat) :
+    byteArrayRead ⟨(pre ++ post).toArray⟩ (pre.length + k) = post.getD k 0 := by
+  rw [read_list, List.getD_eq_getElem?_getD, List.getElem?_append_right (Nat.le_add_right _ _),
+    Nat.add_sub_cancel_left, List.getD_eq_getElem?_getD]
+
+private theorem read_bytes (d : ByteArray) (o : Nat) : u64ToLeBytes (byteArrayReadU64 d o) =
+    [byteArrayRead d o, byteArrayRead d (o + 1), byteArrayRead d (o + 2), byteArrayRead d (o + 3),
+      byteArrayRead d (o + 4), byteArrayRead d (o + 5), byteArrayRead d (o + 6), byteArrayRead d (o + 7)] := by
+  unfold byteArrayReadU64 byteArrayReadU32 u64ToLeBytes
+  simp only [List.cons.injEq, and_true, Nat.add_assoc, Nat.reduceAdd]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  · refine UInt8.toBitVec_inj.mp (BitVec.eq_of_getLsbD_eq fun i hi => ?_)
+    rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i
+    all_goals first | (exfalso; omega) | simp [-UInt32.toUInt64_shiftLeft]
+
+private theorem read_word (l pre post : List UInt8) (v : UInt64) (at_ : Nat)
+    (split : l = pre ++ (u64ToLeBytes v ++ post)) (length : pre.length = at_) :
+    byteArrayReadU64 ⟨l.toArray⟩ at_ = v := by
+  subst split length
+  apply u64ToLeBytes_injective
+  have zero := read_after pre (u64ToLeBytes v ++ post) 0
+  rw [Nat.add_zero] at zero
+  rw [read_bytes, zero]
+  simp only [read_after]
+  rfl
+
+private theorem MatcherAsk.length_bytes (a : MatcherAsk) : a.bytes.length = 48 := rfl
+
+private theorem length_rows : ∀ l : List MatcherAsk, (l.flatMap (·.bytes)).length = 48 * l.length
+  | [] => rfl
+  | a :: l => by
+    rw [List.flatMap_cons, List.length_append, length_rows l, a.length_bytes, List.length_cons]
+    omega
+
+/-- The count of rows, as long as it fits in a byte. -/
+theorem MatcherRequest.count_bytes (r : MatcherRequest) :
+    byteArrayRead ⟨r.bytes.toArray⟩ MatcherHead.count.toNat = UInt8.ofNat r.asks.length := by
+  rw [read_list]
+  rfl
+
+theorem MatcherRequest.number_bytes (r : MatcherRequest) :
+    byteArrayReadU64 ⟨r.bytes.toArray⟩ MatcherHead.number.toNat = r.number :=
+  read_word _ [2, UInt8.ofNat r.asks.length, 0, 0, 0, 0, 0, 0] (r.asks.flatMap (·.bytes)) _ _
+    (by simp only [MatcherRequest.bytes, List.append_assoc]) rfl
+
+theorem MatcherRequest.size_bytes (r : MatcherRequest) :
+    (⟨r.bytes.toArray⟩ : ByteArray).size = 16 + 48 * r.asks.length := by
+  have : r.bytes.length = 16 + 48 * r.asks.length := by
+    simp only [MatcherRequest.bytes, List.length_append, length_rows]
+    rfl
+  simpa [ByteArray.size] using this
+
+/-- **Row `i` of the data reads back as the `i`-th row of the request.** -/
+theorem MatcherRequest.row_bytes (r : MatcherRequest) (i : Nat) (h : i < r.asks.length) :
+    MatcherRequest.row ⟨r.bytes.toArray⟩ i = r.asks[i].asRow := by
+  obtain ⟨pre, post, all, length⟩ : ∃ pre post, r.bytes = pre ++ (r.asks[i].bytes ++ post) ∧
+      pre.length = 16 + 48 * i := by
+    refine ⟨[2, UInt8.ofNat r.asks.length, 0, 0, 0, 0, 0, 0] ++ u64ToLeBytes r.number ++
+      (r.asks.take i).flatMap (·.bytes), (r.asks.drop (i + 1)).flatMap (·.bytes), ?_, ?_⟩
+    · have parts : r.asks = r.asks.take i ++ r.asks[i] :: r.asks.drop (i + 1) := by
+        rw [← List.drop_eq_getElem_cons h, List.take_append_drop]
+      have rows := congrArg (List.flatMap (·.bytes)) parts
+      rw [List.flatMap_append, List.flatMap_cons] at rows
+      unfold MatcherRequest.bytes
+      rw [rows]
+      simp only [List.append_assoc]
+    · rw [List.length_append, List.length_append, length_rows, List.length_take, Nat.min_eq_left (Nat.le_of_lt h)]
+      rfl
+  have size16 : MatcherHead.size.toNat = 16 := rfl
+  have size48 : MatcherAt.size.toNat = 48 := rfl
+  generalize r.asks[i] = a at all ⊢
+  have byte : ∀ k, byteArrayRead ⟨r.bytes.toArray⟩ (16 + 48 * i + k) = (a.bytes ++ post).getD k 0 := fun k => by
+    rw [all, ← length, read_after]
+  have word : ∀ (before after : List UInt8) (v : UInt64) (k : Nat), a.bytes = before ++ (u64ToLeBytes v ++ after) →
+      before.length = k → byteArrayReadU64 ⟨r.bytes.toArray⟩ (16 + 48 * i + k) = v := by
+    intro before after v k split size
+    refine read_word _ (pre ++ before) (after ++ post) v _ ?_ (by rw [List.length_append, length, size])
+    rw [all, split]
+    simp only [List.append_assoc]
+  unfold MatcherRequest.row MatcherAsk.asRow
+  simp only [size16, size48, MatcherRow.mk.injEq]
+  let flag (b : Bool) : UInt8 := if b then 1 else 0
+  let head : List UInt8 := [flag a.takerBuys, flag a.oldPrice, flag a.cut, a.makerSide, 0, 0, 0, 0]
+  refine ⟨byte _, byte _, byte _, byte _,
+    word head _ a.marketId _ (by simp only [MatcherAsk.bytes, List.append_assoc]; rfl) rfl,
+    word (head ++ u64ToLeBytes a.marketId) _ a.qty _ (by simp only [MatcherAsk.bytes, List.append_assoc]; rfl) rfl,
+    word (head ++ u64ToLeBytes a.marketId ++ u64ToLeBytes a.qty) _ a.mark _
+      (by simp only [MatcherAsk.bytes, List.append_assoc]; rfl) rfl,
+    word (head ++ u64ToLeBytes a.marketId ++ u64ToLeBytes a.qty ++ u64ToLeBytes a.mark) _ a.bandBps _
+      (by simp only [MatcherAsk.bytes, List.append_assoc]; rfl) rfl,
+    word (head ++ u64ToLeBytes a.marketId ++ u64ToLeBytes a.qty ++ u64ToLeBytes a.mark ++ u64ToLeBytes a.bandBps)
+      [] a.makerContracts _ (by simp only [MatcherAsk.bytes, List.append_assoc, List.append_nil]; rfl) rfl⟩
+
+/-- All rows of the data, in order. -/
+theorem MatcherRequest.rows_bytes (r : MatcherRequest) :
+    (List.range r.asks.length).map (MatcherRequest.row ⟨r.bytes.toArray⟩) = r.asks.map (·.asRow) := by
+  refine List.ext_getElem (by simp) fun i _ h => ?_
+  rw [List.length_map] at h
+  simp only [List.getElem_map, List.getElem_range, r.row_bytes i h]
 
 /-! ### The answer
 

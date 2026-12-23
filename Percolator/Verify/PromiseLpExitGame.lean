@@ -1,10 +1,10 @@
 import Percolator.Verify.AbstractExitGame
 
 /-!
-# Queued LP exit as an alternating `ExitGame` (shared by `PromiseVaultLp` and `PromiseInsuranceLp`)
+# Queued LP exit as an alternating `ExitGame` (used by `PromiseInsuranceLp`)
 
-One LP leaves a share pool through the queued-exit path that both `PercolatorVault` and
-`InsuranceModule` implement:
+One LP leaves a share pool through the queued-exit path that `InsuranceModule`
+implements:
 
   `idle` --request--> `queued` --(one charged attempt per slot until the timer matures)-->
   [`derisk`: a reducing fill clears open IM when the `20%` exit gate would reject] --withdraw--> `done`

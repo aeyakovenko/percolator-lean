@@ -44,8 +44,6 @@ fn voted_stake_is_locked_until_the_vote_ends() {
 
     let prop = w.create_proposal();
     let (record, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
-    let funder = w.funder.insecure_clone();
-    w.accepts(w.alloc_ix(w.gov, &[6], prop, voter.pubkey(), record), &funder);
     w.accepts(w.cast_vote_ix(prop, record), &voter);
     let end = read_u64(&w.svm, &prop, PROP_VOTING_END);
     assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_UNLOCK_SLOT), end);
@@ -60,7 +58,7 @@ fn voted_stake_is_locked_until_the_vote_ends() {
     w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, 0), &voter, BAD_PARAMS, "unlock of nothing");
     w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES + 1), &voter, INSUFFICIENT, "more than the stake");
 
-    let close = |owner: Address| Instruction::new_with_bytes(w.gov, &[7], vec![
+    let close = |owner: Address| Instruction::new_with_bytes(w.gov, &[6], vec![
         AccountMeta::new(w.escrow, false),
         AccountMeta::new(owner, true),
     ]);

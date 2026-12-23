@@ -190,12 +190,8 @@ theorem quote_read (now : UInt64) (x : Inputs (Fin 3)) (a : Batch) :
   unfold quoteHandler PortfolioFits
   dsimp only
   query_ok [Head.q.dex, Head.q.owner, Head.q.percolatorProg, Query.requireLamports]
-  have unit : (∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf now x.ix = a) ↔
-      (fromPercolator (l := 64)).eval x = .ok () ∧ a = batchOf now x.ix :=
-    ⟨fun ⟨_, h, e⟩ => ⟨h, e.symm⟩, fun ⟨h, e⟩ => ⟨(), h, e.symm⟩⟩
-  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ ∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf now x.ix = a) ↔ _
-  rw [unit]
-  simp only [and_assoc]
+  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ (fromPercolator (l := 64)).eval x = .ok () ∧ batchOf now x.ix = a) ↔ _
+  simp only [and_assoc, eq_comm (a := batchOf now x.ix)]
   exact Iff.rfl
 
 /-- The number of rows as a number. -/

@@ -72,6 +72,36 @@ theorem accepted (dep : Deployment) (d : Quoting) (ready : SetUp dep d) (asked :
   change (price - a.mark.toNat) + (a.mark.toNat - price) ≤ edge at inBand
   exact ⟨fun _ _ => by omega, fun _ _ => by omega⟩
 
+/-- **The same in Percolator's words**, for the data that it sends: `r.bytes`. The answer is a good one for the number
+and the rows of `r`. -/
+theorem takes_request (dep : Deployment) (d : Quoting) (ready : SetUp dep d) (r : MatcherRequest)
+    (sent : d.ix = ⟨r.bytes.toArray⟩) (some_ : 1 ≤ r.asks.length) (few : r.asks.length ≤ 8)
+    (bands : ∀ a ∈ r.asks, a.bandBps ≤ BPS_DEN)
+    (answers : ∃ quotes s', Answers d.c.slot (view d.book.old.data).order (r.asks.map (·.asRow)) quotes s') :
+    d.ok ∧ MatcherRequest.GoodAnswer d.book.new.data r.number r.asks.length
+      (MatcherRequest.row ⟨r.bytes.toArray⟩) := by
+  have count : d.count = r.asks.length := by
+    unfold Audit.Quoting.count
+    rw [sent, r.count_bytes, UInt8.toNat_ofNat_of_lt' (show r.asks.length < UInt8.size by
+      simp only [UInt8.size]; omega)]
+  have number : d.number = r.number := by
+    unfold Audit.Quoting.number
+    rw [sent, r.number_bytes]
+  have rows : d.rows = r.asks.map (·.asRow) := by
+    unfold Audit.Quoting.rows
+    rw [count, sent, r.rows_bytes]
+  have asked : CoreRequest d := by
+    refine ⟨count ▸ some_, count ▸ few, ?_, ?_, rows ▸ answers⟩
+    · rw [sent, r.size_bytes, count]
+      omega
+    · rw [rows]
+      intro a h
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h
+      exact bands b hb
+  obtain ⟨ok, good, -⟩ := accepted dep d ready asked
+  rw [number, count, sent] at good
+  exact ⟨ok, good⟩
+
 theorem least_nat (P : Nat → Prop) (some_ : ∃ n, P n) : ∃ n, P n ∧ ∀ m, P m → n ≤ m := by
   obtain ⟨n, here⟩ := some_
   induction n using Nat.strongRecOn with

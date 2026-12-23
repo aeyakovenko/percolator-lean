@@ -6,6 +6,8 @@
   (no identity steps, see `percolator6_no_identity_step`). The link to compiled programs is the conditional
   theorem `percolator6_compiled_safety`, which needs one STUTTERING forward simulation `RefinesStutterStep` per
   program: a compiled tx that leaves the ledger unchanged (a no-op, an unchanged crank) needs no model step.
+
+  Program 1, the vault, has no compiled program in this repository at present (percolator-lean#409).
 -/
 import Percolator.Verify.AbstractRelyGuarantee
 
