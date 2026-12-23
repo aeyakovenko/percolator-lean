@@ -81,14 +81,19 @@ def OnlyYouCancel : Prop := ∀ x : Cancel,
   IsVault x.c x.pid (x.key 0) ∧ IsReceipt x.c x.pid (x.key 1) ∧
   x.key 2 ∈ x.sg ∧ keyAt x.c (x.key 1) PvRecOff.owner = x.key 2 ∧ keyAt x.c (x.key 1) PvRecOff.vault = x.key 0
 
-/-- 5. Cancelling removes the request and its cap, and your reward time starts again. -/
+/-- 5. Cancelling removes the request, its cap and its dates, and your reward time starts again. Cancelling with
+    nothing queued also succeeds: then only your reward time changes. -/
 def CancelClears : Prop := ∀ x : Cancel,
   word x.after (x.key 1) PvRecOff.pendingWithdrawShares = 0 ∧
   word x.after (x.key 1) PvRecOff.exitCapPayout = 0 ∧
+  word x.after (x.key 1) PvRecOff.withdrawRequestSlot = 0 ∧
+  word x.after (x.key 1) PvRecOff.withdrawUnlockSlot = 0 ∧
   word x.after (x.key 1) PvRecOff.startSlot = x.c.slot
 
 /-- 6. You can always cancel, paused or not. `LocalTxSetup` is what a transaction can carry: bounded sizes and
-    different accounts. -/
+    different accounts. The last premise, that the vault's queued total includes your queue, is true of every
+    receipt if the vault's books add up; that they always do is a promise about all histories (`lean-svm#390`), not
+    stated here. -/
 def CancelWorks : Prop := ∀ (c : Chain) (pid : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray), LocalTxSetup c metas sg ix pid →
   let key := fun i => (metas.getD i ⟨default, false⟩).key
@@ -111,17 +116,31 @@ def QueuedSharesEarnNothing : Prop := ∀ (entry : Ptr → SolanaM Unit), entry 
         (a.c.slot.toNat - (word a.c (a.key 1) PvRecOff.lastAccrualSlot).toNat)) ∧
   word a.after (a.key 1) PvRecOff.lastAccrualSlot = a.c.slot
 
-/-- AB. Nothing else changes. Only the vault's queued total and your receipt's request and reward words are
-    written: not its shares, not its owner, not the least shares. No money moves and no other account changes. The
-    queued total moves by exactly what your queue moves. -/
+/-- The word at `off` overlaps none of the words that start at `written`. -/
+def Apart (off : UInt64) (written : List UInt64) : Prop :=
+  ∀ w ∈ written, off.toNat + 8 ≤ w.toNat ∨ w.toNat + 8 ≤ off.toNat
+
+def requestWords : List UInt64 :=
+  [PvRecOff.cumShareSlots, PvRecOff.lastAccrualSlot, PvRecOff.pendingWithdrawShares, PvRecOff.withdrawRequestSlot,
+    PvRecOff.withdrawUnlockSlot, PvRecOff.exitCapPayout]
+
+/-- A request changes no word of your receipt but these: not your shares, the owner, the least shares or the start of
+    your reward time. -/
+def RequestWritesOnly : Prop := ∀ q : Request, ∀ off : UInt64, off.toNat + 8 ≤ PvRecOff.size.toNat →
+  Apart off requestWords → word q.after (q.key 1) off = word q.c (q.key 1) off
+
+/-- A cancel writes the same words and the start of your reward time, and no other. -/
+def CancelWritesOnly : Prop := ∀ x : Cancel, ∀ off : UInt64, off.toNat + 8 ≤ PvRecOff.size.toNat →
+  Apart off (PvRecOff.startSlot :: requestWords) → word x.after (x.key 1) off = word x.c (x.key 1) off
+
+/-- AB. Nothing else changes. Of the vault only the queued total is written, no money moves and no account other than
+    the vault and your receipt changes. The queued total moves by exactly what your queue moves. -/
 def NothingElseChanges : Prop := ∀ (entry : Ptr → SolanaM Unit), entry = requestEntry ∨ entry = cancelEntry →
   ∀ a : Done entry,
   (∀ k, k ≠ a.key 0 → k ≠ a.key 1 → a.after.acctOrEmpty k = a.c.acctOrEmpty k) ∧
   (∀ off : UInt64, off.toNat + 8 ≤ PvOff.size.toNat → off.toNat + 8 ≤ PvOff.totalPendingShares.toNat ∨
       PvOff.totalPendingShares.toNat + 8 ≤ off.toNat →
     word a.after (a.key 0) off = word a.c (a.key 0) off) ∧
-  (∀ off : UInt64, off.toNat + 8 ≤ PvRecOff.pendingWithdrawShares.toNat ∨ off = PvRecOff.minShares →
-    word a.after (a.key 1) off = word a.c (a.key 1) off) ∧
   (∀ k, (a.after.acctOrEmpty k).lamports = (a.c.acctOrEmpty k).lamports ∧
     (a.after.acctOrEmpty k).owner = (a.c.acctOrEmpty k).owner ∧
     (a.after.acctOrEmpty k).data.size = (a.c.acctOrEmpty k).data.size) ∧

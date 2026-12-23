@@ -323,12 +323,53 @@ theorem cancelClears : CancelClears := fun x => by
   obtain ⟨e, pending, tail⟩ := cancel_effect x
   have far : ∀ (w : UInt64 × UInt64) (off : UInt64), off.toNat + 8 ≤ w.1.toNat →
       off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat := fun _ _ h => .inl h
-  refine ⟨pending ▸ pending_after e, ?_, ?_⟩
+  refine ⟨pending ▸ pending_after e, ?_, ?_, ?_, ?_⟩
   · refine tail_word e [_, _] [_] PvRecOff.exitCapPayout 0 tail (by decide) fun w hw => ?_
     rw [List.mem_singleton] at hw
     subst hw
     exact .inr (Nat.le_of_ble_eq_true rfl)
+  · refine tail_word e [] [_, _, _] PvRecOff.withdrawRequestSlot 0 tail (by decide) fun w hw => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl | rfl
+    · exact .inr (Nat.le_of_ble_eq_true rfl)
+    · exact .inl (Nat.le_of_ble_eq_true rfl)
+    · exact .inr (Nat.le_of_ble_eq_true rfl)
+  · refine tail_word e [_] [_, _] PvRecOff.withdrawUnlockSlot 0 tail (by decide) fun w hw => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl
+    all_goals exact .inl (Nat.le_of_ble_eq_true rfl)
   · exact tail_word e [_, _, _] [] PvRecOff.startSlot _ tail (by decide) (by simp)
+
+/-- A receipt word that overlaps none of the words the operation wrote is as before. -/
+private theorem receipt_outside {entry : Ptr → SolanaM Unit} {a : Done entry} (e : Effect a) {off : UInt64}
+    (fit : off.toNat + 8 ≤ PvRecOff.size.toNat) {written : List UInt64} (apart : Apart off written)
+    (tail : ∀ w ∈ e.tail, w.1 ∈ written) (base : PvRecOff.cumShareSlots ∈ written ∧
+      PvRecOff.lastAccrualSlot ∈ written ∧ PvRecOff.pendingWithdrawShares ∈ written) :
+    word a.after (a.key 1) off = word a.c (a.key 1) off := by
+  rw [receipt_after e]
+  refine read_outside _ _ _ (by rw [(sizes e).2]; exact fit) fun w hw => apart _ ?_
+  simp only [List.mem_cons] at hw
+  rcases hw with rfl | rfl | rfl | hw
+  · exact base.1
+  · exact base.2.1
+  · exact base.2.2
+  · exact tail w hw
+
+theorem requestWritesOnly : RequestWritesOnly := fun q off fit apart => by
+  obtain ⟨e, _, tail, _⟩ := request_effect q
+  refine receipt_outside e fit apart (fun w hw => ?_) (by simp [requestWords])
+  rw [tail] at hw
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+  rcases hw with rfl | rfl | rfl
+  all_goals simp [requestWords]
+
+theorem cancelWritesOnly : CancelWritesOnly := fun x off fit apart => by
+  obtain ⟨e, _, tail⟩ := cancel_effect x
+  refine receipt_outside e fit apart (fun w hw => ?_) (by simp [requestWords])
+  rw [tail] at hw
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+  rcases hw with rfl | rfl | rfl | rfl
+  all_goals simp [requestWords]
 
 theorem queuedSharesEarnNothing : QueuedSharesEarnNothing := fun entry which a => by
   have some : ∃ _ : Effect a, True := by
@@ -384,7 +425,7 @@ theorem nothingElseChanges : NothingElseChanges := fun entry which a => by
     · exact ⟨(request_effect a).choose, trivial⟩
     · exact ⟨(cancel_effect a).choose, trivial⟩
   obtain ⟨e, _⟩ := some
-  refine ⟨fun k not0 not1 => ?_, fun off fit apart => ?_, fun off where_ => ?_, kept e, ?_⟩
+  refine ⟨fun k not0 not1 => ?_, fun off fit apart => ?_, kept e, ?_⟩
   · refine e.wrote.others k fun h => ?_
     simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at h
     exact h.elim not0 not1
@@ -393,36 +434,6 @@ theorem nothingElseChanges : NothingElseChanges := fun entry which a => by
     rw [List.mem_singleton] at hw
     subst hw
     exact apart
-  · have shape : off.toNat + 8 ≤ 152 ∧ ∀ w ∈ (PvRecOff.cumShareSlots, accrued
-          (word a.c (a.key 1) PvRecOff.cumShareSlots) (word a.c (a.key 1) PvRecOff.shares)
-          (word a.c (a.key 1) PvRecOff.pendingWithdrawShares) a.c.slot
-          (word a.c (a.key 1) PvRecOff.lastAccrualSlot)) ::
-        (PvRecOff.lastAccrualSlot, a.c.slot) :: (PvRecOff.pendingWithdrawShares, e.pending) :: e.tail,
-        off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat := by
-      have offsets : ∀ w ∈ e.tail, w.1.toNat = 112 ∨ w.1.toNat = 96 ∨ w.1.toNat = 120 ∨ w.1.toNat = 104 := by
-        intro w hw
-        rcases e.others w hw with h | h | h | h
-        · exact .inl (by rw [h]; rfl)
-        · exact .inr (.inl (by rw [h]; rfl))
-        · exact .inr (.inr (.inl (by rw [h]; rfl)))
-        · exact .inr (.inr (.inr (by rw [h]; rfl)))
-      have where' : off.toNat + 8 ≤ 88 ∨ off.toNat = 128 := by
-        rcases where_ with h | h
-        · exact .inl h
-        · exact .inr (by rw [h]; rfl)
-      refine ⟨by omega, fun w hw => ?_⟩
-      simp only [List.mem_cons] at hw
-      rcases hw with rfl | rfl | rfl | hw
-      · change off.toNat + 8 ≤ 136 ∨ 136 + 8 ≤ off.toNat
-        omega
-      · change off.toNat + 8 ≤ 144 ∨ 144 + 8 ≤ off.toNat
-        omega
-      · change off.toNat + 8 ≤ 88 ∨ 88 + 8 ≤ off.toNat
-        omega
-      · have := offsets w hw
-        omega
-    rw [receipt_after e]
-    exact read_outside _ _ _ (by rw [(sizes e).2]; exact shape.1) shape.2
   · rw [queued_after e, pending_after e]
     exact e.moves
 
