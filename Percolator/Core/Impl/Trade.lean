@@ -49,6 +49,8 @@ def order : View 18 Order := do
 
 def reads : Reads 5 1 96 424 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
+  takerAll := true
+  makerAll := true
   specs := [(0, dexSpec), (1, portfolioSpec), (2, portfolioSpec)]
   distinct := [(1, 2)]
   read := do
