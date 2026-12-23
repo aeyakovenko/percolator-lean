@@ -2,8 +2,14 @@ import Percolator.Matchers.Audit.LimitBook
 
 /-!
 The protected Limit statements as they were before 48694c17, over the declared program's names, proved from the
-sentences `OnlyIf` and `Effects` only. A memory read of the old statement is the same field of the attempt's data;
-`parseStrictN` succeeding is "exactly N accounts, no two the same".
+sentences `OnlyIf` and `Effects` only. A memory read of the old statement is the same field of the attempt's data
+(this dictionary is by reading); `parseStrictN` succeeding is "exactly N accounts, no two the same".
+
+Not carried: `paused = 0` (the field is gone); in the trigger price, the facts about the helper's stack and memory
+and `bps = 0` leaving the state alone (the helper is gone); "a dead slot's fill returns `false` and leaves the
+machine state" is "the order is unchanged and no offer is answered by it"; calls with extra accounts were accepted
+and are refused now. `certified_limitMatcher_cancel_clears_slot` also said that the deployed machine code reaches that
+outcome: that half is about the artifact, not a consequence of these sentences.
 -/
 set_option autoImplicit false
 namespace LimitProtected
@@ -130,14 +136,14 @@ theorem answered_each (ef : Effects) (d : Fill) (ok : d.ok) (j : Nat) (inCount :
   exact ⟨before, i, small, start, is ▸ eligible⟩
 
 /-- `limitMatcher_trigger_price_sound`, the price. The other conjuncts spoke of the deleted helper's stack. -/
-theorem trigger_price_sound (buy : Bool) (mark maxDelta limit bps : UInt64) :
-    let slip := min (mark.toNat * bps.toNat / BPS_DEN.toNat) maxDelta.toNat
+theorem trigger_price_sound (buy : Bool) (mark limit bps : UInt64) (maxDelta : Nat) :
+    let slip := min (mark.toNat * bps.toNat / BPS_DEN.toNat) maxDelta
     let raw := if buy then mark.toNat + slip else max 1 (mark.toNat - slip)
     let expected :=
       if limit = 0 then raw
       else if buy then if raw ≤ limit.toNat then raw else if mark.toNat ≤ limit.toNat then limit.toNat else 0
       else if limit.toNat ≤ raw then raw else if limit.toNat ≤ mark.toNat then limit.toNat else 0
-    Audit.marketPrice buy mark limit (min (Audit.bps mark bps) maxDelta.toNat) = expected := by
+    Audit.marketPrice buy mark limit (min (Audit.bps mark bps) maxDelta) = expected := by
   intro slip raw expected
   have same : (if buy then mark.toNat + slip else if slip < mark.toNat then mark.toNat - slip else 1) = raw := by
     show _ = if buy then mark.toNat + slip else max 1 (mark.toNat - slip)
@@ -145,13 +151,58 @@ theorem trigger_price_sound (buy : Bool) (mark maxDelta limit bps : UInt64) :
     · simp only [Bool.false_eq_true, ↓reduceIte]
       split <;> omega
     · rfl
-  have slipIs : min (Audit.bps mark bps) maxDelta.toNat = slip := rfl
+  have slipIs : min (Audit.bps mark bps) maxDelta = slip := rfl
   rw [slipIs]
   unfold Audit.marketPrice
   dsimp only
   rw [same]
   simp only [UInt64.le_iff_toNat_le]
   rfl
+
+/-- The old price formula, said of a fill: the price quoted to an offer that a STOP or TAKE order answered, with the
+order's `param` as the slippage and the market's band as its bound. -/
+theorem stop_take_price (now : UInt64) (r : Order) (o : Offer) (p : Nat) (eligible : Eligible now r o p)
+    (kind : r.kind = STOP ∨ r.kind = TAKE) :
+    let slip := min (o.mark.toNat * r.param.toNat / BPS_DEN.toNat) (Audit.bps o.mark o.band)
+    let raw := if decide (r.buys ≠ 0) then o.mark.toNat + slip else max 1 (o.mark.toNat - slip)
+    p = if r.limit = 0 then raw
+      else if decide (r.buys ≠ 0) then
+        if raw ≤ r.limit.toNat then raw else if o.mark.toNat ≤ r.limit.toNat then r.limit.toNat else 0
+      else if r.limit.toNat ≤ raw then raw else if r.limit.toNat ≤ o.mark.toNat then r.limit.toNat else 0 := by
+  have price : Price now r o p := eligible.2.2.2.2.2.2.2.2.1
+  unfold Price at price
+  dsimp only at price
+  have notLimit : r.kind ≠ LIMIT := by rcases kind with k | k <;> rw [k] <;> decide
+  rw [ite_eq_right notLimit, ite_eq_left kind] at price
+  have formula := trigger_price_sound (decide (r.buys ≠ 0)) o.mark r.limit r.param (Audit.bps o.mark o.band)
+  have same : marketPrice (decide (r.buys ≠ 0)) o.mark r.limit (min (Audit.bps o.mark r.param)
+      (Audit.bps o.mark o.band)) = marketPrice (r.buys ≠ 0) o.mark r.limit
+      (min (Audit.bps o.mark r.param) (Audit.bps o.mark o.band)) := rfl
+  exact price.2.trans (same.symm.trans formula)
+
+/-- A trailing or TWAP order trades at the mark within its limit: no slippage. -/
+theorem trailing_twap_price (now : UInt64) (r : Order) (o : Offer) (p : Nat) (eligible : Eligible now r o p)
+    (kind : r.kind = TRAILING ∨ r.kind = TWAP) :
+    let raw := if decide (r.buys ≠ 0) then o.mark.toNat else max 1 o.mark.toNat
+    p = if r.limit = 0 then raw
+      else if decide (r.buys ≠ 0) then
+        if raw ≤ r.limit.toNat then raw else if o.mark.toNat ≤ r.limit.toNat then r.limit.toNat else 0
+      else if r.limit.toNat ≤ raw then raw else if r.limit.toNat ≤ o.mark.toNat then r.limit.toNat else 0 := by
+  have price : Price now r o p := eligible.2.2.2.2.2.2.2.2.1
+  unfold Price at price
+  dsimp only at price
+  have is : p = marketPrice (r.buys ≠ 0) o.mark r.limit 0 := by
+    rcases kind with k | k
+    · rw [ite_eq_right (show r.kind ≠ LIMIT by rw [k]; decide),
+        ite_eq_right (show ¬ (r.kind = STOP ∨ r.kind = TAKE) by rw [k]; decide), ite_eq_left k] at price
+      exact price.2.2.2
+    · rw [ite_eq_right (show r.kind ≠ LIMIT by rw [k]; decide),
+        ite_eq_right (show ¬ (r.kind = STOP ∨ r.kind = TAKE) by rw [k]; decide),
+        ite_eq_right (show r.kind ≠ TRAILING by rw [k]; decide)] at price
+      exact price.2.2.2
+  have formula := trigger_price_sound (decide (r.buys ≠ 0)) o.mark r.limit 0 0
+  simp only [Nat.min_zero, Nat.sub_zero, Nat.add_zero] at formula
+  exact is.trans formula
 
 /-- `limitMatcher_stop_trigger_direction`, `..._trailing_...` and
 `tryFillOrderSlot_untriggered_stop_requires_trigger`, for any order that is eligible for an offer. With
@@ -360,19 +411,30 @@ theorem cancel_clears_slot (oi : OnlyIf) (ef : Effects) (d : Cancel) (ok : d.ok)
   · exact word 64 (by omega) (by omega) w8 (by omega) c8
   exact word 72 (by omega) (by omega) w9 (by omega) (by omega)
 
-/-- `limitMatcher_oco_fill_cancels_sibling`: a dead order answers no offer and is left as it was. -/
+/-- `limitMatcher_oco_fill_cancels_sibling`: a dead order stays as it was through the whole call, and no offer is
+answered by it. -/
 theorem dead_order_untouched (ef : Effects) (d : Fill) (ok : d.ok) (k : Nat) (inBook : k < 8)
     (dead : ((view d.book.old.data).order k).active = 0) :
     (view d.book.new.data).order k = (view d.book.old.data).order k ∧
-      ∀ o ∈ d.offers, ∀ p, ¬ Eligible d.now ((view d.book.old.data).order k) o p := by
+      ∀ j < d.count, ∀ o, d.offers[j]? = some o → ∃ (before : Orders) (i : Nat), i < 8 ∧ i ≠ k ∧
+        before k = (view d.book.old.data).order k ∧
+        Answers d.now (view d.book.old.data).order (d.offers.take j)
+          (((List.range j).map fun k => (view d.book.new.data).quote k)) before ∧
+        Eligible d.now (before i) o ((view d.book.new.data).quote j).price.toNat := by
   obtain ⟨_, s', run, _, _, orders, _⟩ := (ef.2.2.1 d ok).1
   have kept := answers_each d.now k _ _ _ _ run dead
-  exact ⟨(orders k inBook).trans kept.1, kept.2⟩
+  refine ⟨(orders k inBook).trans kept.1, fun j inCount o offer => ?_⟩
+  obtain ⟨before, i, small, start, eligible⟩ := answered_each ef d ok j inCount o offer
+  have still := (answers_each d.now k _ _ _ _ start dead).1
+  refine ⟨before, i, small, fun same => ?_, still, start, eligible⟩
+  exact eligible.1 (by rw [same, still]; exact dead)
 
 #print axioms place_requires_owner_signer
 #print axioms match_checks_lpPfl_and_caller
 #print axioms answered_each
 #print axioms trigger_price_sound
+#print axioms stop_take_price
+#print axioms trailing_twap_price
 #print axioms untriggered_requires_trigger
 #print axioms cancelAll_requires_owner_signer
 #print axioms crankTrailing_requires_active

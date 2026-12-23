@@ -1,13 +1,24 @@
 import Percolator.Matchers.Audit.LimitBook
 import Percolator.Matchers.Audit.LimitMatcher
+import Percolator.Matchers.Proofs.LimitExample
 
 /-!
-The six promises of the old Limit matcher, from the sentences that landed (`Audit/LimitBook.lean`), all but `paused`.
-`*_from` at the end take only `OnlyIf` and `Effects`; `old_rejects` takes `OnlyIf` and `OnlySixCalls`.
+The twelve conjuncts of the old `LimitMatcherPromises` (six promises and their `*NV` witnesses), from the sentences
+that landed (`Audit/LimitBook.lean`), all but `paused`.
+
+* Promises: `init_from`, `place_from`, `fill_from`, `cancel_from`, `cancelAll_from`, `crank_from` take only `OnlyIf` and
+  `Effects`. L6 as it was (any number of accounts) is `old_rejects_raw`, from `OnlyIf`, `OnlySixCalls`,
+  `AccountCounts`.
+* Witnesses: `init_nv`, `place_nv`, `cancel_nv`, `crank_nv`, `rejects_nv`, `fill_nv`, from `Works`, `FillWorks`,
+  `Effects`, `LimitAndSize`, `OnlyIf`, `OnlySixCalls` and concrete inputs.
+
+Read, not proved: the dictionary from an old memory read to the field of the attempt. Old `accts` equalities are
+`acctOrEmpty` equalities here.
 
 To check, on a tree with main (439f81a6): restore from `48694c17~1` `Percolator/LimitMatcher.lean`,
 `Percolator/Matchers/{Impl/LimitMatcherBase,Impl/LimitMatcherDsl,Impl/Common,Audit/Common,Audit/LimitMatcher}.lean`,
-`lake build Percolator.Matchers.Audit.LimitMatcher Percolator.Matchers.Audit.LimitBook`, then `lake env lean` this file.
+`lake build Percolator.Matchers.Audit.LimitMatcher Percolator.Matchers.Audit.LimitBook
+Percolator.Matchers.Proofs.LimitExample`, then `lake env lean` this file.
 -/
 
 set_option autoImplicit false
@@ -1407,4 +1418,403 @@ def crank_from (oi : OnlyIf) (ef : Effects) (d : Crank) (ok : d.ok) :=
 #print axioms cancelAll_from
 #print axioms crank_from
 #print axioms old_rejects
+end LimitDerive
+
+/-! ### The old L6 as it was: any number of accounts, from `OnlyIf`, `OnlySixCalls`, `AccountCounts` -/
+
+namespace LimitDerive
+open LeanSVM LeanSVM.Math LeanSVM.Verify Percolator Percolator.LimitBook Percolator.LimitBook.Audit
+open Percolator.LimitMatcher Percolator.Matchers.Impl
+
+theorem old_rejects_raw (only : OnlyIf) (six : OnlySixCalls) (ac : AccountCounts) (op : UInt8)
+    (d : Attempt entry op 0)
+    (bad : (op = 0 ∧ ∀ ctx owner rest, d.metas = ctx :: owner :: rest → ctx.key ∉ d.sg ∨ owner.key ∉ d.sg) ∨
+      ((op = 1 ∨ op = 3 ∨ op = 4) ∧ ∀ ctx owner rest, d.metas = ctx :: owner :: rest →
+        owner.key ∉ d.sg ∨ owner.key ≠ (readLimitBook (d.c.acctOrEmpty ctx.key).data).owner) ∨
+      (op = 2 ∧ ∀ ctx sys pf rest, d.metas = ctx :: sys :: pf :: rest → sys.key ≠ sysvarIxPubkey) ∨
+      (op = 5 ∧ ∀ ctx mkt rest, d.metas = ctx :: mkt :: rest →
+        (Market.readBytes (d.c.acctOrEmpty mkt.key).data).status ≠ STATUS_ACTIVE) ∨
+      6 ≤ op.toNat) :
+    ¬ d.ok ∧ d.committed = d.c := by
+  have refused : ¬ d.ok := by
+    intro ok
+    have rej := old_rejects only six
+    have two : ∀ n, d.metas.length = n → 2 ≤ n → ∃ a b rest, d.metas = a :: b :: rest := by
+      intro n len big
+      match h : d.metas with
+      | a :: b :: rest => exact ⟨a, b, rest, rfl⟩
+      | [] => rw [h] at len; simp at len; omega
+      | [_] => rw [h] at len; simp at len; omega
+    have three : d.metas.length = 3 → ∃ a b c rest, d.metas = a :: b :: c :: rest := by
+      intro len
+      match h : d.metas with
+      | a :: b :: c :: rest => exact ⟨a, b, c, rest, rfl⟩
+      | [] => rw [h] at len; simp at len
+      | [_] => rw [h] at len; simp at len
+      | [_, _] => rw [h] at len; simp at len
+    obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+    rcases bad with ⟨rfl, h⟩ | ⟨rfl | rfl | rfl, h⟩ | ⟨rfl, h⟩ | ⟨rfl, h⟩ | big
+    case inr.inr.inr.inr => exact six op _ big ok
+    case inl =>
+      have len := ac.1 _ ok
+      obtain ⟨a, b, rest, is⟩ := two _ len (by decide)
+      subst is
+      exact rej.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode, policy,
+        unlinked⟩ ((h a b rest rfl).imp id id) ok
+    case inr.inl.inl =>
+      have len := ac.2.1 _ ok
+      obtain ⟨a, b, rest, is⟩ := two _ len (by decide)
+      subst is
+      exact rej.2.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode, policy,
+        unlinked⟩ (h a b rest rfl) ok
+    case inr.inl.inr.inl =>
+      have len := ac.2.2.2.1 _ ok
+      obtain ⟨a, b, rest, is⟩ := two _ len (by decide)
+      subst is
+      exact rej.2.2.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode, policy,
+        unlinked⟩ (h a b rest rfl) ok
+    case inr.inl.inr.inr =>
+      have len := ac.2.2.2.2.1 _ ok
+      obtain ⟨a, b, rest, is⟩ := two _ len (by decide)
+      subst is
+      exact rej.2.2.2.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode, policy,
+        unlinked⟩ (h a b rest rfl) ok
+    case inr.inr.inl =>
+      have len := ac.2.2.1 _ ok
+      obtain ⟨a, b, e, rest, is⟩ := three len
+      subst is
+      exact rej.2.2.2.2.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode,
+        policy, unlinked⟩ (h a b e rest rfl) ok
+    case inr.inr.inr.inl =>
+      have len := ac.2.2.2.2.2 _ ok
+      obtain ⟨a, b, rest, is⟩ := two _ len (by decide)
+      subst is
+      exact rej.2.2.2.2.2.1 ⟨c, pid, sg, ix, _, cpi, linked, returns, by exact Nat.le_of_eq len.symm, fits, opcode,
+        policy, unlinked⟩ (h a b rest rfl) ok
+  refine ⟨refused, ?_⟩
+  unfold Attempt.committed
+  split
+  · rename_i post run
+    exact absurd ⟨post, run⟩ refused
+  · rfl
+
+/-! ### The six old `*NV` witnesses, from `Works`, `FillWorks`, `Effects`, `LimitAndSize` and concrete inputs -/
+
+open Percolator.LimitBook.Proofs.Example
+
+def marketKey : Pubkey := ⟨7, 0, 0, 0⟩
+
+/-- A book with one trailing sell order in slot 0, written out. -/
+def bookBytes : ByteArray :=
+  let b := patch (List.replicate 896 0) 0 (u32ToLeBytes Head.marker)
+  let b := patch b 144 (pubkeyToBytes owner)
+  let b := patch b 176 (pubkeyToBytes percolator)
+  let b := patch b 208 (pubkeyToBytes dex)
+  let b := patch b 256 [1, TRAILING, 0, 0, NONE]
+  let b := patch b 264 (u64ToLeBytes 1)
+  let b := patch b 280 (u64ToLeBytes 900000)
+  let b := patch b 288 (u64ToLeBytes 500)
+  ⟨⟨patch b 304 (u64ToLeBytes 100)⟩⟩
+
+def marketBytes : ByteArray :=
+  let b := patch (List.replicate Market.size.toNat 0) 0 (u32ToLeBytes MAGIC_MARKET)
+  let b := patch b 8 (u64ToLeBytes 1)
+  let b := patch b 16 (pubkeyToBytes dex)
+  let b := patch b MktOff.markPrice.toNat (u64ToLeBytes 1000000)
+  let b := patch b MktOff.lastOracleSlot.toNat (u64ToLeBytes 10)
+  ⟨⟨patch b MktOff.maxStaleness.toNat (u64ToLeBytes 100)⟩⟩
+
+def bookW : ChainAcct := ⟨book, pid, 1, bookBytes, false⟩
+def marketW : ChainAcct := ⟨marketKey, percolator, 1, marketBytes, false⟩
+def wchain : Chain := WitnessAuto.mkChain 10 [bookW, marketW]
+
+theorem live_of (slot : UInt64) (l : List ChainAcct) (all : ∀ a ∈ l, a.lamports ≠ 0) (ms : List TxAccMeta) :
+    Live (WitnessAuto.mkChain slot l) ms := by
+  intro k _ a found
+  rw [WitnessAuto.mkChain_accts] at found
+  exact all a (List.mem_of_find?_eq_some found)
+
+theorem wlive (ms : List TxAccMeta) : Live wchain ms :=
+  live_of _ _ (fun a m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl <;> exact (by decide)) ms
+
+theorem wbounds (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (count : ms.length ≤ 255)
+    (sizes : ∀ m ∈ ms, (wchain.acctOrEmpty m.key).data.size + ABI.accStrideRoundAdd.toNat < 2 ^ 64)
+    (total : ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs wchain ms sg) + 8 + ix.size + 32 < 2 ^ 64) :
+    AgaveTxBounds wchain ms sg ix := bounds_of count sizes total
+
+theorem wIsBook : IsBook (wchain.acctOrEmpty book) pid :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+theorem wowner : (view (wchain.acctOrEmpty book).data).head.owner = owner := by decide +kernel
+
+def cancelCall (n : UInt8) (sg : List Pubkey)
+    (fit : AgaveTxBounds wchain [⟨book, true⟩, ⟨owner, false⟩] sg ⟨#[n, 0]⟩) : Attempt entry n 2 where
+  c := wchain
+  pid := pid
+  sg := sg
+  ix := ⟨#[n, 0]⟩
+  metas := [⟨book, true⟩, ⟨owner, false⟩]
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := by exact Nat.le_refl 2
+  fits := fit
+  opcode := ⟨by exact Nat.succ_pos 1, rfl⟩
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+theorem fit (n : UInt8) (sg : List Pubkey) (h : sg = [] ∨ sg = [owner]) (m : n = 3 ∨ n = 4) :
+    AgaveTxBounds wchain [⟨book, true⟩, ⟨owner, false⟩] sg ⟨#[n, 0]⟩ := by
+  refine wbounds _ _ _ (by decide) (fun m hm => ?_) ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl <;> decide +kernel
+  · rcases h with rfl | rfl <;> rcases m with rfl | rfl <;> (unfold txAccSpecs; decide +kernel)
+
+abbrev cancel3 : Cancel := cancelCall 3 [owner] (fit _ _ (Or.inr rfl) (Or.inl rfl))
+abbrev cancel3' : Cancel := cancelCall 3 [] (fit _ _ (Or.inl rfl) (Or.inl rfl))
+abbrev cancelAll4 : CancelAll := cancelCall 4 [owner] (fit _ _ (Or.inr rfl) (Or.inr rfl))
+
+theorem init_nv (w : Works) : ∃ d : Init, Live d.c d.metas ∧ d.ok := by
+  refine ⟨initCall, live_of _ _ (fun a m => ?_) _, w.1 _ init_allowed⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl <;> exact (by decide)
+
+theorem cancel_allowed : Cancel.Allowed cancel3 := by
+  refine ⟨rfl, by change [book, owner].Nodup; decide, by change 2 ≤ 2; decide,
+    ⟨?_, ?_, wIsBook, wowner⟩, by change 0 < 8; decide⟩
+  · change owner ∈ [owner]; decide
+  · change metaIsWritable [⟨book, true⟩, ⟨owner, false⟩] book = true; decide
+
+theorem cancel_nv (w : Works) : ∃ (d : Cancel) (e : CancelAll),
+    e.c = d.c ∧ e.pid = d.pid ∧ e.metas = d.metas ∧ e.sg = d.sg ∧ Live d.c d.metas ∧ d.ok ∧ e.ok := by
+  refine ⟨cancel3, cancelAll4, rfl, rfl, rfl, rfl, wlive _,
+    w.2.1 _ cancel_allowed, w.2.2.1 _ ?_⟩
+  refine ⟨rfl, by change [book, owner].Nodup; decide, ⟨?_, ?_, wIsBook, wowner⟩⟩
+  · change owner ∈ [owner]; decide
+  · change metaIsWritable [⟨book, true⟩, ⟨owner, false⟩] book = true; decide
+
+theorem rejects_nv (w : Works) (only : OnlyIf) (six : OnlySixCalls) : ∃ (good bad : Cancel),
+    bad.c = good.c ∧ bad.pid = good.pid ∧ bad.metas = good.metas ∧ bad.sg = [] ∧ good.ok ∧ ¬ bad.ok ∧
+    bad.committed = bad.c := by
+  have no : ¬ Attempt.ok cancel3' :=
+    (old_rejects only six).2.2.1 cancel3'
+      (Or.inl (show owner ∉ ([] : List Pubkey) from List.not_mem_nil))
+  refine ⟨cancel3, cancel3', rfl, rfl, rfl, rfl, w.2.1 _ cancel_allowed, no, ?_⟩
+  unfold Attempt.committed
+  split
+  · rename_i post run
+    exact absurd ⟨post, run⟩ no
+  · rfl
+
+def wplace : Place :=
+  { c := wchain, pid := pid, sg := [owner], ix := placeData, metas := [⟨book, true⟩, ⟨owner, false⟩],
+    cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none, enough := Nat.le_refl 2,
+    fits := wbounds _ _ _ (by decide) (fun m hm => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl <;> decide +kernel) (by unfold txAccSpecs; decide +kernel),
+    opcode := by decide, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
+
+theorem place_nv (w : Works) : ∃ d : Place, Live d.c d.metas ∧ d.ok := by
+  refine ⟨wplace, wlive _, w.2.2.2.1 _ ?_⟩
+  refine ⟨rfl, by change [book, owner].Nodup; decide, by change 54 ≤ placeData.size; decide,
+    ⟨?_, ?_, wIsBook, wowner⟩, ?_, ?_, ?_⟩
+  · change owner ∈ [owner]; decide
+  · change metaIsWritable [⟨book, true⟩, ⟨owner, false⟩] book = true; decide
+  · change (Request.readBytes placeData).slot.toNat < 8; decide +kernel
+  · change GoodParams (Request.readBytes placeData); unfold GoodParams; decide +kernel
+  · intro linked
+    exact absurd (show (Request.readBytes placeData).link = NONE by decide +kernel) linked
+
+def wcrank : Crank :=
+  { c := wchain, pid := pid, sg := [], ix := ⟨#[5, 0]⟩, metas := [⟨book, true⟩, ⟨marketKey, false⟩],
+    cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none, enough := Nat.le_refl 2,
+    fits := wbounds _ _ _ (by decide) (fun m hm => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl <;> decide +kernel) (by unfold txAccSpecs; decide +kernel),
+    opcode := by decide, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
+
+theorem crank_nv (w : Works) : ∃ d : Crank, Live d.c d.metas ∧ d.ok := by
+  refine ⟨wcrank, wlive _, w.2.2.2.2 _ ?_⟩
+  unfold Crank.Allowed
+  refine ⟨rfl, by change [book, marketKey].Nodup; decide, by change 2 ≤ 2; decide, ?_, wIsBook, ?_⟩
+  · change metaIsWritable [⟨book, true⟩, ⟨marketKey, false⟩] book = true; decide
+  · change IsRecord (wchain.acctOrEmpty marketKey) (view (wchain.acctOrEmpty book).data).head.percolatorProg
+        Market.size MAGIC_MARKET ∧
+      (Market.readBytes (wchain.acctOrEmpty marketKey).data).dex = (view (wchain.acctOrEmpty book).data).head.dex ∧ _
+    refine ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, ?_⟩
+    change 0 < 8 ∧ ((view (wchain.acctOrEmpty book).data).order 0).active ≠ 0 ∧
+      ((view (wchain.acctOrEmpty book).data).order 0).kind = TRAILING ∧
+      ((view (wchain.acctOrEmpty book).data).order 0).market =
+        (Market.readBytes (wchain.acctOrEmpty marketKey).data).marketId ∧
+      ((view (wchain.acctOrEmpty book).data).order 0).flags &&& FIRED = 0
+    refine ⟨by decide, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+theorem fill_witness (w : Works) (fw : FillWorks) (ef : Effects) (ls : LimitAndSize) :
+    ∃ d : Fill, d.ok ∧ d.Allowed ∧ Live d.c d.metas ∧ (byteArrayRead d.ix 1).toNat = 1 ∧
+      0 < readQuoteQty d.book.new.data 0 := by
+  have ok1 : initCall.ok := w.1 _ init_allowed
+  obtain ⟨effect1, data1, only1⟩ := ef.1 _ ok1
+  obtain ⟨same1, book1⟩ := same_after initCall ok1 initCall.book rfl rfl rfl data1 only1
+  obtain ⟨marker1, head1, empty1, _⟩ := effect1
+  -- `PlaceOrder`
+  let placeCall : Place :=
+    { c := initCall.committed, pid := pid, sg := [owner], ix := placeData,
+      metas := [⟨book, true⟩, ⟨owner, false⟩], cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none,
+      enough := Nat.le_refl 2
+      fits := bounds_same same1 (bounds_of (by decide) (fun m hm => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl <;> decide +kernel) (by decide +kernel))
+      opcode := by decide
+      policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+      unlinked := unlinked_nil }
+  have old2 : placeCall.book.old = initCall.book.new := book1
+  have book2 : IsBook placeCall.book.old pid := by
+    rw [old2]
+    obtain ⟨live, eq, size⟩ := data1
+    refine ⟨?_, ?_, ?_, marker1⟩
+    · rw [eq]; exact live
+    · rw [eq]; rfl
+    · rw [size]; exact List.length_replicate ..
+  have allowed2 : placeCall.Allowed := by
+    refine ⟨rfl, by change [book, owner].Nodup; decide, by change 54 ≤ placeData.size; decide,
+      ⟨?_, ?_, book2, ?_⟩, ?_, ?_, ?_⟩
+    · change owner ∈ [owner]; decide
+    · change metaIsWritable [⟨book, true⟩, ⟨owner, false⟩] book = true; decide
+    · rw [old2, head1]; rfl
+    · change (Request.readBytes placeData).slot.toNat < 8; decide +kernel
+    · change GoodParams (Request.readBytes placeData); unfold GoodParams; decide +kernel
+    · intro linked
+      exact absurd (show (Request.readBytes placeData).link = NONE by decide +kernel) linked
+  have ok2 : placeCall.ok := w.2.2.2.1 _ allowed2
+  obtain ⟨effect2, data2, only2⟩ := ef.2.1 _ ok2
+  obtain ⟨same2, book3⟩ := same_after placeCall ok2 placeCall.book rfl rfl rfl data2 only2
+  obtain ⟨marker2, head2, _, orders2⟩ := effect2
+  -- `FillOrders`
+  let fillCall : Fill :=
+    { c := placeCall.committed, pid := pid, sg := [], ix := fillData,
+      metas := [⟨book, true⟩, ⟨instructionsAccount, false⟩, ⟨portfolio, false⟩], cpi := defaultCpiHandler,
+      linked := [], returns := fun _ _ => none, enough := Nat.le_refl 3
+      fits := bounds_same same2 (bounds_same same1 (bounds_of (by decide) (fun m hm => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl <;> decide +kernel) (by decide +kernel)))
+      opcode := by decide
+      policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+      unlinked := unlinked_nil }
+  have old3 : fillCall.book.old = placeCall.book.new := book3
+  have book4 : IsBook fillCall.book.old pid := by
+    rw [old3]
+    obtain ⟨live, eq, size⟩ := data2
+    refine ⟨?_, ?_, ?_, marker2.trans book2.2.2.2⟩
+    · rw [eq]; exact live
+    · rw [eq]; exact book2.2.1
+    · rw [size]; exact book2.2.2.1
+  have head3 : (view fillCall.book.old.data).head = (view initCall.book.new.data).head := by
+    rw [old3, head2, old2]
+  have others : ∀ k, k ≠ book → fillCall.c.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h => by
+    have one : k ∉ [initCall.book.key] := fun m => h (List.mem_singleton.1 m)
+    have two : k ∉ [placeCall.book.key] := fun m => h (List.mem_singleton.1 m)
+    exact (only2 k two).trans (only1 k one)
+  have pfl : fillCall.portfolio.old = portfolioAcct := others portfolio (by decide)
+  have sys : fillCall.sysvar.old = sysvarAcct := others instructionsAccount (by decide)
+  have band : ∀ o ∈ fillCall.offers, o.band ≤ BPS_DEN := by
+    change ∀ o ∈ [Offer.readBytesAt fillData 32], o.band ≤ BPS_DEN
+    intro o ho
+    rw [List.mem_singleton.1 ho]
+    decide +kernel
+  have first : (view fillCall.book.old.data).order 0 = Place.order placeCall.req := by
+    rw [old3, orders2 0 (by decide)]
+    have slot : placeCall.req.slot.toNat = 0 := by
+      change (Request.readBytes placeData).slot.toNat = 0; decide +kernel
+    have link : placeCall.req.link = NONE := by
+      change (Request.readBytes placeData).link = NONE; decide +kernel
+    simp only [link, ite_true, slot, Audit.set]
+  have allowed3 : fillCall.Allowed := by
+    refine ⟨rfl, by change [book, instructionsAccount, portfolio].Nodup; decide,
+      by change 80 ≤ fillData.size; decide, by change 32 + 1 * 48 ≤ fillData.size; decide,
+      by change 1 ≤ 1; decide, by change 1 ≤ 8; decide, ?_, book4, ?_, ?_⟩
+    · change metaIsWritable [⟨book, true⟩, ⟨instructionsAccount, false⟩, ⟨portfolio, false⟩] book = true; decide
+    · have h : (view fillCall.book.old.data).head.owner = owner ∧
+          (view fillCall.book.old.data).head.percolatorProg = percolator ∧
+          (view fillCall.book.old.data).head.dex = dex := by
+        rw [head3, head1]
+        exact ⟨rfl, rfl, rfl⟩
+      unfold Fill.FromPercolator
+      simp only [h.1, h.2.1, h.2.2, pfl, sys]
+      refine ⟨⟨by decide +kernel, rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel,
+        by decide +kernel, by change _ = book; decide +kernel, rfl, ?_⟩
+      change CallerIs sysvarAcct.data percolator dex portfolio book
+      unfold CallerIs
+      decide +kernel
+    · refine ⟨[⟨1000000, 300⟩], filled fillCall.now (view fillCall.book.old.data).order 0 300, ?_⟩
+      change Answers fillCall.now _ [Offer.readBytesAt fillData 32] _ _
+      refine ⟨_, ⟨by decide +kernel, by decide +kernel, by decide +kernel, 0, by decide, ?_,
+        fun k hk => absurd hk (Nat.not_lt_zero k), ?_, by decide, rfl⟩, rfl⟩
+      · rw [first]
+        change Eligible (byteArrayReadU64 fillData 16) (Place.order (Request.readBytes placeData))
+          (Offer.readBytesAt fillData 32) 1000000
+        unfold Eligible
+        refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel), ?_,
+          fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
+          fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel,
+          fun _ => by decide +kernel, fun h => absurd (by decide +kernel) h, ?_⟩
+        · decide +kernel
+        · unfold Price
+          rw [ite_eq_left (by decide +kernel)]
+          exact ⟨by decide +kernel, by decide +kernel⟩
+        · exact fun h => absurd h (by decide +kernel)
+      · rw [first]
+        change (300 : UInt64) = min (Offer.readBytesAt fillData 32).maxQty
+          (cap (Place.order (Request.readBytes placeData)))
+        decide +kernel
+  have reached : Reached entry dep fillCall.c :=
+    ⟨rfl, by decide, chain systemProgId, _, fresh,
+      .entry assigned (.entry (stepped initCall rfl ok1) (.entry (stepped placeCall rfl ok2) (.nil _)))⟩
+  have ok3 : fillCall.ok := fw dep fillCall reached rfl band allowed3
+  obtain ⟨slot, attributed, _⟩ := ls fillCall ok3
+  have live : Live fillCall.c fillCall.metas := by
+    intro k wr a found
+    have is : k = book := by
+      by_cases h : k = book
+      · exact h
+      · have no : metaIsWritable fillCall.metas k = false := by
+          have a1 : (book == k) = false := beq_false_of_ne (Ne.symm h)
+          change metaIsWritable [⟨book, true⟩, ⟨instructionsAccount, false⟩, ⟨portfolio, false⟩] k = false
+          simp [metaIsWritable, a1]
+        rw [no] at wr; cases wr
+    subst is
+    have : fillCall.c.acctOrEmpty book = a := by unfold Chain.acctOrEmpty; rw [found]
+    rw [← this]; exact book4.1
+  have pos := (attributed 0 (by change 0 < 1; decide)).2.2.1
+  exact ⟨fillCall, ok3, allowed3, live, by change (byteArrayRead fillData 1).toNat = 1; decide +kernel, pos⟩
+
+/-- The old fill witness: the reply of the old `MatcherReturnOk`, and a first quote of a size over zero. -/
+theorem fill_nv (w : Works) (fw : FillWorks) (ef : Effects) (ls : LimitAndSize) :
+    ∃ (d : Fill) (preSeq : UInt64), d.ok ∧ Live d.c d.metas ∧
+      let k := (byteArrayRead d.ix 1).toNat
+      1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 32 + k * 48 ≤ d.ix.size ∧
+      (readLimitBook d.book.new.data).ret = ⟨MAGIC_MRET, 0, preSeq + 1⟩ ∧
+      (∀ j, j < k → 0 < readQuotePrice d.book.new.data j ∧ readQuotePrice d.book.new.data j ≤ MAX_PRICE ∧
+        readQuoteQty d.book.new.data j ≤ byteArrayReadU64 d.ix (32 + j * 48 + 16)) ∧
+      0 < readQuoteQty d.book.new.data 0 ∧
+      (∀ a, a ≠ d.book.key → d.committed.acctOrEmpty a = d.c.acctOrEmpty a) := by
+  obtain ⟨d, ok, al, live, one, pos⟩ := fill_witness w fw ef ls
+  obtain ⟨effect, data, only⟩ := ef.2.2.1 d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, k1, k2, k3, ret, ⟨slotOf, legs, _⟩, _, _, _, _, others⟩ :=
+    old_fill_promise d al effect data only
+  refine ⟨d, byteArrayReadU64 d.ix 24 - 1, ok, live, k1, k2, k3, ?_, fun j hj => ?_, pos, others⟩
+  · rw [show byteArrayReadU64 d.ix 24 - 1 + 1 = byteArrayReadU64 d.ix 24 from UInt64.sub_add_cancel _ _]; exact ret
+  · have leg := legs j hj
+    unfold Percolator.Matchers.Audit.LimitFillLegBound at leg
+    exact ⟨leg.2.2.2.1, leg.2.2.2.2.1, leg.2.2.2.2.2.2.1⟩
+
+#print axioms old_rejects_raw
+#print axioms init_nv
+#print axioms place_nv
+#print axioms cancel_nv
+#print axioms crank_nv
+#print axioms rejects_nv
+#print axioms fill_nv
 end LimitDerive
