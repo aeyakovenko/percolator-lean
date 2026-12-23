@@ -17,13 +17,13 @@ open Percolator.Core.Impl.TradeFill
 /-- Contracts that are worth at least `money` at the mark. -/
 @[inline] def contractsFor (mark money : UInt64) : Scalar UInt64 := shareUp money POS_SCALE mark
 
-/-- The smallest piece that may be taken or left: its margin comes from its value, not from the market's minimum. -/
+/-- The smallest piece that may be taken or left. Its margin comes from its value, not from the market's minimum. -/
 @[inline] def smallestPiece (t : Terms) : Scalar UInt64 := do
   let value ← shareUp t.minMargin BPS_DEN t.mmBps
   return greatest 1 (← contractsFor t.mark value)
 
 /-- How many of the `held` contracts must go until the lock is full again and the fee is paid. Each contract taken
-    lowers the margin by `mmBps` of its value and costs `feeBps` of it. All of them must go if the rest would be too small.
+    lowers the margin by `mmBps` of its value and costs `feeBps` of it. All of them must go if the rest were too small.
     `short` is what the lock lacks. A little is added to it for rounding, on a cut side the price of two contracts. -/
 @[inline] def needed (t : Terms) (feeBps : UInt64) (s : Side) (held short smallest : UInt64) : Scalar UInt64 := do
   let rounding := if s.units ≤ s.contracts then 2 else 6 + 2 * (t.mark / POS_SCALE)
