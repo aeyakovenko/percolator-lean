@@ -332,6 +332,35 @@ fn a_circle_of_two_hedges() {
     w.check();
 }
 
+/// Ann is broke in two markets, and one of them winds down already. One call closes both, and her healthy position in a
+/// third market keeps its lock. (Two broke positions once blocked each other: #109, #110.)
+#[test]
+fn two_broke_positions_in_one_call() {
+    let mut w = World::new();
+    let markets = [w.market(), w.market(), w.market()];
+    let [btc, eth, good] = markets;
+    for m in [btc, eth] {
+        w.donate(DEPOSIT_BUFFER, m, 100 * U);
+    }
+    let (ann, bob) = (w.owner(100 * U), w.owner(2_000 * U));
+    w.trade(good, &ann, &bob, U).unwrap();
+    for m in [btc, eth] {
+        w.trade(m, &ann, &bob, 4 * U).unwrap();
+    }
+    w.prices_without_keeper(&[(btc, 80 * U)]);
+    w.wait(MAX_STALENESS + 1);
+    w.send(w.market_ix(START_WIND_DOWN, btc), &[]).unwrap();
+    w.prices_without_keeper(&[(eth, 80 * U), (good, PRICE)]);
+    w.refused(w.whole_portfolio_ix(vec![10], ann.pfl), &[], "two positions are broke");
+    w.send(close_broken(&w, &ann), &[]).unwrap();
+    assert_eq!(markets.map(|m| w.units(&ann, m)), [0, 0, U]);
+    // She owes $160 and has $100, of which $5 stay locked in the good market. The buffers pay the other $65.
+    assert_eq!(w.money(&ann), 5 * U);
+    assert_eq!(w.of_market(btc, "buffer") + w.of_market(eth, "buffer"), 135 * U);
+    assert_eq!(markets.map(|m| w.of_market(m, "status")), [WINDING_DOWN, ACTIVE, ACTIVE]);
+    w.check();
+}
+
 /// One wrong account at a time. Each instruction is refused with it, and works without it.
 #[test]
 fn one_wrong_account() {

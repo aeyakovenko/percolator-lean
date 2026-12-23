@@ -7,14 +7,16 @@ The 38 tests of the first table have since been read against their lines, and th
 
 Found by that reading: item 10 of #56 is back in the new Core (test 72). See the story a_broke_side_without_the_other.
 
-"Trade 4" is sentence 4 of the text of Ops 11 and 23 (v10), "Portfolio 4" one of Core/Audit/Portfolio.lean.
+Promises are named by their Lean names, from Core/Audit: "Portfolio.X" is in Portfolio.lean, "Withdraw.X" in WithdrawCollateral.lean,
+"PayIn.X" and "PotPayout.X" in the files of that name, "Price.X" and "WindDown.X" in Cranks.lean, "ClosePfl.X" and "CloseMkt.X" in
+OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the text v10 of Ops 11 and 23 (branch core-386-wmain-text); it is not proved on a row yet.
 
 | | tests |
 |---|---|
 | Go: a promise covers what they check | 38 |
 | Something real stays: becomes a story or a spot check | 4 |
 | Go when the takeover stories run (Op 12, mode 1) | 7 |
-| Behaviour is different on purpose | 1 |
+| Open, the user is asked: the test stays | 1 |
 | Insurance: a few spot checks stay, the rest goes when the new program is in | 10 |
 | Reward: the same | 5 |
 | EWMA oracle: the owner is wrepro | 3 |
@@ -28,44 +30,90 @@ Found by that reading: item 10 of #56 is back in the new Core (test 72). See the
 
 | test | covered by, or what stays |
 |---|---|
-| boring_01_deposit_withdraw_roundtrip | Deposit.Works, WithdrawCollateral.Works, ClosePfl.Effect; story money_in_and_out |
-| boring_02_simple_long_short_pnl | Trade 3 ExactCost; stories one_market_two_owners, fees_handovers_and_a_flip |
-| boring_03_scale_in_and_partial_closes | Trade 2 PositionsMove, 3 ExactCost |
-| boring_04_position_flip_long_to_short | Trade 1 OnlyWhatFits, 2 PositionsMove; story fees_handovers_and_a_flip |
-| boring_05_exec_price_bid_ask_spread | Trade Fits (the band); story a_way_out_inside_the_band |
+| boring_01_deposit_withdraw_roundtrip | PayIn.Works, Withdraw.Works, ClosePfl.Effect; story money_in_and_out |
+| boring_02_simple_long_short_pnl | Trade.ExactCost; stories one_market_two_owners, fees_handovers_and_a_flip |
+| boring_03_scale_in_and_partial_closes | Trade.PositionsMove, Trade.ExactCost |
+| boring_04_position_flip_long_to_short | Trade.OnlyWhatFits, Trade.PositionsMove; story fees_handovers_and_a_flip |
+| boring_05_exec_price_bid_ask_spread | Trade.OnlyWhatFits (the band); story a_way_out_inside_the_band |
 | boring_06_funding_rate_both_directions | Price.Allowed, Price.Effect; story funding_goes_both_ways |
-| boring_07_exit_orders_permutations | Trade 3 ExactCost, 6 BothGainsOrNone; Portfolio 5 GainsPaidOrKept; stories fees_handovers_and_a_flip, a_shortfall_is_shared |
-| boring_10_cross_margin_offset_and_profit_reuse | Portfolio 3 BooksOnlyTheResults; stories a_hedge_over_two_markets, an_unpaid_gain_opens_a_position |
-| boring_11_withdraw_margin_checks_and_freshness | WithdrawCollateral.OnlyIf; withdraw_tests; story a_price_in_the_same_slot |
+| boring_07_exit_orders_permutations | Trade.ExactCost, Trade.BothGainsOrNone; Portfolio.GainsPaidOrKept; stories fees_handovers_and_a_flip, a_shortfall_is_shared |
+| boring_10_cross_margin_offset_and_profit_reuse | Portfolio.BooksOnlyTheResults; stories a_hedge_over_two_markets, an_unpaid_gain_opens_a_position |
+| boring_11_withdraw_margin_checks_and_freshness | Withdraw.OnlyIf; withdraw_tests; story a_price_in_the_same_slot |
 | boring_14_market_winddown_exit_and_tombstone | Resolve.*, ClaimCall.*, ClearPosition.*; story a_dead_price_ends_the_market |
-| boring_funded_sibling_gain_trade_credit_342 | Trade 4 MoreNeedsAll; story an_unpaid_gain_opens_a_position |
-| boring_16_audited_security_regressions | InitDex.Money (freeze authority), Portfolio 0 (refresh has no flag any more), Trade 5, 13. Parts (d) and (g) belong to the insurance pool, part (b) to the PropAmm stories of Op 23 |
-| boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag | CreateMarket.Sound, Headline LentInsuranceComesBack, PotPayout.Works, Resolve.Effect; story insurance_lends_to_a_winner. The pool part: Insurance.FairPrice |
-| boring_18_mode4_netting_flip_and_adversarial_edge_cases | Trade Fits, BothSigned (two different portfolios), PositionsMove; there are no modes any more; story fees_handovers_and_a_flip |
-| boring_20_pr8_bankrupt_settlement_blocked_regression | Portfolio 11 BrokeIsRefused, Trade 5 NoHiddenLoss; the takeover on the first slot: takeover stories |
-| boring_22_issue110_self_made_market_overflow_dos_blocked | CreateMarket.Sound, Price.Allowed (size limit), Portfolio 12, 16 (several broke positions in one call) |
-| boring_23_pr9_mode1_qty_bounded_by_leg_cap | Trade Fits ("only reduce"), 10 OthersKeepTheirs |
+| boring_funded_sibling_gain_trade_credit_342 | Trade.MoreNeedsAll; story an_unpaid_gain_opens_a_position |
+| boring_16_audited_security_regressions | InitDex.Money (freeze authority), Portfolio.OnlyTheseCalls (refresh has no flag any more), Trade.NoHiddenLoss, Trade.TakerSignedMakerChose. Parts (d) and (g) belong to the insurance pool, part (b) to the PropAmm stories of Op 23 |
+| boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag | CreateMarket.Sound, Headline.LentInsuranceComesBack, PotPayout.Works, Resolve.Effect; story insurance_lends_to_a_winner. The pool part: Insurance.FairPrice |
+| boring_18_mode4_netting_flip_and_adversarial_edge_cases | Trade.OnlyWhatFits, BothSigned (two different portfolios), PositionsMove; there are no modes any more; story fees_handovers_and_a_flip |
+| boring_20_pr8_bankrupt_settlement_blocked_regression | Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; the takeover on the first slot: takeover stories |
+| boring_22_issue110_self_made_market_overflow_dos_blocked | CreateMarket.Sound, Price.Allowed (size limit), Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions in one call) |
+| boring_23_pr9_mode1_qty_bounded_by_leg_cap | Trade.OnlyWhatFits ("only reduce"), Trade.OthersKeepTheirs |
 | boring_25_network_outage_reprice_exit_snap_and_zero_ins_drain | WindDown.Allowed counts slots, CreateMarket.MarginCoversFiveMoves; story out_at_the_real_price (exit far from the mark, then the empty market takes any price). The same exit through a limit order is a story of Op 23; the adapter part goes with the old adapter |
-| boring_30_user_pov_adversarial_counterexamples | ClaimCall.PaidOnce, PoolCoversEveryPay, Trade 4, 5; story a_shortfall_is_shared. Part 4 (linked orders) belongs to LimitBook (wrecord), part 8 to the insurance pool |
-| boring_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked | Portfolio 5 GainsPaidOrKept, 11 BrokeIsRefused; story a_shortfall_is_shared (nobody is paid before the end) |
+| boring_30_user_pov_adversarial_counterexamples | ClaimCall.PaidOnce, PoolCoversEveryPay, Trade.MoreNeedsAll, Trade.NoHiddenLoss; story a_shortfall_is_shared. Part 4 (linked orders) belongs to LimitBook (wrecord), part 8 to the insurance pool |
+| boring_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked | Portfolio.GainsPaidOrKept, Portfolio.BrokeIsRefused; story a_shortfall_is_shared (nobody is paid before the end) |
 | boring_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev | Price.Allowed (cap at ten times eight hours, and what the price move leaves), Price.Effect; story funding_goes_both_ways |
-| boring_38_issue126_mode1_spread_im_strip_blocked | Trade 4 MoreNeedsAll; story a_far_price_moves_no_margin |
+| boring_38_issue126_mode1_spread_im_strip_blocked | Trade.MoreNeedsAll; story a_far_price_moves_no_margin |
 | boring_45_s10_winddown_nonexact_adl_terminates | ClearPosition.OthersKeepTheirs, ItWorks; Resolve.Works |
 | boring_46_s10_clear_dead_leg_cap_zero_sweep | ClearPosition.OnlyDeadOrWindingDown, ItWorks; story a_side_without_the_other |
-| boring_48_change2_buffer_empty_triggers_winddown_and_counters | Portfolio 14 OthersInTheMarket; story a_bad_market_stays_alone |
-| boring_49_change2_buffer_charge_repays_front_and_orphan_sweep | Portfolio 8 MarketMoney, PotPayout, Resolve.Effect, CloseMkt.Allowed; stories insurance_lends_to_a_winner, an_empty_market_ends |
-| boring_50_change4_cross_market_default_blocked_by_keeper_refresh | Portfolio 3, 8, Headline BufferPaysOnlyPriceRisk; story two_losses_and_one_purse. BETTER than before: without a keeper the old Core let the buffer pay $46 here, the new one nothing |
-| boring_51_change4_keeper_refresh_window_4_5_vs_6_7_moves | CreateMarket.MarginCoversFiveMoves, Headline MarginCoversMoves; story five_moves_without_a_keeper |
-| boring_52_change3_k_scale_eliminates_reduced_side_bleed | Portfolio 3 BooksOnlyTheResults (rounding below 0.000001 per position) |
-| boring_53_issue20_k200_spread_decoupling | Trade Fits (the band is im - mm, not the step) |
+| boring_48_change2_buffer_empty_triggers_winddown_and_counters | Portfolio.OthersInTheMarket; story a_bad_market_stays_alone |
+| boring_49_change2_buffer_charge_repays_front_and_orphan_sweep | Portfolio.MarketMoney, PotPayout, Resolve.Effect, CloseMkt.Allowed; stories insurance_lends_to_a_winner, an_empty_market_ends |
+| boring_50_change4_cross_market_default_blocked_by_keeper_refresh | Portfolio.BooksOnlyTheResults, Portfolio.MarketMoney, Headline.BufferPaysOnlyPriceRisk; story two_losses_and_one_purse. BETTER than before: without a keeper the old Core let the buffer pay $46 here, the new one nothing |
+| boring_51_change4_keeper_refresh_window_4_5_vs_6_7_moves | CreateMarket.MarginCoversFiveMoves, Headline.MarginCoversMoves; story five_moves_without_a_keeper |
+| boring_52_change3_k_scale_eliminates_reduced_side_bleed | Portfolio.BooksOnlyTheResults (rounding below 0.000001 per position) |
+| boring_53_issue20_k200_spread_decoupling | Trade.OnlyWhatFits (the band is im - mm, not the step) |
 | boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl | Resolve.Effect; lending: story insurance_lends_to_a_winner |
-| boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy | ClearPosition 1: only a settled position is closed, it never writes off. Op 12 settles all markets of the portfolio in one call. A gain that its losers have not paid does not count: the open question of one_side_of_a_hedge_before_the_loser_pays |
-| boring_62_post_adl_margin_accuracy_and_bleed_bound | Portfolio 14 (CutTooFar), 3 BooksOnlyTheResults |
-| boring_72_lane_a_core_56_fixes | (A) WithdrawCollateral.Allowed (`Settled` compares both margins). (B) NOT COVERED, item 10 of #56 is back: sentence 14 of Portfolio allows it; story a_broke_side_without_the_other. (C) Trade 14 (what the matcher is told), stories of Op 23 |
-| boring_80_two_bankrupt_legs_winddown_exit | Portfolio 12, 16 (several broke positions, also in a market that winds down) |
+| boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy | ClearPosition.OnlyDeadOrWindingDown: only a settled position is closed, it never writes off. Op 12 settles all markets of the portfolio in one call. A gain that its losers have not paid does not count: the open question of one_side_of_a_hedge_before_the_loser_pays |
+| boring_62_post_adl_margin_accuracy_and_bleed_bound | Portfolio.OthersInTheMarket (CutTooFar), Portfolio.BooksOnlyTheResults |
+| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) NOT COVERED, item 10 of #56 is back: Portfolio.OthersInTheMarket allows it; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
+| boring_80_two_bankrupt_legs_winddown_exit | Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions, also in a market that winds down); story two_broke_positions_in_one_call |
 | boring_95_op17_resolved_exit_game_contention | ClaimCall.Works, PaidOnce, KeepsCovered; story a_shortfall_is_shared |
 | boring_96_issue192_cap0_dust_clear_at_max_oi | ClearPosition.OnlyDeadOrWindingDown, ItWorks |
-| boring_97_issue236_adl_counterparty_dust_full_close | Trade 10 OthersKeepTheirs, 11; ClearPosition.ItWorks. CHANGED: a dead position is cleared by Op 13, not inside the trade |
+| boring_97_issue236_adl_counterparty_dust_full_close | Trade.OthersKeepTheirs, Trade.NothingElseChanges; ClearPosition.ItWorks. CHANGED: a dead position is cleared by Op 13, not inside the trade |
+
+## Tests written after a real bug: what fails if it comes back
+
+"Sentence" means that the proof would not go through. The numbers are those in the old tests.
+
+| bug | what went wrong | what fails now |
+|---|---|---|
+| mainnet (test 15) | a closed portfolio was used again in the same transaction | story closed_and_used_again_in_one_transaction |
+| #235 | an account that is too short crashed the program | story accounts_of_a_wrong_length (it already found the spike of Op 11 taking a DEX of 81 bytes). Core only; the Vault part waits |
+| #265 | one side of a healthy hedge was taken over | NOT YET: takeover story, tests 4 and 5 of tests-at-the-switch.md. Its second half too: a gain at an old price does not hold a takeover off |
+| #336 | others paid for a loss that the owner's gains cover | story one_side_of_a_hedge. If the losers have not paid yet, it still happens: record one_side_of_a_hedge_before_the_loser_pays, the user decides. "Taken over in time" is NOT YET: takeover story |
+| #338 | the healthy side of a hedge was taken over | NOT YET: takeover story, the healthy side is refused and the losing side is taken |
+| #342 | a gain that the losers have paid in did not count for opening | story an_unpaid_gain_opens_a_position; Trade.MoreNeedsAll. The part with the old price is open, its test stays |
+| #366 | a bad market took margin of an honest one | story a_bad_market_stays_alone; Portfolio.LocksAreSeparate, Portfolio.HealthyKeepsItsLock |
+| #56, item 9 | money was withdrawn against an initial margin that was too low | sentence Withdraw.OnlyIf (`Settled` compares both margins); no story |
+| #56, item 10 | closing a dead position ended a healthy market | IT IS BACK. The record a_broke_side_without_the_other fails when it is repaired, and then demands ACTIVE |
+| #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; NOT YET: story of Op 23 |
+| #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
+| #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; NOT YET: a story, see "Still needed" |
+| #107 | the fee of a partial takeover left the rest unhealthy | NOT YET: takeover story, after a part the lock is full |
+| PR 8 | a broke trader left through a trade or a refresh | sentences Portfolio.BrokeIsRefused, Trade.NoHiddenLoss; story a_bad_market_stays_alone (the refresh) |
+| PR 9, #100 | a trade closed more than the trader had | sentence Trade.OnlyWhatFits |
+| #110, #109 | two broke positions, or numbers too large, blocked the closing | sentence Portfolio.OneOfThemWorks; story two_broke_positions_in_one_call |
+| #113 | many small broke positions drained the insurance | sentence Headline.InsuranceFallsOnlyByItsKey; story five_moves_without_a_keeper (the margin) |
+| #122 | a winner was paid before the shortfall was shared | sentence Portfolio.GainsPaidOrKept; story a_shortfall_is_shared |
+| #124 | a late price took funding for too many slots | sentence Price.Works; story funding_goes_both_ways |
+| #126 | a far price took margin out | sentence Trade.MoreNeedsAll; story a_far_price_moves_no_margin |
+| #20 | the band for prices depended on the price step | sentence Trade.OnlyWhatFits; story a_way_out_inside_the_band |
+| #24 | a resolved market still counted lent insurance | sentence Resolve.ResolveCall.Effect; no story |
+| #25.2 | a loss was written off while a gain elsewhere was not booked | sentence ClearPosition.ClosesOnePosition (Op 13 never writes off); for Op 12 see #336 |
+
+## Still needed
+
+Parts of the 38 tests, and of the real bugs, that no proved promise and no story covers today. Each line has to go before its test does.
+
+| part | from test | waits for |
+|---|---|---|
+| a position worth nothing does not end a market with money in the buffer | 72 (B) | the decision about Portfolio.OthersInTheMarket |
+| what the matcher is told: an old price, a cut side | 72 (C) | Op 23 |
+| the exit far from the mark through a limit order | 25 | Op 23 |
+| full close against dust of the other trader, and that trader opens again after Op 13 | 97 | the real row of Op 11 |
+| the premium of one trade moves the funding only for the slots it is remembered | 37 | the new oracle adapter |
+| takeover on the first slot, before anybody is broke | 20 | Op 12, mode 1 |
+| linked orders | 30 (part 4), 44 | LimitBook (wrecord) |
+| the parts about the insurance pool and the reward program | 16 (d, g), 17, 30 (part 8), 44 | those programs on the new Core |
+| all sentences of Trade | 02 to 07, 10, 16, 18, 20, 23, 30, 38, 53, 97 | the proofs of text v10 on the real row |
 
 ## Something real stays: becomes a story or a spot check
 
@@ -73,7 +121,7 @@ Found by that reading: item 10 of #56 is back in the new Core (test 72). See the
 |---|---|
 | boring_12_matcher_amm_single_signer_fills | Op 23 with the real PropAmm: story a_prop_amm_fills_at_its_price |
 | boring_15_security_revival_and_dirty_init_regressions | real bug on mainnet: close, refund and use again in one transaction. ClosePfl.Effect speaks of one instruction. WRITTEN: closed_and_used_again_in_one_transaction |
-| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | InitDex.AtCanonical, InitPool. SOL sent to the vault address before InitDex is a case of the real runtime. WRITTEN: sol_waits_at_the_address_of_the_vault |
+| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | InitDex.Works, InitPool. SOL sent to the vault address before InitDex is a case of the real runtime. WRITTEN: sol_waits_at_the_address_of_the_vault |
 | boring_99_issue235_short_account_guards | accounts of length 0, 1, 7, 8 and one byte too short, on the real runtime: one spot check for the Core operations. WRITTEN: accounts_of_a_wrong_length |
 
 ## Go when the takeover stories run (Op 12, mode 1)
@@ -83,16 +131,16 @@ Found by that reading: item 10 of #56 is back in the new Core (test 72). See the
 | boring_08_partial_and_full_liquidation | the takeover text; story a_takeover_in_two_parts |
 | boring_09_liquidation_takeover_vault_style | the takeover text; story a_takeover_in_two_parts |
 | boring_21_issue107_partial_liq_post_fee_solvency | the takeover text: what is left is healthy |
-| boring_24_issue113_windowed_ins_draw_and_5slot_censorship | CreateMarket.MarginCoversFiveMoves, Headline Outlasts; the takeover part: the takeover text |
+| boring_24_issue113_windowed_ins_draw_and_5slot_censorship | CreateMarket.MarginCoversFiveMoves, Headline.Outlasts; the takeover part: the takeover text |
 | boring_101_issue265_cross_portfolio_liquidation_health | real bug #265: tests 4 and 5 of tests-at-the-switch.md |
 | boring_102_issue336_near_bankrupt_leg_is_taken_over_in_time | real bug #336: a position with too little of its own is taken over in time |
 | boring_103_issue338_rejects_healthy_hedge_takeover | real bug #338: the healthy side of a hedge is not taken over |
 
-## Behaviour is different on purpose
+## Open, the user is asked: the test stays
 
-| test | covered by, or what stays |
+| test | why |
 |---|---|
-| boring_stale_sibling_gain_not_credited_342 | the old Core counts no gain of a market with an old price, the new text (credit) counts it on purpose |
+| boring_stale_sibling_gain_not_credited_342 | does a gain count for opening if its market's price is old? The old Core says no (`creditedLegPnl_stale`), the text v10 (credit) says yes |
 
 ## Insurance: a few spot checks stay, the rest goes when the new program is in
 
@@ -175,8 +223,8 @@ Found by that reading: item 10 of #56 is back in the new Core (test 72). See the
 | boring_39_bounty5_dumb_operator_isolation | - |
 | boring_40_issue13_and_full_audit_regressions | - |
 | boring_42_issue14_oracle_amm_non_reducing_clamp_fail_closed | - |
-| boring_43_clean_room_defensive_audit_regressions | its Core part: Trade 10 OthersKeepTheirs |
-| boring_47_change2_buffer_absorbs_bad_debt_and_keeps_trading | its Core part: Portfolio 8, 14; story the_buffer_pays |
+| boring_43_clean_room_defensive_audit_regressions | its Core part: Trade.OthersKeepTheirs |
+| boring_47_change2_buffer_absorbs_bad_debt_and_keeps_trading | its Core part: Portfolio.MarketMoney, Portfolio.OthersInTheMarket; story the_buffer_pays |
 | boring_54_amm_open_cap_decoupled_and_unbanded_reduce_only | - |
 | boring_58_issue30_oracle_amm_rejects_attacker_portfolio_op22 | - |
 | companion_vault_fresh_receipt_signer | - |
@@ -202,15 +250,15 @@ Found by that reading: item 10 of #56 is back in the new Core (test 72). See the
 | 3, 4 cross margin | stories a_hedge_over_two_markets, a_bad_market_stays_alone |
 | 5 attacks | Price.Allowed; story one_wrong_account. A token program that does nothing (noop.so): WRITTEN, a_token_program_that_does_nothing |
 | 6 wind-down | story a_dead_price_ends_the_market; ClosePfl, CloseMkt |
-| 7 composability | Trade Fits, marginFor (least margin), PotPayout |
+| 7 composability | Trade.OnlyWhatFits, marginFor (least margin), PotPayout |
 | 8 random steps | open: a random walk over the new World, checked with World::check after each step, would be worth keeping |
 | 9 Vault, adapter, reward through CPI | waits for the user (Vault); Reward keeps its spot checks |
 | 10 liquidation | takeover stories |
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
 | 12 list of the boring tests | goes |
 | 13 reward with eight markets | Reward spot checks |
-| 14 PropAmm, evil_matcher.so | stories of Op 23; Trade 15 OnlyGoodAnswers. evil_matcher.so stays as it is |
-| 15 flip, Vault | Trade 2; the Vault part waits for the user |
+| 14 PropAmm, evil_matcher.so | stories of Op 23; Trade.OnlyGoodAnswers. evil_matcher.so stays as it is |
+| 15 flip, Vault | Trade.PositionsMove; the Vault part waits for the user |
 | 16 red team | Portfolio, Trade; to be compared case by case |
 | 17 repeated accounts, random steps over all programs | repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
 
