@@ -81,8 +81,8 @@ structure Purse where
   Scalar.require (0 < o.qty) PErr.invalidParams
   let s := split o.qty heldShort heldLong
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
-  let far : Bool := maxGap < excess price t.mark + excess t.mark price
-  Scalar.require (s.closes = o.qty || !far) PErr.execPriceClamp
+  let near : Bool := excess price t.mark + excess t.mark price ≤ maxGap
+  Scalar.require (s.closes = o.qty || near) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
   -- Both losses are booked first, then both gains.
   let (pool, x, y, debtA, debtB) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k)
@@ -101,8 +101,10 @@ structure Purse where
   let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
   let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
   let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
-  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0 || (far && z.buyerGets < z.buyerPays)⟩),
-    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 || (far && z.sellerGets < z.sellerPays)⟩))
+  let needsA := s.charged true != 0 || !(near || z.buyerPays ≤ z.buyerGets)
+  let needsB := s.charged false != 0 || !(near || z.sellerPays ≤ z.sellerGets)
+  return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, needsA⟩),
+    (b, ⟨debtB, freedB, z.sellerGets, z.sellerPays, needsB⟩))
 
 /-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
     records. -/

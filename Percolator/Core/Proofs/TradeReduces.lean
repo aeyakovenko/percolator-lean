@@ -480,7 +480,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
     ⟨debtB, freedB, money'.sellerGets, money'.sellerPays, (decide (maxGap < Impl.Settle.excess (price') t.mark +
       Impl.Settle.excess t.mark (price')) && decide (money'.sellerGets < money'.sellerPays))⟩,
     ?_, redA, redB, by dsimp only; omega⟩
-  simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   rw [hP]
   exact ⟨heldShort, h1, heldLong, h2, (), c1, maxGap, h12, (), by rw [decide_eq_true closes]; rfl,
     (), by rw [decide_eq_true opens]; rfl, _, g3, _, g4, _, g5, value, h6, (),

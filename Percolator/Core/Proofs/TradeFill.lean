@@ -92,6 +92,16 @@ def Far (t : Terms) (price : UInt64) : Prop :=
 
 instance (t : Terms) (price : UInt64) : Decidable (Far t price) := by unfold Far; infer_instance
 
+/-- The proofs speak of a price that is far from the mark, the program of one that is near. -/
+theorem near_eq (a b gap : UInt64) : decide (a + b ≤ gap) = !decide (gap < a + b) := by
+  rw [← decide_not]
+  exact decide_eq_decide.mpr UInt64.not_lt.symm
+
+theorem dear_eq (far : Bool) (pays gets : UInt64) :
+    (!(!far || decide (pays ≤ gets))) = (far && decide (gets < pays)) := by
+  rw [Bool.not_or, Bool.not_not, ← decide_not]
+  exact congrArg _ (decide_eq_decide.mpr UInt64.not_le)
+
 /-- Everything that an accepted fill did, part by part. -/
 structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop where
   /-- In contracts: what the buyer was short and the seller long. -/
@@ -129,7 +139,7 @@ structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (t
 
 theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Filled t o m m' a b a' b' ta tb := by
-  simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
+  simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
   obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, ⟨pool, x, y, debtA, debtB⟩, h10,
     ⟨long, sold, bought⟩, h11, ⟨short, covered, shorted⟩, h12, value, h13, _, h14, z, h15, fewer, h16, openLegs, h17,
     ⟨a1, fa⟩, h18, ⟨b1, fb⟩, h19, h⟩ := h

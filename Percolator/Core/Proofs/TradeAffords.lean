@@ -331,7 +331,7 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
       (b', ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 ||
         (decide (maxGap < excess price t.mark + excess t.mark price) && decide (z.sellerGets < z.sellerPays))⟩)) := by
   subst hs hp
-  simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   exact ⟨_, h1, _, h2, (), c1, _, hg, (), c2, (), c3, _, hb, _, hl, _, hr, _, hv, (), c4, _, hm, _, hf, _, ho,
     _, pa, _, pb, rfl⟩
 
