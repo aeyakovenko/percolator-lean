@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.ResolveStep
+import Percolator.Core.Proofs.ClearPositionPromises
 
 /-! # Nobody's money gets stuck: winding down, resolving and claiming -/
 set_option autoImplicit false
@@ -236,5 +237,222 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
   refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩, moved ▸ kept.1, out⟩
   rw [moved, kept.2]
   exact is.2.2.2
+
+/-! ### Op 17: claim -/
+
+theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex vault) (is : MarketOf c pid dex mkt)
+    (resolved : (marketAt c mkt).status = STATUS_RESOLVED) (isP : PortfolioOf c pid dex p)
+    {l : Rec.Leg} (has : l ∈ positions c p) (here : l.market = mkt) (flat : l.side = SIDE_FLAT)
+    (free : l.lockedMm = 0) :
+    ∃ d : ClaimCall, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧
+      MarketOf d.after pid dex mkt ∧ (marketAt d.after mkt).status = STATUS_RESOLVED ∧
+      PortfolioOf d.after pid dex p ∧ (∀ x ∈ positions d.after p, x.market ≠ mkt) ∧
+      ∀ k, k ≠ mkt → k ≠ p → d.after.acctOrEmpty k = c.acctOrEmpty k := by
+  obtain ⟨j, small, rfl, used⟩ : ∃ j < 8, l = positionIn (c.acctOrEmpty p).data j ∧
+      (positionIn (c.acctOrEmpty p).data j).active ≠ 0 := by
+    obtain ⟨mem, used⟩ := List.mem_filter.mp has
+    obtain ⟨j, within, eq⟩ := List.mem_map.mp mem
+    exact ⟨j, List.mem_range.mp within, eq.symm, by rw [eq]; simpa using used⟩
+  have apart : mkt ≠ p := fun e => by
+    have size : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
+    exact size (is.2.1.symm.trans (e ▸ isP).2.1)
+  have shape := r.sane.2.1 p isP
+  have own := shape.2.2.2 _ has
+  have ix1 : byteArrayRead (ByteArray.mk #[IxOp.claimResolved, UInt8.ofNat j]) 1 = UInt8.ofNat j := rfl
+  have fits : AgaveTxBounds c [writable mkt, writable p] [] (ByteArray.mk #[IxOp.claimResolved, UInt8.ofNat j]) :=
+    setup (pid := pid) r.sizes (by simp) (by simp [ByteArray.size]) (by simpa [writable] using apart)
+  let d : ClaimCall := {
+    c := c, pid := pid, sg := [], ix := ByteArray.mk #[IxOp.claimResolved, UInt8.ofNat j],
+    metas := [writable mkt, writable p], cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none,
+    enough := Nat.le_refl _, fits := fits, opcode := ⟨by simp [ByteArray.size], rfl⟩,
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
+  have index : d.index = j := by
+    change (byteArrayRead (ByteArray.mk #[IxOp.claimResolved, UInt8.ofNat j]) 1).toNat = j
+    rw [ix1]
+    exact UInt8.toNat_ofNat_of_lt' (by change j < 256; omega)
+  have leg : d.leg = positionIn (c.acctOrEmpty p).data j := by
+    change positionIn (c.acctOrEmpty p).data d.index = _
+    rw [index]
+  have gain : (positionIn (c.acctOrEmpty p).data j).posPnl ≤ (marketAt c mkt).totalPosPnl := by
+    have sum := (r.sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.1
+    refine UInt64.le_iff_toNat_le.mpr (Nat.le_trans ?_ sum)
+    have mem : positionIn (c.acctOrEmpty p).data j ∈ (positions c p).filter (·.market = mkt) :=
+      List.mem_filter.mpr ⟨has, by simpa using here⟩
+    have one : ∀ {xs : List Rec.Leg} {x}, x ∈ xs → x.posPnl.toNat ≤ (xs.map (·.posPnl.toNat)).sum := by
+      intro xs x m
+      induction xs with
+      | nil => exact absurd m List.not_mem_nil
+      | cons y ys ih =>
+        rw [List.map_cons, List.sum_cons]
+        rcases List.mem_cons.mp m with rfl | m
+        · exact Nat.le_add_right ..
+        · exact Nat.le_trans (ih m) (Nat.le_add_left ..)
+    simpa [heldIn] using one mem
+  have money := market_money r is
+  have pool : d.pay ≤ (marketAt c mkt).realizedPool.toNat := by
+    unfold ClaimCall.pay
+    change (if (marketAt c mkt).resolvedDen = 0 then 0 else d.leg.posPnl.toNat * (marketAt c mkt).resolvedNum.toNat /
+      (marketAt c mkt).resolvedDen.toNat) ≤ _
+    split
+    · exact Nat.zero_le _
+    · next some =>
+        rw [leg]
+        exact Audit.Resolve.claim_poolCovers _ _ (r.exact.2 mkt is resolved) gain some
+  have two : (marketAt c mkt).realizedPool.toNat + (portfolioAt c p).capital.toNat < most := by
+    have all := r.backed [mkt, p] (by simpa using apart)
+    have m : owedBy c pid dex mkt = (marketAt c mkt).realizedPool.toNat + (marketAt c mkt).insurance.toNat +
+        (marketAt c mkt).rewardAccrued.toNat + (marketAt c mkt).buffer.toNat := ite_eq_left is
+    have q : owedBy c pid dex p = (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat :=
+      (Booked.owedBy_portfolio isP).trans (ite_eq_left rfl)
+    simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, m, q] at all
+    have few := r.few
+    omega
+  have livesM := r.sane.2.2.2 mkt (.inl is)
+  have livesP := r.sane.2.2.2 p (.inr isP)
+  have record : Audit.Resolve.MarketAt d.mkt.old d.pid := ⟨livesM, is.1, is.2.1, is.2.2.1⟩
+  have pRecord : Audit.Resolve.PortfolioAt d.pfl.old d.pid := ⟨livesP, isP.1, isP.2.1, isP.2.2.1⟩
+  have up : d.mkt.writable ∧ d.pfl.writable := by
+    change metaIsWritable [writable mkt, writable p] mkt = true ∧ metaIsWritable [writable mkt, writable p] p = true
+    simp [metaIsWritable, writable]
+  have distinct : d.Distinct := by
+    change [mkt, p].Nodup
+    simpa using apart
+  have capital : Fits (d.pfl.before.capital.toNat + d.pay) := by
+    change (portfolioAt c p).capital.toNat + d.pay < 2 ^ 64
+    unfold most at two
+    omega
+  have roomy : d.paid.totalPosPnl = 0 → Room d.paid := fun _ => by
+    refine room (Nat.lt_of_le_of_lt ?_ money)
+    have le : UInt64.ofNat d.pay ≤ (marketAt c mkt).realizedPool := by
+      refine UInt64.le_iff_toNat_le.mpr ?_
+      rw [UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt pool (UInt64.toNat_lt _))]
+      exact pool
+    have less : d.paid.realizedPool.toNat ≤ (marketAt c mkt).realizedPool.toNat := by
+      change ((marketAt c mkt).realizedPool - UInt64.ofNat d.pay).toNat ≤ _
+      rw [UInt64.toNat_sub_of_le _ _ le]
+      exact Nat.sub_le ..
+    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right less _) _) _
+  have inRange : d.index < MAX_LEGS.toNat := by
+    rw [index]
+    exact small
+  have legUsed : d.leg.active ≠ 0 := by
+    rw [leg]
+    exact used
+  have legHere : d.leg.market = d.mkt.key := by
+    rw [leg]
+    exact here
+  have legFlat : d.leg.side = SIDE_FLAT := by
+    rw [leg]
+    exact flat
+  have legEmpty : d.leg.rawBasis = 0 := by
+    rw [leg]
+    exact (own.2.2.2.2.1).mp flat
+  have legFree : d.leg.lockedMm = 0 := by
+    rw [leg]
+    exact free
+  have legGain : d.leg.posPnl ≤ d.mkt.before.totalPosPnl := by
+    rw [leg]
+    exact gain
+  have ok : d.ok := Audit.Resolve.claim_works d ⟨rfl, distinct, rfl, up.1, up.2, record, pRecord,
+    (isP.2.2.2.trans is.2.2.2.symm), resolved, inRange, legUsed, legHere, legFlat, legEmpty, legFree, pool,
+    legGain, capital, roomy⟩
+  obtain ⟨pflNow, mktNow, taken, others, mktData, pflData, mktRec, pflRec, only⟩ := Audit.Resolve.claim_effect d ok
+  have out : ∀ k, k ≠ mkt → k ≠ p → d.after.acctOrEmpty k = c.acctOrEmpty k := fun k a b =>
+    d.after_of_onlyChanges ok only fun h => by
+      rcases List.mem_cons.mp h with h | h
+      · exact a h
+      · exact b (List.mem_singleton.mp h)
+  have ready : Ready d.after pid dex vault := by
+    refine r.step (mine := [mkt, p]) (by simpa using apart) (fun k m => ?_) (fun k out' => ?_) (fun k m => ?_)
+      (Proofs.Resolve.claim_keepsSane d ok dex r.sane) (Exact.claim_keeps d ok dex r.sane r.exact)
+      (by
+        have booked := Audit.Resolve.claim_money d ok vault
+        rwa [show d.mkt.before.dex = dex from is.2.2.2] at booked)
+    · rcases List.mem_cons.mp m with rfl | m
+      · exact .inl is
+      · exact .inr (List.mem_singleton.mp m ▸ isP)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out'
+      exact out k out'.1 out'.2
+    · rcases List.mem_cons.mp m with rfl | m
+      · exact mktData.2.2
+      · rw [List.mem_singleton.mp m]
+        exact pflData.2.2
+  have moved : marketAt d.after mkt = settled d.paid := mktNow
+  have kept : (settled d.paid).status = STATUS_RESOLVED ∧ (settled d.paid).dex = (marketAt c mkt).dex := by
+    unfold settled handOn ClaimCall.paid
+    split <;> (try split) <;> exact ⟨resolved, rfl⟩
+  have newP : PortfolioOf d.after pid dex p := by
+    refine ⟨pflRec.2.1, pflRec.2.2.1, pflRec.2.2.2, ?_⟩
+    change d.pfl.after.dex = dex
+    rw [pflNow]
+    exact isP.2.2.2
+  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨mktRec.2.1, mktRec.2.2.1, mktRec.2.2.2, ?_⟩, moved ▸ kept.1, newP, ?_, out⟩
+  · rw [moved, kept.2]
+    exact is.2.2.2
+  intro x mx eq
+  obtain ⟨mem, live⟩ := List.mem_filter.mp mx
+  obtain ⟨i, within, rfl⟩ := List.mem_map.mp mem
+  have within := List.mem_range.mp within
+  by_cases mine : i = j
+  · have now : positionIn (d.after.acctOrEmpty p).data i = noPosition := mine ▸ index ▸ taken
+    rw [now] at live
+    exact absurd live (by decide)
+  have same : positionIn (d.after.acctOrEmpty p).data i = positionIn (c.acctOrEmpty p).data i :=
+    others i within (index ▸ mine)
+  rw [same] at live eq
+  have there : positionIn (c.acctOrEmpty p).data i ∈ positions c p :=
+    List.mem_filter.mpr ⟨List.mem_map.mpr ⟨i, List.mem_range.mpr within, rfl⟩, live⟩
+  have numbers : (positionIn (c.acctOrEmpty p).data i).marketId = (positionIn (c.acctOrEmpty p).data j).marketId := by
+    rw [(shape.2.2.2 _ there).2.1, own.2.1, eq, here]
+  exact mine (Proofs.ClearPosition.one_place shape.2.2.1 within small (by simpa using live) used numbers)
+
+/-- Every holder claims, one after the other. -/
+theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chain}, Ready c pid dex vault →
+    MarketOf c pid dex mkt → (marketAt c mkt).status = STATUS_RESOLVED →
+    (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ todo) →
+    (∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = mkt → l.side = SIDE_FLAT ∧ l.lockedMm = 0) →
+    ∃ n c', n ≤ todo.length ∧ Unsigned pid c n c' ∧ MarketOf c' pid dex mkt ∧
+      (marketAt c' mkt).status = STATUS_RESOLVED ∧
+      ∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt := by
+  intro todo
+  induction todo with
+  | nil =>
+    intro c _ is resolved covered _
+    exact ⟨0, c, Nat.le_refl _, .done c, is, resolved, fun p isP l has here =>
+      absurd (covered p isP ⟨l, has, here⟩) List.not_mem_nil⟩
+  | cons p rest ih =>
+    intro c r is resolved covered closed
+    by_cases holds : PortfolioOf c pid dex p ∧ ∃ l ∈ positions c p, l.market = mkt
+    · obtain ⟨isP, l, has, here⟩ := holds
+      obtain ⟨flat, free⟩ := closed p isP l has here
+      obtain ⟨d, rfl, rfl, nobody, ok, ready, is', resolved', newP, gone, out⟩ :=
+        claim r is resolved isP has here flat free
+      have other : ∀ q, q ≠ p → PortfolioOf d.after d.pid dex q →
+          PortfolioOf d.c d.pid dex q ∧ positions d.after q = positions d.c q := by
+        intro q ne isQ
+        have notM : q ≠ mkt := fun e => by
+          have size : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
+          exact size (is'.2.1.symm.trans (e ▸ isQ).2.1)
+        have same := out q notM ne
+        refine ⟨?_, by unfold positions; rw [same]⟩
+        unfold PortfolioOf portfolioAt at isQ ⊢
+        rwa [same] at isQ
+      obtain ⟨n, c', le, run, done⟩ := ih ready is' resolved' (fun q isQ ⟨x, hx, ex⟩ => by
+          by_cases e : q = p
+          · exact absurd ex (gone x (e ▸ hx))
+          obtain ⟨old, same⟩ := other q e isQ
+          exact (List.mem_cons.mp (covered q old ⟨x, same ▸ hx, ex⟩)).resolve_left e)
+        (fun q isQ x hx ex => by
+          by_cases e : q = p
+          · exact absurd ex (gone x (e ▸ hx))
+          obtain ⟨old, same⟩ := other q e isQ
+          exact closed q old x (same ▸ hx) ex)
+      exact ⟨n + 1, c', Nat.succ_le_succ le,
+        of_call (Percolator.Core.routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) d
+          nobody ok run, done⟩
+    · obtain ⟨n, c', le, run, done⟩ := ih r is resolved (fun q isQ some => by
+          refine (List.mem_cons.mp (covered q isQ some)).resolve_left fun e => ?_
+          exact holds ⟨e ▸ isQ, e ▸ some⟩) closed
+      exact ⟨n, c', Nat.le_succ_of_le le, run, done⟩
 
 end Percolator.Core.Proofs.Exit
