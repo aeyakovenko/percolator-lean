@@ -1,7 +1,7 @@
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TokenWords
 import LeanSVM.Verify.PromiseWords
-import Percolator.Core.Records
+import Percolator.Records
 
 /-!
 # Paying into and out of the dex vault

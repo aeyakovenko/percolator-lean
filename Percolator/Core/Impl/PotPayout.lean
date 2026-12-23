@@ -4,7 +4,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
-import Percolator.Core.Records
+import Percolator.Records
 
 /-!
 # Core Op 9 `WithdrawInsurance` and Op 25 `WithdrawBuffer`: the key of a pot takes money out of it
@@ -18,7 +18,7 @@ namespace Percolator.Core.Impl.PotPayout
 open LeanSVM LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.VerifiedCpiHandler
 open Percolator
-open Percolator.Core.Rec (Dex Market)
+open Percolator.Rec (Dex Market)
 
 accounts PotPayout := dex, mkt, auth, dest, mint, vault, token
 

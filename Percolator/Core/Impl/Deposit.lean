@@ -4,7 +4,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
-import Percolator.Core.Records
+import Percolator.Records
 
 /-!
 # Core Ops 6, 8 and 24: somebody pays into a portfolio, or into a pot of a market
@@ -18,7 +18,7 @@ namespace Percolator.Core.Impl.Deposit
 open LeanSVM LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open Percolator
-open Percolator.Core.Rec (Dex Market Portfolio)
+open Percolator.Rec (Dex Market Portfolio)
 
 accounts Deposit := dex, goal, payer, source, mint, vault, token
 

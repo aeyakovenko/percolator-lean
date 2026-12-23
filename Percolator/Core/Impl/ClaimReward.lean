@@ -13,7 +13,7 @@ namespace Percolator.Core.Impl.ClaimReward
 open LeanSVM LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.VerifiedCpiHandler
 open Percolator
-open Percolator.Core.Rec (Dex Market)
+open Percolator.Rec (Dex Market)
 open Percolator.Core.Impl.PotPayout
 
 accounts Claim := dex, mkt, auth, mint, vault, dest, token
