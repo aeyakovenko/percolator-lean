@@ -50,6 +50,6 @@ def rows : OpcodeRows :=
 def program (input : Ptr) : SolanaM Unit :=
   unroll_entry (dispatchRows rows Err.invalidInstructionData input)
 
-def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState := SolanaM.runEntry (program input) s
+def runProgram (input : Ptr) (s : SvmState) : UInt64 × SvmState := SolanaM.runEntry (program input) s
 
 end Percolator.Core
