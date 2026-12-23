@@ -15,8 +15,14 @@ import Percolator.Incentives.Proofs.Submit
 import Percolator.Incentives.Proofs.VetoAdd
 import Percolator.Incentives.Proofs.VetoRate
 import Percolator.Incentives.Proofs.VetoWeight
+import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Proofs.CloseRun
+import Percolator.Insurance.Proofs.DepositAllowed
+import Percolator.Insurance.Proofs.ForfeitRun
+import Percolator.Insurance.Proofs.RequestRun
+import Percolator.Matchers.Proofs.LimitFill
 import Percolator.Matchers.Proofs.LimitQuote
+import Percolator.Matchers.Proofs.PropAmmInit
 import Percolator.Matchers.Proofs.PropAmmQuoteLoop
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.Matchers.Proofs.PropAmmUpdate
@@ -142,12 +148,27 @@ theorem incentivesOps : IncentivesOps where
 
 /-- InsuranceModule. The other operations are not a `Handler` yet. -/
 structure InsuranceOps : Prop where
+  /-- 1 -/
+  deposit (now : UInt64) : (InsuranceModule.deposit now).IgnoresBehind
   /-- 3 -/
   closeReceipt (now : UInt64) : (InsuranceModule.closeReceipt now).IgnoresBehind
+  /-- 4 -/
+  request (now : UInt64) : (InsuranceModule.request now).IgnoresBehind
+  /-- 5 -/
+  cancel (now : UInt64) : (InsuranceModule.cancel now).IgnoresBehind
+  /-- 6 -/
+  forfeit (now : UInt64) : (InsuranceModule.forfeit now).IgnoresBehind
 
 theorem insuranceOps : InsuranceOps where
+  deposit :=
+    fun now => (InsuranceModule.deposit now).behind_ignored (Insurance.Proofs.DepositAllowed.bounded now)
   closeReceipt :=
     fun now => (InsuranceModule.closeReceipt now).behind_ignored (Insurance.Proofs.CloseRun.close_bounded now)
+  request :=
+    fun now => (InsuranceModule.request now).behind_ignored (Insurance.Proofs.RequestRun.request_bounded now)
+  cancel := fun now => (InsuranceModule.cancel now).behind_ignored (Insurance.Proofs.CancelRun.cancel_bounded now)
+  forfeit :=
+    fun now => (InsuranceModule.forfeit now).behind_ignored (Insurance.Proofs.ForfeitRun.forfeit_bounded now)
 
 /-- EwmaOracle: one handler for each price source. `Init` is not a `Handler` yet. -/
 structure EwmaOps : Prop where
