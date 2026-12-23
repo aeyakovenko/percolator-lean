@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.Kept
+import Percolator.Core.Proofs.History
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.PayIn
@@ -446,5 +447,35 @@ theorem closeMarket_kept (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) (lent : d.mkt
   · subst dest
     exact .paid paid (sum ▸ Nat.le_add_right ..)
   exact .same (d.after_of_onlyChanges ok only (by simp [mine, dest]))
+
+/-! ### Closed records leave nothing behind -/
+
+theorem closePortfolio_noRemains (d : Audit.OwnerOps.ClosePfl) (ok : d.ok) : NoRemains d.c d.committed := by
+  obtain ⟨-, -, -, -, -, -, was, -⟩ := Audit.OwnerOps.portfolio_onlyIf d ok
+  obtain ⟨closed, -, sum, only⟩ := Audit.OwnerOps.portfolio_closed d ok
+  have funded : (d.c.acctOrEmpty d.pfl.key).lamports ≠ 0 := was.1
+  refine noRemains_of d ok only fun k member => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact .inr closed.2.1
+  · refine .inl fun zero => funded (UInt64.toNat_inj.mp ?_)
+    rw [zero] at sum
+    change 0 = _ at sum
+    change _ = 0
+    omega
+
+theorem closeMarket_noRemains (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) : NoRemains d.c d.committed := by
+  obtain ⟨-, -, -, -, -, was, -⟩ := Audit.OwnerOps.market_onlyIf d ok
+  obtain ⟨closed, -, sum, only⟩ := Audit.OwnerOps.market_closed d ok
+  have funded : (d.c.acctOrEmpty d.mkt.key).lamports ≠ 0 := was.1
+  refine noRemains_of d ok only fun k member => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact .inr closed.2.1
+  · refine .inl fun zero => funded (UInt64.toNat_inj.mp ?_)
+    rw [zero] at sum
+    change 0 = _ at sum
+    change _ = 0
+    omega
 
 end Percolator.Core.Proofs.Never

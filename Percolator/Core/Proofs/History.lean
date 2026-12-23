@@ -208,7 +208,8 @@ private theorem removed (c c' : Chain) (k : Pubkey) :
       exact .inl (by simp [Chain.acctOrEmpty, kept, get])
 
 private theorem record_sizes : PflOff.size.toNat ≠ 0 ∧ 165 ≠ PflOff.size.toNat ∧
-    Rec.Portfolio.marker = MAGIC_PORTFOLIO ∧ PflOff.size.toNat ≠ Market.size.toNat ∧ Dex.size.toNat ≠ Market.size.toNat ∧
+    Rec.Portfolio.marker = MAGIC_PORTFOLIO ∧ PflOff.size.toNat ≠ Market.size.toNat ∧
+    Dex.size.toNat ≠ Market.size.toNat ∧
     Dex.size.toNat ≠ PflOff.size.toNat ∧ Market.size.toNat ≠ 0 ∧ 165 ≠ Market.size.toNat ∧
     165 ≠ Dex.size.toNat ∧ Rec.Market.size = Market.size ∧ Rec.Market.marker = MAGIC_MARKET := by decide
 
@@ -321,6 +322,32 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
       exact .inr (mine.symm.trans opened ▸ named)
     | dex _ post _ _ _ _ => exact absurd (post.2.symm.trans long) dexPfl
     | token _ post _ => exact absurd (post.2.symm.trans long) tokenPfl
+
+/-! ### From the chain after a call to the chain of the history
+
+The lemmas speak of `d.after`, where the accounts that the call emptied are gone already. A history goes on from
+`d.committed`, and removes them in a step of its own. -/
+
+theorem step_of_call {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    {pid dex : Pubkey} {sg : List Pubkey} (kept : Kept pid dex sg d.c d.after) (clean : NoRemains d.c d.committed)
+    (named : LiveDex d.c pid dex) : Step pid d.c d.committed := by
+  rw [d.after_eq ok] at kept
+  exact step_of_kept kept clean named
+
+/-- An account that the call changes keeps SOL, or is emptied. -/
+theorem noRemains_of {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    {keys : List Pubkey} (only : d.OnlyChanges keys) (each : ∀ k ∈ keys,
+      (d.after.acctOrEmpty k).lamports ≠ 0 ∨ (d.committed.acctOrEmpty k).data.size = 0) :
+    NoRemains d.c d.committed := by
+  intro k none
+  by_cases member : k ∈ keys
+  · refine .inr ((each k member).resolve_left fun funded => funded ?_)
+    rw [d.after_eq ok]
+    rcases removed d.c d.committed k with same | gone
+    · rw [same, none]
+    · exact gone.1
+  · rw [only k member]
+    exact .inl ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ### Histories -/
 
