@@ -32,14 +32,24 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
     Numbered c' dep.progId ∧ Inv c' ∧ ∀ dex, Positions.Sane c' dep.progId dex := by
   have next : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Numbered b dep.progId := by
     intro a b numbered step
-    refine ⟨fun d k is => ?_, fun d k is =>
+    have dex : ∀ d, DexOf b dep.progId d → (b.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow b d).nextMarketId ≠ 0 := by
+      intro d is
+      refine (step.fresh d is).elim (fun was => ?_) id
+      have old := numbered.dexes d was
+      obtain ⟨now, up⟩ := step.dexes d ⟨was, old.1⟩
+      refine ⟨now.2, fun zero => old.2 ?_⟩
+      rw [zero] at up
+      exact UInt64.le_zero_iff.mp up
+    refine ⟨dex, fun d k is => ?_, fun d k is =>
       (step.dexes d ((step.portfolios d k is).elim (numbered.portfolios d k) id)).1⟩
-    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, _, below⟩
-    · obtain ⟨live, below⟩ := numbered.markets d k was
+    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, above, below⟩
+    · obtain ⟨live, below, named⟩ := numbered.markets d k was
       obtain ⟨now, up⟩ := step.dexes d live
       rw [counters_number rules]
-      exact ⟨now, UInt64.lt_of_lt_of_le below up⟩
-    · exact ⟨(step.dexes d live).1, below⟩
+      exact ⟨now, UInt64.lt_of_lt_of_le below up, named⟩
+    · refine ⟨(step.dexes d live).1, below, fun zero => (numbered.dexes d live.1).2 ?_⟩
+      rw [zero] at above
+      exact UInt64.le_zero_iff.mp above
   have ours : dep.progId ≠ Pubkey.zero := reached.2.1
   induction path with
   | nil => exact ⟨numbered, start, sane⟩
@@ -79,7 +89,7 @@ theorem reached_sane (ops : OpsStep) {dep : Deployment} {c : Chain}
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have numbered : Numbered c₀ dep.progId :=
-    ⟨fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
+    ⟨fun d is => absurd is.1 (fresh d), fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
   have sane : ∀ dex, Positions.Sane c₀ dep.progId dex := fun dex =>
     ⟨fun _ _ _ k is => absurd is.1 (fresh k), fun p is => absurd is.1 (fresh p), fun k is => absurd is.1 (fresh k),
       fun k is => absurd (is.elim (·.1) (·.1)) (fresh k)⟩
@@ -107,7 +117,7 @@ theorem reached_numbered (ops : OpsStep) {dep : Deployment} {c : Chain}
 theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
   intro dep d k c c' reached was ⟨between, path⟩ is same
   have numbered := reached_numbered ops reached
-  obtain ⟨live, below⟩ := numbered.markets d k was
+  obtain ⟨live, below, -⟩ := numbered.markets d k was
   let first := marketNow c k
   have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexNow x d).nextMarketId ∧
       (MarketOf x dep.progId d k → OnlyMarketCounters first (marketNow x k) ∨

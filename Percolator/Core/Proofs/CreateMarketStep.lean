@@ -116,6 +116,22 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
     unfold PortfolioOf portfolioAt at *
     rw [rest k dex market] at is
     exact .inl is
+  · intro x is
+    refine .inl ?_
+    by_cases dex : x = d.dex.key
+    · exact dex ▸ was.1
+    obtain ⟨-, -, -, -, dexSize⟩ := accounts d ok x
+    have market : x ≠ d.market.key := fun e => by
+      obtain ⟨-, -, -, marketOnly, -⟩ := effect d ok
+      have long : (d.committed.acctOrEmpty d.market.key).data.size = Rec.Market.size.toNat := by
+        rw [committed_is d ok]
+        change d.market.new.data.size = _
+        rw [(effect d ok).2.2.2.2.2, DslLifecycle.applyWordsBytes_size]
+        exact ((works d).mp ok).2.2.2.2.2.2.2.2.1.2.2.1
+      exact absurd (long.symm.trans (e ▸ is.2.1)) (by decide)
+    unfold DexOf at *
+    rw [rest x dex market] at is
+    exact is
 
 theorem opStep_createMarket : OpStep IxOp.createMarket :=
   opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>

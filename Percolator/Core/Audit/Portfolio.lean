@@ -250,8 +250,8 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
-    program made. So is the rest, but no definition says it yet: the DEX account holds SOL, and no market has the
-    number 0. The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
+    program made. So is the rest: the DEX account holds SOL, and no market has the number 0 (`History.Numbered`).
+    The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
 def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sane r.c r.pid r.dex.key →
   VaultCovers r.c r.pid r.dex.key vault → tokens r.c vault < most →
   DexOf r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →
