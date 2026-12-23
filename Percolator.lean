@@ -310,6 +310,7 @@ import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane
+import Percolator.Core.Proofs.ResolveStep
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.MarketWrites
