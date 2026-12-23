@@ -10,12 +10,14 @@ NOT PROVED YET. The sentences are about Core after the switch to the new trade, 
 Every market is paid for by its own capital. Its INSURANCE pays winners before the losers have paid, its BUFFER pays
 what a loser cannot. Anybody may open a market; it is as good as the capital behind it.
 
-1. CAPITAL. All my free money backs all my positions. With my results at the current prices booked, nobody takes a
-   position of mine that is worth a contract in an active market, if my money and my unpaid gains in active markets
-   with a young price cover all my maintenance margins, and my free money, that position's lock and its own unpaid
-   gain cover three fifths of its margin. A gain that waits counts for this. A new position asks for the initial
-   margins, nothing more: my money and my credit must cover them. A gain is paid at once, and then counts like any
-   money, if the market is active and (fields of the market):
+1. CAPITAL, cross margin. Paid money (free money and all locks) is shared by all my positions.
+   a) Book every result at the current prices. If my paid money then covers all my maintenance margins, nobody takes
+      over or closes a position of mine, whatever each single market did.
+   b) Unpaid gains count too: if my paid money and my unpaid gains in active markets with a young price cover all
+      margins, a position can be taken over only while my free money, its lock and its own unpaid gain cover less
+      than three fifths of its margin.
+   c) A new position asks for the initial margins, nothing more: my money and my credit must cover them.
+   A gain is paid at once, and then counts like any money, if the market is active and (fields of the market):
        totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
    Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is
    paid it counts as credit for opening, up to what its market can pay now, and never for a withdrawal.
@@ -41,7 +43,12 @@ A trader reduces at the mark at any time if somebody takes the other side, or cl
 
 WHAT IS LEFT, and is not a bug:
 * Cross margin covers FREE money only. A loss larger than my free money, that position's own lock and its own unpaid
-  gain closes that position, even if other locks hold more. Those locks stay with their markets.
+  gain closes that position, even if other locks hold more. Those locks stay with their markets. So I keep the money
+  locked in A, while B's buffer, or its other traders if the buffer is empty, bear the rest of my loss in B. This
+  happens only while my paid money does not cover my margins (1a).
+* The one difference to one account for everything is the three fifths floor of 1b, and that an unpaid gain elsewhere
+  pays no loss: it can hold off a takeover, not the closing of a broke position. Both matter only while a gain is
+  unpaid.
 * So who trades in A and B and goes broke through B has less free money for A. A scam market can take all free money of
   those who trade in it, and that position's lock. Never another lock. Older markets are paid from free money first.
 * An unpaid gain in any active market with a young price (my own market too) holds off a takeover of my other positions
