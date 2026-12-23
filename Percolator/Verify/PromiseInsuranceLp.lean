@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.RequestPromises
 import Percolator.Verify.AbstractInsuranceSpecsTrace
 import Percolator.Verify.PromiseLpExitGame
 
@@ -11,13 +12,12 @@ deposit, donate, withdraw, fronting, repay, resolve-sweep), or a fact about the 
 
 1. `ins_lp_share_conservation`: across any live trace the per-share value `(I + F) / S` never falls,
    and pro-rata claims of all holders together never exceed `I + F`.
-2. `ins_blocks_overfronted_or_winddown_deposit`: the compiled `Deposit` rejects a market that is not
-   `STATUS_ACTIVE` (wind-down, resolved, tombstoned) or whose `F` is above the `maxFrontBps` cap.
-3. `ins_delayed_exit_request_cap_fair`: a queued exit locks `floor(req * (I + F) / S)` at request time,
+2. `ins_delayed_exit_request_cap_fair`: a queued exit locks `floor(req * (I + F) / S)` at request time,
    the delayed withdrawal never pays more than that cap, and the exit finishes in `delay + 3` attempts.
-4. `ins_fronting_and_buffer_conserved`: fronting and recovery only move value between `I` and `F`.
+3. `ins_fronting_and_buffer_conserved`: fronting and recovery only move value between `I` and `F`.
 
 Request and cancel of a queued exit do not touch `(I, F, S)`, so on the ledger they are stutter steps.
+That a deposit needs an active market whose cash is not fronted is `Deposit.RightMarket` (`Insurance/Audit`).
 A resolve-sweep writes the receivable `F` off, which is why promise 1 is stated for live traces.
 -/
 
@@ -105,64 +105,25 @@ theorem ins_lp_share_conservation_compiled {percProgId poolKey : Pubkey} {bps : 
   let h := ins_lp_share_conservation (combinedInsTrace_refines_insPoolTrace hTr hRes) hS hLive
   ⟨h.1, h.2.1⟩
 
-/-! ## 2. Deposit guard: no buying into an over-fronted or winding-down pool -/
+/-! ## 2. Delayed exit: request-time cap, bounded exit -/
 
-/-- Cash `I`, fronted receivable `F` and front cap of the market named by the parsed accounts `a`. -/
+/-- Cash `I` of the market named by the parsed accounts `a`. -/
 def cashOf (s : SvmState) (a : InsLiquidityAccounts) : Nat := (s.readU64 (a.market.dataPtr + MktOff.insurance)).toNat
-def frontedOf (s : SvmState) (a : InsLiquidityAccounts) : Nat :=
-  (s.readU64 (a.market.dataPtr + MktOff.insFronted)).toNat
-def frontCapBps (s : SvmState) (a : InsLiquidityAccounts) : Nat :=
-  (s.readU16 (a.market.dataPtr + MktOff.maxFrontBps)).toNat
 
-/-- A successful compiled insurance `Deposit` saw an ACTIVE market whose `F` is within the front cap. -/
-theorem ins_deposit_requires_active_and_front_cap {input : Ptr} {s s' : SvmState} {a : InsLiquidityAccounts}
-    (hSp : MathSpecs.StackRoom s 16) (hK : peekPoolKind input s = .ok 0 s) (parse : a.Parsed input s)
-    (h : handleDeposit input s = .ok () s') :
-    s.readU8 (a.market.dataPtr + MktOff.status) = STATUS_ACTIVE ∧
-    frontedOf s a * 10_000 ≤ (cashOf s a + frontedOf s a) * frontCapBps s a := by
-  obtain ⟨n, pool, r, o, d, m, t, q, v, tp, c, ix, pid, hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-    _, _, _, _, _, _, _, hStatus, _, _, hCap, _⟩ := compiled_deposit_pricing_and_cpi hSp hK h
-  cases parse.unique (a := a) (b := ⟨n, pool, r, o, d, m, t, q, v, tp, c, ix, pid⟩)
-    ⟨hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-  exact ⟨hStatus, hCap⟩
-
-/-- **Over-fronted / wind-down deposit guard.** If the market is not `STATUS_ACTIVE` (wind-down `1`,
-    resolved `2`, tombstoned `3`) or its fronted receivable exceeds the `maxFrontBps` share of `I + F`,
-    the compiled insurance `Deposit` cannot succeed, so nobody can mint shares to dilute incumbents or
-    to capture a pending recovery of `F`. (Deposits while `0 < F` within the cap stay open by design.) -/
-theorem ins_blocks_overfronted_or_winddown_deposit {input : Ptr} {s s' : SvmState} {a : InsLiquidityAccounts}
-    (hSp : MathSpecs.StackRoom s 16) (hK : peekPoolKind input s = .ok 0 s) (parse : a.Parsed input s)
-    (hBad : s.readU8 (a.market.dataPtr + MktOff.status) ≠ STATUS_ACTIVE ∨
-      (cashOf s a + frontedOf s a) * frontCapBps s a < frontedOf s a * 10_000) :
-    handleDeposit input s ≠ .ok () s' := fun h =>
-  let ⟨hActive, hCap⟩ := ins_deposit_requires_active_and_front_cap hSp hK parse h
-  hBad.elim (fun hSt => hSt hActive) (fun hOver => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le hOver hCap))
-
-/-! ## 3. Delayed exit: request-time cap, bounded exit -/
-
-/-- Compiled `RequestWithdraw`: only on a delayed pool, shares are NOT burned, the timer is set to
-    `slot + delay`, and the locked cap is at most the request-time pro-rata `floor(req * (I + F) / S)`. -/
-theorem ins_request_locks_cap_compiled {input : Ptr} {s s' : SvmState} (hSpLo : 48 < s.stackSp.toNat)
-    (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hK : peekPoolKind input s = .ok 0 s)
-    (h : handleRequestWithdraw input s = .ok () s') :
-    ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
-      0 < (s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)).toNat ∧
-      (inAccMem receipt.dataPtr InsRecOff.size.toNat → inAccMem (pool.dataPtr + InsPoolOff.totalShares) 8 →
-       inAccMem (pool.dataPtr + InsPoolOff.withdrawDelaySlots) 8 →
-       spansDisjoint receipt.dataPtr InsRecOff.size (pool.dataPtr + InsPoolOff.totalShares) 8 →
-       (s'.readU64 (receipt.dataPtr + InsRecOff.withdrawUnlockSlot)).toNat =
-         s.slot.toNat + (s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)).toNat ∧
-       s'.readU64 (receipt.dataPtr + InsRecOff.shares) = s.readU64 (receipt.dataPtr + InsRecOff.shares) ∧
-       (s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout)).toNat ≤
-         (s.readU64 (ix.ptr + 1)).toNat * ((s.readU64 (mkt.dataPtr + MktOff.insurance)).toNat +
-           (s.readU64 (mkt.dataPtr + MktOff.insFronted)).toNat) /
-           (s.readU64 (pool.dataPtr + InsPoolOff.totalShares)).toNat) := by
-  obtain ⟨pool, receipt, owner, mkt, ix, progId, hP, _, _, _, _, _, _, _, _, hDelay, hPost⟩ :=
-    compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h
-  refine ⟨pool, receipt, owner, mkt, ix, progId, hP, hDelay, fun m₁ m₂ m₃ dj => ?_⟩
-  obtain ⟨_, _, hUnlock, ⟨nav, hNav, hCap⟩, _, hShares⟩ := hPost m₁ m₂ m₃ dj
-  exact ⟨hUnlock, hShares, hCap ▸ Nat.div_le_div_right (Nat.mul_le_mul_left _ hNav)⟩
+open Percolator.Insurance.Audit Percolator.Insurance.Proofs in
+/-- Compiled `RequestWithdraw` on an insurance pool: only on a delayed pool, shares are NOT burned, the timer is set
+    to `slot + delay`, and the locked cap is at most the request-time pro-rata `floor(req * (I + F) / S)`. -/
+theorem ins_request_locks_cap_compiled (d : Request) (ok : d.ok) (kind : d.pool0.kind = 0) :
+    let new := d.receiptAt d.after
+    0 < d.pool0.delay ∧ new.unlock.toNat = d.c.slot.toNat + d.pool0.delay.toNat ∧
+    new.shares = (d.receiptAt d.c).shares ∧
+    new.exitCap.toNat ≤ d.amount.toNat * (d.market.insurance.toNat + d.market.insFronted.toNat) /
+      d.pool0.totalShares.toNat := by
+  obtain ⟨view, unlock, _, cap, _⟩ := RequestPromises.request_is_queued d ok
+  refine ⟨(RequestPromises.one_request_at_a_time d ok).2.2.1, unlock, ?_, ?_⟩
+  · rw [view]
+  · rw [cap, Request.worth, Request.money, ite_eq_left kind]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
 
 /-- The delayed-withdraw payout formula of `compiled_withdraw_exact_payout` never beats the locked cap. -/
 theorem ins_capped_payout_le_cap {burn pend xCap I S payout : Nat} (hB : burn ≤ pend)
@@ -235,7 +196,7 @@ theorem ins_delayed_exit_request_cap_fair (delay I F S mine : Nat) (hMine : mine
       z.phase = .done ∧ cost ≤ n ∧ mine * I / S ≤ z.paid ∧ z.paid ≤ z.cap :=
   ⟨rfl, rfl, queued_exit_bounded_and_fair delay (s := insLp I F S mine) ⟨fun _ => hMine, nofun⟩ rfl⟩
 
-/-! ## 4. Fronting and recovery only move value between `I` and `F` -/
+/-! ## 3. Fronting and recovery only move value between `I` and `F` -/
 
 /-- **Fronted debt and buffer recovery conservation.** On a live step that mints or burns no shares:
     `I + F` never falls. Cash leaves only by fronting, which conserves `I + F` exactly and stays inside
@@ -257,7 +218,7 @@ theorem ins_fronting_and_buffer_conserved {bps : Nat} {a b : Ledger} (h : InsPoo
   case resolveSweep => exact absurd hLive (by decide)
   all_goals omega
 
-/-! ## 5. Non-vacuous witnesses -/
+/-! ## 4. Non-vacuous witnesses -/
 
 /-- A concrete live ledger trace: deposit, fronting inside the cap, partial recovery, withdrawal. -/
 theorem ins_ledger_witness : InsPoolTrace 5_000 (1_000, 0, 2_000, false) (1_040, 200, 2_400, false) :=

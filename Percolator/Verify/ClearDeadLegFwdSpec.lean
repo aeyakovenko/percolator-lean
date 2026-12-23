@@ -35,7 +35,8 @@ theorem clearDeadLegClose_fwd {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
     (hRawLe : L.rawBasis ≤ (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort))
     (hActLe : 1 ≤ M.activeLegs) :
     ∃ sMid : SvmState,
-      clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64) ⟨slot2 mkt pfl, ix, pid⟩ s = .ok () sMid ∧
+      clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
+          (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s = .ok () sMid ∧
       MathSpecs.StackStep s sMid 16 ∧
       Ctx s0 sMid d mkt.dataPtr pfl.dataPtr (legPtrAt pfl.dataPtr slotIdx) D
         (if L.side = SIDE_LONG then
@@ -49,7 +50,7 @@ theorem clearDeadLegClose_fwd {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
         H { L with side := SIDE_FLAT, rawBasis := 0 } := by
   have hReq0 : SolanaM.require (ix.len >= 0) Err.invalidInstructionData s = .ok () s := by
     simp [SolanaM.require, UInt64.zero_le, SolanaM.pure]
-  let cur : Query.Cursor (Fin 2) := ⟨slot2 mkt pfl, ix, pid⟩
+  let cur : Query.Cursor (Fin 2) := (Query.Cursor.fixed (slot2 mkt pfl) ix pid)
   let raw0 := if (L.side == SIDE_LONG) = true then M.rawBasisLong else M.rawBasisShort
   have hOi0' : (if (L.side == SIDE_LONG) = true then M.oiLong else M.oiShort) = 0 := by
     by_cases hL : L.side = SIDE_LONG

@@ -187,7 +187,7 @@ fn unfunded_realm_or_config_is_refused() {
         AccountMeta::new(realm.pubkey(), true),
         AccountMeta::new_readonly(w.mint, false),
         AccountMeta::new_readonly(vault, false),
-        AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        AccountMeta::new_readonly(auth, false),
     ]);
     let [allocate, assign] = blank_unfunded(realm.pubkey(), w.gov, REALM_SIZE);
     refused(&mut w, &[allocate, assign, init.clone()], &[&realm], 2, &[realm.pubkey()]);

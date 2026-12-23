@@ -7,7 +7,7 @@ import LeanSVM.Verify.Hygiene
 # Percolator.Insurance.Proofs.InsuranceCpiNVCore
 
 Real `Percolator.Core.dispatch` Op 8 (`DepositInsurance`) + real `defaultCpiHandler` SPL Token v1
-forward witness on `cpiDepositZeroChain`, backing `DepositZeroDilutionAndBooksNV`.
+forward witness on `cpiDepositZeroChain`.
 -/
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs
@@ -315,6 +315,9 @@ private theorem depCore_dispatch_ok_gen (c : Chain)
   have hD1 : AccountView.dataPtr (S.slots.slotPtr ↑(1 : Fin 7)) = S.slots.dataPtr 1 := rfl
   have hD0 : AccountView.dataPtr (S.slots.slotPtr ↑(0 : Fin 7)) = S.slots.dataPtr 0 := rfl
   rw [hD1, ← hs1, wordStores_cons, hD0, ← hs2, wordStores_cons, wordStores_nil, ← hsMid]
+  refine Eq.trans (SplTransferCall.run_token _ ?_) ?_
+  · exact hJ.tokenKey
+  dsimp only [SplTransferCall.send]
   exact eXfer.run
 
 private theorem depCore_dispatch_ok :

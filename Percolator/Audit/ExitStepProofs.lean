@@ -254,7 +254,8 @@ theorem exitStep_iff_splDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type}
       ∃ e t, P.exec c pid ms sg ix = .err e t)
     (hShortReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
       0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
-      ∃ e t, P.exec c pid ms sg ix = .err e t) :
+      ∃ e t, P.exec c pid ms sg ix = .err e t)
+    (hProg : spl.programs.allows splToken2022ProgId = true := by rfl) :
     ExitStepIff P op roles
       (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
@@ -286,7 +287,7 @@ theorem exitStep_iff_splDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type}
       hPda (by cases hA : spl.auth with | pda _ _ _ _ => trivial | signer _ =>
         rw [hA] at hSigNoPda
         exact hSigNoPda)
-      hChain
+      hChain hProg
     have hPred := splModelPred_iff_eval_splPre .token2022 h spl c pid ms sg ix idx pda
     obtain ⟨hOk, hErr, hRoll, hCom⟩ := hIff
     exact ⟨hOk.trans hPred, hErr.trans (not_congr hPred),
@@ -322,7 +323,8 @@ theorem exitStep_iff_splClockDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type
       ∃ e t, P.exec c pid ms sg ix = .err e t)
     (hShortReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
       0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
-      ∃ e t, P.exec c pid ms sg ix = .err e t) :
+      ∃ e t, P.exec c pid ms sg ix = .err e t)
+    (hProg : spl.programs.allows splToken2022ProgId = true := by rfl) :
     ExitStepIff P op roles
       (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
@@ -354,7 +356,7 @@ theorem exitStep_iff_splClockDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type
       hPda (by cases hA : spl.auth with | pda _ _ _ _ => trivial | signer _ =>
         rw [hA] at hSigNoPda
         exact hSigNoPda)
-      hChain
+      hChain hProg
     have hPred : SplClockModelPred h spl x c.slot s pda ↔
         ((h.guard c.slot).eval x = .ok () ∧ (h.base.eval x c.slot).isOk = true) ∧
           SplPre (some (SplEffectSpec.ofCall .token2022 h.base spl pda)) x c := by
@@ -507,7 +509,8 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
     (hRoute : ∀ c pid ms sg ix,
       AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = op →
       P.exec c pid ms sg ix =
-        h.entry (pure c.slot) dupErr ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid P.cpiHandler)) :
+        h.entry (pure c.slot) dupErr ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid P.cpiHandler))
+    (hProg : flavor = .token2022 → spl.programs.allows splToken2022ProgId = true := by exact fun _ => rfl) :
     ExitStepIff P op (fun _ : Fin n => .distinct)
       (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
@@ -594,6 +597,6 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
             simpa [VerifiedCpiEffectHandler.entry, VerifiedCpiEffectHandler.toCpiHandler,
               VerifiedCpiEffectHandler.toCpiUpdate2, VerifiedCpiHandler2.entry,
               VerifiedCpiHandler2.run] using hRoute c pid ms sg ix hB hPos hOp))
-      hShort
+      hShort (hProg rfl)
 
 end Percolator.Audit

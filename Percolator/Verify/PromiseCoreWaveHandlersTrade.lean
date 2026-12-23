@@ -1011,7 +1011,8 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
   have hDef : handleClaimResolved ACC_MEM_LO (serializeTxWithCpi ch metas signers ix w.progId hCpi) =
       (do
         let (dex, mkt, pfl, ixS, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ixS, pid⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ixS pid)
         let mid ← Market.get_marketId (AccountView.dataPtr mkt)
         let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
         freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx
@@ -1027,8 +1028,9 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
   have nd : ∀ i, b.nonDup i = true := fun _ => rfl
   obtain ⟨_, sMid, hPayout, h⟩ := (bind_ok_iff ..).mp h
   have hPayout' : Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
-      ⟨LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
-       TxBuilderAuto.ixSlice b, b.progIdPtr⟩ (b.sPreCpi hCpi) = .ok () sMid := hPayout
+      (LeanSVM.Verify.Query.Cursor.fixed
+        (LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2))
+          (TxBuilderAuto.ixSlice b) b.progIdPtr) (b.sPreCpi hCpi) = .ok () sMid := hPayout
   obtain ⟨_, hWrD, hWrM, hWrP, hOwnD, hOwnM, hOwnP, hSzD, hSzM, hSzP, hMagD, hMagM, hMagP,
     _, _, _, _, _, hRes, _, _, _, _, _, _, _, _, _⟩ :=
     ClaimResolvedDslSpec.claimPayout_run_backward hPayout'
@@ -1429,7 +1431,8 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
       StackRoom sPreC 64 →
       (do
         Percolator.Core.Impl.clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
-          ⟨LeanSVM.Verify.DslEvent.slot2 (b.slotPtr 1) (b.slotPtr 2), TxBuilderAuto.ixSlice b, b.progIdPtr⟩
+          (LeanSVM.Verify.Query.Cursor.fixed
+            (LeanSVM.Verify.DslEvent.slot2 (b.slotPtr 1) (b.slotPtr 2)) (TxBuilderAuto.ixSlice b) b.progIdPtr)
         syncLegMargins (AccountView.dataPtr (b.slotPtr 1)) (AccountView.dataPtr (b.slotPtr 2)) slotIdx slot
         freeLegIfEmpty (AccountView.dataPtr (b.slotPtr 2)) slotIdx) sPreC = .ok () sPost →
       StepBoth (DexBucketsRel (opDexOk ix .clearDeadLeg)) InsRel w (opKept ix .clearDeadLeg) .clearDeadLeg ch

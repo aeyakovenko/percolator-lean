@@ -217,7 +217,8 @@ private theorem oracleCompute_ok {newP fE6 lastS oldP rawMax fCfg oiL oiS rL rS 
 private theorem handleUpdateOracle_eq (input : Ptr) :
     handleUpdateOracle input = (do
       let (mkt, oracleAuth, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
-      Impl.updateOracleHandler.run Kernels.getClockSlot ⟨slot2 mkt oracleAuth, ix, pid⟩) := rfl
+      Impl.updateOracleHandler.run Kernels.getClockSlot
+          (LeanSVM.Verify.Query.Cursor.fixed (slot2 mkt oracleAuth) ix pid)) := rfl
 theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     (hLo : 400 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hNe : s.stackSp - 40 ≠ 0)
     (h : handleUpdateOracle input s = .ok () s') : ∃ mkt oracleAuth ix progId,
@@ -259,7 +260,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     have hSM : sM = s := by
       unfold AccountSpec.check at hM
       simp only [show Market.size > 0 by decide, ↓reduceIte, Bool.false_eq_true, Bind.bind, Query.bind,
-        OwnerReq.needsLamports, Query.requireLamports, Query.lamports, AccountView.lamports,
+        Query.requireLamports, Query.lamports, AccountView.lamports,
         Query.check, Query.writable, Query.same, Query.Key.ptr, Query.size, Query.tag, Query.pure,
         Pure.pure, AccountView.isWritable, AccountView.dataLen, rawLoadU8, rawLoadU64, loadU32,
         rawLoadU32, SolanaM.bind, SolanaM.pure] at hM
@@ -279,7 +280,8 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
           rw [hS3] at hM
           obtain ⟨_, hM⟩ := SvmPeel.bind_require_ok hM
           obtain ⟨_, hM⟩ := SvmPeel.bind_require_ok hM
-          exact (InitDexDslSpec.scalar_req_last_ok hM).2
+          obtain ⟨_, hM⟩ := SvmPeel.bind_require_ok hM
+          exact (SvmStep.ok.inj hM).2.symm
     rw [hSM] at hS
     have hSS : sS = s ∧ s.readU8 (oracleAuth + ABI.accIsSignerOffset) ≠ 0 := by
       unfold AccountSpec.check at hS

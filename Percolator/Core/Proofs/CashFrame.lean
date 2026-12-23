@@ -208,7 +208,7 @@ theorem token_after {b : TxSlotBundle c ms sg ix pid 7} (nd : ∀ i, b.nonDup i 
     · have o1 : ¬ j < (b.acct i).data.size := size.symm ▸ hj
       have o2 : ¬ j < ((commitTx c ms sg t).acctOrEmpty (b.key i)).data.size := rd.data_size_eq.symm ▸ o1
       unfold byteArrayRead
-      rw [dif_neg o1, dif_neg o2]
+      rw [dite_eq_right o1, dite_eq_right o2]
   · unfold ChainAcct.splAmount splBalance
     have := rd.span_valid.2
     rw [rd.data_eq, byteArrayReadU64_readByteArray _ _ _ _ (by omega) (by omega)]

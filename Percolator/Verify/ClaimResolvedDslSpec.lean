@@ -398,7 +398,8 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
        (Query.requireLamports (l := l) i) >>= fun _ =>
        (Query.size (l := l) i >>= fun v => Query.check (v >= sz) Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
-       (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT)).run cur s =
+       (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT) >>= fun _ =>
+       (Pure.pure () : Query ι l Unit)).run cur s =
       (do
         let _ ← (do let b ← AccountView.isWritable (cur.slot i)
                     SolanaM.require b Err.invalidAccountData)
@@ -410,8 +411,9 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
         let _ ← (do let v ← AccountView.dataLen (cur.slot i)
                     SolanaM.require (v >= sz) Err.invalidAccountData)
         let _ ← SolanaM.pure ()
-        let tg ← loadU32 (cur.slot i).dataPtr 0
-        SolanaM.require (tg == mg) errT) s := rfl
+        let _ ← (do let tg ← loadU32 (cur.slot i).dataPtr 0
+                    SolanaM.require (tg == mg) errT)
+        SolanaM.pure ()) s := rfl
   rw [hUnf] at h
   obtain ⟨_, s1, h1, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨bW, s1a, hW, h1⟩ := (bind_ok_iff ..).mp h1
@@ -444,7 +446,9 @@ private theorem progSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (
   obtain ⟨_, s5, h5, h⟩ := (bind_ok_iff ..).mp h
   have hS5 : s5 = s := (SvmStep.ok.inj h5).2.symm
   rw [hS5] at h
-  obtain ⟨tg, s6, hTg, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, s7, h6, h⟩ := (bind_ok_iff ..).mp h
+  cases h
+  obtain ⟨tg, s6, hTg, h⟩ := (bind_ok_iff ..).mp h6
   simp only [loadU32, rawLoadU32, SvmStep.ok.injEq] at hTg
   rw [← hTg.1, ← hTg.2] at h
   obtain ⟨hTgOk, hT⟩ := check_run_iff.mp h
@@ -522,9 +526,10 @@ private theorem qPure_run_ok {ι : Type} {l : Nat} {α β : Type} {cur : Query.C
 
 private theorem claimPayout_specs_ok {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
     {s s2 s3 : SvmState}
-    (hSp : (checkSpecs (l := 1) claimPayoutHandler.specs).run ⟨slot3 dex mkt pfl, ix, pid⟩ s = SvmStep.ok () s2)
+    (hSp : (checkSpecs (l := 1) claimPayoutHandler.specs).run
+        (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = SvmStep.ok () s2)
     (hDist : (checkDistinct (l := 1) claimPayoutHandler.errAlias claimPayoutHandler.distinct).run
-      ⟨slot3 dex mkt pfl, ix, pid⟩ s2 = SvmStep.ok () s3) :
+      (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s2 = SvmStep.ok () s3) :
     s3 = s ∧
     s.readU8 (dex + ABI.accIsWritableOffset) ≠ 0 ∧
     s.readU8 (mkt + ABI.accIsWritableOffset) ≠ 0 ∧
@@ -538,7 +543,7 @@ private theorem claimPayout_specs_ok {dex mkt pfl : AccountView} {ix : LeanSVM.B
     readPubkey s dex.keyPtr ≠ readPubkey s mkt.keyPtr ∧
     readPubkey s dex.keyPtr ≠ readPubkey s pfl.keyPtr ∧
     readPubkey s mkt.keyPtr ≠ readPubkey s pfl.keyPtr := by
-  let cur : Query.Cursor (Fin 3) := ⟨slot3 dex mkt pfl, ix, pid⟩
+  let cur : Query.Cursor (Fin 3) := (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid)
   have hSpUnf : (checkSpecs (l := 1) claimPayoutHandler.specs).run cur s =
       (do
         let _ ← (mkProgSpec Dex.size MAGIC_DEX PErr.invalidMagic).check (l := 1) 0 |>.run cur
@@ -578,7 +583,8 @@ private theorem claimPayout_tail_ok {dex mkt pfl : AccountView} {ix : LeanSVM.By
       let y ← Query.pure (← Query.word 1 Market.realizedPoolOff, ← Query.word 1 Market.totalPosPnlOff,
         ← Query.word 0 Dex.totalResidualOff, ← Query.word 0 Dex.totalCapitalOff,
         ← Query.word 2 PortfolioHeader.capitalOff)
-      Query.pure (x, y) : Query (Fin 3) 1 ClaimRead).run ⟨slot3 dex mkt pfl, ix, pid⟩ s = SvmStep.ok a s1) :
+      Query.pure (x, y) : Query (Fin 3) 1 ClaimRead).run
+          (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = SvmStep.ok a s1) :
     s1 = s ∧
     let lp := legPtrAt pfl.dataPtr slotIdx
     (Leg.read s lp).market = readPubkey s mkt.keyPtr ∧
@@ -623,7 +629,7 @@ private theorem claimPayout_tail_ok {dex mkt pfl : AccountView} {ix : LeanSVM.By
 
 private theorem claimPayout_body_ok {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
     {s s1 : SvmState} {a : ClaimRead}
-    (hRd : claimPayoutHandler.read.run ⟨slot3 dex mkt pfl, ix, pid⟩ s = SvmStep.ok a s1) :
+    (hRd : claimPayoutHandler.read.run (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = SvmStep.ok a s1) :
     s1 = s ∧
     s.readU64 (dex + ABI.accDataLenOffset) = Dex.size ∧
     s.readU64 (mkt + ABI.accDataLenOffset) = Market.size ∧
@@ -643,7 +649,7 @@ private theorem claimPayout_body_ok {dex mkt pfl : AccountView} {ix : LeanSVM.By
           ((Market.read s mkt.dataPtr).realizedPool, (Market.read s mkt.dataPtr).totalPosPnl,
             (Dex.read s dex.dataPtr).totalResidual, (Dex.read s dex.dataPtr).totalCapital,
             (PortfolioHeader.read s pfl.dataPtr).capital)) := by
-  let cur : Query.Cursor (Fin 3) := ⟨slot3 dex mkt pfl, ix, pid⟩
+  let cur : Query.Cursor (Fin 3) := (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid)
   unfold claimPayoutHandler at hRd
   dsimp only at hRd
   have hRd := qSize_run_ok hRd
@@ -757,7 +763,8 @@ private theorem claimPayout_compute_ok {dex mkt pfl : AccountView} {slotIdx : UI
 /-- Backward extraction of `claimPayoutHandler.run (SolanaM.pure 0)` on an arbitrary `SvmState`. -/
 theorem claimPayout_run_backward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
     {s post : SvmState}
-    (h : claimPayoutHandler.run (SolanaM.pure 0) ⟨slot3 dex mkt pfl, ix, pid⟩ s = .ok () post) :
+    (h : claimPayoutHandler.run (SolanaM.pure 0)
+        (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = .ok () post) :
     1 ≤ ix.len.toNat ∧
     s.readU8 (dex + ABI.accIsWritableOffset) ≠ 0 ∧
     s.readU8 (mkt + ABI.accIsWritableOffset) ≠ 0 ∧
@@ -805,11 +812,12 @@ theorem claimPayout_run_backward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteS
         (lp + Leg.posPnlOff) 0).writeU64
         (pfl.dataPtr + PortfolioHeader.capitalOff)
           ((PortfolioHeader.read s pfl.dataPtr).capital + pay) := by
-  have hUnf : claimPayoutHandler.run (SolanaM.pure 0) ⟨slot3 dex mkt pfl, ix, pid⟩ s =
+  have hUnf : claimPayoutHandler.run (SolanaM.pure 0) (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s =
       (do
         SolanaM.require (ix.len ≥ 1) Err.invalidInstructionData
         let a ← (guardedRead claimPayoutHandler.specs claimPayoutHandler.errAlias
-          claimPayoutHandler.distinct claimPayoutHandler.read).run ⟨slot3 dex mkt pfl, ix, pid⟩
+          claimPayoutHandler.distinct claimPayoutHandler.read).run
+              (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid)
         let slot ← SolanaM.pure (0 : UInt64)
         let b ← (claimCompute a slot).run
         wordStoresN 3 (fun i => (slot3 dex mkt pfl (id i)).dataPtr)
@@ -883,7 +891,8 @@ open Percolator.Core.Kernels.Specs in
     plus preservation of `findLegLoop` (so the trailing `findLegLoop` selects the exact same `slotIdx`). -/
 theorem claimPayout_ctx {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
     {s sMid : SvmState}
-    (h : claimPayoutHandler.run (SolanaM.pure 0) ⟨slot3 dex mkt pfl, ix, pid⟩ s = .ok () sMid)
+    (h : claimPayoutHandler.run (SolanaM.pure 0)
+        (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = .ok () sMid)
     (pf : PFrame dex.dataPtr mkt.dataPtr pfl.dataPtr) (room : MathSpecs.StackRoom s 8) :
     let d0 := Dex.read s dex.dataPtr
     let m0 := Market.read s mkt.dataPtr

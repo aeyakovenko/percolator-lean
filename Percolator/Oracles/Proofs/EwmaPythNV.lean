@@ -1,5 +1,3 @@
-import Percolator.Oracles.Proofs.EwmaOracleCrankPost
-import Percolator.Oracles.Proofs.EwmaOracleSettle
 import Percolator.Oracles.Abi.EwmaOracle
 
 /-!
@@ -121,6 +119,10 @@ private def ewoSettlePythChain : Chain :=
       , ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩ ] with
     unixTimestamp := 1_700_000_100 }
 
+instance (a b : EwmaView) : Decidable (EwmaImmutableEq a b) := by
+  unfold EwmaImmutableEq
+  infer_instance
+
 private theorem ewoCrankLive_of_chain (c : Chain)
     (hCfg : ∀ a, c.accts ewoCfgKey = some a → a.lamports ≠ 0)
     (hMkt : ∀ a, c.accts ewoMktKey = some a → a.lamports ≠ 0) :
@@ -133,7 +135,7 @@ private theorem ewoCrankLive_of_chain (c : Chain)
   · exact hMkt a hA
 
 private theorem ewoPythLoadedBounds :
-    AgaveTxBounds ewoPythLoadedChain ewoCrankMetas [] ewoCrankIx := by
+    AgaveTxBounds ewoPythLoadedChain ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) := by
   refine ⟨by decide, ?_, by decide +kernel⟩
   intro m hm
   simp only [ewoCrankMetas, crankEwmaMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -157,7 +159,7 @@ private theorem ewoPythLoadedLive : EwmaLive ewoPythLoadedChain ewoCrankMetas :=
       decide)
 
 private theorem ewoPythLoaded_exec :
-    (match ewmaDispatchWith ewoPythLoadedChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+    (match ewmaDispatchWith ewoPythLoadedChain ewoPid ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) acceptOracleCpi with
     | .ok () post =>
       match post.cpiTrace with
       | [inv] =>
@@ -170,7 +172,7 @@ private theorem ewoPythLoaded_exec :
 /-- Concrete Pyth V2 `expo = -8`, pinned `liveFeedId`, loaded-market EWMA crank NV witness. -/
 theorem ewmaCrankPythLoadedNV_proved : EwmaCrankPythLoadedNV := by
   have hEx := ewoPythLoaded_exec
-  cases hD : ewmaDispatchWith ewoPythLoadedChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+  cases hD : ewmaDispatchWith ewoPythLoadedChain ewoPid ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) acceptOracleCpi with
   | err _ _ =>
     rw [hD] at hEx
     cases hEx
@@ -197,7 +199,7 @@ theorem ewmaCrankPythLoadedNV_proved : EwmaCrankPythLoadedNV := by
           hD, hTr, bne_iff_ne.mp hEx⟩
 
 private theorem ewoSettlingBounds :
-    AgaveTxBounds ewoSettlingChain ewoCrankMetas [] ewoCrankIx := by
+    AgaveTxBounds ewoSettlingChain ewoCrankMetas [] (⟨#[1, 4]⟩ : ByteArray) := by
   refine ⟨by decide, ?_, by decide +kernel⟩
   intro m hm
   simp only [ewoCrankMetas, crankEwmaMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -221,12 +223,14 @@ private theorem ewoSettlingLive : EwmaLive ewoSettlingChain ewoCrankMetas :=
       decide)
 
 private theorem ewoSettling_exec :
-    (match ewmaDispatchWith ewoSettlingChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+    (match ewmaDispatchWith ewoSettlingChain ewoPid ewoCrankMetas [] (⟨#[1, 4]⟩ : ByteArray) acceptOracleCpi with
     | .ok () post =>
       match post.cpiTrace with
       | [_] =>
         match (commitTx ewoSettlingChain ewoCrankMetas [] post).accts ewoCfgKey with
         | some a' =>
+          decide (EwmaImmutableEq (readEwma a'.data)
+            (readEwma (ewoSettlingChain.acctOrEmpty ewoCfgKey).data)) &&
           (readEwma a'.data).settledPrice ==
             (readEwma (ewoSettlingChain.acctOrEmpty ewoCfgKey).data).settledPrice &&
           (readEwma a'.data).state == STATE_SETTLING
@@ -238,7 +242,7 @@ private theorem ewoSettling_exec :
 /-- Concrete `STATE_SETTLING` loaded-market crank preserving `settledPrice` and `STATE_SETTLING`. -/
 theorem ewmaCrankSettlingNV_proved : EwmaCrankSettlingNV := by
   have hEx := ewoSettling_exec
-  cases hD : ewmaDispatchWith ewoSettlingChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+  cases hD : ewmaDispatchWith ewoSettlingChain ewoPid ewoCrankMetas [] (⟨#[1, 4]⟩ : ByteArray) acceptOracleCpi with
   | err _ _ =>
     rw [hD] at hEx
     cases hEx
@@ -265,22 +269,13 @@ theorem ewmaCrankSettlingNV_proved : EwmaCrankSettlingNV := by
         | some a' =>
           rw [hAc] at hEx
           dsimp only at hEx
-          simp only [Bool.and_eq_true, beq_iff_eq] at hEx
-          obtain ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, inv', hMs, _, _, _, _, _, _, _, _,
-            _, _, _, _, _, _, _, hPost⟩ :=
-            ewmaCrankGuardAndBounds_proved ewoSettlingChain ewoPid ewoCrankMetas [] ewoCrankIx
-              acceptOracleCpi post ewoSettlingBounds (by decide) rfl hD
-          simp only [ewoCrankMetas, crankEwmaMetas, List.cons.injEq] at hMs
-          obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-          obtain ⟨a'', hAc', hImm, _⟩ := hPost ewoSettlingLive
-          rw [hAc] at hAc'
-          cases hAc'
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hEx
           exact ⟨ewoSettlingChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPdaKey, ewoPercKey,
             acceptOracleCpi, post, inv, a', ewoSettlingBounds, ewoSettlingLive,
-            by decide +kernel, by decide +kernel, hD, hTr, hAc, hImm, hEx.1, hEx.2⟩
+            by decide +kernel, by decide +kernel, hD, hTr, hAc, hEx.1.1, hEx.1.2, hEx.2⟩
 
 private theorem ewoAfterHoursBounds :
-    AgaveTxBounds ewoAfterHoursChain ewoCrankMetas [] ewoCrankIx := by
+    AgaveTxBounds ewoAfterHoursChain ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) := by
   refine ⟨by decide, ?_, by decide +kernel⟩
   intro m hm
   simp only [ewoCrankMetas, crankEwmaMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -304,7 +299,7 @@ private theorem ewoAfterHoursLive : EwmaLive ewoAfterHoursChain ewoCrankMetas :=
       decide)
 
 private theorem ewoAfterHours_exec :
-    (match ewmaDispatchWith ewoAfterHoursChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+    (match ewmaDispatchWith ewoAfterHoursChain ewoPid ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) acceptOracleCpi with
     | .ok () post =>
       match post.cpiTrace with
       | [inv] =>
@@ -317,7 +312,7 @@ private theorem ewoAfterHours_exec :
 /-- Concrete `MODE_AFTER_HOURS` stale Pyth V2 + nonzero `premiumEwma` drift NV witness. -/
 theorem ewmaCrankAfterHoursNV_proved : EwmaCrankAfterHoursNV := by
   have hEx := ewoAfterHours_exec
-  cases hD : ewmaDispatchWith ewoAfterHoursChain ewoPid ewoCrankMetas [] ewoCrankIx acceptOracleCpi with
+  cases hD : ewmaDispatchWith ewoAfterHoursChain ewoPid ewoCrankMetas [] (⟨#[1, 1]⟩ : ByteArray) acceptOracleCpi with
   | err _ _ =>
     rw [hD] at hEx
     cases hEx
@@ -351,7 +346,7 @@ theorem ewmaCrankAfterHoursNV_proved : EwmaCrankAfterHoursNV := by
           by decide +kernel, by decide +kernel, hD, hTr, bne_iff_ne.mp hEx⟩
 
 private theorem ewoSettlePythBounds :
-    AgaveTxBounds ewoSettlePythChain ewoSettleMetas [] ewoSettleIx := by
+    AgaveTxBounds ewoSettlePythChain ewoSettleMetas [] (⟨#[2, 1]⟩ : ByteArray) := by
   refine ⟨by decide, ?_, by decide +kernel⟩
   intro m hm
   simp only [ewoSettleMetas, triggerSettleMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -371,29 +366,23 @@ private theorem ewoSettlePythLive : EwmaLive ewoSettlePythChain ewoSettleMetas :
   decide
 
 private theorem ewoSettlePyth_ok :
-    ewmaOk ewoSettlePythChain ewoPid ewoSettleMetas [] ewoSettleIx = true := by
+    ewmaOk ewoSettlePythChain ewoPid ewoSettleMetas [] (⟨#[2, 1]⟩ : ByteArray) = true := by
   decide +kernel
 
 private theorem ewoSettlePyth_post :
-    (match (runEwma ewoSettlePythChain ewoPid ewoSettleMetas [] ewoSettleIx).accts ewoCfgKey with
-    | some a' => (readEwma a'.data).state == STATE_SETTLING
-    | none => false) = true := by
+    ((runEwma ewoSettlePythChain ewoPid ewoSettleMetas [] (⟨#[2, 1]⟩ : ByteArray)).accts ewoCfgKey).any
+      (fun a => decide (EwmaImmutableEq (readEwma a.data)
+        (readEwma (ewoSettlePythChain.acctOrEmpty ewoCfgKey).data)) &&
+        (readEwma a.data).state == STATE_SETTLING) = true := by
   decide +kernel
 
 /-- Concrete `MODE_TERMINAL` Pyth V2 `expo = -8`, pinned `settleFeedId` `TriggerSettle` NV witness. -/
 theorem ewmaTriggerSettlePythNV_proved : EwmaTriggerSettlePythNV := by
-  obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hAc, hImm, _, _, _, _, _, _, hCust, hPyth, _⟩ :=
-    ewmaTriggerSettleMonotonicAndFrame_proved ewoSettlePythChain ewoPid ewoSettleMetas []
-      ewoSettleIx ewoSettlePythBounds ewoSettlePythLive (by decide) rfl ewoSettlePyth_ok
-  simp only [ewoSettleMetas, triggerSettleMetas, List.cons.injEq] at hMs
-  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  have hP := ewoSettlePyth_post
-  rw [hAc] at hP
-  dsimp only at hP
+  obtain ⟨a', hAc, holds⟩ := (Option.any_eq_true _ _).mp ewoSettlePyth_post
+  rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at holds
   exact ⟨ewoSettlePythChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
     ewoSettlePythBounds, ewoSettlePythLive, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel,
-    ewoSettlePyth_ok, hAc, hImm, beq_iff_eq.mp hP⟩
+    ewoSettlePyth_ok, hAc, holds.1, holds.2⟩
 
 end Percolator.Oracles.Proofs

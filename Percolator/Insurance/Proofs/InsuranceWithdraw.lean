@@ -1,5 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
-import Percolator.Insurance.Proofs.InsuranceDepositCommit
+import Percolator.Insurance.Proofs.InsuranceDispatch
+import Percolator.Insurance.Proofs.InsuranceDslEq
 import Percolator.Insurance.Proofs.InsuranceWithdrawCommit
 import Percolator.Verify.InsuranceContract
 import Percolator.Verify.PromiseDelayedExitFwdKit
@@ -25,17 +26,6 @@ open Percolator.Verify.PromiseInsBufDelayedExitFwd
 open LeanSVM.Verify.ExitViewAuto
 
 /-! ### Shared Dispatch, Prefix & Bridge Helpers -/
-
-private theorem wd_insCpiOk_false_of_not_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
-    (hNo : ∀ s', InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) ≠ .ok () s') :
-    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts := by
-  unfold insCpiOk runInsCpi executeChainTxnWithCpi Contract.succeeded
-  cases h : InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) with
-  | ok u s' =>
-    cases u
-    exact absurd h (hNo s')
-  | err e s' => simp [h]
 
 private theorem wd_ixLt64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) : ix.size < 2 ^ 64 := by
@@ -245,12 +235,6 @@ private theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap
       InsRecOff.shares, UInt64.reduceToNat]
     rw [wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide),
       wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide)]
-  have f4 : byteArrayReadU32 b6 4 = byteArrayReadU32 bs 4 := by
-    simp only [b6, b5, b4, b3, b2, b1, InsRecOff.exitCapPayout, InsRecOff.withdrawUnlockSlot,
-      InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, InsRecOff.minShares,
-      InsRecOff.shares, UInt64.reduceToNat]
-    rw [wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide),
-      wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide), wd_patch_u32_disj (by decide)]
   have f8 : byteArrayReadU64 b6 8 = nSh := by
     simp only [b6, b5, b4, b3, b2, InsRecOff.exitCapPayout, InsRecOff.withdrawUnlockSlot,
       InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, InsRecOff.minShares,
@@ -296,12 +280,12 @@ private theorem wd_patch_recView {bs : ByteArray} {nSh nMin nPend nReq nUnl nCap
       InsRecOff.withdrawRequestSlot, InsRecOff.pendingWithdrawShares, UInt64.reduceToNat]
     rw [wd_patch_u64_disj (by decide), wd_patch_u64_disj (by decide), wd_patch_u64_disj (by decide),
       wd_patch_u64_disj (by decide), h2]
-  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff, InsReceiptView.bucketOff,
+  simp only [InsReceiptView.readBytes, InsReceiptView.magicOff,
     InsReceiptView.sharesOff, InsReceiptView.poolOff, InsReceiptView.ownerOff,
     InsReceiptView.depositSlotOff, InsReceiptView.pendingOff, InsReceiptView.unlockOff,
     InsReceiptView.startSlotOff, InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff,
     InsReceiptView.minSharesOff, UInt64.reduceToNat]
-  rw [f0, f4, f8, f16, f48, f80, f88, f96, f104, f112, h6, f128]
+  rw [f0, f8, f16, f48, f80, f88, f96, f104, f112, h6, f128]
 
 /-! ### Core Backward Extraction for Op 2 (`Withdraw`) -/
 
@@ -430,7 +414,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
         rw [hMsW]
         simp [wdMetas, Percolator.Verify.PromiseInsBufDelayedExitFwd.withdrawMetas, w])
     have hCurEq :
-        (⟨fun i => match i with
+        (.fixed (fun i => match i with
           | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
           | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (0 + 1)
           | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (1 + 1)
@@ -440,9 +424,9 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
           | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (5 + 1)
           | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (6 + 1)
           | .token => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (7 + 1)
-          | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1),
-          ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩,
-          afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ :
+          | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1))
+          ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩
+          (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size) :
             Query.Cursor WithdrawPos) = Query.slotCursor S.slots idx := by
       unfold Query.slotCursor TxBuilderAuto.ixSlice
       congr 1
@@ -450,7 +434,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
       cases q
       all_goals rfl
     change (withdrawAction kind).run InsuranceModule.getClockSlot
-      ⟨fun i => match i with
+      (.fixed (fun i => match i with
         | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
         | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (0 + 1)
         | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (1 + 1)
@@ -460,9 +444,9 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
         | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (5 + 1)
         | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (6 + 1)
         | .token => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (7 + 1)
-        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1),
-        ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩,
-        afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ s0 = .ok () s' at hWdK
+        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1))
+        ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩
+        (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size)) s0 = .ok () s' at hWdK
     rw [hCurEq] at hWdK
     have hClk := (fwd_clock_of InsuranceModule.getClockSlot) s0
       ⟨(by decide : 41 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
@@ -616,7 +600,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
               vault.key tok.key ix wm) c.slot (withdrawPlanOf c pool.key receipt.key dex.key
               mkt.key dest.key vault.key tok.key ix wm)).words) := by
         simpa only [hInEq] using hMidEnc
-      have hClkFr := dep_getClockSlot_frame (s := s0) rfl hTime.run
+      have hClkFr := getClockSlot_frame (s := s0) rfl hTime.run
       have hIdxProps : idx .pool = ⟨0, by omega⟩ ∧ idx .receipt = ⟨1, by omega⟩ ∧
           idx .owner = ⟨2, by omega⟩ ∧ idx .dex = ⟨3, by omega⟩ ∧ idx .mkt = ⟨4, by omega⟩ ∧
           idx .dest = ⟨5, by omega⟩ ∧ idx .mint = ⟨6, by omega⟩ ∧ idx .vault = ⟨7, by omega⟩ ∧
@@ -872,7 +856,7 @@ theorem withdraw_rejects_invalid_call : WithdrawRejectsInvalidCall := by
   intro c pid pool receipt owner dex mkt dest mint vault tok core rest sg ix cpi
   dsimp only
   intro S hIx hOp hBad
-  refine wd_insCpiOk_false_of_not_ok fun s' hRun => ?_
+  refine insCpiOk_false_of_not_ok fun s' hRun => ?_
   have hOk : insCpiOk c pid (pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault ::
       tok :: core :: rest) sg ix cpi = true := by
     simp [insCpiOk, Contract.succeeded, hRun]

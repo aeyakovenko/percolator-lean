@@ -1,8 +1,9 @@
 /-
   Percolator.Insurance.Proofs.RealCoreTyped — Linked (`runInsCpiL`) preservation of `InsOwnedTyped`
-  across ALL `InsuranceModule` ops `0..5` and unknown `≥ 6` with REAL `Percolator.Core.dispatch`.
+  across ALL `InsuranceModule` ops `0..6` and unknown `≥ 7` with REAL `Percolator.Core.dispatch`.
 -/
-import Percolator.Insurance.Proofs.RealCoreOp1
+import Percolator.Insurance.Proofs.ExitFrames
+import Percolator.Insurance.Proofs.DepositLinked
 import LeanSVM.Verify.Hygiene
 
 set_option autoImplicit false
@@ -295,13 +296,13 @@ private theorem op2_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAc
   dsimp only at hAfterL
   have hAfterStep : ∃ sPostD,
       withdrawAfter kind rd curSlot plan
-        ⟨fun i => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
           | .pool => S.slots.slotPtr 0 | .receipt => S.slots.slotPtr 1 | .owner => S.slots.slotPtr 2
           | .dex => S.slots.slotPtr 3 | .mkt => S.slots.slotPtr 4 | .dest => S.slots.slotPtr 5
           | .mint => S.slots.slotPtr 6 | .vault => S.slots.slotPtr 7 | .token => S.slots.slotPtr 8
-          | .core => S.slots.slotPtr 9,
-          { ptr := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, len := UInt64.ofNat ix.size },
-          afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ sMid = .ok () sPostD ∧
+          | .core => S.slots.slotPtr 9)
+          ({ ptr := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, len := UInt64.ofNat ix.size })
+          (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size)) sMid = .ok () sPostD ∧
       (InsOwnedTyped (commitTx c ms sg sPostD) pid → InsOwnedTyped (commitTx c ms sg sPostL) pid) := by
     by_cases hPos : plan.payout > 0
     · rw [ite_eq_left hPos] at hAfterL
@@ -526,7 +527,7 @@ private theorem op2_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAc
 /-! ### Part 4: Master Linked `InsOwnedTyped` Preservation Theorem -/
 
 /-- Linked (`runInsCpiL`) preservation of `InsOwnedTyped` (and hence `CoreDistinctFromPid`)
-    across ALL `InsuranceModule` ops `0..5` and unknown `≥ 6` with REAL `Percolator.Core.dispatch`. -/
+    across ALL `InsuranceModule` ops `0..6` and unknown `≥ 7` with REAL `Percolator.Core.dispatch`. -/
 theorem real_core_ins_owned_typed_preserved : RealCoreInsOwnedTypedPreserved := by
   intro c pid core ms sg ix hCorePid hCoreSpl hCore22 hCoreSys hPidNz hPidSpl hPidSys S hLive hTyped
   let cpi := realCoreCpi pid core
@@ -552,53 +553,8 @@ theorem real_core_ins_owned_typed_preserved : RealCoreInsOwnedTypedPreserved := 
         obtain ⟨_, hReq, _⟩ := sw_ro_peel (ro_require _ _) (SwapCpiFree.require _ _) hD
         rw [hEq0] at hReq
         cases hReq
-    have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
-      let sD0 := serializeTxWithCpi c ms sg ix pid cpi
-      have hvC : ValidSerializedInput sD0 ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
-        validSerializedInput_of_mem_eq (s1 := serializeTx c ms sg ix pid) (s2 := sD0) rfl
-          (S.bounds.valid_input pid)
-      unfold insCpiOkL Contract.succeeded at hOkL
-      cases hD : InsuranceModule.dispatch ACC_MEM_LO (swapCpi cpi linked sD0) with
-      | err _ _ =>
-        change Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO (swapCpi cpi linked sD0)) = true at hOkL
-        rw [hD] at hOkL
-        cases hOkL
-      | ok _ sPostL =>
-        unfold InsuranceModule.dispatch at hD
-        obtain ⟨ixRes, hIxD, hD⟩ := sw_ro_peel (ro_parseIxOnly _) (SwapCpiFree.parseIxOnly _) hD
-        have hIxEq := (SvmStep.ok.inj (hIxD.symm.trans hvC.parseIxOnly_valid)).1
-        subst hIxEq
-        obtain ⟨_, _, hD⟩ := sw_ro_peel (ro_require _ _) (SwapCpiFree.require _ _) hD
-        obtain ⟨opV, hOpD, hD⟩ := sw_ro_peel (ro_loadU8 _ _) (SwapCpiFree.loadU8 _ _) hD
-        have hOpVal : opV = byteArrayRead ix 0 := by
-          have hB := S.ixByte 0 hIxPos
-          have h0 : (serializeTx c ms sg ix pid).readU8
-              (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 := by
-            simpa only [TxBuilderAuto.ixSlice, TxSlotBundle.specs, TxSlotBundle.sPre,
-              UInt64.toNat_zero] using hB
-          have h1 : opV = (serializeTx c ms sg ix pid).readU8
-              (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) :=
-            (SvmStep.ok.inj hOpD).1.symm
-          exact h1.trans h0
-        subst hOpVal
-        have hN (k : UInt8) (hk : k.toNat < 6) : (byteArrayRead ix 0 == k) = false :=
-          beq_false_of_ne fun h => hGe (h ▸ hk)
-        simp only [hN 0 (by decide), hN 1 (by decide), hN 2 (by decide), hN 3 (by decide),
-          hN 4 (by decide), hN 5 (by decide), Bool.false_eq_true, ↓reduceIte] at hD
-        cases hD
-    let op := byteArrayRead ix 0
-    have hOpCases : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 := by
-      have hN : op.toNat < 6 := hOpLt6
-      have hC : op.toNat = 0 ∨ op.toNat = 1 ∨ op.toNat = 2 ∨
-          op.toNat = 3 ∨ op.toNat = 4 ∨ op.toNat = 5 := by omega
-      rcases hC with h | h | h | h | h | h
-      · exact Or.inl (UInt8.toNat_inj.mp h)
-      · exact Or.inr (Or.inl (UInt8.toNat_inj.mp h))
-      · exact Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))
-      · exact Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (UInt8.toNat_inj.mp h)))))
-    rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hOp4 | hOp5
+    have hOpCases := RecordRun.opcode_of_ok S.bounds hIxPos hOkL
+    rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hExit
     · -- Op 0 (`InitPool`)
       obtain ⟨_, hAcctsEq⟩ := op0_linked_eq_direct hCoreSys hPidSys S hIxPos hOp0 hOkL
       have hDir := ins_owned_typed_genesis.2.2 c pid ms sg ix defaultCpiHandler S hLive hPidNz
@@ -613,34 +569,16 @@ theorem real_core_ins_owned_typed_preserved : RealCoreInsOwnedTypedPreserved := 
       exact op2_linked_typed hCorePid hCoreSpl hCore22 hCoreSys hPidNz hPidSpl hPidSys
         S hLive hTyped hIxPos hOp2 hOkL
     · -- Op 3 (`CloseReceipt`)
-      have hEq := (ops345_linked_cpi_agnostic (cpi := cpi) (linked := linked) S hIxPos (Or.inl hOp3)).2
+      have hEq := (op3_linked_cpi_agnostic (cpi := cpi) (linked := linked) S hIxPos hOp3).2
       have hDir := ins_owned_typed_genesis.2.2 c pid ms sg ix cpi S hLive hPidNz
         (fun _ _ => real_core_no_forge_pid pid core hCoreSpl hCore22 hCoreSys hPidSpl hPidSys)
         (fun _ h0 => absurd (hOp3.symm.trans h0) (by decide)) hTyped
-      have hEqD := (ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inl hOp3)).2
+      have hEqD := (op3_cpi_agnostic (cpi := cpi) S hIxPos hOp3).2
       intro k a hLk hOwn
       rw [hEq, ← hEqD] at hLk
       exact hDir k a hLk hOwn
-    · -- Op 4 (`RequestWithdraw`)
-      have hEq := (ops345_linked_cpi_agnostic (cpi := cpi) (linked := linked) S hIxPos
-        (Or.inr (Or.inl hOp4))).2
-      have hDir := ins_owned_typed_genesis.2.2 c pid ms sg ix cpi S hLive hPidNz
-        (fun _ _ => real_core_no_forge_pid pid core hCoreSpl hCore22 hCoreSys hPidSpl hPidSys)
-        (fun _ h0 => absurd (hOp4.symm.trans h0) (by decide)) hTyped
-      have hEqD := (ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inr (Or.inl hOp4))).2
-      intro k a hLk hOwn
-      rw [hEq, ← hEqD] at hLk
-      exact hDir k a hLk hOwn
-    · -- Op 5 (`CancelWithdraw`)
-      have hEq := (ops345_linked_cpi_agnostic (cpi := cpi) (linked := linked) S hIxPos
-        (Or.inr (Or.inr hOp5))).2
-      have hDir := ins_owned_typed_genesis.2.2 c pid ms sg ix cpi S hLive hPidNz
-        (fun _ _ => real_core_no_forge_pid pid core hCoreSpl hCore22 hCoreSys hPidSpl hPidSys)
-        (fun _ h0 => absurd (hOp5.symm.trans h0) (by decide)) hTyped
-      have hEqD := (ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inr (Or.inr hOp5))).2
-      intro k a hLk hOwn
-      rw [hEq, ← hEqD] at hLk
-      exact hDir k a hLk hOwn
+    · -- Ops 4 (`RequestWithdraw`), 5 (`CancelWithdraw`), 6 (`Forfeit`)
+      exact (ExitFrames.exit_of_ok hLive S.bounds hIxPos hExit hOkL).typed hTyped
   · unfold runInsCpiL
     unfold insCpiOkL Contract.succeeded at hOkL
     cases hD : InsuranceModule.dispatch ACC_MEM_LO

@@ -114,8 +114,9 @@ theorem initPortfolio_refines_slots {c : Chain} {ms : List TxAccMeta} {sg : List
   rw [CheckedDispatch.bind_ok hUnp.run]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) b.sPre).trans ?_
-  have hCur : (⟨slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
-      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2))
+        (TxBuilderAuto.ixSlice b) b.progIdPtr) : Query.Cursor (Fin 3)) =
       Query.slotCursor b (prefixIndex 3 hLen) := by
     congr 1
     funext j
@@ -202,8 +203,9 @@ theorem resolveMarket_refines_dispatch : RefinesNEv IxOp.resolveMarket resolveMa
   rw [CheckedDispatch.bind_ok hUnp.run]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
-  have hCur : (⟨slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 2)) =
       Query.slotCursor S.slots (prefixIndex 2 hLen) := by
     congr 1
     funext j
@@ -265,72 +267,10 @@ theorem closeAccount_bounded : closeAccountHandler.Bounded :=
         · simp only [hM, Bool.false_eq_true, ↓reduceIte]
           exact ⟨trivial, fun _ _ => trivial⟩)
 
-private theorem closeAccount_read_pfl_size {x : Inputs (Fin 3)}
-    (hReadOk : closeAccountHandler.read.eval x = .ok true) :
-    PflOff.size.toNat ≤ (x.acct 0).data.size := by
-  have hMod := Nat.mod_le (x.acct 0).data.size UInt64.size
-  unfold closeAccountHandler at hReadOk
-  dsimp only [Bind.bind, Query.bind, Query.size, Query.check, Query.tag, Impl.condQuery,
-    Pure.pure, Query.pure, Except.bind] at hReadOk
-  by_cases hSz : (UInt64.ofNat (x.acct 0).data.size == PflOff.size ||
-      UInt64.ofNat (x.acct 0).data.size == Market.size) = true
-  · simp only [hSz, ↓reduceIte] at hReadOk
-    by_cases hP : (byteArrayReadU32 (x.acct 0).data PortfolioHeader.magicOff.toNat == MAGIC_PORTFOLIO) = true
-    · simp only [hP, ↓reduceIte] at hReadOk
-      by_cases hEqP : (UInt64.ofNat (x.acct 0).data.size == PflOff.size) = true
-      · have hN := congrArg UInt64.toNat (beq_iff_eq.mp hEqP)
-        rw [UInt64.toNat_ofNat'] at hN
-        omega
-      · simp only [hEqP, Bool.false_eq_true, ↓reduceIte] at hReadOk
-        cases hReadOk
-    · simp only [hP, Bool.false_eq_true, ↓reduceIte] at hReadOk
-      by_cases hM : (byteArrayReadU32 (x.acct 0).data PortfolioHeader.magicOff.toNat == MAGIC_MARKET) = true
-      · simp only [hM, ↓reduceIte, Query.byte, Query.word] at hReadOk
-        split at hReadOk
-        · cases hReadOk
-        · split at hReadOk
-          · cases hReadOk
-          · split at hReadOk
-            · cases hReadOk
-            · cases hReadOk
-      · simp only [hM, Bool.false_eq_true, ↓reduceIte] at hReadOk
-        cases hReadOk
-  · simp only [hSz, Bool.false_eq_true, ↓reduceIte] at hReadOk
-    cases hReadOk
-
-theorem closeAccount_safe : closeAccountHandler.Safe := by
-  intro x slot fs hOk
-  obtain ⟨hIx, _, isPfl, hFull, _, _, rfl⟩ := (Query.Close.eval_ok ..).mp hOk
-  obtain ⟨hSatAll, hDistAll, hReadOk⟩ :=
-    (guardedRead_eval_ok_iff _ _ _ _ x isPfl).mp hFull
-  have hSat0 := hSatAll (0, { writable := true, owner := .program, minSize := Market.size })
-    (by simp [closeAccountHandler])
-  have hSat2 := hSatAll (2, { writable := true })
-    (by simp [closeAccountHandler])
-  refine ⟨hDistAll (0, 2) (by simp [closeAccountHandler]),
-    hSat0.writable rfl, hSat2.writable rfl, by
-      change (x.acct 0).owner = x.pid
-      simpa using hSat0.owner, ?_⟩
-  intro f hf
-  change f ∈ (condWrites isPfl
-    (zeroWrites (PflOff.size.toNat / 8) (by decide)
-      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))
-    (zeroWrites (Market.size.toNat / 8) (by decide)
-      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))).words at hf
-  cases isPfl with
-  | false =>
-    exact hSat0.fitsWords (zeroWrites_fits (sz := Market.size.toNat) (hn := by decide)
-      (by decide) (by decide) fun g hg => by
-        simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_singleton] at hg
-        rcases hg with rfl
-        decide) f hf
-  | true =>
-    have hP := closeAccount_read_pfl_size hReadOk
-    exact Nat.le_trans (zeroWrites_fits (sz := PflOff.size.toNat) (hn := by decide)
-      (by decide) (by decide) (fun g hg => by
-        simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_singleton] at hg
-        rcases hg with rfl
-        decide) f hf) hP
+theorem closeAccount_safe : closeAccountHandler.Safe :=
+  closeAccountHandler.safe (specT := { writable := true, owner := .program, minSize := Market.size })
+    (specD := { writable := true }) (.inl (by simp [closeAccountHandler])) (by simp [closeAccountHandler]) rfl rfl
+    (by simp [closeAccountHandler]) rfl
 
 private theorem closeAccountAccs_unpack_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 3 ≤ ms.length) :
@@ -351,7 +291,9 @@ private theorem closeAccountAccs_unpack_fwd {c : Chain} {ms : List TxAccMeta} {s
 
 theorem closeAccount_refines_dispatch : RefinesModel IxOp.closeAccount closeAccountHandler.model := by
   intro c pid ms sg ix hLen _ S hIx hOp
-  refine Contract.refines (prog := Core.dispatch) (ix := ix)
+  refine Contract.ValidatesTo.refines (prog := Core.dispatch) (ix := ix)
+    (fun enabled => closeAccountHandler.toCloseModel.after_sameLive (prefixIndex 3 hLen) 0
+      ((closeAccountHandler.toCloseModel.enabled closeAccount_safe (prefixIndex 3 hLen) 0).mp enabled))
     (closeAccountHandler.verify_close_silent closeAccount_safe closeAccount_bounded S.slots
       (prefixIndex 3 hLen) (fun j => S.nonDup _) STACK_MEM_HI 0 (fwd_pure _ 0) ?_)
   have hUnp := closeAccountAccs_unpack_fwd S hLen
@@ -361,8 +303,9 @@ theorem closeAccount_refines_dispatch : RefinesModel IxOp.closeAccount closeAcco
   rw [CheckedDispatch.bind_ok hUnp]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
-  have hCur : (⟨slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 3)) =
       Query.slotCursor S.slots (prefixIndex 3 hLen) := by
     congr 1
     funext j
@@ -518,9 +461,9 @@ theorem closeAccount_dispatch_guards {c : Chain} {metas : List TxAccMeta} {signe
   | error e =>
     simp [LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.model,
       Query.Close.model, hEv, Query.Close.contract, Contract.Enabled] at hEn
-  | ok fs =>
+  | ok =>
     have hRd : ∃ rv, closeAccountHandler.toCloseModel.read.eval x = .ok rv := by
-      obtain ⟨_, _, rv, hRd, _, _, _⟩ := (closeAccountHandler.toCloseModel.eval_ok ..).mp hEv
+      obtain ⟨_, _, rv, hRd, _⟩ := (closeAccountHandler.toCloseModel.eval_ok ..).mp hEv
       exact ⟨rv, hRd⟩
     obtain ⟨rv, hRd⟩ := hRd
     have hG := closeAccount_read_guards x rv hRd

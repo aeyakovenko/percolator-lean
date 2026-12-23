@@ -8,7 +8,9 @@
   - `delayed_exit_live_nv : DelayedExitLiveNV`
   - `share_ledger_genesis_nv : ShareLedgerGenesisNV`
   - `owner_only_receipt_frame_nv : OwnerOnlyReceiptFrameNV`
+  - `earning_starts_now_nv : EarningStartsNowNV`
 -/
+import Percolator.Insurance.Proofs.EarningStarts
 import Percolator.Insurance.Abi.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceOp0NV
 import Percolator.Insurance.Proofs.InsuranceOp2NVFix
@@ -303,10 +305,8 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
     by
       rw [wdFixture_payout]
       decide,
-    (insCpiOk_congr hCpi).trans hRej.1,
-    (runInsCpi_accts_congr hCpi).trans hRej.2,
-    (insCpiOk_congr hCpi).trans hRejPad.1,
-    (runInsCpi_accts_congr hCpi).trans hRejPad.2,
+    (insCpiOk_congr hCpi).trans hRej,
+    (insCpiOk_congr hCpi).trans hRejPad,
     (insCpiOk_congr hCpi).trans hOk⟩
 
 theorem withdraw_live_nv : WithdrawLiveNV := by
@@ -492,7 +492,7 @@ theorem del_step1_frame :
   have hSReq : LocalTxSetup cpiDelayedChain reqMs [insOwnerKey] reqIx insPid :=
     delayed_setup reqMs reqIx (by decide) (by decide) (by decide)
   obtain ⟨_, ⟨recPost, hRecLk, hRecRd⟩, hOther⟩ :=
-    requestWithdrawLocksQueueAndExitCap_proved.1 cpiDelayedChain insPid insPoolKey insReceiptKey
+    request_queues cpiDelayedChain insPid insPoolKey insReceiptKey
       insOwnerKey insMktKey 500
       (mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId)
       (mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0)
@@ -500,11 +500,16 @@ theorem del_step1_frame :
       (by
         simp only [mkCpiPoolAcct, size_patchFieldList]
         decide)
+      (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       del_rec_some rfl
       (by simp only [mkCpiReceiptAcct, size_patchFieldList])
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide) (by decide +kernel)
+      (by
+        unfold insPoolNav
+        rw [del_pool_acct, del_mkt_acct]
+        decide +kernel)
       (by
         unfold insPoolNav
         rw [del_pool_acct, del_mkt_acct]
@@ -557,6 +562,8 @@ private theorem delayed_exit_live_nv_of
     (hReqLe : reqShares ≤ (InsReceiptView.readBytes (c.acctOrEmpty receipt).data).shares)
     (hShLe : (InsReceiptView.readBytes (c.acctOrEmpty receipt).data).shares ≤
       (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares)
+    (hWorth : 0 < floorMulDivNat reqShares.toNat (insPoolNav c pool mkt).toNat
+      (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat)
     (hCapFit : floorMulDivNat reqShares.toNat (insPoolNav c pool mkt).toNat
       (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat < 2 ^ 64)
     (hSlotFit : c.slot.toNat + (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay.toNat < 2 ^ 64)
@@ -580,7 +587,7 @@ private theorem delayed_exit_live_nv_of
   obtain ⟨hReqOk, hWdOk, hSettled⟩ :=
     delayed_exit_live c pid pool receipt owner dex mkt dest mint vault splTokenProgId core
       reqShares slot2 cpi linked hSReq hLReq hSWd hLWd hPB hRB hDelPos hPend0 hReqPos hReqLe hShLe
-      hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
+      hWorth hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
   exact ⟨c, pid, pool, receipt, owner, dex, mkt, dest, mint, vault, core, reqShares, slot2,
     cpi, linked, hSReq, hLReq, hSWd, hLWd, hDelPos, hPend0, hReqPos, hSlot2Ge, hPayPos,
     hPayPre, hReqOk, hWdOk, hSettled⟩
@@ -642,6 +649,10 @@ theorem delayed_exit_live_nv : DelayedExitLiveNV := by
       decide +kernel)
     (by
       rw [del_rec_acct, del_pool_acct]
+      decide +kernel)
+    (by
+      unfold insPoolNav
+      rw [del_pool_acct, del_mkt_acct]
       decide +kernel)
     (by
       unfold insPoolNav
@@ -919,6 +930,32 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
       by decide, by decide,
       withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500,
       wdFixture_live_pass.1, hPoolPre, hInvPre, hInvPost⟩
+
+theorem earning_starts_now_nv : EarningStartsNowNV := by
+  let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
+  let wdMs := withdrawMetas insInstantPoolKey insReceiptKey insOwnerKey insDexKey insMktKey
+    insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey
+  have ok : insCpiOk cpiWithdrawFrontedChain insPid wdMs [insOwnerKey] (withdrawIx 500) cpi = true :=
+    wdFixture_live_pass.1
+  obtain ⟨pool, receipt, _, _, _, _, _, _, _, core, _, _, r', accounts, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    getR, _, viewR, _⟩ := withdraw_cash_only_and_bounds _ _ _ _ _ cpi (wdFixture_setup [insOwnerKey]) wdFixture_live
+      (by decide) (by decide) ok
+  obtain ⟨pool₂, receipt₂, _, _, _, _, _, _, _, core₂, _, _, r₂, accounts₂, _, getR₂, frame⟩ :=
+    op2_slot_frame (wdFixture_setup [insOwnerKey]) wdFixture_live (by decide) (by decide) (by decide) ok
+  simp only [withdrawMetas, depositMetas, List.cons.injEq] at accounts accounts₂
+  obtain ⟨rfl, rfl, _, _, _, _, _, _, _, rfl, _⟩ := accounts
+  obtain ⟨rfl, rfl, _, _, _, _, _, _, _, rfl, _⟩ := accounts₂
+  cases getR.symm.trans getR₂
+  obtain ⟨_, _, own, size, _⟩ := frame (by decide)
+  rw [wd_pool_acct, wd_rec_acct] at viewR
+  refine ⟨cpiWithdrawFrontedChain, insPid, wdMs, [insOwnerKey], withdrawIx 500, cpi, insReceiptKey, _, _,
+    wdFixture_setup [insOwnerKey], wdFixture_live, by decide, wdFixture_coreDist, by decide, by decide,
+    withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500, ok,
+    EarningStarts.receiptIn_some.mpr ⟨_, rfl, rfl, by decide +kernel, rfl, by decide +kernel⟩,
+    EarningStarts.receiptIn_some.mpr ⟨r', getR, own, size, rfl, ?_⟩, ?_, by decide +kernel, ?_⟩
+  all_goals
+    rw [viewR]
+    decide +kernel
 
 private abbrev insReceipt2Key : Pubkey := ⟨49, 50, 51, 52⟩
 

@@ -125,6 +125,9 @@ theorem forward {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
   have hD1 : AccountView.dataPtr (S.slots.slotPtr ↑(1 : Fin 7)) = S.slots.dataPtr 1 := rfl
   have hD0 : AccountView.dataPtr (S.slots.slotPtr ↑(0 : Fin 7)) = S.slots.dataPtr 0 := rfl
   rw [hD1, ← hs1, wordStores_cons, hD0, ← hs2, wordStores_cons, wordStores_nil, ← hs3]
+  refine Eq.trans (SplTransferCall.run_token _ ?_) ?_
+  · exact ready.tokenKey
+  dsimp only [SplTransferCall.send]
   exact eXfer.run
 
 theorem depositWorks : DepositWorks := by

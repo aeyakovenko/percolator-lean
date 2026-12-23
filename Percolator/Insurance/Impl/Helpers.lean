@@ -27,10 +27,6 @@ def getClockSlot : SolanaM UInt64 := do
   SolanaM.require (rc == 0) Err.invalidAccountData
   loadU64 buf 0
 
-/-- Reincarnation guard (Issue #54 #5): the pool's bound `marketId` must equal the live market's `marketId`. -/
-def requireMarketId (pData mData : Ptr) : SolanaM Unit := do
-  SolanaM.require ((← loadU64 pData InsPoolOff.marketId) == (← loadU64 mData MktOff.marketId)) PErr.marketMismatch
-
 def checkInsPool (pool : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr pool) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen pool) >= InsPoolOff.size) Err.invalidAccountData
@@ -140,41 +136,6 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump tag
   let signersArr := sbuf + 80
   let rc ← sysInvokeSignedC buf infos 1 signersArr 1
-  SolanaM.require (rc == 0) rc
-
-/-- Outlined 7-account unsigned CPI into Core `Percolator::DepositInsurance` (Op 8),
-    forwarding top-level `owner` signature: `[dex(w), mkt(w), owner(s), srcTok(w), mint, vaultPda(w), tokProg]`. -/
-@[noinline] def cpiDepositInsurance (percProg : AccountView) (accs7Ptr : Ptr)
-    (amount : UInt64) (op : UInt8 := IxOp.depositInsurance) : SolanaM Unit := do
-  let dex      ← loadU64 accs7Ptr 0
-  let mkt      ← loadU64 accs7Ptr 8
-  let owner    ← loadU64 accs7Ptr 16
-  let srcTok   ← loadU64 accs7Ptr 24
-  let mint     ← loadU64 accs7Ptr 32
-  let vaultPda ← loadU64 accs7Ptr 40
-  let tokProg  ← loadU64 accs7Ptr 48
-  let buf ← stackAlloc 560
-  let metas := buf + 40
-  let infos := buf + 152
-  let data  := buf + 544
-  storeU8  data 0 op
-  storeU64 data 1 amount
-  writeMeta metas        dex      1 0
-  writeMeta (metas + 16) mkt      1 0
-  writeMeta (metas + 32) owner    0 1
-  writeMeta (metas + 48) srcTok   1 0
-  writeMeta (metas + 64) mint     0 0
-  writeMeta (metas + 80) vaultPda 1 0
-  writeMeta (metas + 96) tokProg  0 0
-  writeAccountInfo infos         dex
-  writeAccountInfo (infos + 56)  mkt
-  writeAccountInfo (infos + 112) owner
-  writeAccountInfo (infos + 168) srcTok
-  writeAccountInfo (infos + 224) mint
-  writeAccountInfo (infos + 280) vaultPda
-  writeAccountInfo (infos + 336) tokProg
-  writeInstruction buf (AccountView.keyPtr percProg) metas 7 data 9
-  let rc ← sysInvokeSignedC buf infos 7 0 0
   SolanaM.require (rc == 0) rc
 
 /-- Outlined 7-account PDA-signed CPI into Core `Percolator::WithdrawInsurance` (Op 9),

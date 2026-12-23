@@ -1,9 +1,10 @@
+import Percolator.Governance.Proofs.OldCloseFacts
 import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Governance
-import Percolator.Governance.Proofs.GovernanceLock
-import Percolator.Governance.Proofs.GovernanceUnlockRev
-import Percolator.Governance.Proofs.GovernanceOpsInitCreate
+import Percolator.Governance.Proofs.OldLockFacts
+import Percolator.Governance.Proofs.OldRealmFacts
+import Percolator.Governance.Proofs.GovernanceHelpers
 import Percolator.Governance.Proofs.GovernanceOp4CastVote
 import Percolator.Governance.Proofs.GovernanceOp6Alloc
 import Percolator.Governance.Proofs.GovernanceOpsClose
@@ -267,7 +268,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     let op := byteArrayRead ix 0
     (op = 0 → 4 ≤ ms.length) ∧ (op = 1 → 7 ≤ ms.length) ∧ (op = 2 → 8 ≤ ms.length) ∧
     (op = 3 → 3 ≤ ms.length) ∧ (op = 4 → 4 ≤ ms.length) ∧ (op = 5 → 3 ≤ ms.length) ∧
-    (op = 6 → 3 ≤ ms.length) ∧ (op = 7 → 3 ≤ ms.length) ∧ (op = 8 → 4 ≤ ms.length) ∧
+    (op = 6 → 3 ≤ ms.length) ∧ (op = 7 → 2 ≤ ms.length) ∧ (op = 8 → 4 ≤ ms.length) ∧
     (op = 9 → 3 ≤ ms.length) ∧ (op = 10 → 4 ≤ ms.length) := by
   let b := canonical hB.1 pid
   have hS : b.sPre = serializeTx c ms sg ix pid := rfl
@@ -281,50 +282,10 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     have hTag := dispatch_eq_of_tag (pid := pid) hB.1 hPos
     rw [hTag] at hDisp
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleInitGovRealm_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 4) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleLockVoteCoins at hDisp
-      rw [lockPrefix_eq] at hDisp
-      obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 7) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      unfold handleUnlockVoteCoins at hDisp
-      rw [unlockPrefix_eq] at hDisp
-      obtain ⟨_, _, hPre, _⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hPre
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 8) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleCreateProposal_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 3) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
+    · exact openRealm_min hB.1 hPos hOk
+    · exact lock_min hB.1 hPos hOk
+    · exact unlock_min hB.1 hPos hOk
+    · exact propose_min hB.1 hPos hOk
     · intro hOp
       rw [hOp] at hDisp
       rw [handleCastVote_eq] at hDisp
@@ -355,15 +316,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
       exact min_accts_of_req hB.1 (k := 3) (by decide)
         (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleCloseVoteEscrow_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 3) (by decide) of_decide_eq_true hReq
+    · exact closeEscrow_min hB.1 hPos hOk
     · intro hOp
       rw [hOp] at hDisp
       rw [handleCloseVoteRecord_eq] at hDisp
@@ -373,15 +326,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       rw [hN, hS1] at hT
       obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
       exact min_accts_of_req hB.1 (k := 4) (by decide) of_decide_eq_true hReq
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleCloseProposal_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 3) (by decide) of_decide_eq_true hReq
+    · exact closeProp_min hB.1 hPos hOk
     · intro hOp
       rw [hOp] at hDisp
       unfold handleVetoProposal at hDisp
@@ -569,7 +514,7 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
         exact .inl ⟨a, F.preservesNonZeroData k a hOld hSzNe0 hLam, hOwn, rfl, hLam⟩
       · -- Op 7: CloseVoteEscrow
         have hLen := hMin.2.2.2.2.2.2.2.1 hOp
-        rcases ms with _ | ⟨escrow, _ | ⟨owner, _ | ⟨dest, rest⟩⟩⟩
+        rcases ms with _ | ⟨escrow, _ | ⟨owner, rest⟩⟩
         all_goals try (simp at hLen)
         have F := closeEscrow_step_facts hB hPos hOp hOk
         by_cases hE : k = escrow.key
@@ -582,9 +527,9 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
           have hUnl : (VoteEscrow.readBytes a.data).unlockSlot ≤ c.slot := hEqE ▸ F.escUnlocked
           exact ⟨hOwA ▸ F.ownerSig, hPos, .inr (.inr (.inl ⟨hOp, hAmt0, hUnl⟩))⟩
         · left
-          by_cases hD : k = dest.key
+          by_cases hD : k = owner.key
           · subst hD
-            obtain ⟨a', hLk, hO', hDat', hLam'⟩ := F.destPostLive a hOld hLam
+            obtain ⟨a', hLk, hO', hDat', hLam'⟩ := F.live a hOld hLam
             exact ⟨a', hLk, hO'.trans hOwn, hDat', hLam'⟩
           · exact ⟨a, acct_eq_of_frame (F.frame k hE hD) hOld hLam, hOwn, rfl, hLam⟩
       · -- Op 8: CloseVoteRecord
@@ -618,7 +563,7 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
           exact absurd hS (by decide)
         by_cases hD : k = dest.key
         · subst hD
-          obtain ⟨a', hLk, hO', hDat', hLam'⟩ := F.destPostLive a hOld hLam
+          obtain ⟨a', hLk, hO', hDat', hLam'⟩ := F.live a hOld hLam
           exact ⟨a', hLk, hO'.trans hOwn, hDat', hLam'⟩
         · exact ⟨a, acct_eq_of_frame (F.frame k hNeP hD) hOld hLam, hOwn, rfl, hLam⟩
       · -- Op 10: VetoProposal

@@ -8,7 +8,7 @@ import LeanSVM.Verify.Token2022Specs
 import Percolator.LimitMatcher
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SharePoolMath
-import Percolator.Oracles.Proofs.EwmaDslEq
+import Percolator.Oracles.Proofs.EwmaSettle
 import Percolator.Vault.Proofs.VaultDslEq
 import Percolator.Matchers.Proofs.LimitMatcherDslRefine
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
@@ -242,49 +242,13 @@ private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
   svm_peel_all h
   simp only [UInt64.add_zero, sl, time, pure_ok_iff] at h
   exact ⟨congrArg Prod.fst h.1, congrArg Prod.snd h.1⟩
-open EwmaOracle in
-theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s s' : SvmState) (h :
-    EwmaOracle.handleTriggerSettle input s = .ok () s') : ∃ (n : UInt64) (cfg mkt settleFeed : AccountView) (ix :
-    LeanSVM.ByteSlice) (progId : Ptr) (sClock sFeed : SvmState) (quote : UInt64 × UInt64),
-      let d := dataPtr cfg
-      let feedKind := sClock.readU8 (d + EwoOff.settleFeedKind)
-      let flags := sClock.readU8 (d + EwoOff.flags)
-      let settleMaxAge := sClock.readU64 (d + EwoOff.settleMaxAge)
-      let maxFeedAge := sClock.readU64 (d + EwoOff.maxFeedAge)
-      let liveKind := sClock.readU8 (d + EwoOff.feedKind)
-      let maxAge := if feedKind != liveKind then settleMaxAge else min settleMaxAge maxFeedAge
-      let pubTime := sClock.readU64 (dataPtr settleFeed + PythOff.publishTime)
-      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok mkt s ∧ nextCursor mkt s = .ok
-          settleFeed s ∧ s.readU8 (dataPtr mkt + MktOff.status) = STATUS_ACTIVE ∧ getClockSlotAndTs s = .ok (s.slot,
-          s.unixTimestamp) sClock ∧ parseOracleFeed settleFeed (d + EwoOff.settleFeed) (d + EwoOff.settleFeedOwner) (d
-          + EwoOff.settleFeedId) feedKind ((flags &&& FLAG_PIN_SETTLE_FID) != 0) false maxAge s.slot s.unixTimestamp
-          sClock = .ok quote sFeed ∧ (feedKind = FEED_PYTH_V2 → (pubTime >>> 63) = 0 ∧ (s.unixTimestamp >>> 63) =
-          0 ∧ ((pubTime ≤ s.unixTimestamp ∧ s.unixTimestamp - pubTime ≤ maxAge) ∨ (s.unixTimestamp < pubTime
-          ∧ pubTime - s.unixTimestamp ≤ 30)) ∧ sClock.readU64 (dataPtr settleFeed + PythOff.postedSlot) ≤
-          s.slot) := by
-  rw [EwmaOracle.handleTriggerSettle_eq_ref] at h
-  unfold EwmaOracle.settleRef at h
-  svm_symexec h
-  obtain ⟨⟨curSlot, curTs⟩, sClock, hClock, h⟩ := SymExec.step_bind h
-  obtain ⟨rfl, rfl⟩ := getClockSlotAndTs_ok hClock
-  svm_symexec h
-  obtain ⟨quote, sFeed, hOracle, _⟩ := SymExec.step_bind h
-  have ageSel (c : Bool) (a b : UInt64) :
-      (if (c || a < b) = true then a else b) = if c = true then a else min a b := by
-    cases c
-    all_goals simp [UInt64.min_def]
-    all_goals grind only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, UInt64.toNat_inj]
-  rw [ageSel] at hOracle
-  refine ⟨_, _, _, _, _, _, sClock, sFeed, quote,
-    hparse, hcursor, hcursor_1, by assumption, hClock, hOracle, ?_⟩
-  intro hPyth
-  rw [hPyth] at hOracle ⊢
-  unfold parseOracleFeed at hOracle
-  simp only [show (FEED_PYTH_V2 == FEED_CUSTOM) = false by decide, beq_self_eq_true,
-    Bool.false_eq_true, ↓reduceIte] at hOracle
-  svm_peel_branches hOracle
-  all_goals simpa only [Bool.not_eq_true', Bool.not_eq_false', Bool.and_eq_true, Bool.or_eq_true,
-    beq_iff_eq, decide_eq_true_eq, Bool.not_eq_false, and_assoc] using hguard
+/-- **A settlement from a Pyth feed** happens only on an active market past expiry, with a fresh
+quote from after expiry (`EwmaSettle.Settled`, `PythQuoted`). -/
+theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth :
+    Percolator.Oracles.Audit.EwmaSettle.SettleOfKind Percolator.OracleAdapter.FEED_PYTH_V2
+      Percolator.Oracles.Audit.EwmaSettle.PythQuoted :=
+  Percolator.Oracles.Proofs.EwmaSettle.pyth
+
 @[local svm_step_spec] private theorem stepRejectMint {tm len : UInt64} {ty : UInt16} {α : Type} {f : Unit → SolanaM
     α} {s t : SvmState} {v : α} (run : (RewardModule.rejectMintExt tm len ty >>= f) s = .ok v t) :
     LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s ∧ f () s = .ok v t := by

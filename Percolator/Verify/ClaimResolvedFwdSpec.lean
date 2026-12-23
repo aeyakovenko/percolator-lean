@@ -50,7 +50,8 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
        (Query.requireLamports (l := l) i Err.accountNotRentExempt) >>= fun _ =>
        (Query.size (l := l) i >>= fun v => Query.check (v >= sz) Err.invalidAccountData) >>= fun _ =>
        (Pure.pure () : Query ι l Unit) >>= fun _ =>
-       (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT)).run cur s =
+       (Query.tag (l := l) i 0 >>= fun tg => Query.check (tg == mg) errT) >>= fun _ =>
+       (Pure.pure () : Query ι l Unit)).run cur s =
       (do
         let _ ← (do
           let b ← AccountView.isWritable (cur.slot i)
@@ -66,8 +67,10 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
           let len ← AccountView.dataLen (cur.slot i)
           SolanaM.require (len >= sz) Err.invalidAccountData)
         let _ ← SolanaM.pure ()
-        let tag ← loadU32 (cur.slot i).dataPtr 0
-        SolanaM.require (tag == mg) errT) s := rfl
+        let _ ← (do
+          let tag ← loadU32 (cur.slot i).dataPtr 0
+          SolanaM.require (tag == mg) errT)
+        SolanaM.pure ()) s := rfl
   rw [hUnf]
   have hIsWr : AccountView.isWritable (cur.slot i) s =
       .ok (s.readU8 (cur.slot i + ABI.accIsWritableOffset) != 0) s := by
@@ -81,7 +84,7 @@ private theorem progSpec_fwd {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mg : 
   refine bind_eq (bind_eq (a := s.readU64 (cur.slot i + ABI.accDataLenOffset)) rfl
     (req_ok (decide_eq_true hSz))) ?_
   refine bind_eq rfl ?_
-  refine bind_eq (a := s.readU32 ((cur.slot i).dataPtr + 0)) rfl ?_
+  refine bind_eq (a := ()) (s1 := s) (bind_eq (a := s.readU32 ((cur.slot i).dataPtr + 0)) (s1 := s) rfl ?_) rfl
   rw [UInt64.add_zero]
   exact req_ok (beq_iff_eq.mpr hMag)
 
@@ -221,7 +224,8 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
     let lp := legPtrAt pfl.dataPtr i
     let l0 := Leg.read s lp
     ∃ (pay : UInt64) (sMid : SvmState),
-      claimPayoutHandler.run (SolanaM.pure 0) ⟨slot3 dex mkt pfl, ix, pid⟩ s = .ok () sMid ∧
+      claimPayoutHandler.run (SolanaM.pure 0)
+          (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = .ok () sMid ∧
       pay.toNat = (if m0.resolvedDen = 0 then 0 else l0.posPnl.toNat * m0.resolvedNum.toNat / m0.resolvedDen.toNat) ∧
       Ctx s sMid dex.dataPtr mkt.dataPtr pfl.dataPtr lp
         { d0 with totalCapital := d0.totalCapital + pay, totalResidual := d0.totalResidual - pay }
@@ -229,7 +233,7 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
         { p0 with capital := p0.capital + pay }
         { l0 with posPnl := 0 } ∧
       findLegLoop pfl.dataPtr m0.marketId 0 sMid = .ok i sMid := by
-  let cur : Query.Cursor (Fin 3) := ⟨slot3 dex mkt pfl, ix, pid⟩
+  let cur : Query.Cursor (Fin 3) := (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid)
   have hSp : (checkSpecs (l := 1) claimPayoutHandler.specs).run cur s = .ok () s := by
     have hU : (checkSpecs (l := 1) claimPayoutHandler.specs).run cur s =
         (do

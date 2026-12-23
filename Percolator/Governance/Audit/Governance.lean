@@ -1,3 +1,7 @@
+import Percolator.Governance.Audit.Close
+import Percolator.Governance.Audit.Lock
+import Percolator.Governance.Audit.OpenRealm
+import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Impl.Handlers
 import Percolator.GovernanceModule
 import LeanSVM.Svm.Decl
@@ -148,79 +152,7 @@ def EscrowGenesisAndPreservation : Prop :=
     RealmEscrowSolvent pid realmKey vaultKey escAuth c.accts →
     RealmEscrowSolvent pid realmKey vaultKey escAuth (runGov c pid ms sg ix).accts)
 
-/-! ### 3. Op 2 (`UnlockVoteCoins`) Reject & Forward Liveness + Op 1 (`LockVoteCoins`) Exact Credit -/
-
-/-- Op 2 rejects with zero mutation when unsigned, `escrow.owner ≠ owner`, `amount = 0`,
-    still time-locked (`c.slot < unlockSlot`), or overdrawn (`escrow.amount < amount`). -/
-def UnlockVoteCoinsRejectsUnsignedOrLocked : Prop :=
-  ∀ c pid realm escrow owner ownerTok mint vault escAuth tok rest sg ix,
-    let ms := realm :: escrow :: owner :: ownerTok :: mint :: vault :: escAuth :: tok :: rest
-    GovTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = 2 →
-    let e0 := VoteEscrow.readBytes (c.acctOrEmpty escrow.key).data
-    (owner.key ∉ sg ∨ e0.owner ≠ owner.key ∨ (9 ≤ ix.size ∧ byteArrayReadU64 ix 1 = 0) ∨
-     c.slot.toNat < e0.unlockSlot.toNat ∨ (9 ≤ ix.size ∧ e0.amount.toNat < (byteArrayReadU64 ix 1).toNat)) →
-    govOk c pid ms sg ix = false ∧ (runGov c pid ms sg ix).accts = c.accts
-
-/-- `∀` forward Op 2 (`UnlockVoteCoins`) exit liveness at `slot ≥ unlockSlot` for any `0 < amount ≤ held`. -/
-def UnlockVoteCoinsForward : Prop :=
-  ∀ c pid realm escrow owner ownerTok mint vault escAuth sg amount dec,
-    let ms := unlockVoteMetas realm escrow owner ownerTok mint vault escAuth
-    let ix := unlockVoteIx amount
-    let rA := c.acctOrEmpty realm
-    let eA := c.acctOrEmpty escrow
-    let vA := c.acctOrEmpty vault
-    let tA := c.acctOrEmpty ownerTok
-    LocalTxSetup c ms sg ix pid → owner ∈ sg →
-    rA.owner = pid → rA.lamports ≠ 0 → rA.data.size = GovRealm.size.toNat →
-    (GovRealm.readBytes rA.data).magic = GOV_REALM_MAGIC →
-    (GovRealm.readBytes rA.data).mint = mint → (GovRealm.readBytes rA.data).escrowVault = vault →
-    eA.owner = pid → eA.data.size = VoteEscrow.size.toNat → eA.lamports ≠ 0 →
-    (VoteEscrow.readBytes eA.data).magic = GOV_ESCROW_MAGIC → (VoteEscrow.readBytes eA.data).realm = realm →
-    (VoteEscrow.readBytes eA.data).owner = owner → 0 < amount → amount ≤ (VoteEscrow.readBytes eA.data).amount →
-    (VoteEscrow.readBytes eA.data).unlockSlot ≤ c.slot → vA.lamports ≠ 0 → tA.lamports ≠ 0 →
-    SplTransferFacts vA (c.acctOrEmpty mint) tA mint escAuth amount dec →
-    pdaDerive (pda3SeedsBytes TAG_GOV_ESCROW realm (GovRealm.readBytes rA.data).escAuthBump) (pubkeyToBytes pid) =
-      pubkeyToBytes escAuth → ConcreteIsOffCurvePda escAuth →
-    let c' := runGov c pid ms sg ix
-    govOk c pid ms sg ix = true ∧
-    (∃ e', c'.accts escrow = some e' ∧ e'.owner = pid ∧ e'.data.size = VoteEscrow.size.toNat ∧
-      VoteEscrow.readBytes e'.data = { VoteEscrow.readBytes eA.data with
-        amount := (VoteEscrow.readBytes eA.data).amount - amount }) ∧
-    (c'.acctOrEmpty vault).splAmount = vA.splAmount - amount ∧
-    (c'.acctOrEmpty ownerTok).splAmount = tA.splAmount + amount ∧
-    (∀ k a, k ≠ escrow → k ≠ vault → k ≠ ownerTok → c.accts k = some a → a.lamports ≠ 0 → c'.accts k = some a)
-
-/-- Passing Op 1 (`LockVoteCoins`) enforces voter auth, credits `escrow.amount` by exact `amount`,
-    transfers exact `amount` `voterTok → vault`, and frames all other live accounts. -/
-def LockVoteCoinsExactCredit : Prop :=
-  ∀ c pid realm escrow voter voterTok mint vault tok rest sg ix,
-    let ms := realm :: escrow :: voter :: voterTok :: mint :: vault :: tok :: rest
-    GovTxBounds c ms sg ix → LiveKeys c [escrow.key, voterTok.key, vault.key] →
-    0 < ix.size → byteArrayRead ix 0 = 1 → govOk c pid ms sg ix = true →
-    let eA := c.acctOrEmpty escrow.key
-    let vtA := c.acctOrEmpty voterTok.key
-    let vA := c.acctOrEmpty vault.key
-    let e0 := VoteEscrow.readBytes eA.data
-    let amt := byteArrayReadU64 ix 1
-    let c' := runGov c pid ms sg ix
-    9 ≤ ix.size ∧ voter.key ∈ sg ∧ 0 < amt ∧
-    (GovRealm.readBytes (c.acctOrEmpty realm.key).data).mint = mint.key ∧
-    (GovRealm.readBytes (c.acctOrEmpty realm.key).data).escrowVault = vault.key ∧
-    (e0.magic = 0 → escrow.key ∈ sg) ∧
-    (e0.magic ≠ 0 → e0.magic = GOV_ESCROW_MAGIC ∧ e0.realm = realm.key ∧ e0.owner = voter.key) ∧
-    (eA.lamports ≠ 0 → ∃ e', c'.accts escrow.key = some e' ∧ e'.owner = pid ∧
-      e'.data.size = VoteEscrow.size.toNat ∧ (VoteEscrow.readBytes e'.data).magic = GOV_ESCROW_MAGIC ∧
-      (VoteEscrow.readBytes e'.data).realm = realm.key ∧ (VoteEscrow.readBytes e'.data).owner = voter.key ∧
-      (VoteEscrow.readBytes e'.data).unlockSlot = (if e0.magic = 0 then 0 else e0.unlockSlot) ∧
-      (VoteEscrow.readBytes e'.data).amount.toNat = (if e0.magic = 0 then 0 else e0.amount.toNat) + amt.toNat) ∧
-    amt.toNat ≤ vtA.splAmount.toNat ∧ vA.splAmount.toNat + amt.toNat < 2 ^ 64 ∧
-    (∀ vt', c'.accts voterTok.key = some vt' → vt'.splAmount = vtA.splAmount - amt) ∧
-    (vtA.splIsNative = 0 → vtA.lamports ≠ 0 → (c'.acctOrEmpty voterTok.key).splAmount = vtA.splAmount - amt) ∧
-    (vA.lamports ≠ 0 → (c'.acctOrEmpty vault.key).splAmount = vA.splAmount + amt) ∧
-    (∀ k a, k ≠ escrow.key → k ≠ voterTok.key → k ≠ vault.key →
-      c.accts k = some a → a.lamports ≠ 0 → c'.accts k = some a)
-
-/-! ### 4. Paired 1-to-1 Outer-Existential Non-Vacuity Witnesses (`*NV`) -/
+/-! ### 3. Paired 1-to-1 Outer-Existential Non-Vacuity Witnesses (`*NV`) -/
 
 def FinalizeProposalIffNV : Prop :=
   ∃ cBad cGood pid prop realm mint other p0 p' o0, let ms := finalizeProposalMetas prop realm mint
@@ -261,7 +193,7 @@ def EscrowBytesOnlyOwnerOrVoteLockNV : Prop :=
 
 def EscrowGenesisAndPreservationNV : Prop :=
   ∃ c0 c1 pid realm mint vault escAuth prop,
-    let ms0 := [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨splTokenProgId, false⟩]
+    let ms0 := [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨escAuth, false⟩]
     let ix0 := ByteArray.mk ((0 : UInt8) :: u64ToLeBytes 50).toArray
     let ms5 := finalizeProposalMetas prop realm mint
     GovTxBounds c0 ms0 [realm] ix0 ∧ govOk c0 pid ms0 [realm] ix0 = true ∧
@@ -274,45 +206,16 @@ def EscrowGenesisAndPreservationNV : Prop :=
     RealmEscrowSolvent pid realm vault escAuth c1.accts ∧
     RealmEscrowSolvent pid realm vault escAuth (runGov c1 pid ms5 [] finalizeProposalIx).accts
 
-def UnlockVoteCoinsRejectsUnsignedOrLockedNV : Prop :=
-  ∃ c pid realm escrow owner wrongOwner ownerTok mint vault escAuth amt,
-    let ms := unlockVoteMetas realm escrow owner ownerTok mint vault escAuth
-    let msBad := unlockVoteMetas realm escrow wrongOwner ownerTok mint vault escAuth
-    let ix := unlockVoteIx amt
-    GovTxBounds c ms [] ix ∧ GovTxBounds c msBad [wrongOwner] ix ∧ GovTxBounds c ms [owner] ix ∧
-    0 < amt ∧ govOk c pid ms [] ix = false ∧ (runGov c pid ms [] ix).accts = c.accts ∧
-    govOk c pid msBad [wrongOwner] ix = false ∧ (runGov c pid msBad [wrongOwner] ix).accts = c.accts ∧
-    govOk c pid ms [owner] ix = true
-
-def UnlockVoteCoinsForwardNV : Prop :=
-  ∃ c pid realm escrow owner ownerTok mint vault escAuth amt e',
-    let ms := unlockVoteMetas realm escrow owner ownerTok mint vault escAuth
-    let c' := runGov c pid ms [owner] (unlockVoteIx amt)
-    GovTxBounds c ms [owner] (unlockVoteIx amt) ∧ 0 < amt ∧ govOk c pid ms [owner] (unlockVoteIx amt) = true ∧
-    c'.accts escrow = some e' ∧
-    (VoteEscrow.readBytes e'.data).amount = (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).amount - amt ∧
-    (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - amt ∧
-    (c'.acctOrEmpty ownerTok).splAmount = (c.acctOrEmpty ownerTok).splAmount + amt
-
-def LockVoteCoinsExactCreditNV : Prop :=
-  ∃ c pid realm escrow voter voterTok mint vault amt e', let ms := lockVoteMetas realm escrow voter voterTok mint vault
-    let c' := runGov c pid ms [voter] (lockVoteIx amt)
-    GovTxBounds c ms [voter] (lockVoteIx amt) ∧ 0 < amt ∧ govOk c pid ms [voter] (lockVoteIx amt) = true ∧
-    c'.accts escrow = some e' ∧
-    (VoteEscrow.readBytes e'.data).amount.toNat =
-      (VoteEscrow.readBytes (c.acctOrEmpty escrow).data).amount.toNat + amt.toNat ∧
-    (c'.acctOrEmpty voterTok).splAmount = (c.acctOrEmpty voterTok).splAmount - amt ∧
-    (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount + amt
-
-/-! ### 5. Master Audited Promise Bundle (`8` Universal Promises + `8` Paired `*NV` Witnesses) -/
+/-! ### 4. Master Audited Promise Bundle -/
 
 @[irreducible] def AllPromises : Prop :=
   FinalizeProposalIff ∧ FinalizeProposalIffNV ∧ VetoProposalIff ∧ VetoProposalIffNV ∧
   GovernanceRejectsUnknownOpcode ∧ GovernanceRejectsUnknownOpcodeNV ∧
   EscrowBytesOnlyOwnerOrVoteLock ∧ EscrowBytesOnlyOwnerOrVoteLockNV ∧
   EscrowGenesisAndPreservation ∧ EscrowGenesisAndPreservationNV ∧
-  UnlockVoteCoinsRejectsUnsignedOrLocked ∧ UnlockVoteCoinsRejectsUnsignedOrLockedNV ∧
-  UnlockVoteCoinsForward ∧ UnlockVoteCoinsForwardNV ∧
-  LockVoteCoinsExactCredit ∧ LockVoteCoinsExactCreditNV
+  OpenRealmPromises ∧ OpenRealmPromisesNV ∧
+  LockPromises ∧ LockPromisesNV ∧
+  ProposePromises ∧ ProposePromisesNV ∧
+  ClosePromises ∧ ClosePromisesNV
 
 end Percolator.Governance.Audit

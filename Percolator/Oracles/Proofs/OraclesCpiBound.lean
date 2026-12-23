@@ -5,8 +5,7 @@ import Percolator.Oracles.Audit.EwmaOracle
 # Percolator.Oracles.Proofs.OraclesCpiBound
 
 Full `UpdateOracle` CPI target / metas / PDA signer seeds + non-market memory-frame
-extraction (`oa_invokeOracleUpdate_bound`, `ewo_cpiUpdateOracle_bound`) shared by
-`OracleAdapter` and `EwmaOracle`.
+extraction (`oa_invokeOracleUpdate_bound`) for `OracleAdapter`.
 -/
 namespace Percolator.Oracles.Proofs
 
@@ -172,76 +171,6 @@ private theorem writeOracPdaSeeds_ok {sbuf keyP signersArr : Ptr} {bump : UInt8}
   | 2 => exact (hTagPres 2 (by decide)).trans hb2
   | 3 => exact (hTagPres 3 (by decide)).trans hb3
   | m + 4 =>
-    exfalso
-    dsimp [List.length] at hi
-    omega
-
-private theorem writeEwoPdaSeeds_ok {sbuf keyP signersArr : Ptr} {bump : UInt8} {s6 s7 : SvmState}
-    (hHi : sbuf.toNat + 72 ≤ ACC_MEM_LO.toNat)
-    (hW : writeEwoPdaSeeds sbuf keyP bump s6 = .ok signersArr s7) :
-    signersArr = sbuf + 56 ∧
-    s7.cpiTrace = s6.cpiTrace ∧
-    (∀ x : UInt64, x.toNat < sbuf.toNat ∨ sbuf.toNat + 72 ≤ x.toNat → s7.mem x = s6.mem x) ∧
-    s7.readU64 (sbuf + 56) = sbuf + 8 ∧
-    s7.readU64 (sbuf + 56 + 8) = 3 ∧
-    s7.readU64 (sbuf + 8) = sbuf ∧
-    s7.readU64 (sbuf + 8 + 8) = 3 ∧
-    (∀ i (hi : i < ([0x65, 0x77, 0x6F] : List UInt8).length),
-      s7.readU8 (sbuf + i.toUInt64) = ([0x65, 0x77, 0x6F] : List UInt8)[i]'hi) ∧
-    s7.readU64 (sbuf + 8 + 16) = keyP ∧
-    s7.readU64 (sbuf + 8 + 24) = 32 ∧
-    s7.readU64 (sbuf + 8 + 32) = sbuf + 4 ∧
-    s7.readU8 (sbuf + 4) = bump ∧
-    s7.readU64 (sbuf + 8 + 40) = 1 := by
-  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-  have hA : (sbuf + 8).toNat = sbuf.toNat + 8 :=
-    u64_add_toNat_noWrap (by
-      have : (8 : UInt64).toNat = 8 := rfl
-      omega)
-  have hB : (sbuf + 56).toNat = sbuf.toNat + 56 :=
-    u64_add_toNat_noWrap (by
-      have : (56 : UInt64).toNat = 56 := rfl
-      omega)
-  have hSpan : WritesStackSpan sbuf.toNat (sbuf.toNat + 72) (writeEwoPdaSeeds sbuf keyP bump) := by
-    unfold writeEwoPdaSeeds
-    have h0 : (0 : UInt64).toNat = 0 := rfl
-    have h1 : (1 : UInt64).toNat = 1 := rfl
-    have h2 : (2 : UInt64).toNat = 2 := rfl
-    have h4 : (4 : UInt64).toNat = 4 := rfl
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    have h16 : (16 : UInt64).toNat = 16 := rfl
-    have h24 : (24 : UInt64).toNat = 24 := rfl
-    have h32 : (32 : UInt64).toNat = 32 := rfl
-    have h40 : (40 : UInt64).toNat = 40 := rfl
-    exact WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
-      WritesStackSpan.pure _
-  obtain ⟨hTr, hFr⟩ := hSpan s6 signersArr s7 hW
-  unfold writeEwoPdaSeeds at hW
-  svm_symexec hW
-  refine ⟨hret, hTr, hFr,
-    by simpa [UInt64.add_zero] using (by svm_frame_close : s7.readU64 (sbuf + 56 + 0) = sbuf + 8),
-    by svm_frame_close,
-    by simpa [UInt64.add_zero] using (by svm_frame_close : s7.readU64 (sbuf + 8 + 0) = sbuf),
-    by svm_frame_close, ?_, by svm_frame_close, by svm_frame_close, by svm_frame_close,
-    by svm_frame_close, by svm_frame_close⟩
-  intro i hi
-  match i with
-  | 0 =>
-    simpa [UInt64.add_zero] using (by svm_frame_close : s7.readU8 (sbuf + 0) = 0x65)
-  | 1 => svm_frame_close
-  | 2 => svm_frame_close
-  | m + 3 =>
     exfalso
     dsimp [List.length] at hi
     omega
@@ -905,90 +834,5 @@ theorem oa_invokeOracleUpdate_bound
       writeOracPdaSeeds sbuf (keyPtr adp) bump)
     hSpLo hSpHi hTr0 hMktAcc hMktNW hPdaAcc hPdaNW hPercAcc hPercNW hAdpAcc (by omega)
     hPercDisj hPdaDisj hAdpDisj hKeyNe (by decide) hSeedsOk (by simpa only [hAssoc] using hOk)
-
-theorem ewo_cpiUpdateOracle_bound
-    {cfg mkt ewoPda percProg : AccountView} {nextMark : UInt64} {bump : UInt8}
-    {s u : SvmState}
-    (hSpLo : 280 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (hTr0 : s.cpiTrace = [])
-    (hMktAcc : ACC_MEM_LO.toNat ≤ mkt.toNat)
-    (hMktNW : mkt.toNat + 88 + (s.readU64 (mkt + ABI.accDataLenOffset)).toNat +
-      MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64)
-    (hPdaAcc : ACC_MEM_LO.toNat ≤ ewoPda.toNat) (hPdaNW : ewoPda.toNat + 40 ≤ 2 ^ 64)
-    (hPercAcc : ACC_MEM_LO.toNat ≤ percProg.toNat) (hPercNW : percProg.toNat + 40 ≤ 2 ^ 64)
-    (hCfgAcc : ACC_MEM_LO.toNat ≤ cfg.toNat) (hCfgNW : cfg.toNat + 40 ≤ 2 ^ 64)
-    (hPercDisj : ∀ x : UInt64, percProg.toNat + 8 ≤ x.toNat → x.toNat < percProg.toNat + 40 →
-      ¬ (mkt.toNat + 40 ≤ x.toNat ∧ x.toNat < mkt.toNat + 88 +
-        (s.readU64 (mkt + ABI.accDataLenOffset)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat))
-    (hPdaDisj : ∀ x : UInt64, ewoPda.toNat + 8 ≤ x.toNat → x.toNat < ewoPda.toNat + 40 →
-      ¬ (mkt.toNat + 40 ≤ x.toNat ∧ x.toNat < mkt.toNat + 88 +
-        (s.readU64 (mkt + ABI.accDataLenOffset)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat))
-    (hCfgDisj : ∀ x : UInt64, cfg.toNat + 8 ≤ x.toNat → x.toNat < cfg.toNat + 40 →
-      ¬ (mkt.toNat + 40 ≤ x.toNat ∧ x.toNat < mkt.toNat + 88 +
-        (s.readU64 (mkt + ABI.accDataLenOffset)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat))
-    (hKeyNe : readPubkey s (keyPtr ewoPda) ≠ readPubkey s (keyPtr mkt))
-    (hOk : cpiUpdateOracle cfg mkt ewoPda percProg nextMark bump s = .ok () u) :
-    ∃ inv,
-      (∀ post : SvmState,
-        post.cpiTrace = u.cpiTrace →
-        (∀ x : UInt64, x.toNat < ACC_MEM_LO.toNat → post.mem x = u.mem x) →
-        (∀ x : UInt64,
-          ((mkt.toNat + 8 ≤ x.toNat ∧ x.toNat < mkt.toNat + 40) ∨
-           (percProg.toNat + 8 ≤ x.toNat ∧ x.toNat < percProg.toNat + 40) ∨
-           (ewoPda.toNat + 8 ≤ x.toNat ∧ x.toNat < ewoPda.toNat + 40) ∨
-           (cfg.toNat + 8 ≤ x.toNat ∧ x.toNat < cfg.toNat + 40)) →
-          post.mem x = u.mem x) →
-        UpdateOracleCpiBound post inv (readPubkey s (keyPtr percProg)) (readPubkey s (keyPtr mkt))
-          (readPubkey s (keyPtr ewoPda)) (readPubkey s (keyPtr cfg))
-          [0x65, 0x77, 0x6F] bump ∧
-        post.readU64 (inv.dataPtr + 1) = nextMark ∧
-        post.readU8 (inv.dataPtr + 9) = 0 ∧
-        post.readU64 (inv.dataPtr + 10) = 0) ∧
-      inv.dataPtr = (s.stackSp - 280) + 184 ∧
-      (s.stackSp - 280).toNat + 280 ≤ ACC_MEM_LO.toNat ∧
-      (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
-        ¬ (mkt.toNat + 40 ≤ x.toNat ∧
-           x.toNat < mkt.toNat + 88 + (s.readU64 (mkt + ABI.accDataLenOffset)).toNat +
-             MAX_PERMITTED_DATA_INCREASE.toNat) →
-        u.mem x = s.mem x) := by
-  have hBufN : (s.stackSp - 280).toNat = s.stackSp.toNat - 280 :=
-    UInt64.toNat_sub_of_le s.stackSp 280 (UInt64.le_iff_toNat_le.mpr hSpLo)
-  have hStAcc : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-  have hSbuf : ((s.stackSp - 280) + 208).toNat = (s.stackSp - 280).toNat + 208 := by
-    have h208 : (208 : UInt64).toNat = 208 := rfl
-    rw [u64_add_toNat_noWrap (by omega), h208]
-  have hSeedsOk : ∀ s6 signersArr s7,
-      (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → s6.mem x = s.mem x) →
-      writeEwoPdaSeeds ((s.stackSp - 280) + 208) (keyPtr cfg) bump s6 = .ok signersArr s7 →
-      let buf := s.stackSp - 280
-      let sbuf := buf + 208
-      signersArr = sbuf + 56 ∧ s7.cpiTrace = s6.cpiTrace ∧
-      (∀ x : UInt64, x.toNat < buf.toNat + 208 ∨ buf.toNat + 280 ≤ x.toNat → s7.mem x = s6.mem x) ∧
-      s7.readU64 (sbuf + 56) = sbuf + 8 ∧ s7.readU64 (sbuf + 56 + 8) = 3 ∧
-      s7.readU64 (sbuf + 8) = sbuf ∧
-      s7.readU64 (sbuf + 8 + 8) = ([0x65, 0x77, 0x6F] : List UInt8).length.toUInt64 ∧
-      (∀ i (hi : i < ([0x65, 0x77, 0x6F] : List UInt8).length),
-        s7.readU8 (sbuf + i.toUInt64) = ([0x65, 0x77, 0x6F] : List UInt8)[i]'hi) ∧
-      s7.readU64 (sbuf + 8 + 16) = keyPtr cfg ∧ s7.readU64 (sbuf + 8 + 24) = 32 ∧
-      s7.readU64 (sbuf + 8 + 32) = sbuf + 4 ∧ s7.readU8 (sbuf + 4) = bump ∧
-      s7.readU64 (sbuf + 8 + 40) = 1 := by
-    intro s6 signersArr s7 _ hW
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ :=
-      writeEwoPdaSeeds_ok (by omega) hW
-    exact ⟨h1, h2, fun x hx => h3 x (by omega), h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
-  have hAssoc : ∀ {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
-      ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
-    intro _ _ _ m f g
-    funext st
-    cases hM : m st with
-    | ok a st1 => simp [Bind.bind, SolanaM.bind, hM]
-    | err e st1 => simp [Bind.bind, SolanaM.bind, hM]
-  unfold cpiUpdateOracle at hOk
-  exact updateOracleCpi_full_bound
-    (seedAcct := cfg) (tagBytes := [0x65, 0x77, 0x6F]) (bump := bump)
-    (seedsFn := fun sbuf => writeEwoPdaSeeds sbuf (keyPtr cfg) bump)
-    hSpLo hSpHi hTr0 hMktAcc hMktNW hPdaAcc hPdaNW hPercAcc hPercNW hCfgAcc hCfgNW
-    hPercDisj hPdaDisj hCfgDisj hKeyNe (by decide) hSeedsOk (by simpa only [hAssoc] using hOk)
 
 end Percolator.Oracles.Proofs

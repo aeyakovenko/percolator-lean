@@ -1,6 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Abi.InsuranceCpi
-import Percolator.Insurance.Proofs.InsuranceDeposit
+import Percolator.Insurance.Proofs.InsuranceDispatch
 import Percolator.Insurance.Proofs.InsuranceWithdraw
 import Percolator.Verify.PromiseInsBufWithdrawCpi
 import LeanSVM.Verify.Hygiene
@@ -8,8 +8,7 @@ import LeanSVM.Verify.Hygiene
 /-!
 # Percolator.Insurance.Proofs.InsuranceCpiNV
 
-Concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`) and master bundle
-`insurance_cpi_complete : InsuranceCpiPromises` for `Percolator.InsuranceModule` Half 2.
+Concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`) of the Withdraw and cross-opcode promises.
 -/
 set_option autoImplicit false
 namespace Percolator.Insurance.Proofs
@@ -94,14 +93,14 @@ private theorem wd_funds : LedgerFunds cpiWithdrawFrontedChain := by
 theorem dispatch_rejects_unknown_opcode_nv : DispatchRejectsUnknownOpcodeNV := by
   let c := cpiDepositZeroChain
   let ms : List TxAccMeta := [⟨insInstantPoolKey, false⟩, ⟨insReceiptKey, false⟩, ⟨insOwnerKey, false⟩]
-  let ix : ByteArray := ⟨#[6]⟩
+  let ix : ByteArray := ⟨#[7]⟩
   have hS : LocalTxSetup c ms [insOwnerKey] ix insPid :=
     cpiLiquidity_localSetup 10_000 0 20_000 10_000 ms [insOwnerKey] ix insPid
       (by decide) (by decide) (by decide)
   have hRej := dispatch_rejects_unknown_opcode c insPid ms [insOwnerKey] ix defaultCpiHandler hS
     (Or.inr (by decide))
   exact ⟨c, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey, ix, defaultCpiHandler,
-    hS, by decide, by decide, hRej.1, hRej.2⟩
+    hS, by decide, by decide, hRej⟩
 
 /-! ### 2. Real 2-Level Linked-CPI `Op 2 Withdraw` Settlement Witness (`Core Op 9 -> SPL v1`) -/
 

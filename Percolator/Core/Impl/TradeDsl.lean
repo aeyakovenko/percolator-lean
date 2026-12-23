@@ -200,7 +200,7 @@ def handleRefreshLegDsl (input : Ptr) : SolanaM Unit :=
   withPrefixWithDup 6 trade6Roles input PErr.aliasedAccounts
     fun accs trailStart trailCnt ix pid => do
       SolanaM.require (ix.len >= 10) Err.invalidInstructionData
-      let (qty, execPrice) ← tradeHeaderQuery.run ⟨accs, ix, pid⟩
+      let (qty, execPrice) ← tradeHeaderQuery.run (Query.Cursor.fixed accs ix pid)
       let mode ← loadU8 ix.ptr 1
       let dex := accs 0
       let mkt := accs 1

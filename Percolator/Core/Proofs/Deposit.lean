@@ -4,7 +4,8 @@ import Percolator.Core.Proofs.Pots
 
 /-! Proofs of the promises in `Audit/Deposit.lean`. -/
 namespace Percolator.Core.Proofs.Deposit
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
+open LeanSVM LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify hiding OnlyBalance OnlyBytes
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.ConstructiveAuto
 open LeanSVM.Verify.TxForward LeanSVM.Verify.CpiReadback
 open LeanSVM.Verify.CheckedDispatch (bind_ok)

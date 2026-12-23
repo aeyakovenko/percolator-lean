@@ -12,26 +12,37 @@ open LeanSVM.Verify.TxCpiFrameAuto LeanSVM.Verify.TxCpiWallAuto LeanSVM.Verify.E
 open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCompanionFootprints
 open Percolator.Verify.Promise6ProgRg
 
-/-! ## 1. `HandlerFootLam`: `OwnData` writes plus non-decreasing lamports on foreign slots -/
+/-! ## 1. `HandlerFootLam`: writes to own accounts plus non-decreasing lamports on foreign slots -/
 
-/-- Writes permitted to a closing companion handler: either `OwnData` (data bytes of real
-    non-duplicate slots owned by `progId`), or lamports (`+72..+80`) of a real non-duplicate slot. -/
+/-- Writes permitted to a closing companion handler: `OwnData` (data bytes of real non-duplicate slots owned by
+    `progId`), lamports (`+72..+80`) of a real non-duplicate slot, or owner, lamports and length (`+40..+88`) of a
+    real non-duplicate slot owned by `progId`. -/
 def OwnOrLam (s : SvmState) (input : Ptr) (accs : List SerializedAccSpec) (ixLen : UInt64) (x : Ptr) : Prop :=
   OwnData s input accs ixLen x ∨
+  (∃ k, ∃ hk : k < accs.length, (accs[k]'hk).isDup = false ∧
+    (x - (accPtr input accs k + 72)).toNat < 8) ∨
   ∃ k, ∃ hk : k < accs.length, (accs[k]'hk).isDup = false ∧
-    (x - (accPtr input accs k + 72)).toNat < 8
+    readPubkey s (AccountView.ownerPtr (accPtr input accs k)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
+    (x - (accPtr input accs k + 40)).toNat < 48
 
 /-- A closing handler writes only `OwnOrLam` at or above `s.stackSp`, and never decreases lamports
-    of any real non-duplicate slot owned by another program. -/
+    of any real non-duplicate slot owned by another program. A slot of its own keeps its owner or ends without data,
+    so the handler cannot hand an account with data to another program. -/
 def HandlerFootLam (room : Nat) (m : Ptr → SolanaM Unit) : Prop :=
   ∀ {input accs ixLen s t}, ValidSerializedInput s input accs ixLen →
     room ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
     m input s = .ok () t →
     SymFrame (OwnOrLam s input accs ixLen) s t ∧
-    ∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
+    (∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
       readPubkey s (AccountView.ownerPtr (accPtr input accs k)) ≠
         readPubkey s (afterAccsPtr input accs + 8 + ixLen) →
-      (s.readU64 (accPtr input accs k + 72)).toNat ≤ (t.readU64 (accPtr input accs k + 72)).toNat
+      (s.readU64 (accPtr input accs k + 72)).toNat ≤ (t.readU64 (accPtr input accs k + 72)).toNat) ∧
+    ∀ k (hk : k < accs.length), (accs[k]'hk).isDup = false →
+      readPubkey s (AccountView.ownerPtr (accPtr input accs k)) =
+        readPubkey s (afterAccsPtr input accs + 8 + ixLen) →
+      readPubkey t (AccountView.ownerPtr (accPtr input accs k)) =
+        readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∨
+      t.readU64 (accPtr input accs k + ABI.accDataLenOffset) = 0
 
 /-- Stride and bounds of a non-duplicate slot under `ValidSerializedInput`. -/
 theorem slot_nonDup_stride {s : SvmState} {input : Ptr} {accs : List SerializedAccSpec} {ixLen : UInt64}
@@ -88,8 +99,8 @@ theorem coreRely_of_foot {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List 
     CoreRely w c (executeChainTxnWithCpi c pid m ms sg ix hCpi) :=
   coreRely_of_external hNe (foot_external foot hroom hSys hSpl hB live _ _ _)
 
-/-- Memory wall for `HandlerFootLam`: outside `OwnData` and slot lamports (`+72..+80`), account memory
-    is unchanged. -/
+/-- Memory wall for `HandlerFootLam`: outside `OwnData`, slot lamports (`+72..+80`) and the headers of own slots
+    (`+40..+88`), account memory is unchanged. -/
 theorem footLam_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} {hCpi : VerifyCpiHandler} {sPost : SvmState} {room : Nat} {m : Ptr → SolanaM Unit}
     (foot : HandlerFootLam room m) (hroom : room ≤ STACK_MEM_HI.toNat)
@@ -103,11 +114,15 @@ theorem footLam_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
         (c.acctOrEmpty (ms[j]'hj).key).data.size x)
     (outLam : ∀ (j : Nat) (hj : j < ms.length),
       ((txAccSpecs c ms sg)[j]'(Nat.lt_of_lt_of_eq hj (txAccSpecs_length c ms sg).symm)).isDup = false →
-      ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 72) 8 x) :
+      ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 72) 8 x)
+    (outHeader : ∀ (j : Nat) (hj : j < ms.length),
+      ((txAccSpecs c ms sg)[j]'(Nat.lt_of_lt_of_eq hj (txAccSpecs_length c ms sg).symm)).isDup = false →
+      (c.acctOrEmpty (ms[j]'hj).key).owner = progId →
+      ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 40) 48 x) :
     sPost.mem x = (serializeTx c ms sg ix progId).mem x := by
   have fr := (foot (serializeTxWithCpi_valid_input_of_bounds c ms sg ix progId hCpi hB) hroom (Nat.le_refl _) run).1
   refine fr.mem x ?_
-  rintro (lt | ⟨j, hj, nd, own, hin⟩ | ⟨j, hj, nd, hin⟩)
+  rintro (lt | ⟨j, hj, nd, own, hin⟩ | ⟨j, hj, nd, hin⟩ | ⟨j, hj, nd, own, hin⟩)
   · exact absurd lt (Nat.not_lt.mpr (Nat.le_trans (show STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat by decide) hx))
   · have hj' : j < ms.length := by rwa [txAccSpecs_length] at hj
     obtain ⟨-, hi, -, -, ow, -, len, -⟩ := serializeTx_slot_info c ms sg ix progId hB hj' nd
@@ -130,6 +145,15 @@ theorem footLam_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : B
     have := x.toNat_lt
     simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat] at hin ⊢
     omega
+  · have hj' : j < ms.length := by rwa [txAccSpecs_length] at hj
+    obtain ⟨-, hi, -, -, ow, -⟩ := serializeTx_slot_info c ms sg ix progId hB hj' nd
+    rw [serializeTxWithCpi_readPubkey, serializeTxWithCpi_readPubkey, ow,
+      serializeTx_progId_eq c ms sg ix progId hB] at own
+    refine outHeader j hj' nd own ?_
+    rw [UInt64.toNat_sub] at hin
+    have := x.toNat_lt
+    simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat] at hin ⊢
+    omega
 
 private theorem add_noWrap_nat {p : Ptr} {n : Nat} (h : p.toNat + n < 2 ^ 64) :
     (p + UInt64.ofNat n).toNat = p.toNat + n := by
@@ -138,18 +162,17 @@ private theorem add_noWrap_nat {p : Ptr} {n : Nat} (h : p.toNat + n < 2 ^ 64) :
   have := u64_add_toNat_noWrap (a := p) (b := UInt64.ofNat n) (by omega)
   omega
 
+/-- An account of another program keeps its owner, its length and its data. -/
 theorem footLam_nonLam_slot {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} {hCpi : VerifyCpiHandler} {sPost : SvmState} {room : Nat} {m : Ptr → SolanaM Unit}
     (foot : HandlerFootLam room m) (hroom : room ≤ STACK_MEM_HI.toNat) (hB : AgaveTxBounds c ms sg ix)
     (run : m ACC_MEM_LO (serializeTxWithCpi c ms sg ix progId hCpi) = .ok () sPost) {j : Nat}
     (hj : j < ms.length)
     (nd : ((txAccSpecs c ms sg)[j]'(Nat.lt_of_lt_of_eq hj (txAccSpecs_length c ms sg).symm)).isDup = false)
-    {x : UInt64}
+    (foreign : (c.acctOrEmpty (ms[j]'hj).key).owner ≠ progId) {x : UInt64}
     (hx : inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 40) 32 x ∨
           inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 80) 8 x ∨
-          ((c.acctOrEmpty (ms[j]'hj).key).owner ≠ progId ∧
-            inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 88)
-              (c.acctOrEmpty (ms[j]'hj).key).data.size x)) :
+          inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 88) (c.acctOrEmpty (ms[j]'hj).key).data.size x) :
     sPost.mem x = (serializeTx c ms sg ix progId).mem x := by
   obtain ⟨lo, hi, -⟩ := serializeTx_slot_info c ms sg ix progId hB hj nd
   have h40n : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 40).toNat =
@@ -163,7 +186,7 @@ theorem footLam_nonLam_slot {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   have hIn : inSlotFull (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j)
       (c.acctOrEmpty (ms[j]'hj).key).data.size x ∧ ACC_MEM_LO.toNat ≤ x.toNat := by
     unfold inSlotFull inSpanNat
-    rcases hx with h40 | h80 | ⟨-, hD⟩
+    rcases hx with h40 | h80 | hD
     · unfold inSpanNat at h40
       rw [h40n] at h40
       exact ⟨by omega, by omega⟩
@@ -174,18 +197,10 @@ theorem footLam_nonLam_slot {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       rw [h88n] at hD
       exact ⟨by omega, by omega⟩
   refine footLam_mem foot hroom hB run hIn.2 (fun i hi' ndi ow hin => ?_) (fun i hi' ndi hin => ?_)
+    (fun i hi' ndi ow hin => ?_)
   · by_cases e : i = j
     · subst e
-      unfold inSpanNat at hin
-      rw [h88n] at hin
-      rcases hx with h40 | h80 | ⟨hne, -⟩
-      · unfold inSpanNat at h40
-        rw [h40n] at h40
-        omega
-      · unfold inSpanNat at h80
-        rw [h80n] at h80
-        omega
-      · exact hne ow
+      exact foreign ow
     · obtain ⟨-, hii, -⟩ := serializeTx_slot_info c ms sg ix progId hB hi' ndi
       have h88i : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i + 88).toNat =
           (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i).toNat + 88 := add_noWrap_nat (n := 88) (by omega)
@@ -198,7 +213,7 @@ theorem footLam_nonLam_slot {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     · subst e
       unfold inSpanNat at hin
       rw [h72n] at hin
-      rcases hx with h40 | h80 | ⟨-, hD⟩
+      rcases hx with h40 | h80 | hD
       · unfold inSpanNat at h40
         rw [h40n] at h40
         omega
@@ -214,6 +229,17 @@ theorem footLam_nonLam_slot {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       refine inSlotFull_disjoint_of_ne c ms sg ix progId hB hi' hj e ndi nd hIn.1 ?_
       unfold inSpanNat at hin
       rw [h72i] at hin
+      unfold inSlotFull inSpanNat
+      omega
+  · by_cases e : i = j
+    · subst e
+      exact foreign ow
+    · obtain ⟨-, hii, -⟩ := serializeTx_slot_info c ms sg ix progId hB hi' ndi
+      have h40i : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i + 40).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i).toNat + 40 := add_noWrap_nat (n := 40) (by omega)
+      refine inSlotFull_disjoint_of_ne c ms sg ix progId hB hi' hj e ndi nd hIn.1 ?_
+      unfold inSpanNat at hin
+      rw [h40i] at hin
       unfold inSlotFull inSpanNat
       omega
 
@@ -440,7 +466,8 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid m ms sg ix hCpi) := by
   refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun sPost run => ?_
-  have hLam := (foot (serializeTxWithCpi_valid_input_of_bounds c ms sg ix pid hCpi hB) hroom (Nat.le_refl _) run).2
+  obtain ⟨-, hLam, hOwnSlot⟩ :=
+    foot (serializeTxWithCpi_valid_input_of_bounds c ms sg ix pid hCpi hB) hroom (Nat.le_refl _) run
   refine CoreSafePost.toCoreRely (pid := pid) hB live ⟨?_, ?_, ?_⟩
   · intro j hj nd a hOld hOwn
     have hI := serializeTx_slot_info c ms sg ix pid hB hj nd
@@ -457,13 +484,24 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
       rw [hZ] at hLe
       have : (0 : UInt64).toNat = 0 := rfl
       omega)), fun x hx => ?_⟩
-    refine footLam_nonLam_slot foot hroom hB run hj nd ?_
+    refine footLam_nonLam_slot foot hroom hB run hj nd hOwnNe ?_
     rcases hx with h40 | h80 | hD
     · exact .inl h40
     · exact .inr (.inl h80)
-    · exact .inr (.inr ⟨hOwnNe, hOr.symm ▸ hD⟩)
+    · exact .inr (.inr (hOr.symm ▸ hD))
   · intro j hj nd hNot
     have hI := serializeTx_slot_info c ms sg ix pid hB hj nd
+    by_cases own : (c.acctOrEmpty (ms[j]'hj).key).owner = pid
+    · rcases hOwnSlot j (txAccSpecs_length c ms sg ▸ hj) nd (by
+        rw [serializeTxWithCpi_readPubkey, serializeTxWithCpi_readPubkey, hI.2.2.2.2.1,
+          serializeTx_progId_eq c ms sg ix pid hB]
+        exact own) with kept | empty
+      · rw [serializeTxWithCpi_readPubkey, serializeTx_progId_eq c ms sg ix pid hB] at kept
+        exact .inl fun eq => hNe (kept.symm.trans eq)
+      · refine .inr fun i _ hlt => ?_
+        change i < (sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + ABI.accDataLenOffset)).toNat at hlt
+        rw [empty] at hlt
+        exact absurd hlt (Nat.not_lt_zero i)
     cases hOld : c.accts (ms[j]'hj).key with
     | none =>
       right
@@ -480,7 +518,7 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
       have hEq : sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 80) =
           (serializeTx c ms sg ix pid).readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 80) :=
         readU64_eq_of_memEqRange hP80 fun x hx =>
-          footLam_nonLam_slot foot hroom hB run hj nd (.inr (.inl (by
+          footLam_nonLam_slot foot hroom hB run hj nd own (.inr (.inl (by
             unfold inSpan at hx
             unfold inSpanNat
             have : (8 : UInt64).toNat = 8 := rfl
@@ -504,7 +542,7 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
       have hEq : readPubkey sPost (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 40) =
           readPubkey (serializeTx c ms sg ix pid) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 40) :=
         readPubkey_eq_of_memEqRange hP40 fun x hx =>
-          footLam_nonLam_slot foot hroom hB run hj nd (.inl (by
+          footLam_nonLam_slot foot hroom hB run hj nd own (.inl (by
             unfold inSpan at hx
             unfold inSpanNat
             have : (32 : UInt64).toNat = 32 := rfl
@@ -528,7 +566,7 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
     have hSz165 : (c.acctOrEmpty (ms[j]'hj).key).data.size = 165 := hOr ▸ hVi.2.1
     have hAllData : ∀ x, inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 88) 165 x →
         sPost.mem x = (serializeTx c ms sg ix pid).mem x := fun x hx =>
-      footLam_nonLam_slot foot hroom hB run hj nd (.inr (.inr ⟨hOwnNe, hSz165.symm ▸ hx⟩))
+      footLam_nonLam_slot foot hroom hB run hj nd hOwnNe (.inr (.inr (hSz165.symm ▸ hx)))
     have h88n : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + 88).toNat =
         (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j).toNat + 88 :=
       add_noWrap_nat (n := 88) (by
@@ -551,8 +589,8 @@ theorem coreRely_of_footLam {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : Li
       have : (0 : UInt64).toNat = 0 := rfl
       omega)), fun x hx => ?_, ?_⟩
     · rcases hx with h40 | h80 | h64 | h93
-      · exact footLam_nonLam_slot foot hroom hB run hj nd (.inl h40)
-      · exact footLam_nonLam_slot foot hroom hB run hj nd (.inr (.inl h80))
+      · exact footLam_nonLam_slot foot hroom hB run hj nd hOwnNe (.inl h40)
+      · exact footLam_nonLam_slot foot hroom hB run hj nd hOwnNe (.inr (.inl h80))
       · exact hAllData x (by
           unfold inSpanNat at h64 ⊢
           omega)

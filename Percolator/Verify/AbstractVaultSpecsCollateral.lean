@@ -458,7 +458,8 @@ theorem peel_depositHandler {ctx : SvmState} {post : SvmState}
     refine ⟨b, withFrame ctx (b.sPreCpi hCpi), _, _, _, nd, hIx, dSlot, ⟨hSz0Nat, hO0, hM0⟩,
       aSlot, ⟨hSz1Nat, hO1, hM1⟩, hAuth, hDex, hSt, hPos, hF1, hF2, hF3, rfl,
       storeU64_write_eq _ _ _ _, storeU64_write_eq _ _ _ _, storeU64_write_eq _ _ _ _,
-      rfl, rfl, rfl, show 376 ≤ STACK_MEM_HI.toNat by decide, Nat.le_refl _, hAfter⟩
+      rfl, rfl, rfl, show 376 ≤ STACK_MEM_HI.toNat by decide, Nat.le_refl _,
+      ((LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp hAfter).2⟩
 
 theorem payoutHandler_bounded (authOff stateBucketOff dexBucketOff : UInt64) (allowZeroAll : Bool)
     (hAuthFit : authOff.toNat + 32 ≤ Market.size.toNat)
@@ -785,11 +786,11 @@ theorem peel_payoutHandler {ctx : SvmState} {post : SvmState}
       · dsimp only [Bool.false_eq_true, ↓reduceIte, payoutHandler, splAfter, payoutSplCall,
           cur, Query.slotCursor, bFull, bundleFull, idx, vaultIndex, vaultSlotFin, x, Query.inputs] at hAfter
         rw [writeWords_deposit_eq] at hAfter
-        exact hAfter
+        exact ((LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp hAfter).2
       · dsimp only [↓reduceIte, payoutHandler, splAfter, payoutSplCall,
           cur, Query.slotCursor, bFull, bundleFull, idx, rewardIndex, rewardSlotFin, x, Query.inputs] at hAfter
         rw [writeWords_deposit_eq] at hAfter
-        exact hAfter
+        exact ((LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp hAfter).2
     refine ⟨b, withFrame ctx (b.sPreCpi hCpi), _, _, _, nd, hIx, dSlot, ⟨hSz0Nat, hO0, hM0⟩,
       aSlot, ⟨hSz1Nat, hO1, hM1⟩, hAuthRec, hDex, hNz', hAuth, hPos, hLe, hLeD, hLeV, rfl,
       storeU64_write_eq _ _ _ _, storeU64_write_eq _ _ _ _, storeU64_write_eq _ _ _ _,
@@ -1575,11 +1576,11 @@ theorem handleWithdrawCollateral_complete (ctx : SvmState)
        · cases hi⟩
   let idx := withdrawIdx b.hLen
   let x := LeanSVM.Verify.Query.inputs c metas signers ix pid idx
-  have hCurEq : (⟨fun i : WithdrawSlot => match i with
+  have hCurEq : ((Query.Cursor.fixed (fun i : WithdrawSlot => match i with
       | .dex => b.slotPtr 0 | .pfl => b.slotPtr 1 | .owner => b.slotPtr 2
       | .dest => b.slotPtr 3 | .mint => b.slotPtr 4 | .vault => b.slotPtr 5
-      | .tok => b.slotPtr 6,
-      { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }, b.progIdPtr⟩ :
+      | .tok => b.slotPtr 6)
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }) b.progIdPtr) :
       LeanSVM.Verify.Query.Cursor WithdrawSlot) = LeanSVM.Verify.Query.slotCursor bFull idx := by
     congr 1
     funext i
@@ -1706,8 +1707,7 @@ theorem handleWithdrawCollateral_complete (ctx : SvmState)
       have hX0 : x.acct .dex = b.acct 0 := rfl
       have hX1 : x.acct .pfl = b.acct 1 := rfl
       rw [hX0, hX1] at hCapLe hAddFit hMarg hTcLe hVbLe h
-      simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil,
-        LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, withdrawTransferCall] at h
+      simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, withdrawTransferCall] at h
       obtain ⟨_, sp, hset1, h⟩ := (bind_ok_iff ..).mp h
       obtain ⟨_, sc, hset2, h⟩ := (bind_ok_iff ..).mp h
       obtain ⟨_, s4, hset3, h⟩ := (bind_ok_iff ..).mp h
@@ -1764,7 +1764,7 @@ theorem handleWithdrawCollateral_complete (ctx : SvmState)
           (b.slotPtr 5) (byteArrayReadU64 ix 1) (Dex.read s4 (b.dataPtr 0)).decimals TAG_DEX_VAULT
           (AccountView.keyPtr (b.slotPtr 0)) (Dex.read s4 (b.dataPtr 0)).vaultBump s4 = .ok () post := by
         rw [← hDecEq, ← hBumpEq]
-        exact h
+        exact ((LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp h).2
       have hPostD : Dex.read s4 (b.dataPtr 0) =
           { Dex.read b.sPre (b.dataPtr 0) with
             vaultBalance := (Dex.read b.sPre (b.dataPtr 0)).vaultBalance - byteArrayReadU64 ix 1,

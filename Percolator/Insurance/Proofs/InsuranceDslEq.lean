@@ -1,12 +1,11 @@
-import Percolator.Insurance.Impl.DepositDsl
 import Percolator.Insurance.Impl.InsuranceDsl
 
 /-!
 # Percolator.Insurance.Proofs.InsuranceDslEq
 
-The insurance handlers built from `Query` / `Scalar` / `parseSlotsFlat` parts (`Impl/InsuranceDsl.lean`,
-`Impl/DepositDsl.lean`) equal their straight-line text at `acb052ea`, for every input and state.
-`handleCloseReceipt`, `handleRequestWithdrawK` and `handleCancelWithdraw` have the same text as there.
+The insurance handlers built from `Query` / `Scalar` / `parseSlotsFlat` parts (`Impl/InsuranceDsl.lean`) equal
+their straight-line text at `acb052ea`, for every input and state.
+`handleCloseReceipt` has the same text as there.
 -/
 namespace Percolator.InsuranceModule
 
@@ -47,11 +46,6 @@ private theorem ite_bind_eq {α β : Type} (c : Prop) [Decidable c] (a b : Solan
   split
   all_goals rfl
 
-private theorem require_and_eq {β : Type} (a b : Bool) (e : UInt64) (f : Unit → SolanaM β) :
-    (SolanaM.require (a && b) e >>= f) = (SolanaM.require a e >>= fun _ => SolanaM.require b e >>= f) := by
-  cases a
-  all_goals rfl
-
 /-- Account loading of Ops 1 and 2: every cursor first, then the ten duplicate checks. -/
 theorem poolAccounts10_bind_eq {β : Type} (pool : AccountView)
     (k : AccountView × AccountView × AccountView × AccountView × AccountView × AccountView × AccountView ×
@@ -81,150 +75,6 @@ theorem poolAccounts10_bind_eq {β : Type} (pool : AccountView)
   simp only [solanaM_bind_assoc, solanaM_pure_bind]
   change (requireNonDup pool >>= fun _ => AccountView.nextCursor pool >>= _) = _
   simp only [← requireNonDup.eq_1, requireNonDup_nextCursor_comm, nextCursor_discard]
-
-/-- The share pricing of Op 1 in the shape of its old text: both results from one branch. -/
-theorem depositMintS_run_bind {β : Type} (kind : UInt8) (mData : Ptr) (totSh nav amount minShares : UInt64)
-    (k : DepositMintVals → SolanaM β) :
-    ((depositMintS kind mData totSh nav amount minShares).run >>= k) = (do
-      let (minted, newTotSh) ←
-        if totSh == 0 then do
-          SolanaM.require (amount > DEAD_INS_SHARES) PErr.invalidParams
-          let m := amount - DEAD_INS_SHARES
-          let nTot ← checkedAdd64 nav amount
-          pure (m, nTot)
-        else do
-          SolanaM.require (nav > 0) IErr.poolWipedOut
-          let m ← depositMintShares kind mData amount totSh nav
-          SolanaM.require (m > 0) PErr.invalidParams
-          let nTot ← checkedAdd64 totSh m
-          pure (m, nTot)
-      SolanaM.require (minted >= minShares) IErr.minSharesNotMet
-      k ⟨minted, newTotSh⟩) := by
-  unfold depositMintS
-  dsimp only [LeanSVM.Verify.DslEvent.verifiedBody]
-  by_cases h : totSh == 0
-  all_goals simp only [h, ite_true, ite_false, Bool.false_eq_true, solanaM_bind_assoc, solanaM_pure_bind]
-
-/-- `depositPrefix` equals its text before the port. -/
-theorem depositPrefix_eq (kind : UInt8) (cur : LeanSVM.Verify.Query.Cursor DepositPos) :
-    depositPrefix kind cur = ((do
-      let pool := cur.slot .pool
-      let receipt := cur.slot .receipt
-      let owner := cur.slot .owner
-      let dex := cur.slot .dex
-      let mkt := cur.slot .mkt
-      let srcTok := cur.slot .src
-      let mint := cur.slot .mint
-      let vaultPda := cur.slot .vault
-      let tokProg := cur.slot .token
-      let percProg := cur.slot .core
-      let ix := cur.ix
-      let progId := cur.pid
-      SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-      SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-      SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-      SolanaM.require (← AccountView.isWritable dex) Err.invalidAccountData
-      SolanaM.require (← AccountView.isWritable mkt) Err.invalidAccountData
-      SolanaM.require (← AccountView.isWritable srcTok) Err.invalidAccountData
-      SolanaM.require (← AccountView.isWritable vaultPda) Err.invalidAccountData
-      checkInsPool pool progId
-      LeanSVM.Token2022.checkTokenOr2022ProgWithErr tokProg PErr.invalidTokenProg
-      let amount ← loadU64 ix.ptr 1
-      SolanaM.require (amount > 0) PErr.invalidParams
-      let minShares ← if ix.len >= 17 then loadU64 ix.ptr 9 else pure 0
-      let pData := AccountView.dataPtr pool
-      SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (pData + InsPoolOff.percolatorProg)) IErr.progMismatch
-      SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)      (pData + InsPoolOff.dex))            IErr.dexMismatch
-      SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt)      (pData + InsPoolOff.market))         IErr.mktMismatch
-      SolanaM.require (← pubkeyEq (AccountView.keyPtr mint)     (pData + InsPoolOff.quoteMint))      IErr.mintMismatch
-      SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
-      SolanaM.require ((← AccountView.dataLen mkt) >= MktOff.size) Err.invalidAccountData
-      let mData := AccountView.dataPtr mkt
-      SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
-      requireMarketId pData mData
-      SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
-      let nav ← depositNav kind mData
-      SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-      SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-      let rData := AccountView.dataPtr receipt
-      let totSh ← loadU64 pData InsPoolOff.totalShares
-      let (minted, newTotSh) ←
-        if totSh == 0 then do
-          SolanaM.require (amount > DEAD_INS_SHARES) PErr.invalidParams
-          let m := amount - DEAD_INS_SHARES
-          let nTot ← checkedAdd64 nav amount
-          pure (m, nTot)
-        else do
-          SolanaM.require (nav > 0) IErr.poolWipedOut
-          let m ← depositMintShares kind mData amount totSh nav
-          SolanaM.require (m > 0) PErr.invalidParams
-          let nTot ← checkedAdd64 totSh m
-          pure (m, nTot)
-      SolanaM.require (minted >= minShares) IErr.minSharesNotMet
-      let rMagic ← loadU32 rData InsRecOff.magic
-      if rMagic == 0 then
-        SolanaM.require (← AccountView.isSigner receipt) Err.missingRequiredSignature
-        zeroWords rData 0 (InsRecOff.size >>> 3)
-        storeU32 rData InsRecOff.magic MAGIC_INS_RECPT
-        pubkeyCopy (rData + InsRecOff.pool)  (AccountView.keyPtr pool)
-        pubkeyCopy (rData + InsRecOff.owner) (AccountView.keyPtr owner)
-      else
-        SolanaM.require (rMagic == MAGIC_INS_RECPT) PErr.invalidMagic
-        SolanaM.require (← pubkeyEq (rData + InsRecOff.pool)  (AccountView.keyPtr pool))  IErr.poolMismatch
-        SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-      let oldRecSh ← loadU64 rData InsRecOff.shares
-      let oldMin ← loadU64 rData InsRecOff.minShares
-      let newRecSh ← checkedAdd64 oldRecSh minted
-      return ⟨amount, minted, newTotSh, nav, oldRecSh, oldMin, newRecSh⟩) : SolanaM DepositPlan) := by
-  simp only [depositPrefix, depositPreMinQ, depositMinSharesQ, depositPostMinQ, depositNavQ,
-    queryCheckTokenOr2022, depositReceiptMagicQ, depositFreshReceiptQ, depositExistingReceiptQ,
-    depositPostReceiptQ, depositMintS_run_bind, Verify.Query.run_bind, Verify.Query.run_pure,
-    Verify.Query.check, Verify.Query.same, Verify.Query.word, Verify.Query.byte, Verify.Query.tag,
-    Verify.Query.size, Verify.Query.signer, Verify.Query.writable, Verify.Query.argAt, Verify.Query.ixLen,
-    Verify.Query.branch, Verify.Query.specialize, Verify.Query.add, Verify.Query.Scalar.query,
-    Verify.Query.Scalar.add, Verify.Query.Key.ptr, ite_bind_eq, decide_eq_true_eq, solanaM_bind_assoc,
-    solanaM_pure_bind]
-
-/-- `handleDepositK` equals its text before the port, with `depositPrefix` for its old text (`depositPrefix_eq`). -/
-theorem handleDepositK_accounts_eq (kind : UInt8) (input : Ptr) : handleDepositK kind input = (do
-      let (n, pool, ix, progId) ← parseIxOnly input
-      SolanaM.require (n >= 10 && (ix.len == 9 || ix.len >= 17)) Err.invalidInstructionData
-      let receipt  ← AccountView.nextCursor pool
-      let owner    ← AccountView.nextCursor receipt
-      let dex      ← AccountView.nextCursor owner
-      let mkt      ← AccountView.nextCursor dex
-      let srcTok   ← AccountView.nextCursor mkt
-      let mint     ← AccountView.nextCursor srcTok
-      let vaultPda ← AccountView.nextCursor mint
-      let tokProg  ← AccountView.nextCursor vaultPda
-      let percProg ← AccountView.nextCursor tokProg
-      requireNonDup pool
-      requireNonDup receipt
-      requireNonDup owner
-      requireNonDup dex
-      requireNonDup mkt
-      requireNonDup srcTok
-      requireNonDup mint
-      requireNonDup vaultPda
-      requireNonDup tokProg
-      requireNonDup percProg
-      let slot (i : DepositPos) := match i with
-        | .pool => pool
-        | .receipt => receipt
-        | .owner => owner
-        | .dex => dex
-        | .mkt => mkt
-        | .src => srcTok
-        | .mint => mint
-        | .vault => vaultPda
-        | .token => tokProg
-        | .core => percProg
-      let cur : LeanSVM.Verify.Query.Cursor DepositPos := ⟨slot, ix, progId⟩
-      let g ← depositPrefix kind cur
-      (depositAction kind g).run getClockSlot cur) := by
-  unfold handleDepositK
-  simp only [poolAccounts10_bind_eq, require_and_eq]
-  rfl
 
 /-- `handleWithdrawK` equals its text before the port. -/
 theorem handleWithdrawK_eq (kind : UInt8) (input : Ptr) : handleWithdrawK kind input = (do
@@ -260,7 +110,7 @@ theorem handleWithdrawK_eq (kind : UInt8) (input : Ptr) : handleWithdrawK kind i
         | .vault => vaultPda
         | .token => tokProg
         | .core => percProg
-      (withdrawAction kind).run getClockSlot ⟨slot, ix, progId⟩) := by
+      (withdrawAction kind).run getClockSlot (.fixed slot ix progId)) := by
   unfold handleWithdrawK
   simp only [poolAccounts10_bind_eq]
   rfl

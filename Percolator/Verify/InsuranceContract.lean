@@ -2,7 +2,8 @@ import LeanSVM.Verify.StrictInput
 import LeanSVM.Verify.HandlerGuard
 import LeanSVM.Verify.MathSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
-import Percolator.InsuranceModule
+import Percolator.Insurance.Proofs.CancelRun
+import Percolator.Insurance.Proofs.RequestRun
 
 /-! Insurance and buffer receipt contracts over the account database. -/
 namespace Percolator.Verify.PromiseInsBufDelayedExitFwd
@@ -11,7 +12,6 @@ open LeanSVM LeanSVM.Verify HandlerContract Percolator.InsuranceModule
 /-- Typed view of the `InsReceipt` account (`InsRecOff`). -/
 svm_struct InsReceipt where
   | magic : u32 @ 0
-  | bucket : u32 @ 4
   | shares : u64 @ 8
   | pool : pubkey @ 16
   | owner : pubkey @ 48
@@ -40,24 +40,168 @@ def queueFields (pending slot unlock cap : UInt64) : Contract.Words :=
   [(InsRecOff.pendingWithdrawShares, pending), (InsRecOff.withdrawRequestSlot, slot),
    (InsRecOff.withdrawUnlockSlot, unlock), (InsRecOff.exitCapPayout, cap)]
 
-/-- The compiler and the database model use the same signed update. -/
-theorem cancel_layout : Record.Layout cancelAction := by
-  refine ⟨by decide, by decide, fun _ => List.cons_ne_nil _ _, fun slot => ?_⟩
-  simp [Contract.Fits, cancelAction, Writes.put, Writes.nil]
-  decide
+/-! ### An entry that refuses more accounts than it names -/
 
-abbrev cancelContract (c : Chain) (receipt owner : Pubkey) : Contract :=
-  Record.model cancelAction c receipt owner
+/-- The contract `K` of a handler with `n` accounts, for the entry that refuses any other number. -/
+abbrev exact (n : Nat) (ms : List TxAccMeta) (K : Contract) : Contract := .seq (.require (ms.length == n)) K
 
-variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey}
+theorem exact_enabled {n : Nat} {ms : List TxAccMeta} {K : Contract} {pda : Pubkey → Pubkey → Prop} {s : Scope}
+    {db : AccountDb} : (exact n ms K).Enabled pda s db ↔ ms.length = n ∧ K.Enabled pda s db :=
+  and_congr_left' beq_iff_eq
 
-theorem cancel_enabled {q : QueueShape} :
-    (cancelContract c receipt owner).Enabled (fun _ _ => False) ⟨pid, cancelMetas receipt owner q, sg⟩
-      c.acctOrEmpty ↔ metaIsWritable (cancelMetas receipt owner q) receipt = true ∧
+theorem exact_verified {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {K : Contract} {s : Scope} {st : SvmState} {entry : Ptr → SolanaM Unit} {tooMany : UInt64} {W : Ptr → Prop}
+    {view : SvmState → Prop} (bounds : AgaveTxBounds c ms sg ix) (same : st.mem = (serializeTx c ms sg ix pid).mem)
+    (small : n < 2 ^ 64) (long : n ≤ ms.length)
+    (v : Verified K (fun _ _ => False) s c st (entry ACC_MEM_LO) W view) :
+    Verified (exact n ms K) (fun _ _ => False) s c st (CheckedDispatch.exactly n entry tooMany ACC_MEM_LO) W view := by
+  have run := CheckedDispatch.exactly_run (entry := entry) (tooMany := tooMany) bounds same small
+  rw [ite_eq_right (Nat.not_lt.mpr long)] at run
+  by_cases more : n < ms.length
+  · rw [ite_eq_left more] at run
+    have off : ¬ (exact n ms K).Enabled (fun _ _ => False) s c.acctOrEmpty := fun h =>
+      absurd (exact_enabled.mp h).1 (by omega)
+    refine ⟨?_, fun h => absurd h off⟩
+    rw [run]
+    exact .err off
+  · rw [ite_eq_right more] at run
+    have count : ms.length = n := by omega
+    refine ⟨.of_runs (fun t h => ?_) fun h => ?_, fun h => ?_⟩
+    · rw [run] at h
+      have w := v.valid
+      rw [h] at w
+      cases w with
+      | ok en _ => exact exact_enabled.mpr ⟨count, en⟩
+    · rw [run]
+      exact v.valid.success (exact_enabled.mp h).2
+    · obtain ⟨r, t, exec, seen⟩ := v.forward (exact_enabled.mp h).2
+      exact ⟨r, t, { exec with run := run.trans exec.run }, seen⟩
+
+/-- A declared handler with one written account is enabled exactly when it computes its writes. -/
+theorem update_enabled {ι α β : Type} {len : UInt64} {u : LeanSVM.Verify.DslEvent.UpdateEv ι len α β} (safe : u.Safe)
+    {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {index : ι → Fin ms.length} {slot : UInt64} :
+    (u.model (Query.inputs c ms sg ix pid index) slot).Enabled (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty ↔
+      ∃ r, u.eval (Query.inputs c ms sg ix pid index) slot = .ok r := by
+  unfold DslEvent.UpdateEv.model DslEvent.UpdateEv.evalWords
+  cases eq : u.eval (Query.inputs c ms sg ix pid index) slot with
+  | error e => simp [Query.Update.contract, Contract.Enabled]
+  | ok r =>
+    obtain ⟨wr, own, fit⟩ := safe _ slot r.1 r.2 eq
+    exact ⟨fun _ => ⟨r, rfl⟩, fun _ => Contract.words_enabled wr own fit⟩
+
+theorem update_words {ι α β : Type} {len : UInt64} {u : LeanSVM.Verify.DslEvent.UpdateEv ι len α β}
+    {x : Query.Inputs ι} {slot : UInt64} {r : Contract.Words × DslEvent.DeclEvent} (eval : u.eval x slot = .ok r) :
+    u.model x slot = .words (x.key u.target) r.1 := by
+  unfold DslEvent.UpdateEv.model DslEvent.UpdateEv.evalWords
+  rw [eval]
+  rfl
+
+/-! ### Op 5 -/
+
+section Cancel
+open Percolator.Insurance.Proofs.CancelRun
+
+/-- What Op 5 does to the accounts of any transaction with at least two. -/
+abbrev cancelModel (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (two : 2 ≤ ms.length) : Contract :=
+  exact 2 ms (cancel.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 two)) c.slot)
+
+abbrev cancelContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
+    (q : QueueShape := {}) : Contract :=
+  cancelModel c pid (cancelMetas receipt owner q) sg ix (by simp [cancelMetas])
+
+/-- When Op 5 computes its writes, and which. -/
+theorem cancel_eval {x : Query.Inputs (Fin 2)} {slot : UInt64} {r : Contract.Words × DslEvent.DeclEvent} :
+    cancel.toUpdateEv.eval x slot = .ok r ↔ 1 ≤ x.ix.size ∧ (∀ p ∈ cancel.specs, p.2.Sat x p.1) ∧
+      byteArrayReadPubkey (x.acct 0).data InsRecOff.owner.toNat = x.key 1 ∧
+      byteArrayReadU64 (x.acct 0).data InsRecOff.pendingWithdrawShares.toNat ≠ 0 ∧
+      r = (cancelWords slot, cancel.event () slot ()) := by
+  refine (cancel.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
+  · rintro ⟨long, a, read, b, _, words, event⟩
+    obtain ⟨sat, _, read⟩ := (VerifiedHandler.guardedRead_eval_ok_iff ..).mp read
+    have seen := read_iff.mp read
+    exact ⟨long, sat, seen.1, seen.2, Prod.ext words.symm event.symm⟩
+  · rintro ⟨long, sat, named, asked, rfl⟩
+    exact ⟨long, (), (VerifiedHandler.guardedRead_eval_ok_iff ..).mpr ⟨sat, nofun, read_iff.mpr ⟨named, asked⟩⟩,
+      (), rfl, rfl, rfl⟩
+
+variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey} {ix : ByteArray}
+
+theorem cancel_sat {x : Query.Inputs (Fin 2)} (small : (x.acct 0).data.size < 2 ^ 64) :
+    (∀ p ∈ cancel.specs, p.2.Sat x p.1) ↔ x.writable 0 = true ∧ x.signer 1 = true ∧ (x.acct 0).owner = x.pid ∧
+      (x.acct 0).data.size = InsReceipt.size.toNat ∧
+      (InsReceipt.readBytes (x.acct 0).data).magic = MAGIC_INS_RECPT ∧ (x.acct 0).lamports ≠ 0 := by
+  constructor
+  · intro sat
+    have r := sat _ (.head _)
+    have size := r.exactSize _ rfl
+    refine ⟨r.writable rfl, (sat _ (.tail _ (.head _))).signer rfl, r.owner, ?_, r.tag _ _ rfl, r.lamports rfl⟩
+    have := congrArg UInt64.toNat size
+    rwa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small] at this
+  · rintro ⟨writable, signed, owned, size, tag, funded⟩ p member
+    simp only [cancel, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · exact {
+        writable := fun _ => writable
+        signer := nofun
+        owner := owned
+        minSize := fun _ => by
+          change _ ≤ UInt64.ofNat (x.acct 0).data.size
+          rw [size]
+          decide
+        magic := nofun
+        tag := fun _ _ same => by
+          cases same
+          exact tag
+        lamports := fun _ => funded
+        exactSize := fun _ same => by
+          cases same
+          change UInt64.ofNat (x.acct 0).data.size = _
+          rw [size]
+          rfl }
+    · exact {
+        writable := nofun
+        signer := fun _ => signed
+        owner := trivial
+        minSize := fun h => absurd h (by decide)
+        magic := nofun
+        tag := nofun
+        lamports := nofun }
+
+/-- Everything that Op 5 asks for. -/
+theorem cancel_enabled {q : QueueShape} (bounds : AgaveTxBounds c (cancelMetas receipt owner q) sg ix)
+    (packet : 1 ≤ ix.size) :
+    (cancelContract c pid receipt owner sg ix q).Enabled (fun _ _ => False) ⟨pid, cancelMetas receipt owner q, sg⟩
+      c.acctOrEmpty ↔ q.extra = [] ∧ metaIsWritable (cancelMetas receipt owner q) receipt = true ∧
     owner ∈ sg ∧ (c.acctOrEmpty receipt).owner = pid ∧
     (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
-    (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner := by
-  exact Record.enabled cancel_layout
+    (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner ∧
+    (recOf c receipt).pending ≠ 0 ∧ (c.acctOrEmpty receipt).lamports ≠ 0 := by
+  have small : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 ⟨receipt, q.receipt⟩ (.head _))
+  refine exact_enabled.trans ⟨fun ⟨two, on⟩ => ?_, fun ⟨alone, wr, signed, own, size, tag, named, asked, funded⟩ => ?_⟩
+  · obtain ⟨r, eval⟩ := (update_enabled cancel_safe).mp on
+    obtain ⟨_, sat, named, asked, _⟩ := cancel_eval.mp eval
+    obtain ⟨wr, signed, own, size, tag, funded⟩ := (cancel_sat small).mp sat
+    exact ⟨List.length_eq_zero_iff.mp (Nat.add_right_cancel (m := 2) two), wr, of_decide_eq_true signed, own, size, tag,
+      named, asked, funded⟩
+  · refine ⟨by simp [cancelMetas, alone], (update_enabled cancel_safe).mpr ⟨_, cancel_eval.mpr
+      ⟨packet, (cancel_sat small).mpr ⟨wr, decide_eq_true signed, own, size, tag, funded⟩, named, asked, rfl⟩⟩⟩
+
+/-- An accepted Op 5 clears the request and sets the start slot, and that is all. -/
+theorem cancel_words {ms : List TxAccMeta} {two : 2 ≤ ms.length} {s : Scope} (same : s = ⟨pid, ms, sg⟩)
+    (on : (cancelModel c pid ms sg ix two).Enabled (fun _ _ => False) s c.acctOrEmpty) :
+    cancelModel c pid ms sg ix two = exact 2 ms (.words (ms[0]'(by omega)).key (cancelWords c.slot)) := by
+  subst same
+  obtain ⟨r, eval⟩ := (update_enabled cancel_safe).mp (exact_enabled.mp on).2
+  refine congrArg (exact 2 ms) ((update_words eval).trans ?_)
+  rw [(cancel_eval.mp eval).2.2.2.2]
+  rfl
+
+end Cancel
+
+variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey}
 
 open MathSpecs Percolator.Verify.PromiseDelayedExitFwdKit
 
@@ -115,7 +259,7 @@ def matching (c : Chain) (pool mkt : Pubkey) : Bool :=
 def requestCash (c : Chain) (pool mkt : Pubkey) : UInt64 :=
   if matching c pool mkt then navRec (poolOf c pool).kind (mktOf c mkt) else 0
 
-/-- Pre-state bounds for queueing shares, including when the market has closed or been replaced. -/
+/-- Pre-state bounds for queueing shares. The pool's market is there, and the shares are worth something. -/
 structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : ByteArray) : Prop where
   tag : byteArrayRead ix 0 = 4
   len : 9 ≤ ix.size
@@ -134,6 +278,10 @@ structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : B
   le : ixReq ix ≤ (recOf c receipt).shares
   capFit : floorMulDiv (ixReq ix).toNat (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat < 2 ^ 64
   slotFit : c.slot.toNat + (poolOf c pool).delay.toNat < 2 ^ 64
+  live : matching c pool mkt = true
+  worth : 0 < floorMulDiv (ixReq ix).toNat (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat
+  poolFunded : (c.acctOrEmpty pool).lamports ≠ 0
+  recFunded : (c.acctOrEmpty receipt).lamports ≠ 0
 
 /-- The receipt after a queued request of `ix`'s shares at `c`'s slot, pool and market. -/
 def requested (c : Chain) (pool mkt : Pubkey) (ix : ByteArray) (r : InsReceipt) : InsReceipt :=
@@ -141,163 +289,242 @@ def requested (c : Chain) (pool mkt : Pubkey) (ix : ByteArray) (r : InsReceipt) 
            exitCap := UInt64.ofNat (floorMulDiv (ixReq ix).toNat
              (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat) }
 
-theorem stale_cap {c : Chain} {pool mkt : Pubkey} (closed : matching c pool mkt = false)
-    (ix : ByteArray) (r : InsReceipt) : (requested c pool mkt ix r).exitCap = 0 := by
-  simp [requested, requestCash, closed, floorMulDiv]
-
 def requestFields (r : InsReceipt) := queueFields r.pending r.requestSlot r.unlock r.exitCap
 
-open scoped LeanSVM.Verify.Query
+section Request
+open Percolator.Insurance.Proofs.RequestRun
 
-theorem request_layout (k : UInt8) : (requestAction k).Safe := by
-  intro x slot fs h
-  obtain ⟨_, q, read, unlock, _, rfl⟩ := (Query.Update.eval_ok ..).mp h
-  svm_query_ok [requestAction, quote] at read
-  obtain ⟨wr, _, _, own, sz, _⟩ := read
-  have size : InsRecOff.size.toNat ≤ (x.acct Pos.receipt).data.size := by
-    rw [← sz, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
-  refine ⟨wr, of_decide_eq_true own, fun f hf => Nat.le_trans ?_ size⟩
-  revert f
-  simp [requestAction, Writes.put, Writes.nil]
-  decide
-
-def requestIndex (q : QueueShape) : Pos → Fin (q.extra.length + 4)
-  | .pool => ⟨0, by omega⟩
-  | .receipt => ⟨1, by omega⟩
-  | .owner => ⟨2, by omega⟩
-  | .mkt => ⟨3, by omega⟩
+/-- What Op 4 does to the accounts of any transaction with at least four. -/
+abbrev requestModel (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (four : 4 ≤ ms.length) : Contract :=
+  exact 4 ms (request.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 4 four)) c.slot)
 
 abbrev requestInput (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray)
-    (q : QueueShape) := Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid (requestIndex q)
+    (q : QueueShape) : Query.Inputs (Fin 4) :=
+  Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid
+    (VerifiedHandler.prefixIndex 4 (by simp [requestMetas]))
 
 abbrev requestContract (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray)
-    (q : QueueShape := {}) :=
-  (requestAction (poolOf c pool).kind).model (requestInput c pid pool receipt owner mkt sg ix q) c.slot
+    (q : QueueShape := {}) : Contract :=
+  requestModel c pid (requestMetas pool receipt owner mkt q) sg ix (by simp [requestMetas])
 
-variable {q : QueueShape}
-variable {pool mkt : Pubkey} {ix : ByteArray}
+/-- When Op 4 computes its writes, and which. -/
+theorem request_eval {x : Query.Inputs (Fin 4)} {slot : UInt64} {r : Contract.Words × DslEvent.DeclEvent} :
+    request.toUpdateEv.eval x slot = .ok r ↔ 9 ≤ x.ix.size ∧ (∀ p ∈ request.specs, p.2.Sat x p.1) ∧
+      ∃ a, ReadOk x a ∧ ∃ b, (requestPlan a slot).eval = .ok b ∧
+        r = (queueFields a.amount slot b.unlock b.limit, request.event a slot b) := by
+  refine (request.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
+  · rintro ⟨long, a, read, b, plan, words, event⟩
+    obtain ⟨sat, _, read⟩ := (VerifiedHandler.guardedRead_eval_ok_iff ..).mp read
+    exact ⟨long, sat, a, read_iff.mp read, b, plan, Prod.ext words.symm event.symm⟩
+  · rintro ⟨long, sat, a, read, b, plan, rfl⟩
+    exact ⟨long, a, (VerifiedHandler.guardedRead_eval_ok_iff ..).mpr ⟨sat, nofun, read_iff.mpr read⟩, b, plan,
+      rfl, rfl⟩
 
-local notation "act" => requestAction (InsPool.kind (poolOf c pool))
+variable {q : QueueShape} {pool mkt : Pubkey} {ix : ByteArray}
+
+local notation "rm" => requestMetas pool receipt owner mkt q
 local notation "args" => requestInput c pid pool receipt owner mkt sg ix q
 
-open ConstructiveChainAuto
-local notation "rm" => requestMetas pool receipt owner mkt q
+/-- The money that the handler counts is the pool's money. -/
+theorem money_is {a : RequestRead} (kind : a.kind = (poolOf c pool).kind)
+    (insurance : a.insurance = (mktOf c mkt).insurance) (lent : a.lent = (mktOf c mkt).insFronted)
+    (buffer : a.buffer = (mktOf c mkt).buffer) (live : matching c pool mkt = true) :
+    moneyOf a = (requestCash c pool mkt).toNat := by
+  unfold moneyOf requestCash navRec
+  rw [ite_eq_left live, kind, insurance, lent, buffer]
+  by_cases zero : (poolOf c pool).kind = 0
+  · rw [ite_eq_left zero, ite_eq_left (beq_iff_eq.mpr zero), satAdd64_toNat]
+  · rw [ite_eq_right zero, ite_eq_right (mt beq_iff_eq.mp zero)]
 
-private theorem nav_ok (k : UInt8) : (navQuote k).eval args = .ok (navRec k (mktOf c mkt)) := by
-  unfold navQuote navRec
-  by_cases h : k = 0
-  · simp only [Query.branch, beq_iff_eq.mpr h, ↓reduceIte, Bind.bind, Query.bind, Query.word,
-      Pure.pure, Query.pure, Except.bind]
-    rfl
-  simp only [Query.branch, beq_iff_eq, h, ↓reduceIte]
-  rfl
-
-/-- Issue #238: when `mkt.insurance + mkt.insFronted ≥ 2^64`, `navQuote 0` succeeds unconditionally
-    and saturates at `0xFFFFFFFFFFFFFFFF` (no `ArithmeticOverflow` DoS). -/
-theorem nav_ok_overflow_saturates
-    (over : 2 ^ 64 ≤ (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat) :
-    (navQuote 0).eval args = .ok 0xFFFFFFFFFFFFFFFF := by
-  refine (nav_ok 0).trans (congrArg Except.ok ?_)
-  dsimp only [navRec]
-  simp only [beq_self_eq_true, ↓reduceIte]
-  apply UInt64.toNat_inj.mp
-  rw [satAdd64_toNat]
-  have hmax : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+/-- Issue #238: when `insurance + insFronted ≥ 2^64`, the sum is `0xFFFFFFFFFFFFFFFF` and does not fail, so it never
+    blocks a request. -/
+theorem nav_ok_overflow_saturates {a : RequestRead} (over : 2 ^ 64 ≤ a.insurance.toNat + a.lent.toNat) :
+    (Query.Scalar.satAdd a.insurance a.lent).eval = .ok 0xFFFFFFFFFFFFFFFF := by
+  refine sat_iff.mpr ?_
+  change 2 ^ 64 - 1 = _
   omega
 
-theorem request_bounded (k : UInt8) : (requestAction k).Bounded := by
-  intro x _
-  svm_query_bounds [requestAction, quote, navQuote, Query.mulDiv]
+theorem request_sat (bounds : AgaveTxBounds c rm sg ix) :
+    (∀ p ∈ request.specs, p.2.Sat args p.1) ↔
+      ((c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+        (poolOf c pool).magic = MAGIC_INS_POOL ∧ (c.acctOrEmpty pool).lamports ≠ 0) ∧
+      (metaIsWritable rm receipt = true ∧ (c.acctOrEmpty receipt).owner = pid ∧
+        (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧ (recOf c receipt).magic = MAGIC_INS_RECPT ∧
+        (c.acctOrEmpty receipt).lamports ≠ 0) ∧
+      owner ∈ sg ∧ Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size ∧ (mktOf c mkt).magic = MAGIC_MARKET := by
+  have len (m : TxAccMeta) (member : m ∈ rm) :
+      (UInt64.ofNat (c.acctOrEmpty m.key).data.size).toNat = (c.acctOrEmpty m.key).data.size := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt
+      (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 m member))]
+  have lenP := len ⟨pool, q.pool⟩ (.head _)
+  have lenR := len ⟨receipt, q.receipt⟩ (.tail _ (.head _))
+  have lenM := len ⟨mkt, q.market⟩ (.tail _ (.tail _ (.tail _ (.head _))))
+  constructor
+  · intro sat
+    have p := sat _ (.head _)
+    have r := sat _ (.tail _ (.head _))
+    have o := sat _ (.tail _ (.tail _ (.head _)))
+    have m := sat _ (.tail _ (.tail _ (.tail _ (.head _))))
+    exact ⟨⟨p.owner, lenP ▸ UInt64.le_iff_toNat_le.mp (p.minSize (by decide)), p.tag _ _ rfl, p.lamports rfl⟩,
+      ⟨r.writable rfl, r.owner, lenR ▸ congrArg UInt64.toNat (r.exactSize _ rfl), r.tag _ _ rfl, r.lamports rfl⟩,
+      of_decide_eq_true (o.signer rfl), lenM ▸ UInt64.le_iff_toNat_le.mp (m.minSize (by decide)), m.tag _ _ rfl⟩
+  · rintro ⟨⟨pOwn, pSize, pTag, pFunded⟩, ⟨wr, rOwn, rSize, rTag, rFunded⟩, signed, mSize, mTag⟩ p member
+    simp only [request, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact {
+        writable := nofun
+        signer := nofun
+        owner := pOwn
+        minSize := fun _ => UInt64.le_iff_toNat_le.mpr (lenP.symm ▸ pSize)
+        magic := nofun
+        tag := fun _ _ same => by
+          cases same
+          exact pTag
+        lamports := fun _ => pFunded }
+    · exact {
+        writable := fun _ => wr
+        signer := nofun
+        owner := rOwn
+        minSize := fun _ => UInt64.le_iff_toNat_le.mpr (lenR.symm ▸ Nat.le_of_eq rSize.symm)
+        magic := nofun
+        tag := fun _ _ same => by
+          cases same
+          exact rTag
+        lamports := fun _ => rFunded
+        exactSize := fun _ same => by
+          cases same
+          exact UInt64.toNat_inj.mp (lenR.trans rSize) }
+    · exact {
+        writable := nofun
+        signer := fun _ => decide_eq_true signed
+        owner := trivial
+        minSize := fun h => absurd h (by decide)
+        magic := nofun
+        tag := nofun
+        lamports := nofun }
+    · exact {
+        writable := nofun
+        signer := nofun
+        owner := trivial
+        minSize := fun _ => UInt64.le_iff_toNat_le.mpr (lenM.symm ▸ mSize)
+        magic := nofun
+        tag := fun _ _ same => by
+          cases same
+          exact mTag
+        lamports := nofun }
 
-theorem price (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
-    (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
-    (wr : metaIsWritable rm receipt = true) :
-    (act).eval args c.slot = .ok (requestFields (requested c pool mkt ix (recOf c receipt))) := by
-  have wide {k : Pubkey} {amt : UInt64} (mem : (⟨k, q.pool⟩ : TxAccMeta) ∈ rm)
-      (size : amt.toNat ≤ (c.acctOrEmpty k).data.size) : UInt64.ofNat (c.acctOrEmpty k).data.size ≥ amt := by
-    apply UInt64.le_iff_toNat_le.mpr
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
-      exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ mem))]
-    exact size
-  let nav := requestCash c pool mkt
-  let cap := UInt64.ofNat (floorMulDiv (ixReq ix).toNat nav.toNat (poolOf c pool).totalShares.toNat)
-  refine (Query.Update.eval_ok ..).mpr ⟨R.len, (ixReq ix, (poolOf c pool).delay, cap), ?_, _, ?_, rfl⟩
-  · svm_query_ok [requestAction, quote]
-    refine ⟨?_, decide_eq_true auth, ⟨decide_eq_true R.poolOwn, wide (k := pool) (by simp [requestMetas]) R.poolSize,
-      R.poolMagic⟩,
-      decide_eq_true R.recOwn, ?_, R.recMagic, decide_eq_true R.bound, decide_eq_true R.mine, R.pos, R.delay,
-      decide_eq_true R.market.symm, R.total, R.le, idle,
-      nav, ?_, cap, ?_, rfl⟩
-    · exact wr
-    · change UInt64.ofNat (c.acctOrEmpty receipt).data.size = _
-      rw [R.recSize]
+/-- What Op 4 writes for a request that is ready. -/
+theorem price (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c pid pool receipt owner mkt ix)
+    (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0) (wr : metaIsWritable rm receipt = true) :
+    ∃ ev, request.toUpdateEv.eval args c.slot =
+      .ok (requestFields (requested c pool mkt ix (recOf c receipt)), ev) := by
+  have live := R.live
+  unfold matching at live
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at live
+  obtain ⟨⟨⟨core, mSize⟩, mTag⟩, id⟩ := live
+  let a : RequestRead := { amount := ixReq ix, delay := (poolOf c pool).delay, kind := (poolOf c pool).kind
+                           total := (poolOf c pool).totalShares, insurance := (mktOf c mkt).insurance
+                           lent := (mktOf c mkt).insFronted, buffer := (mktOf c mkt).buffer }
+  let worth := floorMulDiv (ixReq ix).toNat (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat
+  let b : RequestPlan := { limit := UInt64.ofNat worth, unlock := c.slot + (poolOf c pool).delay }
+  have read : ReadOk args a :=
+    ⟨R.bound, R.mine, R.market, core, id, R.delay, idle, R.pos, R.le, rfl⟩
+  have limit : b.limit.toNat = worth := UInt64.toNat_ofNat_of_lt' R.capFit
+  have plan : (requestPlan a c.slot).eval = .ok b := by
+    refine plan_iff.mpr ⟨UInt64.pos_iff_ne_zero.mp R.total, ?_, UInt64.lt_iff_toNat_lt.mpr (limit ▸ R.worth), ?_⟩
+    · rw [limit, money_is (c := c) (pool := pool) (mkt := mkt) rfl rfl rfl rfl R.live]
       rfl
-    · simp only [Query.branch]
-      have eq : decide (UInt64.ofNat ((args).acct Pos.mkt).data.size ≥ MktOff.size) =
-          decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) := by
-        change decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size) = _
-        apply Bool.eq_iff_iff.mpr
-        rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le,
-          UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
-        have h := S.bounds.2.1 ⟨mkt, q.market⟩ (by simp [requestMetas])
-        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h
-      rw [eq]
-      let header := decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
-        decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size)
-      let fields := (mktOf c mkt).magic == MAGIC_MARKET && (mktOf c mkt).marketId == (poolOf c pool).marketId
-      change (if header then (if fields then (navQuote (poolOf c pool).kind).eval args else .ok 0) else .ok 0) =
-        .ok (requestCash c pool mkt)
-      have test : matching c pool mkt = (header && fields) := by simp only [matching, header, fields, Bool.and_assoc]
-      unfold requestCash
-      have merge {α : Type} (p q : Bool) (y z : α) :
-          (if p then (if q then y else z) else z) = if p && q then y else z := by
-        cases p
-        all_goals rfl
-      rw [merge, ← test]
-      split
-      · exact nav_ok _
-      rfl
-    simp only [Query.mulDiv, Query.Scalar.query, Query.Scalar.mulDiv, Query.succeeds_test]
-    exact ⟨⟨fun h => absurd (h ▸ R.total : (0 : UInt64) < 0) (by decide), R.capFit⟩, rfl⟩
-  simp only [requestAction, Query.Scalar.add, Query.succeeds_test]
-  exact ⟨R.slotFit, rfl⟩
+    · exact (UInt64.toNat_add ..).trans (Nat.mod_eq_of_lt R.slotFit)
+  exact ⟨request.event a c.slot b, request_eval.mpr ⟨R.len, (request_sat bounds).mpr
+    ⟨⟨R.poolOwn, R.poolSize, R.poolMagic, R.poolFunded⟩, ⟨wr, R.recOwn, R.recSize, R.recMagic, R.recFunded⟩, auth,
+      mSize, mTag⟩, a, read, b, plan, rfl⟩⟩
 
-theorem request_enabled (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix) :
-    (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False)
-      ⟨pid, rm, sg⟩ c.acctOrEmpty ↔ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
-  refine (Query.Update.enabled (act) (request_layout _) (c := c) (ms := rm)
-    (sg := sg) (ix := ix) (pid := pid) (requestIndex q) c.slot).trans ?_
-  refine ⟨?_, fun h => ⟨_, price S R h.2.1 h.2.2 h.1⟩⟩
-  rintro ⟨fs, ok⟩
-  obtain ⟨_, _, read, _⟩ := (Query.Update.eval_ok ..).mp ok
-  svm_query_ok [requestAction, quote] at read
-  obtain ⟨wr, auth, _, _, _, _, _, _, _, _, _, _, _, idle, _⟩ := read
-  exact ⟨wr, of_decide_eq_true auth, idle⟩
+/-- An accepted Op 4 writes the request and the limit into the receipt, and that is all. -/
+theorem request_words (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c pid pool receipt owner mkt ix)
+    (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0) (wr : metaIsWritable rm receipt = true) :
+    requestContract c pid pool receipt owner mkt sg ix q =
+      exact 4 rm (.words receipt (requestFields (requested c pool mkt ix (recOf c receipt)))) := by
+  obtain ⟨_, eval⟩ := price bounds R auth idle wr
+  exact congrArg (exact 4 rm) (update_words eval)
 
-/-- Unguarded market probe (pre-`dae6a4c` pattern): loads `MktOff.magic` and `MktOff.marketId`
-before branching on `size mkt >= MktOff.size`. -/
-def unguardedMarketNav (k : UInt8) : Query Pos 9 UInt64 := do
-  let live := (← Query.same (.owner .mkt) (.field .pool InsPoolOff.percolatorProg)) &&
-    (← Query.size .mkt) >= MktOff.size && (← Query.tag .mkt MktOff.magic) == MAGIC_MARKET &&
-    (← Query.word .mkt MktOff.marketId) == (← Query.word .pool InsPoolOff.marketId)
-  Query.branch live (navQuote k) (Pure.pure 0)
+/-- Shares that are worth something have a market. -/
+theorem live_of_worth {shares total : Nat}
+    (worth : 0 < floorMulDiv shares (requestCash c pool mkt).toNat total) : matching c pool mkt = true := by
+  by_cases live : matching c pool mkt = true
+  · exact live
+  · refine absurd worth ?_
+    unfold requestCash
+    rw [ite_eq_right live]
+    simp [floorMulDiv]
 
-/-- Any closed/reaped 0-byte market account violates `Query.bounded` on the unguarded probe. -/
-theorem unguardedMarketNav_unbounded (k : UInt8) (x : Query.Inputs Pos)
-    (reaped : (x.acct .mkt).data.size = 0) : ¬ (unguardedMarketNav k).bounded x := by
+/-- For a request that is ready, only the owner's signature, the receipt's write flag, an open request and more than
+    four accounts can still stop Op 4. -/
+theorem request_enabled (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c pid pool receipt owner mkt ix) :
+    (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False) ⟨pid, rm, sg⟩ c.acctOrEmpty ↔
+      q.extra = [] ∧ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
+  refine exact_enabled.trans ⟨fun ⟨four, on⟩ => ?_, fun ⟨alone, wr, auth, idle⟩ => ?_⟩
+  · obtain ⟨r, eval⟩ := (update_enabled request_safe).mp on
+    obtain ⟨_, sat, a, read, _⟩ := request_eval.mp eval
+    obtain ⟨_, ⟨wr, _⟩, auth, _⟩ := (request_sat bounds).mp sat
+    exact ⟨List.length_eq_zero_iff.mp (Nat.add_right_cancel (m := 4) four), wr, auth, read.pending⟩
+  · obtain ⟨ev, eval⟩ := price bounds R auth idle wr
+    exact ⟨by simp [requestMetas, alone], (update_enabled request_safe).mpr ⟨_, eval⟩⟩
+
+/-- Everything that Op 4 asks for. -/
+theorem request_exactly (bounds : AgaveTxBounds c rm sg ix) (tag : byteArrayRead ix 0 = 4) :
+    (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False) ⟨pid, rm, sg⟩ c.acctOrEmpty ↔
+      (q.extra = [] ∧ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0) ∧
+        RequestReady c pid pool receipt owner mkt ix := by
+  refine ⟨fun on => ?_, fun ⟨h, R⟩ => (request_enabled bounds R).mpr h⟩
+  obtain ⟨r, eval⟩ := (update_enabled request_safe).mp (exact_enabled.mp on).2
+  obtain ⟨long, sat, a, read, b, plan, _⟩ := request_eval.mp eval
+  obtain ⟨⟨pOwn, pSize, pTag, pFunded⟩, ⟨_, rOwn, rSize, rTag, rFunded⟩, _, mSize, mTag⟩ := (request_sat bounds).mp sat
+  have live : matching c pool mkt = true := by
+    unfold matching
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+    exact ⟨⟨⟨read.core, mSize⟩, mTag⟩, read.id⟩
+  obtain ⟨some_, limit, positive, unlock⟩ := plan_iff.mp plan
+  have value := read.value
+  subst value
+  rw [money_is (c := c) (pool := pool) (mkt := mkt) rfl rfl rfl rfl live] at limit
+  have R : RequestReady c pid pool receipt owner mkt ix :=
+    ⟨tag, long, pOwn, pSize, pTag, read.market, read.delay, UInt64.pos_iff_ne_zero.mpr some_, rOwn, rSize, rTag,
+      read.pool, read.owner, read.positive, read.held, Nat.lt_of_le_of_lt (Nat.le_of_eq limit.symm) b.limit.toNat_lt,
+      Nat.lt_of_le_of_lt (Nat.le_of_eq unlock.symm) b.unlock.toNat_lt, live,
+      Nat.lt_of_lt_of_eq (UInt64.lt_iff_toNat_lt.mp positive) limit, pFunded, rFunded⟩
+  exact ⟨(request_enabled bounds R).mp on, R⟩
+
+/-! A market account that is gone has no data, so a handler that reads it before it checks the size has no meaning. -/
+
+/-- A read of the market without a check of its size. -/
+def unguardedMarketNav : Query (Fin 4) 9 UInt64 := do
+  let live := (← Query.same (.owner Request.mkt) (.field Request.pool InsPoolOff.percolatorProg)) &&
+    (← Query.size Request.mkt) >= MktOff.size && (← Query.tag Request.mkt MktOff.magic) == MAGIC_MARKET &&
+    (← Query.word Request.mkt MktOff.marketId) == (← Query.word Request.pool InsPoolOff.marketId)
+  Query.branch live (Query.word Request.mkt MktOff.insurance) (Pure.pure 0)
+
+theorem unguardedMarketNav_unbounded (x : Query.Inputs (Fin 4))
+    (reaped : (x.acct Request.mkt).data.size = 0) : ¬ unguardedMarketNav.bounded x := by
   intro h
   simp only [unguardedMarketNav, Bind.bind, Query.bind, Query.same, Query.size, Query.tag,
     Query.Fits, AccountRegion.fits, reaped] at h
   exact absurd (h.2 _ rfl |>.2 _ rfl |>.1) (by decide)
 
-/-- Non-vacuous chain-level witness: whenever `mkt` is absent (reaped) and `9 ≤ ix.size`,
-the unguarded probe fails `Query.bounded` while `requestAction` stays bounded. -/
-theorem reaped_market_bounded_gap (k : UInt8) (reaped : c.accts mkt = none) (len : 9 ≤ ix.size) :
-    ¬ (unguardedMarketNav k).bounded args ∧ (requestAction k).read.bounded args :=
-  ⟨unguardedMarketNav_unbounded k args
-      (by simp [requestInput, Query.inputs, requestMetas, requestIndex, Chain.acctOrEmpty, reaped]),
-    request_bounded k args len⟩
+/-- With a market that is gone the unguarded read has no meaning, while Op 4 stays bounded. -/
+theorem reaped_market_bounded_gap (reaped : c.accts mkt = none) (len : 9 ≤ ix.size) :
+    ¬ unguardedMarketNav.bounded args ∧ request.toUpdateEv.read.bounded args :=
+  ⟨unguardedMarketNav_unbounded args (by
+      change (c.acctOrEmpty mkt).data.size = 0
+      simp [Chain.acctOrEmpty, reaped]),
+    request_bounded args len⟩
+
+end Request
+
+open scoped LeanSVM.Verify.Query
+open ConstructiveChainAuto
+variable {q : QueueShape}
+variable {pool mkt : Pubkey} {ix : ByteArray}
 
 section CloseReceipt
 
@@ -313,19 +540,13 @@ theorem close_bounded : closeAction.Bounded := by
       fun _ => Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm))⟩⟩
 
 theorem close_layout : closeAction.Safe := by
-  intro x slot fs h
-  obtain ⟨_, _, _, read, _, _, rfl⟩ := (Query.Close.eval_ok ..).mp h
+  intro x slot h
+  obtain ⟨_, _, _, read, _⟩ := (Query.Close.eval_ok ..).mp h
   svm_query_ok [closeAction, closeQuery] at read
-  obtain ⟨ne, wrR, wrO, _, own, sz, _⟩ := read
-  have size : InsRecOff.size.toNat ≤ (x.acct ClosePos.receipt).data.size := by
-    rw [← sz, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
+  obtain ⟨ne, wrR, wrO, _, own, _⟩ := read
   have ne' : x.key ClosePos.receipt ≠ x.key ClosePos.owner :=
     fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
-  refine ⟨ne', wrR, wrO, of_decide_eq_true own, fun f hf => Nat.le_trans ?_ size⟩
-  revert f
-  simp [closeAction, closeWrites, Writes.put, Writes.nil]
-  decide
+  exact ⟨ne', wrR, wrO, of_decide_eq_true own⟩
 
 def closeIndex (q : QueueShape) : ClosePos → Fin (q.extra.length + 2)
   | .receipt => ⟨0, by omega⟩
@@ -341,38 +562,25 @@ abbrev closeContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey)
 local notation "cm" => cancelMetas receipt owner q
 local notation "cargs" => closeInput c pid receipt owner sg ix q
 
-theorem close_reaped (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
+theorem close_reaped (ok : closeAction.eval cargs 0 = .ok ()) :
     (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c receipt = none :=
   closeAction.reaped close_layout (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0 ok
 
-theorem close_credit (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs)
+theorem close_credit (ok : closeAction.eval cargs 0 = .ok ())
     (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
     (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c owner =
       some { c.acctOrEmpty owner with
         lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
-  obtain ⟨fs, eq⟩ := ok
-  obtain ⟨ne, _, wrO, _, _⟩ := close_layout cargs 0 fs eq
+  obtain ⟨ne, _, wrO, _⟩ := close_layout cargs 0 ok
   change receipt ≠ owner at ne
   change metaIsWritable cm owner = true at wrO
   dsimp only [closeContract, Query.Close.model]
-  rw [eq]
-  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok fs)).commit ⟨pid, cm, sg⟩ c owner = _
-  have untouched : ∀ (ws : Contract.Words) (m : Pubkey → ChainAcct),
-      (Contract.words receipt ws).apply m owner = m owner := by
-    intro ws
-    induction ws with
-    | nil =>
-      intro m
-      rfl
-    | cons _ _ ih =>
-      intro m
-      simp only [Contract.words, Contract.apply]
-      rw [ih]
-      simp only [ne.symm, ↓reduceIte]
+  rw [ok]
+  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).commit ⟨pid, cm, sg⟩ c owner = _
   have live' : ((c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports == 0) = false :=
     beq_false_of_ne live
   simp only [Query.Close.contract, Contract.commit, Contract.apply, wrO, ↓reduceIte,
-    ne.symm, untouched fs c.acctOrEmpty, live', Bool.false_eq_true]
+    ne.symm, live', Bool.false_eq_true]
 
 theorem close_ledger {pda : Pubkey → Pubkey → Prop} {s : Scope} {next : Chain} {ok : Bool}
     (run : (closeContract c pid receipt owner sg ix q).Outcome pda s c ok next.accts)
@@ -389,8 +597,8 @@ theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
   refine (Query.Close.enabled closeAction close_layout (c := c) (ms := cm)
     (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).trans ?_
   constructor
-  · rintro ⟨fs, ok⟩
-    obtain ⟨hLen, hLam, _, read, _, _, _⟩ := (Query.Close.eval_ok ..).mp ok
+  · intro ok
+    obtain ⟨hLen, hLam, _, read, _⟩ := (Query.Close.eval_ok ..).mp ok
     svm_query_ok [closeAction, closeQuery] at read
     obtain ⟨ne, wrR, wrO, auth, own, sz, mag, mine, sh⟩ := read
     have recLen : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
@@ -406,7 +614,7 @@ theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
     exact ⟨hLen, hLam, ne', wrR, wrO,
       of_decide_eq_true auth, of_decide_eq_true own, recLen, mag, of_decide_eq_true mine, sh⟩
   · rintro ⟨hLen, hLam, ne, wrR, wrO, auth, own, recLen, mag, mine, sh⟩
-    refine ⟨closeWrites.words, (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl, rfl⟩⟩
+    refine (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl⟩
     svm_query_ok [closeAction, closeQuery]
     have ne' : (!decide (receipt = owner)) = true := congrArg (!·) (decide_eq_false ne)
     refine ⟨ne', wrR, wrO,

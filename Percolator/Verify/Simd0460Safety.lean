@@ -19,7 +19,7 @@ SIMD-0460 (`virtual_address_space_adjustments` + `account_data_direct_mapping`) 
 read safety and growth-reserve poisoning invariance across Percolator (imports
 `Percolator.Verify.Simd0460DslSafety` for all `VerifiedHandlerEv` proofs):
 1. `GrowthReserveIndependent` over `serializeTx` (`poisonSlotGrowthReserve`) for the enumerated Core
-   `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `CloseWithTombstone`
+   `VerifiedHandlerNEv`, `VerifiedCpiHandler2`, `Query.CpiUpdate2`, and `VerifiedCloseHandlerSilent`
    handlers (Ops 6, 7, 8, 9, 16, 17, 19, 21, 24, 25), Governance Op 10, Insurance Ops 2, 3, 4
    (`Withdraw`, `CloseReceipt`, `RequestWithdraw`), and PercolatorVault Ops 3, 5, 6
    (`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`).
@@ -355,15 +355,14 @@ theorem insuranceWithdraw_growthReserve_invariant (kind : UInt8) {c : Chain} {ms
   growthReserve_poison_invariant (Percolator.InsuranceModule.withdrawAction kind).read b index full
     hLen (Percolator.Verify.PromiseInsBufDelayedExitFwd.withdraw_bounded kind _ hLen) k hkNd noise
 
-theorem insuranceRequest_growthReserve_invariant (kind : UInt8) {c : Chain} {ms : List TxAccMeta}
+theorem insuranceRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.InsuranceModule.Pos → Fin ms.length)
+    (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 4 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant (Percolator.InsuranceModule.requestAction kind).read b index k noise :=
-  growthReserve_poison_invariant (Percolator.InsuranceModule.requestAction kind).read b index full
-    hLen (Percolator.Verify.PromiseInsBufDelayedExitFwd.request_bounded kind _ hLen) k hkNd noise
+    TxPoisonInvariant Percolator.InsuranceModule.request.toUpdateEv.read b index k noise :=
+  growthReserve_poison_invariant Percolator.InsuranceModule.request.toUpdateEv.read b index full hLen
+    (Percolator.Insurance.Proofs.RequestRun.request_bounded _ hLen) k hkNd noise
 
 theorem insuranceClose_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

@@ -13,7 +13,7 @@
     sellers (`open Short` / `reduce Long`) always receive Bid (`≤ markP`).
 -/
 import LeanSVM.Math
-import Percolator.Matchers.Impl.MatcherDsl
+import Percolator.Matchers.Impl.MatcherInit
 
 namespace Percolator.Matcher
 
@@ -146,30 +146,11 @@ decreasing_by
     rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := count.toNat_lt; omega)]
   omega
 
-/-- Op 0 (`InitPropAmm`): Initialize a 272-byte CPI-Out PropAMM context (`owner == progId`, `magic == 0`)
-    with an IMMUTABLE market allowlist (`nAllowed ∈ [1..8]`).
-    Accounts: `0. ctx (W, S)` (must co-sign: no 2-tx init front-run), `1. owner (S)`.
-    Ix data (`28 + 8 * nAllowed` B):
-      `[0, paused:u8, nAllowed:u8, pad:u8, halfSpreadBps:u64, impactBps:u64, maxFillQty:u64, mid_0..mid_{n-1}:u64]`. -/
+/-- Op 0 (`InitPropAmm`): a fresh 272-byte context, see `Percolator.Matchers.Audit.PropAmmInit`.
+    `ctx` co-signs, so nobody can take it between its creation and this instruction (#56 #14b).
+-/
 def handleInitPropAmm (input : Ptr) : SolanaM Unit := do
-  let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
-  SolanaM.require (ix.len >= 36) Err.invalidInstructionData
-  -- #56 #14b: `ctx` must co-sign (`Dsl.initQ`), so a front-runner cannot hijack it between
-  -- `CreateAccount` and `InitPropAmm`.
-  let ⟨paused, nAllowed8, halfSpreadBps, impactBps, maxFillQty⟩ ←
-    Dsl.initQ.run ⟨slot2 ctx owner, ix, progId⟩
-  let nAllowed := nAllowed8.toUInt64
-  let d := AccountView.dataPtr ctx
-  zeroWords d 0 (PropOff.size >>> 3)
-  storeU32 d PropOff.magic MAGIC_MRET
-  storeU32 d PropOff.status 0
-  pubkeyCopy (d + PropOff.owner) (AccountView.keyPtr owner)
-  storeU64 d PropOff.halfSpreadBps halfSpreadBps
-  storeU64 d PropOff.impactBps     impactBps
-  storeU64 d PropOff.maxFillQty    maxFillQty
-  storeU8  d PropOff.paused        paused
-  storeU8  d PropOff.allowedCount  nAllowed8
-  copyAllowedMarketsLoop (d + PropOff.allowedMarkets) (ix.ptr + 28) 0 nAllowed
+  dsl_entry Dsl.initHandler getClockSlot PErr.aliasedAccounts input
 
 /-- Op 1 (`UpdatePropAmm`): Owner updates PropAMM quoting parameters or pauses quoting.
     Accounts: `0. ctx (W)`, `1. owner (S)`.
@@ -179,7 +160,7 @@ def handleUpdatePropAmm (input : Ptr) : SolanaM Unit := do
   unroll_handler [Dsl.updateHandler, LeanSVM.Verify.DslSubWordAndSize.putU8,
       LeanSVM.Verify.DslSubWordAndSize.patchWordU8, PropOff.size, PropOff.magic, PropOff.owner,
       PropOff.paused, PropOff.halfSpreadBps, PropOff.impactBps, PropOff.maxFillQty]
-    (Dsl.updateHandler.run (pure 0) ⟨slot2 ctx owner, ix, progId⟩)
+    (Dsl.updateHandler.run (pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId))
 
 /-- Discount in basis points, using raw mark notional before any fixed-point rounding. -/
 def notionalDiscountNat (h matched sideTotal : Nat) : Nat :=
@@ -333,16 +314,13 @@ def handlePropAmmQuote (input : Ptr) : SolanaM Unit := do
   AccountView.requireNonDup ctx PErr.aliasedAccounts
   unroll_post_stage [Dsl.quoteCommit, PropOff.magic, PropOff.seq]
     ((Dsl.quoteCommit (quotePrefix ctx)).run LeanSVM.Verify.VerifiedHandler.noClock
-      ⟨fun _ => ctx, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (fun _ => ctx) ix progId))
 
-def dispatch (input : Ptr) : SolanaM Unit := do
-  let (_, _, ix, _) ← parseIxOnly input
-  SolanaM.require (ix.len >= 1) Err.invalidInstructionData
-  let op ← loadU8 ix.ptr 0
-  if op == 0 then handleInitPropAmm input
-  else if op == 1 then handleUpdatePropAmm input
-  else if op == 2 then handlePropAmmQuote input
-  else SolanaM.fail PErr.invalidInstruction
+def dispatch (input : Ptr) : SolanaM Unit :=
+  unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
+    (LeanSVM.Verify.CheckedDispatch.dispatchRows
+      [(0, handleInitPropAmm), (1, handleUpdatePropAmm), (2, handlePropAmmQuote)]
+      PErr.invalidInstruction input)
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
   SolanaM.runEntry (dispatch input) s

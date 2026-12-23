@@ -1738,10 +1738,10 @@ pub fn test_boring_market_winddown_exit_orders_and_tombstone(elf: &[u8]) {
 /// 15. Security regression suite for the 2026-11-26 mainnet exploit & all sibling vectors:
 ///     (a) Exact mainnet replay: `InitPortfolio` -> same-tx `[CloseAccount, refund, InsuranceModule::Deposit]` -> REJECTED!
 ///     (b) Same-type revival: `InsReceipt` -> same-tx `[CloseReceipt, refund, Deposit]` -> REJECTED!
-///     (c) `CloseAccount` & `CloseReceipt` write `MAGIC_CLOSED ("DEAD")` and zero every residual byte `4..size`!
-///     (d) Exact-size enforcement: oversized `976 B` `InsReceipt` / `976 B` `Market` -> REJECTED!
-///     (e) Dirty-memory defense-in-depth: pre-filled `magic == 0` accounts with attacker pubkey/shares/capital
-///         bytes get 100% zeroed by `InsuranceModule::Deposit` & `InitPortfolio`!
+///     (c) After `CloseAccount` and `CloseReceipt` the address holds nothing: no data, and the System program owns it.
+///     (d) Exact-size enforcement: oversized `976 B` `Market` -> REJECTED!
+///     (e) Pre-filled `magic == 0` accounts: `InsuranceModule::Deposit` refuses a receipt with any balance or exit
+///         field set, each one alone, and changes nothing. `InitPortfolio` zeroes such an account.
 ///     (f) `InsuranceModule::Withdraw` rejects any receipt with `shares > pool.totalShares` (`Custom(119)`)!
 pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
@@ -1781,7 +1781,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     };
 
     // (a) Mainnet exploit replay: same-tx [CloseAccount(pfl), refund rent, InsuranceModule::Deposit(receipt=pfl, 1)]
-    //     MUST BE HARD-REJECTED (wrong owner + exact-size mismatch + MAGIC_CLOSED != 0)!
+    //     MUST BE HARD-REJECTED (wrong owner, no data)!
     send_ixs_err(
         &mut e.svm,
         &[
@@ -1826,10 +1826,10 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
             ),
         ],
         &e.payer, &[&e.payer, &atk_rec_kp, &attacker.kp],
-        "same-tx InsReceipt revival after CloseReceipt must fail (MAGIC_CLOSED != 0)",
+        "same-tx InsReceipt revival after CloseReceipt must fail",
     );
 
-    // (c) Verify CloseAccount permanently writes MAGIC_CLOSED ("DEAD") and zeroes ALL bytes `4..size`!
+    // (c) After CloseAccount and a refund the address has the refund and nothing else.
     send_ixs_ok(
         &mut e.svm,
         &[
@@ -1839,8 +1839,9 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         &e.payer, &[&e.payer, &attacker.kp],
     );
     let closed_acc = e.svm.get_account(&attacker.pfl).unwrap();
-    assert_eq!(&closed_acc.data[0..4], &0x44454144u32.to_le_bytes(), "CloseAccount must write permanent MAGIC_CLOSED");
-    assert!(closed_acc.data[4..PFL_SIZE].iter().all(|&b| b == 0), "CloseAccount must zero EVERY byte in 4..PFL_SIZE");
+    assert_eq!(closed_acc.lamports, 10_000_000, "CloseAccount must leave only the refund");
+    assert!(closed_acc.data.is_empty(), "CloseAccount must leave no data");
+    assert_eq!(closed_acc.owner, SYSTEM_PROGRAM_ID, "CloseAccount must give the address back to the System program");
     send_err(
         &mut e.svm,
         ix_init_portfolio(e.prog_id, e.dex, attacker.pfl, attacker.kp.pubkey()),
@@ -1848,7 +1849,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         "InitPortfolio on closed+refunded account must fail",
     );
 
-    // Also verify CloseReceipt permanently writes MAGIC_CLOSED and zeroes ALL bytes `4..INS_REC_SIZE`!
+    // The same for CloseReceipt.
     send_ixs_ok(
         &mut e.svm,
         &[
@@ -1858,20 +1859,11 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         &e.payer, &[&e.payer, &attacker.kp],
     );
     let closed_rec = e.svm.get_account(&atk_rec).unwrap();
-    assert_eq!(&closed_rec.data[0..4], &0x44454144u32.to_le_bytes(), "CloseReceipt must write permanent MAGIC_CLOSED");
-    assert!(closed_rec.data[4..INS_REC_SIZE].iter().all(|&b| b == 0), "CloseReceipt must zero EVERY byte in 4..INS_REC_SIZE");
+    assert_eq!(closed_rec.lamports, 10_000_000, "CloseReceipt must leave only the refund");
+    assert!(closed_rec.data.is_empty(), "CloseReceipt must leave no data");
+    assert_eq!(closed_rec.owner, SYSTEM_PROGRAM_ID, "CloseReceipt must give the address back to the System program");
 
-    // (d) Exact-size enforcement: oversized 976-byte Market and oversized 976-byte InsReceipt MUST fail!
-    let big_ins = create_prog_acc(&mut e.svm, &ins_prog, PFL_SIZE);
-    send_err(
-        &mut e.svm,
-        ix_ins_deposit(
-            ins_prog, pool, big_ins, attacker.kp.pubkey(), e.dex, btc, attacker.tok,
-            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1,
-        ),
-        &e.payer, &[&e.payer, &attacker.kp],
-        "oversized 976B InsReceipt rejected",
-    );
+    // (d) Exact-size enforcement: an oversized 976-byte Market MUST fail! (`insurance_deposit_tests` has the receipt.)
     let big_mkt = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     send_err(
         &mut e.svm,
@@ -1886,12 +1878,47 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     // (e) Defense-in-depth: pre-dirty `magic == 0` buffers with the exact mainnet exploit value!
     let dirty_rec_kp = Keypair::new();
     let dirty_rec = dirty_rec_kp.pubkey();
-    let mut dirty_ins_data = vec![0xFFu8; INS_REC_SIZE];
-    dirty_ins_data[0..4].copy_from_slice(&0u32.to_le_bytes()); // magic == 0
-    dirty_ins_data[INS_REC_SHARES..INS_REC_SHARES + 8].copy_from_slice(&8_536_876_367_605_870_429u64.to_le_bytes());
+    let mut all_dirty = vec![0xFFu8; INS_REC_SIZE];
+    all_dirty[0..4].copy_from_slice(&0u32.to_le_bytes()); // magic == 0
+    all_dirty[INS_REC_SHARES..INS_REC_SHARES + 8].copy_from_slice(&8_536_876_367_605_870_429u64.to_le_bytes());
+    let mut dirty_cases = vec![("all fields", all_dirty)];
+    for (name, off) in [
+        ("shares", INS_REC_SHARES), ("pending", INS_REC_PENDING), ("unlock", INS_REC_UNLOCK),
+        ("request slot", INS_REC_REQ_SLOT), ("exit cap", INS_REC_EXIT_CAP),
+    ] {
+        // The lowest and the highest byte, so a check that reads only part of the field is found too.
+        for byte in [off, off + 7] {
+            let mut data = vec![0u8; INS_REC_SIZE];
+            data[byte] = 1;
+            dirty_cases.push((name, data));
+        }
+    }
+    let snap = |svm: &LiteSVM, accs: &[Address]| -> Vec<Account> {
+        accs.iter().map(|a| svm.get_account(a).expect("acc")).collect()
+    };
+    for (name, data) in dirty_cases {
+        e.svm.set_account(
+            dirty_rec,
+            Account { lamports: 10_000_000, data, owner: ins_prog, executable: false, rent_epoch: 0 },
+        ).unwrap();
+        let watch = [pool, dirty_rec, btc, e.dex, attacker.tok, e.dex_vault];
+        let before = snap(&e.svm, &watch);
+        let ix = ix_ins_deposit_signed(
+            ins_prog, pool, dirty_rec, attacker.kp.pubkey(), e.dex, btc, attacker.tok,
+            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1,
+        );
+        e.svm.expire_blockhash();
+        let tx = Transaction::new(
+            &[&e.payer, &dirty_rec_kp, &attacker.kp], Message::new(&[ix], Some(&e.payer.pubkey())),
+            e.svm.latest_blockhash(),
+        );
+        let err = e.svm.send_transaction(tx).expect_err(&format!("Deposit accepted a dirty unused receipt: {name}"));
+        assert_eq!(format!("{:?}", err.err), "InstructionError(0, InvalidAccountData)", "dirty {name}");
+        assert_eq!(before, snap(&e.svm, &watch), "refused deposit changed an account: {name}");
+    }
     e.svm.set_account(
         dirty_rec,
-        Account { lamports: 10_000_000, data: dirty_ins_data, owner: ins_prog, executable: false, rent_epoch: 0 },
+        Account { lamports: 10_000_000, data: vec![0u8; INS_REC_SIZE], owner: ins_prog, executable: false, rent_epoch: 0 },
     ).unwrap();
     send_ok(
         &mut e.svm,
@@ -1901,7 +1928,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
         ),
         &e.payer, &[&e.payer, &dirty_rec_kp, &attacker.kp],
     );
-    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "Fresh InsuranceModule::Deposit MUST zero dirty shares -> exact 1 share!");
+    assert_eq!(read_u64(&e.svm, &dirty_rec, INS_REC_SHARES), 1, "first deposit into a clean receipt mints exactly 1 share");
     send_err_custom(
         &mut e.svm,
         ix_ins_withdraw(
@@ -1934,8 +1961,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     assert!(init_pfl_acc.data[112..144].iter().all(|&b| b == 0), "InitPortfolio must zero dirty matcherCtx");
     assert!(init_pfl_acc.data[144..PFL_SIZE].iter().all(|&b| b == 0), "InitPortfolio must zero all 8 leg slots");
 
-    // (e2) Direct Market CloseAccount permanently writes MAGIC_CLOSED ("DEAD"), zeroes ALL bytes 4..MKT_SIZE,
-    //      and blocks same-tx / post-refund CreateMarket revival!
+    // (e2) After CloseAccount on a market and a refund the address has only the refund, and CreateMarket fails there.
     {
         let m_revive = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         send_ok(
@@ -1958,8 +1984,9 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
             &e.payer, &[&e.payer],
         );
         let closed_mkt = e.svm.get_account(&m_revive).unwrap();
-        assert_eq!(&closed_mkt.data[0..4], &0x44454144u32.to_le_bytes(), "Market CloseAccount must write permanent MAGIC_CLOSED");
-        assert!(closed_mkt.data[4..MKT_SIZE].iter().all(|&b| b == 0), "Market CloseAccount must zero EVERY byte in 4..MKT_SIZE");
+        assert_eq!(closed_mkt.lamports, 10_000_000, "Market CloseAccount must leave only the refund");
+        assert!(closed_mkt.data.is_empty(), "Market CloseAccount must leave no data");
+        assert_eq!(closed_mkt.owner, SYSTEM_PROGRAM_ID, "Market CloseAccount must give the address back");
         send_err(
             &mut e.svm,
             ix_create_market(
@@ -1967,7 +1994,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
                 100 * POS_SCALE, 10, 50, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE,
             ),
             &e.payer, &[&e.payer, &e.admin],
-            "CreateMarket on closed+refunded Market must fail (MAGIC_CLOSED anti-revival)",
+            "CreateMarket on a closed and refunded market must fail",
         );
     }
 
@@ -7726,6 +7753,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         data[2] = mode;
         data[3] = feed_kind;
         data[4] = settle_kind;
+        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
         data[8..16].copy_from_slice(&max_age.to_le_bytes());
         data[16..24].copy_from_slice(&max_conf.to_le_bytes());
         data[24..32].copy_from_slice(&mark_horizon.to_le_bytes());
@@ -7748,7 +7776,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         }
         Instruction { program_id: ewo_prog, accounts, data }
     };
-    let build_crank_ewo = |cfg: Address, mkt: Address, live_feed: Address, pda: Address| -> Instruction {
+    let build_crank_ewo = |cfg: Address, mkt: Address, live_feed: Address, pda: Address, kind: u8| -> Instruction {
         Instruction {
             program_id: ewo_prog,
             accounts: vec![
@@ -7758,7 +7786,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
                 AccountMeta::new_readonly(pda, false),
                 AccountMeta::new_readonly(perc_prog, false),
             ],
-            data: vec![1],
+            data: vec![1, kind],
         }
     };
     let build_trigger_settle = |cfg: Address, mkt: Address, settle_feed: Address| -> Instruction {
@@ -7770,7 +7798,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
                 AccountMeta::new_readonly(settle_feed, false),
                 AccountMeta::new_readonly(perc_prog, false),
             ],
-            data: vec![2],
+            data: vec![2, 1],
         }
     };
 
@@ -7787,7 +7815,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     // =========================================================================
     let cfg_ah_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg_ah = cfg_ah_kp.pubkey();
-    let (pda_ah, bump_ah) = Address::find_program_address(&[b"ewo", cfg_ah.as_ref()], &ewo_prog);
+    let (pda_ah, bump_ah) = Address::find_program_address(&[b"ewma", cfg_ah.as_ref()], &ewo_prog);
     let m_ah = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     let fund_cfg_ah = pack_funding_cfg(100, 500, 50, 1800);
     send_ok(
@@ -7837,6 +7865,26 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         "EwmaOracle Init MUST reject unsafe markHorizonSlots violating EV<=0 fee budget (704)!",
     );
 
+    // 1c'. The after-hours band (#385): 0 and anything above what the margins carry are refused
+    // (im 1000, mm 500: at most 500 * 10000 / 10500 = 476 bps); 476 is accepted.
+    for (band, ok) in [(0u16, false), (477, false), (476, true)] {
+        let kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+        let (pda, bump) = Address::find_program_address(&[b"ewma", kp.pubkey().as_ref()], &ewo_prog);
+        let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(&mut e.svm, ix_create_market_with_reward(
+            e.prog_id, e.dex, m, e.mint, pda, e.payer.pubkey(),
+            100 * POS_SCALE, 10, 100, fund_cfg_ah, 1000, 500, 50, 10, 80, 10_000 * POS_SCALE,
+            1, e.admin.pubkey()), &e.payer, &[&e.payer]);
+        let mut ix = build_init_ewo(kp.pubkey(), pda, m, pyth_ah, None, bump, MODE_AFTER_HOURS, 1, 1,
+            60, 500, 72_000, 0, 0, 0, 0, 0, Some(fid_ah), None);
+        ix.data[5..7].copy_from_slice(&band.to_le_bytes());
+        if ok {
+            send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &kp]);
+        } else {
+            send_err_custom(&mut e.svm, ix, &e.payer, &[&e.payer, &kp], 103, "band refused");
+        }
+    }
+
     // 1d. Valid birth-checked `MODE_AFTER_HOURS` init SUCCEEDS!
     send_ok(
         &mut e.svm,
@@ -7868,7 +7916,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         data: make_pyth(fid_ah, 100_500_000, 50_000, clk.unix_timestamp, clk.slot),
         owner: pyth_prog_id, executable: false, rent_epoch: 0,
     }).unwrap();
-    send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah, 1), &e.payer, &[&e.payer]);
     assert_eq!(read_u64(&e.svm, &m_ah, MKT_MARK_PRICE), 100_500_000, "Live Pyth crank moved markPrice to $100.50");
 
     // 2c. Pyth goes stale (after-hours!): open 100-unit Long/Short, wash above mark to push `premiumEwma`!
@@ -7896,7 +7944,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         clk.unix_timestamp += 120; // Pyth strictly stale!
         e.svm.set_sysvar(&clk);
         let prev_m = read_u64(&e.svm, &m_ah, MKT_MARK_PRICE);
-        send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah), &e.payer, &[&e.payer]);
+        send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah, 1), &e.payer, &[&e.payer]);
         assert_eq!(read_u64(&e.svm, &m_ah, MKT_LAST_ORACLE_SLOT), clk.slot);
         let next_m = read_u64(&e.svm, &m_ah, MKT_MARK_PRICE);
         assert!(next_m > prev_m && next_m - prev_m <= prev_m * 80 / 10_000);
@@ -7916,7 +7964,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         data: make_pyth(fid_ah, 101 * POS_SCALE, 50_000, clk.unix_timestamp, clk.slot),
         owner: pyth_prog_id, executable: false, rent_epoch: 0,
     }).unwrap();
-    send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah, 1), &e.payer, &[&e.payer]);
     assert_eq!(read_u64(&e.svm, &m_ah, MKT_MARK_PRICE), 101 * POS_SCALE, "Pyth resumed -> markPrice re-converged smoothly to $101.00!");
     assert_eq!(read_u8(&e.svm, &cfg_ah, 4), STATE_LIVE, "MODE_AFTER_HOURS stays STATE_LIVE forever!");
 
@@ -7925,7 +7973,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     // =========================================================================
     let cfg_yes_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg_yes = cfg_yes_kp.pubkey();
-    let (pda_yes, bump_yes) = Address::find_program_address(&[b"ewo", cfg_yes.as_ref()], &ewo_prog);
+    let (pda_yes, bump_yes) = Address::find_program_address(&[b"ewma", cfg_yes.as_ref()], &ewo_prog);
     let m_yes = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     // High MM/IM prediction market (im=5000, mm=4500, liq=50, tradeFee=25, rewardBps=10_000 -> irrecFee=25, maxMove=500)
     let fund_cfg_pm = pack_funding_cfg(0, 500, 50, 1000);
@@ -8012,7 +8060,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     while read_u8(&e.svm, &cfg_yes, 4) == STATE_SETTLING {
         let prev_p = read_u64(&e.svm, &m_yes, MKT_MARK_PRICE);
         e.advance_slot(2);
-        send_ok(&mut e.svm, build_crank_ewo(cfg_yes, m_yes, pyth_yes, pda_yes), &e.payer, &[&e.payer]);
+        send_ok(&mut e.svm, build_crank_ewo(cfg_yes, m_yes, pyth_yes, pda_yes, 4), &e.payer, &[&e.payer]);
         let next_p = read_u64(&e.svm, &m_yes, MKT_MARK_PRICE);
         assert!(next_p > prev_p && next_p <= 2_000_000, "Monotonic clamp-safe convergence ({} -> {})", prev_p, next_p);
         cranks_yes += 1;
@@ -8023,7 +8071,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
 
     // Further `Crank` after `STATE_TERMINATED` -> UNCONDITIONALLY REJECTED (Custom 700)!
     e.advance_slot(2);
-    send_err_custom(&mut e.svm, build_crank_ewo(cfg_yes, m_yes, pyth_yes, pda_yes), &e.payer, &[&e.payer], 700,
+    send_err_custom(&mut e.svm, build_crank_ewo(cfg_yes, m_yes, pyth_yes, pda_yes, 4), &e.payer, &[&e.payer], 700,
         "Crank in STATE_TERMINATED MUST unconditionally fail (700)!");
 
     // Warp `maxStaleness + 1` (51 slots) -> permissionless `StartWindDown` -> single-leg `ClearDeadLeg` -> `ResolveMarket` -> `ClaimResolved`!
@@ -8043,7 +8091,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     // =========================================================================
     let cfg_no_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg_no = cfg_no_kp.pubkey();
-    let (pda_no, bump_no) = Address::find_program_address(&[b"ewo", cfg_no.as_ref()], &ewo_prog);
+    let (pda_no, bump_no) = Address::find_program_address(&[b"ewma", cfg_no.as_ref()], &ewo_prog);
     let m_no = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     let expiry_no = e.slot + 10;
     send_ok(
@@ -8083,14 +8131,16 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         data: make_chainlink(8, e.slot, 100_000_000i128),
         owner: cl_prog_id, executable: false, rent_epoch: 0,
     }).unwrap();
-    send_ok(&mut e.svm, build_trigger_settle(cfg_no, m_no, cl_no), &e.payer, &[&e.payer]);
+    let mut chainlink_settle = build_trigger_settle(cfg_no, m_no, cl_no);
+    chainlink_settle.data = vec![2, 2];
+    send_ok(&mut e.svm, chainlink_settle, &e.payer, &[&e.payer]);
     assert_eq!(read_u8(&e.svm, &cfg_no, 4), STATE_SETTLING);
     assert_eq!(read_u64(&e.svm, &cfg_no, 344), 1_000_000);
     let mut cranks_no = 0u32;
     while read_u8(&e.svm, &cfg_no, 4) == STATE_SETTLING {
         let prev_p = read_u64(&e.svm, &m_no, MKT_MARK_PRICE);
         e.advance_slot(2);
-        send_ok(&mut e.svm, build_crank_ewo(cfg_no, m_no, cl_no, pda_no), &e.payer, &[&e.payer]);
+        send_ok(&mut e.svm, build_crank_ewo(cfg_no, m_no, cl_no, pda_no, 4), &e.payer, &[&e.payer]);
         let next_p = read_u64(&e.svm, &m_no, MKT_MARK_PRICE);
         assert!(next_p < prev_p && next_p >= 1_000_000, "Downward clamp-safe convergence ({} -> {})", prev_p, next_p);
         cranks_no += 1;
@@ -8099,7 +8149,7 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
     assert_eq!(read_u8(&e.svm, &cfg_no, 4), STATE_TERMINATED);
     assert_eq!(read_u64(&e.svm, &m_no, MKT_MARK_PRICE), 1_000_000);
     e.advance_slot(2);
-    send_err_custom(&mut e.svm, build_crank_ewo(cfg_no, m_no, cl_no, pda_no), &e.payer, &[&e.payer], 700,
+    send_err_custom(&mut e.svm, build_crank_ewo(cfg_no, m_no, cl_no, pda_no, 4), &e.payer, &[&e.payer], 700,
         "Chainlink terminal Crank in STATE_TERMINATED MUST fail (700)!");
     e.advance_slot(52);
     send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, m_no, e.payer.pubkey()), &e.payer, &[&e.payer]);
@@ -11318,7 +11368,7 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         ix_ok.accounts[1] = AccountMeta::new(bob_rec.pubkey(), true);
         send_ok(&mut e.svm, ix_ok, &e.payer, &[&e.payer, &bob_rec, &bob]);
         assert_eq!(read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES), expected);
-        // Legacy 9-byte deposit still works (minShares = 0).
+        // A zero floor (minShares = 0) accepts any positive mint.
         let tot_sh2 = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
         let nav2 = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
         send_ok(
@@ -11474,6 +11524,9 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     // A request against a foreign market account is rejected (market must be the pool's market).
     {
         let other = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        // A real market in every byte. Only its address is not the pool's.
+        let copy = e.svm.get_account(&mkt).unwrap();
+        e.svm.set_account(other, copy).unwrap();
         let bad = ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), other, 1);
         send_err_custom(&mut e.svm, bad, &e.payer, &[&e.payer, &alice_lp], 502,
             "foreign mkt in request must fail mktMismatch");
@@ -11930,7 +11983,7 @@ pub fn test_64_companion_pdd_regressions(
         e.svm.set_sysvar(&clk);
         let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, 376);
         let cfg = cfg_kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
         let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         send_ok(
             &mut e.svm,
@@ -11954,6 +12007,7 @@ pub fn test_64_companion_pdd_regressions(
         set_feed(&mut e, 100 * POS_SCALE, 50_000);
         let mut init = vec![0u8; 104];
         init[1] = bump; init[3] = 1; // AFTER_HOURS, Pyth
+        init[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
         init[8..16].copy_from_slice(&60u64.to_le_bytes());
         init[16..24].copy_from_slice(&500u64.to_le_bytes());
         init[24..32].copy_from_slice(&72_000u64.to_le_bytes());
@@ -11965,7 +12019,7 @@ pub fn test_64_companion_pdd_regressions(
         let crank = Instruction { program_id: ewo_prog, accounts: vec![
             AccountMeta::new(cfg, false), AccountMeta::new(m, false), AccountMeta::new_readonly(feed, false),
             AccountMeta::new_readonly(pda, false), AccountMeta::new_readonly(perc_prog, false),
-        ], data: vec![1] };
+        ], data: vec![1, 1] };
         // Non-empty market (open interest) so the dead-feed branch is the non-`isEmpty` one.
         let long = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
         let short = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
@@ -12079,7 +12133,7 @@ pub fn test_64_companion_pdd_regressions(
                 AccountMeta::new_readonly(btc_adp, false), AccountMeta::new(m_btc, false),
                 AccountMeta::new_readonly(btc_feed, false), AccountMeta::new_readonly(btc_pda, false),
                 AccountMeta::new_readonly(e.prog_id, false),
-            ], data: vec![1] }, &e.payer, &[&e.payer]);
+            ], data: vec![1, 1] }, &e.payer, &[&e.payer]);
         };
         // Trade #1 (authMag == 0) at $100.00: stores lastFeedPrice (was left 0 -> Trade #2 blind).
         e.advance_slot(2);
@@ -12378,7 +12432,7 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
         const EWO_SIZE: usize = 376;
         let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
         let cfg = cfg_kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
         let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         send_ok(
             &mut e.svm,
@@ -12391,6 +12445,7 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
         let init = |max_age: u64, settle_age: u64| -> Instruction {
             let mut data = vec![0u8; 104];
             data[1] = bump; data[3] = 1; data[4] = 1;
+            data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
             data[8..16].copy_from_slice(&max_age.to_le_bytes());
             data[16..24].copy_from_slice(&500u64.to_le_bytes());
             data[24..32].copy_from_slice(&3_600u64.to_le_bytes()); // EV<=0 violation => 704 once ages pass
@@ -13124,7 +13179,7 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
 
         let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
         let cfg = cfg_kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
         let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         let expiry = e.slot + 40;
         send_ok(
@@ -13150,6 +13205,7 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
         // maxFeedAge = 60, settleMaxAge = 4000 (wider than the crank age on purpose).
         let mut data = vec![0u8; 136];
         data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
+        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
         data[8..16].copy_from_slice(&60u64.to_le_bytes());
         data[16..24].copy_from_slice(&500u64.to_le_bytes());
         data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
@@ -13177,7 +13233,7 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
             AccountMeta::new_readonly(m, false),
             AccountMeta::new_readonly(pyth, false),
             AccountMeta::new_readonly(e.prog_id, false),
-        ], data: vec![2] };
+        ], data: vec![2, 1] };
 
         e.advance_slot(42);
         clk = e.svm.get_sysvar();
@@ -13407,7 +13463,7 @@ fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Addre
     e.svm.set_sysvar(&clk);
     let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg = cfg_kp.pubkey();
-    let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+    let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
     let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     send_ok(
         &mut e.svm,
@@ -13431,6 +13487,7 @@ fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Addre
     // MODE_AFTER_HOURS, Pyth live feed, maxFeedAge = 60s.
     let mut data = vec![0u8; 104];
     data[1] = bump;
+    data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
     data[3] = 1;
     data[4] = 1;
     data[8..16].copy_from_slice(&60u64.to_le_bytes());
@@ -13458,7 +13515,7 @@ fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Addre
         AccountMeta::new_readonly(live, false),
         AccountMeta::new_readonly(pda, false),
         AccountMeta::new_readonly(e.prog_id, false),
-    ], data: vec![1] };
+    ], data: vec![1, 1] };
     (e, m, live, crank)
 }
 
@@ -13681,7 +13738,7 @@ pub fn test_71_lane_b_pdd_53_56(
             AccountMeta::new(adp, false), AccountMeta::new(market, false),
             AccountMeta::new_readonly(feed, false), AccountMeta::new_readonly(oracle, false),
             AccountMeta::new_readonly(e.prog_id, false),
-        ], data: vec![1] };
+        ], data: vec![1, 1] };
         e.advance_slot(2); // Core rejects same-slot `UpdateOracle` (126)
         // #14a: rawConf = 9_999 at expo -10 is 0.9999 E6 -> must round UP to 1 and fail maxConfBps = 0.
         put_feed(&mut e.svm, 9_999, clk.slot, clk.unix_timestamp);
@@ -13719,7 +13776,7 @@ pub fn test_71_lane_b_pdd_53_56(
         e.svm.set_sysvar(&clk);
         let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
         let cfg = cfg_kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
         let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
         let expiry = e.slot + 40;
         send_ok(
@@ -13740,6 +13797,7 @@ pub fn test_71_lane_b_pdd_53_56(
         }
         let mut data = vec![0u8; 136];
         data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
+        data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
         data[8..16].copy_from_slice(&60u64.to_le_bytes());
         data[16..24].copy_from_slice(&500u64.to_le_bytes());
         data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
@@ -13767,7 +13825,7 @@ pub fn test_71_lane_b_pdd_53_56(
             AccountMeta::new_readonly(m, false),
             AccountMeta::new_readonly(pyth, false),
             AccountMeta::new_readonly(e.prog_id, false),
-        ], data: vec![2] };
+        ], data: vec![2, 1] };
         // curSlot = expirySlot + 5.
         e.advance_slot(45);
         clk = e.svm.get_sysvar();
@@ -15751,7 +15809,7 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     e.markets.retain(|m| *m != mkt);
     e.check("t75-market1-closed");
 
-    // A fresh request after closure must still let the LP burn all shares and recover rent.
+    // After closure the LP can still give up all shares and recover the rent. A new request is refused.
     // Also exercise Core-owned short accounts so the owner check alone cannot mask a bad load.
     for len in [0, 1, MKT_MARKET_ID + 7, MKT_SIZE - 1] {
         let mut svm = e.svm.clone();
@@ -15764,13 +15822,9 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
         let receipt = r_rec.pubkey();
         let tokens = token_amount(&svm, &r_tok);
         let supply = read_u64(&svm, &buf_pool, INS_POOL_TOTAL_SHARES);
-        send_ok(&mut svm, ix_ins_request_withdraw(ins_prog, buf_pool, receipt, owner, mkt, r_sh),
-            &lp_r, &[&lp_r]);
-        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), r_sh);
-        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_EXIT_CAP), 0);
-        set_slot(&mut svm, e.slot + DELAY);
-        send_ok(&mut svm, ix_ins_withdraw(ins_prog, buf_pool, receipt, owner, e.dex, mkt, r_tok, e.mint,
-            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, r_sh), &e.payer, &[&e.payer, &lp_r]);
+        send_err(&mut svm, ix_ins_request_withdraw(ins_prog, buf_pool, receipt, owner, mkt, r_sh),
+            &lp_r, &[&lp_r], "a request without a market");
+        send_ok(&mut svm, ix_ins_forfeit(ins_prog, buf_pool, receipt, owner, mkt), &lp_r, &[&lp_r]);
         assert_eq!(token_amount(&svm, &r_tok), tokens);
         assert_eq!(rec_u64(&svm, &r_rec, INS_REC_SHARES), 0);
         assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), 0);
@@ -15867,15 +15921,18 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
         &e.payer, &[&e.payer, &lp_r], 110, "top-up Deposit into an old pool -> marketMismatch",
     );
     assert_eq!(before, snap(&e.svm, &watch), "rejected Deposits must leave ZERO pool / receipt / market / token change");
-    // (5c) RequestWithdraw: LP-R holds shares with no pending request; mismatched marketId caps exitCapPayout = 0.
+    // (5c) RequestWithdraw: refused, because the shares belong to the old market. Forfeit gives them up.
     assert_eq!((rec_u64(&e.svm, &r_rec, INS_REC_SHARES), rec_u64(&e.svm, &r_rec, INS_REC_PENDING)), (r_sh, 0));
-    send_ok(
+    send_err_custom(
         &mut e.svm,
         ix_ins_request_withdraw(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt, r_sh),
-        &e.payer, &[&e.payer, &lp_r],
+        &e.payer, &[&e.payer, &lp_r], 110, "a request for shares of the old market -> marketMismatch",
     );
-    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_PENDING), r_sh);
-    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_EXIT_CAP), 0, "mismatched marketId forces exitCapPayout = 0");
+    send_ok(
+        &mut e.svm, ix_ins_forfeit(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt), &e.payer,
+        &[&e.payer, &lp_r],
+    );
+    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_SHARES), 0);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 7 * POS_SCALE, "new market buffer untouched");
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE, "new market insurance untouched");
     // (5d) Withdraw: LP-W's matured request burns worthless shares with payout = 0 and ZERO Core CPI (reclaiming rent).
@@ -15909,7 +15966,7 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     e.check("t75-reincarnated-market-blocked");
     println!(
         "       [t75] Issue #54 #5 (F3) PASSED: market #{old_id} drained + closed, re-created at the same pubkey as \
-         #{new_id}; old pools reject Deposit with Custom(110) and retire Withdraw/RequestWithdraw at 0 cash"
+         #{new_id}; old pools reject Deposit and RequestWithdraw with Custom(110), Withdraw and Forfeit pay nothing"
     );
 }
 
@@ -16854,7 +16911,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
         0,
     );
 
-    // Create token program account reference (just need its key)
+    // The token program, for the instructions that call it
     let tok_prog = TOKEN_PROGRAM_ID;
 
     // InitGovRealm: [0, votingPeriodSlots=100]
@@ -16869,7 +16926,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
             AccountMeta::new(realm_kp.pubkey(), true),
             AccountMeta::new_readonly(mint_kp.pubkey(), false),
             AccountMeta::new_readonly(vault_addr, false),
-            AccountMeta::new_readonly(tok_prog, false),
+            AccountMeta::new_readonly(esc_auth_pda, false),
         ],
     );
     send_ok(
@@ -17515,7 +17572,7 @@ fn test_83_incentives_cross_pool_isolation(
         realm_data.extend_from_slice(&100u64.to_le_bytes());
         send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &realm_data, vec![
             AccountMeta::new(realm_key, true), AccountMeta::new_readonly(mint, false),
-            AccountMeta::new_readonly(vault, false), AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(vault, false), AccountMeta::new_readonly(esc_auth, false),
         ]), &e.payer, &[&e.payer, &realm]);
         let escrow = create_prog_acc_kp(&mut e.svm, &gov_id, 88);
         let mut lock = vec![1];
@@ -17665,7 +17722,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                 AccountMeta::new(realm_key, true),
                 AccountMeta::new_readonly(mint_key, false),
                 AccountMeta::new_readonly(vault_addr, false),
-                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                AccountMeta::new_readonly(esc_auth_pda, false),
             ],
         ),
         &payer,
@@ -18544,8 +18601,9 @@ pub fn test_88_stop_limit_latch_after_partial_fill(elf: &[u8], limit_matcher_elf
 
 /// 90. Issue #98 Items 3, 4, 5, 6: `PercolatorVault` & `InsuranceModule` companion regressions.
 ///   - Item 3: `InitVault` enforces `depositCap == 0 || minDeposit <= depositCap` (`Custom(103)`).
-///   - Item 5a/5b: `DepositVault` & `InsuranceModule::Deposit` enforce `ix.len == 9 || ix.len >= 17`
-///     (rejecting truncated `10..16`-byte payloads with `InvalidInstructionData`).
+///   - Item 5a: `DepositVault` enforces `ix.len == 9 || ix.len >= 17` (rejecting truncated `10..16`-byte payloads
+///     with `InvalidInstructionData`).
+///   - Item 5b: `InsuranceModule::Deposit` enforces `ix.len >= 17` (rejecting `9..=16` the same way).
 ///   - Item 6: `InitPool` enforces 168-byte rent floor `2_060_160` (rejects `2_039_280` & `2_060_159` with `Custom(103)`).
 ///   - Item 4: `InsuranceModule` matching `marketId` pays `> 0`, while mismatched live `marketId` keeps `Deposit`
 ///     blocked (`Custom(110)`) and retires `RequestWithdraw` / `Withdraw` at `ins = 0` (0 payout, 0 Core CPI, shares
@@ -18667,18 +18725,24 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     assert_eq!(ins_pool_acc.data.len(), INS_POOL_SIZE);
     assert!(ins_pool_acc.lamports >= 2_060_160);
 
-    // ---- Item 5b: InsuranceModule::Deposit enforces `ix.len == 9 || ix.len >= 17` ----
+    // ---- Item 5b: InsuranceModule::Deposit enforces `ix.len >= 17` ----
     let lp1 = Keypair::new();
     let lp2 = Keypair::new();
     for kp in [&lp1, &lp2] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
     let tok1 = create_tok_acc(&mut e.svm, &e.mint, &lp1.pubkey(), 200 * POS_SCALE);
     let tok2 = create_tok_acc(&mut e.svm, &e.mint, &lp2.pubkey(), 200 * POS_SCALE);
     let rec1 = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
-    for bad_len in [10usize, 16usize] {
+    let snap = |svm: &LiteSVM, accs: &[Address]| -> Vec<Account> {
+        accs.iter().map(|a| svm.get_account(a).expect("acc")).collect()
+    };
+    for bad_len in 9usize..=16 {
         let mut ix = ix_ins_deposit_signed(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 40 * POS_SCALE);
         ix.data.resize(bad_len, 0);
+        let watch = [ins_pool, rec1.pubkey(), m1, e.dex, tok1, e.dex_vault];
+        let before = snap(&e.svm, &watch);
         send_err_invalid_ix(&mut e.svm, ix, &e.payer, &[&e.payer, &rec1, &lp1], "Ins Deposit truncated minShares");
+        assert_eq!(before, snap(&e.svm, &watch), "refused {bad_len}-byte deposit changed an account");
     }
     send_ok(
         &mut e.svm,
@@ -18843,10 +18907,11 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
         &e.payer, &[&e.payer, &lp3], 110, "old-pool Deposit must still fail Custom(110)",
     );
-    // RequestWithdraw succeeds with exitCapPayout = 0.
-    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2, lp3_sh),
-        &e.payer, &[&e.payer, &lp3]);
-    assert_eq!(read_u64(&e.svm, &rec3.pubkey(), INS_REC_EXIT_CAP), 0);
+    // RequestWithdraw is refused too.
+    send_err_custom(
+        &mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2, lp3_sh),
+        &e.payer, &[&e.payer, &lp3], 110, "old-pool RequestWithdraw must fail Custom(110)",
+    );
     // Matured Withdraw succeeds with payout = 0, 0 Core CPI, shares burned, receipt closed for rent.
     e.advance_slot(10);
     let tok2_mid = token_amount(&e.svm, &tok2);
@@ -18868,14 +18933,11 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, rec2_m2.pubkey(), lp2.pubkey()), &e.payer, &[&e.payer, &lp2]);
     assert_eq!(e.svm.get_account(&lp2.pubkey()).unwrap().lamports, lp2_lam + rec2_lam);
 
-    // Newly queued zero-cap request (rec3) also matures -> Withdraw at 0 payout / 0 Core CPI -> CloseReceipt.
-    let buf_wd_meta3 = send_ok_meta(
-        &mut e.svm,
-        ix_ins_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), e.dex, m2, tok3, e.mint,
-            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp3_sh),
-        &e.payer, &[&e.payer, &lp3],
+    // Forfeit gives up rec3's worthless shares without a request -> CloseReceipt.
+    let forfeit_meta = send_ok_meta(
+        &mut e.svm, ix_ins_forfeit(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2), &e.payer, &[&e.payer, &lp3],
     );
-    assert!(buf_wd_meta3.inner_instructions.iter().all(|v| v.is_empty()), "0 Core CPI on zero-cap queued exit");
+    assert!(forfeit_meta.inner_instructions.iter().all(|v| v.is_empty()), "Forfeit calls no other program");
     assert_eq!(token_amount(&e.svm, &tok3), tok3_mid);
     assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_mid);
     assert_eq!(read_u64(&e.svm, &m2, MKT_BUFFER), 25 * POS_SCALE);
@@ -18959,13 +19021,13 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
                 AccountMeta::new_readonly(pda, false),
                 AccountMeta::new_readonly(perc_prog, false),
             ],
-            data: vec![1u8],
+            data: vec![1u8, 1],
         }
     };
 
     let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
     let cfg = cfg_kp.pubkey();
-    let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+    let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo_prog);
     let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
     let fund_cfg = pack_funding_cfg(0, 80, 50, 50);
     // EV<=0 check with rawMaxMove=80, maxFundBps=50, decay=50, tradeFee=15, horizon=600:
@@ -21150,7 +21212,7 @@ mod tests {
             AccountMeta::new(realm_key, true),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(vault, false),
-            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(esc_auth, false),
         ]), &payer, &[&payer, &realm]);
 
         // Pre-fund a fresh, program-owned proposal with its own signing key.
@@ -22273,3 +22335,15 @@ mod tests {
 #[cfg(test)]
 #[path = "unfunded_companion_tests.rs"]
 mod unfunded_companion_tests;
+
+#[cfg(test)]
+#[path = "insurance_deposit_tests.rs"]
+mod insurance_deposit_tests;
+
+#[cfg(test)]
+#[path = "insurance_exit_tests.rs"]
+mod insurance_exit_tests;
+
+#[cfg(test)]
+#[path = "ewma_crank_tests.rs"]
+mod ewma_crank_tests;

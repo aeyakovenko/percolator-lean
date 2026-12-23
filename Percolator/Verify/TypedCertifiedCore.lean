@@ -17,8 +17,8 @@ open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.Program
 open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open Percolator LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
-def expectedElfSize : Nat := 134752
-def expectedSha256Hex : String := "7b8f722ea817bba0c5a86654fdd833fb6504eb9b49d7c4324233d997f49e88e0"
+def expectedElfSize : Nat := 136128
+def expectedSha256Hex : String := "f0b7160b98aea0e598254f374ea9b62375172c23a7319c5be549d8c50f800451"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     Percolator.Core.entrypoint input s = (0, post) ↔
       Percolator.Core.dispatch input s = .ok () post :=

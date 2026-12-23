@@ -113,6 +113,13 @@ theorem ClaimChecks.ledger (h : ClaimChecks s specs) :
   exact (claim_wordFrame s amount cash.span).trans
     ((claim_wordFrame _ amount total.span).trans (claim_wordFrame _ amount vault.span))
 
+/-- The ledger writes leave the key in the token program slot. -/
+private theorem ClaimChecks.stagedToken (h : ClaimChecks s specs) :
+    accKey (claimStaged s specs) (slot 6) = splTokenProgId :=
+  (data_headers h.valid (h.ledger.weaken fun q hit => hit.elim (h.marketRegion.word (by decide) q) fun d =>
+    d.elim (h.dexRegion.word (by decide) q) (h.dexRegion.word (by decide) q)) _
+    (h.nd 6 (by decide))).key.trans h.token
+
 theorem ClaimChecks.ownedLedger (h : ClaimChecks s specs)
     (program : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
     MemStackOr s (claimStaged s specs) (OwnedData s specs [0, 1]) := by
@@ -131,10 +138,9 @@ theorem ClaimChecks.ownedLedger (h : ClaimChecks s specs)
 
 private theorem ClaimChecks.payout_read_ok (h : ClaimChecks s specs) :
     let cur : LeanSVM.Verify.Query.Cursor Percolator.Core.Impl.VaultSlot :=
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .dex => slot 0 | .state => slot 1 | .auth => slot 2 | .mint => slot 3
-        | .vault => slot 4 | .tok => slot 5 | .tokProg => slot 6,
-       ⟨packet, 9⟩, packet + 9⟩
+        | .vault => slot 4 | .tok => slot 5 | .tokProg => slot 6) ⟨packet, 9⟩ (packet + 9))
     Percolator.Core.Impl.claimRewardHandler.read.run cur s =
       .ok ⟨amount, s.readU64 (marketData + Market.rewardAccruedOff),
            s.readU64 (dexData + Dex.totalRewardsOff),
@@ -312,7 +318,6 @@ theorem claimReward_reaches_transfer (h : ClaimChecks s specs) :
   dsimp only [Percolator.Core.Impl.claimRewardHandler, Percolator.Core.Impl.payoutHandler,
     Percolator.Core.Impl.payoutSplCall,
     LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run,
     LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit]
   simp only [hSBind, hSPure, LeanSVM.Verify.Query.Scalar.sub, bind_assoc, pure_bind]
   refine (bind_ok hSub1).trans ?_
@@ -322,6 +327,7 @@ theorem claimReward_reaches_transfer (h : ClaimChecks s specs) :
   refine (bind_ok (rfl : storeU64 dexData Dex.totalRewardsOff _ _ = .ok () _)).trans ?_
   refine (bind_ok (rfl : storeU64 dexData Dex.vaultBalanceOff _ _ = .ok () _)).trans ?_
   rw [hStgEq]
+  exact LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_token _ h.stagedToken
 
 private theorem claimStaged_plain (s : SvmState) (specs : List SerializedAccSpec) :
     claimStaged s specs = { s with mem := (claimStaged s specs).mem, stackSp := s.stackSp } := by

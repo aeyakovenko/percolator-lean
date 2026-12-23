@@ -1122,6 +1122,9 @@ theorem op5_step_alloc
     subst hIn
     split
     · rfl
+    split
+    · rw [hUOrigL8, hDL0]
+      rfl
     · dsimp only
       rw [hP1Info, hP1Slot, hUOrigL8, hDL0]
       decide

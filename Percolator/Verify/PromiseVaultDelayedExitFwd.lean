@@ -929,7 +929,8 @@ private theorem parseVault5Raw_ok (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ 
 private def parseVault5 {ι : Type}
     (mkSlot : AccountView → AccountView → AccountView → AccountView → AccountView → ι → AccountView)
     (input : Ptr) : SolanaM (Query.Cursor ι) :=
-  parseVault5Raw input >>= fun (_, a0, a1, a2, a3, a4, ix, progId) => pure ⟨mkSlot a0 a1 a2 a3 a4, ix, progId⟩
+  parseVault5Raw input >>= fun (_, a0, a1, a2, a3, a4, ix, progId) => pure
+      (Query.Cursor.fixed (mkSlot a0 a1 a2 a3 a4) ix progId)
 
 private theorem parseVault5_ok {ι : Type}
     (mkSlot : AccountView → AccountView → AccountView → AccountView → AccountView → ι → AccountView)
@@ -938,7 +939,7 @@ private theorem parseVault5_ok {ι : Type}
     (hIdx : ∀ i, mkSlot (sp S 0) (sp S 1) (sp S 2) (sp S 3) (sp S 4) i = S.slots.slotPtr (idx i)) :
     parseVault5 mkSlot ACC_MEM_LO s = .ok (Query.slotCursor S.slots idx) s := by
   simp only [parseVault5, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, parseVault5Raw_ok S h5 hMem]
-  exact congrArg (fun slot => SvmStep.ok (Query.Cursor.mk slot (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) s)
+  exact congrArg (fun slot => SvmStep.ok (Query.Cursor.fixed slot (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) s)
     (funext hIdx)
 
 /-- **`RequestWithdrawVault` exists on an open portfolio**: for the receipt owner with `0 < req ≤ shares ≤
@@ -973,8 +974,8 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
     have hEq : handleRequestWithdrawVault ACC_MEM_LO (σ S) =
         (parseVault5Raw ACC_MEM_LO >>= fun (n, v, r, o, p, q, ix, pid) =>
           PercolatorVault.requestAction.run (requestClock n v p q)
-            ⟨fun i : RequestPos => match i with
-              | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q, ix, pid⟩) (σ S) := by
+            (Query.Cursor.fixed (fun i : RequestPos => match i with
+              | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q) ix pid)) (σ S) := by
       simp only [handleRequestWithdrawVault, parseVault5Raw, bind_assoc, pure_bind]
       rfl
     rw [hEq, CheckedDispatch.bind_ok (parseVault5Raw_ok S slot! rfl)]

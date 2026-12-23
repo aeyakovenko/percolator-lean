@@ -1508,7 +1508,8 @@ theorem clearDeadLegSettlesAndClears_proved : ClearDeadLegSettlesAndClears := by
       MathSpecs.StackRoom sPreC 64 →
       (do
         Impl.clearDeadLegCloseHandler.run (SolanaM.pure M0.status.toUInt64)
-          ⟨LeanSVM.Verify.DslEvent.slot2 (b.slotPtr 1) (b.slotPtr 2), TxBuilderAuto.ixSlice b, b.progIdPtr⟩
+          (LeanSVM.Verify.Query.Cursor.fixed
+            (LeanSVM.Verify.DslEvent.slot2 (b.slotPtr 1) (b.slotPtr 2)) (TxBuilderAuto.ixSlice b) b.progIdPtr)
         syncLegMargins (b.dataPtr 1) (b.dataPtr 2) slotIdx slot
         freeLegIfEmpty (b.dataPtr 2) slotIdx) sPreC = .ok () post →
       ∃ dex' mkt' pfl' rest' d' m' p' i,
@@ -2095,7 +2096,8 @@ theorem claimResolvedPayoutAndSolvency_proved : ClaimResolvedPayoutAndSolvency :
   have hDef : handleClaimResolved ACC_MEM_LO (serializeTx ch ms sg ix pid) =
       (do
         let (dex, mkt, pfl, ixS, pId) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ixS, pId⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ixS pId)
         let mid ← Market.get_marketId (AccountView.dataPtr mkt)
         let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
         freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx
@@ -2111,8 +2113,9 @@ theorem claimResolvedPayoutAndSolvency_proved : ClaimResolvedPayoutAndSolvency :
   have nd : ∀ i, b.nonDup i = true := fun _ => rfl
   obtain ⟨_, sMid, hPayout, h⟩ := (bind_ok_iff ..).mp h
   have hPayout' : Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
-      ⟨LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
-       TxBuilderAuto.ixSlice b, b.progIdPtr⟩ b.sPre = .ok () sMid := hPayout
+      (LeanSVM.Verify.Query.Cursor.fixed
+        (LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2))
+          (TxBuilderAuto.ixSlice b) b.progIdPtr) b.sPre = .ok () sMid := hPayout
   obtain ⟨_, hWrD, hWrM, hWrP, hOwnD, hOwnM, hOwnP, hSzD, hSzM, hSzP, hMagD, hMagM, hMagP,
     _, _, _, hMD, hPD, hRes, slotIdx0, _, _, hi0, hFind0, hLM, hLS, hLR, _⟩ :=
     Percolator.Verify.ClaimResolvedDslSpec.claimPayout_run_backward hPayout'
@@ -2319,7 +2322,8 @@ theorem claimResolvedRejectsNonResolved_proved : ClaimResolvedRejectsNonResolved
   have hDef : handleClaimResolved ACC_MEM_LO (serializeTx c ms sg ix pid) =
       (do
         let (dexA, mktA, pflA, ixS, pId) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dexA mktA pflA, ixS, pId⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dexA mktA pflA) ixS pId)
         let mid ← Market.get_marketId (AccountView.dataPtr mktA)
         let slotIdx ← findLegLoop (AccountView.dataPtr pflA) mid 0
         freeLegIfEmpty (AccountView.dataPtr pflA) slotIdx
@@ -2334,8 +2338,9 @@ theorem claimResolvedRejectsNonResolved_proved : ClaimResolvedRejectsNonResolved
     all_goals first | assumption | omega
   obtain ⟨_, sMid, hPayout, _⟩ := (bind_ok_iff ..).mp hH
   have hPayout' : Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
-      ⟨LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
-       TxBuilderAuto.ixSlice b, b.progIdPtr⟩ b.sPre = .ok () sMid := hPayout
+      (LeanSVM.Verify.Query.Cursor.fixed
+        (LeanSVM.Verify.DslEvent.slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2))
+          (TxBuilderAuto.ixSlice b) b.progIdPtr) b.sPre = .ok () sMid := hPayout
   obtain ⟨_, _, _, _, _, hOwnM, _, _, hSzM, _, _, hMagM, _, _, _, _, _, _, hRes, _⟩ :=
     Percolator.Verify.ClaimResolvedDslSpec.claimPayout_run_backward hPayout'
   obtain ⟨m, hm, _, sm, _, _⟩ := b.unpack_owned_magic_slot_of_agree (s := b.sPre) (i := ⟨1, by decide⟩)

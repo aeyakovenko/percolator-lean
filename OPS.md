@@ -1,0 +1,115 @@
+# Operations
+
+What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
+
+<!-- totals -->
+**11 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+<!-- end -->
+
+An operation is **done** when all of this holds:
+
+- the deployed program runs one declared handler from the input on, accounts included;
+- no second handler for the operation is in the program sources;
+- the full build and the tests were green with it.
+
+Columns:
+
+- **Declared**: `yes`; `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
+- **New handler, not deployed**: where it is. `in main` means that it is in the sources beside the deployed one; any
+  other entry is a branch.
+- **Green**: the commit of the first green round, `before` if it is older than this list, or `not yet`.
+- **Promises**: what the Audit folder of the program says about the deployed handler. `all` means: who may call it and
+  when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
+  are there. This column is judged by reading. It does not say whether a sentence is strong enough.
+
+`python3 scripts/ops_table.py` checks the list of operations, `yes` in Declared, and the totals against the code;
+`--write` corrects them. The other entries are kept by hand after each green round.
+
+Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
+(in main beside the deployed handlers). The new Incentives table gives some numbers a new meaning and has no operation
+like 5 AllocRecord.
+For OracleAmm 0, main has the first half of a new Init, which is not deployed.
+
+| Op | Name | Declared | New handler, not deployed | Green | Promises |
+|---|---|---|---|---|---|
+| Core 0 | InitDex | no | - | before | no Works |
+| Core 2 | CreateMarket | no | - | before | no Works |
+| Core 4 | UpdateOracle | accounts by hand | - | before | all; Works only against the handler |
+| Core 5 | InitPortfolio | accounts by hand | - | before | all |
+| Core 6 | DepositCollateral | accounts by hand | - | before | all |
+| Core 7 | WithdrawCollateral | no | - | before | no Works |
+| Core 8 | DepositInsurance | accounts by hand | - | before | all |
+| Core 9 | WithdrawInsurance | accounts by hand | - | before | all |
+| Core 10 | RefreshLeg | no | - | before | no Works |
+| Core 11 | Trade | no | - | before | no Works |
+| Core 12 | Liquidate | no | - | before | no Works |
+| Core 13 | ClearDeadLeg | no | - | before | no Works |
+| Core 14 | StartWindDown | yes | - | before | all |
+| Core 16 | ResolveMarket | accounts by hand | - | before | all; Works only against the handler |
+| Core 17 | ClaimResolved | no | - | before | no Works |
+| Core 19 | CloseAccount | accounts by hand | wrip-ops16-22 | before | all; Works only against the handler |
+| Core 21 | ClaimReward | accounts by hand | - | before | all; Works only against the handler |
+| Core 22 | SetPortfolioMatcher | accounts by hand | wrip-ops16-22 | before | all |
+| Core 23 | TradeWithMatcher | no | - | before | no Works |
+| Core 24 | DepositBuffer | accounts by hand | - | before | all |
+| Core 25 | WithdrawBuffer | accounts by hand | - | before | all |
+| Insurance 0 | InitPool | no | - | before | no Works |
+| Insurance 1 | Deposit | yes | - | 4e279ea0 | Works only by example |
+| Insurance 2 | Withdraw | no | - | before | all |
+| Insurance 3 | CloseReceipt | accounts by hand | - | before | all |
+| Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
+| Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
+| Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
+| Governance 0 | InitGovRealm | yes | - | not yet | all |
+| Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
+| Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
+| Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
+| Governance 4 | CastVote | no | - | before | only the escrow ledger |
+| Governance 5 | FinalizeProposal | yes | - | before | all |
+| Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
+| Governance 7 | CloseVoteEscrow | yes | - | not yet | all |
+| Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
+| Governance 9 | CloseProposal | yes | - | not yet | all |
+| Governance 10 | VetoProposal | yes | - | before | all |
+| Incentives 0 | InitIncentives | no | in main | before | no Works |
+| Incentives 1 | InitEpochPool | no | in main | before | no Works |
+| Incentives 2 | SubmitReceipt | no | in main | before | no Works |
+| Incentives 3 | ClaimEpoch | no | in main | before | all |
+| Incentives 4 | ApplyGovProposal | no | in main | before | no Works |
+| Incentives 5 | AllocRecord | no | - | before | no Works |
+| Incentives 6 | CloseReceiptCheckpoint | yes | in main | before | no Works |
+| Incentives 7 | CloseAppliedProposal | no | in main | before | no Works |
+| Incentives 8 | VetoPendingActivation | no | in main | before | no Works |
+| Vault 0 | InitVault | no | - | before | none |
+| Vault 1 | SetVaultMatcher | no | in main | before | none |
+| Vault 2 | DepositVault | no | - | before | no Works |
+| Vault 3 | WithdrawVault | no | - | before | no Works |
+| Vault 4 | VaultTakeoverLiquidate | no | - | before | none |
+| Vault 5 | RequestWithdraw | no | in main | before | Works only without open legs |
+| Vault 6 | CancelWithdraw | accounts by hand | in main | before | all |
+| Vault 7 | RequestVaultAmmExit | no | in main | before | no Works |
+| Vault 8 | CancelVaultAmmExit | no | in main | before | no Works |
+| Vault 9 | SettleMaturedWithdraw | no | - | before | no Works |
+| Reward 0 | InitReward | no | - | before | no Works |
+| Reward 1 | StartEpoch | no | - | before | no Works |
+| Reward 2 | SubmitBid | no | in main | before | no Works |
+| Reward 3 | SettleEpoch | no | in main | before | all |
+| Reward 4 | ClaimQuote | no | in main | before | all |
+| OracleAdapter 0 | InitAdapter | no | - | before | no Works |
+| OracleAdapter 1 | Crank | no | in main | before | no Works |
+| EwmaOracle 0 | Init | no | - | before | not read yet |
+| EwmaOracle 1 | Crank | yes | - | not yet | not read yet |
+| EwmaOracle 2 | TriggerSettle | yes | - | not yet | not read yet |
+| PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
+| PropAmm 1 | Update | accounts by hand | - | before | no Works |
+| PropAmm 2 | Quote | no | - | before | no Works |
+| OracleAmm 0 | Init | no | - | before | no Works |
+| OracleAmm 2 | Quote | no | - | before | no Works |
+| OracleAmm 3 | RequestExit | accounts by hand | - | before | no Works |
+| OracleAmm 4 | CancelExit | accounts by hand | - | before | no Works |
+| LimitMatcher 0 | InitBook | accounts by hand | limit-277 | before | no Works |
+| LimitMatcher 1 | PlaceOrder | no | limit-277 | before | no Works |
+| LimitMatcher 2 | FillOrders | no | limit-277 | before | no Works |
+| LimitMatcher 3 | CancelOrder | accounts by hand | limit-277 | before | no Works |
+| LimitMatcher 4 | CancelAll | accounts by hand | limit-277 | before | no Works |
+| LimitMatcher 5 | CrankTrailing | no | limit-277 | before | no Works |

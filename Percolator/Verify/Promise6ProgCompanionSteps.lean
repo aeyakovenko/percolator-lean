@@ -2,10 +2,12 @@
   Percolator.Verify.Promise6ProgCompanionSteps — Compiled companion handler footprints and
   direct `CoreRely` discharge (ZERO `CoreRely` premise!) for non-Core-CPI companion ops (#220 Stage 2 / #176 M10).
 -/
+import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Verify.Promise6ProgCompanionKit
 import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Verify.PromiseVaultWithdrawStack
 import Percolator.InsuranceModule
+import Percolator.Verify.ClosedAccount
 import Percolator.PercolatorVault
 import Percolator.RewardModule
 
@@ -18,23 +20,12 @@ open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCompanionF
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.Promise6ProgCompanionKit
 
 /-! ## 1. Shared pure/stack `ActFrame` helpers (linear-time, zero branch blowup) -/
-private theorem insClockSlot_act {W : Ptr → Prop} : ActFrame W 40 Percolator.InsuranceModule.getClockSlot := by
-  intro s r t hr e
-  unfold Percolator.InsuranceModule.getClockSlot at e
-  exact (ActFrame.clockWrap (W := W) (fun buf rc =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) Err.invalidAccountData)) fun _ =>
-      SvmPeel.PureOp.pureM (m := loadU64 buf 0))) s r t hr (by simpa only [bind_assoc] using e)
 private theorem pvClockSlot_act {W : Ptr → Prop} : ActFrame W 40 Percolator.PercolatorVault.getClockSlot := by
   intro s r t hr e
   unfold Percolator.PercolatorVault.getClockSlot at e
   exact (ActFrame.clockWrap (W := W) (fun buf rc =>
     PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) rc)) fun _ =>
       SvmPeel.PureOp.pureM (m := loadU64 buf 0))) s r t hr (by simpa only [bind_assoc] using e)
-private theorem frame_of_act {W : Ptr → Prop} {k : Nat} {α : Type} {m : SolanaM α} {s t : SvmState} {r : α}
-    (hr : k ≤ s.stackSp.toNat) (run : m s = .ok r t) (hAct : ActFrame W k m) :
-    SymFrame W s t ∧ StackStep s t k :=
-  let p := hAct s r t hr run
-  ⟨p.toSymFrame, p.stack⟩
 private theorem verifyRewAuthPda_act {W : Ptr → Prop} {cfg rewAuthPda : AccountView} {bump : UInt8} {pid : Ptr} :
     ActFrame W 144 (Percolator.RewardModule.verifyRewAuthPda cfg rewAuthPda bump pid) := by
   intro s r t hr h
@@ -161,103 +152,47 @@ private theorem own2_of_act {k j1 j2 sz1 sz2 : Nat} {m : SolanaM Unit} {s t : Sv
       (fun h1 => ⟨j1, hk1, nd1, own1, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h1) hle1⟩)
       (fun h2 => ⟨j2, hk2, nd2, own2, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h2) hle2⟩)
 
-/-! ## 2. `InsuranceModule` Ops 4 & 5 (`handleRequestWithdraw`, `handleCancelWithdraw`) -/
-theorem insurance_op5_foot : HandlerFoot 64 Percolator.InsuranceModule.handleCancelWithdraw := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.InsuranceModule.handleCancelWithdraw LeanSVM.RecordAction.runEntry
-    LeanSVM.signedRecord Percolator.InsuranceModule.cancelAction at h
-  svm_symexec h
-  obtain ⟨hk, e0, ep, nd⟩ := slot2 hv hparse
-  subst e0 ep
-  refine own_of_act (k := 40) (sz := Percolator.InsuranceModule.InsRecOff.size.toNat) hk nd hreq_2
-    (hreq_3 ▸ Nat.le_refl _) (by omega) h ?_
-  dsimp only
-  refine (ActFrame.bind (k₁ := 40) (k₂ := 0) insClockSlot_act fun slot =>
-    writes_emit_act log64_act fun f hf x hx => ?_).start (k₂ := 40) (by decide)
-  simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  all_goals
-    exact off_rec (by
-      simp only
-      decide) hx
+/-! ## 2. `InsuranceModule` Ops 4, 5 & 6 (`RequestWithdraw`, `CancelWithdraw`, `Forfeit`) -/
 
-/-- `InsuranceModule` Op 5 (`CancelWithdraw`) satisfies `CoreRely` unconditionally. -/
-theorem insurance_op5_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
+/-- `InsuranceModule` Ops 4, 5 and 6 satisfy `CoreRely` unconditionally. -/
+theorem insurance_exit_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.handleCancelWithdraw ms sg ix hCpi) :=
-  coreRely_of_foot insurance_op5_foot (by decide) hNe hSys hSpl hB live
-private theorem peekPoolKind_state_eq {input : Ptr} {kind : UInt8} {s s1 : SvmState}
-    (h : Percolator.InsuranceModule.peekPoolKind input s = .ok kind s1) : s1 = s := by
-  unfold Percolator.InsuranceModule.peekPoolKind at h
-  svm_symexec +split h
-  all_goals exact hpost
+    (hNe : pid ≠ w.progId) (hSpl : pid ≠ splTokenProgId) (hB : AgaveTxBounds c ms sg ix)
+    (live : ExistingFunded c ms) (long : 0 < ix.size)
+    (op : byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 6) :
+    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix hCpi) := by
+  refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun sPost run => ?_
+  have ok : Percolator.Insurance.Audit.insCpiOkL c pid ms sg ix hCpi [] = true := by
+    change LeanSVM.Verify.HandlerContract.Contract.succeeded
+      (Percolator.InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi)) = true
+    rw [run]
+    rfl
+  have owned := (Percolator.Insurance.Proofs.ExitFrames.exit_of_ok live hB long op ok).owned
+  have after : Percolator.Insurance.Audit.runInsCpiL c pid ms sg ix hCpi [] = commitTx c ms sg sPost := by
+    change executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix hCpi = _
+    simp only [executeChainTxnWithCpi, run]
+  rw [after] at owned
+  refine coreRely_of_external hNe ⟨Nat.le_refl _, fun k a get other => ?_, ?_, fun h => absurd h hSpl⟩
+  · refine ⟨a.lamports, Nat.le_refl _, ?_⟩
+    rcases owned k with same | ⟨b, _, old, own, _⟩
+    · exact same.trans get
+    · cases old.symm.trans get
+      exact absurd own other
+  · intro prog k b other before get own
+    rcases owned k with same | ⟨a, b', _, _, now, own', _⟩
+    · rcases before with none_ | ⟨a, old, ne⟩
+      · cases (none_.symm.trans same.symm).trans get
+      · cases (old.symm.trans same.symm).trans get
+        exact absurd own ne
+    · cases now.symm.trans get
+      exact absurd (own.symm.trans own') other
+
+/-! ## 5. `PercolatorVault` Op 6 (`handleCancelWithdrawVault`) & `RewardModule` Op 0 (`handleInitReward`) -/
 private theorem query_run_bind {ι α β : Type} {n : Nat} (v : LeanSVM.Verify.Query ι n α)
     (f : α → LeanSVM.Verify.Query ι n β) (p : LeanSVM.Verify.Query.Cursor ι) :
     (v >>= f).run p = (v.run p >>= fun a => (f a).run p) := rfl
 private theorem query_run_pure {ι α : Type} {n : Nat} (a : α) (p : LeanSVM.Verify.Query.Cursor ι) :
     (Pure.pure a : LeanSVM.Verify.Query ι n α).run p = Pure.pure a := rfl
-theorem insurance_op4_foot : HandlerFoot 64 Percolator.InsuranceModule.handleRequestWithdraw := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.InsuranceModule.handleRequestWithdraw at h
-  obtain ⟨kind, s1, hPeek, hRest⟩ := (bind_ok_iff ..).mp h
-  have hS1 := peekPoolKind_state_eq hPeek
-  rw [hS1] at hRest
-  unfold Percolator.InsuranceModule.handleRequestWithdrawK LeanSVM.Verify.Query.Update.run
-    Percolator.InsuranceModule.requestAction at hRest
-  obtain ⟨⟨pool, receipt, owner, mkt, ix, progId⟩, s2, hParse, hBody0⟩ := (bind_ok_iff ..).mp hRest
-  have ⟨hS2, h4, e0, e1, e2, e3, eIx, ePid, _, nd1, _, _⟩ := hv.parseStrict4_ok hParse
-  subst e0 e1 e2 e3 eIx ePid
-  rw [hS2] at hBody0
-  obtain ⟨_, s3, hLen, hBody1⟩ := (bind_ok_iff ..).mp hBody0
-  have hS3 : s3 = s := PureM.require _ _ s _ s3 hLen
-  rw [hS3] at hBody1
-  obtain ⟨a, s4, hRead, hBody2⟩ := (bind_ok_iff ..).mp hBody1
-  have hReadProps : SymFrame (fun _ => False) s s4 ∧ StackStep s s4 8 ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 1)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 1 + ABI.accDataLenOffset) = Percolator.InsuranceModule.InsRecOff.size := by
-    dsimp only at hRead
-    unfold Percolator.InsuranceModule.quote Percolator.InsuranceModule.navQuote at hRead
-    simp only [query_run_bind, query_run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.writable,
-      LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
-      LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.arg,
-      LeanSVM.Verify.Query.mulDiv, LeanSVM.Verify.Query.Scalar.query, LeanSVM.Verify.Query.Scalar.mulDiv,
-      LeanSVM.Verify.Query.branch, LeanSVM.Verify.Query.specialize, LeanSVM.Verify.Query.Key.ptr,
-      Percolator.InsuranceModule.checkInsPool, Percolator.InsuranceModule.requestNav] at hRead
-    svm_symexec hRead
-    obtain ⟨hFr1, hSt1⟩ := frame_of_act (W := fun _ => False) (k := 8) (by omega) hRead (by
-      apply ActFrame.start
-      case h => foot_go
-      case hk => decide)
-    exact ⟨hFr1, hSt1, by assumption, by assumption⟩
-  obtain ⟨hFr1, hSt1, hOwn1, hSz1⟩ := hReadProps
-  obtain ⟨hFr2, _⟩ := frame_of_act (W := Rec (AccountView.dataPtr (accPtr input accs 1))
-      Percolator.InsuranceModule.InsRecOff.size.toNat) (k := 40) (by
-        have := hSt1.1
-        omega) hBody2 (by
-    dsimp only
-    refine (ActFrame.bind (k₁ := 40) (k₂ := 0) insClockSlot_act fun slot =>
-      ActFrame.bind (k₁ := 0) (k₂ := 0) scalar_act fun b =>
-        writes_emit_act event_emit_act fun f hf x hx => ?_).start (k₂ := 40) (by decide)
-    simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl
-    all_goals
-      exact off_rec (by
-        simp only
-        decide) hx)
-  exact own_frame ((hFr1.trans hFr2).weaken fun _ hx => hx.elim False.elim id) (by omega) nd1 hOwn1 hSz1
-    (Nat.le_refl _) fun _ hx => hx
-
-/-- `InsuranceModule` Op 4 (`RequestWithdraw`) satisfies `CoreRely` unconditionally. -/
-theorem insurance_op4_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.handleRequestWithdraw ms sg ix hCpi) :=
-  coreRely_of_foot insurance_op4_foot (by decide) hNe hSys hSpl hB live
-
-/-! ## 5. `PercolatorVault` Op 6 (`handleCancelWithdrawVault`) & `RewardModule` Op 0 (`handleInitReward`) -/
 theorem vault_op6_foot : HandlerFoot 64 Percolator.PercolatorVault.handleCancelWithdrawVault := by
   intro input accs ixLen s t hv hr h
   unfold Percolator.PercolatorVault.handleCancelWithdrawVault LeanSVM.Verify.Query.Update2.run
@@ -348,6 +283,35 @@ private theorem wspan_data0 {p x : Ptr} {k : Nat} (hle : k ≤ 136) (h : WSpan (
 private theorem wspan_data {p c x : Ptr} {k : Nat} (hle : c.toNat + k ≤ 136)
     (h : WSpan (AccountView.dataPtr p + c) k x) : (x - AccountView.dataPtr p).toNat < 136 :=
   Rec.iff_sub.mp (off_rec hle h)
+/-- Exactly the bytes a close leaves alone, on the stack too. -/
+private theorem closed_only {target dest : AccountView} {total : UInt64} {w : SvmState}
+    (boundT : target.toNat + 88 ≤ 2 ^ 64) (boundD : dest.toNat + 88 ≤ 2 ^ 64) {x : Ptr}
+    (outside : ¬ (inSpan (target + ABI.accOwnerOffset) 48 x ∨ inSpan (dest + ABI.accLamportsOffset) 8 x)) :
+    (HandlerContract.Contract.closedState target dest total w).mem x = w.mem x := by
+  have off {acc : AccountView} (bound : acc.toNat + 88 ≤ 2 ^ 64) {d : UInt64} (small : d.toNat < 88) :
+      (acc + d).toNat = acc.toNat + d.toNat := u64_add_toNat_noWrap (by omega)
+  have own : (target + ABI.accOwnerOffset).toNat = target.toNat + 40 := off boundT (by decide)
+  have lam : (target + ABI.accLamportsOffset).toNat = target.toNat + 72 := off boundT (by decide)
+  have len : (target + ABI.accDataLenOffset).toNat = target.toNat + 80 := off boundT (by decide)
+  have paid : (dest + ABI.accLamportsOffset).toNat = dest.toNat + 72 := off boundD (by decide)
+  have h48 : (48 : UInt64).toNat = 48 := rfl
+  have h32 : (32 : UInt64).toNat = 32 := rfl
+  have h8 : (8 : UInt64).toNat = 8 := rfl
+  unfold inSpan at outside
+  unfold HandlerContract.Contract.closedState
+  rw [mem_writePubkey_outside_span _ _ _ _ (by omega) (by
+      unfold inSpan
+      omega),
+    mem_writeU64_outside_span _ _ _ _ (by omega) (by
+      unfold inSpan
+      omega),
+    mem_writeU64_outside_span _ _ _ _ (by omega) (by
+      unfold inSpan
+      omega),
+    mem_writeU64_outside_span _ _ _ _ (by omega) (by
+      unfold inSpan
+      omega)]
+
 theorem insurance_op3_footLam : HandlerFootLam 64 Percolator.InsuranceModule.handleCloseReceipt := by
   intro input accs ixLen s t hv hr hSpHi h
   unfold Percolator.InsuranceModule.handleCloseReceipt LeanSVM.Verify.Query.Close.runNoClock
@@ -371,98 +335,86 @@ theorem insurance_op3_footLam : HandlerFootLam 64 Percolator.InsuranceModule.han
     exact ⟨hpost, by assumption, by assumption⟩
   obtain ⟨hS3, hOwn0, hSz0⟩ := hReadProps
   rw [hS3] at hBody2
-  dsimp only [Percolator.InsuranceModule.closeWrites, LeanSVM.Writes.put, LeanSVM.Writes.nil,
-    LeanSVM.Verify.Query.Close.tail, LeanSVM.Verify.Query.Event.emit] at hBody2
-  unfold AccountView.lamports AccountView.setLamports checkedAdd64 log64 sysLog64 at hBody2
-  svm_symexec hBody2
-  cases hBody2
-  have hMem01 : ∀ x, ¬ (x.toNat < s.stackSp.toNat ∨
-      (x - AccountView.dataPtr (accPtr input accs 0)).toNat < 136 ∨
-      (x - (accPtr input accs 0 + 72)).toNat < 8 ∨
-      (x - (accPtr input accs 1 + 72)).toNat < 8) → s₁₉.mem x = s.mem x := fun x hx =>
-    hframe.mem x (fun hbad => hx (by
-      rcases hbad with hlt | hw
-      · exact .inl hlt
-      · right
-        revert hw
-        repeat' with_reducible refine or_imp.mpr ⟨?_, ?_⟩
-        all_goals
-          intro hw
-          with_reducible first
-            | exact Or.inr (Or.inr (wspan_lam hw))
-            | exact Or.inr (Or.inl (wspan_lam hw))
-            | exact Or.inl (wspan_data0 (by decide) hw)
-            | exact Or.inl (wspan_data (by decide) hw)))
-  refine ⟨⟨fun x hx => hMem01 x (fun hbad => hx (by
-      rcases hbad with hlt | h0 | hl0 | hl1
-      · exact .inl hlt
-      · exact .inr (.inl ⟨0, by omega, nd0, hOwn0, by
-          rw [hSz0]
-          have : Percolator.InsuranceModule.InsRecOff.size.toNat = 136 := rfl
-          omega⟩)
-      · exact .inr (.inr ⟨0, by omega, nd0, hl0⟩)
-      · exact .inr (.inr ⟨1, by omega, nd1, hl1⟩))),
-    hframe.spLe, hframe.slotEq⟩, fun k hk ndk hOwnNe => ?_⟩
-  have hNe0 : k ≠ 0 := fun e => hOwnNe (e ▸ hOwn0)
+  dsimp only [LeanSVM.Verify.Query.Cursor.fixed] at hBody2
+  obtain ⟨_, _, clock, h1⟩ := (bind_ok_iff ..).mp hBody2
+  rw [← (SvmStep.ok.inj clock).2] at h1
+  obtain ⟨_, _, computed, h2⟩ := (bind_ok_iff ..).mp h1
+  rw [← (SvmStep.ok.inj computed).2] at h2
+  obtain ⟨lam, _, readLam, h3⟩ := (bind_ok_iff ..).mp h2
+  rw [((rawLoadU64_ok_iff ..).mp readLam).2] at h3
+  obtain ⟨dstLam, _, readDst, h4⟩ := (bind_ok_iff ..).mp h3
+  obtain ⟨hDst, same⟩ := (rawLoadU64_ok_iff ..).mp readDst
+  rw [same] at h4
+  obtain ⟨total, _, sum, h5⟩ := (bind_ok_iff ..).mp h4
+  obtain ⟨_, _, hSum, same⟩ := (checkedAdd64_ok_iff ..).mp sum
+  rw [same] at h5
+  obtain ⟨mem, spLe, slotEq⟩ := ClosedAccount.tail_state h5
   have b0 := slot_nonDup_stride hv (by omega : 0 < accs.length) nd0
   have b1 := slot_nonDup_stride hv (by omega : 1 < accs.length) nd1
-  have bk := slot_nonDup_stride hv hk ndk
-  have h72 : (72 : UInt64).toNat = 72 := rfl
-  have h72k := u64_add_toNat_noWrap (a := accPtr input accs k) (b := 72) (by omega)
-  have h72_0 := u64_add_toNat_noWrap (a := accPtr input accs 0) (b := 72) (by omega)
-  have h72_1 := u64_add_toNat_noWrap (a := accPtr input accs 1) (b := 72) (by omega)
-  have hL0 : (accPtr input accs 0 + 72).toNat + 8 ≤ 2 ^ 64 := by omega
-  have hL1 : (accPtr input accs 1 + 72).toNat + 8 ≤ 2 ^ 64 := by omega
-  have hLk : (accPtr input accs k + 72).toNat + 8 ≤ 2 ^ 64 := by omega
-  by_cases h1 : k = 1
-  · subst h1
-    have hDisj01 := slot_nonDup_disj hv (by omega : 0 < accs.length) (by omega : 1 < accs.length) (by omega) nd0 nd1
-    have hGe : (s.readU64 (accPtr input accs 1 + 72)).toNat ≤
-        (s.readU64 (accPtr input accs 1 + ABI.accLamportsOffset) +
-         s.readU64 (accPtr input accs 0 + ABI.accLamportsOffset)).toNat :=
-      UInt64.le_iff_toNat_le.mp hreq
-    have hEq1 : s₁₉.readU64 (accPtr input accs 1 + 72) =
-        s.readU64 (accPtr input accs 1 + ABI.accLamportsOffset) +
-          s.readU64 (accPtr input accs 0 + ABI.accLamportsOffset) := by
-      have h8 : (8 : UInt64).toNat = 8 := rfl
-      have hDisj01 := slot_nonDup_disj hv (by omega : 0 < accs.length) (by omega : 1 < accs.length) (by omega) nd0 nd1
-      rw [hs₁₉, readU64_writeU64_disjoint_span _ _ _ _ hL0 hL1 (by
-        unfold spansDisjoint
-        omega), hs₁₈, SvmState.readU64_writeU64_same]
-    change (s.readU64 (accPtr input accs 1 + 72)).toNat ≤ (s₁₉.readU64 (accPtr input accs 1 + 72)).toNat
-    rw [hEq1]
-    exact hGe
-  · have hEqK : s₁₉.readU64 (accPtr input accs k + 72) = s.readU64 (accPtr input accs k + 72) := by
+  have hDisj01 := slot_nonDup_disj hv (by omega : 0 < accs.length) (by omega : 1 < accs.length) (by omega) nd0 nd1
+  have bound0 : (accPtr input accs 0).toNat + 88 ≤ 2 ^ 64 := by omega
+  have bound1 : (accPtr input accs 1).toNat + 88 ≤ 2 ^ 64 := by omega
+  have h72n : (72 : UInt64).toNat = 72 := rfl
+  have h40n : (40 : UInt64).toNat = 40 := rfl
+  have h48n : (48 : UInt64).toNat = 48 := rfl
+  have h8n : (8 : UInt64).toNat = 8 := rfl
+  have h40 := u64_add_toNat_noWrap (a := accPtr input accs 0) (b := 40) (by omega)
+  have h72 := u64_add_toNat_noWrap (a := accPtr input accs 1) (b := 72) (by omega)
+  have frame : ∀ x, ¬ (inSpan (accPtr input accs 0 + ABI.accOwnerOffset) 48 x ∨
+      inSpan (accPtr input accs 1 + ABI.accLamportsOffset) 8 x) → t.mem x = s.mem x := fun x hx =>
+    (congrFun mem x).trans (closed_only bound0 bound1 hx)
+  refine ⟨⟨fun x hx => frame x (fun hit => hx (.inr ?_)), spLe, slotEq⟩, fun k hk ndk hOwnNe => ?_,
+    fun k hk ndk hOwnK => ?_⟩
+  · have hXlt := x.toNat_lt
+    rcases hit with hit | hit
+    · change (accPtr input accs 0 + 40).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 0 + 40).toNat + 48 at hit
+      refine .inr (.inr ⟨0, by omega, nd0, hOwn0, ?_⟩)
+      rw [UInt64.toNat_sub]
+      omega
+    · change (accPtr input accs 1 + 72).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 1 + 72).toNat + 8 at hit
+      refine .inr (.inl ⟨1, by omega, nd1, ?_⟩)
+      rw [UInt64.toNat_sub]
+      omega
+  · have hNe0 : k ≠ 0 := fun e => hOwnNe (e ▸ hOwn0)
+    by_cases h1 : k = 1
+    · subst h1
+      have paid : t.readU64 (accPtr input accs 1 + ABI.accLamportsOffset) = total :=
+        (readU64_eq_of_mem_eq fun _ _ => congrFun mem _).trans (ClosedAccount.closed_paid bound0 bound1 (by omega))
+      change (s.readU64 (accPtr input accs 1 + ABI.accLamportsOffset)).toNat ≤
+        (t.readU64 (accPtr input accs 1 + ABI.accLamportsOffset)).toNat
+      rw [paid, hSum, ← hDst]
+      exact Nat.le_add_right _ _
+    · have bk := slot_nonDup_stride hv hk ndk
       have hDisj0k := slot_nonDup_disj hv (by omega : 0 < accs.length) hk (Ne.symm hNe0) nd0 ndk
       have hDisj1k := slot_nonDup_disj hv (by omega : 1 < accs.length) hk (Ne.symm h1) nd1 ndk
-      have hDl0 : (accs[0]'(by omega)).dataLen = Percolator.InsuranceModule.InsRecOff.size := b0.2.2.2.symm.trans hSz0
-      have h88_0 := dataPtr_toNat_of_lt (a := accPtr input accs 0) (by omega)
-      have h136 : Percolator.InsuranceModule.InsRecOff.size.toNat = 136 := rfl
-      have h8 : (8 : UInt64).toNat = 8 := rfl
-      have hStk : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-      have subBnd : ∀ {x a : UInt64} {m : Nat}, a.toNat + m ≤ 2 ^ 64 → (x - a).toNat < m →
-          a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + m := fun {x a m} hNW hlt => by
-        have hx := x.toNat_lt
-        have ha := a.toNat_lt
-        rw [UInt64.toNat_sub] at hlt
-        omega
-      refine readU64_eq_of_memEqRange hLk fun x hx => hMem01 x ?_
-      unfold inSpan at hx
-      rintro (hlt | h0 | hl0 | hl1)
-      · omega
-      · have hNW : (AccountView.dataPtr (accPtr input accs 0)).toNat + 136 ≤ 2 ^ 64 := by
-          rw [hDl0] at b0
+      have h72k := u64_add_toNat_noWrap (a := accPtr input accs k) (b := 72) (by omega)
+      rw [readU64_eq_of_memEqRange (s1 := t) (s2 := s) (by omega) fun x hx => frame x (by
+        unfold inSpan at hx
+        rintro (hit | hit)
+        · change (accPtr input accs 0 + 40).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 0 + 40).toNat + 48 at hit
           omega
-        have := subBnd hNW h0
-        rw [hDl0] at hDisj0k
+        · change (accPtr input accs 1 + 72).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 1 + 72).toNat + 8 at hit
+          omega)]
+      exact Nat.le_refl _
+  · by_cases h0 : k = 0
+    · subst h0
+      exact .inr ((ClosedAccount.closed_empty bound0).of_mem_eq mem).length
+    · have bk := slot_nonDup_stride hv hk ndk
+      have hDisj0k := slot_nonDup_disj hv (by omega : 0 < accs.length) hk (Ne.symm h0) nd0 ndk
+      have h32n : (32 : UInt64).toNat = 32 := rfl
+      have h40k := ownerPtr_toNat_of_lt (a := accPtr input accs k) (by omega)
+      refine .inl (Eq.trans ?_ hOwnK)
+      refine readPubkey_eq_of_memEqRange (by omega) fun x hx => frame x ?_
+      unfold inSpan at hx
+      rintro (hit | hit)
+      · change (accPtr input accs 0 + 40).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 0 + 40).toNat + 48 at hit
         omega
-      · have := subBnd hL0 hl0
-        omega
-      · have := subBnd hL1 hl1
-        omega
-    change (s.readU64 (accPtr input accs k + 72)).toNat ≤ (s₁₉.readU64 (accPtr input accs k + 72)).toNat
-    rw [hEqK]
-    exact Nat.le_refl _
+      · change (accPtr input accs 1 + 72).toNat ≤ x.toNat ∧ x.toNat < (accPtr input accs 1 + 72).toNat + 8 at hit
+        by_cases h1 : k = 1
+        · subst h1
+          omega
+        · have hDisj1k := slot_nonDup_disj hv (by omega : 1 < accs.length) hk (Ne.symm h1) nd1 ndk
+          omega
 
 /-- `InsuranceModule` Op 3 (`CloseReceipt`) satisfies `CoreRely` unconditionally. -/
 theorem insurance_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}

@@ -348,9 +348,9 @@ theorem closeAndCommit (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c 
     (closeSize : UInt64)
     (hSzVal : b.tx.sPre.readU64 (b.tx.slotPtr 0 + ABI.accDataLenOffset) = closeSize)
     (size : closeSize = PflOff.size ∨ closeSize = Market.size)
-    (hRun : closeProgram b.tx 0 b.destCanon closeSize b.tx.sPre = .ok () t) :
+    (hRun : closeProgram b.tx 0 b.destCanon b.tx.sPre = .ok () t) :
     StepBoth (DexBucketsRel (opDexOk ix .closeAccount)) InsRel w F .closeAccount c (commitTx c metas signers t) := by
-  have fit8 : 8 ≤ closeSize.toNat := size.elim (· ▸ by decide) (· ▸ by decide)
+  have some_data : 0 < closeSize.toNat := size.elim (· ▸ by decide) (· ▸ by decide)
   have ni := b.acc_nonDup
   have nj := b.dest_canon_nonDup
   have info := AgaveAuto.readAccDataLen_of_dataFrame (b := b.tx) (i := 0) (dirty := [])
@@ -361,9 +361,8 @@ theorem closeAndCommit (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c 
     exact info.symm
   have hold : c.accts b.accKey = some (b.tx.acct 0) :=
     AbstractVaultSpecs.present_of_data_size_pos (show 0 < (b.tx.acct 0).data.size by omega)
-  obtain ⟨closed, _, hFr0, hLam, -⟩ := closeTail b.tx ni nj
-    (fun eq => ne ((congrArg b.tx.key eq).trans b.dest_canon_key)) hWrt wj hSzVal (Nat.le_of_eq hs.symm)
-    fit8 b.dest_canon_key hRun
+  obtain ⟨closed, hFr⟩ := closeTail b.tx ni nj
+    (fun eq => ne ((congrArg b.tx.key eq).trans b.dest_canon_key)) hWrt wj b.dest_canon_key hRun
   have hCase := size.imp (fun pf => hs.trans (congrArg UInt64.toNat pf)) (fun pf => hs.trans (congrArg UInt64.toNat pf))
   have src : (b.tx.acct 0).lamports ≠ 0 := ctx.funded.slot hWrt hold
   have pos : 0 < (b.tx.acct 0).lamports.toNat :=
@@ -375,14 +374,12 @@ theorem closeAndCommit (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c 
     obtain ⟨a, dest, sum⟩ := closed.dest (Nat.lt_of_lt_of_le pos (Nat.le_add_right _ _))
     exact ⟨a, dest, sum ▸ Nat.le_add_left _ _⟩
   have clean : CreditFrame c (commitTx c metas signers t) (· = b.accKey) := by
-    refine ctx.funded.creditFrame (b := b.tx) (slots := [0, b.destCanon.val]) (hFr0.trans_union hLam)
-      ((SlotsAvoid.of_dirtyDataSlots (b := b.tx) (dirty := (· = b.accKey)) (slots := [0]) fun _ h =>
-        congrArg b.tx.key (Fin.ext (List.mem_singleton.mp h))).union
-        ((lamports_avoid b.tx nj).union (lamports_avoid b.tx ni))) ?_ ?_
-    · rintro _ (⟨i, mem, nd, hit⟩ | hit | hit)
-      · exact b.tx.inDirtyDataSlots_sub_inDirtySlots ⟨i, by simp [List.mem_singleton.mp mem], nd, hit⟩
+    refine ctx.funded.creditFrame (b := b.tx) (slots := [0, b.destCanon.val]) hFr
+      ((SlotsAvoid.of_dirtySlots (b := b.tx) (dirty := (· = b.accKey)) (slots := [0]) fun _ h =>
+        congrArg b.tx.key (Fin.ext (List.mem_singleton.mp h))).union (lamports_avoid b.tx nj)) ?_ ?_
+    · rintro _ (⟨i, mem, nd, hit⟩ | hit)
+      · exact ⟨i, by simp [List.mem_singleton.mp mem], nd, hit⟩
       · exact ⟨_, by simp, nj, lamports_full nj hit⟩
-      · exact ⟨_, by simp, ni, lamports_full ni hit⟩
     · intro i hi
       exact (List.mem_cons.mp hi).imp (congrArg b.tx.key ∘ Fin.ext)
         (fun eq => (Fin.ext (List.mem_singleton.mp eq) : i = b.destCanon) ▸ credit)
@@ -970,7 +967,7 @@ theorem createMarket_birth (input : Ptr) (s s' : SvmState)
       ((Market.read st1 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st1 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st1 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) →
       (if c then (Percolator.Core.Impl.createMarketCopyAuthHandler ixOff off).run (SolanaM.pure 0)
-        ⟨fun _ => mkt, ix, progId⟩ else pure ()) st1 = .ok () st2 →
+        (Query.Cursor.fixed (fun _ => mkt) ix progId) else pure ()) st1 = .ok () st2 →
       ((Market.read st2 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st2 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st2 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) := by
     intro ixOff off c _ st1 st2 fit hb prev hOp

@@ -367,6 +367,8 @@ private theorem cpi_credit_sys_step {c : Chain} {rewPid percProg cfgKey epKey de
     have hL := hInfoOrigLen info hIn
     split
     · rfl
+    split
+    · exact beq_iff_eq.mpr hL.2.1
     · simp only [hM.2.1, hM.2.2.1, hL.1, hL.2.1.symm, beq_self_eq_true, Bool.true_and,
         Bool.and_eq_true, decide_eq_true_eq, hL.2.2, Nat.le_add_right, and_self]
   have hWb : cpiCommittedWritebackOk sBuf.mem propMem inv = true := by

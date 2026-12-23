@@ -129,49 +129,6 @@ private theorem dispatch_op3_short_err {c : Chain} {pid : Pubkey} {ms : List TxA
     exact StrictInput.bind_error hErr
   exact (insOk_false_of_err hRun).1
 
-private theorem dispatch_op5_short_err {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid)
-    (hTag : byteArrayRead ix 0 = 5) (hLt : ms.length < 2) :
-    insOk c pid ms sg ix = false := by
-  have hOp := StrictInput.opcode S.bounds hTag (by decide) pid STACK_MEM_HI
-  have hD : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCancelWithdraw ACC_MEM_LO (serializeTx c ms sg ix pid) := dispatch_eq_of_opcode hOp
-  have hErr := parseStrict2_too_short S hLt PErr.aliasedAccounts
-  have hRun : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      .err Err.notEnoughAccountKeys (serializeTx c ms sg ix pid) := by
-    rw [hD]
-    unfold handleCancelWithdraw RecordAction.runEntry
-    exact StrictInput.bind_error hErr
-  exact (insOk_false_of_err hRun).1
-
-private theorem dispatch_op4_short_err {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid)
-    (hTag : byteArrayRead ix 0 = 4) (hLt : ms.length < 4) :
-    insOk c pid ms sg ix = false := by
-  have hOp := StrictInput.opcode S.bounds hTag (by decide) pid STACK_MEM_HI
-  have hD : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleRequestWithdraw ACC_MEM_LO (serializeTx c ms sg ix pid) := dispatch_eq_of_opcode hOp
-  have hv := S.bounds.valid_input pid
-  have hPeek : ∃ k, peekPoolKind ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      .ok k (serializeTx c ms sg ix pid) := by
-    unfold peekPoolKind
-    rw [bind_ok hv.parseIxOnly_valid]
-    dsimp only
-    rw [bind_ok (TxForward.fwd_dataLen ..).run]
-    split
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-  obtain ⟨k, hK⟩ := hPeek
-  have hErr := parseStrict4_too_short S hLt PErr.aliasedAccounts
-  have hRun : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      .err Err.notEnoughAccountKeys (serializeTx c ms sg ix pid) := by
-    rw [hD]
-    unfold handleRequestWithdraw
-    rw [bind_ok hK]
-    unfold handleRequestWithdrawK
-    exact StrictInput.bind_error hErr
-  exact (insOk_false_of_err hRun).1
-
 private theorem words_apply_other {k x : Pubkey} (ws : Contract.Words) (db : AccountDb) (hne : x ≠ k) :
     (Contract.words k ws).apply db x = db x := by
   induction ws generalizing db with
@@ -211,9 +168,6 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
   have s3 : ba3.size = 136 := by simp [ba3, patch_size, s2]
   have s4 : ba4.size = 136 := by simp [ba4, patch_size, s3]
   have h4_0 : byteArrayReadU32 ba4 0 = byteArrayReadU32 ba 0 := by
-    rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
-      patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
-  have h4_4 : byteArrayReadU32 ba4 4 = byteArrayReadU32 ba 4 := by
     rw [patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide),
       patch_u32_disjoint (by omega) (by decide), patch_u32_disjoint (by omega) (by decide)]
   have h4_8 : byteArrayReadU64 ba4 8 = byteArrayReadU64 ba 8 := by
@@ -260,15 +214,14 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
       { InsReceiptView.readBytes ba with
         pending := pending, requestSlot := reqSlot, unlock := unlock, exitCap := exitCap } := by
     unfold InsReceiptView.readBytes
-    simp only [InsReceiptView.magicOff, InsReceiptView.bucketOff, InsReceiptView.sharesOff,
+    simp only [InsReceiptView.magicOff, InsReceiptView.sharesOff,
       InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff,
       InsReceiptView.pendingOff, InsReceiptView.unlockOff, InsReceiptView.startSlotOff,
       InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff, InsReceiptView.minSharesOff,
       UInt64.reduceToNat]
-    rw [h4_0, h4_4, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
+    rw [h4_0, h4_8, h4_16, h4_48, h4_80, h4_88, h4_96, h4_104, h4_112, h4_120, h4_128]
   refine ⟨h4, ?_⟩
   have h5_0 : byteArrayReadU32 ba5 0 = byteArrayReadU32 ba4 0 := patch_u32_disjoint (by omega) (by decide)
-  have h5_4 : byteArrayReadU32 ba5 4 = byteArrayReadU32 ba4 4 := patch_u32_disjoint (by omega) (by decide)
   have h5_8 : byteArrayReadU64 ba5 8 = byteArrayReadU64 ba4 8 := byteArrayReadU64_patch_disjoint (by omega) (by decide)
   have h5_16 : byteArrayReadPubkey ba5 16 = byteArrayReadPubkey ba4 16 := patch_pk_disjoint (by omega) (by decide)
   have h5_48 : byteArrayReadPubkey ba5 48 = byteArrayReadPubkey ba4 48 := patch_pk_disjoint (by omega) (by decide)
@@ -288,12 +241,12 @@ private theorem readBytes_patch_u64_receipt (ba : ByteArray) (hSz : ba.size = In
     byteArrayReadU64_patch_disjoint (by omega) (by decide)
   have h5 : InsReceiptView.readBytes ba5 = { InsReceiptView.readBytes ba4 with startSlot := startSlot } := by
     unfold InsReceiptView.readBytes
-    simp only [InsReceiptView.magicOff, InsReceiptView.bucketOff, InsReceiptView.sharesOff,
+    simp only [InsReceiptView.magicOff, InsReceiptView.sharesOff,
       InsReceiptView.poolOff, InsReceiptView.ownerOff, InsReceiptView.depositSlotOff,
       InsReceiptView.pendingOff, InsReceiptView.unlockOff, InsReceiptView.startSlotOff,
       InsReceiptView.requestSlotOff, InsReceiptView.exitCapOff, InsReceiptView.minSharesOff,
       UInt64.reduceToNat]
-    rw [h5_0, h5_4, h5_8, h5_16, h5_48, h5_80, h5_88, h5_96, h5_104, h5_112, h5_120, h5_128]
+    rw [h5_0, h5_8, h5_16, h5_48, h5_80, h5_88, h5_96, h5_104, h5_112, h5_120, h5_128]
   rw [h5, h4]
 
 private theorem mkInsChain_mem {slot : UInt64} {accts : List ChainAcct} {k : Pubkey} {a : ChainAcct}
@@ -318,11 +271,10 @@ private theorem closeContract_apply_other {c : Chain} {pid receipt owner k : Pub
   dsimp only [closeContract, Query.Close.model]
   cases h : closeAction.eval (closeInput c pid receipt owner sg ix q) 0 with
   | error _ => rfl
-  | ok fs =>
-    change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok fs)).apply
+  | ok =>
+    change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).apply
       c.acctOrEmpty k = c.acctOrEmpty k
     simp only [Query.Close.contract, Contract.apply, hneR, hneO, ↓reduceIte]
-    exact words_apply_other fs c.acctOrEmpty hneR
 
 theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndRefundsRent := by
   constructor
@@ -349,7 +301,7 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
       · exact S.metaWritable ⟨0, by simp [cancelMetas]⟩ rfl
       · exact S.metaWritable ⟨1, by simp [cancelMetas]⟩ rfl
     have hOk : insOk c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix = true := hOut.1.mpr hEn
-    have hEval : ∃ fs, closeAction.eval (closeInput c pid receiptKey ownerKey [ownerKey] ix q) 0 = .ok fs :=
+    have hEval : closeAction.eval (closeInput c pid receiptKey ownerKey [ownerKey] ix q) 0 = .ok () :=
       (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receiptKey ownerKey q)
         (sg := [ownerKey]) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
     have hAccts : (runIns c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix).accts =
@@ -384,7 +336,7 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
         have hOut := close_refines (q := q) hP hTag
         have hEn := hOut.1.mp hOk
         obtain ⟨_, _, hNe, _, _, hSig, hOwn, hSz, hMag, hRecOwn, hSh⟩ := (close_enabled hP).mp hEn
-        have hEval : ∃ fs, closeAction.eval (closeInput c pid receipt.key owner.key sg ix q) 0 = .ok fs :=
+        have hEval : closeAction.eval (closeInput c pid receipt.key owner.key sg ix q) 0 = .ok () :=
           (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receipt.key owner.key q)
             (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
         have hAccts : (runIns c pid (cancelMetas receipt.key owner.key q) sg ix).accts =
@@ -419,280 +371,7 @@ theorem closeReceiptRejectsNonEmptyOrUnsigned_proved : CloseReceiptRejectsNonEmp
   · exact hBO hRecOwn
   · exact hNZ hSh
 
-/-! ### Op 5 (`CancelWithdraw`): Proofs -/
-
-private theorem cancelContract_apply_other {c : Chain} {receipt owner k : Pubkey} (hne : k ≠ receipt) :
-    (cancelContract c receipt owner).apply c.acctOrEmpty k = c.acctOrEmpty k := by
-  simp only [cancelContract, Record.model, Contract.apply]
-  exact words_apply_other _ c.acctOrEmpty hne
-
-private theorem cancelContract_commit_receipt {c : Chain} {pid receipt owner : Pubkey}
-    {sg : List Pubkey} {q : QueueShape}
-    (hLive : InsLive c (cancelMetas receipt owner q))
-    (hWr : metaIsWritable (cancelMetas receipt owner q) receipt = true)
-    (hSz : (c.acctOrEmpty receipt).data.size = InsRecOff.size.toNat) :
-    ∃ rec', (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner q, sg⟩ c receipt = some rec' ∧
-      InsReceiptView.readBytes rec'.data =
-        cancelledReceipt c.slot (InsReceiptView.readBytes (c.acctOrEmpty receipt).data) := by
-  have hPos : 0 < (c.acctOrEmpty receipt).data.size := by
-    rw [hSz]
-    decide
-  obtain ⟨acc0, hLk, hEq0⟩ := acct_some_of_size_pos hPos
-  have hNz : acc0.lamports ≠ 0 := hLive receipt hWr acc0 hLk
-  let res := (cancelContract c receipt owner).apply c.acctOrEmpty receipt
-  have hLam : res.lamports = acc0.lamports := by
-    have := words_apply_lamports (k := receipt) (cancelAction.fields c.slot).words c.acctOrEmpty
-    simpa [res, cancelContract, Record.model, Contract.apply, hEq0] using this
-  have hCom : (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner q, sg⟩ c receipt = some res := by
-    simp only [Contract.commit, hWr, ↓reduceIte]
-    change (if res.lamports == 0 then none else some res) = some res
-    rw [hLam, beq_false_of_ne hNz]
-    rfl
-  refine ⟨res, hCom, ?_⟩
-  have hData : res.data =
-      patch (patch (patch (patch (patch (c.acctOrEmpty receipt).data
-        InsRecOff.pendingWithdrawShares.toNat (u64ToLeBytes 0))
-        InsRecOff.withdrawRequestSlot.toNat (u64ToLeBytes 0))
-        InsRecOff.withdrawUnlockSlot.toNat (u64ToLeBytes 0))
-        InsRecOff.exitCapPayout.toNat (u64ToLeBytes 0))
-        InsRecOff.startSlot.toNat (u64ToLeBytes c.slot) := by
-    simp only [res, cancelContract, Record.model, cancelAction, Writes.put, Writes.nil,
-      Contract.words, Contract.apply, ↓reduceIte]
-  rw [hData]
-  exact (readBytes_patch_u64_receipt (c.acctOrEmpty receipt).data hSz 0 0 0 0 c.slot).2
-
-theorem cancelWithdrawClearsQueueAndResetsClock_proved : CancelWithdrawClearsQueueAndResetsClock := by
-  constructor
-  · intro c pid receiptKey ownerKey ix rec0
-    dsimp only
-    intro S hLive _ hTag hRec hOwn hSz hMag hRecOwn
-    let q : QueueShape := ⟨true, false, [], false, false⟩
-    have hMs : cancelWithdrawMetas receiptKey ownerKey = cancelMetas receiptKey ownerKey q := rfl
-    rw [hMs] at S hLive ⊢
-    have hP : StrictInput.Prefix 2 c (cancelMetas receiptKey ownerKey q) [ownerKey] ix pid :=
-      StrictInput.Prefix.ofLocal 2 S
-    have hOut := cancel_refines (q := q) hP hTag
-    have hAccEq : c.acctOrEmpty receiptKey = rec0 := by simp [Chain.acctOrEmpty, hRec]
-    have hWr : metaIsWritable (cancelMetas receiptKey ownerKey q) receiptKey = true :=
-      S.metaWritable ⟨0, by simp [cancelMetas]⟩ rfl
-    have hEn : (cancelContract c receiptKey ownerKey).Enabled (fun _ _ => False)
-        ⟨pid, cancelMetas receiptKey ownerKey q, [ownerKey]⟩ c.acctOrEmpty :=
-      cancel_enabled.mpr ⟨hWr, List.mem_cons_self, by rwa [hAccEq], by rwa [hAccEq],
-        by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).magic = MAGIC_INS_RECPT from hMag),
-        by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).owner = ownerKey from hRecOwn)⟩
-    have hOk : insOk c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix = true := hOut.1.mpr hEn
-    have hAccts : (runIns c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix).accts =
-        (cancelContract c receiptKey ownerKey).commit
-          ⟨pid, cancelMetas receiptKey ownerKey q, [ownerKey]⟩ c := by
-      rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk]
-      rfl
-    obtain ⟨rec', hCom, hRead⟩ := cancelContract_commit_receipt (pid := pid) (sg := [ownerKey]) hLive hWr
-      (by rwa [hAccEq])
-    refine ⟨hOk, ⟨rec', ?_, by simpa only [hAccEq] using hRead⟩, ?_⟩
-    · rw [hAccts]
-      exact hCom
-    · intro k hne
-      rw [hAccts]
-      exact commit_unchanged_of_apply hLive (cancelContract_apply_other hne)
-  · intro c pid ms sg ix S hLive _ hTag hOk
-    cases ms with
-    | nil =>
-      have hF := dispatch_op5_short_err S hTag (by simp)
-      exact absurd (hF.symm.trans hOk) (by decide)
-    | cons receipt rest1 =>
-      cases rest1 with
-      | nil =>
-        have hF := dispatch_op5_short_err S hTag (by simp)
-        exact absurd (hF.symm.trans hOk) (by decide)
-      | cons owner rest =>
-        let q : QueueShape := ⟨receipt.isWritable, owner.isWritable, rest, false, false⟩
-        have hMs : receipt :: owner :: rest = cancelMetas receipt.key owner.key q := rfl
-        rw [hMs] at S hLive hOk ⊢
-        have hP : StrictInput.Prefix 2 c (cancelMetas receipt.key owner.key q) sg ix pid :=
-          StrictInput.Prefix.ofLocal 2 S
-        have hOut := cancel_refines (q := q) hP hTag
-        have hEn := hOut.1.mp hOk
-        obtain ⟨hWr, hSig, hOwn, hSz, hMag, hRecOwn⟩ := cancel_enabled.mp hEn
-        have hAccts : (runIns c pid (cancelMetas receipt.key owner.key q) sg ix).accts =
-            (cancelContract c receipt.key owner.key).commit
-              ⟨pid, cancelMetas receipt.key owner.key q, sg⟩ c := by
-          rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk]
-          rfl
-        obtain ⟨rec', hCom, hRead⟩ := cancelContract_commit_receipt (pid := pid) (sg := sg) hLive hWr hSz
-        refine ⟨receipt, owner, rest, rec', rfl, hSig, hOwn, hSz, hMag, hRecOwn, ?_, hRead, ?_⟩
-        · rw [hAccts]
-          exact hCom
-        · intro k hne
-          rw [hAccts]
-          exact commit_unchanged_of_apply hLive (cancelContract_apply_other hne)
-
-theorem cancelWithdrawRejectsUnauthorized_proved : CancelWithdrawRejectsUnauthorized := by
-  intro c pid receipt owner rest sg ix
-  dsimp only
-  intro S _ hTag hBad
-  let q : QueueShape := ⟨receipt.isWritable, owner.isWritable, rest, false, false⟩
-  have hMs : receipt :: owner :: rest = cancelMetas receipt.key owner.key q := rfl
-  rw [hMs] at S ⊢
-  have hP : StrictInput.Prefix 2 c (cancelMetas receipt.key owner.key q) sg ix pid :=
-    StrictInput.Prefix.ofLocal 2 S
-  have hOut := cancel_refines (q := q) hP hTag
-  refine insOk_false_iff_outcome hOut fun hEn => ?_
-  obtain ⟨_, hSig, _, _, _, hRecOwn⟩ := cancel_enabled.mp hEn
-  rcases hBad with hNS | hBO
-  · exact hNS hSig
-  · exact hBO hRecOwn
-
-/-! ### Op 4 (`RequestWithdraw`): Proofs -/
-
-private theorem requestContract_apply_other {c : Chain} {pid pool receipt owner mkt k : Pubkey}
-    {sg : List Pubkey} {ix : ByteArray} {q : QueueShape} (hne : k ≠ receipt) :
-    (requestContract c pid pool receipt owner mkt sg ix q).apply c.acctOrEmpty k = c.acctOrEmpty k := by
-  dsimp only [requestContract, Query.Update.model]
-  cases h : (requestAction (poolOf c pool).kind).eval (requestInput c pid pool receipt owner mkt sg ix q) c.slot with
-  | error _ => rfl
-  | ok fs => exact words_apply_other fs c.acctOrEmpty hne
-
-private theorem requestContract_eval_facts {c : Chain} {pid pool receipt owner mkt : Pubkey}
-    {sg : List Pubkey} {ix : ByteArray} {q : QueueShape} {fs : Contract.Words}
-    (S : StrictInput.Prefix 4 c (requestMetas pool receipt owner mkt q) sg ix pid)
-    (hEval : (requestAction (poolOf c pool).kind).eval
-      (requestInput c pid pool receipt owner mkt sg ix q) c.slot = .ok fs) :
-    let reqShares := byteArrayReadU64 ix 1
-    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
-    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
-    9 ≤ ix.size ∧ metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true ∧
-    owner ∈ sg ∧
-    (c.acctOrEmpty pool).owner = pid ∧ InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
-    p0.magic = MAGIC_INS_POOL ∧ p0.market = mkt ∧ 0 < p0.delay ∧ 0 < p0.totalShares ∧
-    (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsRecOff.size.toNat ∧
-    r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool ∧ r0.owner = owner ∧
-    r0.pending = 0 ∧ 0 < reqShares ∧ reqShares ≤ r0.shares ∧
-    c.slot.toNat + p0.delay.toNat < 2 ^ 64 ∧
-    fs = queueFields reqShares c.slot (c.slot + p0.delay)
-      (UInt64.ofNat (floorMulDivNat reqShares.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat)) := by
-  obtain ⟨hLen, ⟨reqShares, delay, cap⟩, hRead, unlock, hComp, rfl⟩ := (Query.Update.eval_ok ..).mp hEval
-  svm_query_ok [requestAction, quote] at hRead
-  obtain ⟨hWr, hSig, ⟨hPoolOwn, hPoolSz, hPoolMag⟩, hRecOwn, hRecSz, hRecMag, hRecPool, hRecOwnF,
-    hReqPos, hDelPos, hMktEq, hTotPos, hReqLe, hPend0, nav, hNav, cap', hCap, hTup⟩ := hRead
-  obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj hTup
-  have hPoolLen : InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool).data.size := by
-    have hlt : (c.acctOrEmpty pool).data.size < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨pool, q.pool⟩ List.mem_cons_self)
-    have hLe : InsPoolOff.size.toNat ≤ (UInt64.ofNat (c.acctOrEmpty pool).data.size).toNat :=
-      UInt64.le_iff_toNat_le.mp hPoolSz
-    simpa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt] using hLe
-  have hRecLen : (c.acctOrEmpty receipt).data.size = InsRecOff.size.toNat := by
-    have hlt : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨receipt, q.receipt⟩ (by simp [requestMetas]))
-    have hEq : (UInt64.ofNat (c.acctOrEmpty receipt).data.size).toNat = InsRecOff.size.toNat :=
-      congrArg UInt64.toNat hRecSz
-    simpa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt] using hEq
-  simp only [requestAction, Query.Scalar.add, Query.succeeds_test] at hComp
-  obtain ⟨hSlotFit, hUnlock⟩ := hComp
-  subst hUnlock
-  have hNavEq : nav = insPoolNav c pool mkt := by
-    rw [poolNav_eq_requestCash]
-    have hMktLt : (c.acctOrEmpty mkt).data.size < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨mkt, q.market⟩ (by simp [requestMetas]))
-    have hMktSzEq : decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size) =
-        decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) := by
-      apply Bool.eq_iff_iff.mpr
-      rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le,
-        UInt64.toNat_ofNat', Nat.mod_eq_of_lt hMktLt]
-    simp only [Query.branch] at hNav
-    change (if (decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
-        decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size)) = true then
-      if ((mktOf c mkt).magic == MAGIC_MARKET && (mktOf c mkt).marketId == (poolOf c pool).marketId) = true then
-        (navQuote (poolOf c pool).kind).eval (requestInput c pid pool receipt owner mkt sg ix q)
-      else .ok 0 else .ok 0) = .ok nav at hNav
-    rw [hMktSzEq] at hNav
-    unfold requestCash matching
-    by_cases h1 : (decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
-        decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size)) = true
-    · rw [h1] at hNav ⊢
-      simp only [↓reduceIte, Bool.true_and] at hNav ⊢
-      by_cases h2 : ((mktOf c mkt).magic == MAGIC_MARKET &&
-          (mktOf c mkt).marketId == (poolOf c pool).marketId) = true
-      · rw [h2] at hNav ⊢
-        simp only [↓reduceIte] at hNav ⊢
-        have hNavEval : (navQuote (poolOf c pool).kind).eval
-            (requestInput c pid pool receipt owner mkt sg ix q) =
-            .ok (navRec (poolOf c pool).kind (mktOf c mkt)) := by
-          unfold navQuote navRec
-          by_cases hk : (poolOf c pool).kind = 0
-          · simp only [Query.branch, beq_iff_eq.mpr hk, ↓reduceIte, Bind.bind, Query.bind,
-              Query.word, Pure.pure, Query.pure, Except.bind]
-            rfl
-          · simp only [Query.branch, beq_iff_eq, hk, ↓reduceIte]
-            rfl
-        exact (Except.ok.inj (hNav.symm.trans hNavEval))
-      · rw [Bool.eq_false_iff.mpr h2] at hNav ⊢
-        simp only [Bool.false_eq_true, ↓reduceIte] at hNav ⊢
-        exact (Except.ok.inj hNav).symm
-    · rw [Bool.eq_false_iff.mpr h1] at hNav ⊢
-      simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and] at hNav ⊢
-      exact (Except.ok.inj hNav).symm
-  simp only [Query.mulDiv, Query.Scalar.query, Query.Scalar.mulDiv, Query.succeeds_test] at hCap
-  obtain ⟨_, hCapEq⟩ := hCap
-  subst hCapEq
-  refine ⟨hLen, hWr, of_decide_eq_true hSig, of_decide_eq_true hPoolOwn, hPoolLen,
-    hPoolMag, (of_decide_eq_true hMktEq).symm, hDelPos, hTotPos,
-    of_decide_eq_true hRecOwn, hRecLen, hRecMag, of_decide_eq_true hRecPool, of_decide_eq_true hRecOwnF,
-    hPend0, hReqPos, hReqLe, hSlotFit, ?_⟩
-  subst hNavEq
-  simp only [floorMulDivNat_eq]
-  rfl
-
-private theorem requestContract_commit_receipt {c : Chain} {pid pool receipt owner mkt : Pubkey}
-    {sg : List Pubkey} {ix : ByteArray} {q : QueueShape} {fs : Contract.Words}
-    (S : StrictInput.Prefix 4 c (requestMetas pool receipt owner mkt q) sg ix pid)
-    (hLive : InsLive c (requestMetas pool receipt owner mkt q))
-    (hEval : (requestAction (poolOf c pool).kind).eval
-      (requestInput c pid pool receipt owner mkt sg ix q) c.slot = .ok fs) :
-    ∃ rec', (requestContract c pid pool receipt owner mkt sg ix q).commit
-        ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c receipt = some rec' ∧
-      InsReceiptView.readBytes rec'.data =
-        requestedReceipt c pool mkt (byteArrayReadU64 ix 1)
-          (InsReceiptView.readBytes (c.acctOrEmpty receipt).data) := by
-  have hf := requestContract_eval_facts S hEval
-  obtain ⟨_, hWr, _, _, _, _, _, _, _, _, hRecLen, _, _, _, _, _, _, _, hFsEq⟩ := hf
-  have hPos : 0 < (c.acctOrEmpty receipt).data.size := by
-    rw [hRecLen]
-    decide
-  obtain ⟨acc0, hLk, hEq0⟩ := acct_some_of_size_pos hPos
-  have hNz : acc0.lamports ≠ 0 := hLive receipt hWr acc0 hLk
-  let res := (requestContract c pid pool receipt owner mkt sg ix q).apply c.acctOrEmpty receipt
-  have hResEq : res = (Contract.words receipt fs).apply c.acctOrEmpty receipt := by
-    simp only [res, requestContract, Query.Update.model, hEval, Query.Update.contract]
-    rfl
-  have hLam : res.lamports = acc0.lamports := by
-    rw [hResEq, words_apply_lamports, hEq0]
-  have hCom : (requestContract c pid pool receipt owner mkt sg ix q).commit
-      ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c receipt = some res := by
-    simp only [Contract.commit, hWr, ↓reduceIte]
-    change (if res.lamports == 0 then none else some res) = some res
-    rw [hLam, beq_false_of_ne hNz]
-    rfl
-  refine ⟨res, hCom, ?_⟩
-  rw [hResEq, hFsEq]
-  have hData : ((Contract.words receipt (queueFields (byteArrayReadU64 ix 1) c.slot
-      (c.slot + (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay)
-      (UInt64.ofNat (floorMulDivNat (byteArrayReadU64 ix 1).toNat
-        (insPoolNav c pool mkt).toNat
-        (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat)))).apply
-        c.acctOrEmpty receipt).data =
-      patch (patch (patch (patch (c.acctOrEmpty receipt).data
-        InsRecOff.pendingWithdrawShares.toNat (u64ToLeBytes (byteArrayReadU64 ix 1)))
-        InsRecOff.withdrawRequestSlot.toNat (u64ToLeBytes c.slot))
-        InsRecOff.withdrawUnlockSlot.toNat
-          (u64ToLeBytes (c.slot + (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay)))
-        InsRecOff.exitCapPayout.toNat
-          (u64ToLeBytes (UInt64.ofNat (floorMulDivNat (byteArrayReadU64 ix 1).toNat
-            (insPoolNav c pool mkt).toNat
-            (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat))) := by
-    simp only [queueFields, Contract.words, Contract.apply, ↓reduceIte]
-  rw [hData]
-  exact (readBytes_patch_u64_receipt (c.acctOrEmpty receipt).data hRecLen _ _ _ _ 0).1
+/-! ### Op 4 (`RequestWithdraw`) -/
 
 private theorem requestWithdrawIx_read (reqShares : UInt64) :
     byteArrayRead (requestWithdrawIx reqShares) 0 = 4 ∧
@@ -722,153 +401,88 @@ private theorem requestWithdrawIx_read (reqShares : UInt64) :
       hPt 5 (by decide), hPt 6 (by decide), hPt 7 (by decide), hPt 8 (by decide)]
   exact hEq.trans (byteArrayReadU64_patch_u64 (ba := ba0) (off := 1) (v := reqShares) (by decide))
 
-theorem requestWithdrawLocksQueueAndExitCap_proved : RequestWithdrawLocksQueueAndExitCap := by
-  constructor
-  · intro c pid poolKey receiptKey ownerKey mktKey reqShares p rec0
-    dsimp only
-    intro S hLive hPool hPoolOwn hPoolSz hPoolMag hPoolMkt hDel hTot
-      hRec hRecOwn hRecSz hRecMag hRecPool hRecOwner hPend0 hPos hLe hCapFit hSlotFit
-    let q : QueueShape := ⟨true, false, [], false, false⟩
-    have hMs : requestWithdrawMetas poolKey receiptKey ownerKey mktKey =
-        requestMetas poolKey receiptKey ownerKey mktKey q := rfl
-    rw [hMs] at S hLive ⊢
-    obtain ⟨hTag, hIxSz, hIxReq⟩ := requestWithdrawIx_read reqShares
-    have hP : StrictInput.Prefix 4 c (requestMetas poolKey receiptKey ownerKey mktKey q) [ownerKey]
-        (requestWithdrawIx reqShares) pid := StrictInput.Prefix.ofLocal 4 S
-    have hOut := request_refines (q := q) hP hTag
-    have hPEq : c.acctOrEmpty poolKey = p := by simp [Chain.acctOrEmpty, hPool]
-    have hREq : c.acctOrEmpty receiptKey = rec0 := by simp [Chain.acctOrEmpty, hRec]
-    have hReady : RequestReady c pid poolKey receiptKey ownerKey mktKey (requestWithdrawIx reqShares) := by
-      refine ⟨hTag, by omega, by rwa [hPEq], by rwa [hPEq],
-        by simpa [poolOf, hPEq] using (show (InsPool.readBytes p.data).magic = MAGIC_INS_POOL from hPoolMag),
-        by simpa [poolOf, hPEq] using (show (InsPool.readBytes p.data).market = mktKey from hPoolMkt),
-        by simpa [poolOf, hPEq] using (show 0 < (InsPool.readBytes p.data).delay from hDel),
-        by simpa [poolOf, hPEq] using (show 0 < (InsPool.readBytes p.data).totalShares from hTot),
-        by rwa [hREq], by rwa [hREq],
-        by simpa [recOf, hREq] using (show (InsReceipt.readBytes rec0.data).magic = MAGIC_INS_RECPT from hRecMag),
-        by simpa [recOf, hREq] using (show (InsReceipt.readBytes rec0.data).pool = poolKey from hRecPool),
-        by simpa [recOf, hREq] using (show (InsReceipt.readBytes rec0.data).owner = ownerKey from hRecOwner),
-        ?_, ?_, ?_, ?_⟩
-      · simpa [Percolator.Verify.PromiseDelayedExitFwdKit.ixReq, hIxReq] using hPos
-      · simpa [Percolator.Verify.PromiseDelayedExitFwdKit.ixReq, hIxReq, recOf, hREq] using
-          (show reqShares ≤ (InsReceipt.readBytes rec0.data).shares from hLe)
-      · simpa [Percolator.Verify.PromiseDelayedExitFwdKit.ixReq, hIxReq, poolOf, hPEq,
-          ← poolNav_eq_requestCash, ← floorMulDivNat_eq] using
-          (show floorMulDivNat reqShares.toNat (insPoolNav c poolKey mktKey).toNat
-            (InsPool.readBytes p.data).totalShares.toNat < 2 ^ 64 from hCapFit)
-      · simpa [poolOf, hPEq] using
-          (show c.slot.toNat + (InsPool.readBytes p.data).delay.toNat < 2 ^ 64 from hSlotFit)
-    have hWr : metaIsWritable (requestMetas poolKey receiptKey ownerKey mktKey q) receiptKey = true :=
-      S.metaWritable ⟨1, by simp [requestMetas]⟩ rfl
-    have hEn : (requestContract c pid poolKey receiptKey ownerKey mktKey [ownerKey]
-        (requestWithdrawIx reqShares) q).Enabled (fun _ _ => False)
-        ⟨pid, requestMetas poolKey receiptKey ownerKey mktKey q, [ownerKey]⟩ c.acctOrEmpty :=
-      (request_enabled hP hReady).mpr ⟨hWr, List.mem_cons_self,
-        by simpa [recOf, hREq] using (show (InsReceipt.readBytes rec0.data).pending = 0 from hPend0)⟩
-    have hOk : insOk c pid (requestMetas poolKey receiptKey ownerKey mktKey q) [ownerKey]
-        (requestWithdrawIx reqShares) = true := hOut.1.mpr hEn
-    have hAccts : (runIns c pid (requestMetas poolKey receiptKey ownerKey mktKey q) [ownerKey]
-        (requestWithdrawIx reqShares)).accts =
-        (requestContract c pid poolKey receiptKey ownerKey mktKey [ownerKey]
-          (requestWithdrawIx reqShares) q).commit
-          ⟨pid, requestMetas poolKey receiptKey ownerKey mktKey q, [ownerKey]⟩ c := by
-      rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk]
-      rfl
-    obtain ⟨fs, hEval⟩ := (Query.Update.enabled (requestAction (poolOf c poolKey).kind)
-      (request_layout _) (c := c) (ms := requestMetas poolKey receiptKey ownerKey mktKey q)
-      (sg := [ownerKey]) (ix := requestWithdrawIx reqShares) (pid := pid)
-      (requestIndex q) c.slot).mp hEn
-    obtain ⟨rec', hCom, hRead⟩ := requestContract_commit_receipt hP hLive hEval
-    refine ⟨hOk, ⟨rec', ?_, by simpa only [hREq, hIxReq] using hRead⟩, ?_⟩
-    · rw [hAccts]
-      exact hCom
-    · intro k hne
-      rw [hAccts]
-      exact commit_unchanged_of_apply hLive (requestContract_apply_other hne)
-  · intro c pid ms sg ix S hLive _ hTag hOk
-    cases ms with
-    | nil =>
-      have hF := dispatch_op4_short_err S hTag (by simp)
-      exact absurd (hF.symm.trans hOk) (by decide)
-    | cons pool r1 =>
-      cases r1 with
-      | nil =>
-        have hF := dispatch_op4_short_err S hTag (by simp)
-        exact absurd (hF.symm.trans hOk) (by decide)
-      | cons receipt r2 =>
-        cases r2 with
-        | nil =>
-          have hF := dispatch_op4_short_err S hTag (by simp)
-          exact absurd (hF.symm.trans hOk) (by decide)
-        | cons owner r3 =>
-          cases r3 with
-          | nil =>
-            have hF := dispatch_op4_short_err S hTag (by simp)
-            exact absurd (hF.symm.trans hOk) (by decide)
-          | cons mkt rest =>
-            let q : QueueShape := ⟨receipt.isWritable, owner.isWritable, rest, pool.isWritable, mkt.isWritable⟩
-            have hMs : pool :: receipt :: owner :: mkt :: rest =
-                requestMetas pool.key receipt.key owner.key mkt.key q := rfl
-            rw [hMs] at S hLive hOk ⊢
-            have hP : StrictInput.Prefix 4 c (requestMetas pool.key receipt.key owner.key mkt.key q) sg ix pid :=
-              StrictInput.Prefix.ofLocal 4 S
-            have hOut := request_refines (q := q) hP hTag
-            have hEn := hOut.1.mp hOk
-            obtain ⟨fs, hEval⟩ := (Query.Update.enabled (requestAction (poolOf c pool.key).kind)
-              (request_layout _) (c := c) (ms := requestMetas pool.key receipt.key owner.key mkt.key q)
-              (sg := sg) (ix := ix) (pid := pid) (requestIndex q) c.slot).mp hEn
-            obtain ⟨hLen, _, hSig, hPoolOwn, hPoolSz, hPoolMag, hPoolMkt, hDel, hTot,
-              hRecOwn, hRecSz, hRecMag, hRecPool, hRecOwner, hPend0, hPos, hLe, hSlotFit, _⟩ :=
-              requestContract_eval_facts hP hEval
-            have hAccts : (runIns c pid (requestMetas pool.key receipt.key owner.key mkt.key q) sg ix).accts =
-                (requestContract c pid pool.key receipt.key owner.key mkt.key sg ix q).commit
-                  ⟨pid, requestMetas pool.key receipt.key owner.key mkt.key q, sg⟩ c := by
-              rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk]
-              rfl
-            obtain ⟨rec', hCom, hRead⟩ := requestContract_commit_receipt hP hLive hEval
-            refine ⟨pool, receipt, owner, mkt, rest, rec', rfl, hLen, hSig,
-              hPoolOwn, hPoolSz, hPoolMag, hPoolMkt, hDel, hTot,
-              hRecOwn, hRecSz, hRecMag, hRecPool, hRecOwner, hPend0, hPos, hLe, hSlotFit,
-              ?_, hRead, ?_, ?_⟩
-            · rw [hAccts]
-              exact hCom
-            · intro hStale
-              rw [hRead]
-              simp [requestedReceipt, insPoolNav, hStale, floorMulDivNat]
-            · intro k hne
-              rw [hAccts]
-              exact commit_unchanged_of_apply hLive (requestContract_apply_other hne)
-
-theorem requestWithdrawRejectsInvalidQueue_proved : RequestWithdrawRejectsInvalidQueue := by
-  intro c pid pool receipt owner mkt rest sg ix
+/-- What a request by the owner does, with every account of the chain: it is queued in the receipt, and no other
+    account changes. The shares must be worth something. -/
+theorem request_queues (c : Chain) (pid poolKey receiptKey ownerKey mktKey : Pubkey) (reqShares : UInt64)
+    (p rec0 : ChainAcct) :
+    let ms := requestWithdrawMetas poolKey receiptKey ownerKey mktKey
+    let ix := requestWithdrawIx reqShares
+    let p0 := InsPoolView.readBytes p.data
+    let r0 := InsReceiptView.readBytes rec0.data
+    LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms →
+    c.accts poolKey = some p → p.owner = pid → InsPoolOff.size.toNat ≤ p.data.size → p.lamports ≠ 0 →
+    p0.magic = MAGIC_INS_POOL → p0.market = mktKey → 0 < p0.delay → 0 < p0.totalShares →
+    c.accts receiptKey = some rec0 → rec0.owner = pid → rec0.data.size = InsRecOff.size.toNat →
+    r0.magic = MAGIC_INS_RECPT → r0.pool = poolKey → r0.owner = ownerKey →
+    r0.pending = 0 → 0 < reqShares → reqShares ≤ r0.shares →
+    0 < floorMulDivNat reqShares.toNat (insPoolNav c poolKey mktKey).toNat p0.totalShares.toNat →
+    floorMulDivNat reqShares.toNat (insPoolNav c poolKey mktKey).toNat p0.totalShares.toNat < 2 ^ 64 →
+    c.slot.toNat + p0.delay.toNat < 2 ^ 64 →
+    insOk c pid ms [ownerKey] ix = true ∧
+    (∃ rec', (runIns c pid ms [ownerKey] ix).accts receiptKey = some rec' ∧
+      InsReceiptView.readBytes rec'.data = requestedReceipt c poolKey mktKey reqShares r0) ∧
+    (∀ k, k ≠ receiptKey → (runIns c pid ms [ownerKey] ix).accts k = c.accts k) := by
   dsimp only
-  intro S _ hTag hBad
-  let q : QueueShape := ⟨receipt.isWritable, owner.isWritable, rest, pool.isWritable, mkt.isWritable⟩
-  have hMs : pool :: receipt :: owner :: mkt :: rest =
-      requestMetas pool.key receipt.key owner.key mkt.key q := rfl
-  rw [hMs] at S ⊢
-  have hP : StrictInput.Prefix 4 c (requestMetas pool.key receipt.key owner.key mkt.key q) sg ix pid :=
-    StrictInput.Prefix.ofLocal 4 S
+  intro S hLive hPool hPoolOwn hPoolSz hPoolFunds hPoolMag hPoolMkt hDel hTot
+    hRec hRecOwn hRecSz hRecMag hRecPool hRecOwner hPend0 hPos hLe hWorth hCapFit hSlotFit
+  let q : QueueShape := ⟨true, false, [], false, false⟩
+  have hMs : requestWithdrawMetas poolKey receiptKey ownerKey mktKey =
+      requestMetas poolKey receiptKey ownerKey mktKey q := rfl
+  rw [hMs] at S hLive ⊢
+  obtain ⟨hTag, hIxSz, hIxReq⟩ := requestWithdrawIx_read reqShares
+  have hReq : Percolator.Verify.PromiseDelayedExitFwdKit.ixReq (requestWithdrawIx reqShares) = reqShares := hIxReq
+  have hP : StrictInput.Prefix 4 c (requestMetas poolKey receiptKey ownerKey mktKey q) [ownerKey]
+      (requestWithdrawIx reqShares) pid := StrictInput.Prefix.ofLocal 4 S
   have hOut := request_refines (q := q) hP hTag
-  refine insOk_false_iff_outcome hOut fun hEn => ?_
-  obtain ⟨fs, hEval⟩ := (Query.Update.enabled (requestAction (poolOf c pool.key).kind)
-    (request_layout _) (c := c) (ms := requestMetas pool.key receipt.key owner.key mkt.key q)
-    (sg := sg) (ix := ix) (pid := pid) (requestIndex q) c.slot).mp hEn
-  obtain ⟨_, _, hSig, _, _, _, _, hDel, _, _, _, _, _, _, hPend0, hPos, hLe, _, _⟩ :=
-    requestContract_eval_facts hP hEval
-  rcases hBad with hNS | hPend | hDel0 | ⟨_, hZero | hOver⟩
-  · exact hNS hSig
-  · exact hPend hPend0
-  · rw [hDel0] at hDel
-    exact absurd hDel (by decide)
-  · rw [hZero] at hPos
-    exact absurd hPos (by decide)
-  · exact absurd hLe (by
-      rw [UInt64.le_iff_toNat_le]
-      have := UInt64.lt_iff_toNat_lt.mp hOver
-      omega)
-
-/-! ### Non-Vacuity Witnesses for Ops 3, 4, 5 -/
+  have hPEq : c.acctOrEmpty poolKey = p := by simp [Chain.acctOrEmpty, hPool]
+  have hREq : c.acctOrEmpty receiptKey = rec0 := by simp [Chain.acctOrEmpty, hRec]
+  have hWr : metaIsWritable (requestMetas poolKey receiptKey ownerKey mktKey q) receiptKey = true :=
+    S.metaWritable ⟨1, by simp [requestMetas]⟩ rfl
+  have hFunds : rec0.lamports ≠ 0 := hLive receiptKey hWr rec0 hRec
+  have hReady : RequestReady c pid poolKey receiptKey ownerKey mktKey (requestWithdrawIx reqShares) := by
+    have worth : 0 < floorMulDiv reqShares.toNat (requestCash c poolKey mktKey).toNat
+        (InsPool.readBytes p.data).totalShares.toNat := by
+      rw [← floorMulDivNat_eq, ← poolNav_eq_requestCash]
+      exact hWorth
+    constructor
+    case tag => exact hTag
+    case len => omega
+    case live => exact live_of_worth worth
+    all_goals simp only [recOf, poolOf, hPEq, hREq, hReq]
+    case worth => exact worth
+    case capFit =>
+      rw [← floorMulDivNat_eq, ← poolNav_eq_requestCash]
+      exact hCapFit
+    all_goals assumption
+  have hIdle : (recOf c receiptKey).pending = 0 := by
+    rw [recOf, hREq]
+    exact hPend0
+  have hEn := (request_enabled hP.bounds hReady).mpr ⟨rfl, hWr, List.mem_cons_self, hIdle⟩
+  have hOk : insOk c pid (requestMetas poolKey receiptKey ownerKey mktKey q) [ownerKey]
+      (requestWithdrawIx reqShares) = true := hOut.1.mpr hEn
+  have hAccts := hOut.2.trans (ite_eq_left (hOut.1.mpr hEn))
+  rw [request_words hP.bounds hReady List.mem_cons_self hIdle hWr] at hAccts
+  have hData := (readBytes_patch_u64_receipt (c.acctOrEmpty receiptKey).data (hREq.symm ▸ hRecSz) reqShares c.slot
+    (c.slot + (InsPoolView.readBytes (c.acctOrEmpty poolKey).data).delay)
+    (UInt64.ofNat (floorMulDivNat reqShares.toNat (insPoolNav c poolKey mktKey).toNat
+      (InsPoolView.readBytes (c.acctOrEmpty poolKey).data).totalShares.toNat)) 0).1
+  let W := Contract.words receiptKey
+    (requestFields (requested c poolKey mktKey (requestWithdrawIx reqShares) (recOf c receiptKey)))
+  change _ = W.commit _ c at hAccts
+  refine ⟨hOk, ⟨W.apply c.acctOrEmpty receiptKey, (congrFun hAccts receiptKey).trans ?_, ?_⟩, fun k hne => ?_⟩
+  · simp only [Contract.commit, hWr, ↓reduceIte]
+    rw [ite_eq_right]
+    rw [Contract.words_lamports, hREq, beq_false_of_ne hFunds]
+    decide
+  · simp only [W, requestFields, queueFields, requested, hReq, Contract.words, Contract.apply, ↓reduceIte]
+    rw [floorMulDivNat_eq, poolNav_eq_requestCash] at hData
+    unfold requestedReceipt
+    dsimp only
+    rw [floorMulDivNat_eq, poolNav_eq_requestCash]
+    rw [hREq] at hData ⊢
+    exact hData
+  · refine (congrFun hAccts k).trans (commit_unchanged_of_apply hLive ?_)
+    exact words_apply_other _ c.acctOrEmpty hne
 
 private theorem closeChain_localSetup (sg : List Pubkey) :
     LocalTxSetup (mkInsChain 20 closeReceiptAccts) (closeReceiptMetas insReceiptKey insOwnerKey)
@@ -940,164 +554,6 @@ theorem closeReceiptRejectsNonEmptyOrUnsignedNV_proved : CloseReceiptRejectsNonE
     (by decide) rfl hRec rfl hProps.1 hProps.2.1 hProps.2.2.1 hProps.2.2.2 hFit hNz
   exact ⟨c, insPid, insReceiptKey, insOwnerKey, rec0,
     hS0, hS1, by decide, rfl, hRec, hProps.2.2.2, hFail, hKeep, hOk⟩
-
-private theorem reqChain_localSetup (sg : List Pubkey) :
-    LocalTxSetup (mkInsChain 50 requestWithdrawAccts)
-      (requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey)
-      sg (requestWithdrawIx 400) insPid := by
-  refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
-  intro m _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [requestWithdrawAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl | rfl | rfl
-  all_goals decide +kernel
-
-private theorem reqChain_live : InsLive (mkInsChain 50 requestWithdrawAccts)
-    (requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey) := by
-  intro k _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [requestWithdrawAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl | rfl | rfl
-  all_goals decide
-
-theorem requestWithdrawLocksQueueAndExitCapNV_proved : RequestWithdrawLocksQueueAndExitCapNV := by
-  let c := mkInsChain 50 requestWithdrawAccts
-  let p := mkInsPoolAcct 2_000 insPoolDelay insMktId
-  let rec0 := mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
-  have hS := reqChain_localSetup [insOwnerKey]
-  have hP : c.accts insPoolKey = some p := rfl
-  have hR : c.accts insReceiptKey = some rec0 := rfl
-  have hPProps : InsPoolOff.size.toNat ≤ p.data.size ∧
-      (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL ∧
-      (InsPoolView.readBytes p.data).market = insMktKey ∧
-      0 < (InsPoolView.readBytes p.data).delay ∧
-      0 < (InsPoolView.readBytes p.data).totalShares := by
-    decide +kernel
-  have hRProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).pool = insPoolKey ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey ∧
-      (InsReceiptView.readBytes rec0.data).pending = 0 ∧
-      (400 : UInt64) ≤ (InsReceiptView.readBytes rec0.data).shares := by
-    decide +kernel
-  have hFit : floorMulDivNat (400 : UInt64).toNat (insPoolNav c insPoolKey insMktKey).toNat
-      (InsPoolView.readBytes p.data).totalShares.toNat < 2 ^ 64 ∧
-      c.slot.toNat + (InsPoolView.readBytes p.data).delay.toNat < 2 ^ 64 ∧
-      0 < (requestedReceipt c insPoolKey insMktKey 400 (InsReceiptView.readBytes rec0.data)).exitCap := by
-    decide +kernel
-  obtain ⟨hOk, ⟨rec', hFound, hRead⟩, _⟩ := requestWithdrawLocksQueueAndExitCap_proved.1
-    c insPid insPoolKey insReceiptKey insOwnerKey insMktKey 400 p rec0 hS reqChain_live
-    hP rfl hPProps.1 hPProps.2.1 hPProps.2.2.1 hPProps.2.2.2.1 hPProps.2.2.2.2
-    hR rfl hRProps.1 hRProps.2.1 hRProps.2.2.1 hRProps.2.2.2.1 hRProps.2.2.2.2.1
-    (by decide) hRProps.2.2.2.2.2 hFit.1 hFit.2.1
-  have hPend' : (InsReceiptView.readBytes rec'.data).pending = 400 := by
-    rw [hRead]
-    rfl
-  have hSh' : (InsReceiptView.readBytes rec'.data).shares = (InsReceiptView.readBytes rec0.data).shares := by
-    rw [hRead]
-    rfl
-  have hCap' : 0 < (InsReceiptView.readBytes rec'.data).exitCap := by
-    rw [hRead]
-    exact hFit.2.2
-  exact ⟨c, insPid, insPoolKey, insReceiptKey, insOwnerKey, insMktKey, 400, rec0, rec',
-    hS, reqChain_live, by decide, rfl, by decide, hR, hRProps.2.2.2.2.1, hOk, hFound,
-    hPend', hSh', hCap'⟩
-
-theorem requestWithdrawRejectsInvalidQueueNV_proved : RequestWithdrawRejectsInvalidQueueNV := by
-  let c := mkInsChain 50 requestWithdrawAccts
-  let p := mkInsPoolAcct 2_000 insPoolDelay insMktId
-  let rec0 := mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
-  have hS0 := reqChain_localSetup []
-  have hS1 := reqChain_localSetup [insOwnerKey]
-  have hP : c.accts insPoolKey = some p := rfl
-  have hR : c.accts insReceiptKey = some rec0 := rfl
-  have hPProps : InsPoolOff.size.toNat ≤ p.data.size ∧
-      (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL ∧
-      (InsPoolView.readBytes p.data).market = insMktKey ∧
-      0 < (InsPoolView.readBytes p.data).delay ∧
-      0 < (InsPoolView.readBytes p.data).totalShares := by
-    decide +kernel
-  have hRProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).pool = insPoolKey ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey ∧
-      (InsReceiptView.readBytes rec0.data).pending = 0 ∧
-      (400 : UInt64) ≤ (InsReceiptView.readBytes rec0.data).shares := by
-    decide +kernel
-  have hFit : floorMulDivNat (400 : UInt64).toNat (insPoolNav c insPoolKey insMktKey).toNat
-      (InsPoolView.readBytes p.data).totalShares.toNat < 2 ^ 64 ∧
-      c.slot.toNat + (InsPoolView.readBytes p.data).delay.toNat < 2 ^ 64 := by
-    decide +kernel
-  obtain ⟨hFail, hKeep⟩ := requestWithdrawRejectsInvalidQueue_proved
-    c insPid ⟨insPoolKey, false⟩ ⟨insReceiptKey, true⟩ ⟨insOwnerKey, false⟩ ⟨insMktKey, false⟩ []
-    [] (requestWithdrawIx 400) hS0 (by decide) rfl (Or.inl (by simp))
-  obtain ⟨hOk, _, _⟩ := requestWithdrawLocksQueueAndExitCap_proved.1
-    c insPid insPoolKey insReceiptKey insOwnerKey insMktKey 400 p rec0 hS1 reqChain_live
-    hP rfl hPProps.1 hPProps.2.1 hPProps.2.2.1 hPProps.2.2.2.1 hPProps.2.2.2.2
-    hR rfl hRProps.1 hRProps.2.1 hRProps.2.2.1 hRProps.2.2.2.1 hRProps.2.2.2.2.1
-    (by decide) hRProps.2.2.2.2.2 hFit.1 hFit.2
-  exact ⟨c, insPid, insPoolKey, insReceiptKey, insOwnerKey, insMktKey, 400, rec0,
-    hS0, hS1, by decide, rfl, hR, hRProps.2.2.2.2.1, hFail, hKeep, hOk⟩
-
-private theorem cancelChain_localSetup (sg : List Pubkey) :
-    LocalTxSetup (mkInsChain 77 cancelWithdrawAccts)
-      (cancelWithdrawMetas insReceiptKey insOwnerKey)
-      sg cancelWithdrawIx insPid := by
-  refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
-  intro m _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [cancelWithdrawAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl
-  all_goals decide +kernel
-
-private theorem cancelChain_live : InsLive (mkInsChain 77 cancelWithdrawAccts)
-    (cancelWithdrawMetas insReceiptKey insOwnerKey) := by
-  intro k _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [cancelWithdrawAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl
-  all_goals decide
-
-theorem cancelWithdrawClearsQueueAndResetsClockNV_proved : CancelWithdrawClearsQueueAndResetsClockNV := by
-  let c := mkInsChain 77 cancelWithdrawAccts
-  let rec0 := mkInsReceiptAcct insOwnerKey 1_000 400 150 50 2_400 10
-  have hS := cancelChain_localSetup [insOwnerKey]
-  have hR : c.accts insReceiptKey = some rec0 := rfl
-  have hProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey ∧
-      0 < (InsReceiptView.readBytes rec0.data).pending := by
-    decide +kernel
-  obtain ⟨hOk, ⟨rec', hFound, hRead⟩, _⟩ := cancelWithdrawClearsQueueAndResetsClock_proved.1
-    c insPid insReceiptKey insOwnerKey cancelWithdrawIx rec0 hS cancelChain_live
-    (by decide) rfl hR rfl hProps.1 hProps.2.1 hProps.2.2.1
-  have hPend' : (InsReceiptView.readBytes rec'.data).pending = 0 := by
-    rw [hRead]
-    rfl
-  have hStart' : (InsReceiptView.readBytes rec'.data).startSlot = c.slot := by
-    rw [hRead]
-    rfl
-  exact ⟨c, insPid, insReceiptKey, insOwnerKey, rec0, rec',
-    hS, cancelChain_live, by decide, rfl, hR, hProps.2.2.2, hOk, hFound, hPend', hStart'⟩
-
-theorem cancelWithdrawRejectsUnauthorizedNV_proved : CancelWithdrawRejectsUnauthorizedNV := by
-  let c := mkInsChain 77 cancelWithdrawAccts
-  let rec0 := mkInsReceiptAcct insOwnerKey 1_000 400 150 50 2_400 10
-  have hS0 := cancelChain_localSetup []
-  have hS1 := cancelChain_localSetup [insOwnerKey]
-  have hR : c.accts insReceiptKey = some rec0 := rfl
-  have hProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey := by
-    decide +kernel
-  obtain ⟨hFail, hKeep⟩ := cancelWithdrawRejectsUnauthorized_proved
-    c insPid ⟨insReceiptKey, true⟩ ⟨insOwnerKey, false⟩ [] [] cancelWithdrawIx hS0
-    (by decide) rfl (Or.inl (by simp))
-  obtain ⟨hOk, _, _⟩ := cancelWithdrawClearsQueueAndResetsClock_proved.1
-    c insPid insReceiptKey insOwnerKey cancelWithdrawIx rec0 hS1 cancelChain_live
-    (by decide) rfl hR rfl hProps.1 hProps.2.1 hProps.2.2
-  exact ⟨c, insPid, insReceiptKey, insOwnerKey, rec0,
-    hS0, hS1, by decide, rfl, hR, hFail, hKeep, hOk⟩
 
 /-! ### Op 0 (`InitPool`): Prefix Peel & Rejection Proof -/
 
@@ -3927,26 +3383,16 @@ theorem initPoolRejectsBadSetupNV_proved : InitPoolRejectsBadSetupNV := by
     insPoolBump, insPoolCooldown, insPoolRent, insPoolDelay, 0,
     hS0, hS1, by decide, by decide, hRej.1, hRej.2, initPool_prefunded_insOk⟩
 
-/-- Master Half-1 certification theorem: ALL 8 positive/negative promises + ALL 8 concrete
-    outer-existential non-vacuity witnesses for `InitPool`, `CloseReceipt`, `RequestWithdraw`,
-    and `CancelWithdraw` directly over REAL compiled `Percolator.InsuranceModule.dispatch`. -/
+/-- All promises about `InitPool` and `CloseReceipt`, each with an example. -/
 theorem insurance_complete : InsurancePromises :=
   ⟨initPoolCreatesBoundPool_proved,
    initPoolRejectsBadSetup_proved,
    closeReceiptReapsEmptyAndRefundsRent_proved,
    closeReceiptRejectsNonEmptyOrUnsigned_proved,
-   requestWithdrawLocksQueueAndExitCap_proved,
-   requestWithdrawRejectsInvalidQueue_proved,
-   cancelWithdrawClearsQueueAndResetsClock_proved,
-   cancelWithdrawRejectsUnauthorized_proved,
    initPoolCreatesBoundPoolNV_proved,
    initPoolRejectsBadSetupNV_proved,
    closeReceiptReapsEmptyAndRefundsRentNV_proved,
-   closeReceiptRejectsNonEmptyOrUnsignedNV_proved,
-   requestWithdrawLocksQueueAndExitCapNV_proved,
-   requestWithdrawRejectsInvalidQueueNV_proved,
-   cancelWithdrawClearsQueueAndResetsClockNV_proved,
-   cancelWithdrawRejectsUnauthorizedNV_proved⟩
+   closeReceiptRejectsNonEmptyOrUnsignedNV_proved⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."
 

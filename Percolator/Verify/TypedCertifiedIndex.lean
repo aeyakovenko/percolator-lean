@@ -64,31 +64,31 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 134752
+  | .core => 136128
   | .percolatorVault => 74480
-  | .insuranceModule => 28528
+  | .insuranceModule => 32464
   | .rewardModule => 38136
-  | .governanceModule => 29336
-  | .incentivesModule => 39904
+  | .governanceModule => 31192
+  | .incentivesModule => 39936
   | .oracleAdapter => 25216
   | .oracleAmmMatcher => 35928
-  | .ewmaOracle => 27536
-  | .matcher => 12152
+  | .ewmaOracle => 77712
+  | .matcher => 12728
   | .limitMatcher => 22296
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "7b8f722ea817bba0c5a86654fdd833fb6504eb9b49d7c4324233d997f49e88e0"
+  | .core => "f0b7160b98aea0e598254f374ea9b62375172c23a7319c5be549d8c50f800451"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
-  | .insuranceModule => "e1f23adfad89d0babf712853401b4471dc9e4d52b8ca03c30aec0e54db95964f"
-  | .rewardModule => "cc861695513c5fe6db1a8be2cd844d9c61c6bb6108f7b8d6e084f3f02080bb16"
-  | .governanceModule => "f9b710230c6c4cc484bfc2b44d6ed23648033b9469997e3115bb6a718aaf04f3"
-  | .incentivesModule => "37d9b9e313260f3a5f2b4255dc89e554632f1dc07268fc4f1cd1f8419c948963"
+  | .insuranceModule => "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
+  | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"
+  | .governanceModule => "49699283189b493a3f52c0b4319082b1f50d8fd70f739ded7e5ac138aaa6a346"
+  | .incentivesModule => "958846372bac6e3b8abc10b4ea2fceaefd5f1915712e1151cc76cfbdd9d5fc46"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
   | .oracleAmmMatcher => "767549734d3f9ecfc237cc0936a9c65d2fc69ec99903e1e779cf34cc4e068636"
-  | .ewmaOracle => "663523d5b0b81f6eff5dc932885dcfec6fe3580dde402be1536d10b9399d1649"
-  | .matcher => "5a29230225059d291fa97180012ebd263a885ae7937ce6b0505461ad834c4426"
+  | .ewmaOracle => "ff25bdd365230111532bd9efd219aef9259e3ea30d05f7bd57a83ee9940d301d"
+  | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
   | .limitMatcher => "8d988dc79ca1c371a599259597b7e3001ba3a119e2d09f99ad0cfd5f1f13f458"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 

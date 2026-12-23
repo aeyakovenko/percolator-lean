@@ -2063,7 +2063,7 @@ inductive InsExitStep (P : AgavePolicy) (pid core : Pubkey)
   | close {c : Chain} {receipt owner : Pubkey} {q : QueueShape} {sg : List Pubkey} {ix : ByteArray}
       (S : StrictInput.Prefix 2 c (cancelMetas receipt owner q) sg ix pid)
       (tag : byteArrayRead ix 0 = 3)
-      (closeOk : ∃ fs, closeAction.eval (closeInput c pid receipt owner sg ix q) 0 = .ok fs)
+      (closeOk : closeAction.eval (closeInput c pid receipt owner sg ix q) 0 = .ok ())
       (hPidTok : pid ≠ splTokenProgId) :
       InsExitStep P pid core reg d fb caller stack linked .close c
         (executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg ix)
@@ -2569,8 +2569,7 @@ private theorem paid_withdraw_and_close_step
     exact base.recAuth
   refine ⟨hTr4, hPoolSh, hRecShZero, hMktCash, hDexTot, hDexVb, hVAmt, hDAmt, hDAmtNat, hFundedPaid, hProt, ?_⟩
   intro qClose sgC ixC SC tagC hLenC hNeRO hWrRC hWrOC hAuthC hNoOvC
-  have hCloseOk : ∃ fs, closeAction.eval (closeInput cPaid pid receipt owner sgC ixC qClose) 0 = .ok fs := by
-    refine ⟨closeWrites.words, ?_⟩
+  have hCloseOk : closeAction.eval (closeInput cPaid pid receipt owner sgC ixC qClose) 0 = .ok () := by
     unfold Query.Close.eval closeAction
     have hNotLt : ¬ ixC.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLenC
     have hNotLt' : ¬ (closeInput cPaid pid receipt owner sgC ixC qClose).ix.size < (1 : UInt64).toNat := hNotLt
@@ -2653,6 +2652,7 @@ theorem cancel_request_withdraw_close_trace
     (signed : P.Signed sg1) (auth : owner ∈ sg1) (tagCancel : byteArrayRead ixCancel 0 = 5)
     (R : RequestReady c pid pool receipt owner mkt ixReq0)
     (hPidTok : pid ≠ splTokenProgId) (initial : LedgerFunds c)
+    (asked : (recOf c receipt).pending ≠ 0) (ac : qCancel.extra = []) (ar : qReq.extra = [])
     (wc : qCancel.receipt = true) (wr : qReq.receipt = true) :
     ∃ (cReq cMature : Chain),
       InsExitTrace P pid core reg d fb caller stack linked [.cancel, .request, .tick] c cMature ∧
@@ -2709,7 +2709,8 @@ theorem cancel_request_withdraw_close_trace
           cClose.accts owner = some { cPaid.acctOrEmpty owner with
             lamports := (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports } ∧
           LedgerFunds cClose := by
-  rcases ins_buf_cancel_and_rerequest_exists (P := P) S1 S2 fc fr signed auth tagCancel R wc wr with
+  rcases ins_buf_cancel_and_rerequest_exists (P := P) S1 S2 fc fr signed auth tagCancel R asked ac ar wc
+      wr with
     ⟨t1, t2, step1, S2', R1, _, step2, hRec2⟩
   have hStep1 : InsExitStep P pid core reg d fb caller stack linked .cancel c
       (commitTx c (cancelMetas receipt owner qCancel) sg1 t1) :=
@@ -2833,7 +2834,7 @@ theorem reaped_market_withdraw_close_trace
   refine ⟨hTr1, hSh1, hLedger1, ?_⟩
   intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
   obtain ⟨hSucc2, hReap2, hRent2, hLedger2⟩ := hClose S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
-  have hCloseOk2 : ∃ fs, closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok fs :=
+  have hCloseOk2 : closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok () :=
     (Query.Close.enabled closeAction close_layout (c := c1) (ms := cancelMetas receipt owner q)
       (sg := sg2) (ix := ix2) (pid := pid) (closeIndex q) 0).mp ((close_refines S2 tag2).1.mp hSucc2)
   have hStep2 : InsExitStep P pid core reg d fb caller stack linked .close c1

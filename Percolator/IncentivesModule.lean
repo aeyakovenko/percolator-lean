@@ -97,13 +97,13 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   checkRec cfg progId IncentiveConfig.size 0
   unroll_handler [Percolator.Incentives.Impl.initCfgPermQ]
     (Percolator.Incentives.Impl.initCfgPermQ.run
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 cfg) ix progId))
   AccountView.requireNonDup tokProg IErr.badParams
   checkTokenProg tokProg
   checkSplMint mint tokProg
   let a ← unroll_handler [Percolator.Incentives.Impl.initArgsQ]
     (Percolator.Incentives.Impl.initArgsQ.run
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg mint, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg mint) ix progId))
   let buf ← derivePda TAG_INC_MINT (AccountView.keyPtr cfg) (AccountView.keyPtr cfg) 0 progId
   SolanaM.require (← pubkeyEq (AccountView.dataPtr mint + 4) (buf + 72)) IErr.authMismatch
   let bump ← loadU8 buf 4
@@ -364,7 +364,7 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   SolanaM.require (n >= 3 && ix.len >= 74) Err.invalidInstructionData
   let (payer, record, sysProg) ← allocAccounts input
   let (kind, lamports) ← Percolator.Incentives.Impl.allocArgsQ.run
-    ⟨LeanSVM.Verify.DslBranch.vec1 payer, ix, progId⟩
+    (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 payer) ix progId)
   let tag := if kind == 0 then TAG_INC_POOL else if kind == 1 then TAG_INC_CHK
     else if kind == 2 then TAG_INC_APPLIED else TAG_INC_TARGET
   let size := if kind == 0 then EpochPool.size else if kind == 1 then ReceiptCheckpoint.size
@@ -384,7 +384,7 @@ def handleAllocRecord (input : Ptr) : SolanaM Unit := do
     Data: `[6, forfeit]`. See `closeCheckpoint`. -/
 def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit :=
   unroll_entry [closeCheckpoint, VerifiedCloseHandlerSilent.entry, VerifiedCloseHandlerSilent.run,
-      VerifiedCloseHandlerSilent.tailSilent]
+      LeanSVM.Verify.Query.Close.release]
     (closeCheckpoint.entry getClockSlot IErr.badParams input)
 
 /-- Op 7 (`CloseAppliedProposal`). Accounts: `cfg`, `prop`, `applied` (writable), `dest` (writable).

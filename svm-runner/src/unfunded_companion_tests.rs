@@ -225,6 +225,7 @@ fn oracle_adapter_and_amm_context_need_lamports() {
     let market_id = read_u64(&e.svm, &market, MKT_MARKET_ID);
     let mut data = vec![0u8; 60];
     data[1] = bump;
+    data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
     data[2] = 1;
     data[4..12].copy_from_slice(&60u64.to_le_bytes());
     data[12..20].copy_from_slice(&100u64.to_le_bytes());
@@ -264,7 +265,7 @@ fn ewma_config_needs_lamports() {
     let admin = e.admin.insecure_clone();
     let feed = pyth_feed(&mut e);
     let cfg = Keypair::new();
-    let (oracle, bump) = Address::find_program_address(&[b"ewo", cfg.pubkey().as_ref()], &ewma);
+    let (oracle, bump) = Address::find_program_address(&[b"ewma", cfg.pubkey().as_ref()], &ewma);
     let market = create_prog_acc(&mut e.svm, &core, MKT_SIZE);
     let create = ix_create_market_with_reward(core, dex, market, mint, oracle, admin.pubkey(),
         100 * POS_SCALE, 10, 50, pack_funding_cfg(0, 500, 50, 1000), 5000, 4500, 50, 25, 500,
@@ -272,6 +273,7 @@ fn ewma_config_needs_lamports() {
     send_ok(&mut e.svm, create, &e.payer, &[&e.payer, &admin]);
     let mut data = vec![0u8; 104];
     data[1] = bump;
+    data[5..7].copy_from_slice(&300u16.to_le_bytes()); // after-hours band
     data[3] = 1;
     data[4] = 1;
     for (off, value) in [

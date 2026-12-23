@@ -15,7 +15,7 @@ open LeanSVM.Verify LeanSVM.Verify.SymExec LeanSVM.Verify.MathSpecs LeanSVM.Veri
 open Percolator.Core.Kernels Percolator.Core.TradeAndLiqOps
 open Percolator.Core.Impl
 open LeanSVM.Verify.DslTrailAndMatcher (checkMatcher checkMatcher_ok_iff withPrefixWithDup_ok
-  invokeMatcher matcherMetas matcherInfos MatcherCpiSetup OutsideMatcherCtx matcherCpi_frame
+  sendMatcher matcherMetas matcherInfos MatcherCpiSetup OutsideMatcherCtx matcherCpi_frame
   ResolvedSlotOk)
 open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCoreWaveHandlers
 open Percolator.Verify.PromiseCoreWaveHandlersTrade Percolator.Verify.PromiseCoreWaveHandlersTradeCore
@@ -337,11 +337,11 @@ private theorem checkMatcher_ok_step (matcherProg matcherCtx : AccountView) (pid
   exact ⟨⟨fun _ _ => rfl, Nat.le_refl _, rfl⟩, by simp [StackStep], rfl, h1, h2, h3⟩
 
 theorem invokeMatcher1Dsl_eq_dsl (prog ctx req len : Ptr) :
-    invokeMatcher1Dsl prog ctx req len = invokeMatcher 112 prog ctx [] { ptr := req, len := len } := rfl
+    invokeMatcher1Dsl prog ctx req len = sendMatcher 112 prog ctx [] { ptr := req, len := len } := rfl
 
 theorem invokeMatcher3Dsl_eq_dsl (prog ctx extra lp req len : Ptr) :
     invokeMatcher3Dsl prog ctx extra lp req len =
-      invokeMatcher 256 prog ctx [extra, lp] { ptr := req, len := len } := rfl
+      sendMatcher 256 prog ctx [extra, lp] { ptr := req, len := len } := rfl
 
 open LeanSVM.Verify.CpiInvokeAuto in
 theorem invokeMatcher_not_spl {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
@@ -352,7 +352,7 @@ theorem invokeMatcher_not_spl {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : C
     (hHdrs : ∀ a ∈ matcherInfos ctx roAccs, ACC_MEM_LO.toNat ≤ a.toNat ∧ a.toNat + 88 ≤ 2 ^ 64)
     (reqLo : u.stackSp.toNat ≤ req.toNat) (tag : u.mem req = 2) (hLen : 1 ≤ len.toNat)
     (keyLo : u.stackSp.toNat ≤ prog.keyPtr.toNat) (keyNw : prog.keyPtr.toNat + 32 ≤ 2 ^ 64)
-    (run : invokeMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
+    (run : sendMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
     readPubkey u prog.keyPtr ≠ splTokenProgId := fun spl => by
   obtain ⟨v, _, wire, res, _⟩ := CpiInvokeAuto.invokeSigned_spec hAl hFit hRoom hHdrs run
   have hSuc := res.success
@@ -491,7 +491,7 @@ theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol 
       (MatcherCtxZeroAtExit pid hCpi ∧
         ∃ j, j < (u.readU64 (ctx + ABI.accDataLenOffset)).toNat ∧
           t.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0))
-    (run : invokeMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
+    (run : sendMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
     AccMemUnchanged u t (AccountView.ownerPtr ctx) 32 := by
   have ⟨hAl, hFit, hRoom, hHdrs, hRoDistinct⟩ := hSetup
   obtain ⟨v, _, wire, res, _⟩ := CpiInvokeAuto.invokeSigned_spec hAl hFit hRoom hHdrs run
@@ -694,7 +694,7 @@ theorem invokeMatcher_bundle_frame {c : AccountDb} {metas : List TxAccMeta} {sg 
     (hSetup : MatcherCpiSetup sP reserve (b.slotPtr 5) roAccs)
     (hHdr5 : AccMemUnchanged b.sPre sP (b.slotPtr 5) 88)
     (hSpLo : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat)
-    (hRun : invokeMatcher reserve prog (b.slotPtr 5) roAccs ⟨req, len⟩ sP = .ok () sC) :
+    (hRun : sendMatcher reserve prog (b.slotPtr 5) roAccs ⟨req, len⟩ sP = .ok () sC) :
     StackStep sP sC reserve.toNat ∧
     (∀ x : Ptr, sP.stackSp.toNat ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → sC.mem x = sP.mem x) ∧
     MemStackOr sP sC (b.inDirtySlots [5]) ∧

@@ -1,0 +1,95 @@
+import LeanSVM.Verify.WitnessAuto
+import LeanSVM.Verify.CryptoPda
+import Percolator.Reward.Proofs.SettleEpochPromises
+
+/-!
+# Percolator.Reward.Proofs.SettleEpochWitness
+
+Op 3 `SettleEpoch`: an epoch with no bids settles, and one with bids settles with a `Burn`.
+-/
+set_option autoImplicit false
+
+namespace Percolator.Reward.Proofs.SettleEpoch
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
+open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.SettleEpoch
+
+abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
+abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
+abbrev wEpoch : Pubkey := ⟨20, 21, 22, 23⟩
+abbrev wAuthority : Pubkey := ⟨50, 51, 52, 53⟩
+abbrev wEscrow : Pubkey := ⟨60, 61, 62, 63⟩
+abbrev wMint : Pubkey := ⟨70, 71, 72, 73⟩
+
+/-- A reward with epoch 1 open for a pot of 100, at one token per quote. -/
+def configData : ByteArray :=
+  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [255, 0, 6, 6] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
+    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ List.replicate 32 0 ++ pubkeyToBytes wEpoch ++
+    u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
+    u64ToLeBytes 0 ++ List.replicate 32 0⟩⟩
+
+/-- Epoch 1: pot 100, reserve bid 100, no bids, over since slot 10. -/
+def epochData : ByteArray :=
+  ⟨⟨u32ToLeBytes MAGIC_EPOCH ++ [0, 0, 0, 0] ++ pubkeyToBytes wConfig ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
+    u64ToLeBytes 100 ++ u64ToLeBytes 0 ++ List.replicate 8 0 ++ u64ToLeBytes 1 ++ u64ToLeBytes 10 ++
+    List.replicate 16 0⟩⟩
+
+def chain : Chain :=
+  WitnessAuto.mkChain 60
+    [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, epochData, false⟩,
+     ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩,
+     ⟨wEscrow, splTokenProgId, 1000, ⟨⟨List.replicate 165 0⟩⟩, false⟩,
+     ⟨wMint, splTokenProgId, 1000, ByteArray.empty, false⟩]
+
+def metas : List TxAccMeta :=
+  [⟨wConfig, true⟩, ⟨wEpoch, true⟩, ⟨wAuthority, false⟩, ⟨wEscrow, true⟩, ⟨wMint, true⟩, ⟨splTokenProgId, false⟩]
+
+def settleIx : ByteArray := ⟨⟨[3]⟩⟩
+
+theorem fits : AgaveTxBounds chain metas [] settleIx := by
+  unfold AgaveTxBounds
+  decide +kernel
+
+def attempt : Call :=
+  { c := chain, pid := wPid, sg := [], ix := settleIx, cpi := defaultCpiHandler
+    config := ⟨wConfig, true⟩, epoch := ⟨wEpoch, true⟩, authority := ⟨wAuthority, false⟩, escrow := ⟨wEscrow, true⟩
+    mint := ⟨wMint, true⟩, token := ⟨splTokenProgId, false⟩
+    rest := [], fits, isSettle := by decide +kernel
+    rules := defaultCpiHandler_satisfies_cpiPolicyNested wPid }
+
+/-- The epoch settles: the bidders are owed nothing, and there is no call. -/
+theorem settles : attempt.ok ∧ attempt.pot = 100 ∧ attempt.bids = 0 ∧ attempt.paid = 0 := by
+  unfold Call.ok
+  decide +kernel
+
+/-- The reward authority of `wConfig` with bump 253. -/
+def wPda : Pubkey :=
+  createProgramAddress (u32ToLeBytes TAG_REW_AUTH ++ pubkeyToBytes wConfig ++ [253]) wPid
+
+/-- The same epoch with 100 tokens bid, which the escrow holds. -/
+def bidChain : Chain :=
+  WitnessAuto.mkChain 60
+    [⟨wConfig, wPid, 1000, ⟨⟨configData.data.toList.set 4 253⟩⟩, false⟩,
+     ⟨wEpoch, wPid, 1000, ⟨⟨epochData.data.toList.take 64 ++ u64ToLeBytes 100 ++ epochData.data.toList.drop 72⟩⟩,
+       false⟩,
+     ⟨wPda, Pubkey.zero, 0, ByteArray.empty, false⟩,
+     ⟨wEscrow, splTokenProgId, 1000, ⟨⟨pubkeyToBytes wMint ++ pubkeyToBytes wPda ++ u64ToLeBytes 100 ++
+       List.replicate 36 0 ++ [1] ++ List.replicate 56 0⟩⟩, false⟩,
+     ⟨wMint, splTokenProgId, 1000, ⟨⟨List.replicate 36 0 ++ u64ToLeBytes 100 ++ [6, 1] ++ List.replicate 36 0⟩⟩,
+       false⟩]
+
+def bidMetas : List TxAccMeta := metas.set 2 ⟨wPda, false⟩
+
+theorem bidFits : AgaveTxBounds bidChain bidMetas [] settleIx := by
+  unfold AgaveTxBounds
+  decide +kernel
+
+def burning : Call :=
+  { attempt with c := bidChain, authority := ⟨wPda, false⟩, fits := bidFits }
+
+/-- Half of the pot is owed to the bidders, and there is one call. -/
+theorem burns : burning.ok ∧ burning.bids = 100 ∧ burning.paid = 50 ∧ burning.calls.length = 1 := by
+  unfold Call.ok Call.calls
+  decide +kernel
+
+end Percolator.Reward.Proofs.SettleEpoch

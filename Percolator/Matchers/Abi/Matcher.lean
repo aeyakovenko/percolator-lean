@@ -37,7 +37,8 @@ def mkOtherAcct : ChainAcct :=
 def initPropIx (paused : UInt8 := 0) (halfSp impact maxFill mid0 : UInt64 := 100) : ByteArray :=
   ⟨#[0, paused, 1, 0] ++
     (u64ToLeBytes halfSp).toArray ++ (u64ToLeBytes impact).toArray ++
-    (u64ToLeBytes maxFill).toArray ++ (u64ToLeBytes mid0).toArray⟩
+    (u64ToLeBytes maxFill).toArray ++ (u64ToLeBytes mid0).toArray ++
+    (List.replicate 56 0).toArray⟩
 
 def updatePropIx (paused : UInt8) (halfSp impact maxFill : UInt64) : ByteArray :=
   ⟨#[1, paused, 0, 0] ++

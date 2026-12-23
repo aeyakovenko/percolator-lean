@@ -165,8 +165,9 @@ def Op4ApplyGovProposal : Prop :=
 
 /-- Op 6 (`CloseReceiptCheckpoint`). A close is signed by the receipt owner, happens only once claims are open,
     and drops an unclaimed score only on an explicit forfeit. The record disappears, its rent goes to the owner
-    and nothing else changes. Other signers, early closes and `chk = owner` are rejected. Last, a successful
-    close leaves the record marked dead, so later instructions of the same transaction cannot use it. -/
+    and nothing else changes. Other signers, early closes and `chk = owner` are rejected. Last, right after
+    a successful close the address holds nothing: no lamports, no data, and it belongs to the System program. So later
+    instructions of the same transaction find no record there. -/
 def Op6CloseReceiptCheckpoint : Prop :=
   (∀ c pid cfg chk owner rest sg ix,
     let ms := cfg :: chk :: owner :: rest
@@ -198,7 +199,8 @@ def Op6CloseReceiptCheckpoint : Prop :=
     let ms := cfg :: chk :: owner :: rest
     LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
     IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post →
-    post.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = IncentivesModule.DEAD_MAGIC)
+    let gone := (commitIx c ms sg post).acctOrEmpty chk.key
+    gone.lamports = 0 ∧ gone.data.size = 0 ∧ gone.owner = systemProgId)
 
 /-- Op 7 (`CloseAppliedProposal`): post-deadline rent drain + frame + reject + `AgaveTxBounds` alias reject. -/
 def Op7CloseAppliedProposal : Prop :=

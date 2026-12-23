@@ -83,7 +83,7 @@ structure InitArgs where
   IncentiveConfig.copy_govRealm cData (ix.ptr + 81)
   unroll_post_stage [initCfgCommit, initCfgWrites]
     ((initCfgCommit a nowSlot).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 cfg) ix progId))
   IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)
 
 /-- Genesis target words: immediately active weight, index and no pending change. -/
@@ -116,7 +116,7 @@ structure InitArgs where
   IncentiveTarget.copy_receiptProgram tData (ixEntry + 33)
   unroll_post_stage [genesisTargetCommit, genesisTargetWrites]
     ((genesisTargetCommit weight idx).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 target, ⟨ixEntry, 73⟩, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 target) ⟨ixEntry, 73⟩ progId))
 
 /-- Op 5 arguments: the record kind and the rent to fund. -/
 @[inline] def allocArgsQ : Query (Fin 1) 0 (UInt8 × UInt64) := do

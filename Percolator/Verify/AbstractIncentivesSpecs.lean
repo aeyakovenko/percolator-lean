@@ -2,6 +2,7 @@ import Percolator.Verify.AbstractGovernanceSpecs
 import Percolator.Incentives.Proofs.IncentivesDslEq
 import Percolator.PercolatorVault
 import Percolator.InsuranceModule
+import Percolator.Verify.ClosedAccount
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SvmPeel
 open Percolator Percolator.GovernanceModule Percolator.IncentivesModule Percolator.Verify.AbstractGovernanceSpecs
@@ -937,8 +938,8 @@ private theorem parsePrefix3_ok {input next next1 next2 after : Ptr} {s : SvmSta
     (c1 : nextCursor next s = .ok next1 s) (d2 : AccountView.requireNonDup next1 err s = .ok () s)
     (c2 : nextCursor next1 s = .ok next2 s) (skip : skipAccounts next2 (s.readU64 input - 3) s = .ok after s) :
     VerifiedHandler.parsePrefixStrict 3 input err s = .ok
-      ⟨Fin.cases (firstAccount input) (Fin.cases next (Fin.cases next1 Fin.elim0)),
-        ⟨after + 8, s.readU64 after⟩, after + 8 + s.readU64 after⟩ s := by
+      (Query.Cursor.fixed (Fin.cases (firstAccount input) (Fin.cases next (Fin.cases next1 Fin.elim0)))
+        ⟨after + 8, s.readU64 after⟩ (after + 8 + s.readU64 after)) s := by
   have num : numAccounts input s = .ok (s.readU64 input) s := rfl
   have len : rawLoadU64 after s = .ok (s.readU64 after) s := rfl
   have count' : decide (s.readU64 input ≥ UInt64.ofNat 3) = true := decide_eq_true count
@@ -948,8 +949,8 @@ private theorem parsePrefix3_ok {input next next1 next2 after : Ptr} {s : SvmSta
   simp only [skip', len]
 open Percolator.Incentives.Impl.CloseCheckpoint in
 /-- Op 6 on any input: only the signing receipt owner closes a checkpoint, only once claims are open for its last
-    epoch, and an unclaimed score needs the forfeit byte. The close then writes exactly three words: the dead marker,
-    the owner's balance plus the checkpoint's whole balance, and a zero checkpoint balance. -/
+    epoch, and an unclaimed score needs the forfeit byte. The owner gets the checkpoint's whole balance, and the
+    checkpoint is left with no lamports, no data and the System program as its owner. Nothing else is written. -/
 theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseReceiptCheckpoint input s = .ok () s') :
@@ -964,9 +965,8 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input :
       let ownerLamports := cur.slot owner + ABI.accLamportsOffset
       let chkLamports := cur.slot checkpoint + ABI.accLamportsOffset
       (clk.readU64 ownerLamports).toNat + (clk.readU64 chkLamports).toNat < 2 ^ 64 ∧
-      s' = ((clk.writeU64 (dataPtr (cur.slot checkpoint) + ReceiptCheckpoint.magicOff)
-        IncentivesModule.DEAD_MAGIC.toUInt64).writeU64
-        ownerLamports (clk.readU64 ownerLamports + clk.readU64 chkLamports)).writeU64 chkLamports 0 := by
+      s' = HandlerContract.Contract.closedState (cur.slot checkpoint) (cur.slot owner)
+        (clk.readU64 ownerLamports + clk.readU64 chkLamports) clk := by
   unfold handleCloseReceiptCheckpoint DslEvent.verifiedBody at h
   simp only [Query.argByteAt, Incentives.Impl.claimOpenScalar, Incentives.Impl.scalarMul, Query.Scalar.add,
     Query.Scalar.run_bind, Query.Scalar.run_pure] at h
@@ -975,8 +975,9 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_once_claims_open (input :
   refine ⟨_, _, parsePrefix3_ok hreq hrequireNonDup hcursor hrequireNonDup_1 hcursor_1 hrequireNonDup_2 hcursor_2
     hskipAccounts, hgetClockSlot, UInt64.le_iff_toNat_le.mp hreq_1, hreq_12, hreq_14, hreq_15,
     claimOpenSlot_toNat hmul hadd hadd_1 hadd_2 ▸ UInt64.le_iff_toNat_le.mp hreq_17, or_assoc.mp hreq_16, hadd_3, ?_⟩
-  subst hs₂ hs₃
-  exact hs₄
+  subst hs₂ hs₃ hs₄ hs₅ hs₆ hs₇
+  simp only [hs₈, HandlerContract.Contract.closedState, writePubkey, u64_add_assoc]
+  rfl
 theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
     (inputClose inputSub : Ptr) (sClose sClose' sSub sSub' : SvmState)
     (hLoClose : 41 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)

@@ -14,6 +14,16 @@ open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
 
 /-! ### Section 0: Shared Byte-Level `memReadPubkey` Equality Helper -/
 
+theorem acct_some_of_owner_ne_zero {c : Chain} {pid k : Pubkey}
+    (hPidNz : pid ≠ Pubkey.zero) (hOwn : (c.acctOrEmpty k).owner = pid) :
+    ∃ a, c.accts k = some a ∧ c.acctOrEmpty k = a := by
+  unfold Chain.acctOrEmpty at hOwn ⊢
+  cases h : c.accts k with
+  | none =>
+    rw [h] at hOwn
+    exact absurd hOwn.symm hPidNz
+  | some a => exact ⟨a, rfl, rfl⟩
+
 theorem memReadPubkey_eq_of_mem_bytes {s1 s2 : SvmState} {p : Ptr}
     (h : ∀ k : Nat, k < 32 → s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) :
     memReadPubkey s1.mem p = memReadPubkey s2.mem p := by
@@ -226,21 +236,6 @@ theorem ro_checkTokenOr2022 (a : AccountView) (e : UInt64) :
   unfold LeanSVM.Token2022.checkTokenOr2022ProgWithErr
   exact ro_bind (ro_keyIsSplToken _) fun _ =>
     ro_bind (ro_keyIsToken2022 _) fun _ => ro_require _ _
-
-theorem ro_requireMarketId (pData mData : Ptr) : ReadOnly (requireMarketId pData mData) := by
-  unfold requireMarketId
-  exact ro_bind (ro_loadU64 _ _) fun _ => ro_bind (ro_loadU64 _ _) fun _ => ro_require _ _
-
-theorem ro_depositNav (kind : UInt8) (mData : Ptr) : ReadOnly (depositNav kind mData) := by
-  unfold depositNav
-  exact ro_cond _
-    (fun _ => ro_bind (ro_loadU64 _ _) fun _ => ro_bind (ro_loadU64 _ _) fun _ =>
-      ro_bind (ro_require _ _) fun _ => ro_pure _)
-    (fun _ => ro_loadU64 _ _)
-
-theorem ro_depositMintShares (kind : UInt8) (mData a t n : UInt64) :
-    ReadOnly (depositMintShares kind mData a t n) :=
-  ro_mulDiv64 a t n
 
 theorem ro_peekPoolKind (input : Ptr) : ReadOnly (peekPoolKind input) := by
   unfold peekPoolKind

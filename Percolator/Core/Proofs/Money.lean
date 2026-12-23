@@ -7,15 +7,15 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core.Audit
 variable {c c' : Chain} {pid dex vault k : Pubkey}
 
 theorem tokens_eq (h : (c.acctOrEmpty k).owner = splTokenProgId ∨ (c.acctOrEmpty k).owner = splToken2022ProgId) :
-    tokens c k = (c.acctOrEmpty k).splAmount.toNat := if_pos h
+    tokens c k = (c.acctOrEmpty k).splAmount.toNat := ite_eq_left h
 
 /-- By its size the account is no market and no portfolio. -/
 theorem recorded_size (h : (c.acctOrEmpty k).data.size ≠ Market.size.toNat)
     (h' : (c.acctOrEmpty k).data.size ≠ PflOff.size.toNat) : recorded c pid dex k = 0 :=
-  (if_neg fun m => h m.2.1).trans (if_neg fun p => h' p.2.1)
+  (ite_eq_right fun m => h m.2.1).trans (ite_eq_right fun p => h' p.2.1)
 
 theorem recorded_owner (h : (c.acctOrEmpty k).owner ≠ pid) : recorded c pid dex k = 0 :=
-  (if_neg fun m => h m.1).trans (if_neg fun p => h p.1)
+  (ite_eq_right fun m => h m.1).trans (ite_eq_right fun p => h p.1)
 
 /-- What a market records, for its own dex and for any other. -/
 theorem recorded_market {dx : Pubkey} (h : IsMarket c pid dex k) : recorded c pid dx k =
@@ -23,18 +23,19 @@ theorem recorded_market {dx : Pubkey} (h : IsMarket c pid dex k) : recorded c pi
       (marketRec c k).rewardAccrued.toNat + (marketRec c k).buffer.toNat else 0 := by
   by_cases e : dex = dx
   · subst e
-    exact (if_pos h).trans (if_pos rfl).symm
-  · refine ((if_neg fun m => e (h.2.2.2.symm.trans m.2.2.2)).trans (if_neg fun p => ?_)).trans (if_neg e).symm
+    exact (ite_eq_left h).trans (ite_eq_left rfl).symm
+  · refine ((ite_eq_right fun m => e (h.2.2.2.symm.trans m.2.2.2)).trans (ite_eq_right fun p => ?_)).trans
+      (ite_eq_right e).symm
     exact absurd (h.2.1.symm.trans p.2.1) (by decide)
 
 /-- What a portfolio records, for its own dex and for any other. -/
 theorem recorded_portfolio {dx : Pubkey} (h : IsPortfolio c pid dex k) : recorded c pid dx k =
     if dex = dx then (portfolioRec c k).capital.toNat + (portfolioRec c k).totalLockedMm.toNat else 0 := by
-  refine (if_neg fun m => absurd (h.2.1.symm.trans m.2.1) (by decide)).trans ?_
+  refine (ite_eq_right fun m => absurd (h.2.1.symm.trans m.2.1) (by decide)).trans ?_
   by_cases e : dex = dx
   · subst e
-    exact (if_pos h).trans (if_pos rfl).symm
-  · exact (if_neg fun p => e (h.2.2.2.symm.trans p.2.2.2)).trans (if_neg e).symm
+    exact (ite_eq_left h).trans (ite_eq_left rfl).symm
+  · exact (ite_eq_right fun p => e (h.2.2.2.symm.trans p.2.2.2)).trans (ite_eq_right e).symm
 
 /-- The same account records the same. -/
 theorem recorded_same (h : c'.acctOrEmpty k = c.acctOrEmpty k) : recorded c' pid dex k = recorded c pid dex k := by

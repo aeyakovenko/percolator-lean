@@ -57,7 +57,8 @@ theorem insLive_requeue : InsRequeueReady insPid insPoolKey insReceiptKey insOwn
     funded := insLive_funded
     auth := by decide
     writable := rfl
-    request := insLive_ready }
+    request := insLive_ready
+    alone := rfl }
 
 /-- **A live Insurance request** succeeds through real dispatch and writes exit cap 40 to the receipt. -/
 theorem ins_requestWithdraw_live_witness :
@@ -66,13 +67,10 @@ theorem ins_requestWithdraw_live_witness :
         insReceiptKey).exitCap = 40 := by
   have S := insLive_requeue.setup
   have idle : (recOf insLiveChain insReceiptKey).pending = 0 := by decide +kernel
-  have hIn := insReq_input insLiveChain insPid ⟨insPoolKey, false⟩ ⟨insReceiptKey, true⟩ ⟨insOwnerKey, false⟩
-    ⟨insMktKey, false⟩ [] [insOwnerKey] (requestWithdrawIx 40) S.lenLe
-  have hE := price (q := {}) (sg := [insOwnerKey]) S.toStrict insLive_ready (by decide) idle (by decide +kernel)
+  obtain ⟨_, eval⟩ := price (q := {}) (sg := [insOwnerKey]) S.toStrict.bounds insLive_ready (by decide) idle
+    (by decide +kernel)
   have en : InsRequestEnabled (Query.inputs insLiveChain insLiveMetas [insOwnerKey] (requestWithdrawIx 40) insPid
-      (prefixIndex 4 S.lenLe)) insLiveChain :=
-    ⟨_, (congrArg (fun y => (requestAction (poolOf insLiveChain insPoolKey).kind).eval y insLiveChain.slot)
-      hIn).trans hE⟩
+      (prefixIndex 4 S.lenLe)) ⟨insPid, insLiveMetas, [insOwnerKey]⟩ insLiveChain := ⟨rfl, _, eval⟩
   have main := insRequest_exitStep.1 insLiveChain insPid insLiveMetas [insOwnerKey] (requestWithdrawIx 40) S
     (by decide) (by decide +kernel) trivial
   refine ⟨main.1.mpr ⟨en, trivial⟩, ?_⟩

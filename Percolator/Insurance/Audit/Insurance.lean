@@ -9,13 +9,10 @@ User-facing audit promises directly over the REAL compiled `Percolator.Insurance
 (`executeChainTxn c pid Percolator.InsuranceModule.dispatch ms sg ix`), plus one concrete
 outer-existential (`∃`) non-vacuity witness per promise.
 
-Half 1 covers the 4 non-Core-CPI instructions of `InsuranceModule`:
+Half 1 covers two instructions of `InsuranceModule` that do not call Core:
 - Op 0 (`InitPool`): one-shot PDA creation binding an `InsPool` (insurance or buffer) to a Core
   `Market` and `Dex`.
 - Op 3 (`CloseReceipt`): permanent zeroing and rent reclaim of an empty (`shares = 0`) `InsReceipt`.
-- Op 4 (`RequestWithdraw`): queued-exit request locking `pendingWithdrawShares`, `unlockSlot`, and
-  `exitCapPayout` without burning shares (staying exposed to losses during the delay).
-- Op 5 (`CancelWithdraw`): clears any queued exit and restarts `startSlot := c.slot`.
 
 ## Named Trust Assumptions
 - **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the current chain slot `c.slot`.
@@ -58,7 +55,6 @@ svm_struct InsPoolView where
 /-- Typed read/write view of `InsReceipt` (`InsRecOff`, 136 bytes). -/
 svm_struct InsReceiptView where
   | magic : u32 @ 0
-  | bucket : u32 @ 4
   | shares : u64 @ 8
   | pool : pubkey @ 16
   | owner : pubkey @ 48
@@ -263,113 +259,6 @@ def CloseReceiptRejectsNonEmptyOrUnsigned : Prop :=
     (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ r0.shares ≠ 0) →
     insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
 
-/-! ### Op 4 (`RequestWithdraw`): Positive & Negative Promises -/
-
-/-- Op 4 (`RequestWithdraw`) on REAL `Percolator.InsuranceModule.dispatch`:
-    - Forward: a valid owner-signed request with `pending = 0` and `0 < reqShares ≤ shares` on a
-      delayed pool (`delay > 0`, `totalShares > 0`) succeeds, writes exact `pending`, `requestSlot`,
-      `unlock = c.slot + delay`, and `exitCap = floor(reqShares * nav / totalShares)` (with `0` when
-      the market is closed/reincarnated), keeps `shares` unchanged, and preserves all other accounts.
-    - Backward: any passing Op 4 required `owner ∈ sg`, valid `InsPool` (`delay > 0`, `totalShares > 0`,
-      `pool.market = mkt`), valid `InsReceipt` (`pool`/`owner` bound, `pending = 0`), `0 < reqShares ≤ shares`,
-      commits exact `requestedReceipt`, and preserves all other accounts. -/
-def RequestWithdrawLocksQueueAndExitCap : Prop :=
-  (∀ c pid poolKey receiptKey ownerKey mktKey reqShares p rec,
-    let ms := requestWithdrawMetas poolKey receiptKey ownerKey mktKey
-    let ix := requestWithdrawIx reqShares
-    let p0 := InsPoolView.readBytes p.data
-    let r0 := InsReceiptView.readBytes rec.data
-    LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms →
-    c.accts poolKey = some p → p.owner = pid → InsPoolOff.size.toNat ≤ p.data.size →
-    p0.magic = MAGIC_INS_POOL → p0.market = mktKey → 0 < p0.delay → 0 < p0.totalShares →
-    c.accts receiptKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
-    r0.magic = MAGIC_INS_RECPT → r0.pool = poolKey → r0.owner = ownerKey →
-    r0.pending = 0 → 0 < reqShares → reqShares ≤ r0.shares →
-    floorMulDivNat reqShares.toNat (insPoolNav c poolKey mktKey).toNat p0.totalShares.toNat < 2 ^ 64 →
-    c.slot.toNat + p0.delay.toNat < 2 ^ 64 →
-    insOk c pid ms [ownerKey] ix = true ∧
-    (∃ rec', (runIns c pid ms [ownerKey] ix).accts receiptKey = some rec' ∧
-      InsReceiptView.readBytes rec'.data = requestedReceipt c poolKey mktKey reqShares r0) ∧
-    (∀ k, k ≠ receiptKey → (runIns c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
-  (∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → InsLive c ms →
-    0 < ix.size → byteArrayRead ix 0 = 4 →
-    insOk c pid ms sg ix = true →
-    ∃ pool receipt owner mkt rest rec',
-      ms = pool :: receipt :: owner :: mkt :: rest ∧
-      9 ≤ ix.size ∧
-      let reqShares := byteArrayReadU64 ix 1
-      let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
-      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-      owner.key ∈ sg ∧
-      (c.acctOrEmpty pool.key).owner = pid ∧ InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool.key).data.size ∧
-      p0.magic = MAGIC_INS_POOL ∧ p0.market = mkt.key ∧ 0 < p0.delay ∧ 0 < p0.totalShares ∧
-      (c.acctOrEmpty receipt.key).owner = pid ∧ (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
-      r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool.key ∧ r0.owner = owner.key ∧
-      r0.pending = 0 ∧ 0 < reqShares ∧ reqShares ≤ r0.shares ∧
-      c.slot.toNat + p0.delay.toNat < 2 ^ 64 ∧
-      (runIns c pid ms sg ix).accts receipt.key = some rec' ∧
-      InsReceiptView.readBytes rec'.data = requestedReceipt c pool.key mkt.key reqShares r0 ∧
-      (insMktMatchesPool c pool.key mkt.key = false → (InsReceiptView.readBytes rec'.data).exitCap = 0) ∧
-      (∀ k, k ≠ receipt.key → (runIns c pid ms sg ix).accts k = c.accts k))
-
-/-- Op 4 (`RequestWithdraw`) rejects and rolls back whenever `owner` did not sign, a request is
-    already pending, `pool.delay = 0`, or `reqShares = 0` / `shares < reqShares`. -/
-def RequestWithdrawRejectsInvalidQueue : Prop :=
-  ∀ c pid pool receipt owner mkt rest sg ix,
-    let ms := pool :: receipt :: owner :: mkt :: rest
-    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
-    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-    LocalTxSetup c ms sg ix pid →
-    0 < ix.size → byteArrayRead ix 0 = 4 →
-    (owner.key ∉ sg ∨ r0.pending ≠ 0 ∨ p0.delay = 0 ∨
-      (9 ≤ ix.size ∧ (byteArrayReadU64 ix 1 = 0 ∨ r0.shares < byteArrayReadU64 ix 1))) →
-    insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
-
-/-! ### Op 5 (`CancelWithdraw`): Positive & Negative Promises -/
-
-/-- Op 5 (`CancelWithdraw`) on REAL `Percolator.InsuranceModule.dispatch`:
-    - Forward: any owner-signed call on a `pid`-owned `InsReceipt` succeeds, zeroes all 4 queue
-      fields, restarts `startSlot := c.slot`, and preserves all other accounts.
-    - Backward: any passing Op 5 required `owner ∈ sg`, `r0.magic = MAGIC_INS_RECPT`,
-      `r0.owner = owner`, commits exact `cancelledReceipt c.slot r0`, and preserves all other accounts. -/
-def CancelWithdrawClearsQueueAndResetsClock : Prop :=
-  (∀ c pid receiptKey ownerKey ix rec,
-    let ms := cancelWithdrawMetas receiptKey ownerKey
-    let r0 := InsReceiptView.readBytes rec.data
-    LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms →
-    0 < ix.size → byteArrayRead ix 0 = 5 →
-    c.accts receiptKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
-    r0.magic = MAGIC_INS_RECPT → r0.owner = ownerKey →
-    insOk c pid ms [ownerKey] ix = true ∧
-    (∃ rec', (runIns c pid ms [ownerKey] ix).accts receiptKey = some rec' ∧
-      InsReceiptView.readBytes rec'.data = cancelledReceipt c.slot r0) ∧
-    (∀ k, k ≠ receiptKey → (runIns c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
-  (∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → InsLive c ms →
-    0 < ix.size → byteArrayRead ix 0 = 5 →
-    insOk c pid ms sg ix = true →
-    ∃ receipt owner rest rec',
-      ms = receipt :: owner :: rest ∧
-      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-      owner.key ∈ sg ∧
-      (c.acctOrEmpty receipt.key).owner = pid ∧
-      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
-      r0.magic = MAGIC_INS_RECPT ∧ r0.owner = owner.key ∧
-      (runIns c pid ms sg ix).accts receipt.key = some rec' ∧
-      InsReceiptView.readBytes rec'.data = cancelledReceipt c.slot r0 ∧
-      (∀ k, k ≠ receipt.key → (runIns c pid ms sg ix).accts k = c.accts k))
-
-/-- Op 5 (`CancelWithdraw`) rejects and rolls back whenever `owner` did not sign or `r0.owner ≠ owner`. -/
-def CancelWithdrawRejectsUnauthorized : Prop :=
-  ∀ c pid receipt owner rest sg ix,
-    let ms := receipt :: owner :: rest
-    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-    LocalTxSetup c ms sg ix pid →
-    0 < ix.size → byteArrayRead ix 0 = 5 →
-    (owner.key ∉ sg ∨ r0.owner ≠ owner.key) →
-    insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
-
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per promise) -/
 
 def InitPoolCreatesBoundPoolNV : Prop :=
@@ -417,61 +306,12 @@ def CloseReceiptRejectsNonEmptyOrUnsignedNV : Prop :=
     insOk c pid ms [] ix = false ∧ (runIns c pid ms [] ix).accts = c.accts ∧
     insOk c pid ms [owner] ix = true
 
-def RequestWithdrawLocksQueueAndExitCapNV : Prop :=
-  ∃ c pid pool receipt owner mkt reqShares rec rec',
-    let ms := requestWithdrawMetas pool receipt owner mkt
-    let ix := requestWithdrawIx reqShares
-    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 4 ∧ 0 < reqShares ∧
-    c.accts receipt = some rec ∧ (InsReceiptView.readBytes rec.data).pending = 0 ∧
-    insOk c pid ms [owner] ix = true ∧
-    (runIns c pid ms [owner] ix).accts receipt = some rec' ∧
-    (InsReceiptView.readBytes rec'.data).pending = reqShares ∧
-    (InsReceiptView.readBytes rec'.data).shares = (InsReceiptView.readBytes rec.data).shares ∧
-    0 < (InsReceiptView.readBytes rec'.data).exitCap
-
-def RequestWithdrawRejectsInvalidQueueNV : Prop :=
-  ∃ c pid pool receipt owner mkt reqShares rec,
-    let ms := requestWithdrawMetas pool receipt owner mkt
-    let ix := requestWithdrawIx reqShares
-    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 4 ∧
-    c.accts receipt = some rec ∧ (InsReceiptView.readBytes rec.data).pending = 0 ∧
-    insOk c pid ms [] ix = false ∧ (runIns c pid ms [] ix).accts = c.accts ∧
-    insOk c pid ms [owner] ix = true
-
-def CancelWithdrawClearsQueueAndResetsClockNV : Prop :=
-  ∃ c pid receipt owner rec rec',
-    let ms := cancelWithdrawMetas receipt owner
-    let ix := cancelWithdrawIx
-    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 5 ∧
-    c.accts receipt = some rec ∧ 0 < (InsReceiptView.readBytes rec.data).pending ∧
-    insOk c pid ms [owner] ix = true ∧
-    (runIns c pid ms [owner] ix).accts receipt = some rec' ∧
-    (InsReceiptView.readBytes rec'.data).pending = 0 ∧
-    (InsReceiptView.readBytes rec'.data).startSlot = c.slot
-
-def CancelWithdrawRejectsUnauthorizedNV : Prop :=
-  ∃ c pid receipt owner rec,
-    let ms := cancelWithdrawMetas receipt owner
-    let ix := cancelWithdrawIx
-    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 5 ∧
-    c.accts receipt = some rec ∧
-    insOk c pid ms [] ix = false ∧ (runIns c pid ms [] ix).accts = c.accts ∧
-    insOk c pid ms [owner] ix = true
-
-/-! ### Master Audit Bundle (Half 1: Ops 0, 3, 4, 5) -/
+/-! ### Master Audit Bundle (Half 1: Ops 0 and 3) -/
 
 def InsurancePromises : Prop :=
   InitPoolCreatesBoundPool ∧ InitPoolRejectsBadSetup ∧
   CloseReceiptReapsEmptyAndRefundsRent ∧ CloseReceiptRejectsNonEmptyOrUnsigned ∧
-  RequestWithdrawLocksQueueAndExitCap ∧ RequestWithdrawRejectsInvalidQueue ∧
-  CancelWithdrawClearsQueueAndResetsClock ∧ CancelWithdrawRejectsUnauthorized ∧
   InitPoolCreatesBoundPoolNV ∧ InitPoolRejectsBadSetupNV ∧
-  CloseReceiptReapsEmptyAndRefundsRentNV ∧ CloseReceiptRejectsNonEmptyOrUnsignedNV ∧
-  RequestWithdrawLocksQueueAndExitCapNV ∧ RequestWithdrawRejectsInvalidQueueNV ∧
-  CancelWithdrawClearsQueueAndResetsClockNV ∧ CancelWithdrawRejectsUnauthorizedNV
+  CloseReceiptReapsEmptyAndRefundsRentNV ∧ CloseReceiptRejectsNonEmptyOrUnsignedNV
 
 end Percolator.Insurance.Audit

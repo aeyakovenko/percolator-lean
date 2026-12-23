@@ -193,9 +193,8 @@ def ProposalVetoedContract (pid realm : Pubkey) (a : ChainAcct) : Prop :=
 
 /-! ### 6. Canonical Account-Meta & Instruction-Data Builders -/
 
-def initRealmMetas (realm mint vault : Pubkey) (tokProg : Pubkey := splTokenProgId) :
-    List TxAccMeta :=
-  [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨tokProg, false⟩]
+def initRealmMetas (realm mint vault authority : Pubkey) : List TxAccMeta :=
+  [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨authority, false⟩]
 
 def initRealmIx (period : UInt64) : ByteArray :=
   ByteArray.mk (#[(0 : UInt8)] ++ LeanSVM.Svm.WitnessKit.u64ToLeBytes period)
@@ -236,8 +235,8 @@ def finalizeProposalMetas (prop realm mint : Pubkey) : List TxAccMeta :=
 
 def finalizeProposalIx : ByteArray := ByteArray.mk #[5]
 
-def closeVoteEscrowMetas (escrow owner dest : Pubkey) : List TxAccMeta :=
-  [⟨escrow, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
+def closeVoteEscrowMetas (escrow owner : Pubkey) : List TxAccMeta :=
+  [⟨escrow, true⟩, ⟨owner, true⟩]
 
 def closeVoteEscrowIx : ByteArray := ByteArray.mk #[7]
 

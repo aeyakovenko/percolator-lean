@@ -96,7 +96,6 @@ const INS_POOL_DELAY: usize = 152;
 const INS_POOL_MARKET_ID: usize = 160;
 const INS_REC_SIZE: usize = 136;
 const INS_REC_MAGIC: usize = 0;
-const INS_REC_BUCKET: usize = 4;
 const INS_REC_SHARES: usize = 8;
 const INS_REC_PENDING: usize = 88;
 const INS_REC_UNLOCK: usize = 96;
@@ -1049,7 +1048,7 @@ fn ix_init_prop_amm(
     allowed_markets: &[u64],
 ) -> Instruction {
     assert!(!allowed_markets.is_empty() && allowed_markets.len() <= MAX_LEGS);
-    let mut data = vec![0u8; 28 + allowed_markets.len() * 8];
+    let mut data = vec![0u8; 92]; // all eight market slots, unused ones zero
     data[0] = 0;
     data[1] = paused;
     data[2] = allowed_markets.len() as u8;
@@ -1825,7 +1824,7 @@ fn ix_ins_deposit_min_shares(
     let mut ix = ix_ins_deposit(
         ins_prog, pool, receipt, owner, dex, mkt, src_tok, mint, vault_pda, tok_prog, perc_prog, amount,
     );
-    ix.data.extend_from_slice(&min_shares.to_le_bytes());
+    ix.data[9..17].copy_from_slice(&min_shares.to_le_bytes());
     ix
 }
 
@@ -1854,13 +1853,26 @@ fn ix_ins_cancel_withdraw(ins_prog: Address, receipt: Address, owner: Address) -
     }
 }
 
+fn ix_ins_forfeit(ins_prog: Address, pool: Address, receipt: Address, owner: Address, mkt: Address) -> Instruction {
+    Instruction {
+        program_id: ins_prog,
+        accounts: vec![
+            AccountMeta::new(pool, false),
+            AccountMeta::new(receipt, false),
+            AccountMeta::new_readonly(owner, true),
+            AccountMeta::new_readonly(mkt, false),
+        ],
+        data: vec![6],
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ix_ins_deposit(
     ins_prog: Address, pool: Address, receipt: Address, owner: Address,
     dex: Address, mkt: Address, src_tok: Address, mint: Address, vault_pda: Address,
     tok_prog: Address, perc_prog: Address, amount: u64,
 ) -> Instruction {
-    let mut data = vec![0u8; 9];
+    let mut data = vec![0u8; 17];
     data[0] = 1;
     data[1..9].copy_from_slice(&amount.to_le_bytes());
     Instruction {
@@ -6155,6 +6167,8 @@ fn main() {
     println!("==================================================================================");
 }
 
+#[cfg(test)]
+mod ewma_port_tests;
 #[cfg(test)]
 mod canonical_address_tests;
 

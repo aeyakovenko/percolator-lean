@@ -1,6 +1,6 @@
 import Percolator.Audit.Program
-import Percolator.Oracles.Proofs.EwmaOracleCrankPost
-import Percolator.Oracles.Proofs.EwmaOracleSettle
+import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.EwmaPost
 import Percolator.Oracles.Proofs.EwmaOracleNV
 import Percolator.Oracles.Proofs.EwmaDslEq
 import LeanSVM.Verify.LinkedCpiAuto
@@ -10,8 +10,8 @@ import LeanSVM.Verify.Hygiene
 # Percolator.Audit.ProgramInstancesOracle
 
 `ProgramContract` over the real `Percolator.EwmaOracle.dispatch`, for one configuration account
-`key` with initialized view `v0`, under any CPI runtime `hCpi`. Only the crank (Op 1) invokes CPI.
-`acceptOracleCpi` witnesses that it can succeed.
+`key` with initialized view `v0`, under any CPI runtime `hCpi` that `CpiPolicyNested` allows. Only the crank (Op 1) invokes CPI.
+`acceptUnknownCpi` witnesses that it can succeed.
 - `Inv`: `key` still holds a configuration whose birth-immutable fields equal those of `v0`.
 - `Post`: exact account frame of each op and preservation of the immutable fields.
 - `Adm`: serialization bounds, funded writable accounts, and `key` not passed as the crank's market account
@@ -37,7 +37,7 @@ theorem ewmaProgram_exec (hCpi : VerifyCpiHandler) (c : Chain) (pid : Pubkey)
     (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
     (ewmaProgram hCpi).exec c pid ms sg ix = ewmaDispatchWith c pid ms sg ix hCpi := rfl
 
-/-! ### CPI-handler independence of the CPI-free ops 0 and 2 -/
+/-! ### CPI-handler independence of Op 0 -/
 
 /-- One structural step on a `SwapCpiFree` goal, choosing the rule from the head of the program.
     A join point is proved once and then used as a hypothesis, so branches are not duplicated. -/
@@ -193,26 +193,6 @@ private theorem sw_scale128 (hi lo dec : UInt64) : SwapCpiFree (scaleU128ToE6 hi
     | with_reducible exact sw_scale _ _
     | sw_step
 
-private theorem sw_feed (feed : AccountView) (key owner fid : Ptr) (ty : UInt8) (pin stale : Bool)
-    (maxAge slot ts : UInt64) :
-    SwapCpiFree (parseOracleFeed feed key owner fid ty pin stale maxAge slot ts) := by
-  unfold parseOracleFeed
-  repeat' first
-    | with_reducible exact sw_divCeil _ _ _
-    | with_reducible exact sw_div _ _ _
-    | with_reducible exact sw_scale _ _
-    | with_reducible exact sw_scaleCeil _ _
-    | with_reducible exact sw_scale128 _ _ _
-    | sw_step
-
-private theorem sw_settle (input : Ptr) : SwapCpiFree (EwmaOracle.handleTriggerSettle input) := by
-  rw [EwmaOracle.handleTriggerSettle_eq_ref]
-  unfold EwmaOracle.settleRef
-  repeat' first
-    | with_reducible exact sw_clock
-    | with_reducible exact sw_feed _ _ _ _ _ _ _ _ _ _
-    | sw_step
-
 private theorem commitAcctsGo_swapCpi (hCpi : VerifyCpiHandler) (s : SvmState)
     (metas : List TxAccMeta) (specs : List SerializedAccSpec) (ms : List TxAccMeta) :
     ∀ (i : Nat) (ss : List SerializedAccSpec) (acc : Pubkey → Option ChainAcct),
@@ -229,18 +209,15 @@ private theorem commitAcctsGo_swapCpi (hCpi : VerifyCpiHandler) (s : SvmState)
       rw [ih]
       rfl
 
-/-- Ops other than the crank behave identically under every CPI runtime. -/
+/-- `InitEwmaOracle` behaves identically under every CPI runtime. -/
 theorem ewmaProgram_cpi_free (hCpi : VerifyCpiHandler) {c : Chain} {pid : Pubkey}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} (hB : AgaveTxBounds c ms sg ix)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 0 ∨ byteArrayRead ix 0 = 2) :
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 0) :
     (ewmaProgram hCpi).ok c pid ms sg ix = ewmaOk c pid ms sg ix ∧
       (ewmaProgram hCpi).run c pid ms sg ix = runEwma c pid ms sg ix := by
   have hFree : SwapCpiFree (ewmaHandler (byteArrayRead ix 0) ACC_MEM_LO) := by
-    rcases hOp with h | h
-    · rw [h]
-      exact sw_init _
-    · rw [h]
-      exact sw_settle _
+    rw [hOp]
+    exact sw_init _
   have route : ∀ h : VerifyCpiHandler, ewmaDispatchWith c pid ms sg ix h =
       ewmaHandler (byteArrayRead ix 0) ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid h) := by
     intro h
@@ -289,13 +266,35 @@ def EwmaPost (op : UInt8) (c : Chain) (ms : List TxAccMeta) (post : Pubkey → O
     (∀ k, k ≠ cfg.key → (op = 1 → ∀ m, ms[1]? = some m → k ≠ m.key) → post k = c.accts k)
 
 theorem ewma_post (hCpi : VerifyCpiHandler) {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {op : UInt8} (hMem : op ∈ [0, 1, 2]) (hB : AgaveTxBounds c ms sg ix)
-    (live : EwmaLive c ms) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
-    (ok : (ewmaProgram hCpi).ok c pid ms sg ix = true) :
+    {ix : ByteArray} {op : UInt8} (hPol : CpiPolicyNested pid hCpi) (hMem : op ∈ [0, 1, 2])
+    (hB : AgaveTxBounds c ms sg ix) (live : EwmaLive c ms) (hPos : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = op) (ok : (ewmaProgram hCpi).ok c pid ms sg ix = true) :
     EwmaPost op c ms ((ewmaProgram hCpi).run c pid ms sg ix).accts := by
+  have after : byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 2 →
+      ∃ cfg rest, ms = cfg :: rest ∧
+        (∃ a', ((ewmaProgram hCpi).run c pid ms sg ix).accts cfg.key = some a' ∧
+          EwmaImmutableEq (readEwma a'.data) (readEwma (c.acctOrEmpty cfg.key).data)) ∧
+        (∀ k, k ≠ cfg.key → (byteArrayRead ix 0 = 1 → ∀ m, ms[1]? = some m → k ≠ m.key) →
+          ((ewmaProgram hCpi).run c pid ms sg ix).accts k = c.accts k) := by
+    intro two
+    cases hEx : ewmaDispatchWith c pid ms sg ix hCpi with
+    | err e t =>
+      rw [ProgramDispatch.ok, ewmaProgram_exec, hEx] at ok
+      cases ok
+    | ok u post =>
+      cases u
+      have ran : RanCalling Percolator.EwmaOracle.dispatch c ms sg ix pid (commitIx c ms sg post)
+          post.cpiCalls :=
+        ⟨serializeTxWithCpi c ms sg ix pid hCpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          hPol, unlinked_nil, hEx, rfl, rfl⟩
+      have hRun : ((ewmaProgram hCpi).run c pid ms sg ix).accts = (commitTx c ms sg post).accts := by
+        rw [ProgramDispatch.run, ewmaProgram_exec, hEx]
+        rfl
+      rw [hRun]
+      exact ewmaPost_of_ran hB ran live two
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with rfl | rfl | rfl
-  · have free := ewmaProgram_cpi_free hCpi (pid := pid) hB hPos (.inl hOp)
+  · have free := ewmaProgram_cpi_free hCpi (pid := pid) hB hPos hOp
     rw [free.1] at ok
     rw [free.2]
     obtain ⟨cfg, _, _, _, _, rest, _, hMs, _, _, _, _, _, hMagic, _, _, _, _, _, _, _, _, _,
@@ -303,32 +302,14 @@ theorem ewma_post (hCpi : VerifyCpiHandler) {c : Chain} {pid : Pubkey} {ms : Lis
     have hFrame := hPost.2.2
     refine ⟨cfg, _, hMs, fun _ => hMagic, fun h => absurd rfl h, fun k hk _ => ?_⟩
     exact hFrame.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 k hk
-  · cases hEx : ewmaDispatchWith c pid ms sg ix hCpi with
-    | err e t =>
-      rw [ProgramDispatch.ok, ewmaProgram_exec, hEx] at ok
-      cases ok
-    | ok u post =>
-      cases u
-      obtain ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, inv, hMs, _, _, _, hPost⟩ :=
-        ewmaCrankGuardAndBounds_proved c pid ms sg ix hCpi post hB hPos hOp hEx
-      have hRun : ((ewmaProgram hCpi).run c pid ms sg ix).accts = (commitTx c ms sg post).accts := by
-        rw [ProgramDispatch.run, ewmaProgram_exec, hEx]
-        rfl
-      obtain ⟨a', ha, hImm, _, _, _, _, hFrame⟩ := hPost.2.2.2.2.2.2.2.2.2.2.2.2 live
-      rw [hRun]
-      refine ⟨cfg, _, hMs, fun h => by simp at h, fun _ => ⟨a', ha, hImm⟩, fun k hk hMkt => ?_⟩
-      have hm : ms[1]? = some mkt := by
-        rw [hMs]
-        rfl
-      exact hFrame k hk (hMkt rfl mkt hm)
-  · have free := ewmaProgram_cpi_free hCpi (pid := pid) hB hPos (.inr hOp)
-    rw [free.1] at ok
-    rw [free.2]
-    obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, hPost⟩ :=
-      ewmaTriggerSettleMonotonicAndFrame_proved c pid ms sg ix hB live hPos hOp ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, ha, hImm, hRest⟩ := hPost
-    refine ⟨cfg, _, hMs, fun h => by simp at h, fun _ => ⟨a', ha, hImm⟩, fun k hk _ => ?_⟩
-    exact hRest.2.2.2.2.2.2.2.2 k hk
+  · obtain ⟨cfg, rest, hMs, ⟨a', ha, hImm⟩, hFrame⟩ := after (.inl hOp)
+    exact ⟨cfg, rest, hMs, fun h => by simp at h, fun _ => ⟨a', ha, hImm⟩,
+      fun k hk hMkt => hFrame k hk fun _ => hMkt rfl⟩
+  · obtain ⟨cfg, rest, hMs, ⟨a', ha, hImm⟩, hFrame⟩ := after (.inr hOp)
+    refine ⟨cfg, rest, hMs, fun h => by simp at h, fun _ => ⟨a', ha, hImm⟩, fun k hk _ => ?_⟩
+    exact hFrame k hk fun one => by
+      rw [hOp] at one
+      exact absurd one (by decide)
 
 private theorem immutable_refl (v : EwmaView) : EwmaImmutableEq v v := by
   simp only [EwmaImmutableEq, and_self]
@@ -359,7 +340,8 @@ theorem EwmaBound.of_post {key : Pubkey} {v0 : EwmaView} {op : UInt8} {c c' : Ch
   · exact ⟨a, (hFrame key hk fun h1 m hm => (hMkt h1 m hm).symm).trans ha, hImm⟩
 
 /-- `ProgramContract` of the EWMA oracle for configuration account `key`. -/
-def ewmaContract (hCpi : VerifyCpiHandler) (pid key : Pubkey) (v0 : EwmaView) :
+def ewmaContract (hCpi : VerifyCpiHandler) (pid key : Pubkey) (v0 : EwmaView)
+    (hPol : CpiPolicyNested pid hCpi) :
     ProgramContract (ewmaProgram hCpi) pid where
   ops := [0, 1, 2]
   handler := ewmaHandler
@@ -388,7 +370,7 @@ def ewmaContract (hCpi : VerifyCpiHandler) (pid key : Pubkey) (v0 : EwmaView) :
     rw [ProgramDispatch.ok, ewmaProgram_exec, hErr]
     rfl
   Post := fun op c ms _ _ post => EwmaPost op c ms post
-  step := fun _ hMem _ _ _ _ adm hPos hOp ok => ewma_post hCpi hMem adm.1 adm.2.1 hPos hOp ok
+  step := fun _ hMem _ _ _ _ adm hPos hOp ok => ewma_post hCpi hPol hMem adm.1 adm.2.1 hPos hOp ok
   Inv := EwmaBound key v0
   ledgerVC := fun _ _ _ _ _ _ inv adm _ hOp _ post =>
     inv.of_post (fun h1 => adm.2.2 (hOp.trans h1)) post
@@ -414,7 +396,7 @@ def ewmaContract (hCpi : VerifyCpiHandler) (pid key : Pubkey) (v0 : EwmaView) :
   tick_inv := fun _ _ inv _ => inv
   footprint := fun op ms => some ((ms.take (if op = 1 then 2 else 1)).map TxAccMeta.key)
   frameVC := fun op hMem c ms sg ix fp hFp adm hPos hOp ok k hk _ => by
-    obtain ⟨cfg, rest, hMs, _, _, hFrame⟩ := ewma_post hCpi hMem adm.1 adm.2.1 hPos hOp ok
+    obtain ⟨cfg, rest, hMs, _, _, hFrame⟩ := ewma_post hCpi hPol hMem adm.1 adm.2.1 hPos hOp ok
     cases hFp
     refine hFrame k (fun h => hk ?_) fun h1 m hm hEq => hk ?_
     · rw [hMs, h]
@@ -427,23 +409,25 @@ def ewmaContract (hCpi : VerifyCpiHandler) (pid key : Pubkey) (v0 : EwmaView) :
 
 /-- Across every contract trace from a successful `InitEwmaOracle`, the configuration keeps its
     birth-immutable fields (market, program, feeds, limits, expiry). -/
-theorem ewma_binding_trace {hCpi : VerifyCpiHandler} {pid key : Pubkey} {v0 : EwmaView} {isOffCurve : IsOffCurvePda}
+theorem ewma_binding_trace {hCpi : VerifyCpiHandler} {pid key : Pubkey} {v0 : EwmaView} {hPol : CpiPolicyNested pid hCpi}
+    {isOffCurve : IsOffCurvePda}
     {isProgPda allowed : Pubkey → Prop} {c0 cN : Chain} {tr : List LivenessEvent}
-    (hGen : (ewmaContract hCpi pid key v0).Genesis c0)
-    (h : ReachChain ((ewmaContract hCpi pid key v0).Step isOffCurve isProgPda allowed) c0 cN tr) :
+    (hGen : (ewmaContract hCpi pid key v0 hPol).Genesis c0)
+    (h : ReachChain ((ewmaContract hCpi pid key v0 hPol).Step isOffCurve isProgPda allowed) c0 cN tr) :
     EwmaBound key v0 cN :=
-  (ewmaContract hCpi pid key v0).trace hGen h
+  (ewmaContract hCpi pid key v0 hPol).trace hGen h
 
 /-- The oracle genesis predicate is inhabited by the state after a concrete successful
     `InitEwmaOracle`. -/
 theorem ewma_genesis_nonempty (hCpi : VerifyCpiHandler) : ∃ c0 pid cfg rest sg ix,
     ewmaOk c0 pid (cfg :: rest) sg ix = true ∧
     let c := runEwma c0 pid (cfg :: rest) sg ix
-    (ewmaContract hCpi pid cfg.key (readEwma (c.acctOrEmpty cfg.key).data)).Genesis c := by
+    ∀ hPol : CpiPolicyNested pid hCpi,
+      (ewmaContract hCpi pid cfg.key (readEwma (c.acctOrEmpty cfg.key).data) hPol).Genesis c := by
   obtain ⟨c, pid, cfg, ewoPda, percProg, mkt, liveFeed, ix, _, hB, live, hSize, hOp, _, ok, _⟩ :=
     ewmaInitAuthAndBudgetNV_proved
-  refine ⟨c, pid, ⟨cfg, true⟩, _, [cfg], ix, ok, c, ⟨cfg, true⟩, _, [cfg], ix, hB, live, by omega,
-    hOp, ok, rfl, rfl, fun a h => ?_⟩
+  refine ⟨c, pid, ⟨cfg, true⟩, _, [cfg], ix, ok, fun _ => ⟨c, ⟨cfg, true⟩, _, [cfg], ix, hB, live,
+    by omega, hOp, ok, rfl, rfl, fun a h => ?_⟩⟩
   simp [Chain.acctOrEmpty, h]
 
 private theorem crankWitnessBounds :
@@ -470,14 +454,32 @@ private theorem crankWitnessLive :
   rw [h1]
   decide
 
-/-- Non-vacuity of the crank op: under the accepting `UpdateOracle` runtime, some state satisfying
+/-- SPL Token and System as the model has them; every other program accepts and changes nothing. -/
+def acceptUnknownCpi : VerifyCpiHandler := fun mem inv =>
+  if isSplTokenV1Inv mem inv ∨ isSystemProgInv mem inv then defaultCpiHandler mem inv else (0, mem)
+
+theorem acceptUnknownCpi_allowed (progId : Pubkey) : CpiPolicyNested progId acceptUnknownCpi := by
+  refine ⟨fun mem inv known => ?_, fun mem mem' inv other _ run => ?_⟩
+  · have builtin : isSplTokenV1Inv mem inv ∨ isSystemProgInv mem inv :=
+      known.elim (fun k => Or.inr k.1) (fun k => Or.inl k.1)
+    simp [acceptUnknownCpi, builtin]
+  have builtin : ¬ (isSplTokenV1Inv mem inv ∨ isSystemProgInv mem inv) := fun known => by
+    have fails := defaultCpiHandler_unmodelled_fails known other
+    have same : acceptUnknownCpi mem inv = defaultCpiHandler mem inv := by simp [acceptUnknownCpi, known]
+    rw [← same, run] at fails
+    exact absurd (show (0 : UInt64) = 1 from fails) (by decide)
+  simp only [acceptUnknownCpi, builtin, ↓reduceIte, Prod.mk.injEq, true_and] at run
+  subst run
+  exact ⟨fun _ _ => rfl, fun _ _ _ _ _ _ _ => Nat.le_refl _, fun _ _ _ _ => rfl⟩
+
+/-- Non-vacuity of the crank op: under a runtime that accepts `UpdateOracle`, some state satisfying
     `Inv` for its own configuration view has an admissible Op 1 transaction that succeeds, on the same
     `ewmaContract`. -/
 theorem ewma_crank_nonempty : ∃ c ms sg ix,
-    let K := ewmaContract acceptOracleCpi ewoPid ewoCfgKey
-      (readEwma (c.acctOrEmpty ewoCfgKey).data)
+    let K := ewmaContract acceptUnknownCpi ewoPid ewoCfgKey
+      (readEwma (c.acctOrEmpty ewoCfgKey).data) (acceptUnknownCpi_allowed ewoPid)
     K.Inv c ∧ K.Adm c ms sg ix ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧
-      (ewmaProgram acceptOracleCpi).ok c ewoPid ms sg ix = true := by
+      (ewmaProgram acceptUnknownCpi).ok c ewoPid ms sg ix = true := by
   let c := ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500
   have hSome : (c.accts ewoCfgKey).isSome = true := by decide +kernel
   obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp hSome

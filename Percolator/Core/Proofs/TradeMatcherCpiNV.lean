@@ -543,7 +543,7 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
     rw [hActive]
     unfold cpiDataLensValid
     simp only [List.all_cons, List.all_nil, Bool.and_true, hAllowsW, hOwnEqInv, hPropInfoLen,
-      hPropSlotLen, hOrigSlotLen, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+      hPropSlotLen, hOrigSlotLen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [show info5.dataLen = 32 from rfl]
     decide
   have hGrowth : cpiTotalDataIncrease sCall.mem propMem inv (cpiActiveInfos sCall.mem inv) = 0 := by

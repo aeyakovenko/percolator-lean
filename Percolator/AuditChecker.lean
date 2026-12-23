@@ -147,6 +147,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.TypedCodec
   , `LeanSVM.Verify.TypedProgramCore
   , `LeanSVM.Verify.TypedProgram
+  , `LeanSVM.Verify.TypedRecordForm
   , `LeanSVM.Verify.TypedStruct
   , `LeanSVM.Verify.TypedTrail
   , `LeanSVM.Verify.VerifiedHandler
@@ -157,6 +158,7 @@ private def auditedSdkReachMods : List Name :=
 private def allowedProgImportMods : List Name :=
   [ `Percolator.Layout
   , `Percolator.Core.Kernels
+  , `Percolator.Core.Records
   , `Percolator.Core.Dispatch ]
 
 /-- Read-only compiled program modules reachable through `Percolator.Core.Dispatch`. -/

@@ -672,7 +672,7 @@ private theorem withdraw_eval_route {c : Chain} {ms : List TxAccMeta} {sg : List
   rw [CheckedDispatch.bind_ok (requireNonDup_sPreCpi S cpiH (i := 8) (by omega))]
   rw [CheckedDispatch.bind_ok (requireNonDup_sPreCpi S cpiH (i := 9) (by omega))]
   rw [CheckedDispatch.bind_ok (requireNonDup_sPreCpi S cpiH (i := 10) (by omega))]
-  have hCur : (⟨fun i : WithdrawPos => match i with
+  have hCur : ((Query.Cursor.fixed (fun i : WithdrawPos => match i with
       | .vault => S.slots.slotPtr 0
       | .receipt => S.slots.slotPtr 1
       | .owner => S.slots.slotPtr 2
@@ -683,8 +683,8 @@ private theorem withdraw_eval_route {c : Chain} {ms : List TxAccMeta} {sg : List
       | .mint => S.slots.slotPtr 7
       | .dexVault => S.slots.slotPtr 8
       | .tokProg => S.slots.slotPtr 9
-      | .percProg => S.slots.slotPtr 10,
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor WithdrawPos) =
+      | .percProg => S.slots.slotPtr 10)
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor WithdrawPos) =
       Query.cursor S (withdrawVaultIndex h11) := by
     unfold Query.cursor Query.slotCursor
     congr 1
@@ -761,7 +761,9 @@ private theorem withdrawQuery_run_sPreCpi {c : Chain} {ms : List TxAccMeta} {sg 
         unfold loadU8 at h ⊢
         change SvmStep.ok _ (sPreCpi S cpiH) = _
         exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) (SvmStep.ok.inj h).1
-      lamports := fun i => lamports_sPreCpi S cpiH (hDec0.lamports i) }
+      lamports := fun i => lamports_sPreCpi S cpiH (hDec0.lamports i)
+      restCount := hDec0.restCount
+      restWalk := trivial }
   exact PercolatorVault.withdrawQuery.valid hDec
     (withdrawVault_bounded (UInt64.ofNat ms.length) _ h9)
 

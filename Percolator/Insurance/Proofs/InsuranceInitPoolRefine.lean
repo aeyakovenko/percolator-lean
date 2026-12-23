@@ -489,14 +489,14 @@ theorem handleInitPool_eq_steps (input : Ptr) (s : SvmState)
   refine congrFun ?_ s'
   dsimp only
   by_cases hLen : ix.len >= 18
-  · refine (prefix_tail ⟨fun i => match i with
+  · refine (prefix_tail (.fixed (fun i => match i with
       | .pool => pool
       | .payer => payer
       | .mkt => mkt
       | .dex => dex
       | .mint => mint
       | .core => core
-      | .sys => sys, ix, pid⟩ hLen hCore hDex hMkt hMint).trans ?_
+      | .sys => sys) ix pid) hLen hCore hDex hMkt hMint).trans ?_
     dsimp only
     rw [Percolator.InsuranceModule.initPoolPrefix_eq]
     dsimp only

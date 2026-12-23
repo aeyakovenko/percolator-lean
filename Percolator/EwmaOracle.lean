@@ -44,14 +44,11 @@ open LeanSVM
 open LeanSVM.Input
 open Percolator
 
-def dispatch (input : Ptr) : SolanaM Unit := do
-  let (_, _, ix, _) ← parseIxOnly input
-  SolanaM.require (ix.len >= 1) Err.invalidInstructionData
-  let op ← loadU8 ix.ptr 0
-  if op == 0 then handleInitEwmaOracle input
-  else if op == 1 then handleCrank input
-  else if op == 2 then handleTriggerSettle input
-  else SolanaM.fail PErr.invalidInstruction
+def dispatch (input : Ptr) : SolanaM Unit :=
+  unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
+    (LeanSVM.Verify.CheckedDispatch.dispatchRows
+      [(0, handleInitEwmaOracle), (1, handleCrank), (2, handleTriggerSettle)]
+      PErr.invalidInstruction input)
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
   SolanaM.runEntry (dispatch input) s

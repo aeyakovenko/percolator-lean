@@ -283,7 +283,7 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
                     · right
                       unfold cpiDataLensValid at hLensT
                       have hDLAll := List.all_eq_true.mp hLensT info hi
-                      simp only [hWr, hOwn, Bool.not_true, Bool.or_self, Bool.false_eq_true,
+                      simp only [hWr, hOwn, Bool.not_true, Bool.false_eq_true,
                         ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hDLAll
                       have hLenEq : info.dataLen.toNat = (S.slots.acct j).data.size := by
                         have h1 : info.dataLen = s.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) := by

@@ -31,8 +31,8 @@ abbrev ewoMktKey     : Pubkey := ⟨223, 0, 0, 0⟩
 abbrev ewoLiveKey    : Pubkey := ⟨224, 0, 0, 0⟩
 abbrev ewoFeedOwn    : Pubkey := ⟨225, 0, 0, 0⟩
 abbrev ewoPdaKey     : Pubkey :=
-  ⟨11371477067265489555, 3077262907349154783, 9362044104984425228, 9968007234342907325⟩
-abbrev ewoPdaBump    : UInt8 := 254
+  ⟨11260776701547425702, 5172820775298344148, 6379587075870127688, 10539671763274398584⟩
+abbrev ewoPdaBump    : UInt8 := 255
 abbrev ewoOtherKey   : Pubkey := ⟨227, 0, 0, 0⟩
 
 /-- Little-endian `UInt16` to 2 bytes. -/
@@ -82,7 +82,19 @@ def ewoFundingCfg : UInt64 := ((200 : UInt64) <<< 48) ||| ((50 : UInt64) <<< 32)
 
 /-- Build an active Percolator `Market` bound to `ewoPdaKey`. -/
 def mkEwoMarketAcct (markPrice lastSlot : UInt64) : ChainAcct :=
-  mkOracleMarketAcct markPrice lastSlot 100 500 ewoPdaKey ewoPercKey ewoMktKey 50 ewoFundingCfg
+  let data := patchFieldList MktOff.size.toNat
+    [ (MktOff.magic.toNat,          u32ToLeBytes MAGIC_MARKET)
+    , (MktOff.status.toNat,         [STATUS_ACTIVE])
+    , (MktOff.oracleAuth.toNat,     pubkeyToBytes ewoPdaKey)
+    , (MktOff.markPrice.toNat,      u64ToLeBytes markPrice)
+    , (MktOff.lastOracleSlot.toNat, u64ToLeBytes lastSlot)
+    , (MktOff.tradeFeeBps.toNat,    u64ToLeBytes 50)
+    , (MktOff.maxMoveBps.toNat,     u64ToLeBytes 100)
+    , (MktOff.maxStaleness.toNat,   u64ToLeBytes 500)
+    , (MktOff.fundingCfg.toNat,     u64ToLeBytes ewoFundingCfg)
+    , (MktOff.imBps.toNat,          u64ToLeBytes 2000)
+    , (MktOff.mmBps.toNat,          u64ToLeBytes 500) ]
+  ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 
 /-- Build a 32-byte `FEED` custom oracle account for `EwmaOracle`. -/
 def mkEwoFeedAcct (price conf pubSlot : UInt64) : ChainAcct :=
@@ -111,8 +123,8 @@ def ewoInitIxHappy : ByteArray := mkInitEwmaIx MODE_TERMINAL 100 100_000 500 10_
 def ewoInitIxBadBudget : ByteArray := mkInitEwmaIx MODE_TERMINAL 100 1 500 10_000 500_000 100
 def ewoInitIxBadAge : ByteArray := mkInitEwmaIx MODE_TERMINAL 9001 100_000 500 10_000 500_000 100
 
-def ewoCrankIx : ByteArray := ⟨#[1]⟩
-def ewoSettleIx : ByteArray := ⟨#[2]⟩
+def ewoCrankIx : ByteArray := ⟨#[1, 0]⟩
+def ewoSettleIx : ByteArray := ⟨#[2, 0]⟩
 
 def ewoInitMetas : List TxAccMeta :=
   initEwmaMetas ewoCfgKey ewoPdaKey ewoPercKey ewoMktKey ewoLiveKey
@@ -189,18 +201,18 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
 -- 6. Op 1 settling crank snaps empty market to `settledPrice` and succeeds -> 0
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
   { serializeTx (ewoCrankChain 600 1 MODE_TERMINAL 500 105_000 100_000 100_000)
-      ewoCrankMetas [] ewoCrankIx ewoPid with cpiHandler := acceptOracleCpi }).1 == 0
+      ewoCrankMetas [] ⟨#[1, 4]⟩ ewoPid with cpiHandler := acceptOracleCpi }).1 == 0
 
 -- 7. Op 1 in STATE_TERMINATED -> EErr.terminated (pre-CPI)
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
   { serializeTx (ewoCrankChain 600 2 MODE_TERMINAL 500 105_000 105_000 105_000)
       ewoCrankMetas [] ewoCrankIx ewoPid with cpiHandler := acceptOracleCpi }).1 == EErr.terminated
 
--- 8. Op 1 with spoofed market -> PErr.marketMismatch
+-- 8. Op 1 with spoofed market (not owned by the Percolator program) -> Err.illegalOwner
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
   { serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500)
       (crankEwmaMetas ewoCfgKey ewoOtherKey ewoLiveKey ewoPdaKey ewoPercKey) [] ewoCrankIx ewoPid
-    with cpiHandler := acceptOracleCpi }).1 == PErr.marketMismatch
+    with cpiHandler := acceptOracleCpi }).1 == Err.illegalOwner
 
 -- 9. Op 2 happy terminal settle -> 0 + STATE_SETTLING + settledPrice = 110_000 + frame
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO

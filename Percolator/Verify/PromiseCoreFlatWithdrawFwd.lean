@@ -482,11 +482,10 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
     have hReq32 (a : UInt32) (e : UInt64) : SolanaM.require (a == a) e S.slots.sPre = .ok () S.slots.sPre := by
       simp [SolanaM.require, SolanaM.pure]
     have hReadRun : Percolator.Core.Impl.withdrawAction.read.run
-        ⟨fun i => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
           | .dex => ptr S 0 | .pfl => ptr S 1 | .owner => ptr S 2
           | .dest => ptr S 3 | .mint => ptr S 4 | .vault => ptr S 5
-          | .tok => ptr S 6,
-         TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+          | .tok => ptr S 6) (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) S.slots.sPre =
         .ok rRead S.slots.sPre := by
       dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler]
       simp only [hQBind, hQPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,
@@ -565,7 +564,7 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
     dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler,
       Percolator.Core.Impl.withdrawClock, LeanSVM.Writes.put, LeanSVM.Writes.nil,
       LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-      LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.withdrawTransferCall]
+      Percolator.Core.Impl.withdrawTransferCall]
     simp only [hAssoc, hPure]
     refine (bindOk clk.run).trans ?_
     refine (bindOk alloc.run).trans ?_
@@ -590,6 +589,9 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
       rw [← hS0, ← hTc0, ← hVb0]
       exact hMid3Eq
     rw [hEqMid]
+    exact LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_token _
+        (key_after S (d3 _ (d2 _ (d1 _ (stackOnly_weaken _ only))))
+      (i := ⟨6, slot!⟩) (by simp))
   have hMidMem : MemStackOr S.slots.sPre sMid3 (dirtyData S.slots DW) :=
     (d3 _ (d2 _ (d1 _ (stackOnly_weaken _ only)))).weaken fun x hx => by
       obtain ⟨k, hk, hIn⟩ := hx

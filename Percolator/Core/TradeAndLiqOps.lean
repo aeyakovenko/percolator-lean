@@ -44,7 +44,8 @@ def handleLiquidate (input : Ptr) : SolanaM Unit :=
 def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
   let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack input
   let st ← unroll_entry_flat [Impl.clearDeadLegHeaderQuery, LeanSVM.Verify.DslEvent.slot3]
-    (Impl.clearDeadLegHeaderQuery.run ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩ :
+    (Impl.clearDeadLegHeaderQuery.run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ix progId) :
       SolanaM UInt8)
   let dData := AccountView.dataPtr dex
   let mData := AccountView.dataPtr mkt
@@ -54,7 +55,8 @@ def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
   let slotIdx ← findLegLoop fData mid 0
   SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
   unroll_entry_flat [Impl.clearDeadLegOpenQuery, LeanSVM.Verify.DslEvent.slot2]
-    ((Impl.clearDeadLegOpenQuery slotIdx).run ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩ :
+    ((Impl.clearDeadLegOpenQuery slotIdx).run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl) ix progId) :
       SolanaM Unit)
   let sf ← settleAndRefreshLeg dData mData fData slotIdx curSlot
   if sf > 0 then
@@ -80,7 +82,7 @@ def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
       LeanSVM.Verify.DslMultiWrite.UpdateNEv.run,
       LeanSVM.Verify.DslMultiWrite.wordStoresN]
     (Impl.clearDeadLegCloseHandler.run (pure st.toUInt64)
-      ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl) ix progId))
   syncLegMargins mData fData slotIdx curSlot
   freeLegIfEmpty fData slotIdx
 
@@ -97,7 +99,8 @@ def handleClaimResolved (input : Ptr) : SolanaM Unit := do
       LeanSVM.Verify.DslMultiWrite.VerifiedHandlerNEv.toUpdateNEv,
       LeanSVM.Verify.DslMultiWrite.UpdateNEv.run,
       LeanSVM.Verify.DslMultiWrite.wordStoresN]
-    (Impl.claimPayoutHandler.run (pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩)
+    (Impl.claimPayoutHandler.run (pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ix progId))
   let mid ← Market.get_marketId (AccountView.dataPtr mkt)
   let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
   freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx

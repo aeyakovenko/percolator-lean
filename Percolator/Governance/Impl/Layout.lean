@@ -59,8 +59,15 @@ svm_struct VoteEscrow where
   amount     : u64    @ 72
   unlockSlot : u64    @ 80
 
+/-- What a proposal does when it passes (`actionKind`). `IncentivesModule` applies the first three; a veto acts inside
+Governance. There is no other kind, and this is the one list of them. -/
+def ADD_TARGET : UInt8 := 0
+def SET_WEIGHT : UInt8 := 1
+def SET_RATE : UInt8 := 2
+def VETO : UInt8 := 3
+
 /-- Proposal (`144` bytes). This is the canonical layout that `IncentivesModule` reads directly.
-    `actionKind`: `0 = AddTarget`, `1 = SetTargetWeight`, `2 = SetMintRateBps`, `3 = VetoProposal`.
+    `actionKind`: one of the four above.
     `passed`: `0 = open`, `1 = passed`, `2 = vetoed`. -/
 svm_struct GovProposal where
   magic          : u32    @ 0

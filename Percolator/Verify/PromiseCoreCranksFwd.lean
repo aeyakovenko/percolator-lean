@@ -401,7 +401,8 @@ private theorem op13_close_and_sync {S : LocalTxSetup ch (crankMetas dex mkt pfl
     ExecOk
       (do
         Percolator.Core.Impl.clearDeadLegCloseHandler.run (SolanaM.pure M.status.toUInt64)
-          ⟨LeanSVM.Verify.DslEvent.slot2 (ptr S 1) (ptr S 2), TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩
+          (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 (ptr S 1) (ptr S 2))
+            (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr)
         syncLegMargins (dat S 1) (dat S 2) i S.slots.sPre.slot
         freeLegIfEmpty (dat S 2) i)
       t2 fun _ u =>
@@ -632,7 +633,8 @@ theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch (
   have hDef : handleClaimResolved ACC_MEM_LO S.slots.sPre =
       (do
         let (dA, mA, pA, ixS, pId) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dA mA pA, ixS, pId⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dA mA pA) ixS pId)
         let mid ← Market.get_marketId (AccountView.dataPtr mA)
         let slotIdx ← findLegLoop (AccountView.dataPtr pA) mid 0
         freeLegIfEmpty (AccountView.dataPtr pA) slotIdx

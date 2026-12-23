@@ -13,22 +13,21 @@
   3. `Deposit` (Op 1): Permissionless LP deposit with zero `insFronted` dilution (Issue `#252`):
      - For insurance pools (`kind = 0`), requires `mkt.insFronted == 0` (`PErr.nonzeroState`) BEFORE
        CPI and reads live liquid NAV `I` (`mkt.insurance`, or `mkt.buffer` for `kind = 1`).
-     - First deposit locks `DEAD_INS_SHARES = 1_000` (plus any pre-existing donated `nav`),
-       defeating ERC-4626 donation inflation AND guaranteeing `pool.totalShares >= 1_000 > 0` forever.
-     - Subsequent deposits mint `floor(amount * totalShares / nav)` (zero dilution!).
+     - The first deposit adds `DEAD_INS_SHARES = 1_000` shares (plus one per unit of `nav` already there) to
+       `pool.totalShares` that it credits to no receipt, against ERC-4626 donation inflation.
+     - Subsequent deposits mint `floor(amount * totalShares / nav)`, so the price of an old share does not fall.
      - CPIs into Core `Op 8 DepositInsurance(amount)` forwarding `owner` as signer.
-  4. `Withdraw` (Op 2): Permissionless LP exit at ANY time — EVEN when `mkt.insFronted > 0`!
-     - Enforces optional `cooldownSlots` (`curSlot >= (lastDepositBucket << 4) + cooldownSlots`).
+  4. `Withdraw` (Op 2): LP exit once the pool's waiting times are over, also while `mkt.insFronted > 0`.
+     - Enforces optional `cooldownSlots` (`curSlot >= lastDepositSlot + cooldownSlots`).
      - Cash-only pro-rata payout: `payout = floor(burnShares * I / totalShares) <= I`!
-     - Because `DEAD_INS_SHARES = 1_000` stays locked in `totalShares`, EVERY LP can burn 100%
-       of their receipt shares even while `insFronted > 0` (zero lock-in!), while staying LPs
-       preserve a monotonically non-decreasing cash-per-share floor and retain 100% claim on
-       senior repayments of `F`.
+     - `insFronted > 0` does not stop a withdrawal, but it pays from the cash that is there: whoever
+       leaves gives up their part of later repayments of `F` to those who stay. The cash per share of
+       those who stay does not fall. A payout also needs Core to accept the call.
      - If `payout > 0`, PDA-signed CPI (`invoke_signed`) into Core `Op 9 WithdrawInsurance(payout)`.
-  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`,
-     zeroing all bytes and permanently stamping `MAGIC_CLOSED` ("DEAD") to prevent same-tx revival.
-  6. Optional `minShares` deposit slippage guard (17-byte `Deposit`; `IErr.minSharesNotMet`), checked
-     before any state write or CPI.
+  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`. The
+     address holds nothing afterwards, so later instructions of the same transaction find no receipt there.
+  6. `minShares` deposit slippage guard (a required field of the 17-byte `Deposit`, 0 for no floor,
+     error `IErr.minSharesNotMet`), checked before any state write or CPI.
   7. Optional bank-run-resistant queued exits: `InitPool` may bind `withdrawDelaySlots > 0` into a
      5-seed PDA `["ins_pool", mkt.key, cooldownSlots_le, withdrawDelaySlots_le, bump]` (a zero delay keeps
      the legacy 4-seed address). `RequestWithdraw` (Op 4) queues shares without burning them (the LP
@@ -40,6 +39,9 @@
      unlocks `CloseReceipt` rent reclaim). A resolved market closed via Core `Op 19` and re-created at the
      SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit an old pool PDA.
 -/
+import Percolator.Insurance.Impl.CancelDsl
+import Percolator.Insurance.Impl.RequestDsl
+import Percolator.Insurance.Impl.ForfeitDsl
 import LeanSVM.Math
 import Percolator.Insurance.Impl.DepositDsl
 import Percolator.Insurance.Impl.InsuranceDsl
@@ -76,7 +78,7 @@ def insWithdrawPayoutNat (burnShares ins totSh : Nat) : Nat :=
 
 /-- **THEOREM 1 (`firstDeposit_locks_dead_shares`)**:
     On the first deposit (`amount > DEAD_INS_SHARES`), `minted = amount - DEAD_INS_SHARES > 0`
-    and `newTotalShares = nav + amount ≥ DEAD_INS_SHARES + 1 > 0` permanently locking dead shares! -/
+    and `newTotalShares = nav + amount`, at least `DEAD_INS_SHARES` more than was minted. -/
 theorem firstDeposit_locks_dead_shares (nav amount : Nat) (hAmt : amount > DEAD_INS_SHARES.toNat) :
     let minted := insDepositMintNat 0 nav amount
     let newTotSh := nav + amount
@@ -86,8 +88,8 @@ theorem firstDeposit_locks_dead_shares (nav amount : Nat) (hAmt : amount > DEAD_
   omega
 
 /-- **THEOREM 2 (`subsequent_deposit_zero_dilution`)**:
-    For any subsequent deposit (`totSh > 0`, `nav = I + F > 0`), floor rounding strictly favors
-    existing LPs: `minted * (I + F) ≤ amount * totSh` (zero dilution even while `F > 0`!). -/
+    For any subsequent deposit (`totSh > 0`) priced at any `nav = I + F > 0`, floor rounding never favors
+    the new LP: `minted * (I + F) ≤ amount * totSh`. `Deposit` refuses an insurance pool while `F > 0`. -/
 theorem subsequent_deposit_zero_dilution (totSh ins fronted amount : Nat)
     (hTot : totSh > 0) (hNav : ins + fronted > 0) :
     insDepositMintNat totSh (ins + fronted) amount * (ins + fronted) ≤ amount * totSh := by
@@ -99,9 +101,9 @@ theorem subsequent_deposit_zero_dilution (totSh ins fronted amount : Nat)
 
 /-- **THEOREM 3 (`withdraw_cash_only_le_I_and_liveness`)**:
     For ANY LP burning `burnShares ≤ receiptShares ≤ totSh - DEAD_INS_SHARES`:
-    1. Cash-only payout NEVER exceeds unencumbered cash `I`: `payout ≤ I`.
-    2. Remaining `totSh - burnShares ≥ DEAD_INS_SHARES > 0` ALWAYS — so 100% of LPs can burn
-       100% of their receipt shares even when `F > 0`! -/
+    1. The payout does not exceed the cash that is there: `payout ≤ I`.
+    2. At least `DEAD_INS_SHARES` shares remain: `totSh - burnShares ≥ DEAD_INS_SHARES`.
+    This is arithmetic. That a withdrawal succeeds is `WithdrawLive`. -/
 theorem withdraw_cash_only_le_I_and_liveness (burnShares ins totSh : Nat)
     (hLive : burnShares + DEAD_INS_SHARES.toNat ≤ totSh) :
     insWithdrawPayoutNat burnShares ins totSh ≤ ins ∧
@@ -120,9 +122,8 @@ theorem withdraw_cash_only_le_I_and_liveness (burnShares ins totSh : Nat)
 
 /-- **THEOREM 4 (`staying_lp_cash_per_share_non_decreasing`)**:
     When a departing LP burns `b` shares (`0 < b < S`) for cash-only `payout = floor(b * I / S)`,
-    the staying LPs' cash-per-share ratio NEVER decreases:
-      `(I - payout) * S ≥ I * (S - b)`
-    (and staying LPs keep 100% of the senior claim on `F`!). -/
+    the staying LPs' cash-per-share ratio does not decrease:
+      `(I - payout) * S ≥ I * (S - b)`. -/
 theorem staying_lp_cash_per_share_non_decreasing (b ins totSh : Nat)
     (hLe : b ≤ totSh) (hPos : totSh > 0) :
     (ins - insWithdrawPayoutNat b ins totSh) * totSh ≥ ins * (totSh - b) := by
@@ -150,11 +151,7 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
     loadU8 (AccountView.dataPtr pool) InsPoolOff.poolKind
   else pure 0
 
-
-def handleDeposit (input : Ptr) : SolanaM Unit := do handleDepositK (← peekPoolKind input) input
 def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input
-def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
-  handleRequestWithdrawK (← peekPoolKind input) input
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
@@ -164,8 +161,9 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 1 then handleDeposit input
   else if op == 2 then handleWithdraw input
   else if op == 3 then handleCloseReceipt input
-  else if op == 4 then handleRequestWithdraw input
-  else if op == 5 then handleCancelWithdraw input
+  else if op == 4 then requestEntry input
+  else if op == 5 then cancelEntry input
+  else if op == 6 then forfeitEntry input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
