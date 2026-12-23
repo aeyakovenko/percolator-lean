@@ -139,7 +139,7 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 
 Nothing to write. The old tests named here go when Op 23 is a row of core-landing and the stories pass there.
 
-CHANGED, for percolator-lean#409: in boring_25 a resting order took a trader out 17% from the mark. Core tells the matcher
+CHANGED, accepted by the user, on percolator-lean#409: in boring_25 a resting order took a trader out 17% from the mark. Core tells the matcher
 the band `im - mm` for every trade now, also for one that only closes, and the limit book refuses a price outside. So
 far, both have to sign (Op 11, story out_at_the_real_price); inside the band the order works (story
 out_through_a_resting_order).
