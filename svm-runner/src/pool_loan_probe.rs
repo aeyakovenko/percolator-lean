@@ -23,6 +23,9 @@ struct W {
 impl W {
     /// An insurance pool of 200 (the holder has half) on a market that may lend all of it.
     fn new() -> W {
+        W::with_fee(0)
+    }
+    fn with_fee(fee_bps: u64) -> W {
         let mut svm = mainnet_svm();
         let (prog, ins) = (Address::new_unique(), Address::new_unique());
         let load = |n: &str| std::fs::read(repo_root().join("build").join(n)).unwrap();
@@ -42,8 +45,9 @@ impl W {
             bump, 6, 0, SPL_TOKEN_RENT_MIN), &payer, &[&payer, &admin]);
         let mkt = create_prog_acc(&mut svm, &prog, MKT_SIZE);
         let (pool, pbump) = derive_pool_kind(&ins, &mkt, 0, D, 0);
+        let rewards = if fee_bps > 0 { Some(admin.pubkey()) } else { None };
         send_ok(&mut svm, ix_create_market_full_buf(prog, dex, mkt, mint, admin.pubkey(), admin.pubkey(), 100 * U,
-            1000, 500, 100, 0, 75, 1_000_000 * U, 10, 500, 1, None, 0, Some(10_000), Some(pool), None),
+            1000, 500, 100, fee_bps, 75, 1_000_000 * U, 10, 500, 1, rewards, 0, Some(10_000), Some(pool), None),
             &payer, &[&payer, &admin]);
         send_ok(&mut svm, ix_ins_init_pool_kind(ins, pool, payer.pubkey(), mkt, dex, mint, prog, pbump, 0,
             2_500_000, D, 0), &payer, &[&payer]);
@@ -146,15 +150,18 @@ fn pool_loan_q1_stranger_splits_the_losing_side() {
         }
     }
     println!("RESULT q1 refreshes that fit with the withdrawal: {fit}");
+    assert_eq!(fit, 18);
     // First batch on its own.
     let batch: Vec<_> = losers[..20].iter().map(|l| w.refresh(l.1)).collect();
     w.svm.expire_blockhash();
     send_ixs_ok(&mut w.svm, &batch, &w.payer, &[&w.payer]);
     println!("RESULT q1 after 20 losers: lent {}", w.lent());
+    assert_eq!(w.lent(), 0);
     // The stranger lends again with the winner kept back.
     let ix = w.refresh(winners[1].1);
     send_ok(&mut w.svm, ix, &w.payer, &[&w.payer]);
     println!("RESULT q1 after the reserve winner: lent {}", w.lent());
+    assert_eq!(w.lent(), 40 * U);
     let rest: Vec<_> = losers[20..].iter().map(|l| w.refresh(l.1)).collect();
     let (first, second) = rest.split_at(rest.len() - fit.min(rest.len()));
     if !first.is_empty() {
@@ -187,4 +194,93 @@ fn pool_loan_q2_bad_debt_is_a_real_loss() {
     println!("RESULT q2 exit naming 99: {full:?}; naming 74: {less:?}");
     assert!(full.unwrap_err().contains("Custom(515)"));
     assert_eq!(less.unwrap(), 74_999_250);
+}
+
+impl W {
+    fn send(&mut self, ixs: &[Instruction]) {
+        self.svm.expire_blockhash();
+        send_ixs_ok(&mut self.svm, ixs, &self.payer, &[&self.payer]);
+    }
+    /// The price moves to `price` in a later slot and the stranger refreshes the winner before anyone else acts.
+    fn move_and_lend(&mut self, price: u64, winner: Address) {
+        let now = get_slot(&self.svm);
+        set_slot(&mut self.svm, now + 1);
+        let admin = self.admin.insecure_clone();
+        let (prog, mkt) = (self.prog, self.mkt);
+        step_oracle(&mut self.svm, prog, mkt, &admin, price, &self.payer);
+        let ix = self.refresh(winner);
+        self.send(&[ix]);
+    }
+    fn cash(&self) -> u64 { read_u64(&self.svm, &self.mkt, MKT_INSURANCE) }
+}
+
+/// The price keeps moving the winner's way, one update between any two of the holder's transactions. Forty losers
+/// need two transactions, so the first batch is always one update behind when the exit lands.
+#[test]
+fn pool_loan_q3_price_keeps_moving() {
+    for step in [U / 2, U / 10] {
+        let mut w = W::new();
+        let winner = w.trader(200 * U);
+        let losers: Vec<_> = (0..40).map(|_| w.trader(10 * U)).collect();
+        for l in &losers {
+            w.trade(&winner, l, U / 4);
+        }
+        w.ask_then_move(104 * U);
+        let mut price = 104 * U;
+        let mut paid = 0;
+        for round in 0..5 {
+            price += step;
+            w.move_and_lend(price, winner.1);
+            let first: Vec<_> = losers[..22].iter().map(|l| w.refresh(l.1)).collect();
+            w.send(&first);
+            price += step;
+            w.move_and_lend(price, winner.1);
+            let second: Vec<_> = losers[22..].iter().map(|l| w.refresh(l.1)).collect();
+            let (strict, _) = w.try_exit(&second, 99_900_000);
+            println!("RESULT q3 step {step} round {round}: naming 99.9: {strict:?}");
+            assert!(strict.is_err());
+            if round < 4 {
+                // The exit failed and took its refreshes with it: send them alone, then go on.
+                w.send(&second);
+                continue;
+            }
+            let (got, _) = w.try_exit(&second, 99 * U);
+            println!("RESULT q3 step {step}: naming 99: {got:?}");
+            if step == U / 2 {
+                assert!(got.is_err());
+                let (got, _) = w.try_exit(&second, 98 * U);
+                println!("RESULT q3 step {step}: naming 98: {got:?}");
+                paid = got.unwrap();
+            } else {
+                paid = got.unwrap();
+            }
+        }
+        println!("RESULT q3 step {step}: holder paid {paid}");
+        assert!(paid >= 98 * U && paid < 99_900_000);
+    }
+}
+
+/// Can the stranger lend again without a price update, and what does it cost to be on both sides?
+#[test]
+fn pool_loan_q4_no_update_no_new_loan_and_fees() {
+    let mut w = W::with_fee(10);
+    let a = w.trader(200 * U);
+    let b = w.trader(200 * U);
+    w.trade(&a, &b, 10 * U);
+    let worth = |w: &W, t: &(Keypair, Address)| read_u64(&w.svm, &t.1, 88) + read_u64(&w.svm, &t.1, 16);
+    println!("RESULT q4 opening 1000 notional cost the stranger {}", 400 * U - worth(&w, &a) - worth(&w, &b));
+    w.ask_then_move(108 * U);
+    let ix = [w.refresh(a.1), w.refresh(b.1)];
+    w.send(&ix);
+    println!("RESULT q4 both refreshed: lent {}", w.lent());
+    // A trade between the stranger's own portfolios, 3% off the mark, then both refreshed.
+    let c = w.trader(200 * U);
+    let d = w.trader(200 * U);
+    let ix = ix_trade_ext(w.prog, w.dex, w.mkt, c.1, c.0.pubkey(), d.1, d.0.pubkey(), 0, 10 * U, 111 * U);
+    w.svm.expire_blockhash();
+    send_ok(&mut w.svm, ix, &w.payer, &[&w.payer, &c.0, &d.0]);
+    let ix = [w.refresh(c.1), w.refresh(d.1)];
+    w.send(&ix);
+    println!("RESULT q4 after an off-mark trade: lent {}", w.lent());
+    assert_eq!(w.lent(), 0);
 }
