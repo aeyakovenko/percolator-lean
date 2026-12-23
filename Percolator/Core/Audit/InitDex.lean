@@ -1,3 +1,11 @@
+import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.DslCreateStepRun
+import LeanSVM.Verify.TokenWords
+import Percolator.Core.Audit.Money
+import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.Vocabulary
+import Percolator.Core.Impl.InitDex
+
 /-!
 # Core Op 0 `InitDex`
 
@@ -14,10 +22,13 @@ nobody else can use the account that you prepared. The vault does not exist yet:
 any time. Then nobody can move any money of this dex, and nothing in this program can undo it. With `allowFreeze = 0`
 the program takes only a mint that nobody can freeze. The dex keeps the choice, so read it before you deposit.
 -/
-namespace Percolator.Core.Audit.InitDex
+set_option autoImplicit false
 
-accounts Init := dex, payer, mint, vault, token, sys
-svm_call Call accounts Init entry createEntry opcode IxOp.initDex records dex : Rec.Dex
+namespace Percolator.Core.Audit.InitDex
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Impl
+
+svm_call Call accounts InitDexAcc entry initDexEntry opcode IxOp.initDex records dex : Rec.Dex
 
 /-- What the address of the vault is made of. -/
 def vaultSeeds (dex : Pubkey) : List UInt8 := u32ToLeBytes TAG_DEX_VAULT ++ pubkeyToBytes dex
@@ -42,7 +53,7 @@ structure Call.OnChain (d : Call) : Prop where
   vaultNoProgram : d.vault.old.executable = false
 
 def Call.Allowed (d : Call) : Prop :=
-  d.metas.length = Init.count ∧ d.Distinct ∧ d.ix.size = 2 ∧
+  d.metas.length = InitDexAcc.count ∧ d.Distinct ∧ d.ix.size = 2 ∧
   -- the dex account signs; it is this program's, of the right size, never used (its first four bytes are 0)
   d.dex.writable ∧ d.dex.signed ∧ IsRecord d.dex.old d.pid Rec.Dex.size 0 ∧
   -- the payer can give the vault its rent
