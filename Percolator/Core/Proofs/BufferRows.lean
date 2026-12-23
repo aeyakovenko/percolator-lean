@@ -310,7 +310,7 @@ theorem clear : BufferOpStep IxOp.clearDeadLeg :=
     refine .of_keys (d := d) [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) fun m => ?_
     rcases List.mem_cons.mp m with rfl | m
     · have now : marketAt d.committed r.mkt.key = r.m' :=
-        congrArg (Rec.Market.readBytes ·.data) (Proofs.ClearPosition.committed_same r ok _)
+        congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (Proofs.ClearPosition.committed_same r ok r.mkt.key)
       refine .of_le ?_
       rw [now, (Proofs.ClearPosition.market_after r ok).2]
       exact Nat.le_refl _

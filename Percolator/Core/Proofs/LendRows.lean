@@ -351,9 +351,7 @@ theorem clear_lend : LendStep IxOp.clearDeadLeg :=
     obtain ⟨⟨l, -, -, theirs⟩, -, market, -, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
     · rcases List.mem_cons.mp mine with first | second
-      · refine of_record (a := r.m) (b := r.m') rfl ?_ ?_ ?_ first
-        · rw [first]
-          rfl
+      · refine of_record (a := r.m) (b := r.m') rfl rfl ?_ ?_ first
         · rw [theirs.1]
           exact Nat.le_refl _
         · rw [theirs.1]

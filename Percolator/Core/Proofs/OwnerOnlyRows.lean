@@ -307,6 +307,7 @@ theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
     have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
     obtain ⟨⟨l, dead, mine, theirs⟩, -, market, portfolio, -, -, rest, -⟩ :=
       Proofs.ClearPosition.closesOnePosition r happened
+    rw [sameDex] at portfolio
     have header : OnlyMoneyAndMargins (portfolioNow d.c r.pfl.key) (portfolioNow r.after r.pfl.key) := mine.2.1
     have none_ : NoFall d.c r.after := by
       intro v
