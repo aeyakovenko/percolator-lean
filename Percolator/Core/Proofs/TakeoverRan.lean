@@ -446,4 +446,38 @@ theorem before_facts (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Re
   rw [key]
   exact of_decide_eq_true signed
 
+/-! ### The counters -/
+
+/-- `n` markets passed, `k` asked for, and whether the taker has a position at an old price. -/
+def flagsOf (n k : Nat) (stale : Bool) : UInt64 :=
+  UInt64.ofNat (65536 * n + k + if stale then 2 ^ 32 else 0)
+
+theorem flags_toNat {n k : Nat} {s : Bool} (hn : n ≤ 16) (hk : k ≤ 16) :
+    (flagsOf n k s).toNat = 65536 * n + k + if s then 2 ^ 32 else 0 := by
+  unfold flagsOf
+  have : UInt64.size = 2 ^ 64 := rfl
+  rw [UInt64.toNat_ofNat_of_lt']
+  split <;> omega
+
+theorem flags_pass : ∀ n : Fin 16, ∀ s t : Bool,
+    (flagsOf n.val 0 s + 65536) ||| (if t then 0x100000000 else 0) = flagsOf (n.val + 1) 0 (s || t) := by
+  decide
+
+theorem flags_passed (c : Chain) (p : Pubkey) : ∀ (l : List TrailEntry) (n : Nat) (s : Bool), n + l.length ≤ 16 →
+    l.foldl (fun f e => (f + 65536) ||| (if staleAt c p e then 0x100000000 else 0)) (flagsOf n 0 s) =
+      flagsOf (n + l.length) 0 (s || l.any (staleAt c p))
+  | [], n, s, _ => by simp
+  | e :: l, n, s, le => by
+    rw [List.length_cons] at le
+    rw [List.foldl_cons, flags_pass ⟨n, by omega⟩, flags_passed c p l (n + 1) _ (by omega), List.length_cons,
+      List.any_cons, Bool.or_assoc, Nat.add_assoc, Nat.add_comm 1]
+
+theorem flags_read : ∀ n : Fin 17, ∀ k : Fin 17, ∀ s : Bool,
+    flagsOf n.val k.val s &&& 0xFFFF = UInt64.ofNat k.val ∧
+      (((flagsOf n.val k.val s >>> 32) &&& 1) == 0) = !s := by
+  decide
+
+theorem flags_add : ∀ n : Fin 17, ∀ k : Fin 16, ∀ s : Bool, flagsOf n.val k.val s + 1 = flagsOf n.val (k.val + 1) s := by
+  decide
+
 end Percolator.Core.Proofs.TakeoverRan
