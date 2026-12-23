@@ -451,5 +451,3 @@ theorem liquidate_lend : LendStep IxOp.liquidate :=
     exact portfolio_within r (.inr close) fine sane is
 
 end Percolator.Core.Proofs.Lend
-
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend."

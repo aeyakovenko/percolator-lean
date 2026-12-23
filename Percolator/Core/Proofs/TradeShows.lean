@@ -270,8 +270,21 @@ theorem Trades.quiet {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (sane
     · subst here
       exact TradeDone.exactCounts done (sane _) was
     · exact exact_other (TradeDone.other_dex done here) was
-  · obtain ⟨once, money, same⟩ := TradeDone.booked done (sane t.dex) done.token done.plain x (.inl owner)
-    exact ⟨_, once, money, same⟩
+  · have same : d.committed.acctOrEmpty v = d.c.acctOrEmpty v := is.only v fun mem => by
+      simp only [List.cons_append, List.mem_cons, List.mem_append] at mem
+      rcases mem with rfl | rfl | one | one
+      · exact absurd (size.symm.trans done.records.1.2.1) (by decide)
+      · exact absurd (size.symm.trans done.records.2.2.1) (by decide)
+      · exact (done.plain v one).1 owner
+      · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp one
+        exact absurd (size.symm.trans (done.markets f mem).1.2.1) (by decide)
+    obtain ⟨sum, others⟩ := TradeDone.records_booked done (sane t.dex) x
+    refine ⟨_, TradeDone.changed_nodup done, ⟨?_, others⟩, same⟩
+    have held : tokens d.committed v = tokens d.c v := by
+      unfold tokens
+      rw [same]
+    rw [held]
+    exact congrArg (· + tokens d.c v) sum
 
 theorem Takes.quiet {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane : ∀ x, Sane d.c d.pid x) :
     Quiet d := by
