@@ -1,6 +1,33 @@
 # Core's old protected promises: does a new sentence give them? BY READING ONLY (2026-12-23), not derived in Lean.
 Read on main 85566425, core-landing 0aa54050, core-386-wmain b84f0158, wrip-cranks 4c9c196b, core-headline-next 3d2a941d.
 
+## Decisions and results (2026-12-23, later than the rows below; these win)
+
+- N1 (takeover signature): wrong as listed; the takeover draft has `TakerSigns`. Row stays open until the page is on
+  core-landing; history sentence: w271.
+- N2 / P5: fixed in B/trade_promises_wmain_v9.lean (approved; v8 is dead).
+- N3: wrip adds "an unlisted or empty instruction is refused".
+- N4 (bad-debt counter not stored): ACCEPTED by the user.
+- Op 19 rent goes only to the owner: ACCEPTED by the user.
+- P1: the old rule comes back (wrip). On wrip-table 8652b2c8 `handOn` equals the old sweep in every market with an
+  insurance key or a reward recipient (proved: `sweep_same`). With neither key it differs; createMarket refuses those.
+- P2, P3: w271 strengthens the history sentences. P4: the user's decision (whole portfolio only).
+- w185 derived the two InitDex sentences of Audit/AdminAndOracle (B/w185-derive/Derive.lean).
+- Derived so far (wip-wwords/): Ops 2, 7 flat, 10, 13, 16, 17, 19 portfolio, 22. wrip: 4, 5, 14. wmain branch: 6, 8, 9,
+  21, 24, 25.
+
+## Premises that the old sentences did not have
+
+- Op 17 "the place holds no lock": not needed as a premise. It follows from `Sane` (`SumsExact`), proved in
+  OldFromNewEnd `flat_unlocked`. The derivation now asks `Sane` instead. `Sane` over histories is `Headline.StaysSane`:
+  written, not proved. Resolve has no `KeepsSane` sentence (ops 16, 17); neither have trade and takeover yet.
+- Ops 10, 13 `Sane` and `VaultCovers`: `Headline.StaysSane` is meant to supply both, but its money clause is
+  `Backed` of Audit/Money, which reads the OLD records (market 464 bytes, portfolio 976; new 424 and 904). On new records
+  every account records 0, so the clause says nothing and gives no `VaultCovers`. It must say `VaultCovers`.
+- Op 13 "no signers": Works for `sg = []` covers every call in which neither of the two accounts signs
+  (`op13_anySigners`). A call where the market's or portfolio's own key signs is not covered. The program reads no signer
+  flag, so `ClearPosition.ItWorks` can be stated for every `sg`.
+
 ---- trade ----
 # Old trade/liquidation/ADL promises vs the new sentences (by reading only, no build)
 

@@ -20,6 +20,31 @@ theorem eq_of_nodup_map {α β : Type} (f : α → β) : ∀ {xs : List α}, (xs
       · exact absurd (List.mem_map.mpr ⟨a, ha, by rw [eq, hb]⟩) nd.1
       · exact eq_of_nodup_map f nd.2 ha hb eq
 
+/-- Who signs matters only for an account of the call. So `ItWorks`, stated for no signers, also covers every call
+in which neither the market nor the portfolio account signs (a fee payer is not an account of the call). The program
+reads no signer flag, so `ItWorks` can be stated for every `sg`; then this is not needed. -/
+theorem specs_signers (c : Chain) (all : List TxAccMeta) (s1 s2 : List Pubkey) : ∀ (seen : List Pubkey)
+    (ms : List TxAccMeta), (∀ m ∈ ms, s1.contains m.key = s2.contains m.key) →
+    txAccSpecsAux c all s1 seen ms = txAccSpecsAux c all s2 seen ms
+  | _, [], _ => rfl
+  | seen, m :: rest, same => by
+      unfold txAccSpecsAux
+      rw [same m (List.mem_cons_self),
+        specs_signers c all s1 s2 (m.key :: seen) rest fun x h => same x (List.mem_cons_of_mem _ h)]
+
+theorem serialize_signers (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (silent : ∀ m ∈ ms, m.key ∉ sg) : serializeTx c ms sg ix pid = serializeTx c ms [] ix pid := by
+  have h : txAccSpecsAux c ms sg [] ms = txAccSpecsAux c ms [] [] ms :=
+    specs_signers c ms sg [] [] ms fun m hm => by
+      cases e : sg.contains m.key
+      · rfl
+      · exact absurd (List.contains_iff_mem.mp e) (silent m hm)
+  unfold serializeTx serializeMem txAccSpecs; rw [h]
+
+theorem op13_anySigners (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (silent : ∀ m ∈ ms, m.key ∉ sg) : clearOk c pid ms sg ix = clearOk c pid ms [] ix := by
+  unfold clearOk; rw [serialize_signers c ms sg ix pid silent]
+
 /-- A portfolio holds each market at most once. -/
 theorem once (c : Chain) (pid dex p : Pubkey) (x l : Rec.Leg) (sane : Sane c pid dex)
     (portfolio : PortfolioOf c pid dex p) (mx : x ∈ positions c p) (ml : l ∈ positions c p)

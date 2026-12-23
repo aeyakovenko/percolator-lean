@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Resolve
 
 /-! Old sentences of `AbstractSimpleSpecs` about Op 22 (`setPortfolioMatcher_effect`), Op 19 for portfolios
 (`closeAccount_effect`) and the money left in a market that resolves (`resolveMarket_effect`, `totalPosPnl = 0`).
-Read on `core-landing` 6c7e96c2. -/
+Read on `wrip-table` 8652b2c8 (build it there). -/
 set_option autoImplicit false
 
 namespace OldFromNewOwner
@@ -57,21 +57,22 @@ def oldSweep (m : Rec.Market) : Rec.Market :=
     else m2
   else m2
 
-/-- **The one difference**: the market has an insurance key and a reward recipient, but no buffer key, and a buffer.
-Old: the buffer went to the rewards. New: it goes to the insurance. -/
-theorem loose_buffer_differs (m : Rec.Market) (ins : m.insuranceAuth ≠ Pubkey.zero)
-    (rew : m.rewardRecipient ≠ Pubkey.zero) (buf : m.bufferAuth = Pubkey.zero) (some : 0 < m.buffer) :
-    (oldSweep m).rewardAccrued = m.rewardAccrued + m.buffer ∧ (handOn m).rewardAccrued = m.rewardAccrued ∧
-    (oldSweep m).insurance = m.insurance + m.realizedPool ∧
-    (handOn m).insurance = m.insurance + m.realizedPool + m.buffer := by
-  unfold oldSweep handOn looseBuffer
-  by_cases pool : m.realizedPool > 0
-  · simp [ins, rew, buf, some, pool]
-  · have zero : m.realizedPool = 0 := by
-      have h : ¬ (0 : UInt64).toNat < m.realizedPool.toNat := fun k => pool (UInt64.lt_iff_toNat_lt.mpr k)
-      apply UInt64.toNat.inj
-      rw [UInt64.toNat_zero] at h ⊢
-      exact Nat.eq_zero_of_not_pos h
-    simp [ins, rew, buf, some, zero]
+theorem u64_pos (x : UInt64) : x > 0 ↔ x ≠ 0 := by
+  constructor
+  · intro h e; rw [e] at h; exact absurd h (by decide)
+  · intro h
+    refine UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e => h (UInt64.toNat.inj ?_))
+    rw [e]; rfl
+
+/-- **The sweep is the old one** in every market that has an insurance key or a reward recipient. (`createMarket`
+refuses the others.) `resolved` has `insFronted = 0`. -/
+theorem sweep_same (m : Rec.Market) (somebody : m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero)
+    (front : m.insFronted = 0) : handOn m = oldSweep m := by
+  obtain ⟨⟩ := m
+  subst front
+  unfold handOn oldSweep looseToInsurance looseBuffer at *
+  dsimp only at somebody ⊢
+  simp only [u64_pos]
+  grind
 
 end OldFromNewOwner

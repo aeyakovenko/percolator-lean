@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.Resolve
+import Percolator.Core.Audit.Positions
 
 /-! Old sentences of Ops 16 and 17 (`PromiseCoreWindDownFwd`, `PromiseCoreCranksFwd`), restated over the new calls,
 from the new promises alone. Read on `core-landing` 6c7e96c2. -/
@@ -45,14 +46,21 @@ theorem op16_resolveMarket (works : ResolveCall.Works) (effect : ResolveCall.Eff
 def oldClaimMkt (m : Rec.Market) (l : Rec.Leg) (pay : UInt64) : Rec.Market :=
   { m with realizedPool := m.realizedPool - pay, totalPosPnl := m.totalPosPnl - l.posPnl }
 
-/-- `op17_claimResolved_constructive`. The call now names the place. New premise: the place holds no lock (`lock`).
-The old DEX totals are no longer kept. -/
+/-- In a sane DEX a flat position holds no lock. -/
+theorem flat_unlocked (c : Chain) (pid dex p : Pubkey) (sane : Positions.Sane c pid dex)
+    (portfolio : PortfolioOf c pid dex p) (j : Nat) (slot : j < MAX_LEGS.toNat)
+    (flat : (positionIn (c.acctOrEmpty p).data j).side = SIDE_FLAT) :
+    (positionIn (c.acctOrEmpty p).data j).lockedMm = 0 :=
+  (((sane.2.1 p portfolio).1.2.2.2 j slot) (Or.inr flat)).1
+
+/-- `op17_claimResolved_constructive`. The call now names the place. New premise: the DEX is sane (the old sentence
+needed no lock premise; in a sane DEX the flat place holds none). The old DEX totals are no longer kept. -/
 theorem op17_claimResolved (works : ClaimCall.Works) (effect : ClaimCall.Effect) (d : ClaimCall)
     (two : d.metas.length = 2) (distinct : d.Distinct) (data : d.ix.size = 2)
     (writable : d.mkt.writable ∧ d.pfl.writable) (genuine : MarketAt d.mkt.old d.pid ∧ PortfolioAt d.pfl.old d.pid)
     (link : d.pfl.before.dex = d.mkt.before.dex) (status : d.mkt.before.status = STATUS_RESOLVED)
     (slot : d.index < MAX_LEGS.toNat) (hit : d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key)
-    (flat : d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0) (lock : d.leg.lockedMm = 0)
+    (flat : d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0) (sane : Positions.Sane d.c d.pid d.mkt.before.dex)
     (fits : d.leg.posPnl.toNat * d.mkt.before.resolvedNum.toNat / d.mkt.before.resolvedDen.toNat
         ≤ d.mkt.before.realizedPool.toNat ∧
       d.pfl.before.capital.toNat
@@ -76,6 +84,9 @@ theorem op17_claimResolved (works : ClaimCall.Works) (effect : ClaimCall.Effect)
     have lt := fits.2.2
     simp only [UInt64.toNat_zero] at this
     omega
+  have lock : d.leg.lockedMm = 0 :=
+    flat_unlocked d.c d.pid d.mkt.before.dex d.pfl.key sane ⟨genuine.2.2.1, genuine.2.2.2.1, genuine.2.2.2.2, link⟩
+      d.index slot flat.1
   have ok : d.ok := works d
     ⟨two, distinct, data, writable.1, writable.2, genuine.1, genuine.2, link, status, slot, hit.1, hit.2, flat.1,
       flat.2, lock, pay ▸ fits.1, le, pay ▸ fits.2.1, fun h => absurd h left⟩
