@@ -141,6 +141,8 @@ structure Written (d : Deal) (matcher : List Pubkey) (rs : List (Offer × Result
   only : ∀ k, k ∉ d.a :: d.b :: matcher ++ d.fills.map (·.market) → d.after.acctOrEmpty k = d.before.acctOrEmpty k
   /-- The matcher's account holds no record of this program. -/
   stranger : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧ (d.after.acctOrEmpty k).owner ≠ d.pid
+  /-- The call to the matcher moves no tokens of the matcher's own account. -/
+  coins : ∀ k ∈ matcher, tokens d.after k = tokens d.before k
 
 open Classical in
 /-- **What an accepted trade did.** `d.a` is the buyer (Op 11) or the taker (Op 23). The fills are in ascending market
