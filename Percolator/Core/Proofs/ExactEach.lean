@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.ExactHistory
+import Percolator.Core.Proofs.ExactPortfolio
 import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.PayIn
@@ -132,6 +133,32 @@ theorem of_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : List Pubkey
     unfold PortfolioOf portfolioAt at h ⊢
     rwa [eq]
 
+open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
+/-- A successful portfolio call keeps every DEX exact: its own by `portfolio_keeps`, the others it does not touch. -/
+private theorem portfolio_every {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
+    (sane : ∀ dex, Sane r.c r.pid dex) (was : ∀ dex, ExactCounts r.c r.pid dex) (dex : Pubkey) :
+    ExactCounts r.after r.pid dex := by
+  have h : r.Happened := ⟨ok, sane _⟩
+  by_cases here : dex = r.dex.key
+  · subst here
+    exact portfolio_keeps r which h (was _)
+  exact of_elsewhere (was dex) here (Never.portfolio_records r which h)
+    fun _ out => r.after_of_onlyChanges ok (PortfolioRan.onlyTheseAccounts r which ok).1 out
+
+theorem refresh_exact : ExactStep IxOp.refreshLeg :=
+  exactStep_of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane was dex => by
+    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
+    rw [← c, ← pid] at sane was
+    rw [← pid, ← after]
+    exact portfolio_every r (.inl rfl) fine sane was dex
+
+theorem liquidate_exact : ExactStep IxOp.liquidate :=
+  exactStep_of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane was dex => by
+    obtain ⟨r, isClose, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
+    rw [← c, ← pid] at sane was
+    rw [← pid, ← after]
+    exact portfolio_every r (.inr isClose) fine sane was dex
+
 /-- Op 13 has its own form of call, so it is matched up first. -/
 theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
   exactStep_of_committed (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane was dex => by
@@ -168,8 +195,8 @@ theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
     unfold Chain.acctOrEmpty
     rw [rest k not]
 
-/-- The operations still to be shown, as the induction over histories takes them. -/
-theorem reached_exact_of (ops : OpsStep) (refresh : ExactStep IxOp.refreshLeg) (liquidate : ExactStep IxOp.liquidate)
+/-- **Every history counts exactly.** -/
+theorem reached_exact_of (ops : OpsStep)
     {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c) :
     ∀ dex, ExactCounts c dep.progId dex := by
   refine reached_exact ops (fun op listed => ?_) reached
@@ -184,8 +211,8 @@ theorem reached_exact_of (ops : OpsStep) (refresh : ExactStep IxOp.refreshLeg) (
   · exact withdraw_exact
   · exact deposit_exact .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
   · exact potPayout_exact .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
-  · exact refresh
-  · exact liquidate
+  · exact refresh_exact
+  · exact liquidate_exact
   · exact clear_exact
   · exact windDown_exact
   · exact resolve_exact
