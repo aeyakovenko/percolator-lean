@@ -128,14 +128,14 @@ theorem cancel_ran {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
 theorem requestEntry_eq : requestEntry = VerifiedHandler2.entryTrailingAt request getClockSlot
     PErr.aliasedAccounts := funext fun _ => DslEvent.verifiedBody_eq ..
 
-private theorem add_ok {a b r : UInt64} (ok : (Scalar.add a b).eval = .ok r) :
+theorem add_ok {a b r : UInt64} (ok : (Scalar.add a b).eval = .ok r) :
     a.toNat + b.toNat < 2 ^ 64 ∧ r = a + b := by
   simp only [Scalar.add] at ok
   split at ok
   · exact ⟨‹_›, (Except.ok.inj ok).symm⟩
   · cases ok
 
-private theorem mulDiv_ok {a b d r : UInt64} (ok : (Scalar.mulDiv a b d).eval = .ok r) :
+theorem mulDiv_ok {a b d r : UInt64} (ok : (Scalar.mulDiv a b d).eval = .ok r) :
     a.toNat * b.toNat / d.toNat < 2 ^ 64 ∧ r = UInt64.ofNat (a.toNat * b.toNat / d.toNat) := by
   simp only [Scalar.mulDiv] at ok
   split at ok
