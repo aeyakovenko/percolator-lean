@@ -73,6 +73,19 @@ def NumbersAreNew : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chai
   (dexNow c dex).nextMarketId ≤ (marketNow c' k).marketId ∧
   (marketNow c' k).marketId < (dexNow c' dex).nextMarketId
 
+/-- Resolved, with no open position and nothing left in any pot. -/
+def Ended (m : Rec.Market) : Prop :=
+  m.status = STATUS_RESOLVED ∧ m.activeLegs = 0 ∧ m.totalPosPnl = 0 ∧ m.realizedPool = 0 ∧ m.insurance = 0 ∧
+  m.buffer = 0 ∧ m.rewardAccrued = 0
+
+/-- **2d. A market stays, with its rules and keys, until it has ended.** Its status only moves forward: active,
+    winding down, resolved. So no operation changes a key or a rule, and a market goes only when nothing is left. -/
+def AMarketStaysUntilItHasEnded : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k →
+  (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧
+    (marketNow c k).status ≤ (marketNow c' k).status) ∨
+  (Ended (marketNow c k) ∧ (c'.acctOrEmpty k).data.size = 0)
+
 /-- `b` is `a`, except for the money and the margins. So the owner, the matcher, the DEX and the number are the same. -/
 def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
   capital := b.capital, totalLockedMm := b.totalLockedMm, totalMm := b.totalMm, totalIm := b.totalIm }
