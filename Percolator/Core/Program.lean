@@ -2,6 +2,7 @@ import LeanSVM.Verify.DispatchRows
 import Percolator.Core.Impl.NewPrice
 import Percolator.Core.Impl.NewPortfolio
 import Percolator.Core.Impl.Deposit
+import Percolator.Core.Impl.WithdrawCollateral
 import Percolator.Core.Impl.PotPayout
 import Percolator.Core.Impl.ClaimReward
 import Percolator.Core.Impl.PortfolioProgram
@@ -28,7 +29,7 @@ def rows : OpcodeRows :=
    (IxOp.updateOracle, NewPrice.priceEntry),
    (IxOp.initPortfolio, NewPortfolio.initEntry),
    (IxOp.depositCollateral, Deposit.collateralEntry),
-   -- to come: withdrawCollateral (7)
+   (IxOp.withdrawCollateral, Withdraw.withdrawEntry),
    (IxOp.depositInsurance, Deposit.insuranceEntry),
    (IxOp.withdrawInsurance, PotPayout.insuranceEntry),
    (IxOp.refreshLeg, PortfolioProgram.refresh.entry),
