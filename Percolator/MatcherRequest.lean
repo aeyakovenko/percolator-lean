@@ -24,7 +24,8 @@ structure MatcherAsk where
   /-- A liquidation has cut a side of the market. -/
   cut : Bool
   /-- The maker's position before the call, as Core counts it: `SIDE_FLAT`, `SIDE_LONG` or `SIDE_SHORT`, and the
-  contracts. A fill on the other side of at most that many never opens or turns the position. -/
+  contracts. A fill on the other side of at most that many never opens or turns the position.
+  WARNING: these two are only as true as the caller. Anyone can call a matcher directly with invented bytes. -/
   makerSide : UInt8
   makerContracts : UInt64
   (marketId qty mark : UInt64)
