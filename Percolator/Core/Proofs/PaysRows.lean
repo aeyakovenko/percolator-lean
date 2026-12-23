@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.PortfolioRan
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.HistoryOps
+import Percolator.Core.Proofs.PortfolioCalls
 
 /-! # Every row of the table pays only its own (`PaysOpStep`) -/
 set_option autoImplicit false
@@ -467,46 +468,19 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
 
 theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
   of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is falls => by
-    have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-      Impl.PortfolioProgram.refresh.entry_eq (d.ran ok)
-    obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-    obtain ⟨count, -⟩ := Impl.PortfolioWalk.refresh.ran Impl.PortfolioProgram.refresh.wellFormed d.fits
-      ⟨st, post, same, stack, now, run, done⟩
-    let r : PortfolioText.Call IxOp.refreshLeg :=
-      ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, count, d.fits, d.opcode, d.policy, d.unlinked⟩
-    have entry : Impl.PortfolioProgram.Program.entry ACC_MEM_LO r.start =
-        Impl.PortfolioProgram.refresh.entry ACC_MEM_LO d.start :=
-      PortfolioRan.refresh_start.trans 
-        (congrFun (congrFun Impl.PortfolioProgram.refresh.entry_eq.symm ACC_MEM_LO) d.start)
-    obtain ⟨end_, finished⟩ := ok
-    have fine : r.ok := ⟨end_, entry.trans finished⟩
-    have committed : r.committed = d.committed := by
-      unfold Attempt.committed
-      rw [entry, finished]
-    rw [← committed] at falls
+    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
+    rw [← c, ← pid] at sane is
+    rw [← c, ← pid, ← committed] at falls
+    rw [← c, ← pid, ← metas, ← sg]
     exact portfolio_payee r (.inl rfl) fine dex k sane is falls
 
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
   of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is falls => by
-    have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-      Impl.PortfolioProgram.closeBroken.entry_eq (d.ran ok)
-    obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
-    obtain ⟨count, -⟩ := Impl.PortfolioWalk.closeBroken.ran Impl.PortfolioProgram.closeBroken.wellFormed d.fits
-      ⟨st, post, same, stack, now, run, done⟩
-    let r : PortfolioText.Call IxOp.liquidate :=
-      ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, count, d.fits, d.opcode, d.policy, d.unlinked⟩
-    have entry : Impl.PortfolioProgram.Program.entry ACC_MEM_LO r.start =
-        Impl.PortfolioProgram.closeBroken.entry ACC_MEM_LO d.start :=
-      PortfolioRan.close_start.trans 
-        (congrFun (congrFun Impl.PortfolioProgram.closeBroken.entry_eq.symm ACC_MEM_LO) d.start)
-    obtain ⟨end_, finished⟩ := ok
-    have fine : r.ok := ⟨end_, entry.trans finished⟩
-    have committed : r.committed = d.committed := by
-      unfold Attempt.committed
-      rw [entry, finished]
-    have isClose : r.isClose := ⟨rfl, show byteArrayRead r.ix 1 = 0 by rw [PortfolioRan.close_data fine]; rfl⟩
-    rw [← committed] at falls
-    exact portfolio_payee r (.inr isClose) fine dex k sane is falls
+    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
+    rw [← c, ← pid] at sane is
+    rw [← c, ← pid, ← committed] at falls
+    rw [← c, ← pid, ← metas, ← sg]
+    exact portfolio_payee r (.inr close) fine dex k sane is falls
 
 /-! ### Every row -/
 

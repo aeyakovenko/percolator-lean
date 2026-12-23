@@ -153,7 +153,7 @@ private theorem change {t s t' s' : Side} {u had mine held : UInt64} {removesT a
   omega
 
 /-- The parts of the split, for both traders. -/
-private theorem split_parts (qty short long : UInt64) (buyer : Bool) : let s := split qty short long
+theorem split_parts (qty short long : UInt64) (buyer : Bool) : let s := split qty short long
     (s.charged buyer).toNat + (s.takenOff buyer).toNat = qty.toNat ∧
     (s.takenOff buyer).toNat ≤ (if buyer then short else long).toNat ∧
     (0 < (s.charged buyer).toNat → (s.takenOff buyer).toNat = (if buyer then short else long).toNat) := by

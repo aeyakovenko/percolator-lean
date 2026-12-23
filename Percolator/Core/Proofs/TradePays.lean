@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.PaysRows
+import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.TradeEffects
 
@@ -50,7 +51,7 @@ private theorem fill_adds {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {
 theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex k : Pubkey}
     (is : MarketOf d.before d.pid dex k)
     (falls : owedBy d.after d.pid dex k < owedBy d.before d.pid dex k) :
-    ∃ p ∈ [d.a, d.b], PortfolioOf d.before d.pid d.dex p ∧ k ∈ marketKeys d.before p := by
+    ∃ p ∈ [d.a, d.b], PortfolioOf d.before d.pid dex p ∧ k ∈ marketKeys d.before p := by
   have notPortfolio : ∀ p, PortfolioOf d.before d.pid d.dex p → k ≠ p := fun p was e => by
     have long := was.2.1
     rw [← e, is.2.1] at long
@@ -60,6 +61,10 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
     exact absurd falls (Nat.not_lt_of_le (Nat.le_of_eq
       (Pays.owed_same (c := d.before) (by rw [same]) (by rw [same])).symm))
   obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+  have was := (done.markets f mem).1
+  have dexIs : dex = d.dex := is.2.2.2.symm.trans was.2.2.2
+  rw [dexIs]
+  rw [dexIs] at is falls
   have held : ∀ p, legsIn d.before p f.market ≠ [] → f.market ∈ marketKeys d.before p := fun p some => by
     obtain ⟨l, inside⟩ := List.exists_mem_of_ne_nil _ some
     obtain ⟨mine, at_⟩ := List.mem_filter.mp inside
@@ -84,8 +89,6 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
     (none f.seller (by rcases sides with h | h <;> simp [h.2]))
   obtain ⟨account, -⟩ := market_after done mem
   have now : marketAt d.after f.market = marketWith (marketAt d.before f.market) m' := fd.market
-  have was := (done.markets f mem).1
-  have dexIs : dex = d.dex := is.2.2.2.symm.trans was.2.2.2
   refine absurd falls (Nat.not_lt_of_le (Pays.owed_le is (account.1.trans is.1) (account.2.2.1.trans is.2.1)
     (account.2.2.2.trans is.2.2.1) (by rw [now]; rfl) ?_))
   unfold Pays.pots
@@ -93,5 +96,15 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
   change _ ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat + m'.fees.toNat +
     (marketAt d.before f.market).buffer.toNat
   exact Nat.add_le_add_right more _
+
+/-- **2a for a trade:** whoever is neither of the two traders is left as before. -/
+theorem untouched {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {dex p : Pubkey}
+    (is : PortfolioOf d.before d.pid dex p) (a : p ≠ d.a) (b : p ≠ d.b) : Untouch.Left d.before d.after p := by
+  have out : p ∉ d.fills.map (·.market) := fun traded => by
+    obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+    have long := (done.markets f mem).1.2.1
+    rw [is.2.1] at long
+    exact absurd long (by decide)
+  exact Untouch.same_data (by rw [kept done (.inl is.1) a b out])
 
 end Percolator.Core.Proofs.TradeDone
