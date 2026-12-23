@@ -287,4 +287,281 @@ theorem cancel_onlyIf : Cancel.OnlyIf := by
   rw [signed] at this
   exact (of_decide_eq_true this.symm :)
 
+/-! ## What changes -/
+
+/-- An account the handler wrote, at the end of the transaction: its data is the old data with the words written, and
+    nothing else of it changed. -/
+private theorem written_account {op : UInt8} {n : Nat} {R : Type} (d : Attempt entry op n) (ok : d.ok)
+    (m : TxAccMeta) (read : ByteArray → R) {writes : List (Pubkey × Contract.Words)} {pid : Pubkey}
+    (wrote : Wrote d.c d.committed pid writes) (words : Contract.Words) (listed : (m.key, words) ∈ writes)
+    (live : (d.c.acctOrEmpty m.key).lamports ≠ 0) :
+    (d.accountAt m read).new = { (d.accountAt m read).old with
+      data := afterWrites (d.accountAt m read).old words } ∧ (d.accountAt m read).OnlyDataChanges := by
+  have found : d.c.accts m.key = some (d.c.acctOrEmpty m.key) := by
+    unfold Chain.acctOrEmpty at live ⊢
+    cases h : d.c.accts m.key with
+    | none => rw [h] at live; exact absurd rfl live
+    | some r => rfl
+  have now : d.committed.acctOrEmpty m.key =
+      { d.c.acctOrEmpty m.key with data := afterWrites (d.c.acctOrEmpty m.key) words } := by
+    have := wrote.written _ listed _ found
+    unfold Chain.acctOrEmpty
+    rw [this]
+    rfl
+  have new : d.after.acctOrEmpty m.key =
+      { d.c.acctOrEmpty m.key with data := afterWrites (d.c.acctOrEmpty m.key) words } := by
+    rw [kept d ok m.key (by rw [now]; exact live), now]
+  refine ⟨new, live, ?_, ?_⟩
+  · change d.after.acctOrEmpty m.key = { d.c.acctOrEmpty m.key with data := (d.after.acctOrEmpty m.key).data }
+    rw [new]
+  · change (d.after.acctOrEmpty m.key).data.size = (d.c.acctOrEmpty m.key).data.size
+    rw [new]
+    exact Audit.Queue.after_size words _
+
+private theorem only_two {op : UInt8} {n : Nat} (d : Attempt entry op n) {pid : Pubkey}
+    {first second : Pubkey} {a b : Contract.Words}
+    (wrote : Wrote d.c d.committed pid [(first, a), (second, b)]) : d.OnlyChanges [first, second] :=
+  fun k out => wrote.others k out
+
+/-- A written word, read at its offset. -/
+private theorem written (ws before rest : Contract.Words) (a : ChainAcct) (p : Nat) (off v : UInt64)
+    (split : ws = before ++ (off, v) :: rest) (at_ : p = off.toNat) (fit : off.toNat + 8 ≤ a.data.size)
+    (apart : ∀ w ∈ rest, off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat) :
+    byteArrayReadU64 (afterWrites a ws) p = v := by
+  rw [split, at_]
+  exact Audit.Queue.read_written before rest off v a fit apart
+
+private theorem receipt_rest (a : ChainAcct) (ws : Contract.Words)
+    (only : ∀ w ∈ ws, w.1.toNat = 88 ∨ w.1.toNat = 96 ∨ w.1.toNat = 104 ∨ w.1.toNat = 112 ∨ w.1.toNat = 120 ∨
+      w.1.toNat = 136 ∨ w.1.toNat = 144) :
+    let r := Rec.Receipt.readBytes (afterWrites a ws)
+    let r' := Rec.Receipt.readBytes a.data
+    r.magic = r'.magic ∧ r.reserved = r'.reserved ∧ r.vault = r'.vault ∧ r.owner = r'.owner ∧ r.shares = r'.shares ∧
+      r.lastDepositSlot = r'.lastDepositSlot ∧ r.minShares = r'.minShares := by
+  intro r r'
+  have apart (p n : Nat) (free : p + n ≤ 88 ∨ 152 ≤ p ∨ (128 ≤ p ∧ p + n ≤ 136)) :
+      ∀ w ∈ ws, p + n ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ p := fun w hw => by
+    have := only w hw
+    omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact u32_outside ws a 0 (apart 0 4 (by omega))
+  · exact u32_outside ws a 4 (apart 4 4 (by omega))
+  · exact key_outside ws a 8 (apart 8 32 (by omega))
+  · exact key_outside ws a 40 (apart 40 32 (by omega))
+  · exact u64_outside ws a 72 (apart 72 8 (by omega))
+  · exact u64_outside ws a 80 (apart 80 8 (by omega))
+  · exact u64_outside ws a 128 (apart 128 8 (by omega))
+
+private theorem start_rest (a : ChainAcct) (ws : Contract.Words)
+    (apart : ∀ w ∈ ws, 112 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ 104) :
+    (Rec.Receipt.readBytes (afterWrites a ws)).startSlot = (Rec.Receipt.readBytes a.data).startSlot :=
+  u64_outside ws a 104 apart
+
+theorem request_effect : Request.Effect := by
+  intro d ok
+  have allowed := request_onlyIf d ok
+  obtain ⟨-, -, -, -, ⟨live0, -, vsize, -⟩, ⟨live1, -, rsize, -⟩, -⟩ := allowed
+  have run := ran d requestEntry (by simp [rows]) ok
+  obtain ⟨quiet, count, facts⟩ := request_ran d.fits run
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, valueFits, capFits, -, unlockFits, queuedFits, -, wrote⟩ :=
+    facts
+  have len : 5 ≤ d.metas.length := d.enough
+  have v := written_account d ok (d.metas[0]'(by omega)) Rec.Vault.readBytes wrote _ List.mem_cons_self live0
+  have r := written_account d ok (d.metas[1]'(by omega)) Rec.Receipt.readBytes wrote _
+    (List.mem_cons_of_mem _ List.mem_cons_self) live1
+  have vfit : d.vault.old.data.size = 320 := vsize
+  have rfit : d.receipt.old.data.size = 152 := rsize
+  have vafter : d.vault.after = Rec.Vault.readBytes (afterWrites d.vault.old
+      [(PvOff.totalPendingShares,
+        byteArrayReadU64 d.vault.old.data PvOff.totalPendingShares.toNat + d.asked)]) := by
+    change Rec.Vault.readBytes d.vault.new.data = _
+    rw [show d.vault.new = _ from v.1]
+    rfl
+  have queued : d.vault.after.totalPendingShares =
+      d.vault.before.totalPendingShares + d.asked := by
+    rw [vafter]
+    exact written _ [] [] _ _ PvOff.totalPendingShares _ rfl rfl
+      (by rw [vfit]; decide) (by simp)
+  have queuedNat : d.vault.after.totalPendingShares.toNat =
+      d.vault.before.totalPendingShares.toNat + d.asked.toNat := by
+    rw [queued, UInt64.toNat_add]
+    exact Nat.mod_eq_of_lt queuedFits
+  have vrecord : d.vault.after =
+      { d.vault.before with totalPendingShares := d.vault.after.totalPendingShares } := by
+    rw [vafter]
+    exact vault_record _ _
+  let value := byteArrayReadU64 d.portfolio.old.data PflOff.capital.toNat +
+    byteArrayReadU64 d.portfolio.old.data PflOff.totalLockedMm.toNat
+  have valueIs : d.value = value.toNat := by
+    rw [UInt64.toNat_add]
+    exact (Nat.mod_eq_of_lt valueFits).symm
+  let delay := byteArrayReadU64 d.vault.old.data PvOff.withdrawDelaySlots.toNat
+  let cap := d.asked.toNat * value.toNat / (byteArrayReadU64 d.vault.old.data PvOff.totalShares.toNat).toNat
+  let cum := accrued (byteArrayReadU64 d.receipt.old.data PvRecOff.cumShareSlots.toNat)
+    (byteArrayReadU64 d.receipt.old.data PvRecOff.shares.toNat) 0 d.c.slot
+    (byteArrayReadU64 d.receipt.old.data PvRecOff.lastAccrualSlot.toNat)
+  let words : Contract.Words := [(PvRecOff.cumShareSlots, cum), (PvRecOff.lastAccrualSlot, d.c.slot),
+    (PvRecOff.pendingWithdrawShares, d.asked), (PvRecOff.withdrawRequestSlot, d.c.slot),
+    (PvRecOff.withdrawUnlockSlot, d.c.slot + delay), (PvRecOff.exitCapPayout, UInt64.ofNat cap)]
+  have rafter : d.receipt.after = Rec.Receipt.readBytes (afterWrites d.receipt.old words) := by
+    change Rec.Receipt.readBytes d.receipt.new.data = _
+    rw [show d.receipt.new = _ from r.1]
+    rfl
+  have word (before rest : Contract.Words) (p : Nat) (off val : UInt64) (split : words = before ++ (off, val) :: rest)
+      (at_ : p = off.toNat) (fit : off.toNat + 8 ≤ 152)
+      (apart : ∀ w ∈ rest, off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat) :
+      byteArrayReadU64 (afterWrites d.receipt.old words) p = val :=
+    written _ _ _ _ _ _ _ split at_ (by rw [rfit]; exact fit) apart
+  have pendingIs : d.receipt.after.pendingWithdrawShares = d.asked := by
+    rw [rafter]
+    exact word (words.take 2) (words.drop 3) _ PvRecOff.pendingWithdrawShares _ rfl rfl (by decide)
+      (by simp only [words, List.drop, List.mem_cons, List.not_mem_nil, or_false]; rintro w (rfl | rfl | rfl) <;>
+            dsimp only <;> decide)
+  have capIs : d.receipt.after.exitCapPayout = UInt64.ofNat cap := by
+    rw [rafter]
+    exact word (words.take 5) [] _ PvRecOff.exitCapPayout _ rfl rfl (by decide) (by simp)
+  have requestIs : d.receipt.after.withdrawRequestSlot = d.c.slot := by
+    rw [rafter]
+    exact word (words.take 3) (words.drop 4) _ PvRecOff.withdrawRequestSlot _ rfl rfl (by decide)
+      (by simp only [words, List.drop, List.mem_cons, List.not_mem_nil, or_false]; rintro w (rfl | rfl) <;>
+            dsimp only <;> decide)
+  have unlockIs : d.receipt.after.withdrawUnlockSlot = d.c.slot + delay := by
+    rw [rafter]
+    exact word (words.take 4) (words.drop 5) _ PvRecOff.withdrawUnlockSlot _ rfl rfl (by decide)
+      (by simp only [words, List.drop, List.mem_cons, List.not_mem_nil, or_false]; rintro w rfl
+          dsimp only; decide)
+  have cumIs : d.receipt.after.cumShareSlots = cum := by
+    rw [rafter]
+    exact word [] (words.drop 1) _ PvRecOff.cumShareSlots _ rfl rfl (by decide)
+      (by simp only [words, List.drop, List.mem_cons, List.not_mem_nil, or_false]
+          rintro w (rfl | rfl | rfl | rfl | rfl) <;> dsimp only <;> decide)
+  have lastIs : d.receipt.after.lastAccrualSlot = d.c.slot := by
+    rw [rafter]
+    exact word (words.take 1) (words.drop 2) _ PvRecOff.lastAccrualSlot _ rfl rfl (by decide)
+      (by simp only [words, List.drop, List.mem_cons, List.not_mem_nil, or_false]
+          rintro w (rfl | rfl | rfl | rfl) <;> dsimp only <;> decide)
+  have rest : d.receipt.after.magic = d.receipt.before.magic ∧
+      d.receipt.after.reserved = d.receipt.before.reserved ∧ d.receipt.after.vault = d.receipt.before.vault ∧
+      d.receipt.after.owner = d.receipt.before.owner ∧ d.receipt.after.shares = d.receipt.before.shares ∧
+      d.receipt.after.lastDepositSlot = d.receipt.before.lastDepositSlot ∧
+      d.receipt.after.startSlot = d.receipt.before.startSlot ∧
+      d.receipt.after.minShares = d.receipt.before.minShares := by
+    rw [rafter]
+    have only : ∀ w ∈ words, w.1.toNat = 136 ∨ w.1.toNat = 144 ∨ w.1.toNat = 88 ∨ w.1.toNat = 112 ∨
+        w.1.toNat = 96 ∨ w.1.toNat = 120 := by
+      intro w hw
+      simp only [words, List.mem_cons, List.not_mem_nil, or_false] at hw
+      rcases hw with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only <;> decide
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := receipt_rest d.receipt.old words fun w hw => by
+      have := only w hw
+      omega
+    exact ⟨a1, a2, a3, a4, a5, a6, start_rest d.receipt.old words fun w hw => by
+      have := only w hw
+      omega, a7⟩
+  refine ⟨pendingIs, ?_, requestIs, ?_, ?_, lastIs, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2.1,
+    rest.2.2.2.2.2.1, rest.2.2.2.2.2.2.1, rest.2.2.2.2.2.2.2, queuedNat, vrecord, r.2, v.2, quiet,
+    only_two d wrote⟩
+  · rw [capIs, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show cap < 2 ^ 64 from capFits), Request.cap, valueIs]
+    rfl
+  · rw [unlockIs, UInt64.toNat_add]
+    exact Nat.mod_eq_of_lt unlockFits
+  · rw [cumIs, Audit.Queue.accrued_toNat]
+    rfl
+
+theorem cancel_effect : Cancel.Effect := by
+  intro d ok
+  have allowed := cancel_onlyIf d ok
+  obtain ⟨-, -, -, -, ⟨live0, -, vsize, -⟩, ⟨live1, -, rsize, -⟩, -, -, enough⟩ := allowed
+  have run := ran d cancelEntry (by simp [rows]) ok
+  obtain ⟨quiet, -, count, facts⟩ := cancel_ran d.fits run
+  obtain ⟨-, -, -, -, -, -, -, -, -, wrote⟩ := facts
+  have len : 3 ≤ d.metas.length := d.enough
+  have v := written_account d ok (d.metas[0]'(by omega)) Rec.Vault.readBytes wrote _ List.mem_cons_self live0
+  have r := written_account d ok (d.metas[1]'(by omega)) Rec.Receipt.readBytes wrote _
+    (List.mem_cons_of_mem _ List.mem_cons_self) live1
+  have vfit : d.vault.old.data.size = 320 := vsize
+  have rfit : d.receipt.old.data.size = 152 := rsize
+  let pending := byteArrayReadU64 d.receipt.old.data PvRecOff.pendingWithdrawShares.toNat
+  let total := byteArrayReadU64 d.vault.old.data PvOff.totalPendingShares.toNat
+  have vafter : d.vault.after =
+      Rec.Vault.readBytes (afterWrites d.vault.old [(PvOff.totalPendingShares, total - pending)]) := by
+    change Rec.Vault.readBytes d.vault.new.data = _
+    rw [show d.vault.new = _ from v.1]
+    rfl
+  have queued : d.vault.after.totalPendingShares = total - pending := by
+    rw [vafter]
+    exact written _ [] [] _ _ PvOff.totalPendingShares _ rfl rfl (by rw [vfit]; decide) (by simp)
+  have queuedNat : d.vault.after.totalPendingShares.toNat =
+      d.vault.before.totalPendingShares.toNat - d.receipt.before.pendingWithdrawShares.toNat := by
+    rw [queued]
+    exact UInt64.toNat_sub_of_le _ _ enough
+  have vrecord : d.vault.after =
+      { d.vault.before with totalPendingShares := d.vault.after.totalPendingShares } := by
+    rw [vafter]
+    exact vault_record _ _
+  let cum := accrued (byteArrayReadU64 d.receipt.old.data PvRecOff.cumShareSlots.toNat)
+    (byteArrayReadU64 d.receipt.old.data PvRecOff.shares.toNat) pending d.c.slot
+    (byteArrayReadU64 d.receipt.old.data PvRecOff.lastAccrualSlot.toNat)
+  let words : Contract.Words := [(PvRecOff.cumShareSlots, cum), (PvRecOff.lastAccrualSlot, d.c.slot),
+    (PvRecOff.pendingWithdrawShares, 0), (PvRecOff.withdrawRequestSlot, 0), (PvRecOff.withdrawUnlockSlot, 0),
+    (PvRecOff.exitCapPayout, 0), (PvRecOff.startSlot, d.c.slot)]
+  have rafter : d.receipt.after = Rec.Receipt.readBytes (afterWrites d.receipt.old words) := by
+    change Rec.Receipt.readBytes d.receipt.new.data = _
+    rw [show d.receipt.new = _ from r.1]
+    rfl
+  have word (before rest : Contract.Words) (p : Nat) (off val : UInt64) (split : words = before ++ (off, val) :: rest)
+      (at_ : p = off.toNat) (fit : off.toNat + 8 ≤ 152)
+      (apart : ∀ w ∈ rest, off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat) :
+      byteArrayReadU64 (afterWrites d.receipt.old words) p = val :=
+    written _ _ _ _ _ _ _ split at_ (by rw [rfit]; exact fit) apart
+  have later (rest : Contract.Words) (off : UInt64)
+      (free : (rest.all fun w => off.toNat + 8 ≤ w.1.toNat || w.1.toNat + 8 ≤ off.toNat) = true) :
+      ∀ w ∈ rest, off.toNat + 8 ≤ w.1.toNat ∨ w.1.toNat + 8 ≤ off.toNat := fun w hw => by
+    simpa using List.all_eq_true.mp free w hw
+  have pendingIs : d.receipt.after.pendingWithdrawShares = 0 := by
+    rw [rafter]
+    exact word (words.take 2) (words.drop 3) _ PvRecOff.pendingWithdrawShares _ rfl rfl (by decide) (later (words.drop 3) PvRecOff.pendingWithdrawShares
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have capIs : d.receipt.after.exitCapPayout = 0 := by
+    rw [rafter]
+    exact word (words.take 5) (words.drop 6) _ PvRecOff.exitCapPayout _ rfl rfl (by decide) (later (words.drop 6) PvRecOff.exitCapPayout
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have requestIs : d.receipt.after.withdrawRequestSlot = 0 := by
+    rw [rafter]
+    exact word (words.take 3) (words.drop 4) _ PvRecOff.withdrawRequestSlot _ rfl rfl (by decide) (later (words.drop 4) PvRecOff.withdrawRequestSlot
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have unlockIs : d.receipt.after.withdrawUnlockSlot = 0 := by
+    rw [rafter]
+    exact word (words.take 4) (words.drop 5) _ PvRecOff.withdrawUnlockSlot _ rfl rfl (by decide) (later (words.drop 5) PvRecOff.withdrawUnlockSlot
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have startIs : d.receipt.after.startSlot = d.c.slot := by
+    rw [rafter]
+    exact word (words.take 6) (words.drop 7) _ PvRecOff.startSlot _ rfl rfl (by decide) (later (words.drop 7) PvRecOff.startSlot
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_nil]))
+  have lastIs : d.receipt.after.lastAccrualSlot = d.c.slot := by
+    rw [rafter]
+    exact word (words.take 1) (words.drop 2) _ PvRecOff.lastAccrualSlot _ rfl rfl (by decide) (later (words.drop 2) PvRecOff.lastAccrualSlot
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have cumIs : d.receipt.after.cumShareSlots = cum := by
+    rw [rafter]
+    exact word (words.take 0) (words.drop 1) _ PvRecOff.cumShareSlots _ rfl rfl (by decide) (later (words.drop 1) PvRecOff.cumShareSlots
+      (by simp only [words, List.drop_succ_cons, List.drop_zero, List.all_cons, List.all_nil]; rfl))
+  have only : ∀ w ∈ words, w.1.toNat = 88 ∨ w.1.toNat = 96 ∨ w.1.toNat = 104 ∨ w.1.toNat = 112 ∨
+      w.1.toNat = 120 ∨ w.1.toNat = 136 ∨ w.1.toNat = 144 := by
+    intro w hw
+    simp only [words, List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only <;> decide
+  have rest : d.receipt.after.magic = d.receipt.before.magic ∧
+      d.receipt.after.reserved = d.receipt.before.reserved ∧ d.receipt.after.vault = d.receipt.before.vault ∧
+      d.receipt.after.owner = d.receipt.before.owner ∧ d.receipt.after.shares = d.receipt.before.shares ∧
+      d.receipt.after.lastDepositSlot = d.receipt.before.lastDepositSlot ∧
+      d.receipt.after.minShares = d.receipt.before.minShares := by
+    rw [rafter]
+    exact receipt_rest d.receipt.old words only
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7⟩ := rest
+  refine ⟨pendingIs, capIs, requestIs, unlockIs, startIs, lastIs, ?_, a1, a2, a3, a4, a5, a6, a7, queuedNat, vrecord,
+    r.2, v.2, quiet, only_two d wrote⟩
+  rw [cumIs, Audit.Queue.accrued_toNat]
+  rfl
+
 end Percolator.Vault.Audit.Requests
