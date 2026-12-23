@@ -1,0 +1,100 @@
+import Percolator.Reward.Audit.History
+import Percolator.Reward.Proofs.HistoryStep
+import LeanSVM.Verify.CallOurs
+
+/-!
+# Percolator.Reward.Proofs.HistoryInv
+
+What one instruction, of this program or another, leaves of an account: a reward stays a reward with the same fixed
+fields, a new reward names another program as its Core, and no account of the program looks like a DEX of Core.
+-/
+set_option autoImplicit false
+
+namespace Percolator.Reward.Proofs.History
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open Percolator Percolator.Reward.Audit.History
+
+/-- Of the config only the current epoch, the rate and the running sums differ. -/
+def SameReward (a b : Reward.Rec.Reward) : Prop :=
+  b = { a with
+    activeEpochAcc := b.activeEpochAcc, rate := b.rate, activeEpochId := b.activeEpochId,
+    activeQuote := b.activeQuote, rollover := b.rollover, pendingClaims := b.pendingClaims,
+    totalQuoteSpent := b.totalQuoteSpent, totalTargetBurned := b.totalTargetBurned }
+
+theorem SameReward.refl (a : Reward.Rec.Reward) : SameReward a a := rfl
+
+/-- No account of the program looks like a DEX record of Core. -/
+def NoDex (c : Chain) (pid k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = pid → byteArrayReadU32 (c.acctOrEmpty k).data 0 ≠ Percolator.Rec.Dex.marker
+
+/-- The account holds a config of this program, with or without lamports. -/
+def Looks (c : Chain) (pid k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = Reward.Rec.Reward.size.toNat ∧
+  byteArrayReadU32 (c.acctOrEmpty k).data 0 = Reward.Rec.Reward.marker
+
+theorem isReward_iff (c : Chain) (pid k : Pubkey) : IsReward c pid k ↔ (c.acctOrEmpty k).lamports ≠ 0 ∧ Looks c pid k :=
+  Iff.rfl
+
+/-- What one instruction has to show for the account `k`. -/
+structure Fine (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
+  keep : IsReward c pid k → IsReward c' pid k ∧ SameReward (rewardAt c k) (rewardAt c' k)
+  new : Looks c' pid k →
+    Looks c pid k ∧ (rewardAt c' k).percProg = (rewardAt c k).percProg ∨ (rewardAt c' k).percProg ≠ pid
+  dex : NoDex c pid k → NoDex c' pid k
+
+variable {pid : Pubkey} {c c' : Chain} {k : Pubkey}
+
+/-- Nothing but lamports changed, and they did not fall. -/
+theorem fine_lamports {l : UInt64} (same : c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := l })
+    (more : (c.acctOrEmpty k).lamports.toNat ≤ l.toNat) : Fine pid c c' k := by
+  have data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by rw [same]
+  have owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner := by rw [same]
+  have lamports : (c'.acctOrEmpty k).lamports = l := by rw [same]
+  have record : rewardAt c' k = rewardAt c k := by
+    unfold rewardAt
+    rw [data]
+  refine ⟨fun is => ⟨⟨?_, owner.trans is.2.1, data ▸ is.2.2.1, data ▸ is.2.2.2⟩, record ▸ .refl _⟩,
+    fun is => ?_, fun no own => ?_⟩
+  · rw [lamports]
+    intro zero
+    apply is.1
+    apply UInt64.toNat_inj.mp
+    rw [zero] at more
+    exact Nat.le_zero.mp more
+  · exact .inl ⟨⟨owner ▸ is.1, data ▸ is.2.1, data ▸ is.2.2⟩, by rw [record]⟩
+  · rw [data]
+    exact no (owner ▸ own)
+
+theorem fine_same (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Fine pid c c' k :=
+  fine_lamports (l := (c.acctOrEmpty k).lamports) same (Nat.le_refl _)
+
+/-- The account is another program's before and after. -/
+theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (after : (c'.acctOrEmpty k).owner ≠ pid) :
+    Fine pid c c' k :=
+  ⟨fun is => absurd is.2.1 before, fun is => absurd is.1 after, fun _ own => absurd own after⟩
+
+/-- The account is no config before or after, and what it holds after is no DEX of Core. -/
+theorem fine_other (before : (c.acctOrEmpty k).data.size ≠ Reward.Rec.Reward.size.toNat)
+    (after : (c'.acctOrEmpty k).data.size ≠ Reward.Rec.Reward.size.toNat)
+    (noDex : (c'.acctOrEmpty k).owner = pid → byteArrayReadU32 (c'.acctOrEmpty k).data 0 ≠ Percolator.Rec.Dex.marker) :
+    Fine pid c c' k :=
+  ⟨fun is => absurd is.2.2.1 before, fun is => absurd is.2.1 after, fun _ => noDex⟩
+
+/-- A config that is written and keeps its fixed fields. -/
+theorem fine_config (before : IsReward c pid k) (after : IsReward c' pid k)
+    (same : SameReward (rewardAt c k) (rewardAt c' k)) : Fine pid c c' k := by
+  refine ⟨fun _ => ⟨after, same⟩, fun _ => .inl ⟨((isReward_iff ..).mp before).2, ?_⟩, fun _ _ => ?_⟩
+  · rw [same]
+  · rw [after.2.2.2]
+    decide
+
+/-- A blank record becomes a config that names another program as its Core. -/
+theorem fine_new (blank : byteArrayReadU32 (c.acctOrEmpty k).data 0 = 0) (after : IsReward c' pid k)
+    (core : (rewardAt c' k).percProg ≠ pid) : Fine pid c c' k := by
+  refine ⟨fun is => ?_, fun _ => .inr core, fun _ _ => ?_⟩
+  · exact absurd (blank.symm.trans is.2.2.2) (by decide)
+  · rw [after.2.2.2]
+    decide
+
+end Percolator.Reward.Proofs.History
