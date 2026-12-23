@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.Program
 import Percolator.Matcher
 import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
+import Percolator.TestMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.Matchers.Impl.OracleAmmDsl
 import Percolator.LimitMatcher

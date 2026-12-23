@@ -138,14 +138,14 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 
 | story | old tests and bugs |
 |---|---|
-| wrong answers are refused. evil_matcher.so reads the old request (80 bytes or more, other offsets) and would refuse the new one itself, so as it is it tests nothing; the lead decides | suite 14 of main() |
 | the exit far from the mark through a limit order; needs the new limit book, too | boring_25 |
 | pay in, buy from one book, sell to another, take out, in one transaction; needs branch propamm, too | boring_19 |
 
 Written, in core_matcher_tests.rs; they pass on a trial Core with Op 23 of 8bae60f0 and the PropAmm of branch propamm,
 neither certified: a_prop_amm_fills_at_its_price (boring_12, 16 b), what_the_matcher_is_told (boring_28 (2), 47 (3b),
 54 (1), 72 (C), #56 item 8), the_taker_and_the_maker_are_asked, eight_markets_with_one_signature,
-fifteen_markets_with_a_matcher, accounts_of_a_wrong_length_with_a_matcher. These old tests go when Op 23 is a row of
+fifteen_markets_with_a_matcher, accounts_of_a_wrong_length_with_a_matcher, wrong_answers_are_refused (suite 14 of
+main(), with Percolator/TestMatcher.lean). These old tests go when Op 23 is a row of
 core-landing and the stories pass there.
 
 ### Other programs
@@ -308,7 +308,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
 | 12 list of the boring tests | goes |
 | 13 reward with eight markets | Reward spot checks |
-| 14 PropAmm, evil_matcher.so | core_matcher_tests.rs; Trade.OnlyGoodAnswers. evil_matcher.so: see "Still needed" |
+| 14 PropAmm, evil_matcher.so | core_matcher_tests.rs; Trade.OnlyGoodAnswers. evil_matcher.so and TypedCertifiedEvilMatcher.lean leave at the switch; story wrong_answers_are_refused with test_matcher.so |
 | 15 flip | Trade.PositionsMove |
 | 16 red team | Portfolio, Trade; to be compared case by case |
 | 17 repeated accounts, random steps over all programs | the fuzzer trades with a maker behind PropAmm since #409. Repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |

@@ -177,3 +177,76 @@ fn accounts_of_a_wrong_length_with_a_matcher() {
     }
     w.check();
 }
+
+/// "MRET", the first four bytes of a matcher's account.
+const MARKER: u32 = u32::from_le_bytes(*b"MRET");
+/// `MAX_PRICE` in `Percolator/Layout.lean`.
+const MAX_PRICE: u64 = 1_000_000 * U;
+
+/// A test program gives each wrong answer once. Core refuses it, and nothing changes. The right answer works.
+#[test]
+fn wrong_answers_are_refused() {
+    #[derive(Clone, Copy)]
+    struct Answer {
+        marker: u32,
+        status: u32,
+        /// What the matcher adds to the number of the last request.
+        next: u64,
+        price: u64,
+        units: u64,
+    }
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("test_matcher.so")).unwrap();
+    let context = create_prog_acc(&mut w.svm, &program, PROP_AMM_SIZE);
+    let amm = Amm { program, context, owner: w.owner(200 * U) };
+    let choose = ix_set_portfolio_matcher(w.core, amm.owner.pfl, amm.owner.kp.pubkey(), Some(context));
+    w.send(choose, &[&amm.owner.kp]).unwrap();
+    let (ann, bob) = (w.owner(200 * U), w.owner(200 * U));
+    w.trade(btc, &bob, &ann, 2 * U).unwrap(); // Ann is short 2
+
+    let right = Answer { marker: MARKER, status: 0, next: 1, price: 101 * U, units: 3 * U };
+    let ask = Ask { limit: 101 * U, ..buy(btc, 3 * U) };
+    let any_price = Ask { limit: u64::MAX, ..ask };
+    let sale = Ask { limit: 101 * U + 1, ..sell(btc, 3 * U) };
+    let reduce = Ask { only_reduces: true, ..ask };
+    let (data, argument) = ("InvalidAccountData", "InvalidArgument");
+    let wrong = [
+        ("another marker", vec![ask], Answer { marker: MARKER + 1, ..right }, data),
+        ("a status that is not 0", vec![ask], Answer { status: 7, ..right }, data),
+        ("the number of the last request", vec![ask], Answer { next: 0, ..right }, data),
+        ("a number too high", vec![ask], Answer { next: 2, ..right }, data),
+        ("price 0", vec![ask], Answer { price: 0, ..right }, data),
+        ("a price above the maximum", vec![any_price], Answer { price: MAX_PRICE + 1, ..right }, data),
+        ("a price above the limit of a buyer", vec![ask], Answer { price: 101 * U + 1, ..right }, argument),
+        ("a price below the limit of a seller", vec![sale], right, argument),
+        ("nothing", vec![ask], Answer { units: 0, ..right }, data),
+        ("more than she asked for", vec![ask], Answer { units: 3 * U + 1, ..right }, data),
+        ("more than she can reduce", vec![reduce], right, argument),
+        ("no answer for the second market", vec![ask, buy(eth, U)], right, data),
+    ];
+    let mut send = |asks: &[Ask], answer: Answer| {
+        let mut account = w.svm.get_account(&context).unwrap();
+        account.data[..4].copy_from_slice(&answer.marker.to_le_bytes());
+        account.data[4..8].copy_from_slice(&answer.status.to_le_bytes());
+        for (at, word) in [(200, answer.price), (208, answer.units), (216, answer.next)] {
+            account.data[at..at + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        w.svm.set_account(context, account).unwrap();
+        let all = |w: &World| [w.dex, w.vault, ann.pfl, amm.owner.pfl, context, btc, eth].map(|a| w.data(a));
+        let before = all(&w);
+        let sent = fill(&mut w, &amm, &ann, asks);
+        assert_eq!(told(&w).len(), asks.len(), "the matcher was asked");
+        assert_eq!(all(&w) == before, sent.is_err());
+        sent
+    };
+    for (what, asks, answer, why) in wrong {
+        let error = send(&asks, answer).expect_err(what);
+        assert!(error.contains(why), "{what}: {error}");
+    }
+    send(&[reduce], Answer { units: 2 * U, ..right }).unwrap(); // she asked for 3 and gets the 2 that she can reduce
+    send(&[ask], right).unwrap();
+    w.check();
+    assert_eq!(w.units(&ann, btc), 3 * U);
+}
