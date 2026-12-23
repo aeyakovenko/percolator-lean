@@ -58,23 +58,15 @@ fn ewma_custom_and_settling_cranks() {
         -> (Address, Address, Address) {
         let kp = create_prog_acc_kp(&mut e.svm, &ewo, EWO_SIZE);
         let cfg = kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo);
+        let (pda, _) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo);
         let m = create_prog_acc(&mut e.svm, &perc, MKT_SIZE);
         send_ok(&mut e.svm, ix_create_market_with_reward(
             perc, e.dex, m, e.mint, pda, e.payer.pubkey(),
             100 * POS_SCALE, 10, 100, pack_funding_cfg(100, 500, 50, 1800), 1000, 500, 50, 10, 80,
             10_000 * POS_SCALE, 1, e.admin.pubkey()), &e.payer, &[&e.payer]);
-        let mut data = vec![0u8; 72];
-        data[1] = bump;
-        data[2] = mode;
-        data[3] = kind;
-        data[4] = CUSTOM;
-        data[5..7].copy_from_slice(&300u16.to_le_bytes());
-        for (at, v) in [(8, 60u64), (16, 500), (24, 72_000), (32, expiry),
-                        (40, POS_SCALE), (48, 200 * POS_SCALE), (56, 60), (64, 500)] {
-            data[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        }
-        if let Some(id) = pin { data.extend_from_slice(&[id; 32]); }
+        let id = pin.map_or([0; 32], |id| [id; 32]);
+        let data = boring_tests::ewma_init_data(mode == 1, mode, kind, CUSTOM,
+            [300, 60, 500, 72_000, expiry, POS_SCALE, 200 * POS_SCALE, 60, 500], id, [0; 32]);
         let mut accounts = vec![
             AccountMeta::new(cfg, true),
             AccountMeta::new_readonly(pda, false),
@@ -180,7 +172,7 @@ fn ewma_custom_and_settling_cranks() {
             executable: false, rent_epoch: 0 }).unwrap();
     };
     post(&mut e, 10_000_000_000, 0);
-    let (cfg, m, pda) = oracle(&mut e, 0, 0, PYTH, live, None);
+    let (cfg, m, pda) = oracle(&mut e, 0, 0, PYTH, live, Some(0x99));
     let (pinned, pm, ppda) = oracle(&mut e, 0, 0, PYTH, live, Some(0x11));
     e.advance_slot(2);
     post(&mut e, 10_200_000_000, 61);

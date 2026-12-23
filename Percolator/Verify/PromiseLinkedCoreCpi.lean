@@ -113,7 +113,7 @@ theorem code_inj {o p : LiveOp} (h : o.code = p.code) : o = p := by
   all_goals decide
 
 /-- The opcode byte the caller wrote selects the compiled handler that ran: for the Core CPIs of
-    `InsuranceModule` (8, 9, 24, 25) and `PercolatorVault` (6, 7), `p.handler` is the named `VaultOps` handler. -/
+    `InsuranceModule` (8, 9, 24, 25), `p.handler` is the named `VaultOps` handler. -/
 theorem linked_core_cpi_handler (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid mem inv)
     (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed)) (p : LiveOp)
     (hOp : mem inv.dataPtr = p.code) :

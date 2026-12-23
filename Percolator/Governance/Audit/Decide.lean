@@ -14,7 +14,7 @@ open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
 
 svm_call Finalize accounts GovernanceModule.Finalize entry dispatch opcode 5
   records proposal : GovProposal, realm : GovRealm
-svm_call Veto accounts GovernanceModule.Veto entry dispatch opcode 10
+svm_call Veto accounts GovernanceModule.Veto entry dispatch opcode 9
   records veto : GovProposal, proposal : GovProposal, realm : GovRealm
 
 /-- The number of coins that a majority is counted of: the larger of the supply when the proposal was opened and the
@@ -52,7 +52,7 @@ def Finalize.Effect : Prop := ∀ d : Finalize, d.ok →
 /-! ### A veto cancels a proposal that passed -/
 
 /-- What the program asks. The veto names the proposal by its address and by its number, because an address can get
-another proposal after a close. That a realm never gives the same number twice is not promised here. The veto needs more
+another proposal after a close. A realm never gives the same number twice (`OneProposalPerNumber`). The veto needs more
 than half of all coins, and more votes than the proposal got, or all coins. Nobody has to sign. -/
 structure Veto.Allowed (d : Veto) : Prop where
   accounts : d.metas.length = 4 ∧ d.Distinct

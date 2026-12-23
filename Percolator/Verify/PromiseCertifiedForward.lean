@@ -1,6 +1,6 @@
 /-
 Handler success lifts to a checked machine run and identical account memory and commit.
-The 11 production programs use cursor scratch, EvilMatcher the direct ABI.
+The 9 production programs use cursor scratch, EvilMatcher the direct ABI.
 The theorems assume a checked artifact or replay with source correspondence, per-input runtime
 obligations, commit slot bounds and, for canonical execution, stack agreement. Helper calls
 need serializeTxWithCpiSp (see helperCall_serializeTxWithCpi_unsatisfiable).
@@ -17,33 +17,29 @@ open LeanSVM.Compiler.CertifiedAdmissibility
 open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedIndex
 open Percolator.Verify.TypedChainComposition (LiveOp dispatch_eq_route)
 
-/-! ## 1. Entrypoint bodies and opcode routing of the 12 certified targets -/
+/-! ## 1. Entrypoint bodies and opcode routing of the 10 certified targets -/
 
 /-- The source program each certified ELF was compiled from (the body run by `t.entry`). -/
 def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .core => Percolator.Core.dispatch
-  | .percolatorVault => PercolatorVault.dispatch
   | .insuranceModule => InsuranceModule.dispatch
   | .rewardModule => RewardModule.dispatch
   | .governanceModule => GovernanceModule.dispatch
   | .incentivesModule => IncentivesModule.dispatch
   | .oracleAdapter => OracleAdapter.dispatch
-  | .oracleAmmMatcher => OracleAmmMatcher.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
   | .matcher => PropAmm.entry
   | .limitMatcher => LimitBook.entry
   | .evilMatcher => EvilMatcher.handleEvil
 
-/-- Opcode rows `(opcode, handler)` of the ten companion programs that dispatch on the first data byte.
+/-- Opcode rows `(opcode, handler)` of the eight companion programs that dispatch on the first data byte.
     Core's 21 rows are `LiveOp.code` / `LiveOp.handler`, and `EvilMatcher` has a single body. -/
 def table : CertifiedTarget → OpcodeRows
-  | .percolatorVault => TypedCertifiedPercolatorVault.rows
   | .insuranceModule => TypedCertifiedInsuranceModule.rows
   | .rewardModule => TypedCertifiedRewardModule.rows
   | .governanceModule => TypedCertifiedGovernanceModule.rows
   | .incentivesModule => TypedCertifiedIncentivesModule.rows
   | .oracleAdapter => TypedCertifiedOracleAdapter.rows
-  | .oracleAmmMatcher => TypedCertifiedOracleAmmMatcher.rows
   | .ewmaOracle => TypedCertifiedEwmaOracle.rows
   | .matcher => TypedCertifiedMatcher.rows
   | .limitMatcher => TypedCertifiedLimitMatcher.rows
@@ -56,7 +52,7 @@ def Routes (t : CertifiedTarget) (input : Ptr) (s : SvmState) (h : Ptr → Solan
   | .evilMatcher => h = EvilMatcher.handleEvil
   | t => ∃ op : UInt8, OpcodeInput op input s ∧ (op, h) ∈ table t
 
-/-- The ten companion dispatchers are definitionally the table interpreter, including their
+/-- The eight companion dispatchers are definitionally the table interpreter, including their
     individual error codes. Each opcode occurs at most once in its own program. -/
 theorem companion_table (t : CertifiedTarget) (hc : t ≠ .core) (he : t ≠ .evilMatcher) :
     (table t |>.map Prod.fst).Nodup ∧ ∃ bad, dispatchOf t = dispatchRows (table t) bad := by
@@ -94,9 +90,9 @@ theorem routes_dispatch_ok {t : CertifiedTarget} {input : Ptr} {s post : SvmStat
     (hR : Routes t input s h) (hRun : h input s = .ok () post) : dispatchOf t input s = .ok () post :=
   dispatch_iff_routes.mpr ⟨h, hR, hRun⟩
 
-/-- The 65 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
+/-- The 50 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
 theorem table_row_count :
-    (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 7, 5, 11, 14, 2, 4, 3, 3, 6, 0] := rfl
+    (CertifiedTarget.all.map fun t => (table t).length) = [0, 7, 5, 10, 14, 2, 3, 3, 6, 0] := rfl
 
 /-! ## 2. Handler success implies the certified ELF halts with the same post-state -/
 
@@ -108,7 +104,7 @@ section Forward
 variable {t : CertifiedTarget} {lowerPriv : Input → Ptr → Prop} {x : Input} {s post : SvmState}
   {h : Ptr → SolanaM Unit}
 
-/-- **Cursor-scratch forward headline** (obligations of the 11 production targets). A handler success lifts to
+/-- **Cursor-scratch forward headline** (obligations of the 9 production targets). A handler success lifts to
     the checked ELF: it halts with return code `0`, never traps, is deterministic, and its final account
     memory and observable host state are those of the handler post-state `post`. -/
 theorem certified_handler_forward (art : CheckedArtifact t.expectedSize t.expectedDigest)
@@ -134,7 +130,7 @@ variable {t : CertifiedTarget} {lowerPriv : Input → Ptr → Prop} {c : Chain} 
   {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {x : Input}
   {post : SvmState} {h : Ptr → SolanaM Unit}
 
-/-- **Committed-state forward headline** (cursor-scratch, 11 production targets). For a transaction
+/-- **Committed-state forward headline** (cursor-scratch, 9 production targets). For a transaction
     serialized at stack pointer `initSp`, a handler success makes the checked ELF halt and commit exactly the
     handler post-state: the chain written back from
     the machine's final memory is `commitTx c metas signers post`. -/
@@ -157,7 +153,7 @@ theorem certified_handler_forward_commit {initSp : UInt64} (art : CheckedArtifac
     simp only [executeChainTxnWithCpiSp, hOk]
   exact ⟨a, z, ⟨hBytes, hSz, hSha, hBind, hHalts, hRc, hNoTrap, hDet⟩, hCommit.trans hExec, hExec⟩
 
-/-- **Canonical-chain forward headline** (cursor-scratch, 11 production targets). A handler success on
+/-- **Canonical-chain forward headline** (cursor-scratch, 9 production targets). A handler success on
     the canonical `serializeTxWithCpi` state, the state every `executeChainTxnWithCpi` trace theorem of this
     repository is about, makes the checked ELF
     commit exactly that transaction's result. The ELF itself runs on the `initSp` serialization, the two
@@ -182,7 +178,7 @@ theorem certified_handler_forward_canonical_commit {initSp : UInt64}
     simp only [executeChainTxnWithCpi, hOk]
   exact ⟨a, z, ⟨hBytes, hSz, hSha, hBind, hHalts, hRc, hNoTrap, hDet⟩, hCommit.trans hExec, hExec⟩
 
-/-- **Replay-certificate forward headline** (cursor-scratch, 11 production targets). The same committed-state
+/-- **Replay-certificate forward headline** (cursor-scratch, 9 production targets). The same committed-state
     statement directly from a `FullCursorReplayCertificate` whose size and digest are the pinned ones of target
     `t`, with the
     source-simulation hypothesis `SourceCorrespondenceOn` instead of a pre-built `CheckedArtifact`. -/

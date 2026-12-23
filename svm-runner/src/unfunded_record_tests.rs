@@ -5,6 +5,10 @@
 //! Each test sends allocation and first use as one transaction and compares it with a funded record.
 use super::*;
 
+/// `GErr.badParams`, and the last slot of a vote in a proposal.
+const BAD_PARAMS: u32 = 709;
+const PROP_VOTING_END: usize = 120;
+
 /// Send `ixs` as one transaction.
 fn send(w: &mut World, ixs: &[Instruction], signers: &[&Keypair]) -> Result<(), String> {
     w.svm.expire_blockhash();
@@ -41,26 +45,43 @@ fn blank_unfunded(key: Address, program: Address, size: usize) -> [Instruction; 
     })
 }
 
-/// Votes: AllocVoteRecord, then CastVote.
+/// The voter pays what is missing for the rent of the vote record, also when somebody sent lamports there before. The
+/// record is closed after the vote and its rent goes back to the voter.
 #[test]
-fn vote_with_an_unfunded_record_is_refused() {
-    let mut w = World::new();
-    let (voter, funder) = (w.voter.insecure_clone(), w.funder.insecure_clone());
-    let prop = w.create_proposal();
-    let (rec, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
-    let vote = w.cast_vote_ix(prop, rec);
-    let escrow = w.escrow;
+fn a_vote_makes_its_record_and_the_voter_pays() {
+    for sent_before in [0, 890_880, 10_000_000] {
+        let mut w = World::new();
+        let voter = w.voter.insecure_clone();
+        let prop = w.create_proposal();
+        let (rec, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
+        if sent_before > 0 {
+            w.svm.airdrop(&rec, sent_before).unwrap();
+        }
+        let vote = w.cast_vote_ix(prop, rec);
+        let rent = w.svm.minimum_balance_for_rent_exemption(VOTE_RECORD_SIZE);
+        let price = rent.saturating_sub(sent_before);
+        let lamports = |w: &World, k: &Address| w.svm.get_account(k).map_or(0, |a| a.lamports);
+        let before = lamports(&w, &voter.pubkey());
 
-    let unfunded = alloc_unfunded(&w, w.gov, &[6], prop, voter.pubkey(), rec);
-    for _ in 0..2 {
-        refused(&mut w, &[unfunded.clone(), vote.clone()], &[&funder, &voter], 1, &[prop, escrow, rec]);
+        send(&mut w, &[vote], &[&voter]).unwrap();
+        assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), VOTES);
+        assert_eq!(lamports(&w, &voter.pubkey()), before - price);
+        let record = w.svm.get_account(&rec).unwrap();
+        assert_eq!((record.owner, record.data.len()), (w.gov, VOTE_RECORD_SIZE));
+        assert_eq!(record.lamports, sent_before + price);
+
+        let close = Instruction::new_with_bytes(w.gov, &[7], vec![
+            AccountMeta::new(rec, false),
+            AccountMeta::new_readonly(prop, false),
+            AccountMeta::new(voter.pubkey(), true),
+        ]);
+        w.rejects(close.clone(), &voter, BAD_PARAMS, "close while one can still vote");
+        let end = read_u64(&w.svm, &prop, PROP_VOTING_END);
+        set_slot(&mut w.svm, end);
+        w.accepts(close, &voter);
+        assert_eq!(lamports(&w, &rec), 0);
+        assert_eq!(lamports(&w, &voter.pubkey()), before + sent_before);
     }
-    assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), 0);
-
-    let funded = w.alloc_ix(w.gov, &[6], prop, voter.pubkey(), rec);
-    send(&mut w, &[funded, vote.clone()], &[&funder, &voter]).unwrap();
-    assert_eq!(read_u64(&w.svm, &prop, PROP_YES_VOTES), VOTES);
-    w.rejects(vote, &voter, ALREADY_VOTED, "second vote");
 }
 
 /// The creating ops choose the rent themselves. An address that someone funded with one lamport beforehand neither
