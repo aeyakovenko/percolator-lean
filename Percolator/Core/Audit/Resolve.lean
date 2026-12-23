@@ -1,4 +1,5 @@
 import LeanSVM.Verify.PromiseSyntax
+import Percolator.Core.Audit.Resolved
 import Percolator.Core.Records
 import Percolator.Core.Impl.Resolve
 import Percolator.Core.Impl.Claim

@@ -631,4 +631,77 @@ theorem claim_money : ClaimCall.TheMoneyIsThere := by
     unfold recorded
     simp only [marketRec, portfolioRec, h, m, p]
 
+/-! ### What a history of calls keeps -/
+
+theorem resolve_keepsResolved (d : ResolveCall) (ok : d.ok) : keepsResolved d.pid d.c d.after := by
+  have was := (resolve_onlyIf d ok).2.2.2.2.1
+  have only := (resolve_effect d ok).2.2.2
+  intro k _
+  dsimp only
+  intro resolved
+  have other : k ≠ d.mkt.key := fun h => by
+    have status : (Rec.Market.readBytes (d.c.acctOrEmpty d.mkt.key).data).status = STATUS_WINDDOWN := was
+    rw [← h, resolved] at status
+    exact absurd status (by decide)
+  right
+  rw [d.after_of_onlyChanges ok only (by simpa using other)]
+  exact ⟨resolved, UInt64.le_refl _, UInt64.le_refl _⟩
+
+theorem resolve_keepsFlatUnlocked (d : ResolveCall) (ok : d.ok) : keepsFlatUnlocked d.pid d.c d.after := by
+  obtain ⟨_, _, market, only⟩ := resolve_effect d ok
+  intro k record before
+  have other : k ≠ d.mkt.key := fun h => by
+    have size : (d.after.acctOrEmpty d.mkt.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+    have mine : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := market.2.2.1
+    exact absurd (mine.symm.trans size) (by decide)
+  rw [d.after_of_onlyChanges ok only (by simpa using other)]
+  exact before
+
+theorem claim_keepsResolved (d : ClaimCall) (ok : d.ok) : keepsResolved d.pid d.c d.after := by
+  obtain ⟨_, mktAfter, _, _, _, _, _, portfolio, only⟩ := claim_effect d ok
+  obtain ⟨_, _, _, _, _, _, record, _, _, _, _, _, _, _, _, _, gains, _⟩ := claim_onlyIf d ok
+  intro k market
+  dsimp only
+  intro resolved
+  right
+  by_cases atM : k = d.mkt.key
+  · subst atM
+    have now : Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data = settled d.paid := mktAfter
+    have kept : (settled d.paid).status = d.mkt.before.status ∧
+        (settled d.paid).activeLegs = d.mkt.before.activeLegs ∧
+        (settled d.paid).totalPosPnl = d.mkt.before.totalPosPnl - d.leg.posPnl := by
+      unfold settled Percolator.Core.Audit.Resolve.handOn
+      split
+      · split <;> exact ⟨rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl⟩
+    rw [now, kept.1, kept.2.1, kept.2.2]
+    refine ⟨resolved, UInt64.le_refl _, UInt64.le_iff_toNat_le.mpr ?_⟩
+    rw [UInt64.toNat_sub_of_le _ _ gains]
+    exact Nat.sub_le _ _
+  · have atP : k ≠ d.pfl.key := fun h => by
+      have size : (d.c.acctOrEmpty d.pfl.key).data.size = Rec.Market.size.toNat := h ▸ market.2.2.1
+      have mine : (d.c.acctOrEmpty d.pfl.key).data.size = PflOff.size.toNat := record.2.2.1
+      exact absurd (mine.symm.trans size) (by decide)
+    rw [d.after_of_onlyChanges ok only (by simp [atM, atP])]
+    exact ⟨resolved, UInt64.le_refl _, UInt64.le_refl _⟩
+
+theorem claim_keepsFlatUnlocked (d : ClaimCall) (ok : d.ok) : keepsFlatUnlocked d.pid d.c d.after := by
+  obtain ⟨_, _, emptied, others, _, _, market, _, only⟩ := claim_effect d ok
+  intro k record before
+  by_cases atP : k = d.pfl.key
+  · subst atP
+    intro j small
+    change (place d.pfl.new.data j).side = SIDE_FLAT → (place d.pfl.new.data j).lockedMm = 0
+    by_cases at_ : j = d.index
+    · rw [at_, emptied]
+      exact fun _ => rfl
+    · rw [others j small at_]
+      exact before j small
+  · have atM : k ≠ d.mkt.key := fun h => by
+      have size : (d.after.acctOrEmpty d.mkt.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+      have mine : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := market.2.2.1
+      exact absurd (mine.symm.trans size) (by decide)
+    rw [d.after_of_onlyChanges ok only (by simp [atM, atP])]
+    exact before
+
 end Percolator.Core.Audit.Resolve
