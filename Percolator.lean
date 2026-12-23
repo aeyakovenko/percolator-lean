@@ -384,4 +384,5 @@ import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Core.Proofs.HistoryMoneyPayments
 import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Core.Proofs.HistoryOps
+import Percolator.Core.Proofs.MarketStep
 import Percolator.Verify.HygieneCheck
