@@ -536,4 +536,8 @@ theorem marketOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, MarketOpSt
 theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver :=
   Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
 
+/-- **Sentence 2d of the never page.** -/
+theorem aMarketStaysUntilItHasEnded : Audit.Never.AMarketStaysUntilItHasEnded :=
+  Never.aMarketStaysUntilItHasEnded marketOpSteps
+
 end Percolator.Core.Proofs.MarketEach

@@ -2,7 +2,7 @@ import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Accounts
 
-/-! # What never happens (nothing here is proved yet)
+/-! # What never happens (1, 3 and 4 are not proved yet)
 
 Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1, 4 and 5:
 a vault is an address that only the program signs for (`OnlyItSigns`). Core creates each vault as such an address,

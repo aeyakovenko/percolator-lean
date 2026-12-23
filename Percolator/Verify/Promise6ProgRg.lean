@@ -12,6 +12,7 @@ The two oracle publishers are outside this trace. Failed transactions revert.
   without demonstrating a transfer. The separate compiled_6prog_refinement_witness moves collateral.
 -/
 import Percolator.Verify.PromiseCompanionFootprints
+import Percolator.Matchers.Proofs.LimitExternal
 import Percolator.InsuranceModule
 import Percolator.IncentivesModule
 import Percolator.RewardModule
@@ -114,13 +115,6 @@ theorem foot_external (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI
       · exact absurd (congrArg ChainAcct.owner (Option.some.inj (h.symm.trans same))) ow
     · exact absurd hi (by omega)
 
-/-- **`LimitMatcher` is an external step**: any transaction of the compiled `LimitMatcher.dispatch`. -/
-theorem limitMatcher_external (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId)
-    (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas)
-    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
-    AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c
-      (executeChainTxnWithCpi c progId LimitMatcher.dispatch metas signers ix hCpi) :=
-  foot_external PromiseCompanionFootprints.limitMatcher_dispatch_foot (by decide) hSys hSpl hB live _ _ _
 /-- **`OracleAmmMatcher` is an external step**: any transaction of the compiled `OracleAmmMatcher.dispatch`. -/
 theorem oracleAmm_external (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId)
     (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas)
@@ -141,7 +135,7 @@ inductive Prog where
 /-- The compiled entrypoint a step of program `p` executes. -/
 def Prog.dispatch : Prog → SvmProgram
   | .core => Percolator.Core.dispatch
-  | .limitMatcher => LimitMatcher.dispatch
+  | .limitMatcher => LimitBook.entry
   | .oracleAmm => OracleAmmMatcher.dispatch
   | .insurance => InsuranceModule.dispatch
   | .vault => PercolatorVault.dispatch
@@ -252,7 +246,8 @@ theorem CompiledPercolator6Step.facts {w : TypedWorld} {p : Prog} {c c' : Accoun
     obtain ⟨hI, hF, hS, -⟩ := hk.facts (core_wave_handlers w) hInv
     exact ⟨hI, hF, hS, fun ne => absurd rfl ne⟩
   | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
-    exact idle (stepFacts_of_rely (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)) hInv)
+    exact idle (stepFacts_of_rely
+      (coreRely_of_external hNe (LimitBook.Proofs.limitMatcher_external hSys hSpl hB live _ _ _)) hInv)
   | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact idle (stepFacts_of_rely (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)) hInv)
   | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>

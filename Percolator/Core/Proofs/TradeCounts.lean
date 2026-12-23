@@ -230,15 +230,15 @@ private theorem counts_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Posit
   rcases sides with ⟨h, r, long, short⟩ | ⟨h, r, long, short⟩ | ⟨h, long, short⟩
   · have sum : y.long + y.short ≠ 0 := by rw [short, UInt64.add_zero]; exact long
     refine ⟨?_, ?_, ?_⟩ <;>
-      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 1 from if_neg sum, h, r, short, d.1.symm,
+      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 1 from ite_eq_right sum, h, r, short, d.1.symm,
         d.2.2.2, ite_true, ite_false] <;> rfl
   · have sum : y.long + y.short ≠ 0 := by rw [long, UInt64.zero_add]; exact short
     refine ⟨?_, ?_, ?_⟩ <;>
-      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 1 from if_neg sum, h, r, long, d.2.1.symm,
+      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 1 from ite_eq_right sum, h, r, long, d.2.1.symm,
         d.2.2.1, ite_true, ite_false] <;> rfl
   · have sum : y.long + y.short = 0 := by rw [long, short, UInt64.add_zero]
     refine ⟨?_, ?_, ?_⟩ <;>
-      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 0 from if_pos sum, h, long, short, d.1,
+      simp only [total, one, units, show Proofs.TradeEffects.hasUnits y = 0 from ite_eq_left sum, h, long, short, d.1,
         d.2.1, ite_true, ite_false] <;> rfl
 
 /-- Taking one portfolio out of a list with no double. -/

@@ -19,8 +19,8 @@ DOC = ROOT / 'OPS.md'
 PROGRAMS = {
     'Core': 'Core.Dispatch', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
     'Incentives': 'IncentivesModule', 'Vault': 'PercolatorVault', 'Reward': 'RewardModule',
-    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'Matcher',
-    'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitMatcher'}
+    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
+    'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Vault': ['Vault'], 'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
@@ -57,8 +57,8 @@ ROWS = [
     ((22,), 'name a matcher', 'OwnerOps', 'SetMatcher'),
     ((26,), 'close a market', 'OwnerOps', 'CloseMarket'),
 ]
-# the promise files that the guide links beside the rows
-PAGES = ['Headline', 'Never', 'Exit', 'Vocabulary', 'Positions']
+# the pages of part 1 of the guide; every other promise file is found by import from these and from the rows
+PAGES = ['Headline', 'Never', 'Exit']
 
 
 def sources(module):
@@ -202,7 +202,7 @@ def guide():
     roots = PAGES + [a for _, _, a, _ in ROWS if a]
     promises = {m for a in roots for m in sources('Core.Audit.' + a) if '.Audit.' in m}
     in_rows = {'Core.Audit.' + a for _, _, a, _ in ROWS if a} | {'Core.Impl.' + c for _, _, _, cs in ROWS if cs for c in cs.split()}
-    pages = {'Core.Audit.' + a for a in ('Headline', 'Never', 'Exit')}
+    pages = {'Core.Audit.' + a for a in PAGES}
     out += ['', 'The three pages of part 1: ' + ', '.join(linked(m) for m in sorted(pages)) + '.']
     in_rows |= pages
     for label, files in [('Shared code', code), ('Shared words of the promises', promises)]:

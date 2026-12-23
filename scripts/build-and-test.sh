@@ -8,9 +8,9 @@ python3 -B scripts/check_new_core_imports.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
-lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.OracleAdapter \
+lake build Percolator Percolator.Core.Dispatch Percolator.PropAmm Percolator.OracleAdapter \
   Percolator.RewardModule Percolator.InsuranceModule Percolator.PercolatorVault \
-  Percolator.EvilMatcher Percolator.LimitMatcher Percolator.OracleAmmMatcher \
+  Percolator.EvilMatcher Percolator.LimitBook Percolator.OracleAmmMatcher \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
   Examples.Noop Percolator.Core.Check Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
 lake env lean -DwarningAsError=true Percolator/Core/Check.lean
@@ -46,13 +46,13 @@ LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
     cat "${log}"
   ' _ <<'EOF'
 build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify
-build Percolator.Matcher Percolator.Matcher.entrypoint -o build/matcher.so --certify
+build Percolator.PropAmm Percolator.PropAmm.entry -o build/matcher.so --certify
 build Percolator.OracleAdapter Percolator.OracleAdapter.entrypoint -o build/oracle_adapter.so --certify
 build Percolator.RewardModule Percolator.RewardModule.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
 build Percolator.PercolatorVault Percolator.PercolatorVault.entrypoint -o build/percolator_vault.so --certify
 build Percolator.EvilMatcher Percolator.EvilMatcher.entrypoint -o build/evil_matcher.so --certify
-build Percolator.LimitMatcher Percolator.LimitMatcher.entrypoint -o build/limit_matcher.so --certify
+build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_matcher.so --certify
 build Percolator.OracleAmmMatcher Percolator.OracleAmmMatcher.entrypoint -o build/oracle_amm_matcher.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify

@@ -3,6 +3,7 @@ import Percolator.Core.Proofs.TradeEffects
 import Percolator.Core.Proofs.PortfolioLegs
 import Percolator.Core.Proofs.PortfolioTotals
 import Percolator.Core.Proofs.TradePurseExact
+import Percolator.Core.Proofs.CreditSafe
 
 /-!
 # Sentences 1 to 11 of the trade, from `Done`
@@ -1356,7 +1357,9 @@ theorem cost_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))) :
     (ta.pays.toNat : Int) - ta.gets.toNat = f.cost d.before f.buyer ∧
     (tb.pays.toNat : Int) - tb.gets.toNat = f.cost d.before f.seller ∧
-    m'.fees.toNat = (f.m d.before).rewardAccrued.toNat + f.fee d.before f.buyer + f.fee d.before f.seller := by
+    m'.fees.toNat = (f.m d.before).rewardAccrued.toNat + f.fee d.before f.buyer + f.fee d.before f.seller ∧
+    (ta.needsInitial = true ↔ 0 < f.adds d.before f.buyer ∨ f.Outside d.before ∧ 0 < f.cost d.before f.buyer) ∧
+    (tb.needsInitial = true ↔ 0 < f.adds d.before f.seller ∨ f.Outside d.before ∧ 0 < f.cost d.before f.seller) := by
   have header := done.header f mem
   have so := sound done sane mem
   have qty : (UInt64.ofNat f.qty).toNat = f.qty := by
@@ -1450,15 +1453,59 @@ theorem cost_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       rfl
   have buyerIs : decide (f.buyer = f.buyer) = true := decide_eq_true rfl
   have sellerIs : decide (f.seller = f.buyer) = false := decide_eq_false isB.2.2
-  refine ⟨?_, ?_, ?_⟩
-  · rw [costB, diff, fee true f.buyer buyerIs]
+  have cb : (ta.pays.toNat : Int) - ta.gets.toNat = f.cost d.before f.buyer := by
+    rw [costB, diff, fee true f.buyer buyerIs]
     unfold Fill.cost
     rw [ite_eq_left rfl]
-  · rw [costS, diff, fee false f.seller sellerIs]
+  have cs : (tb.pays.toNat : Int) - tb.gets.toNat = f.cost d.before f.seller := by
+    rw [costS, diff, fee false f.seller sellerIs]
     unfold Fill.cost
     rw [ite_eq_right isB.2.2]
+  refine ⟨cb, cs, ?_, ?_⟩
   · rw [fees, fee true f.buyer buyerIs, fee false f.seller sellerIs]
     rfl
+  obtain ⟨split2, isSplit2, needs⟩ := Proofs.TradeEffects.fill_needs run
+  dsimp only at needs
+  obtain ⟨na, nb⟩ := needs
+  rw [← hs, ← hl, us, ul] at isSplit2
+  have same : split2 = split_ := by rw [isSplit2, isSplit]
+  rw [same] at na nb
+  have bands := (sane.2.2.1 f.market (done.markets f mem).1)
+  obtain ⟨-, -, -, -, -, -, -, -, bands, -⟩ := bands
+  have far : Proofs.TradeFill.Far (termsOf (f.m d.before))
+      (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ↔ f.Outside d.before := by
+    have width : ((termsOf (f.m d.before)).imBps - (termsOf (f.m d.before)).mmBps).toNat =
+        (f.m d.before).imBps.toNat - (f.m d.before).mmBps.toNat :=
+      Settle.sub_toNat (UInt64.le_iff_toNat_le.mp bands)
+    have mark : (termsOf (f.m d.before)).mark.toNat = f.mark d.before := rfl
+    unfold Proofs.TradeFill.Far Fill.Outside Fill.far pick
+    rw [width]
+    by_cases z : f.price = 0
+    · have z' : UInt64.ofNat f.price = 0 := by rw [z]; rfl
+      rw [z', show ((0 : UInt64) != 0) = false from rfl, ite_eq_right Bool.false_ne_true, mark, Nat.sub_self]
+      exact ⟨fun h => absurd h (Nat.not_lt_zero _), fun h => absurd z h.1⟩
+    · have nz : UInt64.ofNat f.price ≠ 0 := fun h => z (by rw [← price, h]; rfl)
+      rw [show (UInt64.ofNat f.price != 0) = true by simpa using nz, ite_eq_left rfl, price, mark]
+      exact ⟨fun h => ⟨z, h⟩, fun h => h.2⟩
+  have one (b : Bool) (who : Pubkey) (h : decide (who = f.buyer) = b) (n : Tally)
+      (cost : (n.pays.toNat : Int) - n.gets.toNat = f.cost d.before who)
+      (is : n.needsInitial = (split_.charged b != 0 || (decide (Proofs.TradeFill.Far (termsOf (f.m d.before))
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark)) &&
+        decide (n.gets < n.pays)))) :
+      (n.needsInitial = true ↔ 0 < f.adds d.before who ∨ f.Outside d.before ∧ 0 < f.cost d.before who) := by
+    have adds : (split_.charged b != 0) = true ↔ 0 < f.adds d.before who := by
+      rw [← charged b who h, bne_iff_ne]
+      constructor
+      · intro ne
+        exact Nat.pos_of_ne_zero fun z => ne (UInt64.toNat_inj.mp z)
+      · intro pos z
+        rw [z] at pos
+        exact Nat.lt_irrefl _ pos
+    have pays : n.gets < n.pays ↔ 0 < f.cost d.before who := by
+      rw [UInt64.lt_iff_toNat_lt, ← cost]
+      omega
+    rw [is, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, adds, far, pays]
+  exact ⟨one true f.buyer buyerIs ta cb na, one false f.seller sellerIs tb cs nb⟩
 
 /-- A sum over the positions: the traded markets one by one, and all the others. -/
 theorem sum_split (g : Rec.Leg → Nat) : ∀ (ms : List Pubkey), ms.Nodup → ∀ l : List Rec.Leg,
@@ -1536,27 +1583,21 @@ theorem cast_sum {α : Type} (f : α → Nat) (l : List α) : (l.map fun x => (f
   | nil => rfl
   | cons x l ih => simp only [List.map_cons, List.sum_cons, Int.natCast_add, ih]
 
-/-- The money of one trader: what the purse did to cash and unpaid gains is what the fills booked and charged. -/
-theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+/-- The header's sums, split into the positions of the traded markets, as the calculation reads them, and the rest. -/
+theorem purse_split {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
     {p : Pubkey} (is : PortfolioOf d.before d.pid d.dex p) (fresh : Fresh d.before p (d.fills.map (·.market)))
-    (l : List Proofs.TradePurse.Fill) (len : l.length = d.fills.length) {s t : Purse}
-    (add : (Proofs.TradePurse.addAll (purseOf d.before p) l).eval = .ok s) (settled : s.settled.eval = .ok t)
-    {ys : List Position} (trader : Trader d p (topAll t (l.map (·.new))).1 ys)
-    (per : ∀ x ∈ d.fills.zip l, x.2.old = read d.before p x.1.market ∧ x.2.new.lock ≤ x.2.new.mm ∧
-      x.2.tally.freed.toNat + x.2.new.lock.toNat + x.2.new.unpaid.toNat + x.1.loss d.before p =
-        x.2.old.lock.toNat + x.2.tally.debt.toNat + x.1.gain d.before p ∧
-      (x.2.tally.pays.toNat : Int) - x.2.tally.gets.toNat = x.1.cost d.before p ∧
-      unpaid d.after p x.1.market = x.2.new.unpaid.toNat) :
-    equity d.after p = equity d.before p + (d.fills.map (·.result d.before p)).sum -
-      (d.fills.map (·.cost d.before p)).sum := by
+    (l : List Proofs.TradePurse.Fill) (len : l.length = d.fills.length)
+    (old : ∀ x ∈ d.fills.zip l, x.2.old = read d.before p x.1.market) :
+    let rest (field : Rec.Leg → UInt64) :=
+      (((positions d.before p).filter (·.market ∉ d.fills.map (·.market))).map fun q => (field q).toNat).sum
+    sumOf Rec.Leg.lockedMm (d.before.acctOrEmpty p).data = Proofs.TradePurse.total l (·.old.lock) + rest (·.lockedMm) ∧
+    sumOf Rec.Leg.cachedMm (d.before.acctOrEmpty p).data = Proofs.TradePurse.total l (·.old.mm) + rest (·.cachedMm) ∧
+    sumOf Rec.Leg.cachedIm (d.before.acctOrEmpty p).data = Proofs.TradePurse.total l (·.old.im) + rest (·.cachedIm) ∧
+    rest (·.lockedMm) ≤ rest (·.cachedMm) := by
+  intro rest
   have first : (d.fills.zip l).map (·.1) = d.fills := List.map_fst_zip (by omega)
   have second : (d.fills.zip l).map (·.2) = l := List.map_snd_zip (by omega)
   have nodup := done.apart
-  have sums := (sane.2.1 p is).1
-  have c1 : (purseOf d.before p).locked = (portfolioAt d.before p).totalLockedMm := rfl
-  have c2 : (purseOf d.before p).allMm = (portfolioAt d.before p).totalMm := rfl
-  have c3 : (purseOf d.before p).allIm = (portfolioAt d.before p).totalIm := rfl
-  have c4 : (purseOf d.before p).free = (portfolioAt d.before p).capital := rfl
   -- the header's sums, split into the traded markets and the rest
   have split (field : Rec.Leg → UInt64) (got : Position → UInt64) (same : ∀ q, got (positionOf q) = field q)
       (none : got ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0) : sumOf field (d.before.acctOrEmpty p).data =
@@ -1575,7 +1616,7 @@ theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
     rw [List.map_map, List.map_map]
     refine congrArg List.sum (List.map_congr_left fun x hx => ?_)
     simp only [Function.comp_apply]
-    rw [sum_read sane is field got same none, (per x hx).1]
+    rw [sum_read sane is field got same none, old x hx]
   have lockSplit : sumOf Rec.Leg.lockedMm (d.before.acctOrEmpty p).data = Proofs.TradePurse.total l (·.old.lock) +
       (((positions d.before p).filter (·.market ∉ d.fills.map (·.market))).map fun q => q.lockedMm.toNat).sum :=
     split (·.lockedMm) (·.lock) (fun _ => rfl) rfl
@@ -1601,6 +1642,30 @@ theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
     | cons q rest ih =>
       simp only [List.map_cons, List.sum_cons]
       exact Nat.add_le_add (each q List.mem_cons_self) (ih fun z hz => each z (List.mem_cons_of_mem _ hz))
+  exact ⟨lockSplit, mmSplit, imSplit, restLock⟩
+
+/-- The money of one trader: what the purse did to cash and unpaid gains is what the fills booked and charged. -/
+theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {p : Pubkey} (is : PortfolioOf d.before d.pid d.dex p) (fresh : Fresh d.before p (d.fills.map (·.market)))
+    (l : List Proofs.TradePurse.Fill) (len : l.length = d.fills.length) {s t : Purse}
+    (add : (Proofs.TradePurse.addAll (purseOf d.before p) l).eval = .ok s) (settled : s.settled.eval = .ok t)
+    {ys : List Position} (trader : Trader d p (topAll t (l.map (·.new))).1 ys)
+    (per : ∀ x ∈ d.fills.zip l, x.2.old = read d.before p x.1.market ∧ x.2.new.lock ≤ x.2.new.mm ∧
+      x.2.tally.freed.toNat + x.2.new.lock.toNat + x.2.new.unpaid.toNat + x.1.loss d.before p =
+        x.2.old.lock.toNat + x.2.tally.debt.toNat + x.1.gain d.before p ∧
+      (x.2.tally.pays.toNat : Int) - x.2.tally.gets.toNat = x.1.cost d.before p ∧
+      unpaid d.after p x.1.market = x.2.new.unpaid.toNat) :
+    equity d.after p = equity d.before p + (d.fills.map (·.result d.before p)).sum -
+      (d.fills.map (·.cost d.before p)).sum := by
+  have first : (d.fills.zip l).map (·.1) = d.fills := List.map_fst_zip (by omega)
+  have second : (d.fills.zip l).map (·.2) = l := List.map_snd_zip (by omega)
+  have nodup := done.apart
+  have sums := (sane.2.1 p is).1
+  have c1 : (purseOf d.before p).locked = (portfolioAt d.before p).totalLockedMm := rfl
+  have c2 : (purseOf d.before p).allMm = (portfolioAt d.before p).totalMm := rfl
+  have c3 : (purseOf d.before p).allIm = (portfolioAt d.before p).totalIm := rfl
+  have c4 : (purseOf d.before p).free = (portfolioAt d.before p).capital := rfl
+  obtain ⟨lockSplit, mmSplit, imSplit, restLock⟩ := purse_split done sane is fresh l len fun x hx => (per x hx).1
   have h1 := sums.1
   have h2 := sums.2.1
   have h3 := sums.2.2.1
@@ -1630,7 +1695,7 @@ theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
       Proofs.TradePurse.total l (·.new.mm) := by
     have each : ∀ y ∈ l, y.new.lock.toNat ≤ y.new.mm.toNat := fun y hy =>
       UInt64.le_iff_toNat_le.mp (short _ (List.mem_map_of_mem hy))
-    clear per first second len add split lockSplit mmSplit imSplit locked allMm debt freed gets pays trader short
+    clear per first second len add lockSplit mmSplit imSplit locked allMm debt freed gets pays trader short
     induction l with
     | nil => rfl
     | cons y l ih =>
@@ -1736,22 +1801,154 @@ theorem equity_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
   rw [after, before, ← results, ← costs]
   omega
 
-/-- 3. A side pays the price difference and its own fee, nothing else, and the market gets the fees. -/
-theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
-    (∀ p ∈ [d.a, d.b], equity d.after p =
-      equity d.before p + (d.fills.map (·.result d.before p)).sum - (d.fills.map (·.cost d.before p)).sum) ∧
-    ∀ f ∈ d.fills, (f.m d.after).rewardAccrued.toNat =
-      (f.m d.before).rewardAccrued.toNat + f.fee d.before f.buyer + f.fee d.before f.seller := by
-  refine ⟨?_, fun f mem => ?_⟩
-  rotate_left
-  · obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
-    have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
-    rw [now]
-    exact (cost_in_words done sane mem fd.run).2.2
-  obtain ⟨oA, oB, rs, a, b, -, -, calc_, written⟩ := done.calculation
+theorem poolFunds_toNat {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} {money : UInt64}
+    (h : (Impl.Settle.poolFunds t p).eval = .ok money) : money.toNat = Proofs.CreditSafe.fundsNat t p := by
+  simp only [Impl.Settle.poolFunds, Scalar.eval_ok_bind] at h
+  obtain ⟨limit, hl, h⟩ := h
+  obtain ⟨-, limit_, -, -⟩ := bpsFloor_exact hl
+  obtain ⟨-, rfl, sum⟩ := checkedAdd_exact h
+  have a := p.insurance.toNat_lt
+  have s1 := Settle.sub_toNat (a := Impl.Settle.most) (b := p.insurance) (by
+    rw [show Impl.Settle.most.toNat = 2 ^ 64 - 1 from rfl]
+    omega)
+  have l1 := Settle.least_toNat p.lent (Impl.Settle.most - p.insurance)
+  rw [show Impl.Settle.most.toNat = 2 ^ 64 - 1 from rfl] at s1
+  have a1 := Settle.add_toNat (a := p.insurance) (b := Impl.Settle.least p.lent (Impl.Settle.most - p.insurance))
+    (by omega)
+  have l2 := Settle.least_toNat p.insurance (Impl.Settle.excess limit p.lent)
+  have e := Settle.excess_toNat limit p.lent
+  have all : (p.insurance + Impl.Settle.least p.lent (Impl.Settle.most - p.insurance)).toNat =
+      min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  rw [all] at limit_
+  unfold Proofs.CreditSafe.fundsNat
+  omega
+
+/-- What a gain in a traded market counts after the fill is its share. -/
+theorem credit_share {old : Rec.Market} {m' : Book} {u c : UInt64}
+    (h : (Impl.Settle.credit (termsOf old).toTerms m'.pool u).eval = .ok c) :
+    c.toNat = share (marketWith old m') u.toNat (marketWith old m').totalPosPnl.toNat := by
+  have h' := h
+  simp only [Impl.Settle.credit, Scalar.eval_ok_bind] at h'
+  obtain ⟨money, hm, -⟩ := h'
+  obtain ⟨c', hc, value⟩ := Proofs.CreditSafe.credit_works (u := u) hm (poolFunds_toNat hm)
+  rw [h] at hc
+  rw [Except.ok.inj hc, value]
+  have funds_ : Proofs.CreditSafe.fundsNat (termsOf old).toTerms m'.pool = funds (marketWith old m') := by
+    unfold Proofs.CreditSafe.fundsNat funds Positions.most termsOf marketWith
+    dsimp only
+    rw [UInt16.toNat_toUInt64]
+    rfl
+  rw [funds_]
+  unfold share Proofs.CreditSafe.shareNat
+  have active : (termsOf old).toTerms.active = true ↔ (marketWith old m').status = STATUS_ACTIVE := beq_iff_eq
+  by_cases on : (marketWith old m').status = STATUS_ACTIVE
+  · rw [ite_eq_left (active.mpr on), ite_eq_left on]
+    rfl
+  · rw [ite_eq_right (fun h => on (active.mp h)), ite_eq_right on]
+
+open Classical in
+/-- What the calculation did to one of the two traders: the purse, the check, and one line per fill. -/
+structure Run (d : Deal) (p : Pubkey) where
+  (l : List Proofs.TradePurse.Fill) (s t : Purse) (ys : List Position) (credit : UInt64)
+  len : l.length = d.fills.length
+  add : (Proofs.TradePurse.addAll (purseOf d.before p) l).eval = .ok s
+  settled : s.settled.eval = .ok t
+  trader : Trader d p (topAll t (l.map (·.new))).1 ys
+  stored : ∀ x ∈ d.fills.zip (topAll t (l.map (·.new))).2, Stored d.after p x.1.market (x.1.m d.before).marketId x.2
+  check : ((topAll t (l.map (·.new))).1.check (decide (YoungFor d.before p d.fills)) credit).eval = .ok ()
+  old : ∀ x ∈ d.fills.zip l, x.2.old = read d.before p x.1.market
+  short : ∀ x ∈ d.fills.zip l, x.2.new.lock ≤ x.2.new.mm
+  kept : ∀ x ∈ d.fills.zip l, x.2.tally.freed.toNat + x.2.new.lock.toNat + x.2.new.unpaid.toNat + x.1.loss d.before p =
+    x.2.old.lock.toNat + x.2.tally.debt.toNat + x.1.gain d.before p
+  cost : ∀ x ∈ d.fills.zip l, (x.2.tally.pays.toNat : Int) - x.2.tally.gets.toNat = x.1.cost d.before p
+  needs : ∀ x ∈ d.fills.zip l,
+    (x.2.tally.needsInitial = true ↔ 0 < x.1.adds d.before p ∨ x.1.Outside d.before ∧ 0 < x.1.cost d.before p)
+  unpaidAfter : ∀ x ∈ d.fills.zip l, unpaid d.after p x.1.market = x.2.new.unpaid.toNat
+  creditLe : credit.toNat ≤ Audit.TradeText.credit d.after p
+
+/-- A position in a market that was not traded was there before, and its market is as it was. -/
+theorem untraded_market {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {p : Pubkey} (is : PortfolioOf d.before d.pid d.dex p) {w : Purse} {ys : List Position} (trader : Trader d p w ys) :
+    ∀ l ∈ positions d.after p, l.market ∉ d.fills.map (·.market) →
+      l ∈ positions d.before p ∧ marketAt d.after l.market = marketAt d.before l.market := by
+  intro l mem out
+  have inLegs : l ∈ legsIn d.after p l.market := List.mem_filter.mpr ⟨mem, decide_eq_true rfl⟩
+  rw [trader.others l.market out] at inLegs
+  have old : l ∈ positions d.before p := (List.mem_filter.mp inLegs).1
+  have isM := ((sane.2.1 p is).2.2.2 l old).1
+  obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
+  refine ⟨old, ?_⟩
+  have keep : d.after.acctOrEmpty l.market = d.before.acctOrEmpty l.market := by
+    refine written.only _ fun h => ?_
+    have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+    rcases List.mem_append.mp h with h | h
+    · rcases List.mem_cons.mp h with h | h
+      · exact sizes ((done.records.1.2.1).symm.trans (h ▸ isM.2.1))
+      rcases List.mem_cons.mp h with h | h
+      · exact sizes ((done.records.2.2.1).symm.trans (h ▸ isM.2.1))
+      exact (written.stranger _ h).1 isM.1
+    · exact out h
+  unfold marketAt
+  rw [keep]
+
+/-- The credit of the traded markets is added to the credit elsewhere, up to the largest number. -/
+theorem credits_le (side : Result → Position) (value : Offer × Result → Fill → Nat) :
+    ∀ {rs : List (Offer × Result)} {fills : List Fill} {other c : UInt64},
+    (Proofs.TradeBatch.credits side other rs).eval = .ok c → rs.length = fills.length →
+    (∀ n (h : n < rs.length) (h' : n < fills.length) (c : UInt64),
+      (rs[n].2.credit rs[n].1 (side rs[n].2)).eval = .ok c → c.toNat ≤ value rs[n] fills[n]) →
+    c.toNat ≤ other.toNat + (List.zipWith value rs fills).sum := by
+  intro rs
+  induction rs with
+  | nil =>
+    intro fills other c h _ _
+    simp only [Proofs.TradeBatch.credits, Scalar.eval_ok_pure] at h
+    subst h
+    exact Nat.le_add_right _ _
+  | cons x rs ih =>
+    intro fills other c h len each
+    cases fills with
+    | nil => simp at len
+    | cons f fills =>
+      obtain ⟨x1, x2⟩ := x
+      simp only [Proofs.TradeBatch.credits, Scalar.eval_ok_bind] at h
+      obtain ⟨one, h1, h⟩ := h
+      have first : one.toNat ≤ value (x1, x2) f := each 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) one h1
+      have rest := ih (fills := fills) h (by simpa using len) fun n a b c hc =>
+        each (n + 1) (Nat.succ_lt_succ a) (Nat.succ_lt_succ b) c hc
+      have plus : (Impl.Settle.plus other one).toNat ≤ other.toNat + one.toNat := by
+        unfold Impl.Settle.plus
+        have o := other.toNat_lt
+        have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl
+        have s := Settle.sub_toNat (a := Impl.Settle.most) (b := other) (by omega)
+        have l := Settle.least_toNat one (Impl.Settle.most - other)
+        rw [Settle.add_toNat (by omega)]
+        omega
+      rw [List.zipWith_cons_cons, List.sum_cons]
+      omega
+
+open Classical in
+theorem runs {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ p ∈ [d.a, d.b], Nonempty (Run d p) := by
+  obtain ⟨oA, oB, rs, a, b, hoA, hoB, calc_, written⟩ := done.calculation
   simp only [whole, Scalar.eval_ok_bind] at calc_
-  obtain ⟨-, -, cA, -, cB, -, run⟩ := calc_
-  obtain ⟨offers, each, ⟨p1, p2, add1, settled1, top1, -⟩, q1, q2, add2, settled2, top2, -⟩ := batch_iff.mp run
+  obtain ⟨⟨rs0, u0, v0⟩, hf, cA, hcA, cB, hcB, run⟩ := calc_
+  obtain ⟨offers, each, ⟨p1, p2, add1, settled1, top1, check1⟩, q1, q2, add2, settled2, top2, check2⟩ :=
+    batch_iff.mp run
+  have same : rs0 = rs := by
+    obtain ⟨first0, each0, -⟩ := Proofs.TradeBatch.fills_iff.mp hf
+    have firsts : rs0.map (·.1) = rs.map (·.1) := first0.trans offers.symm
+    have len0 : rs0.length = rs.length := by simpa using congrArg List.length firsts
+    refine List.ext_getElem len0 fun n h0 h1 => ?_
+    have one : rs0[n].1 = rs[n].1 := by
+      have := congrArg (·[n]?) firsts
+      simpa only [List.getElem?_map, List.getElem?_eq_getElem h0, List.getElem?_eq_getElem h1, Option.map_some,
+        Option.some.injEq] using this
+    have r0 := each0 rs0[n] (List.getElem_mem _)
+    rw [one] at r0
+    exact Prod.ext one (Except.ok.inj (r0.symm.trans (each rs[n] (List.getElem_mem _))))
+  dsimp only at hcA hcB
+  rw [same] at hcA hcB
   have e : rs.map (·.1) = d.fills.map (offerOf d) := offers
   have len : rs.length = d.fills.length := by simpa using congrArg List.length e
   have short : ∀ r ∈ rs, r.2.x.lock ≤ r.2.x.mm ∧ r.2.y.lock ≤ r.2.y.mm := by
@@ -1775,7 +1972,8 @@ theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
         x = read d.before p f.market ∧
         tally.freed.toNat + y.lock.toNat + y.unpaid.toNat + f.loss d.before p =
           x.lock.toNat + tally.debt.toNat + f.gain d.before p ∧
-        (tally.pays.toNat : Int) - tally.gets.toNat = f.cost d.before p
+        (tally.pays.toNat : Int) - tally.gets.toNat = f.cost d.before p ∧
+        (tally.needsInitial = true ↔ 0 < f.adds d.before p ∨ f.Outside d.before ∧ 0 < f.cost d.before p)
       one d.a rs[n].1.x rs[n].2.x rs[n].2.taker ∧ one d.b rs[n].1.y rs[n].2.y rs[n].2.lp := by
     intro n hn hn' f one
     have mem : f ∈ d.fills := List.getElem_mem _
@@ -1836,7 +2034,7 @@ theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
         rw [Proofs.TradeCredit.booked_owed h]
         exact ⟨rfl, rfl⟩
       unfold Proofs.TradeEffects.Kept at kb ks
-      refine ⟨⟨rfl, ?_, costs.1⟩, rfl, ?_, costs.2.1⟩
+      refine ⟨⟨rfl, ?_, costs.1, costs.2.2.2.1⟩, rfl, ?_, costs.2.1, costs.2.2.2.2⟩
       · rw [gB, lB]
         exact kb
       · rw [gS, lS]
@@ -1859,41 +2057,130 @@ theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
       simp only [buys, Bool.false_eq_true, ite_false] at run_ ⊢
       rw [← hb, ← hs] at run_ ⊢
       exact (pair run_).symm
-  have one (who : Pubkey) (is : PortfolioOf d.before d.pid d.dex who)
-      (fresh : Fresh d.before who (d.fills.map (·.market))) (g : Offer × Result → Proofs.TradePurse.Fill)
-      {s t : Purse} (add : (Proofs.TradePurse.addAll (purseOf d.before who) (rs.map g)).eval = .ok s)
+  -- the credit that the check used is at most the credit afterwards
+  have bound (who : Pubkey) (is : PortfolioOf d.before d.pid d.dex who) {w : Purse} {ys : List Position}
+      (trader : Trader d who w ys) (side : Result → Position) (other cr : UInt64)
+      (otherIs : other.toNat = min (otherCredit d.before who (d.fills.map (·.market))) (2 ^ 64 - 1))
+      (counted : (Proofs.TradeBatch.credits side other rs).eval = .ok cr) {t : Purse}
+      (top : (topAll t (rs.map fun r => side r.2)).2 = ys)
+      (shorts : ∀ r ∈ rs, (side r.2).lock ≤ (side r.2).mm) : cr.toNat ≤ Audit.TradeText.credit d.after who := by
+    let value (x : Offer × Result) (f : Fill) : Nat :=
+      share (f.m d.after) (side x.2).unpaid.toNat (f.m d.after).totalPosPnl.toNat
+    have total_ : cr.toNat ≤ other.toNat + (List.zipWith value rs d.fills).sum := by
+      refine credits_le side value counted len fun n h h' c hc => ?_
+      have isOffer : rs[n].1 = offerOf d d.fills[n] := by
+        have := congrArg (·[n]?) e
+        simpa only [List.getElem?_map, List.getElem?_eq_getElem h, List.getElem?_eq_getElem h', Option.map_some,
+          Option.some.injEq] using this
+      have pair : (d.fills[n], rs[n]) ∈ d.fills.zip rs := by
+        refine List.mem_iff_getElem.mpr ⟨n, by rw [List.length_zip]; omega, ?_⟩
+        rw [List.getElem_zip]
+      have now : (d.fills[n]).m d.after = marketWith ((d.fills[n]).m d.before) rs[n].2.book :=
+        (written.markets _ pair).2
+      unfold Proofs.TradeBatch.Result.credit at hc
+      rw [isOffer] at hc
+      change _ ≤ share _ _ _
+      rw [now]
+      exact Nat.le_of_eq (credit_share hc)
+    -- the traded positions count after the fills what `value` says
+    have traded : (d.fills.map fun f => (((positions d.after who).filter (·.market = f.market)).map fun l =>
+        share (marketAt d.after l.market) l.posPnl.toNat (marketAt d.after l.market).totalPosPnl.toNat).sum) =
+        List.zipWith value rs d.fills := by
+      refine List.ext_getElem (by rw [List.length_map, List.length_zipWith]; omega) fun n h1 h2 => ?_
+      rw [List.length_map] at h1
+      have h : n < rs.length := by omega
+      rw [List.getElem_map, List.getElem_zipWith]
+      have zipped : (d.fills[n], side rs[n].2) ∈ d.fills.zip (rs.map fun r => side r.2) := by
+        refine List.mem_iff_getElem.mpr ⟨n, by rw [List.length_zip, List.length_map]; omega, ?_⟩
+        rw [List.getElem_zip, List.getElem_map]
+      have shorts_ : ∀ y ∈ rs.map (fun r => side r.2), y.lock ≤ y.mm := by
+        intro y hy
+        obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hy
+        exact shorts r hr
+      obtain ⟨lock, mem, -, -⟩ := topped (p := t) shorts_ d.fills (d.fills[n]) _ zipped
+      rw [top] at mem
+      have stored : Stored d.after who (d.fills[n]).market ((d.fills[n]).m d.before).marketId
+          { side rs[n].2 with lock := lock } := trader.traded _ mem
+      have same (l : Rec.Leg) (hl : l ∈ (positions d.after who).filter (·.market = (d.fills[n]).market)) :
+          marketAt d.after l.market = (d.fills[n]).m d.after := by
+        rw [of_decide_eq_true (List.mem_filter.mp hl).2]
+        rfl
+      rw [List.map_congr_left fun l hl => by rw [same l hl]]
+      change ((legsIn d.after who (d.fills[n]).market).map _).sum = _
+      unfold Stored at stored
+      split at stored
+      · rename_i gone
+        rw [stored]
+        have z : (side rs[n].2).unpaid = 0 := gone.2.2
+        change 0 = share _ (side rs[n].2).unpaid.toNat _
+        rw [z]
+        unfold share
+        split
+        · rw [show (0 : UInt64).toNat = 0 from rfl, Nat.zero_mul, Nat.zero_div]
+        · rfl
+      · obtain ⟨l, one, holds⟩ := stored
+        have paid : l.posPnl = (side rs[n].2).unpaid := holds.numbers.2.2.1
+        rw [one, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, paid]
+    have rest : (((positions d.after who).filter (·.market ∉ d.fills.map (·.market))).map fun l =>
+        share (marketAt d.after l.market) l.posPnl.toNat (marketAt d.after l.market).totalPosPnl.toNat).sum =
+        otherCredit d.before who (d.fills.map (·.market)) := by
+      rw [List.map_congr_left (g := fun l =>
+        share (marketAt d.before l.market) l.posPnl.toNat (marketAt d.before l.market).totalPosPnl.toNat) fun l hl => by
+          obtain ⟨mem, out⟩ := List.mem_filter.mp hl
+          rw [(untraded_market done sane is trader l mem (of_decide_eq_true out)).2]]
+      exact untraded_sum trader.others _
+    have all : Audit.TradeText.credit d.after who =
+        (List.zipWith value rs d.fills).sum + otherCredit d.before who (d.fills.map (·.market)) := by
+      unfold Audit.TradeText.credit
+      rw [sum_split (fun l => share (marketAt d.after l.market) l.posPnl.toNat
+        (marketAt d.after l.market).totalPosPnl.toNat) _ done.apart (positions d.after who), rest, ← traded,
+        List.map_map]
+      simp only [Function.comp_def]
+    omega
+  have one (who : Pubkey) (g : Offer × Result → Proofs.TradePurse.Fill) {s t : Purse} {credit : UInt64}
+      (add : (Proofs.TradePurse.addAll (purseOf d.before who) (rs.map g)).eval = .ok s)
       (settled : s.settled.eval = .ok t) {ys : List Position}
       (trader : Trader d who (topAll t ((rs.map g).map (·.new))).1 ys)
       (stored : ∀ x ∈ d.fills.zip (topAll t ((rs.map g).map (·.new))).2,
         Stored d.after who x.1.market (x.1.m d.before).marketId x.2)
+      (check : ((topAll t ((rs.map g).map (·.new))).1.check (decide (YoungFor d.before who d.fills)) credit).eval =
+        .ok ())
+      (creditLe : credit.toNat ≤ Audit.TradeText.credit d.after who)
       (facts : ∀ n (h : n < rs.length) (h' : n < d.fills.length),
         (g rs[n]).old = read d.before who (d.fills[n]).market ∧ (g rs[n]).new.lock ≤ (g rs[n]).new.mm ∧
         (g rs[n]).tally.freed.toNat + (g rs[n]).new.lock.toNat + (g rs[n]).new.unpaid.toNat +
             (d.fills[n]).loss d.before who =
           (g rs[n]).old.lock.toNat + (g rs[n]).tally.debt.toNat + (d.fills[n]).gain d.before who ∧
-        ((g rs[n]).tally.pays.toNat : Int) - (g rs[n]).tally.gets.toNat = (d.fills[n]).cost d.before who) :
-      equity d.after who = equity d.before who + (d.fills.map (·.result d.before who)).sum -
-        (d.fills.map (·.cost d.before who)).sum := by
-    refine equity_of done sane is fresh (rs.map g) (by simpa using len) add settled trader fun x hx => ?_
-    obtain ⟨n, hn, at_⟩ := List.mem_iff_getElem.mp hx
-    rw [List.length_zip, List.length_map] at hn
-    rw [List.getElem_zip, List.getElem_map] at at_
-    have n1 : n < rs.length := by omega
-    have n2 : n < d.fills.length := by omega
-    obtain ⟨f1, f2, f3, f4⟩ := facts n n1 n2
+        ((g rs[n]).tally.pays.toNat : Int) - (g rs[n]).tally.gets.toNat = (d.fills[n]).cost d.before who ∧
+        ((g rs[n]).tally.needsInitial = true ↔ 0 < (d.fills[n]).adds d.before who ∨
+          (d.fills[n]).Outside d.before ∧ 0 < (d.fills[n]).cost d.before who)) :
+      Nonempty (Run d who) := by
+    have each_ : ∀ x ∈ d.fills.zip (rs.map g), ∃ n, ∃ (h : n < rs.length) (h' : n < d.fills.length),
+        x = (d.fills[n], g rs[n]) := by
+      intro x hx
+      obtain ⟨n, hn, at_⟩ := List.mem_iff_getElem.mp hx
+      rw [List.length_zip, List.length_map] at hn
+      rw [List.getElem_zip, List.getElem_map] at at_
+      exact ⟨n, by omega, by omega, at_.symm⟩
     have shorts : ∀ y ∈ (rs.map g).map (·.new), y.lock ≤ y.mm := by
       intro y hy
       rw [List.map_map] at hy
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hy
       obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hr
       exact (facts j hj (by omega)).2.1
-    have zipped : (d.fills[n], (g rs[n]).new) ∈ d.fills.zip ((rs.map g).map (·.new)) := by
-      refine List.mem_iff_getElem.mpr ⟨n, by rw [List.length_zip, List.length_map, List.length_map]; omega, ?_⟩
-      rw [List.getElem_zip, List.getElem_map, List.getElem_map]
-    obtain ⟨lock, mem, -, -⟩ := topped (p := t) shorts d.fills (d.fills[n]) _ zipped
-    have now := unpaid_after (stored _ mem)
-    subst at_
-    exact ⟨f1, f2, f3, f4, now⟩
+    refine ⟨⟨rs.map g, s, t, ys, credit, by simpa using len, add, settled, trader, stored, check,
+      fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_, creditLe⟩⟩
+    all_goals obtain ⟨n, n1, n2, rfl⟩ := each_ x hx
+    · exact (facts n n1 n2).1
+    · exact (facts n n1 n2).2.1
+    · exact (facts n n1 n2).2.2.1
+    · exact (facts n n1 n2).2.2.2.1
+    · exact (facts n n1 n2).2.2.2.2
+    · have zipped : (d.fills[n], (g rs[n]).new) ∈ d.fills.zip ((rs.map g).map (·.new)) := by
+        refine List.mem_iff_getElem.mpr ⟨n, by rw [List.length_zip, List.length_map, List.length_map]; omega, ?_⟩
+        rw [List.getElem_zip, List.getElem_map, List.getElem_map]
+      obtain ⟨lock, mem, -, -⟩ := topped (p := t) shorts d.fills (d.fills[n]) _ zipped
+      exact unpaid_after (y := { (g rs[n]).new with lock }) (stored _ mem)
   have news (g : Offer × Result → Proofs.TradePurse.Fill) (y : Offer × Result → Position)
       (h : ∀ r, (g r).new = y r) : (rs.map g).map (·.new) = rs.map y := by
     rw [List.map_map]
@@ -1901,23 +2188,512 @@ theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sa
   intro p hp
   rcases List.mem_cons.mp hp with rfl | hp
   · have new := news (fun r => ⟨r.1.x, r.2.x, r.2.taker⟩) (·.2.x) fun _ => rfl
-    refine one d.a done.records.1 done.fresh.1 (fun r => ⟨r.1.x, r.2.x, r.2.taker⟩) add1 settled1
-      (ys := a.2) ?_ ?_ fun n h h' => ?_
+    refine one d.a (fun r => ⟨r.1.x, r.2.x, r.2.taker⟩) (credit := cA) add1 settled1
+      (ys := a.2) ?_ ?_ ?_
+      (bound d.a done.records.1 written.first (·.x) oA cA hoA hcA (congrArg Prod.snd top1) fun r hr => (short r hr).1)
+      fun n h h' => ?_
     · rw [new, top1]
       exact written.first
     · rw [new, top1]
       exact written.first.traded
-    · obtain ⟨⟨o, k, c⟩, -⟩ := per n h h'
-      exact ⟨o, (short _ (List.getElem_mem _)).1, k, c⟩
+    · rw [new, top1]
+      exact check1
+    · obtain ⟨⟨o, k, c, nd⟩, -⟩ := per n h h'
+      exact ⟨o, (short _ (List.getElem_mem _)).1, k, c, nd⟩
   · rw [List.mem_singleton.mp hp]
     have new := news (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) (·.2.y) fun _ => rfl
-    refine one d.b done.records.2 done.fresh.2 (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) add2 settled2
-      (ys := b.2) ?_ ?_ fun n h h' => ?_
+    refine one d.b (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) (credit := cB) add2 settled2
+      (ys := b.2) ?_ ?_ ?_
+      (bound d.b done.records.2 written.second (·.y) oB cB hoB hcB (congrArg Prod.snd top2) fun r hr => (short r hr).2)
+      fun n h h' => ?_
     · rw [new, top2]
       exact written.second
     · rw [new, top2]
       exact written.second.traded
-    · obtain ⟨-, o, k, c⟩ := per n h h'
-      exact ⟨o, (short _ (List.getElem_mem _)).2, k, c⟩
+    · rw [new, top2]
+      exact check2
+    · obtain ⟨-, o, k, c, nd⟩ := per n h h'
+      exact ⟨o, (short _ (List.getElem_mem _)).2, k, c, nd⟩
+
+/-- 3. A side pays the price difference and its own fee, nothing else, and the market gets the fees. -/
+theorem exactCost {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    (∀ p ∈ [d.a, d.b], equity d.after p =
+      equity d.before p + (d.fills.map (·.result d.before p)).sum - (d.fills.map (·.cost d.before p)).sum) ∧
+    ∀ f ∈ d.fills, (f.m d.after).rewardAccrued.toNat =
+      (f.m d.before).rewardAccrued.toNat + f.fee d.before f.buyer + f.fee d.before f.seller := by
+  refine ⟨fun p hp => ?_, fun f mem => ?_⟩
+  · have both : PortfolioOf d.before d.pid d.dex p ∧ Fresh d.before p (d.fills.map (·.market)) := by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact ⟨done.records.1, done.fresh.1⟩
+      · rw [List.mem_singleton.mp hp]
+        exact ⟨done.records.2, done.fresh.2⟩
+    obtain ⟨run⟩ := runs done sane p hp
+    exact equity_of done sane both.1 both.2 run.l run.len run.add run.settled run.trader fun x hx =>
+      ⟨run.old x hx, run.short x hx, run.kept x hx, run.cost x hx, run.unpaidAfter x hx⟩
+  · obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+    have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
+    rw [now]
+    exact (cost_in_words done sane mem fd.run).2.2.1
+
+/-! ### Sentence 4: at the mark you can always get out -/
+
+/-- A sum that equals the sum of larger numbers has each of them equal. -/
+theorem all_full {α : Type} {f g : α → Nat} : ∀ {l : List α}, (∀ x ∈ l, f x ≤ g x) → (l.map f).sum = (l.map g).sum →
+    ∀ x ∈ l, f x = g x := by
+  intro l
+  induction l with
+  | nil => exact fun _ _ x h => absurd h List.not_mem_nil
+  | cons a l ih =>
+    intro le eq x hx
+    have le_rest : (l.map f).sum ≤ (l.map g).sum := by
+      clear ih eq hx
+      induction l with
+      | nil => exact Nat.le_refl _
+      | cons b l ih =>
+        simp only [List.map_cons, List.sum_cons]
+        refine Nat.add_le_add (le b (List.mem_cons_of_mem _ List.mem_cons_self)) (ih fun y hy => le y ?_)
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hy)
+    have head := le a List.mem_cons_self
+    simp only [List.map_cons, List.sum_cons] at eq
+    rcases List.mem_cons.mp hx with rfl | hx
+    · omega
+    · exact ih (fun y hy => le y (List.mem_cons_of_mem _ hy)) (by omega) x hx
+
+def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
+  ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
+
+open Classical in
+/-- 4. Who pays or opens needs a young price and full locks; who opens needs initial margin for everything. -/
+theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ p ∈ [d.a, d.b],
+    (NeedsInitial d.before p d.fills ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
+      Priced d.before p ∧ Priced d.after p ∧ ∀ l ∈ positions d.after p, l.cachedMm ≤ l.lockedMm) ∧
+    (NeedsInitial d.before p d.fills → (initialMargins d.after p : Int) ≤ cash d.after p +
+      Audit.TradeText.credit d.after p) := by
+  intro p hp
+  have both : PortfolioOf d.before d.pid d.dex p ∧ Fresh d.before p (d.fills.map (·.market)) := by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact ⟨done.records.1, done.fresh.1⟩
+    · rw [List.mem_singleton.mp hp]
+      exact ⟨done.records.2, done.fresh.2⟩
+  obtain ⟨is, fresh⟩ := both
+  obtain ⟨run⟩ := runs done sane p hp
+  have first : (d.fills.zip run.l).map (·.1) = d.fills := List.map_fst_zip (by have := run.len; omega)
+  have second : (d.fills.zip run.l).map (·.2) = run.l := List.map_snd_zip (by have := run.len; omega)
+  have sums := (sane.2.1 p is).1
+  obtain ⟨lockSplit, mmSplit, imSplit, restLock⟩ := purse_split done sane is fresh run.l run.len run.old
+  have h1 : (portfolioAt d.before p).totalLockedMm.toNat = sumOf Rec.Leg.lockedMm (d.before.acctOrEmpty p).data :=
+    sums.1
+  have h2 : (portfolioAt d.before p).totalMm.toNat = sumOf Rec.Leg.cachedMm (d.before.acctOrEmpty p).data :=
+    sums.2.1
+  have h3 : (portfolioAt d.before p).totalIm.toNat = sumOf Rec.Leg.cachedIm (d.before.acctOrEmpty p).data :=
+    sums.2.2.1
+  have c1 : (purseOf d.before p).locked = (portfolioAt d.before p).totalLockedMm := rfl
+  have c2 : (purseOf d.before p).allMm = (portfolioAt d.before p).totalMm := rfl
+  have c3 : (purseOf d.before p).allIm = (portfolioAt d.before p).totalIm := rfl
+  obtain ⟨-, locked, allMm, -, -, -, gets, pays, needs⟩ := Proofs.TradePurse.addAll_exact run.add
+    (by rw [c1]; omega) (by rw [c2]; omega) (by rw [c3]; omega)
+  rw [c1] at locked
+  rw [c2] at allMm
+  obtain ⟨-, -, -, shape, -⟩ := Proofs.TradePurse.settled_iff.mp run.settled
+  have tl : run.t.locked = run.s.locked := by rw [shape]
+  have tmm : run.t.allMm = run.s.allMm := by rw [shape]
+  have tsum : run.t.sum = run.s.sum := by rw [shape]
+  have short : ∀ y ∈ run.l.map (·.new), y.lock ≤ y.mm := by
+    intro y hy
+    rw [← second, List.map_map] at hy
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    exact run.short x hx
+  have miss : Proofs.TradePurse.missing (run.l.map (·.new)) + Proofs.TradePurse.total run.l (·.new.lock) =
+      Proofs.TradePurse.total run.l (·.new.mm) := by
+    have each : ∀ y ∈ run.l, y.new.lock.toNat ≤ y.new.mm.toNat := fun y hy =>
+      UInt64.le_iff_toNat_le.mp (short _ (List.mem_map_of_mem hy))
+    generalize run.l = l at each
+    induction l with
+    | nil => rfl
+    | cons y l ih =>
+      have head := each y List.mem_cons_self
+      have rest := ih fun z hz => each z (List.mem_cons_of_mem _ hz)
+      have cons : Proofs.TradePurse.missing ((y :: l).map (·.new)) =
+          y.new.mm.toNat - y.new.lock.toNat + Proofs.TradePurse.missing (l.map (·.new)) := rfl
+      rw [cons, Proofs.TradePurse.total_cons, Proofs.TradePurse.total_cons]
+      omega
+  have tl' := congrArg UInt64.toNat tl
+  have top := Proofs.TradePurse.topAll_keeps (p := run.t) short (by
+    have := run.s.allMm.toNat_lt
+    omega)
+  dsimp only at top
+  obtain ⟨money, keptMm, keptIm, keptSum⟩ := top
+  have checked := (Proofs.TradePurse.check_iff.mp run.check).2
+  rw [keptSum, tsum] at checked
+  have initial : NeedsInitial d.before p d.fills → run.s.sum.needsInitial = true := by
+    rintro ⟨f, hf, h⟩
+    rw [← first] at hf
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+    exact needs.mpr (.inr ⟨x.2, (List.of_mem_zip hx).2, (run.needs x hx).mpr h⟩)
+  have paying : 0 < (d.fills.map (·.cost d.before p)).sum → run.s.sum.gets.toNat < run.s.sum.pays.toNat := by
+    intro h
+    have z1 : (purseOf d.before p).sum.gets.toNat = 0 := rfl
+    have z2 : (purseOf d.before p).sum.pays.toNat = 0 := rfl
+    rw [z1] at gets
+    rw [z2] at pays
+    have diff : (Proofs.TradePurse.total run.l (·.tally.pays) : Int) - Proofs.TradePurse.total run.l (·.tally.gets) =
+        (d.fills.map (·.cost d.before p)).sum := by
+      have each := run.cost
+      unfold Proofs.TradePurse.total
+      conv => lhs; rw [← second]
+      conv => rhs; rw [← first]
+      simp only [List.map_map, Function.comp_def]
+      revert each
+      generalize d.fills.zip run.l = z
+      intro each
+      induction z with
+      | nil => rfl
+      | cons x z ih =>
+        have head := each x List.mem_cons_self
+        have rest := ih fun y hy => each y (List.mem_cons_of_mem _ hy)
+        simp only [List.map_cons, List.sum_cons, Int.natCast_add]
+        omega
+    omega
+  have header := run.trader.header
+  have hLocked := congrArg (·.totalLockedMm.toNat) header
+  have hCapital := congrArg (·.capital.toNat) header
+  have hMm := congrArg (·.totalMm.toNat) header
+  have hIm := congrArg (·.totalIm.toNat) header
+  dsimp only at hLocked hCapital hMm hIm
+  have after := run.trader.sound.2
+  have a1 : (portfolioAt d.after p).totalLockedMm.toNat = sumOf Rec.Leg.lockedMm (d.after.acctOrEmpty p).data :=
+    after.1
+  have a2 : (portfolioAt d.after p).totalMm.toNat = sumOf Rec.Leg.cachedMm (d.after.acctOrEmpty p).data := after.2.1
+  have a3 : (portfolioAt d.after p).totalIm.toNat = sumOf Rec.Leg.cachedIm (d.after.acctOrEmpty p).data := after.2.2.1
+  have positionsSum (field : Rec.Leg → UInt64) : sumOf field (d.after.acctOrEmpty p).data =
+      ((positions d.after p).map fun q => (field q).toNat).sum := Proofs.PortfolioThen.active_sum field _
+  refine ⟨fun more => ?_, fun more => ?_⟩
+  · have charged : run.s.sum.needsInitial = true ∨ run.s.sum.gets.toNat < run.s.sum.pays.toNat :=
+      more.imp initial paying
+    obtain ⟨young, full, -⟩ := checked charged
+    have young_ : YoungFor d.before p d.fills := of_decide_eq_true young
+    refine ⟨young_.1, ?_, ?_⟩
+    · intro l mem side
+      intro m active
+      by_cases traded : l.market ∈ d.fills.map (·.market)
+      · obtain ⟨f, hf, hk⟩ := List.mem_map.mp traded
+        obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done hf
+        have now : m = marketWith (f.m d.before) m' := by
+          change marketAt d.after l.market = _
+          rw [← hk]
+          exact fd.market
+        rw [now] at active ⊢
+        have old := young_.2 f hf active
+        unfold Young at old ⊢
+        rw [done.slot]
+        exact old
+      · obtain ⟨old, same⟩ := untraded_market done sane is run.trader l mem traded
+        have e : m = marketAt d.before l.market := same
+        rw [e] at active ⊢
+        have young__ := young_.1 l old side active
+        unfold Young at young__ ⊢
+        rw [done.slot]
+        exact young__
+    · have le : ∀ q ∈ positions d.after p, q.lockedMm.toNat ≤ q.cachedMm.toNat := by
+        intro q mem
+        by_cases traded : q.market ∈ d.fills.map (·.market)
+        · obtain ⟨f, hf, hk⟩ := List.mem_map.mp traded
+          have inLegs : q ∈ legsIn d.after p f.market := List.mem_filter.mpr ⟨mem, decide_eq_true hk.symm⟩
+          rw [← first] at hf
+          obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+          have zipped : (x.1, x.2.new) ∈ d.fills.zip (run.l.map (·.new)) := by
+            rw [List.zip_map_right]
+            exact List.mem_map.mpr ⟨x, hx, rfl⟩
+          obtain ⟨lock, memT, -, high⟩ := topped (p := run.t) short d.fills x.1 x.2.new zipped
+          have stored : Stored d.after p x.1.market (x.1.m d.before).marketId { x.2.new with lock := lock } :=
+            run.stored _ memT
+          unfold Stored at stored
+          split at stored
+          · rw [stored] at inLegs
+            exact absurd inLegs List.not_mem_nil
+          · obtain ⟨l', one, holds⟩ := stored
+            rw [one, List.mem_singleton] at inLegs
+            subst inLegs
+            obtain ⟨-, -, -, cmm, -, locked_⟩ := holds.numbers
+            rw [cmm, locked_]
+            exact UInt64.le_iff_toNat_le.mp high
+        · obtain ⟨old, -⟩ := untraded_market done sane is run.trader q mem traded
+          exact UInt64.le_iff_toNat_le.mp (fresh q old traded).2.1
+      have equal : ((positions d.after p).map fun q => q.lockedMm.toNat).sum =
+          ((positions d.after p).map fun q => q.cachedMm.toNat).sum := by
+        have k1 := positionsSum (·.lockedMm)
+        have k2 := positionsSum (·.cachedMm)
+        have full' := congrArg UInt64.toNat full
+        rw [keptMm] at full'
+        have k3 : (topAll run.t (run.l.map (·.new))).1.allMm.toNat = run.t.allMm.toNat := by rw [keptMm]
+        change sumOf Rec.Leg.lockedMm (d.after.acctOrEmpty p).data = _ at k1
+        change sumOf Rec.Leg.cachedMm (d.after.acctOrEmpty p).data = _ at k2
+        omega
+      intro q mem
+      exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_eq (all_full le equal q mem).symm)
+  · obtain ⟨-, -, enough⟩ := checked (.inl (initial more))
+    have enough_ := enough (by rw [keptSum, tsum]; exact initial more)
+    have settled := settled_after done sane p hp
+    have margins : initialMargins d.after p ≤ ((positions d.after p).map fun q => q.cachedIm.toNat).sum := by
+      unfold initialMargins
+      have each : ∀ q ∈ positions d.after p, q.side ≠ SIDE_FLAT → im q (marketAt d.after q.market) = q.cachedIm.toNat :=
+        fun q mem side => ((settled q mem side).2.2).symm
+      revert each
+      generalize positions d.after p = z
+      intro each
+      induction z with
+      | nil => exact Nat.le_refl _
+      | cons q z ih =>
+        have rest := ih fun y hy => each y (List.mem_cons_of_mem _ hy)
+        rw [List.filter_cons, List.map_cons, List.sum_cons]
+        split
+        · rename_i h
+          rw [List.map_cons, List.sum_cons, each q List.mem_cons_self (of_decide_eq_true h)]
+          omega
+        · omega
+    have k := positionsSum (·.cachedIm)
+    change sumOf Rec.Leg.cachedIm (d.after.acctOrEmpty p).data = _ at k
+    have bound := run.creditLe
+    have k3 : (topAll run.t (run.l.map (·.new))).1.allIm.toNat = run.t.allIm.toNat := by rw [keptIm]
+    unfold cash
+    omega
+
+/-! ### Sentence 8: the premium average -/
+
+theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ f ∈ d.fills,
+    let m := f.m d.before; let old : Int := m.premiumEwma.toNat
+    let new : Int := (f.m d.after).premiumEwma.toNat
+    let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
+    let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
+    (m.tradeFeeBps = 0 ∨ f.bothClose d.before = f.qty → new = old) ∧
+    min old own ≤ new ∧ new ≤ max old own ∧ 4 * (new - old).natAbs ≤ (own - old).natAbs ∧
+    (new - old).natAbs * max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat ≤
+      (own - old).natAbs * (f.handedOver d.before + f.bothOpen d.before) := by
+  intro f mem m old new far own
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have header := done.header f mem
+  have so := sound done sane mem
+  have qty : (UInt64.ofNat f.qty).toNat = f.qty := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt header.sizes.1
+  have maxPrice : MAX_PRICE.toNat < 2 ^ 64 := MAX_PRICE.toNat_lt
+  have price : (UInt64.ofNat f.price).toNat = f.price := by
+    rw [UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt header.sizes.2 maxPrice)
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have now : f.m d.after = marketWith m m' := fd.market
+  have newIs : new = (m'.premium.toNat : Int) := by
+    change (((f.m d.after).premiumEwma.toNat : Nat) : Int) = _
+    rw [now]
+    rfl
+  have oiL : (f.m d.after).oiLong = m'.long.contracts := by rw [now]; rfl
+  have oiS : (f.m d.after).oiShort = m'.short.contracts := by rw [now]; rfl
+  have limits := sane.2.2.1 f.market (done.markets f mem).1
+  obtain ⟨-, maxL, maxS, subL, subS, -, -, -, bands, -, -, -, -, maxMove, maxMark, premLow, premHigh, -⟩ := limits
+  have market : marketAt d.before f.market = m := rfl
+  rw [market] at maxL maxS maxMove maxMark premLow premHigh
+  -- who holds what before
+  obtain ⟨short, long, hs0, hl0, -⟩ := Proofs.TradeEffects.fill_fits fd.run
+  have hs : short.toNat = Proofs.TradeEffects.heldOf (bookOf m).short (read d.before f.buyer f.market).short := hs0
+  have hl : long.toNat = Proofs.TradeEffects.heldOf (bookOf m).long (read d.before f.seller f.market).long := hl0
+  have buyerShort : (-position d.before f.buyer f.market).toNat = short.toNat := by
+    rw [position_before sane isB.1, market, hs]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.1 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have sellerLong : (position d.before f.seller f.market).toNat = long.toNat := by
+    rw [position_before sane isB.2, market, hl]
+    unfold Proofs.TradeEffects.position
+    rcases so.oneSide.2 with z | z <;> rw [z, heldOf_nothing] <;> omega
+  have held (side : Impl.Settle.Side) (u : UInt64) (le : u.toNat ≤ side.units.toNat) :
+      Proofs.TradeEffects.heldOf side u ≤ side.contracts.toNat := by
+    unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
+    split
+    · omega
+    · rename_i cut
+      exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ le)
+  have shortLe : short.toNat ≤ m.oiShort.toNat := by
+    rw [hs]
+    have w := so.within.2
+    refine held (bookOf m).short (read d.before f.buyer f.market).short ?_
+    change _ ≤ (bookOf (f.m d.before)).short.units.toNat
+    omega
+  have longLe : long.toNat ≤ m.oiLong.toNat := by
+    rw [hl]
+    have w := so.within.1
+    refine held (bookOf m).long (read d.before f.seller f.market).long ?_
+    change _ ≤ (bookOf (f.m d.before)).long.units.toNat
+    omega
+  have sp := Proofs.TradeMoney.split_ok (UInt64.ofNat f.qty) short long
+  have closes : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).closes.toNat = f.bothClose d.before := by
+    unfold Fill.bothClose
+    rw [sp.1, qty, buyerShort, sellerLong]
+  have over : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).over.toNat = f.handedOver d.before := by
+    unfold Fill.handedOver
+    rw [sp.2.1, closes, qty, buyerShort, sellerLong]
+  have opens : (Impl.TradeMoney.split (UInt64.ofNat f.qty) short long).opens.toNat = f.bothOpen d.before := by
+    unfold Fill.bothOpen
+    have := sp.2.2
+    rw [← closes, ← over]
+    omega
+  obtain ⟨⟨-, -, -⟩, interest, -⟩ := contracts_moved done sane mem
+  dsimp only at interest
+  have longs : m'.long.contracts.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before := by
+    have := interest.1
+    rw [oiL] at this
+    exact this
+  have shorts : m'.short.contracts.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before := by
+    have := interest.2
+    rw [oiS] at this
+    exact this
+  have us : short.toNat.toUInt64 = short := UInt64.ofNat_toNat
+  have ul : long.toNat.toUInt64 = long := UInt64.ofNat_toNat
+  obtain ⟨split_, isSplit, none, some⟩ := Proofs.TradeEffects.fill_premium fd.run
+  have s_eq : split_ = Impl.TradeMoney.split (UInt64.ofNat f.qty) short long := by
+    rw [isSplit, ← hs, ← hl, us, ul]
+  rw [s_eq, over, opens] at none some
+  -- nothing moves: no fee, or both only close
+  have stays : f.handedOver d.before + f.bothOpen d.before = 0 → new = old := fun z => by
+    rw [newIs, none z]
+    rfl
+  have still : f.bothClose d.before = f.qty → f.handedOver d.before + f.bothOpen d.before = 0 := by
+    intro h
+    have := sp.2.2
+    rw [closes, over, opens, qty] at this
+    omega
+  by_cases moved : f.handedOver d.before + f.bothOpen d.before = 0
+  · have same := stays moved
+    rw [same]
+    refine ⟨fun _ => rfl, Int.min_le_left _ _, Int.le_max_left _ _, ?_, ?_⟩
+    · rw [Int.sub_self]
+      exact Nat.zero_le _
+    · rw [Int.sub_self, Int.natAbs_zero, Nat.zero_mul]
+      exact Nat.zero_le _
+  have bound : f.handedOver d.before + f.bothOpen d.before ≤ 10 ^ 13 := by
+    have top : MAX_OI.toNat = 10 ^ 13 := rfl
+    have a := UInt64.le_iff_toNat_le.mp maxL
+    have b := UInt64.le_iff_toNat_le.mp maxS
+    obtain ⟨short2, long2, hs2, hl2, -, -, -, -, limits2⟩ := Proofs.TradeEffects.fill_fits fd.run
+    dsimp only at limits2
+    have o : f.handedOver d.before = min (f.qty - f.bothClose d.before)
+        (max short.toNat long.toNat - f.bothClose d.before) := by
+      unfold Fill.handedOver
+      rw [buyerShort, sellerLong]
+    have c : f.bothClose d.before = min f.qty (min short.toNat long.toNat) := by
+      unfold Fill.bothClose
+      rw [buyerShort, sellerLong]
+    have sum := sp.2.2
+    rw [closes, over, opens, qty] at sum
+    by_cases none_ : f.bothOpen d.before = 0
+    · omega
+    have same2 : short2 = short ∧ long2 = long :=
+      ⟨UInt64.toNat_inj.mp (by rw [hs2, hs]), UInt64.toNat_inj.mp (by rw [hl2, hl])⟩
+    rw [same2.1, same2.2] at limits2
+    have o2 : (Impl.TradeMoney.split (⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ : Order).qty short long).opens ≠
+        0 := fun z => none_ (by
+      rw [← opens]
+      exact congrArg UInt64.toNat z)
+    obtain ⟨-, -, l3, l4, -⟩ := limits2.resolve_left o2
+    have c3 := UInt64.le_iff_toNat_le.mp l3
+    have c4 := UInt64.le_iff_toNat_le.mp l4
+    omega
+  have mark : (termsOf m).mark.toNat = f.mark d.before := rfl
+  have chosen : (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark).toNat =
+      if f.price = 0 then f.mark d.before else f.price := by
+    unfold pick
+    by_cases z : f.price = 0
+    · have z' : UInt64.ofNat f.price = 0 := by rw [z]; rfl
+      rw [z', show ((0 : UInt64) != 0) = false from rfl, ite_eq_right Bool.false_ne_true, ite_eq_left z, mark]
+    · have nz : UInt64.ofNat f.price ≠ 0 := fun h => z (by rw [← price, h]; rfl)
+      rw [ite_eq_right z, show (UInt64.ofNat f.price != 0) = true by simpa using nz, ite_eq_left rfl, price]
+  have p12 : MAX_PRICE.toNat = 10 ^ 12 := rfl
+  have markLe := UInt64.le_iff_toNat_le.mp maxMark
+  have priceLe : (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark).toNat ≤ 10 ^ 12 := by
+    rw [chosen]
+    have := header.sizes.2
+    split
+    · change m.markPrice.toNat ≤ _
+      omega
+    · omega
+  have moveLe : (termsOf m).maxMoveBps.toNat ≤ 10000 := by
+    have := UInt64.le_iff_toNat_le.mp maxMove
+    have e : (1500 : UInt64).toNat = 1500 := rfl
+    change m.maxMoveBps.toNat ≤ 10000
+    omega
+  have pulled := some moveLe priceLe (by change m.markPrice.toNat ≤ _; omega) bound ⟨premLow, premHigh⟩ moved
+  have newNat : m'.premium.toNat = m'.premium.toNat := rfl
+  have own_ : own = (Proofs.TradeStep.target (termsOf m)
+      (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
+    change (PREM_ZERO.toNat : Int) + _ = _
+    have z62 : PREM_ZERO.toNat = 4611686018427387904 := by decide
+    have dist : Proofs.TradeStep.distance (termsOf m)
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) ≤ 10 ^ 6 := by
+      unfold Proofs.TradeStep.distance
+      refine Nat.le_trans (Nat.min_le_right _ _) ?_
+      omega
+    unfold Proofs.TradeStep.target
+    simp only [UInt64.le_iff_toNat_le, mark, chosen]
+    by_cases z : f.price = 0
+    · rw [ite_eq_left z, ite_eq_left z, ite_eq_left (Nat.le_refl _)]
+      have d0 : Proofs.TradeStep.distance (termsOf m)
+          (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) = 0 := by
+        unfold Proofs.TradeStep.distance
+        rw [chosen, ite_eq_left z, mark, Nat.sub_self, Nat.add_zero, Nat.zero_mul, Nat.zero_div]
+        exact Nat.zero_min _
+      rw [d0]
+      omega
+    have farIs : far = (Proofs.TradeStep.distance (termsOf m)
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
+      change Min.min ((f.far d.before : Int) * 1000000 / (f.mark d.before : Int)) ((m.maxMoveBps.toNat : Int) * 100) = _
+      unfold Proofs.TradeStep.distance Fill.far
+      rw [chosen, ite_eq_right z, mark]
+      change _ = ((min ((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before)
+        (m.maxMoveBps.toNat * 100) : Nat) : Int)
+      have q : ((f.price - f.mark d.before + (f.mark d.before - f.price) : Nat) : Int) * 1000000 /
+          (f.mark d.before : Int) =
+          (((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before : Nat) : Int) := by
+        rw [Int.natCast_ediv, Int.natCast_mul]
+        rfl
+      rw [q]
+      generalize (f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before = v
+      omega
+    rw [ite_eq_right z, ite_eq_right z, farIs]
+    split
+    · omega
+    · omega
+  have contracts : (Impl.Settle.greatest m'.long.contracts m'.short.contracts).toNat =
+      max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat := by
+    rw [oiL, oiS, Settle.greatest_toNat]
+  have movedNat : (split_.over + split_.opens).toNat = f.handedOver d.before + f.bothOpen d.before := by
+    rw [s_eq, Settle.add_toNat (by rw [over, opens]; omega), over, opens]
+  rw [s_eq] at movedNat
+  have prem : (bookOf (f.m d.before)).premium = m.premiumEwma := rfl
+  rw [prem] at pulled
+  dsimp only at pulled
+  have terms : termsOf (f.m d.before) = termsOf m := rfl
+  rw [terms] at pulled
+  have oldIs : old = (m.premiumEwma.toNat : Int) := rfl
+  refine ⟨fun h => ?_, ?_, ?_, ?_, ?_⟩
+  · rcases h with h | h
+    · rw [newIs, pulled.free (.inl h), oldIs]
+    · exact absurd (still h) moved
+  · have := pulled.between
+    rw [newIs, own_, oldIs]
+    omega
+  · have := pulled.between
+    rw [newIs, own_, oldIs]
+    omega
+  · have := pulled.quarter
+    rw [newIs, own_, oldIs]
+    exact this
+  · have := pulled.share
+    rw [newIs, own_, oldIs, ← contracts, ← movedNat]
+    exact this
 
 end Percolator.Core.Proofs.TradeDone

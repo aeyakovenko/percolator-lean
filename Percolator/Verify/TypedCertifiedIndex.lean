@@ -58,8 +58,8 @@ def CertifiedTarget.entry : CertifiedTarget → String
   | .oracleAdapter => "Percolator.OracleAdapter.entrypoint"
   | .oracleAmmMatcher => "Percolator.OracleAmmMatcher.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
-  | .matcher => "Percolator.Matcher.entrypoint"
-  | .limitMatcher => "Percolator.LimitMatcher.entrypoint"
+  | .matcher => "Percolator.PropAmm.entry"
+  | .limitMatcher => "Percolator.LimitBook.entry"
   | .evilMatcher => "Percolator.EvilMatcher.entrypoint"
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
@@ -73,8 +73,8 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .oracleAdapter => 25216
   | .oracleAmmMatcher => 35928
   | .ewmaOracle => 65184
-  | .matcher => 12728
-  | .limitMatcher => 22296
+  | .matcher => 13656
+  | .limitMatcher => 25960
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
@@ -82,14 +82,14 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "4f7106a10a1d28146d48ff9d9bc40a0b43720619cdd43ddfba6e377e35ad8135"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
   | .insuranceModule => "8cd7bab33405fcfbc71cbb5a0ec7a85eeeb576443b6ebacef0a43771b0c40044"
-  | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"
+  | .rewardModule => "cc861695513c5fe6db1a8be2cd844d9c61c6bb6108f7b8d6e084f3f02080bb16"
   | .governanceModule => "bfe8857b7683ca36f6f790c1e06ac2b7d0668f23748845bc641c8d8434c1e614"
   | .incentivesModule => "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
-  | .oracleAmmMatcher => "767549734d3f9ecfc237cc0936a9c65d2fc69ec99903e1e779cf34cc4e068636"
-  | .ewmaOracle => "ac8154da12b17485d63c0b5bb5d960f7c2e47ad79d45d873fee3aec69a24bb13"
-  | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
-  | .limitMatcher => "8d988dc79ca1c371a599259597b7e3001ba3a119e2d09f99ad0cfd5f1f13f458"
+  | .oracleAmmMatcher => "b1a03399fb4e71c19081917a2102da77c35e7ee93528913316e7366363465db0"
+  | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
+  | .matcher => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
+  | .limitMatcher => "95c01f34276d82bc1a37eef747ff85284e5e5e1f6dd8cea7877dc19b26f2d862"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/

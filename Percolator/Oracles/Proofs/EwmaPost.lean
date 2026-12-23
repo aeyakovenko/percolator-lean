@@ -1,5 +1,5 @@
 import LeanSVM.Verify.ChainExt
-import Percolator.Matchers.Proofs.PropAmmInitViews
+import Percolator.CommitTx
 import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaLatch
 
@@ -16,7 +16,6 @@ namespace Percolator.Oracles.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.Query
 open Percolator Percolator.EwmaOracle Percolator.Oracles.Audit
-open Percolator.Matchers.Proofs.PropAmmInit (commitTx_at)
 
 private theorem ewo_ba_u16_eq {a b : ByteArray} {off : Nat}
     (h : ∀ k, k < 2 → byteArrayRead a (off + k) = byteArrayRead b (off + k)) :
