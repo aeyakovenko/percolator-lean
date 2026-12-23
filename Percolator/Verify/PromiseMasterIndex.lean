@@ -35,7 +35,6 @@ import Percolator.Verify.PromiseRewardAndOracles
 import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 import Percolator.Verify.PromiseVaultPayFwd
-import Percolator.Verify.PureTradeCore
 import Percolator.Verify.Simd0460Safety
 import Percolator.Verify.TypedCertifiedElfNonVacuity
 
