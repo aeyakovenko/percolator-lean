@@ -4,12 +4,12 @@ import Percolator.Layout
 /-!
 # Percolator.Oracle.Records
 
-The account of the adapter program's next version, as a record. It is not deployed: today's adapter
-account is 312 or 328 bytes (`AdpOff`).
+The account of an adapter, as a record. The deployed adapter does not use it: its account is 312 or
+328 bytes (`AdpOff`).
 
 `authority` is the canonical program address of `["orac", this account's key]` under the adapter
-program. `InitAdapter` (not written yet) checks it and writes it once, with `pdaBump`. A market is
-served by this adapter when its `oracleAuth` equals it.
+program. Init checks it and writes it once, with `pdaBump`. A market is served by this adapter when
+its `oracleAuth` equals it.
 
 Each side (`base`, and `quote` when the flags say so) holds the newest publication seen, the last
 usable one and the slot of the last look; see `Percolator.Oracle.Side`.
