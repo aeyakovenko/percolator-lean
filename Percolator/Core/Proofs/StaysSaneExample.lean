@@ -17,7 +17,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.ClearPosition.Examples (key bytes portfolio fast)
 
 def market : ChainAcct :=
-  ⟨key 11, key 1, 1, bytes 424 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_WINDDOWN), (8, 7), (16, 10),
+  ⟨key 11, key 1, 1, bytes 424 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_WINDDOWN), (8, 7), (16, 10), (112, 9),
     (280, 100), (303, 0x40), (320, 1), (328, 1), (336, 1), (344, 1), (352, 1),
     (360, 1), (368, 1), (392, 1), (400, 1)], false⟩
 

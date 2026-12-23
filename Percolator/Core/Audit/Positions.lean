@@ -98,7 +98,9 @@ def Limits (m : Rec.Market) : Prop :=
   -- in an active market a thousand units are always worth at least one contract, unless their whole side has no
   -- contract left
   (m.status = STATUS_ACTIVE →
-    ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat)
+    ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat) ∧
+  -- the money of a market has somewhere to go when it resolves
+  (m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero)
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it

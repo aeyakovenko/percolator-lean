@@ -137,16 +137,16 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
       rw [was] at old
       unfold settled Percolator.Core.Audit.Resolve.handOn
       unfold ResolveCall.resolved
-      obtain ⟨_, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, -, -⟩ := old
+      obtain ⟨_, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, -, -, keys⟩ := old
       have idle : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
       split
       · split
         all_goals exact ⟨fun h => absurd h idle,
           c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, fun _ => rfl,
-          fun h => absurd h idle⟩
+          fun h => absurd h idle, keys⟩
       · exact ⟨fun h => absurd h idle,
           c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, fun _ => rfl,
-          fun h => absurd h idle⟩
+          fun h => absurd h idle, keys⟩
     · rw [other k e]
       exact limits k ((markets k).mp hk)
   · have before := rich k (hk.imp (markets k).mp (portfolios k).mp)
@@ -422,7 +422,7 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
         decide
       unfold settled Percolator.Core.Audit.Resolve.handOn
       unfold ClaimCall.paid
-      obtain ⟨_, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_, lent, -⟩ := old
+      obtain ⟨_, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_, lent, -, keys⟩ := old
       -- without a price the market owes nothing, and nothing was paid
       have none_ : d.mkt.before.markPrice = 0 → d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
           d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0 ∧
@@ -434,9 +434,9 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
       split
       · split
         all_goals exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9,
-          none_, fun _ => lent resolved, fun h => absurd h active⟩
+          none_, fun _ => lent resolved, fun h => absurd h active, keys⟩
       · exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_,
-          fun _ => lent resolved, fun h => absurd h active⟩
+          fun _ => lent resolved, fun h => absurd h active, keys⟩
     · have e' : k ≠ d.pfl.key := fun h => not_market pSize (h ▸ hk')
       have r : marketAt d.after k = marketAt d.c k := by simp only [marketAt, same k e e']
       rw [r]
