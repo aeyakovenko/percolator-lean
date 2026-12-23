@@ -66,6 +66,8 @@ def order : View 18 Order := do
 
 def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
+  takerAll := true
+  makerAll := true
   specs := [(0, dexSpec), (1, portfolioSpec), (3, portfolioSpec),
             (5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   distinct := [(1, 3)]
