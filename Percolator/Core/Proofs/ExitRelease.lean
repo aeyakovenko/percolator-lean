@@ -9,6 +9,8 @@ import Percolator.Core.Proofs.ClearPositionWorks
 import Percolator.Core.Proofs.ClearPositionSane
 import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.ExactPortfolio
+import Percolator.Core.Proofs.ExactEach
+import Percolator.Core.Proofs.HistoryRun
 
 /-! # The way out, the holders: each is settled and its position in the market closed -/
 set_option autoImplicit false
@@ -854,5 +856,15 @@ theorem keepsCounts : KeepsCounts := fun r which h was => Proofs.Exact.portfolio
 
 /-- **Nobody's money gets stuck.** -/
 theorem nobodyStuck : NobodyStuck := nobodyStuck_of keepsCounts
+
+/-- The same in every history, from the two facts about histories that are proved operation by operation. -/
+theorem nobodyStuckEver (ops : Proofs.Never.OpsStep) (safe : Audit.Headline.StaysSane) : NobodyStuckEver := by
+  intro dep c dex mkt holders reached there vault only few sizes is state once each covered others
+  obtain ⟨sane, usable⟩ := safe dep c dex reached there
+  obtain ⟨ready, backed⟩ := usable only
+  have numbered := (Proofs.Never.reached_sane ops reached).1
+  exact nobodyStuck c dep.progId dex mkt vault holders sane (Proofs.Exact.reached_exact_of ops reached dex) backed rfl
+    ready.1.2.1 few there (numbered.dexes dex there).1 (fun k x => (numbered.markets dex k x).2.2) sizes is state once
+    each covered others
 
 end Percolator.Core.Proofs.Exit
