@@ -298,7 +298,7 @@ theorem claim_keeps (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c 
     exact List.not_mem_nil member
 
 /-- One portfolio of the list changes what it holds. -/
-private theorem heldIn_moved {c c' : Chain} {p q : Pubkey} {g : Rec.Leg → Nat} :
+theorem heldIn_moved {c c' : Chain} {p q : Pubkey} {g : Rec.Leg → Nat} :
     ∀ {ps : List Pubkey}, ps.Nodup → p ∈ ps → (∀ x ∈ ps, x ≠ p → share c' x q g = share c x q g) →
       heldIn c' ps q g + share c p q g = heldIn c ps q g + share c' p q g := by
   intro ps
