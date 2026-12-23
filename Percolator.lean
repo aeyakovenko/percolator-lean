@@ -357,4 +357,5 @@ import Percolator.Core.Proofs.PriceExamples
 import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.InitDex
+import Percolator.Core.Proofs.StaysSaneExample
 import Percolator.Verify.HygieneCheck
