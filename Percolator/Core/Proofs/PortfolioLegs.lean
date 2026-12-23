@@ -221,16 +221,15 @@ theorem legs_perm {t : ByteArray} {keys : List Pubkey}
     exact same_of_map distinct _ (here _ key).2 _ member (here _ key).1
   · rw [List.length_map, perm.length_eq, List.length_map]
 
-/-- **The call reads exactly my positions**, in ascending market number, each with its market. -/
-theorem mine_legs (wf : (Impl.PortfolioWalk.walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((Impl.PortfolioWalk.walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
-      d.committed d.calls) (sane : Sane d.c d.pid (d.key 0)) :
+/-- The passed markets are those of my positions, so the call reads exactly my positions. -/
+theorem legs_of (d : Attempt entry op 2) (sane : Sane d.c d.pid (d.key 0))
+    (pfl : IsPortfolio d.c d.pid (d.key 0) (d.key 1))
+    (perm : ((d.passed Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market)))
+    (once : ((d.passed Market.readBytes).map (·.key)).Nodup)
+    (up : ((d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId.toNat).Pairwise (· < ·)) :
     mine d = (legs d).map (fun l => positionOf l (marketRec d.c l.market) d.c.slot) ∧
     (legs d).Perm (positions d.c (d.key 1)) ∧ (legs d).Pairwise (fun a b => a.marketId < b.marketId) ∧
     (legs d).map (·.market) = (d.passed Market.readBytes).map (·.key) := by
-  obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
-  have perm := PortfolioAttempt.markets_perm wf d ran sane
-  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words).attempt_each wf d ran Market.readBytes
   obtain ⟨all, names⟩ := legs_perm once perm
   rw [List.map_map] at all
   have name : ∀ a ∈ d.passed Market.readBytes, (legAt (tableOf d) (recordOf (tableOf d) a.key)).market = a.key :=
@@ -247,18 +246,28 @@ theorem mine_legs (wf : (Impl.PortfolioWalk.walk len chk dec comp words).WellFor
     rw [positionAt_eq, name a member]
     obtain ⟨m, -, -, rfl⟩ := PortfolioAttempt.mem_passed member
     rfl
-  · have up := facts.rising
-    unfold legs
+  · unfold legs
     rw [List.pairwise_map] at up ⊢
     refine up.imp_of_mem fun {a b} ha hb less => ?_
     have id (a) (ha : a ∈ d.passed Market.readBytes) :
         (legAt (tableOf d) (recordOf (tableOf d) a.key)).marketId = (marketRec d.c a.key).marketId := by
       have listed := all.mem_iff.mp (List.mem_map.mpr ⟨a, ha, rfl⟩)
-      have := ((sane.2.1 _ facts.pfl).2.2.2 _ listed).2.1
+      have := ((sane.2.1 _ pfl).2.2.2 _ listed).2.1
       dsimp only [Function.comp_apply] at this
       rw [this, name a ha]
     rw [id a ha, id b hb]
     exact UInt64.lt_iff_toNat_lt.mpr less
+
+/-- **The call reads exactly my positions**, in ascending market number, each with its market. -/
+theorem mine_legs (wf : (Impl.PortfolioWalk.walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling ((Impl.PortfolioWalk.walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
+      d.committed d.calls) (sane : Sane d.c d.pid (d.key 0)) :
+    mine d = (legs d).map (fun l => positionOf l (marketRec d.c l.market) d.c.slot) ∧
+    (legs d).Perm (positions d.c (d.key 1)) ∧ (legs d).Pairwise (fun a b => a.marketId < b.marketId) ∧
+    (legs d).map (·.market) = (d.passed Market.readBytes).map (·.key) := by
+  obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
+  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words).attempt_each wf d ran Market.readBytes
+  exact legs_of d sane facts.pfl (PortfolioAttempt.markets_perm wf d ran sane) once facts.rising
 
 /-- The positions before the `i`-th are the ones in older markets. -/
 theorem older_take : ∀ {L : List Leg}, L.Pairwise (fun a b => a.marketId < b.marketId) → ∀ (i : Nat)
