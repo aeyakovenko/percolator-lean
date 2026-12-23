@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**11 of 71 operations are done.**
+**32 of 71 operations are done.**
 5 more are declared from the input on, but in an older handler form.
 12 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -18,14 +18,15 @@ holds old and new code side by side, so it gets no number.
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
 | Core | 0 of 21 | in transition | in transition |
-| Insurance | 0 of 7 | in transition | in transition |
+| Insurance | 1 of 7 | in transition | in transition |
 | Governance | 8 of 10 | in transition | in transition |
-| Incentives | 0 of 14 | in transition | in transition |
+| Incentives | 14 of 14 | 1,991 | 1,231 |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
-| PropAmm, LimitMatcher | 1 of 9 | in transition | in transition |
+| PropAmm, LimitMatcher | 7 of 9 | in transition | in transition |
+| **All finished** | | **1,991** | **1,231** |
 
-No program is finished yet, so there is no number yet.
+For comparison, their proofs, which nobody has to read: 15,180 lines.
 <!-- end lines -->
 
 ## The operations
@@ -82,7 +83,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Insurance 0 | InitPool | no | - | before | no Works |
 | Insurance 1 | Deposit | yes, older form | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
-| Insurance 3 | CloseReceipt | yes | - | not yet | all |
+| Insurance 3 | CloseReceipt | yes | - | 3e858059 | all |
 | Insurance 4 | RequestWithdraw | yes, older form | - | 6efaae3e | all |
 | Insurance 5 | CancelWithdraw | yes, older form | - | 6efaae3e | all |
 | Insurance 6 | Forfeit | yes, older form | - | 6efaae3e | all |
@@ -96,20 +97,20 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Governance 7 | CloseVoteRecord | yes | - | not yet | all |
 | Governance 8 | CloseProposal | yes | - | 6a6eb3ff | all |
 | Governance 9 | VetoProposal | yes | - | 6a6eb3ff | all |
-| Incentives 0 | Init | yes | - | not yet | all |
-| Incentives 1 | OpenPool | yes | - | not yet | all |
-| Incentives 2 | Submit | yes | - | not yet | all |
-| Incentives 3 | Claim | yes | - | not yet | all |
-| Incentives 4 | ApplyRate | yes | - | not yet | all |
-| Incentives 5 | AddFirst | yes | - | not yet | all |
-| Incentives 6 | CloseCheckpoint | yes | - | not yet | all |
-| Incentives 7 | CloseApplied | yes | - | not yet | all |
-| Incentives 8 | VetoRate | yes | - | not yet | all |
-| Incentives 9 | AddTarget | yes | - | not yet | all |
-| Incentives 10 | VetoWeight | yes | - | not yet | all |
-| Incentives 11 | VetoAdd | yes | - | not yet | all |
-| Incentives 12 | ApplyWeight | yes | - | not yet | all |
-| Incentives 13 | OpenCheckpoint | yes | - | not yet | all |
+| Incentives 0 | Init | yes | - | 3e858059 | all |
+| Incentives 1 | OpenPool | yes | - | 3e858059 | all |
+| Incentives 2 | Submit | yes | - | 3e858059 | all |
+| Incentives 3 | Claim | yes | - | 3e858059 | all |
+| Incentives 4 | ApplyRate | yes | - | 3e858059 | all |
+| Incentives 5 | AddFirst | yes | - | 3e858059 | all |
+| Incentives 6 | CloseCheckpoint | yes | - | 3e858059 | all |
+| Incentives 7 | CloseApplied | yes | - | 3e858059 | all |
+| Incentives 8 | VetoRate | yes | - | 3e858059 | all |
+| Incentives 9 | AddTarget | yes | - | 3e858059 | all |
+| Incentives 10 | VetoWeight | yes | - | 3e858059 | all |
+| Incentives 11 | VetoAdd | yes | - | 3e858059 | all |
+| Incentives 12 | ApplyWeight | yes | - | 3e858059 | all |
+| Incentives 13 | OpenCheckpoint | yes | - | 3e858059 | all |
 | Reward 0 | InitReward | no | in main | before | all |
 | Reward 1 | StartEpoch | no | in main | before | no Works |
 | Reward 2 | SubmitBid | no | in main | before | no Works |
@@ -123,9 +124,9 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
 | PropAmm 1 | Update | accounts by hand | - | before | no Works |
 | PropAmm 2 | Quote | no | - | before | no Works |
-| LimitMatcher 0 | InitBook | yes | - | not yet | all |
-| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
-| LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |
-| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
-| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
-| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |
+| LimitMatcher 0 | InitBook | yes | - | 3e858059 | all |
+| LimitMatcher 1 | PlaceOrder | yes | - | 3e858059 | all |
+| LimitMatcher 2 | FillOrders | yes | - | 3e858059 | all; Works only for a book that the program made |
+| LimitMatcher 3 | CancelOrder | yes | - | 3e858059 | all |
+| LimitMatcher 4 | CancelAll | yes | - | 3e858059 | all |
+| LimitMatcher 5 | CrankTrailing | yes | - | 3e858059 | all |
