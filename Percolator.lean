@@ -180,6 +180,7 @@ import Percolator.Core.Proofs.Settle
 import Percolator.Core.Proofs.Portfolio
 import Percolator.Core.Proofs.PortfolioClose
 import Percolator.Core.Proofs.PortfolioUpToDate
+import Percolator.Core.Proofs.MoneyFits
 import Percolator.Core.Proofs.PortfolioWalk
 import Percolator.Core.Impl.PortfolioWalk
 import Percolator.Core.Proofs.PortfolioWritten

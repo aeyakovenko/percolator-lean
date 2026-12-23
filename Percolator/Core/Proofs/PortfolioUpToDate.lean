@@ -9,7 +9,7 @@ open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Perco
 /-- The market can pay all gains that it owes: it is active, and the pool with the insurance it may still lend is
     enough. -/
 def CanPay (t : Terms) (p : Pool) : Prop := t.active = true ∧ p.owed.toNat ≤ p.cash.toNat +
-  min p.insurance.toNat ((p.insurance.toNat + p.lent.toNat) * t.lendBps.toNat / 10000 - p.lent.toNat)
+  min p.insurance.toNat (min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 - p.lent.toNat)
 
 /-- One position is up to date with its market. -/
 structure Current (q : Position) : Prop where
@@ -25,10 +25,9 @@ structure Current (q : Position) : Prop where
 def UpToDate (free : UInt64) (l : List Position) : Prop :=
   (∀ q ∈ l, Current q) ∧ (free = 0 ∨ ∀ q ∈ l, q.trader.cash = q.trader.mm)
 
-/-- The market's money fits in its fields, and it lends at most all of its insurance. -/
+/-- The market's money fits in one field, and it lends at most all of its insurance. -/
 def Fits (q : Position) : Prop :=
-  q.pool.cash.toNat + q.pool.insurance.toNat < 2 ^ 64 ∧ q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64 ∧
-  q.terms.lendBps.toNat ≤ 10000
+  q.pool.cash.toNat + q.pool.insurance.toNat < 2 ^ 64 ∧ q.terms.lendBps.toNat ≤ 10000
 
 theorem zero_toNat : (0 : UInt64).toNat = 0 := rfl
 theorem eq_zero {a : UInt64} (h : a.toNat = 0) : a = 0 := UInt64.toNat_inj.mp h
@@ -57,7 +56,7 @@ theorem setMargins_units {t : Terms} {s : Side} {x x' y : Trader} (h : (setMargi
   exact ⟨n, h1, mm, h2, im, h3, rfl⟩
 
 /-- Either the market pays the whole gain, or it cannot and nothing changes. -/
-theorem payGains_all {t : Terms} {p p' : Pool} {x x' : Trader} (big : p.insurance.toNat + p.lent.toNat < 2 ^ 64)
+theorem payGains_all {t : Terms} {p p' : Pool} {x x' : Trader}
     (h : (payGains t p x).eval = .ok (p', x')) :
     x'.entryK = x.entryK ∧ x'.units = x.units ∧ x'.mm = x.mm ∧ x'.im = x.im ∧
     (x'.unpaid = 0 ∨ (p' = p ∧ ¬ CanPay t p)) := by
@@ -83,21 +82,24 @@ theorem payGains_all {t : Terms} {p p' : Pool} {x x' : Trader} (big : p.insuranc
       rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
       refine ⟨can.1, ?_⟩
       have := can.2
-      have full : (p.insurance + least p.lent (most - p.insurance)).toNat = p.insurance.toNat + p.lent.toNat := by omega
+      have full : (p.insurance + least p.lent (most - p.insurance)).toNat =
+          min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
       rw [full] at e1
       omega
 
 /-- If nothing is unpaid, or the market cannot pay, paying gains changes nothing. -/
 theorem payGains_none {t : Terms} {p : Pool} {x : Trader} (big : p.cash.toNat + p.insurance.toNat < 2 ^ 64)
-    (small : p.insurance.toNat + p.lent.toNat < 2 ^ 64) (hb : t.lendBps.toNat ≤ 10000)
+    (hb : t.lendBps.toNat ≤ 10000)
     (h : x.unpaid = 0 ∨ ¬ CanPay t p) : (payGains t p x).eval = .ok (p, x) := by
   have b := p.insurance.toNat_lt
   have m := sub_toNat (a := most) (b := p.insurance) (by rw [most_toNat]; omega)
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.insurance)
   have a := add_toNat (a := p.insurance) (b := least p.lent (most - p.insurance)) (by omega)
-  have full : (p.insurance + least p.lent (most - p.insurance)).toNat = p.insurance.toNat + p.lent.toNat := by omega
-  have le : (p.insurance.toNat + p.lent.toNat) * t.lendBps.toNat / 10000 ≤ p.insurance.toNat + p.lent.toNat :=
+  have full : (p.insurance + least p.lent (most - p.insurance)).toNat =
+      min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  have le : min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 ≤
+      min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) :=
     Nat.div_le_of_le_mul (by rw [Nat.mul_comm 10000]; exact Nat.mul_le_mul_left _ hb)
   obtain ⟨limit, hl⟩ : ∃ q, (bpsFloor (p.insurance + least p.lent (most - p.insurance)) t.lendBps).eval = .ok q :=
     ⟨_, (bpsFloor_eval_ok_iff _ _ _).mpr ⟨by rw [full]; omega, rfl, by
@@ -150,7 +152,7 @@ structure Settled (q : Position) : Prop where
   lock : q.trader.cash.toNat ≤ q.trader.mm.toNat
   gain : q.trader.unpaid = 0 ∨ (q.debt = 0 ∧ ¬ CanPay q.terms q.pool)
 
-theorem settleOne_settled {w w' : Purse} {q q' : Position} (big : q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64)
+theorem settleOne_settled {w w' : Purse} {q q' : Position}
     (h : (settleOne w q).eval = .ok (w', q')) : Settled q' := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, -, f2, -, -, rfl⟩ := h
@@ -160,7 +162,7 @@ theorem settleOne_settled {w w' : Purse} {q q' : Position} (big : q.pool.insuran
   have hu : x2.unpaid = x1.unpaid := by rw [e]
   have hn : x2.units = x1.units := by rw [e]
   have hk : x2.entryK = x1.entryK := by rw [e]
-  obtain ⟨k3, u3, mm3, im3, g3⟩ := payGains_all (by rw [m1.lent]; exact big) h3
+  obtain ⟨k3, u3, mm3, im3, g3⟩ := payGains_all h3
   dsimp only at k3 u3 mm3 im3
   refine ⟨k3.trans (hk.trans k1), ?_, ?_, ?_⟩ <;> dsimp only
   · rw [setMargins_units h2 (y := { x3 with cash := least x2.cash x2.mm }) (u3.trans hn), ← mm3, ← im3]
@@ -179,22 +181,22 @@ theorem settleOne_settled {w w' : Purse} {q q' : Position} (big : q.pool.insuran
       · exact .inr ⟨eq_zero (by omega), g ▸ n⟩
 
 theorem settleAll_settled {l : List Position} : ∀ {w w' : Purse} {r : List Position},
-    (∀ q ∈ l, q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64) → (settleAll w l).eval = .ok (w', r) →
+    (settleAll w l).eval = .ok (w', r) →
     ∀ q ∈ r, Settled q := by
   induction l with
   | nil =>
-    intro w w' r _ h
+    intro w w' r h
     simp only [settleAll] at h
     obtain ⟨rfl, rfl⟩ := h
     exact fun q hq => absurd hq List.not_mem_nil
   | cons q l ih =>
-    intro w w' r big h
+    intro w w' r h
     simp only [settleAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
     obtain ⟨⟨w1, q1⟩, h1, ⟨w2, r1⟩, h2, -, rfl⟩ := h
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact settleOne_settled (big q List.mem_cons_self) h1
-    · exact ih (fun q hq => big q (List.mem_cons_of_mem _ hq)) h2 x hx
+    · exact settleOne_settled h1
+    · exact ih h2 x hx
 
 /-- When all debts are paid, every settled position is up to date. -/
 theorem payAll_current {l : List Position} : ∀ {free free' : UInt64} {r : List Position}, debts l ≤ free.toNat →
@@ -255,7 +257,6 @@ theorem fillLocks_full {l : List Position} : ∀ {free : UInt64}, (∀ q ∈ l, 
 
 /-- After a refresh the portfolio is up to date. -/
 theorem refreshAll_upToDate {free free' : UInt64} {l r : List Position}
-    (big : ∀ q ∈ l, q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64)
     (h : (refreshAll free l).eval = .ok (free', r)) : UpToDate free' r := by
   simp only [refreshAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨w, s⟩, h1, u, h2, ⟨f, t⟩, h3, h4⟩ := h
@@ -263,7 +264,7 @@ theorem refreshAll_upToDate {free free' : UInt64} {l r : List Position}
   have hw := covered h2
   have z := zero_toNat
   have := fillLocks_full (free := f)
-    (payAll_current (by dsimp only at *; omega) (settleAll_settled big h1) h3)
+    (payAll_current (by dsimp only at *; omega) (settleAll_settled h1) h3)
   dsimp only at h4
   rwa [h4] at this
 
@@ -272,7 +273,7 @@ theorem refreshAll_upToDate {free free' : UInt64} {l r : List Position}
 theorem settleOne_same {w : Purse} {q : Position} (f : Fits q) (c : Current q) :
     (settleOne w q).eval = .ok (w, q) := by
   have lk : least q.trader.cash q.trader.mm = q.trader.cash := least_left c.lock
-  have pay := payGains_none (x := { q.trader with cash := 0 }) f.1 f.2.1 f.2.2 c.gain
+  have pay := payGains_none (x := { q.trader with cash := 0 }) f.1 f.2 c.gain
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
   refine ⟨(q.pool, q.trader, 0), by rw [← c.index]; exact settle_same, q.trader, c.margins,
     (q.pool, { q.trader with cash := 0 }), pay, w.free, ?_, w.free, add_zero_ok _, ?_, ?_⟩
@@ -323,12 +324,12 @@ theorem upToDate_same {free : UInt64} {l : List Position} (f : ∀ q ∈ l, Fits
 /-- **Up to date means exactly: a refresh now would change nothing.** -/
 theorem upToDate_iff {free : UInt64} {l : List Position} (f : ∀ q ∈ l, Fits q) :
     UpToDate free l ↔ (refreshAll free l).eval = .ok (free, l) :=
-  ⟨upToDate_same f, refreshAll_upToDate fun q h => (f q h).2.1⟩
+  ⟨upToDate_same f, refreshAll_upToDate⟩
 
 /-- Refreshing twice does the same as refreshing once. -/
 theorem refreshAll_twice {free free' : UInt64} {l r : List Position}
-    (big : ∀ q ∈ l, q.pool.insurance.toNat + q.pool.lent.toNat < 2 ^ 64) (f : ∀ q ∈ r, Fits q)
+    (f : ∀ q ∈ r, Fits q)
     (h : (refreshAll free l).eval = .ok (free', r)) : (refreshAll free' r).eval = .ok (free', r) :=
-  upToDate_same f (refreshAll_upToDate big h)
+  upToDate_same f (refreshAll_upToDate h)
 
 end Percolator.Core.Proofs.Portfolio
