@@ -38,7 +38,7 @@ theorem paid_by (d : Audit.ClaimQuote.Call) (ok : d.ok) (some_ : d.pay ≠ 0) :
   rwa [r.named.config, r.named.authority, r.saw.program, bump] at derived
 
 theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed)
+    (zeroed : Blank d.pid d.c d.committed)
     (quiet : ∀ auth, IsAuthority d.c d.pid cfg auth → auth ∉ d.sg)
     (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg d.committed := by
   have allowed := ClaimQuote.onlyIf.1 d ok

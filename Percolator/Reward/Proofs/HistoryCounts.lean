@@ -20,7 +20,7 @@ theorem other_kind {a : ChainAcct} {s s' : UInt64} {t t' : UInt32} (is : IsRecor
 
 /-- Every account that is not written is calm: a foreign one by the zero rule, one of the program by what the op leaves.
 -/
-theorem outside {c c' : Chain} {written : List Pubkey} (books : Books pid c) (zeroed : AssignsZeroed pid c c')
+theorem outside {c c' : Chain} {written : List Pubkey} (books : Books pid c) (zeroed : Blank pid c c')
     (rest : ∀ k, k ∉ written → (c.acctOrEmpty k).owner = pid → Only c c' k) : Outside pid c c' written := by
   refine ⟨fun k free => ?_, books.live⟩
   by_cases own : (c.acctOrEmpty k).owner = pid
@@ -67,7 +67,7 @@ theorem owedTo_split (c : Chain) (rs : List Pubkey) (p : Pubkey → Bool) :
 
 /-- `InitReward`: one blank account becomes a config. -/
 theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed) : Books d.pid d.committed := by
+    (zeroed : Blank d.pid d.c d.committed) : Books d.pid d.committed := by
   have only := InitReward.nothingElseChanges d ok
   have once := InitReward.setUpOnce d ok
   obtain ⟨bump, -, bytes⟩ := InitReward.configRecords d ok
@@ -169,7 +169,7 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
 
 /-- `StartEpoch`: a new epoch without bids for a reward that has no epoch running. -/
 theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c) (books : Books d.pid d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed) : Books d.pid d.committed := by
+    (zeroed : Blank d.pid d.c d.committed) : Books d.pid d.committed := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have changes := StartEpoch.nothingElseChanges d ok
   have opened := StartEpoch.opensTheNextEpoch d ok
@@ -351,7 +351,7 @@ theorem books_start (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
 
 /-- `SettleEpoch`: the running epoch is settled, and its reward has none running. -/
 theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
-    (books : Books d.pid d.c) (zeroed : AssignsZeroed d.pid d.c d.committed) : Books d.pid d.committed := by
+    (books : Books d.pid d.c) (zeroed : Blank d.pid d.c d.committed) : Books d.pid d.committed := by
   have allowed := SettleEpoch.onlyIf d ok
   have changes := SettleEpoch.nothingElseChanges d ok
   have settles := SettleEpoch.settlesTheEpoch d ok

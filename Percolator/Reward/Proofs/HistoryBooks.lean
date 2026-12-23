@@ -88,12 +88,9 @@ theorem Only.calm (only : Only c c' k) (live : Tagged c pid k → (c.acctOrEmpty
   rw [zero] at more
   exact Nat.le_zero.mp more
 
-theorem calm_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (zeroed : AssignsZeroed pid c c') : Calm pid c c' k := by
+theorem calm_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (blank : Blank pid c c') : Calm pid c c' k := by
   refine ⟨fun is => absurd is.1 before, fun is => ?_⟩
-  have zero : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0 := by
-    unfold byteArrayReadU32
-    simp only [zeroed k before is.1]
-    rfl
+  have zero : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0 := blank k before is.1
   exact absurd (zero ▸ is.2) (by decide)
 
 /-- What stays of the books where every account is calm but those of `written`. -/

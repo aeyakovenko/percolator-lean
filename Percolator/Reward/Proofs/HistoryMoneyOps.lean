@@ -28,7 +28,7 @@ theorem outside_keys {pid k : Pubkey} {c : Chain} {mint auth : Pubkey} (held : H
   held.foreign program (same ▸ own)
 
 theorem bid_money (d : Audit.SubmitBid.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed)
+    (zeroed : Blank d.pid d.c d.committed)
     (quiet : ∀ auth, IsAuthority d.c d.pid cfg auth → auth ∉ d.sg)
     (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg d.committed := by
   have allowed := SubmitBid.onlyIf.1 d ok
@@ -174,7 +174,7 @@ theorem after_eq {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (d : Atte
     · rw [ite_eq_right gone]
 
 theorem settle_money (d : Audit.SettleEpoch.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
+    (zeroed : Blank d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
     Funds d.pid cfg d.committed := by
   have allowed := SettleEpoch.onlyIf d ok
   have changes := SettleEpoch.nothingElseChanges d ok

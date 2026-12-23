@@ -94,12 +94,13 @@ theorem fine_lamports {l : UInt64} (same : c'.acctOrEmpty k = { c.acctOrEmpty k 
 theorem fine_same (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Fine pid c c' k :=
   fine_lamports (l := (c.acctOrEmpty k).lamports) same (Nat.le_refl _)
 
-/-- An account that was not the program's: the runtime's rule says all that is needed. -/
-theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (zeroed : AssignsZeroed pid c c') : Fine pid c c' k := by
-  have zero : (c'.acctOrEmpty k).owner = pid → byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0 := fun own => by
-    unfold byteArrayReadU32
-    simp only [zeroed k before own]
-    rfl
+/-- An account that is handed to the program does not start like a record. -/
+def Blank (pid : Pubkey) (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner ≠ pid →
+  (c'.acctOrEmpty k).owner = pid → byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0
+
+/-- An account that was not the program's: `Blank` says all that is needed. -/
+theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (blank : Blank pid c c') : Fine pid c c' k := by
+  have zero : (c'.acctOrEmpty k).owner = pid → byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0 := blank k before
   refine ⟨fun is => absurd is.2.1 before, fun is => ?_, fun _ own => ?_⟩
   · exact absurd ((zero is.1).symm.trans is.2.2) (by decide)
   · rw [zero own]

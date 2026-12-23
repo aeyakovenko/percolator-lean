@@ -61,7 +61,7 @@ theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault tar
       rfl
 
 theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (zeroed : AssignsZeroed d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
+    (zeroed : Blank d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
     Funds d.pid cfg d.committed := by
   have only := InitReward.nothingElseChanges d ok
   have once := InitReward.setUpOnce d ok
@@ -227,7 +227,7 @@ theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (i
   · exact can external
 
 theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (inv : Inv d.pid d.c) (zeroed : AssignsZeroed d.pid d.c d.committed)
+    (inv : Inv d.pid d.c) (zeroed : Blank d.pid d.c d.committed)
     (deployed : d.config.key = cfg → Audit.StartEpoch.CoreIsDeployed d) (good : CalleeKeepsTokenRule dep d.cpi)
     (external : ∀ auth, IsAuthority d.c d.pid cfg auth →
       ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth)

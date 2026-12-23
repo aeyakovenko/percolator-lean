@@ -38,27 +38,26 @@ theorem funds_quiet {c c' : Chain} (books : Books pid c)
 /-- An instruction of the history treats the money as it should. -/
 theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (addresses : ProgramAddresses dep) {c c' : Chain} {e : TxEntry}
-    (step : MoneyStep dep cfg c e c')
+    (run : MoneyStep dep cfg c e c')
     (inv : Inv dep.progId c) (start : Before dep.progId cfg c) (reward : IsReward c' dep.progId cfg) :
     Funds dep.progId cfg c' := by
-  obtain ⟨run, zeroed⟩ := step
   cases e with
   | ours ms sg ix calls =>
-    suffices Inv dep.progId c → Before dep.progId cfg c → AssignsZeroed dep.progId c c' →
-        IsReward c' dep.progId cfg → Funds dep.progId cfg c' from this inv start zeroed reward
-    clear inv start zeroed reward
-    refine ours_cases (P := fun c c' => Inv dep.progId c → Before dep.progId cfg c → AssignsZeroed dep.progId c c' →
-      IsReward c' dep.progId cfg → Funds dep.progId cfg c') same run fun signed => ⟨?_, ?_, ?_, ?_, ?_⟩
-    · intro d _ is ok inv start zeroed reward
-      rw [← is] at start zeroed reward ⊢
-      exact init_money d ok start zeroed reward
-    · intro d metas is sameChain good ok inv start zeroed reward
-      rw [← is] at inv start zeroed reward ⊢
+    suffices Inv dep.progId c → Before dep.progId cfg c → IsReward c' dep.progId cfg → Funds dep.progId cfg c' from
+      this inv start reward
+    clear inv start reward
+    refine ours_cases (P := fun c c' => Inv dep.progId c → Before dep.progId cfg c → IsReward c' dep.progId cfg →
+      Funds dep.progId cfg c') same run fun signed => ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro d _ is ok inv start reward
+      rw [← is] at start reward ⊢
+      exact init_money d ok start (init_blank d ok) reward
+    · intro d metas is sameChain good ok inv start reward
+      rw [← is] at inv start reward ⊢
       have external : ∀ auth, IsAuthority d.c d.pid cfg auth →
           ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth := fun auth h => by
         rw [is] at h
         exact not_external addresses h
-      refine start_money d ok start inv zeroed (fun mine => ?_) good.1 external reward
+      refine start_money d ok start inv (start_blank d ok inv) (fun mine => ?_) good.1 external reward
       have head : ms.head?.map (·.key) = some cfg := by
         have ten : 0 < ms.length := by
           rw [← metas]
@@ -71,18 +70,18 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
       have runs := good.2 ms sg ix calls rfl head
       rw [← sameChain, was] at runs
       exact runs
-    · intro d _ is signers ok inv start zeroed reward
-      rw [← is] at start zeroed reward ⊢
-      refine bid_money d ok start zeroed (fun auth h => ?_) reward
+    · intro d _ is signers ok inv start reward
+      rw [← is] at start reward ⊢
+      refine bid_money d ok start (bid_blank d ok) (fun auth h => ?_) reward
       rw [is] at h
       rw [signers]
       exact not_signed addresses h signed
-    · intro d _ is ok inv start zeroed reward
-      rw [← is] at start zeroed reward ⊢
-      exact settle_money d ok start zeroed reward
-    · intro d _ is signers ok inv start zeroed reward
-      rw [← is] at start zeroed reward ⊢
-      refine claim_money d ok start zeroed (fun auth h => ?_) reward
+    · intro d _ is ok inv start reward
+      rw [← is] at start reward ⊢
+      exact settle_money d ok start (settle_blank d ok) reward
+    · intro d _ is signers ok inv start reward
+      rw [← is] at start reward ⊢
+      refine claim_money d ok start (claim_blank d ok) (fun auth h => ?_) reward
       rw [is] at h
       rw [signers]
       exact not_signed addresses h signed
@@ -90,9 +89,10 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
     have entry : EntryStep dep c (.other p) c' := run
     cases entry with
     | other notOurs rules _ =>
+      have blank := other_blank notSystem notOurs rules
       have calm : ∀ k, Calm dep.progId c c' k := fun k => by
         by_cases own : (c.acctOrEmpty k).owner = dep.progId
-        case neg => exact calm_foreign own zeroed
+        case neg => exact calm_foreign own blank
         refine Only.calm ?_ (start.books.live k)
         cases get : c.accts k with
         | none =>
@@ -170,10 +170,10 @@ theorem alone_before {pid cfg : Pubkey} {c last : Chain} (alone : OwnAuthority l
     rwa [bump cfg reward]
 
 theorem path_of_money {dep : Deployment} {a b : Chain} {es : List TxEntry}
-    (path : HistoryPath (MoneyStep dep cfg) a es b) : HistoryPath (Step dep) a es b := by
+    (path : HistoryPath (MoneyStep dep cfg) a es b) : HistoryPath (EntryStep dep) a es b := by
   induction path with
   | nil => exact .nil _
-  | entry step _ ih => exact .entry ⟨step.1.step, step.2⟩ ih
+  | entry step _ ih => exact .entry step.step ih
   | reap _ ih => exact .reap ih
   | time slot accts _ ih => exact .time slot accts ih
 
@@ -185,7 +185,7 @@ theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Re
   induction path with
   | nil => exact before
   | @entry x y z e es step rest ih =>
-    have plain : Step dep x e y := ⟨step.1.step, step.2⟩
+    have plain : EntryStep dep x e y := step.step
     have kept : Kept dep.progId x y :=
       (Kept.of_fine ⟨before.inv, before.books, fun _ is => ⟨is, .refl _⟩⟩
         (step_books same notSystem program plain before.inv before.books)

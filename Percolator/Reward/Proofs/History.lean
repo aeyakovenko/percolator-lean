@@ -2,6 +2,7 @@ import Percolator.Reward.Proofs.HistoryStart
 import Percolator.Reward.Proofs.StartEpochWorks
 import Percolator.Reward.Proofs.HistoryRest
 import Percolator.Reward.Proofs.HistoryReceipts
+import Percolator.Reward.Proofs.HistoryBlank
 
 /-!
 # Percolator.Reward.Proofs.History
@@ -16,13 +17,40 @@ namespace Percolator.Reward.Proofs.History
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
+/-- No instruction of a history hands the program a record. -/
+theorem step_blank {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
+    (notSystem : dep.progId ≠ systemProgId) {c c' : Chain} {e : TxEntry} (run : EntryStep dep c e c')
+    (inv : Inv dep.progId c) : Blank dep.progId c c' := by
+  cases e with
+  | ours ms sg ix calls =>
+    revert inv
+    refine ours_cases (P := fun c c' => Inv dep.progId c → Blank dep.progId c c') same
+      (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro d _ is ok _
+      rw [← is]
+      exact init_blank d ok
+    · intro d _ is _ _ ok inv
+      rw [← is] at inv ⊢
+      exact start_blank d ok inv
+    · intro d _ is _ ok _
+      rw [← is]
+      exact bid_blank d ok
+    · intro d _ is ok _
+      rw [← is]
+      exact settle_blank d ok
+    · intro d _ is _ ok _
+      rw [← is]
+      exact claim_blank d ok
+  | other p =>
+    cases run with
+    | other notOurs rules _ => exact other_blank notSystem notOurs rules
+
 /-- One instruction of the history treats every account as `Fine` says. -/
 theorem step_fine {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId) {c c' : Chain} {e : TxEntry}
-    (step : Step dep c e c') (inv : Inv dep.progId c) (k : Pubkey) : Fine dep.progId c c' k := by
+    (run : EntryStep dep c e c') (inv : Inv dep.progId c) (k : Pubkey) : Fine dep.progId c c' k := by
   by_cases own : (c.acctOrEmpty k).owner = dep.progId
-  case neg => exact fine_foreign own step.2
-  obtain ⟨run, -⟩ := step
+  case neg => exact fine_foreign own (step_blank same notSystem run inv)
   cases e with
   | ours ms sg ix calls =>
     revert inv own
@@ -92,34 +120,33 @@ theorem inv_of_fine {pid : Pubkey} {c c' : Chain} (inv : Inv pid c) (fine : ∀ 
 /-- One instruction keeps the books. -/
 theorem step_books {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId) {c c' : Chain} {e : TxEntry}
-    (step : Step dep c e c') (inv : Inv dep.progId c) (books : Books dep.progId c) : Books dep.progId c' := by
-  obtain ⟨run, zeroed⟩ := step
+    (run : EntryStep dep c e c') (inv : Inv dep.progId c) (books : Books dep.progId c) : Books dep.progId c' := by
   cases e with
   | ours ms sg ix calls =>
-    revert inv books zeroed
-    refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → AssignsZeroed dep.progId c c' →
-      Books dep.progId c') same (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
-    · intro d _ is ok inv books zeroed
-      rw [← is] at books zeroed ⊢
-      exact books_init d ok books zeroed
-    · intro d _ is _ _ ok inv books zeroed
-      rw [← is] at inv books zeroed ⊢
-      exact books_start d ok inv books zeroed
-    · intro d _ is _ ok inv books zeroed
-      rw [← is] at books zeroed program ⊢
-      exact books_bid d ok program books zeroed
-    · intro d _ is ok inv books zeroed
-      rw [← is] at books zeroed program ⊢
-      exact books_settle d ok program books zeroed
-    · intro d _ is _ ok inv books zeroed
-      rw [← is] at books zeroed program notSystem ⊢
-      exact books_claim d ok program notSystem books zeroed
+    revert inv books
+    refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → Books dep.progId c') same (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro d _ is ok inv books
+      rw [← is] at books ⊢
+      exact books_init d ok books (init_blank d ok)
+    · intro d _ is _ _ ok inv books
+      rw [← is] at inv books ⊢
+      exact books_start d ok inv books (start_blank d ok inv)
+    · intro d _ is _ ok inv books
+      rw [← is] at books program ⊢
+      exact books_bid d ok program books (bid_blank d ok)
+    · intro d _ is ok inv books
+      rw [← is] at books program ⊢
+      exact books_settle d ok program books (settle_blank d ok)
+    · intro d _ is _ ok inv books
+      rw [← is] at books program notSystem ⊢
+      exact books_claim d ok program notSystem books (claim_blank d ok)
   | other p =>
     cases run with
     | other notOurs rules _ =>
+      have blank := other_blank notSystem notOurs rules
       refine books_calm books fun k => ?_
       by_cases own : (c.acctOrEmpty k).owner = dep.progId
-      case neg => exact calm_foreign own zeroed
+      case neg => exact calm_foreign own blank
       refine Only.calm ?_ (books.live k)
       cases get : c.accts k with
       | none =>
@@ -185,7 +212,7 @@ theorem same_accts {c c' : Chain} (same : c'.accts = c.accts) (k : Pubkey) : c'.
 
 theorem kept_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId) {a b c : Chain}
-    {es : List TxEntry} (path : HistoryPath (Step dep) b es c) (before : Kept dep.progId a b) :
+    {es : List TxEntry} (path : HistoryPath (EntryStep dep) b es c) (before : Kept dep.progId a b) :
     Kept dep.progId a c := by
   induction path with
   | nil => exact before

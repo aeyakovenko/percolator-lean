@@ -16,7 +16,7 @@ variable {pid : Pubkey}
 
 /-- `SubmitBid`: one receipt and the running epoch grow by the same amount. -/
 theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
-    (books : Books d.pid d.c) (zeroed : AssignsZeroed d.pid d.c d.committed) : Books d.pid d.committed := by
+    (books : Books d.pid d.c) (zeroed : Blank d.pid d.c d.committed) : Books d.pid d.committed := by
   have allowed := SubmitBid.onlyIf.1 d ok
   have counts := SubmitBid.countsTheBid d ok
   obtain ⟨receiptAfter, -, receiptRec, epochAfter, -, epochRec⟩ := counts
@@ -267,7 +267,7 @@ theorem books_bid (d : Audit.SubmitBid.Call) (ok : d.ok) (program : d.pid ≠ sp
 
 /-- `ClaimQuote`: a receipt of a settled epoch is closed. -/
 theorem books_claim (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId)
-    (notSystem : d.pid ≠ systemProgId) (books : Books d.pid d.c) (zeroed : AssignsZeroed d.pid d.c d.committed) :
+    (notSystem : d.pid ≠ systemProgId) (books : Books d.pid d.c) (zeroed : Blank d.pid d.c d.committed) :
     Books d.pid d.committed := by
   have allowed := ClaimQuote.onlyIf.1 d ok
   have owes := ClaimQuote.owesLess d ok
