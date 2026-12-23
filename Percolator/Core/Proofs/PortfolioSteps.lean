@@ -46,7 +46,7 @@ private theorem sane_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : L
   · exact one_dex (.inr h) after
 
 /-- Accounts that keep their SOL are not removed when the transaction ends. -/
-private theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
     (ok : d.ok) {keys : List Pubkey} (only : d.OnlyChanges keys)
     (rich : ∀ k ∈ keys, (d.after.acctOrEmpty k).lamports ≠ 0) (k : Pubkey) :
     d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
@@ -126,7 +126,7 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact (records k member).2
 
 /-- The call that the promises speak of, from a successful attempt of one handler alone. -/
-private theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run op 0) (ok : d.ok)
+theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run op 0) (ok : d.ok)
     (count : PortfolioText.Accounts.count ≤ d.metas.length)
     (table : ∀ r : PortfolioText.Call op, PortfolioProgram.Program.entry ACC_MEM_LO r.start =
       run ACC_MEM_LO r.start) :
@@ -232,7 +232,7 @@ private theorem run_writable {c c' : Chain} {pid : Pubkey} {mkt pfl : TxAccMeta}
     (List.Mem.tail _ (List.Mem.head _))).writable rfl
 
 /-- The call that the promises speak of has the handler's writes, so it leaves the same accounts. -/
-private theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
+theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
     (ran : RanCalling ClearPosition.clearEntry r.c [r.mkt, r.pfl] r.sg r.ix r.pid c' calls) (k : Pubkey) :
     c'.acctOrEmpty k = r.after.acctOrEmpty k := by
   obtain ⟨c1, calls1, ran1, writable, others, -⟩ := Proofs.ClearPosition.ran_of_ok r.ok

@@ -204,4 +204,107 @@ theorem claimResolved : OpMoney IxOp.claimResolved := by
     omega
   · exact Nat.le_of_eq (owedBy_same (call.after_of_onlyChanges done only apart))
 
+theorem setPortfolioMatcher : OpMoney IxOp.setPortfolioMatcher := by
+  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
+    (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ Percolator.Core.rows)) ?_
+  intro dep d ok pid _ numbered _ _ _ step
+  obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
+  have count := (exactly_ok d.fits same ran).1
+  let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
+  have done : call.ok := ok
+  have was := (matcher_onlyIf call done).2.2.2.2.2.1
+  obtain ⟨after, -, -, is, only⟩ := matcher_effect call done
+  refine records_step call done step numbered pid only (fun k member => ?_) fun x vault _ out => ?_
+  · obtain rfl := List.mem_singleton.mp member
+    exact record_of was.2.2.1 is.2.2.1 is.1 sizes.2.1 sizes.2.2.2
+  have kept := call.after_of_onlyChanges done only out
+  have held : tokens call.after vault = tokens call.c vault := by
+    unfold tokens
+    rw [kept]
+  have owed : ∀ k, owedBy call.after call.pid x k = owedBy call.c call.pid x k := fun k => by
+    by_cases record : k ∈ [call.pfl.key]
+    rotate_left
+    · exact owedBy_same (call.after_of_onlyChanges done only record)
+    obtain rfl := List.mem_singleton.mp record
+    have dex : call.pfl.after.dex = call.pfl.before.dex := by rw [after]
+    have capital : call.pfl.after.capital = call.pfl.before.capital := by rw [after]
+    have locked : call.pfl.after.totalLockedMm = call.pfl.before.totalLockedMm := by rw [after]
+    have old : PortfolioOf call.c call.pid call.pfl.before.dex call.pfl.key := ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
+    have new : PortfolioOf call.after call.pid call.pfl.before.dex call.pfl.key := ⟨is.2.1, is.2.2.1, is.2.2.2, dex⟩
+    rw [owedBy_portfolio old, owedBy_portfolio new]
+    change (if _ then call.pfl.after.capital.toNat + call.pfl.after.totalLockedMm.toNat else 0) =
+      (if _ then call.pfl.before.capital.toNat + call.pfl.before.totalLockedMm.toNat else 0)
+    rw [capital, locked]
+  refine ⟨[], List.nodup_nil, ?_, fun k _ => Nat.le_of_eq (owed k), sameVault_refl kept⟩
+  exact Nat.le_of_eq (by rw [held]; rfl)
+
+/-- A closed record sends its SOL to an account that may be the vault; it stays the same token account. -/
+private theorem vault_paid {a b : ChainAcct} (same : b = { a with lamports := b.lamports })
+    (more : a.lamports.toNat ≤ b.lamports.toNat) : SameVault a b := by
+  refine ⟨fun init => ?_, ?_, ?_, ?_, ?_, ?_, fun funded zero => funded ?_⟩
+  · rw [same]
+    exact init
+  iterate 5 (rw [same]; rfl)
+  rw [zero] at more
+  exact UInt64.toNat_inj.mp (Nat.le_zero.mp more)
+
+/-- A call that closes a record without money and pays its SOL to `dest`. -/
+theorem close_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : Deployment} (d : Attempt entry op n)
+    (ok : d.ok) (step : Step d.pid d.c d.committed) (numbered : Numbered d.c d.pid) (pid : d.pid = dep.progId)
+    {t dest : Pubkey} (only : d.OnlyChanges [t, dest]) (clean : NoRemains d.c d.committed)
+    (paid : d.after.acctOrEmpty dest = { d.c.acctOrEmpty dest with lamports := (d.after.acctOrEmpty dest).lamports })
+    (more : (d.c.acctOrEmpty dest).lamports.toNat ≤ (d.after.acctOrEmpty dest).lamports.toNat)
+    (record : (d.c.acctOrEmpty t).data.size ≠ 165) (gone : (d.committed.acctOrEmpty t).data.size = 0)
+    (money : ∀ x vault, vault ≠ t → MoneyBooked d.pid x vault [t] d.c d.after) : MoneyStep dep d.c d.committed := by
+  have news := news_of d only fun k member is => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · have nonempty : (0 : Nat) ≠ Rec.Dex.size.toNat := by decide
+      exact absurd (gone.symm.trans is.2.1) nonempty
+    have empty : (0 : Nat) ≠ Rec.Dex.size.toNat := by decide
+    unfold DexOf at is ⊢
+    by_cases zero : (d.committed.acctOrEmpty k).lamports = 0
+    · rcases clean k zero with ⟨_, owner, _, data, _⟩ | none_
+      · rw [owner, data] at is
+        exact is
+      · exact absurd (none_.symm.trans is.2.1) empty
+    have now : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
+      rw [d.after_eq ok]
+      exact (removed d.c d.committed k).resolve_right fun gone => zero gone.2.2.1
+    rw [← now, paid] at is
+    exact is
+  refine moneyStep_booked d ok step numbered pid clean news fun x _ _ old => ?_
+  have out : vaultOf d.c x ≠ t := fun same => record (same ▸ old.1.1.2.1)
+  refine booked_of (one t) (money x _ out) ?_
+  by_cases isDest : vaultOf d.c x = dest
+  · rw [isDest]
+    exact vault_paid paid more
+  · exact sameVault_refl (d.after_of_onlyChanges ok only (by simp [out, isDest]))
+
+theorem closeAccount : OpMoney IxOp.closeAccount := by
+  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
+    (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ Percolator.Core.rows)) ?_
+  intro dep d ok pid _ numbered _ _ _ step
+  obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
+  have count := (exactly_ok d.fits same ran).1
+  let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
+  have done : call.ok := ok
+  have was := (portfolio_onlyIf call done).2.2.2.2.2.2.1
+  obtain ⟨closed, paid, sum, only⟩ := portfolio_closed call done
+  refine close_step call done step numbered pid only (closePortfolio_noRemains call done) paid (by omega)
+    (was.2.2.1 ▸ sizes.2.1) closed.2.1 (fun x vault apart => portfolio_money call done x vault apart)
+
+theorem closeMarket : OpMoney IxOp.closeMarket := by
+  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
+    (IxOp.closeMarket, Impl.CloseMarket.closeMarketEntry) ∈ Percolator.Core.rows)) ?_
+  intro dep d ok pid _ numbered _ _ _ step
+  obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
+  have count := (exactly_ok d.fits same ran).1
+  let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
+  have done : call.ok := ok
+  have was := (market_onlyIf call done).2.2.2.2.2.1
+  obtain ⟨closed, paid, sum, only⟩ := market_closed call done
+  exact close_step call done step numbered pid only (closeMarket_noRemains call done) paid (by omega)
+    (was.2.2.1 ▸ sizes.1) closed.2.1 (fun x vault apart => market_money call done x vault apart)
+
 end Percolator.Core.Proofs.HistoryMoneyOps
