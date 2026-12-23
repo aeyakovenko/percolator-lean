@@ -20,35 +20,6 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 
 /-! ### `Sane` of a chain after a call -/
 
-/-- `Sane` speaks only of the markets and portfolios of its DEX: if each of them, before or after, is the same account
-    in both chains, it stays. -/
-theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
-    (same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
-      c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid dex := by
-  have market : ∀ k, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun k => by
-    refine ⟨fun h => ?_, fun h => ?_⟩
-    · have eq := same k (.inr (.inr (.inl h)))
-      unfold MarketOf marketAt at h ⊢
-      rwa [eq] at h
-    · have eq := same k (.inl h)
-      unfold MarketOf marketAt at h ⊢
-      rwa [eq]
-  have portfolio : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k := fun k => by
-    refine ⟨fun h => ?_, fun h => ?_⟩
-    · have eq := same k (.inr (.inr (.inr h)))
-      unfold PortfolioOf portfolioAt at h ⊢
-      rwa [eq] at h
-    · have eq := same k (.inr (.inl h))
-      unfold PortfolioOf portfolioAt at h ⊢
-      rwa [eq]
-  refine Withdraw.sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
-    fun k h rich => ?_
-  · unfold marketAt
-    rw [same k (.inl h)]
-  · rw [same p (.inr (.inl h))]
-  · rwa [same p (.inr (.inl h))]
-  · rwa [same k (h.imp id .inl)]
-
 /-- A market or portfolio belongs to one DEX. -/
 private theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
     (second : MarketOf c pid b k ∨ PortfolioOf c pid b k) : a = b := by
@@ -66,7 +37,7 @@ private theorem sane_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : L
     (changed : ∀ k ∈ keys, (MarketOf c pid dex k ∨ PortfolioOf c pid dex k) ∧
       (MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k))
     (only : ∀ k ∉ keys, c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid other := by
-  refine sane_records sane fun k is => only k fun member => ne ?_
+  refine Withdraw.sane_records sane fun k is => only k fun member => ne ?_
   obtain ⟨before, after⟩ := changed k member
   rcases is with h | h | h | h
   · exact one_dex (.inl h) before
@@ -148,7 +119,7 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     (noRemains_of r ok only fun k member => .inl (rich k member)) (numbered.portfolios _ _ isP), fun dex => ?_⟩
   by_cases here : dex = r.dex.key
   · subst here
-    exact sane_records (sane_after which h) fun k _ => same k
+    exact Withdraw.sane_records (sane_after which h) fun k _ => same k
   refine sane_elsewhere (sane dex) here (fun k member => ⟨(records k member).1, ?_⟩) only
   unfold MarketOf PortfolioOf marketAt portfolioAt
   rw [same k]
@@ -159,13 +130,12 @@ private theorem lift {op : UInt8} {run : Ptr → SolanaM Unit} (d : Attempt run 
     (count : PortfolioText.Accounts.count ≤ d.metas.length)
     (table : ∀ r : PortfolioText.Call op, PortfolioProgram.Program.entry ACC_MEM_LO r.start =
       run ACC_MEM_LO r.start) :
-    ∃ r : PortfolioText.Call op, r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.committed = d.committed ∧
-      r.ix = d.ix := by
+    ∃ r : PortfolioText.Call op, r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.committed = d.committed := by
   let r : PortfolioText.Call op :=
     ⟨d.c, d.pid, d.sg, d.ix, d.metas, d.cpi, d.linked, d.returns, count, d.fits, d.opcode, d.policy, d.unlinked⟩
   have entry : PortfolioProgram.Program.entry ACC_MEM_LO r.start = run ACC_MEM_LO d.start := table r
   obtain ⟨end_, done⟩ := ok
-  refine ⟨r, ⟨end_, entry.trans done⟩, rfl, rfl, ?_, rfl⟩
+  refine ⟨r, ⟨end_, entry.trans done⟩, rfl, rfl, ?_⟩
   unfold Attempt.committed
   rw [entry, done]
 
@@ -178,7 +148,7 @@ theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg
   obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
   obtain ⟨count, -⟩ := PortfolioWalk.refresh.ran PortfolioProgram.refresh.wellFormed d.fits
     ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid, committed, -⟩ := lift d ok count fun _ =>
+  obtain ⟨r, fine, c, pid, committed⟩ := lift d ok count fun _ =>
     PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
   rw [← c, ← pid, ← committed]
   rw [← c, ← pid] at numbered sane
@@ -186,18 +156,19 @@ theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg
 
 /-- Op 12, mode 0, over a history. -/
 theorem closeBroken_step (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok)
-    (mode : byteArrayRead d.ix 1 = 0) (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
+    (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
   have ran := Eq.subst (motive := fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls)
     PortfolioProgram.closeBroken.entry_eq (d.ran ok)
   obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran
   obtain ⟨count, -⟩ := PortfolioWalk.closeBroken.ran PortfolioProgram.closeBroken.wellFormed d.fits
     ⟨st, post, same, stack, now, run, done⟩
-  obtain ⟨r, fine, c, pid, committed, ix⟩ := lift d ok count fun _ =>
+  obtain ⟨r, fine, c, pid, committed⟩ := lift d ok count fun _ =>
     PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
   rw [← c, ← pid, ← committed]
   rw [← c, ← pid] at numbered sane
-  exact portfolio_step r (.inr ⟨rfl, ix ▸ mode⟩) fine numbered sane
+  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
+  exact portfolio_step r (.inr ⟨rfl, mode⟩) fine numbered sane
 
 /-! ### Op 13 -/
 
@@ -368,7 +339,7 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
     have after : Sane r.after d.pid other := by
       obtain ⟨-, -, -, -, -, -, all⟩ := Proofs.ClearPosition.closesOnePosition r
       exact all
-    exact sane_records after fun k _ => same k
+    exact Withdraw.sane_records after fun k _ => same k
   refine sane_elsewhere (sane other) here (fun k mine => ⟨(records k mine).1, ?_⟩) out
   unfold MarketOf PortfolioOf marketAt portfolioAt
   rw [same]
