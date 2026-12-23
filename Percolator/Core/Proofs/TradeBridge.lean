@@ -84,4 +84,15 @@ theorem held_read {c : Chain} {pid dex p k : Pubkey} {passed : List Pubkey} (san
     rw [none] at this
     exact List.not_mem_nil this
 
+/-- In a sane DEX a flat record holds no margin, and none is needed for it. -/
+theorem sane_flat_no_margin {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
+    {l : Rec.Leg} (member : l ∈ positions c p) (flat : l.side = SIDE_FLAT) (m : Rec.Market) :
+    l.cachedMm = 0 ∧ l.cachedIm = 0 ∧ mm l m = 0 ∧ im l m = 0 := by
+  have none := ((sane.2.1 p isP).2.2.2 l member).2.2.2.2.1.mp flat
+  obtain ⟨j, small, is, -⟩ := mem_positions.mp member
+  have zero := (sane.2.1 p isP).1.2.2.2 j small (.inr (by rw [is]; exact flat))
+  rw [is] at zero
+  unfold mm im marginNeeded
+  exact ⟨zero.2.1, zero.2.2, ite_eq_left none, ite_eq_left none⟩
+
 end Percolator.Core.Proofs.TradeBridge
