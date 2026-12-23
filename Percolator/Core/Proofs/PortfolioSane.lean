@@ -1,6 +1,7 @@
 import Percolator.Core.Proofs.Share
 import Percolator.Core.Proofs.PortfolioAgain
 import Percolator.Core.Proofs.SaneStep
+import Percolator.Core.Proofs.MarginBound
 
 /-! # Refresh and mode 0: the DEX stays sane (sentence 6) -/
 namespace Percolator.Core.Proofs.PortfolioSane
@@ -319,7 +320,8 @@ theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p
     ∀ x ∈ positions r.after p, MarketOf r.after r.pid r.dex.key x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
       (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
-      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) := by
+      (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
+      x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
   have hp := (portfolio_iff which h p).mp hp
   obtain ⟨totals, free, once, each⟩ := h.2.2.1 p hp
   have differ : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
@@ -354,7 +356,10 @@ theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p
       obtain ⟨id, market, side, raw⟩ := n.id
       obtain ⟨isM, name, -, sides, flat, live⟩ := each l m
       rw [← market, ← id, ← side, ← raw, (rules which h isM).1]
-      refine ⟨(market_iff which h _).mpr isM, name, ?_, sides, flat, fun o => rule isM (live o)⟩
+      have small := MarginBound.recorded h.2
+        (show PortfolioOf r.c r.pid r.dex.key r.portfolio.key from hp) m
+      refine ⟨(market_iff which h _).mpr isM, name, ?_, sides, flat, fun o => rule isM (live.1 o),
+        by rw [n.mm]; exact small.1, by rw [n.im]; exact small.2⟩
       by_cases f : l.side = SIDE_FLAT
       · refine .inr (UInt64.lt_iff_toNat_lt.mpr ?_)
         rw [n.unpaid]
@@ -369,7 +374,7 @@ theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p
     refine ⟨totals, free, once, fun x mx => ?_⟩
     obtain ⟨isM, name, a, b, c, live⟩ := each x mx
     rw [(rules which h isM).1]
-    exact ⟨(market_iff which h _).mpr isM, name, a, b, c, fun o => rule isM (live o)⟩
+    exact ⟨(market_iff which h _).mpr isM, name, a, b, c, fun o => rule isM (live.1 o), live.2⟩
 
 /-! ### The limits of the program -/
 

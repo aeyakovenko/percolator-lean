@@ -4,8 +4,8 @@ import Percolator.Core.Proofs.InsurersStep
 /-!
 # Never 7 and 8 for the trades and the takeover
 
-A fill lends within the market's limit, and it changes no price and no index. `trade` and `takeover` are what the rows of
-Op 11, 23 and 15 need in `lendSteps`.
+A fill lends within the market's limit, and it changes no price and no index. `trade` and `takeover` are what the rows
+of Op 11, 23 and 15 need in `lendSteps`.
 -/
 set_option autoImplicit false
 
