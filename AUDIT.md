@@ -60,6 +60,8 @@ Matchers are separate programs that a portfolio's owner may name: [their promise
   theorem that carries a promise over to the bytes still has premises ([what exactly](README.md#certification--tcb-boundary)).
 * Nobody can upgrade the deployed programs.
 * Transactions reach a block. The code does not control their order or whether they are included.
+* Nothing here promises that the oracle is honest, that a price or a matcher's quote is good, that somebody will
+  trade with you, or what a token is worth.
 
 A matcher's page says what it assumes of its own.
 
