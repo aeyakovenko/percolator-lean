@@ -2,6 +2,7 @@ import LeanSVM.Verify.PromiseHandler
 import LeanSVM.Verify.TransactionHandlerCreateToken
 import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.Records
+import LeanSVM.Verify.TypedRecordLemmas
 
 /-!
 # Proofs of the sentences of `Percolator.Core.Audit.InitDex`
@@ -101,5 +102,100 @@ theorem canonical_eq (d : Call) (ok : d.ok) :
   rw [keys d ok, show d.pid = (seen d).pid from saw.program.symm]
   unfold PdaSeeds.canonical
   exact congrArg (tryFindPda · _) ((List.append_nil _).trans (List.append_nil _))
+
+/-- The bytes of the dex after a successful call, and that it is still there. -/
+theorem dexWritten (d : Call) (ok : d.ok) :
+    ∃ v : InitDexRead, (initDex (dexVault.address.gate.signer (seen d)) d.c.slot).read.eval (seen d) = .ok v ∧
+      (d.c.acctOrEmpty d.dex.key).owner = d.pid ∧ (d.c.acctOrEmpty d.dex.key).lamports ≠ 0 ∧
+      (d.c.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat ∧
+      d.after.acctOrEmpty d.dex.key = { d.c.acctOrEmpty d.dex.key with
+        data := DslLifecycle.applyWordsBytes (d.c.acctOrEmpty d.dex.key).data
+          (newDex (dexVault.address.gate.bump (seen d)) v).words } := by
+  obtain ⟨-, v, new, -, saw, apart, -, -, -, -, -, specs, read, -, -, -, wrote⟩ := did d ok
+  have dexKey : d.dex.key = (seen d).key InitDexAcc.dex := keys d ok InitDexAcc.dex
+  have blank := specs (InitDexAcc.dex, blankDex) (by simp [initDex])
+  have at_ : (seen d).acct InitDexAcc.dex = d.c.acctOrEmpty d.dex.key := by
+    rw [saw.acct, dexKey]
+  have owner : (d.c.acctOrEmpty d.dex.key).owner = d.pid := by
+    rw [← at_, ← saw.program]
+    exact blank.owner
+  have lamports : (d.c.acctOrEmpty d.dex.key).lamports ≠ 0 := at_ ▸ blank.lamports rfl
+  have size : (d.c.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat := by
+    have exact_ := blank.exactSize Rec.Dex.size rfl
+    rw [at_] at exact_
+    have small : (d.c.acctOrEmpty d.dex.key).data.size < 2 ^ 64 := by
+      have room := d.fits.2.1 _ (List.getElem_mem (Nat.lt_of_lt_of_le (InitDexAcc.dex).isLt d.enough))
+      exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room
+    have := congrArg UInt64.toNat exact_
+    rwa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small] at this
+  have found : ∃ a, d.c.accts d.dex.key = some a := by
+    cases get : d.c.accts d.dex.key with
+    | some a => exact ⟨a, rfl⟩
+    | none => exact absurd (by simp [Chain.acctOrEmpty, get]) lamports
+  obtain ⟨a, get⟩ := found
+  have here : d.c.acctOrEmpty d.dex.key = a := by simp only [Chain.acctOrEmpty, get]
+  have written := wrote.written (d.dex.key, (newDex (dexVault.address.gate.bump (seen d)) v).words)
+    (by rw [dexKey]; exact List.mem_singleton.mpr rfl)
+    (by
+      rw [dexKey]
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+      exact ⟨apart _ _ (show (0 : Fin 6) ≠ 1 by decide), apart _ _ (show (0 : Fin 6) ≠ 3 by decide)⟩)
+    a get
+  have committed : d.committed.acctOrEmpty d.dex.key = { d.c.acctOrEmpty d.dex.key with
+      data := DslLifecycle.applyWordsBytes (d.c.acctOrEmpty d.dex.key).data
+        (newDex (dexVault.address.gate.bump (seen d)) v).words } := by
+    rw [here]
+    simp only [Chain.acctOrEmpty, written, TypedRecord.afterWrites_eq]
+  refine ⟨v, read, owner, lamports, size, ?_⟩
+  rw [d.after_acct ok (.inl ?_), committed]
+  rw [committed]
+  exact lamports
+
+/-- What the handler read. -/
+theorem readValues (d : Call) (ok : d.ok) (v : InitDexRead)
+    (read : (initDex (dexVault.address.gate.signer (seen d)) d.c.slot).read.eval (seen d) = .ok v) :
+    v = { ixLen := UInt64.ofNat d.ix.size, allowFreeze := d.allowFreeze, decimals := byteArrayRead d.mint.old.data 44
+          ready := byteArrayRead d.mint.old.data 45, freezeTag := byteArrayReadU32 d.mint.old.data 46
+          quoteMint := d.mint.key, vault := d.vault.key } := by
+  obtain ⟨-, -, -, -, saw, -⟩ := did d ok
+  have mint : (seen d).acct InitDexAcc.mint = d.mint.old := by
+    rw [saw.acct, ← keys d ok]
+    rfl
+  have mintKey : (seen d).key InitDexAcc.mint = d.mint.key := (keys d ok _).symm
+  have vaultKey : (seen d).key InitDexAcc.vault = d.vault.key := (keys d ok _).symm
+  cases read
+  rw [mint, mintKey, vaultKey, saw.data]
+  rfl
+
+theorem dexAsAsked : ExactlyThisDex := by
+  intro d ok
+  obtain ⟨v, read, owner, lamports, size, after⟩ := dexWritten d ok
+  obtain ⟨-, -, -, -, saw, -, pda, -⟩ := did d ok
+  have values := readValues d ok v read
+  have fits : Rec.Dex.size.toNat ≤ (d.c.acctOrEmpty d.dex.key).data.size := Nat.le_of_eq size.symm
+  have length : (d.after.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat := by
+    rw [after]
+    exact (DslLifecycle.applyWordsBytes_size ..).trans size
+  have still : (d.after.acctOrEmpty d.dex.key).lamports ≠ 0 := by
+    rw [after]
+    exact lamports
+  refine ⟨⟨lamports, ?_, ?_⟩, ⟨still, ?_, length, ?_⟩, dexVault.address.gate.bump (seen d), ?_, ?_⟩
+  · change d.after.acctOrEmpty d.dex.key = { d.c.acctOrEmpty d.dex.key with data := (d.after.acctOrEmpty d.dex.key).data }
+    rw [after]
+  · exact length.trans size.symm
+  · change (d.after.acctOrEmpty d.dex.key).owner = d.pid
+    rw [after]
+    exact owner
+  · change byteArrayReadU32 (d.after.acctOrEmpty d.dex.key).data 0 = Rec.Dex.marker
+    rw [after]
+    exact Rec.Dex.init_marker _ _ fits
+  · have at_ : dexVault.address.matchesPda (seen d) = true := pda
+    rw [PdaCheck.matchesPda_iff, canonical_eq d ok] at at_
+    change tryFindPda (vaultSeeds d.dex.key) (pubkeyToBytes d.pid) = some (pubkeyToBytes d.vault.key, _)
+    rw [show d.vault.key = (seen d).key dexVault.address.account from keys d ok _]
+    exact at_
+  · change Rec.Dex.readBytes (d.after.acctOrEmpty d.dex.key).data = _
+    rw [after, values]
+    exact Rec.Dex.readBytes_init _ _ fits
 
 end Percolator.Core.Proofs.InitDex
