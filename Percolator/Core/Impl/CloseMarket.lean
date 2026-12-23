@@ -4,7 +4,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerCloses
 import Percolator.Core.Kernels
-import Percolator.Core.Proofs.Records
+import Percolator.Core.Records
 
 /-! Core Op 26: anybody closes a resolved market that holds and owes nothing. -/
 set_option autoImplicit false
@@ -17,7 +17,10 @@ open Percolator.Core.Rec (Market)
 accounts CloseMarket := mkt, dest
 
 open CloseMarket in
-/-- Op 26: anybody closes a resolved market that holds and owes nothing, and says where its lamports go. -/
+/-- Op 26: anybody closes a resolved market that holds and owes nothing, and says where its lamports go.
+
+Open interest, raw basis and fronted insurance are not read: resolving a market needs or makes them zero, and a
+resolved market stays resolved (the history lemma `keepsResolved`, one per operation; not yet proved). -/
 @[inline] def closeMarketBase (_ : UInt64) : Handler 1 (Fin CloseMarket.count) 1 Unit Unit where
   targets := fun _ => mkt
   specs := [(mkt, Market.account { writable := true }), (dest, { writable := true })]

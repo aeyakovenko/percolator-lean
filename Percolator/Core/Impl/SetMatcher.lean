@@ -4,7 +4,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Core.Kernels
-import Percolator.Core.Proofs.Records
+import Percolator.Core.Records
 
 /-! Core Op 22: the owner names the matcher that may trade for a portfolio. -/
 set_option autoImplicit false

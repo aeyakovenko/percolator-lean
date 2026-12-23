@@ -4,7 +4,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerCloses
 import Percolator.Core.Kernels
-import Percolator.Core.Proofs.Records
+import Percolator.Core.Records
 
 /-! Core Op 19: the owner closes an empty portfolio and gets its lamports. -/
 set_option autoImplicit false
@@ -16,17 +16,19 @@ open Percolator.Core.Rec (Portfolio)
 
 accounts ClosePortfolio := pfl, owner
 
-/-- Every place of the portfolio is empty. -/
+/-- Where place `j` of a portfolio starts: the places follow the header. -/
+@[inline] def placeAt (j : Nat) : UInt64 := Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat j
+/-- Every one of the `MAX_LEGS` places of the portfolio is empty. -/
 @[inline] def noPlaceTaken {ι : Type} {l : Nat} (i : ι) : Query ι l Bool := do
-  let a ← byte i 144
-  let b ← byte i 248
-  let c ← byte i 352
-  let d ← byte i 456
-  let e ← byte i 560
-  let f ← byte i 664
-  let g ← byte i 768
-  let h ← byte i 872
-  return a == 0 && b == 0 && c == 0 && d == 0 && e == 0 && f == 0 && g == 0 && h == 0
+  let p0 ← Rec.Leg.qAt.active i (placeAt 0)
+  let p1 ← Rec.Leg.qAt.active i (placeAt 1)
+  let p2 ← Rec.Leg.qAt.active i (placeAt 2)
+  let p3 ← Rec.Leg.qAt.active i (placeAt 3)
+  let p4 ← Rec.Leg.qAt.active i (placeAt 4)
+  let p5 ← Rec.Leg.qAt.active i (placeAt 5)
+  let p6 ← Rec.Leg.qAt.active i (placeAt 6)
+  let p7 ← Rec.Leg.qAt.active i (placeAt 7)
+  return p0 == 0 && p1 == 0 && p2 == 0 && p3 == 0 && p4 == 0 && p5 == 0 && p6 == 0 && p7 == 0
 
 open ClosePortfolio in
 /-- Op 19: the owner closes an empty portfolio and gets its lamports. -/
