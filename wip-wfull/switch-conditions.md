@@ -21,6 +21,14 @@ In that list, before the switch: the section "Still needed" is empty, and no lin
 - Not covered until Op 12 mode 1 has its row: #265, #338, #107 and the "in time" half of #336.
 - Stories of Op 23 and of a full close against dust: #56 item 8, #236, #237.
 
+Old Core files that leave with the switch, from wrecord on 2026-12-23, by reading, nothing derived:
+- `Core/Audit/Money` (`Backed`, `Balanced`): `Accounts.VaultCovers`, `MoneyBooked`.
+- `Core/Audit/Withdraw` (seven vault operations: books, signer, frame, token transfer, refusals, exact totals, initial margin of Op 7): `PayIn`, `WithdrawCollateral`, `PotPayout`, `ClaimReward`, `Accounts.SumsExact`; the Token-2022 half ends (user).
+- `Core/Abi/Core.lean`: only `#guard` runs of Ops 14 and 22 on the old entry point; tests, no promise.
+- `Verify/AdlDustBoundary`: one rounding example of the old deleveraging, no promise; goes with its imports in `Percolator.lean` and `TypedHygieneCheck`, and then `Core/Audit/Vocabulary` too.
+- `AbstractCensorshipBounds`, the four `_tight` theorems: `Headline.MarginCoversMoves` (c) says since 2bc83c62 (core-landing) that the four windows are exact (`CoversExactly`).
+The root does not build at core-landing 058730d8: `Insurance/Impl/{Deposit,Forfeit,Request}Dsl` import `Percolator.Core.Records`, which is not there. On w185-insall `DepositDsl` already imports `Percolator.Records`; the merge of that branch has to clear all three.
+
 ## Not a condition
 
 - #336, a hedge while the losers have not paid yet: others pay for a loss that the owner's gains cover. Main does the same. Decided by the user on 2026-12-23: only a WARNING at sentence 12, a rule later if at all (percolator-lean#409).
