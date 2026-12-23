@@ -1,10 +1,11 @@
 import Percolator.Reward.Impl.SubmitBidDsl
 import Percolator.Reward.Impl.StartEpochDsl
+import Percolator.Reward.Impl.SettleEpochDsl
 
 /-!
 # The Reward program on declared handlers
 
-Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 1 `StartEpoch`, Op 2 `SubmitBid`.
+Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 1 `StartEpoch`, Op 2 `SubmitBid`, Op 3 `SettleEpoch` (not yet proved).
 -/
 namespace Percolator.Reward.Handlers
 
@@ -16,6 +17,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   let op ← loadU8 ix.ptr 0
   if op == 1 then handleStartEpoch input
   else if op == 2 then handleSubmitBid input
+  else if op == 3 then handleSettleEpoch input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
