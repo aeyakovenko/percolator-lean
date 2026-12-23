@@ -21,7 +21,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.ClaimReward
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core
 open Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.PotPayout (TokenProgramAllowed)
+open Percolator.Core.Audit.Payment
 open Percolator.Core.Impl.PotPayout
 open Percolator.Core.Impl.ClaimReward
 
@@ -51,15 +51,11 @@ def Call.Allowed (d : Call) : Prop :=
   -- there is something, and not more is asked than there is
   0 < d.amount ∧ d.amount ≤ m.rewardAccrued
 
-/-- What the token program asks for this payment (two accounts of this mint, not frozen, enough tokens), and that the
-    vault is at the address of the dex for its stored bump, as InitDex made it. That the vault holds enough is sentence
-    6, kept by every instruction. Wrapped SOL is left out here: for a dex whose token it is, sentence 2 says
-    nothing. -/
+/-- The payment is ready (`Payment.VaultReady`). That the vault holds enough is sentence 6, kept by every
+    instruction. -/
 def Call.TokensReady (d : Call) : Prop :=
-  SplTransferFacts d.vault.old d.mint.old d.dest.old d.mint.key d.vault.key d.amount d.dex.before.decimals ∧
-  ConcreteIsOffCurvePda d.vault.key ∧
-  pdaDerive (pda3SeedsBytes TAG_DEX_VAULT d.dex.key d.dex.before.vaultBump) (pubkeyToBytes d.pid) =
-    pubkeyToBytes d.vault.key
+  VaultReady d.pid d.dex.key d.dex.before.vaultBump d.dex.before.decimals d.vault.old d.mint.old d.dest.old
+    d.vault.key d.mint.key d.amount
 
 /-- 1. Nothing else succeeds, also not with fewer or more than seven accounts. -/
 def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
@@ -81,9 +77,7 @@ def OnlyTheRewardPays : Prop := ∀ d : Call, d.ok →
 /-- 4. No other account changes, so no portfolio and not the dex, and the program calls only the token program, once. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.OnlyChanges [d.mkt.key, d.dest.key, d.vault.key] ∧
-  ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-    [(d.vault.key, true, false), (d.mint.key, false, false), (d.dest.key, true, false), (d.vault.key, false, true)]
-    (CallRecord.transferCheckedData d.amount d.dex.before.decimals)
+  PaysOut d.calls d.vault.key d.mint.key d.dest.key d.amount d.dex.before.decimals
 
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
     same in both token accounts. `FundedTransfer`: of wrapped SOL the vault has more lamports than the amount, and it

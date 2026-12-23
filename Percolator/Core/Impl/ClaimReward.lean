@@ -21,7 +21,6 @@ open PotPayout in
 @[inline] def claim (_ : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 where
   targets  := fun _ => mkt
   specs    := [(auth, { signer := true }), (dex, Dex.account {}), (mkt, Market.account { writable := true })]
-  distinct := [(dest, vault)]
   errAlias := PErr.aliasedAccounts
   read     := do
     Query.check (← same (Market.q.dex mkt) (.account dex)) PErr.dexMismatch

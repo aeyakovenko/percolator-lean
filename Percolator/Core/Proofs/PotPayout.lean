@@ -23,6 +23,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslArith
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl.PotPayout
 open Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.Payment
 
 /-- The handler of a pot. -/
 def Pot.handler : Pot → UInt64 → Handler 1 (Fin PotPayout.count) 9 Seen UInt64
@@ -650,11 +651,7 @@ theorem works : Works := by
       fun _ => False)
     (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun _ _ => .inl ⟨trivial, id⟩) d.fits count unique long specs
-    (fun p hp => by
-      have only : p = (PotPayout.dest, PotPayout.vault) := by
-        cases pot <;> exact List.mem_singleton.mp hp
-      subst only
-      exact d.apart_of_distinct seven' distinct (by decide))
+    (fun _ hp => by cases pot <;> nomatch hp)
     read computed
     (fun s at_ => by
       rw [real.1] at at_
