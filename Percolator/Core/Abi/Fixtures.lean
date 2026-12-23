@@ -12,6 +12,14 @@ namespace Percolator.Core.Abi
 
 open LeanSVM LeanSVM.Verify
 
+/-- Instruction data of nine bytes: the operation and a little-endian amount. -/
+def amountIx (op : UInt8) (amount : UInt64) : ByteArray :=
+  ⟨#[ op
+    , (amount &&& 0xFF).toUInt8, ((amount >>> 8) &&& 0xFF).toUInt8
+    , ((amount >>> 16) &&& 0xFF).toUInt8, ((amount >>> 24) &&& 0xFF).toUInt8
+    , ((amount >>> 32) &&& 0xFF).toUInt8, ((amount >>> 40) &&& 0xFF).toUInt8
+    , ((amount >>> 48) &&& 0xFF).toUInt8, ((amount >>> 56) &&& 0xFF).toUInt8 ]⟩
+
 abbrev abiPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev abiMktKey : Pubkey := ⟨5, 6, 7, 8⟩
 abbrev abiPflKey : Pubkey := ⟨9, 10, 11, 12⟩

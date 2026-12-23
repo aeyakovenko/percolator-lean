@@ -1,5 +1,4 @@
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Audit.Vocabulary
 import Percolator.Core.Abi.Fixtures
 
 /-! # One payout from each pot, and the same call without the signature -/
@@ -8,7 +7,6 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.PotPayout
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveAuto
 open Percolator Percolator.Core Percolator.Core.Abi Percolator.Core.Audit Percolator.Core.Impl.PotPayout
-open Percolator.Core.Impl (amountIx)
 
 /-- A market with 500,000 in each pot; the same key holds both. -/
 def exampleMarket : ChainAcct :=
