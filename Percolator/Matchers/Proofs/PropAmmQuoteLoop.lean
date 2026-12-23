@@ -57,9 +57,8 @@ theorem count_ok (ix : ByteArray) (small : ix.size < 2 ^ 64) :
   exact Iff.rfl
 
 theorem quote_checked : StepHandler.Checked (fun _ => quoteHandler) (quoteLoop 0 Quoting.count) := by
-  intro slot x a new sat read computed
+  intro slot x a sat read
   obtain ⟨-, counted, -, -, rfl⟩ := (quote_read x a).mp read
-  obtain rfl : quotingOf x.ix = new := Except.ok.inj computed
   have size : UInt64.ofNat (x.acct 0).data.size = 272 := (sat _ (List.Mem.head _)).exactSize 272 rfl
   have eight : (quotingOf x.ix).count.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp counted.2.1
   refine ⟨size, eight, ?_⟩

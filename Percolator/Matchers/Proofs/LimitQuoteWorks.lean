@@ -192,9 +192,9 @@ theorem quote_allowed_ok (d : Audit.Quoting) (al : d.Allowed)
   have unique : ((d.metas.take 3).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (Nat.le_of_eq count)]
     exact distinct
-  have specs := (quote_specs d).mpr ⟨⟨writes, live, owned, size, tagged⟩, pflSize, pflTag⟩
-  have read : quoteHandler.read.eval d.inputs = .ok (batchOf d.ix) :=
-    (quote_read d.inputs (batchOf d.ix)).mpr
+  have specs := (quote_specs d.c.slot d).mpr ⟨⟨writes, live, owned, size, tagged⟩, pflSize, pflTag⟩
+  have read : (quoteHandler d.c.slot).read.eval d.inputs = .ok (batchOf d.c.slot d.ix) :=
+    (quote_read d.c.slot d.inputs (batchOf d.c.slot d.ix)).mpr
       ⟨(count_ok d.ix ixSmall).mpr (by rw [countIs]; exact ⟨⟨one, most⟩, inside⟩),
         ⟨lamports, owner, dex, ownerIs, names⟩,
         (fromPercolator_eval d.inputs (data_small d 2)).mpr ⟨key2, callerIs⟩, rfl⟩
@@ -207,20 +207,20 @@ theorem quote_allowed_ok (d : Audit.Quoting) (al : d.Allowed)
   obtain ⟨last, folded⟩ := fold_total d.c.slot d.ix d.count 0 _ (by omega)
     (by rw [DslLifecycle.applyWordsBytes_size, size]) (Audit.view (d.c.acctOrEmpty (d.key 0)).data).order orders
     safe bands answers s' promised
-  have result : (quoteLoop (0 : Fin 3) Batch.now Batch.count).result { batchOf d.ix with now := d.c.slot } d.ix
-      (StepHandler.startTable (fun _ => quoteHandler) (quoteLoop (0 : Fin 3) Batch.now Batch.count) d.inputs
-        (batchOf d.ix) d.c.slot { batchOf d.ix with now := d.c.slot }) = .ok last := by
+  have result : (quoteLoop (0 : Fin 3) Batch.now Batch.count).result (batchOf d.c.slot d.ix) d.ix
+      (StepHandler.startTable quoteHandler (quoteLoop (0 : Fin 3) Batch.now Batch.count) d.inputs
+        (batchOf d.c.slot d.ix) d.c.slot (batchOf d.c.slot d.ix)) = .ok last := by
     change (List.range (countOf d.ix).toNat).foldlM
       (fun t j => answerQ d.c.slot (MatcherRequest.row d.ix j) (16 + 16 * UInt64.ofNat j) t)
       (DslLifecycle.applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data (Head.set [.header 0, .seq d.number]).words) =
         .ok last
     rw [countIs, List.range_eq_range']
     exact folded
-  obtain ⟨post, run, -⟩ := StepHandler.works_run (fun _ => quoteHandler) (quoteLoop (0 : Fin 3) Batch.now Batch.count)
-    (fun _ => quote_safe) (fun _ => quote_bounded) (quote_refines (0 : Fin 3) Batch.now Batch.count) quote_checked d.c
+  obtain ⟨post, run, -⟩ := StepHandler.works_run quoteHandler (quoteLoop (0 : Fin 3) Batch.now Batch.count)
+    quote_safe quote_bounded (quote_refines (0 : Fin 3) Batch.now Batch.count) quote_checked d.c
     d.metas d.sg d.ix
-    d.pid PErr.aliasedAccounts d.cpi d.linked d.returns d.fits d.enough unique long (batchOf d.ix)
-    { batchOf d.ix with now := d.c.slot } last
+    d.pid PErr.aliasedAccounts d.cpi d.linked d.returns d.fits d.enough unique long (batchOf d.c.slot d.ix)
+    (batchOf d.c.slot d.ix) last
     specs (fun p listed => nomatch listed) read rfl result
   refine ⟨post, ?_⟩
   have routed : entry ACC_MEM_LO d.start = CheckedDispatch.exactly 3

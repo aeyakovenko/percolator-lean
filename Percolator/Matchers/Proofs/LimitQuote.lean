@@ -181,19 +181,19 @@ def PortfolioFits (x : Inputs (Fin 3)) : Prop :=
     byteArrayReadPubkey (x.acct 1).data PflOff.matcherCtx.toNat = x.key 0
 
 /-- What the handler keeps of the request. -/
-def batchOf (ix : ByteArray) : Batch := ⟨0, byteArrayReadU64 ix 8, countOf ix⟩
+def batchOf (now : UInt64) (ix : ByteArray) : Batch := ⟨now, byteArrayReadU64 ix 8, countOf ix⟩
 
-theorem quote_read (x : Inputs (Fin 3)) (a : Batch) :
-    quoteHandler.read.eval x = .ok a ↔
+theorem quote_read (now : UInt64) (x : Inputs (Fin 3)) (a : Batch) :
+    (quoteHandler now).read.eval x = .ok a ↔
       ((1 ≤ countOf x.ix ∧ countOf x.ix ≤ 8) ∧ 16 + countOf x.ix * 48 ≤ UInt64.ofNat x.ix.size) ∧
-        PortfolioFits x ∧ (fromPercolator (l := 64)).eval x = .ok () ∧ a = batchOf x.ix := by
+        PortfolioFits x ∧ (fromPercolator (l := 64)).eval x = .ok () ∧ a = batchOf now x.ix := by
   unfold quoteHandler PortfolioFits
   dsimp only
   query_ok [Head.q.dex, Head.q.owner, Head.q.percolatorProg, Query.requireLamports]
-  have unit : (∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf x.ix = a) ↔
-      (fromPercolator (l := 64)).eval x = .ok () ∧ a = batchOf x.ix :=
+  have unit : (∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf now x.ix = a) ↔
+      (fromPercolator (l := 64)).eval x = .ok () ∧ a = batchOf now x.ix :=
     ⟨fun ⟨_, h, e⟩ => ⟨h, e.symm⟩, fun ⟨h, e⟩ => ⟨(), h, e.symm⟩⟩
-  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ ∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf x.ix = a) ↔ _
+  change (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ ∃ u : Unit, (fromPercolator (l := 64)).eval x = .ok u ∧ batchOf now x.ix = a) ↔ _
   rw [unit]
   simp only [and_assoc]
   exact Iff.rfl
@@ -212,13 +212,9 @@ theorem count_ok (ix : ByteArray) (small : ix.size < 2 ^ 64) :
 
 /-! ### The loop's premise, safe and bounded -/
 
-theorem quote_checked : StepHandler.Checked (fun _ => quoteHandler) (quoteLoop 0 Batch.now Batch.count) := by
-  intro slot x a new sat read computed
-  obtain ⟨⟨⟨-, most⟩, fits⟩, -, -, rfl⟩ := (quote_read x a).mp read
-  have same : new = { batchOf x.ix with now := slot } := by
-    have : (Pure.pure { batchOf x.ix with now := slot } : Scalar Batch).eval = .ok new := computed
-    exact (Except.ok.inj this).symm
-  subst same
+theorem quote_checked : StepHandler.Checked quoteHandler (quoteLoop 0 Batch.now Batch.count) := by
+  intro slot x a sat read
+  obtain ⟨⟨⟨-, most⟩, fits⟩, -, -, rfl⟩ := (quote_read slot x a).mp read
   have size : UInt64.ofNat (x.acct 0).data.size = 896 :=
     (sat _ (List.Mem.head _)).exactSize 896 rfl
   have byte : (countOf x.ix).toNat < 256 := by
@@ -234,8 +230,8 @@ theorem quote_checked : StepHandler.Checked (fun _ => quoteHandler) (quoteLoop 0
   change 16 + 48 * (countOf x.ix).toNat ≤ x.ix.size
   omega
 
-theorem quote_safe : quoteHandler.toUpdateN.Safe := by
-  refine quoteHandler.safe (tSpecs := fun _ => Head.accountOf bookSize { writable := true })
+theorem quote_safe (now : UInt64) : (quoteHandler now).toUpdateN.Safe := by
+  refine (quoteHandler now).safe (tSpecs := fun _ => Head.accountOf bookSize { writable := true })
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
     (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl)
     (fun x a slot b long sat apart read computed _ => ?_)
@@ -251,8 +247,8 @@ theorem quote_safe : quoteHandler.toUpdateN.Safe := by
     · exact nomatch nothing
   exact every
 
-theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
-  refine quoteHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
+theorem quote_bounded (now : UInt64) : (quoteHandler now).toUpdateN.Bounded := by
+  refine (quoteHandler now).bounded (fun p listed => ?_) (fun x long sat _ => ?_)
   · simp only [quoteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨trivial, show (0 : UInt64).toNat + 4 ≤ (896 : UInt64).toNat by decide⟩
@@ -339,8 +335,8 @@ theorem data_small (d : Audit.Quoting) (i : Fin 3) : (d.c.acctOrEmpty (d.key i))
   exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
 
 /-- What the specs ask of the three accounts. -/
-theorem quote_specs (d : Audit.Quoting) :
-    (∀ p ∈ quoteHandler.specs, p.2.Sat d.inputs p.1) ↔
+theorem quote_specs (now : UInt64) (d : Audit.Quoting) :
+    (∀ p ∈ (quoteHandler now).specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧
         IsRecord (d.c.acctOrEmpty (d.key 0)) d.pid bookSize Head.marker) ∧
       (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size.toNat ∧
@@ -390,19 +386,16 @@ theorem quote_both (d : Audit.Quoting) (ok : d.ok) :
   have ran := d.row table quote_row ok unique
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (by decide)
   have long : 64 ≤ d.ix.size :=
-    long_of_ok d quoteSteps table quote_row quote_safe quote_bounded ok (by decide) unique
+    long_of_ok d quoteSteps table quote_row (quote_safe _) (quote_bounded _) ok (by decide) unique
   obtain ⟨count, distinct, -⟩ :=
-    d.met quoteSteps table quote_row quote_safe quote_bounded ok (by decide) unique
-  have steps := StepHandler.ran (fun _ => quoteHandler) (quoteLoop 0 Batch.now Batch.count) (fun _ => quote_safe)
-    (fun _ => quote_bounded) (quote_refines 0 Batch.now Batch.count) quote_checked
+    d.met quoteSteps table quote_row (quote_safe _) (quote_bounded _) ok (by decide) unique
+  have steps := StepHandler.ran quoteHandler (quoteLoop 0 Batch.now Batch.count) quote_safe
+    quote_bounded (quote_refines 0 Batch.now Batch.count) quote_checked
   obtain ⟨_, a, new, last, specs, read, computed, folded, -, changed⟩ :=
     steps d.c d.committed d.metas d.sg d.ix d.pid PErr.aliasedAccounts d.calls d.fits ran
-  obtain ⟨⟨writes, live, owned, size, tagged⟩, pflSize, pflTag⟩ := (quote_specs d).mp specs
-  obtain ⟨rows, ⟨lamports, owner, dex, ownerIs, names⟩, caller, rfl⟩ := (quote_read _ a).mp read
-  have same : new = { batchOf d.ix with now := d.c.slot } := by
-    have : (Pure.pure { batchOf d.ix with now := d.c.slot } : Scalar Batch).eval = .ok new := computed
-    exact (Except.ok.inj this).symm
-  subst same
+  obtain ⟨⟨writes, live, owned, size, tagged⟩, pflSize, pflTag⟩ := (quote_specs _ d).mp specs
+  obtain ⟨rows, ⟨lamports, owner, dex, ownerIs, names⟩, caller, rfl⟩ := (quote_read _ _ a).mp read
+  obtain rfl : batchOf d.c.slot d.ix = new := Except.ok.inj computed
   have ixSmall : d.ix.size < 2 ^ 64 := by have := d.fits.2.2; omega
   have counted := (count_ok d.ix ixSmall).mp rows
   have countIs : (countOf d.ix).toNat = d.count := UInt8.toNat_toUInt64 _

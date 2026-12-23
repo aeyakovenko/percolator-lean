@@ -228,11 +228,12 @@ DEX, this portfolio as the maker's and this book. -/
   Query.check ((← Query.byte 2 (start + 36 + n * 33)) == Percolator.IxOp.tradeWithMatcher)
     LErr.wrongCaller
 
-/-- What `Quote` keeps: the time, the request's number and the number of rows. -/
+/-- What `Quote` keeps: the time, the request's number and the number of rows. The time is in what `read` returns,
+because the loop gets only that. -/
 structure Batch where
   (now seq count : UInt64)
 
-@[inline] def quoteHandler : Handler 1 (Fin 3) 64 Batch Batch where
+@[inline] def quoteHandler (now : UInt64) : Handler 1 (Fin 3) 64 Batch Batch where
   targets := fun _ => 0
   specs := [(0, Head.accountOf bookSize { writable := true }), (1, portfolioSpec)]
   read := do
@@ -247,15 +248,15 @@ structure Batch where
     Query.check (← Query.same (.field 1 Percolator.PflOff.matcherCtx) (.account 0))
       LErr.wrongCaller
     fromPercolator
-    return ⟨0, seq, count⟩
-  compute := fun r now => Pure.pure { r with now := now }
+    return ⟨now, seq, count⟩
+  compute := fun r _ => Pure.pure r
   -- the header; the loop then answers the rows
   fields := fun _ _ _ r => Head.set [.header 0, .seq r.seq]
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
 
 /-- The handler with its loop over the rows. -/
 @[inline, dsl_unroll] def quoteSteps : UInt64 → Handler 1 (Fin 3) 64 Batch Batch :=
-  withLoop (fun _ => quoteHandler) (quoteLoop 0 Batch.now Batch.count)
+  withLoop quoteHandler (quoteLoop 0 Batch.now Batch.count)
 
 /-! ### Op 5 `CrankTrailing`: `book` (writable), `market` -/
 
