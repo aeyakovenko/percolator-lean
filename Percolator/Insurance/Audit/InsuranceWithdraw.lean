@@ -5,6 +5,7 @@ import Percolator.Core.Program
 import Percolator.Insurance.Audit.InsuranceClose
 import Percolator.Insurance.Audit.InsuranceForfeit
 import Percolator.Insurance.Audit.InsuranceInitPool
+import Percolator.Insurance.Audit.InsuranceRequest
 
 /-!
 # Insurance Op 2 and Op 8 `Withdraw`
@@ -187,14 +188,32 @@ def Withdraw.ThePayoutArrives : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
   (Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key →
     Percolator.Core.Audit.VaultCovers d.committed d.core.key d.dex.key d.vault.key)
 
-/-- 9. There are examples that work, for both kinds, with a waiting time and without, and while money is lent out. (Core
-    is a stand-in there, that accepts and moves no money.) And one with the real Core, for 8. -/
+/-- `w` comes after the request `r`: the same receipt, as `r` left it, and the waiting time of the pool is over. -/
+def Withdraw.Follows {kind} (w : Withdraw kind) (r : Request) : Prop :=
+  let wait := r.pool.before.withdrawDelaySlots
+  (w.pid, w.pool.key, w.receipt.key) = (r.pid, r.pool.key, r.receipt.key) ∧ w.receipt.before = r.receipt.after ∧
+  w.pool.before.withdrawDelaySlots = wait ∧ r.c.slot.toNat + wait.toNat ≤ w.c.slot.toNat
+
+/-- 9. A request leads out. Whoever requested shares can withdraw them, all or a part, when the waiting time is over
+    (and the time after the last deposit, if that is longer), for any least up to the payout. If the market is gone by
+    then, they can be forfeited (`Forfeit`). -/
+def Withdraw.ARequestLeadsOut : Prop := ∀ {kind} (r : Request) (w : Withdraw kind), r.ok → w.Follows r →
+  w.WellFormed → w.MarketLives → w.CoreAccepts → 0 < w.shares → w.shares ≤ r.amount.toNat →
+  w.receipt.before.shares.toNat ≤ w.total →
+  (w.pool.before.cooldownSlots ≠ 0 →
+    w.receipt.before.lastDepositSlot.toNat + w.pool.before.cooldownSlots.toNat ≤ w.c.slot.toNat) →
+  0 < w.least → w.least ≤ w.payout → w.ok
+
+/-- 10. There are examples that work, for both kinds, with a waiting time and without, while money is lent out, and one
+    that follows a request. (Core is a stand-in there, that accepts and moves no money.) And one with the real Core, for
+    8. -/
 def Withdraw.Works : Prop :=
   (∀ kind, (∃ d : Withdraw kind, d.ok ∧ d.waits) ∧ ∃ d : Withdraw kind, d.ok ∧ ¬ d.waits) ∧
   (∃ d : Withdraw .insurance, d.ok ∧ d.mkt.before.insFronted ≠ 0) ∧
+  (∃ (r : Request) (w : Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.ok) ∧
   ∀ kind, ∃ d : Withdraw kind, d.ok ∧ d.CoreIsDeployed
 
 def Withdraw.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧ OthersDoNotLose ∧
-  NothingElseOfOurs ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ Works
+  NothingElseOfOurs ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
 end Percolator.Insurance.Audit
