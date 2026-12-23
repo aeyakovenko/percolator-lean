@@ -156,7 +156,7 @@ private theorem payIn_step (kind : Audit.PayIn.Goal) (d : Audit.PayIn.Call kind)
     (drained_of (record := d.goal.key) d ok only (by simp) (by cases kind <;> exact after.1.1) moved) named
 
 /-- A token account before and after a transfer. -/
-private theorem transfer_tokens {c c' : Chain} {mint src dst auth k : Pubkey} {amount : UInt64}
+theorem transfer_tokens {c c' : Chain} {mint src dst auth k : Pubkey} {amount : UInt64}
     (moved : Transferred c c' mint src dst auth amount) (which : k = src ∨ k = dst) :
     (c.acctOrEmpty k).data.size = 165 ∧ (c'.acctOrEmpty k).data.size = 165 := by
   rcases which with rfl | rfl
