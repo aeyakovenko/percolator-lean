@@ -74,10 +74,11 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   p o 0 counts; p o 1 credT; p o 2 credM
   if qty != 0 then
     let r ← (offerCalc (← w i 36).toUInt8 qty (← w i 37) slot m y).run
-    p o 3 r.flags; p o 4 r.id; p o 5 r.qty; p o 6 r.mark; p o 7 r.band; p o 8 r.contracts
+    p o 3 r.flags; p o 4 r.marketId; p o 5 r.qty; p o 6 r.mark; p o 7 r.bandBps; p o 8 r.makerContracts
 
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
   unroll_entry_flat [askCalc, asks, w, p, positionAt, positionOf, lookCalc, offerCalc, upToDate, sideOf, creditOf,
+    MatcherRequest.flagsWord,
     Settle.credit, Settle.poolFunds, staleOf, isActive,
     TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue,
     Settle.shareDown,
@@ -107,7 +108,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
     positionAt, positionOf, putPosition, isActive, TradeFill.pick, DslArith.checkedAdd, DslArith.checkedSub,
     DslArith.mulDivCeil,
     DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds, Settle.plus,
-    TradeFill.fillTaker, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.allowed, TradeFill.pickPosition,
+    TradeFill.fillTaker, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
     TradeFill.pickTally, Settle.setMargins, Settle.marginFor, Settle.greatest, Settle.shareOfValue, Settle.contractsOf,
     Settle.payGains, Settle.collect, Settle.settle, Settle.shareUp, Settle.shareDown, Settle.least, Settle.excess,
     Settle.most, TradeMoney.pay, TradeMoney.split, TradeMoney.Split.charged, TradeMoney.Split.takenOff,
@@ -178,6 +179,7 @@ decreasing_by exact PassedWalk.up h
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_reached call [main, zeroAt, stackSize, words, LeanSVM.Verify.DslPubkeyQuery.readKey, loadPubkeyAt, check,
+      requireNotTokenProgram, requireInstructionsSysvar, keyDiff, MatcherRequest.headWord,
       settled, TradeFill.Purse.check, TradeFill.Purse.settled, TradeFill.topUp, Settle.least, Settle.excess,
       LeanSVM.Verify.PassedWalk.sumAll, LeanSVM.Verify.PassedWalk.saveKeys, InMemory.load, InMemory.store,
     InMemory.size]

@@ -1,5 +1,8 @@
 import Percolator.Core.Impl.TradeFill
 import Percolator.Core.Impl.Portfolio
+import Percolator.Core.Impl.Keys
+import Percolator.MatcherRequest
+import Percolator.Records
 import LeanSVM.Verify.OfferCall
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.PassedWalkCommand
@@ -75,7 +78,8 @@ structure Quote where
 
 /-- Each portfolio has a table of 8 positions of 96 bytes. -/
 def holdings (account : Fin 7) : Table 7 :=
-  { acc := account, first := 136, size := 96, count := 8, used := 0, id := 8, key := 16, accId := 8 }
+  { acc := account, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff,
+    id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }
 
 /-- What the first pass reads of a market. -/
 structure MarketAsk where
@@ -83,11 +87,17 @@ structure MarketAsk where
   (long short : Settle.Side)
   (cash insurance owed lent mark imBps mmBps minMargin word0 lastSlot maxStale : UInt64)
 
+/-- The first word of a market: the marker, then the status (bits 32 to 39) and `maxFrontBps` (bits 48 to 63). -/
+abbrev firstWord : UInt64 := 0
+
+open Percolator.Rec.Market in
 def marketAsk : View 424 MarketAsk := do
-  let long : Settle.Side := ⟨← View.u64 304, ← View.u64 320, ← View.u64 336⟩
-  let short : Settle.Side := ⟨← View.u64 312, ← View.u64 328, ← View.u64 344⟩
-  return ⟨← View.u64 8, long, short, ← View.u64 360, ← View.u64 368, ← View.u64 376, ← View.u64 384, ← View.u64 280,
-    ← View.u64 208, ← View.u64 216, ← View.u64 256, ← View.u64 0, ← View.u64 288, ← View.u64 264⟩
+  let long : Settle.Side := ⟨← View.u64 kLongOff, ← View.u64 oiLongOff, ← View.u64 rawBasisLongOff⟩
+  let short : Settle.Side := ⟨← View.u64 kShortOff, ← View.u64 oiShortOff, ← View.u64 rawBasisShortOff⟩
+  return ⟨← View.u64 marketIdOff, long, short, ← View.u64 realizedPoolOff, ← View.u64 insuranceOff,
+    ← View.u64 totalPosPnlOff, ← View.u64 insFrontedOff, ← View.u64 markPriceOff, ← View.u64 imBpsOff,
+    ← View.u64 mmBpsOff, ← View.u64 minMmOff, ← View.u64 firstWord, ← View.u64 lastOracleSlotOff,
+    ← View.u64 maxStalenessOff⟩
 
 /-- What a fill reads of a market. -/
 structure Market where
@@ -95,65 +105,69 @@ structure Market where
   (cash insurance owed lent openLegs fees premium : UInt64)
   (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps : UInt64)
 
+open Percolator.Rec.Market in
 def market : View 424 Market := do
-  return ⟨← View.u64 304, ← View.u64 320, ← View.u64 336, ← View.u64 312, ← View.u64 328, ← View.u64 344,
-    ← View.u64 360, ← View.u64 368, ← View.u64 376, ← View.u64 384, ← View.u64 352, ← View.u64 400, ← View.u64 296,
-    ← View.u64 280, ← View.u64 208, ← View.u64 216, ← View.u64 256, ← View.u64 0, ← View.u64 232, ← View.u64 248,
-    ← View.u64 240⟩
+  return ⟨← View.u64 kLongOff, ← View.u64 oiLongOff, ← View.u64 rawBasisLongOff, ← View.u64 kShortOff,
+    ← View.u64 oiShortOff, ← View.u64 rawBasisShortOff, ← View.u64 realizedPoolOff, ← View.u64 insuranceOff,
+    ← View.u64 totalPosPnlOff, ← View.u64 insFrontedOff, ← View.u64 activeLegsOff, ← View.u64 rewardAccruedOff,
+    ← View.u64 premiumEwmaOff, ← View.u64 markPriceOff, ← View.u64 imBpsOff, ← View.u64 mmBpsOff,
+    ← View.u64 minMmOff, ← View.u64 firstWord, ← View.u64 tradeFeeBpsOff, ← View.u64 maxOiOff,
+    ← View.u64 maxMoveBpsOff⟩
 
 /-- A position record. The second byte of its first word is the side (1 long, 2 short), the units are one number. -/
 @[inline] def positionOf (word0 units entryK unpaid mm im lock : UInt64) : Position :=
   let side := (word0 >>> 8) &&& 0xFF
   ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
 
+open Percolator.Rec.Leg in
 def position : View 96 Position := do
-  return positionOf (← View.u64 0) (← View.u64 48) (← View.u64 56) (← View.u64 64) (← View.u64 72) (← View.u64 80)
-    (← View.u64 88)
+  return positionOf (← View.u64 activeOff) (← View.u64 rawBasisOff) (← View.u64 entryKOff)
+    (← View.u64 posPnlOff) (← View.u64 cachedMmOff) (← View.u64 cachedImOff) (← View.u64 lockedMmOff)
+
+/-! One market's 18 bytes of the instruction data. -/
+abbrev OrderAt.onlyReduce : UInt64 := 0
+abbrev OrderAt.buys : UInt64 := 1
+abbrev OrderAt.qty : UInt64 := 2
+abbrev OrderAt.limit : UInt64 := 10
 
 def order : View 18 Order := do
-  return ⟨← View.u8 0, ← View.u8 1, ← View.u64 2, ← View.u64 10⟩
+  return ⟨← View.u8 OrderAt.onlyReduce, ← View.u8 OrderAt.buys, ← View.u64 OrderAt.qty, ← View.u64 OrderAt.limit⟩
 
 /-! ### The checks on the accounts -/
 
 def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
-  specs := [(0, { owner := .program, minSize := 80, exactSize := some 80, tag := some (0, 0x58454450) }),
-            (1, { writable := true, owner := .program, minSize := 904, exactSize := some 904,
-                  tag := some (0, 0x4F4C4650) }),
-            (3, { writable := true, owner := .program, minSize := 904, exactSize := some 904,
-                  tag := some (0, 0x4F4C4650) }),
-            (5, { writable := true, minSize := 144 })]
+  specs := [(0, { owner := .program, minSize := Rec.Dex.size, exactSize := some Rec.Dex.size,
+                  tag := some (0, Rec.Dex.marker) }),
+            (1, { writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
+                  exactSize := some Rec.Portfolio.accountSize, tag := some (0, Rec.Portfolio.marker) }),
+            (3, { writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
+                  exactSize := some Rec.Portfolio.accountSize, tag := some (0, Rec.Portfolio.marker) }),
+            (5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   distinct := [(1, 3)]
   read := do
     -- the taker signs; both portfolios belong to this dex; the taker owns one and not the other
     Query.check (← Query.signer 2) Err.missingRequiredSignature
-    Query.check (← Query.same (.field 1 8) (.account 0)) Err.invalidAccountData
-    Query.check (← Query.same (.field 3 8) (.account 0)) Err.invalidAccountData
-    Query.check (← Query.same (.field 1 40) (.account 2)) Err.illegalOwner
-    Query.check (!(← Query.same (.field 3 40) (.account 2))) Err.invalidArgument
+    Query.check (← Query.same (.field 1 Rec.Portfolio.dexOff) (.account 0)) Err.invalidAccountData
+    Query.check (← Query.same (.field 3 Rec.Portfolio.dexOff) (.account 0)) Err.invalidAccountData
+    Query.check (← Query.same (.field 1 Rec.Portfolio.ownerOff) (.account 2)) Err.illegalOwner
+    Query.check (!(← Query.same (.field 3 Rec.Portfolio.ownerOff) (.account 2))) Err.invalidArgument
     -- the maker has set this matcher account, and it belongs to the matcher program passed
-    let w0 ← Query.word 3 72
-    let w1 ← Query.word 3 80
-    let w2 ← Query.word 3 88
-    let w3 ← Query.word 3 96
+    let w0 ← Query.word 3 Rec.Portfolio.matcherCtxOff
+    let w1 ← Query.word 3 (Rec.Portfolio.matcherCtxOff + 8)
+    let w2 ← Query.word 3 (Rec.Portfolio.matcherCtxOff + 16)
+    let w3 ← Query.word 3 (Rec.Portfolio.matcherCtxOff + 24)
     Query.check (!((w0 ||| w1 ||| w2 ||| w3) == 0)) Err.invalidArgument
-    Query.check (← Query.same (.field 3 72) (.account 5)) Err.invalidArgument
+    Query.check (← Query.same (.field 3 Rec.Portfolio.matcherCtxOff) (.account 5)) Err.invalidArgument
     Query.check (← Query.same (.owner 5) (.account 4)) Err.illegalOwner
     Query.requireLamports 5
-    let prog ← LeanSVM.Verify.DslPubkeyQuery.readKey 4
     -- no token program as matcher: otherwise a token account could be passed as its account
-    Query.check (((prog.w0 ^^^ LeanSVM.CPI.TOKEN_PROG_W0) ||| (prog.w1 ^^^ LeanSVM.CPI.TOKEN_PROG_W1) |||
-      (prog.w2 ^^^ LeanSVM.CPI.TOKEN_PROG_W2) ||| (prog.w3 ^^^ LeanSVM.CPI.TOKEN_PROG_W3)) != 0) Err.invalidArgument
-    Query.check (((prog.w0 ^^^ LeanSVM.CPI.TOKEN_2022_W0) ||| (prog.w1 ^^^ LeanSVM.CPI.TOKEN_2022_W1) |||
-      (prog.w2 ^^^ LeanSVM.CPI.TOKEN_2022_W2) ||| (prog.w3 ^^^ LeanSVM.CPI.TOKEN_2022_W3)) != 0) Err.invalidArgument
-    -- the instructions sysvar
-    let sys ← LeanSVM.Verify.DslPubkeyQuery.readKey 6
-    Query.check (sys.w0 == 0x66d17b1817d5a706) Err.invalidArgument
-    Query.check (sys.w1 == 0xc0c2fd5504d4da35) Err.invalidArgument
-    Query.check (sys.w2 == 0xa57556218fc624c1) Err.invalidArgument
-    Query.check (sys.w3 == 0x000000085fcbbadb) Err.invalidArgument
-    return ⟨← Query.word 1 104, ← Query.word 3 104, ← Query.word 5 8⟩
-  market := { owner := .program, writable := true, minSize := 424, exactSize := some 424, tag := some (0, 0x50544B4D) }
-  backRefs := [(16, 0)]
+    requireNotTokenProgram 4
+    requireInstructionsSysvar 6
+    return ⟨← Query.word 1 Rec.Portfolio.capitalOff, ← Query.word 3 Rec.Portfolio.capitalOff,
+      ← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)⟩
+  market := { owner := .program, writable := true, minSize := Rec.Market.size, exactSize := some Rec.Market.size,
+              tag := some (0, Rec.Market.marker) }
+  backRefs := [(Rec.Market.dexOff, 0)]
   taker := holdings 1
   maker := holdings 3
   row := marketAsk
@@ -214,44 +228,50 @@ if the trader has free money. An empty record passes. -/
     return (counts, ← checkedAdd credT t, ← checkedAdd credM k)
   else return (counts, credT, credM)
 
-/-- What the matcher is told about one traded market. -/
+/-- One traded market of the request: the six words of a `MatcherAsk` (`Percolator.MatcherRequest`), which is what
+matchers read. `flags` holds its `takerBuys`, `oldPrice`, `cut` and `makerSide`, a byte each. -/
 structure Row where
-  (flags id qty mark band contracts : UInt64)
+  (flags marketId qty mark bandBps makerContracts : UInt64)
 
+/-- The row for a market in which the taker asks for `qty`, `q` the maker's position: `takerBuys`, `oldPrice` (the
+market is not active or its price not young), `cut` (a liquidation has cut a side), the maker's side and contracts, the
+market's number and mark, and the band around it. The limit is not told. -/
 @[inline] def offerCalc (buys : UInt8) (qty limit slot : UInt64) (m : MarketAsk) (q : Position) : Scalar Row := do
   Scalar.require (limit != 0) Err.invalidInstructionData
   let side := sideOf m q
   let had ← checkedAdd q.long q.short
   let contracts ← Settle.contractsOf side had
-  -- flags: the taker buys; the price is old; a side of the market was cut; the side of the maker
-  let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 256
-  let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 65536
-  let makerSide := pick q.long 16777216 (pick q.short 33554432 0)
+  let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
+  let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 1
+  let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)
   let band ← checkedSub m.imBps m.mmBps
-  return ⟨pick buys.toUInt64 1 0 + old + cut + makerSide, m.id, qty, m.mark, band, contracts⟩
+  return ⟨MatcherRequest.flagsWord (pick buys.toUInt64 1 0) old cut makerSide, m.id, qty, m.mark, band, contracts⟩
 
-/-- The request to the matcher: a head of 16 bytes and 48 bytes per traded market. The answers are read from the
-matcher's account, 16 bytes per traded market from offset 16 on, after the word "MRET" and the request's number. -/
+/-- The request to the matcher is a `MatcherRequest` (`Percolator.MatcherRequest`): the head, with the number of rows
+and the request's number, then one `Row` per traded market. The matcher answers in its own account: `MRET`, status 0,
+the request's number, then price and quantity for each row (`MatcherAnswerAt`). -/
 def asks : Asks 7 2 16 Read MarketAsk Position Order Quote Unit St Row where
   start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
   look s a o m p q := do
     let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
     return { s with counts, credT, credM }
   offer s _ o m _ q := offerCalc o.buys o.qty o.limit s.slot m q
-  offerWords o := .put 0 o.flags <| .put 8 o.id <| .put 16 o.qty <| .put 24 o.mark <| .put 32 o.band <|
-    .put 40 o.contracts .nil
-  headSize := 16
-  offerSize := 48
-  head a _ count := .put 0 (count <<< (8 : UInt64) + (2 : UInt64)) <| .put 8 (a.seq + 1) .nil
+  offerWords o := .put MatcherAt.takerBuys o.flags <| .put MatcherAt.marketId o.marketId <|
+    .put MatcherAt.qty o.qty <| .put MatcherAt.mark o.mark <| .put MatcherAt.bandBps o.bandBps <|
+    .put MatcherAt.makerContracts o.makerContracts .nil
+  headSize := MatcherHead.size.toNat
+  offerSize := MatcherAt.size.toNat
+  head a _ count := .put 0 (MatcherRequest.headWord count) <| .put MatcherHead.number (a.seq + 1) .nil
   program := 4
   accounts := [(5, true), (3, false), (6, false)]
-  answerSpecs := [(5, { writable := true, minSize := 144 })]
+  answerSpecs := [(5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   answer a := do
-    Query.check ((← Query.word 5 0) == 0x5445524D) Err.invalidAccountData
-    Query.check ((← Query.word 5 8) == a.seq + 1) Err.invalidAccountData
+    -- one word: the marker `MRET` and status 0
+    Query.check ((← Query.word 5 0) == MAGIC_MRET.toUInt64) Err.invalidAccountData
+    Query.check ((← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)) == a.seq + 1) Err.invalidAccountData
   answers := 5
-  answerFirst := 16
-  record := do return ⟨← View.u64 0, ← View.u64 8⟩
+  answerFirst := MatcherAnswerAt.price 0
+  record := do return ⟨← View.u64 0, ← View.u64 8⟩  -- price, quantity
 
 /-! ### The second pass: one traded market -/
 
@@ -259,7 +279,7 @@ def asks : Asks 7 2 16 Read MarketAsk Position Order Quote Unit St Row where
 what the taker has on the other side. -/
 @[inline] def accept (buys onlyReduce : UInt64) (most limit price size had : UInt64) : Scalar Unit := do
   Scalar.require (0 < size && size ≤ most) Err.invalidAccountData
-  Scalar.require (0 < price && price ≤ 1000000000000) Err.invalidAccountData
+  Scalar.require (0 < price && price ≤ MAX_PRICE) Err.invalidAccountData
   Scalar.require (pick buys (pick (if price ≤ limit then 1 else 0) 1 0)
     (pick (if limit ≤ price then 1 else 0) 1 0) != 0) Err.invalidArgument
   Scalar.require (onlyReduce == 0 || size ≤ had) Err.invalidArgument
@@ -283,7 +303,7 @@ structure Filled where
     ⟨pick buys m.short.k m.long.k, pick buys m.short.contracts m.long.contracts, pick buys m.short.units m.long.units⟩
   let had ← TradeFill.worth other (pick buys x.short x.long)
   accept buys onlyReduce most limit price size had
-  let (m, (a, n), (b, k)) ← TradeFill.fillTaker (buys != 0) t ⟨4, size, price⟩ m x y
+  let (m, (a, n), (b, k)) ← TradeFill.fillTaker (buys != 0) t ⟨size, price⟩ m x y
   let creditA ← Settle.credit t.toTerms m.pool a.unpaid
   let creditB ← Settle.credit t.toTerms m.pool b.unpaid
   return ⟨m, a, b, n, k, creditA, creditB⟩
@@ -308,15 +328,20 @@ def stepCalc (s : St) (o : Order) (q : Quote) (w : Market) (x y : Position) : Sc
   let credM ← checkedAdd s.credM v.creditB
   return ⟨v, ⟨dT, fT, gT, pT, counts, dM, fM, gM, pM, s.slot, credT, credM⟩⟩
 
+open Percolator.Rec.Leg in
 /-- A position record: in use, its side, the units and the numbers. -/
 @[inline] def positionWords (x : Position) : LeanSVM.Writes :=
-  .put 0 (1 + pick x.long 256 (pick x.short 512 0)) <| .put 48 (x.long + x.short) <|
-  .put 56 x.entryK <| .put 64 x.unpaid <| .put 72 x.mm <| .put 80 x.im <| .put 88 x.lock .nil
+  .put activeOff (1 + pick x.long 256 (pick x.short 512 0)) <| .put rawBasisOff (x.long + x.short) <|
+  .put entryKOff x.entryK <| .put posPnlOff x.unpaid <| .put cachedMmOff x.mm <|
+  .put cachedImOff x.im <| .put lockedMmOff x.lock .nil
 
+open Percolator.Rec.Market in
 @[inline] def bookWords (m : Book) : LeanSVM.Writes :=
-  .put 320 m.long.contracts <| .put 336 m.long.units <| .put 328 m.short.contracts <| .put 344 m.short.units <|
-  .put 360 m.pool.cash <| .put 368 m.pool.insurance <| .put 376 m.pool.owed <| .put 384 m.pool.lent <|
-  .put 352 m.openLegs <| .put 400 m.fees <| .put 296 m.premium .nil
+  .put oiLongOff m.long.contracts <| .put rawBasisLongOff m.long.units <|
+  .put oiShortOff m.short.contracts <| .put rawBasisShortOff m.short.units <|
+  .put realizedPoolOff m.pool.cash <| .put insuranceOff m.pool.insurance <|
+  .put totalPosPnlOff m.pool.owed <| .put insFrontedOff m.pool.lent <|
+  .put activeLegsOff m.openLegs <| .put rewardAccruedOff m.fees <| .put premiumEwmaOff m.premium .nil
 
 def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped where
   row := market
@@ -334,17 +359,20 @@ def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped whe
   let p ← TradeFill.Purse.settled ⟨capital, 0, 0, 0, ⟨debt, freed, gets, pays, false⟩⟩
   return p.free
 
+open Percolator.Rec.Leg in
 /-- Fill up the lock of one traded position from the free money (`TradeFill.topUp`). A record with nothing in it is
 erased. -/
 def topUp : TopUp 96 St Held Top where
-  view := do return ⟨← View.u64 88, ← View.u64 72, ← View.u64 48, ← View.u64 64⟩
+  view := do
+    return ⟨← View.u64 lockedMmOff, ← View.u64 cachedMmOff, ← View.u64 rawBasisOff,
+      ← View.u64 posPnlOff⟩
   compute maker s p := do
     let free := if maker then s.fM else s.fT
     let (purse, x) := TradeFill.topUp ⟨free, 0, 0, 0, ⟨0, 0, 0, 0, false⟩⟩ ⟨0, 0, 0, 0, p.mm, 0, p.lock⟩
     Scalar.pure ⟨x.lock, p.raw, p.unpaid, ⟨s.dT, if maker then s.fT else purse.free, s.gT, s.pT, s.counts, s.dM,
       if maker then purse.free else s.fM, s.gM, s.pM, s.slot, s.credT, s.credM⟩⟩
   next t := t.s
-  words t := .put 88 t.lock .nil
+  words t := .put lockedMmOff t.lock .nil
   empty t := t.lock == 0 && t.raw == 0 && t.unpaid == 0
 
 /-- One side, after all fills (`TradeFill.Purse.check`). `need`: how many of its fills need initial margin. `stale`:
@@ -360,8 +388,8 @@ def atEnd : AtEnd 96 Read Held Unit St Top Sums where
     let m ← settled a.capM s.dM s.fM s.gM s.pM
     return ⟨s.dT, t, s.gT, s.pT, s.counts, s.dM, m, s.gM, s.pM, s.slot, s.credT, s.credM⟩
   topUp := some topUp
-  takerSums := [88, 72, 80]
-  makerSums := [88, 72, 80]
+  takerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
+  makerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
   check s _ _ t m :=
     match t, m with
     | [lockT, mmT, imT], [lockM, mmM, imM] => do
@@ -369,8 +397,10 @@ def atEnd : AtEnd 96 Read Held Unit St Top Sums where
       check ((s.counts >>> 16) &&& 0xFFFF) s.gM s.pM ((s.counts >>> 33) &&& 1) s.fM lockM mmM imM s.credM
       return ⟨s.fT, lockT, mmT, imT, s.fM, lockM, mmM, imM⟩
     | _, _ => Scalar.pure ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
-  takerHead c := .put 104 c.capT <| .put 112 c.lockT <| .put 120 c.mmT <| .put 128 c.imT .nil
-  makerHead c := .put 104 c.capM <| .put 112 c.lockM <| .put 120 c.mmM <| .put 128 c.imM .nil
+  takerHead c := .put Rec.Portfolio.capitalOff c.capT <| .put Rec.Portfolio.totalLockedMmOff c.lockT <|
+    .put Rec.Portfolio.totalMmOff c.mmT <| .put Rec.Portfolio.totalImOff c.imT .nil
+  makerHead c := .put Rec.Portfolio.capitalOff c.capM <| .put Rec.Portfolio.totalLockedMmOff c.lockM <|
+    .put Rec.Portfolio.totalMmOff c.mmM <| .put Rec.Portfolio.totalImOff c.imM .nil
 
 /-- The whole operation. -/
 def call : OfferCall 7 2 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped Top Sums Held Market
