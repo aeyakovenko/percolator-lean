@@ -173,14 +173,15 @@ theorem moves_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : A
       · exact (sane y).2.2.2 k (.inr now)
 
 /-- No token account changes, except for its SOL. -/
-def TokensStay (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).data.size = 165 →
+def TokensStay (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner = splTokenProgId →
+  (c.acctOrEmpty k).data.size = 165 →
   (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧ (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner
 
 /-- A call that moves no tokens. -/
 theorem row_of_kinds {dep : Deployment} {metas : List TxAccMeta} {sg : List Pubkey} {c c' : Chain} (money : Money dep c)
     (one : OneDex dep.progId c c') (token : TokensStay c c') : RowStep dep metas sg c c' := by
   refine ⟨one, fun x _ _ is onlyIt falls => ?_⟩
-  obtain ⟨data, owner⟩ := token (vaultOf c x) (money.safe x is onlyIt).1.1.2.1
+  obtain ⟨data, owner⟩ := token (vaultOf c x) (money.safe x is onlyIt).1.1.1 (money.safe x is onlyIt).1.1.2.1
   refine absurd falls (Nat.not_lt.mpr (Nat.le_of_eq ?_))
   unfold tokens ChainAcct.splAmount
   simp only [data, owner]
@@ -245,7 +246,7 @@ theorem of_attempts {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.
     exact each dep d ⟨ok, pid, money, numbered, sane, after.1, after.2⟩
 
 theorem of_kinds {pid x : Pubkey} {c c' : Chain} (each : ∀ k, Kind x c c' k) : OneDex pid c c' ∧ TokensStay c c' :=
-  ⟨Only.one fun k => (each k).only, fun k long => (each k).resolve_right fun other => other.1 long⟩
+  ⟨Only.one fun k => (each k).only, fun k _ long => (each k).resolve_right fun other => other.1 long⟩
 
 /-- A row that moves no tokens, about the chain right after the instruction. -/
 theorem of_each {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Routes Percolator.Core.program op run)
@@ -255,8 +256,8 @@ theorem of_each {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Rout
     obtain ⟨one, stay⟩ := each d g.ok g.sane
     have after {y k : Pubkey} := moves_after (y := y) (k := k) d g.ok g.step g.numbered g.saneAfter
     refine row_of_kinds g.money (g.pid ▸ fun x y j k first second => one x y j k (after first) (after second))
-      fun k long => ?_
-    have same := stay k long
+      fun k owner long => ?_
+    have same := stay k owner long
     have either := removed d.c d.committed k
     rw [← d.after_eq g.ok] at either
     rcases either with eq | ⟨-, empty, -⟩
