@@ -150,20 +150,22 @@ theorem Real.credit_eq (r : Real c pid dex f) (gain : Nat) :
     rfl
   · rw [ite_eq_right (fun e => h (on.mp e)), ite_eq_right h]
 
-theorem Real.inLimits (r : Real c pid dex f) : InLimits (termsOf (f.m c)) (bookOf (f.m c)) := by
-  obtain ⟨-, l1, l2, l3, l4, l5, l6, value, order, im, -, lend, floor, -, mark, -⟩ := r.limits
+theorem inLimits_of {m : Rec.Market} (limits : Limits m) : InLimits (termsOf m) (bookOf m) := by
+  obtain ⟨-, l1, l2, l3, l4, l5, l6, value, order, im, -, lend, floor, -, mark, -⟩ := limits
   have o := UInt64.le_iff_toNat_le.mp order
-  have i : (f.m c).imBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp im
-  have top : max (f.m c).oiLong.toNat (f.m c).oiShort.toNat * (f.m c).markPrice.toNat ≤ 10 ^ 23 :=
+  have i : m.imBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp im
+  have top : max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ 10 ^ 23 :=
     Nat.le_trans value (by decide)
   refine ⟨⟨Nat.le_trans o i, i, ?_⟩, order, UInt64.le_iff_toNat_le.mp floor, UInt64.le_iff_toNat_le.mp mark,
     ⟨UInt64.le_iff_toNat_le.mp l3, l5, UInt64.le_iff_toNat_le.mp l1, ?_⟩,
     UInt64.le_iff_toNat_le.mp l4, l6, UInt64.le_iff_toNat_le.mp l2, ?_⟩
-  · change (f.m c).maxFrontBps.toUInt64.toNat ≤ _
+  · change m.maxFrontBps.toUInt64.toNat ≤ _
     rw [UInt16.toNat_toUInt64]
     exact lend
   · exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_max_left ..)) top
   · exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_max_right ..)) top
+
+theorem Real.inLimits (r : Real c pid dex f) : InLimits (termsOf (f.m c)) (bookOf (f.m c)) := inLimits_of r.limits
 
 /-- **What `Fits` says, is what the calculation asks.** -/
 theorem Real.allowed (r : Real c pid dex f) :

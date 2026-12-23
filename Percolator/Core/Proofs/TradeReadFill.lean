@@ -227,9 +227,19 @@ theorem unpaid_trader (x : Position) : (asTrader x).unpaid = x.unpaid := rfl
 theorem owed_pool (m : Rec.Market) : (bookOf m).pool.owed = m.totalPosPnl := rfl
 theorem result_none (m : Rec.Market) (owed : Nat) : resultOf m owed noPosition = 0 := ite_eq_left rfl
 
+/-- The accounts of a fill, without what the market allows: what the losses can be read with. -/
+structure Two (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
+  sane : Sane c pid dex
+  buyer : PortfolioOf c pid dex f.buyer
+  seller : PortfolioOf c pid dex f.seller
+  two : f.buyer ≠ f.seller
+  market : MarketOf c pid dex f.market
+
+theorem Real.accounts (r : Real c pid dex f) : Two c pid dex f := ⟨r.sane, r.buyer, r.seller, r.two, r.market⟩
+
 /-- What `book` finds in the pool for the buyer, and for the seller, who is booked second. -/
 abbrev poolOf (c : Chain) (f : Fill) : Impl.Settle.Pool := (bookOf (f.m c)).pool
-theorem Real.unpaid_eq (r : Real c pid dex f) :
+theorem Two.unpaid_eq (r : Two c pid dex f) :
     unpaid c f.buyer f.market = (buyerHas c f).unpaid.toNat ∧
     unpaid c f.seller f.market = (sellerHas c f).unpaid.toNat := by
   have zero : ((noPosition.posPnl.toNat : Nat) : Int) = 0 := rfl
@@ -237,7 +247,7 @@ theorem Real.unpaid_eq (r : Real c pid dex f) :
   rw [legs_int r.sane r.buyer _ _ zero, legs_int r.sane r.seller _ _ zero, unpaid_leg, unpaid_leg]
   exact ⟨rfl, rfl⟩
 
-theorem Real.gain_buyer (r : Real c pid dex f) : buyerGain (bookOf (f.m c)) (buyerHas c f) = f.gain c f.buyer ∧
+theorem Two.gain_buyer (r : Two c pid dex f) : buyerGain (bookOf (f.m c)) (buyerHas c f) = f.gain c f.buyer ∧
     lossOf (pick (buyerHas c f).long (bookOf (f.m c)).long.k (bookOf (f.m c)).short.k) (poolOf c f)
       (asTrader (buyerHas c f)) = f.loss c f.buyer := by
   have b := booked_leg (f.m c) (legAt c f.buyer f.market) _ (poolOf c f) rfl (leg_kind r.sane r.buyer f.market)
@@ -253,13 +263,13 @@ theorem Real.gain_buyer (r : Real c pid dex f) : buyerGain (bookOf (f.m c)) (buy
 theorem loss_pool (k : UInt64) (p p' : Impl.Settle.Pool) (x : Impl.Settle.Trader) : lossOf k p x = lossOf k p' x :=
   TradeWorks.loss_any k p p' x x.cash
 
-theorem Real.owed (r : Real c pid dex f) :
+theorem Two.owed (r : Two c pid dex f) :
     (buyerHas c f).unpaid.toNat + (sellerHas c f).unpaid.toNat ≤ (f.m c).totalPosPnl.toNat := by
   have h := (two_inside r.sane r.buyer r.seller r.two r.market).2.2.1
   rw [unpaid_leg, unpaid_leg] at h
   exact h
 
-theorem Real.gain_seller (r : Real c pid dex f) :
+theorem Two.gain_seller (r : Two c pid dex f) :
     sellerGain (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) = f.gain c f.seller ∧
     lossOf (pick (sellerHas c f).long (bookOf (f.m c)).long.k (bookOf (f.m c)).short.k) (poolOf c f)
       (asTrader (sellerHas c f)) = f.loss c f.seller := by
@@ -306,5 +316,21 @@ theorem Real.gain_seller (r : Real c pid dex f) :
       (buyerHas c f).unpaid.toNat + got) }]
     unfold lossOf Fill.loss
     rw [r.unpaid_eq.2, e, b, unpaid_trader]
+
+theorem Real.unpaid_eq (r : Real c pid dex f) :
+    unpaid c f.buyer f.market = (buyerHas c f).unpaid.toNat ∧
+    unpaid c f.seller f.market = (sellerHas c f).unpaid.toNat := r.accounts.unpaid_eq
+
+theorem Real.gain_buyer (r : Real c pid dex f) : buyerGain (bookOf (f.m c)) (buyerHas c f) = f.gain c f.buyer ∧
+    lossOf (pick (buyerHas c f).long (bookOf (f.m c)).long.k (bookOf (f.m c)).short.k) (poolOf c f)
+      (asTrader (buyerHas c f)) = f.loss c f.buyer := r.accounts.gain_buyer
+
+theorem Real.owed (r : Real c pid dex f) :
+    (buyerHas c f).unpaid.toNat + (sellerHas c f).unpaid.toNat ≤ (f.m c).totalPosPnl.toNat := r.accounts.owed
+
+theorem Real.gain_seller (r : Real c pid dex f) :
+    sellerGain (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) = f.gain c f.seller ∧
+    lossOf (pick (sellerHas c f).long (bookOf (f.m c)).long.k (bookOf (f.m c)).short.k) (poolOf c f)
+      (asTrader (sellerHas c f)) = f.loss c f.seller := r.accounts.gain_seller
 
 end Percolator.Core.Proofs.TradeRead
