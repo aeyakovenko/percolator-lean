@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The new Core table and its statements and proofs must not import the old Core, directly or through other files.
+"""The new Core table and its statements and proofs must not import the old Core or its words over the old records,
+directly or through other files.
 
 The new modules are `Percolator.Core.Program` and every `Core.Audit` and `Core.Proofs` file that speaks of the new
 records or imports one of the handlers the table names. Run from the repository root; exit code 1 on a path."""
@@ -11,6 +12,8 @@ OLD = {"Percolator.Core." + name for name in [
     "Dispatch", "SimpleOps", "VaultOps", "TradeAndLiqOps", "Impl.SimpleOpsDsl", "Impl.AdminOpsDsl",
     "Impl.InitOpsDsl", "Impl.VaultPayoutsDsl", "Impl.Cash", "Impl.Core", "Impl.LiquidateDsl", "Impl.TradeDsl",
     "Impl.TradeMatcherDsl", "Impl.Withdraw"]}
+# words over the old records: a new page that reaches one says next to nothing
+OLD |= {"Percolator.Core.Audit." + name for name in ["Money", "Vocabulary", "Ledger"]}
 TABLE = "Percolator.Core.Program"
 
 

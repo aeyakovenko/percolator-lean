@@ -29,7 +29,7 @@ def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SI
 accounts Accounts := dex, portfolio
 -- One attempted call: any chain, program id, signers and data. After the dex and the portfolio come the markets.
 svm_call Call (op : UInt8) accounts Accounts entry Program.entry opcode op
-  records dex : Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
+  records dex : Rec.Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
 variable {op : UInt8} (r : Call op)
