@@ -3,9 +3,9 @@
 109 tests in boring_tests.rs on core-landing. Nothing is deleted before the push of the switch.
 
 How this list was made: from the description at the top of each test, the names of its checks and the names of the promises.
-Compared with the tests since then: the 75 that go and do not load the Vault or the Oracle AMM. Of boring_27, boring_41 and companion_oracle_adapter_hybrid_horizon only the checks and the comments were read, not the setup between them. The 7 that stay as they are were only looked through. The 27 that load the Vault or the Oracle AMM have not been read: before a test there is deleted, compare it.
+Compared with the tests since then: the 75 that go and do not load the Vault or the Oracle AMM. Of boring_27, boring_41 and companion_oracle_adapter_hybrid_horizon only the checks and the comments were read, not the setup between them. The 7 that stay as they are were only looked through. The 27 that load the Vault or the Oracle AMM were read when those two programs left main (#409).
 
-Found by that reading: item 10 of #56 is back in the new Core (test 72). See the story a_broke_side_without_the_other.
+Found by that reading: item 10 of #56 was back in the new Core (test 72). Repaired by w185 (branch w185-exactcounts, `staysActive`). The story a_broke_side_without_the_other must then demand ACTIVE.
 
 Promises are named by their Lean names, from Core/Audit: "Portfolio.X" is in Portfolio.lean, "Withdraw.X" in WithdrawCollateral.lean,
 "PayIn.X" and "PotPayout.X" in the files of that name, "Price.X" and "WindDown.X" in Cranks.lean, "ClosePfl.X" and "CloseMkt.X" in
@@ -14,10 +14,9 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 
 | | tests |
 |---|---|
-| Go: a promise covers what they check | 38 |
+| Go: a promise covers what they check | 39 |
 | Something real stays: becomes a story or a spot check | 4 |
 | Go when the takeover stories run (Op 12, mode 1) | 7 |
-| Open, the user is asked: the test stays | 1 |
 | Insurance: a few spot checks stay, the rest goes when the new program is in | 10 |
 | Reward: the same | 5 |
 | EWMA oracle: the owner is wrepro | 3 |
@@ -25,7 +24,8 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | PropAmm | 2 |
 | Stay as they are, in a file of their own | 7 |
 | Old oracle adapter: go with it | 3 |
-| Load the Vault or the Oracle AMM: wait for the user | 27 |
+| Vault and Oracle AMM: 15 tests left main with the programs (#409) | 15 |
+| Loaded the Vault or the Oracle AMM for a part only: that part is gone, the rest stays until the switch | 12 |
 
 ## Go: a promise covers what they check
 
@@ -41,6 +41,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | boring_10_cross_margin_offset_and_profit_reuse | Portfolio.BooksOnlyTheResults; stories a_hedge_over_two_markets, an_unpaid_gain_opens_a_position |
 | boring_11_withdraw_margin_checks_and_freshness | Withdraw.OnlyIf; withdraw_tests; story a_price_in_the_same_slot |
 | boring_14_market_winddown_exit_and_tombstone | Resolve.*, ClaimCall.*, ClearPosition.*; story a_dead_price_ends_the_market |
+| boring_stale_sibling_gain_not_credited_342 | The user accepted the change: a gain that is booked counts for opening at an old price too. Trade.MoreNeedsAll |
 | boring_funded_sibling_gain_trade_credit_342 | Trade.MoreNeedsAll; story an_unpaid_gain_opens_a_position |
 | boring_16_audited_security_regressions | InitDex.Money (freeze authority), Portfolio.OnlyTheseCalls (refresh has no flag any more), Trade.NoHiddenLoss, Trade.TakerSignedMakerChose. Parts (d) and (g) belong to the insurance pool, part (b) to the PropAmm stories of Op 23 |
 | boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag | CreateMarket.Sound, Headline.LentInsuranceComesBack, PotPayout.Works, Resolve.Effect; story insurance_lends_to_a_winner. The pool part: Insurance.FairPrice |
@@ -64,7 +65,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl | Resolve.Effect; lending: story insurance_lends_to_a_winner |
 | boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy | ClearPosition.OnlyDeadOrWindingDown: only a settled position is closed, it never writes off. Op 12 settles all markets of the portfolio in one call. A gain that its losers have not paid does not count: the open question of one_side_of_a_hedge_before_the_loser_pays |
 | boring_62_post_adl_margin_accuracy_and_bleed_bound | Portfolio.OthersInTheMarket (CutTooFar), Portfolio.BooksOnlyTheResults |
-| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) NOT COVERED, item 10 of #56 is back: Portfolio.OthersInTheMarket allows it; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
+| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) repaired on w185-exactcounts; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
 | boring_80_two_bankrupt_legs_winddown_exit | Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions, also in a market that winds down); story two_broke_positions_in_one_call |
 | boring_95_op17_resolved_exit_game_contention | ClaimCall.Works, PaidOnce, KeepsCovered; story a_shortfall_is_shared |
 | boring_96_issue192_cap0_dust_clear_at_max_oi | ClearPosition.OnlyDeadOrWindingDown, ItWorks |
@@ -81,10 +82,10 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #265 | one side of a healthy hedge was taken over | NOT YET: takeover story, tests 4 and 5 of tests-at-the-switch.md. Its second half too: a gain at an old price does not hold a takeover off |
 | #336 | others paid for a loss that the owner's gains cover | story one_side_of_a_hedge. If the losers have not paid yet, it still happens: record one_side_of_a_hedge_before_the_loser_pays, the user decides. "Taken over in time" is NOT YET: takeover story |
 | #338 | the healthy side of a hedge was taken over | NOT YET: takeover story, the healthy side is refused and the losing side is taken |
-| #342 | a gain that the losers have paid in did not count for opening | story an_unpaid_gain_opens_a_position; Trade.MoreNeedsAll. The part with the old price is open, its test stays |
+| #342 | a gain that the losers have paid in did not count for opening | story an_unpaid_gain_opens_a_position; Trade.MoreNeedsAll. With an old price it counts too: the user accepted that |
 | #366 | a bad market took margin of an honest one | story a_bad_market_stays_alone; Portfolio.LocksAreSeparate, Portfolio.HealthyKeepsItsLock |
 | #56, item 9 | money was withdrawn against an initial margin that was too low | sentence Withdraw.OnlyIf (`Settled` compares both margins); no story |
-| #56, item 10 | closing a dead position ended a healthy market | IT IS BACK. The record a_broke_side_without_the_other fails when it is repaired, and then demands ACTIVE |
+| #56, item 10 | closing a dead position ended a healthy market | repaired on w185-exactcounts (4556aee3); story a_broke_side_without_the_other demands ACTIVE |
 | #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; NOT YET: story of Op 23 |
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
 | #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; NOT YET: a story, see "Still needed" |
@@ -119,7 +120,7 @@ Parts of the tests that were read, and of the real bugs, that no proved promise 
 
 | part | from test | waits for |
 |---|---|---|
-| a position worth nothing does not end a market with money in the buffer | 72 (B) | the decision about Portfolio.OthersInTheMarket |
+| a position worth nothing does not end a market with money in the buffer | 72 (B) | w185-exactcounts in core-landing, with the story turned round |
 | what the matcher is told: an old price, a cut side | 72 (C) | Op 23 |
 | the exit far from the mark through a limit order | 25 | Op 23 |
 | full close against dust of the other trader, and that trader opens again after Op 13 | 97 | the real row of Op 11 |
@@ -130,7 +131,7 @@ Parts of the tests that were read, and of the real bugs, that no proved promise 
 | all sentences of Trade | 02 to 07, 10, 16, 18, 20, 23, 30, 38, 53, 97 | the proofs of text v10 on the real row |
 | one chain through the real Core: pay into the pool, request, wait, take out, paid by the pool's address, for both kinds of pool | 13, 32, 68 | the new insurance program |
 | a sentence that an allowed InitPool succeeds (only "creates" and "refuses" exist) | 60 | w272 |
-| a terminal market from its first price to the paid winner, through the real EWMA oracle | 41 | branch ewma-init |
+| a terminal market from its first price to the paid winner, through the real EWMA oracle | 41 | wrepro writes the story after the takeover spike |
 | pay in, buy from one book, sell to another, take out, in one transaction | 19 | Op 23, branch propamm |
 
 The three tests in insurance_runtime_tests.rs run on the old Core, because the insurance program still reads the old records. They move to the new Core together with insurance_deposit_tests.rs.
@@ -158,12 +159,6 @@ main yet, so no promise is named for that part. The other parts are covered.
 | boring_101_issue265_cross_portfolio_liquidation_health | refused with 116 if the whole portfolio covers its margins; a gain at an old price does not hold it off; allowed if the whole does not cover them (tests 4, 5 of tests-at-the-switch.md) | - |
 | boring_102_issue336_near_bankrupt_leg_is_taken_over_in_time | taken in time: the buffer pays nothing and the lock of the other position stays. CHANGED: the limit is three fifths of the margin, it was half | nobody came in time, the buffer pays only what is missing: Portfolio.MarketMoney, Portfolio.HealthyKeepsItsLock |
 | boring_103_issue338_rejects_healthy_hedge_takeover | the healthy side is refused with 116, the losing side is taken | - |
-
-## Open, the user is asked: the test stays
-
-| test | why |
-|---|---|
-| boring_stale_sibling_gain_not_credited_342 | does a gain count for opening if its market's price is old? The old Core says no (`creditedLegPnl_stale`), the text v10 (credit) says yes |
 
 ## Insurance: a few spot checks stay, the rest goes when the new program is in
 
@@ -194,8 +189,8 @@ main yet, so no promise is named for that part. The other parts are covered.
 
 | test | covered by, or what stays |
 |---|---|
-| boring_41_ewma_oracle_after_hours_and_terminal_resolution | EwmaInit.WhoCan, Band, FeeBudget; EwmaOracle.EwmaUnknownOpRejects; EwmaCrank.UsableQuoteStepsToFeed, FeedDownDriftsWithPremium, SettlingStepsToSettledPrice; EwmaCrankProgram.CrankProgram (only a live or a settling oracle is cranked); EwmaSettle.Allowed, EwmaLatch.SettlePriceIsFinal. The chain to the paid winner: see "Still needed" |
-| boring_89_ewma_oracle_after_hours_band | EwmaInit.Band; at the edge the crank is refused: EwmaCrank.FeedDownNeverRepeatsThePrice; the price in the band: FeedDownDriftsWithPremium; the feed is back: UsableQuoteStepsToFeed |
+| boring_41_ewma_oracle_after_hours_and_terminal_resolution | EwmaInit.WhoCan (its iff holds Band and FeeBudget; that a signed stranger is refused as authority follows from it too, the authority is the canonical address); EwmaOracle.EwmaUnknownOpRejects; EwmaCrank.UsableQuoteStepsToFeed, FeedDownDriftsWithPremium, SettlingStepsToSettledPrice; EwmaCrankProgram.CrankProgram (only a live or a settling oracle is cranked); EwmaSettle.Allowed, EwmaLatch.SettlePriceIsFinal. The chain to the paid winner: see "Still needed" |
+| boring_89_ewma_oracle_after_hours_band | EwmaInit.WhoCan (Band); at the edge the crank is refused: EwmaCrank.FeedDownNeverRepeatsThePrice; the price in the band: FeedDownDriftsWithPremium; the feed is back: UsableQuoteStepsToFeed |
 | boring_76_after_hours_premium_and_empty_quote_guard | EwmaCrank.FeedDownNeverRepeatsThePrice, FeedDownDriftsWithPremium, UsableQuoteStepsToFeed; the premium fades: Price.Effect; a trade moves it, a closing trade does not: Trade.PremiumMoves |
 
 ## Limit orders: the owner is wrecord
@@ -232,37 +227,30 @@ main yet, so no promise is named for that part. The other parts are covered.
 | boring_56_issue25_oracle_adapter_funding_gate_and_clamp | AdapterCrank.Steps (`funding`: nothing without a funding setting, otherwise the least of three limits) |
 | companion_oracle_adapter_hybrid_horizon | AdapterInit.OnlyIf (`pinned`), AdapterCrank.NotBeforeFirstPublication, AdapterCrank.PriceSource (`Base`: the horizon), AdapterRecord.MovesOnce, OlderChangesNothing; WindDown.Allowed |
 
-## Load the Vault or the Oracle AMM: wait for the user
+## Left main with the Vault and the Oracle AMM (#409)
 
-| test | covered by, or what stays |
-|---|---|
-| boring_26_percolator_product_ux_outage_matrix | - |
-| boring_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit | - |
-| boring_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault | its Core part: story a_price_in_the_same_slot, Resolve.Effect |
-| boring_31_oracle_amm_lof_hardening | - |
-| boring_33_issue121_pv_symmetric_nav_no_newcomer_loss | - |
-| boring_34_btc_eth_multi_market_oracle_amm_vault_and_bounty_invariants | - |
-| boring_35_ev_plus_glft_cross_beta_vpin_and_quad_impact | - |
-| boring_39_bounty5_dumb_operator_isolation | - |
-| boring_40_issue13_and_full_audit_regressions | - |
-| boring_42_issue14_oracle_amm_non_reducing_clamp_fail_closed | - |
-| boring_43_clean_room_defensive_audit_regressions | its Core part: Trade.OthersKeepTheirs |
-| boring_47_change2_buffer_absorbs_bad_debt_and_keeps_trading | its Core part: Portfolio.MarketMoney, Portfolio.OthersInTheMarket; story the_buffer_pays |
-| boring_54_amm_open_cap_decoupled_and_unbanded_reduce_only | - |
-| boring_58_issue30_oracle_amm_rejects_attacker_portfolio_op22 | - |
-| companion_vault_fresh_receipt_signer | - |
-| boring_63_overnight_audit_pdd_regressions | - |
-| boring_64_companion_pdd_regressions | - |
-| boring_66_companion_grok_f3_f6_f7_f8_regressions | - |
-| boring_69_vault_amm_cooldown_and_reward_counters | - |
-| boring_96_vault_dust_pending_permissionless_settle_reopens_amm | - |
-| boring_97_vault_top_up_and_requeue_cannot_pin_amm_exit | - |
-| boring_104_issue378_armed_snapshot_cannot_shrink_to_dust | - |
-| boring_74_vault_amm_52_56_fixes | - |
-| test_92_issue113_vault_withdraw_spot_safety | - |
-| boring_87_instant_vault_ramp_deposit_blocked | - |
-| boring_90_vault_ins_issue98_regressions | its pool part: InsuranceDeposit, InsuranceClose |
-| boring_93_token2022_kyc_stable_collateral | Token-2022 is refused by the new programs |
+Only about those two programs; the tests are on the branch vault-oracleamm-archive: boring_31, 33, 34, 35, 42, 54, 58, 69, 74, 87, 96, 97, 104,
+companion_vault_fresh_receipt_signer, test_92. Two of them touched something else: 34 (7d) a pool exit with open positions, still in boring_32;
+54 (1) that Core tells the matcher `im - mm` as the open cap: Trade.AskedOnce, to be seen in the stories of Op 23.
+
+## Used the Vault or the Oracle AMM for a part: the rest is on main until the switch
+
+| test | what is left in it | covered by, or what waits |
+|---|---|---|
+| boring_26 | five cells: a hedge through an outage, a broken side, a price that stays away | stories five_moves_without_a_keeper, a_dead_price_ends_the_market, the_buffer_pays |
+| boring_28 | a price in the past, one broke side of a hedge, reward after a closed market, principal out | Price.Allowed, Portfolio.ClosesExactlyTheBroke, Withdraw.Allowed; reward: StartEpoch |
+| boring_29 | trades and resolves in the slot of a price | story a_price_in_the_same_slot, Resolve.Effect |
+| boring_39 | removed ops give 123, InitAdapter and InitReward need the new account's signature, hostile Token-2022 mints | InitReward.WhoCan, AdapterInit.WhoCan; unknown ops: the table of Core |
+| boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign | the new adapter; SubmitBid.WhoCan |
+| boring_43 | (1) dust does not dilute, (3) the epoch's pot at most doubles, (4) a limit book of somebody else | (1) Trade.OthersKeepTheirs; (3) StartEpoch.Effect; (4) LimitBook.OnlyIf |
+| boring_47 | the buffer pays and the market goes on | Portfolio.MarketMoney, Portfolio.OthersInTheMarket; story the_buffer_pays |
+| boring_63 | the pool's cooldown to the slot, a zero feed id | InsuranceDeposit, InsuranceWithdraw; AdapterInit.WhoCan |
+| boring_64 | a dead feed does not renew the oracle's age | EwmaCrank.FeedDownNeverRepeatsThePrice |
+| boring_66 | trailing orders need an active market, the feed's age is capped, the epoch's cap | LimitBook.Works, AdapterInit.WhoCan, StartEpoch.NumbersInRange |
+| boring_90 | the pool's rent, short data of a deposit, a market number that changed | InsuranceDeposit.RightMarket, InsuranceClose, InitPool |
+| boring_93 | a whole life with a KYC Token-2022 coin | goes at the switch: the new programs take classic SPL only |
+
+Before the deletion at the switch: check the reward, adapter and pool names in this table against the programs that are in by then.
 
 ## The story in main() (17 suites, about 4,000 lines)
 
@@ -275,15 +263,15 @@ main yet, so no promise is named for that part. The other parts are covered.
 | 6 wind-down | story a_dead_price_ends_the_market; ClosePfl, CloseMkt |
 | 7 composability | Trade.OnlyWhatFits, marginFor (least margin), PotPayout |
 | 8 random steps | open: a random walk over the new World, checked with World::check after each step, would be worth keeping |
-| 9 Vault, adapter, reward through CPI | waits for the user (Vault); Reward keeps its spot checks |
+| 9 adapter, reward through CPI | Reward keeps its spot checks |
 | 10 liquidation | takeover stories |
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
 | 12 list of the boring tests | goes |
 | 13 reward with eight markets | Reward spot checks |
 | 14 PropAmm, evil_matcher.so | stories of Op 23; Trade.OnlyGoodAnswers. evil_matcher.so stays as it is |
-| 15 flip, Vault | Trade.PositionsMove; the Vault part waits for the user |
+| 15 flip | Trade.PositionsMove |
 | 16 red team | Portfolio, Trade; to be compared case by case |
-| 17 repeated accounts, random steps over all programs | repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
+| 17 repeated accounts, random steps over all programs | the fuzzer trades with a maker behind PropAmm since #409. Repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
 
 ## Also
 
