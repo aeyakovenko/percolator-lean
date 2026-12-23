@@ -3,12 +3,14 @@ import Percolator.Core.Impl.TradeRecords
 /-!
 # Op 11: a trade between two signers
 
-A buyer and a seller trade in up to 8 markets at once, at sizes and prices that both signed. It is Op 23
-(`TradeWithMatcher`) without a matcher and without a request: the sizes and prices are in the instruction data.
+A buyer and a seller trade at sizes and prices that both signed. It is Op 23 (`TradeWithMatcher`) without a matcher
+and without a request: the sizes and prices are in the instruction data. Each holds at most 8 positions, so one call
+gives each of them at most 8 markets with a position; all markets of both are passed, up to 16
+(`MAX_PASSED_MARKETS`).
 
 Accounts: the dex, the buyer's portfolio, the seller's portfolio, the buyer (signs), the seller (signs), then the
 markets in ascending order of their numbers. Passed are all markets that are traded or in which either holds a
-position. Data: `[11, markets]`, then per passed market `[buyer only reduces, seller only reduces, quantity, price]`.
+position. Data: `[11]`, then per passed market `[buyer only reduces, seller only reduces, quantity, price]` (18 bytes).
 Quantity 0: the market is only looked at. Price 0: the mark.
 
 The call runs in this order.
@@ -18,7 +20,7 @@ The call runs in this order.
    lack a young price is noted.
 3. Second pass, over the traded markets: the checks of the order, then the fill (`fillCalc`, by `TradeFill.fill`).
 4. At the end, as in Op 23 (`TradeRecords.atEnd`): each side's free money is settled, locks are filled up, and each
-   side is checked once.
+   side is checked once. Who needs initial margin needs a young price in every active market of theirs.
 
 "Taker" and "maker" in the shared parts are here the buyer and the seller.
 -/
@@ -36,12 +38,17 @@ structure Order where
   (buyerOnly sellerOnly : UInt8)
   (qty price : UInt64)
 
+/-! One market's 18 bytes of the instruction data; the quantity and the price are at `LegAt`. -/
+abbrev OrderAt.buyerOnly : UInt64 := 0
+abbrev OrderAt.sellerOnly : UInt64 := 1
+
 def order : View 18 Order := do
-  return ⟨← View.u8 0, ← View.u8 1, ← View.u64 2, ← View.u64 10⟩
+  return ⟨← View.u8 OrderAt.buyerOnly, ← View.u8 OrderAt.sellerOnly, ← View.u64 LegAt.qty, ← View.u64 LegAt.price⟩
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 5 2 96 424 18 Read MarketAsk Position Order where
+def reads : Reads 5 1 96 424 18 Read MarketAsk Position Order where
+  max := MAX_PASSED_MARKETS
   specs := [(0, dexSpec), (1, portfolioSpec), (2, portfolioSpec)]
   distinct := [(1, 2)]
   read := do
@@ -60,7 +67,7 @@ def reads : Reads 5 2 96 424 18 Read MarketAsk Position Order where
   maker := holdings 2
   row := marketAsk
   position := position
-  legFirst := 2
+  legFirst := 1
   leg := order
   size o := o.qty
 
@@ -83,7 +90,7 @@ market gets its credit after the fill. -/
   else return (counts, credT, credM)
 
 /-- Nothing is asked and no one is called. -/
-def asks : Asks 5 2 0 Read MarketAsk Position Order Unit Unit St Unit where
+def asks : Asks 5 1 0 Read MarketAsk Position Order Unit Unit St Unit where
   start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
   look s a o m p q := do
     let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
@@ -104,9 +111,10 @@ def asks : Asks 5 2 0 Read MarketAsk Position Order Unit Unit St Unit where
 /-! ### The second pass: one traded market -/
 
 /-- The checks of one order and the fill. `x` is the buyer's position, `y` the seller's. "Only reduces": that side holds
-the whole quantity on the other side. Unless both only close, an active market needs a young price. -/
-@[inline] def fillCalc (slot lastSlot maxStale buyerOnly sellerOnly size price : UInt64) (w : TradeRecords.Market)
-    (x y : Position) : Scalar Filled := do
+the whole quantity on the other side. That an active market needs a young price, unless both only close, is checked at
+the end: who opens or takes over contracts needs initial margin, and then every market of theirs needs a young price. -/
+@[inline] def fillCalc (buyerOnly sellerOnly size price : UInt64) (w : TradeRecords.Market) (x y : Position) :
+    Scalar Filled := do
   let t := termsOf w
   let m := bookOf w
   Scalar.require (t.mark != 0 && ((w.word0 >>> 32) &&& 0xFF) ≤ 1) Err.invalidAccountData
@@ -115,27 +123,16 @@ the whole quantity on the other side. Unless both only close, an active market n
   let heldLong ← TradeFill.worth m.long y.long
   Scalar.require (buyerOnly == 0 || size ≤ heldShort) Err.invalidArgument
   Scalar.require (sellerOnly == 0 || size ≤ heldLong) Err.invalidArgument
-  let closes := Settle.least size (Settle.least heldShort heldLong)
-  let young := Portfolio.young t.mark slot lastSlot maxStale
-  Scalar.require (size ≤ closes || !t.active || young) PErr.oracleStale
   let (m, (a, n), (b, k)) ← TradeFill.fill t ⟨size, price⟩ m x y
   let creditA ← Settle.credit t.toTerms m.pool a.unpaid
   let creditB ← Settle.credit t.toTerms m.pool b.unpaid
   return ⟨m, a, b, n, k, creditA, creditB⟩
 
-/-- The two slots of a market that the check of its price's age reads. -/
-structure Aged where
-  (market : TradeRecords.Market) (lastSlot maxStale : UInt64)
+def stepCalc (s : St) (o : Order) (w : TradeRecords.Market) (x y : Position) : Scalar Stepped := do
+  tally s (← fillCalc o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price w x y)
 
-def aged : View 424 Aged := do
-  return ⟨← TradeRecords.market, ← View.u64 Rec.Market.lastOracleSlotOff, ← View.u64 Rec.Market.maxStalenessOff⟩
-
-def stepCalc (s : St) (o : Order) (w : Aged) (x y : Position) : Scalar Stepped := do
-  tally s
-    (← fillCalc s.slot w.lastSlot w.maxStale o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price w.market x y)
-
-def perAnswer : PerAnswer 96 424 Aged Position Order Unit Unit St Stepped where
-  row := aged
+def perAnswer : PerAnswer 96 424 TradeRecords.Market Position Order Unit Unit St Stepped where
+  row := TradeRecords.market
   position := position
   step s _ o _ w x y := stepCalc s o w x y
   next v := v.next
@@ -144,8 +141,8 @@ def perAnswer : PerAnswer 96 424 Aged Position Order Unit Unit St Stepped where
   makerWords v := positionWords v.filled.b
 
 /-- The whole operation. -/
-def call : OfferCall 5 2 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped Top Sums Held Aged
-    Position :=
+def call : OfferCall 5 1 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped Top Sums Held
+    TradeRecords.Market Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 
 end Percolator.Core.Impl.Trade
