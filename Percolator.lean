@@ -314,6 +314,8 @@ import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
+import Percolator.Core.Proofs.CoveredTrade
+import Percolator.Core.Proofs.TradeAttempts
 import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
@@ -363,6 +365,10 @@ import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TakeoverSeen
 import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverDirect
+import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TakeoverCallWorks
 import Percolator.Core.Proofs.TakeoverFilled
 import Percolator.Core.Proofs.TakeoverFine
 import Percolator.Core.Proofs.TakeoverHeadline
