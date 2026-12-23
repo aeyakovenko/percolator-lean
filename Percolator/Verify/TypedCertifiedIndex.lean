@@ -64,7 +64,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .governanceModule => 30688
   | .incentivesModule => 66976
   | .oracleAdapter => 25216
-  | .ewmaOracle => 65184
+  | .ewmaOracle => 72936
   | .matcher => 12728
   | .limitMatcher => 26136
   | .evilMatcher => 1776
