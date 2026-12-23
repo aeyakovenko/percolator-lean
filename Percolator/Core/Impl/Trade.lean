@@ -10,7 +10,7 @@ gives each of them at most 8 markets with a position; all markets of both are pa
 
 Accounts: the dex, the buyer's portfolio, the seller's portfolio, the buyer (signs), the seller (signs), then the
 markets in ascending order of their numbers. Passed are all markets that are traded or in which either holds a
-position. Data: `[11, markets]`, then per passed market `[buyer only reduces, seller only reduces, quantity, price]`.
+position. Data: `[11]`, then per passed market `[buyer only reduces, seller only reduces, quantity, price]` (18 bytes).
 Quantity 0: the market is only looked at. Price 0: the mark.
 
 The call runs in this order.
@@ -47,7 +47,7 @@ def order : View 18 Order := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 5 2 96 424 18 Read MarketAsk Position Order where
+def reads : Reads 5 1 96 424 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
   specs := [(0, dexSpec), (1, portfolioSpec), (2, portfolioSpec)]
   distinct := [(1, 2)]
@@ -67,7 +67,7 @@ def reads : Reads 5 2 96 424 18 Read MarketAsk Position Order where
   maker := holdings 2
   row := marketAsk
   position := position
-  legFirst := 2
+  legFirst := 1
   leg := order
   size o := o.qty
 
@@ -90,7 +90,7 @@ market gets its credit after the fill. -/
   else return (counts, credT, credM)
 
 /-- Nothing is asked and no one is called. -/
-def asks : Asks 5 2 0 Read MarketAsk Position Order Unit Unit St Unit where
+def asks : Asks 5 1 0 Read MarketAsk Position Order Unit Unit St Unit where
   start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
   look s a o m p q := do
     let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
@@ -141,7 +141,7 @@ def perAnswer : PerAnswer 96 424 TradeRecords.Market Position Order Unit Unit St
   makerWords v := positionWords v.filled.b
 
 /-- The whole operation. -/
-def call : OfferCall 5 2 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped Top Sums Held
+def call : OfferCall 5 1 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped Top Sums Held
     TradeRecords.Market Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

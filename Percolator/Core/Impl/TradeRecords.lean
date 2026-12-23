@@ -7,10 +7,8 @@ import LeanSVM.Verify.PassedWalkCommand
 /-!
 # What the two trades share
 
-Op 11 (`Trade`) and Op 23 (`TradeWithMatcher`) differ in who decides price and size. They read the same records,
-  check
-positions in the same way,
-  add up the fills in the same sums and end alike (`atEnd`). "Taker" and "maker" are in Op 11
+Op 11 (`Trade`) and Op 23 (`TradeWithMatcher`) differ in who decides price and size. They read the same records, check
+positions in the same way, add up the fills in the same sums and end alike (`atEnd`). "Taker" and "maker" are in Op 11
 the buyer and the seller.
 -/
 set_option autoImplicit false
@@ -39,8 +37,7 @@ abbrev LegAt.price : UInt64 := 10
 structure Read where
   (capT capM seq : UInt64)
 
-/-- The sums over the traded markets, `T` for the taker and `M` for the maker: debts, freed money,
-  gains and payments
+/-- The sums over the traded markets, `T` for the taker and `M` for the maker: debts, freed money, gains and payments
 (see `TradeFill.Tally`), and what the unpaid gains count as margin. -/
 structure St where
   (dT fT gT pT : UInt64)
@@ -243,8 +240,7 @@ def topUp : TopUp 96 St Held Top where
 @[inline] def check (need gets pays stale free locked allMm allIm credit : UInt64) : Scalar Unit :=
   TradeFill.Purse.check ⟨free, locked, allMm, allIm, ⟨0, 0, gets, pays, need != 0⟩⟩ (stale == 0) credit
 
-/-- Both sides are settled, the locks are filled up, both are checked,
-  and the header of each portfolio gets its free
+/-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
 def atEnd : AtEnd 96 Read Held Unit St Top Sums where
   settle s a _ := do
