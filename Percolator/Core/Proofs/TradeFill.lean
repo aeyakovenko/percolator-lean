@@ -64,28 +64,6 @@ theorem place_ok {t : Terms} {b : Book} {lock money unpaid long short : UInt64} 
   have s := sub_toNat (a := money) (b := Impl.Settle.least (Impl.Settle.least lock money) y.mm) (by omega)
   exact ⟨⟨rfl, rfl⟩, rfl, rfl, mm, im, by dsimp only; omega, by dsimp only; omega⟩
 
-/-- What the mode allows, in contracts (7). -/
-def ModeIsKept (mode qty short long : UInt64) : Prop :=
-  mode ≤ 4 ∧ (mode = 0 → short = 0 ∧ long = 0) ∧ (mode = 1 → qty ≤ short ∧ qty ≤ long) ∧
-  (mode = 2 → short = 0 ∧ qty ≤ long) ∧ (mode = 3 → qty ≤ short ∧ long = 0)
-
-theorem allowed_iff (mode qty short long : UInt64) :
-    allowed mode qty short long = true ↔ ModeIsKept mode qty short long := by
-  unfold allowed ModeIsKept
-  have cases_ : mode ≤ 4 ↔ mode = 0 ∨ mode = 1 ∨ mode = 2 ∨ mode = 3 ∨ mode = 4 := by
-    simp only [UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, UInt64.reduceToNat]
-    omega
-  constructor
-  · intro h
-    have le : mode ≤ 4 := by
-      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj,
-        UInt64.reduceToNat] at h ⊢
-      omega
-    refine ⟨le, ?_⟩
-    rcases cases_.mp le with rfl | rfl | rfl | rfl | rfl <;> simp_all
-  · rintro ⟨le, h0, h1, h2, h3⟩
-    rcases cases_.mp le with rfl | rfl | rfl | rfl | rfl <;> simp_all
-
 /-- If not both only close, somebody opens or takes over. -/
 theorem somebody_adds {qty short long : UInt64} (h : (split qty short long).closes ≠ qty) :
     (split qty short long).charged true ≠ 0 ∨ (split qty short long).charged false ≠ 0 := by
@@ -123,7 +101,7 @@ structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (t
     heldShort.toNat = TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat ∧
     heldLong.toNat = TradeSides.worth m.long.units.toNat m.long.contracts.toNat b.long.toNat ∧
     -- 7
-    0 < o.qty ∧ ModeIsKept o.mode o.qty heldShort heldLong ∧
+    0 < o.qty ∧
     -- 6: unless both only close, the price is near the mark
     (s.closes = o.qty ∨ ¬ Far t price) ∧
     -- 11: opening needs an active market. Unless both only close, somebody adds contracts (and `check` asks him)
@@ -157,7 +135,7 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     ⟨a1, fa⟩, h18, ⟨b1, fb⟩, h19, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl⟩ := h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, allowed_iff] at h3 h5 h6 h14
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h3 h5 h6 h14
   have whole := (split_ok o.qty heldShort heldLong).2.2
   have far : decide (maxGap < Impl.Settle.excess (pick o.price o.price t.mark) t.mark +
       Impl.Settle.excess t.mark (pick o.price o.price t.mark)) = decide (Far t (pick o.price o.price t.mark)) := by
@@ -165,7 +143,7 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     rw [UInt64.lt_iff_toNat_lt, TradeStep.gap_eq, (bpsFloor_exact h4).2.1]
     rfl
   rw [far] at h5
-  refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3.1, h3.2,
+  refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3,
     ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, rfl, ?_, place_ok h18, place_ok h19, rfl, rfl, ?_, rfl, rfl, ?_⟩
   · exact h5.imp_right fun near => of_decide_eq_false (by simpa using near)
   · refine Classical.byCases .inl fun open_ => .inr ?_

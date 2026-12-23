@@ -25,7 +25,7 @@ open Percolator.Core.Impl.TradeBook (bookBoth)
 
 /-- What the traders agreed on. Price 0 means the mark price. -/
 structure Order where
-  (mode qty price : UInt64)
+  (qty price : UInt64)
 
 /-- Numbers of the market that a fill changes. `openLegs` counts the positions with units. -/
 structure Book where
@@ -62,13 +62,6 @@ structure Purse where
 @[inline] def worth (s : Side) (units : UInt64) : Scalar UInt64 :=
   Scalar.ite (s.units ≤ s.contracts) (Scalar.pure units) (mulDivFloor units s.contracts s.units)
 
-/-- 0: both open. 1: both reduce. 2: the seller hands over a long. 3: the buyer hands over a short. 4: anything.
-    The buyer is `short` contracts short and the seller `long` contracts long. -/
-@[inline] def allowed (mode qty short long : UInt64) : Bool :=
-  mode = 4 || (mode ≤ 3 &&
-    (if mode = 1 || mode = 3 then qty ≤ short else short = 0) &&
-    (if mode = 1 || mode = 2 then qty ≤ long else long = 0))
-
 /-- The position after the fill, with `long` or `short` units. `money` is what is left of its lock, and the gain that
     the market paid. As much of the lock stays as the maintenance margin needs; the second result is the rest. -/
 @[inline] def place (t : Terms) (b : Book) (lock money unpaid long short : UInt64) :
@@ -85,7 +78,7 @@ structure Purse where
   let price := pick o.price o.price t.mark
   let heldShort ← worth m.short a.short
   let heldLong ← worth m.long b.long
-  Scalar.require (0 < o.qty && allowed o.mode o.qty heldShort heldLong) PErr.invalidParams
+  Scalar.require (0 < o.qty) PErr.invalidParams
   let s := split o.qty heldShort heldLong
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
   let far : Bool := maxGap < excess price t.mark + excess t.mark price

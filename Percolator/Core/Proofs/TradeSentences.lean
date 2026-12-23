@@ -47,7 +47,7 @@ theorem topped {α : Type} {p : Purse} {l : List Position} (short : ∀ x ∈ l,
 /-- What the calculation did in the market of fill `f`, and where it stands afterwards. -/
 structure Filled (d : Deal) (f : Fill) (m' : Book) (a' b' : Position) (ta tb : Tally) (lockB lockS : UInt64) :
     Prop where
-  run : (fill (termsOf (f.m d.before)) ⟨4, UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
+  run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
     (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))
   market : marketAt d.after f.market = marketWith (f.m d.before) m'
   buyer : Stored d.after f.buyer f.market (f.m d.before).marketId { a' with lock := lockB }
@@ -419,7 +419,7 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have price : (UInt64.ofNat f.price).toNat = f.price := by
     rw [UInt64.toNat_ofNat']
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt header.sizes.2 maxPrice)
-  obtain ⟨short, long, hs, hl, pos, -, near, active, limits⟩ := Proofs.TradeEffects.fill_fits fd.run
+  obtain ⟨short, long, hs, hl, pos, near, active, limits⟩ := Proofs.TradeEffects.fill_fits fd.run
   dsimp only at near active limits pos
   have so := sound done sane mem
   have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
