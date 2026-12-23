@@ -105,7 +105,8 @@ theorem Real.size (r : Real c pid dex f) :
   change _ = (((buyerHas c f).long.toNat : Int) - (buyerHas c f).short.toNat + f.qty).natAbs ∧
     _ = (((sellerHas c f).long.toNat : Int) - (sellerHas c f).short.toNat + -f.qty).natAbs
   unfold sizeA sizeB
-  change ((buyerHas c f).long + (parts c f).charged true + ((buyerHas c f).short - (parts c f).takenOff true)).toNat = _ ∧
+  change ((buyerHas c f).long + (parts c f).charged true +
+      ((buyerHas c f).short - (parts c f).takenOff true)).toNat = _ ∧
     ((sellerHas c f).long - (parts c f).takenOff false + ((sellerHas c f).short + (parts c f).charged false)).toNat = _
   change (parts c f).closes.toNat = _ at h1
   change (parts c f).over.toNat = min (_ - (parts c f).closes.toNat) (_ - (parts c f).closes.toNat) at h2

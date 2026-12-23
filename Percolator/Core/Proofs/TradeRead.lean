@@ -91,7 +91,7 @@ theorem leg_kind (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (k : Pu
 theorem one_side (l : Rec.Leg) : (holding l).long = 0 ∨ (holding l).short = 0 := by
   unfold holding
   by_cases h : l.side = SIDE_LONG
-  · exact .inr (ite_eq_right (by rw [h]; decide))
+  · exact .inr (ite_eq_right (h ▸ by decide))
   · exact .inl (ite_eq_right h)
 
 theorem units_eq (l : Rec.Leg) :
@@ -99,13 +99,21 @@ theorem units_eq (l : Rec.Leg) :
   unfold units holding
   constructor
   · dsimp only
-    split <;> rfl
+    split
+    · rfl
+    · rfl
   · dsimp only
-    split <;> rfl
+    split
+    · rfl
+    · rfl
 
 /-- What two different traders hold in a market is part of what the market counts. -/
-theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c pid dex a) (isB : PortfolioOf c pid dex b)
-    (two : a ≠ b) (isM : MarketOf c pid dex k) : let x := legAt c a k; let y := legAt c b k; let m := marketAt c k
+theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c pid dex a)
+    (isB : PortfolioOf c pid dex b)
+    (two : a ≠ b) (isM : MarketOf c pid dex k) :
+    let x := legAt c a k
+    let y := legAt c b k
+    let m := marketAt c k
     (holding x).long.toNat + (holding y).long.toNat ≤ m.rawBasisLong.toNat ∧
     (holding x).short.toNat + (holding y).short.toNat ≤ m.rawBasisShort.toNat ∧
     x.posPnl.toNat + y.posPnl.toNat ≤ m.totalPosPnl.toNat ∧
@@ -121,7 +129,8 @@ theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c p
   exact ⟨h1, h2, h3, h4⟩
 
 theorem position_eq (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
-    (uncut : (marketAt c k).oiLong = (marketAt c k).rawBasisLong ∧ (marketAt c k).oiShort = (marketAt c k).rawBasisShort) :
+    (uncut : (marketAt c k).oiLong = (marketAt c k).rawBasisLong ∧
+      (marketAt c k).oiShort = (marketAt c k).rawBasisShort) :
     position c p k = (holding (legAt c p k)).long.toNat - ((holding (legAt c p k)).short.toNat : Int) := by
   unfold position
   rw [legs_int sane isP k _ (by rfl)]
@@ -134,7 +143,7 @@ theorem position_eq (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
   rw [whole]
   unfold holding
   by_cases h : l.side = SIDE_LONG
-  · have n : ¬ l.side = SIDE_SHORT := by rw [h]; decide
+  · have n : ¬ l.side = SIDE_SHORT := h ▸ by decide
     simp only [h, ite_true]
     rw [ite_eq_right (by decide)]
     simp

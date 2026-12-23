@@ -114,20 +114,22 @@ theorem Real.adds (r : Real c pid dex f) : ((parts c f).charged true).toNat = f.
   rw [takes]
   by_cases h : f.bothClose c < (position c f.seller f.market).toNat
   · simp only [h, decide_true, no, ite_true, Bool.false_eq_true, ite_false, eq_iff_iff, iff_true, UInt64.add_zero]
-    exact ⟨by rw [add_toNat (by omega)]; omega, by omega⟩
+    have both := add_toNat (a := (parts c f).opens) (b := (parts c f).over) (by omega)
+    exact ⟨by omega, by omega⟩
   · simp only [h, decide_false, no, ite_true, Bool.false_eq_true, ite_false, eq_iff_iff, iff_false, not_true,
       not_false_eq_true, Bool.true_eq_false, UInt64.add_zero]
-    exact ⟨by omega, by rw [add_toNat (by omega)]; omega⟩
+    have both := add_toNat (a := (parts c f).opens) (b := (parts c f).over) (by omega)
+    exact ⟨by omega, by omega⟩
 
 theorem Real.price_eq (r : Real c pid dex f) :
     (priceOf c f).toNat = if f.price = 0 then f.mark c else f.price := by
   have p : (orderOf f).price.toNat = f.price := ofNat_toNat r.price
   unfold priceOf pick
   by_cases h : f.price = 0
-  · have e : (orderOf f).price = 0 := UInt64.toNat_inj.mp (by rw [p, h]; rfl)
+  · have e : (orderOf f).price = 0 := UInt64.toNat_inj.mp (p.trans h)
     rw [ite_eq_left h, e]
     rfl
-  · have e : ¬ (orderOf f).price = 0 := fun e => h (by rw [← p, e]; rfl)
+  · have e : ¬ (orderOf f).price = 0 := fun e => h (p.symm.trans (congrArg UInt64.toNat e))
     rw [ite_eq_right h, ite_eq_left (by simpa using e), p]
 
 theorem Real.diff (r : Real c pid dex f) :
@@ -191,7 +193,7 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
     rw [Int.natCast_zero, Int.zero_mul, Int.zero_ediv]
     change max _ (min _ (2 ^ 64 - 1 - ((max pool.owed.toNat l.posPnl.toNat : Nat) : Int))) = _
     omega
-  · have some : ¬ l.rawBasis = 0 := fun h => absurd (zero.mpr h) (by rw [s]; decide)
+  · have some : ¬ l.rawBasis = 0 := fun h => absurd (zero.mpr h) (s ▸ by decide)
     have k : pick (holding l).long (bookOf m).long.k (bookOf m).short.k = index m l.side := by
       unfold pick holding index
       simp [s, some, bookOf]
@@ -199,8 +201,9 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
       unfold asTrader holding
       have : ¬ SIDE_LONG = SIDE_SHORT := by decide
       simp [s, this]
-    rw [k, u, ite_eq_right (by rw [s]; decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _) (_ - max pool.owed.toNat l.posPnl.toNat)) = _
+    rw [k, u, ite_eq_right (s ▸ by decide)]
+    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
+      (_ - max pool.owed.toNat l.posPnl.toNat)) = _
     dsimp only
     generalize (l.rawBasis.toNat : Int) * _ / _ = x
     omega
@@ -212,8 +215,9 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
       unfold asTrader holding
       have : ¬ SIDE_SHORT = SIDE_LONG := by decide
       simp [s, this]
-    rw [k, u, ite_eq_right (by rw [s]; decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _) (_ - max pool.owed.toNat l.posPnl.toNat)) = _
+    rw [k, u, ite_eq_right (s ▸ by decide)]
+    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
+      (_ - max pool.owed.toNat l.posPnl.toNat)) = _
     dsimp only
     generalize (l.rawBasis.toNat : Int) * _ / _ = x
     omega
