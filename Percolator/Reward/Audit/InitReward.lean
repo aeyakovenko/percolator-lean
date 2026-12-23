@@ -1,7 +1,7 @@
 import Percolator.Records
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Impl.Module
-import LeanSVM.Verify.PromiseWords
+import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
 
 /-!
@@ -35,23 +35,12 @@ NOT COVERED: a setup that another program makes for you, and what the rest of th
 -/
 namespace Percolator.Reward.Audit.InitReward
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Records
+open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Handlers
 
-/-- One attempted InitReward: any chain, program id, signers, data and accounts. -/
-abbrev Call := Attempt Handlers.dispatch 0 10
+svm_call Call accounts Setup entry dispatch opcode 0 records dex : Percolator.Rec.Dex, market : Percolator.Rec.Market
 
 namespace Call
 variable (d : Call)
-def config := d.account 0 id
-def core := d.account 1 id
-def dex := d.account 2 Percolator.Rec.Dex.readBytes
-def market := d.account 3 Percolator.Rec.Market.readBytes
-def authority := d.account 4 id
-def quoteMint := d.account 5 id
-def quoteVault := d.account 6 id
-def targetMint := d.account 7 id
-def targetEscrow := d.account 8 id
-def token := d.account 9 id
 def epochSlots : UInt64 := byteArrayReadU64 d.ix 1
 def minBatch : UInt64 := byteArrayReadU64 d.ix 9
 def rate : UInt64 := byteArrayReadU64 d.ix 17
@@ -154,9 +143,8 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.config.committed = { d.config.old with data := d.config.committed.data } ∧
   d.OnlyChanges [d.config.key] ∧ d.calls = []
 
-/-- 8. A refused setup changes nothing: this is how `after` is defined, after what the Solana runtime does. A setup
-    that works has exactly ten accounts and at least 25 bytes of data, so `Call` covers every one. -/
-def NothingLeftOut : Prop := ∀ d : Call, d.ok → d.metas.length = 10 ∧ 25 ≤ d.ix.size
+/-- 8. A setup that works has exactly ten accounts, not fewer or more, and at least 25 bytes of data. -/
+def NothingLeftOut : Prop := (∀ d : Call, d.ok → d.metas.length = 10 ∧ 25 ≤ d.ix.size) ∧ Call.ExactlyThisManyAccounts
 
 /-- What a setup needs. NARROWER than what is accepted only in `usual`. -/
 structure Ready (d : Call) : Prop where
