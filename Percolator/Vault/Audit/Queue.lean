@@ -97,13 +97,19 @@ def OnlyYouCancel : Prop := ∀ x : Cancel,
   IsVault x.c x.pid (x.key 0) ∧ IsReceipt x.c x.pid (x.key 1) ∧
   x.key 2 ∈ x.sg ∧ keyAt x.c (x.key 1) PvRecOff.owner = x.key 2 ∧ keyAt x.c (x.key 1) PvRecOff.vault = x.key 0
 
-/-- 5. Cancelling removes the request, its cap and its dates, and your reward time starts again. Cancelling with
-    nothing queued also succeeds: then only the words that record your reward time change. -/
+/-- 5. Cancelling removes the request, its cap and its dates, and your reward time starts again. -/
 def CancelClears : Prop := ∀ x : Cancel,
   word x.after (x.key 1) PvRecOff.pendingWithdrawShares = 0 ∧
   word x.after (x.key 1) PvRecOff.exitCapPayout = 0 ∧
   word x.after (x.key 1) PvRecOff.withdrawRequestSlot = 0 ∧
   word x.after (x.key 1) PvRecOff.withdrawUnlockSlot = 0 ∧
+  word x.after (x.key 1) PvRecOff.startSlot = x.c.slot
+
+/-- 5b. A cancel with nothing queued is allowed (`CancelWorks`, whose last premise then holds by itself). It leaves
+    the vault's queued total as it was and restarts your reward time. -/
+def CancelWithNothingQueued : Prop := ∀ x : Cancel, word x.c (x.key 1) PvRecOff.pendingWithdrawShares = 0 →
+  word x.after (x.key 0) PvOff.totalPendingShares = word x.c (x.key 0) PvOff.totalPendingShares ∧
+  word x.after (x.key 1) PvRecOff.pendingWithdrawShares = 0 ∧
   word x.after (x.key 1) PvRecOff.startSlot = x.c.slot
 
 /-- 6. You can always cancel, paused or not. `LocalTxSetup` is what a transaction can carry: bounded sizes and

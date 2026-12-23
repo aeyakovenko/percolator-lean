@@ -371,6 +371,16 @@ theorem cancelWritesOnly : CancelWritesOnly := fun x off fit apart => by
   rcases hw with rfl | rfl | rfl | rfl
   all_goals simp [requestWords]
 
+theorem cancelWithNothingQueued : CancelWithNothingQueued := fun x none => by
+  obtain ⟨e, zero, _⟩ := cancel_effect x
+  have clears := cancelClears x
+  refine ⟨?_, clears.1, clears.2.2.2.2⟩
+  apply UInt64.toNat_inj.mp
+  have moves := e.moves
+  rw [none, zero] at moves
+  rw [queued_after e]
+  exact Nat.add_right_cancel moves
+
 theorem queuedSharesEarnNothing : QueuedSharesEarnNothing := fun entry which a => by
   have some : ∃ _ : Effect a, True := by
     rcases which with rfl | rfl

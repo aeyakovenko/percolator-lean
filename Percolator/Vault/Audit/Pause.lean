@@ -54,7 +54,8 @@ def OnlyYourOwnAmm : Prop := ∀ p : Pause,
   p.ammContext = keyAt p.c p.portfolio PflOff.matcherCtx ∧ (p.c.acctOrEmpty p.ammContext).owner = p.amm ∧
   keyAt p.c p.portfolio PflOff.owner = p.authority
 
-/-- A vault is paused only if it is not paused already, somebody is waiting, and it cannot pay everybody who is. -/
+/-- A vault is paused only if it is not paused already, somebody is waiting, and by the numbers stored at the last
+    refresh it cannot pay everybody who is. A pause on old numbers is possible. -/
 def OnlyWhenShort : Prop := ∀ p : Pause,
   IsVault p.c p.pid p.vault ∧
   IsVaultPortfolio p.c p.vault (keyAt p.c p.vault PvOff.percProg) p.portfolio ∧
