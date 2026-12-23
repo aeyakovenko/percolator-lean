@@ -73,6 +73,22 @@ def RequestRecords : Prop := ∀ q : Request,
   (word q.after (q.key 1) PvRecOff.withdrawUnlockSlot).toNat =
     q.c.slot.toNat + (word q.c (q.key 0) PvOff.withdrawDelaySlots).toNat
 
+def byteAt (c : Chain) (k : Pubkey) (off : UInt64) : UInt8 := byteArrayRead (c.acctOrEmpty k).data off.toNat
+
+/-- Where the word `off` of the portfolio's position `i` starts. -/
+def positionAt (i : Nat) (off : UInt64) : UInt64 := PflOff.headerSize + PflOff.legStride * UInt64.ofNat i + off
+
+/-- 3. You can queue only on an up-to-date portfolio: every open position was refreshed in this slot and is not marked
+    bankrupt, and the market of each, if it is active, has this slot's price. So the cap is what the shares are worth
+    now. -/
+def RequestOnlyUpToDate : Prop := ∀ q : Request, ∀ i < 8,
+  let field := fun off => positionAt i off
+  byteAt q.c (q.key 3) (field LegOff.active) ≠ 0 → byteAt q.c (q.key 3) (field LegOff.side) ≠ SIDE_FLAT →
+  let market := keyAt q.c (q.key 3) (field LegOff.market)
+  word q.c (q.key 3) (field LegOff.lastRefreshSlot) = q.c.slot ∧ byteAt q.c (q.key 3) (field LegOff.bankruptMark) = 0 ∧
+  Record q.c (q.key 4) market Market.size MktOff.magic MAGIC_MARKET ∧
+  (byteAt q.c market MktOff.status = STATUS_ACTIVE → word q.c market MktOff.lastOracleSlot = q.c.slot)
+
 /-! ## Op 6, cancel. Accounts: vault, receipt, owner. -/
 abbrev Cancel := Done cancelEntry
 
@@ -82,7 +98,7 @@ def OnlyYouCancel : Prop := ∀ x : Cancel,
   x.key 2 ∈ x.sg ∧ keyAt x.c (x.key 1) PvRecOff.owner = x.key 2 ∧ keyAt x.c (x.key 1) PvRecOff.vault = x.key 0
 
 /-- 5. Cancelling removes the request, its cap and its dates, and your reward time starts again. Cancelling with
-    nothing queued also succeeds: then only your reward time changes. -/
+    nothing queued also succeeds: then only the words that record your reward time change. -/
 def CancelClears : Prop := ∀ x : Cancel,
   word x.after (x.key 1) PvRecOff.pendingWithdrawShares = 0 ∧
   word x.after (x.key 1) PvRecOff.exitCapPayout = 0 ∧
