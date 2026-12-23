@@ -2,7 +2,8 @@ import Percolator.Core.Proofs.TradeFill
 
 /-! # When the parts of a fill succeed
 
-Every part refuses on overflow. Here are the conditions under which none does. They follow from `Sane` and `Backed`. -/
+Every part refuses on overflow. Here are the conditions under which none does. They follow from `Sane` and
+    `VaultCovers`. -/
 namespace Percolator.Core.Proofs.TradeWorks
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator

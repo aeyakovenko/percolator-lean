@@ -13,7 +13,7 @@ namespace Percolator.Core.Proofs.PortfolioWorks
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Impl.Portfolio
-open Percolator.Core.Impl (legAt)
+open Percolator.Core.Audit (positionIn)
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioAttempt Percolator.Core.Proofs.PortfolioBooked
 open Percolator.Core.Proofs.PortfolioLegs Percolator.Core.Proofs.PortfolioTable Percolator.Core.Proofs.PortfolioRoom
 open Percolator.Core.Proofs.PortfolioPasses
@@ -84,28 +84,28 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
 /-- What the accounts of the call must be. -/
 structure Ready (d : Attempt entry op 2) : Prop where
   sane : Sane d.c d.pid (d.key 0)
-  dex : IsDex d.c d.pid (d.key 0)
+  dex : DexOf d.c d.pid (d.key 0)
   dexThere : (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0
-  pfl : IsPortfolio d.c d.pid (d.key 0) (d.key 1)
+  pfl : PortfolioOf d.c d.pid (d.key 0) (d.key 1)
   pflWritable : metaIsWritable d.metas (d.key 1) = true
   /-- The passed markets are those of the positions, in ascending number. -/
-  markets : ((d.passed Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market))
-  rising : ((d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId.toNat).Pairwise (· < ·)
-  marketWritable : ∀ a ∈ d.passed Market.readBytes, a.writable
+  markets : ((d.passed Rec.Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market))
+  rising : ((d.passed Rec.Market.readBytes).map fun a => (marketAt d.c a.key).marketId.toNat).Pairwise (· < ·)
+  marketWritable : ∀ a ∈ d.passed Rec.Market.readBytes, a.writable
   /-- No market has the number 0. -/
-  number : ∀ a ∈ d.passed Market.readBytes, (marketRec d.c a.key).marketId ≠ 0
+  number : ∀ a ∈ d.passed Rec.Market.readBytes, (marketAt d.c a.key).marketId ≠ 0
 
 section
 variable {d : Attempt entry op 2} (h : Ready d)
 include h
 
-theorem Ready.each {l : Leg} (m : l ∈ positions d.c (d.key 1)) :
-    IsMarket d.c d.pid (d.key 0) l.market ∧ l.marketId = (marketRec d.c l.market).marketId :=
+theorem Ready.each {l : Rec.Leg} (m : l ∈ positions d.c (d.key 1)) :
+    MarketOf d.c d.pid (d.key 0) l.market ∧ l.marketId = (marketAt d.c l.market).marketId :=
   have e := (h.sane.2.1 _ h.pfl).2.2.2 l m
   ⟨e.1, e.2.1⟩
 
-theorem Ready.market {k : Pubkey} (m : k ∈ (d.passed Market.readBytes).map (·.key)) :
-    IsMarket d.c d.pid (d.key 0) k := by
+theorem Ready.market {k : Pubkey} (m : k ∈ (d.passed Rec.Market.readBytes).map (·.key)) :
+    MarketOf d.c d.pid (d.key 0) k := by
   obtain ⟨l, member, rfl⟩ := List.mem_map.mp (h.markets.mem_iff.mp m)
   exact (h.each member).1
 
@@ -115,9 +115,9 @@ theorem Ready.once : Once (tableOf d) := by
   rcases same with same | same
   · exact same
   · rw [(h.each (mem_positions.mpr ⟨i, hi, rfl, ui⟩)).2, (h.each (mem_positions.mpr ⟨k, hk, rfl, uk⟩)).2]
-    exact congrArg (fun k => (marketRec d.c k).marketId) same
+    exact congrArg (fun k => (marketAt d.c k).marketId) same
 
-theorem Ready.keysOnce : ((d.passed Market.readBytes).map (·.key)).Nodup := by
+theorem Ready.keysOnce : ((d.passed Rec.Market.readBytes).map (·.key)).Nodup := by
   refine h.markets.nodup_iff.mpr (List.pairwise_map.mpr ?_)
   refine (List.pairwise_map.mp (h.sane.2.1 _ h.pfl).2.2.1).imp_of_mem fun {a b} ha hb other same => other ?_
   rw [(h.each ha).2, (h.each hb).2, same]
@@ -128,7 +128,7 @@ theorem Ready.apart : d.key 0 ≠ d.key 1 := fun e => by
   exact absurd (a.symm.trans h.pfl.2.1) (by decide)
 
 omit h in
-theorem metas_keys : d.metas.map TxAccMeta.key = d.key 0 :: d.key 1 :: (d.passed Market.readBytes).map (·.key) := by
+theorem metas_keys : d.metas.map TxAccMeta.key = d.key 0 :: d.key 1 :: (d.passed Rec.Market.readBytes).map (·.key) := by
   obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
   match metas, enough with
   | a :: b :: rest, _ =>
@@ -146,10 +146,10 @@ theorem Ready.distinct : (d.metas.map TxAccMeta.key).Nodup := by
 
 /-- An entry that the walk sees. -/
 theorem Ready.sees {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
-    e.key ∈ (d.passed Market.readBytes).map (·.key) ∧ e.acct = d.c.acctOrEmpty e.key ∧
+    e.key ∈ (d.passed Rec.Market.readBytes).map (·.key) ∧ e.acct = d.c.acctOrEmpty e.key ∧
     e.writable = metaIsWritable d.metas e.key ∧ e.dup = false := by
-  have listed : (e.key, e.acct) ∈ (d.passed Market.readBytes).map fun a => (a.key, a.old) := by
-    rw [← d.trailing_passed Market.readBytes]
+  have listed : (e.key, e.acct) ∈ (d.passed Rec.Market.readBytes).map fun a => (a.key, a.old) := by
+    rw [← d.trailing_passed Rec.Market.readBytes]
     exact List.mem_map.mpr ⟨e, m, rfl⟩
   obtain ⟨a, member, same⟩ := List.mem_map.mp listed
   obtain ⟨j, -, rfl⟩ := mem_trailingEntries m
@@ -164,8 +164,8 @@ theorem Ready.sees {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
   exact p eq
 
 omit h in
-theorem rest_keys : (seenBy d).rest.map (·.key) = (d.passed Market.readBytes).map (·.key) := by
-  have := congrArg (List.map Prod.fst) (d.trailing_passed Market.readBytes)
+theorem rest_keys : (seenBy d).rest.map (·.key) = (d.passed Rec.Market.readBytes).map (·.key) := by
+  have := congrArg (List.map Prod.fst) (d.trailing_passed Rec.Market.readBytes)
   rwa [List.map_map, List.map_map] at this
 
 theorem Ready.names {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
@@ -188,8 +188,8 @@ theorem Ready.names {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
   rw [id, market, acct]
   rfl
 
-theorem Ready.covers {k : Nat} (hk : k < 8) (used : (legAt (tableOf d) k).active ≠ 0) :
-    ∃ e ∈ (seenBy d).rest, (legAt (tableOf d) k).market = e.key := by
+theorem Ready.covers {k : Nat} (hk : k < 8) (used : (positionIn (tableOf d) k).active ≠ 0) :
+    ∃ e ∈ (seenBy d).rest, (positionIn (tableOf d) k).market = e.key := by
   have m := h.markets.mem_iff.mpr (List.mem_map.mpr ⟨_, mem_positions.mpr ⟨k, hk, rfl, used⟩, rfl⟩)
   rw [← rest_keys] at m
   obtain ⟨e, m, same⟩ := List.mem_map.mp m
@@ -210,7 +210,7 @@ theorem Ready.admits {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
       rw [acct]
       exact owner
     minSize := fun _ => by
-      change Market.size ≤ UInt64.ofNat e.acct.data.size
+      change Rec.Market.size ≤ UInt64.ofNat e.acct.data.size
       rw [acct, size, UInt64.ofNat_toNat]
       exact UInt64.le_refl _
     magic := fun _ _ no => nomatch no
@@ -225,10 +225,10 @@ theorem Ready.admits {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
       exact h.sane.2.2.2 _ (.inl (h.market key))
     exactSize := fun n some => by
       cases some
-      change UInt64.ofNat e.acct.data.size = Market.size
+      change UInt64.ofNat e.acct.data.size = Rec.Market.size
       rw [acct, size, UInt64.ofNat_toNat] }
   have check := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words).passed _).mpr sat
-  have back : byteArrayReadPubkey e.acct.data Market.dexOff.toNat = (seenBy d).key 0 := by
+  have back : byteArrayReadPubkey e.acct.data Rec.Market.dexOff.toNat = (seenBy d).key 0 := by
     rw [acct]
     exact dex
   unfold Walk.admit
@@ -238,8 +238,8 @@ theorem Ready.admits {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
 
 theorem Ready.up : (walk len chk dec comp words).rising (seenBy d).rest = true := by
   have ids : (seenBy d).rest.map (walk len chk dec comp words).idOf =
-      (d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId := by
-    have := congrArg (List.map fun k : Pubkey => (marketRec d.c k).marketId) (rest_keys (d := d))
+      (d.passed Rec.Market.readBytes).map fun a => (marketAt d.c a.key).marketId := by
+    have := congrArg (List.map fun k : Pubkey => (marketAt d.c k).marketId) (rest_keys (d := d))
     rw [List.map_map, List.map_map] at this
     refine Eq.trans (List.map_congr_left fun e m => ?_) this
     obtain ⟨-, acct, -⟩ := h.sees m
@@ -261,12 +261,12 @@ theorem Ready.count : (seenBy d).rest.length = (List.range (walk len chk dec com
   rw [a]
   unfold positions
   rw [← List.countP_eq_length_filter, List.countP_map]
-  exact List.countP_congr fun j _ => by rw [legAt_used]; simp
+  exact List.countP_congr fun j _ => by rw [inUse_eq]; simp
 
 theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
     (guardedRead (walk len chk dec comp words).specs Err.invalidAccountData (walk len chk dec comp words).distinct
       (walk len chk dec comp words).read).eval (seenBy d) =
-        .ok (byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat) := by
+        .ok (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) := by
   refine (guardedRead_eval_ok_iff ..).mpr ⟨fun p m => ?_,
     fun p (m : p ∈ []) => absurd m List.not_mem_nil, ?_⟩
   · rcases List.mem_cons.mp m with rfl | m
@@ -293,7 +293,7 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
         signer := fun no => nomatch no
         owner := h.pfl.1
         minSize := fun _ => by
-          change PflOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
+          change Rec.Portfolio.accountSize ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size
           rw [h.pfl.2.1, UInt64.ofNat_toNat]
           exact UInt64.le_refl _
         magic := fun _ _ no => nomatch no
@@ -303,9 +303,9 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
         lamports := fun _ => h.sane.2.2.2 _ (.inr h.pfl)
         exactSize := fun n some => by
           cases some
-          change UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = PflOff.size
+          change UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = Rec.Portfolio.accountSize
           rw [h.pfl.2.1, UInt64.ofNat_toNat] }
-  · have same : byteArrayReadPubkey ((seenBy d).acct 1).data PortfolioHeader.dexOff.toNat = (seenBy d).key 0 :=
+  · have same : byteArrayReadPubkey ((seenBy d).acct 1).data Rec.Portfolio.dexOff.toNat = (seenBy d).key 0 :=
       h.pfl.2.2.2
     simp only [query_bind]
     refine ⟨_, rfl, (), ?_, (), data, rfl⟩
@@ -318,12 +318,12 @@ theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
 
 /-- The free money after the first pass. -/
 abbrev freeIn (d : Attempt entry op 2) : Nat :=
-  freeOf (byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat) (mine d)
+  freeOf (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) (mine d)
 
 omit h in
-theorem mine_eq : (seenBy d).rest.map (positionIn (tableOf d) d.c.slot) = mine d := by
+theorem mine_eq : (seenBy d).rest.map (entryPosition (tableOf d) d.c.slot) = mine d := by
   have := congrArg (List.map fun p : Pubkey × ChainAcct => positionAt (tableOf d) d.c.slot p.1 p.2)
-    (d.trailing_passed Market.readBytes)
+    (d.trailing_passed Rec.Market.readBytes)
   rwa [List.map_map, List.map_map] at this
 
 /-- **A ready call succeeds**, if its decision between the passes does, and if each turn can be computed from the free
@@ -332,11 +332,11 @@ theorem Ready.works {last : Position → Scalar Position} {closed : Position →
     (shrinks : Shrinks last) (wf : (walk len chk dec comp words).WellFormed)
     (runs : entry ACC_MEM_LO d.start = (walk len chk dec comp words).entry getClockSlot ACC_MEM_LO d.start)
     (length : len.toNat ≤ d.ix.size) (data : chk.eval (seenBy d) = .ok ())
-    (room : ∀ e ∈ (seenBy d).rest, ∀ slot, Room (positionIn (tableOf d) slot e)) (small : freeIn d < 2 ^ 64)
+    (room : ∀ e ∈ (seenBy d).rest, ∀ slot, Room (entryPosition (tableOf d) slot e)) (small : freeIn d < 2 ^ 64)
     (decides : ∀ s : State, s.d = d.c.slot → s.a.toNat = freeIn d →
       s.b.toNat = min (2 ^ 64 - 1) (total debtOf (mine d)) → ∃ s', (dec s).eval = .ok s' ∧ s'.a = s.a ∧ s'.d = s.d)
     (computes : ∀ pre e post, (seenBy d).rest = pre ++ e :: post → ∀ s : State, s.d = d.c.slot →
-      s.a.toNat = freeIn d - total debtOf (pre.map (positionIn (tableOf d) d.c.slot)) →
+      s.a.toNat = freeIn d - total debtOf (pre.map (entryPosition (tableOf d) d.c.slot)) →
       ∃ v, (comp s (seenAt (tableOf d) e.key e.acct) (placeAt (tableOf d) (recordOf (tableOf d) e.key))).eval =
         .ok v) : d.ok := by
   have once := h.once
@@ -345,13 +345,13 @@ theorem Ready.works {last : Position → Scalar Position} {closed : Position →
   -- the first pass
   obtain ⟨s1, looked⟩ := looks_fit (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words)
     (t := tableOf d) (slot := d.c.slot) (es := (seenBy d).rest)
-    (s := ⟨byteArrayReadU64 (tableOf d) PortfolioHeader.capitalOff.toNat, 0, 0, d.c.slot⟩) rfl
+    (s := ⟨byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat, 0, 0, d.c.slot⟩) rfl
     (fun e m => ⟨place_works once (h.names m), room e m _⟩) (by rw [mine_eq]; exact small)
   obtain ⟨-, now, r, settled⟩ := looks (fun e m j placed => by
     exact Except.ok.inj ((place_works once (h.names m)).symm.trans placed)) looked
   dsimp only at now settled
   have list := mine_eq (d := d)
-  unfold positionIn at list
+  unfold entryPosition at list
   rw [list] at settled
   obtain ⟨free, same, each⟩ := settleAll_exact settled
   have debt := settleAll_debts settled
@@ -374,20 +374,20 @@ theorem Ready.works {last : Position → Scalar Position} {closed : Position →
   have sums : ∀ off ∈ (walk len chk dec comp words).sums,
       ((List.range (walk len chk dec comp words).table.count.toNat).map fun j =>
         (byteArrayReadU64 g.table ((walk len chk dec comp words).recAt j + off.toNat)).toNat).sum < 2 ^ 64 := by
-    have value {off : UInt64} {f : Leg → UInt64} (at_ : ∀ j, byteArrayReadU64 g.table
-        ((walk len chk dec comp words).recAt j + off.toNat) = f (legAt g.table j))
-        (fits : ∀ k < 8, (f (legAt g.table k)).toNat ≤ marginMost) :
+    have value {off : UInt64} {f : Rec.Leg → UInt64} (at_ : ∀ j, byteArrayReadU64 g.table
+        ((walk len chk dec comp words).recAt j + off.toNat) = f (positionIn g.table j))
+        (fits : ∀ k < 8, (f (positionIn g.table k)).toNat ≤ marginMost) :
         ((List.range (walk len chk dec comp words).table.count.toNat).map fun j =>
           (byteArrayReadU64 g.table ((walk len chk dec comp words).recAt j + off.toNat)).toNat).sum < 2 ^ 64 := by
       refine Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) (summed_fits fits)
       exact congrArg List.sum (List.map_congr_left fun j _ => by rw [at_])
     intro off m
-    change off ∈ [Leg.lockedMmOff, Leg.cachedMmOff, Leg.cachedImOff] at m
+    change off ∈ [Rec.Leg.lockedMmOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff] at m
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl
-    · exact value (f := (·.lockedMm)) (fun j => by rw [Words.legAt_eq]; rfl) fun k hk => (records k hk).1
-    · exact value (f := (·.cachedMm)) (fun j => by rw [Words.legAt_eq]; rfl) fun k hk => (records k hk).2.1
-    · exact value (f := (·.cachedIm)) (fun j => by rw [Words.legAt_eq]; rfl) fun k hk => (records k hk).2.2
+    · exact value (f := (·.lockedMm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).1
+    · exact value (f := (·.cachedMm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).2.1
+    · exact value (f := (·.cachedIm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).2.2
   have count := h.count (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words)
   have few : (seenBy d).rest.length ≤ (walk len chk dec comp words).max.toNat := by
     rw [count]

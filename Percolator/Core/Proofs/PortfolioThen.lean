@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.PortfolioKeeps
 namespace Percolator.Core.Proofs.PortfolioThen
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legAt legOi legRaw legMarginNat)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine recordOf tableOf)
@@ -18,10 +18,10 @@ open Percolator.Core.Proofs.PortfolioMoney
 variable {op : UInt8}
 
 /-- What is locked for the position afterwards. -/
-def lockOf (r : Call op) (l : Leg) : Nat := r.kept l + min (r.lacks l) (r.spare - sum r.lacks (r.older l))
+def lockOf (r : Call op) (l : Rec.Leg) : Nat := r.kept l + min (r.lacks l) (r.spare - sum r.lacks (r.older l))
 
 /-- `l'` is the position `l` after the call. -/
-structure Now (r : Call op) (l l' : Leg) : Prop where
+structure Now (r : Call op) (l l' : Rec.Leg) : Prop where
   same : l' = { l with entryK := l'.entryK, posPnl := l'.posPnl, lockedMm := l'.lockedMm, cachedMm := l'.cachedMm,
                        cachedIm := l'.cachedIm }
   index : l'.entryK = (at_ r l).side.k
@@ -31,7 +31,7 @@ structure Now (r : Call op) (l l' : Leg) : Prop where
   lock : l'.lockedMm.toNat = lockOf r l
 
 /-- My positions `L` in ascending market number, and the record of each after the call. -/
-structure Table (r : Call op) (L A : List Leg) : Prop where
+structure Table (r : Call op) (L A : List Rec.Leg) : Prop where
   perm : L.Perm r.mine
   up : L.Pairwise (fun a b => a.marketId < b.marketId)
   length : A.length = L.length
@@ -41,31 +41,32 @@ structure Table (r : Call op) (L A : List Leg) : Prop where
   capital : r.h'.capital.toNat = r.spare - sum r.lacks r.mine
   header : OnlySums r.h r.h'
   /-- A free place is all zeros. -/
-  empty : ∀ j < 8, (legAt (r.after.acctOrEmpty r.portfolio.key).data j).active = 0 →
-    legAt (r.after.acctOrEmpty r.portfolio.key).data j = noPosition
+  empty : ∀ j < 8, (positionIn (r.after.acctOrEmpty r.portfolio.key).data j).active = 0 →
+    positionIn (r.after.acctOrEmpty r.portfolio.key).data j = noPosition
   sums : r.h'.totalLockedMm.toNat = sum (·.lockedMm.toNat) r.mine' ∧
     r.h'.totalMm.toNat = sum (·.cachedMm.toNat) r.mine' ∧
     r.h'.totalIm.toNat = sum (·.cachedIm.toNat) r.mine'
-  records : ∀ j < 8, (legAt (r.c.acctOrEmpty r.portfolio.key).data j).active ≠ 0 →
-    ∃ (i : Nat) (hi : i < L.length) (ha : i < A.length), L[i] = legAt (r.c.acctOrEmpty r.portfolio.key).data j ∧
-      A[i] = legAt (r.after.acctOrEmpty r.portfolio.key).data j
-  free : ∀ j < 8, (legAt (r.c.acctOrEmpty r.portfolio.key).data j).active = 0 →
-    legAt (r.after.acctOrEmpty r.portfolio.key).data j = legAt (r.c.acctOrEmpty r.portfolio.key).data j
-  still : r.h' = r.h → (∀ j < 8, legAt (r.after.acctOrEmpty r.portfolio.key).data j =
-    legAt (r.c.acctOrEmpty r.portfolio.key).data j) →
+  records : ∀ j < 8, (positionIn (r.c.acctOrEmpty r.portfolio.key).data j).active ≠ 0 →
+    ∃ (i : Nat) (hi : i < L.length) (ha : i < A.length), L[i] = positionIn (r.c.acctOrEmpty r.portfolio.key).data j ∧
+      A[i] = positionIn (r.after.acctOrEmpty r.portfolio.key).data j
+  free : ∀ j < 8, (positionIn (r.c.acctOrEmpty r.portfolio.key).data j).active = 0 →
+    positionIn (r.after.acctOrEmpty r.portfolio.key).data j = positionIn (r.c.acctOrEmpty r.portfolio.key).data j
+  still : r.h' = r.h → (∀ j < 8, positionIn (r.after.acctOrEmpty r.portfolio.key).data j =
+    positionIn (r.c.acctOrEmpty r.portfolio.key).data j) →
     (r.after.acctOrEmpty r.portfolio.key).data = (r.c.acctOrEmpty r.portfolio.key).data
 
-theorem paid_le_gain (r : Call op) (l : Leg) : r.paid l ≤ r.gain l := by
+theorem paid_le_gain (r : Call op) (l : Rec.Leg) : r.paid l ≤ r.gain l := by
   unfold Call.paid
   dsimp only
   split <;> omega
 
-theorem flat_mm {l : Leg} {m : Market} (empty : l.rawBasis = 0) (bps : UInt64) : legMarginNat l m bps = 0 := by
+theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.rawBasis = 0) (bps : UInt64) : marginNeeded l m bps = 0 := by
   rw [← margin_same (l := l) (m := m) (slot := 0) (.inl (congrArg UInt64.toNat empty))]
   exact ite_eq_left empty
 
 /-- From the numbers that were written to the record. -/
-theorem record {r : Call op} {l : Leg} {q : Position} {v : Percolator.Core.Impl.PortfolioWalk.Written} {paidIn : Nat}
+theorem record {r : Call op} {l : Rec.Leg} {q : Position} {v : Percolator.Core.Impl.PortfolioWalk.Written} {paidIn :
+    Nat}
     {s : State} {seen : Percolator.Core.Impl.PortfolioWalk.Seen} {p : Percolator.Core.Impl.PortfolioWalk.Place}
     {free spare : UInt64} (sm : Same r l) (place : p.side = l.side ∧ p.units = l.rawBasis)
     (flat : l.side = SIDE_FLAT ↔ l.rawBasis = 0)
@@ -115,25 +116,25 @@ theorem table_of {last : Position → Scalar Position} {closed : Position → Bo
     (wf : (walk len chk dec comp words).WellFormed) (r : Call op)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) r.c r.metas r.sg r.ix r.pid r.committed
       r.calls) (sane : Sane r.c r.pid r.dex.key) {s1 s2 : State} {settled u q : List Position}
-    {after : List Leg} (h : Did comp dec words last closed r s1 s2 settled u q after)
+    {after : List Rec.Leg} (h : Did comp dec words last closed r s1 s2 settled u q after)
     (each : ∀ (i : Nat) (hi : i < (legs r).length) (hu : i < u.length) (hq : i < q.length),
       (r.Broke (legs r)[i] ∧ closed u[i] = true) ∨ (¬ r.Broke (legs r)[i] ∧ closed u[i] = false ∧
         ∃ paidIn, BookedTo (at_ r (legs r)[i]) q[i] paidIn (lockOf r (legs r)[i])))
     (capital : r.h'.capital.toNat = r.spare - sum r.lacks r.mine) : Table r (legs r) after := by
   obtain ⟨list, perm, up, markets⟩ := mine_legs wf r ran sane
   have isP := (facts wf r ran).1.pfl
-  have count : (legs r).length = (r.passed Market.readBytes).length := by
+  have count : (legs r).length = (r.passed Rec.Market.readBytes).length := by
     unfold legs
     exact List.length_map ..
   have length : after.length = (legs r).length := h.lengths.2.2.trans count.symm
   have both (i : Nat) (hi : i < (legs r).length) (ha : i < after.length) :
       (r.Broke (legs r)[i] → after[i] = noPosition) ∧ (r.Done (legs r)[i] → after[i] = noPosition) ∧
       (¬ r.Broke (legs r)[i] → ¬ r.Done (legs r)[i] → Now r (legs r)[i] after[i]) := by
-    have lt : i < (r.passed Market.readBytes).length := count ▸ hi
+    have lt : i < (r.passed Rec.Market.readBytes).length := count ▸ hi
     have hu : i < u.length := h.lengths.1.symm ▸ lt
     have hq : i < q.length := h.lengths.2.1.symm ▸ lt
     obtain ⟨s, v, ⟨-, -, _, _, w⟩, -, now⟩ := h.each i lt hu hq ha
-    have at_ : legAt (tableOf r) (recordOf (tableOf r) (r.passed Market.readBytes)[i].key) = (legs r)[i] := by
+    have at_ : positionIn (tableOf r) (recordOf (tableOf r) (r.passed Rec.Market.readBytes)[i].key) = (legs r)[i] := by
       simp only [legs, List.getElem_map]
     have member : (legs r)[i] ∈ r.mine := perm.mem_iff.mp (List.getElem_mem hi)
     rw [placeAt_leg, at_] at w
@@ -147,7 +148,7 @@ theorem table_of {last : Position → Scalar Position} {closed : Position → Bo
     · rw [isOpen] at w
       obtain ⟨done, stays⟩ := record (same r sane isP member) ⟨rfl, rfl⟩ flat b w
       exact ⟨fun h => absurd h fine, done, fun _ => stays⟩
-  have active (l : Leg) (member : l ∈ after) (none : l.active = 0) : l = noPosition := by
+  have active (l : Rec.Leg) (member : l ∈ after) (none : l.active = 0) : l = noPosition := by
     obtain ⟨i, ha, rfl⟩ := List.mem_iff_getElem.mp member
     have hi : i < (legs r).length := length ▸ ha
     obtain ⟨b1, b2, b3⟩ := both i hi ha
@@ -159,20 +160,20 @@ theorem table_of {last : Position → Scalar Position} {closed : Position → Bo
     rw [(b3 broke done).same] at none
     simp only [ne_eq, decide_not, Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not] at was
     exact absurd none was
-  have empty : ∀ j < 8, (legAt (r.after.acctOrEmpty (r.key 1)).data j).active = 0 →
-      legAt (r.after.acctOrEmpty (r.key 1)).data j = noPosition := by
+  have empty : ∀ j < 8, (positionIn (r.after.acctOrEmpty (r.key 1)).data j).active = 0 →
+      positionIn (r.after.acctOrEmpty (r.key 1)).data j = noPosition := by
     intro j small none
-    by_cases was : (legAt (tableOf r) j).active = 0
+    by_cases was : (positionIn (tableOf r) j).active = 0
     · rw [h.free j small was]
       exact (sane.2.1 _ isP).2.1 j small was
     · obtain ⟨p, -, la, -, is⟩ := h.records j small was
       exact active _ (is ▸ List.getElem_mem la) none
-  have total (f : Leg → UInt64) (zero : f noPosition = 0) :
+  have total (f : Rec.Leg → UInt64) (zero : f noPosition = 0) :
       Percolator.Core.Proofs.PortfolioTable.summed (r.after.acctOrEmpty (r.key 1)).data f =
         sum (fun l => (f l).toNat) r.mine' := by
     have drop : ∀ (js : List Nat), (∀ j ∈ js, j < 8) →
-        (js.map fun j => (f (legAt (r.after.acctOrEmpty (r.key 1)).data j)).toNat).sum =
-          (((js.map (legAt (r.after.acctOrEmpty (r.key 1)).data)).filter (·.active ≠ 0)).map
+        (js.map fun j => (f (positionIn (r.after.acctOrEmpty (r.key 1)).data j)).toNat).sum =
+          (((js.map (positionIn (r.after.acctOrEmpty (r.key 1)).data)).filter (·.active ≠ 0)).map
             fun l => (f l).toNat).sum := by
       intro js
       induction js with
@@ -181,7 +182,7 @@ theorem table_of {last : Position → Scalar Position} {closed : Position → Bo
         intro small
         have ih := ih fun k m => small k (List.mem_cons_of_mem _ m)
         rw [List.map_cons, List.sum_cons, ih, List.map_cons, List.filter_cons]
-        by_cases none : (legAt (r.after.acctOrEmpty (r.key 1)).data j).active = 0
+        by_cases none : (positionIn (r.after.acctOrEmpty (r.key 1)).data j).active = 0
         · rw [ite_eq_right (by simp [none]), empty j (small j List.mem_cons_self) none, zero]
           exact Nat.zero_add _
         · rw [ite_eq_left (by simp [none]), List.map_cons, List.sum_cons]
@@ -200,7 +201,7 @@ theorem table_of {last : Position → Scalar Position} {closed : Position → Bo
   · obtain ⟨p, lt, la, at_, is⟩ := h.records j small used
     refine ⟨p, count.symm ▸ lt, la, ?_, is⟩
     simp only [legs, List.getElem_map]
-    exact congrArg (legAt _) at_
+    exact congrArg (positionIn _) at_
 end
 
 theorem refresh_table {r : Call IxOp.refreshLeg} (h : r.Happened) : ∃ L A, Table r L A := by
@@ -213,7 +214,7 @@ theorem refresh_table {r : Call IxOp.refreshLeg} (h : r.Happened) : ∃ L A, Tab
   have listed : Listed r (legs r) (mine r) := ⟨perm, up, list⟩
   obtain ⟨enough, left, size, booked⟩ := refreshAll_exact computed
   have debts := listed.sums (f := debtOf) (fun l _ => debt_eq r l)
-  have all : freeOf (portfolioRec r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
+  have all : freeOf (portfolioAt r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
   have lacks (l) (m : l ∈ r.mine) := (same r sane isP m).lacks
   refine ⟨_, _, table_of wf r ran sane did (fun i hi hu hq => .inr ?_) ?_⟩
   · have hm : i < (mine r).length := by rw [list, List.length_map]; exact hi
@@ -246,11 +247,11 @@ theorem close_table {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose)
       rfl
     have member : (legs r)[i] ∈ r.mine := perm.mem_iff.mp (List.getElem_mem hi)
     obtain ⟨debt, b⟩ := booked i hm
-    have miss : missingOf (portfolioRec r.c (r.key 1)).capital (mine r) i hm = r.missing (legs r)[i] :=
+    have miss : missingOf (portfolioAt r.c (r.key 1)).capital (mine r) i hm = r.missing (legs r)[i] :=
       listed.missing sane isP i hi hm
     rw [miss] at debt b
     rw [here, (same r sane isP member).kept] at b
-    have lt : i < (r.passed Market.readBytes).length := did.lengths.1 ▸ hu
+    have lt : i < (r.passed Rec.Market.readBytes).length := did.lengths.1 ▸ hu
     obtain ⟨_, _, ⟨-, last, -⟩, -⟩ := did.each i lt hu hq (did.lengths.2.2.symm ▸ lt)
     unfold Call.Broke
     by_cases z : u[i].debt = 0
@@ -273,12 +274,12 @@ theorem table {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened)
 
 /-! ### From the records before to those after, and back -/
 
-theorem Table.at_ {r : Call op} {L A : List Leg} (t : Table r L A) {l : Leg} (member : l ∈ r.mine) :
+theorem Table.at_ {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {l : Rec.Leg} (member : l ∈ r.mine) :
     ∃ (i : Nat) (hi : i < L.length) (_ : i < A.length), L[i] = l := by
   obtain ⟨i, hi, is⟩ := List.mem_iff_getElem.mp (t.perm.mem_iff.mpr member)
   exact ⟨i, hi, t.length ▸ hi, is⟩
 
-theorem Table.forth {r : Call op} {L A : List Leg} (t : Table r L A) {l : Leg} (member : l ∈ r.mine)
+theorem Table.forth {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {l : Rec.Leg} (member : l ∈ r.mine)
     (fine : ¬ r.Broke l) (some : ¬ r.Done l) : ∃ l' ∈ r.mine', Now r l l' := by
   obtain ⟨i, hi, ha, rfl⟩ := t.at_ member
   have now := t.stays i hi ha fine some
@@ -286,7 +287,7 @@ theorem Table.forth {r : Call op} {L A : List Leg} (t : Table r L A) {l : Leg} (
   rw [now.same]
   exact (List.mem_filter.mp member).2
 
-theorem Table.back {r : Call op} {L A : List Leg} (t : Table r L A) {l' : Leg} (member : l' ∈ r.mine') :
+theorem Table.back {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {l' : Rec.Leg} (member : l' ∈ r.mine') :
     ∃ l ∈ r.mine, ¬ r.Broke l ∧ ¬ r.Done l ∧ Now r l l' := by
   obtain ⟨inA, used⟩ := List.mem_filter.mp (t.now.mem_iff.mp member)
   obtain ⟨i, ha, rfl⟩ := List.mem_iff_getElem.mp inA
@@ -297,18 +298,19 @@ theorem Table.back {r : Call op} {L A : List Leg} (t : Table r L A) {l' : Leg} (
   have ⟨a, b⟩ := not_or.mp some
   exact ⟨L[i], t.perm.mem_iff.mp (List.getElem_mem hi), a, b, t.stays i hi ha a b⟩
 
-theorem Now.id {r : Call op} {l l' : Leg} (n : Now r l l') : l.marketId = l'.marketId ∧ l.market = l'.market ∧
+theorem Now.id {r : Call op} {l l' : Rec.Leg} (n : Now r l l') : l.marketId = l'.marketId ∧ l.market = l'.market ∧
     l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
   rw [n.same]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- No two positions are in the same market. -/
-theorem one_market {r : Call op} (h : r.Happened) (isP : IsPortfolio r.c r.pid r.dex.key r.portfolio.key) {a b : Leg}
+theorem one_market {r : Call op} (h : r.Happened) (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) {a b :
+    Rec.Leg}
     (ha : a ∈ r.mine) (hb : b ∈ r.mine) (same : a.marketId = b.marketId) : a = b :=
   Percolator.Core.Proofs.PortfolioBooked.same_of_map (h.2.2.1 _ isP).2.2.1 a ha b hb same
 
 theorem is_portfolio {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) :
-    IsPortfolio r.c r.pid r.dex.key r.portfolio.key := (PortfolioRan.wholePortfolio r which h).2.1
+    PortfolioOf r.c r.pid r.dex.key r.portfolio.key := (PortfolioRan.wholePortfolio r which h).2.1
 
 /-! ### Sentences 4, 5, 10, 12, 13 -/
 
@@ -339,7 +341,7 @@ theorem spare_none {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose) 
   unfold Call.spare
   omega
 
-theorem broke_empty {r : Call op} {l : Leg} (broke : r.Broke l) : r.gain l = 0 ∧ r.left l = 0 := by
+theorem broke_empty {r : Call op} {l : Rec.Leg} (broke : r.Broke l) : r.gain l = 0 ∧ r.left l = 0 := by
   unfold Call.Broke Call.missing Call.debt at broke
   unfold Call.gain Call.left Call.loss at *
   omega

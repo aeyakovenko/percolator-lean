@@ -125,7 +125,7 @@ theorem single_iff {t : Terms} {yA yB : Bool} {o : Order} {m m' : Book} {a b a' 
     obtain ⟨rfl, rfl⟩ := e2
     exact ⟨(m1, (a1, n), b1, k), h1, p1, h2, q1, h3, p2, h4, q2, h5, (), h6, (), h7, rfl⟩
 
-/-- The numbers of a trader fit in 64 bits. It is meant to follow from `Sane`, `Backed` and `Placed`,
+/-- The numbers of a trader fit in 64 bits. It is meant to follow from `Sane`, `VaultCovers` and `Placed`,
     because his money is in one vault. That is not proved yet. -/
 structure Fits (p : Purse) (l : List Fill) : Prop where
   within : Within p l

@@ -12,7 +12,7 @@ What the written numbers are is not here.
 -/
 set_option autoImplicit false
 namespace Percolator.Core.Proofs.PortfolioAttempt
-open Percolator.Core.Impl (legAt)
+open Percolator.Core.Audit (positionIn)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions
@@ -41,16 +41,17 @@ theorem ok_forM {α : Type} {f : α → Except UInt64 Unit} : ∀ {l : List α},
 structure Checked (x : Query.Inputs (Fin 2)) : Prop where
   dex : ({ owner := .program, minSize := Dex.size, exactSize := some Dex.size, tag := some (Dex.magicOff, MAGIC_DEX),
            errTag := PErr.invalidMagic } : AccountSpec (Fin 2)).Sat x 0
-  pfl : ({ writable := true, owner := .program, minSize := PflOff.size, exactSize := some PflOff.size,
-           tag := some (PortfolioHeader.magicOff, MAGIC_PORTFOLIO), errTag := PErr.invalidMagic }
+  pfl : ({ writable := true, owner := .program, minSize := Rec.Portfolio.accountSize,
+           exactSize := some Rec.Portfolio.accountSize, tag := some (0, Rec.Portfolio.marker), errTag :=
+             PErr.invalidMagic }
           : AccountSpec (Fin 2)).Sat x 1
-  same : byteArrayReadPubkey (x.acct 1).data PortfolioHeader.dexOff.toNat = x.key 0
+  same : byteArrayReadPubkey (x.acct 1).data Rec.Portfolio.dexOff.toNat = x.key 0
   data : chk.eval x = .ok ()
 
 theorem read_ok {x : Query.Inputs (Fin 2)} {a : UInt64}
     (h : (guardedRead (walk len chk dec comp words).specs Err.invalidAccountData (walk len chk dec comp words).distinct
       (walk len chk dec comp words).read).eval x = .ok a) :
-    Checked (chk := chk) x ∧ a = byteArrayReadU64 (x.acct 1).data PortfolioHeader.capitalOff.toNat := by
+    Checked (chk := chk) x ∧ a = byteArrayReadU64 (x.acct 1).data Rec.Portfolio.capitalOff.toNat := by
   obtain ⟨sat, -, read⟩ := (guardedRead_eval_ok_iff ..).mp h
   simp only [query_bind] at read
   obtain ⟨same, isSame, _, checked, _, data, word⟩ := read
@@ -75,11 +76,11 @@ theorem small {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArr
 /-- A passed market, as the walk checked it. -/
 structure Admitted (x : Query.Inputs (Fin 2)) (e : TrailEntry) : Prop where
   owner : e.acct.owner = x.pid
-  size : UInt64.ofNat e.acct.data.size = Market.size
-  tag : byteArrayReadU32 e.acct.data Market.magicOff.toNat = MAGIC_MARKET
+  size : UInt64.ofNat e.acct.data.size = Rec.Market.size
+  tag : byteArrayReadU32 e.acct.data 0 = Rec.Market.marker
   lamports : e.acct.lamports ≠ 0
   writable : e.writable = true
-  dex : byteArrayReadPubkey e.acct.data Market.dexOff.toNat = x.key 0
+  dex : byteArrayReadPubkey e.acct.data Rec.Market.dexOff.toNat = x.key 0
 
 theorem admit_ok {x : Query.Inputs (Fin 2)} {e : TrailEntry}
     (h : (walk len chk dec comp words).admit x e = .ok ()) : Admitted x e := by
@@ -89,8 +90,9 @@ theorem admit_ok {x : Query.Inputs (Fin 2)} {e : TrailEntry}
   · cases h
   obtain ⟨_, check, h⟩ := ok_bind h
   have sat := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words).passed _).mp check
-  refine ⟨sat.owner, sat.exactSize _ rfl, sat.tag _ _ rfl, sat.lamports rfl, sat.writable rfl, ?_⟩
-  by_cases same : byteArrayReadPubkey e.acct.data Market.dexOff.toNat = x.key 0
+  have tag : byteArrayReadU32 e.acct.data (0 : UInt64).toNat = Rec.Market.marker := sat.tag _ _ rfl
+  refine ⟨sat.owner, sat.exactSize _ rfl, tag, sat.lamports rfl, sat.writable rfl, ?_⟩
+  by_cases same : byteArrayReadPubkey e.acct.data Rec.Market.dexOff.toNat = x.key 0
   · exact same
   · simp [same] at h
 
@@ -108,11 +110,11 @@ theorem mem_passed {R : Type} {read : ByteArray → R} {d : Attempt entry op 2} 
 
 /-- What both calls checked. -/
 structure Facts (d : Attempt entry op 2) : Prop where
-  dex : IsDex d.c d.pid (d.key 0)
-  pfl : IsPortfolio d.c d.pid (d.key 0) (d.key 1)
+  dex : DexOf d.c d.pid (d.key 0)
+  pfl : PortfolioOf d.c d.pid (d.key 0) (d.key 1)
   pflThere : (d.c.acctOrEmpty (d.key 1)).lamports ≠ 0
-  market : ∀ a ∈ d.passed Market.readBytes, IsMarket d.c d.pid (d.key 0) a.key ∧ a.old.lamports ≠ 0
-  rising : ((d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId.toNat).Pairwise (· < ·)
+  market : ∀ a ∈ d.passed Rec.Market.readBytes, MarketOf d.c d.pid (d.key 0) a.key ∧ a.old.lamports ≠ 0
+  rising : ((d.passed Rec.Market.readBytes).map fun a => (marketAt d.c a.key).marketId.toNat).Pairwise (· < ·)
 
 theorem facts (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
@@ -134,7 +136,7 @@ theorem facts (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry
   have bound (i : Fin 2) : (d.c.acctOrEmpty (d.key i)).data.size < 2 ^ 64 := by
     obtain ⟨m, listed, same⟩ := mem_key d i
     exact same ▸ small d.fits listed
-  have rows := d.trailing_passed Market.readBytes
+  have rows := d.trailing_passed Rec.Market.readBytes
   refine ⟨⟨⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, fun a member => ?_, ?_⟩, checked.data⟩
   · exact acct 0 ▸ checked.dex.owner.trans saw.program
   · exact size_eq (bound 0) (acct 0 ▸ checked.dex.exactSize _ rfl)
@@ -150,7 +152,7 @@ theorem facts (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry
     rw [acct, key] at h
     exact h
   · exact acct 1 ▸ checked.pfl.lamports rfl
-  · have listed : (a.key, a.old) ∈ (d.passed Market.readBytes).map fun a => (a.key, a.old) :=
+  · have listed : (a.key, a.old) ∈ (d.passed Rec.Market.readBytes).map fun a => (a.key, a.old) :=
       List.mem_map.mpr ⟨a, member, rfl⟩
     rw [← rows] at listed
     obtain ⟨e, inRest, same⟩ := List.mem_map.mp listed
@@ -173,8 +175,9 @@ theorem facts (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry
     rw [Bool.and_eq_true] at rising
     have up := of_decide_eq_true rising.2
     have ids : (seenBy d).rest.map (walk len chk dec comp words).idOf =
-        (d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId := by
-      have := congrArg (List.map fun p : Pubkey × ChainAcct => byteArrayReadU64 p.2.data Market.marketIdOff.toNat) rows
+        (d.passed Rec.Market.readBytes).map fun a => (marketAt d.c a.key).marketId := by
+      have := congrArg (List.map fun p : Pubkey × ChainAcct => byteArrayReadU64 p.2.data Rec.Market.marketIdOff.toNat)
+        rows
       rw [List.map_map, List.map_map] at this
       refine this.trans (List.map_congr_left fun a member => ?_)
       obtain ⟨m, -, -, rfl⟩ := mem_passed member
@@ -194,23 +197,23 @@ theorem perm_of_subset {α : Type} [DecidableEq α] : ∀ {A B : List α}, B.Nod
     · rw [List.length_erase_of_mem here, len]
       rfl
 
-theorem legAt_used (t : ByteArray) (j : Nat) :
-    (walk len chk dec comp words).inUse t j = ((legAt t j).active != 0) := by
-  rw [Percolator.Core.Proofs.Words.legAt_eq]
+theorem inUse_eq (t : ByteArray) (j : Nat) :
+    (walk len chk dec comp words).inUse t j = ((positionIn t j).active != 0) := by
+  rw [Percolator.Core.Proofs.Words.positionIn_eq]
   rfl
 
-theorem legAt_market (t : ByteArray) (j : Nat) : byteArrayReadPubkey t ((walk len chk dec comp words).recAt j +
-    (walk len chk dec comp words).table.key.toNat) = (legAt t j).market := by
-  rw [Percolator.Core.Proofs.Words.legAt_eq]
+theorem recMarket_eq (t : ByteArray) (j : Nat) : byteArrayReadPubkey t ((walk len chk dec comp words).recAt j +
+    (walk len chk dec comp words).table.key.toNat) = (positionIn t j).market := by
+  rw [Percolator.Core.Proofs.Words.positionIn_eq]
   rfl
 
 /-- The passed markets are those of the positions. -/
 theorem markets_perm (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (sane : Sane d.c d.pid (d.key 0)) :
-    ((d.passed Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market)) := by
+    ((d.passed Rec.Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market)) := by
   obtain ⟨⟨-, pfl, -, -, -⟩, -⟩ := facts wf d ran
-  obtain ⟨-, count, each⟩ := (walk len chk dec comp words).attempt_each wf d ran Market.readBytes
+  obtain ⟨-, count, each⟩ := (walk len chk dec comp words).attempt_each wf d ran Rec.Market.readBytes
   obtain ⟨-, -, ids, names⟩ := sane.2.1 _ pfl
   refine perm_of_subset ?_ (fun k member => ?_) ?_
   · refine List.pairwise_map.mpr ((List.pairwise_map.mp ids).imp_of_mem fun {a b} ha hb other same => other ?_)
@@ -218,22 +221,22 @@ theorem markets_perm (wf : (walk len chk dec comp words).WellFormed) (d : Attemp
   · obtain ⟨l, inMine, rfl⟩ := List.mem_map.mp member
     obtain ⟨listed, used⟩ := List.mem_filter.mp inMine
     obtain ⟨j, inside, rfl⟩ := List.mem_map.mp listed
-    refine legAt_market (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) _ j ▸
+    refine recMarket_eq (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) _ j ▸
       each j (List.mem_range.mp inside) ?_
-    rw [legAt_used]
+    rw [inUse_eq]
     simpa using used
   · rw [List.length_map, List.length_map, count]
     unfold positions
     rw [← List.countP_eq_length_filter, List.countP_map]
-    exact List.countP_congr fun j _ => by rw [legAt_used]; simp
+    exact List.countP_congr fun j _ => by rw [inUse_eq]; simp
 
 /-- Nothing but the portfolio and its markets changes, and of those only the data. -/
 theorem only_these (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) :
-    d.OnlyChanges (d.key 1 :: (d.passed Market.readBytes).map (·.key)) ∧
-    (d.account 1 PortfolioHeader.readBytes).OnlyDataChanges ∧
-    ∀ m ∈ d.passed Market.readBytes, m.OnlyDataChanges := by
+    d.OnlyChanges (d.key 1 :: (d.passed Rec.Market.readBytes).map (·.key)) ∧
+    (d.account 1 Rec.Portfolio.readBytes).OnlyDataChanges ∧
+    ∀ m ∈ d.passed Rec.Market.readBytes, m.OnlyDataChanges := by
   obtain ⟨⟨-, -, there, -, -⟩, -⟩ := facts wf d ran
   obtain ⟨out, saw, -, evaluated, wrote, keys, -, -, -⟩ := (walk len chk dec comp words).attempt wf d ran
   obtain ⟨-, -, -, ps, head, outIs, psKeys, -⟩ := Walk.eval_passed evaluated
@@ -268,9 +271,9 @@ theorem fold_same {α β σ ε : Type} {g : α → β} {f : σ → α → Except
     exact congrArg _ (funext fun t => fold_same same h.2 t)
 
 /-- `eval` after its checks: it depends on the portfolio and on what stands in the markets. -/
-def afterChecks (w : Walk 2 len Market.size.toNat Leg.size.toNat UInt64 Seen Place Written) (slot : UInt64)
+def afterChecks (w : Walk 2 len Rec.Market.size.toNat Rec.Leg.size.toNat UInt64 Seen Place Written) (slot : UInt64)
     (pfl : Pubkey) (t : ByteArray) (rest : List TrailEntry) : Except UInt64 (List (Pubkey × Contract.Words)) := do
-  let a := byteArrayReadU64 t PortfolioHeader.capitalOff.toNat
+  let a := byteArrayReadU64 t Rec.Portfolio.capitalOff.toNat
   let s ← rest.foldlM (w.lookOne t) (w.start a slot)
   let s ← (w.decide a s).eval
   let g ← rest.foldlM w.writeStep ⟨s, t, [], []⟩
@@ -280,7 +283,8 @@ def afterChecks (w : Walk 2 len Market.size.toNat Leg.size.toNat UInt64 Seen Pla
     if v < 2 ^ 64 then .ok (UInt64.ofNat v) else .error Err.arithmeticOverflow
   return g.passed ++ [(pfl, g.head ++ (w.finish a g.state sums).words)]
 
-theorem afterChecks_same {w : Walk 2 len Market.size.toNat Leg.size.toNat UInt64 Seen Place Written} {slot : UInt64}
+theorem afterChecks_same {w : Walk 2 len Rec.Market.size.toNat Rec.Leg.size.toNat UInt64 Seen Place Written} {slot :
+    UInt64}
     {pfl : Pubkey} {t : ByteArray} {l l' : List TrailEntry}
     (h : l.map (fun e => (e.key, e.acct)) = l'.map fun e => (e.key, e.acct)) :
     afterChecks w slot pfl t l = afterChecks w slot pfl t l' := by
@@ -334,17 +338,17 @@ theorem state_decides (wf : (walk len chk dec comp words).WellFormed) (d e : Att
   obtain ⟨fd, -⟩ := facts wf d rd
   obtain ⟨fe, -⟩ := facts wf e re
   have perm := (markets_perm wf e re sane').trans (chain ▸ pfl ▸ (markets_perm wf d rd sane).symm)
-  have keys : (e.passed Market.readBytes).map (·.key) = (d.passed Market.readBytes).map (·.key) := by
+  have keys : (e.passed Rec.Market.readBytes).map (·.key) = (d.passed Rec.Market.readBytes).map (·.key) := by
     refine List.Perm.eq_of_pairwise (le := fun a b =>
-        (marketRec d.c a).marketId.toNat < (marketRec d.c b).marketId.toNat)
+        (marketAt d.c a).marketId.toNat < (marketAt d.c b).marketId.toNat)
       (fun a b _ _ h h' => absurd h (Nat.lt_asymm h')) ?_ ?_ perm
     · exact List.pairwise_map.mpr (chain ▸ List.pairwise_map.mp fe.rising)
     · exact List.pairwise_map.mpr (List.pairwise_map.mp fd.rising)
   obtain ⟨o, sd, -, evd, wd, kd, -⟩ := (walk len chk dec comp words).attempt wf d rd
   obtain ⟨p, se, -, eve, we, ke, -⟩ := (walk len chk dec comp words).attempt wf e re
   have row (f : Attempt entry op 2) : (seenBy f).rest.map (fun e => (e.key, e.acct)) =
-      ((f.passed Market.readBytes).map (·.key)).map fun k => (k, f.c.acctOrEmpty k) := by
-    refine (f.trailing_passed Market.readBytes).trans ?_
+      ((f.passed Rec.Market.readBytes).map (·.key)).map fun k => (k, f.c.acctOrEmpty k) := by
+    refine (f.trailing_passed Rec.Market.readBytes).trans ?_
     rw [List.map_map]
     refine List.map_congr_left fun a m => ?_
     obtain ⟨m, -, -, rfl⟩ := mem_passed m
@@ -361,7 +365,7 @@ theorem state_decides (wf : (walk len chk dec comp words).WellFormed) (d e : Att
   -- each account ends as the words say, or as it was
   have outcome {f : Attempt entry op 2} (h : Facts f) (ok : f.ok) (saw : Saw (seenBy f) f.c f.metas f.sg f.ix f.pid)
       (ev : (walk len chk dec comp words).eval (seenBy f) f.c.slot = .ok p)
-      (ks : (f.passed Market.readBytes).map (·.key) = (seenBy f).rest.map (·.key))
+      (ks : (f.passed Rec.Market.readBytes).map (·.key) = (seenBy f).rest.map (·.key))
       (wrote : Wrote f.c f.committed f.pid p) (k : Pubkey) :
       (∀ q ∈ p, q.1 = k → f.after.acctOrEmpty k =
         { f.c.acctOrEmpty k with data := afterWrites (f.c.acctOrEmpty k) q.2 }) ∧

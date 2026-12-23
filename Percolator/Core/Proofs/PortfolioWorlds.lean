@@ -55,9 +55,9 @@ def marketWords (s : Spec) : List (Nat × UInt64) :=
   [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (80, 1000000), (88, s.last),
     (112, 10), (176, s.pool), (192, s.unpaid), (208, s.units), (216, s.units), (224, s.units), (232, s.units),
     (256, 100000000), (264, 100000000), (288, if flat s then 0 else 1), (296, 5), (352, PREM_ZERO)]
-def marketOf (s : Spec) : Market where
-  magic := MAGIC_MARKET
+def marketOf (s : Spec) : Rec.Market where
   status := s.status
+  reserved := 0
   maxFrontBps := 0
   marketId := s.id
   dex := key 10
@@ -67,6 +67,7 @@ def marketOf (s : Spec) : Market where
   windDownSlot := 0
   exitWindow := 0
   maxStaleness := 10
+  unused := 0
   imBps := 0
   mmBps := 0
   liqFeeBps := 0
@@ -101,7 +102,7 @@ def marketOf (s : Spec) : Market where
   cumRepaid := 0
   cumBadDebtPaid := 0
 
-def legOf (s : Spec) : Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, 0, s.lock⟩
+def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, 0, s.lock⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
   [(o, (1 : UInt64) ||| (s.side.toUInt64 <<< 8)), (o + 8, s.id), (o + 16, 100 + s.id), (o + 48, s.units),
     (o + 56, s.entryK), (o + 64, s.unpaid), (o + 96, s.lock)]
@@ -118,8 +119,8 @@ def headerWords : List (Nat × UInt64) :=
   [(0, MAGIC_PORTFOLIO.toUInt64), (16, locks w), (24, 10), (88, w.capital)]
 def portfolioWords : List (Nat × UInt64) :=
   headerWords w ++ (w.specs.zipIdx.map fun p => legWords (144 + p.2 * 104) p.1).flatten
-def headerOf : PortfolioHeader :=
-  ⟨MAGIC_PORTFOLIO, 0, 0, locks w, key 10, Pubkey.zero, w.capital, 0, 0, Pubkey.zero⟩
+def headerOf : Rec.Portfolio :=
+  ⟨0, 0, 0, 0, locks w, key 10, Pubkey.zero, w.capital, 0, 0, Pubkey.zero⟩
 
 def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 136 [(0, MAGIC_DEX.toUInt64)], false⟩
 def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 976 (portfolioWords w), false⟩
@@ -133,7 +134,8 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
 def marketHolds (s : Spec) : Prop :=
   let m := marketOf s
-  Market.readBytes (bytes 464 (marketWords s)) = m ∧ Limits m ∧ m.marketId ≠ 0 ∧
+  Rec.Market.readBytes (bytes 464 (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes 464 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
   (s.side = SIDE_FLAT → s.lock = 0)
@@ -144,8 +146,9 @@ structure Holds : Prop where
   each : ∀ s ∈ w.specs, marketHolds s
   up : (w.specs.map (·.id.toNat)).Pairwise (· < ·)
   names : (w.specs.map place).Nodup
-  header : PortfolioHeader.readBytes (bytes 976 (portfolioWords w)) = headerOf w
-  legs : ∀ j < 8, legAt (bytes 976 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
+  header : Rec.Portfolio.readBytes (bytes 976 (portfolioWords w)) = headerOf w
+  marker : byteArrayReadU32 (bytes 976 (portfolioWords w)) 0 = Rec.Portfolio.marker
+  legs : ∀ j < 8, positionIn (bytes 976 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
   few : w.specs.length ≤ 8
   locked : (locks w).toNat = (w.specs.map (·.lock.toNat)).sum
   money : w.capital.toNat + (locks w).toNat + (w.specs.map fun s => s.pool.toNat).sum ≤ 1000
@@ -198,28 +201,28 @@ theorem portfolio_acct : (chain w).acctOrEmpty (key 12) = portfolio w := acct_of
 theorem dex_acct : (chain w).acctOrEmpty (key 10) = dex := acct_of h mem_dex
 theorem vault_acct : (chain w).acctOrEmpty (key 13) = vault := acct_of h mem_vault
 
-theorem market_rec {s : Spec} (m : s ∈ w.specs) : marketRec (chain w) (place s) = marketOf s := by
-  unfold marketRec
+theorem market_rec {s : Spec} (m : s ∈ w.specs) : marketAt (chain w) (place s) = marketOf s := by
+  unfold marketAt
   rw [market_acct h m]
   exact (h.each s m).1
 
-theorem portfolio_rec : portfolioRec (chain w) (key 12) = headerOf w := by
-  unfold portfolioRec
+theorem portfolio_rec : portfolioAt (chain w) (key 12) = headerOf w := by
+  unfold portfolioAt
   rw [portfolio_acct h]
   exact h.header
 
-theorem is_market {s : Spec} (m : s ∈ w.specs) : IsMarket (chain w) (key 1) (key 10) (place s) := by
-  unfold IsMarket
+theorem is_market {s : Spec} (m : s ∈ w.specs) : MarketOf (chain w) (key 1) (key 10) (place s) := by
+  unfold MarketOf
   rw [market_rec h m, market_acct h m]
-  exact ⟨rfl, bytes_size .., rfl, rfl⟩
+  exact ⟨rfl, bytes_size .., (h.each s m).2.1, rfl⟩
 
-theorem is_portfolio : IsPortfolio (chain w) (key 1) (key 10) (key 12) := by
-  unfold IsPortfolio
+theorem is_portfolio : PortfolioOf (chain w) (key 1) (key 10) (key 12) := by
+  unfold PortfolioOf
   rw [portfolio_rec h, portfolio_acct h]
-  exact ⟨rfl, bytes_size .., rfl, rfl⟩
+  exact ⟨rfl, bytes_size .., h.marker, rfl⟩
 
 omit h in
-theorem only_market {k : Pubkey} (is : IsMarket (chain w) (key 1) (key 10) k) : ∃ s ∈ w.specs, place s = k := by
+theorem only_market {k : Pubkey} (is : MarketOf (chain w) (key 1) (key 10) k) : ∃ s ∈ w.specs, place s = k := by
   rcases acct_cases (w := w) k with ⟨a, m, rfl, e⟩ | no
   · have size := is.2.1
     have owner := is.1
@@ -233,7 +236,7 @@ theorem only_market {k : Pubkey} (is : IsMarket (chain w) (key 1) (key 10) k) : 
   · exact absurd is.1 no
 
 omit h in
-theorem only_portfolio {k : Pubkey} (is : IsPortfolio (chain w) (key 1) (key 10) k) : k = key 12 := by
+theorem only_portfolio {k : Pubkey} (is : PortfolioOf (chain w) (key 1) (key 10) k) : k = key 12 := by
   rcases acct_cases (w := w) k with ⟨a, m, rfl, e⟩ | no
   · have size := is.2.1
     have owner := is.1
@@ -249,7 +252,7 @@ theorem only_portfolio {k : Pubkey} (is : IsPortfolio (chain w) (key 1) (key 10)
 theorem mine_is : positions (chain w) (key 12) = w.specs.map legOf := by
   unfold positions
   rw [portfolio_acct h]
-  have all : (List.range 8).map (legAt (portfolio w).data) =
+  have all : (List.range 8).map (positionIn (portfolio w).data) =
       (List.range 8).map fun j => (w.specs[j]?.map legOf).getD noPosition :=
     List.map_congr_left fun j m => h.legs j (List.mem_range.mp m)
   rw [all]
@@ -269,12 +272,13 @@ theorem mine_is : positions (chain w) (key 12) = w.specs.map legOf := by
     omega
 
 /-- The portfolio holds one position in each market. -/
-theorem in_market {s : Spec} (m : s ∈ w.specs) (f : Leg → Nat) :
+theorem in_market {s : Spec} (m : s ∈ w.specs) (f : Rec.Leg → Nat) :
     heldIn (chain w) [key 12] (place s) f = f (legOf s) := by
   unfold heldIn
   rw [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine_is h, List.filter_map, List.map_map]
   have : ∀ specs : List Spec, (specs.map place).Nodup → s ∈ specs →
-      ((specs.filter ((fun l : Leg => decide (l.market = place s)) ∘ legOf)).map (f ∘ legOf)).sum = f (legOf s) := by
+      ((specs.filter ((fun l : Rec.Leg => decide (l.market = place s)) ∘ legOf)).map (f ∘ legOf)).sum =
+        f (legOf s) := by
     intro specs once m
     induction specs with
     | nil => cases m
@@ -286,7 +290,7 @@ theorem in_market {s : Spec} (m : s ∈ w.specs) (f : Leg → Nat) :
           · exact r
           · exact absurd (List.mem_map.mpr ⟨s, m, e.symm⟩) once.1
         subst isS
-        have none : specs.filter ((fun l : Leg => decide (l.market = place s)) ∘ legOf) = [] :=
+        have none : specs.filter ((fun l : Rec.Leg => decide (l.market = place s)) ∘ legOf) = [] :=
           List.filter_eq_nil_iff.mpr fun b m same => once.1 (List.mem_map.mpr ⟨b, m, of_decide_eq_true same⟩)
         rw [List.filter_cons, none]
         simp [legOf]
@@ -324,10 +328,11 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       have hq := only_portfolio (all q (List.mem_cons_of_mem _ List.mem_cons_self))
       exact absurd (hp.trans hq.symm) fun e => (List.nodup_cons.mp once).1 (e ▸ List.mem_cons_self)
   · obtain rfl := only_portfolio hp
-    have legs : ∀ j < 8, legAt ((chain w).acctOrEmpty (key 12)).data j = (w.specs[j]?.map legOf).getD noPosition := by
+    have legs : ∀ j < 8, positionIn ((chain w).acctOrEmpty (key 12)).data j = (w.specs[j]?.map legOf).getD
+      noPosition := by
       rw [portfolio_acct h]
       exact h.legs
-    have sums (f : Leg → UInt64) : sumActiveLegField f ((chain w).acctOrEmpty (key 12)).data =
+    have sums (f : Rec.Leg → UInt64) : sumOf f ((chain w).acctOrEmpty (key 12)).data =
         (w.specs.map fun s => (f (legOf s)).toNat).sum := by
       rw [PortfolioThen.active_sum]
       change sum _ (positions (chain w) (key 12)) = _
@@ -340,7 +345,7 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       induction specs with
       | nil => rfl
       | cons a specs ih => rw [List.map_cons, List.sum_cons, ih]; rfl
-    have header : PortfolioHeader.readBytes ((chain w).acctOrEmpty (key 12)).data = headerOf w := portfolio_rec h
+    have header : Rec.Portfolio.readBytes ((chain w).acctOrEmpty (key 12)).data = headerOf w := portfolio_rec h
     refine ⟨⟨?_, ?_, ?_, fun j small => ?_⟩, fun j small none => ?_, ?_, fun l m => ?_⟩
     · rw [sums, header]
       exact h.locked
@@ -355,7 +360,7 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       | some s =>
         intro flat_
         have side : s.side = SIDE_FLAT := flat_.resolve_left (by change (1 : UInt8) ≠ 0; decide)
-        exact ⟨(h.each s (List.mem_of_getElem? e)).2.2.2.2.2.2.2 side, rfl, rfl⟩
+        exact ⟨(h.each s (List.mem_of_getElem? e)).2.2.2.2.2.2.2.2 side, rfl, rfl⟩
     · rw [legs j small] at none ⊢
       cases e : w.specs[j]? with
       | none => rfl
@@ -369,14 +374,14 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       exact Nat.lt_irrefl _ lt
     · rw [mine_is h] at m
       obtain ⟨s, m', rfl⟩ := List.mem_map.mp m
-      obtain ⟨-, -, -, sides, empty, some, live, -⟩ := h.each s m'
-      change IsMarket _ _ _ (place s) ∧ s.id = (marketRec (chain w) (place s)).marketId ∧ _ ∧ _ ∧ _ ∧
-        (s.side ≠ SIDE_FLAT → (marketRec (chain w) (place s)).status ≠ _)
+      obtain ⟨-, -, -, -, sides, empty, some, live, -⟩ := h.each s m'
+      change MarketOf _ _ _ (place s) ∧ s.id = (marketAt (chain w) (place s)).marketId ∧ _ ∧ _ ∧ _ ∧
+        (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _)
       rw [market_rec h m']
       exact ⟨is_market h m', rfl, some, sides, empty, live⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
-    exact (h.each s m).2.1
+    exact (h.each s m).2.2.1
   · rcases hk with hk | hk
     · obtain ⟨s, m, rfl⟩ := only_market hk
       rw [market_acct h m]
@@ -385,8 +390,8 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       rw [portfolio_acct h]
       exact (by decide : (1 : UInt64) ≠ 0)
 
-theorem is_dex : IsDex (chain w) (key 1) (key 10) := by
-  unfold IsDex dexRec
+theorem is_dex : DexOf (chain w) (key 1) (key 10) := by
+  unfold DexOf
   rw [dex_acct h]
   exact ⟨rfl, bytes_size .., by decide +kernel⟩
 
@@ -418,28 +423,28 @@ theorem sum_only (f : Pubkey → Nat) : ∀ (all ks : List Pubkey), ks.Nodup →
     rw [List.map_cons, List.sum_cons]
     omega
 
-theorem backed : Backed (chain w) (key 1) (key 10) (key 13) := by
+theorem backed : VaultCovers (chain w) (key 1) (key 10) (key 13) := by
   intro ks once
   rw [few_tokens h]
   refine Nat.le_trans (sum_only _ (key 12 :: w.specs.map place) ks once fun k _ no => ?_) ?_
-  · unfold recorded
+  · unfold owedBy
     dsimp only
     rw [ite_eq_right fun is => ?_, ite_eq_right fun is => ?_]
     · exact no (only_portfolio is ▸ List.mem_cons_self ..)
     · obtain ⟨s, m, rfl⟩ := only_market is
       exact no (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨s, m, rfl⟩))
-  · have pfl : recorded (chain w) (key 1) (key 10) (key 12) = w.capital.toNat + (locks w).toNat := by
-      unfold recorded
+  · have pfl : owedBy (chain w) (key 1) (key 10) (key 12) = w.capital.toNat + (locks w).toNat := by
+      unfold owedBy
       dsimp only
       rw [ite_eq_right fun is => absurd ((is_portfolio h).2.1.symm.trans is.2.1) (by decide),
         ite_eq_left (is_portfolio h), portfolio_rec h]
       rfl
-    have mkts : ((w.specs.map place).map (recorded (chain w) (key 1) (key 10))).sum =
+    have mkts : ((w.specs.map place).map (owedBy (chain w) (key 1) (key 10))).sum =
         (w.specs.map fun s => s.pool.toNat).sum := by
       rw [List.map_map]
       refine congrArg List.sum (List.map_congr_left fun s m => ?_)
       dsimp only [Function.comp_apply]
-      unfold recorded
+      unfold owedBy
       dsimp only
       rw [ite_eq_left (is_market h m), market_rec h m]
       rfl

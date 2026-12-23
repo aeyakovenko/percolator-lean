@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.InitPortfolio
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Impl.ClearPositionDsl
 
@@ -24,14 +25,14 @@ structure Clear where
   isClear : byteArrayRead ix 0 = IxOp.clearDeadLeg
   ok : clearOk c pid [mkt, pfl] sg ix = true
   sane : Sane c pid dex
-  ours : IsPortfolio c pid dex pfl.key
+  ours : PortfolioOf c pid dex pfl.key
 namespace Clear
 variable (r : Clear)
 def after : Chain := runClear r.c r.pid [r.mkt, r.pfl] r.sg r.ix
-def m : Market := marketRec r.c r.mkt.key
-def m' : Market := marketRec r.after r.mkt.key
-def h : PortfolioHeader := portfolioRec r.c r.pfl.key
-def h' : PortfolioHeader := portfolioRec r.after r.pfl.key
+def m : Rec.Market := marketAt r.c r.mkt.key
+def m' : Rec.Market := marketAt r.after r.mkt.key
+def h : Rec.Portfolio := portfolioAt r.c r.pfl.key
+def h' : Rec.Portfolio := portfolioAt r.after r.pfl.key
 end Clear
 
 /-- 1. Which position can be closed: mine in this market, if it is worth no contract at all, or if the market winds
@@ -40,8 +41,8 @@ end Clear
     WARNING: a stranger may choose the moment at which my position ends. That costs me nothing in this market: its price
     does not move any more, or my position is worth no contract. But the money locked here becomes free, and free money
     pays my losses in other markets. While it was locked here, it did not. -/
-def OnlyDeadOrWindingDown (r : Clear) (l : Leg) : Prop :=
-  r.ix = ⟨#[IxOp.clearDeadLeg]⟩ ∧ IsMarket r.c r.pid r.dex r.mkt.key ∧
+def OnlyDeadOrWindingDown (r : Clear) (l : Rec.Leg) : Prop :=
+  r.ix = ⟨#[IxOp.clearDeadLeg]⟩ ∧ MarketOf r.c r.pid r.dex r.mkt.key ∧
   l ∈ positions r.c r.pfl.key ∧ l.market = r.mkt.key ∧ l.side ≠ SIDE_FLAT ∧ l.entryK = index r.m l.side ∧
   (r.m.status = STATUS_WINDDOWN ∨ (r.m.status = STATUS_ACTIVE ∧ contracts l r.m = 0))
 
@@ -49,7 +50,7 @@ def OnlyDeadOrWindingDown (r : Clear) (l : Leg) : Prop :=
     me. Without one, nothing is left of the position, and its place is free. My other positions stay as they are.
     The freed money does not go into my other locks by itself. If one of them is not full, I need a refresh before I can
     withdraw or trade. -/
-def MyMoneyIsFree (r : Clear) (l : Leg) : Prop :=
+def MyMoneyIsFree (r : Clear) (l : Rec.Leg) : Prop :=
   r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧ OnlySums r.h r.h' ∧
   let flat := { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
   ∀ x, x ∈ positions r.after r.pfl.key ↔
@@ -58,7 +59,7 @@ def MyMoneyIsFree (r : Clear) (l : Leg) : Prop :=
 /-- 3. What the others in the market notice: my side has fewer units, by mine. In an active market it keeps all its
     contracts. In a market that winds down it has fewer, by those that I held. The other side, all money, the price, the
     rules and the status stay. -/
-def OthersKeepTheirs (r : Clear) (l : Leg) : Prop :=
+def OthersKeepTheirs (r : Clear) (l : Rec.Leg) : Prop :=
   let m := r.m
   let m' := r.m'
   let long := l.side = SIDE_LONG
@@ -80,8 +81,8 @@ def OthersKeepTheirs (r : Clear) (l : Leg) : Prop :=
     and what these sentences assume is true again. -/
 def ClosesOnePosition : Prop := ∀ r : Clear,
   (∃ l, OnlyDeadOrWindingDown r l ∧ MyMoneyIsFree r l ∧ OthersKeepTheirs r l) ∧
-  (∀ dex vault, vault ∉ [r.mkt.key, r.pfl.key] → Balanced r.pid dex vault [r.mkt.key, r.pfl.key] r.c r.after) ∧
-  IsMarket r.after r.pid r.dex r.mkt.key ∧ IsPortfolio r.after r.pid r.dex r.pfl.key ∧
+  (∀ dex vault, vault ∉ [r.mkt.key, r.pfl.key] → MoneyBooked r.pid dex vault [r.mkt.key, r.pfl.key] r.c r.after) ∧
+  MarketOf r.after r.pid r.dex r.mkt.key ∧ PortfolioOf r.after r.pid r.dex r.pfl.key ∧
   (∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports = (r.c.acctOrEmpty k).lamports) ∧
   (∀ k ∉ [r.mkt.key, r.pfl.key], r.after.accts k = r.c.accts k) ∧ Sane r.after r.pid r.dex
 
@@ -90,17 +91,17 @@ def ClosesOnePosition : Prop := ∀ r : Clear,
 def RefusedChangesNothing : Prop := ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
   (clearOk c pid ms sg ix = false → (runClear c pid ms sg ix).accts = c.accts) ∧
   (clearOk c pid ms sg ix = true → ∃ mkt pfl, ms = [mkt, pfl] ∧
-    (∃ dex, IsMarket c pid dex mkt.key) ∧ (∃ dex, IsPortfolio c pid dex pfl.key) ∧
-    ((marketRec c mkt.key).status = STATUS_ACTIVE ∨ (marketRec c mkt.key).status = STATUS_WINDDOWN))
+    (∃ dex, MarketOf c pid dex mkt.key) ∧ (∃ dex, PortfolioOf c pid dex pfl.key) ∧
+    ((marketAt c mkt.key).status = STATUS_ACTIVE ∨ (marketAt c mkt.key).status = STATUS_WINDDOWN))
 
 /-- 6. It works for every position that sentence 1 allows, for anybody and without a signature. So nobody can keep a
     market from being resolved by staying in it. It needs that the DEX's vault holds the money that the DEX owes, which
     every instruction keeps true. -/
-def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Leg) (vault : Pubkey),
-  let m := marketRec c mkt.key
+def ItWorks : Prop := ∀ (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (l : Rec.Leg) (vault : Pubkey),
+  let m := marketAt c mkt.key
   let ix := ⟨#[IxOp.clearDeadLeg]⟩
-  AgaveTxBounds c [mkt, pfl] [] ix → Live c [mkt, pfl] → Sane c pid dex → Backed c pid dex vault →
-  IsMarket c pid dex mkt.key → IsPortfolio c pid dex pfl.key → mkt.isWritable = true → pfl.isWritable = true →
+  AgaveTxBounds c [mkt, pfl] [] ix → Live c [mkt, pfl] → Sane c pid dex → VaultCovers c pid dex vault →
+  MarketOf c pid dex mkt.key → PortfolioOf c pid dex pfl.key → mkt.isWritable = true → pfl.isWritable = true →
   l ∈ positions c pfl.key → l.market = mkt.key → l.side ≠ SIDE_FLAT → l.entryK = index m l.side →
   (m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧ contracts l m = 0)) →
   clearOk c pid [mkt, pfl] [] ix = true

@@ -6,7 +6,7 @@ import Percolator.Core.Proofs.PortfolioClosed
 namespace Percolator.Core.Proofs.PortfolioMoney
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legOi legRaw legMarginNat)
+open Percolator.Core.Audit (sideContracts sideUnits marginNeeded)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine)
@@ -17,7 +17,7 @@ open Percolator.Core.Audit.PortfolioText.Call (sum)
 
 variable {op : UInt8} (r : Call op)
 
-abbrev at_ (l : Leg) : Position := positionOf l (r.m l) r.c.slot
+abbrev at_ (l : Rec.Leg) : Position := positionOf l (r.m l) r.c.slot
 
 theorem le_sum {α : Type} {f : α → Nat} : ∀ {l : List α} {a : α}, a ∈ l → f a ≤ (l.map f).sum
   | b :: l, a, h => by
@@ -27,18 +27,18 @@ theorem le_sum {α : Type} {f : α → Nat} : ∀ {l : List α} {a : α}, a ∈ 
     · exact Nat.le_trans (le_sum h) (Nat.le_add_left ..)
 
 /-- One position is a part of the sums of its market. -/
-theorem held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : IsPortfolio c pid dex p) {l : Leg}
-    (member : l ∈ positions c p) : l.posPnl.toNat ≤ (marketRec c l.market).totalPosPnl.toNat ∧
-      (l.rawBasis.toNat = 0 ∨ (legRaw l (marketRec c l.market)).toNat ≠ 0) := by
+theorem held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {l : Rec.Leg}
+    (member : l ∈ positions c p) : l.posPnl.toNat ≤ (marketAt c l.market).totalPosPnl.toNat ∧
+      (l.rawBasis.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0) := by
   obtain ⟨isM, -, -, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l member
   obtain ⟨long, short, owed, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
   have inside : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨member, by simp⟩
   simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at long short owed
-  refine ⟨Nat.le_trans (le_sum (f := fun l : Leg => l.posPnl.toNat) inside) owed, ?_⟩
+  refine ⟨Nat.le_trans (le_sum (f := fun l : Rec.Leg => l.posPnl.toNat) inside) owed, ?_⟩
   have a := Nat.le_trans (le_sum (f := units SIDE_LONG) inside) long
   have b := Nat.le_trans (le_sum (f := units SIDE_SHORT) inside) short
   unfold units at a b
-  unfold legRaw
+  unfold sideUnits
   rcases sides with s | s | s
   · left
     rw [flat.mp s]
@@ -50,20 +50,20 @@ theorem held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : IsP
     simp only [↓reduceIte, show (SIDE_SHORT == SIDE_LONG) = false by decide, Bool.false_eq_true] at b ⊢
     omega
 
-theorem gain_eq (l : Leg) : gainOf (at_ r l) = r.gain l := by
+theorem gain_eq (l : Rec.Leg) : gainOf (at_ r l) = r.gain l := by
   unfold gainOf gain
   rw [booked_same]
   rfl
-theorem loss_eq (l : Leg) : lossOf (at_ r l) = r.loss l := by
+theorem loss_eq (l : Rec.Leg) : lossOf (at_ r l) = r.loss l := by
   unfold lossOf loss
   rw [booked_same]
   rfl
-theorem debt_eq (l : Leg) : debtOf (at_ r l) = r.debt l := by
+theorem debt_eq (l : Rec.Leg) : debtOf (at_ r l) = r.debt l := by
   unfold debtOf
   rw [loss_eq]
   rfl
 
-structure Same (l : Leg) : Prop where
+structure Same (l : Rec.Leg) : Prop where
   need : needOf (at_ r l) = mm l (r.m l)
   openNeed : openOf (at_ r l) = im l (r.m l)
   kept : keptOf (at_ r l) = r.kept l
@@ -71,7 +71,7 @@ structure Same (l : Leg) : Prop where
   lacks : lacksOf (at_ r l) = r.lacks l
   freed : freedOf (at_ r l) = r.left l - r.kept l + r.paid l
 
-theorem same (h : Sane r.c r.pid r.dex.key) (isP : IsPortfolio r.c r.pid r.dex.key r.portfolio.key) {l : Leg}
+theorem same (h : Sane r.c r.pid r.dex.key) (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) {l : Rec.Leg}
     (member : l ∈ r.mine) : Same r l := by
   obtain ⟨owed, some⟩ := held h isP member
   have need : needOf (at_ r l) = mm l (r.m l) := margin_same some
@@ -100,42 +100,43 @@ theorem same (h : Sane r.c r.pid r.dex.key) (isP : IsPortfolio r.c r.pid r.dex.k
 /-! ### The list of my positions, and the sums over it -/
 
 /-- `L` are my positions in ascending market number; `ps` are the positions that the call computes with. -/
-structure Listed (L : List Leg) (ps : List Position) : Prop where
+structure Listed (L : List Rec.Leg) (ps : List Position) : Prop where
   perm : L.Perm r.mine
   up : L.Pairwise (fun a b => a.marketId < b.marketId)
   list : ps = L.map (at_ r)
 
 variable {r}
 
-theorem Listed.sums {L : List Leg} {ps : List Position} (h : Listed r L ps) {f : Position → Nat} {g : Leg → Nat}
+theorem Listed.sums {L : List Rec.Leg} {ps : List Position} (h : Listed r L ps) {f : Position → Nat} {g : Rec.Leg → Nat}
     (each : ∀ l ∈ r.mine, f (at_ r l) = g l) : total f ps = sum g r.mine := by
   unfold total sum
   rw [h.list, List.map_map]
   exact (congrArg List.sum (List.map_congr_left fun l m => each l (h.perm.mem_iff.mp m))).trans (h.perm.map g).sum_nat
 
-theorem Listed.before {L : List Leg} {ps : List Position} (h : Listed r L ps) {f : Position → Nat} {g : Leg → Nat}
+theorem Listed.before {L : List Rec.Leg} {ps : List Position} (h : Listed r L ps) {f : Position → Nat} {g :
+    Rec.Leg → Nat}
     (each : ∀ l ∈ r.mine, f (at_ r l) = g l) (i : Nat) (hi : i < L.length) :
     total f (ps.take i) = sum g (r.older L[i]) := by
   unfold total sum Call.older
   rw [h.list, ← List.map_take, List.map_map, older_sum h.perm h.up g i hi]
   exact congrArg List.sum (List.map_congr_left fun l m => each l (h.perm.mem_iff.mp (List.mem_of_mem_take m)))
 
-theorem Listed.free {L : List Leg} {ps : List Position} (h : Listed r L ps) (sane : Sane r.c r.pid r.dex.key)
-    (isP : IsPortfolio r.c r.pid r.dex.key r.portfolio.key) :
-    freeOf (portfolioRec r.c r.portfolio.key).capital ps = r.free := by
+theorem Listed.free {L : List Rec.Leg} {ps : List Position} (h : Listed r L ps) (sane : Sane r.c r.pid r.dex.key)
+    (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) :
+    freeOf (portfolioAt r.c r.portfolio.key).capital ps = r.free := by
   unfold freeOf Call.free
   rw [h.sums fun l m => (same r sane isP m).freed]
   rfl
 
-theorem Listed.missing {L : List Leg} {ps : List Position} (h : Listed r L ps) (sane : Sane r.c r.pid r.dex.key)
-    (isP : IsPortfolio r.c r.pid r.dex.key r.portfolio.key) (i : Nat) (hi : i < L.length) (hp : i < ps.length) :
-    missingOf (portfolioRec r.c r.portfolio.key).capital ps i hp = r.missing L[i] := by
+theorem Listed.missing {L : List Rec.Leg} {ps : List Position} (h : Listed r L ps) (sane : Sane r.c r.pid r.dex.key)
+    (isP : PortfolioOf r.c r.pid r.dex.key r.portfolio.key) (i : Nat) (hi : i < L.length) (hp : i < ps.length) :
+    missingOf (portfolioAt r.c r.portfolio.key).capital ps i hp = r.missing L[i] := by
   have here : ps[i] = at_ r L[i] := by
     simp only [h.list, List.getElem_map]
   unfold missingOf Call.missing
   rw [h.free sane isP, h.before (fun l _ => debt_eq r l) i hi, here, debt_eq]
 
-theorem Listed.at_ {L : List Leg} {ps : List Position} (h : Listed r L ps) {l : Leg} (member : l ∈ r.mine) :
+theorem Listed.at_ {L : List Rec.Leg} {ps : List Position} (h : Listed r L ps) {l : Rec.Leg} (member : l ∈ r.mine) :
     ∃ (i : Nat) (hi : i < L.length) (hp : i < ps.length), L[i] = l ∧ ps[i] = at_ r l := by
   obtain ⟨i, hi, is⟩ := List.mem_iff_getElem.mp (h.perm.mem_iff.mpr member)
   refine ⟨i, hi, by rw [h.list, List.length_map]; exact hi, is, ?_⟩
@@ -146,7 +147,7 @@ theorem Listed.at_ {L : List Leg} {ps : List Position} (h : Listed r L ps) {l : 
 /-- The refresh: all debts are paid; `q` is the position afterwards. -/
 theorem refresh_each {r : Call IxOp.refreshLeg} (h : r.Happened) :
     sum r.debt r.mine ≤ r.free ∧ ∀ l ∈ r.mine, r.missing l = 0 ∧ ∃ q : Position,
-      marketRec r.after l.market = withPool (r.m l) q.pool ∧
+      marketAt r.after l.market = withPool (r.m l) q.pool ∧
       BookedTo (at_ r l) q (r.loss l) (r.kept l + min (r.lacks l) (r.spare - sum r.lacks (r.older l))) := by
   obtain ⟨ok, sane⟩ := h
   have ran := PortfolioRan.refresh_ran ok
@@ -156,12 +157,12 @@ theorem refresh_each {r : Call IxOp.refreshLeg} (h : r.Happened) :
   have listed : Listed r (legs r) (mine r) := ⟨perm, up, list⟩
   obtain ⟨enough, -, size, booked⟩ := refreshAll_exact computed
   have debts := listed.sums (f := debtOf) (fun l _ => debt_eq r l)
-  have all : freeOf (portfolioRec r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
+  have all : freeOf (portfolioAt r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
   refine ⟨by rw [← debts, ← all]; exact enough, fun l member => ?_⟩
   obtain ⟨i, hi, hm, rfl, here⟩ := listed.at_ member
   have hr : i < res.length := size ▸ hm
-  have hp : i < (r.passed Market.readBytes).length := length ▸ hr
-  have key : (r.passed Market.readBytes)[i].key = (legs r)[i].market := by
+  have hp : i < (r.passed Rec.Market.readBytes).length := length ▸ hr
+  have key : (r.passed Rec.Market.readBytes)[i].key = (legs r)[i].market := by
     have := congrArg (fun l => l[i]?) markets
     simpa [hi, hp] using this.symm
   have s := same r sane isP member
@@ -175,7 +176,7 @@ theorem refresh_each {r : Call IxOp.refreshLeg} (h : r.Happened) :
 theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (_ : r.isClose) :
     r.free < sum r.debt r.mine ∧ ∀ l ∈ r.mine, ∃ q q' : Position, q.debt.toNat = r.missing l ∧
       BookedTo (at_ r l) q (r.loss l - r.missing l) (r.kept l) ∧ (closeIfBroke q).eval = .ok q' ∧
-      Left (l.side == SIDE_LONG) (r.m l) q q' (marketRec r.after l.market) := by
+      Left (l.side == SIDE_LONG) (r.m l) q q' (marketAt r.after l.market) := by
   obtain ⟨ok, sane⟩ := h
   have ran := PortfolioRan.close_ran ok
   have isP := (facts Impl.PortfolioProgram.closeBroken.wellFormed r ran).1.pfl
@@ -186,23 +187,23 @@ theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (_ : r.isClose) :
   have short := (closeAll_exact computed).1
   obtain ⟨-, -, -, size, booked⟩ := paid_exact settled paid
   have debts := listed.sums (f := debtOf) (fun l _ => debt_eq r l)
-  have all : freeOf (portfolioRec r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
+  have all : freeOf (portfolioAt r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
   refine ⟨by rw [← debts, ← all]; exact short, fun l member => ?_⟩
   obtain ⟨i, hi, hm, rfl, here⟩ := listed.at_ member
   have hu : i < u.length := size ▸ hm
-  have hp : i < (r.passed Market.readBytes).length := lengths ▸ hu
+  have hp : i < (r.passed Rec.Market.readBytes).length := lengths ▸ hu
   have hr : i < res.length := length ▸ hp
-  have key : (r.passed Market.readBytes)[i].key = (legs r)[i].market := by
+  have key : (r.passed Rec.Market.readBytes)[i].key = (legs r)[i].market := by
     have := congrArg (fun l => l[i]?) markets
     simpa [hi, hp] using this.symm
   have side : (Percolator.Core.Proofs.PortfolioBooked.placeAt (Percolator.Core.Proofs.PortfolioBooked.tableOf r)
       (Percolator.Core.Proofs.PortfolioBooked.recordOf (Percolator.Core.Proofs.PortfolioBooked.tableOf r)
-        (r.passed Market.readBytes)[i].key)).side = (legs r)[i].side := by
+        (r.passed Rec.Market.readBytes)[i].key)).side = (legs r)[i].side := by
     rw [placeAt_leg]
     simp only [legs, List.getElem_map]
   have s := same r sane isP member
   obtain ⟨debt, b⟩ := booked i hm
-  have miss : missingOf (portfolioRec r.c (r.key 1)).capital (mine r) i hm = r.missing (legs r)[i] :=
+  have miss : missingOf (portfolioAt r.c (r.key 1)).capital (mine r) i hm = r.missing (legs r)[i] :=
     listed.missing sane isP i hi hm
   rw [miss] at debt b
   rw [here, loss_eq, s.kept] at b
@@ -211,7 +212,7 @@ theorem close_each {r : Call IxOp.liquidate} (h : r.Happened) (_ : r.isClose) :
   exact ⟨u[i], res[i], debt, b, last, leaves⟩
 
 /-- The market's money is the money that the position holds afterwards. -/
-theorem left_money {long : Bool} {m m' : Market} {q q' : Position} (h : Left long m q q' m') :
+theorem left_money {long : Bool} {m m' : Rec.Market} {q q' : Position} (h : Left long m q q' m') :
     q'.pool = ⟨m'.realizedPool, m'.insurance, m'.totalPosPnl, m'.insFronted, m'.cumFronted, m'.cumRepaid⟩ ∧
     m'.buffer = q'.rest.buffer ∧ m'.cumBadDebtPaid = q'.rest.bufferPaidEver ∧
     m'.activeLegs = q'.rest.openPositions := by
@@ -297,7 +298,7 @@ theorem marketMoney : MarketMoney := by
     dsimp only
     rw [buffer, paidEver]
     refine ⟨cash, insurance, lent, buffers, ?_, ever, repaid, evers⟩
-    change (marketRec r.after l.market).totalPosPnl.toNat + l.posPnl.toNat + _ = (r.m l).totalPosPnl.toNat + _ at owed
+    change (marketAt r.after l.market).totalPosPnl.toNat + l.posPnl.toNat + _ = (r.m l).totalPosPnl.toNat + _ at owed
     omega
 
 /-- The part of sentence 12 that is about the call: something is broke. -/
@@ -329,11 +330,12 @@ theorem closedAtAYoungPrice : ClosedAtAYoungPrice := by
     rw [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, young_iff] at may
     exact may
 
-theorem withPool_moves (m : Market) (p : Pool) : OnlyMoneyMoved m (withPool m p) := rfl
+theorem withPool_moves (m : Rec.Market) (p : Pool) : OnlyMoneyMoved m (withPool m p) := rfl
 
 /-- The first half of sentence 10: in the market of a position that is not broke only money moves. -/
-theorem onlyMoneyMoves {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Leg} (member : l ∈ r.mine)
-    (fine : ¬ r.Broke l) : OnlyMoneyMoved (r.m l) (marketRec r.after l.market) := by
+theorem onlyMoneyMoves {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (member :
+    l ∈ r.mine)
+    (fine : ¬ r.Broke l) : OnlyMoneyMoved (r.m l) (marketAt r.after l.market) := by
   rcases which with isR | isC
   · cases isR
     obtain ⟨-, q, after, -⟩ := (refresh_each h).2 l member
@@ -345,11 +347,11 @@ theorem onlyMoneyMoves {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.
     · unfold Left at leaves
       rw [ite_eq_left none] at leaves
       obtain ⟨-, -, -, -, -, -, -, -, side, rest, -⟩ := b
-      have eq : marketRec r.after l.market = withPool (r.m l) q'.pool := by
+      have eq : marketAt r.after l.market = withPool (r.m l) q'.pool := by
         rw [leaves]
         unfold withSides
         rw [side, rest]
-        unfold at_ positionOf legOi legRaw
+        unfold at_ positionOf sideContracts sideUnits
         by_cases long : l.side = SIDE_LONG
         · simp only [long, beq_self_eq_true, ↓reduceIte]
           rfl
@@ -396,11 +398,11 @@ theorem othersInTheMarket : OthersInTheMarket := by
     (by unfold Left; rw [ite_eq_right some]; exact ⟨own, other, ‹_›, ‹_›, after⟩ : Left _ _ q q' _)
   have few : q.side.contracts.toNat < 2 ^ 50 := by
     rw [side]
-    change (legOi l (r.m l)).toNat < _
+    change (sideContracts l (r.m l)).toNat < _
     have a := UInt64.le_iff_toNat_le.mp oiL
     have b := UInt64.le_iff_toNat_le.mp oiS
     have c : MAX_OI.toNat = 10000000000000 := by decide
-    unfold legOi
+    unfold sideContracts
     split
     · exact Nat.lt_of_le_of_lt a (by omega)
     · exact Nat.lt_of_le_of_lt b (by omega)
@@ -419,27 +421,27 @@ theorem othersInTheMarket : OthersInTheMarket := by
   have one : ADL_ONE.toNat = 1000000000 := by decide
   have least : ADL_MIN.toNat = 1000000 := by decide
   have differ : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
-  have zero : (marketRec r.after l.market).buffer = 0 ↔ q'.rest.buffer.toNat = 0 := by
+  have zero : (marketAt r.after l.market).buffer = 0 ↔ q'.rest.buffer.toNat = 0 := by
     rw [money.2.1]
     exact UInt64.toNat_inj.symm
   have opens := money.2.2.2
   dsimp only
   rw [zero]
-  have legsLeft : (marketRec r.after l.market).activeLegs.toNat + 1 = (r.m l).activeLegs.toNat := by
+  have legsLeft : (marketAt r.after l.market).activeLegs.toNat + 1 = (r.m l).activeLegs.toNat := by
     rw [opens]
     exact openLeft
   -- the status afterwards
-  have status : (marketRec r.after l.market).status = if q'.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN := by
+  have status : (marketAt r.after l.market).status = if q'.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN := by
     rw [after]
     cases l.side == SIDE_LONG <;> rfl
-  have stays : (marketRec r.after l.market).status = STATUS_ACTIVE ↔ q'.terms.active = true := by
+  have stays : (marketAt r.after l.market).status = STATUS_ACTIVE ↔ q'.terms.active = true := by
     rw [status]
     cases q'.terms.active <;> simp [differ.symm]
-  have ends : (marketRec r.after l.market).status = STATUS_WINDDOWN ↔ ¬ q'.terms.active = true := by
+  have ends : (marketAt r.after l.market).status = STATUS_WINDDOWN ↔ ¬ q'.terms.active = true := by
     rw [status]
     cases q'.terms.active <;> simp [differ]
-  have either : (marketRec r.after l.market).status = (r.m l).status ∨
-      (marketRec r.after l.market).status = STATUS_WINDDOWN := by
+  have either : (marketAt r.after l.market).status = (r.m l).status ∨
+      (marketAt r.after l.market).status = STATUS_WINDDOWN := by
     by_cases a : q'.terms.active = true
     · exact .inl ((stays.mpr a).trans (active.mp a).1.symm)
     · exact .inr (ends.mpr a)
@@ -457,13 +459,13 @@ theorem othersInTheMarket : OthersInTheMarket := by
   · have side : (l.side == SIDE_LONG) = true := beq_iff_eq.mpr long
     rw [side] at after
     have oi : (at_ r l).side.contracts = (r.m l).oiLong := by
-      change legOi l (r.m l) = _
-      unfold legOi
+      change sideContracts l (r.m l) = _
+      unfold sideContracts
       rw [side]
       rfl
     have raw : (at_ r l).side.units = (r.m l).rawBasisLong := by
-      change legRaw l (r.m l) = _
-      unfold legRaw
+      change sideUnits l (r.m l) = _
+      unfold sideUnits
       rw [side]
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiShort := ite_eq_left long
@@ -492,13 +494,13 @@ theorem othersInTheMarket : OthersInTheMarket := by
   · have side : (l.side == SIDE_LONG) = false := beq_eq_false_iff_ne.mpr long
     rw [side] at after
     have oi : (at_ r l).side.contracts = (r.m l).oiShort := by
-      change legOi l (r.m l) = _
-      unfold legOi
+      change sideContracts l (r.m l) = _
+      unfold sideContracts
       rw [side]
       rfl
     have raw : (at_ r l).side.units = (r.m l).rawBasisShort := by
-      change legRaw l (r.m l) = _
-      unfold legRaw
+      change sideUnits l (r.m l) = _
+      unfold sideUnits
       rw [side]
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiLong := ite_eq_right long

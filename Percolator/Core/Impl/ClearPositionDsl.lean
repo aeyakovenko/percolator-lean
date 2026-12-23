@@ -1,3 +1,4 @@
+import Percolator.Records
 import Percolator.Core.Impl.AdminOpsDsl
 import Percolator.Core.Impl.Portfolio
 
@@ -51,40 +52,42 @@ structure Mine where
   VerifiedHandlerNEv.mk2 0 1 [(0, marketSpec), (1, portfolioSpec)] [(0, 1)]
     (read := do
       Query.check ((← Query.ixLen) == 1) Err.invalidInstructionData
-      Query.check ((← Query.size 0) == Market.size) Err.invalidAccountData
-      Query.check ((← Query.size 1) == PflOff.size) Err.invalidAccountData
-      let status ← Query.byte 0 Market.statusOff
+      Query.check ((← Query.size 0) == Rec.Market.size) Err.invalidAccountData
+      Query.check ((← Query.size 1) == Rec.Portfolio.accountSize) Err.invalidAccountData
+      let status ← Query.byte 0 Rec.Market.statusOff
       Query.check (status == STATUS_ACTIVE || status == STATUS_WINDDOWN) PErr.invalidStatus
-      let leg := PflOff.headerSize + (← findLegIdx2 (← Query.word 0 Market.marketIdOff)) * Leg.size
-      Query.check (← Query.same (.field 1 (leg + Leg.marketOff)) (.account 0)) PErr.marketMismatch
+      let leg := Rec.Portfolio.size + (← findLegIdx2 (← Query.word 0 Rec.Market.marketIdOff)) * Rec.Leg.size
+      Query.check (← Query.same (.field 1 (leg + Rec.Leg.marketOff)) (.account 0)) PErr.marketMismatch
       let word0 ← Query.word 1 leg
       let sideByte := (word0 >>> 8) &&& 0xFF
       Query.check (sideByte != SIDE_FLAT.toUInt64) PErr.invalidSide
       let side : UInt64 := if sideByte == SIDE_LONG.toUInt64 then 0 else 8
-      Query.check ((← Query.word 1 (leg + Leg.entryKOff)) == (← Query.word 0 (Market.kLongOff + side)))
+      Query.check ((← Query.word 1 (leg + Rec.Leg.entryKOff)) == (← Query.word 0 (Rec.Market.kLongOff + side)))
         PErr.stalePortfolioLeg
-      let place : Place := ⟨leg, side, (← Query.word 1 (leg + Leg.posPnlOff)) == 0⟩
-      let mine : Mine := ⟨word0, ← Query.word 1 (leg + Leg.rawBasisOff), ← Query.word 1 (leg + Leg.lockedMmOff),
-        ← Query.word 1 (leg + Leg.cachedMmOff), ← Query.word 1 (leg + Leg.cachedImOff), status == STATUS_WINDDOWN⟩
-      return (place, mine, ⟨← Query.word 0 (Market.oiLongOff + side), ← Query.word 0 (Market.rawBasisLongOff + side),
-        ← Query.word 0 Market.activeLegsOff, ← Query.word 1 PortfolioHeader.capitalOff,
-        ← Query.word 1 PortfolioHeader.totalLockedMmOff, ← Query.word 1 PortfolioHeader.totalMmOff,
-        ← Query.word 1 PortfolioHeader.totalImOff⟩))
+      let place : Place := ⟨leg, side, (← Query.word 1 (leg + Rec.Leg.posPnlOff)) == 0⟩
+      let mine : Mine := ⟨word0, ← Query.word 1 (leg + Rec.Leg.rawBasisOff), ← Query.word 1 (leg + Rec.Leg.lockedMmOff),
+        ← Query.word 1 (leg + Rec.Leg.cachedMmOff), ← Query.word 1 (leg + Rec.Leg.cachedImOff),
+        status == STATUS_WINDDOWN⟩
+      return (place, mine, ⟨← Query.word 0 (Rec.Market.oiLongOff + side),
+        ← Query.word 0 (Rec.Market.rawBasisLongOff + side),
+        ← Query.word 0 Rec.Market.activeLegsOff, ← Query.word 1 Rec.Portfolio.capitalOff,
+        ← Query.word 1 Rec.Portfolio.totalLockedMmOff, ← Query.word 1 Rec.Portfolio.totalMmOff,
+        ← Query.word 1 Rec.Portfolio.totalImOff⟩))
     (compute := closeOne)
     (f₁ := fun (p, _, _) _ (n, index) => Writes.nil
-      |>.put (Market.oiLongOff + p.side) n.contracts |>.put (Market.rawBasisLongOff + p.side) n.units
-      |>.put (Market.adlLongOff + p.side) index |>.put Market.activeLegsOff n.openPositions)
+      |>.put (Rec.Market.oiLongOff + p.side) n.contracts |>.put (Rec.Market.rawBasisLongOff + p.side) n.units
+      |>.put (Rec.Market.adlLongOff + p.side) index |>.put Rec.Market.activeLegsOff n.openPositions)
     (f₂ := fun (p, x, _) _ (n, _) =>
       let sums (w : Writes) := w
-        |>.put PortfolioHeader.capitalOff n.free |>.put PortfolioHeader.totalLockedMmOff n.locked
-        |>.put PortfolioHeader.totalMmOff n.mm |>.put PortfolioHeader.totalImOff n.im
-        |>.put (p.leg + Leg.rawBasisOff) 0 |>.put (p.leg + Leg.cachedMmOff) 0
-        |>.put (p.leg + Leg.cachedImOff) 0 |>.put (p.leg + Leg.lockedMmOff) 0
+        |>.put Rec.Portfolio.capitalOff n.free |>.put Rec.Portfolio.totalLockedMmOff n.locked
+        |>.put Rec.Portfolio.totalMmOff n.mm |>.put Rec.Portfolio.totalImOff n.im
+        |>.put (p.leg + Rec.Leg.rawBasisOff) 0 |>.put (p.leg + Rec.Leg.cachedMmOff) 0
+        |>.put (p.leg + Rec.Leg.cachedImOff) 0 |>.put (p.leg + Rec.Leg.lockedMmOff) 0
       condWrites p.empty
-        (sums Writes.nil |>.put p.leg 0 |>.put (p.leg + Leg.marketIdOff) 0 |>.put (p.leg + Leg.marketOff) 0
-          |>.put (p.leg + Leg.marketOff + 8) 0 |>.put (p.leg + Leg.marketOff + 16) 0
-          |>.put (p.leg + Leg.marketOff + 24) 0 |>.put (p.leg + Leg.entryKOff) 0
-          |>.put (p.leg + Leg.lastRefreshSlotOff) 0)
+        (sums Writes.nil |>.put p.leg 0 |>.put (p.leg + Rec.Leg.marketIdOff) 0 |>.put (p.leg + Rec.Leg.marketOff) 0
+          |>.put (p.leg + Rec.Leg.marketOff + 8) 0 |>.put (p.leg + Rec.Leg.marketOff + 16) 0
+          |>.put (p.leg + Rec.Leg.marketOff + 24) 0 |>.put (p.leg + Rec.Leg.entryKOff) 0
+          |>.put (p.leg + Rec.Leg.lastRefreshSlotOff) 0)
         (sums Writes.nil |>.put p.leg (x.word0 &&& ~~~((0xFF : UInt64) <<< 8))))
     (errAlias := PErr.aliasedAccounts)
 

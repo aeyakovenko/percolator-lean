@@ -21,7 +21,6 @@ namespace Percolator.Vault.Audit.SetVaultMatcher
 
 open LeanSVM LeanSVM.Math LeanSVM.Verify
 open Percolator.PercolatorVault.V3 (entry)
-open Percolator.Core
 open Percolator.Vault.Audit.Requests
 open LeanSVM.Verify.DslPdaExt
 

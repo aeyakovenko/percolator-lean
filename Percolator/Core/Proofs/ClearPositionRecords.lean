@@ -1,10 +1,12 @@
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Proofs.ClearPosition
+import Percolator.Core.Proofs.MarketWrites
 import Percolator.Core.Proofs.Words
 
 /-! # ClearDeadLeg: the market and the portfolio after the words are written -/
 namespace Percolator.Core.Proofs.ClearPosition
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslSubWordAndSize
+open Percolator.Core.Audit (positionIn)
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Impl.ClearPosition Percolator.Core.Proofs.Words
 
 theorem clear_of {ws : Contract.Words} {offs : List Nat} (h : ws.map (·.1.toNat) = offs) {o n : Nat}
@@ -16,46 +18,16 @@ theorem apart_of {ws : Contract.Words} {offs : List Nat} (h : ws.map (·.1.toNat
   fun w hw => c _ (h ▸ List.mem_map.mpr ⟨w, hw, rfl⟩)
 
 /-- The market after a long position was closed. -/
-theorem market_long {d : ByteArray} (size : d.size = 464) (n : Numbers) (index : UInt64) :
-    Market.readBytes (put d (marketWords 0 n index)) = { Market.readBytes d with
-      oiLong := n.contracts, rawBasisLong := n.units, adlLong := index, activeLegs := n.openPositions } := by
-  have offs : (marketWords 0 n index).map (·.1.toNat) = [288, 240, 224, 208] := rfl
-  have c (o m : Nat) (h : ∀ a ∈ [288, 240, 224, 208], o + m ≤ a ∨ a + 8 ≤ o) := clear_of offs h
-  have u (o : Nat) (h : ∀ a ∈ [288, 240, 224, 208], o + 8 ≤ a ∨ a + 8 ≤ o) := u64_other (c o 8 h) d
-  have k (o : Nat) (h : ∀ a ∈ [288, 240, 224, 208], o + 32 ≤ a ∨ a + 8 ≤ o) := key_other (c o 32 h) d
-  have v (o : Nat) (h : (∀ a ∈ [288, 240, 224, 208], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 464) :=
-    u64_put (apart_of offs h.1) (size ▸ h.2)
-  svm_struct_congr
-    [u32_other (c 0 4 (by decide)) d, byte_other (c 4 1 (by decide)) d, u16_other (c 6 2 (by decide)) d,
-      u 8 (by decide), k 16 (by decide), k 48 (by decide), u 80 (by decide), u 88 (by decide), u 96 (by decide),
-      u 104 (by decide), u 112 (by decide), u 128 (by decide), u 136 (by decide), u 144 (by decide),
-      u 152 (by decide), u 160 (by decide), u 168 (by decide), u 176 (by decide), u 184 (by decide),
-      u 192 (by decide), u 200 (by decide), v 208 (by decide), u 216 (by decide), v 224 (by decide),
-      u 232 (by decide), v 240 (by decide), u 248 (by decide), u 256 (by decide), u 264 (by decide),
-      u 272 (by decide), u 280 (by decide), v 288 (by decide), u 296 (by decide), u 304 (by decide),
-      k 312 (by decide), u 344 (by decide), u 352 (by decide), u 360 (by decide), k 368 (by decide),
-      u 400 (by decide), k 408 (by decide), u 440 (by decide), u 448 (by decide), u 456 (by decide)]
+theorem market_long {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (n : Numbers) (index : UInt64) :
+    Rec.Market.readBytes (put d (marketWords 0 n index)) = { Rec.Market.readBytes d with
+      oiLong := n.contracts, rawBasisLong := n.units, adlLong := index, activeLegs := n.openPositions } :=
+  set_market size [.activeLegs n.openPositions, .adlLong index, .rawBasisLong n.units, .oiLong n.contracts] rfl
 
 /-- The market after a short position was closed. -/
-theorem market_short {d : ByteArray} (size : d.size = 464) (n : Numbers) (index : UInt64) :
-    Market.readBytes (put d (marketWords 8 n index)) = { Market.readBytes d with
-      oiShort := n.contracts, rawBasisShort := n.units, adlShort := index, activeLegs := n.openPositions } := by
-  have offs : (marketWords 8 n index).map (·.1.toNat) = [288, 248, 232, 216] := rfl
-  have c (o m : Nat) (h : ∀ a ∈ [288, 248, 232, 216], o + m ≤ a ∨ a + 8 ≤ o) := clear_of offs h
-  have u (o : Nat) (h : ∀ a ∈ [288, 248, 232, 216], o + 8 ≤ a ∨ a + 8 ≤ o) := u64_other (c o 8 h) d
-  have k (o : Nat) (h : ∀ a ∈ [288, 248, 232, 216], o + 32 ≤ a ∨ a + 8 ≤ o) := key_other (c o 32 h) d
-  have v (o : Nat) (h : (∀ a ∈ [288, 248, 232, 216], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 464) :=
-    u64_put (apart_of offs h.1) (size ▸ h.2)
-  svm_struct_congr
-    [u32_other (c 0 4 (by decide)) d, byte_other (c 4 1 (by decide)) d, u16_other (c 6 2 (by decide)) d,
-      u 8 (by decide), k 16 (by decide), k 48 (by decide), u 80 (by decide), u 88 (by decide), u 96 (by decide),
-      u 104 (by decide), u 112 (by decide), u 128 (by decide), u 136 (by decide), u 144 (by decide),
-      u 152 (by decide), u 160 (by decide), u 168 (by decide), u 176 (by decide), u 184 (by decide),
-      u 192 (by decide), u 200 (by decide), u 208 (by decide), v 216 (by decide), u 224 (by decide),
-      v 232 (by decide), u 240 (by decide), v 248 (by decide), u 256 (by decide), u 264 (by decide),
-      u 272 (by decide), u 280 (by decide), v 288 (by decide), u 296 (by decide), u 304 (by decide),
-      k 312 (by decide), u 344 (by decide), u 352 (by decide), u 360 (by decide), k 368 (by decide),
-      u 400 (by decide), k 408 (by decide), u 440 (by decide), u 448 (by decide), u 456 (by decide)]
+theorem market_short {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (n : Numbers) (index : UInt64) :
+    Rec.Market.readBytes (put d (marketWords 8 n index)) = { Rec.Market.readBytes d with
+      oiShort := n.contracts, rawBasisShort := n.units, adlShort := index, activeLegs := n.openPositions } :=
+  set_market size [.activeLegs n.openPositions, .adlShort index, .rawBasisShort n.units, .oiShort n.contracts] rfl
 
 /-- Where the portfolio's words stand: the four sums, or inside the position. -/
 theorem places {p : Place} {w : UInt64} {n : Numbers} (h : p.leg.toNat + 104 < 2 ^ 64) :
@@ -78,10 +50,16 @@ theorem places {p : Place} {w : UInt64} {n : Numbers} (h : p.leg.toNat + 104 < 2
     rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first | exact .inr (at_ _ (by decide)) | exact .inl (by simp only []; decide)
 
+/-- No word touches the marker of the portfolio. -/
+theorem portfolio_low {p : Place} {w : UInt64} {n : Numbers} (lo : 144 ≤ p.leg.toNat) (h : p.leg.toNat + 104 < 2 ^ 64) :
+    Clear (portfolioWords p w n) 0 4 := fun x hx =>
+  (places h x hx).elim (fun m => .inl ((show ∀ a ∈ [104, 96, 16, 88], 0 + 4 ≤ a by decide) _ m)) fun e => .inl
+    (by omega)
+
 /-- The portfolio's own numbers after the call. -/
 theorem header_after {d : ByteArray} (size : d.size = 976) {p : Place} (lo : 144 ≤ p.leg.toNat)
     (hi : p.leg.toNat + 104 ≤ 976) (w : UInt64) (n : Numbers) :
-    PortfolioHeader.readBytes (put d (portfolioWords p w n)) = { PortfolioHeader.readBytes d with
+    Rec.Portfolio.readBytes (put d (portfolioWords p w n)) = { Rec.Portfolio.readBytes d with
       capital := n.free, totalLockedMm := n.locked, totalMm := n.mm, totalIm := n.im } := by
   have where_ := places (p := p) (w := w) (n := n) (by omega)
   have c {o k : Nat} (h : o + k ≤ 144) (s : ∀ a ∈ [104, 96, 16, 88], o + k ≤ a ∨ a + 8 ≤ o) :
@@ -123,15 +101,16 @@ theorem header_after {d : ByteArray} (size : d.size = 976) {p : Place} (lo : 144
   have v (o : Nat) (h : o ≤ 104 ∧ ∀ a ∈ [104, 96, 16, 88], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) :=
     (u64_put (d := d) (a (by omega) h.2) (by omega)).trans (sums o (by omega) _)
   svm_struct_congr
-    [u32_other (c (o := 0) (by decide) (by decide)) d, byte_other (c (o := 4) (by decide) (by decide)) d,
+    [byte_other (c (o := 4) (by decide) (by decide)) d, byte_other (c (o := 5) (by decide) (by decide)) d,
+      u16_other (c (o := 6) (by decide) (by decide)) d,
       u64_other (c (o := 8) (by decide) (by decide)) d, v 16 (by decide),
       key_other (c (o := 24) (by decide) (by decide)) d, key_other (c (o := 56) (by decide) (by decide)) d,
       v 88 (by decide), v 96 (by decide), v 104 (by decide), key_other (c (o := 112) (by decide) (by decide)) d]
 
 /-- Every other place of the portfolio is as before. -/
 theorem others_after {p : Place} {i j : Nat} (at_ : p.leg.toNat = 144 + i * 104) (hi : i < 8) (ne : j ≠ i)
-    (w : UInt64) (n : Numbers) (d : ByteArray) : legAt (put d (portfolioWords p w n)) j = legAt d j := by
-  rw [legAt_eq, legAt_eq]
+    (w : UInt64) (n : Numbers) (d : ByteArray) : positionIn (put d (portfolioWords p w n)) j = positionIn d j := by
+  rw [positionIn_eq, positionIn_eq]
   refine leg_other (fun x hx => ?_) d
   rcases places (by omega) x hx with h | h
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
@@ -154,8 +133,8 @@ theorem kept_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
   have offs : (portfolioWords p (byteArrayReadU64 d o) n).map (·.1.toNat) =
       [o, o + 96, o + 80, o + 72, o + 48, 104, 96, 16, 88] := by
     simp only [portfolioWords, stays, Bool.false_eq_true, ↓reduceIte, sumWords, List.cons_append, List.nil_append,
-      List.map_cons, List.map_nil, ho, at_ Leg.lockedMmOff (by decide), at_ Leg.cachedImOff (by decide),
-      at_ Leg.cachedMmOff (by decide), at_ Leg.rawBasisOff (by decide)]
+      List.map_cons, List.map_nil, ho, at_ Rec.Leg.lockedMmOff (by decide), at_ Rec.Leg.cachedImOff (by decide),
+      at_ Rec.Leg.cachedMmOff (by decide), at_ Rec.Leg.rawBasisOff (by decide)]
     rfl
   have sums : (sumWords p.leg n).map (·.1.toNat) = [o + 96, o + 80, o + 72, o + 48, 104, 96, 16, 88] := by
     simp only [portfolioWords, stays, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append,
@@ -165,7 +144,7 @@ theorem kept_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
       patchWordU8 (byteArrayReadU64 d o) (UInt64.ofNat 1) 0 := by
     change _ = ((byteArrayReadU64 d o) &&& ~~~((0xFF : UInt64) <<< 8)) ||| 0
     rw [UInt64.or_zero]
-  have b (k : Nat) (h : k < 4) : byteArrayRead (put d (portfolioWords p (byteArrayReadU64 d o) n)) (o + k) =
+  have b (k : Nat) (h : k < 8) : byteArrayRead (put d (portfolioWords p (byteArrayReadU64 d o) n)) (o + k) =
       if k = 1 then 0 else byteArrayRead d (o + k) := by
     simp only [portfolioWords, stays, Bool.false_eq_true, ↓reduceIte, put_append]
     refine (byte_other (clear_of sums fun a ha => ?_) _).trans ?_
@@ -179,21 +158,26 @@ theorem kept_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
     u64_other (clear_of offs fun a ha => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
       omega) d
+  have w4 : byteArrayReadU32 (put d (portfolioWords p (byteArrayReadU64 d o) n)) (o + 4) = byteArrayReadU32 d (o +
+    4) := by
+    simp only [byteArrayReadU32, Nat.add_assoc]
+    rw [b 4 (by decide), b 5 (by decide), b 6 (by decide), b 7 (by decide)]
+    rfl
   have z (k : Nat) (h : k = 48 ∨ k = 72 ∨ k = 80 ∨ k = 96) :
       byteArrayReadU64 (put d (portfolioWords p (byteArrayReadU64 d o) n)) (o + k) = 0 := by
     refine (u64_put (apart_of offs fun a ha => ?_) (by omega)).trans ?_
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
       omega
     simp only [last, portfolioWords, stays, Bool.false_eq_true, ↓reduceIte, sumWords, List.cons_append,
-      List.nil_append, List.foldl_cons, List.foldl_nil, ho, at_ Leg.lockedMmOff (by decide),
-      at_ Leg.cachedImOff (by decide), at_ Leg.cachedMmOff (by decide), at_ Leg.rawBasisOff (by decide)]
-    have e1 : PortfolioHeader.totalImOff.toNat = 104 := rfl
-    have e2 : PortfolioHeader.totalMmOff.toNat = 96 := rfl
-    have e3 : PortfolioHeader.totalLockedMmOff.toNat = 16 := rfl
-    have e4 : PortfolioHeader.capitalOff.toNat = 88 := rfl
-    have e6 : Leg.cachedImOff.toNat = 80 := rfl
-    have e7 : Leg.cachedMmOff.toNat = 72 := rfl
-    have e8 : Leg.rawBasisOff.toNat = 48 := rfl
+      List.nil_append, List.foldl_cons, List.foldl_nil, ho, at_ Rec.Leg.lockedMmOff (by decide),
+      at_ Rec.Leg.cachedImOff (by decide), at_ Rec.Leg.cachedMmOff (by decide), at_ Rec.Leg.rawBasisOff (by decide)]
+    have e1 : Rec.Portfolio.totalImOff.toNat = 104 := rfl
+    have e2 : Rec.Portfolio.totalMmOff.toNat = 96 := rfl
+    have e3 : Rec.Portfolio.totalLockedMmOff.toNat = 16 := rfl
+    have e4 : Rec.Portfolio.capitalOff.toNat = 88 := rfl
+    have e6 : Rec.Leg.cachedImOff.toNat = 80 := rfl
+    have e7 : Rec.Leg.cachedMmOff.toNat = 72 := rfl
+    have e8 : Rec.Leg.rawBasisOff.toNat = 48 := rfl
     simp only [e1, e2, e3, e4, e6, e7, e8]
     rw [ite_eq_right (show ¬ 88 = o + k by omega),
       ite_eq_right (show ¬ 16 = o + k by omega), ite_eq_right (show ¬ 96 = o + k by omega),
@@ -201,7 +185,7 @@ theorem kept_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
     rcases h with rfl | rfl | rfl | rfl
     all_goals simp
   svm_struct_congr
-    [b 0 (by decide), b 1 (by decide), b 2 (by decide), b 3 (by decide), u 8 (by decide),
+    [b 0 (by decide), b 1 (by decide), b 2 (by decide), b 3 (by decide), w4, u 8 (by decide),
       key_other (clear_of offs fun a ha => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
         omega) d,
@@ -218,18 +202,18 @@ theorem gone_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
   have sums : Clear (sumWords p.leg n) (p.leg.toNat + k) 1 := by
     intro x hx
-    have a96 := at_ Leg.lockedMmOff (by decide)
-    have a80 := at_ Leg.cachedImOff (by decide)
-    have a72 := at_ Leg.cachedMmOff (by decide)
-    have a48 := at_ Leg.rawBasisOff (by decide)
-    have e6 : Leg.cachedImOff.toNat = 80 := rfl
-    have e7 : Leg.cachedMmOff.toNat = 72 := rfl
-    have e8 : Leg.rawBasisOff.toNat = 48 := rfl
-    have e9 : Leg.lockedMmOff.toNat = 96 := rfl
-    have e1 : PortfolioHeader.totalImOff.toNat = 104 := rfl
-    have e2 : PortfolioHeader.totalMmOff.toNat = 96 := rfl
-    have e3 : PortfolioHeader.totalLockedMmOff.toNat = 16 := rfl
-    have e4 : PortfolioHeader.capitalOff.toNat = 88 := rfl
+    have a96 := at_ Rec.Leg.lockedMmOff (by decide)
+    have a80 := at_ Rec.Leg.cachedImOff (by decide)
+    have a72 := at_ Rec.Leg.cachedMmOff (by decide)
+    have a48 := at_ Rec.Leg.rawBasisOff (by decide)
+    have e6 : Rec.Leg.cachedImOff.toNat = 80 := rfl
+    have e7 : Rec.Leg.cachedMmOff.toNat = 72 := rfl
+    have e8 : Rec.Leg.rawBasisOff.toNat = 48 := rfl
+    have e9 : Rec.Leg.lockedMmOff.toNat = 96 := rfl
+    have e1 : Rec.Portfolio.totalImOff.toNat = 104 := rfl
+    have e2 : Rec.Portfolio.totalMmOff.toNat = 96 := rfl
+    have e3 : Rec.Portfolio.totalLockedMmOff.toNat = 16 := rfl
+    have e4 : Rec.Portfolio.capitalOff.toNat = 88 := rfl
     simp only [sumWords, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
@@ -266,7 +250,7 @@ theorem last_zero {ws : Contract.Words} {o : Nat} (zero : ∀ x ∈ ws, x.1.toNa
 theorem gone_place {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg.toNat + 104 ≤ 976)
     (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers)
     (paid : byteArrayReadU64 d (p.leg.toNat + 64) = 0) :
-    legFrom (put d (portfolioWords p w n)) p.leg.toNat = Audit.Positions.noPosition := by
+    legFrom (put d (portfolioWords p w n)) p.leg.toNat = Audit.noPosition := by
   have at_ (a : UInt64) (h : a.toNat ≤ 96) : (p.leg + a).toNat = p.leg.toNat + a.toNat := by
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
   have e : portfolioWords p w n = freeWords p.leg ++ sumWords p.leg n := by
@@ -302,8 +286,10 @@ theorem gone_place {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
     · rw [e]
       exact there
   have zero (o : UInt64) (ho : o.toNat ∈ [8, 16, 24, 32, 40, 48, 56, 72, 80, 88, 96])
-      (there : o ∈ [Leg.marketIdOff, Leg.marketOff, Leg.marketOff + 8, Leg.marketOff + 16, Leg.marketOff + 24,
-        Leg.rawBasisOff, Leg.entryKOff, Leg.cachedMmOff, Leg.cachedImOff, Leg.lastRefreshSlotOff, Leg.lockedMmOff]) :
+      (there : o ∈ [Rec.Leg.marketIdOff, Rec.Leg.marketOff, Rec.Leg.marketOff + 8, Rec.Leg.marketOff + 16,
+        Rec.Leg.marketOff + 24,
+        Rec.Leg.rawBasisOff, Rec.Leg.entryKOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff, Rec.Leg.lastRefreshSlotOff,
+          Rec.Leg.lockedMmOff]) :
       byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + o.toNat) = 0 := by
     refine zero o ho ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at there
@@ -321,9 +307,13 @@ theorem gone_place {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
     unfold byteArrayReadPubkey
     svm_struct_congr [zero 16 (by decide) (by decide), zero 24 (by decide) (by decide),
       zero 32 (by decide) (by decide), zero 40 (by decide) (by decide)]
-  unfold Audit.Positions.noPosition
+  have rest : byteArrayReadU32 (put d (portfolioWords p w n)) (p.leg.toNat + 4) = 0 := by
+    unfold byteArrayReadU32
+    simp only [Nat.add_assoc, first 4 (by decide), first 5 (by decide), first 6 (by decide), first 7 (by decide)]
+    rfl
+  unfold Audit.noPosition
   svm_struct_congr
-    [first 0 (by decide), first 1 (by decide), first 2 (by decide), first 3 (by decide),
+    [first 0 (by decide), first 1 (by decide), first 2 (by decide), first 3 (by decide), rest,
       zero 8 (by decide) (by decide), owner, zero 48 (by decide) (by decide), zero 56 (by decide) (by decide), gain,
       zero 72 (by decide) (by decide), zero 80 (by decide) (by decide), zero 88 (by decide) (by decide),
       zero 96 (by decide) (by decide)]

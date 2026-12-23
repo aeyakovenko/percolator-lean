@@ -6,7 +6,7 @@ import Percolator.Core.Proofs.MoneyFits
 namespace Percolator.Core.Proofs.PortfolioWorkable
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Impl (legAt legOi legRaw)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine tableOf)
@@ -22,17 +22,17 @@ variable {op : UInt8} {r : Call op}
 /-- What sentence 16 needs of the accounts. -/
 structure Good (r : Call op) (vault : Pubkey) : Prop where
   ready : Ready r
-  backed : Backed r.c r.pid r.dex.key vault
+  backed : VaultCovers r.c r.pid r.dex.key vault
   few : tokens r.c vault < Positions.most
 
 variable {vault : Pubkey}
 
 theorem Good.sane (g : Good r vault) : Sane r.c r.pid r.dex.key := g.ready.sane
-theorem Good.isP (g : Good r vault) : IsPortfolio r.c r.pid r.dex.key r.portfolio.key := g.ready.pfl
+theorem Good.isP (g : Good r vault) : PortfolioOf r.c r.pid r.dex.key r.portfolio.key := g.ready.pfl
 
 /-! ### The money of a portfolio and its markets -/
 
-theorem sum_le {f g : Leg → Nat} : ∀ (ls : List Leg), (∀ x ∈ ls, f x ≤ g x) → (ls.map f).sum ≤ (ls.map g).sum
+theorem sum_le {f g : Rec.Leg → Nat} : ∀ (ls : List Rec.Leg), (∀ x ∈ ls, f x ≤ g x) → (ls.map f).sum ≤ (ls.map g).sum
   | [], _ => Nat.le_refl _
   | a :: ls, le => by
     have one := le a (List.mem_cons_self ..)
@@ -41,7 +41,7 @@ theorem sum_le {f g : Leg → Nat} : ∀ (ls : List Leg), (∀ x ∈ ls, f x ≤
     omega
 
 /-- What one position and its market record. -/
-def part (r : Call op) (l : Leg) : Nat :=
+def part (r : Call op) (l : Rec.Leg) : Nat :=
   l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).insurance.toNat + (r.m l).buffer.toNat
 
 theorem Good.all (g : Good r vault) : r.h.capital.toNat + sum (part r) r.mine ≤ tokens r.c vault := by
@@ -51,22 +51,22 @@ theorem Good.all (g : Good r vault) : r.h.capital.toNat + sum (part r) r.mine �
   have once : (r.portfolio.key :: r.markets.map (·.key)).Nodup := List.nodup_cons.mpr ⟨fun m =>
     absurd (g.isP.2.1.symm.trans (g.ready.market m).2.1) (by decide), g.ready.keysOnce⟩
   have h := g.backed _ once
-  have notM : ¬ IsMarket r.c r.pid r.dex.key r.portfolio.key := fun x =>
+  have notM : ¬ MarketOf r.c r.pid r.dex.key r.portfolio.key := fun x =>
     absurd (g.isP.2.1.symm.trans x.2.1) (by decide)
-  have mineIs : recorded r.c r.pid r.dex.key r.portfolio.key = r.h.capital.toNat + r.h.totalLockedMm.toNat := by
-    unfold recorded
+  have mineIs : owedBy r.c r.pid r.dex.key r.portfolio.key = r.h.capital.toNat + r.h.totalLockedMm.toNat := by
+    unfold owedBy
     dsimp only
     rw [ite_eq_right notM, ite_eq_left g.isP]
     rfl
-  have markets : ((r.markets.map (·.key)).map (recorded r.c r.pid r.dex.key)).sum =
+  have markets : ((r.markets.map (·.key)).map (owedBy r.c r.pid r.dex.key)).sum =
       sum (fun l => held_ (r.m l)) r.mine := by
     rw [sum_of_keys g.ready.markets]
     refine congrArg List.sum (List.map_congr_left fun l m => ?_)
-    unfold recorded
+    unfold owedBy
     dsimp only
-    rw [ite_eq_left (show IsMarket r.c r.pid r.dex.key l.market from (g.ready.each m).1)]
+    rw [ite_eq_left (show MarketOf r.c r.pid r.dex.key l.market from (g.ready.each m).1)]
     rfl
-  unfold recordedIn at h
+  unfold owedByAll at h
   rw [List.map_cons, List.sum_cons, mineIs, markets, totals] at h
   have le : sum (part r) r.mine ≤ sum (·.lockedMm.toNat) r.mine + sum (fun l => held_ (r.m l)) r.mine := by
     rw [← sum_add]
@@ -77,12 +77,12 @@ theorem Good.all (g : Good r vault) : r.h.capital.toNat + sum (part r) r.mine �
   omega
 
 /-- Replacing one summand by a larger one. -/
-theorem sum_swap {f g : Leg → Nat} : ∀ {ls : List Leg} {l : Leg}, (∀ x ∈ ls, f x ≤ g x) → l ∈ ls →
+theorem sum_swap {f g : Rec.Leg → Nat} : ∀ {ls : List Rec.Leg} {l : Rec.Leg}, (∀ x ∈ ls, f x ≤ g x) → l ∈ ls →
     sum f ls + (g l - f l) ≤ sum g ls
   | a :: ls, l, le, m => by
     have first := le a (List.mem_cons_self ..)
     have others : sum f ls ≤ sum g ls := sum_le ls fun x m => le x (List.mem_cons_of_mem _ m)
-    have whole (h : Leg → Nat) : sum h (a :: ls) = h a + sum h ls := rfl
+    have whole (h : Rec.Leg → Nat) : sum h (a :: ls) = h a + sum h ls := rfl
     rw [whole, whole]
     rcases List.mem_cons.mp m with rfl | m
     · omega
@@ -91,8 +91,8 @@ theorem sum_swap {f g : Leg → Nat} : ∀ {ls : List Leg} {l : Leg}, (∀ x ∈
 
 /-! ### Every position has room -/
 
-theorem units_inside (g : Good r vault) {l : Leg} (m : l ∈ r.mine) :
-    l.rawBasis.toNat ≤ (legRaw l (r.m l)).toNat ∧ (l.side ≠ SIDE_FLAT → 0 < (r.m l).activeLegs.toNat) := by
+theorem units_inside (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) :
+    l.rawBasis.toNat ≤ (sideUnits l (r.m l)).toNat ∧ (l.side ≠ SIDE_FLAT → 0 < (r.m l).activeLegs.toNat) := by
   obtain ⟨isM, -, -, sides, flat, -⟩ := (g.sane.2.1 _ g.isP).2.2.2 l m
   obtain ⟨long, short, -, some⟩ := g.sane.1 [r.portfolio.key] (by simp) (by simpa using g.isP) l.market isM
   have inside : l ∈ (positions r.c r.portfolio.key).filter (·.market = l.market) :=
@@ -100,10 +100,10 @@ theorem units_inside (g : Good r vault) {l : Leg} (m : l ∈ r.mine) :
   simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at long short some
   have a := Nat.le_trans (le_sum (f := units SIDE_LONG) inside) long
   have b := Nat.le_trans (le_sum (f := units SIDE_SHORT) inside) short
-  have c := Nat.le_trans (le_sum (f := fun l : Leg => if l.side = SIDE_FLAT then 0 else 1) inside) some
+  have c := Nat.le_trans (le_sum (f := fun l : Rec.Leg => if l.side = SIDE_FLAT then 0 else 1) inside) some
   refine ⟨?_, fun o => ?_⟩
   · unfold units at a b
-    unfold legRaw
+    unfold sideUnits
     have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
     rcases sides with s | s | s
     · rw [flat.mp s]
@@ -113,7 +113,7 @@ theorem units_inside (g : Good r vault) {l : Leg} (m : l ∈ r.mine) :
   · rw [ite_eq_right o] at c
     exact c
 
-theorem Good.room (g : Good r vault) {l : Leg} (m : l ∈ r.mine) (slot : UInt64) :
+theorem Good.room (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) (slot : UInt64) :
     Room (positionOf l (r.m l) slot) := by
   obtain ⟨-, oiL, oiS, wholeL, wholeS, -, -, value, mm, im, -, lend, floor, -⟩ :=
     g.sane.2.2.1 _ (g.ready.each m).1
@@ -123,9 +123,9 @@ theorem Good.room (g : Good r vault) {l : Leg} (m : l ∈ r.mine) (slot : UInt64
   unfold Positions.most at most_
   rw [UInt64.le_iff_toNat_le] at oiL oiS wholeL wholeS mm im floor
   have bps : BPS_DEN.toNat = 10000 := rfl
-  have oi : (legOi l (r.m l)).toNat ≤ max (r.m l).oiLong.toNat (r.m l).oiShort.toNat ∧
-      (legOi l (r.m l)).toNat ≤ (legRaw l (r.m l)).toNat ∧ (legOi l (r.m l)).toNat ≤ 10 ^ 13 := by
-    unfold legOi legRaw
+  have oi : (sideContracts l (r.m l)).toNat ≤ max (r.m l).oiLong.toNat (r.m l).oiShort.toNat ∧
+      (sideContracts l (r.m l)).toNat ≤ (sideUnits l (r.m l)).toNat ∧ (sideContracts l (r.m l)).toNat ≤ 10 ^ 13 := by
+    unfold sideContracts sideUnits
     have maxOi : MAX_OI.toNat = 10 ^ 13 := rfl
     split <;> (unfold Call.m; omega)
   refine ⟨(held g.sane g.isP m).1, ?_, ?_, (units_inside g m).1, oi.2.1, oi.2.2, ?_, ?_, ?_, floor⟩
@@ -140,7 +140,7 @@ theorem Good.room (g : Good r vault) {l : Leg} (m : l ∈ r.mine) (slot : UInt64
 
 /-! ### The free money, and each turn -/
 
-abbrev legsOf (r : Call op) : List Leg := legs r
+abbrev legsOf (r : Call op) : List Rec.Leg := legs r
 
 theorem Good.listed (g : Good r vault) : Listed r (legs r) (mine r) := by
   obtain ⟨list, perm, up, -⟩ := legs_of r g.sane g.isP g.ready.markets g.ready.keysOnce g.ready.rising
@@ -149,7 +149,7 @@ theorem Good.listed (g : Good r vault) : Listed r (legs r) (mine r) := by
 theorem Good.free (g : Good r vault) : freeIn r = r.free := g.listed.free g.sane g.isP
 
 /-- Free money, and everything else that a position and its market hold, fit together. -/
-theorem Good.fits (g : Good r vault) {l : Leg} (m : l ∈ r.mine) :
+theorem Good.fits (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) :
     r.free + (part r l - freedOf (at_ r l)) ≤ tokens r.c vault := by
   have each : ∀ x ∈ r.mine, freedOf (at_ r x) ≤ part r x := fun x m => by
     have : freedOf (at_ r x) ≤ _ := freed_le (g.room m r.c.slot)
@@ -182,8 +182,8 @@ theorem Good.small (g : Good r vault) : r.free < Positions.most := by
 
 /-- The `pre.length`-th market is that of a position, and the ones before are those of older markets. -/
 theorem Good.turn (g : Good r vault) {pre post : List TrailEntry} {e : TrailEntry}
-    (split : (seenBy r).rest = pre ++ e :: post) : ∃ l ∈ r.mine, positionIn (tableOf r) r.c.slot e = at_ r l ∧
-      total debtOf (pre.map (positionIn (tableOf r) r.c.slot)) = sum r.debt (r.older l) := by
+    (split : (seenBy r).rest = pre ++ e :: post) : ∃ l ∈ r.mine, entryPosition (tableOf r) r.c.slot e = at_ r l ∧
+      total debtOf (pre.map (entryPosition (tableOf r) r.c.slot)) = sum r.debt (r.older l) := by
   have list := (mine_eq (d := r)).symm.trans rfl
   rw [split, List.map_append, List.map_cons] at list
   have whole := list.symm.trans g.listed.list
@@ -204,12 +204,12 @@ theorem Good.turn (g : Good r vault) {pre post : List TrailEntry} {e : TrailEntr
     exact Nat.le_refl _
 
 theorem Good.roomIn (g : Good r vault) (e : TrailEntry) (m : e ∈ (seenBy r).rest) (slot : UInt64) :
-    Room (positionIn (tableOf r) slot e) := by
+    Room (entryPosition (tableOf r) slot e) := by
   obtain ⟨pre, post, split⟩ := List.append_of_mem m
   obtain ⟨l, member, here, -⟩ := g.turn split
   have room := g.room member slot
   have acct := (g.ready.sees m).2.1
-  unfold positionIn at here ⊢
+  unfold entryPosition at here ⊢
   rw [positionAt_eq] at here ⊢
   -- `Room` does not look at the slot
   have same := g.room member r.c.slot
@@ -219,7 +219,7 @@ theorem Good.roomIn (g : Good r vault) (e : TrailEntry) (m : e ∈ (seenBy r).re
     same.floor⟩
 
 /-- Settling and paying can be computed in each turn. -/
-theorem Good.pays (g : Good r vault) {l : Leg} (m : l ∈ r.mine) {free spare : UInt64} (le : free.toNat ≤ r.free) :
+theorem Good.pays (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) {free spare : UInt64} (le : free.toNat ≤ r.free) :
     ∃ x, (settleAndPayOne free spare (at_ r l)).eval = .ok x := by
   have fits := g.fits m
   have few := g.few
@@ -238,13 +238,13 @@ theorem broke_iff (g : Good r vault) : (∃ l ∈ r.mine, r.Broke l) ↔ r.free 
   · rintro ⟨l, m, broke⟩
     refine Classical.byContradiction fun no => ?_
     obtain ⟨i, hi, hp, rfl, -⟩ := g.listed.at_ m
-    have none := missing_none (free := (portfolioRec r.c r.portfolio.key).capital) (l := mine r)
+    have none := missing_none (free := (portfolioAt r.c r.portfolio.key).capital) (l := mine r)
       (by rw [sums, free]; omega) i hp
     rw [g.listed.missing g.sane g.isP i hi hp] at none
     unfold Call.Broke at broke
     omega
   · intro short
-    obtain ⟨i, hp, some⟩ := missing_some (free := (portfolioRec r.c r.portfolio.key).capital) (l := mine r)
+    obtain ⟨i, hp, some⟩ := missing_some (free := (portfolioAt r.c r.portfolio.key).capital) (l := mine r)
       (by rw [sums, free]; exact short)
     have hi : i < (legs r).length := by
       have := congrArg List.length g.listed.list
@@ -294,7 +294,7 @@ theorem refresh_works {r : Call IxOp.refreshLeg} (g : Good r vault) (ix : r.ix =
     obtain ⟨l, m, here, -⟩ := g.turn split
     refine pay_fits ?_
     rw [now]
-    change ∃ x, (settleAndPayOne s.a s.c (positionIn (tableOf r) r.c.slot e)).eval = .ok x
+    change ∃ x, (settleAndPayOne s.a s.c (entryPosition (tableOf r) r.c.slot e)).eval = .ok x
     rw [here]
     exact g.pays m (by rw [free, g.free]; exact Nat.sub_le ..)
 
@@ -332,7 +332,7 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     obtain ⟨⟨f, p, q⟩, h⟩ := g.pays m (free := s.a) (spare := s.c) (by omega)
     refine payOrClose_fits (r := (f, p, q)) ?_ fun debt => ?_
     · rw [now]
-      change (settleAndPayOne s.a s.c (positionIn (tableOf r) r.c.slot e)).eval = _
+      change (settleAndPayOne s.a s.c (entryPosition (tableOf r) r.c.slot e)).eval = _
       rw [here]
       exact h
     -- this position is broke, so it may be closed
@@ -386,8 +386,8 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       rw [terms] at active
       rw [rst, side]
       have both := limits.1 (beq_iff_eq.mp active)
-      change (if l.side = SIDE_LONG then (r.m l).oiShort else (r.m l).oiLong) = legOi l (r.m l)
-      unfold legOi
+      change (if l.side = SIDE_LONG then (r.m l).oiShort else (r.m l).oiLong) = sideContracts l (r.m l)
+      unfold sideContracts
       change (r.m l).oiLong = (r.m l).oiShort at both
       by_cases long : l.side = SIDE_LONG <;> simp [long, both]
 

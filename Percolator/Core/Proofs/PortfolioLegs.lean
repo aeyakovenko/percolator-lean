@@ -4,15 +4,15 @@ import Percolator.Core.Proofs.PortfolioMarkets
 /-!
 # The positions that the refresh reads, in the words of the promises
 
-`mine d` lists one `Position` for each passed market. The promises speak about the records of the portfolio (`Leg`)
-and of the markets (`Market`). Here both are the same numbers.
+`mine d` lists one `Position` for each passed market. The promises speak about the records of the portfolio (`Rec.Leg`)
+and of the markets (`Rec.Market`). Here both are the same numbers.
 -/
 set_option autoImplicit false
 namespace Percolator.Core.Proofs.PortfolioLegs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Impl.Settle
 open Percolator.Core.Impl.Portfolio
-open Percolator.Core.Impl (legAt legOi legRaw legMarginNat)
+open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioBooked Percolator.Core.Proofs.PortfolioWritten
 open Percolator.Core.Impl.PortfolioWalk (Seen Place Written place seen)
@@ -40,9 +40,9 @@ theorem extract_u64 {t : ByteArray} {a n i : Nat} (h : i + 8 ≤ n) :
 
 /-- The call reads the five numbers of the record. -/
 theorem placeAt_leg (t : ByteArray) (j : Nat) :
-    placeAt t j = ⟨(legAt t j).side, (legAt t j).rawBasis, (legAt t j).entryK, (legAt t j).posPnl,
-      (legAt t j).lockedMm⟩ := by
-  rw [Words.legAt_eq]
+    placeAt t j = ⟨(positionIn t j).side, (positionIn t j).rawBasis, (positionIn t j).entryK, (positionIn t j).posPnl,
+      (positionIn t j).lockedMm⟩ := by
+  rw [Words.positionIn_eq]
   change Place.mk (byteArrayRead (t.extract (144 + j * 104) (144 + j * 104 + 104)) 1)
     (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 48)
     (byteArrayReadU64 (t.extract (144 + j * 104) (144 + j * 104 + 104)) 56)
@@ -52,7 +52,7 @@ theorem placeAt_leg (t : ByteArray) (j : Nat) :
     extract_u64 (by omega)]
   rfl
 
-theorem young_iff {c : Chain} {m : Market} : young m.markPrice c.slot m.lastOracleSlot m.maxStaleness = true ↔
+theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.lastOracleSlot m.maxStaleness = true ↔
     Young c m := by
   unfold young Young
   rw [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.le_iff_toNat_le,
@@ -60,9 +60,9 @@ theorem young_iff {c : Chain} {m : Market} : young m.markPrice c.slot m.lastOrac
   exact and_congr_right fun _ => by omega
 
 /-- The position made of a record of the portfolio and its market, in this slot. -/
-def positionOf (l : Leg) (m : Market) (slot : UInt64) : Position where
+def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
   terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
-  side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, legOi l m, legRaw l m⟩
+  side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideUnits l m⟩
   pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
   rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
       else m.rawBasisLong, m.buffer, m.cumBadDebtPaid, m.activeLegs,
@@ -75,14 +75,15 @@ def positionOf (l : Leg) (m : Market) (slot : UInt64) : Position where
 def pairAt (d : ByteArray) (short : Bool) (o : Nat) : UInt64 := byteArrayReadU64 d (o + if short then 8 else 0)
 
 theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
-    let m := Market.readBytes d
+    let m := Rec.Market.readBytes d
     let short := l.side != SIDE_LONG
     whole ((seen l).eval d) slot =
       { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
-        side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Market.kLongOff.toNat,
-          pairAt d short Market.oiLongOff.toNat, pairAt d short Market.rawBasisLongOff.toNat⟩
+        side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
+          pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.rawBasisLongOff.toNat⟩
         pool := ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted, m.cumFronted, m.cumRepaid⟩
-        rest := ⟨pairAt d (!short) Market.oiLongOff.toNat, pairAt d (!short) Market.rawBasisLongOff.toNat, m.buffer,
+        rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.rawBasisLongOff.toNat,
+          m.buffer,
           m.cumBadDebtPaid, m.activeLegs,
           m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
@@ -90,12 +91,12 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
         debt := 0 } := rfl
 
 theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcct} :
-    positionAt t slot k a = positionOf (legAt t (recordOf t k)) (Market.readBytes a.data) slot := by
+    positionAt t slot k a = positionOf (positionIn t (recordOf t k)) (Rec.Market.readBytes a.data) slot := by
   unfold positionAt seenAt
   rw [placeAt_leg]
-  generalize legAt t (recordOf t k) = l
+  generalize positionIn t (recordOf t k) = l
   rw [whole_eq]
-  unfold positionOf legOi legRaw index
+  unfold positionOf sideContracts sideUnits index
   by_cases long : l.side = SIDE_LONG
   · simp only [long]
     rfl
@@ -105,8 +106,8 @@ theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcc
 
 /-! ### The same amounts -/
 
-theorem ceil_same {a d : Nat} (h : 0 < d) : Impl.ceilDiv a d = Proofs.Settle.ceilDiv a d := by
-  unfold Impl.ceilDiv Proofs.Settle.ceilDiv
+theorem ceil_same {a d : Nat} (h : 0 < d) : divUp a d = Proofs.Settle.ceilDiv a d := by
+  unfold divUp Proofs.Settle.ceilDiv
   split
   · next none =>
     have : a = 0 := by omega
@@ -114,59 +115,23 @@ theorem ceil_same {a d : Nat} (h : 0 < d) : Impl.ceilDiv a d = Proofs.Settle.cei
   · rfl
 
 /-- Units of an open position are among the units of its side, so the side has some. -/
-theorem margin_same {l : Leg} {m : Market} {slot : UInt64} {bps : UInt64}
-    (held : l.rawBasis.toNat = 0 ∨ (legRaw l m).toNat ≠ 0) :
-    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.rawBasis bps = legMarginNat l m bps := by
-  have oi : (if l.side = SIDE_LONG then m.oiLong.toNat else m.oiShort.toNat) = (legOi l m).toNat := by
-    unfold legOi
-    by_cases long : l.side = SIDE_LONG <;> simp [long]
-  have raw : (if l.side = SIDE_LONG then m.rawBasisLong.toNat else m.rawBasisShort.toNat) = (legRaw l m).toNat := by
-    unfold legRaw
-    by_cases long : l.side = SIDE_LONG <;> simp [long]
-  have zero (a : UInt64) : a = 0 ↔ a.toNat = 0 := UInt64.toNat_inj.symm
-  have scale : 0 < POS_SCALE.toNat := by decide
-  have whole : 0 < BPS_DEN.toNat := by decide
-  unfold marginNat contractsNat legMarginNat liqEffQtyCeilNat Impl.legAdlDustNat positionOf
-  dsimp only
-  rw [oi, raw]
-  simp only [zero, UInt64.le_iff_toNat_le, ceil_same scale, ceil_same whole]
-  generalize (legRaw l m).toNat = R at *
-  generalize (legOi l m).toNat = O at *
-  generalize l.rawBasis.toNat = b at *
-  by_cases none : b = 0
-  · subst none
-    have z : (if R = 0 then 0 else if O ≥ R then 0 else Impl.ceilDiv (0 * O) R) = 0 := by
-      split
-      · rfl
-      · split
-        · rfl
-        · simp [Impl.ceilDiv]
-    rw [z]
-    simp
-  · have some : R ≠ 0 := held.resolve_left none
-    rw [ite_eq_right none, ite_eq_right some, ceil_same (Nat.pos_of_ne_zero some)]
-    have same : (if O ≥ R then b else Proofs.Settle.ceilDiv (b * O) R) =
-        if R ≤ O then b else Proofs.Settle.ceilDiv (b * O) R := rfl
-    rw [same]
-    generalize (if R ≤ O then b else Proofs.Settle.ceilDiv (b * O) R) = n
-    have empty : n = 0 → Proofs.Settle.ceilDiv (Proofs.Settle.ceilDiv (n * m.markPrice.toNat) POS_SCALE.toNat *
-        bps.toNat) BPS_DEN.toNat = 0 := by
-      rintro rfl
-      rw [Nat.zero_mul, ← ceil_same scale, Impl.ceilDiv, ite_eq_left (.inl rfl), Nat.zero_mul, ← ceil_same whole,
-        Impl.ceilDiv, ite_eq_left (.inl rfl)]
-    generalize Proofs.Settle.ceilDiv (Proofs.Settle.ceilDiv (n * m.markPrice.toNat) POS_SCALE.toNat *
-      bps.toNat) BPS_DEN.toNat = A at *
-    unfold Proofs.Settle.ceilDiv
-    generalize m.minMm.toNat = M
-    by_cases z : n = 0
-    · rw [empty z]
-      subst z
-      simp only [↓reduceIte]
-      split <;> split <;> omega
-    · simp only [z, some, or_false, false_or, ↓reduceIte]
-      by_cases le : R ≤ O <;> simp only [le, ↓reduceIte] <;> split <;> split <;> omega
+theorem margin_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {bps : UInt64}
+    (held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0) :
+    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.rawBasis bps = marginNeeded l m bps := by
+  unfold marginNat marginNeeded
+  by_cases none : l.rawBasis = 0
+  · rw [ite_eq_left none, ite_eq_left none]
+  rw [ite_eq_right none, ite_eq_right none, Nat.max_comm]
+  have some : (sideUnits l m).toNat ≠ 0 := held.resolve_left fun h => none (UInt64.toNat_inj.mp h)
+  have n : contractsNat (positionOf l m slot).side l.rawBasis = contractsUp l m := by
+    unfold contractsNat contractsUp
+    rw [ite_eq_right some, ceil_same (Nat.pos_of_ne_zero some)]
+    simp only [UInt64.le_iff_toNat_le]
+    rfl
+  rw [n, ceil_same (by decide), ceil_same (by decide), ceil_same (by decide)]
+  rfl
 
-theorem funds_same {l : Leg} {m : Market} {slot : UInt64} :
+theorem funds_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     fundsOf (positionOf l m slot).terms (positionOf l m slot).pool = funds m := by
   unfold fundsOf funds positionOf Positions.most
   dsimp only
@@ -174,7 +139,7 @@ theorem funds_same {l : Leg} {m : Market} {slot : UInt64} :
   rfl
 
 /-- What settling books: nothing for a flat position. -/
-theorem booked_same {l : Leg} {m : Market} {slot : UInt64} :
+theorem booked_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     Proofs.Settle.booked (positionOf l m slot).side.k (positionOf l m slot).pool (positionOf l m slot).trader =
       if l.side = SIDE_FLAT then 0 else
         max (-(Positions.most : Int)) (min ((l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
@@ -197,21 +162,23 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
   {entry : Ptr → SolanaM Unit} {op : UInt8}
 
 /-- The records of the passed markets, in the order in which the markets were passed. -/
-def legs (d : Attempt entry op 2) : List Leg :=
-  (d.passed Market.readBytes).map fun a => legAt (tableOf d) (recordOf (tableOf d) a.key)
+def legs (d : Attempt entry op 2) : List Rec.Leg :=
+  (d.passed Rec.Market.readBytes).map fun a => positionIn (tableOf d) (recordOf (tableOf d) a.key)
 
 theorem legs_perm {t : ByteArray} {keys : List Pubkey}
-    (once : keys.Nodup) (perm : keys.Perm (((List.range 8).map (legAt t)).filter (·.active ≠ 0) |>.map (·.market))) :
-    (keys.map fun k => legAt t (recordOf t k)).Perm (((List.range 8).map (legAt t)).filter (·.active ≠ 0)) ∧
-    ∀ k ∈ keys, (legAt t (recordOf t k)).market = k := by
-  have here : ∀ k ∈ keys, (legAt t (recordOf t k)).market = k ∧
-      legAt t (recordOf t k) ∈ ((List.range 8).map (legAt t)).filter (·.active ≠ 0) := by
+    (once : keys.Nodup) (perm : keys.Perm (((List.range 8).map (positionIn t)).filter (·.active ≠ 0) |>.map
+      (·.market))) :
+    (keys.map fun k => positionIn t (recordOf t k)).Perm (((List.range 8).map (positionIn t)).filter (·.active ≠ 0)) ∧
+    ∀ k ∈ keys, (positionIn t (recordOf t k)).market = k := by
+  have here : ∀ k ∈ keys, (positionIn t (recordOf t k)).market = k ∧
+      positionIn t (recordOf t k) ∈ ((List.range 8).map (positionIn t)).filter (·.active ≠ 0) := by
     intro k member
     obtain ⟨l, listed, isKey⟩ := List.mem_map.mp (perm.mem_iff.mp member)
     obtain ⟨inside, used⟩ := List.mem_filter.mp listed
     obtain ⟨j, lt, rfl⟩ := List.mem_map.mp inside
     unfold recordOf
-    cases found : (List.range MAX_LEGS.toNat).find? fun j => (legAt t j).active != 0 && (legAt t j).market == k with
+    cases found : (List.range MAX_LEGS.toNat).find? fun j => (positionIn t j).active != 0 && (positionIn t j).market ==
+      k with
     | none =>
       have := List.find?_eq_none.mp found j lt
       simp_all
@@ -232,18 +199,19 @@ theorem legs_perm {t : ByteArray} {keys : List Pubkey}
 
 /-- The passed markets are those of my positions, so the call reads exactly my positions. -/
 theorem legs_of (d : Attempt entry op 2) (sane : Sane d.c d.pid (d.key 0))
-    (pfl : IsPortfolio d.c d.pid (d.key 0) (d.key 1))
-    (perm : ((d.passed Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market)))
-    (once : ((d.passed Market.readBytes).map (·.key)).Nodup)
-    (up : ((d.passed Market.readBytes).map fun a => (marketRec d.c a.key).marketId.toNat).Pairwise (· < ·)) :
-    mine d = (legs d).map (fun l => positionOf l (marketRec d.c l.market) d.c.slot) ∧
+    (pfl : PortfolioOf d.c d.pid (d.key 0) (d.key 1))
+    (perm : ((d.passed Rec.Market.readBytes).map (·.key)).Perm ((positions d.c (d.key 1)).map (·.market)))
+    (once : ((d.passed Rec.Market.readBytes).map (·.key)).Nodup)
+    (up : ((d.passed Rec.Market.readBytes).map fun a => (marketAt d.c a.key).marketId.toNat).Pairwise (· < ·)) :
+    mine d = (legs d).map (fun l => positionOf l (marketAt d.c l.market) d.c.slot) ∧
     (legs d).Perm (positions d.c (d.key 1)) ∧ (legs d).Pairwise (fun a b => a.marketId < b.marketId) ∧
-    (legs d).map (·.market) = (d.passed Market.readBytes).map (·.key) := by
+    (legs d).map (·.market) = (d.passed Rec.Market.readBytes).map (·.key) := by
   obtain ⟨all, names⟩ := legs_perm once perm
   rw [List.map_map] at all
-  have name : ∀ a ∈ d.passed Market.readBytes, (legAt (tableOf d) (recordOf (tableOf d) a.key)).market = a.key :=
+  have name : ∀ a ∈ d.passed Rec.Market.readBytes, (positionIn (tableOf d) (recordOf (tableOf d) a.key)).market =
+    a.key :=
     fun a member => names _ (List.mem_map.mpr ⟨a, member, rfl⟩)
-  have markets : (legs d).map (·.market) = (d.passed Market.readBytes).map (·.key) := by
+  have markets : (legs d).map (·.market) = (d.passed Rec.Market.readBytes).map (·.key) := by
     unfold legs
     rw [List.map_map]
     exact List.map_congr_left name
@@ -258,8 +226,8 @@ theorem legs_of (d : Attempt entry op 2) (sane : Sane d.c d.pid (d.key 0))
   · unfold legs
     rw [List.pairwise_map] at up ⊢
     refine up.imp_of_mem fun {a b} ha hb less => ?_
-    have id (a) (ha : a ∈ d.passed Market.readBytes) :
-        (legAt (tableOf d) (recordOf (tableOf d) a.key)).marketId = (marketRec d.c a.key).marketId := by
+    have id (a) (ha : a ∈ d.passed Rec.Market.readBytes) :
+        (positionIn (tableOf d) (recordOf (tableOf d) a.key)).marketId = (marketAt d.c a.key).marketId := by
       have listed := all.mem_iff.mp (List.mem_map.mpr ⟨a, ha, rfl⟩)
       have := ((sane.2.1 _ pfl).2.2.2 _ listed).2.1
       dsimp only [Function.comp_apply] at this
@@ -271,15 +239,15 @@ theorem legs_of (d : Attempt entry op 2) (sane : Sane d.c d.pid (d.key 0))
 theorem mine_legs (wf : (Impl.PortfolioWalk.walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((Impl.PortfolioWalk.walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
       d.committed d.calls) (sane : Sane d.c d.pid (d.key 0)) :
-    mine d = (legs d).map (fun l => positionOf l (marketRec d.c l.market) d.c.slot) ∧
+    mine d = (legs d).map (fun l => positionOf l (marketAt d.c l.market) d.c.slot) ∧
     (legs d).Perm (positions d.c (d.key 1)) ∧ (legs d).Pairwise (fun a b => a.marketId < b.marketId) ∧
-    (legs d).map (·.market) = (d.passed Market.readBytes).map (·.key) := by
+    (legs d).map (·.market) = (d.passed Rec.Market.readBytes).map (·.key) := by
   obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
-  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words).attempt_each wf d ran Market.readBytes
+  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words).attempt_each wf d ran Rec.Market.readBytes
   exact legs_of d sane facts.pfl (PortfolioAttempt.markets_perm wf d ran sane) once facts.rising
 
 /-- The positions before the `i`-th are the ones in older markets. -/
-theorem older_take : ∀ {L : List Leg}, L.Pairwise (fun a b => a.marketId < b.marketId) → ∀ (i : Nat)
+theorem older_take : ∀ {L : List Rec.Leg}, L.Pairwise (fun a b => a.marketId < b.marketId) → ∀ (i : Nat)
     (hi : i < L.length), L.filter (fun x => x.marketId < L[i].marketId) = L.take i
   | [], _, _, hi => absurd hi (Nat.not_lt_zero _)
   | a :: L, up, i, hi => by
@@ -297,8 +265,8 @@ theorem older_take : ∀ {L : List Leg}, L.Pairwise (fun a b => a.marketId < b.m
         older_take up.2 i lt]
       rfl
 
-theorem older_sum {L P : List Leg} (perm : L.Perm P) (up : L.Pairwise (fun a b => a.marketId < b.marketId))
-    (f : Leg → Nat) (i : Nat) (hi : i < L.length) :
+theorem older_sum {L P : List Rec.Leg} (perm : L.Perm P) (up : L.Pairwise (fun a b => a.marketId < b.marketId))
+    (f : Rec.Leg → Nat) (i : Nat) (hi : i < L.length) :
     ((P.filter fun x => x.marketId < L[i].marketId).map f).sum = ((L.take i).map f).sum := by
   rw [← older_take up i hi]
   exact ((perm.symm.filter _).map f).sum_nat

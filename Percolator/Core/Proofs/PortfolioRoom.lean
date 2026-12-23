@@ -281,7 +281,7 @@ theorem same_money {q q' : Position} {paidIn lock : Nat} (b : BookedTo q q' paid
   have i := b.flows.insurance
   omega
 
-/-- Of the recorded money, what is freed. -/
+/-- Of the owedBy money, what is freed. -/
 theorem freed_le {q : Position} (room : Room q) :
     freedOf q ≤ q.trader.cash.toNat + q.pool.cash.toNat + q.pool.insurance.toNat := by
   have paid : paidOf q ≤ q.pool.cash.toNat + q.pool.insurance.toNat := by

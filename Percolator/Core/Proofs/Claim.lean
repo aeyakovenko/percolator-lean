@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.Resolve
 
 /-!
@@ -47,7 +48,7 @@ private theorem claim_reads_iff (now : UInt64) (x : Query.Inputs (Fin Claim.coun
     Rec.Leg.qAt.side, Rec.Leg.qAt.rawBasis, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.posPnl, Rec.Market.q.resolvedNum,
     Rec.Market.q.resolvedDen, Rec.Market.q.realizedPool, Rec.Market.q.totalPosPnl, Rec.Portfolio.q.capital,
     Rec.Market.q.insurance, Rec.Market.q.buffer, Rec.Market.q.rewardAccrued, Rec.Market.q.insuranceAuth,
-    Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, placeAt]
+    Rec.Market.q.bufferAuth, DslPubkeyQuery.keyIsZero, Rec.Portfolio.placeOff]
   constructor
   · rintro ⟨len, bound, status, dex, active, market, ⟨⟨side, basis⟩, locked⟩, value⟩
     obtain ⟨_, _, _, _, _, _, _, value⟩ := value
@@ -76,7 +77,7 @@ theorem claim_base (j : UInt8) (base : UInt64) (bound : j.toUInt64 < MAX_LEGS)
 theorem claim_safe (now : UInt64) : (claim now).toUpdateN.Safe := by
   refine (claim now).toVerifiedHandlerN.safe
     (tSpecs := fun i => if i = 0 then Rec.Market.account { writable := true }
-      else Rec.Portfolio.accountOf PflOff.size { writable := true })
+      else Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun x v slot n _ _ _ read _ i => ?_)
   · match i, j, ne with
     | 0, 1, _ => exact .inl (List.Mem.head _)
@@ -194,10 +195,11 @@ theorem claim_compute (d : ClaimCall) (n : Impl.Claim.Paid) (slot : UInt64) :
         d.pfl.before.capital.toNat + d.pay < 2 ^ 64 ∧ (d.paid.totalPosPnl = 0 → Room d.paid)) ∧
       n = paidOut d := by
   have small := d.mkt.before.realizedPool.toNat_lt
-  have legAt : Rec.Leg.readBytesAt d.pfl.old.data
+  have positionIn : Rec.Leg.readBytesAt d.pfl.old.data
       (Rec.Portfolio.size + Rec.Leg.size * (byteArrayRead d.ix 1).toUInt64) = d.leg := by
-    unfold ClaimCall.leg place ClaimCall.index
-    rw [show UInt64.ofNat (byteArrayRead d.ix 1).toNat = (byteArrayRead d.ix 1).toUInt64 from
+    unfold ClaimCall.leg ClaimCall.index
+    rw [Percolator.Core.Proofs.Words.positionIn_at _ (UInt8.toNat_lt _), Rec.Portfolio.placeOff, show UInt64.ofNat
+      (byteArrayRead d.ix 1).toNat = (byteArrayRead d.ix 1).toUInt64 from
       UInt64.toNat_inj.mp (by simp)]
   simp only [claim, claimSeen, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   change (∃ pay, (Scalar.mulDiv (Rec.Leg.readBytesAt d.pfl.old.data
@@ -212,7 +214,7 @@ theorem claim_compute (d : ClaimCall) (n : Impl.Claim.Paid) (slot : UInt64) :
       d.mkt.before.rewardAccrued (!decide (d.mkt.before.insuranceAuth = Pubkey.zero))
       (decide (d.mkt.before.bufferAuth = Pubkey.zero))).eval = .ok home ∧
     (⟨gains, capital, home⟩ : Impl.Claim.Paid) = n) ↔ _
-  rw [legAt]
+  rw [positionIn]
   have fits : d.pay ≤ d.mkt.before.realizedPool.toNat → d.pay < 2 ^ 64 := fun le => Nat.lt_of_le_of_lt le small
   have value : d.pay < 2 ^ 64 → (UInt64.ofNat d.pay).toNat = d.pay := fun h => UInt64.toNat_ofNat_of_lt' h
   have under : d.pay < 2 ^ 64 →
@@ -270,8 +272,9 @@ theorem claim_index (d : ClaimCall) : d.index < MAX_LEGS.toNat ↔ (byteArrayRea
 
 theorem claim_leg (d : ClaimCall) : Rec.Leg.readBytesAt (d.inputs.acct Impl.Claim.Claim.pfl).data
     (Rec.Portfolio.size + Rec.Leg.size * (byteArrayRead d.ix 1).toUInt64) = d.leg := by
-  unfold ClaimCall.leg place ClaimCall.index
-  rw [show UInt64.ofNat (byteArrayRead d.ix 1).toNat = (byteArrayRead d.ix 1).toUInt64 from
+  unfold ClaimCall.leg ClaimCall.index
+  rw [Percolator.Core.Proofs.Words.positionIn_at _ (UInt8.toNat_lt _), Rec.Portfolio.placeOff, show UInt64.ofNat
+    (byteArrayRead d.ix 1).toNat = (byteArrayRead d.ix 1).toUInt64 from
     UInt64.toNat_inj.mp (by simp)]
   rfl
 
@@ -426,13 +429,14 @@ theorem claim_effect : ClaimCall.Effect := by
   · change Rec.Market.readBytes d.mkt.new.data = _
     rw [newM, Rec.Market.readBytes_set d.mkt.old.data _ big]
     exact claim_market_written d.paid
-  · unfold place
-    rw [newP]
+  · rw [Percolator.Core.Proofs.Words.positionIn_at _ (Nat.lt_trans small (by decide)), newP]
     exact emptied
-  · unfold place
-    rw [newP]
-    have jsmall : j < 8 := jsmall
+  · have jsmall : j < 8 := jsmall
+    rw [Percolator.Core.Proofs.Words.positionIn_at _ (Nat.lt_trans jsmall (by decide)),
+      Percolator.Core.Proofs.Words.positionIn_at _ (Nat.lt_trans jsmall (by decide)),
+      newP]
     have at_j := claim_place_toNat j jsmall
+    change (Rec.Portfolio.placeOff (UInt64.ofNat j)).toNat = _ at at_j
     exact others _ (by omega) (by omega) (by omega)
   · change d.mkt.new.lamports ≠ 0
     rw [mktData]
@@ -548,15 +552,15 @@ theorem claim_money : ClaimCall.TheMoneyIsThere := by
     · split <;> exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
   -- the money
-  have market : recorded d.after d.pid d.mkt.before.dex d.mkt.key + d.pay =
-      recorded d.c d.pid d.mkt.before.dex d.mkt.key := by
-    have is0 : IsMarket d.c d.pid d.mkt.before.dex d.mkt.key := ⟨mOwned0, mSize0, mMarker0, rfl⟩
-    have is1 : IsMarket d.after d.pid d.mkt.before.dex d.mkt.key := by
+  have market : owedBy d.after d.pid d.mkt.before.dex d.mkt.key + d.pay =
+      owedBy d.c d.pid d.mkt.before.dex d.mkt.key := by
+    have is0 : MarketOf d.c d.pid d.mkt.before.dex d.mkt.key := ⟨mOwned0, mSize0, mMarker0, rfl⟩
+    have is1 : MarketOf d.after d.pid d.mkt.before.dex d.mkt.key := by
       refine ⟨mOwned, mSize, mMarker, ?_⟩
       change (Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data).dex = _
       rw [m1]
       exact kept.1
-    unfold recorded
+    unfold owedBy
     simp only [ite_eq_left is0, ite_eq_left is1]
     have sum := settled_sum d.paid homeRoom
     have pool : d.paid.realizedPool.toNat = d.mkt.before.realizedPool.toNat - d.pay := by
@@ -573,19 +577,19 @@ theorem claim_money : ClaimCall.TheMoneyIsThere := by
       d.mkt.before.realizedPool.toNat + d.mkt.before.insurance.toNat + d.mkt.before.rewardAccrued.toNat +
         d.mkt.before.buffer.toNat
     omega
-  have portfolio : recorded d.after d.pid d.mkt.before.dex d.pfl.key =
-      recorded d.c d.pid d.mkt.before.dex d.pfl.key + d.pay := by
-    have is0 : IsPortfolio d.c d.pid d.mkt.before.dex d.pfl.key := ⟨pOwned0, pSize0, pMarker0, dex⟩
-    have is1 : IsPortfolio d.after d.pid d.mkt.before.dex d.pfl.key := by
+  have portfolio : owedBy d.after d.pid d.mkt.before.dex d.pfl.key =
+      owedBy d.c d.pid d.mkt.before.dex d.pfl.key + d.pay := by
+    have is0 : PortfolioOf d.c d.pid d.mkt.before.dex d.pfl.key := ⟨pOwned0, pSize0, pMarker0, dex⟩
+    have is1 : PortfolioOf d.after d.pid d.mkt.before.dex d.pfl.key := by
       refine ⟨pOwned, pSize, pMarker, ?_⟩
       change (Rec.Portfolio.readBytes (d.after.acctOrEmpty d.pfl.key).data).dex = _
       rw [p1]
       exact dex
-    have not0 : ¬ IsMarket d.c d.pid d.mkt.before.dex d.pfl.key := fun m => by
+    have not0 : ¬ MarketOf d.c d.pid d.mkt.before.dex d.pfl.key := fun m => by
       exact absurd (m.2.1.symm.trans pSize0) (by decide)
-    have not1 : ¬ IsMarket d.after d.pid d.mkt.before.dex d.pfl.key := fun m => by
+    have not1 : ¬ MarketOf d.after d.pid d.mkt.before.dex d.pfl.key := fun m => by
       exact absurd (m.2.1.symm.trans pSize) (by decide)
-    unfold recorded
+    unfold owedBy
     simp only [ite_eq_right not0, ite_eq_right not1, ite_eq_left is0, ite_eq_left is1]
     change (Rec.Portfolio.readBytes (d.after.acctOrEmpty d.pfl.key).data).capital.toNat +
       (Rec.Portfolio.readBytes (d.after.acctOrEmpty d.pfl.key).data).totalLockedMm.toNat =
@@ -617,19 +621,19 @@ theorem claim_money : ClaimCall.TheMoneyIsThere := by
       · unfold tokens
         rw [other vault atM atP]
   refine ⟨?_, fun k out => ?_⟩
-  · simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, token]
+  · simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, token]
     omega
   · have a : k ≠ d.mkt.key := fun h => out (h ▸ List.mem_cons_self)
     have b : k ≠ d.pfl.key := fun h => out (h ▸ List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl))
     have h := other k a b
-    have m : IsMarket d.after d.pid d.mkt.before.dex k = IsMarket d.c d.pid d.mkt.before.dex k := by
-      unfold IsMarket marketRec
+    have m : MarketOf d.after d.pid d.mkt.before.dex k = MarketOf d.c d.pid d.mkt.before.dex k := by
+      unfold MarketOf marketAt
       rw [h]
-    have p : IsPortfolio d.after d.pid d.mkt.before.dex k = IsPortfolio d.c d.pid d.mkt.before.dex k := by
-      unfold IsPortfolio portfolioRec
+    have p : PortfolioOf d.after d.pid d.mkt.before.dex k = PortfolioOf d.c d.pid d.mkt.before.dex k := by
+      unfold PortfolioOf portfolioAt
       rw [h]
-    unfold recorded
-    simp only [marketRec, portfolioRec, h, m, p]
+    unfold owedBy
+    simp only [marketAt, portfolioAt, h, m, p]
 
 /-! ### What a history of calls keeps -/
 
@@ -651,7 +655,7 @@ theorem resolve_keepsFlatUnlocked (d : ResolveCall) (ok : d.ok) : keepsFlatUnloc
   obtain ⟨_, _, market, only⟩ := resolve_effect d ok
   intro k record before
   have other : k ≠ d.mkt.key := fun h => by
-    have size : (d.after.acctOrEmpty d.mkt.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+    have size : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Portfolio.accountSize.toNat := h ▸ record.2.2.1
     have mine : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := market.2.2.1
     exact absurd (mine.symm.trans size) (by decide)
   rw [d.after_of_onlyChanges ok only (by simpa using other)]
@@ -680,7 +684,7 @@ theorem claim_keepsResolved (d : ClaimCall) (ok : d.ok) : keepsResolved d.pid d.
     exact Nat.sub_le _ _
   · have atP : k ≠ d.pfl.key := fun h => by
       have size : (d.c.acctOrEmpty d.pfl.key).data.size = Rec.Market.size.toNat := h ▸ market.2.2.1
-      have mine : (d.c.acctOrEmpty d.pfl.key).data.size = PflOff.size.toNat := record.2.2.1
+      have mine : (d.c.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat := record.2.2.1
       exact absurd (mine.symm.trans size) (by decide)
     rw [d.after_of_onlyChanges ok only (by simp [atM, atP])]
     exact ⟨resolved, UInt64.le_refl _, UInt64.le_refl _⟩
@@ -691,14 +695,14 @@ theorem claim_keepsFlatUnlocked (d : ClaimCall) (ok : d.ok) : keepsFlatUnlocked 
   by_cases atP : k = d.pfl.key
   · subst atP
     intro j small
-    change (place d.pfl.new.data j).side = SIDE_FLAT → (place d.pfl.new.data j).lockedMm = 0
+    change (positionIn d.pfl.new.data j).side = SIDE_FLAT → (positionIn d.pfl.new.data j).lockedMm = 0
     by_cases at_ : j = d.index
     · rw [at_, emptied]
       exact fun _ => rfl
     · rw [others j small at_]
       exact before j small
   · have atM : k ≠ d.mkt.key := fun h => by
-      have size : (d.after.acctOrEmpty d.mkt.key).data.size = PflOff.size.toNat := h ▸ record.2.2.1
+      have size : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Portfolio.accountSize.toNat := h ▸ record.2.2.1
       have mine : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := market.2.2.1
       exact absurd (mine.symm.trans size) (by decide)
     rw [d.after_of_onlyChanges ok only (by simp [atM, atP])]
