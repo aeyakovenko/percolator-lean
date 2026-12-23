@@ -8,6 +8,8 @@ mod world;
 mod core_money_tests;
 #[cfg(test)]
 mod core_trade_tests;
+#[cfg(test)]
+mod core_runtime_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;

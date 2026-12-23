@@ -292,6 +292,46 @@ fn one_side_of_a_hedge() {
     w.check();
 }
 
+/// The same hedge, but the loser of the other market has not paid yet. This records what happens today, it is no
+/// promise: Ann's gain does not count, so anybody can close the side that loses, although both together are healthy.
+/// It pays all but the $16 that the other side has locked. $1 is missing, and with an empty buffer that market ends.
+/// See #265, #336 and #366.
+#[test]
+fn one_side_of_a_hedge_before_the_loser_pays() {
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let (ann, bob, cat) = (w.owner(95 * U), w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    w.trade(eth, &cat, &ann, 4 * U).unwrap();
+    w.prices_without_keeper(&[(btc, 80 * U), (eth, 80 * U)]);
+    w.send(close_broken(&w, &ann), &[]).unwrap();
+    assert_eq!((w.money(&ann), w.units(&ann, btc), w.units(&ann, eth)), (16 * U, 0, 4 * U));
+    assert_eq!([btc, eth].map(|m| w.of_market(m, "status")), [WINDING_DOWN, ACTIVE]);
+    w.check();
+}
+
+/// Two traders hold opposite hedges, and each owes the other $100, more than their cash. A record of today, too:
+/// neither can be refreshed first, both lose one side, and both markets end. The old Core ended the same way.
+#[test]
+fn a_circle_of_two_hedges() {
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let (ann, bob) = (w.owner(95 * U), w.owner(95 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    w.trade(eth, &bob, &ann, 4 * U).unwrap();
+    w.prices_without_keeper(&[(btc, 75 * U), (eth, 75 * U)]);
+    for o in [&ann, &bob] {
+        w.refused(w.whole_portfolio_ix(vec![10], o.pfl), &[], "one side cannot pay, and the gain is not paid yet");
+    }
+    for o in [&ann, &bob] {
+        w.send(close_broken(&w, o), &[]).unwrap();
+        assert_eq!(w.money(o), 15 * U);
+    }
+    assert_eq!([&ann, &bob].map(|o| (w.units(o, btc), w.units(o, eth))), [(0, 4 * U), (4 * U, 0)]);
+    assert_eq!([btc, eth].map(|m| w.of_market(m, "status")), [WINDING_DOWN, WINDING_DOWN]);
+    w.check();
+}
+
 /// One wrong account at a time. Each instruction is refused with it, and works without it.
 #[test]
 fn one_wrong_account() {
@@ -318,14 +358,16 @@ fn one_wrong_account() {
     one_wrong(&mut w, "Close what is broke", ix, &wrong, &keys);
 }
 
-/// Sends `ix` with each of its accounts replaced by each of `wrong`, then without its last account, then without each
-/// signature, and in the end as it is.
+/// Sends `ix` with each of its accounts replaced by each of `wrong` and by each of its other accounts, then without its
+/// last account, then without each signature, and in the end as it is.
 fn one_wrong(w: &mut World, name: &str, ix: Instruction, wrong: &[(Address, &str)], keys: &[&Keypair]) {
     let signers = |ix: &Instruction| -> Vec<&Keypair> {
         keys.iter().copied().filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect()
     };
+    let own = ix.accounts.iter().map(|a| (a.pubkey, "an account that is there twice"));
+    let wrong: Vec<(Address, &str)> = wrong.iter().copied().chain(own).collect();
     for place in 0..ix.accounts.len() {
-        for (account, what) in wrong {
+        for (account, what) in wrong.iter().filter(|(a, _)| *a != ix.accounts[place].pubkey) {
             let mut bad = ix.clone();
             // the wrong owner signs, too
             if bad.accounts[place].is_signer && !keys.iter().any(|k| k.pubkey() == *account) {

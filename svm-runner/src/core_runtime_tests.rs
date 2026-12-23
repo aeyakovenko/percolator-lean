@@ -1,0 +1,125 @@
+//! Core and the real runtime: cases that lie outside of one instruction, or outside of what a promise speaks of.
+use super::*;
+use crate::world::*;
+
+fn sol_ix(from: Address, to: Address, lamports: u64) -> Instruction {
+    let data = [&2u32.to_le_bytes()[..], &lamports.to_le_bytes()].concat();
+    Instruction {
+        program_id: SYSTEM_PROGRAM_ID,
+        accounts: vec![AccountMeta::new(from, true), AccountMeta::new(to, false)],
+        data,
+    }
+}
+
+/// A real bug of an old version: close a portfolio, send SOL back to it, and use it again, all in one transaction.
+#[test]
+fn closed_and_used_again_in_one_transaction() {
+    let mut w = World::new();
+    let ann = w.owner(U);
+    let open = w.data(ann.pfl);
+    let owner = ann.kp.pubkey();
+    let close = [w.pay_ix(WITHDRAW, ann.pfl, owner, ann.tok, U), w.close_portfolio_ix(ann.pfl, owner),
+        sol_ix(w.payer.pubkey(), ann.pfl, 10_000_000)];
+    for again in [w.pay_ix(DEPOSIT, ann.pfl, owner, ann.tok, U), w.whole_portfolio_ix(vec![10], ann.pfl)] {
+        let error = w.send_all(&[&close[..], &[again]].concat(), &[&ann.kp]).expect_err("it is closed");
+        assert!(error.contains("InstructionError(3, "), "only the last one is refused: {error}");
+        assert!(w.data(ann.pfl) == open, "and the whole transaction with it");
+    }
+    w.send_all(&close, &[&ann.kp]).unwrap();
+    let left = w.svm.get_account(&ann.pfl).unwrap();
+    assert_eq!((left.lamports, left.data.len(), left.owner), (10_000_000, 0, SYSTEM_PROGRAM_ID));
+    w.portfolios.clear();
+    w.check();
+}
+
+/// Anybody can send SOL to the address of a vault before its DEX exists. It must not stop the DEX.
+#[test]
+fn sol_waits_at_the_address_of_the_vault() {
+    let rent = World::new().svm.minimum_balance_for_rent_exemption(165);
+    for lamports in [1, rent - 1, rent, 5 * rent] {
+        let mut w = World::new();
+        let dex = create_prog_acc_kp(&mut w.svm, &w.core, size("Dex"));
+        (w.dex, w.vault) = (dex.pubkey(), derive_dex_vault(&w.core, &dex.pubkey()).0);
+        let (data, owner) = (vec![], SYSTEM_PROGRAM_ID);
+        w.svm.set_account(w.vault, Account { lamports, data, owner, executable: false, rent_epoch: 0 }).unwrap();
+        w.send(w.new_dex_ix(), &[&dex]).unwrap();
+        assert_eq!(w.svm.get_account(&w.vault).unwrap().lamports, lamports.max(rent));
+        let ann = w.owner(U);
+        w.check();
+        w.all_withdraw([&ann]);
+    }
+}
+
+/// A token program that says yes and moves nothing.
+#[test]
+fn a_token_program_that_does_nothing() {
+    let mut w = World::new();
+    let fake = Address::new_unique();
+    w.svm.add_program(fake, &elf("noop.so")).unwrap();
+    let (mkt, ann) = (w.market(), w.owner(10 * U));
+    let with_fake = |mut ix: Instruction| {
+        let place = ix.accounts.iter_mut().find(|a| a.pubkey == TOKEN_PROGRAM_ID).unwrap();
+        place.pubkey = fake;
+        ix
+    };
+    for (op, place) in [(DEPOSIT, ann.pfl), (WITHDRAW, ann.pfl), (DEPOSIT_INSURANCE, mkt), (DEPOSIT_BUFFER, mkt)] {
+        let ix = with_fake(w.pay_ix(op, place, ann.kp.pubkey(), ann.tok, U));
+        w.refused(ix, &[&ann.kp], &format!("Op {op} with a fake token program"));
+    }
+    let dex = create_prog_acc_kp(&mut w.svm, &w.core, size("Dex"));
+    let ours = (w.dex, w.vault);
+    (w.dex, w.vault) = (dex.pubkey(), derive_dex_vault(&w.core, &dex.pubkey()).0);
+    let ix = with_fake(w.new_dex_ix());
+    w.refused(ix, &[&dex], "a DEX with a fake token program");
+    (w.dex, w.vault) = ours;
+    w.check();
+}
+
+/// Each account of the program is too short or too long, with the right bytes as far as it goes. The program says no;
+/// it does not crash. (#235)
+#[test]
+fn accounts_of_a_wrong_length() {
+    let mut w = World::new();
+    let btc = w.market();
+    let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
+    w.trade(btc, &ann, &bob, U).unwrap();
+    let admin = w.admin.insecure_clone();
+    let owner = ann.kp.pubkey();
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &owner, 10 * U);
+    let all = [
+        w.pay_ix(DEPOSIT, ann.pfl, owner, tok, U),
+        w.pay_ix(WITHDRAW, ann.pfl, owner, tok, U),
+        w.pay_ix(DEPOSIT_INSURANCE, btc, owner, tok, U),
+        w.pay_ix(DEPOSIT_BUFFER, btc, owner, tok, U),
+        w.whole_portfolio_ix(vec![10], ann.pfl),
+        w.whole_portfolio_ix(vec![12, 0], ann.pfl),
+        w.clear_ix(btc, ann.pfl),
+        w.claim_ix(btc, ann.pfl),
+        w.market_ix(START_WIND_DOWN, btc),
+        w.market_ix(RESOLVE, btc),
+        w.close_portfolio_ix(ann.pfl, owner),
+        w.close_market_ix(btc, admin.pubkey()),
+        ix_update_oracle(w.core, btc, admin.pubkey(), PRICE, 0, 0),
+        w.trade_ix(btc, &ann, &bob, U, 0),
+    ];
+    let keys = [&ann.kp, &bob.kp, &admin];
+    for ix in all {
+        let signers: Vec<&Keypair> = keys.iter().copied()
+            .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
+        for meta in &ix.accounts {
+            let right = w.svm.get_account(&meta.pubkey).unwrap();
+            if right.owner != w.core {
+                continue;
+            }
+            for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
+                let mut wrong = right.clone();
+                wrong.data.resize(length, 0);
+                w.svm.set_account(meta.pubkey, wrong).unwrap();
+                let error = w.send(ix.clone(), &signers).expect_err(&format!("Op {}, {length} bytes", ix.data[0]));
+                assert!(error.contains("InvalidAccountData"), "Op {}, {length} bytes: {error}", ix.data[0]);
+            }
+            w.svm.set_account(meta.pubkey, right).unwrap();
+        }
+    }
+    w.check();
+}

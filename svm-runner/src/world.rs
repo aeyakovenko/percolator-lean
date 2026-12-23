@@ -157,16 +157,20 @@ impl World {
         self.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
         let tok = create_tok_acc(&mut self.svm, &self.mint, &kp.pubkey(), money);
         let pfl = create_prog_acc_kp(&mut self.svm, &self.core, size("Portfolio") + MAX_LEGS * size("Leg"));
-        let ix = self.ix(vec![5], vec![
-            AccountMeta::new_readonly(self.dex, false),
-            AccountMeta::new(pfl.pubkey(), true),
-            AccountMeta::new_readonly(kp.pubkey(), true),
-        ]);
-        self.send(ix, &[&pfl, &kp]).unwrap();
+        self.send(self.new_portfolio_ix(pfl.pubkey(), kp.pubkey()), &[&pfl, &kp]).unwrap();
         self.portfolios.push(pfl.pubkey());
         let o = Owner { kp, tok, pfl: pfl.pubkey() };
         self.send(self.pay_ix(DEPOSIT, o.pfl, o.kp.pubkey(), o.tok, money), &[&o.kp]).unwrap();
         o
+    }
+
+    /// Op 5. Both sign.
+    pub fn new_portfolio_ix(&self, pfl: Address, owner: Address) -> Instruction {
+        self.ix(vec![5], vec![
+            AccountMeta::new_readonly(self.dex, false),
+            AccountMeta::new(pfl, true),
+            AccountMeta::new_readonly(owner, true),
+        ])
     }
 
     fn ix(&self, data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction {
@@ -174,10 +178,15 @@ impl World {
     }
 
     pub fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Sent {
+        self.send_all(&[ix], signers)
+    }
+
+    /// Several instructions in one transaction.
+    pub fn send_all(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Sent {
         self.svm.expire_blockhash();
         let mut all = vec![&self.payer];
         all.extend_from_slice(signers);
-        let message = Message::new(&[ix], Some(&self.payer.pubkey()));
+        let message = Message::new(ixs, Some(&self.payer.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
         let bytes = legacy_tx_wire_bytes(&tx);
         let sent = self.svm.send_transaction(tx);
