@@ -105,14 +105,14 @@ Open in the Core rows: the histories (CompiledBridge, ChainComposition, the two 
 | TypedOracleAmmSpecs | 307 | The Oracle AMM fixes its settings at the start and quotes within bounds | OracleAmm, Adapter | Core, Vault, Oracles, Matchers | `OracleAmmAdd.*`, `OracleAmmParams` for the setup | setup rules: main. Quote **MISSING** | no. Does not follow: the quote . **GONE from main with 6d428d8e (user, percolator-lean#409)** |
 | AbstractCompanionSuite | 1,289 | Limit orders need their owner; Oracle AMM caps; vault deposit and withdrawal limits; Core's payments need their key | Core, Vault, Limit, OracleAmm, Adapter | Core, Vault, Oracles, Matchers | Limit: `NeverGrows`, `LimitAndSize`. Core: OnlyIf of the payments. Vault: `Payout.*`, draft Deposit | Limit: main. Core: branch. Vault: sums main, deposit written. Oracle AMM **MISSING** | Limit: yes, restated from the new promises in Lean on limit-277, lost: a book can no longer be paused. Core 6, 8, 9, 21, 24, 25: the old Audit sentences are derived (`OldFromNew.lean`, four differences in `HANDOVER-six-payments.md`). Rest: no. Does not follow: the Oracle AMM quote |
 | TypedCompanionFixes | 314 | After-hours limits, a new vault receipt signs, a cap on reward bids, settling only from a fresh Pyth price, trailing orders only in an active market | Adapter, Vault, Reward, PropAmm, Limit | Core, Vault, Reward, Oracles, Matchers | `EwmaSettle`, `AdapterCrank.Age`, draft `Deposit.Fresh`, `Reward SettleEpoch.SetsTheNextRate` | Ewma, reward, adapter crank: main. Vault: written. PropAMM quote **MISSING** | Limit: yes, nothing lost. Rest: no. Does not follow: the PropAMM quote |
-| AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v7` (18 sentences; 4 changes: a gain counts up to what its market can pay), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | no |
+| AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v7` (18 sentences; 4 changes: a gain counts up to what its market can pay), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | liquidation half: nothing left but lemmas about the old handler; its promises in wip-wrip/derive/OldLiq.lean (wrip-takeover-run) |
 | PromiseCoreTradeFwd | 537 | Two traders who reduce can always do it | Core | Core | `ReducingAtTheMarkWorks` (trade_promises_v5, 16) | written | no |
 | PromiseCoreBackwardSafety | 877 | Turning a position around needs both initial margins; a covered trader is not taken over again; a claim pays exactly | Core | Core, Oracles | `MoreNeedsAll`, `NeverMoreThanNeeded`, `ClaimCall.Effect` | claim: branch. Rest: written | no |
-| PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | no |
+| PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | yes, wip-wrip/derive/OldLiq.lean; no fee for closing broke positions waits for the user; 3/5 floor accepted |
 | TypedAdlSafety | 228 | A margin covers five moves, also on a cut side | Core | Core | `Headline.MarginCoversMoves`, `CreateMarket.MarginCoversFiveMoves`, `Positions.CutTooFar` | rates: branch. Cut side: derived | yes (w143-derive `wip-w143/derive/CutSide.lean`, ae76bbad), nothing lost; the new margin also covers the takeover fee there |
-| PromiseCoreWaveHandlersLiq | 1,542 | Every Core operation keeps the DEX solvent and takes nothing without a signature (takeover part) | Core | Core, Governance | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners` | written; most operations already "keep Sane" on branches, trade and takeover not | no |
+| PromiseCoreWaveHandlersLiq | 1,542 | Every Core operation keeps the DEX solvent and takes nothing without a signature (takeover part) | Core | Core, Governance | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners` | written; most operations already "keep Sane" on branches, trade and takeover not | takeover part: OldLiq.lean (who signs, money stays); all-operation frames wait for the full table |
 | PromiseCoreWaveHandlersTrade | 1,519 | The same for trades | Core | Core | same, and `MoneyIsThere` of the trade text | written | no |
-| TypedChainComposition | 853 | The same over all histories | Core | Core | same | written | no |
+| TypedChainComposition | 853 | The same over all histories | Core | Core | same | written | yes (no totals: #409; keeper bound: 4f), wip-wrip/derive/OldHistory.lean and OldHistoryEver.lean (wrip-takeover-run); closes with the full table |
 | PromiseCoreCranksFwd | 815 | Anybody can refresh, clear a dead position and trigger a claim | Core | Core | `Portfolio.OneOfThemWorks`, `ClearPosition.ItWorks`, `Resolve.ClaimCall.Works` | branch core-headline | no |
 | PromiseCoreWindDownFwd | 764 | Anybody can wind down a stale market and resolve it; an owner can close an empty account | Core | Core | `WindDown.Works`, `ResolveCall.Works`, `ClosePfl.Works` | branches wrip-cranks, core-headline, wrip-ops-on-core | no |
 | RefineWindDown | 140 | Anybody can start the wind-down of a stale market | Core | Core | `WindDown.Works` | branch wrip-cranks | no |
@@ -170,3 +170,31 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 | port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
 | wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
 | ewma-scale | leaf EwmaOracle, size and digest | landed, 0c6c67f6 |
+
+## Insurance withdraw: old promise by old promise (w185, percolator w185-insall 59df14f8)
+
+"yes" = derived in Lean (`wip-w185/DeriveWithdraw.lean` from `Withdraw.Promises` alone; `DeriveInitPool.lean`; both
+compile, three allowed axioms). Sentence 8 of `Withdraw.Promises` is being proved by w272.
+
+| File | Old promise | New theorem | Derived |
+|---|---|---|---|
+| PromiseInsBufWithdrawCpi | `withdraw_cpi_settled`, `instant_`, `withdraw_checked_settled`: payout arrives, pool and receipt burn, market falls | `DeriveWithdraw.settled`, `consumed` | yes, given success |
+| PromiseInsBufWithdrawCpi | the same: it SUCCEEDS with the real Core | none yet: lean-svm#235, then sentence 1b | **no** |
+| PromiseInsBufWithdrawCpi | dex totals and dex vault balance fall by the payout; other owners' accounts unchanged; `LedgerFunds` kept | partly `VaultCovers` in `settled` | **no** |
+| PromiseInsBufWithdrawCpi | `delayed_settlement_of_ledger`, `cancel_request_withdraw_close_trace` (several instructions in a row) | only step by step: Request, Cancel, Withdraw, CloseReceipt | **no**, waits for #235 |
+| PromiseInsBufWithdrawCpi | `reaped_market_withdraw_close_trace` (market gone: withdraw 0, then close) | Forfeit, then CloseReceipt (`Forfeit.OnlyAndAlwaysIfAllowed`) | changed route: a payout of 0 is refused (approved) |
+| PromiseInsBufDelayedExitFwd | request, cancel, close and their liveness | the Request, Cancel, CloseReceipt pages (main 9d8b5c19) | yes (w272's `DeriveClose`, `DeriveCancelS`) |
+| PromiseInsBufDelayedExitFwd | zero-payout `withdraw_*`, `handleWithdrawK_rejects_below_minPayout` | minimum: `DeriveWithdraw.owner_market_minimum`; zero payout: Forfeit | yes; zero payout changed (approved) |
+| AbstractInsuranceSpecs | timer gate, pending consumed, exact payout, marketId binding | `DeriveWithdraw.timer_gate`, `consumed`, `exact_payout`, `owner_market_minimum` | yes |
+| AbstractInsuranceSpecs | InitPool rent floor | `DeriveInitPool.created` (rent from the sysvar, no constant) | yes, changed shape |
+| AbstractInsuranceSpecs | `insPoolTrace_res_implies_f_zero`, `core_mktInsStepLaw_refines_insPoolTrace` (LP share value over a history) | none: the MISSING row 4 above | **no** |
+| PromiseInsuranceTxSpecs | the withdraw claims on whole transactions | the same theorems (an `Attempt` is a whole transaction) | yes |
+| PromiseCompBackwardSafety | `handleWithdrawK_minPayout_enforced` | `DeriveWithdraw.owner_market_minimum` | yes |
+
+## Rows of wrip for three files that had none
+
+| file | what says it afterwards |
+|---|---|
+| Core/Proofs/LedgerC13 | yes, `wip-wrip/derive/OldHistory.lean` and `OldHistoryEver.lean` (branch wrip-takeover-run); small difference for #409: no totals on chain (team lead); closes with the full table |
+| Core/Proofs/LedgerC14 | yes, `wip-wrip/derive/OldHistory.lean` (branch wrip-takeover-run); closes with the full table |
+| Verify/PromiseCrossProgram6 | goes: not one of the 47, a hand-written model that says nothing about code (team lead) |
