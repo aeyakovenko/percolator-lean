@@ -999,4 +999,88 @@ theorem priced_iff {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       rw [(young_iff _).mpr (young active)] at old
       exact Bool.noConfusion old
 
+/-! ### The accepted call -/
+
+/-- The place that the program takes for a passed market holds what the promises read there. -/
+theorem placed_read {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
+    {e : TrailEntry} (acct : e.acct = c.acctOrEmpty e.key) (a : Fin 4) {j : Nat} {T : ByteArray}
+    (ok : call.place (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (j, T)) :
+    Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings a) T j) =
+      TradeDone.read c p e.key := by
+  have size : (c.acctOrEmpty p).data.size = 904 := is.2.1
+  rw [TradeViews.position_eval]
+  rcases TradeTable.placed size ok with ⟨found, rfl⟩ | ⟨found, lt', free', upd⟩
+  · rw [← (read_is sane is acct a found).1]
+    exact (TradeViews.position_eval a _ j).symm
+  · rw [upd.now, (sane.2.1 p is).2.1 j lt' free', TradeRows.opened_position, ← (read_is sane is acct a found).1]
+    exact TradeViews.position_zeros.symm
+
+theorem inj_of_nodup {α β : Type} {g : α → β} : ∀ (l : List α), (l.map g).Nodup → ∀ a ∈ l, ∀ b ∈ l, g a = g b → a = b
+  | [], _, _, ha, _, _, _ => nomatch ha
+  | y :: l, nd, a, ha, b, hb, same => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp ha with ea | ea <;> rcases List.mem_cons.mp hb with eb | eb
+    · rw [ea, eb]
+    · exact absurd (List.mem_map.mpr ⟨b, eb, (ea ▸ same).symm⟩) nd.1
+    · exact absurd (List.mem_map.mpr ⟨a, ea, eb ▸ same⟩) nd.1
+    · exact inj_of_nodup l nd.2 a ea b eb same
+
+theorem rows_ok {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p) :
+    TradeRows.Good (c.acctOrEmpty p).data := by
+  have each := sane.2.1 p is
+  refine ⟨is.2.1, each.2.1, fun i hi j hj ui uj same => ?_⟩
+  have once := each.2.2.1
+  unfold Positions.positions at once
+  rw [List.filter_map, List.map_map] at once
+  exact inj_of_nodup _ once i (List.mem_filter.mpr ⟨List.mem_range.mpr hi, decide_eq_true ui⟩) j
+    (List.mem_filter.mpr ⟨List.mem_range.mpr hj, decide_eq_true uj⟩) same
+
+theorem sum_without {l : List Rec.Leg} (k : Pubkey) (g : Rec.Leg → Nat) :
+    (l.map fun q => if q.market = k then 0 else g q).sum = ((l.filter (·.market ∉ [k])).map g).sum := by
+  induction l with
+  | nil => rfl
+  | cons q l ih =>
+    by_cases h : q.market = k
+    · rw [List.map_cons, List.sum_cons, if_pos h, Nat.zero_add, ih, List.filter_cons_of_neg (by simp [h])]
+    · rw [List.map_cons, List.sum_cons, if_neg h, ih, List.filter_cons_of_pos (by simp [h]), List.map_cons,
+        List.sum_cons]
+
+/-- **An accepted `call` is a takeover.** `c'` is the chain with the replies of the call written. -/
+theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read St}
+    {out : List (Pubkey × ByteArray)} {c' : Chain}
+    (sane : Positions.Sane c pid ((inp c ms sg ix pid count).key 0))
+    (did : call.before (inp c ms sg ix pid count) c.slot = .ok b)
+    (done : call.after (inp c ms sg ix pid count) (inp c ms sg ix pid count) b () = .ok out)
+    (replied : OfferCall.Replied c c c' pid out) :
+    ∃ (market : Pubkey) (asks : UInt64),
+      let h : TakeoverText.Hit := ⟨c, c', pid, (inp c ms sg ix pid count).key 0, market,
+        (inp c ms sg ix pid count).key 1, (inp c ms sg ix pid count).key 2, asks⟩
+      TakeoverDone.Done h ∧ TakeoverDone.Signed h (.ours ms sg ix []) := by
+  have B := before_facts count bounds sane did
+  generalize hx : inp c ms sg ix pid count = x at *
+  generalize hq : x.key 1 = q at *
+  generalize hp : x.key 2 = p at *
+  generalize hdex : x.key 0 = dex at *
+  -- the counters after the first pass
+  have flags : b.state.flags = flagsOf x.rest.length 0 (x.rest.any (staleAt c p)) := by
+    have start : (call.asks.start b.read c.slot).flags = flagsOf 0 0 false := rfl
+    rw [B.passed.flags, start, flags_passed c p _ 0 false (by have := B.short; omega), Nat.zero_add, Bool.false_or]
+  obtain ⟨e, i, A⟩ := after_ok B.short B.short flags done
+  have at_ : e ∈ x.rest := (List.mem_zipIdx' A.at_).2 ▸ List.getElem_mem ..
+  have acct := B.accts e at_
+  have isM := B.market e at_
+  obtain ⟨d1, d3, lockT, mmT, imT, lockL, mmL, imL, one, top, -, t1, t2, t3, m1, m2, m3, outIs⟩ := A.after
+  obtain ⟨j, T, k, M, v, placedT, placedM, step, d1Is⟩ := one.ran
+  have tp : (x.acct 2).data = (c.acctOrEmpty p).data := by rw [← hp, ← hx]; rfl
+  have mq : (x.acct 1).data = (c.acctOrEmpty q).data := by rw [← hq, ← hx]; rfl
+  dsimp only at placedT placedM step
+  rw [tp] at placedT
+  rw [mq] at placedM
+  rw [placed_read sane B.taker acct 2 placedT, placed_read sane B.loser acct 1 placedM] at step
+  -- the takeover itself
+  simp only [stepCalc, takeCalc, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at step
+  obtain ⟨took, ⟨_, active, ⟨m', ⟨x', p'⟩, y', q'⟩, run, took_is⟩, v_is⟩ := step
+  trace_state
+  sorry
+
 end Percolator.Core.Proofs.TakeoverRan
