@@ -149,6 +149,8 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
   two : d.a ≠ d.b
   apart : (d.fills.map (·.market)).Nodup
   few : d.fills.length ≤ 8
+  /-- A call does not move the clock. -/
+  slot : d.after.slot = d.before.slot
   records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b
   markets : ∀ f ∈ d.fills, MarketOf d.before d.pid d.dex f.market ∧
     (f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
