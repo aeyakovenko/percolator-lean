@@ -94,9 +94,11 @@ def PaysTheShare : Prop := ∀ d : Call, d.ok →
     d.token.key = splTokenProgId ∧
     Transferred d.c d.after d.quoteMint.key d.vault.key d.bidderTok.key d.authority.key (UInt64.ofNat d.pay)
 
-/-- 3. What the reward still owes falls by exactly what is paid, and nothing else in the config changes. -/
+/-- 3. What the reward still owes falls by exactly what is paid, and nothing else in the config changes: it keeps its
+    lamports, owner and size. -/
 def OwesLess : Prop := ∀ d : Call, d.ok →
   (rewPending (d.cfgData d.after)).toNat + d.pay = (rewPending (d.cfgData d.c)).toNat ∧
+  d.after.acctOrEmpty d.config.key = { d.c.acctOrEmpty d.config.key with data := d.cfgData d.after } ∧
   (d.cfgData d.after).size = (d.cfgData d.c).size ∧
   ∀ i, i < RewOff.pendingClaims.toNat ∨ RewOff.pendingClaims.toNat + 8 ≤ i →
     byteArrayRead (d.cfgData d.after) i = byteArrayRead (d.cfgData d.c) i

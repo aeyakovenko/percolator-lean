@@ -148,6 +148,21 @@ theorem Ran.configAfter (r : Ran d x a b c₁) :
   rw [r.configData] at exact_
   exact (ofNat_eq_iff (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (d.fits.2.1 d.config (by simp)))).mp exact_
 
+theorem Ran.configKept (r : Ran d x a b c₁) :
+    d.after.acctOrEmpty d.config.key = { d.c.acctOrEmpty d.config.key with data := d.cfgData d.after } := by
+  obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl (List.mem_cons_self ..) (by decide)
+  have notReceipt := r.apartKeys (i := Claim.config) (j := Claim.receipt) (by decide)
+  have notBidder := r.apartKeys (i := Claim.config) (j := Claim.bidder) (by decide)
+  rw [r.named.config, r.named.receipt] at notReceipt
+  rw [r.named.config, r.named.bidder] at notBidder
+  rw [r.named.config] at before after
+  have now : c₁.acctOrEmpty d.config.key = { old with data := patched old.data (claimConfigWrites b).words } := by
+    unfold Chain.acctOrEmpty
+    rw [after]
+  have closed := r.past notReceipt notBidder (by rw [now, before]; exact patched_size ..)
+  unfold Call.cfgData
+  rw [closed, now, before]
+
 theorem onlyTheBidder : OnlyTheBidder := by
   intro d ok
   obtain ⟨x, a, b, c₁, r⟩ := ran d ok
@@ -236,7 +251,7 @@ theorem owesLess : OwesLess := by
       rw [cfgSize]
       change 376 + 8 ≤ 408
       decide
-  refine ⟨?_, by rw [cfgAfter, patched_size], fun i out => ?_⟩
+  refine ⟨?_, r.configKept, by rw [cfgAfter, patched_size], fun i out => ?_⟩
   · rw [stored, ← r.pay, ← pending]
     exact r.priced.owed
   · rw [cfgAfter, byte_patched_outside]

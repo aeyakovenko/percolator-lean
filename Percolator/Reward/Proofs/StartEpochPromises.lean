@@ -386,11 +386,30 @@ theorem opensTheNextEpoch : OpensTheNextEpoch := by
   · rw [id]
     exact cfgAt 352 _ (by simp [configWords])
 
+/-- A written record keeps its lamports, owner and size. -/
+theorem Ran.kept (r : Ran d x a b) {i : Fin 10} {spec : AccountSpec (Fin 10)} (sat : spec.Sat x i)
+    (program : spec.owner = .program) {words : Contract.Words}
+    (listed : (x.key i, words) ∈ [(x.key Start.config, (startConfigWrites a b).words),
+      (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)])
+    (notCalled : i ∉ [Start.dex, Start.market, Start.dexVault, Start.quoteVault]) :
+    d.after.acctOrEmpty (x.key i) = { d.c.acctOrEmpty (x.key i) with data := (d.after.acctOrEmpty (x.key i)).data } ∧
+      (d.after.acctOrEmpty (x.key i)).data.size = (d.c.acctOrEmpty (x.key i)).data.size := by
+  obtain ⟨old, _, before, after⟩ := r.written sat program listed notCalled
+  have now : d.after.acctOrEmpty (x.key i) = { old with data := patched old.data words } := by
+    unfold Chain.acctOrEmpty
+    rw [after]
+  rw [now, before]
+  exact ⟨rfl, patched_size ..⟩
+
 theorem nothingElseChanges : NothingElseChanges := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨cfgAfter, _⟩ := r.configAfter
-  refine ⟨fun i out => ?_, fun k notConfig notEpoch notCalled => ?_⟩
+  have config := r.kept r.configSat rfl (List.mem_cons_self ..) (by decide)
+  have epoch := r.kept r.epochSat rfl (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (by decide)
+  rw [r.named.config] at config
+  rw [r.named.epoch] at epoch
+  refine ⟨fun i out => ?_, config.1, epoch.1, config.2, epoch.2, fun k notConfig notEpoch notCalled => ?_⟩
   · rw [cfgAfter, byte_patched_outside]
     intro w listed
     have bounds : RewOff.activeEpochAcc.toNat = 296 ∧ RewOff.activeEpochId.toNat = 352 ∧

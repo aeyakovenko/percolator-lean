@@ -134,11 +134,14 @@ def OpensTheNextEpoch : Prop := ∀ d : Call, d.ok →
   (epEndSlot e).toNat = d.c.slot.toNat + (rewEpochSlots cfg).toNat ∧ epClaimedQuote e = 0 ∧ epClaimedBids e = 0 ∧
   rewActiveEpochAcc (d.cfgData d.after) = d.epoch.key ∧ rewActiveEpochId (d.cfgData d.after) = epEpochId e
 
-/-- 5. Of the config only the current epoch, its number and pot and the rollover change. No account changes other than
-    the config, the new epoch and, when something is claimed, the accounts that the call may write: what it does to
-    them is Percolator's promise. -/
+/-- 5. Of the config only the current epoch, its number and pot and the rollover change. The config and the epoch keep
+    their lamports, owner and size. No account changes other than the config, the new epoch and, when something is
+    claimed, the accounts that the call may write: what it does to them is Percolator's promise. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   (∀ i, ¬ cfgBytes i → byteArrayRead (d.cfgData d.after) i = byteArrayRead (d.cfgData d.c) i) ∧
+  d.after.acctOrEmpty d.config.key = { d.c.acctOrEmpty d.config.key with data := d.cfgData d.after } ∧
+  d.after.acctOrEmpty d.epoch.key = { d.c.acctOrEmpty d.epoch.key with data := d.epochData d.after } ∧
+  (d.cfgData d.after).size = (d.cfgData d.c).size ∧ (d.epochData d.after).size = (d.epochData d.c).size ∧
   ∀ k, k ≠ d.config.key → k ≠ d.epoch.key →
     (d.claim ≠ 0 → k ∉ [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key]) →
     d.after.acctOrEmpty k = d.c.acctOrEmpty k
