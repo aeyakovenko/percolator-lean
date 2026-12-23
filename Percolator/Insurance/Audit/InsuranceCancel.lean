@@ -47,9 +47,10 @@ def ReceiptStays : Prop := ∀ d : Cancel, d.ok →
   let new := d.after.acctOrEmpty d.receipt.key
   new = { old with data := new.data } ∧ new.data.size = old.data.size ∧ old.lamports ≠ 0
 
-/-- 5. Every other account that has lamports stays exactly as it was, whoever owns it. No money moves. -/
-def NothingElseChanges : Prop := ∀ (d : Cancel) k a, d.ok → k ≠ d.receipt.key →
-  d.c.accts k = some a → a.lamports ≠ 0 → d.after.accts k = some a
+/-- 5. Every other address stays exactly as it was, whether it holds an account or not. No money moves. Only an account
+    without lamports can be gone: the runtime removes it. -/
+def NothingElseChanges : Prop := ∀ (d : Cancel) k, d.ok → k ≠ d.receipt.key →
+  d.after.accts k = d.c.accts k ∨ (d.c.acctOrEmpty k).lamports = 0 ∧ d.after.accts k = none
 
 /-- 6. Whoever has a request can always cancel it: only their signature and their writable receipt are needed. No
     market, no pool, no price and no waiting time can stand in the way. -/

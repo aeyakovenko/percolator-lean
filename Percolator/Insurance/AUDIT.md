@@ -20,8 +20,8 @@ Standalone `Audit < Impl` holds strictly on both code LOC (excluding blank lines
 | **Audit Spec (Half 1)** | [`Audit/Insurance.lean`](./Audit/Insurance.lean) | **222** | 317 | **No** | **YES** |
 | **Audit Spec (Half 2)** | [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | **387** | 475 | **No** | **YES** |
 | **Audit Spec (Deposit)** | [`Audit/InsuranceDeposit.lean`](./Audit/InsuranceDeposit.lean) | **103** | 172 | **No** | **YES** |
-| **Audit Spec (Request, Cancel, Forfeit)** | [`InsuranceRequest.lean`](./Audit/InsuranceRequest.lean), [`InsuranceCancel.lean`](./Audit/InsuranceCancel.lean), [`InsuranceForfeit.lean`](./Audit/InsuranceForfeit.lean) | **155** | 267 | **No** | **YES** |
-| **Total Standalone Audit** | `Percolator/Insurance/Audit/*.lean` | **867** | 1,231 | **No (`0` imports)** | **YES (`867 < 961`)** |
+| **Audit Spec (Request, Cancel, Forfeit)** | [`InsuranceRequest.lean`](./Audit/InsuranceRequest.lean), [`InsuranceCancel.lean`](./Audit/InsuranceCancel.lean), [`InsuranceForfeit.lean`](./Audit/InsuranceForfeit.lean) | **155** | 270 | **No** | **YES** |
+| **Total Standalone Audit** | `Percolator/Insurance/Audit/*.lean` | **867** | 1,234 | **No (`0` imports)** | **YES (`867 < 961`)** |
 | **Cross-Program Real-Core Bridge** | [`CrossAudit.lean`](./CrossAudit.lean) | **105** | 145 | `Core.Dispatch` directly | **YES** (`#263` bridge) |
 | **ABI `#guard`s** | [`Abi/Insurance.lean`](./Abi/Insurance.lean), [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean) | — | 608 | No | **YES** (32 `#guard`s) |
 | **Proofs** | `Percolator/Insurance/Proofs/*.lean` | — | — | Direct: `InsuranceCpiNVCore` only; transitive (31 modules, e.g., via `Verify/AbstractInsuranceSpecs` → `AbstractKernelSpecsCtx` → `Core.Kernels` or `CrossAudit`): `Insurance`, `DepositLinked`, `InsuranceCpiNVWdr`, `RealCore*`, etc. | **No** (Lean kernel) |

@@ -121,11 +121,12 @@ theorem receipt_stays : Cancel.ReceiptStays := fun d ok => by
     simp only [Chain.acctOrEmpty, after]]
   exact ⟨rfl, (read_after a size d.c.slot).2, funded⟩
 
-theorem nothing_else_changes : Cancel.NothingElseChanges := fun d k a ok other get funded => by
-  obtain ⟨_, x, saw, _, _, _, after⟩ := done d.bounds d.isCancel.1 d.isCancel.2 ok
-  have now := after k a get funded
-  rw [ite_eq_right ((keys saw).1 ▸ other)] at now
-  exact now
+theorem nothing_else_changes : Cancel.NothingElseChanges := fun d k ok other => by
+  obtain ⟨_, ran, rest⟩ := every_other_address d.bounds d.isCancel.1 (entry := cancelEntry) (by
+    rw [d.isCancel.2]
+    rfl) ok
+  obtain ⟨_, x, saw, _, _, _, wrote⟩ := did d.bounds ran
+  exact rest _ wrote k (by simpa using (keys saw).1 ▸ other)
 
 /-! ### The owner can always cancel -/
 

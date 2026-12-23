@@ -183,6 +183,36 @@ theorem rest_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms s
         · exact absurd (by rw [same]) h
         · cases get.symm.trans h
 
+/-- Every address that is not written is as before, or it had an account without lamports, which is gone. -/
+theorem every_other_address {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
+    (op : entryOf (byteArrayRead ix 0) = entry) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
+    ∃ c', Ran entry c ms sg ix pid c' ∧ ∀ writes, Wrote c c' pid writes → ∀ k, k ∉ writes.map Prod.fst →
+      (runInsCpiL c pid ms sg ix cpi linked).accts k = c.accts k ∨
+        (c.acctOrEmpty k).lamports = 0 ∧ (runInsCpiL c pid ms sg ix cpi linked).accts k = none := by
+  obtain ⟨post, ran, after⟩ := commit_of_ok bounds long op ok
+  refine ⟨_, ran, fun writes wrote k out => ?_⟩
+  rw [after]
+  cases now : (commitTx c ms sg post).accts k with
+  | none =>
+    by_cases broke : (c.acctOrEmpty k).lamports = 0
+    · exact .inr ⟨broke, rfl⟩
+    · cases get : c.accts k with
+      | none => exact .inl rfl
+      | some a =>
+        have funded : a.lamports ≠ 0 := by simpa only [Chain.acctOrEmpty, get] using broke
+        exact absurd (now.symm.trans (commitTx_of_commitIx funded (wrote.kept k a get out))) (by simp)
+  | some b =>
+    refine .inl ?_
+    obtain ⟨here, funded⟩ := commitIx_of_commitTx now
+    rcases funded with h | h
+    · have same := wrote.others k out
+      cases get : c.accts k with
+      | none =>
+        simp only [Chain.acctOrEmpty, here, get] at same
+        exact absurd (by rw [same]) h
+      | some a => exact here.symm.trans (wrote.kept k a get out)
+    · exact h.symm
+
 /-- The opcodes that can succeed. -/
 theorem opcode_of_ok (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (ok : insCpiOkL c pid ms sg ix cpi linked = true) : let op := byteArrayRead ix 0

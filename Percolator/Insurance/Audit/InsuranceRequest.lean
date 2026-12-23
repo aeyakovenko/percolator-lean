@@ -66,9 +66,10 @@ def ReceiptStays : Prop := ∀ d : Request, d.ok →
   let new := d.after.acctOrEmpty d.receipt.key
   new = { old with data := new.data } ∧ new.data.size = old.data.size ∧ old.lamports ≠ 0
 
-/-- 6. Every other account that has lamports stays exactly as it was, whoever owns it. No money moves. -/
-def NothingElseChanges : Prop := ∀ (d : Request) k a, d.ok → k ≠ d.receipt.key →
-  d.c.accts k = some a → a.lamports ≠ 0 → d.after.accts k = some a
+/-- 6. Every other address stays exactly as it was, whether it holds an account or not. No money moves. Only an account
+    without lamports can be gone: the runtime removes it. -/
+def NothingElseChanges : Prop := ∀ (d : Request) k, d.ok → k ≠ d.receipt.key →
+  d.after.accts k = d.c.accts k ∨ (d.c.acctOrEmpty k).lamports = 0 ∧ d.after.accts k = none
 
 /-- 7. Nothing else can stand in the way: a request succeeds if 2 and 3 hold, the four accounts are different, the
     pool and the receipt have lamports, the receipt is writable, the shares are worth something, and the limit and the

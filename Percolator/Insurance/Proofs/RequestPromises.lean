@@ -181,11 +181,12 @@ theorem receipt_stays : Request.ReceiptStays := fun d ok => by
     { r with data := afterWrites r (requestWords a d.c.slot b) } by simp only [Chain.acctOrEmpty, after]]
   exact ⟨rfl, (read_after r size a d.c.slot b).2, funded⟩
 
-theorem nothing_else_changes : Request.NothingElseChanges := fun d k r ok other get funded => by
-  obtain ⟨_, _, x, a, b, saw, _, _, _, after⟩ := done d.bounds d.isRequest.1 d.isRequest.2 ok
-  have now := after k r get funded
-  rw [ite_eq_right ((keys saw).2.1 ▸ other)] at now
-  exact now
+theorem nothing_else_changes : Request.NothingElseChanges := fun d k ok other => by
+  obtain ⟨_, ran, rest⟩ := every_other_address d.bounds d.isRequest.1 (entry := requestEntry) (by
+    rw [d.isRequest.2]
+    rfl) ok
+  obtain ⟨_, _, x, a, b, saw, _, _, _, wrote⟩ := did d.bounds ran
+  exact rest _ wrote k (by simpa using (keys saw).2.1 ▸ other)
 
 /-! ### The owner can request -/
 

@@ -195,11 +195,12 @@ theorem accounts_stay : Forfeit.AccountsStay := fun d ok a member => by
   · rw [oldR, newR]
     exact ⟨rfl, (receipt_after r sizeR).2, fundedR⟩
 
-theorem nothing_else_changes : Forfeit.NothingElseChanges := fun d k r ok notPool notReceipt get funded => by
-  obtain ⟨_, x, _, _, saw, _, _, _, _, after⟩ := done d.bounds d.isForfeit.1 d.isForfeit.2 ok
-  have now := after k r get funded
-  rw [ite_eq_right ((keys saw).1 ▸ notPool), ite_eq_right ((keys saw).2.1 ▸ notReceipt)] at now
-  exact now
+theorem nothing_else_changes : Forfeit.NothingElseChanges := fun d k ok notPool notReceipt => by
+  obtain ⟨_, ran, rest⟩ := every_other_address d.bounds d.isForfeit.1 (entry := forfeitEntry) (by
+    rw [d.isForfeit.2]
+    rfl) ok
+  obtain ⟨_, x, _, _, saw, _, _, _, _, wrote⟩ := did d.bounds ran
+  exact rest _ wrote k (by simpa using ⟨(keys saw).1 ▸ notPool, (keys saw).2.1 ▸ notReceipt⟩)
 
 /-! ### The owner can forfeit -/
 
