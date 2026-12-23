@@ -88,7 +88,8 @@ theorem records_booked {d : Deal} {matcher : List Pubkey} (done : Done d matcher
     rcases stranger_of done a b m with keep | ⟨o1, o2⟩
     · simp only [owedBy, MarketOf, PortfolioOf, marketAt, portfolioAt, keep]
       rfl
-    · have zero (c : Chain) (o : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k) : owedBy c d.pid dex k = 0 := by
+    · have zero (c : Chain) (o : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k) :
+          owedBy c d.pid dex k = 0 := by
         unfold owedBy
         dsimp only
         rw [ite_eq_right o.1,
