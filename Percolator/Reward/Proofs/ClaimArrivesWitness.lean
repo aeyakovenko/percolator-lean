@@ -46,7 +46,7 @@ def chain : Chain :=
   WitnessAuto.mkChain 60
     [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 112 0⟩⟩, false⟩, exampleDex,
      market, ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, abiMintAcct, openVaultAcct,
-     mkTokAcct abiWDestKey wAuthority 500]
+     mkTokAcct abiWDestKey wAuthority 0]
 
 def claimAccounts : List (Pubkey × Bool × Bool) :=
   [(abiDexKey, true, false), (abiWMktKey, true, false), (wAuthority, false, true), (abiWMintKey, false, false),
@@ -570,13 +570,18 @@ private theorem grants : attempt.Grants := by
       | (change metaIsWritable _ _ = true
          decide +kernel)
 
-private theorem accepts : attempt.CoreAccepts := by
+/-- The core of this `cpi` accepts the claim of every `StartEpoch` that claims from these accounts. -/
+theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiVaultPid) (claim : d.claim = 500000)
+    (keys : [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
+      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+      (d.token.key, false, false)] = claimAccounts)
+    (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
+    (apart : ∀ a ∈ claimAccounts, a.1 ≠ d.config.key ∧ a.1 ≠ d.epoch.key) : d.CoreAccepts := by
   intro _ c₁ others mem inv shown
-  rw [claims] at shown
+  rw [claim, keys, core] at shown
   change Presents mem inv abiVaultPid claimData claimAccounts c₁ at shown
-  have same : ∀ a ∈ claimAccounts, chain.acctOrEmpty a.1 = c₁.acctOrEmpty a.1 := by
-    have apart : ∀ a ∈ claimAccounts, a.1 ≠ wConfig ∧ a.1 ≠ wEpoch := by decide +kernel
-    exact fun a member => (others a.1 (apart a member).1 (apart a member).2).symm
+  have same : ∀ a ∈ claimAccounts, chain.acctOrEmpty a.1 = c₁.acctOrEmpty a.1 := fun a member =>
+    (agree a member).symm.trans (others a.1 (apart a member).1 (apart a member).2).symm
   have ours : Presents mem inv abiVaultPid claimData claimAccounts chain :=
     { shown with
       infos := shown.infos.trans (List.map_congr_left fun a member =>
@@ -586,9 +591,13 @@ private theorem accepts : attempt.CoreAccepts := by
   have here : memReadPubkey mem inv.progKeyPtr = abiVaultPid :=
     pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans ours.program)
   refine ⟨written mem inv, ?_, limits ours⟩
+  rw [answered]
   change cpi mem inv = (0, written mem inv)
   unfold cpi
   rw [ite_eq_left here, ite_eq_left ours]
+
+private theorem accepts : attempt.CoreAccepts :=
+  accepts_of attempt rfl (by decide +kernel) claims (by decide +kernel) (fun _ _ => rfl) (by decide +kernel)
 
 theorem premisesHold : ∃ d : Call, d.ok ∧ d.claim ≠ 0 ∧ CoreIsDeployed d :=
   ⟨attempt, Percolator.Reward.Proofs.StartEpoch.works attempt allowed grants accepts,
