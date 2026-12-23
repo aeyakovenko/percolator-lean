@@ -57,7 +57,8 @@ def summed (s : St) (v : Filled) : St :=
 def Room (s : St) (v : Filled) : Prop :=
   s.dT.toNat + v.n.debt.toNat < 2 ^ 64 ∧ s.fT.toNat + v.n.freed.toNat < 2 ^ 64 ∧
   s.gT.toNat + v.n.gets.toNat < 2 ^ 64 ∧ s.pT.toNat + v.n.pays.toNat < 2 ^ 64 ∧
-  s.counts.toNat + ((if v.n.needsInitial then 1 else 0) + if v.k.needsInitial then 65536 else 0 : UInt64).toNat < 2 ^ 64 ∧
+  s.counts.toNat + ((if v.n.needsInitial then 1 else 0) + if v.k.needsInitial then 65536 else 0 : UInt64).toNat <
+    2 ^ 64 ∧
   s.dM.toNat + v.k.debt.toNat < 2 ^ 64 ∧ s.fM.toNat + v.k.freed.toNat < 2 ^ 64 ∧
   s.gM.toNat + v.k.gets.toNat < 2 ^ 64 ∧ s.pM.toNat + v.k.pays.toNat < 2 ^ 64 ∧
   s.credT.toNat + v.creditA.toNat < 2 ^ 64 ∧ s.credM.toNat + v.creditB.toNat < 2 ^ 64
@@ -156,7 +157,9 @@ theorem kept8 (p q : Ptr) (m : Nat) (fit : p.toNat + m < 2 ^ 64)
     (inside : ∀ f ∈ fs, f.1.toNat + 8 ≤ m) (s : SvmState) :
     (Contract.writeWords p s fs).readU8 q = s.readU8 q := by
   have same := LeanSVM.Verify.DslCreateRecord.writeWords_outside (p := p) (x := q) (n := m) fit
-    (show ¬ inSpanNat p m q by unfold inSpanNat; omega) fs s inside
+    (show ¬ inSpanNat p m q by
+      unfold inSpanNat
+      omega) fs s inside
   unfold SvmState.readU8
   rw [same]
 
@@ -420,7 +423,8 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
     rw [under _ (by omega)]
     exact out_at o w inside even found
   have adding := addWords_run run out 288 416 (by omega) (by omega) (.inr (by omega))
-    [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376), (256, 384), (272, 400), (280, 408)] (by decide) (by decide) s5
+    [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376), (256, 384),
+      (272, 400), (280, 408)] (by decide) (by decide) s5
   have fitsIff : SumsFit s5 run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360),
     (240, 368), (248, 376), (256, 384), (272, 400), (280, 408)] ↔ Room st v := by
     unfold SumsFit Room
@@ -441,7 +445,8 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
         [(192, st.dT + v.n.debt), (200, st.fT + v.n.freed), (208, st.gT + v.n.gets), (216, st.pT + v.n.pays),
           (224, st.counts + ((if v.n.needsInitial then 1 else 0) + if v.k.needsInitial then 65536 else 0)), (232,
             st.dM + v.k.debt), (240, st.fM + v.k.freed),
-          (248, st.gM + v.k.gets), (256, st.pM + v.k.pays), (272, st.credT + v.creditA), (280, st.credM + v.creditB)] := by
+          (248, st.gM + v.k.gets), (256, st.pM + v.k.pays), (272, st.credT + v.creditA),
+          (280, st.credM + v.creditB)] := by
       change [(192, s5.readU64 (run + 192) + s5.readU64 (out + 320)), (200,
         s5.readU64 (run + 200) + s5.readU64 (out + 328)), (208, s5.readU64 (run + 208) + s5.readU64 (out + 336)),
           (216, s5.readU64 (run + 216) + s5.readU64 (out + 344)), (224,
@@ -468,9 +473,13 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
     · intro x outside_
       change x.toNat < buf.toNat ∨ buf.toNat + 944 ≤ x.toNat at outside_
       rw [← h7, LeanSVM.Verify.DslCreateRecord.writeWords_outside (p := out) (x := x) (n := 416) (by omega)
-          (by unfold inSpanNat; omega) _ _ (fun f at_ => (oInside f at_).1), ← h6,
+          (by
+            unfold inSpanNat
+            omega) _ _ (fun f at_ => (oInside f at_).1), ← h6,
         LeanSVM.Verify.DslCreateRecord.writeWords_outside (p := buf) (x := x) (n := 944) top64
-          (by unfold inSpanNat; omega) _ _ i8]
+          (by
+            unfold inSpanNat
+            omega) _ _ i8]
     · change Rep.written call ⟨v, summed st v⟩ d rt rm run s2 = _
       unfold Rep.written
       rw [CheckedDispatch.bind_ok (Rep.emit_run _ _ _), CheckedDispatch.bind_ok (Rep.emit_run _ _ _),
@@ -627,7 +636,7 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
       rw [fillWords_run, CheckedDispatch.bind_ok run_]
     rw [CheckedDispatch.bind_ok stored]
     change Rep.Matches (copyBack run out d rt rm (Contract.writeWords out s1 (fillOut v))) _ _
-    exact copyBack_works run buf out d rt rm s s1 L st l a row p q v h6 i9 est fill top bufNat outNat dHi dFit rtHi rtFit
-      rmHi rmFit
+    exact copyBack_works run buf out d rt rm s s1 L st l a row p q v h6 i9 est fill top bufNat outNat dHi dFit
+      rtHi rtFit rmHi rmFit
 
 end Percolator.Core.Impl.TradeWithMatcher

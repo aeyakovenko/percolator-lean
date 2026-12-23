@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TradeWithMatcherAsk
 import Percolator.Core.Proofs.TradeWithMatcherStep
 
 /-!
@@ -159,14 +160,14 @@ theorem entry_is : entry = main call askLoop stepLoop topLoop
   funext input
   exact LeanSVM.Verify.DslEvent.verifiedBody_eq ..
 
-theorem compiled (askWorks : Ask.AskWorks call 944 askWork) : Join.Compiled call askLoop stepLoop topLoop
+theorem compiled : Join.Compiled call askLoop stepLoop topLoop
     (fun slot data len => callQuoter (slot 4) (slot 5) (slot 3) (slot 6) data len) 944 256 askWork stepWork where
   fits := fits
   readBounded := readBounded
   answers := ⟨_, List.mem_cons_self, by decide⟩
   quoterOwns := quoterOwns
   askIs := askIs
-  askWorks := askWorks
+  askWorks := askWork_is
   stepIs := stepIs
   topIs := topIs
   works := stepWork_works
@@ -175,10 +176,12 @@ theorem compiled (askWorks : Ask.AskWorks call 944 askWork) : Join.Compiled call
   reserveHolds := by decide
   reserveSmall := by decide
 
-theorem ran (askWorks : Ask.AskWorks call 944 askWork) : call.Ran entry :=
-  entry_is ▸ Join.ran call (compiled askWorks)
+theorem ran : call.Ran entry :=
+  entry_is ▸ Join.ran call compiled
 
-theorem works (askWorks : Ask.AskWorks call 944 askWork) : call.Works entry :=
-  entry_is ▸ Join.works call (compiled askWorks)
+theorem works : call.Works entry :=
+  entry_is ▸ Join.works call compiled
 
 end Percolator.Core.Impl.TradeWithMatcher
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Impl.TradeWithMatcher."
