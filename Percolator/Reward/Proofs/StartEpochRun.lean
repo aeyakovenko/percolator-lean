@@ -169,6 +169,7 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 10)) (a : StartRead) (b : StartP
   named : Keys d x
   distinct : (List.ofFn x.key).Nodup
   apart : x.key Start.config ≠ x.key Start.epoch
+  address : (startAuthority.storedBump Start.config RewOff.pdaBump).matchesPda x = true
   sat : ∀ q ∈ (startEpoch d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
   priced : Priced a.rollover a.claim a.minBatch a.rate d.c.slot a.slots a.previous a.over b
@@ -201,7 +202,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
     obtain ⟨config, epoch, dex, market, authority, quoteMint, dexVault, quoteVault, token, core⟩ := each
     exact ⟨config.symm, epoch.symm, dex.symm, market.symm, authority.symm, quoteMint.symm, dexVault.symm,
       quoteVault.symm, token.symm, core.symm⟩
-  refine ⟨_, a, b, ⟨saw, named, keys ▸ apart.unique, different 0 1 (by decide), sat, checked read ?_,
+  refine ⟨_, a, b, ⟨saw, named, keys ▸ apart.unique, different 0 1 (by decide), address, sat, checked read ?_,
     priced computed, calls ▸ made, wrote⟩⟩
   rw [congrArg (fun a : ChainAcct => a.data.size) (saw.acct Start.market)]
   change (d.c.acctOrEmpty ((Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10).key

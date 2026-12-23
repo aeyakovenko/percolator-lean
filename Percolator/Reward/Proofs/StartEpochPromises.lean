@@ -432,8 +432,5 @@ theorem nothingElseChanges : NothingElseChanges := by
         exact notCalled (bne_iff_ne.mp yes)
       · exact List.not_mem_nil
 
-theorem promises : Promises :=
-  ⟨onlyTheRewardsAccounts, claimsWhatAccrued, potIsConserved, opensTheNextEpoch, nothingElseChanges,
-    refusalChangesNothing⟩
 
 end Percolator.Reward.Proofs.StartEpoch

@@ -121,6 +121,8 @@ structure Priced (rollover claim minBatch rate slot slots previous : UInt64) (ov
     if over = true ∧ (rollover.toNat + claim.toNat < minBatch.toNat ∨ rollover.toNat + claim.toNat = 1) then 0
     else (b.pot.toNat * rate.toNat + 999999) / 1000000
   virtSmall : b.virtBids.toNat ≤ MAX_VIRT_BIDS.toNat
+  fits : rollover.toNat + claim.toNat < 2 ^ 64
+  floor : b.pot.toNat * rate.toNat / 1000000 < 2 ^ 64
   endSlot : b.endSlot.toNat = slot.toNat + slots.toNat
   epochId : b.epochId.toNat = previous.toNat + 1
 
@@ -197,7 +199,8 @@ theorem priced {a : StartRead} {slot : UInt64} {b : StartPlan} (h : (startPlan a
     · rw [ite_eq_right le]
       exact UInt64.le_iff_toNat_le.mpr
         (Nat.le_of_lt (Nat.lt_of_not_le fun h => le (UInt64.le_iff_toNat_le.mpr h)))
-  refine ⟨?_, UInt64.lt_iff_toNat_lt.mp positive, capped, ?_, virt, ?_, hE.1, hI.1⟩
+  refine ⟨?_, UInt64.lt_iff_toNat_lt.mp positive, capped, ?_, virt, ?_, hT.2,
+    mulDiv_ok hFloor ▸ floor.toNat_lt, hE.1, hI.1⟩
   · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at enough
     rw [← hT.1]
     exact ⟨UInt64.lt_iff_toNat_lt.mp enough.1, enough.2.imp (fun h => UInt64.le_iff_toNat_le.mp h) id⟩

@@ -1,6 +1,8 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Audit.Records
 import LeanSVM.Verify.TransactionStepCpi
+import LeanSVM.Verify.TransactionHandlerCall
+import LeanSVM.Verify.DslPdaQueryCore
 
 /-!
 # Percolator.Reward.Audit.StartEpoch
@@ -149,8 +151,52 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
 /-- 6. A refused `StartEpoch` changes nothing. -/
 def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.c.accts
 
+/-- What the program asks of a `StartEpoch`. -/
+structure Allowed (d : Call) : Prop where
+  distinct : ((d.metas.take 10).map TxAccMeta.key).Nodup
+  writable : ∀ k ∈ [d.config.key, d.epoch.key, d.quoteVault.key], metaIsWritable d.metas k = true
+  funded : ∀ k ∈ [d.config.key, d.epoch.key, d.quoteVault.key], (d.c.acctOrEmpty k).lamports ≠ 0
+  config : (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ (d.cfgData d.c).size = RewOff.size.toNat ∧
+    rewMagic (d.cfgData d.c) = MAGIC_REWARD ∧ rewActiveQuote (d.cfgData d.c) = 0
+  blank : (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ (d.epochData d.c).size = EpochOff.size.toNat ∧
+    epMagic (d.epochData d.c) = 0
+  accounts : d.core.key = rewPercProg (d.cfgData d.c) ∧ d.dex.key = rewDex (d.cfgData d.c) ∧
+    d.market.key = rewMarket (d.cfgData d.c) ∧ d.quoteMint.key = rewQuoteMint (d.cfgData d.c) ∧
+    d.quoteVault.key = rewQuoteVault (d.cfgData d.c) ∧ d.token.key = splTokenProgId
+  vault : (d.c.acctOrEmpty d.quoteVault.key).owner = splTokenProgId ∧
+    165 ≤ (d.c.acctOrEmpty d.quoteVault.key).data.size ∧
+    (d.c.acctOrEmpty d.quoteVault.key).splOwner = d.authority.key
+  /-- `["rewm", config]` at the bump the config stores. -/
+  authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩,
+    ⟨⟨[byteArrayRead (d.cfgData d.c) RewOff.pdaBump.toNat]⟩⟩] d.pid d.authority.key = true
+  /-- The sum fits, is not empty and is a batch (or nothing more will come); the pot is not empty, and the quotient
+      for its reserve bid fits in 64 bits. -/
+  pot : d.total < 2 ^ 64 ∧ 0 < d.total ∧ ((rewMinBatch (d.cfgData d.c)).toNat ≤ d.total ∨ d.over) ∧ 0 < d.pot ∧
+    d.pot * (rewRate (d.cfgData d.c)).toNat / 1000000 < 2 ^ 64
+  room : d.c.slot.toNat + (rewEpochSlots (d.cfgData d.c)).toNat < 2 ^ 64 ∧
+    (rewActiveEpochId (d.cfgData d.c)).toNat + 1 < 2 ^ 64
+
+/-- The instruction grants what the claim writes: the DEX, the market and the two vaults, none of them a program. -/
+def Grants (d : Call) : Prop := d.claim ≠ 0 → ∀ k ∈ [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key],
+  metaIsWritable d.metas k = true ∧ (d.c.acctOrEmpty k).executable = false
+
+/-- The core program accepts the claim, whatever the config and the epoch hold by then. -/
+def CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
+  (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+  Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
+    [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
+      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+      (d.token.key, false, false)] c₁
+
+/-- 7. It succeeds only if it is allowed. -/
+def OnlyWhenAllowed : Prop := ∀ d : Call, d.ok → Allowed d
+
+/-- 8. An allowed `StartEpoch` succeeds, if the instruction grants what the claim writes and the core program accepts
+    the claim. -/
+def WorksWhenAllowed : Prop := ∀ d : Call, Allowed d → Grants d → CoreAccepts d → d.ok
+
 def Promises : Prop :=
   OnlyTheRewardsAccounts ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges ∧
-  RefusalChangesNothing
+  RefusalChangesNothing ∧ OnlyWhenAllowed ∧ WorksWhenAllowed
 
 end Percolator.Reward.Audit.StartEpoch
