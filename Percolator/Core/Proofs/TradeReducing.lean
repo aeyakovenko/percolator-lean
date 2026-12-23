@@ -62,6 +62,8 @@ theorem deal_works {f : Offer} (r : Reducing f)
         (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
         (Impl.Settle.credit t.toTerms m'.pool a'.unpaid).eval = .ok ca ∧
         (Impl.Settle.credit t.toTerms m'.pool b'.unpaid).eval = .ok cb ∧
+        ca.toNat ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat ∧
+        cb.toNat ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat ∧
         (a'.mm.toNat ≤ 2 ^ 57 ∧ a'.im.toNat ≤ 2 ^ 57 ∧ ta.gets = 0 ∧ ta.pays = 0 ∧ ta.needsInitial = false ∧
           a.lock.toNat + ta.debt.toNat ≤
             ta.freed.toNat + a'.lock.toNat + TradeWorks.lossOf m.short.k m.pool (asTrader a)) ∧
@@ -82,7 +84,9 @@ theorem deal_works {f : Offer} (r : Reducing f)
     have need (w : Bool) : (w && decide ((0 : Int) < 0)) = false := Bool.and_false _
     have fA := redA.freed
     have fB := redB.freed
-    exact ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb,
+    have lowA := Proofs.TradeCredit.credit_le whole ow (by omega) (.inl rfl) hca
+    have lowB := Proofs.TradeCredit.credit_le whole ow (by omega) (.inr rfl) hcb
+    exact ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB,
       ⟨redA.mm.2, redA.im.2, zero _ redA.money.1, zero _ redA.money.2, redA.need.trans (need _), by omega⟩,
       ⟨redB.mm.2, redB.im.2, zero _ redB.money.1, zero _ redB.money.2, redB.need.trans (need _), by omega⟩⟩
   -- what is known of a trader before the fill
@@ -110,13 +114,14 @@ theorem deal_works {f : Offer} (r : Reducing f)
     have kx : pick x.long m.long.k m.short.k = m.long.k := by
       rw [Proofs.TradeFill.pick_eq, ite_eq_right has]
     rw [ky, kx] at money
-    obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, redA, redB⟩ :=
+    obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB, redA, redB⟩ :=
       both y x sides units holdA holdB (by omega) (by omega)
     obtain ⟨kA, cA⟩ := known y a' _ ta redA
     obtain ⟨kB, cB⟩ := known x b' _ tb redB
     refine ⟨⟨⟨t, o, m, false, x, y⟩, share x (TradeWorks.lossOf m.long.k m.pool (asTrader x)) b',
       share y (TradeWorks.lossOf m.short.k m.pool (asTrader y)) a'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
-      ⟨m', b', a', tb, ta⟩, cb, ca, ?_, kB, kA, ⟨hcb, cB cb⟩, hca, cA ca⟩, ?_⟩
+      ⟨m', b', a', tb, ta⟩, cb, ca, ?_, kB, kA, ⟨hcb, cB cb⟩, ⟨hca, cA ca⟩,
+        lowB, lowA⟩, ?_⟩
     · change _ = TradeWorks.lossOf (pick x.long m.long.k m.short.k) m.pool (asTrader x)
       rw [kx]
     · change _ = TradeWorks.lossOf (pick y.long m.long.k m.short.k) m.pool (asTrader y)
@@ -139,13 +144,14 @@ theorem deal_works {f : Offer} (r : Reducing f)
     have ky : pick y.long m.long.k m.short.k = m.long.k := by
       rw [Proofs.TradeFill.pick_eq, ite_eq_right has]
     rw [kx, ky] at money
-    obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, redA, redB⟩ :=
+    obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB, redA, redB⟩ :=
       both x y sides units holdA holdB owed (by omega)
     obtain ⟨kA, cA⟩ := known x a' _ ta redA
     obtain ⟨kB, cB⟩ := known y b' _ tb redB
     refine ⟨⟨⟨t, o, m, true, x, y⟩, share x (TradeWorks.lossOf m.short.k m.pool (asTrader x)) a',
       share y (TradeWorks.lossOf m.long.k m.pool (asTrader y)) b'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
-      ⟨m', a', b', ta, tb⟩, ca, cb, ?_, kA, kB, ⟨hca, cA ca⟩, hcb, cB cb⟩, ?_⟩
+      ⟨m', a', b', ta, tb⟩, ca, cb, ?_, kA, kB, ⟨hca, cA ca⟩, ⟨hcb, cB cb⟩,
+        lowA, lowB⟩, ?_⟩
     · change _ = TradeWorks.lossOf (pick x.long m.long.k m.short.k) m.pool (asTrader x)
       rw [kx]
     · change _ = TradeWorks.lossOf (pick y.long m.long.k m.short.k) m.pool (asTrader y)
@@ -173,10 +179,18 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     -- the free money covers what the locks do not cover of each loss
     (lossesP : (l.map fun f => f.lossOf f.x - f.x.lock.toNat).sum ≤ p.free.toNat)
     (lossesQ : (l.map fun f => f.lossOf f.y - f.y.lock.toNat).sum ≤ q.free.toNat)
-    (money : (l.map fun f => f.book.pool.insurance.toNat + f.book.pool.cash.toNat).sum +
-      p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat < 2 ^ 64) :
+    -- the credit of the other markets and the money of this call are together in the vault
+    (roomT : otherTaker.toNat + (l.map fun f => f.book.pool.cash.toNat + f.book.pool.insurance.toNat +
+      f.book.fees.toNat).sum + p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat < 2 ^ 64)
+    (roomL : otherLp.toNat + (l.map fun f => f.book.pool.cash.toNat + f.book.pool.insurance.toNat +
+      f.book.fees.toNat).sum + p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat < 2 ^ 64) :
     ∃ r, (whole youngTaker youngLp otherTaker otherLp p q l).eval = .ok r := by
   -- one deal for each market, as far as its own money goes
+  have money : (l.map fun f => f.book.pool.insurance.toNat + f.book.pool.cash.toNat).sum +
+      p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat < 2 ^ 64 := by
+    have := sum_below (l := l) (f := fun f => f.book.pool.insurance.toNat + f.book.pool.cash.toNat)
+      (g := fun f => f.book.pool.cash.toNat + f.book.pool.insurance.toNat + f.book.fees.toNat) fun _ _ => by omega
+    omega
   have one (f : Offer) (hf : f ∈ l) : ∃ d : Deal, d.offer = f ∧ d.Works ∧
       ∀ w ∈ [(d.taker, f.x), (d.lp, f.y)], w.1.old = w.2 ∧ w.1.loss = f.lossOf w.2 ∧
         w.1.needs = false ∧ w.1.cost = 0 ∧ w.1.gets = 0 := by
@@ -192,7 +206,7 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
   obtain ⟨ds, offers, all⟩ : ∃ ds : List Deal, ds.map (·.offer) = l ∧ ∀ d ∈ ds, d.Works ∧
       ∀ w ∈ [(d.taker, d.offer.x), (d.lp, d.offer.y)], w.1.old = w.2 ∧ w.1.loss = d.offer.lossOf w.2 ∧
         w.1.needs = false ∧ w.1.cost = 0 ∧ w.1.gets = 0 := by
-    clear few partsP partsQ lossesP lossesQ money each
+    clear few partsP partsQ lossesP lossesQ money each roomT roomL
     induction l with
     | nil => exact ⟨[], rfl, fun _ h => absurd h List.not_mem_nil⟩
     | cons f l ih =>
@@ -243,14 +257,19 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
         omega
   have noGets (side : Deal → Share) (h : ∀ d ∈ ds, (side d).gets = 0) : sumOf (ds.map side) (·.gets) = 0 := by
     unfold sumOf
-    clear pays one few partsP partsQ lossesP lossesQ money each
+    clear pays one few partsP partsQ lossesP lossesQ money each roomT roomL
     induction ds with
     | nil => rfl
     | cons e es ih =>
       rw [List.map_cons, List.map_cons, List.sum_cons, h e List.mem_cons_self]
       exact (Nat.zero_add _).trans (ih (fun d m => all d (List.mem_cons_of_mem _ m))
         fun d m => h d (List.mem_cons_of_mem _ m))
-  refine batch_works (by simpa using few) (fun d m => (all d m).1) ?_ ?_ ?_
+  have rooms : held p q ds = ((ds.map (·.offer)).map fun f => f.book.pool.cash.toNat + f.book.pool.insurance.toNat +
+      f.book.fees.toNat).sum + p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat := by
+    unfold held
+    rw [List.map_map]
+    rfl
+  refine batch_works (by simpa using few) (fun d m => (all d m).1) ?_ ?_ ?_ (by omega) (by omega)
   · refine pays (·.taker) (·.x) p _ _ (fun d m => ?_) partsP smallP startP lossesP
     have := (all d m).2 (d.taker, d.offer.x) List.mem_cons_self
     exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1⟩

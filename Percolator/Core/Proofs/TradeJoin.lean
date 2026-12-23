@@ -304,7 +304,14 @@ theorem sum_add {α : Type} (g h : α → Nat) (l : List α) :
 theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fills)
     {youngA youngB : Bool} {otherA otherB : UInt64}
     (yA : Priced c a → youngA = true) (yB : Priced c b → youngB = true)
-    (cA : otherCredit c a fills ≤ otherA.toNat) (cB : otherCredit c b fills ≤ otherB.toNat) :
+    (cA : otherCredit c a fills ≤ otherA.toNat) (cB : otherCredit c b fills ≤ otherB.toNat)
+    -- the credit of the other markets and the money of this call are together in the vault
+    (roomA : otherA.toNat + (fills.map fun f => (f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
+      (f.m c).rewardAccrued.toNat).sum + (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat +
+      (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat < 2 ^ 64)
+    (roomB : otherB.toNat + (fills.map fun f => (f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
+      (f.m c).rewardAccrued.toNat).sum + (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat +
+      (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat < 2 ^ 64) :
     ∃ r, (whole youngA youngB otherA otherB (purseOf c a) (purseOf c b) (fills.map (offerOf c a b))).eval = .ok r := by
   obtain ⟨-, room, count, margins, each⟩ := id can
   obtain ⟨readyA, affordsA, -⟩ := each a List.mem_cons_self
@@ -335,7 +342,14 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     omega
   have capA : cash c a = (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat := rfl
   have capB : cash c b = (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat := rfl
-  refine trade_works (by rw [List.length_map]; exact few g can) ?_ ?_ ?_ ?_
+  have rooms : TradeBatch.held (purseOf c a) (purseOf c b) ((fills.map (offerOf c a b)).map (·.deal)) =
+      (fills.map fun f => (f.m c).realizedPool.toNat + (f.m c).insurance.toNat + (f.m c).rewardAccrued.toNat).sum +
+      (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat +
+      (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat := by
+    unfold TradeBatch.held
+    rw [List.map_map, List.map_map]
+    rfl
+  refine trade_works (by rw [List.length_map]; exact few g can) ?_ ?_ ?_ ?_ (by omega) (by omega)
   · intro o listed
     obtain ⟨f, m, rfl⟩ := List.mem_map.mp listed
     have r := g.real can m
@@ -374,48 +388,6 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     change _ + (portfolioAt c a).capital.toNat + (portfolioAt c a).totalLockedMm.toNat +
       (portfolioAt c b).capital.toNat + (portfolioAt c b).totalLockedMm.toNat + _ + _ + _ < _
     omega
-
-/-- A trade with one fill in which the first trader buys is Op 11's calculation. -/
-theorem single_of_whole {t : Impl.TradeStep.Terms} {yA yB : Bool} {oA oB : UInt64} {o : Order} {m : Book}
-    {x y : Position} {p q : Purse} (h : ∃ r, (whole yA yB oA oB p q [⟨t, o, m, true, x, y⟩]).eval = .ok r) :
-    ∃ r, (Impl.TradeFill.single t yA yB oA oB o m x y p q).eval = .ok r := by
-  obtain ⟨⟨rs, p', q'⟩, h⟩ := h
-  simp only [whole, LeanSVM.Verify.Query.Scalar.eval_ok_bind] at h
-  obtain ⟨⟨rs1, p1, q1⟩, h1, ca, h2, cb, h3, h4⟩ := h
-  obtain ⟨e, -⟩ := TradeBatch.fills_iff.mp h1
-  obtain ⟨⟨f, r⟩, none, rfl, rfl, e'⟩ := List.map_eq_cons_iff.mp e
-  obtain rfl := List.map_eq_nil_iff.mp e'
-  simp only [TradeBatch.credits, LeanSVM.Verify.Query.Scalar.eval_ok_bind,
-    LeanSVM.Verify.Query.Scalar.eval_ok_pure] at h2 h3
-  obtain ⟨c1, h2, rfl⟩ := h2
-  obtain ⟨c2, h3, rfl⟩ := h3
-  obtain ⟨e2, runs, ⟨p2, p3, a1, a2, a3, a4⟩, q2, q3, b1, b2, b3, b4⟩ := TradeBatch.batch_iff.mp h4
-  obtain ⟨⟨f, r'⟩, none, rfl, rfl, e3⟩ := List.map_eq_cons_iff.mp e2
-  obtain rfl := List.map_eq_nil_iff.mp e3
-  have same : r' = r := by
-    have one := runs _ List.mem_cons_self
-    have two := (TradeBatch.fills_iff.mp h1).2.1 _ List.mem_cons_self
-    exact Except.ok.inj (one.symm.trans two)
-  subst same a3 b3
-  let x' := Impl.TradeFill.topUp p3 r'.x
-  let y' := Impl.TradeFill.topUp q3 r'.y
-  refine ⟨(r'.book, (x'.2, x'.1), (y'.2, y'.1)), TradeBatch.single_iff.mpr ⟨r', rfl, c1, c2, h2, h3, ?_⟩⟩
-  exact TradeBatch.batch_iff.mpr ⟨rfl, runs, ⟨p2, p3, a1, a2, rfl, a4⟩, q2, q3, b1, b2, rfl, b4⟩
-
-/-- **Sentence 17 for the calculation of Op 11.** -/
-theorem pair_works {f : Fill} (g : Ground c pid dex f.buyer f.seller [f]) (can : CanTrade c f.buyer f.seller [f])
-    {youngA youngB : Bool} {otherA otherB : UInt64}
-    (yA : Priced c f.buyer → youngA = true) (yB : Priced c f.seller → youngB = true)
-    (cA : otherCredit c f.buyer [f] ≤ otherA.toNat) (cB : otherCredit c f.seller [f] ≤ otherB.toNat) :
-    ∃ r, (Impl.TradeFill.single (termsOf (f.m c)) youngA youngB otherA otherB (orderOf f) (bookOf (f.m c))
-      (buyerHas c f) (sellerHas c f) (purseOf c f.buyer) (purseOf c f.seller)).eval = .ok r := by
-  refine single_of_whole ?_
-  have h := canTrade_works g can yA yB cA cB
-  have buys : offerOf c f.buyer f.seller f =
-      ⟨termsOf (f.m c), orderOf f, bookOf (f.m c), true, buyerHas c f, sellerHas c f⟩ := by
-    unfold offerOf
-    rw [decide_eq_true rfl]
-  rwa [List.map_cons, List.map_nil, buys] at h
 
 /-! ### The credit of the other markets always fits -/
 

@@ -1980,7 +1980,7 @@ theorem untraded_market {d : Deal} {matcher : List Pubkey} (done : Done d matche
   unfold marketAt
   rw [keep]
 
-/-- The credit of the traded markets is added to the credit elsewhere, up to the largest number. -/
+/-- The credit of the traded markets is added to the credit elsewhere. -/
 theorem credits_le (side : Result → Position) (value : Offer × Result → Fill → Nat) :
     ∀ {rs : List (Offer × Result)} {fills : List Fill} {other c : UInt64},
     (Proofs.TradeBatch.credits side other rs).eval = .ok c → rs.length = fills.length →
@@ -2002,17 +2002,11 @@ theorem credits_le (side : Result → Position) (value : Offer × Result → Fil
       obtain ⟨x1, x2⟩ := x
       simp only [Proofs.TradeBatch.credits, Scalar.eval_ok_bind] at h
       obtain ⟨one, h1, h⟩ := h
+      obtain ⟨sum, hs, h⟩ := h
       have first : one.toNat ≤ value (x1, x2) f := each 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) one h1
       have rest := ih (fills := fills) h (by simpa using len) fun n a b c hc =>
         each (n + 1) (Nat.succ_lt_succ a) (Nat.succ_lt_succ b) c hc
-      have plus : (Impl.Settle.plus other one).toNat ≤ other.toNat + one.toNat := by
-        unfold Impl.Settle.plus
-        have o := other.toNat_lt
-        have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl
-        have s := Settle.sub_toNat (a := Impl.Settle.most) (b := other) (by omega)
-        have l := Settle.least_toNat one (Impl.Settle.most - other)
-        rw [Settle.add_toNat (by omega)]
-        omega
+      have added := (checkedAdd_exact hs).2.2
       rw [List.zipWith_cons_cons, List.sum_cons]
       omega
 
