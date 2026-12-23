@@ -135,6 +135,7 @@ import Percolator.Vault.Audit.Reopen
 import Percolator.Vault.Audit.Requests
 import Percolator.Vault.Audit.SetVaultMatcher
 import Percolator.Vault.Impl.VaultDispatch
+import Percolator.Vault.Impl.VaultInit
 import Percolator.Vault.Impl.VaultPause
 import Percolator.Vault.Impl.VaultPayout
 import Percolator.Vault.Impl.VaultQueue
