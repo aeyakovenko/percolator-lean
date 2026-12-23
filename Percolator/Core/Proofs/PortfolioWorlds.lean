@@ -125,13 +125,16 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
 /-! ### What the kernel checks -/
 
-def marketHolds (s : Spec) : Prop :=
-  let m := marketOf s
-  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
-  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
+def positionHolds (s : Spec) : Prop :=
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
   (s.side = SIDE_FLAT → s.lock = 0)
+instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; infer_instance
+
+def marketHolds (s : Spec) : Prop :=
+  let m := marketOf s
+  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧ positionHolds s
 
 /-- Everything about one world that is not true of all of them. -/
 structure Holds : Prop where
