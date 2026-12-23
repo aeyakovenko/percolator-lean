@@ -83,7 +83,9 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed 
   (∀ f ∈ t.fills, f.price = 0 ∧
     (f.qty : Int) ≤ -position t.c f.buyer f.market ∧ (f.qty : Int) ≤ position t.c f.seller f.market) → t.ok
 
-/-- 17. **Every other trade works too**, with the same credit (`CanTrade`). -/
+/-- 17. **Every other trade works too**, with the same credit (`CanTrade`). Who is not `Fresh` refreshes first: after
+UpdatePortfolio a portfolio is (`Proofs.Portfolio.refreshed_is_fresh`), so a refresh and the trade can go in one
+transaction. -/
 def TradingWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   CanTrade t.c t.buyer.key t.seller.key t.fills → t.ok
