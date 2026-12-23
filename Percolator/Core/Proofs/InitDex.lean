@@ -137,7 +137,9 @@ theorem dexWritten (d : Call) (ok : d.ok) :
   obtain ⟨a, get⟩ := found
   have here : d.c.acctOrEmpty d.dex.key = a := by simp only [Chain.acctOrEmpty, get]
   have written := wrote.written (d.dex.key, (newDex (dexVault.address.gate.bump (seen d)) v).words)
-    (by rw [dexKey]; exact List.mem_singleton.mpr rfl)
+    (by
+      rw [dexKey]
+      exact List.mem_singleton.mpr rfl)
     (by
       rw [dexKey]
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -507,7 +509,8 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   change ∃ post, CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO d.start =
     .ok () post
-  rw [CheckedDispatch.exactly_run d.fits same, length, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _), body_eq]
+  rw [CheckedDispatch.exactly_run d.fits same, length, ite_eq_right (Nat.lt_irrefl _),
+    ite_eq_right (Nat.lt_irrefl _), body_eq]
   have unique : ((d.metas.take InitDexAcc.count).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (Nat.le_of_eq length)]
     exact distinct
@@ -516,8 +519,8 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     exact ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
   have key : ∀ i : Fin InitDexAcc.count, (seen d).key i = d.key i := fun i => rfl
   have at_ : ∀ i : Fin InitDexAcc.count, (seen d).acct i = d.c.acctOrEmpty (d.key i) := fun i => saw.acct i
-  have writable : ∀ i : Fin InitDexAcc.count, metaIsWritable d.metas (d.key i) = true → (seen d).writable i = true :=
-    fun i w => (saw.writable i).trans w
+  have writable : ∀ i : Fin InitDexAcc.count, metaIsWritable d.metas (d.key i) = true →
+      (seen d).writable i = true := fun i w => (saw.writable i).trans w
   have signed : ∀ i : Fin InitDexAcc.count, d.key i ∈ d.sg → (seen d).signer i = true :=
     fun i h => (saw.signer i).trans (decide_eq_true h)
   have size : ∀ (i : Fin InitDexAcc.count) (n : UInt64), (d.c.acctOrEmpty (d.key i)).data.size = n.toNat →
@@ -668,3 +671,5 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
 theorem works : Works := fun d chain => ⟨onlyIfAllowed d, ifAllowed d chain⟩
 
 end Percolator.Core.Proofs.InitDex
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.InitDex."
