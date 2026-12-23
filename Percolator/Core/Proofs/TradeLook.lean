@@ -31,7 +31,7 @@ theorem ask_eval (d : ByteArray) : let m := Rec.Market.readBytes d
 
 /-- The position `l` is up to date in its market `m`, for a trader with this free money. -/
 def FreshIn (m : Rec.Market) (l : Rec.Leg) (capital : UInt64) : Prop :=
-  (l.side ≠ SIDE_FLAT → l.entryK = index m l.side ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m) ∧
+  (l.side ≠ SIDE_FLAT → l.entryK = index m l.side) ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m ∧
     l.lockedMm ≤ l.cachedMm ∧ (capital = 0 ∨ l.lockedMm = l.cachedMm)
 
 /-- The side and the units of a record belong together, and the units are among those of the side. -/
@@ -76,30 +76,39 @@ theorem fresh_ok {d : ByteArray} {l : Rec.Leg} {capital : UInt64} (kind : Kind (
   rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at h5
   rw [beq_iff_eq] at h6 h7
   rw [decide_eq_true_eq] at h8
-  refine ⟨fun some => ?_, h8, ?_⟩
+  have n := Proofs.Settle.contractsOf_ok h2
+  have margins : l.cachedMm.toNat = mm l (Rec.Market.readBytes d) ∧
+      l.cachedIm.toNat = im l (Rec.Market.readBytes d) := by
+    have a := Proofs.Settle.marginFor_ok n h3
+    have b := Proofs.Settle.marginFor_ok n h4
+    rw [← h6] at a
+    rw [← h7] at b
+    by_cases some : l.side = SIDE_FLAT
+    · have zero := kind.flat.mp some
+      have none (bps : UInt64) : mm l (Rec.Market.readBytes d) = 0 ∧ im l (Rec.Market.readBytes d) = 0 := by
+        unfold mm im marginNeeded
+        exact ⟨ite_eq_left zero, ite_eq_left zero⟩
+      rw [(none 0).1, (none 0).2]
+      unfold Proofs.Settle.marginNat at a b
+      rw [ite_eq_left zero] at a b
+      exact ⟨a, b⟩
+    · have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (Rec.Market.readBytes d)).toNat ≠ 0 := by
+        have := kind.inside some
+        have : l.rawBasis.toNat ≠ 0 := fun h => some (kind.flat.mpr (UInt64.toNat_inj.mp h))
+        omega
+      have same (bps : UInt64) := PortfolioLegs.margin_same (slot := 0) (bps := bps) held
+      have pos : (PortfolioLegs.positionOf l (Rec.Market.readBytes d) 0).side =
+          sideOf (marketAsk.eval d) (positionOf l) := by
+        unfold PortfolioLegs.positionOf
+        rw [ite_eq_right some, side_of d kind some]
+      rw [pos] at same
+      exact ⟨a.trans (same (Rec.Market.readBytes d).mmBps), b.trans (same (Rec.Market.readBytes d).imBps)⟩
+  refine ⟨fun some => ?_, margins.1, margins.2, h8, ?_⟩
   · have units : l.rawBasis ≠ 0 := fun h => some (kind.flat.mpr h)
     have side := side_of d kind some
     dsimp only at side
-    rw [side] at h2 h3 h4 h5
-    have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (Rec.Market.readBytes d)).toNat ≠ 0 := by
-      have := kind.inside some
-      have : l.rawBasis.toNat ≠ 0 := fun h => units (UInt64.toNat_inj.mp h)
-      omega
-    have same (bps : UInt64) := PortfolioLegs.margin_same (slot := 0) (bps := bps) held
-    have pos : (PortfolioLegs.positionOf l (Rec.Market.readBytes d) 0).side =
-        ⟨index (Rec.Market.readBytes d) l.side, sideContracts l (Rec.Market.readBytes d),
-          sideUnits l (Rec.Market.readBytes d)⟩ := by
-      unfold PortfolioLegs.positionOf
-      rw [ite_eq_right some]
-    rw [pos] at same
-    have n := Proofs.Settle.contractsOf_ok h2
-    refine ⟨h5.resolve_left units, ?_, ?_⟩
-    · have := Proofs.Settle.marginFor_ok n h3
-      rw [← h6] at this
-      exact this.trans (same (Rec.Market.readBytes d).mmBps)
-    · have := Proofs.Settle.marginFor_ok n h4
-      rw [← h7] at this
-      exact this.trans (same (Rec.Market.readBytes d).imBps)
+    rw [side] at h5
+    exact h5.resolve_left units
   · by_cases none : capital = 0
     · exact .inl none
     · rw [ite_eq_left (bne_iff_ne.mpr none), Scalar.eval_ok_require, beq_iff_eq] at h9
