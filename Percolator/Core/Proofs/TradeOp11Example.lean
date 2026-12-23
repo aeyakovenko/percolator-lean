@@ -247,7 +247,7 @@ theorem twoMarkets : 2 ≤ trade.fills.length := by decide +kernel
 
 theorem opens : ∃ f ∈ trade.fills, 0 < f.adds trade.c trade.buyer.key := by decide +kernel
 
-theorem promisesNV : PromisesNV :=
+theorem _root_.Percolator.Core.Audit.TradeOp11.promisesNV : PromisesNV :=
   ⟨fun part hp => ⟨trade, happened, parts part hp⟩, ⟨trade, happened, onlyReduces⟩,
     ⟨trade, happened, twoMarkets⟩, trade, happened, opens, short⟩
 
