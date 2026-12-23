@@ -1,0 +1,148 @@
+import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.DslWritesExt
+import LeanSVM.Verify.DslArith
+import LeanSVM.Verify.DslPubkeyQuery
+import LeanSVM.Verify.DslGenericEntry
+import Percolator.Reward.Impl.Layout
+
+/-!
+# Percolator.Reward.Impl.StartEpochDsl
+
+Op 1 `StartEpoch`, as one declared handler. The market's accrued rewards are booked from the number that the
+`ClaimReward` call names, so nothing is measured after the call. The call is the last step.
+-/
+
+namespace Percolator.Reward.Handlers
+
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM.Verify (Query Pubkey splTokenProgId)
+open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
+open LeanSVM.Verify.DslBoundCpiExt
+
+accounts Start := config, epoch, dex, market, authority, quoteMint, dexVault, quoteVault, token, core
+
+structure StartRead where
+  /-- What the market has accrued for this config: claimed now. Zero if the market is no longer this config's. -/
+  claim : UInt64
+  /-- The market is resolved, or no longer this config's: nothing more will accrue. -/
+  over : Bool
+  rollover : UInt64
+  minBatch : UInt64
+  rate : UInt64
+  slots : UInt64
+  previous : UInt64
+  bump : UInt8
+  configKey : Pubkey
+  epochKey : Pubkey
+
+structure MarketRead where
+  accrued : UInt64
+  over : Bool
+
+structure StartPlan where
+  pot : UInt64
+  rest : UInt64
+  virtBids : UInt64
+  epochId : UInt64
+  endSlot : UInt64
+
+open Start LeanSVM.Verify.Query in
+/-- What the market owes this config, and whether it is over. A closed or re-created market is over and owes nothing. -/
+@[inline] def marketRead : Query (Fin 10) 1 MarketRead := do
+  let ours ← same (.owner market) (.account core)
+  let full := (← size market) == MktOff.size
+  branch (ours && full)
+    (do
+      let magic ← tag market MktOff.magic
+      let sameDex ← same (.field market MktOff.dex) (.account dex)
+      let id ← word market MktOff.marketId
+      let mine ← word config RewOff.marketId
+      let recipient ← same (.field market MktOff.rewardRecipient) (.account authority)
+      let accrued ← word market MktOff.rewardAccrued
+      let status ← byte market MktOff.status
+      let live := magic == MAGIC_MARKET && sameDex && id == mine && recipient
+      return { accrued := if live then accrued else 0, over := !live || status == STATUS_RESOLVED })
+    (return { accrued := 0, over := true })
+
+open Start LeanSVM.Verify.Query in
+@[inline] def startRead : Query (Fin 10) 1 StartRead := do
+  check ((← word config RewOff.activeQuote) == 0) RErr.epochActive
+  check (← same (.account core) (.field config RewOff.percProg)) RErr.progMismatch
+  check (← same (.account dex) (.field config RewOff.dex)) RErr.dexMismatch
+  check (← same (.account market) (.field config RewOff.market)) RErr.mktMismatch
+  check (← same (.account quoteMint) (.field config RewOff.quoteMint)) RErr.mintMismatch
+  check (← same (.account quoteVault) (.field config RewOff.quoteVault)) RErr.vaultMismatch
+  check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
+  check (← same (.field quoteVault 32) (.account authority)) RErr.recipientBad
+  let m ← marketRead
+  return { claim := m.accrued, over := m.over
+           rollover := ← word config RewOff.rolloverQuote
+           minBatch := ← word config RewOff.minBatchQuote
+           rate := ← word config RewOff.reserveRateE6
+           slots := ← word config RewOff.epochSlots
+           previous := ← word config RewOff.activeEpochId
+           bump := ← byte config RewOff.pdaBump
+           configKey := ← readKey config
+           epochKey := ← readKey epoch }
+
+open LeanSVM.Verify.Query in
+/-- The pot is all there is, unless the reserve bid for it would pass `MAX_VIRT_BIDS`: the excess waits for a later
+    epoch. A market that is over gives its last small pot to the first bid. -/
+@[inline] def startPlan (a : StartRead) (slot : UInt64) : Scalar StartPlan := do
+  let total ← Scalar.add a.rollover a.claim
+  Scalar.require (total > 0 && (total >= a.minBatch || a.over)) RErr.belowMinBatch
+  let dust := a.over && (total < a.minBatch || total == 1)
+  let cap ← Scalar.ite (dust || a.rate < 250000) (Scalar.pure total) (Scalar.mulDiv MAX_VIRT_BIDS 1000000 a.rate)
+  let pot ← Scalar.min total cap
+  let floor ← Scalar.mulDiv pot a.rate 1000000
+  let virtBids := if dust then 0 else if floor * 1000000 == pot * a.rate then floor else floor + 1
+  let endSlot ← Scalar.add slot a.slots
+  let epochId ← Scalar.add a.previous 1
+  return { pot, rest := total - pot, virtBids, epochId, endSlot }
+
+@[inline] def startConfigWrites (a : StartRead) (b : StartPlan) : Writes :=
+  .put RewOff.rolloverQuote b.rest <| .put RewOff.activeQuote b.pot <| .put RewOff.activeEpochId b.epochId <|
+  .putPubkey RewOff.activeEpochAcc a.epochKey .nil
+
+/-- The epoch record, written whole: every word of its 112 bytes. -/
+@[inline] def startEpochWrites (a : StartRead) (slot : UInt64) (b : StartPlan) : Writes :=
+  .put EpochOff.magic MAGIC_EPOCH.toUInt64 <| .putPubkey EpochOff.cfg a.configKey <|
+  .put EpochOff.epochId b.epochId <| .put EpochOff.quotePot b.pot <| .put EpochOff.virtBids b.virtBids <|
+  .put EpochOff.totalBids 0 <| .put EpochOff.quotePaid 0 <| .put EpochOff.startSlot slot <|
+  .put EpochOff.endSlot b.endSlot <| .put EpochOff.claimedQuote 0 <| .put EpochOff.claimedBids 0 .nil
+
+open Start in
+/-- `ClaimReward(claim)` on the config's core program, signed by the reward authority. -/
+@[inline] def claimCall : BoundCpiSpecExt (Fin 10) StartRead StartPlan :=
+  .signed (.field config RewOff.percProg) core 544 16
+    (fun a _ _ => IxBytes.u8 IxOp.claimReward (IxBytes.u64 a.claim IxBytes.nil))
+    (fun _ _ _ => BoundEntries.cons dex true false <| BoundEntries.cons market true false <|
+      BoundEntries.cons authority false true <| BoundEntries.cons quoteMint false false <|
+      BoundEntries.cons dexVault true false <| BoundEntries.cons quoteVault true false <|
+      BoundEntries.cons token false false BoundEntries.nil)
+    (fun a _ _ => { tag := TAG_REW_AUTH, seed1 := some (.account config), bump := a.bump })
+
+open Start in
+/-- Op 1 (`StartEpoch`), open to anyone. Ix data: `[1]`. -/
+@[inline] def startEpoch (_now : UInt64) : LeanSVM.Verify.Handler 2 (Fin 10) 1 StartRead StartPlan where
+  targets := fun i => if i = 0 then config else epoch
+  specs := [
+    (config, { writable := true, owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
+               tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }),
+    (epoch, { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
+              tag := some (EpochOff.magic, 0), errTag := Err.accountAlreadyInitialized }),
+    (quoteVault, { writable := true, owner := .account token, minSize := 165 })]
+  errAlias := PErr.aliasedAccounts
+  read := startRead
+  compute := startPlan
+  fields := fun i a slot b => if i = 0 then startConfigWrites a b else startEpochWrites a slot b
+  event := fun _ _ b => ⟨EVT_EPOCH_START, b.epochId, b.pot, b.virtBids, b.endSlot⟩
+  after := fun a slot b p => if a.claim != 0 then claimCall.toAfter a slot b p else Pure.pure ()
+
+def handleStartEpoch (input : Ptr) : SolanaM Unit := do
+  unroll_entry [BoundCpiSpecExt.signed, BoundCpiSpecExt.toAfter, invokeBoundExt, PdaSpecN.write, IxBytes.u8, IxBytes.u64,
+      IxBytes.nil, BoundEntries.cons, BoundEntries.nil]
+    (LeanSVM.Verify.Handler.entry startEpoch LeanSVM.getClockSlot PErr.aliasedAccounts input)
+
+end Percolator.Reward.Handlers
