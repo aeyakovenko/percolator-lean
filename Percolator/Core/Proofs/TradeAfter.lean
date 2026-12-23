@@ -284,6 +284,8 @@ structure Came (h : Trade n len la L A Unit o) (offer : L → A → Impl.TradeRe
       (x.key b, OfferCall.put M' 0 (.put Rec.Portfolio.capitalOff Y.1.free <|
         .put Rec.Portfolio.totalLockedMmOff Y.1.locked <| .put Rec.Portfolio.totalMmOff Y.1.allMm <|
         .put Rec.Portfolio.totalImOff Y.1.allIm .nil))]
+  /-- Before the top-up every traded market has its record: a closed position keeps its place until then. -/
+  mid : (∃ T₁, Rows T T₁ (done.map rowA)) ∧ ∃ M₁, Rows M M₁ (done.map rowB)
 
 theorem map_zipIdx {α β : Type} (f : α → β) (l : List α) (k : Nat) : (l.zipIdx k).map (fun p => f p.1) = l.map f := by
   induction l generalizing k with
@@ -479,7 +481,8 @@ theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.
     rw [← hv, List.map_map]
     rfl
   rw [res, offers] at ran
-  refine ⟨done, X, Y, d'.taker, d'.maker, which, good, ?_, ⟨?_, ?_⟩, ⟨?_, ?_⟩, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨done, X, Y, d'.taker, d'.maker, which, good, ?_, ⟨?_, ?_⟩, ⟨?_, ?_⟩, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_,
+    ⟨⟨_, af.taker⟩, ⟨_, af.maker⟩⟩⟩
   · rw [hO]
     exact ran
   · rw [x5, topAll_length, List.length_map]

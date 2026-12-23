@@ -847,13 +847,209 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
 
 end
 
+/-! ### What the program asked of the accounts -/
+
+theorem nodup_dups (l : List Pubkey) : l.eraseDups.Nodup := by
+  match l with
+  | [] => exact List.nodup_nil
+  | a :: l =>
+    have short : (l.filter fun b => !b == a).length < l.length + 1 := Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [List.eraseDups_cons, List.nodup_cons]
+    refine ⟨fun mem => ?_, nodup_dups _⟩
+    rw [List.mem_eraseDups, List.mem_filter] at mem
+    simp at mem
+termination_by l.length
+
+/-- **Eight places are enough**: one for each market that is held or traded. -/
+theorem eightPlaces {t : Call} {x : Query.Inputs (Fin 5)} {done_ : List One} {p : Pubkey} {c : Fin 5}
+    (P : Passing t x done_) (O : Owner t x p c) {T₁ : ByteArray}
+    (new : One → Position) (mid : Rows (x.acct c).data T₁ (done_.map fun z => ⟨z.e.key, idAt z.e, some (new z)⟩)) :
+    EightPlaces t.c p (t.fills.map (·.market)) := by
+  unfold EightPlaces
+  generalize isU : ((positions t.c p).map (·.market) ++ t.fills.map (·.market)).eraseDups = U
+  let S : List UInt64 := (List.range 8).filterMap fun j =>
+    if (positionIn T₁ j).active = 0 then none else some (positionIn T₁ j).marketId
+  have short : S.length ≤ 8 := by
+    refine Nat.le_trans (List.length_filterMap_le _ _) ?_
+    rw [List.length_range]
+    exact Nat.le_refl _
+  have placed (id : UInt64) (j : Nat) (lt : j < 8) (used : (positionIn T₁ j).active ≠ 0)
+      (is : (positionIn T₁ j).marketId = id) : id ∈ S :=
+    List.mem_filterMap.mpr ⟨j, List.mem_range.mpr lt, by rw [ite_eq_right used, is]⟩
+  have passed : ∀ k ∈ U, k ∈ x.rest.map (·.key) := fun k mem => by
+    rw [← isU, List.mem_eraseDups, List.mem_append] at mem
+    rcases mem with mem | mem
+    · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp mem
+      exact O.all l hl
+    · rw [P.markets] at mem
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp mem
+      exact List.mem_map_of_mem (P.inRest z hz)
+  have traded : ∀ z ∈ done_, (marketAt t.c z.e.key).marketId ∈ S := fun z hz => by
+    have here := mid.each ⟨z.e.key, idAt z.e, some (new z)⟩ (List.mem_map.mpr ⟨z, hz, rfl⟩)
+    obtain ⟨j, lt, is⟩ : ∃ j < 8, positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) := here
+    rw [← P.idIs z.e (P.inRest z hz)]
+    exact placed _ j lt (by rw [is]; exact TradeRows.recordOf_used _ _ _) (by rw [is]; rfl)
+  have inside : ∀ k ∈ U, (marketAt t.c k).marketId ∈ S := fun k mem => by
+    by_cases isTraded : k ∈ t.fills.map (·.market)
+    · rw [P.markets] at isTraded
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp isTraded
+      exact traded z hz
+    · have inPassed := passed k mem
+      rw [← isU, List.mem_eraseDups, List.mem_append] at mem
+      obtain ⟨l, hl, market⟩ := List.mem_map.mp (mem.resolve_right isTraded)
+      obtain ⟨j, lt, is, used⟩ := TradeBridge.mem_positions.mp hl
+      rw [← O.acct] at is
+      have named : l.marketId = (marketAt t.c k).marketId := by
+        rw [← market]
+        exact ((P.sane.2.1 p O.is).2.2.2 l hl).2.1
+      have other : (positionIn (x.acct c).data j).marketId ∉
+          (done_.map fun z => (⟨z.e.key, idAt z.e, some (new z)⟩ : TradeRows.Row)).map (·.id) := by
+        intro again
+        rw [is, named, List.map_map] at again
+        obtain ⟨z, hz, same⟩ := List.mem_map.mp again
+        have zKey := P.inRest z hz
+        have same : (marketAt t.c z.e.key).marketId = (marketAt t.c k).marketId :=
+          (P.idIs z.e zKey).symm.trans same
+        have := P.apart _ (List.mem_map_of_mem zKey) k inPassed same
+        refine isTraded ?_
+        rw [P.markets]
+        exact List.mem_map.mpr ⟨z, hz, this⟩
+      have kept := mid.kept j lt (by rw [is]; exact used) other
+      exact placed _ j lt (by rw [kept, is]; exact used) (by rw [kept, is, named])
+  have nodup : (U.map fun k => (marketAt t.c k).marketId).Nodup := by
+    have U_ : U.Nodup := isU ▸ nodup_dups _
+    exact List.pairwise_map.mpr (List.Pairwise.imp_of_mem
+      (fun hk hk' ne same => ne (P.apart _ (passed _ hk) _ (passed _ hk') same)) U_)
+  have := TradeCalls.length_le_of_inside nodup fun id mem => by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+    exact inside k hk
+  rw [List.length_map] at this
+  exact Nat.le_trans this short
+
+theorem dex_ok (t : Call) (count : 5 ≤ t.metas.length) {a : Impl.TradeRecords.Read} (r : Read (seen t count) a) :
+    DexOf t.c t.pid ((seen t count).key 0) := by
+  have sat : Impl.TradeRecords.dexSpec.Sat (seen t count) 0 := r.specs _ List.mem_cons_self
+  have owner : ((seen t count).acct 0).owner = t.pid := sat.owner
+  have marker : byteArrayReadU32 ((seen t count).acct 0).data 0 = Rec.Dex.marker := sat.tag 0 MAGIC_DEX rfl
+  have at_ : (seen t count).acct 0 = t.c.acctOrEmpty t.metas[(prefixIndex 5 count 0).val].key := rfl
+  have small : ((seen t count).acct 0).data.size < 2 ^ 64 := by
+    rw [at_]
+    exact size_lt t ⟨(prefixIndex 5 count 0).val, (prefixIndex 5 count 0).isLt⟩
+  have size : ((seen t count).acct 0).data.size = Rec.Dex.size.toNat :=
+    size_is small (sat.exactSize Rec.Dex.size rfl)
+  exact ⟨owner, size, marker⟩
+
+/-- The accounts and the data are what `Audit` says (`Accounts`). -/
+theorem accounts_of (t : Call) (count : 5 ≤ t.metas.length) {x : Query.Inputs (Fin 5)} (isX : seen t count = x)
+    {a : Impl.TradeRecords.Read} (r : Read x a) (passed : x.rest.length ≤ call.reads.max)
+    (data : call.reads.legFirst + x.rest.length * 18 ≤ x.ix.size) (admitted : ∀ e ∈ x.rest, call.admit x e = .ok ())
+    (numbers : (∀ e ∈ x.rest, idAt e ≠ 0) ∧ (x.rest.map idAt).Pairwise fun u v => u.toNat < v.toNat)
+    (two : t.buyer.key ≠ t.seller.key ∧ PortfolioOf t.c t.pid t.dex.key t.buyer.key ∧
+      PortfolioOf t.c t.pid t.dex.key t.seller.key)
+    (markets : ∀ e ∈ x.rest, e.acct = t.c.acctOrEmpty e.key ∧ MarketOf t.c t.pid t.dex.key e.key)
+    (idIs : ∀ e ∈ x.rest, idAt e = (marketAt t.c e.key).marketId)
+    (allA : ∀ l ∈ positions t.c t.buyer.key, l.market ∈ x.rest.map (·.key))
+    (allB : ∀ l ∈ positions t.c t.seller.key, l.market ∈ x.rest.map (·.key)) : t.Accounts := by
+  subst isX
+  have keys : t.keys = (seen t count).rest.map (·.key) := by
+    change (((t.metas.drop 5).map fun m => t.accountAt m Rec.Market.readBytes).map fun a => a.key) = _
+    change _ = (trailingEntries t.c t.metas t.sg 5).map (·.key)
+    unfold trailingEntries
+    rw [List.map_map, List.map_map]
+    have all : t.metas.drop 5 = ((List.finRange t.metas.length).drop 5).map (fun j => t.metas[j]) := by
+      rw [List.map_drop]
+      congr 1
+      exact (List.ext_getElem (by simp) (fun i h₁ h₂ => by simp)).symm
+    rw [all, List.map_map]
+    rfl
+  have length : t.markets.length = (seen t count).rest.length := by
+    have := congrArg List.length keys
+    change (t.markets.map (·.key)).length = _ at this
+    rwa [List.length_map, List.length_map] at this
+  have sats (i : Fin 5) (spec : AccountSpec (Fin 5)) (mem : (i, spec) ∈ call.reads.specs) :
+      spec.Sat (seen t count) i := r.specs _ mem
+  have writable (i : Fin 5) (mem : (i, Impl.TradeRecords.portfolioSpec) ∈ call.reads.specs) :
+      (seen t count).writable i = true := (sats i _ mem).writable rfl
+  have dex : DexOf t.c t.pid t.dex.key := dex_ok t count r
+  have entry (m : TxAccMeta) (mem : m ∈ t.metas.drop 5) : ∃ e ∈ (seen t count).rest, ∃ j : Fin t.metas.length,
+      5 ≤ j.val ∧ e = trailingEntry t.c t.metas t.sg j ∧ e.key = m.key := by
+    have : m.key ∈ t.keys := by
+      change m.key ∈ (((t.metas.drop 5).map fun m => t.accountAt m Rec.Market.readBytes).map fun a => a.key)
+      rw [List.map_map]
+      exact List.mem_map_of_mem mem
+    rw [keys] at this
+    obtain ⟨e, he, same⟩ := List.mem_map.mp this
+    obtain ⟨j, late, is⟩ := mem_trailingEntries he
+    exact ⟨e, he, j, late, is, same⟩
+  have admit (e : TrailEntry) (he : e ∈ (seen t count).rest) : e.dup = false ∧ e.writable = true := by
+    have admit := admitted e he
+    unfold OfferCall.OfferCall.admit at admit
+    split at admit
+    · cases admit
+    next fresh =>
+    obtain ⟨_, check, -⟩ := ok_bind admit
+    have sat := (AccountSpec.check_eval_ok_iff ..).mp check
+    exact ⟨Bool.eq_false_iff.mpr fresh, sat.writable rfl⟩
+  refine ⟨two.1, r.people, fun k mem => ?_, writable 1 (List.mem_cons_of_mem _ List.mem_cons_self),
+    writable 2 (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)), fun m mem => ?_, ?_, dex,
+    two.2.1, two.2.2, ?signsA, r.owners.1, ?signsB, r.owners.2, ?_, ?_, ?_, ?_⟩
+  case signsA =>
+    have := r.signed.1
+    change decide (t.buyerOwner.key ∈ t.sg) = true at this
+    change t.buyerOwner.key ∈ t.sg
+    exact of_decide_eq_true this
+  case signsB =>
+    have := r.signed.2
+    change decide (t.sellerOwner.key ∈ t.sg) = true at this
+    change t.sellerOwner.key ∈ t.sg
+    exact of_decide_eq_true this
+  · rw [keys] at mem
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨j, late, is⟩ := mem_trailingEntries he
+    have fresh := (admit e he).1
+    have no (i : Fin 5) (at_ : i.val < 5) : e.key ≠ (seen t count).key i := fun same => by
+      rw [is] at fresh same
+      refine of_decide_eq_false fresh (List.mem_map.mpr ⟨t.metas[i.val]'(by omega), ?_, same.symm⟩)
+      exact List.mem_take_iff_getElem.mpr ⟨i.val, by omega, rfl⟩
+    exact ⟨no 3 (by decide), no 4 (by decide)⟩
+  · obtain ⟨meta_, inMetas, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨e, he, j, -, is, same⟩ := entry meta_ inMetas
+    have := (admit e he).2
+    rw [is] at this same
+    change metaIsWritable t.metas meta_.key = true
+    rw [← same]
+    exact this
+  · rw [length]
+    change 1 + (seen t count).rest.length * 18 ≤ t.ix.size at data
+    omega
+  · rw [keys, List.length_map]
+    exact passed
+  · intro k mem
+    rw [keys] at mem
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp mem
+    exact ⟨(markets e he).2, idIs e he ▸ numbers.1 e he⟩
+  · rw [keys, List.map_map]
+    have : (seen t count).rest.map ((fun k => (marketAt t.c k).marketId.toNat) ∘ fun e => e.key) =
+        ((seen t count).rest.map idAt).map UInt64.toNat := by
+      rw [List.map_map]
+      exact List.map_congr_left fun e he => congrArg UInt64.toNat (idIs e he).symm
+    rw [this]
+    exact List.pairwise_map.mpr numbers.2
+  · intro p mem l hl
+    rw [keys]
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact allA l hl
+    · rw [List.mem_singleton.mp mem] at hl
+      exact allB l hl
+
 /-! ### All of it -/
 
 open Classical in
 /-- **An accepted call is `Done`.** `small`: the sums of the margins of both portfolios leave room. -/
 theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
     (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
-    TradeDone.Done t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
+    TradeDone.Done t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) ∧ t.Accounts ∧
+      ∀ p ∈ [t.buyer.key, t.seller.key], EightPlaces t.c p (t.fills.map (·.market)) := by
   obtain ⟨ok, sane, token⟩ := h
   obtain ⟨count, b, out, before, calls, after, replied⟩ := ran t ok
   have key1 : t.buyer.key = (seen t count).key 1 := rfl
@@ -1163,8 +1359,22 @@ theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.sell
   have lenY : Y.2.length = done_.length := came.lengths.2
   have keyA : t.deal.a = A := key1
   have keyB : t.deal.b = B := key2
+  -- what the program asked of the accounts
+  obtain ⟨midT, midM⟩ := came.mid
+  obtain ⟨T₁, midT⟩ := midT
+  obtain ⟨M₁, midM⟩ := midM
+  have places : ∀ p ∈ [t.buyer.key, t.seller.key], EightPlaces t.c p (t.fills.map (·.market)) := by
+    intro p mem
+    rw [key1, key2] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact eightPlaces P OA (·.v.a) midT
+    · rw [List.mem_singleton.mp mem]
+      exact eightPlaces P OB (·.v.b) midM
+  have accounts : t.Accounts := accounts_of t count isX r (checked.passed) checked.data checked.admitted
+    checked.numbers (by rw [key1, key2] at *; exact ⟨two, pa, pb⟩) marketAll idIs (by rw [key1]; exact allA)
+    (by rw [key2]; exact allB)
   refine ⟨⟨?two, fillKeys, few, ?slot, ?records, ?markets, ?once, token, (fun _ no => nomatch no), header, ?fresh,
-    (fun no => absurd rfl no), ?calculation⟩, ?consent, ?named⟩
+    (fun no => absurd rfl no), ?calculation⟩, ⟨?consent, ?named⟩, accounts, places⟩
   case two =>
     rw [keyA, keyB]
     exact two
@@ -1227,7 +1437,18 @@ theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.sell
 theorem whatItDoes (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
     (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
     Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
-  obtain ⟨done_, signed⟩ := done t h small
+  obtain ⟨done_, signed, -⟩ := done t h small
   exact ⟨TradePage.sentences done_ h.2.1, signed⟩
+
+/-- **Every accepted call was allowed** (`Audit/TradeOp11.OnlyIf`), with the sums of the margins as premise. -/
+theorem onlyIf (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
+    (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) : t.Allowed := by
+  obtain ⟨done_, -, accounts, places⟩ := done t h small
+  have s := TradePage.sentences done_ h.2.1
+  have fits : OnlyWhatFits t.deal := s.1
+  have more : MoreNeedsAll t.deal := s.2.2.2.1
+  have hidden : NoHiddenLoss t.deal := s.2.2.2.2.1
+  refine ⟨accounts, done_.few, fun f mem => (fits f mem).1, fun p mem => ?_⟩
+  exact ⟨(hidden p mem).1, places p mem, fun needs => ((more p mem).1 needs).1⟩
 
 end Percolator.Core.Proofs.TradeSignedDone
