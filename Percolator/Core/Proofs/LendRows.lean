@@ -343,7 +343,7 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
 /-! ### Clearing a dead position -/
 
 theorem clear_lend : LendStep IxOp.clearDeadLeg :=
-  of_within (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩
@@ -409,12 +409,12 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   omega
 
 theorem refresh_lend : LendStep IxOp.refreshLeg :=
-  of_within Proofs.PortfolioRan.refresh_row fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_within r (.inl rfl) ok sane is
 
 theorem liquidate_lend : LendStep IxOp.liquidate :=
-  of_within Proofs.PortfolioRan.close_row fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_within r (.inr rfl) ok sane is
 

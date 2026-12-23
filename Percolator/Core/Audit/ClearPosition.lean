@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Impl.ClearPositionDsl
+import Percolator.Core.Program
 
 /-!
 # ClearDeadLeg (Op 13)
@@ -12,7 +12,7 @@ namespace Percolator.Core.Audit.ClearPosition
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit.Positions
 open Percolator.Core.Impl.ClearPosition
 
-svm_call Call accounts Clear entry clearEntry opcode IxOp.clearDeadLeg records mkt : Rec.Market, pfl : Rec.Portfolio
+svm_call Call accounts Clear entry Core.program opcode IxOp.clearDeadLeg records mkt : Rec.Market, pfl : Rec.Portfolio
 
 namespace Call
 variable (r : Call)

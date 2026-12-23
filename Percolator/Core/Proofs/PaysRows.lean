@@ -281,7 +281,7 @@ theorem closeMarket_pays : PaysOpStep IxOp.closeMarket :=
 /-! ### Clearing a dead position -/
 
 theorem clear_pays : PaysOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
@@ -435,12 +435,12 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   exact .inl ⟨r.metas[1], List.getElem_mem long, same ▸ facts.1, held⟩
 
 theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_payee r (.inl rfl) ok dex k sane is falls
 
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_payee r (.inr rfl) ok dex k sane is falls
 

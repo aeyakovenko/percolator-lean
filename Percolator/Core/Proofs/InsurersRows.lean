@@ -177,12 +177,12 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     sane.2.2.2 x (portfolio_records r which happ x member).1) sane is)
 
 theorem refresh : InsurersOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio r (.inl rfl) ok sane is
 
 theorem liquidate : InsurersOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio r (.inr rfl) ok sane is
 
@@ -190,7 +190,7 @@ theorem liquidate : InsurersOpStep IxOp.liquidate :=
 
 /-- It writes the sides of the market and the count of positions, not its money. -/
 theorem clear : InsurersOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isPfl := Proofs.ClearPosition.is_portfolio r ok

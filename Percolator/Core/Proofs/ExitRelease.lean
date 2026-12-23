@@ -374,13 +374,13 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
       · exact .inr active
     obtain ⟨ready, move, legs⟩ := moved keeps h r1 (.inr rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2
-    exact ⟨r1.after, fun _ _ rest => of_call Proofs.PortfolioRan.close_row r1 rfl ok rest, ready, move, legs⟩
+    exact ⟨r1.after, fun _ _ rest => of_call Percolator.Core.itself r1 rfl ok rest, ready, move, legs⟩
   · have ok : r0.ok := by
       refine (works _ _ (by decide) (by decide) (by decide)).1 rfl fun l inside isBroke => ?_
       exact broke ⟨l, inside, (broke_same r0 r1 rfl rfl l).mp isBroke⟩
     obtain ⟨ready, move, legs⟩ := moved keeps h r0 (.inl rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2
-    exact ⟨r0.after, fun _ _ rest => of_call Proofs.PortfolioRan.refresh_row r0 rfl ok rest, ready, move, legs⟩
+    exact ⟨r0.after, fun _ _ rest => of_call Percolator.Core.itself r0 rfl ok rest, ready, move, legs⟩
 
 /-! ### Then ClearPosition, if a position is still open in the market -/
 
@@ -490,7 +490,7 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
       · exact absurd (h.there.2.1.symm.trans (e ▸ is.2.1)) (by decide)
       · exact absurd (h.there.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
   refine ⟨r.after, fun m c'' next => ?_, ready, move, fun x member inMkt => ?_⟩
-  · exact of_call (routes (by simp [rows] : (IxOp.clearDeadLeg, Impl.ClearPosition.clearEntry) ∈ rows)) r
+  · exact of_call Percolator.Core.itself r
       rfl ok next
   rcases (money.2.2 x).mp member with ⟨old, apart⟩ | ⟨flat, -⟩
   · exfalso

@@ -302,19 +302,19 @@ theorem portfolio_shrinks {op : UInt8} (r : PortfolioText.Call op) (which : r.is
   exact .none (not_portfolio (.inr (.inr (.inr now.2.1))))
 
 theorem refresh_growth : GrowthOpStep IxOp.refreshLeg :=
-  of_each Proofs.PortfolioRan.refresh_row fun d ok sane => by
+  of_each Percolator.Core.itself fun d ok sane => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_shrinks r (.inl rfl) ok sane
 
 theorem liquidate_growth : GrowthOpStep IxOp.liquidate :=
-  of_each Proofs.PortfolioRan.close_row fun d ok sane => by
+  of_each Percolator.Core.itself fun d ok sane => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_shrinks r (.inr rfl) ok sane
 
 /-! ### Clearing a dead position, and a claim -/
 
 theorem clear_growth : GrowthOpStep IxOp.clearDeadLeg :=
-  of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane saneAfter => by
+  of_attempts Percolator.Core.itself fun d ok sane saneAfter => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩

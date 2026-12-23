@@ -179,7 +179,7 @@ theorem closeMarket_same : SameOpStep IxOp.closeMarket :=
       exact after_same ok is (congrArg (·.data) paid)
 
 theorem clear_left : UntouchedOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is stranger => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is stranger => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
@@ -357,12 +357,12 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   · exact Nat.le_of_eq kept.symm
 
 theorem refresh_left : UntouchedOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is stranger => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is stranger => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_left r (.inl rfl) ok dex p sane is stranger
 
 theorem liquidate_left : UntouchedOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is stranger => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is stranger => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_left r (.inr rfl) ok dex p sane is stranger
 
