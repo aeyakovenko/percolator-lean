@@ -2344,9 +2344,6 @@ theorem all_full {α : Type} {f g : α → Nat} : ∀ {l : List α}, (∀ x ∈ 
     · omega
     · exact ih (fun y hy => le y (List.mem_cons_of_mem _ hy)) (by omega) x hx
 
-def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
-  ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
-
 open Classical in
 /-- 4. Who pays or opens needs a young price and full locks; who opens needs initial margin for everything. -/
 theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :

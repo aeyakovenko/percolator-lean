@@ -14,6 +14,15 @@ open LeanSVM.Verify.OfferCall.Ask LeanSVM.Verify.HandlerContract Percolator
 open LeanSVM.Verify.OfferCall.OfferCall (zeros put)
 open Percolator.Core.Impl.TradeFill (Position)
 
+theorem stExt {a b : St} (hdT : a.dT = b.dT) (hfT : a.fT = b.fT) (hgT : a.gT = b.gT) (hpT : a.pT = b.pT)
+    (hcounts : a.counts = b.counts) (hdM : a.dM = b.dM) (hfM : a.fM = b.fM) (hgM : a.gM = b.gM) (hpM : a.pM = b.pM)
+    (hslot : a.slot = b.slot) (hcredT : a.credT = b.credT) (hcredM : a.credM = b.credM) : a = b := by
+  cases a
+  cases b
+  dsimp only at *
+  subst_vars
+  rfl
+
 theorem askF_is : askF = askCalc := by
   funext i o
   exact DslEvent.verifiedBody_eq ..
@@ -611,8 +620,8 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       have stRead := stIs.symm
       simp only [InMemory.read, InMemory.size, UInt64.add_assoc, UInt64.reduceAdd] at stRead ⊢
       rw [stRead]
-      simp only [St.mk.injEq]
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine stExt ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      all_goals dsimp only
       all_goals exact word _ (by decide) (by decide) (by decide)
     · obtain ⟨v, vIs, rfl⟩ := Option.map_eq_some_iff.mp is
       exact offer v vIs empty

@@ -1,5 +1,4 @@
-import Percolator.Core.Audit.Never
-import Percolator.Core.Audit.TradeWords
+import Percolator.Core.Audit.Trade
 import Percolator.Core.Proofs.TradeBatchWorks
 
 /-!
@@ -21,6 +20,9 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 open Percolator.Core.Impl (Settle.Side Settle.Pool TradeStep.Terms)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeBatch (Offer Result whole)
+
+-- what was asked and consent, shown next to `Done`, are words of the page
+export Percolator.Core.Audit.TradeText (Request Asked Signed)
 
 /-! ### The numbers that the program reads -/
 
@@ -132,6 +134,12 @@ structure Trader (d : Deal) (p : Pubkey) (w : Purse) (ys : List Position) : Prop
   sound : (∀ j < 8, (positionIn (d.after.acctOrEmpty p).data j).active = 0 →
     positionIn (d.after.acctOrEmpty p).data j = noPosition) ∧ SumsExact (d.after.acctOrEmpty p).data
 
+/-- An account with the marker of an answer is no market and no portfolio. -/
+theorem not_record_of_answer {c : Chain} {k : Pubkey} (answer : byteArrayReadU32 (c.acctOrEmpty k).data 0 = MAGIC_MRET)
+    (pid dex : Pubkey) : ¬ MarketOf c pid dex k ∧ ¬ PortfolioOf c pid dex k :=
+  ⟨fun h => (by decide : MAGIC_MRET ≠ Rec.Market.marker) (answer.symm.trans h.2.2.1),
+    fun h => (by decide : MAGIC_MRET ≠ Rec.Portfolio.marker) (answer.symm.trans h.2.2.1)⟩
+
 /-- `matcher` is the one account besides the records that a call may write: the matcher's, in Op 23. -/
 structure Written (d : Deal) (matcher : List Pubkey) (rs : List (Offer × Result)) (a b : Purse × List Position) :
     Prop where
@@ -140,8 +148,10 @@ structure Written (d : Deal) (matcher : List Pubkey) (rs : List (Offer × Result
   first : Trader d d.a a.1 a.2
   second : Trader d d.b b.1 b.2
   only : ∀ k, k ∉ d.a :: d.b :: matcher ++ d.fills.map (·.market) → d.after.acctOrEmpty k = d.before.acctOrEmpty k
-  /-- The matcher's account holds no record of this program. -/
-  stranger : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧ (d.after.acctOrEmpty k).owner ≠ d.pid
+  /-- The matcher's account is not the program's before the call, and afterwards it holds an answer, so no record: the
+  program looks at its marker after the call, not at its owner. -/
+  stranger : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧
+    byteArrayReadU32 (d.after.acctOrEmpty k).data 0 = MAGIC_MRET
 
 open Classical in
 /-- **What an accepted trade did.** `d.a` is the buyer (Op 11) or the taker (Op 23). The fills are in ascending market
@@ -172,30 +182,5 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
     (whole (decide (YoungFor d.before d.a d.fills)) (decide (YoungFor d.before d.b d.fills)) otherA otherB
       (purseOf d.before d.a) (purseOf d.before d.b) (d.fills.map (offerOf d))).eval = .ok (rs, a, b) ∧
     Written d matcher rs a b
-
-/-! ### What was asked (Op 23)
-
-`Done` is about the fills. These two are about the call, and are shown next to it by whoever shows `Done`. In Op 11
-the fills are what both signed, so only `Signed` says something there. -/
-
-/-- One traded market of the taker's request. -/
-structure Request where
-  market : Pubkey
-  (buys onlyReduce : Bool)
-  (qty limit : Nat)
-
-/-- **No more than asked, no worse than the limit, and "only reduce" opens nothing.** `d.a` is the taker. -/
-structure Asked (d : Deal) (asked : List Request) : Prop where
-  once : (asked.map (·.market)).Nodup
-  each : ∀ f ∈ d.fills, ∃ r ∈ asked, r.market = f.market ∧ (if r.buys then f.buyer = d.a else f.seller = d.a) ∧
-    0 < f.qty ∧ f.qty ≤ r.qty ∧ 0 < f.price ∧ f.price ≤ MAX_PRICE.toNat ∧
-    (if r.buys then f.price ≤ r.limit else r.limit ≤ f.price) ∧
-    (r.onlyReduce → (f.qty : Int) ≤
-      (if r.buys then -position d.before d.a f.market else position d.before d.a f.market))
-
-/-- Both gave their consent, and both portfolios are accounts of the call. -/
-structure Signed (d : Deal) (e : TxEntry) : Prop where
-  consent : Never.Consented d.before d.a e ∧ Never.Consented d.before d.b e
-  named : ∃ metas sg data calls, e = .ours metas sg data calls ∧ (∃ m ∈ metas, m.key = d.a) ∧ ∃ m ∈ metas, m.key = d.b
 
 end Percolator.Core.Proofs.TradeDone
