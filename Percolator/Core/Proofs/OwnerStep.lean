@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.OwnerSane
 import Percolator.Core.Proofs.WithdrawSane
+import Percolator.Core.Proofs.ResolveStep
 import Percolator.Core.Proofs.Program
 
 /-! # Ops 4, 5, 14, 19, 22 and 26 are steps of a DEX's history -/
@@ -157,5 +158,144 @@ theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
   change Sane (removeEmptied call.c call.committed) call.pid dex
   rw [← call.after_eq done]
   exact OwnerSane.market_sane call done dex (sane dex)
+
+/-! ### The same with `Sane` carried along -/
+
+theorem sane_committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+    (ok : d.ok) (clean : NoRemains d.c d.committed) (sane : ∀ dex, Sane d.after d.pid dex) :
+    ∀ dex, Sane d.committed d.pid dex := fun x => sane_removed clean (d.after_eq ok ▸ sane x)
+
+theorem price_saneOpStep : SaneOpStep IxOp.updateOracle :=
+  saneOpStep_of price_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
+        have count := (exactly_ok d.fits mem ran).1
+        let call : Price := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨-, -, is, only⟩ := price_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          obtain rfl := List.mem_singleton.mp member
+          exact .inl is.1
+        rw [← pid]
+        refine sane_committed call done (clean) fun dex => ?_
+        exact price_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+theorem newPfl_saneOpStep : SaneOpStep IxOp.initPortfolio :=
+  saneOpStep_of newPfl_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.initPortfolio, Impl.NewPortfolio.initEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
+        have count := (exactly_ok d.fits mem ran).1
+        let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨-, -, record, -, only⟩ := init_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          obtain rfl := List.mem_singleton.mp member
+          exact .inl record.1
+        rw [← pid]
+        refine sane_committed call done (clean) fun dex => ?_
+        exact init_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+theorem windDown_saneOpStep : SaneOpStep IxOp.startWindDown :=
+  saneOpStep_of windDown_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.startWindDown, Impl.StartWindDown.windDownEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
+        have count := (exactly_ok d.fits mem ran).1
+        let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨-, -, is, only⟩ := windDown_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          obtain rfl := List.mem_singleton.mp member
+          exact .inl is.1
+        rw [← pid]
+        refine sane_committed call done (clean) fun dex => ?_
+        exact windDown_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+theorem matcher_saneOpStep : SaneOpStep IxOp.setPortfolioMatcher :=
+  saneOpStep_of matcher_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
+        have count := (exactly_ok d.fits mem ran).1
+        let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨-, -, -, is, only⟩ := matcher_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          obtain rfl := List.mem_singleton.mp member
+          exact .inl is.1
+        rw [← pid]
+        refine sane_committed call done (clean) fun dex => ?_
+        exact OwnerSane.matcher_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+theorem closePortfolio_saneOpStep : SaneOpStep IxOp.closeAccount :=
+  saneOpStep_of closePortfolio_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
+        have count := (exactly_ok d.fits mem ran).1
+        let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        rw [← pid]
+        refine sane_committed call done (closePortfolio_noRemains call done) fun dex => ?_
+        exact OwnerSane.portfolio_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+open Percolator.Core.Audit.Resolve in
+theorem resolve_saneOpStep : SaneOpStep IxOp.resolveMarket :=
+  saneOpStep_of Resolve.resolve_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.resolveMarket, Impl.Resolve.resolveEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Audit.Resolve.routes_resolve ok
+        have count : d.metas.length = 1 := (CheckedDispatch.exactly_ok d.fits mem ran).1
+        let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨_, _, is, only⟩ := Audit.Resolve.resolve_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          obtain rfl := List.mem_singleton.mp member
+          exact .inl is.1
+        rw [← pid]
+        refine sane_committed call done clean fun dex => ?_
+        exact EndSane.resolve_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
+
+open Percolator.Core.Audit.Resolve in
+theorem claim_saneOpStep : SaneOpStep IxOp.claimResolved :=
+  saneOpStep_of Resolve.claim_opStep fun dep _ _ _ _ _ _ reached _ sane byte step =>
+    of_handler (routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) (Q := fun _ b => ∀ dex, Sane b dep.progId dex)
+      reached byte step fun d ok pid same => by
+        obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Audit.Resolve.routes_claim ok
+        have count : d.metas.length = 2 := (CheckedDispatch.exactly_ok d.fits mem ran).1
+        let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
+        have done : call.ok := ok
+        obtain ⟨-, -, -, -, -, -, mktIs, pflIs, only⟩ := Audit.Resolve.claim_effect call done
+        have clean : NoRemains call.c call.committed := noRemains_of call done only fun k member => by
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl
+          · exact .inl mktIs.1
+          · exact .inl pflIs.1
+        rw [← pid]
+        refine sane_committed call done clean fun dex => ?_
+        exact EndSane.claim_sane call done dex (by
+          change Sane d.c d.pid dex
+          rw [pid, same]
+          exact sane dex)
 
 end Percolator.Core.Proofs.OwnerStep
