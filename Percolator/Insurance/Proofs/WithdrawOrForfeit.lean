@@ -40,7 +40,8 @@ theorem nobody_is_stuck : Withdraw.NobodyIsStuck := by
     change f.c.acctOrEmpty f.mkt.key = w.c.acctOrEmpty w.mkt.key
     rw [c, mkt]
   have poolIs : f.pool.before = w.pool.before := congrArg (fun a : ChainAcct => Pool.readBytes a.data) poolOld
-  have receiptIs : f.receipt.before = w.receipt.before := congrArg (fun a : ChainAcct => Receipt.readBytes a.data) receiptOld
+  have receiptIs : f.receipt.before = w.receipt.before :=
+    congrArg (fun a : ChainAcct => Receipt.readBytes a.data) receiptOld
   have mktIs : f.mkt.before = w.mkt.before :=
     congrArg (fun a : ChainAcct => Percolator.Rec.Market.readBytes a.data) mktOld
   have markets : IsMarketOf f.pool.before f.mkt ↔ IsMarketOf w.pool.before w.mkt := by

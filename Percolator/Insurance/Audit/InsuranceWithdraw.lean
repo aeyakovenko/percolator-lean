@@ -165,9 +165,10 @@ def Withdraw.SameAs {kind} (w : Withdraw kind) (f : Forfeit) : Prop :=
 
 /-- 7. In a pool without a waiting time for withdrawals nobody is stuck. Whoever holds shares, once the time after the
     last deposit is over, can withdraw all of them for at least 1, or forfeit them. There is one exception: insurance is
-    lent out, and so much that their part of the rest is less than one unit. `w` and `f` are two well formed attempts for
-    all shares, and Core accepts a payment. (`LiveChain`: no account is stored without lamports. Solana guarantees it at the
-    start of a transaction.) In a pool with a waiting time, `Forfeit.RequestOrForfeit` takes this place. -/
+    lent out, and so much that their part of the rest is less than one unit. `w` and `f` are two well formed attempts,
+    `w` for all shares, and Core accepts a payment. (`LiveChain`: no account is stored without lamports. Solana
+    guarantees it at the start of a transaction.) In a pool with a waiting time, `Forfeit.RequestOrForfeit` takes this
+    place. -/
 def Withdraw.NobodyIsStuck : Prop := ∀ {kind} (w : Withdraw kind) (f : Forfeit), w.SameAs f →
   w.WellFormed → f.WellFormed → w.Due → ¬ w.waits → w.shares = w.receipt.before.shares.toNat → w.least = 1 →
   (0 < w.payout → w.CoreAccepts) → LiveChain w.c →
