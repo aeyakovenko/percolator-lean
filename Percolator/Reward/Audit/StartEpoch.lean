@@ -146,7 +146,13 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.OnlyChanges ([d.config.key, d.epoch.key] ++
     if d.claim = 0 then [] else [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key])
 
+/-- 7. A market that was closed and created again at the same address has a new number. The old reward claims nothing
+    from it: with another number than the one recorded at setup, no call is made. -/
+def NothingFromAnotherMarket : Prop := ∀ d : Call, d.ok →
+  d.market.before.marketId ≠ d.config.before.marketId → d.calls = []
+
 def Promises : Prop :=
-  OnlyIf ∧ Works ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges
+  OnlyIf ∧ Works ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges ∧
+  NothingFromAnotherMarket
 
 end Percolator.Reward.Audit.StartEpoch
