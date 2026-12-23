@@ -4,6 +4,8 @@ import LeanSVM.Verify.TypedRecordForm
 # Percolator.Vault.Records
 
 The vault's two records, at the bytes of `PvOff` and `PvRecOff` (proved in `Percolator.Vault.Proofs.Records`).
+`market0` to `market7` are the eight markets the vault was created with (`PvOff.allowedMarkets`). Every byte of each
+record has a name, except the vault's bytes 6 and 7 and the receipt's 4 to 7, which are `reserved`.
 -/
 set_option autoImplicit false
 
@@ -25,12 +27,21 @@ svm_struct Vault unmarked where
   | totalShares        : u64    @ 152
   | minDeposit         : u64    @ 160
   | allowedMatcherProg : pubkey @ 168
+  | market0            : u64    @ 200
+  | market1            : u64    @ 208
+  | market2            : u64    @ 216
+  | market3            : u64    @ 224
+  | market4            : u64    @ 232
+  | market5            : u64    @ 240
+  | market6            : u64    @ 248
+  | market7            : u64    @ 256
   | withdrawDelaySlots : u64    @ 264
   | totalDeposited     : u64    @ 272
   | totalTakeoverFees  : u64    @ 280
   | totalTakeoverCount : u64    @ 288
   | totalPendingShares : u64    @ 296
   | ammExitEpoch       : u64    @ 304
+  | armedPendingShares : u64    @ 312
 
 svm_struct Receipt unmarked where
   | magic                 : u32    @ 0

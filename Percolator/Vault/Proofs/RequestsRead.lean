@@ -133,6 +133,9 @@ theorem vault_record (a : ChainAcct) (v : UInt64) :
   unfold Rec.Vault.readBytes
   dsimp only
   rw [Rec.Vault.mk.injEq]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩ <;> untouched
+  repeat' apply And.intro
+  all_goals first
+    | rfl
+    | untouched
 
 end Percolator.Vault.Audit.Requests
