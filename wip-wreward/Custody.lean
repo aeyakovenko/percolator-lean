@@ -3,7 +3,7 @@ import LeanSVM.Verify.Specs
 import LeanSVM.Verify.DslPdaSeedTable
 import LeanSVM.Verify.DslCalleeCompCommit
 import LeanSVM.Verify.CpiCommitAuto
-import LeanSVM.Verify.TransactionHandlerCall
+import LeanSVM.Verify.TransactionHandlerAccepted
 import LeanSVM.Verify.CpiPolicyNested
 
 /-! Draft, for lean-svm: what a call to a program with a known entrypoint did. -/
@@ -96,6 +96,15 @@ theorem AfterCallAll.ran {program : Pubkey} {entry : Ptr → SolanaM Unit} {cpi 
   have word : memReadU64 mem' (info.lamportsPtr + 8) = info.dataLen :=
     UInt64.toNat_inj.mp ((lengths i _ info at_ here rfl).trans (same.trans size))
   exact (held i _ info at_ here rfl word).trans (held' i _ info at_ here rfl word).symm
+
+/-- TO PROVE, in place of `AcceptedCall` in `accepted_call` and `accepted_signed`, when the called program is in
+    `linked`: after the handler's writes (`c₁`) the call was shown `c₁`, `cpi` accepted it, and `c'` holds what it left
+    in every writable account that was not resized. -/
+def AcceptedAll (cpi : VerifyCpiHandler) (program : Pubkey) (data : List UInt8)
+    (accounts : List (Pubkey × Bool × Bool)) (pid : Pubkey)
+    (writes : List (Pubkey × HandlerContract.Contract.Words)) (c c' : Chain) : Prop :=
+  ∃ c₁ mem inv mem', Wrote c c₁ pid writes ∧ Shown mem inv program data accounts c₁ ∧ cpi mem inv = (0, mem') ∧
+    Holds mem' inv accounts c'
 
 /-! ### A witness: one real entry for which `Deployed` holds -/
 namespace Witness
