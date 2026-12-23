@@ -20,7 +20,7 @@ open LeanSVM.Verify.DslMultiWrite
 open ConstructiveChainAuto TxForward
 
 theorem cfg_named {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (h : d.ok)
-    {k : Pubkey} {a b : ChainAcct} (isA : d.after.acctOrEmpty k = a) (isB : d.c.acctOrEmpty k = b)
+    {k : Pubkey} {a b : ChainAcct} (isA : d.after.acctOrEmpty k = a) (_isB : d.c.acctOrEmpty k = b)
     (live : b.lamports ≠ 0) (only : a = { b with data := a.data }) (len : a.data.size = b.data.size)
     (config : b.data.size = 208) : (d.committed.acctOrEmpty k).data.size = 208 := by
   have alive : (d.after.acctOrEmpty k).lamports ≠ 0 := by
