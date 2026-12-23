@@ -65,7 +65,7 @@ private theorem growth_of (routed : Attempt.Routes Percolator.Core.program op ru
         rw [← pid] at saneAfter is ⊢
         rw [← entry]
         have eq : d.after.acctOrEmpty p = d.committed.acctOrEmpty p :=
-          d.after_acct ok (.inl ((saneAfter dex).2.2.2 p (.inr is)))
+          d.after_acct ok (.inl ((saneAfter dex).2.2.2 p (.inr (.inr is))))
         refine each d ok (fun x => pid ▸ same ▸ sane x) dex p ?_ ?_
         · unfold PortfolioOf portfolioAt at is ⊢
           rw [eq]
