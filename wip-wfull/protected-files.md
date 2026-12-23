@@ -11,8 +11,6 @@ Accepted losses:
 - Incentives a: after a proposal is applied, the config or target record may no longer show the previous epoch's value during the first half of the new epoch. No tokens depend on it, because a pool stores its own values. In return a passed proposal is no longer refused in that half.
 - Incentives b: a withdrawal request no longer stops the whole receipt from earning. Only the queued shares stop, the rest goes on.
 - Incentives g: operations call the System program to create their records (old: "apply calls nothing"). A closed record is emptied and given to the System program instead of being marked as dead.
-
-Reported as accepted by the user on 2026-12-23, only these two (told to me by wwords as relayed by the team lead; **the team lead has not confirmed it to me yet**, so they do not count as accepted until then):
 - Core: the counter of bad debt paid so far (`cumBadDebtPaid`) is no longer stored.
 - Core Op 19 `CloseAccount`: the rent goes only to the owner, no other recipient can be named.
 
@@ -23,6 +21,11 @@ The four points that were not accepted are all proved on main (24d7cf01): c (a v
 Asked, open (with the user since 2026-12-23 16:37, through the team lead):
 - Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). If accepted, wreward removes `claimedQuote` and `claimedBids`, they have no use then.
 - Reward, burn mode 1 (bids go to a sink account instead of being burned): the new SettleEpoch accepts only mode 0.
+- The Vault off main at the switch, and the OracleAmm for good.
+- EwmaOracle Init no longer checks that the core account is executable.
+
+Told to the user, no answer so far (not a yes): a market needs an insurance key or a reward recipient (Core Op 2).
+
 The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is closed on main (f8233e19).
 
 **Accepted 2026-12-23 (passed on by the team lead):** a new DEX may refuse wrapped SOL as its money. To be lifted later in one definition (`Money` in `InitDexNew.lean`).
