@@ -101,34 +101,6 @@ theorem batch_iff {yT yL : Bool} {cT cL : UInt64} {p q : Purse} {l : List Offer}
   · rintro ⟨e, all, ⟨p1, p2, h6, h2, rfl, h4⟩, q1, q2, h7, h3, rfl, h5⟩
     exact ⟨(rs, p1, q1), fills_iff.mpr ⟨e, all, h6, h7⟩, p2, h2, q2, h3, (), h4, (), h5, rfl, rfl, rfl⟩
 
-/-- Op 11 is a batch with one fill, in which the taker buys. The credit of each trader is what he has elsewhere and
-    what his gain in this market counts after the fill. -/
-theorem single_iff {t : Terms} {yA yB : Bool} {otherA otherB : UInt64} {o : Order} {m m' : Book}
-    {a b a' b' : Position} {p q p' q' : Purse} :
-    (single t yA yB otherA otherB o m a b p q).eval = .ok (m', (a', p'), (b', q')) ↔
-      ∃ r : Result, r.book = m' ∧ ∃ ca cb, (Impl.Settle.credit t.toTerms m'.pool a'.unpaid).eval = .ok ca ∧
-        (Impl.Settle.credit t.toTerms m'.pool b'.unpaid).eval = .ok cb ∧
-        (batch yA yB (Impl.Settle.plus otherA ca) (Impl.Settle.plus otherB cb) p q [⟨t, o, m, true, a, b⟩]).eval =
-          .ok ([(⟨t, o, m, true, a, b⟩, r)], (p', [a']), (q', [b'])) := by
-  have one (p r : Purse) (x : Fill) : (addAll p [x]).eval = .ok r ↔ (p.add x.old x.new x.tally).eval = .ok r := by
-    simp only [addAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, exists_eq_right]
-  have run (r : Result) : (Offer.run ⟨t, o, m, true, a, b⟩).eval = .ok r ↔
-      (fill t o m a b).eval = .ok (r.book, (r.x, r.taker), (r.y, r.lp)) := by
-    simp only [Offer.run, fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-    exact ⟨fun ⟨_, ⟨_, h, e⟩, e'⟩ => by subst e e'; exact h, fun h => ⟨_, ⟨_, h, rfl⟩, rfl⟩⟩
-  simp only [batch_iff, takers, lps, List.map_cons, List.map_nil, one, List.mem_singleton, forall_eq, run, true_and]
-  simp only [single, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-  constructor
-  · rintro ⟨⟨m1, ⟨a1, n⟩, b1, k⟩, h1, p1, h2, q1, h3, p2, h4, q2, h5, ca, hca, cb, hcb, _, h6, _, h7, e⟩
-    simp only [Prod.mk.injEq] at e
-    obtain ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl⟩ := e
-    exact ⟨⟨m1, a1, b1, n, k⟩, rfl, ca, cb, hca, hcb, h1, ⟨p1, p2, h2, h4, rfl, h6⟩, q1, q2, h3, h5, rfl, h7⟩
-  · rintro ⟨⟨m1, a1, b1, n, k⟩, rfl, ca, cb, hca, hcb, h1, ⟨p1, p2, h2, h4, e1, h6⟩, q1, q2, h3, h5, e2, h7⟩
-    simp only [topAll, Prod.mk.injEq, List.cons.injEq, and_true] at e1 e2
-    obtain ⟨rfl, rfl⟩ := e1
-    obtain ⟨rfl, rfl⟩ := e2
-    exact ⟨(m1, (a1, n), b1, k), h1, p1, h2, q1, h3, p2, h4, q2, h5, ca, hca, cb, hcb, (), h6, (), h7, rfl⟩
-
 /-- The numbers of a trader fit in 64 bits. It is meant to follow from `Sane`, `VaultCovers` and `Placed`,
     because his money is in one vault. That is not proved yet. -/
 structure Fits (p : Purse) (l : List Fill) : Prop where
