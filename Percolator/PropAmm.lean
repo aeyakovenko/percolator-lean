@@ -56,7 +56,8 @@ def updateEntry (input : Ptr) : SolanaM Unit :=
 
 /-! ### Op 2 `PropAmmQuote`: `context` (writable), `maker`, the instructions account, no signer
 
-The data is a `MatcherRequest`. Core also passes the maker's portfolio and the instructions account; this matcher reads neither. -/
+The data is a `MatcherRequest`. Core also passes the maker's portfolio and the instructions account; this matcher
+reads neither. -/
 
 structure Quoting where
   (number count : UInt64)
