@@ -177,14 +177,14 @@ structure Sums (t : Terms) (o : Order) (m : Book) (a b : Position) : Prop where
 
 /-- What a fill did to one trader. `k` is the counter of the side on which he stood, `size` what he holds now. -/
 structure After (t : Terms) (k : UInt64) (p : Pool) (x y : Position) (n : Tally) (size : UInt64) (cost : Int)
-    (adds : Bool) : Prop where
+    (needs : Bool) : Prop where
   mm : y.mm.toNat = newMargin t size t.mmBps ∧ y.mm.toNat ≤ 2 ^ 57
   im : y.im.toNat = newMargin t size t.imBps ∧ y.im.toNat ≤ 2 ^ 57
   lock : y.lock.toNat ≤ x.lock.toNat ∧ y.lock.toNat ≤ y.mm.toNat
   debt : n.debt.toNat = lossOf k p (asTrader x) - x.lock.toNat
   kept : x.lock.toNat + n.debt.toNat ≤ n.freed.toNat + y.lock.toNat + lossOf k p (asTrader x)
   money : (n.pays.toNat : Int) - n.gets.toNat = cost
-  adds : n.adds = adds
+  needs : n.needsInitial = needs
 
 /-- What the buyer and the seller of this order pay: the price difference and the fee. -/
 def costA (t : Terms) (o : Order) (a b : Position) : Int :=
@@ -308,7 +308,7 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
     (h2 : (Impl.TradeFill.worth m.long b.long).eval = .ok heldLong)
     (c1 : (decide (0 < o.qty) && allowed o.mode o.qty heldShort heldLong) = true)
     (hg : (bpsFloor t.mark (t.imBps - t.mmBps)).eval = .ok maxGap)
-    (c2 : (decide (s.closes = o.qty) || decide (excess price t.mark + excess t.mark price ≤ maxGap)) = true)
+    (c2 : (decide (s.closes = o.qty) || !decide (maxGap < excess price t.mark + excess t.mark price)) = true)
     (c3 : (decide (s.opens = 0) || t.active) = true)
     (hb : (bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k) m.pool
       ⟨a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩ ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩).eval =
@@ -329,8 +329,10 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
     (pb : (place t ⟨long, short, pool, openLegs, z.fees, z.premium⟩ b.lock y.cash y.unpaid (b.long - sold)
       (b.short + shorted)).eval = .ok (b', freedB)) :
     (fill t o m a b).eval = .ok (⟨long, short, pool, openLegs, z.fees, z.premium⟩,
-      (a', ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0⟩),
-      (b', ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0⟩)) := by
+      (a', ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0 ||
+        (decide (maxGap < excess price t.mark + excess t.mark price) && decide (z.buyerGets < z.buyerPays))⟩),
+      (b', ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 ||
+        (decide (maxGap < excess price t.mark + excess t.mark price) && decide (z.sellerGets < z.sellerPays))⟩)) := by
   subst hs hp
   simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   exact ⟨_, h1, _, h2, (), c1, _, hg, (), c2, (), c3, _, hb, _, hl, _, hr, _, hv, (), c4, _, hm, _, hf, _, ho,
@@ -348,9 +350,11 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
     ∃ (m' : Book) (a' : Position) (ta : Tally) (b' : Position) (tb : Tally),
       (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
       After t (pick a.long m.long.k m.short.k) m.pool a a' ta (sizeA o a b) (costA t o a b)
-        ((split o.qty a.short b.long).charged true != 0) ∧
+        ((split o.qty a.short b.long).charged true != 0 ||
+          (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o a b))) ∧
       After t (pick b.long m.long.k m.short.k) m.pool b b' tb (sizeB o a b) (costB t o a b)
-        ((split o.qty a.short b.long).charged false != 0) ∧
+        ((split o.qty a.short b.long).charged false != 0 ||
+          (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))) ∧
       -- what one gets for the price
       ta.gets.toNat = (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat ∧
       tb.gets.toNat = (priceDiff t o.qty (pick o.price o.price t.mark)).toNat ∧
@@ -522,30 +526,45 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
   have unpA : (⟨a'.long, a'.short, a'.entryK, x.unpaid, a'.mm, a'.im, a'.lock⟩ : Position).unpaid = x.unpaid := rfl
   obtain ⟨qa1, qa2, qa3, qa4, qa5⟩ := after_ a a' x.cash freedA _ _ _ (pA.unpaid ▸ pA) sdA.1
   obtain ⟨qb1, qb2, qb3, qb4, qb5⟩ := after_ b b' y.cash freedB _ _ _ (pB.unpaid ▸ pB) sdB.1
+  obtain ⟨maxGap, h12, eG⟩ : ∃ g, (bpsFloor t.mark (t.imBps - t.mmBps)).eval = .ok g ∧
+      g.toNat = t.mark.toNat * (t.imBps - t.mmBps).toNat / BPS_DEN.toNat := by
+    have le := UInt64.le_iff_toNat_le.mp order
+    have d := sub_toNat le
+    obtain ⟨g, h⟩ := floor_works (a := t.mark) (b := t.imBps - t.mmBps) (d := LeanSVM.Verify.BPS_SCALE)
+      (by decide) (by
+        have := Nat.mul_le_mul mark (show (t.imBps - t.mmBps).toNat ≤ 10000 by omega)
+        rw [scale, show BPS_DEN.toNat = 10000 from rfl]
+        omega)
+    exact ⟨g, h, (bpsFloor_exact h).2.1⟩
+  have far : decide (maxGap < excess (pick o.price o.price t.mark) t.mark +
+      excess t.mark (pick o.price o.price t.mark)) = decide (Far t (pick o.price o.price t.mark)) := by
+    refine decide_eq_decide.mpr ?_
+    rw [UInt64.lt_iff_toNat_lt, gap_eq, eG]
+    rfl
+  have pays (gets pays : UInt64) (c : Int) (e : (pays.toNat : Int) - gets.toNat = c) :
+      decide (gets < pays) = decide (0 < c) :=
+    decide_eq_decide.mpr (by rw [UInt64.lt_iff_toNat_lt]; omega)
+  have needA := pays _ _ _ paid.buyer
+  have needB := pays _ _ _ paid.seller
   refine ⟨⟨⟨m.long.k, long', long'⟩, ⟨m.short.k, short', short'⟩, pool, openCount, money''.fees, money''.premium⟩,
-    a', ⟨debtA, freedA, money''.buyerGets, money''.buyerPays, s.charged true != 0⟩,
-    b', ⟨debtB, freedB, money''.sellerGets, money''.sellerPays, s.charged false != 0⟩, ?_, ?_, ?_, gB, gS, ?_⟩
-  · have c1 : (decide (0 < o.qty) && allowed o.mode o.qty a.short b.long) = true := by
+    a', ⟨debtA, freedA, money''.buyerGets, money''.buyerPays, s.charged true != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o a b))⟩,
+    b', ⟨debtB, freedB, money''.sellerGets, money''.sellerPays, s.charged false != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))⟩, ?_, ?_, ?_, gB, gS, ?_⟩
+  · unfold costA costB
+    rw [hs, ← needA, ← needB, ← far]
+    have c1 : (decide (0 < o.qty) && allowed o.mode o.qty a.short b.long) = true := by
       rw [mode, decide_eq_true some, Bool.true_and, allowed_iff]
       exact ⟨by decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
         fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
-    obtain ⟨maxGap, h12, eG⟩ : ∃ g, (bpsFloor t.mark (t.imBps - t.mmBps)).eval = .ok g ∧
-        g.toNat = t.mark.toNat * (t.imBps - t.mmBps).toNat / BPS_DEN.toNat := by
-      have le := UInt64.le_iff_toNat_le.mp order
-      have d := sub_toNat le
-      obtain ⟨g, h⟩ := floor_works (a := t.mark) (b := t.imBps - t.mmBps) (d := LeanSVM.Verify.BPS_SCALE)
-        (by decide) (by
-          have := Nat.mul_le_mul mark (show (t.imBps - t.mmBps).toNat ≤ 10000 by omega)
-          rw [scale, show BPS_DEN.toNat = 10000 from rfl]
-          omega)
-      exact ⟨g, h, (bpsFloor_exact h).2.1⟩
-    have c2 : (decide (s.closes = o.qty) || decide (excess (pick o.price o.price t.mark) t.mark +
-        excess t.mark (pick o.price o.price t.mark) ≤ maxGap)) = true := by
+    have c2 : (decide (s.closes = o.qty) || !decide (maxGap < excess (pick o.price o.price t.mark) t.mark +
+        excess t.mark (pick o.price o.price t.mark))) = true := by
       have h' := ok.near
       rw [hs] at h'
       rcases h' with h | h
       · rw [decide_eq_true h, Bool.true_or]
-      · rw [decide_eq_true (p := _ ≤ maxGap) (by rw [UInt64.le_iff_toNat_le, gap_eq, eG]; exact h), Bool.or_true]
+      · rw [far, decide_eq_false (show ¬ Far t (pick o.price o.price t.mark) from Nat.not_lt.mpr h), Bool.not_false,
+          Bool.or_true]
     have c3 : (decide (s.opens = 0) || t.active) = true := by
       have h' := ok.active
       rw [hs] at h'
@@ -553,21 +572,27 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
       · rw [decide_eq_true h, Bool.true_or]
       · rw [h, Bool.or_true]
     exact fill_of_parts s hs _ rfl h1 h2 c1 h12 c2 c3 h3 h4 h5 h6 limit h7 h8 h9 h10 h11
-  · exact ⟨⟨qa1, mA⟩, ⟨qa2, iA⟩, ⟨qa3, qa4⟩, dA, by dsimp only [asTrader]; omega, paid.buyer, rfl⟩
-  · exact ⟨⟨qb1, mB⟩, ⟨qb2, iB⟩, ⟨qb3, qb4⟩, dB, by dsimp only [asTrader]; omega, paid.seller, rfl⟩
+  · exact ⟨⟨qa1, mA⟩, ⟨qa2, iA⟩, ⟨qa3, qa4⟩, dA, by dsimp only [asTrader]; omega, paid.buyer,
+      congrArg (fun c => s.charged true != 0 || (decide (Far t (pick o.price o.price t.mark)) && decide (0 < c)))
+        (show costA t o a b = priceDiff t o.qty (pick o.price o.price t.mark) + feeOf t (s.charged true) by
+          unfold costA; rw [hs])⟩
+  · exact ⟨⟨qb1, mB⟩, ⟨qb2, iB⟩, ⟨qb3, qb4⟩, dB, by dsimp only [asTrader]; omega, paid.seller,
+      congrArg (fun c => s.charged false != 0 || (decide (Far t (pick o.price o.price t.mark)) && decide (0 < c)))
+        (show costB t o a b = -priceDiff t o.qty (pick o.price o.price t.mark) + feeOf t (s.charged false) by
+          unfold costB; rw [hs])⟩
   · dsimp only
     omega
 
 /-! ## The money checks -/
 
-/-- After his loss, `cost` and no gain, the trader has the margins of all his positions, the traded one at `size`
-    (`Affords` of the promise). -/
+/-- After his loss, `cost` and no gain, the trader has the maintenance margins of all his positions, the traded one at
+    `size`, and the initial margins too if `initial` (`Affords` of the promise). -/
 structure Pays (t : Terms) (k : UInt64) (m : Pool) (p : Purse) (x : Position) (size : UInt64) (cost : Int)
-    (credit : Nat) : Prop where
+    (credit : Nat) (initial : Prop) : Prop where
   /-- The locks of the other positions are full. -/
   others : p.allMm.toNat + x.lock.toNat = p.locked.toNat + x.mm.toNat
   mm : (lossOf k m (asTrader x) : Int) + cost + newMargin t size t.mmBps ≤ p.free.toNat + x.lock.toNat
-  im : (lossOf k m (asTrader x) : Int) + cost + newMargin t size t.imBps + p.allIm.toNat ≤
+  im : initial → (lossOf k m (asTrader x) : Int) + cost + newMargin t size t.imBps + p.allIm.toNat ≤
     p.free.toNat + p.locked.toNat + x.im.toNat + credit
 
 /-- The gains that the buyer and the seller have booked in this market. The seller is booked second. -/
@@ -584,18 +609,18 @@ def creditBefore (t : Terms) (m : Book) (a b : Position) (gain : Nat) : Nat :=
 
 /-- After such a fill the purse can be settled and passes the check. -/
 theorem purse_pays {t : Terms} {k size : UInt64} {m : Pool} {p : Purse} {x y : Position} {n : Tally} {cost : Int}
-    {adds young : Bool} {credit : UInt64} {bonus : Nat} (c : Contains p x) (r : After t k m x y n size cost adds)
+    {needs young : Bool} {credit : UInt64} {bonus : Nat} (c : Contains p x) (r : After t k m x y n size cost needs)
     -- what the check is given, is worth: at least `bonus` on top of what stays of this position's money
     (worth : x.lock.toNat + n.debt.toNat + bonus ≤ n.freed.toNat + y.lock.toNat + lossOf k m (asTrader x) +
       credit.toNat ∨ credit = Impl.Settle.most)
     (can : lossOf k m (asTrader x) ≤ p.free.toNat + x.lock.toNat)
     (money : p.free.toNat + p.locked.toNat + n.freed.toNat + y.lock.toNat + n.gets.toNat <
       2 ^ 64 + n.debt.toNat + x.lock.toNat)
-    (pays : adds = true ∨ 0 < cost → young = true ∧ Pays t k m p x size cost bonus) :
+    (pays : needs = true ∨ 0 < cost → young = true ∧ Pays t k m p x size cost bonus (needs = true)) :
     ∃ p1 p2, (p.add x y n).eval = .ok p1 ∧ p1.settled.eval = .ok p2 ∧
       ((topUp p2 y).1.check young credit).eval = .ok () := by
   obtain ⟨⟨c1, c2, c3⟩, ⟨c4, c5⟩, c6⟩ := c
-  obtain ⟨⟨m1, m2⟩, ⟨i1, i2⟩, ⟨l1, l2⟩, debt, kept, paid, hadds⟩ := r
+  obtain ⟨⟨m1, m2⟩, ⟨i1, i2⟩, ⟨l1, l2⟩, debt, kept, paid, hneeds⟩ := r
   have z : (0 : UInt64).toNat = 0 := rfl
   have b1 := n.debt.toNat_lt
   have b2 := n.freed.toNat_lt
@@ -614,7 +639,7 @@ theorem purse_pays {t : Terms} {k size : UInt64} {m : Pool} {p : Purse} {x y : P
   obtain ⟨f, k1, k2, k3, k4, k5, k6, k7, k8⟩ := (TradePurse.add_iff (x := ⟨x, y, n⟩) w).mp h1
   simp only [TradePurse.total_cons, TradePurse.total_nil, Nat.add_zero, List.mem_singleton, exists_eq_left, c6, z,
     Nat.zero_add, Bool.false_eq_true, false_or] at k1 k2 k3 k4 k5 k6 k7 k8
-  rw [hadds] at k8
+  rw [hneeds] at k8
   have f' := congrArg UInt64.toNat f
   have enough : p1.sum.pays.toNat ≤ p1.free.toNat - p1.sum.debt.toNat + p1.sum.freed.toNat + p1.sum.gets.toNat := by
     by_cases more : 0 < cost
@@ -646,16 +671,19 @@ theorem purse_pays {t : Terms} {k size : UInt64} {m : Pool} {p : Purse} {x y : P
   refine TradePurse.check_iff.mpr ⟨by dsimp only [topUp]; rw [q1]; omega, fun more => ?_⟩
   dsimp only [topUp] at more
   rw [q4] at more
-  have more : adds = true ∨ 0 < cost := by
+  have more : needs = true ∨ 0 < cost := by
     rcases more with a | a
     · exact .inl (k8.mp a)
     · exact .inr (by omega)
   obtain ⟨yes, ⟨a1, a2, a3⟩⟩ := pays more
-  refine ⟨yes, ?_, ?_⟩
+  refine ⟨yes, ?_, fun needs => ?_⟩
   · dsimp only [topUp]
     rw [q1, q2]
     exact UInt64.toNat_inj.mp (by omega)
-  · dsimp only [topUp]
+  · dsimp only [topUp] at needs
+    rw [q4] at needs
+    have a3 := a3 (k8.mp needs)
+    dsimp only [topUp]
     rw [q1, q3]
     have := p1.allIm.toNat_lt
     have top : Impl.Settle.most.toNat = 2 ^ 64 - 1 := rfl
@@ -665,7 +693,8 @@ theorem purse_pays {t : Terms} {k size : UInt64} {m : Pool} {p : Purse} {x y : P
       omega
 
 /-- **Every order that the market allows and both can afford works** (17): the fill and both checks succeed. Whoever
-    adds no contracts and pays nothing needs nothing but the money for his loss. -/
+    takes on no contracts and pays nothing needs nothing but the money for their loss; who only reduces and pays inside
+    the band needs maintenance margins, not initial ones. -/
 theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {m : Book}
     {a b : Position} {p q : Purse} (limits : InLimits t m) (ok : Allowed t o m a b) (sums : Sums t o m a b)
     (owed : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
@@ -676,13 +705,17 @@ theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64}
     -- both can pay their losses (`Ready`)
     (canA : lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a) ≤ p.free.toNat + a.lock.toNat)
     (canB : lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b) ≤ q.free.toNat + b.lock.toNat)
-    -- who adds contracts or pays has young prices and can afford it (`Affords`)
+    -- who opens, takes over or pays has young prices and can afford it (`Affords`)
     (payA : (split o.qty a.short b.long).charged true ≠ 0 ∨ 0 < costA t o a b →
       youngA = true ∧ Pays t (pick a.long m.long.k m.short.k) m.pool p a (sizeA o a b) (costA t o a b)
-        (otherA.toNat + creditBefore t m a b (buyerGain m a)))
+        (otherA.toNat + creditBefore t m a b (buyerGain m a))
+        ((split o.qty a.short b.long).charged true ≠ 0 ∨
+          Far t (pick o.price o.price t.mark) ∧ 0 < costA t o a b))
     (payB : (split o.qty a.short b.long).charged false ≠ 0 ∨ 0 < costB t o a b →
       youngB = true ∧ Pays t (pick b.long m.long.k m.short.k) m.pool q b (sizeB o a b) (costB t o a b)
-        (otherB.toNat + creditBefore t m a b (sellerGain m a b))) :
+        (otherB.toNat + creditBefore t m a b (sellerGain m a b))
+        ((split o.qty a.short b.long).charged false ≠ 0 ∨
+          Far t (pick o.price o.price t.mark) ∧ 0 < costB t o a b)) :
     ∃ r, (single t youngA youngB otherA otherB o m a b p q).eval = .ok r := by
   have lA := partsA.parts.1
   have lB := partsB.parts.1
@@ -777,19 +810,106 @@ theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64}
     rw [e]
     show _ = 2 ^ 64 - 1
     omega
+  have needs (taken : UInt64) (cost : Int) :
+      (taken != 0 || (decide (Far t (pick o.price o.price t.mark)) && decide (0 < cost))) = true ↔
+        taken ≠ 0 ∨ Far t (pick o.price o.price t.mark) ∧ 0 < cost := by
+    simp
   obtain ⟨p1, p2, j1, j2, j3⟩ := purse_pays (credit := Impl.Settle.plus otherA ca) partsA redA worthA canA (by
     by_cases h : 0 < -priceDiff t o.qty (pick o.price o.price t.mark)
     · have := payerB h
       unfold costB at this
       omega
-    · omega) (fun more => payA (more.imp_left fun h => by simpa using h))
+    · omega) (fun more => by
+      obtain ⟨yes, others, mm, im⟩ := payA (more.elim (fun h => ((needs _ _).mp h).imp_right (·.2)) .inr)
+      exact ⟨yes, others, mm, fun h => im ((needs _ _).mp h)⟩)
   obtain ⟨q1, q2, j4, j5, j6⟩ := purse_pays (credit := Impl.Settle.plus otherB cb) partsB redB worthB canB (by
     by_cases h : 0 < priceDiff t o.qty (pick o.price o.price t.mark)
     · have := payerA h
       unfold costA at this
       omega
-    · omega) (fun more => payB (more.imp_left fun h => by simpa using h))
+    · omega) (fun more => by
+      obtain ⟨yes, others, mm, im⟩ := payB (more.elim (fun h => ((needs _ _).mp h).imp_right (·.2)) .inr)
+      exact ⟨yes, others, mm, fun h => im ((needs _ _).mp h)⟩)
   simp only [single, Scalar.eval_ok_bind]
   exact ⟨_, _, whole, p1, j1, q1, j4, p2, j2, q2, j5, ca, hca, cb, hcb, (), j3, (), j6, rfl⟩
+
+/-! ## The band
+
+A trader who only reduces and pays inside the band is asked for maintenance margins, not for initial ones. This is why
+that is enough. -/
+
+/-- **Closing inside the band never makes the portfolio shorter of initial margin**: what it costs is at most the
+    initial margin that it frees, if the closed part is worth a maintenance margin of at least two millionths of a unit
+    of money. For a smaller close the rounding can cost up to two millionths more than it frees.
+
+    One exception is a premise: a position whose rest stays at the minimum margin `minMargin` frees less, at most once
+    (opening it again needs full initial margin). Sides that a liquidation has cut are not covered. -/
+theorem close_in_band {t : Terms} {size qty price : UInt64} (part : qty ≤ size)
+    (order : t.mmBps ≤ t.imBps) (bps : t.imBps.toNat ≤ 10000) (inside : ¬ Far t price)
+    (rest : size - qty = 0 ∨ t.minMargin.toNat ≤
+      ceilDiv (ceilDiv ((size - qty).toNat * t.mark.toNat) 1000000 * t.imBps.toNat) 10000) :
+    gap t qty price + newMargin t (size - qty) t.imBps ≤ newMargin t size t.imBps + 2 ∧
+    (20000 ≤ qty.toNat * t.mark.toNat / 1000000 * t.mmBps.toNat →
+      gap t qty price + newMargin t (size - qty) t.imBps ≤ newMargin t size t.imBps) := by
+  have le := UInt64.le_iff_toNat_le.mp part
+  have left := sub_toNat le
+  have mi := UInt64.le_iff_toNat_le.mp order
+  have im := sub_toNat mi
+  have near : (price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat) ≤
+      t.mark.toNat * (t.imBps.toNat - t.mmBps.toNat) / 10000 := by
+    have h := Nat.not_lt.mp inside
+    rwa [im] at h
+  have scale : POS_SCALE.toNat = 1000000 := rfl
+  have bscale : BPS_DEN.toNat = 10000 := rfl
+  unfold gap newMargin
+  rw [scale, bscale]
+  by_cases some : size = 0
+  · have zero : qty.toNat = 0 := by rw [some] at le; simpa using le
+    have z : size - qty = 0 := UInt64.toNat_inj.mp (by rw [left, some, zero]; rfl)
+    rw [z, some, zero]
+    simp [ceilDiv]
+  rw [ite_eq_right some]
+  generalize hF : qty.toNat * t.mark.toNat / 1000000 = F
+  -- the value of the rest is at least `F` below the value of everything
+  have value : ceilDiv ((size - qty).toNat * t.mark.toNat) 1000000 + F ≤
+      ceilDiv (size.toNat * t.mark.toNat) 1000000 := by
+    have split : size.toNat * t.mark.toNat = (size - qty).toNat * t.mark.toNat + qty.toNat * t.mark.toNat := by
+      rw [← Nat.add_mul, left, Nat.sub_add_cancel le]
+    unfold ceilDiv
+    omega
+  -- what the price costs, is at most the initial margin of `F`
+  have price_ : ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) 1000000 ≤
+      F * t.imBps.toNat / 10000 + 2 ∧ (20000 ≤ F * t.mmBps.toNat →
+      ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) 1000000 ≤
+        F * t.imBps.toNat / 10000) := by
+    have a : (price.toNat - t.mark.toNat + (t.mark.toNat - price.toNat)) * 10000 ≤
+        t.mark.toNat * (t.imBps.toNat - t.mmBps.toNat) :=
+      (Nat.le_div_iff_mul_le (by decide)).mp near
+    have b := Nat.mul_le_mul_left qty.toNat a
+    rw [← Nat.mul_assoc, ← Nat.mul_assoc] at b
+    have c : qty.toNat * t.mark.toNat ≤ F * 1000000 + 999999 := by omega
+    have d := Nat.mul_le_mul_right (t.imBps.toNat - t.mmBps.toNat) c
+    have e : F * t.mmBps.toNat ≤ F * t.imBps.toNat := Nat.mul_le_mul_left F mi
+    rw [Nat.add_mul, Nat.mul_right_comm F 1000000, Nat.mul_sub F] at d
+    unfold ceilDiv
+    exact ⟨by omega, fun _ => by omega⟩
+  generalize ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) 1000000 = cost
+    at price_ ⊢
+  have after : ceilDiv (ceilDiv ((size - qty).toNat * t.mark.toNat) 1000000 * t.imBps.toNat) 10000 +
+      F * t.imBps.toNat / 10000 ≤ ceilDiv (ceilDiv (size.toNat * t.mark.toNat) 1000000 * t.imBps.toNat) 10000 := by
+    have h := Nat.mul_le_mul_right t.imBps.toNat value
+    rw [Nat.add_mul] at h
+    unfold ceilDiv at h ⊢
+    omega
+  split
+  · rename_i gone
+    rw [gone] at after
+    simp only [UInt64.toNat_zero, Nat.zero_mul] at after
+    exact ⟨by omega, fun dust => by have := price_.2 dust; omega⟩
+  · rename_i stays
+    rcases rest with gone | above
+    · exact absurd gone stays
+    · rw [Nat.max_eq_right above]
+      exact ⟨by omega, fun dust => by have := price_.2 dust; omega⟩
 
 end Percolator.Core.Proofs.TradeAffords

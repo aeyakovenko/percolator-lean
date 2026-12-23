@@ -50,7 +50,7 @@ structure Summed (p : Purse) (l : List Fill) (r : Purse) : Prop where
   freed : r.sum.freed.toNat = p.sum.freed.toNat + total l (·.tally.freed)
   gets : r.sum.gets.toNat = p.sum.gets.toNat + total l (·.tally.gets)
   pays : r.sum.pays.toNat = p.sum.pays.toNat + total l (·.tally.pays)
-  adds : r.sum.adds = true ↔ p.sum.adds = true ∨ ∃ x ∈ l, x.tally.adds = true
+  needs : r.sum.needsInitial = true ↔ p.sum.needsInitial = true ∨ ∃ x ∈ l, x.tally.needsInitial = true
 
 theorem add_iff {p r : Purse} {x : Fill} (w : Within p [x]) :
     (p.add x.old x.new x.tally).eval = .ok r ↔ Summed p [x] r := by
@@ -77,7 +77,7 @@ theorem add_iff {p r : Purse} {x : Fill} (w : Within p [x]) :
       <;> omega
   · rintro ⟨f, h1, h2, h3, h4, h5, h6, h7, h8⟩
     simp only [total_cons, total_nil, Nat.add_zero, List.mem_singleton, exists_eq_left] at h1 h2 h3 h4 h5 h6 h7 h8
-    obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, adds⟩⟩ := r
+    obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, needs⟩⟩ := r
     dsimp only at f h1 h2 h3 h4 h5 h6 h7 h8
     have b4 := debt.toNat_lt
     have b5 := freed.toNat_lt
@@ -110,7 +110,7 @@ theorem addAll_iff {p r : Purse} {l : List Fill} (w : Within p l) : (addAll p l)
     · rintro ⟨f, h1, h2, h3, h4, h5, h6, h7, h8⟩
       simp only [total_nil, Nat.add_zero] at h1 h2 h3 h4 h5 h6 h7
       simp only [List.not_mem_nil, false_and, exists_false, or_false] at h8
-      obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, adds⟩⟩ := r
+      obtain ⟨free, locked, allMm, allIm, ⟨debt, freed, gets, pays, needs⟩⟩ := r
       obtain ⟨free', locked', allMm', allIm', ⟨debt', freed', gets', pays', adds'⟩⟩ := p
       simp only [UInt64.toNat_inj] at f h1 h2 h3 h4 h5 h6 h7 h8
       rw [← Bool.eq_iff_iff] at h8
@@ -159,7 +159,7 @@ theorem addAll_iff {p r : Purse} {l : List Fill} (w : Within p l) : (addAll p l)
         allIm := .ofNat (p.allIm.toNat - x.old.im.toNat + x.new.im.toNat)
         sum := ⟨.ofNat (p.sum.debt.toNat + x.tally.debt.toNat), .ofNat (p.sum.freed.toNat + x.tally.freed.toNat),
           .ofNat (p.sum.gets.toNat + x.tally.gets.toNat), .ofNat (p.sum.pays.toNat + x.tally.pays.toNat),
-          p.sum.adds || x.tally.adds⟩ }
+          p.sum.needsInitial || x.tally.needsInitial⟩ }
       have s : Summed p [x] q := by
         constructor <;> simp only [q, total_cons, total_nil, Nat.add_zero, List.mem_singleton, exists_eq_left,
           Bool.or_eq_true]
@@ -262,17 +262,17 @@ theorem topAll_ok {p : Purse} {l : List Position} (short : ∀ x ∈ l, x.lock �
         obtain ⟨k1, k2, k3, k4⟩ := g5 i (Nat.lt_of_succ_lt_succ h) (Nat.lt_of_succ_lt_succ h')
         exact ⟨k1, k2, k3, fun _ => k4 (by omega)⟩
 
-/-- **Not short**: every lock is full, and all money, with the `credit` for unpaid gains, covers the initial margin of
-    all positions. -/
+/-- **Not short**: every maintenance lock is full, and for who needs initial margin all money, with the `credit` for
+    unpaid gains, covers the initial margin of all positions. -/
 def NotShort (p : Purse) (credit : Nat) : Prop :=
-  p.locked = p.allMm ∧ p.allIm.toNat ≤ p.free.toNat + p.locked.toNat + credit
+  p.locked = p.allMm ∧ (p.sum.needsInitial = true → p.allIm.toNat ≤ p.free.toNat + p.locked.toNat + credit)
 
 /-- **At the mark one can always get out; for everything else the whole portfolio must be priced and not short** (9). -/
 theorem check_iff {p : Purse} {young : Bool} {credit : UInt64} : (p.check young credit).eval = .ok () ↔
     p.free.toNat + p.locked.toNat < 2 ^ 64 ∧
-    (p.sum.adds = true ∨ p.sum.gets.toNat < p.sum.pays.toNat → young = true ∧ NotShort p credit.toNat) := by
-  have free : (!(p.sum.adds || decide (p.sum.gets < p.sum.pays))) = true ↔
-      ¬(p.sum.adds = true ∨ p.sum.gets.toNat < p.sum.pays.toNat) := by
+    (p.sum.needsInitial = true ∨ p.sum.gets.toNat < p.sum.pays.toNat → young = true ∧ NotShort p credit.toNat) := by
+  have free : (!(p.sum.needsInitial || decide (p.sum.gets < p.sum.pays))) = true ↔
+      ¬(p.sum.needsInitial = true ∨ p.sum.gets.toNat < p.sum.pays.toNat) := by
     rw [Bool.not_eq_true', ← Bool.not_eq_true, Bool.or_eq_true, decide_eq_true_eq, UInt64.lt_iff_toNat_lt]
   simp only [Purse.check, Scalar.eval_ok_bind, Scalar.eval_ok_require, NotShort]
   constructor
@@ -281,17 +281,25 @@ theorem check_iff {p : Purse} {young : Bool} {credit : UInt64} : (p.check young 
     rw [Bool.or_eq_true, free] at h2 h3
     refine ⟨l, fun more => ⟨h2.resolve_left (absurd more), ?_⟩⟩
     have h := h3.resolve_left (absurd more)
-    rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-      Proofs.Settle.excess_toNat, e] at h
-    exact ⟨h.1, by omega⟩
+    rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨h.1, fun need => ?_⟩
+    have := h.2
+    rw [need, Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+      Proofs.Settle.excess_toNat, e] at this
+    omega
   · rintro ⟨l, h⟩
     refine ⟨_, (checkedAdd_eval_ok_iff ..).mpr ⟨l, rfl, add_toNat l⟩, (), ?_, ?_⟩
     · rw [Bool.or_eq_true, free]
       exact (Classical.em _).symm.imp_right fun more => (h more).1
-    · rw [Bool.or_eq_true, free, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-        Proofs.Settle.excess_toNat, add_toNat l]
+    · rw [Bool.or_eq_true, free, Bool.and_eq_true, decide_eq_true_eq]
       refine (Classical.em _).symm.imp_right fun more => ?_
-      have := (h more).2
-      exact ⟨this.1, by have := this.2; omega⟩
+      have short := (h more).2
+      refine ⟨short.1, ?_⟩
+      cases need : p.sum.needsInitial
+      · rfl
+      · have := short.2 need
+        rw [Bool.not_true, Bool.false_or, decide_eq_true_eq, UInt64.le_iff_toNat_le, Proofs.Settle.excess_toNat,
+          add_toNat l]
+        omega
 
 end Percolator.Core.Proofs.TradePurse

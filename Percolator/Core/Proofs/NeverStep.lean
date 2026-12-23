@@ -139,17 +139,18 @@ theorem paid_token {pid dex vault k src dst auth mint : Pubkey} {sg : List Pubke
     omega
 
 /-- Ops 6, 8 and 24. -/
-theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok)
-    (funded : FundedTransfer d.source.old d.vault.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.PayIn.onlyIf.1 kind d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, takes, signed, vaultIs, -, -, -, -, -, room⟩ := allowed
   obtain ⟨got, data, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
   obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
   obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind d ok
-  have moved := d.transferredFunded ok moves funded
+  have moved := moves
   by_cases goal : k = d.goal.key
   · subst goal
+    rw [← d.after_survivor ok (show (d.after.acctOrEmpty d.goal.key).lamports ≠ 0 by cases kind <;> exact after.1.1)]
     cases kind with
     | portfolio =>
       refine .portfolio takes.1 after.1 takes.2 ?_
@@ -198,19 +199,20 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
   by_cases vault : k = d.vault.key
   · subst vault
     exact paid_token moved (.inr rfl) (fun same => absurd same source)
-  exact .same (d.after_of_onlyChanges ok only (by simp [goal, source, vault]))
+  exact .same (only k (by simp [goal, source, vault]))
 
 /-- Ops 9 and 25. -/
-theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok)
-    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.PotPayout.onlyIf.1 pot d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, key, signed, named, vaultIs, -⟩ := allowed
   obtain ⟨moneyAfter, data, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
-  have moved := d.transferredFunded ok (Audit.PotPayout.tokensArrive pot d ok).2.2 funded
+  have moved := (Audit.PotPayout.tokensArrive pot d ok).2.2
   by_cases mkt : k = d.mkt.key
   · subst mkt
+    rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
     have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [moneyAfter]
@@ -235,19 +237,20 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
   by_cases dest : k = d.dest.key
   · subst dest
     exact paid_token moved (.inr rfl) (fun same => absurd same vault)
-  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+  exact .same (only k (by simp [mkt, vault, dest]))
 
 /-- Op 21. -/
-theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok)
-    (funded : FundedTransfer d.vault.old d.dest.old d.amount) : Kept d.pid d.dex.key d.sg d.c d.after := by
+theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok) :
+    Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
   have allowed := Audit.ClaimReward.onlyIf.1 d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, -, -, -, vaultIs, -⟩ := allowed
   obtain ⟨moneyAfter, data, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
   obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-  have moved := d.transferredFunded ok (Audit.ClaimReward.tokensArrive d ok).2.2 funded
+  have moved := (Audit.ClaimReward.tokensArrive d ok).2.2
   by_cases mkt : k = d.mkt.key
   · subst mkt
+    rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
     have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [moneyAfter]
@@ -263,7 +266,7 @@ theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok)
   by_cases dest : k = d.dest.key
   · subst dest
     exact paid_token moved (.inr rfl) (fun same => absurd same vault)
-  exact .same (d.after_of_onlyChanges ok only (by simp [mkt, vault, dest]))
+  exact .same (only k (by simp [mkt, vault, dest]))
 
 /-- Op 14. -/
 theorem windDown_kept (d : Audit.Cranks.WindDown) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
