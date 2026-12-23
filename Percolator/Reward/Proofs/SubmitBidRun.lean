@@ -154,7 +154,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       exact run)
   have called : RanCalling (Handler.entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas
       d.sg d.ix d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
+    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
       unlinked_nil, run, after, rfl⟩
   have long : 9 ≤ d.ix.size := by
     obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from (fun _ => submitBid) bid_safe bid_bounded d.fits hSt rfl rfl
