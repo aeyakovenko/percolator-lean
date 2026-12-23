@@ -1,4 +1,3 @@
-import Percolator.Audit.ProgramInstancesOracle
 import Percolator.Governance.Proofs.GovernanceNV
 import LeanSVM.Verify.Hygiene
 import LeanSVM.Verify.ProgramTrace
@@ -9,7 +8,7 @@ import LeanSVM.Verify.LinkedCpiAuto
 # Percolator.Audit.ProgramInstances
 
 `ProgramContract` over the real `Percolator.GovernanceModule.dispatch`, for one realm (`realm`,
-`vault`, escrow authority `auth`). The EWMA oracle instance is in `ProgramInstancesOracle`.
+`vault`, escrow authority `auth`). What the EWMA oracle keeps over a history is `EwmaLatch`.
 - `Inv`: `RealmEscrowSolvent` (vault SPL balance covers the sum of live vote escrows) and
   `VaultNoCloseAuth`.
 - `Post`: a live escrow whose owner did not sign keeps its owner and bytes (owner-only frame).
