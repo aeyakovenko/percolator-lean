@@ -5,7 +5,7 @@ defaultTargets = ["Percolator"]
 [[require]]
 name = "lean-svm"
 git = "https://github.com/aeyakovenko/lean-svm.git"
-rev = "b235c69b3359414ac408eecc217d630ed10cfce1"
+rev = "cadcafbb53a0ac88db39d5a6751d658e1ca4236d"
 
 [[lean_lib]]
 name = "Percolator"
