@@ -58,6 +58,15 @@ def UpdateExactlyWhenAllowed : Prop := Update.ExactlyThisManyAccounts ∧ ∀ d 
 def UpdateEffect : Prop := ∀ d : Update, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
+/-- After an update the quote has no settings of its own left to refuse: the fill limit is above 0, the half-spread
+at most 100% and no quote can overflow. The list of markets is as it was. (A paused context refuses; the owner chose
+that.) -/
+def UpdateLeavesQuotable : Prop := ∀ d : Update, d.ok →
+  let new := view d.context.new.data
+  0 < new.maxFillQty ∧ new.halfSpreadBps ≤ BPS_DEN ∧
+    new.maxFillQty.toNat * new.impactBps.toNat + new.halfSpreadBps.toNat < 2 ^ 64 ∧
+    new.allowedCount = (view d.context.old.data).allowedCount
+
 /-- There is an update that works. -/
 def UpdateWorks : Prop := ∃ d : Update, d.ok
 

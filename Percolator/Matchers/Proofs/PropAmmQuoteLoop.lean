@@ -247,7 +247,7 @@ theorem apply_reads (t : ByteArray) (size : t.size = 272) (r : Nat → UInt64 ×
           omega
         have price := congrArg Percolator.LimitBook.Quote.price written
         have qty := congrArg Percolator.LimitBook.Quote.qty written
-        simp only [Percolator.LimitBook.Quote.readBytesAt, UInt64.add_zero, first, eight] at price qty
+        simp only [Percolator.LimitBook.Quote.readBytesAt, first, eight] at price qty
         exact ⟨price, qty⟩
       · have old := stored j (by omega)
         have miss : ∀ off, off + 8 ≤ 16 + 16 * n →

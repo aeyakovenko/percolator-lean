@@ -251,6 +251,14 @@ theorem works : Audit.UpdateWorks :=
       by decide +kernel, by decide +kernel⟩, .head _, by decide +kernel, by decide +kernel, by decide +kernel,
       by decide +kernel⟩)⟩
 
+theorem updateLeavesQuotable : Audit.UpdateLeavesQuotable := by
+  intro d ok
+  obtain ⟨allowed, effect, -⟩ := update_both d ok
+  obtain ⟨-, -, -, -, -, -, -, -, half, -, fill, fits⟩ := allowed
+  dsimp only
+  rw [effect.2.1]
+  exact ⟨fill, half, fits, rfl⟩
+
 end Percolator.PropAmm.Proofs
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.PropAmm.Proofs."
