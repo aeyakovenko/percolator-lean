@@ -20,6 +20,8 @@ open Percolator Percolator.Oracle Percolator.OracleAdapter
 open LeanSVM.Verify.FrameAuto
 open Percolator.Oracles.Audit.AdapterInit
 
+svm_record_theorems Percolator.Oracle.Rec.Adapter
+
 /-! ### The handler -/
 
 variable {n : Nat} {adp percProg mkt : Fin n} {read : Query (Fin n) 109 AdapterSetup}
@@ -250,5 +252,341 @@ theorem init_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
       rwa [size] at this)
     simp only [ite_eq_right long, SolanaM.require, decide_eq_false le, Bool.false_eq_true, ↓reduceIte,
       Bind.bind, SolanaM.bind, SolanaM.fail]
+
+/-! ### What a successful Init checked and wrote -/
+
+theorem nonZero_iff (k : Pubkey) : nonZero k = true ↔ k ≠ default := by
+  obtain ⟨a, b, c, e⟩ := k
+  have d : (default : Pubkey) = ⟨0, 0, 0, 0⟩ := rfl
+  rw [d]
+  simp only [nonZero, bne_iff_ne, ne_eq, UInt64.or_eq_zero_iff, Pubkey.mk.injEq, and_assoc]
+
+/-- The quote side, as the handler read it and as the call shows it. -/
+def QuoteSide (d : Init) (s : AdapterSetup) : Prop :=
+  if d.args.hasQuote = 1 then
+    ∃ q, d.quote = some q ∧ q.old.lamports ≠ 0 ∧ s.quoteFeed = q.key ∧ s.quoteFeedOwner = q.old.owner ∧
+      s.quoteFeedId = byteArrayReadPubkey d.ix 60
+  else s.quoteFeed = default ∧ s.quoteFeedOwner = default ∧ s.quoteFeedId = default
+
+/-- Everything a successful Init established, for either number of accounts. -/
+structure Ran (d : Init) (s : AdapterSetup) (bump : UInt8) : Prop where
+  allowed : d.Allowed
+  canonical : CanonicalBump (seeds d.adapter.key) d.pid d.authority.key bump
+  record : newAdapter s bump = d.record bump
+  wrote : Wrote d.c d.committed d.pid [(d.adapter.key, (Rec.Adapter.init (newAdapter s bump)).words)]
+  calls : d.calls = []
+
+theorem record_eq (d : Init) (s : AdapterSetup) (bump : UInt8) (hasQuote : Bool)
+    (which : hasQuote = decide (d.args.hasQuote = 1))
+    (checked : Checked d.inputs 1 2 3 4 hasQuote s) (side : QuoteSide d s) :
+    newAdapter s bump = d.record bump := by
+  have data : d.inputs.ix = d.ix := rfl
+  have flags : s.flags = flagsOf d.args := by
+    rw [checked.flags, data]
+    unfold flagsOf
+    have feed : nonZero s.feedId = true ↔ d.args.feedId ≠ default := by
+      rw [checked.feedId, data]
+      exact nonZero_iff _
+    have quote : nonZero s.quoteFeedId = true ↔ d.args.hasQuote = 1 ∧ d.args.quoteFeedId ≠ default := by
+      unfold QuoteSide at side
+      split at side
+      · rename_i h
+        obtain ⟨_, _, _, _, _, id⟩ := side
+        rw [id, nonZero_iff]
+        exact ⟨fun n => ⟨h, n⟩, fun n => n.2⟩
+      · rename_i h
+        rw [side.2.2, nonZero_iff]
+        exact ⟨fun n => absurd rfl n, fun n => absurd n.1 h⟩
+    have q : (hasQuote = true) = (d.args.hasQuote = 1) := by rw [which, decide_eq_true_eq]
+    have hyb : (byteArrayRead d.ix 92 != 0) = true ↔ d.args.hybrid ≠ 0 := bne_iff_ne
+    simp only [q, feed, quote, hyb]
+  have quoteFields : s.quoteFeed = (d.quote.map (·.key)).getD default ∧
+      s.quoteFeedOwner = (d.quote.map (·.old.owner)).getD default ∧
+      s.quoteFeedId = if d.args.hasQuote = 1 then d.args.quoteFeedId else default := by
+    unfold QuoteSide at side
+    split at side
+    · rename_i h
+      obtain ⟨q, have_, _, a, b, c⟩ := side
+      rw [have_, ite_eq_left h]
+      exact ⟨a, b, c⟩
+    · rename_i h
+      have none_ : d.quote = none := by unfold Init.quote; rw [ite_eq_right h]
+      rw [none_, ite_eq_right h]
+      exact side
+  unfold newAdapter Init.record
+  simp only [flags, quoteFields.1, quoteFields.2.1, quoteFields.2.2, checked.authority, checked.percProg,
+    checked.market, checked.feedAccount, checked.feedOwner, checked.feedType.1, checked.quoteFeedType.1,
+    checked.maxFeedAge.1, checked.maxConfBps.1, checked.fundingBps.1, checked.feedId, checked.alpha.1,
+    checked.maxDev.1]
+  rfl
+
+/-- The two handlers, given what they checked. -/
+theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
+    (which : hasQuote = decide (d.args.hasQuote = 1)) (byte : d.args.hasQuote ≤ 1)
+    (count : d.metas.length = 5 + (if d.args.hasQuote = 1 then 1 else 0)) (distinct : d.Distinct)
+    (checked : Checked d.inputs 1 2 3 4 hasQuote s) (side : QuoteSide d s)
+    (signed : d.adapter.signed ∧ d.adapter.writable)
+    (fresh : IsRecord d.adapter.old d.pid Percolator.Oracle.Rec.Adapter.size 0)
+    (market : IsRecord d.market.old d.core.key Percolator.Core.Rec.Market.size Percolator.MAGIC_MARKET)
+    (authority : AtCanonical (seeds d.adapter.key) d.pid d.authority.key) : d.Allowed := by
+  have data : d.inputs.ix = d.ix := rfl
+  have q : (hasQuote = true) = (d.args.hasQuote = 1) := by rw [which, decide_eq_true_eq]
+  have len : d.ix.size = 109 := by
+    have h := congrArg UInt64.toNat checked.length
+    rw [data] at h
+    exact (CommitCoverage.fullBundle (progId := d.pid) d.fits).ixSlice_len_toNat.symm.trans h
+  refine
+    { accounts := ⟨count, distinct⟩, length := len, signed, fresh, authority, market,
+      named := checked.named, feed := checked.feedAlive, args := ?_, quote := ?_ }
+  · refine
+      { quoteByte := byte, feed := ?_, quoteFeed := ?_, age := ?_, conf := ?_, funding := ?_,
+        hybridByte := checked.hybrid, alpha := ?_, deviation := ?_, noAverage := ?_ }
+    · have h := checked.feedType
+      rw [show d.args.feedType = s.feedType from h.1.symm]
+      exact h.2
+    · have h := checked.quoteFeedType
+      simp only [q] at h
+      rw [show d.args.quoteFeedType = s.quoteFeedType from h.1.symm]
+      exact h.2
+    · have h := checked.maxFeedAge
+      rw [show d.args.maxFeedAge = s.maxFeedAge from h.1.symm]
+      exact h.2
+    · have h := checked.maxConfBps
+      rw [show d.args.maxConfBps = s.maxConfBps from h.1.symm]
+      exact h.2
+    · have h := checked.fundingBps
+      rw [show d.args.fundingBps = s.fundingBps from h.1.symm]
+      exact h.2
+    · have h := checked.alpha
+      rw [show d.args.alphaBps = s.alpha from h.1.symm]
+      exact h.2
+    · have h := checked.maxDev
+      rw [show d.args.maxDevBps = s.maxDev from h.1.symm]
+      exact h.2
+    · intro a0 h0
+      have h := checked.noAverage
+      rw [checked.alpha.1, checked.maxDev.1] at h
+      exact h a0 h0
+  · intro h
+    unfold QuoteSide at side
+    rw [ite_eq_left h] at side
+    obtain ⟨x, have_, live, _⟩ := side
+    exact ⟨x, have_, live⟩
+
+theorem canonical_of {m : Nat} (d : Init) (check : PdaCheck (Fin m)) (x : Query.Inputs (Fin m))
+    (flat : check.flatBytes x = seeds d.adapter.key) (prog : check.prog.get x = d.pid)
+    (acct : x.key check.account = d.authority.key) (address : check.matchesPda x = true) :
+    CanonicalBump (seeds d.adapter.key) d.pid d.authority.key (check.bump x) := by
+  have found := (check.matchesPda_iff x).mp address
+  unfold PdaSeeds.canonical at found
+  rw [flat, prog, acct] at found
+  exact found
+
+theorem size_of_exact (d : Init) (i : Nat) (listed : i < d.metas.length) {w : UInt64}
+    (exact_ : UInt64.ofNat (d.c.acctOrEmpty (d.metas[i]).key).data.size = w) :
+    (d.c.acctOrEmpty (d.metas[i]).key).data.size = w.toNat := by
+  have small : (d.c.acctOrEmpty (d.metas[i]).key).data.size < 2 ^ 64 := by
+    have bound := d.fits.2.1 (d.metas[i]) (List.getElem_mem _)
+    change (d.c.acctOrEmpty (d.metas[i]).key).data.size < _
+    omega
+  rw [← exact_, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+
+theorem nodup_of (metas : List TxAccMeta) {m : Nat} (count : metas.length = m)
+    (apart : ∀ i j : Fin m, i ≠ j →
+      (metas[i.val]'(count ▸ i.isLt)).key ≠ (metas[j.val]'(count ▸ j.isLt)).key) :
+    (metas.map (·.key)).Nodup := by
+  refine List.pairwise_iff_getElem.mpr fun i j hi hj less same => ?_
+  rw [List.length_map] at hi hj
+  refine apart ⟨i, count ▸ hi⟩ ⟨j, count ▸ hj⟩ (fun e => Nat.ne_of_lt less (Fin.mk.inj e)) ?_
+  rw [List.getElem_map, List.getElem_map] at same
+  exact same
+
+/-- One of the two handlers succeeded: what follows. -/
+theorem of_handler {m : Nat} (d : Init) (check : PdaGate (Fin m))
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 109 AdapterSetup Unit)
+    {dupErr : UInt64} {owned : check.seeds.prog = .program}
+    (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
+    (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
+    (quiet : ∀ signer v new p, (h signer d.c.slot).after v d.c.slot new p = Pure.pure ())
+    (ran : RanCalling (CheckedDispatch.exactly m (Handler.entryPda check h dupErr owned))
+      d.c d.metas d.sg d.ix d.pid d.committed d.calls)
+    (fits : m < 2 ^ 64) :
+    ∃ count : d.metas.length = m,
+      let x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex m (Nat.le_of_eq count.symm)) m
+      let g := h (check.signer x) d.c.slot
+      ∃ s, Saw x d.c d.metas d.sg d.ix d.pid ∧ check.matchesPda x = true ∧ (∀ p ∈ g.specs, p.2.Sat x p.1) ∧
+        g.read.eval x = .ok s ∧ d.Distinct ∧ d.calls = [] ∧
+        Wrote d.c d.committed d.pid (List.ofFn fun i => (x.key (g.targets i), (g.fields i s d.c.slot ()).words)) := by
+  obtain ⟨count, ran⟩ := RanCalling.exactly d.fits ran fits
+  obtain ⟨_, v, _, b, _, _, _, _, _, read', _, _, slots, _⟩ := Handler.ran_pda h safe bound d.fits ran fits
+  obtain ⟨_, s, _, saw, address, sat, read, _, _, noCalls, wrote⟩ :=
+    Handler.ran_pda_no_call h safe bound quiet d.fits ran fits
+  refine ⟨count, s, saw, address, sat, read, ?_, noCalls, wrote⟩
+  refine nodup_of d.metas count fun i j ne same => ne ?_
+  have ni := (slots i).1
+  have nj := (slots j).1
+  exact Fin.ext (txAccSpecs_nonDup_unique d.c d.metas d.sg (prefixIndex m (Nat.le_of_eq count.symm) i).isLt
+    (prefixIndex m (Nat.le_of_eq count.symm) j).isLt (b.hNonDup _ ni) (b.hNonDup _ nj) same)
+
+/-- What the two account specs say. -/
+structure Accounts {n : Nat} (x : Query.Inputs (Fin n)) (adp percProg mkt : Fin n) : Prop where
+  signed : x.signer adp = true
+  writable : x.writable adp = true
+  owned : (x.acct adp).owner = x.pid
+  live : (x.acct adp).lamports ≠ 0
+  size : UInt64.ofNat (x.acct adp).data.size = Rec.Adapter.size
+  tag : byteArrayReadU32 (x.acct adp).data 0 = 0
+  marketOwner : (x.acct mkt).owner = x.key percProg
+  marketLive : (x.acct mkt).lamports ≠ 0
+  marketSize : UInt64.ofNat (x.acct mkt).data.size = MktOff.size
+  marketTag : byteArrayReadU32 (x.acct mkt).data MktOff.magic.toNat = MAGIC_MARKET
+
+theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {adp percProg mkt : Fin n}
+    {read : Query (Fin n) 109 AdapterSetup} {signer : PdaSigner (Fin n)}
+    (sat : ∀ p ∈ (initHandler adp percProg mkt read signer).specs, p.2.Sat x p.1) :
+    Accounts x adp percProg mkt := by
+  have a : (freshAdapter (ι := Fin n)).Sat x adp := sat _ (List.Mem.head _)
+  have m := sat _ (List.Mem.tail _ (List.Mem.head _))
+  have live : (x.acct adp).lamports ≠ 0 := a.lamports (by rfl)
+  have marketLive : (x.acct mkt).lamports ≠ 0 := m.lamports (by rfl)
+  exact ⟨a.signer rfl, a.writable rfl, a.owner, live,
+    (a.exactSize AdrOff.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
+    m.exactSize MktOff.size rfl, m.tag MktOff.magic MAGIC_MARKET rfl⟩
+
+theorem plainSafe {slot : UInt64} (signer : PdaSigner (Fin 5)) : (initPlain signer slot).toUpdateN.Safe :=
+  safe
+
+theorem quoteSafe {slot : UInt64} (signer : PdaSigner (Fin 6)) : (initQuote signer slot).toUpdateN.Safe :=
+  safe
+
+theorem plainBounded {slot : UInt64} (signer : PdaSigner (Fin 5)) : (initPlain signer slot).toUpdateN.Bounded :=
+  bounded fun x long size => setup_bounded (fun _ _ => trivial) x long size
+
+theorem quoteBounded {slot : UInt64} (signer : PdaSigner (Fin 6)) : (initQuote signer slot).toUpdateN.Bounded :=
+  bounded fun x long size => setup_bounded (fun x _ => pins_bounded x) x long size
+
+/-- The handler that the second byte chooses ran. -/
+theorem chosen (d : Init) (ok : d.ok) :
+    (d.args.hasQuote = 0 ∧ RanCalling initAdapterPlain d.c d.metas d.sg d.ix d.pid d.committed d.calls) ∨
+    (d.args.hasQuote = 1 ∧ RanCalling initAdapterQuote d.c d.metas d.sg d.ix d.pid d.committed d.calls) := by
+  obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
+    after, recorded⟩ := d.ran_routed routed ok
+  rw [init_run d.fits same] at done
+  split at done
+  rotate_left
+  · exact nomatch done
+  simp only [CheckedDispatch.selectOp] at done
+  split at done
+  · rename_i byte
+    exact .inl ⟨show byteArrayRead d.ix 1 = 0 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+      policy, unlinked, done, after, recorded⟩
+  split at done
+  · rename_i byte
+    exact .inr ⟨show byteArrayRead d.ix 1 = 1 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+      policy, unlinked, done, after, recorded⟩
+  · exact nomatch done
+
+theorem ran (d : Init) (ok : d.ok) : ∃ s bump, Ran d s bump := by
+  rcases chosen d ok with ⟨byte, run⟩ | ⟨byte, run⟩
+  · rw [plain_eq] at run
+    have which : false = decide (d.args.hasQuote = 1) := by rw [byte]; rfl
+    obtain ⟨count, s, saw, address, sat, read, distinct, calls, wrote⟩ :=
+      of_handler d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) run (by decide)
+    obtain ⟨q, hq, checked, a, b, c⟩ := setup_ok read
+    cases Except.ok.inj hq
+    have checked' : Checked d.inputs 1 2 3 4 false s := { checked with }
+    have side : QuoteSide d s := by
+      unfold QuoteSide
+      rw [byte]
+      exact ⟨a, b, c⟩
+    have acc := accounts_of sat
+    have found := canonical_of d plainAuthority _ (by
+      simp only [PdaSeeds.flatBytes, PdaSeedItem.bytes, plainAuthority, Query.Key.get, List.append_nil, seeds]
+      rfl) saw.program rfl address
+    refine ⟨s, _, ?_, found, record_eq d s _ false which checked' side, wrote, calls⟩
+    refine allowed_of d s false which (by rw [byte]; decide) (by rw [byte]; exact count) distinct checked' side
+      ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩
+    · change d.adapter.key ∈ d.sg
+      exact of_decide_eq_true ((saw.signer 0).symm.trans acc.signed)
+    · exact (saw.writable 0).symm.trans acc.writable
+    · exact ⟨acc.live, acc.owned.trans saw.program, size_of_exact d 0 (by omega) acc.size, acc.tag⟩
+    · exact ⟨acc.marketLive, acc.marketOwner, size_of_exact d 3 (by omega) acc.marketSize, acc.marketTag⟩
+  · rw [quote_eq] at run
+    have which : true = decide (d.args.hasQuote = 1) := by rw [byte]; rfl
+    obtain ⟨count, s, saw, address, sat, read, distinct, calls, wrote⟩ :=
+      of_handler d quoteAuthority.gate initQuote quoteSafe quoteBounded (fun _ _ _ _ => rfl) run (by decide)
+    obtain ⟨q, hq, checked, a, b, c⟩ := setup_ok read
+    obtain ⟨live, ka, ko, ki⟩ := pins_ok hq
+    have checked' : Checked d.inputs 1 2 3 4 true s := { checked with }
+    have side : QuoteSide d s := by
+      unfold QuoteSide
+      rw [byte, ite_eq_left rfl]
+      have len : 5 < d.metas.length := by omega
+      refine ⟨d.accountAt d.metas[5] id, ?_, live, a.trans ka, b.trans ko, c.trans ki⟩
+      unfold Init.quote Attempt.passed
+      rw [byte, ite_eq_left rfl, List.drop_eq_getElem_cons len]
+      rfl
+    have acc := accounts_of sat
+    have found := canonical_of d quoteAuthority _ (by
+      simp only [PdaSeeds.flatBytes, PdaSeedItem.bytes, quoteAuthority, Query.Key.get, List.append_nil, seeds]
+      rfl) saw.program rfl address
+    refine ⟨s, _, ?_, found, record_eq d s _ true which checked' side, wrote, calls⟩
+    refine allowed_of d s true which (by rw [byte]; decide) (by rw [byte]; exact count) distinct checked' side
+      ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩
+    · change d.adapter.key ∈ d.sg
+      exact of_decide_eq_true ((saw.signer 0).symm.trans acc.signed)
+    · exact (saw.writable 0).symm.trans acc.writable
+    · exact ⟨acc.live, acc.owned.trans saw.program, size_of_exact d 0 (by omega) acc.size, acc.tag⟩
+    · exact ⟨acc.marketLive, acc.marketOwner, size_of_exact d 3 (by omega) acc.marketSize, acc.marketTag⟩
+
+/-! ### The promises -/
+
+theorem onlyIf : OnlyIf := fun d ok =>
+  have ⟨_, _, r⟩ := ran d ok
+  r.allowed
+
+theorem effect : Effect := by
+  intro d ok
+  obtain ⟨s, bump, r⟩ := ran d ok
+  have fresh := r.allowed.fresh
+  obtain ⟨found, has⟩ : ∃ found, d.c.accts d.adapter.key = some found := by
+    cases h : d.c.accts d.adapter.key with
+    | some found => exact ⟨found, rfl⟩
+    | none =>
+      have live : (d.c.acctOrEmpty d.adapter.key).lamports ≠ 0 := fresh.1
+      simp only [Chain.acctOrEmpty, h] at live
+      exact absurd rfl live
+  have old : d.adapter.old = found := by
+    change d.c.acctOrEmpty d.adapter.key = found
+    simp [Chain.acctOrEmpty, has]
+  rw [old] at fresh
+  have new := r.wrote.written _ (List.mem_singleton.mpr rfl) found has
+  have committed : d.adapter.committed =
+      { found with data := afterWrites found (Rec.Adapter.init (newAdapter s bump)).words } := by
+    change d.committed.acctOrEmpty d.adapter.key = _
+    simp only [Chain.acctOrEmpty, new]
+  have now : d.adapter.new = d.adapter.committed := by
+    change d.after.acctOrEmpty d.adapter.key = d.committed.acctOrEmpty d.adapter.key
+    have run : d.after = LeanSVM.Verify.removeEmptied d.c d.committed := by
+      obtain ⟨post, run⟩ := ok
+      unfold Attempt.after
+      rw [run]
+    have live : found.lamports ≠ 0 := fresh.1
+    have was : d.c.acctOrEmpty d.adapter.key = found := old
+    rw [run]
+    simp only [Chain.acctOrEmpty, LeanSVM.Verify.removeEmptied, new, has, live, false_and, ↓reduceIte]
+  have fit : Rec.Adapter.size.toNat ≤ found.data.size := by
+    rw [show found.data.size = Rec.Adapter.size.toNat from fresh.2.2.1]
+    exact Nat.le_refl _
+  refine ⟨⟨bump, r.canonical, ?_⟩, ?_, ?_, fun k out => r.wrote.others k (by simpa using out), r.calls⟩
+  · change Rec.Adapter.readBytes d.adapter.new.data = d.record bump
+    rw [now, committed, ← r.record, TypedRecord.afterWrites_eq]
+    exact Rec.Adapter.readBytes_init _ _ fit
+  · rw [now, committed, TypedRecord.afterWrites_eq]
+    exact Rec.Adapter.init_marker _ _ fit
+  · refine ⟨by rw [old]; exact fresh.1, ?_, ?_⟩
+    · rw [now, committed, old]
+    · rw [now, committed, old, TypedRecord.afterWrites_eq]
+      exact DslLifecycle.applyWordsBytes_size _ _
 
 end Percolator.Oracles.Proofs.AdapterInit
