@@ -96,7 +96,7 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
     refine ⟨exact_, free, once, fun x hx => ?_⟩
     obtain ⟨a, b, c1, c2, c3, c4⟩ := each x hx
     obtain ⟨a', id_, live⟩ := forward _ a
-    exact ⟨a', b.trans id_.symm, c1, c2, c3, fun ne => live (c4 ne)⟩
+    exact ⟨a', b.trans id_.symm, c1, c2, c3, fun ne => live (c4.1 ne), c4.2⟩
   · by_cases e : k = m
     · subst e
       rcases hk with h | h

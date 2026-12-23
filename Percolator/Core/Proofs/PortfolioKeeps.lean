@@ -213,7 +213,7 @@ theorem resolved_of (wf : (walk len chk dec comp words).WellFormed) (d : Attempt
   · obtain ⟨a, member, rfl⟩ := List.mem_map.mp listed
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp member
     obtain ⟨mine_, name, -⟩ := leg_of wf d ran sane i hi
-    have still := ((sane.2.1 _ facts.pfl).2.2.2 _ mine_).2.2.2.2.2
+    have still := ((sane.2.1 _ facts.pfl).2.2.2 _ mine_).2.2.2.2.2.1
     rw [name] at still
     have flat := Decidable.byContradiction fun h => still h resolved
     obtain ⟨status, legs, owed⟩ := passed i hi resolved flat
