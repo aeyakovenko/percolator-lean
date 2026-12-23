@@ -210,7 +210,7 @@ theorem move_share {s s' : Impl.Settle.Side} {had held removes adds taken added 
 
 /-! ### The market after one fill -/
 
-private theorem held_le_contracts {U C u : Nat} (cut : C ≤ U) (le : u ≤ U) : Proofs.TradeSides.worth U C u ≤ C := by
+theorem held_le_contracts {U C u : Nat} (cut : C ≤ U) (le : u ≤ U) : Proofs.TradeSides.worth U C u ≤ C := by
   unfold Proofs.TradeSides.worth
   split
   · omega
