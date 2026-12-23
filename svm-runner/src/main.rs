@@ -26,6 +26,8 @@ mod core_market_tests;
 mod core_reward_tests;
 #[cfg(test)]
 mod core_units_tests;
+#[cfg(test)]
+mod insurance_withdraw_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;
