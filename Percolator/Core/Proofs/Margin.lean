@@ -87,7 +87,8 @@ private theorem lower : ∀ (limits : List Nat) (p q : Nat), Path limits p q →
       _ = q * 10000 ^ (e :: es).length := by rw [List.length_cons, Nat.pow_succ, Nat.mul_assoc]
 
 /-- The price falls no further than it rises. -/
-private theorem balance : ∀ limits : List Nat, down limits ≤ up limits ∧ 2 * 10000 ^ limits.length ≤ down limits + up limits
+private theorem balance : ∀ limits : List Nat,
+    down limits ≤ up limits ∧ 2 * 10000 ^ limits.length ≤ down limits + up limits
   | [] => by decide
   | e :: es => by
     obtain ⟨order, sum⟩ := balance es
