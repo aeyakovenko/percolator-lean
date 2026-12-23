@@ -338,4 +338,7 @@ import Percolator.Core.Proofs.TradeAffordsExample
 import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeStep
+import Percolator.Core.Proofs.Cranks
+import Percolator.Core.Proofs.Price
+import Percolator.Core.Proofs.PriceExamples
 import Percolator.Verify.HygieneCheck
