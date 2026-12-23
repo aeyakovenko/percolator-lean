@@ -110,19 +110,23 @@ structure ClaimRead where
 /-- Op 3 ledger stage on the parsed accounts. Returns the payout and the mint authority bump. -/
 @[inline] def claimStage (clock : SolanaM UInt64) (cfg pool chk owner mint tokProg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM (UInt64 × UInt8) := do
-  unroll_handler [claimPermQ] (claimPermQ.run ⟨slot3 pool chk owner, ix, progId⟩)
+  unroll_handler [claimPermQ] (claimPermQ.run
+      (LeanSVM.Verify.Query.Cursor.fixed (slot3 pool chk owner) ix progId))
   LeanSVM.CPI.checkTokenProg tokProg
-  unroll_handler [claimBindQ] (claimBindQ.run ⟨slot4 cfg pool chk owner, ix, progId⟩)
-  unroll_handler [claimMintQ] (claimMintQ.run ⟨slot2 cfg mint, ix, progId⟩)
-  let r ← unroll_handler [claimRead] (claimRead.run ⟨slot3 cfg pool chk, ix, progId⟩)
+  unroll_handler [claimBindQ] (claimBindQ.run
+      (LeanSVM.Verify.Query.Cursor.fixed (slot4 cfg pool chk owner) ix progId))
+  unroll_handler [claimMintQ] (claimMintQ.run (LeanSVM.Verify.Query.Cursor.fixed (slot2 cfg mint) ix progId))
+  let r ← unroll_handler [claimRead] (claimRead.run
+      (LeanSVM.Verify.Query.Cursor.fixed (slot3 cfg pool chk) ix progId))
   let nowSlot ← clock
   let (payout, newMinted) ←
     unroll_handler [claimCompute, claimOpenScalar, scalarMul] (claimCompute r nowSlot).run
   unroll_post_stage [claimChkCommit, putU8]
-    (claimChkCommit.run VerifiedHandler.noClock ⟨LeanSVM.Verify.DslBranch.vec1 chk, ix, progId⟩)
+    (claimChkCommit.run VerifiedHandler.noClock
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 chk) ix progId))
   unroll_post_stage [claimPoolCommit, claimPoolWrites]
     ((claimPoolCommit newMinted).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 pool, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 pool) ix progId))
   return (payout, r.bump)
 
 /-! ### Op 6 (`CloseReceiptCheckpoint`) -/
@@ -175,7 +179,8 @@ open CloseCheckpoint in
 @[inline] def closeAppliedGuardStage (cfg prop applied : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit :=
   unroll_handler [closeAppliedGuardQ]
-    (closeAppliedGuardQ.run ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied, ix, progId⟩)
+    (closeAppliedGuardQ.run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied) ix progId))
 
 /-- Decoded inputs of Op 7. -/
 structure CloseAppliedRead where
@@ -219,6 +224,6 @@ structure CloseAppliedRead where
   unroll_post_stage [closeAppliedCommit, closeAppliedReadQ, closeAppliedCompute,
     applyDeadlineScalar, scalarMul, putU8]
     ((closeAppliedCommit clock).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied) ix progId))
 
 end Percolator.Incentives.Impl

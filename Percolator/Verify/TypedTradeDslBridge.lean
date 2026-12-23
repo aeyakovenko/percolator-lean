@@ -64,7 +64,7 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
       match i.val with | 0 => dex | 1 => mkt | 2 => pflL | 3 => ownerL | 4 => pflS | _ => ownerS
     ((do
       SolanaM.require (ixSl.len >= 10) Err.invalidInstructionData
-      let (qty, execPrice) ← tradeHeaderQuery.run ⟨accs, ixSl, pid⟩
+      let (qty, execPrice) ← tradeHeaderQuery.run (Query.Cursor.fixed accs ixSl pid)
       let mode ← loadU8 ixSl.ptr 1
       k mode qty execPrice) s = .ok () sPost) ↔
     ((do
@@ -93,7 +93,7 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
       s.readU64 (dex + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (mkt + ABI.accLamportsOffset) ≠ 0 ∧
       s.readU64 (pflL + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (pflS + ABI.accLamportsOffset) ≠ 0) := by
   intro accs
-  let cur : Query.Cursor (Fin 6) := ⟨accs, ixSl, pid⟩
+  let cur : Query.Cursor (Fin 6) := (Query.Cursor.fixed accs ixSl pid)
   by_cases hIx10 : ixSl.len ≥ 10
   · have hReq10 : SolanaM.require (decide (ixSl.len ≥ 10)) Err.invalidInstructionData s = .ok () s := by
       simp [SolanaM.require, hIx10, SolanaM.pure]

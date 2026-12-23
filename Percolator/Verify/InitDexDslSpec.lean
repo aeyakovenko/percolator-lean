@@ -156,7 +156,7 @@ theorem handleInitDex_eq (input : Ptr) :
       (do
         let (dex, admin, mint, vaultPda, tokProg, sysProg, ix, progId) ← Lifecycle.InitDexAccs.unpack input
         initDexCheckHandler.run (SolanaM.pure 0)
-          ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩
+          (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId)
         let vaultBump ← loadU8 ix.ptr 1
         let decimals ← loadU8 ix.ptr 2
         let allowFreeze ← loadU8 ix.ptr 3
@@ -171,7 +171,7 @@ theorem handleInitDex_eq (input : Ptr) :
           (AccountView.keyPtr dex) vaultBump
         CPI.tokenInitializeAccount3 tokProg vaultPda mint (AccountView.keyPtr vaultPda)
         initDexWriteHandler.run (SolanaM.pure 0)
-          ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩) := rfl
+          (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId)) := rfl
 
 /-! ### 3. Stage 1: `initDexCheck_spec` -/
 
@@ -306,7 +306,7 @@ theorem freshSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (hSzPos 
 theorem initDexCheck_spec (dex admin mint vaultPda tokProg sysProg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) (s t : SvmState)
     (h : initDexCheckHandler.run (SolanaM.pure 0)
-      ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩ s = .ok () t) :
+      (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId) s = .ok () t) :
     t = s ∧
     (12 : UInt64) ≤ ix.len ∧
     s.readU8 (dex + ABI.accIsWritableOffset) ≠ 0 ∧
@@ -320,7 +320,8 @@ theorem initDexCheck_spec (dex admin mint vaultPda tokProg sysProg : AccountView
     accKey s sysProg = systemProgId ∧
     s.readU8 (ix.ptr + 3) ≤ 1 ∧
     (2_039_280 : UInt64) ≤ s.readU64 (ix.ptr + 4) := by
-  let cur : Query.Cursor (Fin 6) := ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩
+  let cur : Query.Cursor (Fin 6) :=
+      (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId)
   have hUnf : initDexCheckHandler.run (SolanaM.pure 0) cur s =
       (do
         SolanaM.require (ix.len ≥ 12) Err.invalidInstructionData
@@ -718,7 +719,7 @@ theorem initDexWrite_spec (dex admin mint vaultPda tokProg sysProg : AccountView
     (ix : LeanSVM.ByteSlice) (progId : Ptr) (s t : SvmState)
     (hv : SpanValid (AccountView.dataPtr dex) Dex.size)
     (h : initDexWriteHandler.run (SolanaM.pure 0)
-      ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩ s = .ok () t) :
+      (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId) s = .ok () t) :
     Dex.read t (AccountView.dataPtr dex) = { Dex.zero with
       magic := MAGIC_DEX
       vaultBump := s.readU8 (ix.ptr + 1)
@@ -728,7 +729,8 @@ theorem initDexWrite_spec (dex admin mint vaultPda tokProg sysProg : AccountView
       vaultPda := readPubkey s (AccountView.keyPtr vaultPda)
       nextMarketId := 1 } ∧
     MemStackOr s t (inSpan (AccountView.dataPtr dex) Dex.size) := by
-  let cur : Query.Cursor (Fin 6) := ⟨slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩
+  let cur : Query.Cursor (Fin 6) :=
+      (Query.Cursor.fixed (slot6 dex admin mint vaultPda tokProg sysProg) ix progId)
   have hUnf : initDexWriteHandler.run (SolanaM.pure 0) cur s =
       (do
         SolanaM.require (ix.len ≥ 12) Err.invalidInstructionData

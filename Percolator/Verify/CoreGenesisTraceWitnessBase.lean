@@ -183,8 +183,10 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
   have hUnp := TxForward.fwd_unpack4 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)
   let idx := VerifiedHandler.prefixIndex 4 hLen
   let x0 := Query.inputs c gwMsCm [] validCreateMarketIx abiVaultPid idx
-  have hCurEq : (⟨slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 4)) =
+  have hCurEq : (
+      (Query.Cursor.fixed
+        (slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3))
+          (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 4)) =
       Query.slotCursor S.slots idx := by
     have hSlotEq : slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3) =
         fun j : Fin 4 => S.slots.slotPtr (idx j).val := by

@@ -715,13 +715,15 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   requireNonDup quoteVault
   requireNonDup targetEscrow
   initRun n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
-    targetTokProg ⟨LeanSVM.Verify.DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, progId⟩
+    targetTokProg
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot5 cfg percProg dex mkt quoteMint) ix progId)
 
 /-- Op 1 tail before its final stage: funding decision, `EpochState` init, active epoch key. -/
 @[inline] def startEpochInit (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
     SolanaM Dsl.StartDone := do
   let cData := AccountView.dataPtr cfg
-  let cfgCur : LeanSVM.Verify.Query.Cursor Dsl.StartSlot := ⟨fun _ => cfg, ⟨0, 0⟩, 0⟩
+  let cfgCur : LeanSVM.Verify.Query.Cursor Dsl.StartSlot :=
+      (LeanSVM.Verify.Query.Cursor.fixed (fun _ => cfg) ⟨0, 0⟩ 0)
   -- Decide funding from the full pot before rate-based truncation. A terminal market
   -- (`!mktIsLive || STATUS_RESOLVED`) is always permitted to drain any positive pot (`totalPot > 0`)
   -- so final `rewardAccrued` and post-close `rolloverQuote` are never permanently stranded.
@@ -759,7 +761,7 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
     SolanaM Unit :=
   unroll_post_stage [Dsl.startCommit]
     ((Dsl.startCommit (fun _ => startEpochInit cfg epochAcc mktTerminal pulled)).run
-      LeanSVM.Verify.VerifiedHandler.noClock ⟨fun _ => cfg, ⟨0, 0⟩, 0⟩)
+      LeanSVM.Verify.VerifiedHandler.noClock (LeanSVM.Verify.Query.Cursor.fixed (fun _ => cfg) ⟨0, 0⟩ 0))
 
 @[inline] def startEpochPullAndTail
     (cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg percProg : AccountView) :
@@ -881,8 +883,9 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
   let (cfg, epochAcc, bidReceipt, bidder, bidderTargetTok, targetEscrow, targetMint, targetTokProg)
     ← bidAccounts input
   submitBidRun cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint targetTokProg
-    ⟨LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint
-      targetTokProg, ix, progId⟩
+    (LeanSVM.Verify.Query.Cursor.fixed
+      (LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder bidderTargetTok targetEscrow targetMint
+      targetTokProg) ix progId)
 
 /-- Op 3 before its final stage: guards, the burn or sink CPI and the epoch commit. -/
 @[inline] def settlePrefix
@@ -907,7 +910,8 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
       let burnSinkTok ← AccountView.nextCursor targetTokProg
       requireNonDup burnSinkTok
       let tDec ← Dsl.settleSinkQ.run
-        ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg targetEscrow burnSinkTok, cur.ix, cur.pid⟩
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg targetEscrow burnSinkTok)
+          cur.ix cur.pid)
       tokenTransferCheckedSigned targetTokProg targetEscrow targetMint burnSinkTok rewAuthPda totBids tDec
         TAG_REW_AUTH (AccountView.keyPtr cfg) bump
 
@@ -950,7 +954,8 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
   SolanaM.require (n >= 6) Err.notEnoughAccountKeys
   let (cfg, epochAcc, rewAuthPda, targetEscrow, targetMint, targetTokProg, _) ← settleAccounts input
   let cur : LeanSVM.Verify.Query.Cursor Dsl.SettleSlot :=
-    ⟨LeanSVM.Verify.DslEvent.slot5 cfg epochAcc targetEscrow targetMint targetTokProg, ix, progId⟩
+    (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot5 cfg epochAcc targetEscrow
+      targetMint targetTokProg) ix progId)
   settleRun n cfg epochAcc rewAuthPda targetEscrow targetMint targetTokProg cur
 
 /-- Unrolled declarative close writes for `BidReceipt` (120B zero-fill + `MAGIC_CLOSED`). -/
@@ -1028,8 +1033,9 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
   let (cfg, epochAcc, bidReceipt, bidder, rewAuthPda, quoteVault, bidderQuoteTok, quoteMint, quoteTokProg)
     ← claimAccounts input
   let cur : LeanSVM.Verify.Query.Cursor Dsl.ClaimSlot :=
-    ⟨LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
-      quoteTokProg, ix, progId⟩
+    (LeanSVM.Verify.Query.Cursor.fixed
+      (LeanSVM.Verify.DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint
+      quoteTokProg) ix progId)
   claimRun cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg cur
 
 def dispatch (input : Ptr) : SolanaM Unit := do

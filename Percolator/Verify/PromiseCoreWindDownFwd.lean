@@ -128,8 +128,10 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       · rfl
       · rfl
       · omega
-    have hCur : (⟨DslEvent.slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
-        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) = Query.slotCursor S.slots idx :=
+    have hCur : (
+        (Query.Cursor.fixed
+          (DslEvent.slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2))
+            (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 3)) = Query.slotCursor S.slots idx :=
       congrArg (fun f => Query.Cursor.mk f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
     have hLam0 : AccountView.lamports (S.slots.slotPtr 0) S.slots.sPre = .ok (x.acct 0).lamports S.slots.sPre := by
       exact (TxForward.fwd_lamports (S.slots.slotPtr 0) S.slots.sPre).run.trans
@@ -283,7 +285,8 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     have hDef : Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre =
         (do
           let (acc, authority, dest, ixSlice, pid) ← Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO
-          Core.Impl.closeAccountHandler.run (Pure.pure 0) ⟨DslEvent.slot3 acc authority dest, ixSlice, pid⟩)
+          Core.Impl.closeAccountHandler.run (Pure.pure 0)
+              (Query.Cursor.fixed (DslEvent.slot3 acc authority dest) ixSlice pid))
           S.slots.sPre := rfl
     rw [hDef, CheckedDispatch.bind_ok hUnp]
     dsimp only
@@ -507,8 +510,9 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     · rfl
     · rfl
     · omega
-  have hCur : (⟨DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) = Query.slotCursor S.slots idx :=
+  have hCur : (
+      (Query.Cursor.fixed (DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 2)) = Query.slotCursor S.slots idx :=
     congrArg (fun f => Query.Cursor.mk f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
   have hPerf := Core.Impl.resolveMarketHandler.toUpdateNEv.performs
     AbstractSimpleSpecs.resolveMarket_bounded (x := x) (p := Query.slotCursor S.slots idx)
@@ -645,7 +649,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     have hDef : Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre =
         (do
           let (dex, mkt, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
-          Core.Impl.resolveMarketHandler.run (Pure.pure 0) ⟨DslEvent.slot2 dex mkt, ixSlice, pid⟩)
+          Core.Impl.resolveMarketHandler.run (Pure.pure 0)
+              (Query.Cursor.fixed (DslEvent.slot2 dex mkt) ixSlice pid))
           S.slots.sPre := rfl
     rw [hDef, CheckedDispatch.bind_ok hp.run]
     dsimp only

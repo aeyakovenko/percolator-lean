@@ -855,7 +855,8 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
   have hDef : handleClaimResolved input s =
       (do
         let (dex, mkt, pfl, ix, progId) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ix progId)
         let mid ← Market.get_marketId (AccountView.dataPtr mkt)
         let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
         freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx

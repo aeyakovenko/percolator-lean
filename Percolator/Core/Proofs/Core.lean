@@ -293,11 +293,13 @@ theorem setMatcher_clear_handler_refines_slots {c : Chain} {ms : List TxAccMeta}
         if (← Input.numAccounts ACC_MEM_LO) >= 3 then
           let (pfl, owner, matcherCtx, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
           bindMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx, ixSlice, pid⟩
+            (LeanSVM.Verify.Query.Cursor.fixed
+              (fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx) ixSlice pid)
         else
           let (pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
           clearMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) b.sPre := rfl
+            (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i.val with | 0 => pfl | _ => owner)
+              ixSlice pid)) b.sPre := rfl
   rw [hDef, bind_ok hNum]
   simp only [hNotGe3, ↓reduceIte]
   rw [bind_ok hUnp.run]
@@ -353,11 +355,13 @@ theorem setMatcher_bind_handler_refines_slots {c : Chain} {ms : List TxAccMeta}
         if (← Input.numAccounts ACC_MEM_LO) >= 3 then
           let (pfl, owner, matcherCtx, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
           bindMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx, ixSlice, pid⟩
+            (LeanSVM.Verify.Query.Cursor.fixed
+              (fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx) ixSlice pid)
         else
           let (pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
           clearMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩) b.sPre := rfl
+            (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i.val with | 0 => pfl | _ => owner)
+              ixSlice pid)) b.sPre := rfl
   rw [hDef, bind_ok hNum]
   simp only [hGe3, ↓reduceIte]
   rw [bind_ok hUnp.run]

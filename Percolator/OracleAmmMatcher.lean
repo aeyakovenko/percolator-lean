@@ -552,7 +552,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
 def handleOracleAmmQuote (input : Ptr) : SolanaM Unit := do
   let (ctx, feedAcc, lpPfl, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
   unroll_post_stage [Dsl.quoteHandler, Dsl.quotePrefix]
-    (Dsl.quoteHandler.run (Pure.pure 0) ⟨slot3 ctx feedAcc lpPfl, ix, progId⟩)
+    (Dsl.quoteHandler.run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 ctx feedAcc lpPfl) ix progId))
 
 /-- Op 3 (`RequestAmmExit`): `lpPfl.owner` starts the pre-set exit cooldown. Reward counters freeze. Quotes stay
     live until `exitUnlockSlot = curSlot + cooldownSlots`, after which only inventory-reducing quotes remain.
@@ -560,7 +561,8 @@ def handleOracleAmmQuote (input : Ptr) : SolanaM Unit := do
 def handleRequestAmmExit (input : Ptr) : SolanaM Unit := do
   let (ctx, lpPfl, lpOwner, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
   unroll_handler [Dsl.requestExitHandler, Dsl.exitAuth, Dsl.ctxSpec]
-    (Dsl.requestExitHandler.run getClockSlot ⟨slot3 ctx lpPfl lpOwner, ix, progId⟩)
+    (Dsl.requestExitHandler.run getClockSlot
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 ctx lpPfl lpOwner) ix progId))
 
 /-- Op 4 (`CancelAmmExit`): `lpPfl.owner` cancels a pending exit. The quoting period restarts
     (`startSlot := curSlot`).
@@ -568,7 +570,8 @@ def handleRequestAmmExit (input : Ptr) : SolanaM Unit := do
 def handleCancelAmmExit (input : Ptr) : SolanaM Unit := do
   let (ctx, lpPfl, lpOwner, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
   unroll_handler [Dsl.cancelExitHandler, Dsl.exitAuth, Dsl.ctxSpec]
-    (Dsl.cancelExitHandler.run getClockSlot ⟨slot3 ctx lpPfl lpOwner, ix, progId⟩)
+    (Dsl.cancelExitHandler.run getClockSlot
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 ctx lpPfl lpOwner) ix progId))
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input

@@ -157,7 +157,7 @@ def handleInitPropAmm (input : Ptr) : SolanaM Unit := do
   -- #56 #14b: `ctx` must co-sign (`Dsl.initQ`), so a front-runner cannot hijack it between
   -- `CreateAccount` and `InitPropAmm`.
   let ⟨paused, nAllowed8, halfSpreadBps, impactBps, maxFillQty⟩ ←
-    Dsl.initQ.run ⟨slot2 ctx owner, ix, progId⟩
+    Dsl.initQ.run (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId)
   let nAllowed := nAllowed8.toUInt64
   let d := AccountView.dataPtr ctx
   zeroWords d 0 (PropOff.size >>> 3)
@@ -179,7 +179,7 @@ def handleUpdatePropAmm (input : Ptr) : SolanaM Unit := do
   unroll_handler [Dsl.updateHandler, LeanSVM.Verify.DslSubWordAndSize.putU8,
       LeanSVM.Verify.DslSubWordAndSize.patchWordU8, PropOff.size, PropOff.magic, PropOff.owner,
       PropOff.paused, PropOff.halfSpreadBps, PropOff.impactBps, PropOff.maxFillQty]
-    (Dsl.updateHandler.run (pure 0) ⟨slot2 ctx owner, ix, progId⟩)
+    (Dsl.updateHandler.run (pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId))
 
 /-- Discount in basis points, using raw mark notional before any fixed-point rounding. -/
 def notionalDiscountNat (h matched sideTotal : Nat) : Nat :=
@@ -333,7 +333,7 @@ def handlePropAmmQuote (input : Ptr) : SolanaM Unit := do
   AccountView.requireNonDup ctx PErr.aliasedAccounts
   unroll_post_stage [Dsl.quoteCommit, PropOff.magic, PropOff.seq]
     ((Dsl.quoteCommit (quotePrefix ctx)).run LeanSVM.Verify.VerifiedHandler.noClock
-      ⟨fun _ => ctx, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (fun _ => ctx) ix progId))
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input

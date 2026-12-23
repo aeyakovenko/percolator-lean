@@ -1017,7 +1017,7 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
     | .vaultFeeTok => vaultFeeTok
     | .percProg => percProg
     | .allowedMatcherProg => allowedMatcherProg
-  initVaultQuery.run ⟨slot, ix, progId⟩
+  initVaultQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
   let pdaBump     ← loadU8  ix.ptr 1
   let nAllowed8   ← loadU8  ix.ptr 2
@@ -1039,7 +1039,7 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
   -- Validate genuine `dex` owned by `percProg`, executable `allowedMatcherProg != percProg`,
   -- and canonical SPL Token `vaultFeeTok` (165B initialized, amount == 0, mint == dex.quoteMint, owner == vaultAuthPda, != dexVault)!
   SolanaM.require (← AccountView.isExecutable allowedMatcherProg) VErr.matcherNotAllowed
-  initAccountsQuery.run ⟨slot, ix, progId⟩
+  initAccountsQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
   let vData := AccountView.dataPtr vault
   zeroWords vData 0 (PvOff.size >>> 3)
@@ -1088,11 +1088,11 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
     | .vaultPfl => vaultPfl
     | .percProg => percProg
     | .mc => mc
-  setMatcherQuery.run ⟨slot, ix, progId⟩
+  setMatcherQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let vData := AccountView.dataPtr vault
   let fData := AccountView.dataPtr vaultPfl
   SolanaM.require (← pvPubkeyIsZero (fData + PflOff.matcherCtx)) PErr.unauthorized
-  setMatcherCtxQuery.run ⟨slot, ix, progId⟩
+  setMatcherCtxQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let mcData := AccountView.dataPtr mc
   let mcCount := (← loadU8 mcData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
   let vCount  := (← loadU8 vData PvOff.allowedCount).toUInt64
@@ -1154,7 +1154,7 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     | .dex => dex
     | .tokProg => tokProg
     | .percProg => percProg
-  let amount ← depositQuery.run ⟨slot, ix, progId⟩
+  let amount ← depositQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let vData := AccountView.dataPtr vault
   let rData := AccountView.dataPtr receipt
   let rMagic ← loadU32 rData PvRecOff.magic
@@ -1352,7 +1352,8 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .dexVault => dexVault
     | .tokProg => tokProg
     | .percProg => percProg
-  (withdrawAction n).run (withdrawClock n vault vaultPfl percProg) ⟨slot, ix, progId⟩
+  (withdrawAction n).run (withdrawClock n vault vaultPfl percProg)
+      (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 /-- Op 4 (`VaultTakeoverLiquidate`): 100% permissionless, live-spot EV+-gated, `≤ 10%` IM-capped
     zero-ADL liquidation takeover (`percolator::Liquidate(mode=1)`) exclusively for reduce-only
@@ -1396,7 +1397,7 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
     | .tokProg => tokProg
     | .vaultPfl => vaultPfl
     | .percProg => percProg
-  takeoverQuery.run ⟨slot, ix, progId⟩
+  takeoverQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let vData := AccountView.dataPtr vault
   let fData := AccountView.dataPtr vaultPfl
   let ammData := AccountView.dataPtr ammCtx
@@ -1494,7 +1495,8 @@ def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .owner => owner
     | .vaultPfl => vaultPfl
     | .percProg => percProg
-  requestAction.run (requestClock n vault vaultPfl percProg) ⟨slot, ix, progId⟩
+  requestAction.run (requestClock n vault vaultPfl percProg)
+      (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 /-- Op 6 (`CancelWithdrawVault`): clear a queued withdrawal and reset the receipt's LATEST `startSlot`.
     Bug #5: subtracts receipt's `pendingWithdrawShares` from `vault.totalPendingShares`.
@@ -1508,7 +1510,7 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .vault => vault
     | .receipt => receipt
     | .owner => owner
-  cancelAction.run getClockSlot ⟨slot, ix, progId⟩
+  cancelAction.run getClockSlot (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 @[noinline] def cpiVaultAmmExit (matcherProg ammCtx vaultPfl vaultAuthPda : AccountView)
     (vaultKeyPtr : Ptr) (bump : UInt8) (op : UInt8) : SolanaM Unit := do
@@ -1548,7 +1550,7 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .vaultAuthPda => vaultAuthPda
     | .matcherProg => matcherProg
     | .ammCtx => ammCtx
-  let bump ← q.run ⟨slot, ix, progId⟩
+  let bump ← q.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   commit (AccountView.dataPtr vault)
   cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
     (AccountView.keyPtr vault) bump op
@@ -1628,7 +1630,7 @@ def handleSettleMaturedWithdrawVault (input : Ptr) : SolanaM Unit := do
     | .dex => dex
     | .tokProg => tokProg
     | .percProg => percProg
-  settleQuery.run ⟨slot, ix, progId⟩
+  settleQuery.run (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let vData := AccountView.dataPtr vault
   let rData := AccountView.dataPtr receipt
 

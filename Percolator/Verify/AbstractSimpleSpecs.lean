@@ -556,7 +556,8 @@ theorem initPortfolio_record {c metas signers ix p t} (bounds : AgaveTxBounds c 
   have hDef : handleInitPortfolio ACC_MEM_LO (serializeTx c metas signers ix p) =
       (do
         let (dex, pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.initPortfolioHandler.run (Pure.pure 0) ⟨DslEvent.slot3 dex pfl owner, ixSlice, pid⟩)
+        Core.Impl.initPortfolioHandler.run (Pure.pure 0)
+            (Query.Cursor.fixed (DslEvent.slot3 dex pfl owner) ixSlice pid))
         (serializeTx c metas signers ix p) := rfl
   rw [hDef] at run
   obtain ⟨⟨dex, pfl, owner, ixSlice, pid⟩, s1, hUnp, run⟩ := (bind_ok_iff ..).mp run
@@ -566,8 +567,9 @@ theorem initPortfolio_record {c metas signers ix p t} (bounds : AgaveTxBounds c 
     congrArg (!·) (b3.hNonDup j (hNd3 j))
   let idx : Fin 3 → Fin metas.length := fun j => ⟨j.val, Nat.lt_of_lt_of_le j.isLt b3.hLen⟩
   let x := Query.inputs c metas signers ix p idx
-  have hCurEq : (⟨DslEvent.slot3 (b3.slotPtr 0) (b3.slotPtr 1) (b3.slotPtr 2),
-      { ptr := afterAccsPtr ACC_MEM_LO b3.specs + 8, len := UInt64.ofNat ix.size }, b3.progIdPtr⟩ :
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot3 (b3.slotPtr 0) (b3.slotPtr 1) (b3.slotPtr 2))
+        ({ ptr := afterAccsPtr ACC_MEM_LO b3.specs + 8, len := UInt64.ofNat ix.size }) b3.progIdPtr) :
       Query.Cursor (Fin 3)) = Query.slotCursor tx idx := by
     congr 1
     funext i
@@ -859,11 +861,11 @@ theorem setPortfolioMatcher_effect {c metas signers ix p t} (bounds : AgaveTxBou
         if (← Input.numAccounts ACC_MEM_LO) >= 3 then
           let (pfl, owner, matcherCtx, ixSlice, pid) ← LeanSVM.Verify.unpack3 ACC_MEM_LO PErr.aliasedAccounts
           Core.Impl.bindMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx, ixSlice, pid⟩
+            (Query.Cursor.fixed (fun i => match i.val with | 0 => pfl | 1 => owner | _ => matcherCtx) ixSlice pid)
         else
           let (pfl, owner, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
           Core.Impl.clearMatcherHandler.run (pure 0)
-            ⟨fun i => match i.val with | 0 => pfl | _ => owner, ixSlice, pid⟩)
+            (Query.Cursor.fixed (fun i => match i.val with | 0 => pfl | _ => owner) ixSlice pid))
         (serializeTx c metas signers ix p) := rfl
   rw [hDef] at run
   obtain ⟨count, _, ⟨hc, rfl⟩, run⟩ := via run (rawLoadU64_ok_iff ..).mp
@@ -889,8 +891,10 @@ theorem setPortfolioMatcher_effect {c metas signers ix p t} (bounds : AgaveTxBou
       subst hPfl hOwnP hMtch hIxEq hPidEq
       let idx : Fin 3 → Fin metas.length := fun j => ⟨j.val, Nat.lt_of_lt_of_le j.isLt b3.hLen⟩
       let x := Query.inputs c metas signers ix p idx
-      have hCurEq : (⟨fun i => match i.val with | 0 => b3.slotPtr 0 | 1 => b3.slotPtr 1 | _ => b3.slotPtr 2,
-          { ptr := afterAccsPtr ACC_MEM_LO b3.specs + 8, len := UInt64.ofNat ix.size }, b3.progIdPtr⟩ :
+      have hCurEq : (
+          (Query.Cursor.fixed
+            (fun i => match i.val with | 0 => b3.slotPtr 0 | 1 => b3.slotPtr 1 | _ => b3.slotPtr 2) ({ ptr
+              := afterAccsPtr ACC_MEM_LO b3.specs + 8, len := UInt64.ofNat ix.size }) b3.progIdPtr) :
           Query.Cursor (Fin 3)) = Query.slotCursor tx idx := by
         congr 1
         funext i
@@ -974,8 +978,9 @@ theorem setPortfolioMatcher_effect {c metas signers ix p t} (bounds : AgaveTxBou
       subst hPfl hOwnP hIxEq hPidEq
       let idx : Fin 2 → Fin metas.length := fun j => ⟨j.val, Nat.lt_of_lt_of_le j.isLt b2.hLen⟩
       let x := Query.inputs c metas signers ix p idx
-      have hCurEq : (⟨fun i => match i.val with | 0 => b2.slotPtr 0 | _ => b2.slotPtr 1,
-          { ptr := afterAccsPtr ACC_MEM_LO b2.specs + 8, len := UInt64.ofNat ix.size }, b2.progIdPtr⟩ :
+      have hCurEq : (
+          (Query.Cursor.fixed (fun i => match i.val with | 0 => b2.slotPtr 0 | _ => b2.slotPtr 1)
+            ({ ptr := afterAccsPtr ACC_MEM_LO b2.specs + 8, len := UInt64.ofNat ix.size }) b2.progIdPtr) :
           Query.Cursor (Fin 2)) = Query.slotCursor tx idx := by
         congr 1
         funext i
@@ -1727,7 +1732,8 @@ theorem resolveMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
   have hDef : handleResolveMarket ACC_MEM_LO (serializeTx c metas signers ix p) =
       (do
         let (dex, mkt, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.resolveMarketHandler.run (Pure.pure 0) ⟨DslEvent.slot2 dex mkt, ixSlice, pid⟩)
+        Core.Impl.resolveMarketHandler.run (Pure.pure 0)
+            (Query.Cursor.fixed (DslEvent.slot2 dex mkt) ixSlice pid))
         (serializeTx c metas signers ix p) := rfl
   rw [hDef] at run
   obtain ⟨⟨dex, mkt, ixSlice, pid⟩, s1, hUnp, run⟩ := (bind_ok_iff ..).mp run
@@ -1737,8 +1743,9 @@ theorem resolveMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
     congrArg (!·) (b2.hNonDup j (hNd2 j))
   let idx : Fin 2 → Fin metas.length := fun j => ⟨j.val, Nat.lt_of_lt_of_le j.isLt b2.hLen⟩
   let x := Query.inputs c metas signers ix p idx
-  have hCurEq : (⟨DslEvent.slot2 (b2.slotPtr 0) (b2.slotPtr 1),
-      { ptr := afterAccsPtr ACC_MEM_LO b2.specs + 8, len := UInt64.ofNat ix.size }, b2.progIdPtr⟩ :
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot2 (b2.slotPtr 0) (b2.slotPtr 1))
+        ({ ptr := afterAccsPtr ACC_MEM_LO b2.specs + 8, len := UInt64.ofNat ix.size }) b2.progIdPtr) :
       Query.Cursor (Fin 2)) = Query.slotCursor tx idx := by
     congr 1
     funext i
@@ -2092,7 +2099,7 @@ theorem updateOracle_backward {c metas signers ix p t} (bounds : AgaveTxBounds c
       (do
         let (mkt, oracleAuth, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
         Core.Impl.updateOracleHandler.run Core.Kernels.getClockSlot
-          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pid⟩)
+          (Query.Cursor.fixed (DslEvent.slot2 mkt oracleAuth) ixSlice pid))
         (serializeTx c metas signers ix p) := rfl
   rw [hDef] at run
   obtain ⟨⟨mkt, oa, ixSlice, pid⟩, s1, hUnp, run⟩ := (bind_ok_iff ..).mp run
@@ -2110,8 +2117,9 @@ theorem updateOracle_backward {c metas signers ix p t} (bounds : AgaveTxBounds c
   let w := SvmStep.state (Core.Kernels.getClockSlot tx.sPre)
   have hClkEq : Core.Kernels.getClockSlot tx.sPre = .ok c.slot w := hClk.run
   have hFr : MemStackOr tx.sPre w (fun _ => False) := hClk.mem
-  have hCurEq : (⟨DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1),
-      { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }, b.progIdPtr⟩ :
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1))
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }) b.progIdPtr) :
       Query.Cursor (Fin 2)) = Query.slotCursor tx idx := by
     congr 1
     funext i
@@ -2613,7 +2621,8 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
   have hDef : handleCloseAccount ACC_MEM_LO (serializeTx c metas signers ix p) =
       (do
         let (acc, authority, dest, ixSlice, pid) ← Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO
-        Core.Impl.closeAccountHandler.run (Pure.pure 0) ⟨DslEvent.slot3 acc authority dest, ixSlice, pid⟩)
+        Core.Impl.closeAccountHandler.run (Pure.pure 0)
+            (Query.Cursor.fixed (DslEvent.slot3 acc authority dest) ixSlice pid))
         (serializeTx c metas signers ix p) := rfl
   rw [hDef] at run
   obtain ⟨⟨_, _, _, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl, rfl, rfl⟩, run⟩ :=
@@ -2630,8 +2639,9 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
     | ⟨2, _⟩ => exact congrArg (!·) (b.tx.hNonDup b.destCanon nj)
   let cur : Query.Cursor (Fin 3) := Query.slotCursor tx idx
   let x := Query.inputs c metas signers ix p idx
-  have hCurEq : (⟨DslEvent.slot3 (b.tx.slotPtr 0) (b.tx.slotPtr 1) (b.tx.slotPtr b.destCanon.val),
-      { ptr := afterAccsPtr ACC_MEM_LO b.tx.specs + 8, len := UInt64.ofNat ix.size }, b.tx.progIdPtr⟩ :
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot3 (b.tx.slotPtr 0) (b.tx.slotPtr 1) (b.tx.slotPtr b.destCanon.val))
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.tx.specs + 8, len := UInt64.ofNat ix.size }) b.tx.progIdPtr) :
       Query.Cursor (Fin 3)) = cur := by
     congr 1
     funext j
@@ -2900,8 +2910,8 @@ private theorem peelInitDex_ok {c metas signers ix p t hCpi} (bounds : AgaveTxBo
            CPI.tokenInitializeAccount3 b.tokProgPtr b.vaultPdaPtr b.mintPtr
              (AccountView.keyPtr b.vaultPdaPtr)
            Core.Impl.initDexWriteHandler.run (SolanaM.pure 0)
-             ⟨Core.Impl.slot6 b.dexPtr b.adminPtr b.mintPtr b.vaultPdaPtr b.tokProgPtr b.sysProgPtr,
-              b.tx.ixSlice, b.tx.progIdPtr⟩) s0 = .ok () t) := by
+             (Query.Cursor.fixed
+               (Core.Impl.slot6 b.dexPtr b.adminPtr b.mintPtr b.vaultPdaPtr b.tokProgPtr b.sysProgPtr) b.tx.ixSlice b.tx.progIdPtr)) s0 = .ok () t) := by
   rw [InitDexDslSpec.handleInitDex_eq] at run
   obtain ⟨⟨_, _, _, _, _, _, _, _⟩, unpack, run⟩ := bind_pureM_ok
     (PureM.bind (PureM.parseStrict6 _ _) fun _ => PureM.pure _) run
@@ -2996,7 +3006,7 @@ private theorem mktOptCopy {mkt : AccountView} {ixOff off : UInt64} {ix : LeanSV
     (prev : MemStackOr s₀ s (inSpan mkt.dataPtr Market.size) ∧
       mktFields (Market.read s mkt.dataPtr) = (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO))
     (h : (if c then (Percolator.Core.Impl.createMarketCopyAuthHandler ixOff off).run (SolanaM.pure 0)
-      ⟨fun _ => mkt, ix, progId⟩ else pure ()) s = .ok () t) :
+      (Query.Cursor.fixed (fun _ => mkt) ix progId) else pure ()) s = .ok () t) :
     MemStackOr s₀ t (inSpan mkt.dataPtr Market.size) ∧ mktFields (Market.read t mkt.dataPtr) =
       (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO) := by
   split at h

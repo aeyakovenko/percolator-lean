@@ -86,13 +86,14 @@ structure SubmitRead where
 @[inline] def submitGuardReadStage (cfg target pool chk receipt : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM (Bool × SubmitRead) := do
   let isVault ← unroll_handler [submitGuardQ]
-    (submitGuardQ.run ⟨slot4 cfg target pool receipt, ix, progId⟩)
+    (submitGuardQ.run (LeanSVM.Verify.Query.Cursor.fixed (slot4 cfg target pool receipt) ix progId))
   let (shares, pendingShares, startSlot, reqSlot, epochLen, genesis, epoch, totalScore, cap) ←
     unroll_handler [submitPoolReadQ]
-      ((submitPoolReadQ (if isVault then 72 else 8)).run ⟨slot3 cfg pool receipt, ix, progId⟩)
+      ((submitPoolReadQ (if isVault then 72 else 8)).run
+          (LeanSVM.Verify.Query.Cursor.fixed (slot3 cfg pool receipt) ix progId))
   let (chkMagic, lastEpoch, counted, score, claimed, forfeitPrev) ←
     unroll_handler [submitChkReadQ]
-      (submitChkReadQ.run ⟨slot4 cfg target chk receipt, ix, progId⟩)
+      (submitChkReadQ.run (LeanSVM.Verify.Query.Cursor.fixed (slot4 cfg target chk receipt) ix progId))
   return (isVault, ⟨shares, pendingShares, startSlot, reqSlot, epochLen, genesis, epoch, totalScore,
     cap, chkMagic, lastEpoch, counted, score, claimed, forfeitPrev⟩)
 
@@ -164,9 +165,9 @@ structure SubmitTotals where
   ReceiptCheckpoint.copy_owner kData (rData + (if isVault then 40 else 48))
   unroll_post_stage [submitChkCommit, submitChkWrites]
     ((submitChkCommit r.epoch t).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 chk, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 chk) ix progId))
   unroll_post_stage [submitPoolCommit]
     ((submitPoolCommit t.newTotal).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 pool, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 pool) ix progId))
 
 end Percolator.Incentives.Impl

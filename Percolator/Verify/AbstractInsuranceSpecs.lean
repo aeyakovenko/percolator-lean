@@ -863,16 +863,15 @@ theorem Kit.withdrawKPeel {k : UInt8} {input : Ptr} {s s' : SvmState}
         WithdrawReadFacts k pool receipt owner dex mkt destTok mint vaultPda tokProg percProg ix progId s a ∧
         InsuranceModule.getClockSlot s = .ok curSlot s1 ∧
         WithdrawPlanFacts a curSlot capLimit livePayout plan ∧
-        withdrawAfter k a curSlot plan ⟨fun i => match i with
+        withdrawAfter k a curSlot plan (Query.Cursor.fixed (fun i => match i with
           | .pool => pool | .receipt => receipt | .owner => owner | .dex => dex | .mkt => mkt
-          | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg,
-          ix, progId⟩ (withdrawMidState s1 pool receipt plan) = .ok () s' := by
+          | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg)
+            ix progId) (withdrawMidState s1 pool receipt plan) = .ok () s' := by
   rw [InsuranceModule.handleWithdrawK_eq] at h
   svm_symexec h using [InsuranceModule.requireNonDup]
-  let cur : Query.Cursor WithdrawPos := ⟨fun i => match i with
+  let cur : Query.Cursor WithdrawPos := (Query.Cursor.fixed (fun i => match i with
     | .pool => pool | .receipt => receipt | .owner => owner | .dex => dex | .mkt => mkt
-    | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg,
-    ix, progId⟩
+    | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg) ix progId)
   let x := rawInputs cur s
   have hPkt : cur.ix.len.toNat = x.ix.size := (rawMem_size ..).symm
   have hRun : (withdrawAction k).run getClockSlot cur s = .ok () s' := h
@@ -1166,10 +1165,10 @@ private theorem withdrawalKRun {input : Ptr} {k : UInt8} {s s' : SvmState}
     obtain ⟨hvP, hvR, hvM⟩ := hL.toLiquidityLayout.spans
     have hF : MemStackOr s mid (moduleWrites pool receipt) := withdrawMid_frame hSpHi hvP hvR hF1
     have ⟨hlo, hhi⟩ : StackRoom mid 793 := hStMid.room_after ⟨by omega, hSpHi⟩
-    have hAfter' : withdrawAfter k a s.slot plan ⟨fun i => match i with
+    have hAfter' : withdrawAfter k a s.slot plan (Query.Cursor.fixed (fun i => match i with
         | .pool => pool | .receipt => receipt | .owner => owner | .dex => dex | .mkt => mkt
-        | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg,
-        ix, progId⟩ mid = .ok () s' := hAfter
+        | .dest => destTok | .mint => mint | .vault => vaultPda | .token => tokProg | .core => percProg)
+          ix progId) mid = .ok () s' := hAfter
     dsimp only [withdrawAfter] at hAfter'
     by_cases hc : plan.payout > 0
     · rw [ite_eq_left hc] at hAfter'

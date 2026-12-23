@@ -239,8 +239,9 @@ decreasing_by exact leg_step_lt _h
   SolanaM.require (n >= 6 + k) Err.notEnoughAccountKeys
   SolanaM.require (ix.len >= 2 + k * 18) Err.invalidInstructionData
   unroll_entry_flat [tradeMatcherHeaderQuery, slot6Tm]
-    (tradeMatcherHeaderQuery.run ⟨slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx, ix,
-      progId⟩ : SolanaM Unit)
+    (tradeMatcherHeaderQuery.run
+        (LeanSVM.Verify.Query.Cursor.fixed (slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx)
+          ix progId) : SolanaM Unit)
   let dData := AccountView.dataPtr dex
   let takerData := AccountView.dataPtr takerPfl
   let lpData := AccountView.dataPtr lpPfl

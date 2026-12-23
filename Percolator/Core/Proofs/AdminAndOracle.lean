@@ -784,13 +784,14 @@ private theorem updateOracle_verified_slots {c : Chain} {ms : List TxAccMeta} {s
       (do
         let (mkt, oracleAuth, ixSlice, pidPtr) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
         updateOracleHandler.run Core.Kernels.getClockSlot
-          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pidPtr⟩) b.sPre := rfl
+          (Query.Cursor.fixed (DslEvent.slot2 mkt oracleAuth) ixSlice pidPtr)) b.sPre := rfl
   change Core.dispatch ACC_MEM_LO b.sPre =
     updateOracleHandler.toUpdateEv.run Core.Kernels.getClockSlot
       (Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen)) b.sPre
   rw [hDisp, hDef, bind_ok hUnp]
-  have hCurEq : (⟨DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1),
-      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1))
+        (TxBuilderAuto.ixSlice b) b.progIdPtr) : Query.Cursor (Fin 2)) =
       Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen) := by
     congr 1
     funext i

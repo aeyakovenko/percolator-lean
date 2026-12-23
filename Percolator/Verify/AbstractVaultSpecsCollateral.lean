@@ -1575,11 +1575,11 @@ theorem handleWithdrawCollateral_complete (ctx : SvmState)
        · cases hi⟩
   let idx := withdrawIdx b.hLen
   let x := LeanSVM.Verify.Query.inputs c metas signers ix pid idx
-  have hCurEq : (⟨fun i : WithdrawSlot => match i with
+  have hCurEq : ((Query.Cursor.fixed (fun i : WithdrawSlot => match i with
       | .dex => b.slotPtr 0 | .pfl => b.slotPtr 1 | .owner => b.slotPtr 2
       | .dest => b.slotPtr 3 | .mint => b.slotPtr 4 | .vault => b.slotPtr 5
-      | .tok => b.slotPtr 6,
-      { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }, b.progIdPtr⟩ :
+      | .tok => b.slotPtr 6)
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }) b.progIdPtr) :
       LeanSVM.Verify.Query.Cursor WithdrawSlot) = LeanSVM.Verify.Query.slotCursor bFull idx := by
     congr 1
     funext i

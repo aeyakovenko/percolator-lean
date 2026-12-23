@@ -221,7 +221,8 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
     let lp := legPtrAt pfl.dataPtr i
     let l0 := Leg.read s lp
     ∃ (pay : UInt64) (sMid : SvmState),
-      claimPayoutHandler.run (SolanaM.pure 0) ⟨slot3 dex mkt pfl, ix, pid⟩ s = .ok () sMid ∧
+      claimPayoutHandler.run (SolanaM.pure 0)
+          (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid) s = .ok () sMid ∧
       pay.toNat = (if m0.resolvedDen = 0 then 0 else l0.posPnl.toNat * m0.resolvedNum.toNat / m0.resolvedDen.toNat) ∧
       Ctx s sMid dex.dataPtr mkt.dataPtr pfl.dataPtr lp
         { d0 with totalCapital := d0.totalCapital + pay, totalResidual := d0.totalResidual - pay }
@@ -229,7 +230,7 @@ theorem claimPayout_run_forward {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSl
         { p0 with capital := p0.capital + pay }
         { l0 with posPnl := 0 } ∧
       findLegLoop pfl.dataPtr m0.marketId 0 sMid = .ok i sMid := by
-  let cur : Query.Cursor (Fin 3) := ⟨slot3 dex mkt pfl, ix, pid⟩
+  let cur : Query.Cursor (Fin 3) := (Query.Cursor.fixed (slot3 dex mkt pfl) ix pid)
   have hSp : (checkSpecs (l := 1) claimPayoutHandler.specs).run cur s = .ok () s := by
     have hU : (checkSpecs (l := 1) claimPayoutHandler.specs).run cur s =
         (do

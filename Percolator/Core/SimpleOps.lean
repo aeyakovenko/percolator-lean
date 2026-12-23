@@ -22,7 +22,8 @@ def handleInitDex (input : Ptr) : SolanaM Unit := do
   unroll_branch
     [Impl.initDexCheckHandler, Impl.freshAccountSpec, Impl.signerSpec, Impl.writableSpec,
      Impl.isCanonicalTokenProg, Impl.readKey, Impl.slot6]
-    (Impl.initDexCheckHandler.run (pure 0) ⟨Impl.slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩)
+    (Impl.initDexCheckHandler.run (pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (Impl.slot6 dex admin mint vaultPda tokProg sysProg) ix progId))
   let vaultBump    ← loadU8  ix.ptr 1
   let decimals     ← loadU8  ix.ptr 2
   let allowFreeze  ← loadU8  ix.ptr 3
@@ -40,7 +41,8 @@ def handleInitDex (input : Ptr) : SolanaM Unit := do
   tokenInitializeAccount3 tokProg vaultPda mint (AccountView.keyPtr vaultPda)
   unroll_branch
     [Impl.initDexWriteHandler, Impl.readKey, Impl.slot6]
-    (Impl.initDexWriteHandler.run (pure 0) ⟨Impl.slot6 dex admin mint vaultPda tokProg sysProg, ix, progId⟩)
+    (Impl.initDexWriteHandler.run (pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (Impl.slot6 dex admin mint vaultPda tokProg sysProg) ix progId))
 
 /-- Create an isolated market and set its immutable risk parameters (op 2). -/
 def handleCreateMarket (input : Ptr) : SolanaM Unit := do
@@ -49,22 +51,24 @@ def handleCreateMarket (input : Ptr) : SolanaM Unit := do
     [Impl.createMarketValidateHandler, Impl.createMarketValidateCompute, Impl.adminDexSpec,
      Impl.freshAccountSpec, Impl.optArgU64, Impl.optArgPubkeyOr,
      Impl.checkedAddScalar, LeanSVM.Verify.DslArith.mulDivCeil]
-    (Impl.createMarketValidateHandler.run (pure 0) ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩)
+    (Impl.createMarketValidateHandler.run (pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId))
   unroll_branch
     [Impl.createMarketInitHandler, Impl.readKey, Impl.optArgU64]
-    (Impl.createMarketInitHandler.run Kernels.getClockSlot ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩)
+    (Impl.createMarketInitHandler.run Kernels.getClockSlot
+        (LeanSVM.Verify.Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId))
   if ix.len >= 113 then
     unroll_handler [Impl.createMarketCopyAuthHandler]
       ((Impl.createMarketCopyAuthHandler 81 Market.rewardRecipientOff).run (pure 0)
-        ⟨fun _ => mkt, ix, progId⟩)
+        (LeanSVM.Verify.Query.Cursor.fixed (fun _ => mkt) ix progId))
   if ix.len >= 155 then
     unroll_handler [Impl.createMarketCopyAuthHandler]
       ((Impl.createMarketCopyAuthHandler 123 Market.insuranceAuthOff).run (pure 0)
-        ⟨fun _ => mkt, ix, progId⟩)
+        (LeanSVM.Verify.Query.Cursor.fixed (fun _ => mkt) ix progId))
   if ix.len >= 187 then
     unroll_handler [Impl.createMarketCopyAuthHandler]
       ((Impl.createMarketCopyAuthHandler 155 Market.bufferAuthOff).run (pure 0)
-        ⟨fun _ => mkt, ix, progId⟩)
+        (LeanSVM.Verify.Query.Cursor.fixed (fun _ => mkt) ix progId))
 
 /-- Apply a price and funding update from the market oracle (op 4). -/
 def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
@@ -72,7 +76,8 @@ def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
   unroll_branch
     [Impl.updateOracleHandler, Impl.oracleCompute, Impl.marketSpec, Impl.signerSpec,
      LeanSVM.Verify.DslArith.checkedMul, LeanSVM.Verify.DslArith.mulDivCeil]
-    (Impl.updateOracleHandler.run Kernels.getClockSlot ⟨slot2 mkt oracleAuth, ix, pid⟩)
+    (Impl.updateOracleHandler.run Kernels.getClockSlot
+        (LeanSVM.Verify.Query.Cursor.fixed (slot2 mkt oracleAuth) ix pid))
 
 /-- Initialize a portfolio with all leg slots empty (op 5). -/
 def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
@@ -80,7 +85,8 @@ def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   unroll_handler [Impl.initPortfolioHandler, Impl.simpleDexSpec, Impl.freshPflSpec, Impl.signerSpec,
       Impl.readKey, Impl.zeroWrites, LeanSVM.Verify.DslPubkeyQuery.putPubkey,
       Percolator.Dex.size, Percolator.PflOff.size]
-    (Impl.initPortfolioHandler.run (Pure.pure 0) ⟨slot3 dex pfl owner, ix, pid⟩)
+    (Impl.initPortfolioHandler.run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 dex pfl owner) ix pid))
 
 /-- Start a permissionless wind-down when the market oracle is stale (op 14). -/
 def handleStartWindDown (input : Ptr) : SolanaM Unit :=
@@ -91,7 +97,7 @@ def handleResolveMarket (input : Ptr) : SolanaM Unit := do
   let (dex, mkt, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
   unroll_multi [Impl.resolveMarketHandler, Impl.simpleDexSpec, Impl.marketSpec, Impl.readFieldKey,
       Percolator.Dex.size, Percolator.Market.size, LeanSVM.Verify.DslArith.pubkeyEq4]
-    (Impl.resolveMarketHandler.run (Pure.pure 0) ⟨slot2 dex mkt, ix, pid⟩)
+    (Impl.resolveMarketHandler.run (Pure.pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 dex mkt) ix pid))
 
 svm_accounts CloseAccountAccs (dupErr := PErr.aliasedAccounts) where
   | acc       : readOnly
@@ -106,17 +112,19 @@ def handleCloseAccount (input : Ptr) : SolanaM Unit := do
       LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.run,
       LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.tailSilent,
       LeanSVM.Verify.DslBranch.condWrites]
-    (Impl.closeAccountHandler.run (Pure.pure 0) ⟨slot3 acc authority dest, ix, pid⟩)
+    (Impl.closeAccountHandler.run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 acc authority dest) ix pid))
 
 /-- Bind or clear the portfolio matcher context (op 22). -/
 def handleSetPortfolioMatcher (input : Ptr) : SolanaM Unit := do
   if (← Input.numAccounts input) >= 3 then
     let (pfl, owner, matcherCtx, ix, pid) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
     unroll_handler [Impl.bindMatcherHandler, Impl.portfolioSpec, Impl.signerSpec, Impl.readKey]
-      (Impl.bindMatcherHandler.run (pure 0) ⟨slot3 pfl owner matcherCtx, ix, pid⟩)
+      (Impl.bindMatcherHandler.run (pure 0)
+          (LeanSVM.Verify.Query.Cursor.fixed (slot3 pfl owner matcherCtx) ix pid))
   else
     let (pfl, owner, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
     unroll_handler [Impl.clearMatcherHandler, Impl.portfolioSpec, Impl.signerSpec]
-      (Impl.clearMatcherHandler.run (pure 0) ⟨slot2 pfl owner, ix, pid⟩)
+      (Impl.clearMatcherHandler.run (pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 pfl owner) ix pid))
 
 end Percolator.Core.SimpleOps

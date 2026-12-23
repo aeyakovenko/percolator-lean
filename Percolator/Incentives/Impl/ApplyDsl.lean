@@ -64,7 +64,8 @@ structure ApplyRead where
 @[inline] def applyReadStage (cfg prop applied : AccountView) (ix : LeanSVM.ByteSlice)
     (progId : Ptr) : SolanaM ApplyRead :=
   unroll_handler [applyReadQ]
-    (applyReadQ.run ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied, ix, progId⟩)
+    (applyReadQ.run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg prop applied) ix progId))
 
 /-- Op 4 post-clock checks. Returns the current epoch, whether the previous epoch's grace window is over,
     and the activation epoch. -/
@@ -99,7 +100,7 @@ structure ApplyRead where
   AppliedProposal.copy_proposalKey aData (AccountView.keyPtr prop)
   unroll_post_stage [appliedIdCommit]
     ((appliedIdCommit proposalId).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 applied, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 applied) ix progId))
 
 /-- `AddTarget`: the new target's weight, index and proposal words. -/
 @[inline] def addTargetWrites (newValue activateEpoch count proposalId : UInt64) : Writes :=
@@ -153,7 +154,7 @@ structure ApplyRead where
   let propSlice : LeanSVM.ByteSlice := ⟨pData, GovProposal.size⟩
   let newReserve ← unroll_handler [addTargetGuardQ]
     ((addTargetGuardQ count maxTargets newValue targetKind).run
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, propSlice, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) propSlice progId))
   let tData := AccountView.dataPtr target
   IncentiveTarget.set_magic tData INC_TARGET_MAGIC
   IncentiveTarget.set_targetKind tData targetKind
@@ -162,10 +163,10 @@ structure ApplyRead where
   IncentiveTarget.copy_receiptProgram tData (pData + GovProposal.receiptProgramOff)
   unroll_post_stage [addTargetTgtCommit, addTargetWrites]
     ((addTargetTgtCommit newValue activateEpoch count proposalId).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 target, propSlice, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 target) propSlice progId))
   unroll_post_stage [addTargetCfgCommit, addConfigWrites]
     ((addTargetCfgCommit count newReserve).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, propSlice, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 cfg) propSlice progId))
 
 /-- `SetTargetWeight`: the stored weight pair and the reserve. -/
 structure SetWeightRead where
@@ -220,7 +221,9 @@ structure SetWeightRead where
     (graceOver : Bool) (cfg target : AccountView) (pData progId : Ptr) : SolanaM Unit :=
   unroll_post_stage [setWeightCommit, setWeightGuardQ, setWeightWrites, scalarSub]
     ((setWeightCommit pData newValue currentEpoch activateEpoch proposalId graceOver).run
-      VerifiedHandler.noClock ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ⟨pData, GovProposal.size⟩, progId⟩)
+      VerifiedHandler.noClock
+          (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target)
+            ⟨pData, GovProposal.size⟩ progId))
 
 /-- `SetMintRate`: the config's new rate pair. -/
 @[inline] def setRateWrites (effActive newValue activateEpoch proposalId : UInt64) : Writes :=
@@ -248,6 +251,6 @@ def setRateStage (r : ApplyRead) (currentEpoch activateEpoch : UInt64)
     (graceOver : Bool) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit :=
   unroll_post_stage [setRateCommit, setRateWrites]
     ((setRateCommit r currentEpoch activateEpoch graceOver).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 cfg) ix progId))
 
 end Percolator.Incentives.Impl

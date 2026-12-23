@@ -426,7 +426,7 @@ def handleInitEwmaOracle (input : Ptr) : SolanaM Unit := do
                    (← rawLoadU8 mkt) == ABI.nonDupMarker &&
                    (← rawLoadU8 liveFeed) == ABI.nonDupMarker) PErr.aliasedAccounts
   unroll_post_stage [initStage]
-    ((initStage n).run (Pure.pure 0) ⟨slot5 cfg ewoPda percProg mkt liveFeed, ix, progId⟩)
+    ((initStage n).run (Pure.pure 0) (Query.Cursor.fixed (slot5 cfg ewoPda percProg mkt liveFeed) ix progId))
 
 /-! ### Op 1 (`Crank`) -/
 
@@ -595,7 +595,7 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
                    (← rawLoadU8 liveFeed) == ABI.nonDupMarker &&
                    (← rawLoadU8 ewoPda) == ABI.nonDupMarker &&
                    (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
-  let p : Query.Cursor (Fin 5) := ⟨slot5 cfg mkt liveFeed ewoPda percProg, ix, progId⟩
+  let p : Query.Cursor (Fin 5) := (Query.Cursor.fixed (slot5 cfg mkt liveFeed ewoPda percProg) ix progId)
   let st ← crankHead p
   let d := AccountView.dataPtr cfg
   let mData := AccountView.dataPtr mkt
@@ -738,6 +738,6 @@ def handleTriggerSettle (input : Ptr) : SolanaM Unit := do
                    (← rawLoadU8 settleFeed) == ABI.nonDupMarker &&
                    (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
   unroll_post_stage [settleStage, condWrites]
-    (settleStage.run (Pure.pure 0) ⟨slot4 cfg mkt settleFeed percProg, ix, progId⟩)
+    (settleStage.run (Pure.pure 0) (Query.Cursor.fixed (slot4 cfg mkt settleFeed percProg) ix progId))
 
 end Percolator.EwmaOracle

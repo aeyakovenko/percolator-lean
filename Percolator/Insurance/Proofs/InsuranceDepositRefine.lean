@@ -210,7 +210,7 @@ def handleDepositSeq (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     | .vault => vaultPda
     | .token => tokProg
     | .core => percProg
-  let cur : LeanSVM.Verify.Query.Cursor DepositPos := ⟨slot, ix, progId⟩
+  let cur : LeanSVM.Verify.Query.Cursor DepositPos := (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
   let g ← depositPrefix kind cur
   (depositActionSeq kind g).run getClockSlot cur
 

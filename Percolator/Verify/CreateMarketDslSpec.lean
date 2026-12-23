@@ -94,27 +94,27 @@ theorem handleCreateMarket_eq (input : Ptr) :
       (do
         let (dex, mkt, mint, oracleAuth, ix, progId) ← Lifecycle.CreateMarketAccs.unpack input
         createMarketValidateHandler.run (SolanaM.pure 0)
-          ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
+          (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId)
         createMarketInitHandler.run Kernels.getClockSlot
-          ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
+          (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId)
         if ix.len >= 113 then
           (createMarketCopyAuthHandler 81 Market.rewardRecipientOff).run (SolanaM.pure 0)
-            ⟨fun _ => mkt, ix, progId⟩
+            (Query.Cursor.fixed (fun _ => mkt) ix progId)
         if ix.len >= 155 then
           (createMarketCopyAuthHandler 123 Market.insuranceAuthOff).run (SolanaM.pure 0)
-            ⟨fun _ => mkt, ix, progId⟩
+            (Query.Cursor.fixed (fun _ => mkt) ix progId)
         if ix.len >= 187 then
           (createMarketCopyAuthHandler 155 Market.bufferAuthOff).run (SolanaM.pure 0)
-            ⟨fun _ => mkt, ix, progId⟩) := rfl
+            (Query.Cursor.fixed (fun _ => mkt) ix progId)) := rfl
 
 theorem createMarketCopyAuth_memStackOr {ixOff mktOff : UInt64} {mkt : AccountView}
     {ix : LeanSVM.ByteSlice} {progId : Ptr} {s t : SvmState}
     (hNw : mkt.dataPtr.toNat + mktOff.toNat + 32 < 2 ^ 64)
     (h : (createMarketCopyAuthHandler ixOff mktOff).run (SolanaM.pure 0)
-      ⟨fun _ => mkt, ix, progId⟩ s = .ok () t) :
+      (Query.Cursor.fixed (fun _ => mkt) ix progId) s = .ok () t) :
     MemStackOr s t (inSpan (mkt.dataPtr + mktOff) 32) := by
   change (createMarketCopyAuthHandler ixOff mktOff).toUpdateEv.run (SolanaM.pure 0)
-    ⟨fun _ => mkt, ix, progId⟩ s = .ok () t at h
+    (Query.Cursor.fixed (fun _ => mkt) ix progId) s = .ok () t at h
   unfold DslEvent.UpdateEv.run at h
   dsimp only [VerifiedHandlerEv.toUpdateEv, createMarketCopyAuthHandler,
     VerifiedHandler.guardedRead, VerifiedHandler.checkSpecs, VerifiedHandler.checkDistinct,
@@ -289,7 +289,7 @@ theorem createMarketValidate_spec (dex mkt mint oracleAuth : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) (s s1 : SvmState)
     (hLo : 8 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : createMarketValidateHandler.run (SolanaM.pure 0)
-      ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩ s = .ok () s1) :
+      (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId) s = .ok () s1) :
     (81 : UInt64) ≤ ix.len ∧
     s.readU8 (dex + ABI.accIsWritableOffset) ≠ 0 ∧
     readPubkey s (AccountView.ownerPtr dex) = readPubkey s progId ∧
@@ -307,7 +307,7 @@ theorem createMarketValidate_spec (dex mkt mint oracleAuth : AccountView)
           nextMarketId := (Dex.read s (AccountView.dataPtr dex)).nextMarketId + 1 } ∧
       MemStackOr s s1 (inSpan (AccountView.dataPtr dex) Dex.size)) ∧
     s.stackSp.toNat - 8 ≤ s1.stackSp.toNat ∧ s1.stackSp.toNat ≤ s.stackSp.toNat := by
-  let cur : Query.Cursor (Fin 4) := ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
+  let cur : Query.Cursor (Fin 4) := (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId)
   have hUnf : createMarketValidateHandler.run (SolanaM.pure 0) cur s =
       (do
         SolanaM.require (ix.len ≥ 81) Err.invalidInstructionData
@@ -539,7 +539,7 @@ theorem createMarketInit_spec (dex mkt mint oracleAuth : AccountView)
     (vm : SpanValid (AccountView.dataPtr mkt) Market.size)
     (hLo : 41 ≤ s1.stackSp.toNat) (hHi : s1.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : createMarketInitHandler.run Kernels.getClockSlot
-      ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩ s1 = .ok () t) :
+      (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId) s1 = .ok () t) :
     (Market.read t (AccountView.dataPtr mkt)).magic = MAGIC_MARKET ∧
     (Market.read t (AccountView.dataPtr mkt)).status = STATUS_ACTIVE ∧
     (Market.read t (AccountView.dataPtr mkt)).maxFrontBps = (decodedMaxFrontBps ix s1).toUInt16 ∧
@@ -549,7 +549,7 @@ theorem createMarketInit_spec (dex mkt mint oracleAuth : AccountView)
     (Market.read t (AccountView.dataPtr mkt)).kLong = K_ZERO ∧
     (Market.read t (AccountView.dataPtr mkt)).insFronted = 0 ∧
     MemStackOr s1 t (inSpan (AccountView.dataPtr mkt) Market.size) := by
-  let cur : Query.Cursor (Fin 4) := ⟨slot4 dex mkt mint oracleAuth, ix, progId⟩
+  let cur : Query.Cursor (Fin 4) := (Query.Cursor.fixed (slot4 dex mkt mint oracleAuth) ix progId)
   have hUnf : createMarketInitHandler.run Kernels.getClockSlot cur s1 =
       (do
         SolanaM.require (ix.len ≥ 81) Err.invalidInstructionData

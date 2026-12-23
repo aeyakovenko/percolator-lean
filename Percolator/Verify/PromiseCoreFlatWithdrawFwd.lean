@@ -482,11 +482,10 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
     have hReq32 (a : UInt32) (e : UInt64) : SolanaM.require (a == a) e S.slots.sPre = .ok () S.slots.sPre := by
       simp [SolanaM.require, SolanaM.pure]
     have hReadRun : Percolator.Core.Impl.withdrawAction.read.run
-        ⟨fun i => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
           | .dex => ptr S 0 | .pfl => ptr S 1 | .owner => ptr S 2
           | .dest => ptr S 3 | .mint => ptr S 4 | .vault => ptr S 5
-          | .tok => ptr S 6,
-         TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+          | .tok => ptr S 6) (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) S.slots.sPre =
         .ok rRead S.slots.sPre := by
       dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler]
       simp only [hQBind, hQPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,

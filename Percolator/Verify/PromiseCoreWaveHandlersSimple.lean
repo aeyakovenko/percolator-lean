@@ -970,7 +970,7 @@ theorem createMarket_birth (input : Ptr) (s s' : SvmState)
       ((Market.read st1 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st1 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st1 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) →
       (if c then (Percolator.Core.Impl.createMarketCopyAuthHandler ixOff off).run (SolanaM.pure 0)
-        ⟨fun _ => mkt, ix, progId⟩ else pure ()) st1 = .ok () st2 →
+        (Query.Cursor.fixed (fun _ => mkt) ix progId) else pure ()) st1 = .ok () st2 →
       ((Market.read st2 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st2 mkt.dataPtr).insFronted = 0 ∧
         (Market.read st2 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) := by
     intro ixOff off c _ st1 st2 fit hb prev hOp

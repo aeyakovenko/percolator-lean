@@ -217,7 +217,8 @@ private theorem oracleCompute_ok {newP fE6 lastS oldP rawMax fCfg oiL oiS rL rS 
 private theorem handleUpdateOracle_eq (input : Ptr) :
     handleUpdateOracle input = (do
       let (mkt, oracleAuth, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
-      Impl.updateOracleHandler.run Kernels.getClockSlot ⟨slot2 mkt oracleAuth, ix, pid⟩) := rfl
+      Impl.updateOracleHandler.run Kernels.getClockSlot
+          (LeanSVM.Verify.Query.Cursor.fixed (slot2 mkt oracleAuth) ix pid)) := rfl
 theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     (hLo : 400 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hNe : s.stackSp - 40 ≠ 0)
     (h : handleUpdateOracle input s = .ok () s') : ∃ mkt oracleAuth ix progId,

@@ -114,8 +114,9 @@ theorem initPortfolio_refines_slots {c : Chain} {ms : List TxAccMeta} {sg : List
   rw [CheckedDispatch.bind_ok hUnp.run]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) b.sPre).trans ?_
-  have hCur : (⟨slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2),
-      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot3 (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2))
+        (TxBuilderAuto.ixSlice b) b.progIdPtr) : Query.Cursor (Fin 3)) =
       Query.slotCursor b (prefixIndex 3 hLen) := by
     congr 1
     funext j
@@ -202,8 +203,9 @@ theorem resolveMarket_refines_dispatch : RefinesNEv IxOp.resolveMarket resolveMa
   rw [CheckedDispatch.bind_ok hUnp.run]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
-  have hCur : (⟨slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 2)) =
       Query.slotCursor S.slots (prefixIndex 2 hLen) := by
     congr 1
     funext j
@@ -361,8 +363,9 @@ theorem closeAccount_refines_dispatch : RefinesModel IxOp.closeAccount closeAcco
   rw [CheckedDispatch.bind_ok hUnp]
   dsimp only
   refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
-  have hCur : (⟨slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+  have hCur : (
+      (Query.Cursor.fixed (slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 3)) =
       Query.slotCursor S.slots (prefixIndex 3 hLen) := by
     congr 1
     funext j
