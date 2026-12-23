@@ -30,8 +30,13 @@ theorem step {x a b c m s : Nat} (small : m ≤ 1500) (hs : s = m * m) (h : x �
     rw [show c * s * 1500 = 1500 * c * s by rw [Nat.mul_comm, Nat.mul_assoc], ← Nat.add_mul, ← Nat.add_mul]
   omega
 
-theorem marginCoversMoves : MarginCoversMoves := by
-  intro move mm liq small swing rule
+/-- Five and three moves against a margin that is at least the swing of CreateMarket's rule. -/
+private theorem rates (move mm liq : Nat) (small : move ≤ 1500)
+    (rule : 5 * move + (move * move * 12 + 9999) / 10000 +
+      (liq + (liq * (5 * move + (move * move * 12 + 9999) / 10000) + 9999) / 10000) ≤ mm) :
+    (10000 + move) ^ 5 ≤ (10000 + mm) * 10000 ^ 4 ∧ 5 * (10000 + move) ^ 3 ≤ (50000 + 3 * mm) * 10000 ^ 2 := by
+  let swing := 5 * move + (move * move * 12 + 9999) / 10000
+  change swing + (liq + (liq * swing + 9999) / 10000) ≤ mm at rule
   have s : swing ≤ mm := by omega
   have ceil : move * move * 12 ≤ 10000 * ((move * move * 12 + 9999) / 10000) := by omega
   have one : 10000 + move ≤ 10000 + 1 * move + 0 * (move * move) := by omega
@@ -50,6 +55,91 @@ theorem marginCoversMoves : MarginCoversMoves := by
   simp only [swing] at s
   generalize move * move = sq at *
   omega
+
+/-- A price that rose by `k` moves, taken back by `k` moves at once, has not grown. -/
+private theorem undone (move : Nat) : ∀ k, (10000 + move) ^ k * (10000 - k * move) ≤ 10000 ^ (k + 1) := by
+  intro k
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have one : (10000 + move) * (10000 - (k + 1) * move) ≤ (10000 - k * move) * 10000 := by
+      rw [Nat.add_mul k, Nat.one_mul]
+      by_cases over : 10000 ≤ k * move + move
+      · rw [Nat.sub_eq_zero_of_le over]
+        omega
+      obtain ⟨rest, eq⟩ : ∃ rest, 10000 = k * move + move + rest := ⟨10000 - (k * move + move), by omega⟩
+      have left : 10000 - (k * move + move) = rest := by omega
+      have right : 10000 - k * move = rest + move := by omega
+      rw [left, right, Nat.add_mul, Nat.add_mul]
+      have : move * rest ≤ rest * move := Nat.le_of_eq (Nat.mul_comm ..)
+      have : rest * 10000 + move * 10000 = 10000 * rest + move * 10000 := by rw [Nat.mul_comm rest]
+      have : rest * move ≤ move * 10000 := by
+        rw [Nat.mul_comm]
+        exact Nat.mul_le_mul_left _ (by omega)
+      omega
+    calc (10000 + move) ^ (k + 1) * (10000 - (k + 1) * move)
+        = (10000 + move) ^ k * ((10000 + move) * (10000 - (k + 1) * move)) := by
+          rw [Nat.pow_succ, Nat.mul_assoc]
+      _ ≤ (10000 + move) ^ k * ((10000 - k * move) * 10000) := Nat.mul_le_mul_left _ one
+      _ = (10000 + move) ^ k * (10000 - k * move) * 10000 := (Nat.mul_assoc ..).symm
+      _ ≤ 10000 ^ (k + 1) * 10000 := Nat.mul_le_mul_right _ ih
+      _ = 10000 ^ (k + 1 + 1) := (Nat.pow_succ ..).symm
+
+/-- The simple condition: `n` moves stay within `room`. -/
+private theorem within (move n room : Nat) (fits : n * move * (10000 + room) ≤ room * 10000) :
+    (10000 + move) ^ n * 10000 ≤ (10000 + room) * 10000 ^ n := by
+  have back : 10000 * 10000 ≤ (10000 - n * move) * (10000 + room) := by
+    rw [Nat.sub_mul, Nat.mul_add 10000 10000 room]
+    have : room * 10000 = 10000 * room := Nat.mul_comm ..
+    omega
+  have all : (10000 + move) ^ n * 10000 * 10000 ≤ (10000 + room) * 10000 ^ n * 10000 := by
+    calc (10000 + move) ^ n * 10000 * 10000
+        = (10000 + move) ^ n * (10000 * 10000) := Nat.mul_assoc ..
+      _ ≤ (10000 + move) ^ n * ((10000 - n * move) * (10000 + room)) := Nat.mul_le_mul_left _ back
+      _ = (10000 + move) ^ n * (10000 - n * move) * (10000 + room) := (Nat.mul_assoc ..).symm
+      _ ≤ 10000 ^ (n + 1) * (10000 + room) := Nat.mul_le_mul_right _ (undone move n)
+      _ = (10000 + room) * 10000 ^ n * 10000 := by
+          rw [Nat.pow_succ, Nat.mul_comm, Nat.mul_assoc]
+  exact Nat.le_of_mul_le_mul_right all (by decide)
+
+/-- A price within `room`, and the fee on it, within the margin. -/
+private theorem covered {move liq mm room n : Nat} (price : (10000 + move) ^ n * 10000 ≤ (10000 + room) * 10000 ^ n)
+    (fee : (10000 + room) * (10000 + liq) ≤ (10000 + mm) * 10000) :
+    (10000 + move) ^ n * (10000 + liq) ≤ (10000 + mm) * 10000 ^ n := by
+  have all : (10000 + move) ^ n * (10000 + liq) * 10000 ≤ (10000 + mm) * 10000 ^ n * 10000 := by
+    calc (10000 + move) ^ n * (10000 + liq) * 10000
+        = (10000 + move) ^ n * 10000 * (10000 + liq) := Nat.mul_right_comm ..
+      _ ≤ (10000 + room) * 10000 ^ n * (10000 + liq) := Nat.mul_le_mul_right _ price
+      _ = (10000 + room) * (10000 + liq) * 10000 ^ n := Nat.mul_right_comm ..
+      _ ≤ (10000 + mm) * 10000 * 10000 ^ n := Nat.mul_le_mul_right _ fee
+      _ = (10000 + mm) * 10000 ^ n * 10000 := Nat.mul_right_comm ..
+  exact Nat.le_of_mul_le_mul_right all (by decide)
+
+theorem marginCoversMoves : MarginCoversMoves := by
+  intro m
+  refine ⟨fun n room fee fits => covered (within _ _ _ fits) fee, fun ⟨small, rule⟩ => ?_⟩
+  let move := m.maxMoveBps.toNat
+  let liq := m.liqFeeBps.toNat
+  let mm := m.mmBps.toNat
+  let swing := 5 * move + (move * move * 12 + 9999) / 10000
+  change swing + (liq + (liq * swing + 9999) / 10000) ≤ mm at rule
+  have five := (rates move swing 0 small (by omega)).1
+  have three := (rates move mm liq small rule).2
+  have price : (10000 + move) ^ 5 * 10000 ≤ (10000 + swing) * 10000 ^ 5 := by
+    refine Nat.le_trans (Nat.mul_le_mul_right _ five) (Nat.le_of_eq ?_)
+    rw [Nat.pow_succ 10000 4, Nat.mul_assoc]
+  have fee : (10000 + swing) * (10000 + liq) ≤ (10000 + mm) * 10000 := by
+    have up : liq * swing ≤ 10000 * ((liq * swing + 9999) / 10000) := by omega
+    have sum : swing + liq + (liq * swing + 9999) / 10000 ≤ mm := by omega
+    have scaled := Nat.mul_le_mul_left 10000 sum
+    have e : (10000 + swing) * (10000 + liq) = 10000 * 10000 + 10000 * liq + 10000 * swing + liq * swing := by
+      rw [Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.mul_comm swing 10000, Nat.mul_comm swing liq]
+      omega
+    have f : (10000 + mm) * 10000 = 10000 * 10000 + 10000 * mm := by
+      rw [Nat.add_mul, Nat.mul_comm mm]
+    rw [Nat.mul_add, Nat.mul_add] at scaled
+    omega
+  exact ⟨covered price fee, three⟩
 
 /-! ### 1a: the three fifths rule takes nothing that is covered -/
 

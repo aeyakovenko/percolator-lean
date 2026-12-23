@@ -148,12 +148,26 @@ def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' :
     min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
-/-- **4d.** CreateMarket's margin rule makes a full lock cover five full price moves, and three fifths of it three. This
-    is about the rates; each margin and loss is also rounded, by millionths of a dollar. -/
-def MarginCoversMoves : Prop := ∀ (move mm liq : Nat), move ≤ 1500 →
-  let swing := 5 * move + (move * move * 12 + 9999) / 10000
-  swing + (liq + (liq * swing + 9999) / 10000) ≤ mm →
-  (10000 + move) ^ 5 ≤ (10000 + mm) * 10000 ^ 4 ∧ 5 * (10000 + move) ^ 3 ≤ (50000 + 3 * mm) * 10000 ^ 2
+/-- A market's maintenance margin covers `n` price updates against a position: the price `n` full moves further, and
+    the liquidation fee on it, fit into the margin. (A falling price loses no more than a rising one.) An update in the
+    very next slot moves at most half as far, so the price needs about two slots for each full move. -/
+def Covers (m : Market) (n : Nat) : Prop :=
+  (10000 + m.maxMoveBps.toNat) ^ n * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 ^ n
+/-- What Op 2 asks of a market's margin. -/
+def MarginRule (m : Market) : Prop :=
+  let swing := 5 * m.maxMoveBps.toNat + (m.maxMoveBps.toNat * m.maxMoveBps.toNat * 12 + 9999) / 10000
+  m.maxMoveBps.toNat ≤ 1500 ∧ swing + (m.liqFeeBps.toNat + (m.liqFeeBps.toNat * swing + 9999) / 10000) ≤ m.mmBps.toNat
+
+/-- **4d.** How long a full lock lasts. A margin covers `n` updates whenever `n` times `maxMoveBps`, enlarged by the
+    room itself, fits into the room for the price that the margin leaves after the fee. Every market that Op 2 creates
+    covers at least five, and three fifths of its margin covers three moves. With 10% margin and 0.5% fee, a move limit
+    of 0.25 / 0.20 / 0.12 / 0.08% covers 36 / 45 / 75 / 112 updates (the simple condition shows 34 / 43 / 71 / 107).
+    These are about the rates; each margin and loss is also rounded, by millionths of a dollar. -/
+def MarginCoversMoves : Prop := ∀ (m : Market),
+  (∀ n room : Nat, (10000 + room) * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 →
+    n * m.maxMoveBps.toNat * (10000 + room) ≤ room * 10000 → Covers m n) ∧
+  (MarginRule m →
+    Covers m 5 ∧ 5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2)
 
 /-- What a market's insurance is worth to those who put it in: what lies there, and what it has lent. LENT money has
     already gone to winners. It comes back when their losers pay. -/
