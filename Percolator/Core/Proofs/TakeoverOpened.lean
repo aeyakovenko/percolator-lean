@@ -12,6 +12,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill (Book Position Purse)
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf positionOf otherCredit Stored
   SameAccount sum_split sum_read)
@@ -79,7 +80,7 @@ noncomputable def inputOf (h : Hit) (gains other : UInt64) : Input where
 
 /-- An accepted takeover, opened: the run and its results. -/
 structure Opened (h : Hit) (gains other : UInt64) (o : Output) (b : Between) : Prop where
-  gainsAre : gains.toNat = min (gainsOf h.before h.loser) (2 ^ 64 - 1)
+  gainsAre : gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1)
   otherIs : other.toNat = min (otherCredit h.before h.taker [h.market]) (2 ^ 64 - 1)
   steps : Steps (inputOf h gains other) o b
   young : Young h.before h.m ∧ Priced h.before h.taker
