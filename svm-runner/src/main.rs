@@ -6160,3 +6160,6 @@ mod canonical_address_tests;
 
 #[cfg(test)]
 mod close_checkpoint_tests;
+
+#[cfg(test)]
+mod short_resting_order_tests;
