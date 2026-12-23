@@ -81,3 +81,4 @@ w185-initdex
 core-op7
 integrate
 wpin-never
+wrip-table

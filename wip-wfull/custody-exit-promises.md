@@ -45,8 +45,8 @@ A1 and A2 need the same tool: one lemma that turns a call recorded in `ours` of 
 | I can close my empty receipt and get the rent back, nobody else can | `insClose_exitStep` | none | `CloseReceipt.OnlyAndAlwaysIfAllowed`, `ReceiptIsGone` | main (9d8b5c19) |
 | After a cancel I can ask again, also later, at the price of that moment; if the pool gained, the limit is not lower | `ExitStepQueueChains`: `insCancelRequeue_compose`, `ins_cancel_requeue_cap_growth` | none | No sentence of its own; should follow from Cancel 3 and Request 4 and 7 (main). To be derived. The premise that my receipt is untouched in between is a premise in the old one too | parts on main |
 | A reward never pays more than its pot, and its authority never changes | `rewardConserved` in `GlobalSafe`, MODEL only | row 24 | Reward History `RewardFixed`, `VaultCovers`, `SharesCovered` | written (w-works dfa5bc19) |
-| The governance vault holds every stake | `escrowReserved` in `GlobalSafe`, MODEL only | row 24 | `TheVaultHoldsEveryStake` | branch w143-gov-vote, no `sorry` any more; I have not built it (needs lean-svm 4a90c3a) |
-| A governance vault covers all stakes locked in it, over any history of one realm | `ProgramInstances.gov_solvency_trace` (real program, but it leaves out transactions that the realm's own authority signs) | no document names it | `TheVaultHoldsEveryStake` | branch w143-gov-vote, as above |
+| The governance vault holds every stake | `escrowReserved` in `GlobalSafe`, MODEL only | row 24 | `TheVaultHoldsEveryStake` | main (252c3b49), waits for the full build |
+| A governance vault covers all stakes locked in it, over any history of one realm | `ProgramInstances.gov_solvency_trace` (real program, but it leaves out transactions that the realm's own authority signs) | no document names it | `TheVaultHoldsEveryStake` | main (252c3b49), waits for the full build |
 | A limit order book keeps its owner, its Percolator program and its DEX, over any history | `ProgramInstancesMatchers.limit_binding_trace`, `limit_cpi_binding_trace` | no document names it | `OwnerStays` | main (48694c17). The old theorems are gone |
 
 "MODEL only": `Percolator6ChainRel` ties only Core's totals, `vNav ≤ userCash` and `iReserved = 0` to the chain. The fields for the reward, the escrow, the oracle, the AMM and the Vault's shares are free numbers there. So row 24 never said anything about the real Reward, Governance, Vault or oracle records, and the new history sentences say more. Row 24 says this openly (INVARIANTS.md, 2026-12-23) until it is replaced.
@@ -73,7 +73,7 @@ V1 to V7 wait for the user's decision on the Vault and the OracleAmm. If both le
 
 ## E. Tools, no promise of their own
 
-They go with their last user: `ExitStep`, `ExitStepProofs`, `ExitStepShort`, `ExitStepCorollaries`, `ExitStepChain`, `Promise6ProgCompanionKit`, `CompanionSteps`, `CompanionCpi`, `GovIncSteps`, `GovIncExtra`, `PromiseCrossProgram6.percolator6_pairwise_compatible`.
+They go with their last user: `ExitStep`, `ExitStepProofs`, `ExitStepShort`, `ExitStepCorollaries`, `ExitStepChain`, `Promise6ProgCompanionKit`, `CompanionSteps`, `CompanionCpi`, `GovIncSteps` and `GovIncExtra` (both deleted in 252c3b49), `PromiseCrossProgram6.percolator6_pairwise_compatible`.
 
 Other files that import the chains, so removing them needs a change there:
 - `Core/Audit/Risk`, `Core/Proofs/OpOutcome`, `OpOutcomeBridge`, `RiskInstances`, `RiskTradeInstances`, `ExitStepToken2022Instances` (ExitStep files)

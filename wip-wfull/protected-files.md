@@ -104,8 +104,8 @@ Lines are from the inventory (909de490). A file with several promises has the st
 | PromiseInsuranceTxSpecs | 277 | The same on whole transactions | Insurance | Core, Insurance | same | same | no |
 | TypedRewardModuleSpecs | 910 | Reward money is conserved; an epoch starts only for the vault's owner; a replaced market drains | Reward | Reward | `StartEpoch.PotIsConserved`, `Allowed`, `ClaimQuote.*`, `SettleEpoch.*` | main (new handlers of all five operations, not deployed until wreward switches reward_module.so). **Open history sentences:** the vault can pay EVERY open receipt (the old file has the arithmetic: all shares together are at most what is owed; the new text says it is to be proved); an epoch that is over can always be settled (`SettleEpoch.Allowed.room` asks for three sums below 2^64 and `TokensReady` for the bids in the escrow; neither is proved to hold always) | no |
 | PromiseRewardClaimFwd | 448 | A bidder can always claim, and gets exactly their share; the last claim moves the rounding dust to the rollover | Reward | Reward | `ClaimQuote.Works`, `PaysTheShare`, `TokensArrive`, `OwesLess`, `ClosesTheReceipt` | main (2d0703e2), not deployed | no. Does not follow: the dust. **NEW LOSS, asked, open:** the new claim leaves the dust in `pendingClaims` and in the quote vault for good, at most one atom per receipt |
-| AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins, `TheVaultHoldsEveryStake`: branch w143-gov-vote (3c4b483c, no `sorry` in the source, not built by me) | no |
-| AbstractGovernanceSpecsCore | 372 | Arithmetic of an escrow model | none | Governance | Not needed: it speaks of no program | - | not needed |
+| AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins, `TheVaultHoldsEveryStake`: main (252c3b49), waits for the full build | yes, in Lean from the new sentences (w143: `wfull-derive/governance/Derive.lean`; w143's file, not run by me). Different, **the lead has not confirmed it to me**: the rent of a closed vote record goes to the voter, the old program let them name another account. Also: a record left from an older proposal at the same address must be closed before voting there |
+| AbstractGovernanceSpecsCore | 372 | Arithmetic of an escrow model | none | Governance | Not needed: it spoke of no program. Deleted in 252c3b49 | - | not needed |
 | PromiseGovIncRewardFwd | 101 | A voter can take their coins out | Governance | Governance | Stands already on `UnlockCoins.Works` / `Effect` | main | not needed, it stands on the new sentences |
 
 ## 4. The 12 `TypedCertified` leaves: they stay as names
@@ -119,7 +119,7 @@ All except EvilMatcher contain the size and digest of the deployed program, so t
 | InsuranceModule | 40 | Core, Insurance | YES. Withdrawal, from AbstractInsuranceSpecs (9d8b5c19 changed its rows for CloseReceipt) |
 | RewardModule | 69 | Reward | YES. Init, start, bid, claim, from TypedRewardModuleSpecs |
 | IncentivesModule | 37 | Vault, Insurance, Incentives, Governance, Oracles, Matchers | Done on main (24d7cf01) |
-| GovernanceModule | 87 | Governance | Mostly done: six theorems already use the new sentences. Only the vote is left (branch w143-gov-vote) |
+| GovernanceModule | 87 | Governance | Done on main (252c3b49) |
 | LimitMatcher | 39 | Oracles, Matchers | YES. Done, on main (48694c17). WEAKER: `certified_limitMatcher_cancel_clears_slot` now speaks of cancel calls in real transactions, not of any memory state. In return it also says that nothing else changes |
 | OracleAdapter | 52 | Core, Oracles | YES. Init and crank, from TypedOracleAdapterSpecs |
 | EwmaOracle | 51 | Oracles, Matchers | YES. Init and crank, from TypedEwmaAndOcoSpecs. The branches port-oracles-ewma and ewma-scale change only the pins so far |
@@ -145,7 +145,7 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 |---|---|---|
 | incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | **landed** as 24d7cf01, derived |
 | limit-277 (on main, 48694c17); propamm (open) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | allowed (section 0), lands after its derivation |
-| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | allowed (section 0), lands after its derivation |
+| w143-gov-vote (on main, 252c3b49) | AbstractGovernanceSpecs, AbstractGovernanceSpecsCore (deleted), leaf GovernanceModule | landed; derivation in `wfull-derive/governance/` |
 | w272-close (on main, 9d8b5c19), w272-pool (open) | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | allowed (section 0), lands after its derivation |
 | port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
 | wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
