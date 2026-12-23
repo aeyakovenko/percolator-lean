@@ -52,8 +52,8 @@ def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List Tx
 def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
 
 /-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
-what the schedule gives that epoch. With a lower rate voted in, less: see `OpenPool.cap`. With `PoolsKept` no minted
-amount leaves the sum. For the running epoch see also `RunningEpochAtItsRate`. -/
+what the schedule gives that epoch. A voted rate lowers each pool's cap (`OpenPool.cap`); for the pools of the running
+epoch together see `RunningEpochAtItsRate`. With `PoolsKept` no minted amount leaves the sum. -/
 def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
   (pools : List Pubkey), Reached entry dep c → pools.Nodup →
   (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
@@ -68,7 +68,8 @@ def ClaimsWithinSchedule : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds 
   (∀ d ∈ ds, d.ok ∧ d.cfg.key = cfg ∧ d.pool.before.epoch = epoch) →
   (ds.map Claim.payout).sum ≤ scheduled (configAt c' cfg) epoch.toNat
 
-/-- All claims of one pool together mint at most what its total says. -/
+/-- All claims of one pool together mint at most what its total says. With `PoolsKept` and `EpochWithinSchedule`: all
+payouts of an epoch together stay within its schedule. -/
 def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List Claim) (pool : Pubkey),
   dep.entrypoint = entry → dep.progId ≠ systemProgId → (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) →
   InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
@@ -86,7 +87,8 @@ def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pu
   (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
   (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
 
-/-- What an active distributor was started with never changes: only the rate fields and the two target counts do. So
+/-- What an active distributor was started with never changes: only the rate fields, the number of targets and the
+weight held back for them do. So
 `scheduled (configAt c k)` is one function for all time. -/
 def ScheduleFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' →
@@ -98,25 +100,27 @@ def ScheduleFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : Lis
                pendingMintActivateEpoch := b.pendingMintActivateEpoch, pendingMintPropId := b.pendingMintPropId,
                targetCount := b.targetCount, weightReserve := b.weightReserve }
 
-/-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. -/
+/-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. `votingEndSlot` is a
+premise because the proposal belongs to the Governance program: this program cannot promise that another one never
+changes a proposal. -/
 def NoApplyTwice : Prop :=
-  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ →
     d₁.cfg.key = d₂.cfg.key →
     d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
 
 /-- No slot of a receipt is rewarded twice by a distributor, also after the checkpoint is closed and opened again:
 the slots that a later submission counts begin where an earlier one ended, or later. -/
-def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep d₁ d₂ →
   d₁.cfg.key = d₂.cfg.key → d₁.receipt.key = d₂.receipt.key → 0 < d₁.added → d₁.to ≤ d₂.from
 
 /-- A distributor lets no checkpoint claim an epoch twice, also after it is closed and opened again. -/
-def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ →
   d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
 
 /-- No pool has minted more than its cap. -/

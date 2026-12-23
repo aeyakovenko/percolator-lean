@@ -1,3 +1,4 @@
+import Percolator.Incentives.Proofs.Ran
 import Percolator.Incentives.Proofs.Epoch
 import Percolator.Incentives.Proofs.Schedule
 
@@ -409,7 +410,18 @@ theorem applyWeight_applies {dep : Deployment} {d : ApplyWeight} (stepped : Step
     rw [now]
     exact close
 
-theorem noApplyTwice : NoApplyTwice := by
+private def NoApplyTwiceOk : Prop :=
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.ok → d₂.ok → d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
+  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+    d₁.cfg.key = d₂.cfg.key →
+    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
+
+private theorem noApplyTwice_ok : NoApplyTwiceOk := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro dep d₁ d₂ ⟨reached, one, two, between, path⟩ ok₁ ok₂ cfg prop ends
     have second := applyRate_applies two ok₂ reached.2.1
@@ -427,6 +439,14 @@ theorem noApplyTwice : NoApplyTwice := by
     have second := applyWeight_applies two ok₂ reached.2.1
     rw [← cfg, ← prop] at second
     exact not_twice reached one.2 path (applyWeight_applies one ok₁ reached.2.1) second ends
+
+theorem noApplyTwice : NoApplyTwice := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intro dep d₁ d₂ later cfg prop ends <;>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, later', ok₁, ok₂⟩ := later_ran later
+  · exact noApplyTwice_ok.1 dep _ _ later' ok₁ ok₂ cfg prop ends
+  · exact noApplyTwice_ok.2.1 dep _ _ later' ok₁ ok₂ cfg prop ends
+  · exact noApplyTwice_ok.2.2.1 dep _ _ later' ok₁ ok₂ cfg prop ends
+  · exact noApplyTwice_ok.2.2.2 dep _ _ later' ok₁ ok₂ cfg prop ends
 
 #print axioms noApplyTwice
 

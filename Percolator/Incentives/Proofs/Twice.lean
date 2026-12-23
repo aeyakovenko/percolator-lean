@@ -1,3 +1,4 @@
+import Percolator.Incentives.Proofs.Ran
 import Percolator.Incentives.Proofs.Checkpoints
 
 /-!
@@ -169,7 +170,10 @@ theorem counted_step {dep : Deployment} {cfg receipt k : Pubkey} {e to : Nat} (c
     have size : (d.c.acctOrEmpty d.chk.key).data.size = 0 := unused.2
     exact absurd (size.symm.trans r.2.1) (by decide)
 
-theorem noSlotTwice : NoSlotTwice := by
+private def NoSlotTwiceOk : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+  d₁.cfg.key = d₂.cfg.key → d₁.receipt.key = d₂.receipt.key → 0 < d₁.added → d₁.to ≤ d₂.from
+
+private theorem noSlotTwice_ok : NoSlotTwiceOk := by
   intro dep d₁ d₂ ⟨reached, one, two, between, path⟩ ok₁ ok₂ sameCfg sameReceipt added
   obtain ⟨program₁, step₁⟩ := one
   obtain ⟨program₂, -⟩ := two
@@ -307,7 +311,10 @@ theorem spent_step {dep : Deployment} {cfg k : Pubkey} {e : UInt64} (c c' : Chai
     rw [now]
     exact .inr (.inr score)
 
-theorem noClaimTwice : NoClaimTwice := by
+private def NoClaimTwiceOk : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
+  d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
+
+private theorem noClaimTwice_ok : NoClaimTwiceOk := by
   intro dep d₁ d₂ ⟨reached, one, two, between, path⟩ ok₁ ok₂ sameCfg sameChk sameEpoch
   obtain ⟨program₁, step₁⟩ := one
   obtain ⟨program₂, -⟩ := two
@@ -347,7 +354,17 @@ theorem noClaimTwice : NoClaimTwice := by
   · rw [none] at score
     exact absurd score (by decide)
 
+theorem noSlotTwice : NoSlotTwice := by
+  intro dep d₁ d₂ later sameCfg sameReceipt added
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, later', ok₁, ok₂⟩ := later_ran later
+  exact (noSlotTwice_ok dep _ _ later' ok₁ ok₂ sameCfg sameReceipt added :)
+
 #print axioms noSlotTwice
+theorem noClaimTwice : NoClaimTwice := by
+  intro dep d₁ d₂ later sameCfg sameChk sameEpoch
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, later', ok₁, ok₂⟩ := later_ran later
+  exact noClaimTwice_ok dep _ _ later' ok₁ ok₂ sameCfg sameChk sameEpoch
+
 #print axioms noClaimTwice
 
 end Percolator.Incentives

@@ -1,4 +1,5 @@
 import Percolator.Incentives.Audit.HistoryShares
+import Percolator.Incentives.Proofs.Ran
 import Percolator.Incentives.Proofs.Twice
 
 /-!
@@ -11,44 +12,6 @@ set_option autoImplicit false
 namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
-
-/-- `d`, with what the called programs do replaced. -/
-def withCallees {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
-    (cpi : VerifyCpiHandler) (linked : List (List UInt8))
-    (returns : (UInt64 → UInt8) → CpiInvocation → Option (List UInt8 × List UInt8))
-    (policy : CpiPolicyNested d.pid cpi) (unlinked : PinnedUnlinked linked) : Attempt entry op n where
-  c := d.c
-  pid := d.pid
-  sg := d.sg
-  ix := d.ix
-  metas := d.metas
-  cpi := cpi
-  linked := linked
-  returns := returns
-  enough := d.enough
-  fits := d.fits
-  opcode := d.opcode
-  policy := policy
-  unlinked := unlinked
-
-/-- A call seen in a history succeeded with what the called programs did there, which need not be what `d` says. -/
-theorem stepped_ran {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : Deployment}
-    {d : Attempt entry op n} (same : dep.entrypoint = entry) (stepped : Stepped dep d) :
-    ∃ cpi linked returns policy unlinked,
-      (withCallees d cpi linked returns policy unlinked).ok ∧
-      (withCallees d cpi linked returns policy unlinked).committed = d.committed := by
-  obtain ⟨program, step⟩ := stepped
-  generalize after : d.committed = c' at step
-  cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ _ unlinked run _ =>
-    refine ⟨cpi, linked, returns, program ▸ policy, unlinked, ?_⟩
-    rw [same, ← program] at run
-    have ran : entry ACC_MEM_LO (withCallees d cpi linked returns (program ▸ policy) unlinked).start =
-        .ok () post := run
-    refine ⟨⟨post, ran⟩, ?_⟩
-    unfold Attempt.committed
-    rw [ran]
-    rfl
 
 /-- After a successful claim, a submission to its pool is refused, whenever it comes. -/
 theorem submit_refused {dep : Deployment} (a : Claim) (b : Submit) {history : List TxEntry}
@@ -76,8 +39,8 @@ theorem submit_refused {dep : Deployment} (a : Claim) (b : Submit) {history : Li
 theorem noSubmitAfterClaim : NoSubmitAfterClaim := by
   intro dep d₁ d₂ later pool
   obtain ⟨reached, stepped₁, stepped₂, between, path⟩ := later
-  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, -⟩ := stepped_ran reached.1 stepped₁
-  obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -⟩ := stepped_ran reached.1 stepped₂
+  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, -, -⟩ := stepped_ran reached.1 stepped₁
+  obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -, -⟩ := stepped_ran reached.1 stepped₂
   obtain ⟨mine, step⟩ := stepped₁
   exact submit_refused (withCallees d₁ cpi linked returns policy unlinked)
     (withCallees d₂ cpi' linked' returns' policy' unlinked') reached mine ok₁ ok₂
@@ -112,7 +75,7 @@ theorem sameShares : SameShares := by
   obtain ⟨reached, stepped₁, stepped₂, between, path⟩ := later
   have notSystem := reached.2.1
   have same := reached.1
-  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after₁⟩ := stepped_ran same stepped₁
+  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after₁, -⟩ := stepped_ran same stepped₁
   obtain ⟨mine₁, step₁⟩ := stepped₁
   let a : Claim := withCallees d₁ cpi linked returns policy unlinked
   have whole : HistoryPath (EntryStep dep) d₁.c (_ :: between) d₂.c := .entry step₁ path
