@@ -76,3 +76,4 @@ wrip-ops22-19-26
 wfull-notes
 w-cq
 core-landing
+wpin-trade

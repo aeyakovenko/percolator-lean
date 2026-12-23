@@ -20,6 +20,8 @@ counting every gain in full would give 1.
 | 3%    | 1.00 | 1.000 | 1.00 | 1.000 |
 
 Once the keeper has refreshed everybody, all of it counts, also without insurance.
+Advice for traders: refresh your own positions in the same transaction, right before the trade. A gain that its market
+can pay by then is paid, and counts in full. If it still waits, refresh the losers of that market first; anybody may.
 
 What counts is an estimate, nothing is set aside: several traders can count the same funds one after the other. Each of
 their positions still has its maintenance margin locked from real money.
