@@ -614,8 +614,8 @@ Every leaf also has `…_unknown_opcode_rejects` and the two commit lemmas. Size
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) and proved equal to the leaf constants by
 [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148) and
 [`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164). `python3 -B scripts/check_certified_artifacts.py`
-re-checks that parity from source, and with `--check-build-dir build` compares real `.so` files against the
-pinned size and digest.
+re-checks that parity from source and compares the `.so` files it finds in `build/` with the pinned size and
+digest; `--check-build-dir build` also fails when one of the 12 is missing.
 
 **Outside the model entirely:** the Agave loader, interpreter and JIT, and every deployment fact: that the
 bytes on chain are these ELFs, that each program's upgrade authority has been removed, and the quote mint's
@@ -2214,7 +2214,7 @@ lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
 
 # Every module is imported, and the certified index matches the 12 leaves.
 python3 -B scripts/check_orphans.py
-python3 -B scripts/check_certified_artifacts.py
+python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 # Documentation anchors, declaration labels and compiler pins.
 python3 -B scripts/check_docs.py

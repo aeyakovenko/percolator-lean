@@ -107,7 +107,7 @@ lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
 
 # Check module reachability, certified ELF pins, and doc anchors
 python3 -B scripts/check_orphans.py
-python3 -B scripts/check_certified_artifacts.py
+python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
 # Compile & --certify all 13 ELFs, run LiteSVM suites + 102 Rust tests

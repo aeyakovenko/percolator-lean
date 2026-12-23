@@ -444,17 +444,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Verify TypedCertifiedIndex parity, lean-svm pin docs, and optional ELF artifacts."
     )
-    parser.add_argument(
+    build_dir_options = parser.add_mutually_exclusive_group()
+    build_dir_options.add_argument(
         "--check-build-dir",
         type=Path,
         default=None,
         help="Directory of compiled .so ELFs to verify strictly (every target must be present "
         "and match). Overrides the default scan of build/.",
     )
-    parser.add_argument(
+    build_dir_options.add_argument(
         "--no-build-dir",
         action="store_true",
-        help="Skip the default scan of build/ (does not apply when --check-build-dir is given).",
+        help="Skip the default scan of build/ (cannot be combined with --check-build-dir).",
     )
     args = parser.parse_args()
 

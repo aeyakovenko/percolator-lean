@@ -377,7 +377,7 @@ source, not re-run for this document). Tests are execution evidence, not theorem
 2. **Check module reachability, the certified index and the documentation** (source-text checks only):
    ```bash
    python3 -B scripts/check_orphans.py
-   python3 -B scripts/check_certified_artifacts.py
+   python3 -B scripts/check_certified_artifacts.py --no-build-dir
    python3 -B scripts/check_docs.py
    ```
 
@@ -393,8 +393,8 @@ source, not re-run for this document). Tests are execution evidence, not theorem
    This builds `percolator.so` only. Do not follow it with
    `scripts/check_certified_artifacts.py --check-build-dir build`: that option checks **all 12** indexed ELFs
    (not just Core) and reports every absent one as an error, so it fails after a Core-only build. Run it after
-   step 4, which builds all of them. To check Core alone, compare `wc -c` and `sha256sum` of
-   `build/percolator.so` with the Core entry of the index by hand.
+   step 4, which builds all of them. To check Core alone, run `scripts/check_certified_artifacts.py` without
+   options: it compares the files that are in `build/` and names the missing ones as not checked.
    Expected sizes and SHA-256 digests for the 12 targets are pinned in [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean).
 
 4. **Run the full pipeline** (proofs, 13 `--certify` ELFs, LiteSVM suites, `cargo test --release`):
