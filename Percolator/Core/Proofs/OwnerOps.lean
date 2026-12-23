@@ -15,6 +15,17 @@ open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Impl.SetMatcher Percolator.Core.Impl.ClosePortfolio Percolator.Core.Impl.CloseMarket
 
+/-- `exists_const` as an equation. As an `Iff`, `simp` adds a helper lemma that the hygiene audit rejects. -/
+theorem _root_.Percolator.Core.exists_unused {α : Type} [Nonempty α] (p : Prop) : (∃ _ : α, p) = p :=
+  propext ⟨fun ⟨_, h⟩ => h, fun h => ⟨Classical.ofNonempty, h⟩⟩
+
+/-- lean-svm's `query_ok` with `exists_unused` in place of `exists_const`. -/
+local macro "reads_ok" "[" defs:Lean.Parser.Tactic.simpLemma,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [Query.query_bind, Query.query_pure, Query.check_ok, Query.ixLen, Query.lamports, Query.same,
+    Query.byte, Query.tag, Query.word, Query.argByteAt, Query.argAt, Query.key_program, Query.key_account,
+    Query.key_owner, Query.key_field, Except.ok.injEq, exists_eq_left, exists_eq_left', exists_and_left,
+    Percolator.Core.exists_unused, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, $defs,*] $(loc)?)
+
 /-! ### The dispatch reaches the handlers -/
 
 theorem matcherEntry_eq : setMatcherEntry =
@@ -94,7 +105,7 @@ theorem matcher_meets_iff (d : Matcher) : d.Meets (setMatcher d.c.slot) ↔
   have reads : (∃ v, (setMatcher d.c.slot).read.eval d.inputs = .ok v) ↔
       UInt64.ofNat d.ix.size = 1 ∧ d.pfl.before.owner = d.owner.key := by
     simp only [setMatcher]
-    query_ok [Rec.Portfolio.q.owner, LeanSVM.Verify.DslPubkeyQuery.readKey]
+    reads_ok [Rec.Portfolio.q.owner, LeanSVM.Verify.DslPubkeyQuery.readKey]
     exact ⟨fun ⟨len, owner, _⟩ => ⟨len, owner⟩, fun ⟨len, owner⟩ => ⟨len, owner, _, rfl⟩⟩
   constructor
   · rintro ⟨count, distinct, sat, v, _, read, done⟩
@@ -134,7 +145,7 @@ theorem matcher_effect : Matcher.Effect := by
     have third : d.ctx.key = (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 3 count) 3).key SetMatcher.ctx :=
       key _
     simp only [setMatcher] at read
-    query_ok [Rec.Portfolio.q.owner, LeanSVM.Verify.DslPubkeyQuery.readKey] at read
+    reads_ok [Rec.Portfolio.q.owner, LeanSVM.Verify.DslPubkeyQuery.readKey] at read
     obtain ⟨_, _, _, same⟩ := read
     rw [third]
   obtain ⟨live, owned, size, marker⟩ := record
@@ -317,7 +328,7 @@ theorem portfolio_meets_iff (d : ClosePfl) : d.Meets (closePortfolioBase d.c.slo
         d.pfl.before.totalIm = 0) ∧ (∀ j < MAX_LEGS.toNat, (place d.pfl.old.data j).active = 0) := by
     rw [places_iff]
     simp only [closePortfolioBase, noPlaceTaken]
-    query_ok [Rec.Portfolio.q.owner, Rec.Portfolio.eval_q.capital, Rec.Portfolio.eval_q.totalLockedMm,
+    reads_ok [Rec.Portfolio.q.owner, Rec.Portfolio.eval_q.capital, Rec.Portfolio.eval_q.totalLockedMm,
       Rec.Portfolio.eval_q.totalMm, Rec.Portfolio.eval_q.totalIm, Rec.Leg.eval_qAt.active]
     simp only [and_assoc]
     exact Iff.rfl
@@ -434,7 +445,7 @@ theorem market_meets_iff (d : CloseMkt) : d.Meets (closeMarketBase d.c.slot) ↔
       (d.mkt.before.activeLegs = 0 ∧ d.mkt.before.totalPosPnl = 0 ∧ d.mkt.before.realizedPool = 0 ∧
         d.mkt.before.insurance = 0 ∧ d.mkt.before.buffer = 0 ∧ d.mkt.before.rewardAccrued = 0) := by
     simp only [closeMarketBase]
-    query_ok [Rec.Market.eval_q.status, Rec.Market.eval_q.activeLegs, Rec.Market.eval_q.totalPosPnl,
+    reads_ok [Rec.Market.eval_q.status, Rec.Market.eval_q.activeLegs, Rec.Market.eval_q.totalPosPnl,
       Rec.Market.eval_q.realizedPool, Rec.Market.eval_q.insurance, Rec.Market.eval_q.buffer,
       Rec.Market.eval_q.rewardAccrued]
     simp only [and_assoc]
