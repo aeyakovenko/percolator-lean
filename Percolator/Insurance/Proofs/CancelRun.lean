@@ -1,6 +1,7 @@
 import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Impl.CancelDsl
+import Percolator.Insurance.Proofs.Records
 import Percolator.Insurance.Audit.InsuranceCancel
 
 /-!
@@ -35,8 +36,7 @@ theorem cancel_bounded : cancel.toUpdateEv.Bounded := by
 
 theorem cancel_safe : cancel.toUpdateEv.Safe := by
   refine cancel.safe (.head _) rfl rfl fun _ _ _ _ _ _ _ _ _ => ?_
-  simp [Contract.Fits, cancel, Writes.put, Writes.nil]
-  decide
+  exact Rec.Receipt.set_fits _ _ (by decide)
 
 /-- The five words that a cancellation writes. -/
 abbrev cancelWords (slot : UInt64) : Contract.Words :=
@@ -48,10 +48,11 @@ theorem read_iff {x : Query.Inputs (Fin 2)} : cancel.read.eval x = .ok () ↔
       byteArrayReadU64 (x.acct 0).data InsRecOff.pendingWithdrawShares.toNat ≠ 0 := by
   svm_query_ok [cancel]
   constructor
-  · rintro ⟨h1, h2⟩
+  · rintro ⟨h1, _, read, h2⟩
+    cases read
     exact ⟨of_decide_eq_true h1, bne_iff_ne.mp h2⟩
   · rintro ⟨h1, h2⟩
-    exact ⟨decide_eq_true h1, bne_iff_ne.mpr h2⟩
+    exact ⟨decide_eq_true h1, _, rfl, bne_iff_ne.mpr h2⟩
 
 theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Ran cancelEntry c ms sg ix pid c') :
     ms.length = 2 ∧ ∃ x : Query.Inputs (Fin 2), Saw x c ms sg ix pid ∧ (∀ p ∈ cancel.specs, p.2.Sat x p.1) ∧

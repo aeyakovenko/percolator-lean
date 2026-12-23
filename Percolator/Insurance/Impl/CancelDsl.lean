@@ -3,7 +3,7 @@ import LeanSVM.Verify.VerifiedHandler
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import Percolator.Insurance.Impl.Layout
+import Percolator.Insurance.Impl.Records
 
 /-!
 # Percolator.Insurance.Impl.CancelDsl
@@ -16,6 +16,7 @@ namespace Percolator.InsuranceModule
 open LeanSVM LeanSVM.Input Percolator
 open LeanSVM.Verify (Query)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
+open Percolator.InsuranceModule.Rec
 
 accounts Cancel := receipt, owner
 
@@ -25,18 +26,13 @@ open Cancel LeanSVM.Verify.Query in
     Accounts: `receipt (W), owner (S)`. Ix data: `[5]`. More than two accounts are refused. -/
 @[inline] def cancel : VerifiedHandlerEv (Fin 2) 1 Unit Unit where
   target := receipt
-  specs := [
-    (receipt, { writable := true, owner := .program, minSize := InsRecOff.size, exactSize := some InsRecOff.size,
-                tag := some (InsRecOff.magic, MAGIC_INS_RECPT), errTag := PErr.invalidMagic }),
-    (owner, { signer := true })]
+  specs := [(receipt, Receipt.account { writable := true }), (owner, { signer := true })]
   read := do
-    check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
-    check ((← word receipt InsRecOff.pendingWithdrawShares) != 0) IErr.withdrawNotRequested
-  -- `return ()`, spelled out until `dsl_entry` accepts that (lean-svm#212).
-  compute := fun _ _ => ⟨SolanaM.pure (), .ok (), fun _ => rfl⟩
-  fields := fun _ slot _ =>
-    .put InsRecOff.pendingWithdrawShares 0 <| .put InsRecOff.withdrawRequestSlot 0 <|
-    .put InsRecOff.withdrawUnlockSlot 0 <| .put InsRecOff.exitCapPayout 0 <| .put InsRecOff.startSlot slot .nil
+    check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
+    check ((← Receipt.q.pendingWithdrawShares receipt) != 0) IErr.withdrawNotRequested
+  compute := fun _ _ => return ()
+  fields := fun _ slot _ => Receipt.set
+    [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
   event := fun _ slot _ => some ⟨EVT_INS_CANCEL_WITHDRAW, slot, 0, 0, 0⟩
 
 def cancelEntry (input : Ptr) : SolanaM Unit :=
