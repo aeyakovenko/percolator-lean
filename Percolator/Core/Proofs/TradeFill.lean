@@ -7,37 +7,11 @@ import Percolator.Core.Proofs.TradeSides
 
 This joins the parts, and it is the arithmetic of the trade sentences 6, 7, 9b, 10 and 11, for one market. What all
 fills of a trade mean for a trader's money is in `TradePurse`. -/
-namespace Percolator.Core.Impl.TradeFill
-open LeanSVM.Verify.Query Percolator
-open Percolator.Core.Impl.TradeStep (Terms)
-open Percolator.Core.Impl.Settle (plus)
-
-/-- One fill and then both checks, without accounts. No program runs it: it is the one-market case that the theorems
-about "who can trade" are stated on. `otherA` and `otherB` are the credit of the two in all other markets. -/
-def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
-    (a b : Position) (p q : Purse) :
-    Scalar (Book × (Position × Purse) × (Position × Purse)) := do
-  let (m, (x, n), (y, k)) ← fill t o m a b
-  let p ← p.add a x n
-  let q ← q.add b y k
-  let p ← p.settled
-  let q ← q.settled
-  let (p, x) := topUp p x
-  let (q, y) := topUp q y
-  let creditA ← Settle.credit t.toTerms m.pool x.unpaid
-  let creditB ← Settle.credit t.toTerms m.pool y.unpaid
-  p.check youngA (plus otherA creditA)
-  q.check youngB (plus otherB creditB)
-  return (m, (x, p), (y, q))
-
-end Percolator.Core.Impl.TradeFill
-
 namespace Percolator.Core.Proofs.TradeFill
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.Settle (Side Pool excess)
 open Percolator.Core.Impl.TradeStep (Terms)
-open Percolator.Core.Impl.Settle (plus)
 open Percolator.Core.Impl.TradeMoney (split Split.charged Split.takenOff pay)
 open Percolator.Core.Impl.TradeSides (move)
 open Percolator.Core.Impl.TradeBook (bookBoth)

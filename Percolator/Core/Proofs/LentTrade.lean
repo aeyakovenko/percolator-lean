@@ -62,7 +62,7 @@ private theorem pots_kept {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {
   rw [pay_pots h4, pay_pots h3, book_pots h2, book_pots h1]
 
 /-- What a fill's two bookings book is at most what had accrued, and the market's room changes by exactly that. -/
-theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position}
+private theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position}
     {ta tb : Tally} (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
     ∃ p1 : Pool,
       ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) =
@@ -109,7 +109,7 @@ private theorem booked_nothing (k : UInt64) (pool : Pool) (x : Impl.Settle.Trade
   omega
 
 /-- What one position has not booked is at least what a booking of it takes. -/
-theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
+private theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
     (fits : LossesFit c pid dex k) (m : Book) (kl : m.long.k = (marketAt c k).kLong)
     (ks : m.short.k = (marketAt c k).kShort) (pool : Pool) :
     ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *

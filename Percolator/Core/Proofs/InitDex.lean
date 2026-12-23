@@ -683,7 +683,7 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     rw [first, decide_eq_true atMost, third, last]
     rfl
 
-theorem works : Works := fun d chain => ⟨onlyIfAllowed d, ifAllowed d chain⟩
+theorem works : Works := fun d => ⟨onlyIfAllowed d, ifAllowed d⟩
 
 /-! ### The vault is locked -/
 
