@@ -2,6 +2,7 @@ import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.TransactionStepCpi
 import LeanSVM.Verify.LinkedCpiAuto
 import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.TransactionBurn
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Reward.Proofs.SettleEpochChecks
 
@@ -16,7 +17,7 @@ namespace Percolator.Reward.Proofs.SettleEpoch
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open scoped LeanSVM.Verify.Query
-open LeanSVM.Verify.DslBoundCpiExt
+open LeanSVM.Verify.DslCpiMintBurn
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.SettleEpoch
@@ -74,20 +75,11 @@ theorem settle_bounded (now : UInt64) : (settleEpoch now).toUpdateN.Bounded := b
     case mem => dsl_mem
     all_goals decide
 
-theorem burn_sized : Handler.WellSized burnCall := by
-  refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_⟩
-  · change 9 ≤ 16
-    decide
-  · change 40 + 72 * 3 ≤ 256
-    decide
-  · change STACK_MEM_LO.toNat + 16 + 72 + 256 ≤ (STACK_MEM_HI - 40).toNat
-    decide
-
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
 theorem handle_eq (input : Ptr) :
     handleSettleEpoch input = Handler.entry settleEpoch LeanSVM.getClockSlot PErr.aliasedAccounts input :=
-  DslEvent.verifiedBody_eq _ _
+  rfl
 
 theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.mem = (serializeTx c ms sg ix pid).mem)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 3) :
@@ -144,10 +136,15 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 6)) (a : SettleRead) (b : Settle
   sat : ∀ q ∈ (settleEpoch d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
   priced : Priced a d.c.slot b
-  called : Handler.Called x (if a.total != 0 then some burnCall else none) a d.c.slot b d.calls
+  burned : (a.total != 0) = true →
+    (∃ made, d.calls = [made] ∧ made.Is splTokenProgId
+      [(x.key Settle.escrow, true, false), (x.key Settle.mint, true, false), (x.key Settle.authority, false, true)]
+      (8 :: u64ToLeBytes a.total)) ∧
+    Burned d.c d.after (x.key Settle.mint) (x.key Settle.escrow) (x.key Settle.authority) a.total
+  silent : ¬ (a.total != 0) = true → d.calls = []
   wrote : WroteBut d.c d.after d.pid [(x.key Settle.config, (settleConfigWrites b).words),
     (x.key Settle.epoch, (settleEpochWrites b).words)]
-    (Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b)
+    (if a.total != 0 then [x.key Settle.escrow, x.key Settle.mint] else [])
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   obtain ⟨post, run, after, calls⟩ := run_of_ok d ok
@@ -164,9 +161,12 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       d.pid d.after post.cpiCalls :=
     ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, d.rules, unlinked_nil,
       run, after, rfl⟩
-  obtain ⟨count, a, b, saw, sat, read, computed, _, made, wrote⟩ :=
-    Handler.ran_call settleEpoch (settle_safe _) (settle_bounded _) burn_sized
-      (when_ := fun a _ _ => a.total != 0) (fun _ _ _ _ => rfl) d.fits called
+  obtain ⟨count, a, b, saw, sat, read, computed, _, done⟩ :=
+    Handler.ran_burn_signed settleEpoch (settle_safe _) (settle_bounded _) (burn := burnCall)
+      (when_ := fun a _ _ => a.total != 0) (fun _ _ _ _ => rfl) d.fits called (by decide) (by decide) (by decide)
+      (by
+        change ∀ i : Fin 2, (settleEpoch 0).targets i ≠ Settle.escrow ∧ (settleEpoch 0).targets i ≠ Settle.mint
+        decide)
   have keys := saw.keys
   have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 count) 6) := by
     have each := keys
@@ -174,6 +174,21 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       List.ofFn_zero, List.cons.injEq, and_true] at each
     obtain ⟨config, epoch, authority, escrow, mint, token⟩ := each
     exact ⟨config.symm, epoch.symm, authority.symm, escrow.symm, mint.symm, token.symm⟩
-  exact ⟨_, a, b, ⟨saw, named, keys ▸ apart.unique, sat, checked read, priced computed, calls ▸ made, wrote⟩⟩
+  dsimp only at done
+  rw [← calls] at done
+  refine ⟨_, a, b, ⟨saw, named, keys ▸ apart.unique, sat, checked read, priced computed, ?_, ?_, ?_⟩⟩
+  · intro some_
+    rw [ite_eq_left some_] at done
+    exact ⟨done.2.1, done.2.2.2.1⟩
+  · intro none_
+    rw [ite_eq_right none_] at done
+    exact done.1
+  · split
+    · next some_ =>
+      rw [ite_eq_left some_] at done
+      exact done.2.2.2.2
+    · next none_ =>
+      rw [ite_eq_right none_] at done
+      exact done.2
 
 end Percolator.Reward.Proofs.SettleEpoch

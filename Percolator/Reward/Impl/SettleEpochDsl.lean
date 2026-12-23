@@ -4,6 +4,7 @@ import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
+import LeanSVM.Verify.DslCpiBurnSigned
 import Percolator.Reward.Impl.Layout
 
 /-!
@@ -18,7 +19,7 @@ namespace Percolator.Reward.Handlers
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
 open LeanSVM.Verify (Query Pubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
-open LeanSVM.Verify.DslBoundCpiExt
+open LeanSVM.Verify.DslCpiMintBurn
 
 accounts Settle := config, epoch, authority, escrow, mint, token
 
@@ -85,12 +86,9 @@ open LeanSVM.Verify.Query in
 
 open Settle in
 /-- SPL Token `Burn` of all the tokens bid, from the escrow, signed by the reward authority. -/
-@[inline] def burnCall : BoundCpiSpecExt (Fin 6) SettleRead SettlePlan :=
-  .signed (.account token) token 256 16
-    (fun a _ _ => IxBytes.u8 8 (IxBytes.u64 a.total IxBytes.nil))
-    (fun _ _ _ => BoundEntries.cons escrow true false <| BoundEntries.cons mint true false <|
-      BoundEntries.cons authority false true BoundEntries.nil)
-    (fun a _ _ => { tag := TAG_REW_AUTH, seed1 := some (.account config), bump := a.bump })
+def burnCall : SplBurnSignedCall (Fin 6) SettleRead :=
+  { tokProg := token, account := escrow, mint := mint, auth := authority, tag := TAG_REW_AUTH, seedAcct := config,
+    bump := fun a => a.bump, amount := fun a => a.total }
 
 @[inline] def settleConfigWrites (b : SettlePlan) : Writes :=
   .put RewOff.reserveRateE6 b.rate <| .put RewOff.activeQuote 0 <| .put RewOff.rolloverQuote b.rollover <|
@@ -116,11 +114,9 @@ open Settle in
   compute := settlePlan
   fields := fun i _ _ b => if i = 0 then settleConfigWrites b else settleEpochWrites b
   event := fun a _ b => ⟨EVT_SETTLE_EPOCH, a.epochId, b.paid, a.total, b.rate⟩
-  after := fun a slot b p => if a.total != 0 then burnCall.toAfter a slot b p else Pure.pure ()
+  after := fun a _ _ p => if a.total != 0 then burnCall.run a p else Pure.pure ()
 
 def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry [BoundCpiSpecExt.signed, BoundCpiSpecExt.toAfter, invokeBoundExt, PdaSpecN.write, IxBytes.u8,
-      IxBytes.u64, IxBytes.nil, BoundEntries.cons, BoundEntries.nil]
-    (LeanSVM.Verify.Handler.entry settleEpoch LeanSVM.getClockSlot PErr.aliasedAccounts input)
+  dsl_entry settleEpoch LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Reward.Handlers

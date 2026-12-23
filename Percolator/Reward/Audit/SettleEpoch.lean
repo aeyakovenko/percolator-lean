@@ -1,6 +1,7 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Audit.Records
 import LeanSVM.Verify.TransactionStepCpi
+import LeanSVM.Verify.TokenWords
 
 /-!
 # Percolator.Reward.Audit.SettleEpoch
@@ -8,6 +9,17 @@ import LeanSVM.Verify.TransactionStepCpi
 Op 3 `SettleEpoch`: once an epoch is over, anyone can settle it. The bidders together get `Q * B / (B + V)` of the pot
 `Q` for their `B` tokens, where `V` is the epoch's reserve bid, and SPL Token burns the `B` tokens. The rest of the pot
 rolls over. Only rewards in burn mode 0 are accepted.
+
+Bids are taken up to slot `endSlot - 1`, and settling starts at slot `endSlot`: no slot allows both. The chain's clock
+never goes back, so nobody can bid into a settled epoch.
+
+Risk for bidders. All tokens bid are burned, also when they buy nothing: if `Q * B < B + V` the bidders together get 0,
+and a bid `b` with `Q * b < B + V` gets 0 when it is claimed.
+
+Settling needs the escrow to hold the `B` tokens. That the escrow always holds at least the bids of the open epoch is a
+sentence over all instructions of this program, not one about `SettleEpoch`; without it the epoch could never be settled
+and its pot would be stuck. Rounding of the claims leaves dust in `pendingClaims` and in the quote vault for good, so the
+vault holds at least what `cfg` records as open, not exactly that.
 -/
 namespace Percolator.Reward.Audit.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
@@ -84,12 +96,13 @@ def PotIsShared : Prop := ∀ d : Call, d.ok →
   (rewRollover cfg').toNat + d.paid = (rewRollover cfg).toNat + d.pot.toNat
 
 /-- 3. If tokens were bid, the instruction makes exactly one call: SPL Token's `Burn` of all of them from the escrow,
-    signed by the reward authority. Otherwise it makes no call. -/
+    signed by the reward authority, and `B` leaves the escrow and the supply. Otherwise it makes no call. -/
 def BurnsTheBids : Prop := ∀ d : Call, d.ok →
   if d.bids = 0 then d.calls = []
-  else ∃ made, d.calls = [made] ∧ made.Is d.token.key
-    [(d.escrow.key, true, false), (d.mint.key, true, false), (d.authority.key, false, true)]
-    (8 :: u64ToLeBytes d.bids)
+  else (∃ made, d.calls = [made] ∧ made.Is d.token.key
+      [(d.escrow.key, true, false), (d.mint.key, true, false), (d.authority.key, false, true)]
+      (8 :: u64ToLeBytes d.bids)) ∧
+    Burned d.c d.after d.mint.key d.escrow.key d.authority.key d.bids
 
 /-- 4. The epoch becomes settled. It keeps its magic, and after its first eight bytes only what the bidders are owed
     changes. -/
@@ -99,7 +112,7 @@ def RecordsTheSettlement : Prop := ∀ d : Call, d.ok →
   epSettled e' = 1 ∧ epMagic e' = epMagic e ∧
   ∀ i, 8 ≤ i → i < EpochOff.quotePaid.toNat ∨ EpochOff.quotePaid.toNat + 8 ≤ i → byteArrayRead e' i = byteArrayRead e i
 
-/-- 5. The next epoch's rate is the one above. From a rate within its bounds it stays within them, and it never more
+/-- 5. The next epoch's rate is the one above; without any bid it is always the halved one. From a rate within its bounds it stays within them, and it never more
     than doubles. -/
 def SetsTheNextRate : Prop := ∀ d : Call, d.ok →
   (rewRate (d.cfgData d.after)).toNat = d.newRate ∧
@@ -113,7 +126,7 @@ def cfgBytes (i : Nat) : Prop :=
 
 /-- 6. Of the config only those four numbers change. The config and the epoch keep their lamports, owner and size. No
     account changes other than the config, the epoch and, when
-    tokens were bid, the escrow and the mint: what the call does to them is SPL Token's `Burn`. -/
+    tokens were bid, the escrow and the mint, which sentence 3 describes. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   (∀ i, ¬ cfgBytes i → byteArrayRead (d.cfgData d.after) i = byteArrayRead (d.cfgData d.c) i) ∧
   d.after.acctOrEmpty d.config.key = { d.c.acctOrEmpty d.config.key with data := d.cfgData d.after } ∧

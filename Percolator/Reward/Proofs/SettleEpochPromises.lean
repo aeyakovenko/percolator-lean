@@ -71,14 +71,6 @@ theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
       rw [List.getElem_ofFn, List.getElem_ofFn]
       exact same.symm)).elim
 
-/-- The keys that the call may write. -/
-theorem passed_eq (x : Query.Inputs (Fin 6)) (a : SettleRead) (slot : UInt64) (b : SettlePlan) :
-    Handler.passedTo x (if a.total != 0 then some burnCall else none) a slot b =
-      if a.total != 0 then [x.key Settle.escrow, x.key Settle.mint] else [] := by
-  split
-  · rfl
-  · rfl
-
 /-- A written record of the program: the same account, with the words in its data. -/
 theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (sat : spec.Sat x i)
     (program : spec.owner = .program) {words : Contract.Words}
@@ -88,8 +80,7 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
     ∃ old, d.c.accts (x.key i) = some old ∧ d.c.acctOrEmpty (x.key i) = old ∧
       d.after.accts (x.key i) = some { old with data := patched old.data words } := by
   obtain ⟨old, found, same, _, _⟩ := r.saw.account sat program
-  have free : x.key i ∉ Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b := by
-    rw [passed_eq]
+  have free : x.key i ∉ (if a.total != 0 then [x.key Settle.escrow, x.key Settle.mint] else []) := by
     split
     · intro listed_
       apply notCalled
@@ -230,27 +221,18 @@ theorem burnsTheBids : BurnsTheBids := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨_, total, _⟩ := r.fields
-  have called := r.called
-  rw [total] at called
   split
   · next none =>
-    simp only [none, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Handler.Called] at called
-    exact called
+    exact r.silent (by
+      rw [total, none]
+      decide)
   · next some_ =>
-    have some' : (d.bids != 0) = true := bne_iff_ne.mpr some_
-    simp only [some', ↓reduceIte, Handler.Called] at called
-    obtain ⟨made, is, shape⟩ := called
-    refine ⟨made, is, ?_⟩
-    have program : x.key burnCall.progSlot = d.token.key := r.named.token
-    have entries : (burnCall.entries a d.c.slot b).list.map (fun e => (x.key e.1, e.2)) =
-        [(d.escrow.key, true, false), (d.mint.key, true, false), (d.authority.key, false, true)] := by
-      rw [← r.named.escrow, ← r.named.mint, ← r.named.authority]
-      rfl
-    have data : (burnCall.data a d.c.slot b).toBytes = 8 :: u64ToLeBytes d.bids := by
-      rw [← total]
-      rfl
-    rw [program, entries, data] at shape
-    exact shape
+    obtain ⟨call, burnt⟩ := r.burned (by
+      rw [total]
+      exact bne_iff_ne.mpr some_)
+    rw [total, r.named.escrow, r.named.mint, r.named.authority] at call burnt
+    rw [r.named.token.symm.trans r.read.token]
+    exact ⟨call, burnt⟩
 
 theorem recordsTheSettlement : RecordsTheSettlement := by
   intro d ok
@@ -354,7 +336,7 @@ theorem nothingElseChanges : NothingElseChanges := by
     · simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or, r.named.config,
         r.named.epoch]
       exact ⟨notConfig, notEpoch⟩
-    · rw [passed_eq, total]
+    · rw [total]
       split
       · next yes =>
         rw [r.named.escrow, r.named.mint]
