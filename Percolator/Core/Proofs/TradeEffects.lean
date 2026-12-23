@@ -411,14 +411,15 @@ theorem fill_fits {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
           MAX_MKT_NOTIONAL.toNat)) := by
   obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, qty, mode, near, active, -, -, -, -, -, -, -, limits, -⟩ :=
     (fill_ok h).parts
-  exact ⟨heldShort, heldLong, hs, hl, qty, mode, near, active, limits⟩
+  exact ⟨heldShort, heldLong, hs, hl, qty, mode, near.imp_right Nat.not_lt.mp, active, limits⟩
 
-/-- **More needs all** (4): a trade in which a trader adds contracts or pays more than they get works only if the
-    handler said their prices are young, every lock is full, and free and locked money with the credit cover the initial
-    margin of all positions. -/
+/-- **More needs all** (4): a trade in which a trader needs initial margin or pays more than they get works only if the
+    handler said their prices are young and every maintenance lock is full; and for who needs initial margin, free and
+    locked money with the credit cover the initial margin of all positions. -/
 theorem more_needs_all {p : Purse} {young : Bool} {credit : UInt64} (h : (p.check young credit).eval = .ok ())
-    (more : p.sum.adds = true ∨ p.sum.gets.toNat < p.sum.pays.toNat) :
-    young = true ∧ p.locked = p.allMm ∧ p.allIm.toNat ≤ p.free.toNat + p.locked.toNat + credit.toNat :=
+    (more : p.sum.needsInitial = true ∨ p.sum.gets.toNat < p.sum.pays.toNat) :
+    young = true ∧ p.locked = p.allMm ∧
+      (p.sum.needsInitial = true → p.allIm.toNat ≤ p.free.toNat + p.locked.toNat + credit.toNat) :=
   let c := (check_iff.mp h).2 more
   ⟨c.1, c.2⟩
 
