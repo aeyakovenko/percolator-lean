@@ -74,10 +74,21 @@ def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) 
   dep.entrypoint = Percolator.Core.dispatch ∧ Sane c dep.progId dex ∧
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
 
-/-- 0. In every history, whatever anybody does, every DEX is sane and its vault holds what it owes. -/
+/-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
+    DEX's mint that owns itself, with no allowance and no close authority. -/
+def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
+  let d := Dex.readBytes (c.acctOrEmpty dex).data
+  let v := c.acctOrEmpty d.vaultPda
+  v.isInitSplTokenV1 ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt = 0
+
+/-- 0. In every history, whatever anybody does, every DEX is sane, its vault holds what it owes, and the vault stays
+    usable. CHECK: the last part is said only where no outsider can sign for the vault. It is an address of the program
+    (no private key), so that is so on the real chain. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.dispatch dep c →
   IsDex c dep.progId dex →
-  Sane c dep.progId dex ∧ Backed c dep.progId dex (Dex.readBytes (c.acctOrEmpty dex).data).vaultPda
+  let vault := (Dex.readBytes (c.acctOrEmpty dex).data).vaultPda
+  Sane c dep.progId dex ∧ Backed c dep.progId dex vault ∧
+  (ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns vault → VaultUsable c dex)
 
 /-! ## 1. Capital -/
 
