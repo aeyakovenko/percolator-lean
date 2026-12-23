@@ -20,7 +20,8 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Proofs
 
 /-- The size limits of Solana depend on the accounts' data only: not on who signs, nor on the slot. -/
-theorem offsets_signers (c c' : Chain) (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k) (all : List TxAccMeta) (sg sg' : List Pubkey) :
+theorem offsets_signers (c c' : Chain) (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k) (all : List TxAccMeta)
+    (sg sg' : List Pubkey) :
     ∀ (ms : List TxAccMeta) (seen : List Pubkey) (k : Nat),
       accOffsetNat (txAccSpecsAux c' all sg' seen ms) k = accOffsetNat (txAccSpecsAux c all sg seen ms) k := by
   intro ms
@@ -268,7 +269,8 @@ theorem updateOracleRejects (works : Price.Works) (d : Price)
 /-- A first price: nobody holds anything, the price changes, and the premium is neutral after. -/
 theorem updateOracleNV (works : Price.Works) (effect : Price.Effect) (examples : Price.Examples) :
     ∃ d : Price, d.ok ∧ d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.markPrice ≠ d.new ∧
-      d.mkt.after.markPrice = d.new ∧ d.mkt.after.lastOracleSlot = d.c.slot ∧ d.mkt.after.premiumEwma = PREM_ZERO := by
+      d.mkt.after.markPrice = d.new ∧ d.mkt.after.lastOracleSlot = d.c.slot ∧
+      d.mkt.after.premiumEwma = PREM_ZERO := by
   obtain ⟨⟨d, ok, first⟩, -⟩ := examples
   obtain ⟨-, -, -, -, -, -, -, -, -, pos, -, budget, -⟩ := (works d).mp ok
   have differs : d.mkt.before.markPrice ≠ d.new := fun e => by
