@@ -704,6 +704,26 @@ theorem trade_conserves {l : List (Book × Book × (Position × Position × Tall
       (rb := rb + (f.2.2.2.2.2.pays.toNat + f.2.2.2.2.2.debt.toNat + f.2.2.2.1.lock.toNat))
       (by omega) (by omega) fun g hg => each g (List.mem_cons_of_mem _ hg)
     omega
+/-- Each position comes out with its side's value index and with margins at the mark. -/
+theorem fill_placed {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : ∀ y ∈ [a', b'],
+    y.entryK = (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short).k ∧
+    y.mm.toNat = Percolator.Core.Proofs.Settle.marginNat t.toTerms
+      (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.mmBps ∧
+    y.im.toNat = Percolator.Core.Proofs.Settle.marginNat t.toTerms
+      (Percolator.Core.Proofs.TradeFill.sideOf m' y.long y.short) (y.long + y.short) t.imBps := by
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+    pa, pb, -⟩ := (fill_ok h).parts
+  intro w hw
+  rcases List.mem_cons.mp hw with rfl | hw
+  · have units := pa.units
+    rw [units.1, units.2]
+    exact ⟨pa.entryK, pa.mm, pa.im⟩
+  · rw [List.mem_singleton.mp hw]
+    have units := pb.units
+    rw [units.1, units.2]
+    exact ⟨pb.entryK, pb.mm, pb.im⟩
+
 /-! ### The market's counts (11) -/
 
 /-- 1 for a position with units, 0 for one without. -/

@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TradeEffects
+import Percolator.Core.Proofs.PortfolioLegs
 
 /-!
 # Sentences 1 to 11 of the trade, from `Done`
@@ -1195,5 +1196,155 @@ theorem ready {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane :
     refine ⟨done.fresh.2, ?_⟩
     rw [← totals (fun r => ⟨r.1.y, r.2.y, r.2.lp⟩) d.b (fun n h h' => (per n h h').2)]
     exact covered d.b _ q1 q2 add2 settled2
+
+/-- The record of a traded position is settled at the market as it is now. -/
+theorem settled_record {l : Rec.Leg} {k : Pubkey} {id : UInt64} {y : Position} {t : Impl.TradeStep.Terms}
+    {old : Rec.Market} {m' : Book} (holds : Holds l k id y) (side : l.side ≠ SIDE_FLAT)
+    (oneSide : y.long = 0 ∨ y.short = 0)
+    (kl : m'.long.k = old.kLong) (ks : m'.short.k = old.kShort)
+    (units : y.long.toNat ≤ m'.long.units.toNat ∧ y.short.toNat ≤ m'.short.units.toNat)
+    (terms : t = termsOf old)
+    (entry : y.entryK = (Proofs.TradeFill.sideOf m' y.long y.short).k)
+    (hmm : y.mm.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf m' y.long y.short)
+      (y.long + y.short) t.mmBps)
+    (him : y.im.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf m' y.long y.short)
+      (y.long + y.short) t.imBps) :
+    let m := marketWith old m'
+    l.entryK = Audit.Positions.index m l.side ∧ l.cachedMm.toNat = Audit.Positions.mm l m ∧
+      l.cachedIm.toNat = Audit.Positions.im l m := by
+  intro m
+  have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
+    decide
+  obtain ⟨raw, entry', -, cmm, cim, -⟩ := holds.numbers
+  have which : (y.long ≠ 0 ∧ y.short = 0 ∧ l.side = SIDE_LONG) ∨
+      (y.long = 0 ∧ y.short ≠ 0 ∧ l.side = SIDE_SHORT) := by
+    have s := holds.side
+    by_cases h1 : y.long = 0
+    · by_cases h2 : y.short = 0
+      · rw [ite_eq_right (fun n => n h1), ite_eq_right (fun n => n h2)] at s
+        exact absurd s side
+      · rw [ite_eq_right (fun n => n h1), ite_eq_left h2] at s
+        exact .inr ⟨h1, h2, s⟩
+    · rw [ite_eq_left h1] at s
+      exact .inl ⟨h1, oneSide.resolve_left h1, s⟩
+  have shape : Proofs.TradeFill.sideOf m' y.long y.short =
+      ⟨Audit.Positions.index m l.side, sideContracts l m, sideUnits l m⟩ := by
+    unfold Proofs.TradeFill.sideOf Audit.Positions.index sideContracts sideUnits pick
+    rcases which with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
+    · simp [h1, h3, m, marketWith, kl]
+    · simp [h1, h2, h3, m, marketWith, ks, d.2.2.1]
+  have total : y.long + y.short = l.rawBasis := raw.symm
+  have held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0 := by
+    rw [raw]
+    rcases which with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
+    · rw [h2, UInt64.add_zero]
+      have : y.long.toNat ≠ 0 := fun z => h1 (UInt64.toNat_inj.mp z)
+      have e : sideUnits l m = m'.long.units := by
+        unfold sideUnits
+        simp [h3, m, marketWith]
+      rw [e]
+      exact .inr (by omega)
+    · rw [h1, UInt64.zero_add]
+      have : y.short.toNat ≠ 0 := fun z => h2 (UInt64.toNat_inj.mp z)
+      have e : sideUnits l m = m'.short.units := by
+        unfold sideUnits
+        simp [h3, d.2.2.1, m, marketWith]
+      rw [e]
+      exact .inr (by omega)
+  have notFlat : ¬ l.side = SIDE_FLAT := side
+  have margin (bps : UInt64) : Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf m' y.long y.short)
+      (y.long + y.short) bps = marginNeeded l m bps := by
+    rw [← Proofs.PortfolioLegs.margin_same (slot := 0) held, total, shape, terms]
+    unfold Proofs.Settle.marginNat Proofs.Settle.contractsNat Proofs.PortfolioLegs.positionOf
+    simp only [notFlat, ite_false]
+    rfl
+  refine ⟨?_, ?_, ?_⟩
+  · rw [entry', entry, shape]
+  · rw [cmm, hmm, margin, terms]
+    rfl
+  · rw [cim, him, margin, terms]
+    rfl
+
+/-- Both are settled everywhere afterwards. -/
+theorem settled_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
+    (sane : Sane d.before d.pid d.dex) : ∀ p ∈ [d.a, d.b], Settled d.after p := by
+  intro p hp l mem side
+  have is : PortfolioOf d.before d.pid d.dex p := by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact done.records.1
+    · rw [List.mem_singleton.mp hp]
+      exact done.records.2
+  have inLegs : l ∈ legsIn d.after p l.market := by
+    unfold legsIn
+    exact List.mem_filter.mpr ⟨mem, decide_eq_true rfl⟩
+  obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
+  have trader : ∃ w ys, Trader d p w ys := by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact ⟨_, _, written.first⟩
+    · rw [List.mem_singleton.mp hp]
+      exact ⟨_, _, written.second⟩
+  obtain ⟨w, ys, trader⟩ := trader
+  by_cases traded : l.market ∈ d.fills.map (·.market)
+  · obtain ⟨f, hf, hk⟩ := List.mem_map.mp traded
+    obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done hf
+    have so := sound done sane hf
+    have sides := Proofs.TradeEffects.one_side_after fd.run so
+    have placed := Proofs.TradeEffects.fill_placed fd.run
+    have counts := Proofs.TradeEffects.fill_counts fd.run so
+    obtain ⟨⟨_, _, _, _, long⟩, _, _, _, _, short⟩ := Proofs.TradeEffects.sides_moved fd.run so
+    have roomL := so.within.1
+    have roomS := so.within.2
+    have unitsL := counts.2.1
+    have unitsS := counts.2.2
+    have who : p = f.buyer ∨ p = f.seller := by
+      rcases (done.markets f hf).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rcases List.mem_cons.mp hp with h | h
+      · exact .inl (h.trans h1.symm)
+      · exact .inr ((List.mem_singleton.mp h).trans h2.symm)
+      · exact .inr (h.trans h2.symm)
+      · exact .inl ((List.mem_singleton.mp h).trans h1.symm)
+    have market : marketAt d.after l.market = marketWith (f.m d.before) m' := by
+      rw [← hk]
+      exact fd.market
+    obtain ⟨y, lock, stored, oneSide, mem', room⟩ : ∃ y lock, Stored d.after p f.market (f.m d.before).marketId
+        { y with lock } ∧ (y.long = 0 ∨ y.short = 0) ∧ y ∈ [a', b'] ∧
+        (y.long.toNat ≤ m'.long.units.toNat ∧ y.short.toNat ≤ m'.short.units.toNat) := by
+      rcases who with rfl | rfl
+      · exact ⟨a', lockB, fd.buyer, sides.1, List.mem_cons_self, by omega, by omega⟩
+      · exact ⟨b', lockS, fd.seller, sides.2, List.mem_cons_of_mem _ List.mem_cons_self, by omega, by omega⟩
+    rw [hk] at stored
+    unfold Stored at stored
+    split at stored
+    · rw [stored] at inLegs
+      exact absurd inLegs List.not_mem_nil
+    · obtain ⟨l', e, holds⟩ := stored
+      rw [e, List.mem_singleton] at inLegs
+      subst inLegs
+      obtain ⟨entry, hmm, him⟩ := placed y mem'
+      rw [market]
+      exact settled_record holds side oneSide long.index short.index room rfl entry hmm him
+  · have legs := trader.others l.market traded
+    rw [legs] at inLegs
+    have old : l ∈ positions d.before p := (List.mem_filter.mp inLegs).1
+    have isM := ((sane.2.1 p is).2.2.2 l old).1
+    have market : marketAt d.after l.market = marketAt d.before l.market := by
+      have keep : d.after.acctOrEmpty l.market = d.before.acctOrEmpty l.market := by
+        refine written.only _ fun h => ?_
+        have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+        rcases List.mem_append.mp h with h | h
+        · rcases List.mem_cons.mp h with h | h
+          · exact sizes ((done.records.1.2.1).symm.trans (h ▸ isM.2.1))
+          rcases List.mem_cons.mp h with h | h
+          · exact sizes ((done.records.2.2.1).symm.trans (h ▸ isM.2.1))
+          exact (written.stranger _ h).1 isM.1
+        · exact traded h
+      unfold marketAt
+      rw [keep]
+    have fresh : Fresh d.before p (d.fills.map (·.market)) := by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact done.fresh.1
+      · rw [List.mem_singleton.mp hp]
+        exact done.fresh.2
+    rw [market]
+    exact (fresh l old traded).1 side
 
 end Percolator.Core.Proofs.TradeDone
