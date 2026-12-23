@@ -745,8 +745,11 @@ theorem windDown_sane : WindDown.KeepsSane := by
   all_goals rw [new]
   · show STATUS_WINDDOWN ≠ STATUS_RESOLVED
     decide
-  · obtain ⟨_, rest⟩ := limits
-    exact ⟨fun winding => absurd winding (show STATUS_WINDDOWN ≠ STATUS_ACTIVE by decide), rest⟩
+  · obtain ⟨_, a, b, e, f, g, h, i, j, k, l, m, n, o, q, r, t, u, _, _⟩ := limits
+    have idle : STATUS_WINDDOWN ≠ STATUS_ACTIVE := by decide
+    have open_ : STATUS_WINDDOWN ≠ STATUS_RESOLVED := by decide
+    exact ⟨fun winding => absurd winding idle, a, b, e, f, g, h, i, j, k, l, m, n, o, q, r, t, u,
+      fun resolved => absurd resolved open_, fun winding => absurd winding idle⟩
 
 /-! ### An accepted call -/
 
