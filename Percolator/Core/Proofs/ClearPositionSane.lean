@@ -1,0 +1,466 @@
+import Percolator.Core.Proofs.ClearPositionPromises
+import Percolator.Core.Proofs.Money
+import Percolator.Core.Proofs.SaneStep
+
+/-! # ClearDeadLeg: the money stays backed, and what the promises assume is true again (sentence 4) -/
+namespace Percolator.Core.Proofs.ClearPosition
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
+open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Impl.ClearPosition Percolator.Core.Proofs.Words
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.SaneStep
+
+variable {r : Clear} {i : Nat} {l : Leg} {n' : Numbers} {k : UInt64}
+
+/-- The market keeps its name, its dex, its status and its money. -/
+theorem market_keeps (f : Facts r i l n' k) : r.m'.magic = r.m.magic ∧ r.m'.dex = r.m.dex ∧
+    r.m'.marketId = r.m.marketId ∧ r.m'.status = r.m.status ∧ r.m'.realizedPool = r.m.realizedPool ∧
+    r.m'.insurance = r.m.insurance ∧ r.m'.rewardAccrued = r.m.rewardAccrued ∧ r.m'.buffer = r.m.buffer ∧
+    r.m'.totalPosPnl = r.m.totalPosPnl := by
+  rw [market_eq f]
+  split
+  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem not_portfolio (f : Facts r i l n' k) {dx : Pubkey} : ¬ IsPortfolio r.c r.pid dx r.mkt.key := fun p =>
+  absurd (f.marketSize.symm.trans p.2.1) (by decide)
+
+theorem not_market (f : Facts r i l n' k) {dx : Pubkey} : ¬ IsMarket r.c r.pid dx r.pfl.key := fun p =>
+  absurd (f.portfolioSize.symm.trans p.2.1) (by decide)
+
+theorem portfolio_same (f : Facts r i l n' k) (dx q : Pubkey) :
+    IsPortfolio r.after r.pid dx q ↔ IsPortfolio r.c r.pid dx q := by
+  by_cases e : q = r.mkt.key
+  · subst e
+    refine ⟨fun p => absurd p.2.1 ?_, fun p => absurd p (not_portfolio f)⟩
+    rw [f.marketAfter]
+    change (put _ _).size ≠ _
+    rw [put_size, f.marketSize]
+    decide
+  by_cases e' : q = r.pfl.key
+  · subst e'
+    have h := header_eq f
+    obtain ⟨p, -, -, now⟩ := f.portfolioAfter
+    unfold IsPortfolio
+    rw [show portfolioRec r.after r.pfl.key = _ from h, now]
+    change _ ∧ (put _ _).size = _ ∧ _ ∧ _ ↔ _
+    rw [put_size]
+    exact Iff.rfl
+  · exact (same_account (f.others q (by simp [e, e']))).2.2.2.2
+
+theorem market_same (f : Facts r i l n' k) (dx q : Pubkey) :
+    IsMarket r.after r.pid dx q ↔ IsMarket r.c r.pid dx q := by
+  by_cases e : q = r.pfl.key
+  · subst e
+    obtain ⟨p, -, -, now⟩ := f.portfolioAfter
+    refine ⟨fun p => absurd p.2.1 ?_, fun p => absurd p (not_market f)⟩
+    rw [now]
+    change (put _ _).size ≠ _
+    rw [put_size, f.portfolioSize]
+    decide
+  by_cases e' : q = r.mkt.key
+  · subst e'
+    have h := market_keeps f
+    unfold IsMarket
+    rw [show (marketRec r.after r.mkt.key).magic = _ from h.1, show (marketRec r.after r.mkt.key).dex = _ from h.2.1,
+      f.marketAfter]
+    change _ ∧ (put _ _).size = _ ∧ _ ∧ _ ↔ _
+    rw [put_size]
+    exact Iff.rfl
+  · exact (same_account (f.others q (by simp [e, e']))).2.2.2.1
+
+/-- Every market but this one is as before. -/
+theorem other_market (f : Facts r i l n' k) {dx q : Pubkey} (h : IsMarket r.c r.pid dx q) (ne : q ≠ r.mkt.key) :
+    marketRec r.after q = marketRec r.c q := by
+  have ne' : q ≠ r.pfl.key := fun e => not_market f (e ▸ h)
+  exact (same_account (pid := r.pid) (dex := dx) (f.others q (by simp [ne, ne']))).2.2.1
+
+theorem other_portfolio (f : Facts r i l n' k) {dx q : Pubkey} (h : IsPortfolio r.c r.pid dx q) (ne : q ≠ r.pfl.key) :
+    r.after.acctOrEmpty q = r.c.acctOrEmpty q := by
+  have ne' : q ≠ r.mkt.key := fun e => not_portfolio f (e ▸ h)
+  exact (same_account (pid := r.pid) (dex := dx) (f.others q (by simp [ne, ne']))).1
+
+/-- No token moves, and the market and the portfolio record the same money together. -/
+theorem balanced (f : Facts r i l n' k) (dx vault : Pubkey) (out : vault ∉ [r.mkt.key, r.pfl.key]) :
+    Balanced r.pid dx vault [r.mkt.key, r.pfl.key] r.c r.after := by
+  constructor
+  · have v := (same_account (pid := r.pid) (dex := dx) (f.others vault out)).1
+    have a := f.isMarket
+    have b := r.ours
+    simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, tokens, v]
+    rw [Money.recorded_market a, Money.recorded_market ((market_same f _ _).mpr a), Money.recorded_portfolio b,
+      Money.recorded_portfolio ((portfolio_same f _ _).mpr b)]
+    have m := market_keeps f
+    have h := header_eq f
+    have c1 := f.closed.free
+    have c2 := f.closed.locked
+    simp only [numbersOf, mineOf] at c1 c2
+    rw [show marketRec r.after r.mkt.key = r.m' from rfl, show marketRec r.c r.mkt.key = r.m from rfl,
+      show portfolioRec r.after r.pfl.key = r.h' from rfl, show portfolioRec r.c r.pfl.key = r.h from rfl, h,
+      m.2.2.2.2.1, m.2.2.2.2.2.1, m.2.2.2.2.2.2.1, m.2.2.2.2.2.2.2.1]
+    dsimp only
+    split
+    · omega
+    · rfl
+  · intro q hq
+    exact Money.recorded_same (same_account (pid := r.pid) (dex := dx) (f.others q hq)).1
+
+/-- What stays of the position in a sum. -/
+def stays (l : Leg) (f : Leg → Nat) : Nat := if l.posPnl = 0 then 0 else f (flatOf l)
+
+theorem own_here (f : Facts r i l n' k) (g : Leg → Nat) :
+    own r.after r.pfl.key r.mkt.key g + g l = own r.c r.pfl.key r.mkt.key g + stays l g := by
+  obtain ⟨others, kept, gone⟩ := places_after f
+  have h := sum_change (a := part (r.c.acctOrEmpty r.pfl.key).data r.mkt.key g)
+    (b := part (r.after.acctOrEmpty r.pfl.key).data r.mkt.key g) f.small
+    fun j ne => by simp only [part, others j ne]
+  have a : part (r.c.acctOrEmpty r.pfl.key).data r.mkt.key g i = g l := by
+    unfold part
+    rw [f.here, ite_eq_left ⟨f.used, f.market⟩]
+  have b : part (r.after.acctOrEmpty r.pfl.key).data r.mkt.key g i = stays l g := by
+    unfold part stays
+    by_cases z : l.posPnl = 0
+    · rw [ite_eq_left z, ite_eq_right fun h => h.1 (gone z ▸ rfl)]
+    · rw [ite_eq_right z, kept z, ite_eq_left ⟨f.used, f.market⟩]
+  rw [own_eq, own_eq]
+  rw [a, b] at h
+  exact h
+
+theorem own_elsewhere (f : Facts r i l n' k) {q : Pubkey} (ne : q ≠ r.mkt.key) (g : Leg → Nat) :
+    own r.after r.pfl.key q g = own r.c r.pfl.key q g := by
+  obtain ⟨others, kept, gone⟩ := places_after f
+  rw [own_eq, own_eq]
+  refine congrArg List.sum (List.map_congr_left fun j _ => ?_)
+  by_cases e : j = i
+  · subst e
+    have a : part (r.c.acctOrEmpty r.pfl.key).data q g j = 0 := by
+      unfold part
+      rw [f.here]
+      exact ite_eq_right fun h => ne (h.2.symm.trans f.market)
+    rw [a]
+    unfold part
+    by_cases z : l.posPnl = 0
+    · exact ite_eq_right fun h => h.1 (gone z ▸ rfl)
+    · rw [kept z]
+      exact ite_eq_right fun h => ne (h.2.symm.trans f.market)
+  · simp only [part, others j e]
+
+/-- The sums over all portfolios. -/
+theorem sums_after (f : Facts r i l n' k) (ps : List Pubkey) (once : ps.Nodup)
+    (all : ∀ p ∈ ps, IsPortfolio r.after r.pid r.dex p) (q : Pubkey) (hq : IsMarket r.after r.pid r.dex q) :
+    let m := marketRec r.after q
+    heldIn r.after ps q (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+    heldIn r.after ps q (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn r.after ps q (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+    heldIn r.after ps q (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
+  have hq := (market_same f _ _).mp hq
+  have all := fun p hp => (portfolio_same f _ _).mp (all p hp)
+  have old := fun ps h1 h2 => r.sane.1 ps h1 h2 q hq
+  have rest : ∀ p, p ≠ r.pfl.key → IsPortfolio r.c r.pid r.dex p → positions r.after p = positions r.c p :=
+    fun p ne h => by simp only [positions, other_portfolio f h ne]
+  have go (g : Leg → Nat) {T T' : Nat}
+      (before : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, IsPortfolio r.c r.pid r.dex p) → heldIn r.c ps q g ≤ T)
+      (change : own r.after r.pfl.key q g + T ≤ own r.c r.pfl.key q g + T') : heldIn r.after ps q g ≤ T' :=
+    held_le r.ours before rest change ps once all
+  by_cases e : q = r.mkt.key
+  · subst e
+    have t := others_keep f
+    unfold OthersKeepTheirs at t
+    obtain ⟨-, legs, sides⟩ := t
+    have pnl := (market_keeps f).2.2.2.2.2.2.2.2
+    have oL := own_here f (units SIDE_LONG)
+    have oS := own_here f (units SIDE_SHORT)
+    have oP := own_here f (·.posPnl.toNat)
+    have oN := own_here f (fun l => if l.side = SIDE_FLAT then 0 else 1)
+    have zL : stays l (units SIDE_LONG) = 0 := by
+      unfold stays units
+      split
+      · rfl
+      · rfl
+    have zS : stays l (units SIDE_SHORT) = 0 := by
+      unfold stays units
+      split
+      · rfl
+      · rfl
+    have zP : stays l (·.posPnl.toNat) = l.posPnl.toNat := by
+      unfold stays
+      split
+      · next z => rw [z]; rfl
+      · rfl
+    have zN : stays l (fun l => if l.side = SIDE_FLAT then 0 else 1) = 0 := by
+      unfold stays
+      split
+      · rfl
+      · rfl
+    rw [zL] at oL
+    rw [zS] at oS
+    rw [zP] at oP
+    rw [zN, ite_eq_right f.open_] at oN
+    refine ⟨go _ (fun ps a b => (old ps a b).1) ?_, go _ (fun ps a b => (old ps a b).2.1) ?_,
+      go _ (fun ps a b => (old ps a b).2.2.1) ?_, go _ (fun ps a b => (old ps a b).2.2.2) ?_⟩
+    · change _ + r.m.rawBasisLong.toNat ≤ _ + r.m'.rawBasisLong.toNat
+      by_cases s : l.side = SIDE_LONG
+      · simp only [s, ↓reduceIte] at sides
+        simp only [units, s, ↓reduceIte] at oL
+        have := sides.2.1
+        omega
+      · simp only [s, ↓reduceIte] at sides
+        simp only [units, s, ↓reduceIte] at oL
+        rw [sides.2.2.2.2.1]
+        omega
+    · change _ + r.m.rawBasisShort.toNat ≤ _ + r.m'.rawBasisShort.toNat
+      by_cases s : l.side = SIDE_LONG
+      · have n : l.side ≠ SIDE_SHORT := by
+          rw [s]
+          decide
+        simp only [s, ↓reduceIte] at sides
+        simp only [units, n, ↓reduceIte] at oS
+        rw [sides.2.2.2.2.1]
+        omega
+      · have n : l.side = SIDE_SHORT :=
+          (((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).2.2.2.1.resolve_left f.open_).resolve_left s
+        simp only [s, ↓reduceIte] at sides
+        simp only [units, n, ↓reduceIte] at oS
+        have := sides.2.1
+        omega
+    · change _ + r.m.totalPosPnl.toNat ≤ _ + r.m'.totalPosPnl.toNat
+      rw [pnl]
+      omega
+    · change _ + r.m.activeLegs.toNat ≤ _ + r.m'.activeLegs.toNat
+      omega
+  · dsimp only
+    rw [other_market f hq e]
+    have same (g : Leg → Nat) {T : Nat} : own r.after r.pfl.key q g + T ≤ own r.c r.pfl.key q g + T :=
+      Nat.le_of_eq (congrArg (· + T) (own_elsewhere f e g))
+    exact ⟨go _ (fun ps a b => (old ps a b).1) (same _), go _ (fun ps a b => (old ps a b).2.1) (same _),
+      go _ (fun ps a b => (old ps a b).2.2.1) (same _), go _ (fun ps a b => (old ps a b).2.2.2) (same _)⟩
+
+/-- Every market keeps its number and its status. -/
+theorem rules (f : Facts r i l n' k) {q : Pubkey} (hq : IsMarket r.c r.pid r.dex q) :
+    (marketRec r.after q).marketId = (marketRec r.c q).marketId ∧
+    (marketRec r.after q).status = (marketRec r.c q).status := by
+  by_cases e : q = r.mkt.key
+  · subst e
+    exact ⟨(market_keeps f).2.2.1, (market_keeps f).2.2.2.1⟩
+  · rw [other_market f hq e]
+    exact ⟨rfl, rfl⟩
+
+theorem active_used {d : ByteArray} {j : Nat} (g : Leg → UInt64) (h : (legAt d j).active ≠ 0) :
+    active d g j = (g (legAt d j)).toNat := ite_eq_right h
+
+theorem active_free {d : ByteArray} {j : Nat} (g : Leg → UInt64) (h : (legAt d j).active = 0) :
+    active d g j = 0 := ite_eq_left h
+
+/-- Place `i` in a sum of the portfolio's header. -/
+theorem header_part (f : Facts r i l n' k) (g : Leg → UInt64) (flat : g (flatOf l) = 0) :
+    sumActiveLegField g (r.after.acctOrEmpty r.pfl.key).data + (g l).toNat =
+      sumActiveLegField g (r.c.acctOrEmpty r.pfl.key).data := by
+  obtain ⟨others, kept, gone⟩ := places_after f
+  have small := f.small
+  have here := f.here
+  have used := f.used
+  rw [header_sum, header_sum]
+  generalize (r.after.acctOrEmpty r.pfl.key).data = d' at *
+  generalize (r.c.acctOrEmpty r.pfl.key).data = d at *
+  have a : active d g i = (g l).toNat := by rw [active_used g (here ▸ used), here]
+  have b : active d' g i = 0 := by
+    by_cases z : l.posPnl = 0
+    · exact active_free g (gone z ▸ rfl)
+    · have k := kept z
+      rw [active_used g (by rw [k]; exact used), k, flat]
+      rfl
+  have h := sum_change (a := active d g) (b := active d' g) small fun j ne => by simp only [active, others j ne]
+  omega
+
+theorem totals_after (f : Facts r i l n' k) : pflTotalsExact (r.after.acctOrEmpty r.pfl.key).data := by
+  obtain ⟨t1, t2, t3, t4⟩ := (r.sane.2.1 r.pfl.key r.ours).1
+  obtain ⟨others, kept, gone⟩ := places_after f
+  have h : PortfolioHeader.readBytes (r.after.acctOrEmpty r.pfl.key).data = _ := header_eq f
+  have c1 := f.closed.locked
+  have c2 := f.closed.mm
+  have c3 := f.closed.im
+  have p1 := header_part f Leg.lockedMm rfl
+  have p2 := header_part f Leg.cachedMm rfl
+  have p3 := header_part f Leg.cachedIm rfl
+  simp only [numbersOf, mineOf] at c1 c2 c3
+  change r.h.totalLockedMm.toNat = _ at t1
+  change r.h.totalMm.toNat = _ at t2
+  change r.h.totalIm.toNat = _ at t3
+  unfold pflTotalsExact
+  rw [h]
+  refine ⟨?_, ?_, ?_, fun j hj => ?_⟩
+  · dsimp only
+    omega
+  · dsimp only
+    omega
+  · dsimp only
+    omega
+  · by_cases e : j = i
+    · subst e
+      intro x _
+      by_cases z : l.posPnl = 0
+      · have : x = noPosition := gone z
+        rw [this]
+        exact ⟨rfl, rfl, rfl⟩
+      · have : x = flatOf l := kept z
+        rw [this]
+        exact ⟨rfl, rfl, rfl⟩
+    · rw [others j e]
+      exact t4 j hj
+
+/-- What the portfolios look like. -/
+theorem portfolios_after (f : Facts r i l n' k) (p : Pubkey) (hp : IsPortfolio r.after r.pid r.dex p) :
+    pflTotalsExact (r.after.acctOrEmpty p).data ∧
+    (∀ j < 8, (legAt (r.after.acctOrEmpty p).data j).active = 0 →
+      legAt (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
+    ∀ x ∈ positions r.after p, IsMarket r.after r.pid r.dex x.market ∧
+      x.marketId = (marketRec r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
+      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+      (x.side ≠ SIDE_FLAT → (marketRec r.after x.market).status ≠ STATUS_RESOLVED) := by
+  have hp := (portfolio_same f _ _).mp hp
+  obtain ⟨totals, free, once, each⟩ := r.sane.2.1 p hp
+  have old : ∀ x ∈ positions r.c p, IsMarket r.after r.pid r.dex x.market ∧
+      x.marketId = (marketRec r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
+      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+      (x.side ≠ SIDE_FLAT → (marketRec r.after x.market).status ≠ STATUS_RESOLVED) := by
+    intro x hx
+    obtain ⟨a, b, c⟩ := each x hx
+    have same := rules f a
+    rw [same.1, same.2]
+    exact ⟨(market_same f _ _).mpr a, b, c⟩
+  by_cases e : p = r.pfl.key
+  · subst e
+    refine ⟨totals_after f, fun j hj z => ?_, ?_, fun x hx => ?_⟩
+    · obtain ⟨others, kept, gone⟩ := places_after f
+      by_cases ne : j = i
+      · subst ne
+        by_cases g : l.posPnl = 0
+        · exact gone g
+        · rw [kept g] at z
+          exact absurd z f.used
+      · rw [others j ne] at z ⊢
+        exact free j hj z
+    · obtain ⟨others, kept, gone⟩ := places_after f
+      have back (j : Nat) (h : (legAt (r.after.acctOrEmpty r.pfl.key).data j).active ≠ 0) :
+          (legAt (r.c.acctOrEmpty r.pfl.key).data j).active ≠ 0 ∧
+          (legAt (r.after.acctOrEmpty r.pfl.key).data j).marketId =
+            (legAt (r.c.acctOrEmpty r.pfl.key).data j).marketId := by
+        by_cases ne : j = i
+        · subst ne
+          have z : l.posPnl ≠ 0 := fun z => h (gone z ▸ rfl)
+          rw [f.here, kept z]
+          exact ⟨f.used, rfl⟩
+        · rw [others j ne] at h ⊢
+          exact ⟨h, rfl⟩
+      unfold positions
+      rw [List.Nodup, List.pairwise_map, List.pairwise_filter, List.pairwise_map, List.pairwise_iff_getElem]
+      simp only [List.length_range, List.getElem_range, decide_eq_true_eq]
+      intro a b ha hb lt aa ab same
+      have xa := back a aa
+      have xb := back b ab
+      rw [xa.2, xb.2] at same
+      exact Nat.ne_of_lt lt (one_place once ha hb xa.1 xb.1 same)
+    · rcases ((money_free f).2.2 x).mp hx with ⟨hx, -⟩ | ⟨rfl, gain⟩
+      · exact old x hx
+      · have mine := old l f.member
+        exact ⟨mine.1, mine.2.1, .inr gain, .inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, fun n => absurd rfl n⟩
+  · have same := other_portfolio f hp e
+    simp only [positions, same] at old ⊢
+    exact ⟨totals, free, once, old⟩
+
+theorem held_cases (x : Mine) (n : Numbers) : (n.units.toNat ≤ n.contracts.toNat ∧ held x n = x.units.toNat) ∨
+    held x n = x.units.toNat * n.contracts.toNat / n.units.toNat := by
+  unfold held
+  split
+  · next c => exact .inl ⟨UInt64.le_iff_toNat_le.mp c, rfl⟩
+  · exact .inr rfl
+
+/-- The program's limits. -/
+theorem limits_after (f : Facts r i l n' k) (q : Pubkey) (hq : IsMarket r.after r.pid r.dex q) :
+    Limits (marketRec r.after q) := by
+  have hq := (market_same f _ _).mp hq
+  by_cases e : q = r.mkt.key
+  · subst e
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, rest⟩ := r.sane.2.2.1 r.mkt.key hq
+    change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
+    change r.m.oiLong ≤ _ at a2
+    change r.m.oiShort ≤ _ at a3
+    change r.m.oiLong ≤ r.m.rawBasisLong at a4
+    change r.m.oiShort ≤ r.m.rawBasisShort at a5
+    change r.m.rawBasisLong ≤ _ at a6
+    change r.m.rawBasisShort ≤ _ at a7
+    change max r.m.oiLong.toNat r.m.oiShort.toNat * r.m.markPrice.toNat ≤ _ at a12
+    have cl := f.closed
+    have h1 := cl.contracts
+    have h2 := cl.units
+    have less : n'.contracts ≤ n'.units := by
+      have whole : legOi l r.m ≤ legRaw l r.m := by
+        unfold legOi legRaw
+        split
+        · exact a4
+        · exact a5
+      rw [UInt64.le_iff_toNat_le] at whole ⊢
+      change _ + l.rawBasis.toNat = (legRaw l r.m).toNat at h2
+      change _ = (legOi l r.m).toNat at h1
+      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)))
+        (numbersOf l r.m r.h) with ⟨c, e⟩ | e
+      · rw [e] at h1
+        change (legRaw l r.m).toNat ≤ (legOi l r.m).toNat at c
+        change _ + l.rawBasis.toNat = _ at h1
+        omega
+      · rw [e] at h1
+        change _ + l.rawBasis.toNat * (legOi l r.m).toNat / (legRaw l r.m).toNat = _ at h1
+        have := side_after whole (show l.rawBasis.toNat ≤ (legRaw l r.m).toNat by omega)
+        omega
+    have active (s : r.m.status = STATUS_ACTIVE) : n'.contracts = legOi l r.m := by
+      have none_ := cl.allowed.resolve_left fun w => by
+        have : r.m.status = STATUS_WINDDOWN := beq_iff_eq.mp w
+        rw [s] at this
+        exact absurd this (by decide)
+      rw [none_, Nat.add_zero] at h1
+      exact UInt64.toNat_inj.mp h1
+    have smaller : n'.contracts ≤ legOi l r.m := by
+      rw [UInt64.le_iff_toNat_le]
+      exact h1 ▸ Nat.le_add_right _ _
+    have fewer : n'.units ≤ legRaw l r.m := by
+      rw [UInt64.le_iff_toNat_le]
+      exact h2 ▸ Nat.le_add_right _ _
+    have m := market_eq f
+    unfold Limits
+    rw [show marketRec r.after r.mkt.key = r.m' from rfl, m]
+    have big := UInt64.le_iff_toNat_le.mp smaller
+    by_cases s : l.side = SIDE_LONG
+    · simp only [legOi, legRaw, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
+      exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
+        Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
+    · simp only [legOi, legRaw, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
+      exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
+        UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, rest⟩
+  · rw [other_market f hq e]
+    exact r.sane.2.2.1 q hq
+
+theorem same_sol (f : Facts r i l n' k) : ∀ q ∈ [r.mkt.key, r.pfl.key],
+    (r.after.acctOrEmpty q).lamports = (r.c.acctOrEmpty q).lamports := by
+  intro q hq
+  obtain ⟨p, -, -, now⟩ := f.portfolioAfter
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with rfl | rfl
+  · rw [f.marketAfter]
+  · rw [now]
+
+theorem rich_after (f : Facts r i l n' k) (q : Pubkey)
+    (hq : IsMarket r.after r.pid r.dex q ∨ IsPortfolio r.after r.pid r.dex q) :
+    (r.after.acctOrEmpty q).lamports ≠ 0 := by
+  have old := r.sane.2.2.2 q (hq.imp (market_same f _ _).mp (portfolio_same f _ _).mp)
+  by_cases e : q ∈ [r.mkt.key, r.pfl.key]
+  · rw [same_sol f q e]
+    exact old
+  · rw [(same_account (pid := r.pid) (dex := r.dex) (f.others q e)).1]
+    exact old
+
+/-- Sentences 1 to 4. -/
+theorem closesOnePosition : ClosesOnePosition := fun r => by
+  obtain ⟨i, l, n', k, f⟩ := facts r
+  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
+    (portfolio_same f _ _).mpr r.ours, same_sol f, f.others, sums_after f, portfolios_after f, limits_after f,
+    rich_after f⟩
+
+end Percolator.Core.Proofs.ClearPosition
