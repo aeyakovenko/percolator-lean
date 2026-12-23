@@ -3,16 +3,16 @@ import Percolator.Oracle.Impl.AdapterInitDsl
 import Percolator.Oracle.Impl.AdapterRecordDsl
 
 /-!
-# Percolator.Oracle.Impl.AdapterNext
+# Percolator.Oracle.Impl.Adapter
 
-The next adapter program: the declared handlers behind one dispatch. Not deployed.
+The adapter program: the declared handlers behind one dispatch.
 
 Instructions: `[0, hasQuote, ..]` Init, `[1]` Crank, `[2, format + 4 * side]` Record.
 -/
 
 set_option autoImplicit false
 
-namespace Percolator.Oracle.Next
+namespace Percolator.Oracle.Adapter
 
 open LeanSVM LeanSVM.Input
 open LeanSVM.Verify
@@ -44,4 +44,4 @@ def dispatch (input : Ptr) : SolanaM Unit := do
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=
   SolanaM.runEntry (dispatch input) s
 
-end Percolator.Oracle.Next
+end Percolator.Oracle.Adapter

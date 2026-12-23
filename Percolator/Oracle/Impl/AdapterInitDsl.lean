@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
@@ -7,14 +8,13 @@ import Percolator.Oracle.Impl.AdapterCrankDsl
 /-!
 # Percolator.Oracle.Impl.AdapterInitDsl
 
-Not yet part of the deployed program.
-
 `InitAdapter`, one declared handler without a quote side and one with. Accounts:
 `0: adapter (S, W)`, `1: oracAuth`, `2: percProg`, `3: mkt`, `4: feed` and, with a quote side,
-`5: quoteFeed`. `oracAuth` is the one address of `["orac", adapter]`.
+`5: quoteFeed`. `oracAuth` is the one address of `["orac", adapter]`, which the market names as its
+oracle authority.
 
-Data, 117 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
-fundingBps@20, feedId@28, quoteFeedId@60, hybrid@92, alphaBps@93, maxDevBps@101, initEwma@109]`.
+Data, 109 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
+fundingBps@20, feedId@28, quoteFeedId@60, hybrid@92, alphaBps@93, maxDevBps@101]`.
 An id of zeros pins nothing; `alphaBps = 0` without `hybrid` means no average.
 -/
 
@@ -53,7 +53,6 @@ structure AdapterSetup where
   quoteFeedId    : Pubkey
   alpha          : UInt64
   maxDev         : UInt64
-  initEwma       : UInt64
   authority      : Pubkey
 
 structure QuotePins where
@@ -67,12 +66,11 @@ structure QuotePins where
 
 /-- The checks on everything but the address. `hasQuote` and `quote` are fixed per handler. -/
 @[inline] def adapterSetup {ι : Type} (auth percProg mkt feed : ι) (hasQuote : Bool)
-    (quote : Query ι 117 QuotePins) : Query ι 117 AdapterSetup := do
-  Query.check ((← Query.ixLen) == 117) Err.invalidInstructionData
+    (quote : Query ι 109 QuotePins) : Query ι 109 AdapterSetup := do
+  Query.check ((← Query.ixLen) == 109) Err.invalidInstructionData
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
-  Query.check ((← Query.byte mkt MktOff.status) != STATUS_TOMBSTONED) PErr.invalidStatus
-  Query.check (nonZero (← pubkeyField mkt MktOff.oracleAuth)) PErr.unauthorized
-  Query.check ((← Query.word mkt MktOff.maxMoveBps) <= BPS_DEN) PErr.invalidParams
+  -- the market takes its prices from this adapter; a market never changes its oracle authority
+  Query.check (← Query.same (.field mkt MktOff.oracleAuth) (.account auth)) PErr.unauthorized
   let feedType ← Query.argByteAt 2
   let quoteFeedType ← Query.argByteAt 3
   let maxFeedAge ← Query.arg 4
@@ -87,9 +85,8 @@ structure QuotePins where
   let hybrid ← Query.argByteAt 92
   let alpha ← Query.arg 93
   let maxDev ← Query.arg 101
-  let initEwma ← Query.arg 109
-  Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN && initEwma <= MAX_PRICE &&
-    (alpha > 0 || hybrid != 0 || (maxDev == 0 && initEwma == 0))) PErr.invalidParams
+  Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN &&
+    (alpha > 0 || hybrid != 0 || maxDev == 0)) PErr.invalidParams
   let q ← quote
   let flags := (if hasQuote then FLAG_HAS_QUOTE else 0) |||
     (if nonZero feedId then FLAG_PIN_FID else 0) |||
@@ -98,11 +95,11 @@ structure QuotePins where
   return { feedType, quoteFeedType, flags, percProg := ← readKey percProg,
            market := ← readKey mkt, feedAccount := ← readKey feed, maxFeedAge, maxConfBps,
            fundingBps, feedOwner := ← readOwner feed, feedId, quoteFeed := q.account,
-           quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev, initEwma,
+           quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev,
            authority := ← readKey auth }
 
 /-- The quote side's feed. -/
-@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 117 QuotePins := do
+@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 109 QuotePins := do
   Query.check ((← Query.lamports quote) != 0) Err.accountNotRentExempt
   return ⟨← readKey quote, ← readOwner quote, ← argPubkey 60⟩
 
@@ -113,7 +110,7 @@ structure QuotePins where
     maxFeedAge := s.maxFeedAge, maxConfBps := s.maxConfBps, fundingBps := s.fundingBps,
     feedOwner := s.feedOwner, feedId := s.feedId, quoteFeed := s.quoteFeed,
     quoteFeedOwner := s.quoteFeedOwner, quoteFeedId := s.quoteFeedId, ewmaAlphaBps := s.alpha,
-    average := s.initEwma, ewmaMaxDevBps := s.maxDev, movedAt := 0,
+    average := 0, ewmaMaxDevBps := s.maxDev, movedAt := 0,
     baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
     baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,
     quoteConf := 0, quoteTime := 0, quoteLookedAt := 0, authority := s.authority }
@@ -123,8 +120,8 @@ structure QuotePins where
   { writable := true, signer := true, owner := .program, minSize := AdrOff.size,
     exactSize := some AdrOff.size, tag := some (0, 0) }
 
-@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 117 AdapterSetup)
-    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 117 AdapterSetup Unit where
+@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 109 AdapterSetup)
+    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 109 AdapterSetup Unit where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),
@@ -154,9 +151,11 @@ def quoteAuthority : PdaCheck (Fin 6) where
   initHandler 0 2 3 (adapterSetup (1 : Fin 6) 2 3 4 true (quotePins 5)) signer
 
 def initAdapterPlain (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.entryPda plainAuthority initPlain (input := input))
+  CheckedDispatch.exactly 5 (fun input => do
+    unroll_entry (Handler.entryPda plainAuthority initPlain (input := input))) (input := input)
 
 def initAdapterQuote (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.entryPda quoteAuthority initQuote (input := input))
+  CheckedDispatch.exactly 6 (fun input => do
+    unroll_entry (Handler.entryPda quoteAuthority initQuote (input := input))) (input := input)
 
 end Percolator.Oracle
