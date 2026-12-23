@@ -49,11 +49,11 @@ def total : Nat := d.pool.before.totalShares.toNat
 def requested : Nat := d.receipt.before.pendingWithdrawShares.toNat
 /-- A pool with a waiting time for withdrawals pays only requested shares. -/
 def waits : Prop := d.pool.before.withdrawDelaySlots ≠ 0
+instance : Decidable d.waits := inferInstanceAs (Decidable (_ ≠ _))
 def cash : Nat := cashIn kind d.mkt.before
-open Classical in
 /-- Your shares' part of the cash, rounded down. After a request: never more than the same part of the limit that the
     request fixed. -/
-noncomputable def payout : Nat :=
+def payout : Nat :=
   let part := d.shares * d.cash / d.total
   if d.waits then min part (d.shares * d.receipt.before.exitCapPayout.toNat / d.requested) else part
 
@@ -95,10 +95,14 @@ def Allowed : Prop := d.WellFormed ∧ d.MarketLives ∧ d.Due ∧ 0 < d.least �
 def asked : List (Pubkey × Bool × Bool) :=
   [(d.dex.key, false, false), (d.mkt.key, true, false), (d.pool.key, false, true), (d.dest.key, true, false),
    (d.mint.key, false, false), (d.vault.key, true, false), (d.token.key, false, false)]
-noncomputable def request : List UInt8 :=
+def request : List UInt8 :=
   (match kind with | .insurance => 9 | .buffer => 25) :: u64ToLeBytes (UInt64.ofNat d.payout)
 
-/-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
+/-- Core accepts this payment. The real Core (`Core/Audit/PotPayout.lean`) does when the market names this pool as the
+    key of its insurance or buffer, the mint and the vault are those of the dex, the receiving account is one for that
+    mint, neither of the two is frozen, and the vault holds enough. It asks nothing about the state of the market. (That
+    page leaves out wrapped SOL, which `InitPool` refuses.)
+    Here for any program: when it is asked, the pool and the receipt have their new data, of the same length, and
     everything else is as it was. The accounts that Core may write to are not programs. -/
 def CoreAccepts : Prop :=
   (∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false) ∧
@@ -176,12 +180,12 @@ def Withdraw.NobodyIsStuck : Prop := ∀ {kind} (w : Withdraw kind) (f : Forfeit
 
 /-- 8. If Core is the real one, the payout arrives: exactly it leaves the vault for the account that you named, the
     market has exactly that much less for this kind of pool, and Core stays solvent: if its vault covered all the money
-    that Core records for this dex, it still does. -/
+    that Core records for this dex, it still does. `committed` is the chain right after the instruction. -/
 def Withdraw.ThePayoutArrives : Prop := ∀ {kind} (d : Withdraw kind), d.ok → d.CoreIsDeployed →
   Transferred d.c d.committed d.pool.before.quoteMint d.vault.key d.dest.key d.vault.key (UInt64.ofNat d.payout) ∧
-  cashIn kind d.mkt.after + d.payout = d.cash ∧
+  cashIn kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) + d.payout = d.cash ∧
   (Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key →
-    Percolator.Core.Audit.VaultCovers d.after d.core.key d.dex.key d.vault.key)
+    Percolator.Core.Audit.VaultCovers d.committed d.core.key d.dex.key d.vault.key)
 
 /-- 9. There are examples that work, for both kinds, with a waiting time and without, and while money is lent out. (Core
     is a stand-in there, that accepts and moves no money.) And one with the real Core, for 8. -/
