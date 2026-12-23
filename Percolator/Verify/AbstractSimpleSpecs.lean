@@ -2786,7 +2786,7 @@ private theorem initVaultCpis (b : Lifecycle.InitDexAccs.Bundle c metas signers 
         fun he => b.tx.key_ne (by decide : (⟨1, by decide⟩ : Fin 6) ≠ ⟨3, by decide⟩) (nd 1) (nd 3)
           (i1.2.2.2.1.symm.trans (((serializeTxWithCpi_accKey ..).symm.trans (he.trans
             (serializeTxWithCpi_accKey ..))).trans i3.2.2.2.1))
-      obtain ⟨sp, h, _, _, _, _, _, _, _, _, _, mem, zero⟩ := systemTransfer_ok policy rfl
+      obtain ⟨sp, h, _, _, _, _, _, _, _, _, _, mem, zero, _⟩ := systemTransfer_ok policy rfl
         (by decide : 200 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _) i5.1 (by svm_frame_arith) hSysId i1.1
         (by svm_frame_arith) i3.1 (by svm_frame_arith) (slots_disjoint (fits 1) (fits 3) (by decide) (nd 1) (nd 3))
         hK13 topup

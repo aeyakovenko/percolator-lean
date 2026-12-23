@@ -108,6 +108,9 @@ fn forfeit_only_worthless_shares() {
     }
     assert_eq!(read_u64(&w.e.svm, &w.pool, INS_POOL_TOTAL_SHARES), total - shares);
     let close = ix_ins_close_receipt(w.ins, w.receipt.pubkey(), w.lp.pubkey());
+    let mut three = close.clone();
+    three.accounts.push(AccountMeta::new_readonly(w.pool, false));
+    refused(&mut w, three, "InvalidArgument", "a close names exactly two accounts");
     ok(&mut w, close);
 }
 

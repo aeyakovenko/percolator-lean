@@ -68,7 +68,8 @@ def VETO : UInt8 := 3
 
 /-- Proposal (`144` bytes). This is the canonical layout that `IncentivesModule` reads directly.
     `actionKind`: one of the four above.
-    `passed`: `0 = open`, `1 = passed`, `2 = vetoed`. -/
+    `passed`: `0 = open`, `1 = passed`, `2 = vetoed`.
+    `newValue`: in a veto, the `proposalId` of the proposal that it is against. -/
 svm_struct GovProposal where
   magic          : u32    @ 0
   passed         : u8     @ 4

@@ -3,6 +3,7 @@ import LeanSVM.Verify.HandlerGuard
 import LeanSVM.Verify.MathSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
 import Percolator.Insurance.Proofs.CancelRun
+import Percolator.Insurance.Proofs.CloseRun
 import Percolator.Insurance.Proofs.RequestRun
 
 /-! Insurance and buffer receipt contracts over the account database. -/
@@ -76,6 +77,32 @@ theorem exact_verified {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pu
       exact v.valid.success (exact_enabled.mp h).2
     · obtain ⟨r, t, exec, seen⟩ := v.forward (exact_enabled.mp h).2
       exact ⟨r, t, { exec with run := run.trans exec.run }, seen⟩
+
+/-- `exact_verified` for a handler that closes an account: `prog` refuses any other number of accounts, and with `n`
+    accounts it succeeds as `inner` does. -/
+theorem exact_verifiedTo {n : Nat} {c : Chain} {ms : List TxAccMeta} {K : Contract} {after : AccountDb} {s : Scope}
+    {st : SvmState} {prog inner : SolanaM Unit} {W : Ptr → Prop} {view : SvmState → Prop}
+    (v : K.VerifiedTo after (fun _ _ => False) s c st inner W view)
+    (other : ms.length ≠ n → ∀ t, prog st ≠ .ok () t)
+    (agree : ms.length = n → ∀ t, prog st = .ok () t ↔ inner st = .ok () t) :
+    (exact n ms K).VerifiedTo after (fun _ _ => False) s c st prog W view := by
+  constructor
+  · cases run : prog st with
+    | err e t =>
+      refine .err fun en => ?_
+      obtain ⟨count, on⟩ := exact_enabled.mp en
+      obtain ⟨t', ok, _⟩ := v.valid.success on
+      cases run.symm.trans ((agree count t').mpr ok)
+    | ok u t =>
+      have count : ms.length = n := Classical.byContradiction fun ne => other ne t run
+      have valid := v.valid
+      rw [(agree count t).mp run] at valid
+      cases valid with
+      | ok on bytes => exact .ok (exact_enabled.mpr ⟨count, on⟩) bytes
+  · intro en
+    obtain ⟨count, on⟩ := exact_enabled.mp en
+    obtain ⟨r, t, exec, seen⟩ := v.forward on
+    exact ⟨r, t, { exec with run := (agree count t).mpr exec.run }, seen⟩
 
 /-- A declared handler with one written account is enabled exactly when it computes its writes. -/
 theorem update_enabled {ι α β : Type} {len : UInt64} {u : LeanSVM.Verify.DslEvent.UpdateEv ι len α β} (safe : u.Safe)
@@ -527,101 +554,124 @@ variable {q : QueueShape}
 variable {pool mkt : Pubkey} {ix : ByteArray}
 
 section CloseReceipt
-
-theorem close_bounded : closeAction.Bounded := by
-  intro x _
-  simp only [closeAction, closeQuery, Query.bounded_bind, Pure.pure, Query.check,
-    Query.same, Query.Key.fits, Query.size, Query.writable, Query.signer, Query.tag, Query.word,
-    Query.succeeds_test, Except.ok.injEq, true_and, and_true, forall_const, implies_true,
-    forall_eq', decide_eq_true_eq, beq_iff_eq, Query.Fits, AccountRegion.fits]
-  intro _ _ _ _ _ hsz
-  refine ⟨Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm)),
-    fun _ => ⟨Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm)),
-      fun _ => Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm))⟩⟩
-
-theorem close_layout : closeAction.Safe := by
-  intro x slot h
-  obtain ⟨_, _, _, read, _⟩ := (Query.Close.eval_ok ..).mp h
-  svm_query_ok [closeAction, closeQuery] at read
-  obtain ⟨ne, wrR, wrO, _, own, _⟩ := read
-  have ne' : x.key ClosePos.receipt ≠ x.key ClosePos.owner :=
-    fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
-  exact ⟨ne', wrR, wrO, of_decide_eq_true own⟩
-
-def closeIndex (q : QueueShape) : ClosePos → Fin (q.extra.length + 2)
-  | .receipt => ⟨0, by omega⟩
-  | .owner => ⟨1, by omega⟩
+open Percolator.Insurance.Proofs.CloseRun
 
 abbrev closeInput (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
-    (q : QueueShape) := Query.inputs c (cancelMetas receipt owner q) sg ix pid (closeIndex q)
+    (q : QueueShape) : Query.Inputs (Fin 2) :=
+  Query.inputs c (cancelMetas receipt owner q) sg ix pid (VerifiedHandler.prefixIndex 2 (by simp [cancelMetas]))
 
+/-- What Op 3 does by the end of the transaction. -/
 abbrev closeContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
-    (q : QueueShape := {}) :=
-  closeAction.model (closeInput c pid receipt owner sg ix q) 0
+    (q : QueueShape := {}) : Contract :=
+  exact 2 (cancelMetas receipt owner q) (closedAs.model (closeInput c pid receipt owner sg ix q) 0)
 
 local notation "cm" => cancelMetas receipt owner q
 local notation "cargs" => closeInput c pid receipt owner sg ix q
+local notation "cc" => closeContract c pid receipt owner sg ix q
+local notation "cs" => Scope.mk pid (cancelMetas receipt owner q) sg
 
-theorem close_reaped (ok : closeAction.eval cargs 0 = .ok ()) :
-    (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c receipt = none :=
-  closeAction.reaped close_layout (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0 ok
+theorem close_evals (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) : closedAs.eval cargs 0 = .ok () :=
+  (Query.Close.enabled closedAs closed_safe (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) _ 0).mp
+    (exact_enabled.mp en).2
 
-theorem close_credit (ok : closeAction.eval cargs 0 = .ok ())
+theorem close_reaped (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) : (cc).commit cs c receipt = none :=
+  closedAs.reaped closed_safe (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) _ 0 (close_evals en)
+
+theorem close_apply (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) : (cc).apply c.acctOrEmpty =
+    (Contract.transfer receipt owner (c.acctOrEmpty receipt).lamports).apply c.acctOrEmpty := by
+  change (closedAs.model cargs 0).apply c.acctOrEmpty = _
+  unfold Query.Close.model
+  rw [close_evals en]
+  rfl
+
+theorem close_credit (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty)
     (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
-    (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c owner =
-      some { c.acctOrEmpty owner with
+    (cc).commit cs c owner = some { c.acctOrEmpty owner with
         lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
-  obtain ⟨ne, _, wrO, _⟩ := close_layout cargs 0 ok
+  obtain ⟨ne, _, wrO, _⟩ := closed_safe cargs 0 (close_evals en)
   change receipt ≠ owner at ne
   change metaIsWritable cm owner = true at wrO
-  dsimp only [closeContract, Query.Close.model]
-  rw [ok]
-  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).commit ⟨pid, cm, sg⟩ c owner = _
   have live' : ((c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports == 0) = false :=
     beq_false_of_ne live
-  simp only [Query.Close.contract, Contract.commit, Contract.apply, wrO, ↓reduceIte,
-    ne.symm, live', Bool.false_eq_true]
+  unfold Contract.commit
+  rw [close_apply en]
+  simp only [Contract.apply, wrO, ↓reduceIte, ne.symm, live', Bool.false_eq_true]
 
-theorem close_ledger {pda : Pubkey → Pubkey → Prop} {s : Scope} {next : Chain} {ok : Bool}
-    (run : (closeContract c pid receipt owner sg ix q).Outcome pda s c ok next.accts)
-    (token : s.program ≠ splTokenProgId) (initial : LedgerFunds c) : LedgerFunds next :=
-  closeAction.ledger cargs 0 run token initial
+theorem close_apply_other {k : Pubkey} (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) (neR : k ≠ receipt)
+    (neO : k ≠ owner) : (cc).apply c.acctOrEmpty k = c.acctOrEmpty k := by
+  rw [close_apply en]
+  simp only [Contract.apply, neR, neO, ↓reduceIte]
 
-theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
-    (closeContract c pid receipt owner sg ix q).Enabled (fun _ _ => False) ⟨pid, cm, sg⟩ c.acctOrEmpty ↔
+theorem close_foreign {other : Pubkey} (ne : pid ≠ other) : (cc).Foreign other pid :=
+  ⟨ne, closedAs.foreign _ _ ne⟩
+
+theorem close_ledger {next : Chain} {ok : Bool} (run : (cc).Outcome (fun _ _ => False) cs c ok next.accts)
+    (token : pid ≠ splTokenProgId) (initial : LedgerFunds c) : LedgerFunds next :=
+  run.ledger (close_foreign token) initial
+
+/-- What the checks of Op 3 ask of the two accounts. -/
+theorem close_sat {x : Query.Inputs (Fin 2)} (small : (x.acct 0).data.size < 2 ^ 64) :
+    (∀ p ∈ (emptyReceipt 0).specs, p.2.Sat x p.1) ↔ x.writable 0 = true ∧ x.writable 1 = true ∧ x.signer 1 = true ∧
+      (x.acct 0).owner = x.pid ∧ (x.acct 0).data.size = InsReceipt.size.toNat ∧
+      (InsReceipt.readBytes (x.acct 0).data).magic = MAGIC_INS_RECPT ∧ (x.acct 0).lamports ≠ 0 := by
+  constructor
+  · intro sat
+    have r := sat _ (.head _)
+    have o := sat _ (.tail _ (.head _))
+    have size := congrArg UInt64.toNat (r.exactSize _ rfl)
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small] at size
+    exact ⟨r.writable rfl, o.writable rfl, o.signer rfl, r.owner, size, r.tag _ _ rfl, r.lamports rfl⟩
+  · rintro ⟨writable, credited, signed, owned, size, tag, funded⟩ p member
+    simp only [emptyReceipt, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · exact {
+        writable := fun _ => writable
+        signer := nofun
+        owner := owned
+        minSize := fun _ => by
+          change _ ≤ UInt64.ofNat (x.acct 0).data.size
+          rw [size]
+          decide
+        magic := nofun
+        tag := fun _ _ same => by
+          cases same
+          exact tag
+        lamports := fun _ => funded
+        exactSize := fun _ same => by
+          cases same
+          change UInt64.ofNat (x.acct 0).data.size = _
+          rw [size]
+          rfl }
+    · exact {
+        writable := fun _ => credited
+        signer := fun _ => signed
+        owner := trivial
+        minSize := fun h => absurd h (by decide)
+        magic := nofun
+        tag := nofun
+        lamports := nofun }
+
+/-- Everything that Op 3 asks for. -/
+theorem close_enabled (bounds : AgaveTxBounds c cm sg ix) :
+    (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty ↔ q.extra = [] ∧
       1 ≤ ix.size ∧ (c.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 ∧
       receipt ≠ owner ∧ metaIsWritable cm receipt = true ∧ metaIsWritable cm owner = true ∧ owner ∈ sg ∧
       (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
       (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner ∧
-      (recOf c receipt).shares = 0 := by
-  refine (Query.Close.enabled closeAction close_layout (c := c) (ms := cm)
-    (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).trans ?_
+      (recOf c receipt).shares = 0 ∧ (c.acctOrEmpty receipt).lamports ≠ 0 := by
+  have small : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 ⟨receipt, q.receipt⟩ (.head _))
+  refine exact_enabled.trans ((and_congr_right fun _ => Query.Close.enabled closedAs closed_safe (c := c) (ms := cm)
+    (sg := sg) (ix := ix) (pid := pid) _ 0).trans ?_)
   constructor
-  · intro ok
-    obtain ⟨hLen, hLam, _, read, _⟩ := (Query.Close.eval_ok ..).mp ok
-    svm_query_ok [closeAction, closeQuery] at read
-    obtain ⟨ne, wrR, wrO, auth, own, sz, mag, mine, sh⟩ := read
-    have recLen : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
-      have lt64 : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨receipt, q.receipt⟩ List.mem_cons_self)
-      change UInt64.ofNat (c.acctOrEmpty receipt).data.size = InsRecOff.size at sz
-      have := congrArg UInt64.toNat sz
-      have eq : (c.acctOrEmpty receipt).data.size = InsRecOff.size.toNat := by
-        simpa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt lt64] using this
-      exact eq
-    have ne' : receipt ≠ owner :=
-      fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
-    exact ⟨hLen, hLam, ne', wrR, wrO,
-      of_decide_eq_true auth, of_decide_eq_true own, recLen, mag, of_decide_eq_true mine, sh⟩
-  · rintro ⟨hLen, hLam, ne, wrR, wrO, auth, own, recLen, mag, mine, sh⟩
-    refine (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl⟩
-    svm_query_ok [closeAction, closeQuery]
-    have ne' : (!decide (receipt = owner)) = true := congrArg (!·) (decide_eq_false ne)
-    refine ⟨ne', wrR, wrO,
-      decide_eq_true auth, decide_eq_true own, ?_, mag, decide_eq_true mine, sh⟩
-    change UInt64.ofNat (c.acctOrEmpty receipt).data.size = _
-    rw [recLen]
-    rfl
+  · rintro ⟨two, ok⟩
+    obtain ⟨long, room, sat, apart, named, empty⟩ := closed_eval.mp ok
+    obtain ⟨wr, wo, signed, own, size, tag, funded⟩ := (close_sat small).mp sat
+    exact ⟨List.length_eq_zero_iff.mp (Nat.add_right_cancel (m := 2) two), long, room, apart, wr, wo,
+      of_decide_eq_true signed, own, size, tag, named, empty, funded⟩
+  · rintro ⟨alone, long, room, apart, wr, wo, signed, own, size, tag, named, empty, funded⟩
+    exact ⟨by simp [cancelMetas, alone], closed_eval.mpr ⟨long, room,
+      (close_sat small).mpr ⟨wr, wo, decide_eq_true signed, own, size, tag, funded⟩, apart, named, empty⟩⟩
 
 end CloseReceipt
 

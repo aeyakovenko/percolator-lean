@@ -565,7 +565,8 @@ def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .cor
       OR a real 2-level linked Core-CPI `Withdraw` (`LinkedInsWithdrawPre`, `InsuranceModule` Op 2 → `Core` Op 9/25
       → SPL v1 via `linkedCore`),
     - `.vault` / `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
-      discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). -/
+      discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). For
+      `.incentives` these are all its ops, under a nested-policy conforming CPI handler. -/
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
   | .limitMatcher | .oracleAmm =>
@@ -576,10 +577,12 @@ def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := ma
         ExitViewAuto.ExistingFunded c ms ∧
         Promise6ProgCompanionCpi.CompanionNonCpiOp .insurance ix ∧ linked = []) ∨
       Promise6ProgLinkedCpi.LinkedInsWithdrawPre w (extId .insurance) c ms sg ix hCpi linked
-  | _ => fun c ms _ ix _ linked =>
+  | _ => fun c ms _ ix hCpi linked =>
       extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
       ExitViewAuto.ExistingFunded c ms ∧
-      Promise6ProgCompanionCpi.CompanionNonCpiOp p ix ∧ linked = []
+      Promise6ProgCompanionCpi.CompanionNonCpiOp p ix ∧ linked = [] ∧
+      (p = .incentives →
+        Percolator.Verify.HandlerExternal.ProgramIds w.progId (extId p) ∧ CpiPolicyNested (extId p) hCpi)
 private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
     OpContract (progIdOf w extId p) p.dispatch op where
   Enabled := progAdm w extId p
@@ -626,13 +629,13 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     case insurance =>
       rcases hAdm with ⟨hNe, hSys, hSpl, live, hOp, hL⟩ | hLink
       · exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
-          (extId := extId) hp hNe hSys hSpl hB live hOp))
+          (extId := extId) hp hNe hSys hSpl hB live hOp (fun h => nomatch h)))
       · rw [hpId] at hRun
         exact Or.inr fun hInv => Promise6ProgLinkedCpi.linkedInsWithdraw_preserves_inv_and_buckets hLink hRun hInv
     all_goals
-      obtain ⟨hNe, hSys, hSpl, live, hOp, hL⟩ := hAdm
+      obtain ⟨hNe, hSys, hSpl, live, hOp, hL, hInc⟩ := hAdm
       exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
-        (extId := extId) hp hNe hSys hSpl hB live hOp))
+        (extId := extId) hp hNe hSys hSpl hB live hOp hInc))
   frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
 /-- Unified `OpContract` family over all eight compiled programs. -/

@@ -209,7 +209,7 @@ theorem chainlink : Chainlink := by
     cases h : fit
     · simp [spec_zero]
     · exact (facts (noFit h)).2 h
-  rw [scalar_step x _ (scaleU128_eval pv), pure_step]
+  rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)), pure_step]
   refine ⟨_, rfl, ?_⟩
   cases o : ok
   · rw [ite_eq_right (by simp)]
@@ -318,7 +318,7 @@ theorem switchboard : Switchboard := by
     cases h : fit
     · simp [spec_zero]
     · exact ((facts (noFit h)).2 h).2
-  rw [scalar_step x _ (scaleU128_eval pv), scalar_step x _ (scaleU128_eval cv), pure_step]
+  rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)), scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval cv)), pure_step]
   refine ⟨_, rfl, ?_⟩
   have p6 : ∀ n : Nat, n / 10 ^ 12 = scaleE6SpecNat n (0 - 18) false := fun n => by
     rw [spec18, ite_eq_right (by simp)]

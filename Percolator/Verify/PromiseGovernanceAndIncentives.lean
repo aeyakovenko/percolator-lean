@@ -4,12 +4,16 @@ The handler conjuncts describe checks and writes on a successful execution.
 -/
 import Percolator.Verify.AbstractExitGame
 import Percolator.Verify.AbstractIncentivesSpecs
+import Percolator.Verify.AbstractGovernanceSpecs
+import Percolator.Governance.Proofs.Lock
 
 namespace Percolator.Verify.PromiseGovernanceAndIncentives
 
 open Percolator.Verify.AbstractExitGame Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Verify.AbstractIncentivesSpecs
-open Percolator.Governance.Proofs (Lock.lockCountsEveryCoin Lock.lockWorks Lock.unlockPaysTheOwner Lock.unlockWorks)
+open Percolator.Governance.Proofs (Close.escrow_whoCan Close.escrow_effect Close.proposal_whoCan
+  Close.proposal_effect Decide.finalize_whoCan Decide.finalize_effect Decide.veto_whoCan Decide.veto_effect
+  Lock.lock_effect Lock.lock_works Lock.unlock_effect Lock.unlock_works)
 
 /-! ## 1. Governance escrow as an exit game -/
 
@@ -142,21 +146,21 @@ theorem inc_claim_ledger_witness : ∃ minted : Nat → Nat,
 /-- Escrow owners can exit the model with full principal after the voting deadline.
     The lock and unlock promises are those of `Governance/Audit/Lock.lean`. -/
 story_theorem gov_lock_vote_unlock_promise := govExit_contract ∧ govExit_value ∧ gov_vote_then_full_exit ∧
-  gov_vote_lock_bounded ∧ Lock.lockCountsEveryCoin ∧ Lock.lockWorks ∧
-  gov_castVote_no_double_vote_and_locks_past_end ∧ Lock.unlockPaysTheOwner ∧ Lock.unlockWorks ∧
-  gov_closeVoteEscrow_owner_signed_and_drains ∧ gov_escrow_solvency_trace ∧ gov_no_mint_authority_or_treasury
+  gov_vote_lock_bounded ∧ Lock.lock_effect ∧ Lock.lock_works ∧
+  gov_castVote_no_double_vote_and_locks_past_end ∧ Lock.unlock_effect ∧ Lock.unlock_works ∧
+  Close.escrow_whoCan ∧ Close.escrow_effect ∧ gov_escrow_solvency_trace ∧ gov_no_mint_authority_or_treasury
 
 /-- A vote consumes its record once and extends the lock. The veto and tally
     conjuncts specify the authorities and proposal states accepted by the handlers. -/
 story_theorem gov_vote_weight_and_veto_sound := gov_castVote_no_double_vote_and_locks_past_end ∧
-  canonicalPda_unique ∧ gov_finalize_requires_strict_majority_and_window ∧ strictMajority_iff ∧
-  gov_veto_requires_strict_veto_majority_and_window ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
+  canonicalPda_unique ∧ Decide.finalize_whoCan ∧ Decide.finalize_effect ∧ strictMajority_iff ∧
+  Decide.veto_whoCan ∧ Decide.veto_effect ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
 
 /-- Allocation and closure rules for vote records, proposals and escrows.
     These are single-call checks. The model exit theorem above addresses progress. -/
 story_theorem gov_record_lifecycle_sound := gov_allocVoteRecord_system_only_and_canonical_pda ∧
   gov_closeVoteRecord_owner_signed_and_drains ∧ gov_closeVoteRecord_later_slots_cannot_cast ∧
-  gov_closeProposal_drains_after_finalize_window ∧ gov_closeProposal_later_slots_cannot_finalize
+  Close.proposal_whoCan ∧ Close.proposal_effect ∧ gov_closeProposal_later_slots_cannot_finalize
 
 /-- Incentives mint against an issuance schedule. The ledger caps issuance per target.
     Handler checks cover registry updates, receipt eligibility, checkpoints and claims.

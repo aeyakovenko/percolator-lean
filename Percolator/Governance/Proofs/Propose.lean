@@ -1,3 +1,5 @@
+import LeanSVM.Verify.DslAuto
+import LeanSVM.Verify.HandlerMeets
 import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Proofs.LockWorks
 
@@ -24,7 +26,7 @@ theorem bit_mod (x : BitVec 64) (i : Nat) (h : i < 64) : (x % 4294967296#64)[i] 
   exact Nat.testBit_mod_two_pow x.toNat 32 i
 
 /-- One bit at a time. -/
-local macro "bits" : tactic => `(tactic| (
+scoped macro "bits" : tactic => `(tactic| (
   refine byte_ext ?_
   change ∀ i ∈ [0, 1, 2, 3, 4, 5, 6, 7], _
   dsl_each simp [BitVec.getLsbD_of_ge, bit_mod]))
@@ -108,183 +110,151 @@ theorem realm_next (d : ByteArray) (size : d.size = 88) (v : UInt64) :
 theorem propose_safe (now : UInt64) : (proposeHandler now).toUpdateN.Safe := by dsl_safe proposeHandler now
 theorem propose_bounded (now : UInt64) : (proposeHandler now).toUpdateN.Bounded := by dsl_bounded proposeHandler now
 
-/-- What a write left of an account. -/
-theorem written {c c' : Chain} {pid k : Pubkey} {words : Contract.Words} {writes : List (Pubkey × Contract.Words)}
-    {a : ChainAcct} (wrote : Wrote c c' pid writes) (member : (k, words) ∈ writes) (get : c.accts k = some a) :
-    c'.acctOrEmpty k = { c.acctOrEmpty k with data := afterWrites (c.acctOrEmpty k) words } := by
-  have here : c.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, get]
-  have there := wrote.written _ member a get
-  rw [here]
-  simp [Chain.acctOrEmpty, there]
-
 theorem isKind_iff (kind : UInt8) : kind ≤ VETO ↔ IsKind kind := by
   unfold IsKind
   revert kind
   decide +kernel
 
-/-- The body of `ProposalIsAsAsked`, for a run of the handler. -/
-theorem asked {pid : Pubkey} {signers : List Pubkey} {data : ByteArray} {c c' : Chain} {ms : List TxAccMeta}
-    {calls : List CpiCall} {realm proposal mint : Pubkey} (bounds : AgaveTxBounds c ms signers data)
-    (names : (ms.take 3).map (·.key) = [realm, proposal, mint])
-    (done : RanCalling (Handler.entry proposeHandler getClockSlot GErr.aliased) c ms signers data pid c' calls) :
-    let r := realmAt c realm
-    let supply := (c.acctOrEmpty mint).splSupply
-    75 ≤ data.size ∧ IsKind (byteArrayRead data 1) ∧ proposal ∈ signers ∧
-    IsRealm pid c realm ∧ mint = r.mint ∧ 0 < supply ∧ (proposalAt c proposal).magic = 0 ∧
-    IsProposal pid c' proposal ∧ proposalAt c' proposal =
-      { magic := GOV_PROP_MAGIC, passed := 0, realm := realm, proposalId := r.nextProposalId
-        actionKind := byteArrayRead data 1, targetKind := byteArrayRead data 2, newValue := byteArrayReadU64 data 3
-        targetKey := byteArrayReadPubkey data 11, receiptProgram := byteArrayReadPubkey data 43
-        votingEndSlot := c.slot + r.votingPeriodSlots, snapshotSupply := supply, yesVotes := 0 } ∧
-    c.slot.toNat + r.votingPeriodSlots.toNat < 2 ^ 64 ∧
-    realmAt c' realm = { r with nextProposalId := r.nextProposalId + 1 } ∧ r.nextProposalId.toNat + 1 < 2 ^ 64 ∧
-    OnlyData c c' realm ∧ OnlyData c c' proposal ∧ OnlyChanges c c' [realm, proposal] := by
-  obtain ⟨st, post, same, stack, now, _, none, _, _, _, _, _, _, run, rfl, _⟩ := done
-  obtain ⟨count, v, new, long, saw, sat, read, computed, _, wrote⟩ :=
-    Handler.ran_no_call proposeHandler (propose_safe _) (propose_bounded _) (fun _ _ _ => rfl) bounds same stack now
-      none run
-  revert wrote
-  generalize commitIx c ms signers post = c'
-  intro wrote
-  generalize trailingInputs c ms signers data _ (prefixIndex 3 count) 3 = x at *
-  obtain ⟨rfl, rfl, rfl⟩ : x.key 0 = realm ∧ x.key 1 = proposal ∧ x.key 2 = mint := by
-    simpa [List.ofFn_succ] using saw.keys.symm.trans names
-  dsl_unpack proposeHandler at read computed
-  obtain ⟨sameMint, positive, _, ⟨⟩, known, _, ⟨⟩, _, ⟨⟩, _, ⟨⟩, rfl⟩ := read
-  obtain ⟨votingEnd, ends, number, next, rfl⟩ := computed
-  obtain ⟨rfl, endFits⟩ := add_ok ends
-  obtain ⟨rfl, nextFits⟩ := add_ok next
-  have satRealm := sat (0, _) List.mem_cons_self
-  have satProposal := sat (1, _) (List.mem_cons_of_mem _ List.mem_cons_self)
-  have isRealm := genuine saw bounds 0 _ satRealm rfl rfl rfl
-  obtain ⟨live, owned, size, unused⟩ := genuine saw bounds 1 _ satProposal rfl rfl rfl
-  obtain ⟨a, getRealm, _⟩ := saw.account satRealm rfl
-  obtain ⟨b, getProposal, _⟩ := saw.account satProposal rfl
-  replace wrote : Wrote c c' pid [(x.key 0, [(48, byteArrayReadU64 (x.acct 0).data 48 + 1)]),
-      (x.key 1, proposalWords (byteArrayRead x.ix 1) (byteArrayRead x.ix 2) (x.key 0)
-        (byteArrayReadU64 (x.acct 0).data 48) (byteArrayReadPubkey x.ix 11) (byteArrayReadPubkey x.ix 43)
-        (byteArrayReadU64 x.ix 3) (c.slot + byteArrayReadU64 (x.acct 0).data 40)
-        (byteArrayReadU64 (x.acct 2).data 36))] := wrote
-  have realmNow := written wrote List.mem_cons_self getRealm
-  have proposalNow := written wrote (List.mem_cons_of_mem _ List.mem_cons_self) getProposal
-  replace realmNow : c'.acctOrEmpty (x.key 0) = { c.acctOrEmpty (x.key 0) with
-      data := patch (c.acctOrEmpty (x.key 0)).data 48 (u64ToLeBytes (byteArrayReadU64 (x.acct 0).data 48 + 1)) } :=
-    realmNow
-  have proposalData := congrArg ChainAcct.data proposalNow
-  dsimp only at proposalData
-  have resized : (c'.acctOrEmpty (x.key 1)).data.size = (c.acctOrEmpty (x.key 1)).data.size := by
-    rw [proposalData]
-    exact proposal_size _ _ _ _ _ _ _ _ _ _
-  have record := proposal_all _ size (byteArrayRead x.ix 1) (byteArrayRead x.ix 2) (x.key 0)
-    (byteArrayReadU64 (x.acct 0).data 48) (byteArrayReadPubkey x.ix 11) (byteArrayReadPubkey x.ix 43)
-    (byteArrayReadU64 x.ix 3) (c.slot + byteArrayReadU64 (x.acct 0).data 40) (byteArrayReadU64 (x.acct 2).data 36)
-  rw [← proposalData] at record
-  change proposalAt c' (x.key 1) = _ at record
-  dsimp only at endFits nextFits
-  simp only [saw.acct, saw.data] at sameMint positive endFits nextFits realmNow record
-  refine ⟨long, saw.data ▸ (isKind_iff _).mp known, saw.signed satProposal rfl, isRealm, sameMint.symm, positive,
-    unused, ⟨congrArg ChainAcct.lamports proposalNow ▸ live, (congrArg ChainAcct.owner proposalNow).trans owned,
-      resized.trans size, by rw [record]⟩, record, ?_, ?_, ?_, ⟨?_, ?_⟩, ⟨?_, resized⟩, fun k out => ?_⟩
-  · exact endFits ▸ UInt64.toNat_lt _
-  · rw [realmAt, realmNow]
-    exact realm_next _ isRealm.2.2.1 _
-  · exact nextFits ▸ UInt64.toNat_lt _
-  · rw [realmNow]
-  · rw [realmNow]
-    exact patch_size _ _ _
-  · rw [proposalData]
-    exact proposalNow
-  · exact wrote.others k out
+theorem row_eq : handleCreateProposal =
+    exactly 3 (Handler.entry proposeHandler getClockSlot GErr.aliased) Err.invalidArgument :=
+  funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem proposalIsAsAsked : ProposalIsAsAsked := by
-  intro pid signers data c c' realm proposal mint did
-  obtain ⟨ms, calls, handler, names, bounds, member, done⟩ := ran_row did
-  simp [rows] at member
-  subst member
-  exact asked bounds names done
+theorem member : ((3 : UInt8), exactly 3 (Handler.entry proposeHandler getClockSlot GErr.aliased)
+    Err.invalidArgument) ∈ rows := by
+  rw [← row_eq]
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
 
-theorem anyoneCanPropose : AnyoneCanPropose := by
-  intro pid signers metas data c realm proposal mint accounts r usual long kind signed isRealm sameMint mintSize
-    positive live owned size unused endFits nextFits
-  refine accepted_of fun cpi linked returns policy unlinked => ?_
-  have count : 3 ≤ metas.length := by
-    have := congrArg List.length usual.names
-    simp [accounts] at this
-    omega
-  have some_ : 0 < data.size := Nat.lt_of_lt_of_le (by decide) long
-  let d := governance pid (fun _ => False) (fun _ => False)
-  let x := trailingInputs c metas signers data pid (prefixIndex 3 count) 3
-  have named : ∀ i : Fin 3, (metas[i.val]'(by omega)).key = accounts[i.val]'(i.isLt) := by
-    intro i
-    have := congrArg (·[i.val]?) usual.names
-    simpa [accounts, List.getElem?_eq_getElem, show i.val < metas.length by omega] using this
-  have key0 : x.key 0 = realm := named 0
-  have key1 : x.key 1 = proposal := named 1
-  have key2 : x.key 2 = mint := named 2
-  have acct : ∀ i, x.acct i = c.acctOrEmpty (x.key i) := fun _ => rfl
-  have writes : ∀ i, x.writable i = metaIsWritable metas (x.key i) := fun _ => rfl
-  have signs : ∀ i, x.signer i = decide (x.key i ∈ signers) := fun _ => rfl
-  have at0 : x.acct 0 = c.acctOrEmpty realm := congrArg c.acctOrEmpty key0
-  have at1 : x.acct 1 = c.acctOrEmpty proposal := congrArg c.acctOrEmpty key1
-  have at2 : x.acct 2 = c.acctOrEmpty mint := congrArg c.acctOrEmpty key2
-  have route := routed (pid := pid) (cpi := cpi) (linked := linked) (returns := returns) usual.bounds some_
-    usual.opcode (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-  have run := Handler.works_no_call (c := c) (ms := metas) (sg := signers) (ix := data) proposeHandler
-    (propose_safe _) (propose_bounded _) (dupErr := GErr.aliased) d (cpi := cpi)
-    (linked := linked) (returns := returns) policy unlinked ?_
-    (fun _ _ => Or.inl ⟨trivial, id⟩) usual.bounds count (usual.names ▸ usual.distinct) long
-    (v := ⟨byteArrayRead data 1, byteArrayRead data 2, byteArrayReadU64 data 3, byteArrayReadPubkey data 11,
-      byteArrayReadPubkey data 43, realm, r.nextProposalId, r.votingPeriodSlots, (c.acctOrEmpty mint).splSupply⟩)
-    (new := ⟨c.slot + r.votingPeriodSlots, r.nextProposalId + 1⟩) ?_ ?_ ?_ ?_ (fun _ => rfl)
-  · obtain ⟨_, _, _, post, ok, -⟩ := run
-    exact ⟨post, route.trans ok⟩
-  · exact route
-  · change ∀ p ∈ (proposeHandler c.slot).specs, p.2.Sat x p.1
-    have realmWritable : x.writable 0 = true := by
-      rw [writes, key0]
-      exact usual.writable realm (by simp)
-    have proposalWritable : x.writable 1 = true := by
-      rw [writes, key1]
-      exact usual.writable proposal (by simp)
-    have signer : x.signer 1 = true := by
-      rw [signs, key1]
-      exact decide_eq_true signed
-    dsl_each
-      first
-      | exact { realm_sat at0 isRealm with writable := fun _ => realmWritable }
-      | exact mint_sat at2 mintSize
-      | exact
-          { writable := fun _ => proposalWritable
-            signer := fun _ => signer
-            owner := at1 ▸ owned
-            minSize := fun _ => by
-              rw [at1, size]
-              exact (by decide : GovProposal.size ≤ UInt64.ofNat GovProposal.size.toNat)
-            magic := fun _ _ no => nomatch no
-            tag := fun off word same => by
-              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj same)
-              exact at1 ▸ unused
-            lamports := fun _ => at1 ▸ live
-            exactSize := fun m same => by
-              obtain rfl := Option.some.inj same
-              rw [at1, size]
-              rfl }
-  · dsl_each
-      change x.key 0 ≠ x.key 1
-      rw [key0, key1]
-      intro same
-      simpa [accounts, same] using usual.distinct
-  · change (proposeHandler c.slot).read.eval x = _
-    dsl_unpack proposeHandler
-    refine ⟨?_, ?_, _, rfl, (isKind_iff _).mpr kind, _, rfl, _, rfl, _, rfl, ?_⟩
-    · rw [at0, key2]
-      exact sameMint.symm
-    · rw [at2]
-      exact positive
-    · rw [at0, at2, key0]
-      rfl
-  · dsl_unpack proposeHandler
+/-! ### Who can propose -/
+
+theorem small (d : Audit.Propose) (i : Fin 3) : (d.c.acctOrEmpty (d.key i)).data.size < 2 ^ 64 := by
+  have := d.fits.2.1 (d.metas[i.val]'(Nat.lt_of_lt_of_le i.isLt d.enough)) (List.getElem_mem _)
+  exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
+
+theorem mint_iff (d : Audit.Propose) :
+    ({ minSize := 82 } : AccountSpec (Fin 3)).Sat d.inputs 2 ↔ 82 ≤ d.mint.old.data.size := by
+  have small : d.mint.old.data.size < 2 ^ 64 := small d 2
+  have same : (82 : UInt64) ≤ UInt64.ofNat d.mint.old.data.size ↔ 82 ≤ d.mint.old.data.size := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat_of_lt' small]
+    rfl
+  refine ⟨fun sat => same.mp (sat.minSize (by decide)), fun size => ?_⟩
+  exact {
+    writable := nofun
+    signer := nofun
+    owner := trivial
+    minSize := fun _ => same.mpr size
+    magic := nofun
+    tag := nofun
+    lamports := nofun
+    exactSize := nofun }
+
+theorem specs_iff (d : Audit.Propose) :
+    (∀ p ∈ (proposeHandler d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+      (d.realm.writable ∧ IsRecord d.realm.old d.pid GovRealm.size GOV_REALM_MAGIC) ∧
+      (d.proposal.writable ∧ d.proposal.signed ∧ IsRecord d.proposal.old d.pid GovProposal.size 0) ∧
+      82 ≤ d.mint.old.data.size := by
+  have realm := d.sat_record 0 { (realmSpec : AccountSpec (Fin 3)) with writable := true } rfl rfl rfl rfl (by decide)
+  constructor
+  · intro all
+    have first := realm.mp (all _ (List.Mem.head _))
+    have second := (d.sat_record _ _ rfl rfl rfl rfl (by decide)).mp (all _ (List.Mem.tail _ (List.Mem.head _)))
+    exact ⟨⟨first.1 rfl, first.2.2⟩, ⟨second.1 rfl, second.2.1 rfl, second.2.2⟩,
+      (mint_iff d).mp (all _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))⟩
+  · rintro ⟨⟨writable, record⟩, ⟨writable', signed, record'⟩, size⟩
+    refine List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, nofun⟩⟩⟩
+    · exact realm.mpr ⟨fun _ => writable, nofun, record⟩
+    · exact (d.sat_record _ _ rfl rfl rfl rfl (by decide)).mpr ⟨fun _ => writable', fun _ => signed, record'⟩
+    · exact (mint_iff d).mpr size
+
+/-- What the handler reads. -/
+abbrev Read (d : Audit.Propose) : Proposed :=
+  ⟨byteArrayRead d.ix 1, byteArrayRead d.ix 2, byteArrayReadU64 d.ix 3, byteArrayReadPubkey d.ix 11,
+    byteArrayReadPubkey d.ix 43, d.realm.key, d.realm.before.nextProposalId, d.realm.before.votingPeriodSlots,
+    d.mint.old.splSupply⟩
+
+theorem read_iff (d : Audit.Propose) (v : Proposed) : (proposeHandler d.c.slot).read.eval d.inputs = .ok v ↔
+    d.realm.before.mint = d.mint.key ∧ 0 < d.mint.old.splSupply ∧ IsKind (byteArrayRead d.ix 1) ∧ Read d = v := by
+  rw [← isKind_iff]
+  dsl_unpack proposeHandler
+  constructor
+  · rintro ⟨mint, positive, _, ⟨⟩, known, _, ⟨⟩, _, ⟨⟩, _, ⟨⟩, same⟩
+    exact ⟨mint, positive, known, same⟩
+  · rintro ⟨mint, positive, known, same⟩
+    exact ⟨mint, positive, _, rfl, known, _, rfl, _, rfl, _, rfl, same⟩
+
+theorem compute_iff (d : Audit.Propose) (new : Opened) :
+    ((proposeHandler d.c.slot).compute (Read d) d.c.slot).eval = .ok new ↔
+      (d.c.slot.toNat + d.realm.before.votingPeriodSlots.toNat < 2 ^ 64 ∧
+        d.realm.before.nextProposalId.toNat + 1 < 2 ^ 64) ∧
+      ⟨d.c.slot + d.realm.before.votingPeriodSlots, d.realm.before.nextProposalId + 1⟩ = new := by
+  dsl_unpack proposeHandler
+  constructor
+  · rintro ⟨_, ends, _, next, rfl⟩
+    obtain ⟨rfl, endFits⟩ := add_ok ends
+    obtain ⟨rfl, nextFits⟩ := add_ok next
+    exact ⟨⟨endFits ▸ UInt64.toNat_lt _, nextFits ▸ UInt64.toNat_lt _⟩, rfl⟩
+  · rintro ⟨⟨endFits, nextFits⟩, rfl⟩
     exact ⟨_, ite_eq_left endFits, _, ite_eq_left nextFits, rfl⟩
+
+/-- The conditions, for a call that has the data. -/
+theorem meets_iff (d : Audit.Propose) (long : 75 ≤ d.ix.size) : d.Meets (proposeHandler d.c.slot) ↔ d.Allowed := by
+  constructor
+  · rintro ⟨count, distinct, sat, v, new, read, computed⟩
+    obtain ⟨mint, positive, kind, rfl⟩ := (read_iff d v).mp read
+    obtain ⟨fits, -⟩ := (compute_iff d new).mp computed
+    obtain ⟨realm, ⟨writable, signed, record⟩, size⟩ := (specs_iff d).mp sat
+    exact ⟨⟨count, distinct⟩, ⟨long, kind⟩, realm, ⟨signed, writable, record⟩, ⟨mint, size, positive⟩, fits⟩
+  · rintro ⟨⟨count, distinct⟩, ⟨_, kind⟩, realm, ⟨signed, writable, record⟩, ⟨mint, size, positive⟩, fits⟩
+    exact ⟨count, distinct, (specs_iff d).mpr ⟨realm, ⟨writable, signed, record⟩, size⟩, _, _,
+      (read_iff d _).mpr ⟨mint, positive, kind, rfl⟩, (compute_iff d _).mpr ⟨fits, rfl⟩⟩
+
+/-- What a successful call wrote. -/
+theorem wrote (d : Audit.Propose) (ok : d.ok) : 75 ≤ d.ix.size ∧
+    WroteBut d.c d.committed d.pid
+      [(d.realm.key, [(48, d.realm.before.nextProposalId + 1)]),
+        (d.proposal.key, proposalWords (byteArrayRead d.ix 1) (byteArrayRead d.ix 2) d.realm.key
+          d.realm.before.nextProposalId (byteArrayReadPubkey d.ix 11) (byteArrayReadPubkey d.ix 43)
+          (byteArrayReadU64 d.ix 3) (d.c.slot + d.realm.before.votingPeriodSlots) d.mint.old.splSupply)] [] ∧
+    d.calls = [] := by
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed (Attempt.Routes.of_rows dispatch_eq member) ok)
+  obtain ⟨_, _, same, stack, now, _, none, _, _, _, _, _, _, run, after, calls⟩ := ran
+  obtain ⟨_, v, new, long, _, _, read, computed, silent, wrote⟩ := Handler.ran_no_call proposeHandler
+    (propose_safe _) (propose_bounded _) (fun _ _ _ => rfl) d.fits same stack now none run
+  obtain ⟨-, -, -, rfl⟩ := (read_iff d v).mp read
+  obtain ⟨-, rfl⟩ := (compute_iff d new).mp computed
+  rw [← after] at wrote
+  exact ⟨long, .of_agree wrote (fun _ _ => rfl) wrote.slot, calls.symm.trans silent⟩
+
+theorem whoCan : Propose.WhoCan := by
+  intro d
+  constructor
+  · intro ok
+    exact (meets_iff d (wrote d ok).1).mp
+      (d.met proposeHandler dispatch_eq member (propose_safe _) (propose_bounded _) ok)
+  · intro allowed
+    exact d.meets proposeHandler dispatch_eq member (propose_safe _) (propose_bounded _) (fun _ _ _ => rfl)
+      (fun p listed => List.mem_singleton.mp listed ▸ by decide) allowed.data.1
+      ((meets_iff d allowed.data.1).mpr allowed)
+
+theorem effect : Propose.Effect := by
+  intro d ok
+  obtain ⟨-, writes, silent⟩ := wrote d ok
+  have allowed := (whoCan d).mp ok
+  have realmLive := allowed.realm.2.1
+  have live := allowed.proposal.2.2.1
+  have proposal := d.newData ok writes (List.Mem.tail _ (List.Mem.head _)) nofun live GovProposal.readBytes
+  have realm := d.newData ok writes (List.Mem.head _) nofun realmLive GovRealm.readBytes
+  refine ⟨?_, ?_, d.onlyData ok writes (List.Mem.tail _ (List.Mem.head _)) nofun live _,
+    d.onlyData ok writes (List.Mem.head _) nofun realmLive _, d.onlyChanges writes (fun p listed => ?_) nofun, silent⟩
+  · exact (congrArg (fun a : ChainAcct => GovProposal.readBytes a.data) proposal).trans
+      (proposal_all d.proposal.old allowed.proposal.2.2.2.2.1 (byteArrayRead d.ix 1) (byteArrayRead d.ix 2) d.realm.key
+        d.realm.before.nextProposalId (byteArrayReadPubkey d.ix 11) (byteArrayReadPubkey d.ix 43)
+        (byteArrayReadU64 d.ix 3) (d.c.slot + d.realm.before.votingPeriodSlots) d.mint.old.splSupply)
+  · exact (congrArg (fun a : ChainAcct => GovRealm.readBytes a.data) realm).trans
+      (realm_next d.realm.old.data allowed.realm.2.2.2.1 (d.realm.before.nextProposalId + 1))
+  · rcases List.mem_cons.mp listed with rfl | listed
+    · exact List.Mem.head _
+    · cases List.mem_singleton.mp listed
+      exact List.Mem.tail _ (List.Mem.head _)
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs.Propose."
 

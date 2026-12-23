@@ -1,6 +1,7 @@
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.TransactionHandler
 import Percolator.Oracle.Impl.AdapterCrankPlan
+import Percolator.Oracle.Records
 
 /-!
 # Percolator.Oracle.Impl.AdapterCrankDsl
@@ -25,7 +26,7 @@ namespace AdrOff
   def movedAt : UInt64 := 312
   def base    : UInt64 := 320
   def quote   : UInt64 := 376
-  def size    : UInt64 := 432
+  def size    : UInt64 := 464
   /- The words of a side, from its start. -/
   def seen     : UInt64 := 0
   def live     : UInt64 := 8
@@ -35,6 +36,11 @@ namespace AdrOff
   def time     : UInt64 := 40
   def lookedAt : UInt64 := 48
 end AdrOff
+
+/- The offsets used here are those of the record. -/
+example : AdrOff.size = Rec.Adapter.size ∧ AdrOff.base = Rec.Adapter.baseSeenOff ∧
+    AdrOff.quote = Rec.Adapter.quoteSeenOff ∧ AdrOff.movedAt = Rec.Adapter.movedAtOff ∧
+    AdrOff.average = Rec.Adapter.averageOff := by decide
 
 variable {ι : Type} {l : Nat}
 

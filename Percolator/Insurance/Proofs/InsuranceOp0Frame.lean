@@ -603,7 +603,7 @@ theorem op0_payer_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
           · dsimp only at hR
             omega
       · intro hLenNz
-        exact absurd hData0 hLenNz
+        exact absurd hData0.1 hLenNz
     · rw [ite_eq_right hLt] at hTop
       rw [hTop]
       exact ⟨rfl, rfl, Nat.le_refl _, by

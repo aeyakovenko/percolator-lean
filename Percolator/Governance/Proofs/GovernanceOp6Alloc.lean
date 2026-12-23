@@ -753,7 +753,7 @@ theorem allocVoteRecord_step_facts {c : Chain} {pid : Pubkey}
           have hNdMs := hB.2
           simp only [ms, List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNdMs
           exact hNdMs.1.1
-        obtain ⟨hSp1, hCpi1, _, _, _, _, _, _, _, _, _, hTrMem, hPayerLen0⟩ :=
+        obtain ⟨hSp1, hCpi1, _, _, _, _, _, _, _, _, _, hTrMem, hPayerLen0, _⟩ :=
           systemTransfer_ok hPol hMidCpi (by omega) hMidSpHi
             (hSlotLo 2 (by simp [ms])) (by omega) hSysIdMid
             (hSlotLo 0 (by simp [ms])) (by omega)

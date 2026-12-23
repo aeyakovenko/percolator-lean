@@ -1,6 +1,6 @@
-import Percolator.Governance.Audit.Vocabulary
 import LeanSVM.Verify.ConstructiveChainAuto
 import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Governance.Audit.OpenRealm
 
 /-!
 # Ops 1 and 2: LockVoteCoins and UnlockVoteCoins
@@ -11,93 +11,97 @@ this voter's, and until when they are locked. Data of both: the op, then the amo
 set_option autoImplicit false
 
 namespace Percolator.Governance.Audit
-open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator.GovernanceModule
+
+svm_call LockCoins accounts GovernanceModule.LockCoins entry dispatch opcode 1
+  records realm : GovRealm, escrow : VoteEscrow
+svm_call UnlockCoins accounts GovernanceModule.UnlockCoins entry dispatch opcode 2
+  records realm : GovRealm, escrow : VoteEscrow
+
+/-- The mint and the vault are the ones that this realm of the program names. -/
+def InRealm (realm : AttemptAccount GovRealm) (pid mint vault : Pubkey) : Prop :=
+  IsRecord realm.old pid GovRealm.size GOV_REALM_MAGIC ∧ realm.before.mint = mint ∧ realm.before.escrowVault = vault
+
+/-- Exactly one call of another program: a transfer by SPL Token, never a mint or a burn. -/
+def OneTransfer (calls : List CpiCall) : Prop := ∃ call amount decimals, calls = [call] ∧
+  call.programIs splTokenProgId ∧ call.data = CallRecord.transferCheckedData amount decimals
+
+/-! ### Lock -/
+
+def LockCoins.amount (d : LockCoins) : UInt64 := byteArrayReadU64 d.ix 1
+
+/-- The escrow account was never used. -/
+def LockCoins.IsNew (d : LockCoins) : Prop := d.escrow.before.magic = 0
+instance (d : LockCoins) : Decidable d.IsNew := inferInstanceAs (Decidable (_ = _))
+
+/-- What the program asks of a lock. The voter signs. The escrow is an unused account of this program that signs too,
+or it is this voter's escrow in this realm. So nobody can lock into the escrow of somebody else. -/
+structure LockCoins.Allowed (d : LockCoins) : Prop where
+  accounts : d.metas.length = 7 ∧ d.Distinct
+  data : 9 ≤ d.ix.size ∧ 0 < d.amount
+  realm : InRealm d.realm d.pid d.mint.key d.vault.key
+  voter : d.voter.signed
+  escrow : d.escrow.writable ∧ if d.IsNew then d.escrow.signed ∧ IsRecord d.escrow.old d.pid VoteEscrow.size 0
+    else IsRecord d.escrow.old d.pid VoteEscrow.size GOV_ESCROW_MAGIC ∧ d.escrow.before.realm = d.realm.key ∧
+      d.escrow.before.owner = d.voter.key ∧ d.escrow.before.amount.toNat + d.amount.toNat < 2 ^ 64
+  token : d.tokenProgram.key = splTokenProgId
 
 /-- 1. A lock that succeeds: exactly the amount leaves the voter's token account, arrives in the vault that the realm
-    names, and is added to the voter's escrow. The voter signed, and could spend from that token account. Nobody can
-    lock into the escrow of somebody else. Coins that are added to an escrow that has voted are locked as long as the
-    older ones, until the same slot. Coins in a new escrow are not locked until they vote. An amount of 0 is refused.
-    Nothing else changes. -/
-def LockCountsEveryCoin : Prop := ∀ pid signers data c c' realm escrow voter coins mint vault tokenProgram,
-  Did pid 1 [realm, escrow, voter, coins, mint, vault, tokenProgram] signers data c c' →
-  let amount := byteArrayReadU64 data 1
-  let old := escrowAt c escrow
-  let new := escrowAt c' escrow
-  9 ≤ data.size ∧ 0 < amount ∧ voter ∈ signers ∧
-  IsRealm pid c realm ∧ mint = (realmAt c realm).mint ∧ vault = (realmAt c realm).escrowVault ∧
-  tokenProgram = splTokenProgId ∧ Transferred c c' mint coins vault voter amount ∧
-  IsEscrow pid c' escrow ∧ new.realm = realm ∧ new.owner = voter ∧
-  (if old.magic = 0 then escrow ∈ signers ∧ new.amount = amount ∧ new.unlockSlot = 0
-   else IsEscrow pid c escrow ∧ old.realm = realm ∧ old.owner = voter ∧ new.unlockSlot = old.unlockSlot ∧
-     new.amount.toNat = old.amount.toNat + amount.toNat) ∧
-  OnlyData c c' escrow ∧ OnlyChanges c c' [escrow, coins, vault]
+names, and is added to the voter's escrow. Coins that are added to an escrow that has voted are locked as long as the
+older ones, until the same slot. Coins in a new escrow are not locked until they vote. Nothing else changes, and the
+only call is one transfer by SPL Token. -/
+def LockCoins.Effect : Prop := ∀ d : LockCoins, d.ok →
+  d.Allowed ∧ Transferred d.c d.committed d.mint.key d.coins.key d.vault.key d.voter.key d.amount ∧
+  d.escrow.after =
+    { magic := GOV_ESCROW_MAGIC, realm := d.realm.key, owner := d.voter.key
+      amount := if d.IsNew then d.amount else d.escrow.before.amount + d.amount
+      unlockSlot := if d.IsNew then 0 else d.escrow.before.unlockSlot } ∧
+  d.escrow.OnlyDataChanges ∧ d.OnlyChanges [d.escrow.key, d.coins.key, d.vault.key] ∧ OneTransfer d.calls
 
-/-- 2. An unlock that succeeds: the owner of the escrow signed, and its lock was over: the current slot is the unlock
-    slot or a later one. Exactly the amount leaves the vault, arrives in the token account that the owner named, also
-    if that account belongs to somebody else, and is taken off the escrow, which held that much. It can be a part of
-    what the escrow holds. An amount of 0 is refused. Nothing else changes. -/
-def UnlockPaysTheOwner : Prop := ∀ pid signers data c c' realm escrow owner coins mint vault authority tokenProgram,
-  Did pid 2 [realm, escrow, owner, coins, mint, vault, authority, tokenProgram] signers data c c' →
-  let amount := byteArrayReadU64 data 1
-  let old := escrowAt c escrow
-  9 ≤ data.size ∧ 0 < amount ∧ owner ∈ signers ∧
-  IsRealm pid c realm ∧ mint = (realmAt c realm).mint ∧ vault = (realmAt c realm).escrowVault ∧
-  tokenProgram = splTokenProgId ∧ Transferred c c' mint vault coins authority amount ∧
-  IsEscrow pid c escrow ∧ old.realm = realm ∧ old.owner = owner ∧ old.unlockSlot ≤ c.slot ∧ amount ≤ old.amount ∧
-  escrowAt c' escrow = { old with amount := old.amount - amount } ∧
-  OnlyData c c' escrow ∧ OnlyChanges c c' [escrow, coins, vault]
+/-- 2. A voter can always lock coins that they own. What SPL Token asks for is in `SplTransferFacts`. -/
+def LockCoins.Works : Prop := ∀ d : LockCoins, d.Allowed → d.coins.writable → d.vault.writable →
+  d.voter.old.data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
+  SplTransferFacts d.coins.old d.mint.old d.vault.old d.mint.key d.voter.key d.amount
+    (byteArrayRead d.mint.old.data 44) → d.ok
 
-/-- A usual call of Op 1 or 2, with an amount. -/
-structure Usual (c : Chain) (op : UInt8) (accounts written signers : List Pubkey) (metas : List TxAccMeta)
-    (data : ByteArray) : Prop extends UsualCall c op accounts written signers metas data where
-  amount : 9 ≤ data.size ∧ 0 < byteArrayReadU64 data 1
+/-! ### Unlock -/
 
-/-- 3. A voter can always lock coins that they own: into their escrow, or into a new escrow account that signs too.
-    What SPL Token asks for is in `SplTransferFacts`. -/
-def LockWorks : Prop := ∀ pid signers metas data c realm escrow voter coins mint vault,
-  let accounts := [realm, escrow, voter, coins, mint, vault, splTokenProgId]
-  let amount := byteArrayReadU64 data 1
-  let old := escrowAt c escrow
-  Usual c 1 accounts [escrow, coins, vault] signers metas data → voter ∈ signers →
-  IsRealm pid c realm → mint = (realmAt c realm).mint → vault = (realmAt c realm).escrowVault →
-  (c.acctOrEmpty escrow).lamports ≠ 0 → (c.acctOrEmpty escrow).owner = pid →
-  (c.acctOrEmpty escrow).data.size = VoteEscrow.size.toNat →
-  (if old.magic = 0 then escrow ∈ signers
-   else old.magic = GOV_ESCROW_MAGIC ∧ old.realm = realm ∧ old.owner = voter ∧
-     old.amount.toNat + amount.toNat < 2 ^ 64) →
-  ConstructiveChainAuto.SplTransferFacts (c.acctOrEmpty coins) (c.acctOrEmpty mint) (c.acctOrEmpty vault) mint voter
-    amount (byteArrayRead (c.acctOrEmpty mint).data 44) →
-  Accepted pid 1 signers metas data c
+def UnlockCoins.amount (d : UnlockCoins) : UInt64 := byteArrayReadU64 d.ix 1
+
+/-- What the program asks of an unlock. The owner of the escrow signs, and the lock is over: the current slot is the
+unlock slot or a later one. The amount can be a part of what the escrow holds. -/
+structure UnlockCoins.Allowed (d : UnlockCoins) : Prop where
+  accounts : d.metas.length = 8 ∧ d.Distinct
+  data : 9 ≤ d.ix.size ∧ 0 < d.amount
+  realm : InRealm d.realm d.pid d.mint.key d.vault.key
+  owner : d.owner.signed ∧ d.escrow.before.owner = d.owner.key
+  escrow : d.escrow.writable ∧ IsRecord d.escrow.old d.pid VoteEscrow.size GOV_ESCROW_MAGIC ∧
+    d.escrow.before.realm = d.realm.key
+  over : d.escrow.before.unlockSlot ≤ d.c.slot
+  enough : d.amount ≤ d.escrow.before.amount
+  token : d.tokenProgram.key = splTokenProgId
+
+/-- 3. An unlock that succeeds: exactly the amount leaves the vault, arrives in the token account that the owner named,
+also if that account belongs to somebody else, and is taken off the escrow. Nothing else changes, and the only call is
+one transfer by SPL Token. -/
+def UnlockCoins.Effect : Prop := ∀ d : UnlockCoins, d.ok →
+  d.Allowed ∧ Transferred d.c d.committed d.mint.key d.vault.key d.coins.key d.authority.key d.amount ∧
+  d.escrow.after = { d.escrow.before with amount := d.escrow.before.amount - d.amount } ∧
+  d.escrow.OnlyDataChanges ∧ d.OnlyChanges [d.escrow.key, d.coins.key, d.vault.key] ∧ OneTransfer d.calls
 
 /-- 4. When the lock is over, the owner can always take out any part of what the escrow holds. Nobody else has to
-    agree, and no state of a proposal or of the realm can prevent it. `SplTransferFacts` is what SPL Token asks for. It
-    includes that the vault and the owner's token account are not frozen: if the mint has a freeze authority, that key
-    can stop an unlock. `InitGovRealm` refuses such a mint. `authority` is the address that this program signs for. -/
-def UnlockWorks : Prop := ∀ pid signers metas data c realm escrow owner coins mint vault authority,
-  let accounts := [realm, escrow, owner, coins, mint, vault, authority, splTokenProgId]
-  let amount := byteArrayReadU64 data 1
-  let old := escrowAt c escrow
-  Usual c 2 accounts [escrow, coins, vault] signers metas data → owner ∈ signers →
-  IsRealm pid c realm → mint = (realmAt c realm).mint → vault = (realmAt c realm).escrowVault →
-  IsEscrow pid c escrow → old.realm = realm → old.owner = owner → old.unlockSlot ≤ c.slot → amount ≤ old.amount →
-  pdaDerive (pda3SeedsBytes TAG_GOV_ESCROW realm (realmAt c realm).escAuthBump) (pubkeyToBytes pid) =
-    pubkeyToBytes authority → ConcreteIsOffCurvePda authority →
-  ConstructiveChainAuto.SplTransferFacts (c.acctOrEmpty vault) (c.acctOrEmpty mint) (c.acctOrEmpty coins) mint
-    authority amount (byteArrayRead (c.acctOrEmpty mint).data 44) →
-  Accepted pid 2 signers metas data c
+agree, and no state of a proposal or of the realm can prevent it. The realm holds the bump of the vault authority since
+it was opened (`OpenRealm.Effect`). `SplTransferFacts` is what SPL Token asks for. It includes that the vault and the
+owner's token account are not frozen: `InitGovRealm` refuses a mint with a freeze authority. -/
+def UnlockCoins.Works : Prop := ∀ d : UnlockCoins, d.Allowed → d.coins.writable → d.vault.writable →
+  CanonicalBump (vaultSeeds d.realm.key) d.pid d.authority.key d.realm.before.escAuthBump →
+  d.authority.old.data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
+  SplTransferFacts d.vault.old d.mint.old d.coins.old d.mint.key d.authority.key d.amount
+    (byteArrayRead d.mint.old.data 44) → d.ok
 
-/-- 5. A lock or an unlock makes exactly one call of another program: a transfer by SPL Token, never a mint or a burn. -/
-def LockCallsOnlyToken : Prop := ∀ pid isOffCurve isProgPda signers metas data calls c c',
-  EntryStep (governance pid isOffCurve isProgPda) c (.ours metas signers data calls) c' →
-  (byteArrayRead data 0 = 1 ∨ byteArrayRead data 0 = 2) →
-  ∃ call amount decimals, calls = [call] ∧ call.programIs splTokenProgId ∧
-    call.data = CallRecord.transferCheckedData amount decimals
+def LockPromises : Prop := LockCoins.Effect ∧ LockCoins.Works ∧ UnlockCoins.Effect ∧ UnlockCoins.Works
 
-def LockPromises : Prop :=
-  LockCountsEveryCoin ∧ UnlockPaysTheOwner ∧ LockWorks ∧ UnlockWorks ∧ LockCallsOnlyToken
-
-/-- One lock and one unlock that happen. -/
-def LockPromisesNV : Prop := ∃ pid lock unlock voter data data' c d c' d',
-  Did pid 1 lock [voter] data c c' ∧ Did pid 2 unlock [voter] data' d d'
+/-- A lock and an unlock that happen exist. -/
+def LockPromisesNV : Prop := (∃ d : LockCoins, d.ok) ∧ ∃ d : UnlockCoins, d.ok
 
 end Percolator.Governance.Audit

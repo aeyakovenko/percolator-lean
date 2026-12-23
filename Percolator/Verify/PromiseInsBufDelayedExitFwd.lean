@@ -47,8 +47,9 @@ section Aliases
 open StrictInput CheckedDispatch Percolator.Verify.TypedCertifiedInsuranceModule
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
-/-- A repeated key among the accounts of Op 5 or Op 4, which are all the accounts that these entries accept. -/
+/-- A repeated key among the accounts of Op 3, Op 5 or Op 4, which are all the accounts that these entries accept. -/
 def QueueAlias (ms : List TxAccMeta) (ix : ByteArray) : Prop :=
+  (byteArrayRead ix 0 = 3 ∧ ms.length = 2 ∧ Aliased 2 ms) ∨
   (byteArrayRead ix 0 = 5 ∧ ms.length = 2 ∧ Aliased 2 ms) ∨
   (byteArrayRead ix 0 = 4 ∧ ms.length = 4 ∧ Aliased 4 ms)
 
@@ -57,7 +58,15 @@ theorem alias_error (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms i
     Rejects InsuranceModule.dispatch c ⟨pid, ms, sg⟩ ix PErr.aliasedAccounts := by
   intro sp
   have hv := Contract.stack_input sp (bounds.valid_input pid)
-  rcases alias with ⟨tag, n, dup⟩ | ⟨tag, n, dup⟩
+  rcases alias with ⟨tag, n, dup⟩ | ⟨tag, n, dup⟩ | ⟨tag, n, dup⟩
+  · obtain ⟨num, enough, first⟩ := VerifiedHandler.parsePrefix_head 2 hv (by simp [txAccSpecs_length, n])
+    refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
+    change closeReceiptEntry ACC_MEM_LO _ = _
+    rw [CloseRun.closeReceiptEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
+      ite_eq_right (by omega)]
+    unfold Handler.entry Query.withPrefixTrailing
+    rw [bind_ok num, enough, pure_bind, first, DslGenericEntry.parseSlotsFlat_eq_parseSlotsStrict,
+      bind_error (VerifiedHandler.parseSlotsStrict_reject_alias 2 _ hv dup (by omega))]
   · refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
     change cancelEntry ACC_MEM_LO _ = _
     rw [CancelRun.cancelEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
@@ -69,12 +78,17 @@ theorem alias_error (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms i
       ite_eq_right (by omega)]
     exact bind_error (VerifiedHandler.parsePrefixStrict_reject_alias 4 _ hv dup (by omega))
 
-/-- More accounts than Op 5 or Op 4 names are refused before anything else is read. -/
+/-- More accounts than Op 3, Op 5 or Op 4 names are refused before anything else is read. -/
 theorem extra_error (bounds : AgaveTxBounds c ms sg ix)
-    (extra : (byteArrayRead ix 0 = 5 ∧ 2 < ms.length) ∨ (byteArrayRead ix 0 = 4 ∧ 4 < ms.length)) :
+    (extra : (byteArrayRead ix 0 = 3 ∧ 2 < ms.length) ∨ (byteArrayRead ix 0 = 5 ∧ 2 < ms.length) ∨
+      (byteArrayRead ix 0 = 4 ∧ 4 < ms.length)) :
     Rejects InsuranceModule.dispatch c ⟨pid, ms, sg⟩ ix Err.invalidArgument := by
   intro sp
-  rcases extra with ⟨tag, n⟩ | ⟨tag, n⟩
+  rcases extra with ⟨tag, n⟩ | ⟨tag, n⟩ | ⟨tag, n⟩
+  · refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
+    change closeReceiptEntry ACC_MEM_LO _ = _
+    rw [CloseRun.closeReceiptEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
+      ite_eq_left n]
   · refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
     change cancelEntry ACC_MEM_LO _ = _
     rw [CancelRun.cancelEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
@@ -408,44 +422,83 @@ end Requests
 
 section CloseReceipt
 
-open LeanSVM.Verify.CheckedDispatch
+open LeanSVM.Verify.CheckedDispatch Percolator.Insurance.Proofs.CloseRun
 local notation "cm" => cancelMetas receipt owner q
 local notation "cs" => Scope.mk pid (cancelMetas receipt owner q) sg
 local notation "cargs" => closeInput c pid receipt owner sg ix q
 local notation "cc" => closeContract c pid receipt owner sg ix q
 
-private theorem close_required (S : Prefix 2 c cm sg ix pid) (i : ClosePos) :
-    S.slots.nonDup (closeIndex q i) = true := by
-  apply S.full
-  cases i
-  all_goals simp [closeIndex]
+/-- The accounts right after a successful `CloseReceipt`: the receipt's address holds nothing. -/
+abbrev closeAfter (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray) (q : QueueShape) :=
+  closedAs.after (closeInput c pid receipt owner sg ix q) 0 c.acctOrEmpty
 
-/-- `CloseReceipt` (Op 3): validated clock-free account closure via `Query.Close.verifySlots`. -/
-theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) (sp : UInt64) :
-    Contract.VerifiedTo (cc) (closeAction.after cargs 0 c.acctOrEmpty) (fun _ _ => False) cs c (cancelEntry S sp)
+private theorem opcode_at {ms : List TxAccMeta} {st : SvmState} {op : UInt8} (bounds : AgaveTxBounds c ms sg ix)
+    (tag : byteArrayRead ix 0 = op) (nz : op ≠ 0) (same : st.mem = (serializeTx c ms sg ix pid).mem) :
+    OpcodeInput op ACC_MEM_LO st := by
+  obtain ⟨_, _, _, _, _, long, byte⟩ := opcode bounds tag nz pid STACK_MEM_HI
+  have size : 0 < ix.size := Decidable.byContradiction fun h => nz (tag.symm.trans (dite_eq_right h))
+  have valid := validSerializedInput_of_mem_eq same (bounds.valid_input pid)
+  have byte := serializeTx_ix_byte c ms sg ix pid bounds.2.2 size
+  rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at byte
+  refine ⟨_, _, _, _, valid.parseIxOnly_valid, ?_, ((congrFun same _).trans byte).trans tag⟩
+  change 1 ≤ (UInt64.ofNat ix.size).toNat
+  have := bounds.2.2
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  exact size
+
+/-- `CloseReceipt` (Op 3) from any state with the memory of the transaction, whatever the called programs do. -/
+theorem close_at (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) {st : SvmState}
+    (same : st.mem = S.slots.sPre.mem) (room : StackRoom st 41) (align : st.stackSp.toNat % 8 = 0) :
+    Contract.VerifiedTo (cc) (closeAfter c pid receipt owner sg ix q) (fun _ _ => False) cs c st
+      (InsuranceModule.dispatch ACC_MEM_LO) (Query.Close.dirty S.slots ⟨0, slot!⟩ ⟨1, slot!⟩)
+      (closedAs.Written cargs 0 (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
+  have two : 2 ≤ (cm).length := slot!
+  let index := VerifiedHandler.prefixIndex 2 two
+  have full (j : Fin 2) : S.slots.nonDup (index j) = true := S.full _ j.isLt
+  obtain ⟨w, time⟩ := clock_at room align
+  have mem : st.mem = (serializeTx c cm sg ix pid).mem := same
+  have route : InsuranceModule.dispatch ACC_MEM_LO st = closeReceiptEntry ACC_MEM_LO st :=
+    dispatch_eq_of_opcode (opcode_at S.bounds tag (by decide) mem)
+  have v := closedAs.verifyAt closed_safe closed_bounded S.slots index full st same st.slot (time := time)
+    (prog := closedAs.run LeanSVM.getClockSlot (Query.slotCursor S.slots index)) rfl
+  have run := exactly_run (entry := Handler.entry closeReceipt LeanSVM.getClockSlot PErr.aliasedAccounts)
+    (tooMany := Err.invalidArgument) S.bounds mem (show 2 < 2 ^ 64 by decide)
+  rw [ite_eq_right (Nat.not_lt.mpr two)] at run
+  have valid : ValidSerializedInput st ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) := by
+    have v := validSerializedInput_of_mem_eq mem (serializeTx_valid_input_of_bounds c cm sg ix pid S.bounds)
+    rwa [TxSlotBundle.specs]
+  have before : MemStackOr S.slots.sPre st (fun _ => False) := Query.Update.memStackOr_of_mem_eq same
+  have agree (apart : receipt ≠ owner) (t : SvmState) :
+      Handler.entry closeReceipt LeanSVM.getClockSlot PErr.aliasedAccounts ACC_MEM_LO st = .ok () t ↔
+        closedAs.run LeanSVM.getClockSlot (Query.slotCursor S.slots index) st = .ok () t := by
+    unfold Handler.entry
+    rw [Query.withPrefixTrailing_run 2 PErr.aliasedAccounts _ S.slots valid two full, bind_ok time.run]
+    refine (iff_of_eq (congrArg (· = SvmStep.ok () t) ?_)).trans (runs_as (x := cargs) S.slots.ixSlice_len_toNat apart
+      (fun h => Query.decodeSlots S.slots index full before h)
+      (fun h => Query.decodeSlots S.slots index full (fun x h => (time.mem x h).trans (before x h)) h) time.run)
+    exact congrFun (run_eq st.slot st.slot (Query.slotCursor S.slots index) _) w
+  have apart : receipt ≠ owner := by
+    have keys := S.2
+    simpa [cancelMetas] using keys
+  exact exact_verifiedTo v (fun more t ok => by
+      rw [route, closeReceiptEntry_eq, run, ite_eq_left (by omega)] at ok
+      cases ok) fun count t => by
+    rw [route, closeReceiptEntry_eq, run, ite_eq_right (by omega)]
+    exact agree apart t
+
+/-- `CloseReceipt` (Op 3) at every stack position that has room for the clock. -/
+theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) {sp : UInt64}
+    (room : StackRoom (cancelEntry S sp) 41) (align : sp.toNat % 8 = 0) :
+    Contract.VerifiedTo (cc) (closeAfter c pid receipt owner sg ix q) (fun _ _ => False) cs c (cancelEntry S sp)
       (InsuranceModule.dispatch ACC_MEM_LO)
       (Query.Close.dirty S.slots ⟨0, slot!⟩ ⟨1, slot!⟩)
-      (closeAction.Written cargs 0 (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
-  refine Query.Close.verifySlots closeAction close_layout close_bounded S.slots (closeIndex q)
-    (close_required S) sp 0 (fwd_pure _ 0) ?_
-  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
-  dsimp only
-  rw [show InsuranceModule.dispatch ACC_MEM_LO (cancelEntry S sp) =
-      handleCloseReceipt ACC_MEM_LO (cancelEntry S sp) from dispatch_eq_of_opcode op]
-  unfold handleCloseReceipt
-  rw [bind_ok (parsePair S.slots sp PErr.aliasedAccounts slot! S.full)]
-  apply congrArg (fun p => closeAction.runNoClock p (cancelEntry S sp))
-  congr 1
-  funext i
-  cases i
-  all_goals rfl
+      (closedAs.Written cargs 0 (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) :=
+  close_at S tag rfl room align
 
 /-- The accounts right after the instruction are the ones at the end of the transaction, up to empty accounts. -/
-private theorem close_same (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) :
-    Contract.SameLive (closeAction.after cargs 0 c.acctOrEmpty) ((cc).apply c.acctOrEmpty) :=
-  closeAction.after_sameLive (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0
-    ((Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
-      (pid := pid) (closeIndex q) 0).mp en)
+theorem close_same (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) :
+    Contract.SameLive (closeAfter c pid receipt owner sg ix q) ((cc).apply c.acctOrEmpty) :=
+  closedAs.after_sameLive (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) _ 0 (close_evals en)
 
 /-- All outcomes of `CloseReceipt` (Op 3) refine `closeContract`, including short instructions and overflow. -/
 theorem close_refines (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) :
@@ -453,56 +506,39 @@ theorem close_refines (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 
       (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts :=
   Contract.ValidatesTo.refines (prog := InsuranceModule.dispatch) (ix := ix) close_same
-    (close_verified S tag STACK_MEM_HI).valid
+    (close_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide)).valid
+
+theorem close_commits (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
+    (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) :
+    (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts = (cc).commit cs c :=
+  (close_refines S tag).2.trans (ite_eq_left ((close_refines S tag).1.mpr en))
 
 /-- When `CloseReceipt` is enabled, outer transaction commit reaps the receipt account to `none`. -/
 theorem close_step_reaped (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
-    (ok : closeAction.eval cargs 0 = .ok ()) :
+    (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty) :
     (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts receipt = none := by
-  have out := close_refines S tag
-  have en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty :=
-    (Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
-      (pid := pid) (closeIndex q) 0).mpr ok
-  cases h : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre)
-  · rw [h] at out
-    exact Bool.noConfusion (out.1.mpr en)
-  · rw [h] at out
-    rw [out.2]
-    exact close_reaped ok
+  rw [close_commits S tag en]
+  exact close_reaped en
 
 /-- When `CloseReceipt` succeeds and the destination remains funded, `owner` receives the exact
     rent lamports of `receipt` while its data and metadata stay unchanged. -/
 theorem close_rent_reclaimed (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
-    (ok : closeAction.eval cargs 0 = .ok ())
+    (en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty)
     (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
     (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts owner =
       some { c.acctOrEmpty owner with
         lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
-  have out := close_refines S tag
-  have en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty :=
-    (Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
-      (pid := pid) (closeIndex q) 0).mpr ok
-  cases h : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre)
-  · rw [h] at out
-    exact Bool.noConfusion (out.1.mpr en)
-  · rw [h] at out
-    rw [out.2]
-    exact close_credit ok live
+  rw [close_commits S tag en]
+  exact close_credit en live
 
 /-- When `receipt` and `owner` are aliased (`receipt = owner`), `CloseReceipt` rejects with
     `PErr.aliasedAccounts` and leaves the chain unchanged. -/
-theorem close_alias (bounds : AgaveTxBounds c (cancelMetas owner owner q) sg ix)
+theorem close_alias (bounds : AgaveTxBounds c (cancelMetas owner owner q) sg ix) (alone : q.extra = [])
     (tag : byteArrayRead ix 0 = 3) :
     Rejects InsuranceModule.dispatch c ⟨pid, cancelMetas owner owner q, sg⟩ ix PErr.aliasedAccounts ∧
     executeChainTxn c pid InsuranceModule.dispatch (cancelMetas owner owner q) sg ix = c := by
-  have dup : Aliased 2 (cancelMetas owner owner q) := by simp [Aliased, cancelMetas]
-  have rej : Rejects InsuranceModule.dispatch c ⟨pid, cancelMetas owner owner q, sg⟩ ix PErr.aliasedAccounts := by
-    intro sp
-    have hv := Contract.stack_input sp (bounds.valid_input pid)
-    refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
-    change handleCloseReceipt ACC_MEM_LO _ = _
-    unfold handleCloseReceipt
-    exact bind_error (pair hv dup (by simp [cancelMetas]) _)
+  have rej := alias_error (pid := pid) bounds
+    (.inl ⟨tag, by simp [cancelMetas, alone], by simp [Aliased, cancelMetas]⟩)
   exact ⟨rej, rej.rollback⟩
 
 /-- `CloseReceipt` preserves `LedgerFunds` across receipt reaping for any non-SPL program ID. -/
@@ -519,7 +555,8 @@ open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedInsuranceMod
 theorem close_checked (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
     (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
     {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
-    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c cm sg ix pid sp)) :
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c cm sg ix pid sp))
+    (room : 41 ≤ sp.toNat ∧ sp.toNat ≤ STACK_MEM_HI.toNat) (align : sp.toNat % 8 = 0) :
     Contract.CheckedResult art x (cc) (fun _ _ => False) cs c ∧
     ∀ z, MachineHalts art.result.insns art.result.optProg.rodata x z →
       (z.retCode == 0) = Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) ∧
@@ -528,7 +565,7 @@ theorem close_checked (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 
     refine Contract.ValidatesTo.checked_result art (.inl obs) S.slots.hB close_same
       ((cc).noLonger_apply _).released ?_
     rw [ptr]
-    exact (close_verified S tag sp).valid
+    exact (close_verified S tag room align).valid
   exact ⟨checked, fun _ halt => checked.agrees (close_refines S tag) halt⟩
 
 end CloseReceipt
@@ -789,7 +826,7 @@ theorem reaped_market_burn_and_close
     LedgerFunds c1 ∧
     ∀ {q : QueueShape} {sg2 : List Pubkey} {ix2 : ByteArray}
       (S2 : Prefix 2 c1 (cancelMetas receipt owner q) sg2 ix2 pid),
-      byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
+      q.extra = [] → byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
       metaIsWritable (cancelMetas receipt owner q) receipt = true →
       metaIsWritable (cancelMetas receipt owner q) owner = true →
       owner ∈ sg2 →
@@ -921,35 +958,11 @@ theorem reaped_market_burn_and_close
       patch_pk_disjoint (hFitOwn (by simp only [hEn.recSize])) (by decide)]
     exact hEn.recAuth
   refine ⟨hSucc1, hSh1, hRecLam1, hLedger1, ?_⟩
-  intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
-  have hCloseOk : closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok () := by
-    unfold Query.Close.eval closeAction
-    have hNotLt : ¬ ix2.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLen2
-    have hNotLt' : ¬ (closeInput c1 pid receipt owner sg2 ix2 q).ix.size < (1 : UInt64).toNat := hNotLt
-    simp only [hNotLt', ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure]
-    have hReadOk : closeQuery.eval (closeInput c1 pid receipt owner sg2 ix2 q) = .ok () := by
-      have hSzU : UInt64.ofNat (c1.acctOrEmpty receipt).data.size = InsRecOff.size := by
-        rw [hRecSz1]
-        decide
-      have hWrR2' : metaIsWritable
-          ({ key := receipt, isWritable := q.receipt } :: { key := owner, isWritable := q.owner } :: q.extra)
-          receipt = true := hWrR2
-      have hWrO2' : metaIsWritable
-          ({ key := receipt, isWritable := q.receipt } :: { key := owner, isWritable := q.owner } :: q.extra)
-          owner = true := hWrO2
-      simp only [closeQuery, Query.check, Query.same, Query.writable, Query.signer, Query.size,
-        Query.tag, Query.word, Query.Key.get, Bind.bind, Query.bind,
-        Except.bind, closeInput, Query.inputs, cancelMetas, closeIndex,
-        List.getElem_cons_zero, List.getElem_cons_succ,
-        hNeRO, hWrR2', hWrO2', hAuth2, hRecOwn1, hSzU, hMag1, hROwn1, hSh1,
-        decide_false, decide_true, Bool.not_false, beq_self_eq_true, ↓reduceIte]
-    rw [hReadOk]
-    have hSumLt : ((closeInput c1 pid receipt owner sg2 ix2 q).acct ClosePos.owner).lamports.toNat +
-        ((closeInput c1 pid receipt owner sg2 ix2 q).acct ClosePos.receipt).lamports.toNat < 2 ^ 64 := by
-      simp only [closeInput, Query.inputs, cancelMetas, closeIndex,
-        List.getElem_cons_zero, List.getElem_cons_succ, hRecLam1]
-      exact hNoOv2
-    simp only [hSumLt, ↓reduceIte]
+  intro q sg2 ix2 S2 alone2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
+  have en2 : (closeContract c1 pid receipt owner sg2 ix2 q).Enabled (fun _ _ => False)
+      ⟨pid, cancelMetas receipt owner q, sg2⟩ c1.acctOrEmpty :=
+    (close_enabled S2.bounds).mpr ⟨alone2, hLen2, hRecLam1.symm ▸ hNoOv2, hNeRO, hWrR2, hWrO2, hAuth2, hRecOwn1,
+      hRecSz1, hMag1, hROwn1, hSh1, hRecLam1.symm ▸ hRecLive⟩
   have hLiveO2 : (c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0 := by
     intro hZ
     have hToNat : ((c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports).toNat = 0 :=
@@ -960,13 +973,9 @@ theorem reaped_market_burn_and_close
     rw [← UInt64.ofNat_toNat (x := (c.acctOrEmpty receipt).lamports), hR0]
     rfl
   have out2 := close_refines S2 tag2
-  have en2 : (closeContract c1 pid receipt owner sg2 ix2 q).Enabled (fun _ _ => False)
-      ⟨pid, cancelMetas receipt owner q, sg2⟩ c1.acctOrEmpty :=
-    (Query.Close.enabled closeAction close_layout (c := c1) (ms := cancelMetas receipt owner q)
-      (sg := sg2) (ix := ix2) (pid := pid) (closeIndex q) 0).mpr hCloseOk
   have hSucc2 : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S2.slots.sPre) = true := out2.1.mpr en2
-  have hReap2 := close_step_reaped S2 tag2 hCloseOk
-  have hRent2 := close_rent_reclaimed S2 tag2 hCloseOk (hRecLam1.symm ▸ hLiveO2)
+  have hReap2 := close_step_reaped S2 tag2 en2
+  have hRent2 := close_rent_reclaimed S2 tag2 en2 (hRecLam1.symm ▸ hLiveO2)
   rw [hRecLam1] at hRent2
   have hLedger2 := close_step_ledger S2 tag2 hPidTok hLedger1
   exact ⟨hSucc2, hReap2, hRent2, hLedger2⟩

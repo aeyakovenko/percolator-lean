@@ -37,7 +37,10 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
           nav := if p.kind = 0 then m.insurance else m.buffer
           total := p.totalShares, shares := r.shares, oldMin := r.minShares, op := poolDepositOp p.kind
           poolKey := x.key pool, ownerKey := x.key owner } := by
-  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, readKey, Query.branch] at h
+  svm_query_ok [depositRead, DslPubkeyQuery.keyEqConst, readKey, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
+    Rec.Pool.q.totalShares, Rec.Receipt.q.shares, Rec.Receipt.q.minShares, Rec.Receipt.q.pendingWithdrawShares,
+    Rec.Receipt.q.withdrawUnlockSlot, Rec.Receipt.q.withdrawRequestSlot, Rec.Receipt.q.exitCapPayout,
+    Core.Rec.Market.q.marketId, Core.Rec.Market.q.status, Core.Rec.Market.q.insFronted] at h
   obtain ⟨hSelf, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, rfl⟩ := h
   refine ⟨?_, (of_decide_eq_true hDex).symm, (of_decide_eq_true hMkt).symm, (of_decide_eq_true hMint).symm, hId.symm,
     hStatus, ?_, ?_, hSize, ?_, hAmt, ?_⟩
@@ -46,7 +49,7 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
   · intro hKind
     simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hFront
     exact hFront.resolve_right (fun h => h hKind)
-  · change ite (byteArrayReadU32 (x.acct receipt).data InsRecOff.magic.toNat = 0) _ _
+  · change ite (byteArrayReadU32 (x.acct receipt).data (UInt64.toNat 0) = 0) _ _
     split
     · rename_i hZero
       rw [ite_eq_left hZero] at hRec
@@ -64,8 +67,8 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
       exact ⟨hMagic, of_decide_eq_true hPool, of_decide_eq_true hOwner⟩
   · congr 1
     unfold poolCashOff
-    change _ = ite (byteArrayRead (x.acct pool).data InsPoolOff.poolKind.toNat = 0) _ _
-    by_cases hKind : byteArrayRead (x.acct pool).data InsPoolOff.poolKind.toNat = 0
+    change _ = ite (byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0) _ _
+    by_cases hKind : byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0
     · rw [ite_eq_left (beq_iff_eq.mpr hKind), ite_eq_left hKind]
       rfl
     · rw [ite_eq_right (fun h => hKind (beq_iff_eq.mp h)), ite_eq_right hKind]

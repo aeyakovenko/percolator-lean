@@ -376,7 +376,7 @@ theorem nobody_is_blocked {t : Terms} {feeBps gains k : UInt64} {m : Book} {x : 
   dsimp only at l am ai
   rw [z] at l am ai
   have fullNat := congrArg UInt64.toNat full
-  have h9 : ((topUp q2 y').1.check true).eval = .ok () := by
+  have h9 : ((topUp q2 y').1.check true 0).eval = .ok () := by
     have o1 := sub_toNat (a := y'.mm) (b := y'.lock) (by omega)
     have o2 := least_toNat (y'.mm - y'.lock) q2.free
     have o3 := sub_toNat (a := q2.free) (b := Impl.Settle.least (y'.mm - y'.lock) q2.free) (by omega)

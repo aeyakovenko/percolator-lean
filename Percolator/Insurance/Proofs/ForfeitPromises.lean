@@ -133,7 +133,7 @@ theorem facts (d : Forfeit) (ok : d.ok) : d.owner.key ∈ d.sg ∧ d.Bound ∧ 0
   have poolTag := pool.tag _ _ rfl
   have recOwned : (x.acct 1).owner = x.pid := receipt.owner
   have recSize : (x.acct 1).data.size = InsRecOff.size.toNat := by
-    rw [← receipt.exactSize _ rfl, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+    rw [← receipt.exactSize InsRecOff.size rfl, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
   have recTag := receipt.tag _ _ rfl
   dsimp only at poolSize poolTag recTag
   rw [saw.program] at poolOwned recOwned

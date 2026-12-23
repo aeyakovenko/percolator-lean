@@ -358,7 +358,7 @@ def initRef (input : Ptr) : SolanaM Unit := do
   let rawMaxMove  ← loadU64 mData MktOff.maxMoveBps
   let tradeFeeBps ← loadU64 mData MktOff.tradeFeeBps
   let fundingCfg  ← loadU64 mData MktOff.fundingCfg
-  SolanaM.require (initMark >= BPS_DEN && initMark <= MAX_PRICE &&
+  SolanaM.require ((initMark == 0 || initMark >= BPS_DEN) && initMark <= MAX_PRICE &&
                    rawMaxMove >= 2 && rawMaxMove <= BPS_DEN &&
                    tradeFeeBps <= BPS_DEN &&
                    fundingCfg != 0) PErr.invalidParams

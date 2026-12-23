@@ -13,7 +13,7 @@ both portfolios are up to date in their other markets, reads the numbers, and wr
 namespace Percolator.Core.Impl.TradeFill
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
-open Percolator.Core.Impl.Settle (Side Pool least greatest excess setMargins)
+open Percolator.Core.Impl.Settle (Side Pool least greatest excess setMargins plus)
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Impl.TradeMoney (split Split.charged Split.takenOff pay)
 open Percolator.Core.Impl.TradeSides (move)
@@ -152,15 +152,17 @@ structure Purse where
 
 /-- **At the mark one can always get out. For everything else the whole portfolio must be priced and not short.** So who
     added contracts, or paid for the trade, needs a young price in every active market where he has a position, full
-    locks, and money for the initial margin of all positions. Unpaid gains do not count. -/
-@[inline] def Purse.check (p : Purse) (young : Bool) : Scalar Unit := do
+    locks, and money for the initial margin of all positions. Towards the initial margin unpaid gains count as `credit`
+    says (`Settle.credit`, added up over all positions); they never count for a loss or a maintenance margin. -/
+@[inline] def Purse.check (p : Purse) (young : Bool) (credit : UInt64) : Scalar Unit := do
   let free := !(p.sum.adds || p.sum.gets < p.sum.pays)
   let money ← checkedAdd p.free p.locked
   Scalar.require (free || young) PErr.oracleStale
-  Scalar.require (free || (p.locked = p.allMm && p.allIm ≤ money)) PErr.insufficientMargin
+  Scalar.require (free || (p.locked = p.allMm && excess p.allIm money ≤ credit)) PErr.insufficientMargin
 
-/-- Op 11: one fill. -/
-@[inline] def single (t : Terms) (youngA youngB : Bool) (o : Order) (m : Book) (a b : Position) (p q : Purse) :
+/-- Op 11: one fill. `otherA` and `otherB` are the credit of the two in all other markets. -/
+@[inline] def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
+    (a b : Position) (p q : Purse) :
     Scalar (Book × (Position × Purse) × (Position × Purse)) := do
   let (m, (x, n), (y, k)) ← fill t o m a b
   let p ← p.add a x n
@@ -169,8 +171,10 @@ structure Purse where
   let q ← q.settled
   let (p, x) := topUp p x
   let (q, y) := topUp q y
-  p.check youngA
-  q.check youngB
+  let creditA ← Settle.credit t.toTerms m.pool x.unpaid
+  let creditB ← Settle.credit t.toTerms m.pool y.unpaid
+  p.check youngA (plus otherA creditA)
+  q.check youngB (plus otherB creditB)
   return (m, (x, p), (y, q))
 
 end Percolator.Core.Impl.TradeFill

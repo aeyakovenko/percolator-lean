@@ -53,13 +53,15 @@ def mkRealmAcct (period : UInt64) (bump : UInt8 := abiEscBump) (nextId : UInt64 
   ⟨abiRealmKey, abiGovPid, 1_000_000, data, false⟩
 
 def mkProposalAcct (key : Pubkey) (passed actionKind targetKind : UInt8)
-    (propId : UInt64) (targetKey : Pubkey) (endSlot snapSupply yesVotes : UInt64) : ChainAcct :=
+    (propId : UInt64) (targetKey : Pubkey) (endSlot snapSupply yesVotes : UInt64) (newValue : UInt64 := 0) :
+    ChainAcct :=
   let data := patchFieldList GovProposal.size.toNat
     [ (GovProposal.magicOff.toNat, u32ToLeBytes GOV_PROP_MAGIC)
     , (GovProposal.passedOff.toNat, [passed, actionKind, targetKind])
     , (GovProposal.realmOff.toNat, pubkeyToBytes abiRealmKey)
     , (GovProposal.proposalIdOff.toNat, u64ToLeBytes propId)
     , (GovProposal.targetKeyOff.toNat, pubkeyToBytes targetKey)
+    , (GovProposal.newValueOff.toNat, u64ToLeBytes newValue)
     , (GovProposal.votingEndSlotOff.toNat, u64ToLeBytes endSlot)
     , (GovProposal.snapshotSupplyOff.toNat, u64ToLeBytes snapSupply)
     , (GovProposal.yesVotesOff.toNat, u64ToLeBytes yesVotes) ]
@@ -157,7 +159,7 @@ def finalizeVetoKindChain : Chain :=
 
 def vetoPassChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 1)
     , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000)
@@ -166,15 +168,24 @@ def vetoPassChain : Chain :=
 
 def vetoLowVotesChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 600)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 600 1)
     , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000) ]
     130
 
+/-- A veto against proposal `number`, at an address that holds proposal 5 now. -/
+def vetoNumberChain (number : UInt64) : Chain :=
+  mkChain
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 number)
+    , (abiPropKey, mkProposalAcct abiPropKey 1 0 0 5 abiOtherKey 100 1000 600)
+    , (abiRealmKey, mkRealmAcct 50 abiEscBump 6)
+    , (abiMintKey, mkMintAcct 1000) ]
+    130
+
 def vetoUnpassedOrigChain : Chain :=
   mkChain
-    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700)
+    [ (abiVetoKey, mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700 1)
     , (abiPropKey, mkProposalAcct abiPropKey 0 0 0 1 abiOtherKey 100 1000 600)
     , (abiRealmKey, mkRealmAcct 50 abiEscBump 2)
     , (abiMintKey, mkMintAcct 1000) ]
@@ -216,7 +227,7 @@ def lockPassChain : Chain :=
 /-! ### Executable Real-Entrypoint `#guard` Suite -/
 
 def initRealmMs : List TxAccMeta :=
-  [⟨abiRealmKey, true⟩, ⟨abiMintKey, false⟩, ⟨abiVaultKey, false⟩, ⟨splTokenProgId, false⟩]
+  [⟨abiRealmKey, true⟩, ⟨abiMintKey, false⟩, ⟨abiVaultKey, false⟩, ⟨abiEscAuthKey, false⟩]
 def initRealmIx50 : ByteArray :=
   ByteArray.mk ((0 : UInt8) :: u64ToLeBytes 50).toArray
 def finMs : List TxAccMeta := finalizeProposalMetas abiPropKey abiRealmKey abiMintKey
@@ -245,10 +256,12 @@ def lockMs : List TxAccMeta :=
 #guard runGovEntry finalizeLateChain finMs [] finalizeProposalIx == GErr.votingClosed
 #guard runGovEntry finalizeVetoKindChain finMs [] finalizeProposalIx == GErr.badParams
 
--- Op 10 (`VetoProposal`): happy path + 2 distinct rejection paths
+-- Op 10 (`VetoProposal`): happy path + 3 distinct rejection paths
 #guard runGovEntry vetoPassChain vetoMs [] vetoProposalIx == 0
 #guard runGovEntry vetoLowVotesChain vetoMs [] vetoProposalIx == GErr.noMajority
 #guard runGovEntry vetoUnpassedOrigChain vetoMs [] vetoProposalIx == GErr.badParams
+#guard runGovEntry (vetoNumberChain 1) vetoMs [] vetoProposalIx == GErr.badParams
+#guard runGovEntry (vetoNumberChain 5) vetoMs [] vetoProposalIx == 0
 
 -- Op 2 (`UnlockVoteCoins`): real off-curve PDA SPL TransferChecked happy path + 5 rejections
 #guard runGovEntry unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 200) == 0
@@ -321,5 +334,37 @@ def dustClosed : Chain := runGov dustPropChain abiGovPid closeVoteMs [abiOwnerKe
       , (abiOwnerKey, abiOwnerAcct)
       , (abiOtherKey, abiOtherAcct) ]
       99) closeVoteMs [abiOwnerKey] closeVoteIx == GErr.badParams
+
+/-! ### Ops 7 and 9: close an escrow and a proposal -/
+
+/-- An escrow of `amount` coins whose lock ends at slot 100, at slot `slot`. -/
+def emptyEscrowChain (amount slot : UInt64) : Chain :=
+  mkChain [(abiEscrowKey, mkEscrowAcct abiOwnerKey amount 100), (abiOwnerKey, abiOwnerAcct)] slot
+
+def closeEscrowMs : List TxAccMeta := closeVoteEscrowMetas abiEscrowKey abiOwnerKey
+def escrowClosed : Chain := runGov (emptyEscrowChain 0 100) abiGovPid closeEscrowMs [abiOwnerKey] closeVoteEscrowIx
+
+#guard runGovEntry (emptyEscrowChain 0 100) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == 0
+#guard (escrowClosed.accts abiEscrowKey).isNone
+#guard (escrowClosed.acctOrEmpty abiOwnerKey).lamports == 2_000_000
+#guard runGovEntry (emptyEscrowChain 0 99) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == GErr.stillLocked
+#guard runGovEntry (emptyEscrowChain 1 100) closeEscrowMs [abiOwnerKey] closeVoteEscrowIx == GErr.insufficient
+#guard runGovEntry (emptyEscrowChain 0 100) closeEscrowMs [] closeVoteEscrowIx == Err.missingRequiredSignature
+
+/-- A proposal whose voting ended at slot 100, in a realm with a voting period of 50 slots. -/
+def oldProposalChain (passed kind : UInt8) (slot : UInt64) : Chain :=
+  mkChain
+    [ (abiPropKey, mkProposalAcct abiPropKey passed kind 0 1 abiOtherKey 100 1000 600)
+    , (abiRealmKey, mkRealmAcct 50 abiEscBump 1)
+    , (abiOwnerKey, abiOwnerAcct) ]
+    slot
+
+def closePropMs : List TxAccMeta := closeProposalMetas abiPropKey abiRealmKey abiOwnerKey
+
+#guard runGovEntry (oldProposalChain 0 1 150) closePropMs [] closeProposalIx == 0
+#guard runGovEntry (oldProposalChain 1 VETO 150) closePropMs [] closeProposalIx == 0
+#guard runGovEntry (oldProposalChain 0 1 149) closePropMs [] closeProposalIx == GErr.badParams
+#guard runGovEntry (oldProposalChain 1 1 150) closePropMs [] closeProposalIx == GErr.alreadyPassed
+#guard runGovEntry (oldProposalChain 2 1 150) closePropMs [] closeProposalIx == GErr.alreadyPassed
 
 end Percolator.Governance.Abi

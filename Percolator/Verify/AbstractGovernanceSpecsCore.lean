@@ -42,7 +42,7 @@ theorem strictVetoMajority_edge_cases (vetoYes snapshot live origYes : UInt64) :
   rw [← Bool.not_eq_true, strictVetoMajority_iff]
   omega
 /-- Vault balance and escrow ledger of one realm after any sequence of locks and unlocks. Each step carries
-    exactly what `LockCountsEveryCoin` and `UnlockPaysTheOwner` prove of the
+    exactly what `LockCoins.Effect` and `UnlockCoins.Effect` prove of the
     compiled handlers: a lock credits one escrow by the amount it transfers into the pinned vault, and an unlock
     debits one escrow by the amount it transfers out, never more than that escrow holds. The vault column is the
     SPL balance under the standard `TransferChecked` semantics, which this model assumes. `donated` covers coins

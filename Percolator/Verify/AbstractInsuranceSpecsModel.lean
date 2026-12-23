@@ -152,38 +152,6 @@ abbrev CoreInsWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler
   CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawInsurance MktOff.insurance
 abbrev CoreBufWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : Prop :=
   CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawBuffer MktOff.buffer
-/-- A successful `CloseReceipt` was signed by the stored owner of an empty receipt, and right after it the address of
-    the receipt holds nothing. -/
-theorem compiled_closeReceipt_auth {input : Ptr} {s s' : SvmState}
-    (h : InsuranceModule.handleCloseReceipt input s = .ok () s') :
-    ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict2 input PErr.aliasedAccounts s = .ok (receipt, owner, ix, progId) s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ accOwner s receipt = readPubkey s progId ∧
-      s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_INS_RECPT ∧
-      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
-      s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) = 0 ∧
-      (receipt.toNat + 88 ≤ 2 ^ 64 → ClosedAccount.Empty s' receipt) := by
-  unfold InsuranceModule.handleCloseReceipt at h
-  obtain ⟨⟨receipt, owner, ix, progId⟩, hparse, h⟩ := LeanSVM.Verify.SymExec.step_parseStrict2 h
-  have closed : receipt.toNat + 88 ≤ 2 ^ 64 → ClosedAccount.Empty s' receipt := by
-    intro bound
-    unfold LeanSVM.Verify.Query.Close.runNoClock LeanSVM.Verify.Query.Close.run at h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
-    exact (ClosedAccount.closed_empty bound).of_mem_eq (ClosedAccount.tail_state h).1
-  simp only [InsuranceModule.closeAction, InsuranceModule.closeQuery,
-    LeanSVM.Verify.Query.Close.runNoClock, LeanSVM.Verify.Query.Close.run, LeanSVM.Verify.Query.Close.tail,
-    LeanSVM.Verify.Query.Close.release, LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.check,
-    LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size,
-    LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag,
-    LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.Event.emit, bind_assoc, pure_bind] at h
-  svm_symexec h
-  exact ⟨receipt, owner, ix, progId, hparse, hreq_4, hreq_5, hreq_7, hreq_8, hreq_9, closed⟩
 def accSlotDisjointFrom (s : SvmState) (acc : AccountView) (p : UInt64) (w : Nat) : Prop :=
   let dl := s.readU64 (acc + ABI.accDataLenOffset)
   STACK_MEM_HI.toNat ≤ acc.toNat ∧ dl.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧

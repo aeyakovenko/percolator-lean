@@ -1,5 +1,5 @@
 import Percolator.Governance.Proofs.Governance
-import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.LockPromises
 import Percolator.Governance.Proofs.GovernanceEscrowLedger
 import Percolator.Governance.Proofs.GovernanceKernelWitnesses
 import Percolator.Governance.Abi.Governance
@@ -38,16 +38,8 @@ private theorem finPass_bounds :
     GovTxBounds finalizePassChain finMs [] finalizeProposalIx :=
   ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
 
-private theorem finNoMaj_bounds :
-    GovTxBounds finalizeNoMajChain finMs [] finalizeProposalIx :=
-  ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
-
 private theorem vetoPass_bounds :
     GovTxBounds vetoPassChain vetoMs [] vetoProposalIx :=
-  ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
-
-private theorem vetoLow_bounds :
-    GovTxBounds vetoLowVotesChain vetoMs [] vetoProposalIx :=
   ⟨⟨by decide, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
 
 private theorem badOp_bounds :
@@ -74,48 +66,7 @@ private theorem unlockSig_ok :
     govOk unlockPassChain abiGovPid unlockMs [abiOwnerKey] (unlockVoteIx 200) = true :=
   by decide +kernel
 
-/-! ### 2. Paired 1-to-1 Outer-Existential `*NV` Witnesses (8 of 8) -/
-
-theorem finalizeProposalIffNV_proved : FinalizeProposalIffNV := by
-  have hGood := finalizeProposalIff_proved finalizePassChain abiGovPid
-    ⟨abiPropKey, true⟩ ⟨abiRealmKey, false⟩ ⟨abiMintKey, false⟩ [] [] finalizeProposalIx
-    finPass_bounds (by decide) (by decide)
-  have hBad := finalizeProposalIff_proved finalizeNoMajChain abiGovPid
-    ⟨abiPropKey, true⟩ ⟨abiRealmKey, false⟩ ⟨abiMintKey, false⟩ [] [] finalizeProposalIx
-    finNoMaj_bounds (by decide) (by decide)
-  have hBadFalse : govOk finalizeNoMajChain abiGovPid finMs [] finalizeProposalIx = false := by
-    decide +kernel
-  have hBadAccts := hBad.2.1 hBadFalse
-  obtain ⟨⟨p', hAt, hCon, _⟩, hOther⟩ := hGood.2.2 finPass_ok (by decide)
-  have hO := hOther abiOtherKey abiOtherAcct (by decide) rfl (by decide)
-  exact ⟨finalizeNoMajChain, finalizePassChain, abiGovPid, abiPropKey, abiRealmKey, abiMintKey,
-    abiOtherKey, mkProposalAcct abiPropKey 0 0 0 1 abiOtherKey 100 1000 600, p', abiOtherAcct,
-    finNoMaj_bounds, finPass_bounds, rfl, rfl, by decide, by decide, by decide +kernel,
-    hBadFalse, hBadAccts, finPass_ok, hAt, hCon, hO⟩
-
-theorem vetoProposalIffNV_proved : VetoProposalIffNV := by
-  have hGood := vetoProposalIff_proved vetoPassChain abiGovPid
-    ⟨abiVetoKey, true⟩ ⟨abiPropKey, true⟩ ⟨abiRealmKey, false⟩ ⟨abiMintKey, false⟩ [] []
-    vetoProposalIx vetoPass_bounds (by decide) (by decide)
-  have hBad := vetoProposalIff_proved vetoLowVotesChain abiGovPid
-    ⟨abiVetoKey, true⟩ ⟨abiPropKey, true⟩ ⟨abiRealmKey, false⟩ ⟨abiMintKey, false⟩ [] []
-    vetoProposalIx vetoLow_bounds (by decide) (by decide)
-  have hBadFalse : govOk vetoLowVotesChain abiGovPid vetoMs [] vetoProposalIx = false := by
-    decide +kernel
-  have hBadAccts := hBad.2.1 hBadFalse
-  obtain ⟨⟨vp', op', hAtVp, hAtOp, hConVp, hConOp, _, _⟩, hOther⟩ :=
-    hGood.2.2 vetoPass_ok (by decide) (by decide)
-  have hO := hOther abiOtherKey abiOtherAcct (by decide) (by decide) rfl (by decide)
-  have hOpCon : ProposalPassedContract abiGovPid abiRealmKey
-      (mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600) :=
-    ⟨rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-  exact ⟨vetoLowVotesChain, vetoPassChain, abiGovPid, abiVetoKey, abiPropKey, abiRealmKey,
-    abiMintKey, abiOtherKey,
-    mkProposalAcct abiVetoKey 0 3 0 2 abiPropKey 110 1000 700,
-    mkProposalAcct abiPropKey 1 0 0 1 abiOtherKey 100 1000 600,
-    vp', op', abiOtherAcct,
-    vetoLow_bounds, vetoPass_bounds, rfl, rfl, rfl, by decide, by decide, by decide,
-    by decide +kernel, hOpCon, hBadFalse, hBadAccts, vetoPass_ok, hAtVp, hAtOp, hConVp, hConOp, hO⟩
+/-! ### 2. Paired 1-to-1 Outer-Existential `*NV` Witnesses -/
 
 theorem governanceRejectsUnknownOpcodeNV_proved : GovernanceRejectsUnknownOpcodeNV := by
   have hRej := governanceRejectsUnknownOpcode_proved finalizePassChain abiGovPid finMs []
@@ -161,7 +112,7 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
           · simp [List.find?, beq_false_of_ne (Ne.symm h0), beq_false_of_ne (Ne.symm h1),
               beq_false_of_ne (Ne.symm h2), beq_false_of_ne (Ne.symm h3), escrowContrib]
   have hGenRaw := escrowGenesisAndPreservation_proved.1 initRealmChain abiGovPid
-    ⟨abiRealmKey, true⟩ ⟨abiMintKey, false⟩ ⟨abiVaultKey, false⟩ ⟨splTokenProgId, false⟩ []
+    ⟨abiRealmKey, true⟩ ⟨abiMintKey, false⟩ ⟨abiVaultKey, false⟩ ⟨abiEscAuthKey, false⟩ []
     [abiRealmKey] initRealmIx50 initRealm_bounds (by decide) (by decide) initRealm_ok
     (by decide) (by decide) (by decide +kernel) hZeroInit
   have hSplOwn : (initRealmChain.acctOrEmpty abiVaultKey).splOwner = abiEscAuthKey := by decide +kernel
@@ -236,18 +187,39 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
     initRealm_bounds, initRealm_ok, by decide, by decide, by decide +kernel, hSplOwn, hZeroInit, hGenRaw,
     finPass_bounds, finPass_ok, by simp, hNoCollFin, hSolvFin, hSolvFinPost⟩
 
+theorem openRealmPromisesNV_proved : OpenRealmPromisesNV := by
+  obtain ⟨d, _, _, _, _, _, ok, _⟩ := attempt_of_old_exactly OpenRealm.member initRealm_bounds.1 (by decide) (by decide)
+    initRealm_ok
+  exact ⟨d, ok⟩
+
 theorem lockPromisesNV_proved : LockPromisesNV := by
-  obtain ⟨c', locked, _⟩ := did_of_old (accounts := lockMs.map (·.key)) lockSig_bounds.1 lockSig_ok (by decide)
-    (op := 1) (by decide) (by simp)
-  obtain ⟨d', unlocked, _⟩ := did_of_old (accounts := unlockMs.map (·.key)) unlockSig_bounds.1 unlockSig_ok (by decide)
-    (op := 2) (by decide) (by simp)
-  exact ⟨abiGovPid, _, _, abiOwnerKey, _, _, _, _, c', d', locked, unlocked⟩
+  obtain ⟨lock, _, _, _, _, _, locked, _⟩ := attempt_of_old_exactly Lock.lock_member lockSig_bounds.1 (by decide)
+    (by decide) lockSig_ok
+  obtain ⟨unlock, _, _, _, _, _, unlocked, _⟩ := attempt_of_old_exactly Lock.unlock_member unlockSig_bounds.1
+    (by decide) (by decide) unlockSig_ok
+  exact ⟨⟨lock, locked⟩, unlock, unlocked⟩
 
 theorem proposePromisesNV_proved : ProposePromisesNV := by
-  obtain ⟨c', opened, _⟩ := did_of_old (c := proposeChain) (pid := abiGovPid) (ms := proposeMs) (sg := [abiPropKey])
-    (ix := proposeIx) (accounts := [abiRealmKey, abiPropKey, abiMintKey]) (op := 3)
-    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel) (by decide) (by decide) rfl
-  exact ⟨_, _, _, _, _, _, _, c', opened⟩
+  obtain ⟨d, _, _, _, _, _, ok, _⟩ := attempt_of_old_exactly (c := proposeChain) (pid := abiGovPid) (ms := proposeMs)
+    (sg := [abiPropKey]) (ix := proposeIx) Propose.member ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
+    (by decide) (by decide +kernel)
+  exact ⟨d, ok⟩
+
+theorem closePromisesNV_proved : ClosePromisesNV := by
+  obtain ⟨escrow, _, _, _, _, _, first, _⟩ := attempt_of_old_exactly (c := emptyEscrowChain 0 100) (pid := abiGovPid)
+    (ms := closeEscrowMs) (sg := [abiOwnerKey]) (ix := closeVoteEscrowIx) Close.escrow_member
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by decide) (by decide +kernel)
+  obtain ⟨proposal, _, _, _, _, _, second, _⟩ := attempt_of_old_exactly (c := oldProposalChain 0 1 150)
+    (pid := abiGovPid) (ms := closePropMs) (sg := []) (ix := closeProposalIx) Close.proposal_member
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by decide) (by decide +kernel)
+  exact ⟨⟨escrow, first⟩, proposal, second⟩
+
+theorem decidePromisesNV_proved : DecidePromisesNV := by
+  obtain ⟨proposal, _, _, _, _, _, passed, _⟩ := attempt_of_old_exactly Decide.finalize_member finPass_bounds.1
+    (by decide) (by decide) finPass_ok
+  obtain ⟨veto, _, _, _, _, _, vetoed, _⟩ := attempt_of_old_exactly Decide.veto_member vetoPass_bounds.1 (by decide)
+    (by decide) vetoPass_ok
+  exact ⟨⟨proposal, passed⟩, veto, vetoed⟩
 
 /-! ### 3. Master Audited Theorem (`audit_complete`) & Strict Hygiene/Axiom Audits -/
 
@@ -255,14 +227,15 @@ theorem proposePromisesNV_proved : ProposePromisesNV := by
     concrete outer-existential `*NV` witnesses. -/
 theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
   unfold Percolator.Governance.Audit.AllPromises
-  exact ⟨finalizeProposalIff_proved, finalizeProposalIffNV_proved,
-    vetoProposalIff_proved, vetoProposalIffNV_proved,
-    governanceRejectsUnknownOpcode_proved, governanceRejectsUnknownOpcodeNV_proved,
+  exact ⟨governanceRejectsUnknownOpcode_proved, governanceRejectsUnknownOpcodeNV_proved,
     escrowBytesOnlyOwnerOrVoteLock_proved, escrowBytesOnlyOwnerOrVoteLockNV_proved,
     escrowGenesisAndPreservation_proved, escrowGenesisAndPreservationNV_proved,
-    ⟨Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner, Lock.lockWorks, Lock.unlockWorks, Lock.lockCallsOnlyToken⟩,
+    ⟨OpenRealm.whoCan, OpenRealm.effect⟩, openRealmPromisesNV_proved,
+    ⟨Lock.lock_effect, Lock.lock_works, Lock.unlock_effect, Lock.unlock_works⟩,
     lockPromisesNV_proved,
-    ⟨Propose.proposalIsAsAsked, Propose.anyoneCanPropose⟩, proposePromisesNV_proved⟩
+    ⟨Propose.whoCan, Propose.effect⟩, proposePromisesNV_proved,
+    ⟨Decide.finalize_whoCan, Decide.finalize_effect, Decide.veto_whoCan, Decide.veto_effect⟩, decidePromisesNV_proved,
+    ⟨Close.escrow_whoCan, Close.escrow_effect, Close.proposal_whoCan, Close.proposal_effect⟩, closePromisesNV_proved⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Audit." (allowEmpty := true)
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."

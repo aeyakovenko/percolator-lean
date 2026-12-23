@@ -192,7 +192,7 @@ theorem payGains_fits {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.insurance)
   have a := add_toNat (a := p.insurance) (b := least p.lent (most - p.insurance)) (by omega)
-  simp only [payGains, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   generalize p.insurance + least p.lent (most - p.insurance) = all at *
   have small : all.toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
     refine Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul ?_) all.toNat_lt
@@ -218,7 +218,7 @@ theorem payGains_fits {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat
     have s := sub_toNat (a := paid) (b := least paid p.cash) (by omega)
     exact ⟨sub_ok (by omega), sub_ok (by omega), add_ok (by omega)⟩
   obtain ⟨h3, h4, h5⟩ := rest _ paid
-  exact ⟨_, _, h1, _, h2, _, h3, _, h4, _, h5, rfl⟩
+  exact ⟨_, _, ⟨_, h1, h2⟩, _, h3, _, h4, _, h5, rfl⟩
 
 /-! ### One position -/
 

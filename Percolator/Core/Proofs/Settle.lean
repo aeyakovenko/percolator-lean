@@ -251,8 +251,8 @@ theorem cash_le {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64}
 
 theorem payGains_ok {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
     Moves t.lendBps p p' x x' 0 ∧ x'.entryK = x.entryK ∧ (t.active = false ∨ x.unpaid = 0 → p' = p ∧ x' = x) := by
-  simp only [payGains, Scalar.eval_ok_bind] at h
-  obtain ⟨limit, h2, funds, h3, ins, h4, owed, h5, cash, h6, h⟩ := h
+  simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind] at h
+  obtain ⟨funds, ⟨limit, h2, h3⟩, ins, h4, owed, h5, cash, h6, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, rfl⟩ := h
   have b1 := p.insurance.toNat_lt

@@ -21,6 +21,16 @@ theorem routed {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {dat
   rw [dispatch_eq]
   exact Handler.dispatchRows_run bounds long (tag ▸ member)
 
+/-- With exactly the accounts that it takes, an instruction runs its handler. -/
+theorem alone {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {data : ByteArray} {pid : Pubkey} {n : Nat}
+    {run : Ptr → SolanaM Unit} {tooMany : UInt64} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
+    {returns : Handler.ReturnData} (bounds : AgaveTxBounds c metas signers data) (all : metas.length = n)
+    (fits : n < 2 ^ 64) :
+    exactly n run tooMany ACC_MEM_LO (Handler.start c metas signers data pid cpi linked returns) =
+      run ACC_MEM_LO (Handler.start c metas signers data pid cpi linked returns) := by
+  rw [exactly_run (st := Handler.start c metas signers data pid cpi linked returns) (pid := pid) bounds rfl fits,
+    ite_eq_right (by omega), ite_eq_right (by omega)]
+
 theorem accepted_of {pid : Pubkey} {op : UInt8} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray}
     {c : Chain} (runs : ∀ cpi linked returns, CpiPolicyNested pid cpi → PinnedUnlinked linked →
       ∃ post, dispatch ACC_MEM_LO (Handler.start c metas signers data pid cpi linked returns) = .ok () post) :
@@ -31,7 +41,7 @@ theorem accepted_of {pid : Pubkey} {op : UInt8} {signers : List Pubkey} {metas :
 /-- An accepted call is one instruction in the words of the other promises. -/
 theorem did_of_accepted {pid : Pubkey} {op : UInt8} {accounts signers : List Pubkey} {metas : List TxAccMeta}
     {data : ByteArray} {c : Chain} (bounds : AgaveTxBounds c metas signers data)
-    (names : (metas.take accounts.length).map (·.key) = accounts) (opcode : 0 < data.size ∧ byteArrayRead data 0 = op)
+    (names : metas.map (·.key) = accounts) (opcode : 0 < data.size ∧ byteArrayRead data 0 = op)
     (accepted : Accepted pid op signers metas data c) : ∃ c', Did pid op accounts signers data c c' := by
   obtain ⟨post, ok⟩ := accepted
     { c, pid, sg := signers, ix := data, metas, cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none
@@ -39,7 +49,9 @@ theorem did_of_accepted {pid : Pubkey} {op : UInt8} {accounts signers : List Pub
       unlinked := unlinked_nil } rfl rfl rfl rfl rfl
   exact ⟨_, ⟨fun _ => False, fun _ => False, metas, post.cpiCalls,
     .ours (defaultCpiHandler_satisfies_cpiPolicyNested _) (fun _ _ => Or.inl ⟨trivial, id⟩) bounds unlinked_nil ok
-      rfl, names⟩, opcode⟩
+      rfl, by
+      rw [List.take_of_length_le (by simpa using Nat.le_of_eq (congrArg List.length names))]
+      exact names⟩, opcode⟩
 
 theorem realm_sat {n : Nat} {x : Inputs (Fin n)} {i : Fin n} {c : Chain} {realm : Pubkey}
     (at_ : x.acct i = c.acctOrEmpty realm) (is : IsRealm x.pid c realm) : realmSpec.Sat x i where
@@ -111,13 +123,15 @@ theorem amount_ok {n : Nat} {x : Inputs (Fin n)} {realm mint vault : Fin n}
   exact ⟨sameMint, sameVault, positive, rfl⟩
 
 theorem unlockWorks : UnlockWorks := by
-  intro pid signers metas data c realm escrow owner coins mint vault authority accounts amount old usual signed isRealm
+  intro pid signers metas data c realm escrow owner coins mint vault authority accounts amount old usual
+    signed sized isRealm
     sameMint sameVault isEscrow sameRealm sameOwner over enough derived offCurve transfer
   refine accepted_of fun cpi linked returns policy unlinked => ?_
-  have count : 8 ≤ metas.length := by
-    have := congrArg List.length usual.names
-    simp [accounts] at this
-    omega
+  have all : metas.length = 8 := by simpa [accounts] using congrArg List.length usual.names
+  have count : 8 ≤ metas.length := Nat.le_of_eq all.symm
+  have names : (metas.take 8).map (·.key) = accounts := by
+    rw [List.take_of_length_le (Nat.le_of_eq all)]
+    exact usual.names
   let d := governance pid (fun _ => False) (fun _ => False)
   let x := trailingInputs c metas signers data pid (prefixIndex 8 count) 8
   have named : ∀ i : Fin 8, (metas[i.val]'(by omega)).key = accounts[i.val]'(i.isLt) := by
@@ -138,11 +152,13 @@ theorem unlockWorks : UnlockWorks := by
   have route := routed (pid := pid) (cpi := cpi) (linked := linked) (returns := returns) usual.bounds
     (Nat.lt_of_lt_of_le (by decide) usual.amount.1) usual.opcode
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  replace route := route.trans (unlock_eq ▸ alone (cpi := cpi) (linked := linked) (returns := returns) usual.bounds all
+    (by decide))
   have run := Handler.works_transfer (c := c) (ms := metas) (sg := signers) (ix := data) unlockHandler (unlock_safe _)
     (unlock_bounded _) (spl := unlockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl)
     (dupErr := GErr.aliased) d (cpi := cpi) (linked := linked) (returns := returns)
     policy unlinked ?_ (fun _ _ => Or.inl ⟨trivial, id⟩) usual.bounds count
-    (usual.names ▸ usual.distinct) usual.amount.1
+    (names ▸ usual.distinct) usual.amount.1
     (v := ⟨amount, byteArrayRead (c.acctOrEmpty mint).data 44, (realmAt c realm).escAuthBump, old.amount,
       old.unlockSlot⟩) (new := old.amount - amount) ?_ (fun _ member => nomatch member) ?_ ?_ (by decide)
     (fun _ => ⟨(by decide : (1 : Fin 8) ≠ 5), (by decide : (1 : Fin 8) ≠ 4),
@@ -200,16 +216,17 @@ theorem unlockWorks : UnlockWorks := by
       exact usual.writable coins (by simp)
     · change (x.acct 6).data.size ≤ _
       rw [acct, key6]
-      exact usual.sizes authority (by simp [accounts])
+      exact sized
 
 theorem lockWorks : LockWorks := by
-  intro pid signers metas data c realm escrow voter coins mint vault accounts amount old usual signed isRealm
+  intro pid signers metas data c realm escrow voter coins mint vault accounts amount old usual signed sized isRealm
     sameMint sameVault live owned size theirs transfer
   refine accepted_of fun cpi linked returns policy unlinked => ?_
-  have count : 7 ≤ metas.length := by
-    have := congrArg List.length usual.names
-    simp [accounts] at this
-    omega
+  have all : metas.length = 7 := by simpa [accounts] using congrArg List.length usual.names
+  have count : 7 ≤ metas.length := Nat.le_of_eq all.symm
+  have names : (metas.take 7).map (·.key) = accounts := by
+    rw [List.take_of_length_le (Nat.le_of_eq all)]
+    exact usual.names
   let d := governance pid (fun _ => False) (fun _ => False)
   let x := trailingInputs c metas signers data pid (prefixIndex 7 count) 7
   have named : ∀ i : Fin 7, (metas[i.val]'(by omega)).key = accounts[i.val]'(i.isLt) := by
@@ -234,11 +251,13 @@ theorem lockWorks : LockWorks := by
   have route := routed (pid := pid) (cpi := cpi) (linked := linked) (returns := returns) usual.bounds
     (Nat.lt_of_lt_of_le (by decide) usual.amount.1) usual.opcode
     (List.mem_cons_of_mem _ List.mem_cons_self)
+  replace route := route.trans (lock_eq ▸ alone (cpi := cpi) (linked := linked) (returns := returns) usual.bounds all
+    (by decide))
   have run := Handler.works_transfer (c := c) (ms := metas) (sg := signers) (ix := data) lockHandler (lock_safe _)
     (lock_bounded _) (spl := lockTransfer) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl)
     (dupErr := GErr.aliased) d (cpi := cpi) (linked := linked) (returns := returns)
     policy unlinked ?_ (fun _ _ => Or.inl ⟨trivial, id⟩) usual.bounds count
-    (usual.names ▸ usual.distinct) usual.amount.1
+    (names ▸ usual.distinct) usual.amount.1
     (v := ⟨amount, byteArrayRead (c.acctOrEmpty mint).data 44, realm, voter, old.magic == 0, old.amount,
       old.unlockSlot⟩) (new := (if old.magic == 0 then 0 else old.amount) + amount) ?_
     (fun _ member => nomatch member) ?_ ?_ (by decide)
@@ -313,6 +332,6 @@ theorem lockWorks : LockWorks := by
       exact usual.writable vault (by simp)
     · change (x.acct 2).data.size ≤ _
       rw [acct, key2]
-      exact usual.sizes voter (by simp [accounts])
+      exact sized
 
 end Percolator.Governance.Proofs.Lock
