@@ -25,7 +25,7 @@ theorem ewo_dispatch_with_eq_op {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     (bounds : AgaveTxBounds c ms sg ix) (positive : 0 < ix.size) :
     let s0 := { serializeTx c ms sg ix pid with cpiHandler := cpiH }
     Percolator.EwmaOracle.dispatch ACC_MEM_LO s0 =
-      if byteArrayRead ix 0 == 0 then Percolator.EwmaOracle.handleInitEwmaOracle ACC_MEM_LO s0
+      if byteArrayRead ix 0 == 0 then Percolator.EwmaOracle.init ACC_MEM_LO s0
       else if byteArrayRead ix 0 == 1 then Percolator.EwmaOracle.handleCrank ACC_MEM_LO s0
       else if byteArrayRead ix 0 == 2 then Percolator.EwmaOracle.handleTriggerSettle ACC_MEM_LO s0
       else SolanaM.fail PErr.invalidInstruction s0 := by
@@ -40,7 +40,7 @@ theorem ewo_dispatch_with_eq_op {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     have h := ix_readU8 (pid := pid) bounds (off := 0) positive
     simpa [s0, SvmState.readU8] using h
   rw [show Percolator.EwmaOracle.dispatch ACC_MEM_LO s0 = dispatchRows
-      [(0, handleInitEwmaOracle), (1, Percolator.EwmaOracle.handleCrank), (2, Percolator.EwmaOracle.handleTriggerSettle)]
+      [(0, Percolator.EwmaOracle.init), (1, Percolator.EwmaOracle.handleCrank), (2, Percolator.EwmaOracle.handleTriggerSettle)]
       PErr.invalidInstruction ACC_MEM_LO s0 from
     congrFun (DslEvent.verifiedBody_eq _ _ : Percolator.EwmaOracle.dispatch ACC_MEM_LO = _) s0,
     dispatchRows_eq _ _ input]
@@ -69,7 +69,7 @@ theorem ewmaUnknownOpRejects_proved : EwmaUnknownOpRejects := by
         rw [empty]
         decide
       rw [ewmaDispatchWith, show Percolator.EwmaOracle.dispatch ACC_MEM_LO = dispatchRows
-          [(0, handleInitEwmaOracle), (1, Percolator.EwmaOracle.handleCrank), (2, Percolator.EwmaOracle.handleTriggerSettle)]
+          [(0, Percolator.EwmaOracle.init), (1, Percolator.EwmaOracle.handleCrank), (2, Percolator.EwmaOracle.handleTriggerSettle)]
           PErr.invalidInstruction ACC_MEM_LO from DslEvent.verifiedBody_eq _ _]
       simp only [dispatchRows, Bind.bind, SolanaM.bind, parse, SolanaM.require,
         ge_iff_le, short, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]

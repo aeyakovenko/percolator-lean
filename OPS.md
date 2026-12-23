@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**28 of 71 operations are done.**
+**29 of 71 operations are done.**
 5 more are declared from the input on, but in an older handler form.
 11 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -22,7 +22,7 @@ holds old and new code side by side, so it gets no number.
 | Governance | 8 of 10 | in transition | in transition |
 | Incentives | 14 of 14 | 1,992 | 1,231 |
 | Reward | 0 of 5 | in transition | in transition |
-| OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
+| OracleAdapter, EwmaOracle | 3 of 5 | in transition | in transition |
 | PropAmm, LimitMatcher | 3 of 9 | in transition | in transition |
 | **All finished** | | **1,992** | **1,231** |
 
@@ -118,7 +118,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 4 | ClaimQuote | no | in main | before | all |
 | OracleAdapter 0 | InitAdapter | no | - | before | no Works |
 | OracleAdapter 1 | Crank | no | in main | before | no Works |
-| EwmaOracle 0 | Init | no | - | before | not read yet |
+| EwmaOracle 0 | Init | yes | - | before | not read yet |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |

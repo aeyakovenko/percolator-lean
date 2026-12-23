@@ -11,7 +11,7 @@ A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
 The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.md),
 [Insurance](Percolator/Insurance/AUDIT.md), [Governance](Percolator/Governance/AUDIT.md),
 [Incentives](Percolator/Incentives/AUDIT.md), [Reward](Percolator/Reward/AUDIT.md),
-[Oracles](Percolator/Oracles/AUDIT.md), [Vault](Percolator/Vault/AUDIT.md).
+[Oracles](Percolator/Oracles/AUDIT.md).
 
 ---
 
