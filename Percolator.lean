@@ -369,4 +369,5 @@ import Percolator.Core.Proofs.HistorySentences
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.StaysSaneExample
 import Percolator.Core.Proofs.PortfolioSteps
+import Percolator.Core.Proofs.NeverWitness
 import Percolator.Verify.HygieneCheck
